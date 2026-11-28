@@ -1,11 +1,12 @@
 #!/usr/bin/env bun
 /**
  * `bun run verify:release` — prove the artifact an integrator receives, not just the binary in dist/: extract the
- * native `eden-local` release archive into scratch space, install its TypeScript SDK tarball into a clean app, copy
- * the embedded example, and run it against the bundled binary. The offline stub must answer with the sample facts.
+ * native `eden-local` release archive into scratch space, install its TypeScript SDK tarball into the extracted
+ * release, and run the embedded example so it must discover the bundled binary itself. The offline stub must answer
+ * with the sample facts.
  */
 import { createHash } from "node:crypto";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 
@@ -57,26 +58,22 @@ async function main(): Promise<void> {
     let r = await run(["tar", "-xzf", archive], tmp);
     if (r.code !== 0) throw new Error(`tar extract failed: ${r.err}`);
     const release = join(tmp, `eden-local-${v}-${target}`);
-    const app = join(tmp, "app");
-    mkdirSync(app, { recursive: true });
-    writeFileSync(join(app, "package.json"), '{"name":"eden-release-verify","private":true,"type":"module"}\n');
+    if (!existsSync(join(release, "package.json"))) throw new Error("the release does not carry package.json");
     const sdks = readdirSync(join(release, "sdk", "typescript")).filter((f) => f.endsWith(".tgz"));
     if (sdks.length !== 1) throw new Error("the release does not carry exactly one TypeScript SDK tarball");
-    r = await run(
-      ["npm", "install", "--no-audit", "--no-fund", "--ignore-scripts", join(release, "sdk", "typescript", sdks[0]!)],
-      app,
-    );
+    r = await run(["npm", "install", "--no-audit", "--no-fund", "--ignore-scripts"], release);
     if (r.code !== 0) throw new Error(`npm install of the packed SDK failed: ${r.err}`);
-    cpSync(join(release, "example", "agent.ts"), join(app, "agent.ts"));
-    cpSync(join(release, "example", "sources.json"), join(app, "sources.json"));
-    r = await run([process.execPath, "agent.ts", "move lunch with Priya Raman to Friday"], app, {
-      HOME: join(tmp, "home"),
-      EDEN_LOCAL_BINARY: join(release, "bin", osName === "windows" ? "eden-local.exe" : "eden-local"),
-      EDEN_URL: "",
-      OPENAI_API_KEY: "",
-      OPENAI_BASE_URL: "",
-      AGENT_MODEL: "",
-    });
+    r = await run(
+      [process.execPath, join(release, "example", "agent.ts"), "move lunch with Priya Raman to Friday"],
+      release,
+      {
+        HOME: join(tmp, "home"),
+        EDEN_URL: "",
+        OPENAI_API_KEY: "",
+        OPENAI_BASE_URL: "",
+        AGENT_MODEL: "",
+      },
+    );
     if (r.code !== 0) throw new Error(`embedded example exited ${r.code}: ${r.err}`);
     if (!r.out.includes("Lunch with Priya Raman") || !r.out.includes("Re: lunch")) {
       throw new Error(`embedded example did not answer with the sample context:\n${r.out}`);

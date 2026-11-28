@@ -73,7 +73,7 @@ async function npmTarball(version: string): Promise<string> {
   return target;
 }
 
-function installDoc(version: string): string {
+function installDoc(version: string, target: string): string {
   return `# Eden local release ${version}
 
 Eden runs on the user's device. The agent owns the sidecar; Eden never needs a hosted account.
@@ -85,11 +85,21 @@ Eden runs on the user's device. The agent owns the sidecar; Eden never needs a h
 - \`sdk/python/eden-client/\` — Python SDK source (\`pip install ./sdk/python/eden-client\`)
 - \`example/\` — a minimal embedded personal-agent loop
 
-## TypeScript quick start
+## Run the example
+
+Needs [Bun](https://bun.sh) 1.4+:
 
 \`\`\`sh
-npm install ./sdk/typescript/eden-client-${version}.tgz
+tar -xzf eden-local-${version}-${target}.tar.gz
+cd eden-local-${version}-${target}
+npm install
+bun example/agent.ts "move lunch with Priya Raman to Friday"
 \`\`\`
+
+## TypeScript quick start
+
+The example's \`package.json\` already depends on the SDK tarball. In your own app, install it with
+\`npm install /path/to/eden-client-${version}.tgz\`.
 
 \`\`\`ts
 import { EdenClient, LocalEden, withContext } from "@eden/client";
@@ -143,7 +153,21 @@ async function main(): Promise<void> {
     cpSync(sdkTgz, join(stage, "sdk", "typescript", basename(sdkTgz)));
     stagePythonSdk(stage);
     stageExample(stage);
-    writeFileSync(join(stage, "GETTING-STARTED.md"), installDoc(version.sdk));
+    writeFileSync(
+      join(stage, "package.json"),
+      `${JSON.stringify(
+        {
+          name: "eden-local-example",
+          version: version.sdk,
+          private: true,
+          type: "module",
+          dependencies: { "@eden/client": `file:./sdk/typescript/eden-client-${version.sdk}.tgz` },
+        },
+        null,
+        2,
+      )}\n`,
+    );
+    writeFileSync(join(stage, "GETTING-STARTED.md"), installDoc(version.sdk, target));
     writeFileSync(join(stage, "VERSION"), `${version.sdk}\n${version.git}\n`);
 
     const archive = join(outRoot, `${name}.tar.gz`);

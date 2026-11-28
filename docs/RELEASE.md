@@ -23,13 +23,14 @@ bun run release:local -- --all  # Linux/macOS/Windows matrix for a tagged releas
 Outputs land in `dist/release/local/`:
 
 - `eden-local-<version>-<target>.tar.gz` for each target — `bin/eden-local`, the TypeScript SDK tarball, the Python
-  SDK source, the embedded example and `GETTING-STARTED.md`
+  SDK source, the embedded example, its `package.json` and `GETTING-STARTED.md`
 - `SHA256SUMS`
 - `manifest.json`
 
 The native binary is smoke-tested as part of the command, and `verify:release` then extracts the native archive,
-installs its packed TypeScript SDK into a clean scratch app, and runs the embedded example against the bundled
-binary. Before publishing a release archive, run the same extraction smoke on each target OS you support.
+installs its packed TypeScript SDK into the extracted scratch release, and runs the embedded example so the example
+must discover the bundled binary itself. Before publishing a release archive, run the same extraction smoke on each
+target OS you support.
 
 ## SDK registry dry run
 
