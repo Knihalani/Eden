@@ -6,10 +6,18 @@ library only (`urllib`), Python 3.9+, synchronous; asyncio agents use `eden_clie
 
 ```python
 from eden_client import EdenClient, with_context, eden_id, ASK_CONTEXT_DESCRIPTION
+from eden_client.local import LocalEden
 
-eden = EdenClient(api_key=KEY, user_id=eden_id(user.email), session_id=eden_id(chat.id),
-                  base_url="http://127.0.0.1:8790", on_error=log.warning)
-assert eden.health()["ok"]                                         # at startup: key, tenant and ids accepted
+# Embedded local mode: your app owns the sidecar. Ship bin/eden-local beside it or pass another binary path.
+local = LocalEden("bin/eden-local", ".eden", sources_file="sources.json",
+                  model_base_url="http://localhost:11434/v1", model="qwen3:8b")
+endpoint = local.endpoint()      # (base_url, token, generation), or None when the sidecar failed open
+if endpoint is None:
+    raise RuntimeError("eden-local did not start")
+base_url, token, _generation = endpoint
+
+eden = EdenClient(api_key=token, user_id=eden_id(user.email), session_id=eden_id(chat.id),
+                  base_url=base_url, bypass_proxies=True, on_error=log.warning)
 eden.observe({"kind": "session_start"})                            # when the user connects: Eden starts reading
 
 result = eden.observe({"kind": "user_message", "text": text})      # each event (waits up to 3 s on a user message)
@@ -25,8 +33,9 @@ for d in eden.explain():                                           # why Eden sp
   once with its fix (with `EDEN_ENV=production`, the first of each kind; D850); pass your logger, or `on_error=None`
   to silence it. Errors carry the server's reason (`eden /v1/whoami: 401 missing or unknown API key`),
   never the request or the key.
-- **A local dev server** (`EDEN_DEV=1`): pass no `api_key` at all (a made-up one is refused with a 401). Unset
-  `base_url` and `api_key` come from `EDEN_URL` and `EDEN_API_KEY` (D856), default `http://127.0.0.1:8790`.
+- **A hosted or separate server**: construct `EdenClient` with that server's `base_url` and key instead of the
+  `LocalEden` endpoint. Unset `base_url` and `api_key` come from `EDEN_URL` and `EDEN_API_KEY` (D856), default
+  `http://127.0.0.1:8790`. A local dev server (`EDEN_DEV=1`) takes no `api_key` at all.
 - **One `session_id` per conversation.** Eden hands an item out once per session; an ask in the same session cites
   it as `(shown above)` (it is in the packet already in your messages). A second script reusing a session id sees
   that too.
@@ -39,12 +48,11 @@ for d in eden.explain():                                           # why Eden sp
   (`tool`, `input`), `tool_result` (`tool`, `output`), `external`, `session_end`. Report every one.
 - Register Eden's ask tool with `ASK_CONTEXT_DESCRIPTION` (docs/INTEGRATION.md, "Keep `ask_context`").
 
-Install from a checkout: `pip install ./packages/client-python` (or copy `eden_client/__init__.py`; it is one file).
 Tests: `bun run test:pkg client-python` (the unit tests, an end-to-end run against the real HTTP handler, and id
 parity with TypeScript), or `python3 -m unittest -v test_eden_client` from this directory.
 
-Install from a checkout: `pip install ./packages/client-python` (not yet on PyPI). `bun run publish:check` builds the
-sdist and wheel and runs `twine check` (D853).
+Install from a checkout with `pip install ./packages/client-python` (or copy the whole `eden_client` directory), or from a local release archive with `pip install ./sdk/python/eden-client`. Registry publishing is the
+release owner's deliberate act (docs/RELEASE.md).
 
 ### Local process ownership
 

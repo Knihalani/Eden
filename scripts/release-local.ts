@@ -1,0 +1,192 @@
+#!/usr/bin/env bun
+/**
+ * `bun run release:local` — the local-first release pipeline (native by default, `--all` for the matrix):
+ * compile `eden-local`, smoke-test the native binary, pack the TypeScript SDK, stage the Python SDK and the
+ * embedded-agent example, and write one versioned archive per target plus SHA256SUMS under `dist/release/local/`.
+ *
+ * The command composes the repo's existing builders rather than replacing them: use `build:local`, `verify:local`
+ * or `pack:client` directly when iterating on one step; use this once the tree is meant to leave the machine.
+ */
+import { createHash } from "node:crypto";
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { basename, join, resolve } from "node:path";
+import { packClient } from "../packages/client/pack";
+
+const root = resolve(import.meta.dir, "..");
+const args = new Set(process.argv.slice(2));
+const unknown = [...args].filter((a) => !["--", "--all", "--no-verify"].includes(a));
+if (unknown.length) throw new Error(`unknown release:local flag(s): ${unknown.join(", ")}`);
+const outRoot = join(root, "dist", "release", "local");
+const buildOut = join(root, "dist", "local");
+
+async function run(cmd: string[], cwd = root): Promise<void> {
+  const proc = Bun.spawn(cmd, { cwd, stdout: "inherit", stderr: "inherit" });
+  if ((await proc.exited) !== 0) throw new Error(`${cmd.join(" ")} failed`);
+}
+
+function sha256(path: string): string {
+  return createHash("sha256").update(readFileSync(path)).digest("hex");
+}
+
+function versions(): { sdk: string; python: string; git: string } {
+  const sdk = JSON.parse(readFileSync(join(root, "packages/client/package.json"), "utf8")).version as string;
+  const python = readFileSync(join(root, "packages/client-python/pyproject.toml"), "utf8").match(
+    /^version = "([^"]+)"/m,
+  )?.[1];
+  if (!sdk || sdk === "0.0.0") throw new Error("@eden/client is still 0.0.0 — set the next release version first");
+  if (!python || python === "0.0.0") throw new Error("eden-client is still 0.0.0 — set it with @eden/client");
+  if (sdk !== python) throw new Error(`SDK versions differ: npm ${sdk}, PyPI ${python}`);
+  const git = Bun.spawnSync(["git", "rev-parse", "--short=9", "HEAD"], { cwd: root }).stdout.toString().trim();
+  return { sdk, python, git };
+}
+
+function stagePythonSdk(stage: string): void {
+  const src = join(root, "packages", "client-python");
+  const dest = join(stage, "sdk", "python", "eden-client");
+  mkdirSync(dest, { recursive: true });
+  for (const f of ["eden_client", "pyproject.toml", "README.md"])
+    cpSync(join(src, f), join(dest, f), { recursive: true });
+  cpSync(join(root, "LICENSE"), join(dest, "LICENSE"));
+  rmSync(join(dest, "eden_client", "__pycache__"), { recursive: true, force: true });
+}
+
+function stageExample(stage: string): void {
+  const src = join(root, "examples", "personal-agent");
+  const dest = join(stage, "example");
+  mkdirSync(dest, { recursive: true });
+  for (const f of ["agent.ts", "sources.json", "README.md"]) {
+    if (existsSync(join(src, f))) cpSync(join(src, f), join(dest, f));
+  }
+}
+
+async function npmTarball(version: string): Promise<string> {
+  const packed = await packClient(join(outRoot, "npm-package"));
+  mkdirSync(join(outRoot, "tarballs"), { recursive: true });
+  await run(["npm", "pack", "--pack-destination", join(outRoot, "tarballs")], packed);
+  const found = readdirSync(join(outRoot, "tarballs")).find((f) => f.endsWith(".tgz"));
+  if (!found) throw new Error("npm pack produced no tarball");
+  const target = join(outRoot, "tarballs", `eden-client-${version}.tgz`);
+  if (found !== basename(target)) {
+    cpSync(join(outRoot, "tarballs", found), target);
+    rmSync(join(outRoot, "tarballs", found));
+  }
+  return target;
+}
+
+function installDoc(version: string, target: string): string {
+  return `# Eden local release ${version}
+
+Eden runs on the user's device. The agent owns the sidecar; Eden never needs a hosted account.
+
+## Contents
+
+- \`bin/eden-local\` — the standalone context-partner runtime
+- \`sdk/typescript/eden-client-${version}.tgz\` — TypeScript/JavaScript SDK (\`npm install ./path.tgz\`)
+- \`sdk/python/eden-client/\` — Python SDK source (\`pip install ./sdk/python/eden-client\`)
+- \`example/\` — a minimal embedded personal-agent loop
+
+## Run the example
+
+Needs [Bun](https://bun.sh) 1.4+:
+
+\`\`\`sh
+tar -xzf eden-local-${version}-${target}.tar.gz
+cd eden-local-${version}-${target}
+npm install
+bun example/agent.ts "move lunch with Priya Raman to Friday"
+\`\`\`
+
+## TypeScript quick start
+
+The example's \`package.json\` already depends on the SDK tarball. In your own app, install it with
+\`npm install /path/to/eden-client-${version}.tgz\`.
+
+\`\`\`ts
+import { EdenClient, LocalEden, withContext } from "@eden/client";
+
+const local = new LocalEden(["./bin/eden-local"], {
+  home: "./.eden",
+  sourcesFile: "./sources.json",
+  modelBaseUrl: "http://localhost:11434/v1", // optional: Ollama, LM Studio, vLLM…
+  model: "qwen3:8b",
+});
+const endpoint = await local.endpoint();
+if (!endpoint) throw new Error("eden-local did not start");
+const eden = new EdenClient({ baseUrl: endpoint.url, apiKey: endpoint.token, userId: "me", sessionId: crypto.randomUUID() });
+\`\`\`
+
+Then follow \`example/agent.ts\`: observe events, pass \`withContext\` before each model call, expose \`ask_context\`,
+and wrap acting tools with \`guardTools\`. \`example/sources.json\` shows the static-source format; local files can be
+configured directly in a sources file. See the repository's docs/INTEGRATION.md for the full contract.
+
+## Python quick start
+
+\`\`\`sh
+pip install ./sdk/python/eden-client
+\`\`\`
+
+The Python package includes the same fail-open local-sidecar owner as the TypeScript SDK.
+`;
+}
+
+async function main(): Promise<void> {
+  const version = versions();
+  rmSync(outRoot, { recursive: true, force: true });
+  rmSync(buildOut, { recursive: true, force: true });
+  mkdirSync(outRoot, { recursive: true });
+
+  await run([process.execPath, "scripts/build-local.ts", ...(args.has("--all") ? ["--all"] : [])]);
+  if (!args.has("--no-verify")) await run([process.execPath, "scripts/verify-local.ts"]);
+  const sdkTgz = await npmTarball(version.sdk);
+
+  const binaries = readdirSync(buildOut).filter((f) => f.startsWith("eden-local-"));
+  if (binaries.length === 0) throw new Error(`no eden-local binaries in ${buildOut}`);
+  const sums: string[] = [];
+  const artifacts: string[] = [];
+  for (const binary of binaries.sort()) {
+    const target = binary.replace(/^eden-local-/, "").replace(/\.exe$/, "");
+    const name = `eden-local-${version.sdk}-${target}`;
+    const stage = join(outRoot, "stage", name);
+    mkdirSync(join(stage, "bin"), { recursive: true });
+    cpSync(join(buildOut, binary), join(stage, "bin", binary.endsWith(".exe") ? "eden-local.exe" : "eden-local"));
+    mkdirSync(join(stage, "sdk", "typescript"), { recursive: true });
+    cpSync(sdkTgz, join(stage, "sdk", "typescript", basename(sdkTgz)));
+    stagePythonSdk(stage);
+    stageExample(stage);
+    writeFileSync(
+      join(stage, "package.json"),
+      `${JSON.stringify(
+        {
+          name: "eden-local-example",
+          version: version.sdk,
+          private: true,
+          type: "module",
+          dependencies: { "@eden/client": `file:./sdk/typescript/eden-client-${version.sdk}.tgz` },
+        },
+        null,
+        2,
+      )}\n`,
+    );
+    writeFileSync(join(stage, "GETTING-STARTED.md"), installDoc(version.sdk, target));
+    writeFileSync(join(stage, "VERSION"), `${version.sdk}\n${version.git}\n`);
+
+    const archive = join(outRoot, `${name}.tar.gz`);
+    await run(["tar", "-C", join(outRoot, "stage"), "-czf", archive, name]);
+    artifacts.push(archive);
+    sums.push(`${sha256(archive)}  ${basename(archive)}`);
+  }
+  writeFileSync(join(outRoot, "SHA256SUMS"), `${sums.join("\n")}\n`);
+  writeFileSync(
+    join(outRoot, "manifest.json"),
+    `${JSON.stringify({ version: version.sdk, git: version.git, artifacts: artifacts.map((a) => basename(a)) }, null, 2)}\n`,
+  );
+  rmSync(join(outRoot, "stage"), { recursive: true, force: true });
+  rmSync(join(outRoot, "npm-package"), { recursive: true, force: true });
+  rmSync(join(outRoot, "tarballs"), { recursive: true, force: true });
+  console.log(`release:local complete: ${outRoot}`);
+  for (const artifact of artifacts) console.log(`  ${artifact}`);
+  console.log("  SHA256SUMS");
+  if (!args.has("--no-verify")) await run([process.execPath, "scripts/verify-release.ts"]);
+}
+
+await main();

@@ -37,6 +37,9 @@
     "publish:check": "bun scripts/publish-check.ts",
     "build:local": "bun scripts/build-local.ts",
     "verify:local": "bun scripts/verify-local.ts",
+    "release:local": "bun scripts/release-local.ts",
+    "verify:release": "bun scripts/verify-release.ts",
+    "example:local": "bun examples/personal-agent/agent.ts",
     "publish": "bun scripts/publish.ts"
   },
   "devDependencies": {
@@ -45,7 +48,7 @@
     "prettier": "3.9.9",
     "typescript": "5.9.3"
   },
-  "description": "A context partner for personal and proactive agents: answers their questions with citations and injects the context they did not know to ask for.",
+  "description": "An on-device context partner for personal and proactive agents: answers their questions with citations and injects the context they did not know to ask for.",
   "repository": {
     "type": "git",
     "url": "https://github.com/Knihalani/Eden.git"

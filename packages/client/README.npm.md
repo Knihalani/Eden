@@ -1,14 +1,28 @@
 # @eden/client
 
 The TypeScript client for Eden, a context partner for personal and proactive agents. It runs beside your agent, reads
-your user's connected sources (read-only), puts the context a request needs into your agent's prompt, and answers your
-agent's questions. Node 18+, Bun and Deno; one runtime import (`node:crypto`).
+your user's connected sources (read-only), usually as an embedded on-device sidecar, puts the context a request
+needs into your agent's prompt, and answers your agent's questions. Node 18+, Bun and Deno; no third-party runtime dependencies.
 
 ```ts
-import { ASK_CONTEXT_DESCRIPTION, EdenClient, edenId, guardTools, withContext } from "@eden/client";
+import { ASK_CONTEXT_DESCRIPTION, EdenClient, LocalEden, edenId, guardTools, withContext } from "@eden/client";
 
-const eden = new EdenClient({ apiKey, userId: edenId(user.id), sessionId: edenId(chat.id) });
-console.log(await eden.health()); // { ok: true } when the server accepts the key and ids
+// Embedded local mode: your app owns the sidecar. Ship bin/eden-local beside it or pass another binary path.
+const local = new LocalEden(["./bin/eden-local"], {
+  home: "./.eden",
+  sourcesFile: "./sources.json",
+  modelBaseUrl: "http://localhost:11434/v1", // optional: Ollama, LM Studio, vLLM…
+  model: "qwen3:8b",
+});
+const endpoint = await local.endpoint();
+if (!endpoint) throw new Error("eden-local did not start");
+
+const eden = new EdenClient({
+  baseUrl: endpoint.url,
+  apiKey: endpoint.token,
+  userId: edenId(user.id),
+  sessionId: edenId(chat.id),
+});
 
 await eden.observe({ kind: "session_start" }); // when the user connects: Eden starts reading their sources
 
@@ -26,7 +40,8 @@ const tools = guardTools(eden, { send_email: sendEmail });
 
 - **It never throws into your agent's loop.** A network error, a timeout or a refusal is "no context". With no
   `onError`, problems are printed once each with their fix (`EDEN_ENV=production`: the first of each kind).
-- **Check your integration** against a running server with `eden doctor` (in the Eden repository: `bun run doctor`).
+- **Hosted or separately managed server?** Construct `EdenClient` with `baseUrl` plus its key instead of the
+  `LocalEden` endpoint. Check that integration with `eden doctor` (in the Eden repository: `bun run doctor`).
 - The full guide is `docs/INTEGRATION.md` in the Eden repository.
 
 Apache-2.0 licence.

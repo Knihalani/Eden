@@ -71,10 +71,7 @@ function entitiesBefore(text: string): Entity[] {
       auxCut = true;
     }
     const run = words.join(" ");
-    if (
-      words.length === 1 &&
-      ((sentenceStart && !auxCut) || isStopword(run.toLowerCase()) || isCalendarByPattern(run))
-    )
+    if (words.length === 1 && ((sentenceStart && !auxCut) || isStopword(run.toLowerCase()) || isCalendarByPattern(run)))
       continue;
     if (words.every((w) => isStopword(w.toLowerCase()))) continue;
     add(run, "name");

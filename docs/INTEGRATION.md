@@ -1,10 +1,34 @@
-# Integrating Eden into a tenant's agent
+# Integrating Eden into an agent
 
 **Status: advice, mostly unmeasured.** This guide collects what the econ research (D65–D71,
 [research/econ-research.md](research/econ-research.md) §2 and §8 R10) suggests a tenant do in its own agent loop to
 spend less and answer sooner. Only the points marked **measured** come from a run, and those runs are in-sample
 (simulated worlds, the Pi harness, one agent model); everything else is reasoning from vendors' documentation and
 D64's timelines, not tested in a tenant's agent. Measure in your own agent before relying on any of it.
+
+## Start here: embedded local mode
+
+The default product integration is not a tenant server. Your application ships or downloads `eden-local`, starts it
+with `LocalEden`, owns its state directory, and talks to it over loopback:
+
+```ts
+import { EdenClient, LocalEden } from "@eden/client";
+
+const local = new LocalEden(["./bin/eden-local"], {
+  home: "./.eden",
+  sourcesFile: "./sources.json",
+  modelBaseUrl: "http://localhost:11434/v1", // optional local model endpoint
+  model: "qwen3:8b",
+});
+const endpoint = await local.endpoint();
+if (!endpoint) throw new Error("eden-local did not start");
+const eden = new EdenClient({ baseUrl: endpoint.url, apiKey: endpoint.token, userId, sessionId });
+```
+
+`examples/personal-agent` is the canonical end-to-end implementation and smoke test. `bun run example:local` runs it
+offline; `bun run release:local` builds the self-contained artifact an application can ship. Python applications use
+`eden_client.local.LocalEden` from `packages/client-python`. Hosted `EDEN_URL` mode uses the same client API and is
+covered below, but it is a secondary deployment shape.
 
 ## The loop
 

@@ -10,14 +10,31 @@ Needs [Bun](https://bun.sh) 1.4+.
 
 ```bash
 bun install
-bun run demo        # end-to-end demo, no API key, $0
+bun run example:local   # canonical embedded local-first loop, no API key, $0
 bun run test:changed
 ```
 
+Eden's active product shape is the on-device embedded runtime: `eden-local`, the TypeScript/Python SDKs, the engine,
+local-file/MCP sources, and `examples/personal-agent`. Keep changes focused there. The hosted server, Docker path and
+compatibility agents under `examples/` are maintained secondary surfaces; do not expand them without a concrete user
+or integrator need.
+
+The everyday loop is deliberately small:
+
+```bash
+bun run example:local
+bun run build:local
+bun run verify:local
+bun run test:changed
+```
+
+Use `bun run release:local` before changing release behavior or validating what an integrator receives.
+
 ## Before opening a pull request
 
-- One change per PR, branched from up-to-date `main`.
-- Tests first for behaviour changes; eval scenarios for engine behaviour.
+- One change per PR, branched from up-to-date `main`; prefer consolidating a workflow over adding a parallel one.
+- Tests first for behaviour changes; eval scenarios for engine behaviour. A local-first integration or release
+  change should also prove the embedded path (`example:local`, `verify:local`, or the extracted release artifact).
 - The gate before merge, on the final tree (CI is local; GitHub Actions is
   off):
 

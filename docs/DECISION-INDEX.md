@@ -17,6 +17,7 @@ Statuses are read from the text by heuristics, so read the row before relying on
 
 | # | Date | Decision | Status |
 |---|---|---|---|
+| D2113 | 2026-11-28 | Eden's primary product shape is embedded and on-device; development and release devops consolidate around that path. | adopted |
 | D2114 | 2026-11-22 | Adopted: a sentence-start run led by an auxiliary or request verb names its subject, not the verb. | adopted |
 | D2112 | 2026-11-24 | The held-out agent benchmark runs on a local model endpoint (`EDEN_MODEL_BASE_URL`) — the harness's keyless path, not a product change. | adopted |
 | D2111 | 2026-11-23 | No per-tenant GCRA on `eden-local`. | adopted |
@@ -29,8 +30,8 @@ Statuses are read from the text by heuristics, so read the row before relying on
 | D2104 | 2026-11-22 | Trial `edenGuide` (harness-only, opt-in): append one integrator guide line to Hermes/Pi agent system prompts. | trial |
 | D2103 | 2026-11-22 | Trial `pushUnsureAskNudge` (default off): unchecked candidate packets invite a short request-specific `ask_context` question before acting. | trial |
 | D2102 | 2026-11-22 | Trial `packetCoversLine` (default off): packets remind the agent that their excerpts are already retrieved, and to search sources only for… | trial |
-| D2101 | 2026-11-22 | Trial `pushPartyOrgLink` (default off): bounded, provenance-backed person→organisation lookup seats at most two org-scoped constraints for… | trial |
-| D2100 | 2026-11-22 | Trial `pushConstraintStemSeats` (default off): at most two stem-only constraint candidates seat for the push check, never unchecked… | trial |
+| D2101 | 2026-11-22 | Trial `pushPartyOrgLink` (default off): bounded, provenance-backed person→organisation lookup seats at most two org-scoped constraints for… | adopted |
+| D2100 | 2026-11-22 | Trial `pushConstraintStemSeats` (default off): at most two stem-only constraint candidates seat for the push check, never unchecked… | adopted |
 | D2099 | 2026-11-22 | Adopted `syncKeepRules` (default on): bounded standing-rule retention in sync trim. | adopted |
 | D2098 | 2026-11-22 | Trial `pushCheckedWhy` (off by default): check-named packets carry short quoted request links and decisive-first order. | trial |
 | D2097 | 2026-11-22 | Adopted: adaptive push-check wait within the caller's push deadline. | adopted |

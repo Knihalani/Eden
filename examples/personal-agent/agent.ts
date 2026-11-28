@@ -4,27 +4,46 @@
  * event, adds context before each model call, is offered to the model as an `ask_context` tool, and checks each call
  * of the agent's acting tool before it runs (`guardTools`, D420: a finding comes back as the tool's result).
  *
- *   EDEN_DEV=1 EDEN_SOURCES_FILE=examples/personal-agent/sources.json bun run dev    # terminal 1
- *   bun examples/personal-agent/agent.ts "move lunch with Priya Raman to Friday"     # terminal 2, offline (default)
+ *   bun examples/personal-agent/agent.ts "move lunch with Priya Raman to Friday"     # offline (default)
  *   OPENAI_API_KEY=… bun examples/personal-agent/agent.ts "move lunch with Priya Raman to Friday"   # a real model
  *   OPENAI_BASE_URL=http://localhost:11434/v1 AGENT_MODEL=qwen3:8b \
  *     bun examples/personal-agent/agent.ts "move lunch with Priya Raman to Friday"        # a local model (Ollama)
  *
  * With AGENT_MODEL=stub — or no model endpoint at all — the agent is a scripted stand-in that needs no key and no
- * network beyond Eden: it calls `ask_context` once with the user's request, then replies with what it was given, so
- * the whole loop (observe, injected context, ask) runs for free. OPENAI_BASE_URL / AGENT_MODEL point the agent at
- * any OpenAI-compatible endpoint (OpenRouter works; a local Ollama, LM Studio or vLLM needs no key — the
- * Authorization header is sent only when OPENAI_API_KEY is set); EDEN_URL at a server other than
- * http://127.0.0.1:8790. Eden's own background roles run on the same kind of endpoint with
- * EDEN_MODEL_BASE_URL + EDEN_MODEL on the server side (D2109).
+ * network beyond the embedded Eden it spawns: it calls `ask_context` once with the user's request, then replies
+ * with what it was given, so the whole loop (observe, injected context, ask) runs for free. OPENAI_BASE_URL /
+ * AGENT_MODEL point the agent at any OpenAI-compatible endpoint (OpenRouter works; a local Ollama, LM Studio or
+ * vLLM needs no key — the Authorization header is sent only when OPENAI_API_KEY is set). EDEN_URL points the
+ * example at an existing server instead of spawning the embedded child. Eden's background roles inherit
+ * EDEN_MODEL_BASE_URL + EDEN_MODEL in the child (D2109).
  */
-import { ASK_CONTEXT_DESCRIPTION, EdenClient, guardTools, withContext } from "@eden/client";
+import { ASK_CONTEXT_DESCRIPTION, EdenClient, LocalEden, guardTools, withContext } from "@eden/client";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { homedir } from "node:os";
 
-// No key against the dev server; EDEN_API_KEY against one with EDEN_API_KEYS set. Eden fails open, so a wrong key
-// shows up only through onError.
+// Eden is embedded by default: this process owns one eden-local child, talks to it over loopback with a fresh
+// bearer token, and stops it at the end. EDEN_URL still overrides that for developing against a checkout's server.
+// In the repo the child is the TypeScript server; in a release archive it is the sibling bin/eden-local.
+const root = join(import.meta.dir, "../..");
+const sourceServer = join(root, "packages/server/src/main.ts");
+const releaseBinary = join(import.meta.dir, "../bin", process.platform === "win32" ? "eden-local.exe" : "eden-local");
+const localCommand = process.env.EDEN_LOCAL_BINARY
+  ? [process.env.EDEN_LOCAL_BINARY]
+  : existsSync(releaseBinary)
+    ? [releaseBinary]
+    : [process.execPath, sourceServer];
+const localEden = process.env.EDEN_URL
+  ? null
+  : new LocalEden(localCommand, {
+      home: process.env.EDEN_EXAMPLE_HOME ?? join(homedir(), ".eden-personal-agent"),
+      sourcesFile: join(import.meta.dir, "sources.json"),
+    });
+const endpoint = localEden ? await localEden.endpoint() : null;
+if (localEden && !endpoint) throw new Error("eden-local did not start; see the local server warning above");
 const eden = new EdenClient({
-  apiKey: process.env.EDEN_API_KEY,
-  baseUrl: process.env.EDEN_URL || undefined,
+  apiKey: endpoint?.token ?? process.env.EDEN_API_KEY,
+  baseUrl: endpoint?.url ?? process.env.EDEN_URL,
   userId: "demo-user",
   sessionId: `demo-${Date.now()}`,
   onError: (e) => console.error(`[eden] ${e instanceof Error ? e.message : e}`),
@@ -144,3 +163,4 @@ for (let step = 0; step < 5; step++) {
   }
 }
 await eden.observe({ kind: "session_end" });
+localEden?.close();
