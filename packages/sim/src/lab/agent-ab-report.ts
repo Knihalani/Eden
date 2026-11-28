@@ -11,6 +11,7 @@
  * kept from the later file. The hidden-context tasks also get a per-suite table (suites.ts).
  */
 import { readFileSync } from "node:fs";
+import { sanitizeForStore } from "@eden/redact";
 import { Rng } from "../rng";
 import { record, tidy } from "./ledger";
 import { sameSelection, selectionLine, taskSelection, type TaskSelection } from "./task-kinds";
@@ -39,6 +40,7 @@ interface Result {
   wallMs: number;
   error?: string;
   facts?: Record<string, boolean>;
+  edenGuideText?: string;
   leaked?: boolean;
 }
 
@@ -313,6 +315,7 @@ if (at >= 0) {
       kind: t?.kind,
       template: t?.type,
       condition: r.condition,
+      edenGuideText: r.edenGuideText ? sanitizeForStore(r.edenGuideText) : null,
       hit: r.facts ? recall(r) : null,
       facts: r.facts ?? null,
       modelCalls: r.modelCalls,

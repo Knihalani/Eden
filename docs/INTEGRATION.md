@@ -82,9 +82,9 @@ On Hermes Agent the plugin does all of this for you: see "Hermes Agent" below. O
 
 ## Optional agent system-prompt guidance (D2104 trial)
 
-Integrators can opt into a short guide explaining that Eden context blocks are retrieved excerpts, asking the
-agent to say what they change before acting and to call `ask_context` when unsure. Import the canonical wording
-rather than maintaining a copy:
+Integrators can opt into a short guide explaining that Eden context blocks are retrieved excerpts: use the
+relevant ones directly, ignore unrelated ones, do not search again for facts they already give, and call
+`ask_context` only when a needed fact is missing. Import the canonical wording rather than maintaining a copy:
 
 ```ts
 import { EDEN_CONTEXT_GUIDE } from "@eden/client";
@@ -92,8 +92,9 @@ import { EDEN_CONTEXT_GUIDE } from "@eden/client";
 const systemPrompt = `${baseSystemPrompt}\n${EDEN_CONTEXT_GUIDE}`;
 ```
 
-This is a **trial**, not a default or a measured improvement. Eden does not alter the agent's system prompt.
-D1160's earlier Haiku test lacked uptake headroom; weak-model benefit remains untested. The lab opts in with
+This is a **trial**, not a default or proven improvement. Eden does not alter the agent's system prompt.
+D1160's earlier Haiku test lacked uptake headroom; D2117's one-seed qwen3 smoke is positive but too small to
+adopt as evidence. The lab opts in with
 `hermes+eden+edenGuide` or `both+edenGuide` (the in-house loop: `--eden-guide`); the token changes only the prompt, not engine settings or tools.
 Expose `ask_context` yourself. Hermes's Eden arm already does; in Pi use `both+ask+edenGuide` against `both+ask`
 for an actionable comparison with the same tools. Measure uptake, false concerns and cost before adopting it.

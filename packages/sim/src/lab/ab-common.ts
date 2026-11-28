@@ -516,6 +516,9 @@ export interface RunResult {
   lateText?: string;
   error?: string;
   facts?: Record<string, boolean>;
+  /** The exact guide wording prepended for this row, when its arm ran that trial; rows, not the file's
+   * invocation metadata, carry it because `--merge` can retain rows of another wording. */
+  edenGuideText?: string;
   /** The model that graded this answer — a `--merge` of runs under different graders keeps each verdict's
    * provenance. */
   grader?: string;
