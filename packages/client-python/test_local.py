@@ -282,7 +282,10 @@ class LocalTests(unittest.TestCase):
 
             def gone():
                 path = Path(f"/proc/{child_pid}/stat")
-                return not path.exists() or path.read_text().split()[2] == "Z"
+                try:
+                    return not path.exists() or path.read_text().split()[2] == "Z"
+                except FileNotFoundError:
+                    return True
 
             self.assertTrue(wait_for(gone))
         finally:
