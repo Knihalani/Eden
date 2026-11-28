@@ -19,7 +19,7 @@
  *   OPENROUTER_API_KEY=… bun packages/sim/src/lab/agent-ab.ts [--seeds 41,42,43] [--tasks 30] [--offworld 5]
  *     [--conditions none,tools,eden,both] [--judge] [--model z-ai/glm-5.3-flash] [--grader anthropic/claude-haiku-5.5]
  *     [--budget 3] [--out results.json] [--merge earlier.json] [--suite lookups|hidden|heldout-all|all|a,b]
- *     [--limit n] [--dry]
+ *     [--limit n] [--eden-guide] [--dry]
  *
  * --suite hidden runs the hidden-context tasks instead (hidden-context.ts, docs/research/agent-hidden.md): requests
  * whose answer depends on something they do not ask about, planted in each world. Any suite of `suites.ts` can be
@@ -118,6 +118,8 @@ const MODEL = opt("model", "z-ai/glm-5.3-flash");
 const GRADER = opt("grader", "anthropic/claude-haiku-5.5");
 const BUDGET = Number(opt("budget", "3"));
 const JUDGE = args.includes("--judge");
+// D2104's trial prompt wording, as pi-ab's +edenGuide condition: measure it, never default it here.
+const EDEN_GUIDE = args.includes("--eden-guide");
 const CONDITIONS = opt(
   "conditions",
   JUDGE ? "none,tools,eden,both,eden-judge,both-judge" : "none,tools,eden,both",
@@ -195,6 +197,16 @@ SETTINGS.C2 = { ...SETTINGS.C, probeShare: true, probeTopicAlone: true };
 // D48's measured configuration: C2 with the no-model fallback for requests that ask about something they name.
 SETTINGS.F = { ...SETTINGS.C2, fallbackAsks: true };
 
+function usesEden(condition: string): boolean {
+  const plus = condition.lastIndexOf("+");
+  const base = plus > 0 ? condition.slice(0, plus) : condition;
+  return base !== "none" && base !== "tools";
+}
+
+function armName(condition: string): string {
+  return EDEN_GUIDE && usesEden(condition) && !condition.endsWith("+edenGuide") ? `${condition}+edenGuide` : condition;
+}
+
 /** One world under one condition: a fresh Eden (if any) sees the world's tasks in order, as it would in use. */
 async function runWorld(world: World, seed: number, tasks: Task[], condition: string): Promise<RunResult[]> {
   const sources = simSources(world, REALISTIC, 0, seed);
@@ -251,13 +263,22 @@ async function runWorld(world: World, seed: number, tasks: Task[], condition: st
     clock += 3_600_000; // an hour between tasks: Eden's clock, for its caches and planner
     const sessionId = task.id;
     const ev = (e: Record<string, unknown>) => ({ ...scope, sessionId, at: clock, ...e }) as AgentEvent;
-    const r: RunResult = emptyResult(task.id, condition);
+    // The prompt variant is part of the arm's identity, as in pi-ab: a guide run must not overwrite or
+    // compare as the same condition in agent-ab-report.
+    const r: RunResult = emptyResult(task.id, armName(condition));
     await closePrevious();
     bySession.set(sessionId, r);
     const t0 = performance.now();
     try {
       const messages: Msg[] = [
-        { role: "system", content: systemPrompt(world, { lookups: LOOKUPS, data: useTools || useEden }) },
+        {
+          role: "system",
+          content: systemPrompt(world, {
+            lookups: LOOKUPS,
+            data: useTools || useEden,
+            edenGuide: EDEN_GUIDE && useEden,
+          }),
+        },
         { role: "user", content: userPrompt(task) },
       ];
       const injected: Injection[] = [];
@@ -366,8 +387,11 @@ if (DRY) {
 const MERGE = opt("merge", "");
 const taskIds = new Set(worlds.flatMap((w) => w.tasks).map((t) => t.id));
 const merged = MERGE ? (JSON.parse(readFileSync(MERGE, "utf8")) as { results: RunResult[] }).results : [];
-// A smoke reuses only the rows still in its task set; rows for tasks the limit omitted are out of this file.
-const earlier = merged.filter((r) => !CONDITIONS.includes(r.condition) && taskIds.has(r.task));
+// Select rows by their recorded arm, not the requested base condition: a guided eden rerun must retain the
+// unguided eden baseline while still replacing rows of the same guided arm. A smoke reuses only rows still in
+// its task set; rows for tasks the limit omitted are out of this file.
+const selectedArms = new Set(CONDITIONS.map(armName));
+const earlier = merged.filter((r) => !selectedArms.has(r.condition) && taskIds.has(r.task));
 const results: RunResult[] = [...earlier];
 const byId = new Map(worlds.flatMap((w) => w.tasks).map((t) => [t.id, t]));
 // World streams run under a bounded pool: a local endpoint serializes requests (one CPU), so 48
@@ -437,7 +461,17 @@ const tasks = worlds.flatMap((w) => w.tasks);
 writeFileSync(
   OUT,
   JSON.stringify(
-    { model: MODEL, grader: GRADER, seeds: SEEDS, suites: SUITE_LIST, limit: LIMIT, spent, tasks, results },
+    {
+      model: MODEL,
+      grader: GRADER,
+      seeds: SEEDS,
+      suites: SUITE_LIST,
+      limit: LIMIT,
+      edenGuide: EDEN_GUIDE,
+      spent,
+      tasks,
+      results,
+    },
     null,
     2,
   ),
