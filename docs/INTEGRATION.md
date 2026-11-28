@@ -82,9 +82,9 @@ On Hermes Agent the plugin does all of this for you: see "Hermes Agent" below. O
 
 ## Optional agent system-prompt guidance (D2104 trial)
 
-Integrators can opt into a short guide explaining that Eden context blocks are retrieved excerpts, asking the
-agent to say what they change before acting and to call `ask_context` when unsure. Import the canonical wording
-rather than maintaining a copy:
+Integrators can opt into a short guide explaining that Eden context blocks are retrieved excerpts: use the
+relevant ones directly, ignore unrelated ones, do not search again for facts they already give, and call
+`ask_context` only when a needed fact is missing. Import the canonical wording rather than maintaining a copy:
 
 ```ts
 import { EDEN_CONTEXT_GUIDE } from "@eden/client";

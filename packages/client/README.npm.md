@@ -47,7 +47,7 @@ await eden.observe({ kind: "session_start" }); // when the user connects: Eden s
 const { injection } = await eden.observe({ kind: "user_message", text });
 messages = withContext(messages, await eden.collect(injection)); // keep the returned list as your transcript
 
-// Optional but recommended while your agent is small: explain how to use the packets.
+// Optional trial while your agent is small: explain how to use the packets, and measure it before adopting.
 const systemPrompt = `${baseSystemPrompt}\n${EDEN_CONTEXT_GUIDE}`;
 
 // Give the agent Eden's ask as a tool, with Eden's description.

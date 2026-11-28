@@ -34,7 +34,7 @@ import { ContextPartner, ItemCache } from "@eden/engine";
 import { sanitizeForStore } from "@eden/redact";
 import { SourceMap } from "@eden/graph";
 import { Budget, LocalModel, OpenRouterModel } from "@eden/llm";
-import type { AgentEvent, Injection } from "@eden/protocol";
+import { EDEN_CONTEXT_GUIDE, type AgentEvent, type Injection } from "@eden/protocol";
 import { QueryPlanner } from "@eden/sources";
 import { REALISTIC, simSources, type SimSource } from "../sources";
 import type { World } from "../world";
@@ -468,6 +468,9 @@ writeFileSync(
       suites: SUITE_LIST,
       limit: LIMIT,
       edenGuide: EDEN_GUIDE,
+      // The wording is the variable under test; keep it with the rows so a later guide revision is never
+      // read as a replication of this one.
+      edenGuideText: EDEN_GUIDE ? EDEN_CONTEXT_GUIDE : undefined,
       spent,
       tasks,
       results,
