@@ -374,7 +374,21 @@ const CONCURRENCY = Number(opt("concurrency", "8"));
 if (!Number.isFinite(CONCURRENCY) || CONCURRENCY < 1) throw new Error("--concurrency needs a positive number");
 let skipped = 0;
 try {
-  const pending = worlds.flatMap((w) => CONDITIONS.map((c) => () => runWorld(w.world, w.seed, w.tasks, c)));
+  // Results write only at the end, so without a per-stream line a multi-hour run is a black box —
+  // one line per finished stream is cheap and makes progress (and which arm is slow) visible.
+  const total = worlds.length * CONDITIONS.length;
+  let done = 0;
+  const pending = worlds.flatMap((w) =>
+    CONDITIONS.map((c) => async () => {
+      const rows = await runWorld(w.world, w.seed, w.tasks, c);
+      done++;
+      console.error(
+        `[stream ${done}/${total}] seed ${w.seed} ${w.tasks[0]?.suite ?? "?"} ${c}: ${rows.length} runs, ` +
+          `${rows.filter((r) => r.error).length} errored`,
+      );
+      return rows;
+    }),
+  );
   await Promise.all(
     Array.from({ length: CONCURRENCY }, async () => {
       for (let run = pending.shift(); run; run = pending.shift()) {
