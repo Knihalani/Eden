@@ -11,6 +11,7 @@ import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { packClient } from "../packages/client/pack";
+import { PUBLIC_CLIENT_PACKAGE } from "../packages/client/public-name";
 
 const root = resolve(import.meta.dir, "..");
 const args = new Set(process.argv.slice(2));
@@ -55,7 +56,15 @@ function stageExample(stage: string): void {
   const dest = join(stage, "example");
   mkdirSync(dest, { recursive: true });
   for (const f of ["agent.ts", "sources.json", "README.md"]) {
-    if (existsSync(join(src, f))) cpSync(join(src, f), join(dest, f));
+    const from = join(src, f);
+    if (!existsSync(from)) continue;
+    if (f === "agent.ts") {
+      // The checkout imports the workspace name; the release installs the registry package.
+      const text = readFileSync(from, "utf8").replaceAll('from "@eden/client"', `from "${PUBLIC_CLIENT_PACKAGE}"`);
+      writeFileSync(join(dest, f), text);
+    } else {
+      cpSync(from, join(dest, f));
+    }
   }
 }
 
@@ -65,15 +74,10 @@ async function npmTarball(version: string): Promise<string> {
   await run(["npm", "pack", "--pack-destination", join(outRoot, "tarballs")], packed);
   const found = readdirSync(join(outRoot, "tarballs")).find((f) => f.endsWith(".tgz"));
   if (!found) throw new Error("npm pack produced no tarball");
-  const target = join(outRoot, "tarballs", `eden-client-${version}.tgz`);
-  if (found !== basename(target)) {
-    cpSync(join(outRoot, "tarballs", found), target);
-    rmSync(join(outRoot, "tarballs", found));
-  }
-  return target;
+  return join(outRoot, "tarballs", found);
 }
 
-function installDoc(version: string, target: string): string {
+function installDoc(version: string, target: string, sdkFile: string): string {
   return `# Eden local release ${version}
 
 Eden runs on the user's device. The agent owns the sidecar; Eden never needs a hosted account.
@@ -81,7 +85,7 @@ Eden runs on the user's device. The agent owns the sidecar; Eden never needs a h
 ## Contents
 
 - \`bin/eden-local\` — the standalone context-partner runtime
-- \`sdk/typescript/eden-client-${version}.tgz\` — TypeScript/JavaScript SDK (\`npm install ./path.tgz\`)
+- \`sdk/typescript/${sdkFile}\` — TypeScript/JavaScript SDK (\`npm install ./path.tgz\`)
 - \`sdk/python/eden-client/\` — Python SDK source (\`pip install ./sdk/python/eden-client\`)
 - \`example/\` — a minimal embedded personal-agent loop
 
@@ -99,10 +103,10 @@ bun example/agent.ts "move lunch with Priya Raman to Friday"
 ## TypeScript quick start
 
 The example's \`package.json\` already depends on the SDK tarball. In your own app, install it with
-\`npm install /path/to/eden-client-${version}.tgz\`.
+\`npm install /path/to/${sdkFile}\`.
 
 \`\`\`ts
-import { EdenClient, LocalEden, withContext } from "@eden/client";
+import { EdenClient, LocalEden, withContext } from "@knihalani/eden-client";
 
 const local = new LocalEden(["./bin/eden-local"], {
   home: "./.eden",
@@ -161,13 +165,13 @@ async function main(): Promise<void> {
           version: version.sdk,
           private: true,
           type: "module",
-          dependencies: { "@eden/client": `file:./sdk/typescript/eden-client-${version.sdk}.tgz` },
+          dependencies: { [PUBLIC_CLIENT_PACKAGE]: `file:./sdk/typescript/${basename(sdkTgz)}` },
         },
         null,
         2,
       )}\n`,
     );
-    writeFileSync(join(stage, "GETTING-STARTED.md"), installDoc(version.sdk, target));
+    writeFileSync(join(stage, "GETTING-STARTED.md"), installDoc(version.sdk, target, basename(sdkTgz)));
     writeFileSync(join(stage, "VERSION"), `${version.sdk}\n${version.git}\n`);
 
     const archive = join(outRoot, `${name}.tar.gz`);

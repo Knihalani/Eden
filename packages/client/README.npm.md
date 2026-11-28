@@ -1,11 +1,15 @@
-# @eden/client
+# @knihalani/eden-client
 
 The TypeScript client for Eden, a context partner for personal and proactive agents. It runs beside your agent, reads
 your user's connected sources (read-only), usually as an embedded on-device sidecar, puts the context a request
 needs into your agent's prompt, and answers your agent's questions. Node 18+, Bun and Deno; no third-party runtime dependencies.
 
+```sh
+npm install @knihalani/eden-client
+```
+
 ```ts
-import { ASK_CONTEXT_DESCRIPTION, EdenClient, LocalEden, edenId, guardTools, withContext } from "@eden/client";
+import { ASK_CONTEXT_DESCRIPTION, EdenClient, LocalEden, edenId, guardTools, withContext } from "@knihalani/eden-client";
 
 // Embedded local mode: your app owns the sidecar. Ship bin/eden-local beside it or pass another binary path.
 const local = new LocalEden(["./bin/eden-local"], {

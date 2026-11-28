@@ -21,7 +21,7 @@ Near-term validation, in order:
 1. the local-model benchmark matrix (hidden recall, control false concerns, latency, contention, failure rate);
 2. one real-data pilot through an embedded agent, starting with local files and then Gmail/Calendar OAuth;
 3. daily dogfooding of one embedded personal-agent integration;
-4. registry publishing of `@eden/client` and `eden-client` once that evidence supports a public release.
+4. registry publishing of the TypeScript client and `eden-client` once that evidence supports a public release.
 
 M5's hosted production work is therefore deferred rather than deleted: it becomes active when a real tenant needs it
 or when the local wedge has validated the core value.

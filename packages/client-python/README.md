@@ -1,6 +1,6 @@
 # eden-client (Python)
 
-The Python client for Eden: the same calls and the same fail-open contract as `@eden/client` (TypeScript). Standard
+The Python client for Eden: the same calls and the same fail-open contract as the TypeScript client. Standard
 library only (`urllib`), Python 3.9+, synchronous; asyncio agents use `eden_client.aio.AsyncEden`
 (the same calls as coroutines, run in a worker thread — D2013).
 
