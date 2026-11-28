@@ -61,7 +61,7 @@ Use the lower-level commands while iterating: `bun run build:local`, `bun run ve
 TypeScript/JavaScript:
 
 ```ts
-import { EdenClient, LocalEden, guardTools, withContext } from "@eden/client";
+import { EdenClient, LocalEden, guardTools, withContext } from "@knihalani/eden-client";
 
 const local = new LocalEden(["./bin/eden-local"], {
   home: "./.eden",

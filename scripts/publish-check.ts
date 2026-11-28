@@ -3,7 +3,7 @@
  * `bun run publish:check` (D853): builds every artifact Eden would publish and runs each registry's dry run, without
  * publishing anything. Publishing itself is the owner's decision (names, versions, licence, support).
  *
- * 1. `@eden/client` (npm): `pack:client` into `dist/publish/eden-client`, then `npm pack --dry-run` and
+ * 1. The TypeScript client (npm): `pack:client` into `dist/publish/eden-client`, then `npm pack --dry-run` and
  *    `npm publish --dry-run` (no login needed; nothing is uploaded).
  * 2. `eden-client` (PyPI): `packages/client-python` staged with the repository's LICENSE into
  *    `dist/publish/client-python`, built to an sdist and a wheel with `python3 -m build`, checked with `twine check`.
@@ -17,6 +17,7 @@
 import { cpSync, existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { packClient } from "../packages/client/pack";
+import { PUBLIC_CLIENT_PACKAGE } from "../packages/client/public-name";
 
 const root = resolve(import.meta.dir, "..");
 const out = join(root, "dist", "publish");
@@ -47,7 +48,7 @@ async function npmStep() {
   }
   const pub = await run(["npm", "publish", "--dry-run"], dir);
   results.push({
-    step: "npm publish --dry-run (@eden/client)",
+    step: `npm publish --dry-run (${PUBLIC_CLIENT_PACKAGE})`,
     status: pub.code === 0 ? "ok" : "failed",
     detail: pub.code === 0 ? `${files.length} files` : tail(pub.out),
   });

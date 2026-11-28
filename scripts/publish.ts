@@ -2,7 +2,7 @@
 /**
  * `bun run publish -- --yes` — publish the Eden SDKs (A9):
  *
- *   @eden/client → npm (`npm publish --access public`, needs NPM_TOKEN in the environment)
+ *   the TypeScript client → npm (`npm publish --access public`, needs NPM_TOKEN in the environment)
  *   eden-client  → PyPI (`twine upload`, needs PYPI_TOKEN; pip's `build`+`twine` packages required)
  *
  * Secrets are never printed or written into the repository: NPM_TOKEN goes only into a `.npmrc`
@@ -13,6 +13,7 @@
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { packClient } from "../packages/client/pack";
+import { PUBLIC_CLIENT_PACKAGE } from "../packages/client/public-name";
 
 const root = resolve(import.meta.dir, "..");
 const out = join(root, "dist", "publish");
@@ -39,7 +40,7 @@ function versionOf(dir: string): string {
 
 async function npmPublish(version: string) {
   const dir = join(out, "eden-client");
-  if (!yes) return console.log(`npm: would publish @eden/client@${version} --access public`);
+  if (!yes) return console.log(`npm: would publish ${PUBLIC_CLIENT_PACKAGE}@${version} --access public`);
   if (!process.env.NPM_TOKEN) throw new Error("NPM_TOKEN is not set (org secrets → environment)");
   writeFileSync(join(dir, ".npmrc"), "//registry.npmjs.org/:_authToken=${NPM_TOKEN}\n");
   const code = await run(["npm", "publish", "--access", "public"], dir, { NPM_CONFIG_USERCONFIG: join(dir, ".npmrc") });
@@ -47,7 +48,7 @@ async function npmPublish(version: string) {
   // delete it so the credential file never outlives the publish.
   rmSync(join(dir, ".npmrc"));
   if (code !== 0) throw new Error(`npm publish failed (${code})`);
-  console.log(`npm: published @eden/client@${version}`);
+  console.log(`npm: published ${PUBLIC_CLIENT_PACKAGE}@${version}`);
 }
 
 function pypiVersion(): string {

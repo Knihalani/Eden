@@ -12,7 +12,7 @@ The default product integration is not a tenant server. Your application ships o
 with `LocalEden`, owns its state directory, and talks to it over loopback:
 
 ```ts
-import { EdenClient, LocalEden } from "@eden/client";
+import { EdenClient, LocalEden } from "@knihalani/eden-client";
 
 const local = new LocalEden(["./bin/eden-local"], {
   home: "./.eden",
@@ -33,7 +33,7 @@ covered below, but it is a secondary deployment shape.
 ## The loop
 
 ```ts
-import { EdenClient, guardTools, withContext } from "@eden/client";
+import { EdenClient, guardTools, withContext } from "@knihalani/eden-client";
 
 // Each sent user message's observe waits up to 3 s for its lookup by default (see "How long to wait" below).
 const eden = new EdenClient({ apiKey, userId, sessionId });
@@ -53,7 +53,7 @@ On Hermes Agent the plugin does all of this for you: see "Hermes Agent" below. O
   session (D9); a shared id would mix users' context.
 - **Ids are 1-128 characters of `[A-Za-z0-9._:@-]`** (`isId` in `@eden/protocol`) for `tenantId`, `userId` and
   `sessionId`. The server refuses anything else with a 400, so `alice+work@x.com`, `chat/123` or an id with a space
-  get no context at all. Map ids you do not control with `edenId(raw)` from `@eden/client`: it keeps a valid id as it
+  get no context at all. Map ids you do not control with `edenId(raw)` from `@knihalani/eden-client`: it keeps a valid id as it
   is and maps any other string injectively (a reversible escape of its UTF-16 code units, `e:alice_2bwork@x.com`, or
   `h:` + SHA-256 when that would pass 128 characters), so two users never share an id, even when an id holds a lone
   surrogate from cutting a string mid-character. Use the same mapping everywhere; the id is how Eden
@@ -209,7 +209,7 @@ If your agent sends, books, pays, shares or orders through its own tools, wrap t
 runs (**the recommended setup**, D420):
 
 ```ts
-import { guardTools } from "@eden/client";
+import { guardTools } from "@knihalani/eden-client";
 
 const tools = guardTools(eden, { send_email: sendEmail, book_meeting: bookMeeting });
 // tools.send_email(args): check first; on a finding the email is not sent and the agent gets the finding as the
@@ -776,7 +776,7 @@ same loopback-only, per-process sidecar the plugins get — and hand it a fresh 
 your config. Everything still fails open (D14): no binary, no endpoint, no packet — your agent just runs on.
 
 ```ts
-import { EdenClient, LocalEden } from "@eden/client";   // or: from eden_client import EdenClient, LocalEden
+import { EdenClient, LocalEden } from "@knihalani/eden-client";   // or: from eden_client import EdenClient, LocalEden
 
 const eden = new LocalEden(["/path/to/eden-local"], {
   home: "<your-app>/eden",          // its state dir
@@ -812,7 +812,7 @@ const eden = new LocalEden(["/opt/eden/eden-local-linux-x64"], { home: "<your-ap
   standalone package to `dist/eden-client` (one ESM file, the protocol inlined, with declarations); install it with
   `npm install /path/to/Eden/dist/eden-client` (or `bun add`). Node 18+, Bun and Deno load it (D365).
 - **Python:** `packages/client-python` (`pip install /path/to/Eden/packages/client-python`, import `eden_client`), the same calls
-  as `@eden/client` (`observe`, `pending`, `collect`, `ask`, `check`, `feedback`, `health`, `explain`,
+  as the TypeScript client (`observe`, `pending`, `collect`, `ask`, `check`, `feedback`, `health`, `explain`,
   `source_changed` with `refs=`) with `with_context` and `guard_tools`/`guard_tool`, and the Hermes plugin
   (`eden_client.hermes`), standard library only, fail-open (D278). `eden_id` maps ids exactly as the
   TypeScript `edenId` does, so a mixed stack finds one user's state. Synchronous: from asyncio, call it through

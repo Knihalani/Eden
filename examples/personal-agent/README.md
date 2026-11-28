@@ -22,7 +22,7 @@ observe → inject → ask loop is testable at zero cost.
 ## The embedding pattern
 
 ```ts
-import { EdenClient, LocalEden, withContext } from "@eden/client";
+import { EdenClient, LocalEden, withContext } from "@knihalani/eden-client";
 
 const local = new LocalEden(["./bin/eden-local"], {
   home: "./.eden",                    // your app's durable Eden state
