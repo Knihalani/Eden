@@ -9,15 +9,28 @@ npm install @knihalani/eden-client
 ```
 
 ```ts
-import { ASK_CONTEXT_DESCRIPTION, EdenClient, LocalEden, edenId, guardTools, withContext } from "@knihalani/eden-client";
+import {
+  ASK_CONTEXT_DESCRIPTION,
+  EDEN_CONTEXT_GUIDE,
+  EdenClient,
+  LocalEden,
+  edenId,
+  probeLocalModel,
+  guardTools,
+  withContext,
+} from "@knihalani/eden-client";
 
 // Embedded local mode: your app owns the sidecar. Ship bin/eden-local beside it or pass another binary path.
 const local = new LocalEden(["./bin/eden-local"], {
   home: "./.eden",
   sourcesFile: "./sources.json",
   modelBaseUrl: "http://localhost:11434/v1", // optional: Ollama, LM Studio, vLLM…
-  model: "qwen3:8b",
+  model: "qwen3:4b-instruct",
 });
+// Before trusting a local model for Eden's roles, catch reasoning-only or non-JSON models at startup.
+const modelProbe = await probeLocalModel({ baseUrl: "http://localhost:11434/v1", model: "qwen3:4b-instruct" });
+for (const problem of modelProbe.problems) console.warn(`eden model probe: ${problem}`);
+
 const endpoint = await local.endpoint();
 if (!endpoint) throw new Error("eden-local did not start");
 
@@ -33,6 +46,9 @@ await eden.observe({ kind: "session_start" }); // when the user connects: Eden s
 // Each user message: report it (it waits up to 3 s for Eden's lookup), then put the packet before the model call.
 const { injection } = await eden.observe({ kind: "user_message", text });
 messages = withContext(messages, await eden.collect(injection)); // keep the returned list as your transcript
+
+// Optional but recommended while your agent is small: explain how to use the packets.
+const systemPrompt = `${baseSystemPrompt}\n${EDEN_CONTEXT_GUIDE}`;
 
 // Give the agent Eden's ask as a tool, with Eden's description.
 const askTool = { name: "ask_context", description: ASK_CONTEXT_DESCRIPTION, run: (q: string) => eden.ask(q) };
