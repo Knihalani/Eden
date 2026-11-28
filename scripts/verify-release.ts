@@ -68,6 +68,8 @@ async function main(): Promise<void> {
       release,
       {
         HOME: join(tmp, "home"),
+        EDEN_EXAMPLE_HOME: join(tmp, "example-home"),
+        EDEN_LOCAL_BINARY: "",
         EDEN_URL: "",
         OPENAI_API_KEY: "",
         OPENAI_BASE_URL: "",
