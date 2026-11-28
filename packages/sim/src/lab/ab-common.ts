@@ -135,7 +135,7 @@ export async function chat(
         max_tokens: 2_000,
         // `usage.include` is an OpenRouter extension — a strict local server rejects the field.
         ...(local ? {} : { usage: { include: true } }),
-        ...(options.allowLogging ? { provider: { data_collection: "allow", zdr: false } } : {}),
+        ...(options.allowLogging && !local ? { provider: { data_collection: "allow", zdr: false } } : {}),
       }),
       // A local endpoint serializes requests (one CPU), so a queued call can wait minutes — the
       // timeout is the caller's patience, not the network's health. EDEN_CHAT_TIMEOUT_MS raises it.
