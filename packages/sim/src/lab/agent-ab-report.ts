@@ -39,6 +39,7 @@ interface Result {
   wallMs: number;
   error?: string;
   facts?: Record<string, boolean>;
+  edenGuideText?: string;
   leaked?: boolean;
 }
 
@@ -313,6 +314,7 @@ if (at >= 0) {
       kind: t?.kind,
       template: t?.type,
       condition: r.condition,
+      edenGuideText: r.edenGuideText ?? null,
       hit: r.facts ? recall(r) : null,
       facts: r.facts ?? null,
       modelCalls: r.modelCalls,

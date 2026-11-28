@@ -203,8 +203,12 @@ function usesEden(condition: string): boolean {
   return base !== "none" && base !== "tools";
 }
 
+function guideText(condition: string): string | undefined {
+  return EDEN_GUIDE && usesEden(condition) ? EDEN_CONTEXT_GUIDE : undefined;
+}
+
 function armName(condition: string): string {
-  return EDEN_GUIDE && usesEden(condition) && !condition.endsWith("+edenGuide") ? `${condition}+edenGuide` : condition;
+  return guideText(condition) && !condition.endsWith("+edenGuide") ? `${condition}+edenGuide` : condition;
 }
 
 /** One world under one condition: a fresh Eden (if any) sees the world's tasks in order, as it would in use. */
@@ -266,6 +270,8 @@ async function runWorld(world: World, seed: number, tasks: Task[], condition: st
     // The prompt variant is part of the arm's identity, as in pi-ab: a guide run must not overwrite or
     // compare as the same condition in agent-ab-report.
     const r: RunResult = emptyResult(task.id, armName(condition));
+    const guide = guideText(condition);
+    if (guide) r.edenGuideText = guide;
     await closePrevious();
     bySession.set(sessionId, r);
     const t0 = performance.now();
@@ -468,9 +474,6 @@ writeFileSync(
       suites: SUITE_LIST,
       limit: LIMIT,
       edenGuide: EDEN_GUIDE,
-      // The wording is the variable under test; keep it with the rows so a later guide revision is never
-      // read as a replication of this one.
-      edenGuideText: EDEN_GUIDE ? EDEN_CONTEXT_GUIDE : undefined,
       spent,
       tasks,
       results,
