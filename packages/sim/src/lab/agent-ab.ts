@@ -123,7 +123,9 @@ const CONDITIONS = opt(
 ).split(",");
 const OUT = opt("out", "agent-ab.json");
 // `--limit`, as pi-ab.ts: a quick smoke over the first n tasks of each world; 0 runs the suite whole.
-const LIMIT = Number(opt("limit", "0"));
+const RAW_LIMIT = args.includes("--limit") ? opt("limit", "") : "0";
+if (!/^\d+$/.test(RAW_LIMIT)) throw new Error("--limit needs a non-negative integer");
+const LIMIT = Number(RAW_LIMIT);
 const SUITE = opt("suite", "lookups");
 // `lookups` is the sessions' fact-needing tasks; anything else names hidden-context suites (suites.ts).
 const LOOKUPS = SUITE === "lookups";
