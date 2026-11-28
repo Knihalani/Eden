@@ -78,8 +78,9 @@ function loopbackBase(url: string | undefined): boolean {
 }
 if (!offline && loopbackBase(baseUrl)) {
   const probe = await probeLocalModel({ baseUrl: baseUrl!, model, apiKey: process.env.OPENAI_API_KEY });
-  if (probe.ok) console.error(`[agent] local model preflight ok in ${Math.round(probe.latencyMs)} ms`);
-  else console.error(`[agent] local model preflight failed: ${probe.problems.join("; ")}`);
+  if (probe.ok && probe.problems.length === 0)
+    console.error(`[agent] local model preflight ok in ${Math.round(probe.latencyMs)} ms`);
+  else console.error(`[agent] local model preflight ${probe.ok ? "warning" : "failed"}: ${probe.problems.join("; ")}`);
 }
 
 type Message = { role: string; content: string | null; tool_calls?: ToolCall[]; tool_call_id?: string };
