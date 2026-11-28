@@ -92,8 +92,9 @@ import { EDEN_CONTEXT_GUIDE } from "@eden/client";
 const systemPrompt = `${baseSystemPrompt}\n${EDEN_CONTEXT_GUIDE}`;
 ```
 
-This is a **trial**, not a default or a measured improvement. Eden does not alter the agent's system prompt.
-D1160's earlier Haiku test lacked uptake headroom; weak-model benefit remains untested. The lab opts in with
+This is a **trial**, not a default or proven improvement. Eden does not alter the agent's system prompt.
+D1160's earlier Haiku test lacked uptake headroom; D2117's one-seed qwen3 smoke is positive but too small to
+adopt as evidence. The lab opts in with
 `hermes+eden+edenGuide` or `both+edenGuide` (the in-house loop: `--eden-guide`); the token changes only the prompt, not engine settings or tools.
 Expose `ask_context` yourself. Hermes's Eden arm already does; in Pi use `both+ask+edenGuide` against `both+ask`
 for an actionable comparison with the same tools. Measure uptake, false concerns and cost before adopting it.
