@@ -156,7 +156,7 @@ for (const r of ok) {
 }
 const rng = new Rng(1);
 console.log("\n== paired fact-recall differences, bootstrap 95% interval");
-for (const [a, b] of [
+const basePairs: (readonly [string, string])[] = [
   ["eden", "tools"],
   ["both", "tools"],
   ["eden-judge", "tools"],
@@ -169,7 +169,14 @@ for (const [a, b] of [
   ["both-judge+p", "both-judge"],
   ["eden-judge+p", "tools"],
   ["both-judge+p", "tools"],
-] as const) {
+];
+// Guide arms are named by the harness rather than listed in --conditions; compare each with the exact arm it
+// reran, including settings variants (`eden+p+edenGuide` against `eden+p`).
+const pairs = [
+  ...basePairs,
+  ...conditions.filter((c) => c.endsWith("+edenGuide")).map((c) => [c, c.slice(0, -"+edenGuide".length)] as const),
+];
+for (const [a, b] of [...new Map(pairs.map((p) => [p.join("\0"), p])).values()]) {
   // Pooled only where the kinds measure one thing: a hidden task's hit and a control's false alarm do not add.
   const mixed = run.tasks.some((t) => t.kind === "control" || t.kind === "neutral");
   for (const kind of [mixed ? undefined : null, "request", "arrival", "hidden", "control", "neutral"] as const) {
