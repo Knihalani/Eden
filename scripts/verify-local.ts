@@ -53,5 +53,6 @@ try {
   console.log(`verified ${bin}`);
 } finally {
   child.kill();
+  await child.exited.catch(() => undefined);
   rmSync(state, { recursive: true, force: true });
 }

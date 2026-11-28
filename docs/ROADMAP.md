@@ -13,7 +13,7 @@ Eden is now developed as an **on-device embedded context runtime**. The product 
 
 The active development surface is deliberately narrow: `packages/engine`, `packages/server`'s local mode,
 `packages/client`, `packages/client-python`, `packages/sources`, `examples/personal-agent`, and the release/devops
-pipeline (`build:local`, `verify:local`, `release:local`). Compatibility agents under `examples/` and the hosted
+pipeline (`build:local`, `verify:local`, `release:local`), plus the eval/sim harnesses that measure them. Compatibility agents under `examples/` and the hosted
 server/Docker/multi-tenant path are maintained but not expanded without a concrete integrator or tenant.
 
 Near-term validation, in order:

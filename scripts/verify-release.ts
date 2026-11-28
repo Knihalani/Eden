@@ -45,8 +45,11 @@ async function main(): Promise<void> {
   if (!existsSync(archive)) throw new Error(`${archive} missing — run bun run release:local first`);
 
   const sums = readFileSync(join(outRoot, "SHA256SUMS"), "utf8");
-  const expected = sums.match(new RegExp(`^([0-9a-f]{64})  ${basename(archive).replaceAll(".", "\\.")}$`, "m"))?.[1];
-  if (!expected) throw new Error(`${basename(archive)} missing from SHA256SUMS`);
+  const expected = sums
+    .split("\n")
+    .find((line) => line.endsWith(`  ${basename(archive)}`))
+    ?.split(" ")[0];
+  if (!expected || !/^[0-9a-f]{64}$/.test(expected)) throw new Error(`${basename(archive)} missing from SHA256SUMS`);
   if (sha256(archive) !== expected) throw new Error(`${basename(archive)} does not match SHA256SUMS`);
 
   const tmp = mkdtempSync(join(tmpdir(), "eden-release-verify-"));

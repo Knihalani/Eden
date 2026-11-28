@@ -58,8 +58,8 @@ agents, but it is proof of concept for a selective proactive partner (notes: [RE
 
 1. **Silence is the default.** An unneeded injection costs the agent tokens and attention. Precision beats recall.
 2. **The model is the last resort.** Deterministic cues, a learned source map and a local index decide most turns.
-   The model (GLM 5.3 Flash via OpenRouter to start) judges only what the cheap path cannot, under a hard budget.
-   Cost and latency both depend on it.
+   A configured OpenAI-compatible model — local or hosted — judges only what the cheap path cannot, under a hard
+   budget. Cost and latency both depend on it.
 3. **Read-only, always.** The partner never calls a tool that changes anything. It is enforced in code, not policy.
 4. **The user's data stays the user's.** Local-first execution, strict per-user partitioning, content at rest only
    redacted and encrypted under the operator's own key (idle users, D991), and explicit user control over any

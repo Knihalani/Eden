@@ -51,8 +51,7 @@ for d in eden.explain():                                           # why Eden sp
 Tests: `bun run test:pkg client-python` (the unit tests, an end-to-end run against the real HTTP handler, and id
 parity with TypeScript), or `python3 -m unittest -v test_eden_client` from this directory.
 
-Install from a checkout with `pip install ./packages/client-python` (or copy `eden_client/__init__.py`; it is one
-file), or from a local release archive with `pip install ./sdk/python/eden-client`. Registry publishing is the
+Install from a checkout with `pip install ./packages/client-python` (or copy the whole `eden_client` directory), or from a local release archive with `pip install ./sdk/python/eden-client`. Registry publishing is the
 release owner's deliberate act (docs/RELEASE.md).
 
 ### Local process ownership

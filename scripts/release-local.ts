@@ -158,6 +158,7 @@ async function main(): Promise<void> {
   );
   rmSync(join(outRoot, "stage"), { recursive: true, force: true });
   rmSync(join(outRoot, "npm-package"), { recursive: true, force: true });
+  rmSync(join(outRoot, "tarballs"), { recursive: true, force: true });
   console.log(`release:local complete: ${outRoot}`);
   for (const artifact of artifacts) console.log(`  ${artifact}`);
   console.log("  SHA256SUMS");
