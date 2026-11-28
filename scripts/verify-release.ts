@@ -46,7 +46,7 @@ async function main(): Promise<void> {
 
   const sums = readFileSync(join(outRoot, "SHA256SUMS"), "utf8");
   const expected = sums
-    .split("\n")
+    .split(/\r?\n/)
     .find((line) => line.endsWith(`  ${basename(archive)}`))
     ?.split(" ")[0];
   if (!expected || !/^[0-9a-f]{64}$/.test(expected)) throw new Error(`${basename(archive)} missing from SHA256SUMS`);
