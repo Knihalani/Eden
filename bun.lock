@@ -100,7 +100,7 @@
     },
     "packages/client": {
       "name": "@eden/client",
-      "version": "0.4.1",
+      "version": "0.4.2",
       "dependencies": {
         "@eden/protocol": "workspace:*",
       },

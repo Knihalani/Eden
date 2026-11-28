@@ -18,6 +18,7 @@ Statuses are read from the text by heuristics, so read the row before relying on
 | # | Date | Decision | Status |
 |---|---|---|---|
 | D2118 | 2026-11-28 | Adopted: `regrade.ts` uses the same local-endpoint key discipline as `agent-ab`. | adopted |
+| D2117 | 2026-11-28 | Trial `edenGuide` revised to relevance-first wording, still opt-in. | adopted |
 | D2116 | 2026-11-28 | Adopted: `probeLocalModel` preflights an OpenAI-compatible model pairing before an embedding app entrusts Eden's roles to it. | adopted |
 | D2113 | 2026-11-28 | Eden's primary product shape is embedded and on-device; development and release devops consolidate around that path. | adopted |
 | D2115 | 2026-11-28 | The TypeScript SDK publishes as `@knihalani/eden-client` while the workspace keeps the historical name `@eden/client`. | adopted |
