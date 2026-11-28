@@ -2,6 +2,30 @@
 
 Each milestone ends with an eval run whose numbers go in its PR. Order is a proposal; the founder re-orders.
 
+## Current direction — local-first Eden
+
+Eden is now developed as an **on-device embedded context runtime**. The product path is:
+
+1. an agent installs or vendors the SDK and the standalone `eden-local` binary;
+2. the agent owns the sidecar's lifecycle and state directory;
+3. sources are local files or read-only connectors configured by the embedding app;
+4. the agent and Eden may both use local OpenAI-compatible models.
+
+The active development surface is deliberately narrow: `packages/engine`, `packages/server`'s local mode,
+`packages/client`, `packages/client-python`, `packages/sources`, `examples/personal-agent`, and the release/devops
+pipeline (`build:local`, `verify:local`, `release:local`). Compatibility agents under `examples/` and the hosted
+server/Docker/multi-tenant path are maintained but not expanded without a concrete integrator or tenant.
+
+Near-term validation, in order:
+
+1. the local-model benchmark matrix (hidden recall, control false concerns, latency, contention, failure rate);
+2. one real-data pilot through an embedded agent, starting with local files and then Gmail/Calendar OAuth;
+3. daily dogfooding of one embedded personal-agent integration;
+4. registry publishing of `@eden/client` and `eden-client` once that evidence supports a public release.
+
+M5's hosted production work is therefore deferred rather than deleted: it becomes active when a real tenant needs it
+or when the local wedge has validated the core value.
+
 ## M0 — Scaffold (done, 2026-10-27)
 Packages, two-speed engine, source map, OpenRouter client, HTTP/MCP server, SDK, eval harness with one seed scenario.
 
@@ -107,7 +131,7 @@ train / held-out split for tuning, and text not written by templates.
 - Explicit feedback hooks in the SDK; bandit-style exploration so new sources earn a place.
 - Cost-aware routing: skip sources whose expected value is below their latency or cost.
 
-## M5 — Production
+## M5 — Production (deferred behind the local-first validation loop)
 - Persistent session state (Redis or SQLite), multi-instance, rate limits per tenant, metrics and tracing export.
 - ~~OpenAI-compatible injecting proxy~~: done (`@eden/proxy`, D280), with a shadow mode. Left: an `ask_context` tool
   injected into the request's tools, and a proxy for Anthropic's native Messages API.

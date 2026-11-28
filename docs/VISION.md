@@ -13,6 +13,18 @@ agent's user has connected, and that does two things:
 1. **Answers** the agent's questions about the user's world (`ask`), with citations.
 2. **Injects** context the agent needs but did not ask for, at the moment it needs it, and otherwise stays silent.
 
+## Deployment shape
+
+Eden's default shape is **embedded and on-device**. The agent application installs or vendors Eden as a dependency,
+ships the standalone `eden-local` runtime with the app, owns its lifecycle and state directory, and connects sources
+the user has authorized locally. A local OpenAI-compatible endpoint can serve both the agent model and Eden's
+background roles. This keeps the trust boundary simple: the user's data stays on the user's device unless the app or
+user explicitly configures an external model endpoint.
+
+A hosted multi-tenant service is a secondary deployment mode for operators who explicitly need it, not the default
+product path. The same engine and API serve both modes, but new product validation happens in the embedded shape
+first.
+
 ## Why not a subagent
 
 A subagent is called by the main model, so it inherits the main model's blind spot: the agent must already know what
@@ -37,8 +49,8 @@ agents, but it is proof of concept for a selective proactive partner (notes: [RE
 
 ## Scope
 
-- **In:** personal and proactive agents that tenants (our customers) build and run for their end users, reading those
-  users' connected sources: mail, calendar, docs, CRM, tickets, memory stores, anything with read tools.
+- **In:** personal and proactive agents running on the user's device or in an embedding app, reading those users'
+  connected sources: mail, calendar, docs, files, CRM, tickets, memory stores, anything with read tools.
 - **Out, for now:** coding agents' read tools (file reads, grep). They are called far more often and the agent can
   already reach the source directly; the economics and latency are different. Revisit later.
 
@@ -49,7 +61,9 @@ agents, but it is proof of concept for a selective proactive partner (notes: [RE
    The model (GLM 5.3 Flash via OpenRouter to start) judges only what the cheap path cannot, under a hard budget.
    Cost and latency both depend on it.
 3. **Read-only, always.** The partner never calls a tool that changes anything. It is enforced in code, not policy.
-4. **The user's data stays the user's.** Strict per-user partitioning, content in memory and at rest only redacted
-   and encrypted under the operator's own key (idle users, D991), zero-data-retention model routing, and a subprocessor story a tenant can pass on to their users.
+4. **The user's data stays the user's.** Local-first execution, strict per-user partitioning, content at rest only
+   redacted and encrypted under the operator's own key (idle users, D991), and explicit user control over any
+   external model endpoint. Where a hosted deployment exists, zero-data-retention model routing and a subprocessor
+   story remain launch requirements.
 5. **Learn per user and per agent.** Which sources answer which situations, what this agent actually uses.
 6. **Measured, not asserted.** Every threshold is tuned on the eval harness; every claim cites a run.

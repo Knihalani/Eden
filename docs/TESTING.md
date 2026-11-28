@@ -15,6 +15,8 @@
 | `TEST_CACHE=0 bun run test` | Every test file, whatever passed before | When a skipped test is in doubt |
 | `bun scripts/test-cache-audit.ts --write` | Each test file under strace: what it reads against what its key covers; rewrites `scripts/test-cache-verified.txt` | After changing `scripts/test-cache.ts`; when a test reads files in a new way |
 | `bun test ./packages/x/src/y.test.ts` | One file | Debugging; **from the repo root only** |
+| `bun run verify:local` | The compiled native `eden-local` starts, enforces auth and exits cleanly | After changing local mode or the binary build |
+| `bun run verify:release` | Extracts the native release archive, installs its packed SDK into a clean app and runs the embedded example | After `release:local`; required for release/packaging changes |
 
 **Screens, not tests: the retrieval screen (audit 2026-11-06 F25, docs/LAB.md recipe 1d).** Before the $0 funnel on all
 of train, a change to retrieval, ranking, intent, probes or sync can be screened on half of it: `bun

@@ -1,21 +1,43 @@
 # Release
 
-Publishing is a deliberate act by the owner (names, versions, licence, support — D853). Everything below runs from a
-clean checkout on `main` after `CHECK_COLD=1 bun run check` passes.
+Eden releases are local-first: the primary artifact is a versioned `eden-local` archive a user or integrator can
+unpack on their own device. Publishing is still a deliberate act by the owner (names, versions, licence, support —
+D853). Everything below runs from a clean checkout on `main` after `CHECK_COLD=1 bun run check` passes.
 
-## Version bumps
+## Versions
 
-Set a real version before publishing — both SDKs stay at `0.0.0` in the repo:
+The SDK versions in the repo are the next release version and must move together:
 
 - `packages/client/package.json` → `version` for `@eden/client` (npm)
 - `packages/client-python/pyproject.toml` → `version` for `eden-client` (PyPI)
 
-## Dry run
+`scripts/release-local.ts` refuses to build a release while either is `0.0.0` or they disagree.
 
-`bun run publish:check` builds every artifact and runs each registry's dry run (npm pack/publish --dry-run,
-sdist+wheel + `twine check`, docker build + healthz) without uploading anything.
+## Build the local release
 
-## Publish
+```
+bun run release:local           # native target: quick iteration and verification
+bun run release:local -- --all  # Linux/macOS/Windows matrix for a tagged release
+```
+
+Outputs land in `dist/release/local/`:
+
+- `eden-local-<version>-<target>.tar.gz` for each target — `bin/eden-local`, the TypeScript SDK tarball, the Python
+  SDK source, the embedded example and `GETTING-STARTED.md`
+- `SHA256SUMS`
+- `manifest.json`
+
+The native binary is smoke-tested as part of the command, and `verify:release` then extracts the native archive,
+installs its packed TypeScript SDK into a clean scratch app, and runs the embedded example against the bundled
+binary. Before publishing a release archive, run the same extraction smoke on each target OS you support.
+
+## SDK registry dry run
+
+`bun run publish:check` builds every registry artifact and runs each registry's dry run (npm pack/publish `--dry-run`,
+sdist+wheel + `twine check`, docker build + healthz) without uploading anything. The Docker step is hosted-server
+compatibility verification, not the local release path.
+
+## Publish SDKs
 
 ```
 bun run publish -- --yes            # npm + PyPI
@@ -31,6 +53,14 @@ bun run publish -- --yes --pypi     # PyPI only
 
 Without `--yes` the script prints what it would publish and exits.
 
-## Tag
+## Tag and upload
 
-`git tag v<npm-version> && git push --tags` after a publish lands.
+`git tag v<version> && git push --tags` after the SDK publish lands, then upload the files from
+`dist/release/local/` to the GitHub release. The local archives are the user-facing installer/runtime artifacts; the
+npm/PyPI packages are for applications that install Eden as a dependency.
+
+## Hosted server image
+
+The Docker image and deployment kit remain supported for explicit hosted deployments. They are secondary artifacts:
+build and verify them when changing the hosted server, proxy, auth, persistence or deployment path, not for ordinary
+local-runtime work.
