@@ -324,6 +324,7 @@ export abstract class PartnerAsk extends PartnerVerdict {
       const focus = focusOf(itemCue);
       const answer = renderPacket([fresh], {
         maxBytes: ASK_ITEM_BYTES + 1_024,
+        packetCoversLine: this.config.packetCoversLine,
         focus,
         itemBytes: ASK_ITEM_BYTES,
         self: this.deps.cache.selfOf(s.scope),
@@ -537,7 +538,7 @@ export abstract class PartnerAsk extends PartnerVerdict {
       // checker wired (no model key) no await is added: the push's timing (which turn it lands in) stays as it was.
       const check =
         gate && this.config.pushCheck && this.deps.checker
-          ? await this.checkPush(s, cue, gate, internal.request)
+          ? await this.checkPush(s, cue, gate, internal.request, internal.deadline)
           : null;
       if (check && s.closed) {
         // The session closed while the check ran: its call was paid for, so it is traced on its own.
@@ -654,8 +655,8 @@ export abstract class PartnerAsk extends PartnerVerdict {
                 candidates.lookup
                   ? this.lookupFrame(candidates.lookup)
                   : candidates.checked
-                    ? this.checkedFrame(candidates.unsettled !== undefined)
-                    : this.candidateFrame(candidates.unsettled !== undefined),
+                    ? this.checkedFrame(candidates.unsettled !== undefined, check)
+                    : this.candidateFrame(candidates.unsettled !== undefined, cue),
               )
             : this.deliver(s, checked, "proactive", `reader:${cue.id}`, cue)
           : null;
@@ -1029,12 +1030,13 @@ export abstract class PartnerAsk extends PartnerVerdict {
    * `pushCandidates` (D236): how the candidates' packet is framed and cut — `CANDIDATES_LEAD`'s "nothing has
    * checked them" hedge; a check-named packet takes `checkedFrame`'s `CHECKED_LEAD` instead (D2083).
    */
-  private candidateFrame(nudge = false): PacketFrame {
+  private candidateFrame(nudge = false, cue?: Cue): PacketFrame {
     // At most the pool's items (`candidatesOf`), each at most `MAX_CANDIDATE_BYTES`: the packet's size is bounded too.
     const k = Math.min(this.config.pushCandidates, this.config.askReaderPool, READER_POOL_CAP);
     const each = Math.min(this.config.compactItemBytes, MAX_CANDIDATE_BYTES);
     return {
       lead: nudge ? `${CANDIDATES_LEAD} ${ASK_NUDGE}` : CANDIDATES_LEAD,
+      ...(this.config.pushUnsureAskNudge && cue ? { unsureAskTopic: cue.entities[0] || cue.text } : {}),
       itemBytes: each,
       // Room for every candidate's excerpt and its `- [source] title: ` line, beyond the usual packet's cap.
       maxBytes: Math.max(this.config.maxInjectionBytes, 400 + k * (each + 120)),

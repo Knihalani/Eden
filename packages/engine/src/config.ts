@@ -1,3 +1,5 @@
+import type { ProviderSort } from "@eden/llm";
+
 /** Every threshold the engine uses, in one place. Tuned by the eval harness (packages/eval), not by hand-waving. */
 export interface EngineConfig {
   /**
@@ -240,6 +242,8 @@ export interface EngineConfig {
   sync: boolean;
   /** Items synced per user, the newest across their sources (the cache's `maxSyncedPerUser` should allow them). */
   syncMaxItems: number;
+  /** Reserve at most a quarter of the sync cap for reader-gate constraint wording. On by default. */
+  syncKeepRules: boolean;
   /** Items asked per listing page. */
   syncPageSize: number;
   /**
@@ -821,6 +825,18 @@ export interface EngineConfig {
   pushCheck: boolean;
   /** How long the push waits for its check before it hands the default's candidates (ms). */
   pushCheckWaitMs: number;
+  /** Extend the check wait from observed model latency within the caller's remaining push budget. */
+  pushCheckAdaptiveWait: boolean;
+  /** OpenRouter routing for the checker only; null leaves the model's existing routing unchanged. */
+  pushCheckProviderSort: ProviderSort | null;
+  /** Trial: check order and short per-item request links on check-named packets. */
+  pushCheckedWhy: boolean;
+  /** Trial: check-named packets state faithful source facts before their excerpts. */
+  pushCheckedFacts: boolean;
+  /** Trial: remind the agent that packet excerpts are already retrieved, without claiming search coverage. */
+  packetCoversLine: boolean;
+  /** Trial: unchecked candidates invite a short request-specific ask before acting. */
+  pushUnsureAskNudge: boolean;
   /** The characters of each item's most relevant parts the check reads (200, D501; at most `READER_ITEM_CHARS`). */
   pushCheckItemChars: number;
   /**
@@ -838,6 +854,10 @@ export interface EngineConfig {
    * within their intervals, checked pushes +7% (docs/research/g1-facts.md).
    */
   pushDaySeats: number;
+  /** Up to two stem-matched constraints seated for the push check only. */
+  pushConstraintStemSeats: boolean;
+  /** Two check-only organisation constraints reached through explicit one-hop person affiliations. */
+  pushPartyOrgLink: boolean;
   /**
    * How many of the pool's items, from its first, the check reads (at most `CHECK_MAX_ITEMS`); when it answers, only
    * those can be candidates.
@@ -1016,6 +1036,7 @@ export const DEFAULT_CONFIG: EngineConfig = {
   spans: false,
   sync: true,
   syncMaxItems: 3_000,
+  syncKeepRules: true,
   syncPageSize: 100,
   syncPollPageSize: 5,
   syncStaleChance: 0.15,
@@ -1113,10 +1134,18 @@ export const DEFAULT_CONFIG: EngineConfig = {
   pushCandidatesSettled: 2,
   pushCheck: true,
   pushCheckWaitMs: 1_500,
+  pushCheckAdaptiveWait: true,
+  pushCheckProviderSort: "throughput",
+  pushCheckedWhy: false,
+  pushCheckedFacts: false,
+  packetCoversLine: false,
+  pushUnsureAskNudge: false,
   pushCheckItemChars: 200,
   pushCheckItems: 15,
   packetHeedsCheck: true,
   pushDaySeats: 3,
+  pushConstraintStemSeats: true,
+  pushPartyOrgLink: true,
   pushCheckSheet: 80,
   pushCheckSheetRefs: true,
   pushOpen: true,

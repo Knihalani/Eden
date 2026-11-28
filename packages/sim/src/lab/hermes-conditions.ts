@@ -11,6 +11,10 @@
  * The suffixes are pi-conditions.ts's: `~variant` takes `--variant-config`'s settings over `--config`, `+flag` turns
  * one engine flag on, `@w<ms>` is how long the first observe waits for Eden's slow path (default 3000). The report
  * pairs every `hermes+eden…` condition with `hermes` (`pairedWith` strips from the first `+` or `~`).
+ * `hermes+eden+pushCheckedWhy` enables the opt-in per-item check explanations and check order.
+ * `hermes+eden+edenGuide` appends integrator guidance to the agent system prompt, not the engine configuration.
+ * `hermes+eden+packetCoversLine` adds retrieved-excerpt framing; it stacks with `+pushCheckedWhy`.
+ * `hermes+eden+pushUnsureAskNudge` invites a request-specific ask on unchecked candidate packets.
  */
 import { parseCondition, type Condition, type ConditionOptions } from "./pi-conditions";
 

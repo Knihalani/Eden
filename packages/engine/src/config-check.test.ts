@@ -6,6 +6,52 @@ import { CORE_CONFIG, PARTS, type Part } from "./parts";
 const ALL_DEPS = { cards: true, reader: true };
 
 describe("checkEngineConfig (audit 2026-11-03b, devloop-lab-accepts-typos-silently)", () => {
+  test("checker provider sorting accepts only supported sorts or null and retains dependency gates", () => {
+    expect(DEFAULT_CONFIG.pushCheckProviderSort).toBe("throughput");
+    expect(CORE_CONFIG.pushCheckProviderSort).toBeNull();
+    for (const value of ["throughput", "latency", "price", null] as const) {
+      expect(checkEngineConfig({ pushCheckProviderSort: value }, { deps: { checker: true } })).toEqual({
+        pushCheckProviderSort: value,
+      });
+    }
+    for (const value of ["", "fast", true, 0, [], {}, undefined]) {
+      expect(() => checkEngineConfig({ pushCheckProviderSort: value })).toThrow(/pushCheckProviderSort/);
+    }
+    expect(checkEngineConfig({ pushCheck: false, pushCheckProviderSort: null })).toEqual({
+      pushCheck: false,
+      pushCheckProviderSort: null,
+    });
+    expect(() => checkEngineConfig({ pushCheckProviderSort: "price" })).toThrow(/checker/);
+    expect(() =>
+      checkEngineConfig({ pushCheck: false, pushCheckProviderSort: "throughput" }, { deps: { checker: true } }),
+    ).toThrow(/pushCheck/);
+  });
+
+  test("unchecked ask nudge needs candidates, not a checker", () => {
+    const on = { pushUnsureAskNudge: true, pushCheck: false };
+    expect(checkEngineConfig(on, { deps: ALL_DEPS })).toEqual(on);
+    for (const parent of ["readerPush", "askReader", "pushCandidates"]) {
+      const off = parent === "pushCandidates" ? 0 : false;
+      expect(() => checkEngineConfig({ ...on, [parent]: off }, { deps: ALL_DEPS })).toThrow(new RegExp(parent));
+    }
+    const off = { readerPush: false, pushUnsureAskNudge: false };
+    expect(checkEngineConfig(off)).toEqual(off);
+  });
+
+  test("check-only seats default on, retain their checker dependency and can be disabled", () => {
+    for (const key of ["pushConstraintStemSeats", "pushPartyOrgLink"] as const) {
+      expect(DEFAULT_CONFIG[key]).toBe(true);
+      expect(CORE_CONFIG[key]).toBe(false);
+      expect(NEEDS_DEP[key]).toBe("checker");
+      expect(checkEngineConfig({ [key]: true }, { deps: ALL_DEPS })).toEqual({ [key]: true });
+      expect(checkEngineConfig({ [key]: true }, { deps: { ...ALL_DEPS, checker: true } })).toEqual({ [key]: true });
+      expect(checkEngineConfig({ pushCheck: false, [key]: false })).toEqual({ pushCheck: false, [key]: false });
+      expect(() =>
+        checkEngineConfig({ pushCheck: false, [key]: true }, { deps: { ...ALL_DEPS, checker: true } }),
+      ).toThrow(/pushCheck/);
+    }
+  });
+
   test("an unknown key, a wrong type or an out-of-range number is refused, naming the key", () => {
     // The finding's typo: `fallbackAsk` for `fallbackAsks` ran the defaults silently.
     expect(() => checkEngineConfig({ fallbackAsk: true })).toThrow(/unknown key "fallbackAsk"/);
@@ -124,6 +170,15 @@ describe("checkEngineConfig (audit 2026-11-03b, devloop-lab-accepts-typos-silent
       cards: false,
       cardItems: 2,
     });
+  });
+
+  test("syncKeepRules can be disabled with sync, but cannot be enabled without it", () => {
+    expect(CORE_CONFIG.syncKeepRules).toBe(false);
+    expect(checkEngineConfig({ sync: false, syncKeepRules: false })).toEqual({
+      sync: false,
+      syncKeepRules: false,
+    });
+    expect(() => checkEngineConfig({ sync: false, syncKeepRules: true })).toThrow(/"syncKeepRules" acts only/);
   });
 
   test("every PARENTS and NEEDS_DEP entry names real settings; every parent is a flag", () => {

@@ -1,4 +1,4 @@
-export type { ChatMessage, ChatRequest, ChatResponse, Model, Usage } from "./types";
+export type { ChatMessage, ChatRequest, ChatResponse, Model, Usage, ProviderSort } from "./types";
 export {
   CACHE_TRIP_CALLS,
   MIN_CACHE_TOKENS_UNKNOWN,
@@ -6,6 +6,7 @@ export {
   OpenRouterModel,
   type OpenRouterOptions,
 } from "./openrouter";
+export { LOCAL_TIMEOUT_MS, LocalModel, type LocalModelOptions } from "./local";
 export { PRICES, priceFor, costOf, type Price } from "./pricing";
 export { Budget, DEFAULT_LIMITS, TenantSpend, type BudgetLimits, type Reservation } from "./budget";
 export { FakeModel } from "./fake";

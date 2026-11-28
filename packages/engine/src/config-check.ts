@@ -69,6 +69,12 @@ export const NEEDS_DEP: Partial<Record<Key, ConfigDep>> = {
   // `pushCandidates` is not here: the candidates make no reader call and act without one (D276).
   pushCheck: "checker",
   pushCheckWaitMs: "checker",
+  pushCheckAdaptiveWait: "checker",
+  pushCheckProviderSort: "checker",
+  pushCheckedWhy: "checker",
+  pushCheckedFacts: "checker",
+  pushConstraintStemSeats: "checker",
+  pushPartyOrgLink: "checker",
   pushCheckItemChars: "checker",
   pushCheckItems: "checker",
   packetHeedsCheck: "checker",
@@ -103,6 +109,7 @@ const READER: Key[] = ["askReader"];
 const PUSH: Key[] = ["askReader", "readerPush"];
 /** Settings that act only while a number setting is above 0 (its off value), checked as `PARENTS` are. */
 export const NUMBER_PARENTS: Partial<Record<Key, Key>> = {
+  pushUnsureAskNudge: "pushCandidates",
   // D1252: they shape what `pushLookup` hands, so they act only with it above 0.
   pushLookupAny: "pushLookup",
   pushLookupQuiet: "pushLookup",
@@ -152,6 +159,7 @@ export const PARENTS: Partial<Record<Key, readonly Key[]>> = {
   syncKeepCut: SYNC,
   routeSketch: SYNC,
   syncEngagedDeep: SYNC,
+  syncKeepRules: SYNC,
   syncUnusedSweepMs: ["sync", "verifyDelivery"],
   syncMaxUsersPerTenant: SYNC,
   syncLocalAll: SYNC,
@@ -203,10 +211,16 @@ export const PARENTS: Partial<Record<Key, readonly Key[]>> = {
   pushAsk: PUSH,
   pushCheck: PUSH,
   pushCheckWaitMs: [...PUSH, "pushCheck"],
+  pushCheckProviderSort: [...PUSH, "pushCheck"],
+  pushCheckedWhy: [...PUSH, "pushCheck"],
+  pushCheckedFacts: [...PUSH, "pushCheck"],
+  pushUnsureAskNudge: PUSH,
   pushCheckItemChars: [...PUSH, "pushCheck"],
   pushCheckItems: [...PUSH, "pushCheck"],
   packetHeedsCheck: [...PUSH, "pushCheck"],
   pushDaySeats: [...PUSH, "pushCheck"],
+  pushConstraintStemSeats: [...PUSH, "pushCheck"],
+  pushPartyOrgLink: [...PUSH, "pushCheck"],
   pushCheckSheet: [...PUSH, "pushCheck", "cards"],
   pushCheckSheetRefs: [...PUSH, "pushCheck"],
   revisionDiff: ["revisionNotice"],
@@ -389,6 +403,12 @@ function checkKey(where: string, key: string, given: unknown): void {
   // `Object.hasOwn`, not `in`: "__proto__" and "constructor" are not settings.
   if (!Object.hasOwn(DEFAULT_CONFIG, key)) throw new Error(`${where}: unknown key "${key}"`);
   const fallback = DEFAULT_CONFIG[key as Key];
+  if (key === "pushCheckProviderSort") {
+    if (given !== null && given !== "throughput" && given !== "latency" && given !== "price") {
+      throw new Error(`${where}: "${key}" must be throughput, latency, price or null`);
+    }
+    return;
+  }
   if (Array.isArray(fallback)) {
     if (!Array.isArray(given) || !given.every((entry) => typeof entry === "string")) {
       throw new Error(`${where}: "${key}" must be an array of strings`);

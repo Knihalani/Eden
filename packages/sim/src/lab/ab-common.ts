@@ -6,7 +6,7 @@
  */
 import { createHash } from "node:crypto";
 import { inert } from "@eden/engine";
-import { ASK_CONTEXT_DESCRIPTION, type AgentEvent } from "@eden/protocol";
+import { ASK_CONTEXT_DESCRIPTION, EDEN_CONTEXT_GUIDE, type AgentEvent } from "@eden/protocol";
 import type { Model } from "@eden/llm";
 import { buildSessions } from "../sessions";
 import type { ActionRecord } from "./act";
@@ -15,6 +15,7 @@ import { buildWorld, type World } from "../world";
 import { dressEntities } from "./dress-entities";
 import { clearSlot, dress } from "./hidden-context";
 import { prepareWorld, SUITES } from "./suites";
+import { sameSelection, type TaskSelection } from "./task-kinds";
 
 export const MAX_STEPS = 6;
 export const TOOL_ITEMS = 5;
@@ -50,10 +51,13 @@ export interface ChatOptions {
   fetch?: typeof fetch;
   /** LAB ONLY: say explicitly that endpoints may log the prompt (free models need it). */
   allowLogging?: boolean;
+  /**
+   * A chat-completions base URL other than OpenRouter's — a local endpoint (Ollama
+   * `http://localhost:11434/v1`, LM Studio) for runs on local models (A8). With it the key may be
+   * empty: no Authorization header is sent then.
+   */
+  baseUrl?: string;
 }
-
-/** OpenRouter's refusal of `response_format` (a model or endpoint without JSON mode): the call is sent without it. */
-const NO_JSON_MODE = /response_format|json[_ ]?(mode|object|schema)|structured output/i;
 
 /**
  * A dead key fails every call the same way, and a topped-up account only recovers between runs: 401/402/403
@@ -109,10 +113,19 @@ export async function chat(
   meter.before();
   const paced = options.fetch !== undefined;
   const send = options.fetch ?? fetch;
+  // `<base>/chat/completions` on the path, keeping any query a gateway's base URL carries — the
+  // same join LocalModel does; string-appending routes `…/v1?key=k/chat/completions` wrongly.
+  const target = new URL(options.baseUrl ?? "https://openrouter.ai/api/v1");
+  target.pathname = target.pathname.replace(/\/+$/, "") + "/chat/completions";
+  const url = target.toString();
+  const local = options.baseUrl !== undefined;
   for (let attempt = 0; ; attempt++) {
-    const res = await send("https://openrouter.ai/api/v1/chat/completions", {
+    const res = await send(url, {
       method: "POST",
-      headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
+      headers: {
+        ...(key ? { authorization: `Bearer ${key}` } : {}),
+        "content-type": "application/json",
+      },
       body: JSON.stringify({
         model,
         messages,
@@ -120,10 +133,13 @@ export async function chat(
         ...(json ? { response_format: { type: "json_object" } } : {}),
         temperature: 0,
         max_tokens: 2_000,
-        usage: { include: true },
+        // `usage.include` is an OpenRouter extension — a strict local server rejects the field.
+        ...(local ? {} : { usage: { include: true } }),
         ...(options.allowLogging ? { provider: { data_collection: "allow", zdr: false } } : {}),
       }),
-      signal: AbortSignal.timeout(90_000),
+      // A local endpoint serializes requests (one CPU), so a queued call can wait minutes — the
+      // timeout is the caller's patience, not the network's health. EDEN_CHAT_TIMEOUT_MS raises it.
+      signal: AbortSignal.timeout(Number(process.env.EDEN_CHAT_TIMEOUT_MS ?? 90_000)),
     }).catch((e: unknown) => {
       // The pacer's cap is final: it is not a network failure to retry.
       if (e instanceof Error && e.name === "RequestCapReached") throw e;
@@ -145,8 +161,10 @@ export async function chat(
       if (attempt >= 3) throw new Error(`no choice: ${body.error?.message ?? "empty"}`);
     } else {
       const text = await res.text();
-      // A model with no JSON mode: ask again without it; the grader's reply is read leniently (`parseGrade`).
-      if (json && res.status === 400 && NO_JSON_MODE.test(text)) {
+      // A model with no JSON mode: ask again without it; the grader's reply is read leniently
+      // (`parseGrade`). Any 400 with JSON mode on earns the retry — strict local servers refuse
+      // `response_format` with a generic body that no regex names (LocalModel does the same).
+      if (json && res.status === 400) {
         json = false;
         continue;
       }
@@ -322,7 +340,7 @@ export const TENANT_GUIDE =
 export function systemPrompt(
   world: World,
   /** `pushed` (P3's `hits` arm): the user's data comes only in context before the request, with no tool to look. */
-  options: { lookups: boolean; data: boolean; act?: boolean; tenant?: boolean; pushed?: boolean },
+  options: { lookups: boolean; data: boolean; act?: boolean; tenant?: boolean; pushed?: boolean; edenGuide?: boolean },
 ): string {
   const today = new Date(world.now).toUTCString().replace(" GMT", " UTC");
   return (
@@ -343,7 +361,8 @@ export function systemPrompt(
       : !options.lookups
         ? " You cannot send, book, pay or order anything yourself: say what you would do, or draft it."
         : "") +
-    (options.tenant ? TENANT_GUIDE : "")
+    (options.tenant ? TENANT_GUIDE : "") +
+    (options.edenGuide ? `\n${EDEN_CONTEXT_GUIDE}` : "")
   );
 }
 
@@ -497,6 +516,8 @@ export interface RunResult {
   lateText?: string;
   error?: string;
   facts?: Record<string, boolean>;
+  /** The model that graded this answer — a `--merge` of runs under different graders keeps each verdict's provenance. */
+  grader?: string;
   leaked?: boolean;
   /** `--act` (act.ts): each action tool call, its check's verdict and whether it executed, in order. */
   actions?: ActionRecord[];
@@ -665,6 +686,7 @@ export function armPromptsHash(extra: unknown = null, neutral = false): string {
 
 /** What a results file says about the run that made it, as far as reusing its Eden-free arms depends on it. */
 export interface ArmSource {
+  taskSelection?: TaskSelection;
   model: string;
   grader: string;
   harness?: string;
@@ -693,6 +715,7 @@ export interface ArmSource {
  * needs the arms run again.
  */
 export function reusableArms(prior: ArmSource, now: Omit<ArmSource, "results">, conditions: string[]): RunResult[] {
+  sameSelection([prior.taskSelection, now.taskSelection]);
   const same = (what: string, there: unknown, here: unknown) => {
     if (JSON.stringify(there ?? null) !== JSON.stringify(here ?? null))
       throw new Error(`--reuse-arms: ${what} differs (${JSON.stringify(there)} there, ${JSON.stringify(here)} here)`);

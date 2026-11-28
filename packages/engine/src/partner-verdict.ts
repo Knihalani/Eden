@@ -76,7 +76,7 @@ import { sourcePriors } from "./source-prior";
 import type { Evidence } from "./source-yield";
 import { ProbeEconomy, type ProbeKind } from "./economy";
 import { judgeMessages, parseJudge } from "./judge";
-import { namesParticipant, participantWords, startDay, startMs, timeWindow, titleNames } from "./grounding";
+import { dayOf, namesParticipant, participantWords, startDay, startMs, timeWindow, titleNames } from "./grounding";
 import {
   absenceSpan,
   ASKS_OWN,
@@ -133,6 +133,8 @@ import {
   ASK_LATE_LEAD,
   ASK_NUDGE,
   CHECKED_LEAD,
+  CHECKED_WHY_LEAD,
+  CHECKED_FACTS_LEAD,
   LOOKUP_HEAD_LEAD,
   LOOKUP_LEAD,
   LOOKUP_QUIET,
@@ -939,6 +941,8 @@ export type SearchedLive = Awaited<ReturnType<PartnerVerdict["searchLive"]>>;
 /** `ask`'s second argument, for the engine's own asks (`readerPush`); an embedder's ask passes none. */
 export interface AskInternal {
   push?: boolean;
+  /** Monotonic deadline of the caller's push wait. */
+  deadline?: number;
   /** The session's request count when the push's request was counted: a later request makes it stale. */
   request?: number;
   /** The session's turn when the push's request was counted: the push's trace reports it (audit A11). */
@@ -1000,11 +1004,12 @@ export interface PushGate {
   like: boolean[];
   /** The pool's cards, as `pushPool` read them — `candidatesOf`'s constraint test needs them for ruled items too. */
   cards: ReadonlyMap<string, Card>;
-  /** `pushDaySeats`: the pool's items seated for the request's day; handed only when the check names them. */
+  /** Supplemental day/constraint items; handed only when the check names them. */
   seats?: Set<string>;
   /** `pushDaySeats`: the pool before the seats, and whether a push with no check answer hands its candidates. */
   before?: Scored[];
   unchecked?: boolean;
+  affiliations?: ReadonlyMap<string, string>;
 }
 
 /** `pushDaySeats`: the fewest words of a turn that starts the push by its day, and how far ahead that day may be. */
@@ -1115,6 +1120,26 @@ export abstract class PartnerVerdict extends PartnerCheck {
     // rather than being pushed past the cap by the others.
     const head = Math.min(pool.length, Math.max(0, this.config.pushCandidates));
     const seated = this.daySeats(s, cue, new Set(pool.slice(0, head).map((x) => x.item.id)));
+    if (this.config.pushConstraintStemSeats && this.config.pushCheck && this.deps.checker && !byDay) {
+      const have = new Set([...pool, ...seated].map((x) => x.item.id));
+      const stemmed = this.rank(s, cue, { ignoreLedger: true, stemOnly: true }).filter(
+        (x) => x.matched > 0 && !have.has(x.item.id) && !bulkMail(x.item) && !this.contradicts(x, cue),
+      );
+      const stemCards = this.config.cards
+        ? (this.deps.cards?.cardsOf(
+            s.scope,
+            stemmed.map((x) => x.item.id),
+            at,
+          ) ?? new Map<string, Card>())
+        : new Map<string, Card>();
+      seated.push(
+        ...stemmed.filter((x) => this.constraintLike(x, stemCards) && !this.staleSelf(x.item, cue)).slice(0, 2),
+      );
+    }
+    const affiliations = new Map<string, string>();
+    seated.push(
+      ...this.partyOrgSeats(s, cue, new Set([...pool, ...seated].map((x) => x.item.id)), byDay, affiliations),
+    );
     if (seated.length === 0 && !byDay) return { pool, like: pool.map((x) => this.constraintLike(x, cards)), cards };
     // The pool as it stood, and its own gate: what a push with no check answer hands (`candidatesOf`), so a seat never
     // opens a hand-out no model judged. A push only the day started has no such hand-out at all.
@@ -1136,7 +1161,66 @@ export abstract class PartnerVerdict extends PartnerCheck {
     // constraint-like: the day's own evidence, not a pool the request's words happened to fill (D1401).
     const quiet = byDay && !pool.some((x, i) => seats.has(x.item.id) && all[i] === true);
     const like = quiet ? all.map(() => false) : all;
-    return { pool, like, seats, before, unchecked, cards };
+    return { pool, like, seats, before, unchecked, cards, affiliations };
+  }
+
+  private partyOrgSeats(
+    s: Session,
+    cue: Cue,
+    have: ReadonlySet<string>,
+    byDay: boolean,
+    affiliations: Map<string, string>,
+  ): Scored[] {
+    if (!this.config.pushPartyOrgLink || !this.config.pushCheck || !this.deps.checker || byDay) return [];
+    const cache = this.deps.cache;
+    const vocab = cache.peekVocab(s.scope);
+    if (!vocab) return [];
+    const now = this.now();
+    const orgs = new Set<string>();
+    const found = new Map<string, Scored>();
+    const blocks = new Set<string>();
+    const evidence = new Map<string, string>();
+    const people = new Set([
+      ...cache.affiliationParties(s.scope, cue.raw),
+      ...aliasExpand(cache.aliasTable(s.scope), cue.entities),
+    ]);
+    for (const person of [...people].slice(0, 8)) {
+      for (const edge of cache.partyOrgs(s.scope, person, now)) {
+        const org = edge.org.toLowerCase();
+        if (orgs.has(org) || orgs.size >= 4) continue;
+        orgs.add(org);
+        const terms = termIds(edge.org, vocab, false);
+        if (terms.n === 0) continue;
+        const ties = new Set(edge.org.toLowerCase().split(/\s+/));
+        for (const h of cache.search(s.scope, terms.ids, terms.n, 48, now)) {
+          if (have.has(h.item.id) || bulkMail(h.item) || !cache.containsAll(s.scope, h.doc, terms.ids, terms.n))
+            continue;
+          const x: Scored = { item: h.item, doc: h.doc, sketch: h.sketch, score: 0, matched: 0 };
+          if (!this.contradicts(x, cue)) {
+            found.set(h.item.id, x);
+            evidence.set(
+              h.item.id,
+              sanitizeForStore(
+                `${edge.person} — ${edge.org} (${edge.kind === "signature" ? "sender-matched signature" : "contact Company field"}, ${edge.sourceId}:${edge.ref})`,
+              )
+                .replace(/\s+/g, " ")
+                .slice(0, 240),
+            );
+            if (assess(this.frame(cue), h.item, localNow(cue), ties) === "conflict") blocks.add(h.item.id);
+          }
+        }
+      }
+    }
+    const candidates = [...found.values()];
+    const cards = this.config.cards
+      ? (this.deps.cards?.cardsOf(s.scope, [...found.keys()], cue.arrived ?? now) ?? new Map<string, Card>())
+      : new Map<string, Card>();
+    const seats = candidates
+      .filter((x) => this.constraintLike(x, cards) && !this.staleSelf(x.item, cue))
+      .sort((a, b) => Number(blocks.has(b.item.id)) - Number(blocks.has(a.item.id)))
+      .slice(0, 2);
+    for (const x of seats) affiliations.set(x.item.id, evidence.get(x.item.id)!);
+    return seats;
   }
 
   /**
@@ -1190,7 +1274,11 @@ export abstract class PartnerVerdict extends PartnerCheck {
     const want = dayKeys(days);
     const clsOf = (item: ContextItem): number | undefined => {
       const f = dayFactsOf(item.title, item.text);
-      if (f === 0) return item.meta?.start !== undefined && days.has(item.meta.start.slice(0, 10)) ? 0 : undefined;
+      if (f === 0) {
+        if (item.meta?.start !== undefined && days.has(item.meta.start.slice(0, 10))) return 0;
+        if (item.meta?.day !== undefined && days.has(dayOf(item.meta.day, cue.offset))) return 2;
+        return undefined;
+      }
       const c = dayFactsClass(f, days, want, item.updatedAt ?? this.now());
       return c > 0 ? c : undefined;
     };
@@ -1208,7 +1296,13 @@ export abstract class PartnerVerdict extends PartnerCheck {
    * that answers later is kept on the session, so a second pass over the same pool (`readerPushBehind`) reads it
    * with no call. The call runs on the session's signal: it ends with the session, not with the wait.
    */
-  protected async checkPush(s: Session, cue: Cue, gate: PushGate, forRequest?: number): Promise<PushCheckRead | null> {
+  protected async checkPush(
+    s: Session,
+    cue: Cue,
+    gate: PushGate,
+    forRequest?: number,
+    deadline?: number,
+  ): Promise<PushCheckRead | null> {
     const checker = this.deps.checker;
     if (!this.config.pushCheck || !checker) return null;
     const like = gate.like.some(Boolean);
@@ -1221,8 +1315,14 @@ export abstract class PartnerVerdict extends PartnerCheck {
     const read = gate.pool.slice(0, Math.min(this.config.pushCheckItems, CHECK_MAX_ITEMS));
     const input = {
       request,
-      items: read.map((x) => readerItem(x.item, focus, undefined, this.config.pushCheckItemChars)),
+      items: read.map((x) => {
+        const item = readerItem(x.item, focus, undefined, this.config.pushCheckItemChars);
+        const evidence = gate.affiliations?.get(x.item.id);
+        return evidence ? { ...item, affiliation: evidence } : item;
+      }),
       today,
+      ...(this.config.pushCheckedFacts ? { checkedFacts: true } : {}),
+      providerSort: this.config.pushCheckProviderSort,
       ...(sheet.length > 0 ? { sheet, ...(this.config.pushCheckSheetRefs ? { sheetRefs: true } : {}) } : {}),
       cacheKey: userCacheKey(s.scope),
     };
@@ -1230,10 +1330,13 @@ export abstract class PartnerVerdict extends PartnerCheck {
     const ids = sheet.map((c) => c.id);
     const withSheet = (r: PushCheckRead): PushCheckRead => (ids.length > 0 ? { ...r, sheet: ids } : r);
     // A kept answer read this sheet too: a card landing or expiring between passes asks again.
+    const affiliationKey = read.map((x) => gate.affiliations?.get(x.item.id) ?? "").join("");
+    const context = affiliationKey ? `\n${createHash("sha256").update(affiliationKey).digest("hex")}` : "";
     const asked =
-      sheet.length > 0
+      context +
+      (sheet.length > 0
         ? `${input.today}\n${request}\n${createHash("sha256").update(sheetText(sheet)).digest("hex").slice(0, 16)}`
-        : `${input.today}\n${request}`;
+        : `${input.today}\n${request}`);
     const checks: Map<string, KeptCheck> = (s.pushChecks ??= new Map());
     // A settled check of this request that read every item of this pool, unchanged, answers it with no call: a second
     // pass (`readerPushBehind`) often only reorders the pool or drops an item.
@@ -1245,6 +1348,8 @@ export abstract class PartnerVerdict extends PartnerCheck {
       if (yes.size >= 5 && items.length < kept.marks.size) continue;
       return withSheet({
         yes: new Set(items.filter((it) => yes.has(it.id)).map((it) => it.id)),
+        ...(kept.settled?.changes ? { changes: kept.settled.changes } : {}),
+        ...(kept.settled?.facts ? { facts: kept.settled.facts } : {}),
         ...(kept.settled?.rules ? { rules: kept.settled.rules } : {}),
         marks: kept.marks,
         costUsd: 0,
@@ -1267,9 +1372,15 @@ export abstract class PartnerVerdict extends PartnerCheck {
       while (checks.size > CHECK_KEPT) checks.delete(checks.keys().next().value as string);
     }
     const running = kept.read;
+    let waitMs = this.config.pushCheckWaitMs;
+    const remaining = deadline === undefined ? 0 : deadline - performance.now() - 25;
+    const expected = checker.expectedLatencyMs();
+    if (this.config.pushCheckAdaptiveWait && remaining >= waitMs && expected > 0) {
+      waitMs = Math.min(remaining, Math.max(waitMs, expected + 50));
+    }
     let timer: ReturnType<typeof setTimeout> | undefined;
     const late = new Promise<null>((done) => {
-      timer = setTimeout(() => done(null), this.config.pushCheckWaitMs);
+      timer = setTimeout(() => done(null), waitMs);
     });
     try {
       const got = await Promise.race([running, late]);
@@ -1377,7 +1488,7 @@ export abstract class PartnerVerdict extends PartnerCheck {
         `candidates:${cue.id}`,
         cue,
         was,
-        this.checkedFrame(),
+        this.checkedFrame(false, r),
         replaced,
       );
       if (injection === null) return;
@@ -1466,8 +1577,13 @@ export abstract class PartnerVerdict extends PartnerCheck {
     const staleSibling = (x: Scored) => this.staleSelf(x.item, cue) || (x.entity === true && staleOf(x.item));
     const current = open.filter((x) => !staleSibling(x));
     const gated = gate.unchecked ?? like.some(Boolean);
+    const named = [...current.filter((x) => yes?.has(x.item.id)), ...ruled];
+    if (this.config.pushCheckedWhy && check?.changes) {
+      const order = new Map([...check.changes.keys()].map((id, i) => [id, i]));
+      named.sort((a, b) => (order.get(a.item.id) ?? Infinity) - (order.get(b.item.id) ?? Infinity));
+    }
     let items = yes
-      ? [...current.filter((x) => yes.has(x.item.id)), ...ruled].slice(0, this.config.pushCandidates)
+      ? named.slice(0, this.config.pushCandidates)
       : gated
         ? current
             // A gated push still hands only what is actually tied: one shared word ("Thursday") is filler that
@@ -4069,11 +4185,18 @@ export abstract class PartnerVerdict extends PartnerCheck {
    * `CHECKED_LEAD`'s packet (D2083): how a check's named items are framed and cut — the same bounds as the
    * candidates' packet (`candidateFrame`), a lead that says the items were read against the request.
    */
-  protected checkedFrame(nudge = false): PacketFrame {
+  protected checkedFrame(nudge = false, check?: PushCheckRead | null): PacketFrame {
     const k = Math.min(this.config.pushCandidates, this.config.askReaderPool, READER_POOL_CAP);
     const each = Math.min(this.config.compactItemBytes, MAX_CANDIDATE_BYTES);
+    const lead = this.config.pushCheckedFacts
+      ? CHECKED_FACTS_LEAD
+      : this.config.pushCheckedWhy
+        ? CHECKED_WHY_LEAD
+        : CHECKED_LEAD;
     return {
-      lead: nudge ? `${CHECKED_LEAD} ${ASK_NUDGE}` : CHECKED_LEAD,
+      lead: nudge ? `${lead} ${ASK_NUDGE}` : lead,
+      ...(this.config.pushCheckedWhy ? { changes: check?.changes } : {}),
+      ...(this.config.pushCheckedFacts ? { facts: check?.facts } : {}),
       itemBytes: each,
       maxBytes: Math.max(this.config.maxInjectionBytes, 400 + k * (each + 120)),
     };
@@ -4776,6 +4899,7 @@ export abstract class PartnerVerdict extends PartnerCheck {
     const dense = compact && this.config.densePacket;
     return {
       maxBytes: 4_000,
+      packetCoversLine: this.config.packetCoversLine,
       ...(compact
         ? {
             focus: focusOf(cue),

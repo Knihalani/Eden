@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, jest, test } from "bun:test";
 import { SourceMap } from "@eden/graph";
 import { Budget, FakeModel, type ChatRequest, type Model } from "@eden/llm";
 import type { AgentEvent, ContextItem } from "@eden/protocol";
@@ -9,6 +9,7 @@ import { checkEngineConfig } from "./config-check";
 import { DEFAULT_CONFIG } from "./config";
 import { ContextPartner, type PushPoolReport } from "./partner";
 import { CORE_CONFIG } from "./parts";
+import { CANDIDATES_LEAD, CHECKED_LEAD, CHECKED_WHY_LEAD, CHECKED_FACTS_LEAD, PACKET_COVERS_LINE } from "./render";
 import { CHECK_SYSTEM, checkKey, checkMessages, itemMark, parseCompare, PushChecker } from "./push-check";
 
 // The push check (I3, D500; in the default since D828). One model call over the push's pool names the items that
@@ -60,6 +61,7 @@ function setup(
 ) {
   const source: Source = { id: "mail", kind: "test", description: "Mail", search: async () => items };
   const checker = model ? new PushChecker({ model, budget: new Budget() }) : undefined;
+  const reported = Promise.withResolvers<PushPoolReport>();
   const partner = new ContextPartner({
     sources: async () => [source],
     sourceMap: new SourceMap(),
@@ -78,9 +80,12 @@ function setup(
       ...config,
     },
     ...(checker ? { checker } : {}),
-    onPushPool: (r) => pools.push(r),
+    onPushPool: (r) => {
+      pools.push(r);
+      reported.resolve(r);
+    },
   });
-  return { partner, checker };
+  return { partner, checker, reported: reported.promise };
 }
 
 const ref = { tenantId: "t", userId: "u1", sessionId: "s1" };
@@ -91,6 +96,500 @@ async function handed(p: ContextPartner, at = ref, text = REQUEST): Promise<stri
 }
 
 describe("pushCheck (I3, D500): one model call picks the push's candidates", () => {
+  test("answer-form packets are opt-in, stack, retain cached facts and arrive after a late check", async () => {
+    const run = async (flag?: boolean, late = false) => {
+      const model: Model = {
+        id: "facts",
+        async chat(req) {
+          if (late) await new Promise((resolve) => setTimeout(resolve, 60));
+          const n = numbers(req).get(late ? "Invoice archive" : "Harlow deposit");
+          return new FakeModel(() =>
+            JSON.stringify({
+              items: n ? [{ i: n, on: "Harlow", hits: "deposit", says: ITEMS[late ? 3 : 2]!.text, act: true }] : [],
+            }),
+          ).chat(req);
+        },
+      };
+      const { partner } = setup(
+        {
+          pushCheck: true,
+          pushCandidatesSettled: 0,
+          pushCheckWaitMs: late ? 10 : 1500,
+          ...(flag === undefined ? {} : { pushCheckedFacts: flag }),
+          pushCheckedWhy: true,
+          packetCoversLine: true,
+        },
+        model,
+      );
+      await partner.observe({ ...ref, at: NOW, kind: "user_message", text: REQUEST } as AgentEvent, { waitMs: 2_000 });
+      if (late) await new Promise((resolve) => setTimeout(resolve, 100));
+      const packet = partner
+        .takePending(ref)
+        .find((p) => (late ? p.text.includes(CHECKED_FACTS_LEAD) : p.reason.startsWith("candidates:")))!;
+      return { partner, packet };
+    };
+    const before = await run();
+    const off = await run(false);
+    const on = await run(true);
+    expect(off.packet.text).toBe(before.packet.text);
+    expect(on.packet.citations).toEqual(before.packet.citations);
+    expect(on.packet.text).toContain(CHECKED_FACTS_LEAD);
+    expect(on.packet.text).toContain('"The Harlow venue deposit is due on Friday 30 October." (from: Harlow deposit)');
+    expect(on.packet.text).toContain('(changes: "deposit")');
+    expect(on.packet.text).toContain(PACKET_COVERS_LINE);
+    await on.partner.observe({ ...ref, at: NOW, kind: "context_reset" } as AgentEvent);
+    await on.partner.observe({ ...ref, at: NOW, kind: "user_message", text: REQUEST } as AgentEvent, { waitMs: 2_000 });
+    expect(on.partner.takePending(ref).find((p) => p.reason.startsWith("candidates:"))!.text).toContain(
+      '"The Harlow venue deposit is due on Friday 30 October."',
+    );
+    expect((await run(true, true)).packet.text).toContain(CHECKED_FACTS_LEAD);
+    const unchecked = setup({ pushCheck: true, pushCheckedFacts: true }, null);
+    await unchecked.partner.observe({ ...ref, at: NOW, kind: "user_message", text: REQUEST } as AgentEvent, {
+      waitMs: 2_000,
+    });
+    expect(unchecked.partner.takePending(ref).find((p) => p.reason.startsWith("candidates:"))!.text).not.toContain(
+      CHECKED_FACTS_LEAD,
+    );
+  });
+
+  test("provider sort reaches only checker requests and null omits the request override", async () => {
+    for (const sort of ["throughput", "latency", "price", null] as const) {
+      const model = says(["Harlow deposit"]);
+      const { partner } = setup({ pushCheck: true, pushCheckProviderSort: sort, pushCandidatesSettled: 0 }, model);
+      await handed(partner);
+      expect(model.calls.length).toBeGreaterThan(0);
+      expect(model.calls[0]!.provider).toEqual(sort ? { sort } : undefined);
+    }
+    const model = says([]);
+    const checker = new PushChecker({ model, budget: new Budget() });
+    const input = {
+      request: REQUEST,
+      today: "2026-10-27",
+      items: [
+        { id: "one", source: "mail", title: "Deposit", text: "Deposit due Friday", from: "", date: "", hash: "one" },
+      ],
+    };
+    await checker.check(ref, "default-sort", input, new AbortController().signal);
+    expect(model.calls[0]!.provider).toEqual({ sort: "throughput" });
+    expect(checkKey(input)).toBe(checkKey({ ...input, providerSort: "price" }));
+    const offModel = says([]);
+    const off = setup({ pushCheck: false }, offModel);
+    await handed(off.partner);
+    expect(offModel.calls).toHaveLength(0);
+  });
+  test("stem constraint seats are bounded, switchable and check-only", async () => {
+    const rules = [
+      item("stem1", "Finance approval", "Q4 renewals: discounts above 10% need CFO sign-off before offered.", 1),
+      item("stem2", "Security review", "Renewals must undergo an independent security assessment before execution.", 2),
+      item(
+        "stem3",
+        "Legal review",
+        "All renewals are on hold until the outstanding litigation is resolved by external counsel.",
+        3,
+      ),
+      item("plainstem", "Sales archive", "Renewals discussed at the last sales meeting; notes attached.", 4),
+      item("synonym", "Property restriction", "The landlord must approve alterations to the property.", 5),
+    ];
+    const exact = Array.from({ length: 8 }, (_, i) =>
+      item(`exact${i}`, `Globex update ${i}`, `Globex renewal offer ${i}: approval pending until Friday.`, i + 1),
+    );
+    const titles = rules.map((x) => x.title);
+    const run = async (
+      enabled: boolean,
+      model: Model | null,
+      text = "Offer Globex 15% off for their renewal.",
+      config: Record<string, unknown> = {},
+      items = [...exact, ...rules],
+    ) => {
+      const pools: PushPoolReport[] = [];
+      const { partner } = setup(
+        {
+          pushCheck: true,
+          pushConstraintStemSeats: enabled,
+          pushCandidatesSettled: 0,
+          askReaderPool: 5,
+          ...config,
+        },
+        model,
+        pools,
+        items,
+      );
+      const got = await handed(partner, ref, text);
+      return { got, pool: pools.at(-1)! };
+    };
+    const off = await run(false, says(titles));
+    expect(off.got).toEqual([]);
+    const on = await run(true, says(titles));
+    expect(on.got.length).toBe(2);
+    expect(on.got.every((id) => rules.slice(0, 3).some((r) => r.id === id))).toBe(true);
+    expect(on.pool.pool.length).toBeLessThanOrEqual(5);
+    expect(on.pool.pool.filter((id) => rules.some((r) => r.id === id)).length).toBe(2);
+    const unchecked = await run(true, null);
+    expect(unchecked.got).toEqual((await run(false, null)).got);
+    expect(unchecked.got.some((id) => rules.some((r) => r.id === id))).toBe(false);
+    const failed = await run(
+      true,
+      new FakeModel(() => {
+        throw new Error("offline");
+      }),
+    );
+    expect(failed.got).toEqual(unchecked.got);
+    const synonyms = await run(true, says(titles), "Reply to Globex about my flat.");
+    expect(synonyms.pool.pool).not.toContain("mail:synonym");
+    expect((await run(true, says(titles), "Zzyzx quux.")).got).toEqual([]);
+    expect((await run(true, says(titles), undefined, {}, [])).got).toEqual([]);
+    const slow: Model = {
+      id: "late-stem-check",
+      async chat(request) {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        return new FakeModel(() => '{"items":[]}').chat(request);
+      },
+    };
+    const late = await run(true, slow, undefined, { pushCheckWaitMs: 5 });
+    expect(late.pool.check).toBe("late");
+    expect(late.got).toEqual(unchecked.got);
+  });
+
+  test("packet covers line frames checked and unchecked packets; off stays byte-identical", async () => {
+    expect(DEFAULT_CONFIG.packetCoversLine).toBe(false);
+    const failed: Model = {
+      id: "failed-check",
+      chat: async () => {
+        throw new Error("down");
+      },
+    };
+    for (const model of [null, says(["Invoice archive", "Harlow deposit"]), failed]) {
+      const packet = async (flag?: boolean) => {
+        const { partner } = setup(
+          {
+            pushCheck: model !== null,
+            pushCandidatesSettled: 0,
+            ...(flag === undefined ? {} : { packetCoversLine: flag }),
+          },
+          model,
+        );
+        await partner.observe({ ...ref, at: NOW, kind: "user_message", text: REQUEST } as AgentEvent, {
+          waitMs: 2_000,
+        });
+        return partner.takePending(ref).find((p) => p.reason.startsWith("candidates:"));
+      };
+      const before = await packet();
+      const off = await packet(false);
+      const on = await packet(true);
+      expect(before).toBeDefined();
+      expect(off!.text).toBe(before!.text);
+      expect(off!.text).not.toContain(PACKET_COVERS_LINE);
+      expect(on!.text).toContain(`\n${PACKET_COVERS_LINE}\n`);
+      expect(on!.citations).toEqual(before!.citations);
+    }
+  });
+
+  test("unsure ask nudge is off by default and only invites asks for absent, failed or late checks", async () => {
+    expect(DEFAULT_CONFIG.pushUnsureAskNudge).toBe(false);
+    for (const kind of ["absent", "failed", "late", "checked"] as const) {
+      const packet = async (flag?: boolean) => {
+        const finished = Promise.withResolvers<void>();
+        const model: Model | null =
+          kind === "absent"
+            ? null
+            : {
+                id: `nudge-${kind}`,
+                async chat(req) {
+                  if (kind === "failed") throw new Error("down");
+                  if (kind === "late") await new Promise((done) => setTimeout(done, 30));
+                  try {
+                    return await says(["Invoice archive", "Harlow deposit"]).chat(req);
+                  } finally {
+                    finished.resolve();
+                  }
+                },
+              };
+        const pools: PushPoolReport[] = [];
+        const { partner } = setup(
+          {
+            pushCheck: kind !== "absent",
+            pushCheckWaitMs: 5,
+            pushCheckLate: false,
+            pushCandidatesSettled: 0,
+            ...(flag === undefined ? {} : { pushUnsureAskNudge: flag }),
+          },
+          model,
+          pools,
+        );
+        await partner.observe({ ...ref, at: NOW, kind: "user_message", text: REQUEST } as AgentEvent, {
+          waitMs: 2_000,
+        });
+        const got = partner.takePending(ref).find((p) => p.reason.startsWith("candidates:"))!;
+        expect(got).toBeDefined();
+        if (kind !== "absent") expect(pools.at(-1)!.check).toBe(kind === "checked" ? "yes" : kind);
+        if (kind === "late") await finished.promise;
+        return got;
+      };
+      const before = await packet();
+      const off = await packet(false);
+      const on = await packet(true);
+      expect(off.text).toBe(before.text);
+      expect(off.text).not.toContain("Eden: unsure these apply");
+      expect(on.citations).toEqual(before.citations);
+      if (kind === "checked") {
+        expect(on.text).toBe(before.text);
+        expect(on.text).toContain(CHECKED_LEAD);
+      } else {
+        expect(on.text).toContain(CANDIDATES_LEAD);
+        expect(on.text).toMatch(/Eden: unsure these apply — ask_context "[^"]*Harlow[^"]*" before acting\./);
+        expect(on.text).not.toContain("AKIAIOSFODNN7EXAMPLE");
+      }
+    }
+  });
+
+  test("checked why is opt-in: the reply's order and links reach the packet; off stays byte-identical", async () => {
+    const packet = async (flag?: boolean) => {
+      const { partner } = setup(
+        { pushCheck: true, pushCandidatesSettled: 0, ...(flag === undefined ? {} : { pushCheckedWhy: flag }) },
+        says(["Invoice archive", "Harlow deposit"]),
+      );
+      await partner.observe({ ...ref, at: NOW, kind: "user_message", text: REQUEST } as AgentEvent, { waitMs: 2_000 });
+      return partner.takePending(ref).find((p) => p.reason.startsWith("candidates:"))!;
+    };
+    const before = await packet();
+    const off = await packet(false);
+    const on = await packet(true);
+    expect(off.text).toBe(before.text);
+    expect(off.text).toContain(CHECKED_LEAD);
+    expect(off.text).not.toContain("(changes:");
+    expect(off.citations.map((c) => c.itemId)).toEqual(["mail:dated", "mail:other"]);
+    expect(on.citations.map((c) => c.itemId)).toEqual(["mail:other", "mail:dated"]);
+    expect(on.text).toContain(CHECKED_WHY_LEAD);
+    expect(on.text.match(/\(changes: "the Harlow deposit"\)/g)?.length).toBe(2);
+  });
+
+  test("a late check retains its request link for the D2082 packet", async () => {
+    const model: Model = {
+      id: "late-why",
+      async chat(req) {
+        await new Promise((done) => setTimeout(done, 60));
+        return says(["Invoice archive"]).chat(req);
+      },
+    };
+    const { partner } = setup({ pushCheck: true, pushCheckWaitMs: 10, pushCheckedWhy: true }, model);
+    await handed(partner);
+    await new Promise((done) => setTimeout(done, 100));
+    const packet = partner.takePending(ref).find((p) => p.reason.startsWith("candidates:"))!;
+    expect(packet.citations.map((c) => c.itemId)).toEqual(["mail:other"]);
+    expect(packet.text).toContain(CHECKED_WHY_LEAD);
+    expect(packet.text).toContain('(changes: "the Harlow deposit")');
+  });
+
+  test("reusing a kept check retains decisive order and links", async () => {
+    const model = says(["Invoice archive", "Harlow deposit"]);
+    const { partner } = setup({ pushCheck: true, pushCheckedWhy: true, pushCandidatesSettled: 0 }, model);
+    await handed(partner);
+    const firstCalls = model.calls.length;
+    await partner.observe({ ...ref, at: NOW, kind: "context_reset" } as AgentEvent);
+    await partner.observe({ ...ref, at: NOW, kind: "user_message", text: REQUEST } as AgentEvent, { waitMs: 2_000 });
+    const packet = partner.takePending(ref).find((p) => p.reason.startsWith("candidates:"))!;
+    expect(model.calls.length).toBe(firstCalls);
+    expect(packet.citations.map((c) => c.itemId)).toEqual(["mail:other", "mail:dated"]);
+    expect(packet.text).toContain('(changes: "the Harlow deposit")');
+  });
+  for (const [label, waitMs, adaptive, warm, checked, poolAtMs, startupMs = 0] of [
+    ["warm latency fits caller budget", 600, true, true, true, 420],
+    ["remaining budget caps the wait", 350, true, true, false, 325],
+    ["no deadline keeps the fixed wait", 0, true, true, false, 300],
+    ["disabled keeps the fixed wait", 600, false, true, false, 300],
+    ["cold checker keeps the fixed wait", 600, true, false, false, 300],
+    ["short caller wait is not extended", 100, true, true, false, 300],
+    ["no deadline tolerates delayed check startup", 0, true, true, false, 300, 80],
+  ] as const) {
+    test(`adaptive check wait: ${label}`, async () => {
+      jest.useFakeTimers({ now: NOW });
+      try {
+        let delayed = false;
+        const started = Promise.withResolvers<number>();
+        const inner = says(["Harlow deposit"]);
+        const model: Model = {
+          id: "timed",
+          async chat(request) {
+            if (delayed) {
+              started.resolve(performance.now());
+              await new Promise((done) => setTimeout(done, 420));
+            }
+            return { ...(await inner.chat(request)), latencyMs: 420 };
+          },
+        };
+        const pools: PushPoolReport[] = [];
+        const { partner, checker, reported } = setup(
+          { pushCheck: true, pushCheckWaitMs: 300, pushCheckAdaptiveWait: adaptive },
+          model,
+          pools,
+        );
+        expect(checker!.expectedLatencyMs()).toBe(0);
+        const input = {
+          request: REQUEST,
+          today: "2026-10-27",
+          items: [
+            {
+              id: "warm",
+              source: "mail",
+              date: "",
+              from: "",
+              hash: "warm",
+              title: "Harlow deposit",
+              text: "Hold the deposit.",
+            },
+          ],
+        };
+        if (warm) for (let i = 0; i < 3; i++) await checker!.check(ref, "warm", input, new AbortController().signal);
+        expect(checker!.expectedLatencyMs()).toBe(warm ? 420 : 0);
+        const check = checker!.check.bind(checker);
+        let checking: ReturnType<PushChecker["check"]> | undefined;
+        checker!.check = (...args) => (checking = check(...args));
+        delayed = true;
+        const start = performance.now();
+        let elapsed: number | undefined;
+        const observing = partner
+          .observe({ ...ref, at: NOW, kind: "user_message", text: REQUEST } as AgentEvent, {
+            waitMs,
+          })
+          .then((result) => {
+            elapsed = performance.now() - start;
+            return result;
+          });
+        if (startupMs > 0) jest.advanceTimersByTime(startupMs);
+        const checkAt = await started.promise;
+        expect(checkAt - start).toBe(startupMs);
+        if (waitMs > 0 && waitMs < poolAtMs) {
+          jest.advanceTimersByTime(waitMs);
+          await observing;
+          expect(elapsed).toBe(waitMs);
+        }
+        if (startupMs > 0) {
+          jest.advanceTimersByTime(330 - (performance.now() - start));
+          await new Promise<void>((done) => setImmediate(done));
+          expect(pools).toHaveLength(0);
+        }
+        jest.advanceTimersByTime(checkAt + poolAtMs - 1 - performance.now());
+        await new Promise<void>((done) => setImmediate(done));
+        expect(pools).toHaveLength(0);
+        if (waitMs >= poolAtMs) expect(elapsed).toBeUndefined();
+        jest.advanceTimersByTime(1);
+        expect((await reported).check).toBe(checked ? "yes" : "late");
+        const result = await observing;
+        if (waitMs > 0) expect(elapsed!).toBeLessThan(waitMs + 30);
+        const packets = [...(result.injection ? [result.injection] : []), ...partner.takePending(ref)];
+        expect(pools.at(-1)!.check).toBe(checked ? "yes" : "late");
+        expect(packets.some((p) => p.text.includes(CHECKED_LEAD))).toBe(checked);
+        if (checked) expect(elapsed!).toBeGreaterThan(400);
+        const left = checkAt + 420 - performance.now();
+        if (left > 0) jest.advanceTimersByTime(left);
+        expect(checking).toBeDefined();
+        await checking;
+        await new Promise<void>((done) => setImmediate(done));
+      } finally {
+        jest.clearAllTimers();
+        jest.useRealTimers();
+      }
+    });
+  }
+
+  test("check reserves its output cap for the reply, with empty and failed replies still failing open", async () => {
+    const input = {
+      request: REQUEST,
+      today: "2026-10-27",
+      items: [{ id: "hold", source: "mail", date: "", from: "", hash: "h", title: "Hold", text: "Stop payment." }],
+    };
+    const signal = new AbortController().signal;
+    const replies = [
+      '{"items":[{"i":1,"on":"payment","hits":"deposit","act":true}]}',
+      '{"items":[]}',
+      "",
+      { text: '{"items":[{"i":1,"on":"payment","hits":"deposit","act":true}]}', truncated: true },
+    ];
+    for (const [i, reply] of replies.entries()) {
+      const model = new FakeModel((request) => {
+        expect(request.reasoning).toBe("off");
+        expect(request.maxTokens).toBe(500);
+        return reply;
+      });
+      const checker = new PushChecker({ model, budget: new Budget() });
+      expect((await checker.check(ref, "off", { ...input, items: [] }, signal)).called).toBe(false);
+      expect(model.calls).toHaveLength(0);
+      const result = await checker.check(ref, "off", input, signal);
+      expect(result.yes === null ? null : [...result.yes]).toEqual(i === 0 ? ["hold"] : i === 1 ? [] : null);
+      expect(checker.stats.failures).toBe(i >= 2 ? 1 : 0);
+    }
+  });
+
+  test("sheet checks also disable reasoning without increasing their existing reply cap", async () => {
+    const model = new FakeModel((request) => {
+      expect(request.reasoning).toBe("off");
+      expect(request.maxTokens).toBe(620);
+      return '{"items":[],"rules":[]}';
+    });
+    const checker = new PushChecker({ model, budget: new Budget() });
+    const result = await checker.check(
+      ref,
+      "sheet-off",
+      {
+        request: REQUEST,
+        today: "2026-10-27",
+        items: [{ id: "hold", source: "mail", date: "", from: "", hash: "h", title: "Hold", text: "Stop payment." }],
+        sheet: [{ id: "rule", kind: "constraint", statement: "No payments.", title: "Hold", source: "mail" }],
+      },
+      new AbortController().signal,
+    );
+    expect(result.yes).toEqual(new Set());
+    expect(result.rules).toEqual(new Set());
+  });
+
+  test("check latency samples are bounded; empty inputs and model errors add none", async () => {
+    let latencyMs = 900;
+    let fail = false;
+    const model: Model = {
+      id: "samples",
+      async chat() {
+        if (fail) throw new Error("offline");
+        return {
+          text: '{"items":[]}',
+          model: "samples",
+          costUsd: 0,
+          latencyMs,
+          usage: { inputTokens: 0, outputTokens: 0, cachedInputTokens: 0 },
+        };
+      },
+    };
+    const checker = new PushChecker({
+      model,
+      budget: new Budget({ callsPerSession: 100, usdPerSession: 1, usdPerUserDay: 1 }),
+    });
+    const input = {
+      request: REQUEST,
+      today: "2026-10-27",
+      items: [
+        {
+          id: "warm",
+          source: "mail",
+          date: "",
+          from: "",
+          hash: "warm",
+          title: "Harlow deposit",
+          text: "Hold the deposit.",
+        },
+      ],
+    };
+    const signal = new AbortController().signal;
+    await checker.check(ref, "samples", { ...input, items: [] }, signal);
+    fail = true;
+    await checker.check(ref, "samples", input, signal);
+    expect(checker.expectedLatencyMs()).toBe(0);
+    fail = false;
+    for (let i = 0; i < 3; i++) await checker.check(ref, "samples", input, signal);
+    expect(checker.expectedLatencyMs()).toBe(900);
+    latencyMs = 100;
+    for (let i = 0; i < 64; i++) await checker.check(ref, "samples", input, signal);
+    expect(checker.expectedLatencyMs()).toBe(100);
+  });
+
   test("on in the default (D828); off (the core), the model is never called", async () => {
     expect(DEFAULT_CONFIG.pushCheck).toBe(true);
     const model = says(["Invoice archive"]);

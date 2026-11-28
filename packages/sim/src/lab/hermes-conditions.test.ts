@@ -7,6 +7,64 @@ const ALL = { sync: true, cards: true };
 const defaults = DEFAULT_CONFIG as unknown as Record<string, unknown>;
 
 describe("hermes-ab conditions", () => {
+  test("+checkedFacts aliases the answer-form engine trial and stacks", () => {
+    const c = parseHermesCondition("hermes+eden+checkedFacts+pushCheckedWhy+packetCoversLine", {
+      config: ALL,
+      defaults,
+    });
+    expect(c.config).toEqual({ ...ALL, pushCheckedFacts: true, pushCheckedWhy: true, packetCoversLine: true });
+    expect(pairedWith(c.name)).toBe("hermes");
+    expect(DEFAULT_CONFIG.pushCheckedFacts).toBe(false);
+  });
+  test("+edenGuide is opt-in system guidance, not engine configuration", () => {
+    const options = { config: ALL, defaults };
+    const off = parseHermesCondition("hermes+eden", options);
+    const on = parseHermesCondition("hermes+eden+edenGuide", options);
+    expect(off.edenGuide).toBe(false);
+    expect(on.edenGuide).toBe(true);
+    expect(on.config).toEqual(off.config);
+    expect(on.askTool).toBe(off.askTool);
+    const stacked = parseHermesCondition(
+      "hermes+eden+pushCheckedWhy+packetCoversLine+pushUnsureAskNudge+edenGuide",
+      options,
+    );
+    expect(stacked.edenGuide).toBe(true);
+    expect(stacked.config).toEqual({ ...ALL, pushCheckedWhy: true, packetCoversLine: true, pushUnsureAskNudge: true });
+    expect(Object.hasOwn(DEFAULT_CONFIG, "edenGuide")).toBe(false);
+    expect(pairedWith(on.name)).toBe("hermes");
+    expect(() => parseHermesCondition("hermes+edenGuide", options)).toThrow(/unknown condition/);
+    expect(() => parseHermesCondition("hermes+eden+edenGuides", options)).toThrow(/no engine setting/);
+  });
+
+  test("+packetCoversLine enables only the framing trial and stacks with +pushCheckedWhy", () => {
+    const options = { config: ALL, defaults };
+    expect(DEFAULT_CONFIG.packetCoversLine).toBe(false);
+    expect(parseHermesCondition("hermes+eden+packetCoversLine", options).config).toEqual({
+      ...ALL,
+      packetCoversLine: true,
+    });
+    const combo = parseHermesCondition("hermes+eden+pushCheckedWhy+packetCoversLine", options);
+    expect(combo.config).toEqual({ ...ALL, pushCheckedWhy: true, packetCoversLine: true });
+    expect(combo.eden).toBe(true);
+    expect(pairedWith(combo.name)).toBe("hermes");
+    expect(() => parseHermesCondition("hermes+eden+packetCoversLines", options)).toThrow(/no engine setting/);
+  });
+
+  test("+pushUnsureAskNudge enables only the unchecked ask-nudge trial", () => {
+    expect(DEFAULT_CONFIG.pushUnsureAskNudge).toBe(false);
+    expect(parseHermesCondition("hermes+eden+pushUnsureAskNudge", { config: ALL, defaults }).config).toEqual({
+      ...ALL,
+      pushUnsureAskNudge: true,
+    });
+    expect(() => parseHermesCondition("hermes+eden+pushUnsureAskNudges", { config: ALL, defaults })).toThrow(
+      /no engine setting/,
+    );
+  });
+  test("+pushCheckedWhy enables only the checked packet trial", () => {
+    const c = parseHermesCondition("hermes+eden+pushCheckedWhy", { config: ALL, defaults });
+    expect(c.config).toEqual({ ...ALL, pushCheckedWhy: true });
+    expect(DEFAULT_CONFIG.pushCheckedWhy).toBe(false);
+  });
   test("hermes is the source tools alone; hermes+eden adds Eden over the same tools", () => {
     const h = parseHermesCondition("hermes", { config: ALL });
     expect([h.name, h.useTools, h.withPartner, h.eden]).toEqual(["hermes", true, false, false]);

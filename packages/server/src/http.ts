@@ -147,7 +147,12 @@ export function createHandler(
 ) {
   const maxBodyBytes = config.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES;
   const tooLarge = `body must be at most ${maxBodyBytes.toLocaleString("en-US")} bytes`;
-  const limiter = new Gcra({ ratePerSec: config.tenantRatePerSec ?? 200, burst: config.tenantBurst ?? 400 });
+  // tenantRatePerSec 0 (local mode — one tenant cannot starve another) means no limiter at all;
+  // exactly 0 only — a negative or NaN rate still reaches Gcra and stops startup as before.
+  const limiter =
+    config.tenantRatePerSec === 0
+      ? null
+      : new Gcra({ ratePerSec: config.tenantRatePerSec ?? 200, burst: config.tenantBurst ?? 400 });
   const tenantOf = (req: Request): string | null => {
     const key = keyOf(req);
     if (key && config.keys.has(key)) return config.keys.get(key)!;
@@ -187,7 +192,7 @@ export function createHandler(
     // process, or on any other route, the header means nothing.
     const copy =
       config.child != null && (path === "/v1/forget" || path === "/v1/usage") && req.headers.get(FANOUT_COPY) === "1";
-    const waitMs = copy ? 0 : limiter.take(tenant);
+    const waitMs = copy || limiter === null ? 0 : limiter.take(tenant);
     if (waitMs > 0) {
       return Response.json(
         { error: "rate limited" },
@@ -353,9 +358,17 @@ export function createHandler(
         // The changed items themselves (a Slack event, a trigger's payload): held as synced, with no source call.
         const checked = checkSourceItems(body);
         if (!checked.ok) return fail(400, checked.error);
-        const { userId, sourceId, items } = checked.value;
+        const { userId, sourceId, items, skipped } = checked.value;
         stats.notice(tenant, "items");
-        return json({ ok: true, stored: await partner.sourceItems({ tenantId: tenant, userId }, sourceId, items) });
+        // A sourceId that is not one of the user's configured sources is a caller error, not a no-op.
+        if (!(await partner.hasSource({ tenantId: tenant, userId }, sourceId))) {
+          return fail(422, `unconfigured source "${sourceId}"`);
+        }
+        return json({
+          ok: true,
+          stored: await partner.sourceItems({ tenantId: tenant, userId }, sourceId, items),
+          skipped,
+        });
       }
       case "/v1/sources/refs": {
         // What changed, named but not carried (a Gmail history's ids, a webhook's resource id): Eden reads those
@@ -364,6 +377,9 @@ export function createHandler(
         if (!checked.ok) return fail(400, checked.error);
         const { userId, sourceId, refs } = checked.value;
         stats.notice(tenant, "refs");
+        if (!(await partner.hasSource({ tenantId: tenant, userId }, sourceId))) {
+          return fail(422, `unconfigured source "${sourceId}"`);
+        }
         const { settled, ...result } = partner.sourceRefs({ tenantId: tenant, userId }, sourceId, refs);
         void settled.catch(() => 0);
         return json({ ok: true, ...result });
@@ -375,6 +391,9 @@ export function createHandler(
         const { userId, sourceId, refs } = checked.value;
         stats.notice(tenant, "removed");
         await partner.ready({ tenantId: tenant, userId }); // D325, as above.
+        if (!(await partner.hasSource({ tenantId: tenant, userId }, sourceId))) {
+          return fail(422, `unconfigured source "${sourceId}"`);
+        }
         return json({ ok: true, removed: partner.sourceRemoved({ tenantId: tenant, userId }, sourceId, refs) });
       }
       case "/v1/sources": {

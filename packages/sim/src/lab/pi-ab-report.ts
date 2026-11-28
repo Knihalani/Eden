@@ -43,7 +43,7 @@ import {
   type MixRow,
   type WeightedRow,
 } from "./pi-ab-weighted";
-import { pairedWith } from "./pi-conditions";
+import { reportPairs } from "./pi-ab-pairs";
 import {
   cacheNeutral,
   endpointMix,
@@ -67,8 +67,10 @@ import {
   type TimelineEvent,
 } from "./pi-timeline";
 import { resumedNote } from "./run-journal";
+import { sameSelection, selectionLine, type TaskSelection } from "./task-kinds";
 
 interface RunFile {
+  taskSelection?: TaskSelection;
   /** `--resume` (D813): what an earlier attempt's journal supplied (`resumedNote`). */
   resumed?: Parameters<typeof resumedNote>[1];
   model: string;
@@ -139,6 +141,8 @@ const files = argv.filter((a, i) => a.endsWith(".json") && !argv[i - 1]?.startsW
 if (!files.length) throw new Error("usage: pi-ab-report.ts pi-ab.json [more.json ...] [--timeline dir]");
 const SECONDS = Number(flag("seconds") ?? "20");
 const runs = files.map((f) => JSON.parse(readFileSync(f, "utf8")) as RunFile);
+sameSelection(runs.map((r) => r.taskSelection));
+console.log(selectionLine(runs[0]?.taskSelection));
 const tasks = new Map(runs.flatMap((r) => r.tasks).map((t) => [t.id, t]));
 const key = (task: string, condition: string) => `${task}\u0000${condition}`;
 const results = [...new Map(runs.flatMap((r) => r.results).map((r) => [key(r.task, r.condition), r])).values()];
@@ -423,7 +427,7 @@ const model = runs[0]?.model ?? "";
 const listPrice = runs.every((r) => r.model === model) ? MODEL_PRICES[model] : undefined;
 const neutralPrice = listPrice && records.size ? cacheNeutral(listPrice) : undefined;
 const costRng = new Rng(2);
-const PAIRS = [
+const PAIRS = reportPairs(conditions, [
   ["eden", "tools"],
   ["both", "tools"],
   ["eden", "none"],
@@ -436,12 +440,7 @@ const PAIRS = [
   // hermes-ab (A16): Eden in place of Hermes' source tools, against Hermes alone and against Eden beside them.
   ["hermes-eden", "hermes"],
   ["hermes+eden", "hermes-eden"],
-] as [string, string][];
-// A wait, variant or flag condition ("both@w0", "eden~ALL2", "eden+askDedup") against the one it modifies.
-for (const c of conditions) {
-  const base = pairedWith(c);
-  if (base && !PAIRS.some(([a, b]) => a === c && b === base)) PAIRS.push([c, base]);
-}
+]);
 console.log("\n== paired differences (a − b), bootstrap 95% interval over tasks");
 for (const [a, b] of PAIRS) {
   for (const kind of ["hidden", "control", "neutral", "request", "arrival"] as const) {

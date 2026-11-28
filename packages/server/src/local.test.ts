@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, statSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { localBoundary, localConfig } from "./local";
@@ -27,6 +27,21 @@ test("local configuration scrubs capabilities and consumes the token", () => {
   }
 });
 
+test("EDEN_HOME is the local daemon's state dir too (a LocalEden's `home`)", () => {
+  const dir = mkdtempSync(join(tmpdir(), "eden-home-state-"));
+  const env = { EDEN_LOCAL: "1", EDEN_LOCAL_TOKEN: token, EDEN_HOME: dir };
+  const config = localConfig(env)!;
+  expect(config.persist).not.toBeNull();
+  expect(config.persist!.dir).toBe(join(dir, "frozen"));
+  expect(config.persist!.discard).toBe(true);
+  expect(config.sourceMapPath).toBe(join(dir, "source-map.db"));
+  expect(existsSync(join(dir, "persist.key"))).toBe(true);
+  // EDEN_LOCAL_STATE_DIR still wins when both are set (the explicit opt-in).
+  const other = mkdtempSync(join(tmpdir(), "eden-home-state2-"));
+  const both = localConfig({ EDEN_LOCAL: "1", EDEN_LOCAL_TOKEN: token, EDEN_HOME: dir, EDEN_LOCAL_STATE_DIR: other })!;
+  expect(both.persist!.dir).toBe(join(other, "frozen"));
+});
+
 test("a state dir makes local state durable: a generated key, frozen dir, file source map", () => {
   const dir = mkdtempSync(join(tmpdir(), "eden-local-state-"));
   const env = { EDEN_LOCAL: "1", EDEN_LOCAL_TOKEN: token, EDEN_LOCAL_STATE_DIR: dir };
@@ -44,6 +59,30 @@ test("a state dir makes local state durable: a generated key, frozen dir, file s
   const second = localConfig({ EDEN_LOCAL: "1", EDEN_LOCAL_TOKEN: token, EDEN_LOCAL_STATE_DIR: dir })!;
   expect(readFileSync(keyFile, "utf8")).toBe(first);
   expect(second.persist!.dir).toBe(config.persist!.dir);
+});
+
+test("local mode keeps the local-model env and drops other model credentials (D2109)", () => {
+  const env: Record<string, string> = {
+    EDEN_LOCAL: "1",
+    EDEN_LOCAL_TOKEN: token,
+    EDEN_MODEL_BASE_URL: "http://localhost:11434/v1",
+    EDEN_MODEL: "qwen3:8b",
+    EDEN_MODEL_API_KEY: "local-key",
+    EDEN_MODEL_TIMEOUT_MS: "60000",
+    EDEN_MODEL_ROLES: "cards",
+    OPENROUTER_API_KEY: "paid-key",
+    EDEN_SESSION_SECRET: "inherited",
+  };
+  expect(localConfig(env)).not.toBeNull();
+  expect(env.EDEN_MODEL_BASE_URL).toBe("http://localhost:11434/v1");
+  expect(env.EDEN_MODEL).toBe("qwen3:8b");
+  expect(env.EDEN_MODEL_API_KEY).toBe("local-key");
+  expect(env.EDEN_MODEL_TIMEOUT_MS).toBe("60000");
+  expect(env.EDEN_MODEL_ROLES).toBe("cards");
+  const cfg = localConfig({ EDEN_LOCAL: "1", EDEN_LOCAL_TOKEN: token, EDEN_MODEL_ROLES: "cards" })!;
+  expect(cfg.tenantRatePerSec).toBe(0);
+  expect(env.OPENROUTER_API_KEY).toBeUndefined();
+  expect(env.EDEN_SESSION_SECRET).toBeUndefined();
 });
 
 test("all local console diagnostics leave stdout empty", async () => {

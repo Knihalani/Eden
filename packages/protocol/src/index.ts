@@ -11,11 +11,13 @@ export {
   checkSourceRefs,
   checkSourceItems,
   checkSourceRemoved,
+  clampRef,
   isId,
   keylessOriginAllowed,
   MAX_PUSHED_ITEMS,
+  MAX_REF_CHARS,
   MAX_QUESTION_CHARS,
   MAX_TEXT_CHARS,
   type Checked,
 } from "./validate";
-export { ASK_CONTEXT_DESCRIPTION } from "./describe";
+export { ASK_CONTEXT_DESCRIPTION, EDEN_CONTEXT_GUIDE } from "./describe";

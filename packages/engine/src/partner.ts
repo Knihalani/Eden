@@ -520,7 +520,14 @@ export class ContextPartner extends PartnerAsk {
     // `ask_context` gets the reading before its first model request when it is ready in time. The push's own read is
     // not cut at `askReaderWaitMs` (that bounds an explicit ask): a reading that lands later is still queued, while its
     // session is open and its request is the session's latest (`internal.request`, set once `observeEvent` counts it).
-    const internal: { push: true; request?: number; turn?: number; open?: boolean; byDay?: boolean } = { push: true };
+    const internal: {
+      push: true;
+      request?: number;
+      turn?: number;
+      open?: boolean;
+      byDay?: boolean;
+      deadline?: number;
+    } = { push: true };
     // `pushOpen` (O3, D702): the candidates' push also starts for a request whose verb is on no list; with
     // `pushCheck` its pool is checked as a listed request's (D823, D828).
     // `pushIndirect` (D820): an indirect lead-in ("I need to pay …", "Should I book …?") is read as its imperative,
@@ -590,6 +597,8 @@ export class ContextPartner extends PartnerAsk {
         : null;
     const t0 = performance.now();
     // With a push running, the reply's packet is handed out below, once the push's check has had its say (D1450).
+    const pushWait = Math.min(options.waitMs ?? 0, this.config.readerPushWaitMs);
+    if (pushWait > 0) internal.deadline = t0 + pushWait;
     const observing = this.observeEvent(event, options, push !== null);
     // `observeEvent` counts the request before its first await, so the session's count now names this request.
     // Its turn too: the push's trace names its request's turn, as a lookup's does, not the one current when it settles.
@@ -1322,6 +1331,19 @@ export class ContextPartner extends PartnerAsk {
   }
 
   /**
+   * Whether `sourceId` is one of the user's configured sources (`deps.sources`): `/v1/sources/items`, `/refs` and
+   * `/removed` answer 422 naming an unconfigured one rather than storing nothing (D2109's follow-up).
+   */
+  async hasSource(scope: Scope, sourceId: string): Promise<boolean> {
+    // The sync's populated view is cheap and current for engaged users; the resolver covers an
+    // unengaged or new user (whose `status` answers fresh on its first sighting) — a just-added
+    // connector is rejected only while neither holds it (config TTL), never silently dropped.
+    if (this.sync?.has(scope, sourceId)) return true;
+    const all = await this.deps.sources(scope).catch((): Source[] => []);
+    return all.some((x) => x.id === sourceId);
+  }
+
+  /**
    * Items a change notification carried (`syncPush`): a Slack event's message, a Graph notification's resource data, a
    * trigger's payload. They pass the secret gate and are stored as synced, with no source call. Items naming another
    * source are left out. Returns how many were new or changed; 0 when push is off or the source is not synced yet.
@@ -1734,7 +1756,10 @@ export class ContextPartner extends PartnerAsk {
     const rendering = spans?.open("render", parent, { items: items.length });
     const options: Parameters<typeof renderPacket>[1] = {
       maxBytes: frame?.maxBytes ?? this.config.maxInjectionBytes,
-      ...(frame ? { lead: frame.lead } : {}),
+      packetCoversLine: this.config.packetCoversLine,
+      ...(frame
+        ? { lead: frame.lead, changes: frame.changes, facts: frame.facts, unsureAskTopic: frame.unsureAskTopic }
+        : {}),
       ...(this.config.compactInjection || frame
         ? {
             focus: focusOf(cue),
@@ -1819,6 +1844,9 @@ export const PLAN_WAITING = 64;
 export const PLAN_SENT = 256; /** `pushCandidates` (D236): a candidates' packet's framing line and cut. */
 export interface PacketFrame {
   lead: string;
+  unsureAskTopic?: string;
+  changes?: ReadonlyMap<string, string>;
+  facts?: ReadonlyMap<string, string>;
   itemBytes: number;
   maxBytes: number;
 }

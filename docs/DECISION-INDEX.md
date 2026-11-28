@@ -17,6 +17,22 @@ Statuses are read from the text by heuristics, so read the row before relying on
 
 | # | Date | Decision | Status |
 |---|---|---|---|
+| D2112 | 2026-11-24 | The held-out agent benchmark runs on a local model endpoint (`EDEN_MODEL_BASE_URL`) — the harness's keyless path, not a product change. | adopted |
+| D2111 | 2026-11-23 | No per-tenant GCRA on `eden-local`. | adopted |
+| D2110 | 2026-11-23 | `EDEN_MODEL_ROLES` is the per-role off switch. | adopted |
+| D2109 | 2026-11-23 | Eden's model roles run on any OpenAI-compatible endpoint via `EDEN_MODEL_BASE_URL`, so a local model (Ollama, LM Studio, vLLM, llama.cpp)… | adopted |
+| D2108 | 2026-11-22 | Adopt OpenRouter throughput sorting for the push checker by default (`pushCheckProviderSort`); null keeps existing model routing. | adopted |
+| D2107 | 2026-11-22 | Trial `pushCheckedFacts` (default off): checked packets state faithful source facts, not just excerpts. | adopted |
+| D2106 | 2026-11-22 | Adopt `pushConstraintStemSeats` and `pushPartyOrgLink` as default on, superseding the default-off trials D2100/D2101. | adopted |
+| D2105 | 2026-11-22 | The push check requests reasoning off; exclude only hid reasoning that shared the 620-token cap, and 78–82% of recorded replies truncated… | adopted |
+| D2104 | 2026-11-22 | Trial `edenGuide` (harness-only, opt-in): append one integrator guide line to Hermes/Pi agent system prompts. | trial |
+| D2103 | 2026-11-22 | Trial `pushUnsureAskNudge` (default off): unchecked candidate packets invite a short request-specific `ask_context` question before acting. | trial |
+| D2102 | 2026-11-22 | Trial `packetCoversLine` (default off): packets remind the agent that their excerpts are already retrieved, and to search sources only for… | trial |
+| D2101 | 2026-11-22 | Trial `pushPartyOrgLink` (default off): bounded, provenance-backed person→organisation lookup seats at most two org-scoped constraints for… | trial |
+| D2100 | 2026-11-22 | Trial `pushConstraintStemSeats` (default off): at most two stem-only constraint candidates seat for the push check, never unchecked… | trial |
+| D2099 | 2026-11-22 | Adopted `syncKeepRules` (default on): bounded standing-rule retention in sync trim. | adopted |
+| D2098 | 2026-11-22 | Trial `pushCheckedWhy` (off by default): check-named packets carry short quoted request links and decisive-first order. | trial |
+| D2097 | 2026-11-22 | Adopted: adaptive push-check wait within the caller's push deadline. | adopted |
 | D1 | 2026-10-27 | Target personal and proactive agents built by tenants, not coding agents. | adopted |
 | D2 | 2026-10-27 | The partner both answers (`ask`) and injects unasked (`observe`). | adopted |
 | D3 | 2026-10-27 | Silence is the default; precision over recall. | adopted |
