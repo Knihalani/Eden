@@ -19,7 +19,7 @@
  *   OPENROUTER_API_KEY=… bun packages/sim/src/lab/agent-ab.ts [--seeds 41,42,43] [--tasks 30] [--offworld 5]
  *     [--conditions none,tools,eden,both] [--judge] [--model z-ai/glm-5.3-flash] [--grader anthropic/claude-haiku-5.5]
  *     [--budget 3] [--out results.json] [--merge earlier.json] [--suite lookups|hidden|heldout-all|all|a,b]
- *     [--dry]
+ *     [--limit n] [--dry]
  *
  * --suite hidden runs the hidden-context tasks instead (hidden-context.ts, docs/research/agent-hidden.md): requests
  * whose answer depends on something they do not ask about, planted in each world. Any suite of `suites.ts` can be
@@ -122,6 +122,8 @@ const CONDITIONS = opt(
   JUDGE ? "none,tools,eden,both,eden-judge,both-judge" : "none,tools,eden,both",
 ).split(",");
 const OUT = opt("out", "agent-ab.json");
+// `--limit`, as pi-ab.ts: a quick smoke over the first n tasks of each world; 0 runs the suite whole.
+const LIMIT = Number(opt("limit", "0"));
 const SUITE = opt("suite", "lookups");
 // `lookups` is the sessions' fact-needing tasks; anything else names hidden-context suites (suites.ts).
 const LOOKUPS = SUITE === "lookups";
@@ -344,7 +346,8 @@ const worlds = SEEDS.flatMap((seed) =>
 );
 /** One world for one seed, suite and variant, with its tasks (ab-common.ts). */
 function worldOf(seed: number, suite: string, variant: "hidden" | "control") {
-  return worldVia(seed, suite, variant, { maxTasks: MAX_TASKS, maxOffworld: OFFWORLD });
+  const built = worldVia(seed, suite, variant, { maxTasks: MAX_TASKS, maxOffworld: OFFWORLD });
+  return LIMIT > 0 ? { ...built, tasks: built.tasks.slice(0, LIMIT) } : built;
 }
 console.error(
   `${worlds.reduce((n, w) => n + w.tasks.length, 0)} tasks × ${CONDITIONS.length} conditions, model ${MODEL}, ` +
@@ -426,7 +429,11 @@ await Promise.all(
 const tasks = worlds.flatMap((w) => w.tasks);
 writeFileSync(
   OUT,
-  JSON.stringify({ model: MODEL, grader: GRADER, seeds: SEEDS, suites: SUITE_LIST, spent, tasks, results }, null, 2),
+  JSON.stringify(
+    { model: MODEL, grader: GRADER, seeds: SEEDS, suites: SUITE_LIST, limit: LIMIT, spent, tasks, results },
+    null,
+    2,
+  ),
 );
 console.error(
   `spent $${spent.toFixed(4)}; ${results.length} runs, ${ungraded} left ungraded` +
