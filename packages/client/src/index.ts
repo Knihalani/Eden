@@ -22,6 +22,7 @@ export {
 } from "./surface";
 export { guardTool, guardTools, type Checker, type GuardOptions } from "./guard";
 export { heldResult, withContext, withSources, type ChatMessageLike } from "./messages";
+export { probeLocalModel, type LocalModelProbeOptions, type LocalModelProbeResult } from "./model-probe";
 // The description Eden recommends for `ask`, and the optional prompt wording for reading Eden's packets.
 export { ASK_CONTEXT_DESCRIPTION, EDEN_CONTEXT_GUIDE } from "@eden/protocol";
 export type {

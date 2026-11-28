@@ -741,6 +741,10 @@ packet injection, `ask_context`, the party check, an installer that drops the pl
 beside the agent's home. An agent whose own model is local (Ollama, LM Studio, vLLM, llama.cpp, any
 OpenAI-compatible endpoint) can put Eden's background model roles on the same endpoint: `EDEN_MODEL_BASE_URL`
 plus `EDEN_MODEL` reach the sidecar's env and are used instead of OpenRouter (D2109); nothing else is needed.
+The TypeScript client's `probeLocalModel({ baseUrl, model })` preflights that pairing: it flags an endpoint that
+cannot be reached, a hybrid reasoning model that spends the small role budget without returning content (use an
+instruct/non-thinking variant), and JSON-mode failure. Probe at setup or startup and print `problems`; Eden still
+fails open if the roles are weak.
 
 | Agent                                                         | Package                       | Surface                                                                                   | Deny seam                        | Install                                                                    |
 | ------------------------------------------------------------- | ----------------------------- | ----------------------------------------------------------------------------------------- | -------------------------------- | -------------------------------------------------------------------------- |
