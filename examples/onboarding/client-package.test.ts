@@ -43,13 +43,13 @@ describe.skipIf(!node)("bun run pack:client", () => {
       mkdirSync(join(app, "node_modules/@knihalani"), { recursive: true });
       symlinkSync(pkg, join(app, "node_modules/@knihalani/eden-client"), "dir");
       writeFileSync(join(app, "package.json"), JSON.stringify({ name: "my-agent", type: "module" }));
-      const agent = `import { EDEN_CONTEXT_GUIDE, EdenClient, withContext } from "@knihalani/eden-client";
+      const agent = `import { EDEN_CONTEXT_GUIDE, EdenClient, probeLocalModel, withContext } from "@knihalani/eden-client";
 const errors: string[] = [];
 const eden = new EdenClient({ baseUrl: process.argv[2], userId: "u", sessionId: "s", onError: (e) => errors.push(String(e)) });
 const text = "What time is lunch with Priya Raman?";
 const { injection } = await eden.observe({ kind: "user_message", text });
 const messages = withContext([{ role: "user", content: text }], await eden.collect(injection));
-console.log(JSON.stringify({ guide: EDEN_CONTEXT_GUIDE.length > 0, messages, errors }));
+console.log(JSON.stringify({ guide: EDEN_CONTEXT_GUIDE.length > 0, probe: typeof probeLocalModel === "function", messages, errors }));
 `;
       writeFileSync(join(app, "agent.ts"), agent);
       // The same file as plain JS for Node (its one type annotation removed).
@@ -60,10 +60,12 @@ console.log(JSON.stringify({ guide: EDEN_CONTEXT_GUIDE.length > 0, messages, err
       expect(code).toBe(0);
       const got = JSON.parse(out) as {
         guide: boolean;
+        probe: boolean;
         messages: { role: string; content: string }[];
         errors: string[];
       };
       expect(got.guide).toBe(true);
+      expect(got.probe).toBe(true);
       expect(got.errors).toEqual([]);
       expect(got.messages.map((m) => m.role)).toEqual(["system", "user"]);
       expect(got.messages[0]!.content).toContain("Dishoom");
