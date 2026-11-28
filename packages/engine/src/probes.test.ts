@@ -56,7 +56,7 @@ describe("probes: what a request implies", () => {
   });
 
   test("any capital starts a name, not only ASCII ones", () => {
-    // The leading request verb is cut at extraction (D2097): "Łukasz Nowak" directly.
+    // The leading request verb is cut at extraction (D2114): "Łukasz Nowak" directly.
     expect(extractEntities("Ask Łukasz Nowak to review it")).toContain("Łukasz Nowak");
     expect(cleanEntities(extractEntities("Ask Łukasz Nowak to review it"))).toEqual(["Łukasz Nowak"]);
   });

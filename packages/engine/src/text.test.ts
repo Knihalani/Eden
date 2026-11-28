@@ -10,7 +10,7 @@ describe("extractEntities", () => {
     expect(e).toEqual(expect.arrayContaining(["Dana Lee", "dana@acme.com", "OPS-142", "Q3 pricing deck", "sam"]));
   });
 
-  test("a sentence-start run led by an auxiliary or request verb names its subject (D2097)", () => {
+  test("a sentence-start run led by an auxiliary or request verb names its subject (D2114)", () => {
     expect(extractEntities("Did HMRC reply to the VAT letter?")).toEqual(["HMRC", "VAT"]);
     expect(extractEntities("Is Robin Carter free Thursday?")).toContain("Robin Carter");
     expect(extractEntities("Tell UPS the parcel arrived")).toEqual(["UPS"]);

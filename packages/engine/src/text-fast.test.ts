@@ -54,7 +54,7 @@ function entitiesBefore(text: string): Entity[] {
     // Same lone-honorific skip as extractTypedEntities ("Dr" of "Dr. Okafor" is no name).
     if (words.length === 1 && "dr mr mrs ms miss prof sir madam rev st".split(" ").includes(words[0]!.toLowerCase()))
       continue;
-    // Same leading-auxiliary cut (D2097): "Did HMRC…" names HMRC.
+    // Same leading-auxiliary cut (D2114): "Did HMRC…" names HMRC.
     let auxCut = false;
     if (
       sentenceStart &&
