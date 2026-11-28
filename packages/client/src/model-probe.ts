@@ -84,7 +84,11 @@ async function chat(
     });
     const latencyMs = performance.now() - started;
     if (!res.ok) return { status: res.status, body: null, latencyMs };
-    const body = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+    const body = (await res.json().catch((e) => {
+      // Invalid JSON is response data; an abort after the headers is still the call's timeout, not an empty choice.
+      if (e instanceof Error && (e.name === "TimeoutError" || e.name === "AbortError")) throw e;
+      return null;
+    })) as Record<string, unknown> | null;
     return { status: res.status, body, latencyMs };
   } catch (e) {
     const timedOut = e instanceof Error && (e.name === "TimeoutError" || e.name === "AbortError");

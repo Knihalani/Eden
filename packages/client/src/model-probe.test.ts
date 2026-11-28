@@ -56,6 +56,20 @@ describe("probeLocalModel", () => {
     expect(r.problems.join(" ")).not.toContain("secret");
   });
 
+  test("a response body timeout is reported as a timeout", async () => {
+    const stalled = {
+      ok: true,
+      status: 200,
+      json: async () => {
+        throw new DOMException("timed out", "TimeoutError");
+      },
+    } as unknown as Response;
+    const fetcher = (async () => stalled) as unknown as typeof fetch;
+    const r = await probeLocalModel(options(fetcher));
+    expect(r.problems.join(" ")).toContain("no answer within");
+    expect(r.problems.join(" ")).not.toContain("no chat choice");
+  });
+
   test("transport failure and a bad base URL are data, not throws", async () => {
     const fetcher = (async () => {
       throw new Error("connect failed");
