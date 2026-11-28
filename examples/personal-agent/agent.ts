@@ -65,12 +65,11 @@ function loopbackBase(url: string | undefined): boolean {
   if (!url) return false;
   try {
     const host = new URL(url).hostname;
+    if (host === "localhost" || host.endsWith(".localhost") || host === "0.0.0.0" || host === "::1" || host === "[::1]")
+      return true;
+    const parts = host.split(".");
     return (
-      host === "localhost" ||
-      host.endsWith(".localhost") ||
-      host === "0.0.0.0" ||
-      host === "::1" ||
-      host.startsWith("127.")
+      parts.length === 4 && parts[0] === "127" && parts.every((part) => /^\d{1,3}$/.test(part) && Number(part) <= 255)
     );
   } catch {
     return false;
