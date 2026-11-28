@@ -365,9 +365,8 @@ if (DRY) {
 const MERGE = opt("merge", "");
 const taskIds = new Set(worlds.flatMap((w) => w.tasks).map((t) => t.id));
 const merged = MERGE ? (JSON.parse(readFileSync(MERGE, "utf8")) as { results: RunResult[] }).results : [];
-if (merged.some((r) => !taskIds.has(r.task)))
-  throw new Error("--merge has results for tasks outside this run (use the same seeds, suites and task count)");
-const earlier = merged.filter((r) => !CONDITIONS.includes(r.condition));
+// A smoke reuses only the rows still in its task set; rows for tasks the limit omitted are out of this file.
+const earlier = merged.filter((r) => !CONDITIONS.includes(r.condition) && taskIds.has(r.task));
 const results: RunResult[] = [...earlier];
 const byId = new Map(worlds.flatMap((w) => w.tasks).map((t) => [t.id, t]));
 // World streams run under a bounded pool: a local endpoint serializes requests (one CPU), so 48
