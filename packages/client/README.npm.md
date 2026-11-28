@@ -1,8 +1,8 @@
 # @eden/client
 
 The TypeScript client for Eden, a context partner for personal and proactive agents. It runs beside your agent, reads
-your user's connected sources (read-only), usually as an embedded on-device sidecar, puts the context a request needs into your agent's prompt, and answers your
-agent's questions. Node 18+, Bun and Deno; one runtime import (`node:crypto`).
+your user's connected sources (read-only), usually as an embedded on-device sidecar, puts the context a request
+needs into your agent's prompt, and answers your agent's questions. Node 18+, Bun and Deno; one runtime import (`node:crypto`).
 
 ```ts
 import { ASK_CONTEXT_DESCRIPTION, EdenClient, LocalEden, edenId, guardTools, withContext } from "@eden/client";

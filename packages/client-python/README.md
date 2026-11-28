@@ -48,12 +48,12 @@ for d in eden.explain():                                           # why Eden sp
   (`tool`, `input`), `tool_result` (`tool`, `output`), `external`, `session_end`. Report every one.
 - Register Eden's ask tool with `ASK_CONTEXT_DESCRIPTION` (docs/INTEGRATION.md, "Keep `ask_context`").
 
-Install from a checkout: `pip install ./packages/client-python` (or copy `eden_client/__init__.py`; it is one file).
 Tests: `bun run test:pkg client-python` (the unit tests, an end-to-end run against the real HTTP handler, and id
 parity with TypeScript), or `python3 -m unittest -v test_eden_client` from this directory.
 
-Install from a checkout: `pip install ./packages/client-python`; from a local release archive:
-`pip install ./sdk/python/eden-client`. Registry publishing is the release owner's deliberate act (docs/RELEASE.md).
+Install from a checkout with `pip install ./packages/client-python` (or copy `eden_client/__init__.py`; it is one
+file), or from a local release archive with `pip install ./sdk/python/eden-client`. Registry publishing is the
+release owner's deliberate act (docs/RELEASE.md).
 
 ### Local process ownership
 
