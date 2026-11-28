@@ -17,6 +17,7 @@ Statuses are read from the text by heuristics, so read the row before relying on
 
 | # | Date | Decision | Status |
 |---|---|---|---|
+| D2114 | 2026-11-22 | Adopted: a sentence-start run led by an auxiliary or request verb names its subject, not the verb. | adopted |
 | D2112 | 2026-11-24 | The held-out agent benchmark runs on a local model endpoint (`EDEN_MODEL_BASE_URL`) — the harness's keyless path, not a product change. | adopted |
 | D2111 | 2026-11-23 | No per-tenant GCRA on `eden-local`. | adopted |
 | D2110 | 2026-11-23 | `EDEN_MODEL_ROLES` is the per-role off switch. | adopted |
