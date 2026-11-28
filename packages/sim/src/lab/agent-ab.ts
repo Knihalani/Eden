@@ -213,7 +213,12 @@ function guideText(condition: string): string | undefined {
 }
 
 function armName(condition: string): string {
-  return guideText(condition) && !condition.endsWith("+edenGuide") ? `${condition}+edenGuide` : condition;
+  const guided = guideText(condition) && !condition.endsWith("+edenGuide") ? `${condition}+edenGuide` : condition;
+  if (WAIT_MS === 3_000) return guided;
+  const suffix = `+w${WAIT_MS}`;
+  return guided.endsWith("+edenGuide")
+    ? `${guided.slice(0, -"+edenGuide".length)}${suffix}+edenGuide`
+    : `${guided}${suffix}`;
 }
 
 /** One world under one condition: a fresh Eden (if any) sees the world's tasks in order, as it would in use. */
