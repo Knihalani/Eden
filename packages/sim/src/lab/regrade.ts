@@ -12,6 +12,11 @@
  *     --graders cohere/north-mini-code:free,dots-studio/dots-3-note-preview:free [--limit 4] [--out regrade.json]
  *     [--allow-logging] [--rpm 18] [--max-requests N]
  *
+ * A local grader endpoint uses `EDEN_GRADER_BASE_URL` (falling back to `EDEN_MODEL_BASE_URL`), as agent-ab does:
+ *
+ *   EDEN_GRADER_BASE_URL=http://localhost:11434/v1 bun packages/sim/src/lab/regrade.ts --results agent-ab.json
+ *     --graders gemma3:12b [--limit 4]
+ *
  * A `claude-*` grader is Anthropic's API through the lab provider (D97), metered on a spend ledger with a hard cap, and
  * needs no OpenRouter key (fix-s3b: a stronger grader regrades a Haiku-graded run):
  *
@@ -47,8 +52,34 @@ const GRADERS = opt("graders", "").split(",").filter(Boolean);
 if (!GRADERS.length) throw new Error("--graders is required");
 const LIMIT = Number(opt("limit", "0"));
 const OUT = opt("out", "");
-const KEY = process.env.OPENROUTER_API_KEY;
-if (!KEY && GRADERS.some((g) => !isAnthropic(g))) throw new Error("an OpenRouter grader needs OPENROUTER_API_KEY");
+// A local grader endpoint (A8): never fall an OpenRouter key through to whatever server is named. The key rule
+// matches agent-ab: a grader key only when asked, an endpoint key only for the same endpoint, and OpenRouter's own
+// key only for real https OpenRouter.
+const MODEL_BASE_URL = process.env.EDEN_MODEL_BASE_URL;
+const GRADER_BASE_URL = process.env.EDEN_GRADER_BASE_URL ?? MODEL_BASE_URL;
+if (GRADER_BASE_URL) {
+  try {
+    const u = new URL(GRADER_BASE_URL);
+    if (u.protocol !== "http:" && u.protocol !== "https:") throw new Error("scheme");
+  } catch {
+    throw new Error("grader endpoint is not an http(s) URL");
+  }
+}
+const isOpenRouter = (url: string | undefined) => {
+  if (!url) return true;
+  try {
+    const u = new URL(url);
+    return u.hostname === "openrouter.ai" && u.protocol === "https:";
+  } catch {
+    return false;
+  }
+};
+const KEY =
+  process.env.EDEN_GRADER_API_KEY ??
+  (GRADER_BASE_URL && GRADER_BASE_URL === MODEL_BASE_URL ? process.env.EDEN_MODEL_API_KEY : undefined) ??
+  (isOpenRouter(GRADER_BASE_URL) ? process.env.OPENROUTER_API_KEY : undefined);
+if (!KEY && !GRADER_BASE_URL && GRADERS.some((g) => !isAnthropic(g)))
+  throw new Error("an OpenRouter grader needs OPENROUTER_API_KEY");
 const access = labAccess(args, GRADERS);
 
 const run = JSON.parse(readFileSync(RESULTS, "utf8")) as { grader?: string; tasks: Task[]; results: RunResult[] };
@@ -116,8 +147,12 @@ for (const r of todo) {
         g.usd = res.costUsd ?? 0;
         content = res.text;
       } else {
-        const via = { fetch: access.fetch, allowLogging: access.allowLogging };
-        const { msg } = await chat(KEY!, meter, grader, gradeMessages(task, r.answer), undefined, true, via);
+        const via = {
+          fetch: access.fetch,
+          allowLogging: access.allowLogging,
+          ...(GRADER_BASE_URL ? { baseUrl: GRADER_BASE_URL } : {}),
+        };
+        const { msg } = await chat(KEY ?? "", meter, grader, gradeMessages(task, r.answer), undefined, true, via);
         content = msg.content ?? "";
       }
       const verdicts = readVerdicts(content);

@@ -1185,7 +1185,9 @@ python3 -I packages/sim/lab/a16/turns.py .local/a16/runs/a16-long-4{1,2}   # out
 ### 4b. Regrade with another grader, and cold-start cost
 
 - `regrade.ts --results F --graders claude-sonnet-5-5 --spend-ledger … --spend-cap …`: a `claude-*` grader goes
-  through the lab provider on the ledger (no OpenRouter key needed); the summary adds `byKind` (agreement with the
+  through the lab provider on the ledger (no OpenRouter key needed); a local independent grader uses
+  `EDEN_GRADER_BASE_URL=http://localhost:11434/v1` (falling back to `EDEN_MODEL_BASE_URL`) with no OpenRouter key,
+  as `agent-ab` does. The summary adds `byKind` (agreement with the
   run's grader on hidden, control and neutral, and which way each disagreement went). `--only-concerns` regrades
   only the control and neutral answers the run's grader called a concern: W2b's check, 39 answers for $0.055
   (docs/research/fix-w2b-false-concerns.md). `--only-misses` regrades the hidden answers it called a miss and
