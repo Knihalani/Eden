@@ -87,7 +87,7 @@ agent to say what they change before acting and to call `ask_context` when unsur
 rather than maintaining a copy:
 
 ```ts
-import { EDEN_CONTEXT_GUIDE } from "@eden/protocol";
+import { EDEN_CONTEXT_GUIDE } from "@eden/client";
 
 const systemPrompt = `${baseSystemPrompt}\n${EDEN_CONTEXT_GUIDE}`;
 ```
