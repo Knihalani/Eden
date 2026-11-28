@@ -253,7 +253,10 @@ async function runWorld(world: World, seed: number, tasks: Task[], condition: st
     clock += 3_600_000; // an hour between tasks: Eden's clock, for its caches and planner
     const sessionId = task.id;
     const ev = (e: Record<string, unknown>) => ({ ...scope, sessionId, at: clock, ...e }) as AgentEvent;
-    const r: RunResult = emptyResult(task.id, condition);
+    // The prompt variant is part of the arm's identity, as in pi-ab: a guide run must not overwrite or
+    // compare as the same condition in agent-ab-report.
+    const arm = EDEN_GUIDE && useEden ? `${condition}+edenGuide` : condition;
+    const r: RunResult = emptyResult(task.id, arm);
     await closePrevious();
     bySession.set(sessionId, r);
     const t0 = performance.now();
