@@ -66,5 +66,10 @@ describe("probeLocalModel", () => {
     const bad = await probeLocalModel({ ...options(fetcher), baseUrl: "notaurl" });
     expect(bad.ok).toBe(false);
     expect(bad.problems[0]).toContain("not an http(s) URL");
+    const credentialish = await probeLocalModel({
+      ...options(fetcher),
+      baseUrl: "http:/me:secret@example.test/?token=hush",
+    });
+    expect(credentialish.problems.join(" ")).not.toMatch(/secret|hush|example\.test/);
   });
 });

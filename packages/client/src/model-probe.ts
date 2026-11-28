@@ -4,8 +4,6 @@
  * (rather than spend the whole budget on hidden reasoning), and does JSON mode come back as parseable JSON. The probe
  * never throws and never returns response free text: a broken endpoint or gateway must not put credentials in a log.
  */
-import { redactUrls } from "./client";
-
 export interface LocalModelProbeOptions {
   /** The OpenAI-compatible base URL (`EDEN_MODEL_BASE_URL`), such as `http://localhost:11434/v1`. */
   baseUrl: string;
@@ -122,7 +120,7 @@ export async function probeLocalModel(options: LocalModelProbeOptions): Promise<
       reasoningOnly: false,
       json: null,
       jsonModeRejected: false,
-      problems: [`model endpoint is not an http(s) URL: ${redactUrls(options.baseUrl)}`],
+      problems: ["model endpoint is not an http(s) URL"],
     };
   }
   const simple = await chat(
