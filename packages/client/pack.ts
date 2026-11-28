@@ -2,8 +2,8 @@
  * `bun run pack:client [outDir]`: writes `@eden/client` as a standalone npm package (default `dist/eden-client`), so
  * an agent outside this monorepo can install it (D365). The workspace package exports TypeScript sources and
  * depends on `@eden/protocol` through `workspace:*`, which neither npm nor bun resolves outside the workspace, and
- * Node does not strip types under node_modules. The package is one ESM bundle (the protocol inlined; its only import
- * is `node:crypto`) plus declarations, so Node 18+, Bun and Deno load it and TypeScript sees the same types.
+ * Node does not strip types under node_modules. The package is one ESM bundle (the protocol inlined; its imports
+ * are Node builtins) plus declarations, so Node 18+, Bun and Deno load it and TypeScript sees the same types.
  *
  *   bun run pack:client && cd my-agent && npm install /path/to/Eden/dist/eden-client
  */

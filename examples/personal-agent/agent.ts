@@ -12,11 +12,10 @@
  * With AGENT_MODEL=stub — or no model endpoint at all — the agent is a scripted stand-in that needs no key and no
  * network beyond the embedded Eden it spawns: it calls `ask_context` once with the user's request, then replies
  * with what it was given, so the whole loop (observe, injected context, ask) runs for free. OPENAI_BASE_URL /
- * AGENT_MODEL point the agent at
- * any OpenAI-compatible endpoint (OpenRouter works; a local Ollama, LM Studio or vLLM needs no key — the
- * Authorization header is sent only when OPENAI_API_KEY is set); EDEN_URL at a server other than
- * http://127.0.0.1:8790. Eden's own background roles run on the same kind of endpoint with
- * EDEN_MODEL_BASE_URL + EDEN_MODEL on the server side (D2109).
+ * AGENT_MODEL point the agent at any OpenAI-compatible endpoint (OpenRouter works; a local Ollama, LM Studio or
+ * vLLM needs no key — the Authorization header is sent only when OPENAI_API_KEY is set). EDEN_URL points the
+ * example at an existing server instead of spawning the embedded child. Eden's background roles inherit
+ * EDEN_MODEL_BASE_URL + EDEN_MODEL in the child (D2109).
  */
 import { ASK_CONTEXT_DESCRIPTION, EdenClient, LocalEden, guardTools, withContext } from "@eden/client";
 import { existsSync } from "node:fs";
