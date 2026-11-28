@@ -1,7 +1,8 @@
 // `bun run verify:local` — smoke-test the native eden-local binary in dist/local/ (A1).
 // Spawns it with a token, expects EDEN_LOCAL_READY, then a 200/401 pair on /v1/whoami.
 
-import { existsSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 
@@ -12,11 +13,21 @@ if (!existsSync(bin)) throw new Error(`${bin} not built — run \`bun run build:
 
 // A random token: a fixed one would hand every process on the machine the daemon's credential.
 const token = `local_${randomBytes(24).toString("hex")}`;
+// The smoke test is not the operator's Eden: never let an inherited EDEN_HOME or EDEN_LOCAL_STATE_DIR make it
+// write a persistence key or open frozen state in a real server's home.
+const state = mkdtempSync(join(tmpdir(), "eden-local-verify-"));
+const env = {
+  ...process.env,
+  EDEN_LOCAL: "1",
+  EDEN_LOCAL_TOKEN: token,
+  EDEN_HOME: state,
+  EDEN_LOCAL_STATE_DIR: state,
+};
 const child = Bun.spawn([bin], {
   stdin: "pipe",
   stdout: "pipe",
   stderr: "pipe",
-  env: { ...process.env, EDEN_LOCAL: "1", EDEN_LOCAL_TOKEN: token },
+  env,
 });
 try {
   const reader = (child.stdout as ReadableStream<Uint8Array>).getReader();
@@ -42,4 +53,5 @@ try {
   console.log(`verified ${bin}`);
 } finally {
   child.kill();
+  rmSync(state, { recursive: true, force: true });
 }
