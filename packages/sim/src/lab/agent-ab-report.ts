@@ -175,10 +175,20 @@ const basePairs: (readonly [string, string])[] = [
 // Guide arms are named by the harness rather than listed in --conditions; compare each with the exact arm it
 // reran, including settings variants (`eden+p+edenGuide` against `eden+p`).
 const unwaited = (condition: string) => condition.replace(/\+w\d+(?=\+edenGuide|$)/, "");
+const withWait = (condition: string, wait: string) =>
+  condition.endsWith("+edenGuide")
+    ? `${condition.slice(0, -"+edenGuide".length)}${wait}+edenGuide`
+    : `${condition}${wait}`;
 const pairs = [
   ...basePairs,
   ...basePairs.flatMap(([a, b]) =>
-    conditions.filter((c) => c !== a && unwaited(c) === a).map((c) => [c, unwaited(b)] as const),
+    conditions
+      .filter((c) => c !== a && unwaited(c) === a)
+      .map((c) => {
+        const wait = c.match(/\+w\d+(?=\+edenGuide|$)/)?.[0] ?? "";
+        const matched = wait ? withWait(unwaited(b), wait) : unwaited(b);
+        return [c, conditions.includes(matched) ? matched : unwaited(b)] as const;
+      }),
   ),
   ...conditions.filter((c) => c !== unwaited(c)).map((c) => [c, unwaited(c)] as const),
   ...conditions.filter((c) => c.endsWith("+edenGuide")).map((c) => [c, c.slice(0, -"+edenGuide".length)] as const),
