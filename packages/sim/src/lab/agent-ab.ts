@@ -213,6 +213,7 @@ function guideText(condition: string): string | undefined {
 }
 
 function armName(condition: string): string {
+  if (!usesEden(condition)) return condition;
   const guided = guideText(condition) && !condition.endsWith("+edenGuide") ? `${condition}+edenGuide` : condition;
   if (WAIT_MS === 3_000) return guided;
   const suffix = `+w${WAIT_MS}`;
