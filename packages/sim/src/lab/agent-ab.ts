@@ -413,6 +413,7 @@ try {
 // Grading: each result once; a failed grading call leaves that result ungraded (reported), never scored as a miss.
 const queue = results.filter((r) => !r.error && !r.facts && byId.has(r.task));
 let ungraded = 0;
+let gradingError = "";
 await Promise.all(
   Array.from({ length: 8 }, async () => {
     for (let r = queue.shift(); r; r = queue.shift()) {
@@ -422,6 +423,7 @@ await Promise.all(
         r.grader = GRADER;
       } catch (e) {
         ungraded++;
+        if (!gradingError) gradingError = (e instanceof Error ? e.message : String(e)).slice(0, 180);
         if (e instanceof OverBudget) queue.length = 0;
       }
     }
@@ -438,6 +440,7 @@ writeFileSync(
 );
 console.error(
   `spent $${spent.toFixed(4)}; ${results.length} runs, ${ungraded} left ungraded` +
+    (gradingError ? `; first grading error: ${gradingError}` : "") +
     // A stream the budget skipped leaves no rows: its condition arm would vanish from the report
     // rather than read as missing — say how much of the matrix never ran.
     (skipped ? `, ${skipped} streams skipped at the budget` : "") +
