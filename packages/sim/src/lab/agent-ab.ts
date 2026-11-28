@@ -31,6 +31,7 @@
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import { ContextPartner, ItemCache } from "@eden/engine";
+import { sanitizeForStore } from "@eden/redact";
 import { SourceMap } from "@eden/graph";
 import { Budget, LocalModel, OpenRouterModel } from "@eden/llm";
 import type { AgentEvent, Injection } from "@eden/protocol";
@@ -423,7 +424,10 @@ await Promise.all(
         r.grader = GRADER;
       } catch (e) {
         ungraded++;
-        if (!gradingError) gradingError = (e instanceof Error ? e.message : String(e)).slice(0, 180);
+        if (!gradingError)
+          gradingError = sanitizeForStore(e instanceof Error ? e.message : String(e))
+            .replace(/\s+/g, " ")
+            .slice(0, 180);
         if (e instanceof OverBudget) queue.length = 0;
       }
     }
