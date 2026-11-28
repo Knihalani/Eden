@@ -53,7 +53,7 @@ function endpoint(baseUrl: string): string | null {
 }
 
 function reasonOf(message: Record<string, unknown>): string {
-  for (const key of ["reasoning", "thinking"]) {
+  for (const key of ["reasoning", "reasoning_content", "thinking"]) {
     const value = message[key];
     if (typeof value === "string") return value;
   }
@@ -171,7 +171,8 @@ export async function probeLocalModel(options: LocalModelProbeOptions): Promise<
     else if (structured.status !== 200)
       problems.push(`model endpoint returned HTTP ${structured.status} for a JSON probe`);
     try {
-      json = !!structuredText && typeof JSON.parse(structuredText) === "object";
+      const parsed: unknown = JSON.parse(structuredText);
+      json = !!structuredText && typeof parsed === "object" && parsed !== null && !Array.isArray(parsed);
     } catch {
       json = false;
     }

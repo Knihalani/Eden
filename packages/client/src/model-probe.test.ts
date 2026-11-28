@@ -35,6 +35,13 @@ describe("probeLocalModel", () => {
     expect(r.problems.join(" ")).toContain("instruct/non-thinking");
   });
 
+  test("OpenAI-style reasoning_content is named as hidden reasoning too", async () => {
+    const fetcher = (async () => response(chatBody("", { reasoning_content: "working" }))) as unknown as typeof fetch;
+    const result = await probeLocalModel({ ...options(fetcher), model: "hybrid" });
+    expect(result.reasoningOnly).toBe(true);
+    expect(result.problems.join(" ")).toContain("instruct/non-thinking");
+  });
+
   test("a JSON-mode rejection is reported without response text", async () => {
     let calls = 0;
     const fetcher = (async () => {
