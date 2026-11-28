@@ -11,7 +11,7 @@ The SDK versions in the repo are the next release version and must move together
 - `packages/client/package.json` → `version` for the TypeScript client (npm)
 - `packages/client-python/pyproject.toml` → `version` for `eden-client` (PyPI)
 
-`scripts/release-local.ts` refuses to build a release while either is `0.0.0` or they disagree. The npm package publishes as `@knihalani/eden-client`; the monorepo workspace name remains `@eden/client` (D2115).
+Run `bun install` after moving them so `bun.lock` carries the workspace version. `scripts/release-local.ts` refuses to build a release while either is `0.0.0` or they disagree. The npm package publishes as `@knihalani/eden-client`; the monorepo workspace name remains `@eden/client` (D2115).
 
 ## Build the local release
 
