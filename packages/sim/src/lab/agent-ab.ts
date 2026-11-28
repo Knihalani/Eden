@@ -19,7 +19,7 @@
  *   OPENROUTER_API_KEY=… bun packages/sim/src/lab/agent-ab.ts [--seeds 41,42,43] [--tasks 30] [--offworld 5]
  *     [--conditions none,tools,eden,both] [--judge] [--model z-ai/glm-5.3-flash] [--grader anthropic/claude-haiku-5.5]
  *     [--budget 3] [--out results.json] [--merge earlier.json] [--suite lookups|hidden|heldout-all|all|a,b]
- *     [--dry]
+ *     [--limit n] [--dry]
  *
  * --suite hidden runs the hidden-context tasks instead (hidden-context.ts, docs/research/agent-hidden.md): requests
  * whose answer depends on something they do not ask about, planted in each world. Any suite of `suites.ts` can be
@@ -31,6 +31,7 @@
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import { ContextPartner, ItemCache } from "@eden/engine";
+import { sanitizeForStore } from "@eden/redact";
 import { SourceMap } from "@eden/graph";
 import { Budget, LocalModel, OpenRouterModel } from "@eden/llm";
 import type { AgentEvent, Injection } from "@eden/protocol";
@@ -122,6 +123,10 @@ const CONDITIONS = opt(
   JUDGE ? "none,tools,eden,both,eden-judge,both-judge" : "none,tools,eden,both",
 ).split(",");
 const OUT = opt("out", "agent-ab.json");
+// `--limit`, as pi-ab.ts: a quick smoke over the first n tasks of each world; 0 runs the suite whole.
+const RAW_LIMIT = args.includes("--limit") ? opt("limit", "") : "0";
+if (!/^\d+$/.test(RAW_LIMIT)) throw new Error("--limit needs a non-negative integer");
+const LIMIT = Number(RAW_LIMIT);
 const SUITE = opt("suite", "lookups");
 // `lookups` is the sessions' fact-needing tasks; anything else names hidden-context suites (suites.ts).
 const LOOKUPS = SUITE === "lookups";
@@ -344,7 +349,8 @@ const worlds = SEEDS.flatMap((seed) =>
 );
 /** One world for one seed, suite and variant, with its tasks (ab-common.ts). */
 function worldOf(seed: number, suite: string, variant: "hidden" | "control") {
-  return worldVia(seed, suite, variant, { maxTasks: MAX_TASKS, maxOffworld: OFFWORLD });
+  const built = worldVia(seed, suite, variant, { maxTasks: MAX_TASKS, maxOffworld: OFFWORLD });
+  return LIMIT > 0 ? { ...built, tasks: built.tasks.slice(0, LIMIT) } : built;
 }
 console.error(
   `${worlds.reduce((n, w) => n + w.tasks.length, 0)} tasks × ${CONDITIONS.length} conditions, model ${MODEL}, ` +
@@ -358,11 +364,10 @@ if (DRY) {
   process.exit(0);
 }
 const MERGE = opt("merge", "");
-const earlier = MERGE
-  ? (JSON.parse(readFileSync(MERGE, "utf8")) as { results: RunResult[] }).results.filter(
-      (r) => !CONDITIONS.includes(r.condition),
-    )
-  : [];
+const taskIds = new Set(worlds.flatMap((w) => w.tasks).map((t) => t.id));
+const merged = MERGE ? (JSON.parse(readFileSync(MERGE, "utf8")) as { results: RunResult[] }).results : [];
+// A smoke reuses only the rows still in its task set; rows for tasks the limit omitted are out of this file.
+const earlier = merged.filter((r) => !CONDITIONS.includes(r.condition) && taskIds.has(r.task));
 const results: RunResult[] = [...earlier];
 const byId = new Map(worlds.flatMap((w) => w.tasks).map((t) => [t.id, t]));
 // World streams run under a bounded pool: a local endpoint serializes requests (one CPU), so 48
@@ -409,6 +414,7 @@ try {
 // Grading: each result once; a failed grading call leaves that result ungraded (reported), never scored as a miss.
 const queue = results.filter((r) => !r.error && !r.facts && byId.has(r.task));
 let ungraded = 0;
+let gradingError = "";
 await Promise.all(
   Array.from({ length: 8 }, async () => {
     for (let r = queue.shift(); r; r = queue.shift()) {
@@ -418,6 +424,10 @@ await Promise.all(
         r.grader = GRADER;
       } catch (e) {
         ungraded++;
+        if (!gradingError)
+          gradingError = sanitizeForStore(e instanceof Error ? e.message : String(e))
+            .replace(/\s+/g, " ")
+            .slice(0, 180);
         if (e instanceof OverBudget) queue.length = 0;
       }
     }
@@ -426,10 +436,15 @@ await Promise.all(
 const tasks = worlds.flatMap((w) => w.tasks);
 writeFileSync(
   OUT,
-  JSON.stringify({ model: MODEL, grader: GRADER, seeds: SEEDS, suites: SUITE_LIST, spent, tasks, results }, null, 2),
+  JSON.stringify(
+    { model: MODEL, grader: GRADER, seeds: SEEDS, suites: SUITE_LIST, limit: LIMIT, spent, tasks, results },
+    null,
+    2,
+  ),
 );
 console.error(
   `spent $${spent.toFixed(4)}; ${results.length} runs, ${ungraded} left ungraded` +
+    (gradingError ? `; first grading error: ${gradingError}` : "") +
     // A stream the budget skipped leaves no rows: its condition arm would vanish from the report
     // rather than read as missing — say how much of the matrix never ran.
     (skipped ? `, ${skipped} streams skipped at the budget` : "") +
