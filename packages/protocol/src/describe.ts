@@ -13,5 +13,6 @@ export const ASK_CONTEXT_DESCRIPTION =
 
 /** Opt-in integrator system-prompt guidance; Eden does not inject it. */
 export const EDEN_CONTEXT_GUIDE =
-  "Eden context blocks are excerpts already retrieved for this request. Say what each changes before acting; " +
-  "call ask_context when unsure.";
+  "Eden context blocks are excerpts already retrieved for this request. Use relevant excerpts directly and " +
+  "ignore unrelated ones. Do not search again for facts they already give; call ask_context only when a needed " +
+  "fact is missing.";
