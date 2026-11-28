@@ -15,6 +15,7 @@ import {
   EdenClient,
   LocalEden,
   edenId,
+  probeLocalModel,
   guardTools,
   withContext,
 } from "@knihalani/eden-client";
@@ -24,8 +25,12 @@ const local = new LocalEden(["./bin/eden-local"], {
   home: "./.eden",
   sourcesFile: "./sources.json",
   modelBaseUrl: "http://localhost:11434/v1", // optional: Ollama, LM Studio, vLLM…
-  model: "qwen3:8b",
+  model: "qwen3:4b-instruct",
 });
+// Before trusting a local model for Eden's roles, catch reasoning-only or non-JSON models at startup.
+const modelProbe = await probeLocalModel({ baseUrl: "http://localhost:11434/v1", model: "qwen3:4b-instruct" });
+for (const problem of modelProbe.problems) console.warn(`eden model probe: ${problem}`);
+
 const endpoint = await local.endpoint();
 if (!endpoint) throw new Error("eden-local did not start");
 
