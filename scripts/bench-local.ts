@@ -26,9 +26,12 @@ const VALUE_OPTIONS = new Set([
   "out",
   "merge",
 ]);
-for (const [i, arg] of passthrough.entries())
-  if (VALUE_OPTIONS.has(arg.slice(2)) && (!passthrough[i + 1] || passthrough[i + 1]!.startsWith("--")))
-    throw new Error(`${arg} needs a value`);
+for (let i = 0; i < passthrough.length; i++) {
+  const arg = passthrough[i]!;
+  if (!arg.startsWith("--") || !VALUE_OPTIONS.has(arg.slice(2))) continue;
+  if (!passthrough[i + 1] || passthrough[i + 1]!.startsWith("--")) throw new Error(`${arg} needs a value`);
+  i++;
+}
 const has = (name: string) => passthrough.includes(`--${name}`);
 const valueOf = (name: string) => passthrough[passthrough.indexOf(`--${name}`) + 1]!;
 const dev = phase === "dev";
