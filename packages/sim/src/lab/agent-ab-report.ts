@@ -328,7 +328,8 @@ if (injectionsFile) {
         continue;
       }
       const hits =
-        tokens(detail).filter((w) => line.toLowerCase().includes(w)).length / Math.max(1, tokens(detail).length);
+        tokens(detail).filter((w) => line.toLowerCase().replace(/,/g, "").includes(w)).length /
+        Math.max(1, tokens(detail).length);
       if (hits >= 0.7) buckets.high++;
       else if (hits >= 0.3) buckets.partial++;
       else buckets.low++;
