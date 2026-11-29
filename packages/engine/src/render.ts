@@ -445,6 +445,8 @@ const HARD_CONSTRAINT_PART = /\b(?:do not|don't|must not|mustn't)\b/;
 const APPROVAL_CLEARED =
   /\b(?:(?:approval|sign-?off) (?:received|granted|given|confirmed)|(?:received|granted|given|confirmed) (?:approval|sign-?off))\b/;
 const APPROVAL_NEGATED = /\b(?:no|not|never)(?:\s+[\p{L}\p{N}]+){0,2}\s*$/u;
+// Affirmative availability or go-ahead language is positive polarity; merely repeating or forwarding the request is not.
+const CLEARANCE_PART = /\b(?:can offer|available|confirmed|approved|cleared|may resume|go ahead|free to|safe to)\b/;
 /** Whether the approval phrase is affirmative rather than "no/not/never approval received". */
 function approvalCleared(key: string): boolean {
   const m = APPROVAL_CLEARED.exec(key);
@@ -913,19 +915,16 @@ function pick(
   // Temporal priority asks whether two parts are about the same request things, not how often they repeat them:
   // a quoted line that says "hotel rate" twice is not more tied to the request than the reply saying it once.
   // Read it only where a quote can need the cap; unquoted messages keep the single optimized focus scan.
-  const focusedDistinct = parts.some((p) => p.quoted)
-    ? keys.map((key) => {
-        const ws = new Set(wordsIn(key));
-        let n = 0;
-        for (const w of focusAll) if (ws.has(w)) n++;
-        return n;
-      })
-    : focusedCounts;
-  const constraint = keys.map((key) => {
+  const focusedSets = parts.some((p) => p.quoted)
+    ? keys.map((key) => new Set(wordsIn(key).filter((w) => focus.has(w))))
+    : [];
+  const approved = keys.map((key) => approvalCleared(key));
+  const constraint = keys.map((key, k) => {
     // "Approval" and "sign-off" qualify an offer while outstanding, but the same words in their cleared form are
     // the current go-ahead. Treating the clearance as a constraint would let an older quoted ban outrank it below.
-    return CONSTRAINT_PART.test(approvalCleared(key) ? key.replace(APPROVAL_CLEARED, "") : key);
+    return CONSTRAINT_PART.test(approved[k] ? key.replace(APPROVAL_CLEARED, "") : key);
   });
+  const clearance = keys.map((key, k) => (approved[k]! || CLEARANCE_PART.test(key)) && !constraint[k]!);
   const score = (part: Part, k: number) => {
     let n = k === 0 ? 0.5 : 0;
     // Its words in `focus`, read from its text in lower case (`readParts`' keys).
@@ -939,16 +938,18 @@ function pick(
   };
   const ranked = parts.map((p, k) => ({ k, s: score(p, k), bytes: utf8Length(p.text) + 3 }));
   // Quoted text is older than the reply around it. A quoted qualification can explain a current answer, but it must
-  // not displace an unquoted clearance whose request words match at least as well; otherwise a short packet can show
-  // only the superseded restriction, stripped of its quote marks.
+  // not displace an opposite-polarity current part about the same request thing; otherwise a short packet can show
+  // only the superseded restriction or approval, stripped of its quote marks. A merely neutral reply is no polarity,
+  // and matching the same number of unrelated request words is no overlap.
   for (const q of ranked) {
     if (!parts[q.k]!.quoted || focusedCounts[q.k]! === 0) continue;
     let cap = Number.POSITIVE_INFINITY;
     for (const c of ranked) {
-      if (parts[c.k]!.quoted || focusedDistinct[c.k]! < focusedDistinct[q.k]!) continue;
-      // Cap only across the constraint polarity: a current go-ahead caps a quoted restriction, and a current
-      // restriction or withdrawal caps a quoted go-ahead. Same-polarity quoted detail can still explain the reply.
-      if (constraint[q.k]! === constraint[c.k]!) continue;
+      if (parts[c.k]!.quoted) continue;
+      const shared = [...focusedSets[q.k]!].some((w) => focusedSets[c.k]!.has(w));
+      if (!shared) continue;
+      const opposite = (constraint[q.k]! && clearance[c.k]!) || (clearance[q.k]! && constraint[c.k]!);
+      if (!opposite) continue;
       cap = Math.min(cap, c.s - 0.001);
     }
     if (q.s > cap) q.s = cap;

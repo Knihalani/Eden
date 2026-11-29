@@ -182,6 +182,24 @@ describe("compactText", () => {
     expect(out).not.toContain("Do not book");
   });
 
+  test("a neutral reply does not outrank a standing quoted prohibition", () => {
+    const text =
+      "You asked whether the hotel rate works.\n\n" +
+      "On Mon, 26 Oct 2026 10:00, Hotel wrote:\n> Do not book the hotel rate until approval.";
+    const out = compactText(text, new Set(["hotel", "rate"]), 80);
+    expect(out).toContain("Do not book the hotel rate");
+    expect(out).not.toContain("You asked whether");
+  });
+
+  test("an unrelated restriction does not outrank a quoted approval", () => {
+    const text =
+      "The parking notice is non-refundable for the room.\n\n" +
+      "On Mon, 26 Oct 2026 10:00, Hotel wrote:\n> Approval received: the hotel rate for the hotel rate is confirmed at £189.";
+    const out = compactText(text, new Set(["hotel", "rate", "room", "parking", "confirmed"]), 110);
+    expect(out).toContain("Approval received");
+    expect(out).not.toContain("non-refundable parking");
+  });
+
   test("a suspension instruction receives the constraint bonus", () => {
     const text = [
       "The project update is routine.",
