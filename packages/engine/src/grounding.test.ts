@@ -80,6 +80,17 @@ describe("timeWindow", () => {
     expect(bare.at(-1)).toBe("2026-11-03");
   });
 
+  test("booking verbs do not backdate trips; last weekday ordinals read backward", () => {
+    const before = Date.parse("2026-10-19T09:30:00Z");
+    const trip = [
+      ...(timeWindow("We got flights departing on the 20th and returning on the 27th.", before)?.days ?? []),
+    ].sort();
+    expect(trip[0]).toBe("2026-10-20");
+    expect(trip.at(-1)).toBe("2026-10-27");
+    const now = Date.parse("2026-10-27T09:30:00Z");
+    expect([...(timeWindow("Pull up my notes from last Friday the 13th", now)?.days ?? [])]).toEqual(["2026-03-13"]);
+  });
+
   test("weekday ordinals and month-end returns resolve as dates, not nearer weekdays", () => {
     const now = Date.parse("2026-06-20T12:00:00Z");
     const weekdayTrip = [

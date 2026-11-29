@@ -180,16 +180,22 @@ export function timeWindow(text: string, now: number, offsetMinutes = 0): TimeWi
     }
     return null;
   };
+  const travelWords =
+    /\b(depart(?:ing|s)?|leav(?:ing|es)?|fly(?:ing)?|going)\b/.test(t) &&
+    /\b(return(?:ing|s)?|coming back|come back|back)\b/.test(t);
   const bare = [...rest.matchAll(BARE)];
   for (const m of bare) {
     const day = Number(m.groups!.day);
     if (day < 1 || day > 31) continue;
     const weekdayWord = new RegExp(String.raw`^(${WEEKDAY})`).exec(m[0])?.[1];
     const weekdayWanted = weekdayWord ? WEEKDAYS.findIndex((w) => w.startsWith(weekdayWord.slice(0, 3))) : undefined;
+    const beforeMention = t.slice(Math.max(0, m.index! - 80), m.index);
     const past =
-      /\b(?:met|happened|had|was|were|went|spoke|called|saw|did|agreed|said|sent|paid|got|came|left|told|decided|arrived)\b[^.!?\n]{0,50}$/.test(
-        t.slice(Math.max(0, m.index! - 80), m.index),
-      );
+      !travelWords &&
+      (/\b(?:met|happened|had|was|were|went|spoke|called|saw|did|agreed|said|sent|paid|got|came|left|told|decided|arrived)\b[^.!?\n]{0,50}$/.test(
+        beforeMention,
+      ) ||
+        /\blast\s+(?:on\s+)?$/.test(beforeMention));
     const at = past ? bareBefore(day, today, weekdayWanted) : bareAfter(day, today, weekdayWanted);
     if (at === null) continue;
     mentions.push({
@@ -205,9 +211,7 @@ export function timeWindow(text: string, now: number, offsetMinutes = 0): TimeWi
   // sentence is not the return, and "returning … after departing …" is still the same span.
   const DEPART_NEAR = /\b(?:depart(?:ing|s)?|leav(?:ing|es)?|fly(?:ing)?(?:\s+out)?|going)(?:\s+[\w'’-]+){0,3}\s*$/;
   const RETURN_NEAR = /\b(?:return(?:ing|s)?|coming back|come back|back)(?:\s+[\w'’-]+){0,3}\s*$/;
-  const travel =
-    /\b(depart(?:ing|s)?|leav(?:ing|es)?|fly(?:ing)?|going)\b/.test(t) &&
-    /\b(return(?:ing|s)?|coming back|come back|back)\b/.test(t);
+  const travel = travelWords;
   if (travel) {
     const departing = mentions
       .filter((m) => DEPART_NEAR.test(t.slice(Math.max(0, m.index - 80), m.index)))
