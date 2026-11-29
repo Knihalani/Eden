@@ -32,6 +32,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { ContextPartner, ItemCache } from "@eden/engine";
 import { sanitizeForStore } from "@eden/redact";
+import { loopbackModelBase } from "@eden/server";
 import { SourceMap } from "@eden/graph";
 import { Budget, LocalModel, OpenRouterModel } from "@eden/llm";
 import { EDEN_CONTEXT_GUIDE, type AgentEvent, type Injection } from "@eden/protocol";
@@ -234,7 +235,7 @@ async function runWorld(world: World, seed: number, tasks: Task[], condition: st
         // endpoint gets the lab's keyless client instead (A8).
         model: judge
           ? BASE_URL
-            ? new LocalModel({ baseUrl: BASE_URL, model: MODEL, apiKey: KEY })
+            ? new LocalModel({ baseUrl: BASE_URL, model: MODEL, apiKey: KEY, freeCalls: loopbackModelBase(BASE_URL) })
             : new OpenRouterModel({ apiKey: KEY!, model: MODEL })
           : null,
         planner: new QueryPlanner({ seed }),
