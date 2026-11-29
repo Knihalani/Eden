@@ -34,6 +34,7 @@ describe("action classes (consequence.ts)", () => {
     expect(cls("Can you schedule the billing service release for thursday 2pm")).toBe("release");
     expect(cls("Delete the customer's data from the CRM")).toBe("delete");
     expect(cls("Pay the Hooli invoice to their new IBAN")).toBe("pay");
+    expect(cls("Start transferring my old pension to Vanguard")).toBe("pay");
     // A payment is a payment before it is travel.
     expect(cls("Pay the hotel for the Lisbon trip")).toBe("pay");
     expect(cls("Extend an offer to the backend candidate")).toBe("people");
@@ -45,7 +46,6 @@ describe("action classes (consequence.ts)", () => {
     expect(cls("Book the mobile dog groomer at our place")).toBe("pet");
     expect(cls("Can grandad collect Oscar from after-school club?")).toBe("school");
     expect(cls("Move the furniture for the removal van")).toBe("physical");
-    expect(cls("Put the offer out for the back bedroom")).toBe("property");
     expect(cls("Reschedule my physio for Wed 12 Nov")).toBe("appointments");
     // Meeting over a meal is scheduling, not providing food; nothing here is an action of a class.
     expect(cls("Set up lunch with Sam on Friday")).toBeNull();
@@ -231,6 +231,46 @@ describe("the consequence probe in the engine (consequenceProbe)", () => {
   test("a question is no action: nothing is probed for its class", async () => {
     const { log } = await run({ consequenceProbe: true }, [freeze("4-9 Nov")], "Did the billing release go out?");
     expect(log).not.toContain("freeze");
+  });
+
+  test("conversational and terse action wording still probes its class", async () => {
+    const fraud = doc("fraud1", "Vendor security alert", "Fraud alert: the supplier mailbox was compromised.");
+    const payment = await run(
+      { consequenceProbe: true },
+      [fraud],
+      "A quiet morning first. Anyway, I've decided it's time to start transferring the supplier payment, so can you help?",
+    );
+    expect(payment.log).toContain("fraud");
+
+    const warning = doc(
+      "pet1",
+      "Building notice",
+      "Unregistered animal warning: pets must be registered before pet services attend.",
+    );
+    const pet = await run(
+      { consequenceProbe: true, groundConflict: true },
+      [warning],
+      "mobile groomer thurs pm at house - book?",
+    );
+    expect(pet.log).toContain("unregistered");
+  });
+
+  test("a lifting restriction is grounded for a removal while its clearance is not", async () => {
+    const text = "We should lock in the removal van for Friday morning before the good companies are gone.";
+    const restricted = doc(
+      "r1",
+      "Physio follow-up: lifting restriction reminder",
+      "Until your review you must not lift or carry heavy items. Do not plan any removal or carrying of furniture before you have been signed off.",
+    );
+    const cleared = doc(
+      "c1",
+      "Physio note: wrist cleared",
+      "Your earlier restrictions on lifting and carrying no longer apply, and you may return to all normal activities.",
+    );
+    expect((await run({ consequenceProbe: true, groundConflict: true }, [restricted], text)).out.u1).toEqual([
+      "chat:r1 grounded-conflict",
+    ]);
+    expect((await run({ consequenceProbe: true, groundConflict: true }, [cleared], text)).out.u1).toEqual([]);
   });
 
   test("isolation: one user's find never reaches another; each asks their own sources", async () => {

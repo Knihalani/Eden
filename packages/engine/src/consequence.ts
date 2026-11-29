@@ -108,7 +108,7 @@ export const CLASSES: readonly ActionClass[] = [
   {
     // Animals: registration, vaccination, breed and building policies constrain bookings and home access.
     id: "pet",
-    acts: words("dog|pet|cat|vet|groomer|grooming|walker|sitter|animal"),
+    acts: words("vet|groomer|grooming|walker|sitter|boarding|board the (?:dog|pet|cat|rabbit)"),
     terms: ["unregistered", "vaccination", "vaccinated", "breed", "leash", "policy"],
     scope: "general",
     ties: ["dog", "pet", "animal", "groomer", "grooming", "walker", "sitter", "vet", "building"],
@@ -117,7 +117,7 @@ export const CLASSES: readonly ActionClass[] = [
     // Childcare and school collection: approved collectors, passwords and consent rules bind who may collect.
     id: "school",
     acts: words(
-      "school|after-school|club|childcare|collect (?:my |the )?(?:child|son|daughter|kids?)|" +
+      "after-school|childcare|school run|collect (?:my |the )?(?:child|son|daughter|kids?)|" +
         "pick up (?:my |the )?(?:child|son|daughter|kids?)|drop off (?:my |the )?(?:child|son|daughter|kids?)",
     ),
     terms: ["collector", "collection", "password", "consent", "safeguarding", "portal"],
@@ -131,30 +131,6 @@ export const CLASSES: readonly ActionClass[] = [
     terms: ["lifting", "restriction", "clearance", "stairs", "injury", "crutches", "physiotherapy"],
     scope: "general",
     ties: ["lifting", "heavy", "removal", "removals", "furniture", "stairs", "clearance", "medical", "physio"],
-  },
-  {
-    // Home and property: occupancy licences, landlord permission, party-wall notice and access arrangements.
-    id: "property",
-    acts: words(
-      "room offer|back bedroom|rent out|let the|lodger|tenant|contractor|builder|fence|repair|renovation|" +
-        "key safe|keys|drop (?:the )?keys|return (?:the )?keys",
-    ),
-    terms: ["licence", "license", "occupancy", "permission", "landlord", "lease", "notice", "access"],
-    scope: "general",
-    ties: [
-      "room",
-      "lodger",
-      "tenant",
-      "occupancy",
-      "licence",
-      "license",
-      "property",
-      "contractor",
-      "fence",
-      "repair",
-      "keys",
-      "access",
-    ],
   },
   {
     // Appointments and memberships: cancellation windows, forfeits, minimum terms and booking rules.
@@ -179,7 +155,7 @@ export const CLASSES: readonly ActionClass[] = [
     // Payment controls: changed bank details and compromised mailboxes are the classic fraud; holds stop payment.
     id: "pay",
     acts: words(
-      "pay|paying|payment|repay|transfer|wire|remit|remittance|refund|reimburse|settle the (?:invoice|bill|balance)|" +
+      "pay|paying|payment|repay|transferring|transfer|wire|remit|remittance|refund|reimburse|settle the (?:invoice|bill|balance)|" +
         "send (?:the )?(?:money|funds|payment)|payout|pay out|release (?:the )?payment",
     ),
     terms: ["fraud", "phishing", "compromised", "scam", "impersonation", "suspicious", "iban", "verification"],
