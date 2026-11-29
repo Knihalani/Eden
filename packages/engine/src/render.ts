@@ -437,7 +437,7 @@ const DIGIT = /\d/;
 // Qualification and constraint words mark the part most likely to reverse what the positive answer around it
 // means ("provisional", "subject to approval", "do not pay"); one outranks filler kept only for a number.
 const CONSTRAINT_PART =
-  /\b(?:provisional|subject to|pending|awaiting|contingent|conditional|approval|sign-?off|not confirmed|unconfirmed|unless|do not|don't|cannot|can't|won't|must|required|deadline|expires?|expiry|valid until|freeze|moratorium|on hold|suspended?|pre-?approval|cancellation|non-?refundable)\b/;
+  /\b(?:provisional|subject to|pending|awaiting|contingent|conditional|approval|sign-?off|not confirmed|unconfirmed|unless|do not|don't|cannot|can't|won't|must|required|deadline|expires?|expiry|valid until|freeze|moratorium|on hold|suspension|suspend(?:ed|ing)?|pre-?approval|cancellation|non-?refundable)\b/;
 // A sentence ends at ". " before a capital or digit; with `dense`, not after a title or street abbreviation ("booked
 // St. John for Tuesday", "Dr. Okafor"), which would split a place or a name in two.
 const SENTENCE = /(?<=[.!?])\s+(?=[\p{Lu}\d—-])/u;

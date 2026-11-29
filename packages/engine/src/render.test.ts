@@ -100,6 +100,16 @@ describe("compactText", () => {
     expect(out).not.toContain("INV-44817");
   });
 
+  test("a suspension instruction receives the constraint bonus", () => {
+    const text = [
+      "The project update is routine.",
+      "The invoice reference is 88231.",
+      "Suspend payments until further notice.",
+      "Other practical details follow here.",
+    ].join(" ");
+    expect(compactText(text, new Set(["rooms", "rate"]), 90)).toContain("Suspend payments");
+  });
+
   test("a quoted restriction does not receive the current text's constraint bonus", () => {
     const text =
       "Payments are cleared now and normal payments may resume today.\n\n" +
