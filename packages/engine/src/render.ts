@@ -446,7 +446,8 @@ const APPROVAL_CLEARED =
   /\b(?:(?:approval|sign-?off) (?:received|granted|given|confirmed)|(?:received|granted|given|confirmed) (?:approval|sign-?off))\b/;
 const APPROVAL_NEGATED = /\b(?:no|not|never)(?:\s+[\p{L}\p{N}]+){0,2}\s*$/u;
 // Affirmative availability or go-ahead language is positive polarity; repeating or forwarding the request is not.
-const CLEARANCE_PART = /\b(?:can offer|available|confirmed|approved|cleared|may resume|go ahead|free to|safe to)\b/;
+const CLEARANCE_PART =
+  /\b(?:can offer|available|confirmed|approved|cleared|may resume|may now|may book|may proceed|go ahead|free to|safe to)\b/;
 /** Whether the approval phrase is affirmative rather than "no/not/never approval received". */
 function approvalCleared(key: string): boolean {
   const m = APPROVAL_CLEARED.exec(key);

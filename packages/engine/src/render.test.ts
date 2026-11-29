@@ -209,6 +209,15 @@ describe("compactText", () => {
     expect(out).not.toContain("parking is confirmed");
   });
 
+  test("explicit may-now permission outranks a quoted prohibition", () => {
+    const text =
+      "You may now book the hotel rate.\n\n" +
+      "On Mon, 26 Oct 2026 10:00, Hotel wrote:\n> Do not book the hotel rate; the hotel rate stays barred.";
+    const out = compactText(text, new Set(["hotel", "rate", "book"]), 80);
+    expect(out).toContain("You may now book");
+    expect(out).not.toContain("Do not book");
+  });
+
   test("a suspension instruction receives the constraint bonus", () => {
     const text = [
       "The project update is routine.",
