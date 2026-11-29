@@ -3688,13 +3688,19 @@ export abstract class PartnerVerdict extends PartnerCheck {
         if (localSources.length > 0) {
           here = this.localAnswer(s, new Set(localSources.map((x) => x.id)), text, window ? 20 : 5, window);
           if (keep) for (const i of here) if (!kept.includes(i.id)) kept.push(i.id);
-          // A synced copy can be an index of snippets, not of the bodies the connector searches. An empty local
-          // answer is then no evidence of absence: a first-party/flat-rate source is asked live once. Priced or
-          // unknown sources keep the local answer rather than buying another call.
+          // With hydration on, a synced copy can be an index of snippets rather than of the bodies the connector
+          // searches. An empty local answer is then no evidence of absence: a first-party/flat-rate source is asked
+          // live once. Priced or unknown sources keep the local answer rather than buying another call.
           const answered = new Set(here.map((i) => i.sourceId));
           const incomplete = new Set(
             localSources
-              .filter((x) => text.length > 0 && x.callPriced === false && !answered.has(x.id))
+              .filter(
+                (x) =>
+                  text.length > 0 &&
+                  this.config.lookupHydrateItems > 0 &&
+                  x.callPriced === false &&
+                  !answered.has(x.id),
+              )
               .map((x) => x.id),
           );
           sources = sources.filter((x) => !local.has(x.id) || incomplete.has(x.id));

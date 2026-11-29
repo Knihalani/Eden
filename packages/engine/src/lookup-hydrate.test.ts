@@ -90,6 +90,29 @@ describe("lookup hydration of truncated hits", () => {
     expect(r.injection).toBeNull();
   });
 
+  test("off, an empty synced snippet index still suppresses the probe's live search", async () => {
+    let clock = 1_700_000_000_000;
+    const source = new SnippetSource("mail", `Partner terms.\n\n${tail}`, "Partner terms. …", clock);
+    const p = partnerFor(source, clock, {
+      sync: true,
+      probes: true,
+      fallbackAsks: true,
+      lookupHydrateItems: 0,
+    });
+    const user = { tenantId: scope.tenantId, userId: scope.userId };
+    p.sync?.track(user, clock);
+    for (let i = 0; i < 10 && !p.sync?.warm(user); i++) await p.sync?.tick();
+    expect(p.sync?.warm(user)).toBe(true);
+    source.searches.length = 0;
+    clock += 60_000;
+    const r = await p.observe({ ...scope, at: clock, kind: "user_message", text: request } as AgentEvent, {
+      waitMs: 1_000,
+    });
+    expect(source.searches.some((q) => q.includes("mason"))).toBe(false);
+    expect(source.fetches).toBe(0);
+    expect(r.injection).toBeNull();
+  });
+
   test("an empty synced snippet index does not suppress the probe's live search", async () => {
     let clock = 1_700_000_000_000;
     const source = new SnippetSource("mail", `Partner terms.\n\n${tail}`, "Partner terms. …", clock);
