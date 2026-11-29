@@ -309,6 +309,10 @@ const PLEASANTRY =
   /^(shout if|let me know (if|what)|hope (you|your|all)|see you (then|soon)|thanks|thank you|looking forward|following up on|happy to help|have a (great|good|nice)|speak soon|talk soon|any questions)\b.{0,50}$/i;
 const WORDS = /[\p{L}\p{N}]+/gu;
 const DIGIT = /\d/;
+// Qualification and constraint words mark the part most likely to reverse what the positive answer around it
+// means ("provisional", "subject to approval", "do not pay"); one outranks filler kept only for a number.
+const CONSTRAINT_PART =
+  /\b(?:provisional|subject to|pending|awaiting|contingent|conditional|approval|sign-?off|not confirmed|unconfirmed|unless|do not|don't|cannot|can't|won't|must|required|deadline|expires?|expiry|valid until|freeze|moratorium|hold|suspended?|pre-?approval|cancellation|non-?refundable)\b/;
 // A sentence ends at ". " before a capital or digit; with `dense`, not after a title or street abbreviation ("booked
 // St. John for Tuesday", "Dr. Okafor"), which would split a place or a name in two.
 const SENTENCE = /(?<=[.!?])\s+(?=[\p{Lu}\d—-])/u;
@@ -532,6 +536,7 @@ function pick(parts: Part[], focus: ReadonlySet<string>, maxBytes: number): stri
     let n = k === 0 ? 0.5 : 0;
     for (const w of part.text.toLowerCase().match(WORDS) ?? []) if (focus.has(w)) n += 1;
     n += DIGIT.test(part.text) ? 1 : 0;
+    n += CONSTRAINT_PART.test(part.text.toLowerCase()) ? 1.5 : 0;
     return part.quoted ? (n >= 1 ? n - 0.75 : -1) : n - k * 0.001; // ties: the earlier part
   };
   const ranked = parts.map((p, k) => ({ k, s: score(p, k), bytes: utf8Length(p.text) + 3 }));

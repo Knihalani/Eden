@@ -75,6 +75,19 @@ describe("compactText", () => {
     expect(out.length).toBeLessThanOrEqual(90);
   });
 
+  test("a constraint-bearing sentence outranks filler with only a number", () => {
+    const text = [
+      "Thank you for your enquiry regarding accommodation in Manchester.",
+      "I am pleased to confirm we can offer four rooms at our corporate group rate.",
+      "The invoice reference is 88231.",
+      "Please note this rate is currently provisional and remains subject to sign-off.",
+      "Lots of other practical details follow here.",
+    ].join(" ");
+    const out = compactText(text, new Set(["manchester", "rooms"]), 150);
+    expect(out).toContain("provisional and remains subject to sign-off");
+    expect(out).not.toContain("88231");
+  });
+
   test("links and notification footers go; the citation carries the link", () => {
     const out = compactText(
       "Bill changed the status to In Progress. View issue: https://example.atlassian.net/browse/WEB-374 " +
