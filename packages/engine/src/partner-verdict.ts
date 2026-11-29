@@ -425,7 +425,7 @@ export const TIME_WORD =
  */
 export const ACTS_ON = /\b(write|note|thank|chase|ping|tell|intro(duce)?)\b/i;
 /** Words that make a multi-day scheduling request an away trip, whose days are occupied as a whole. */
-const AWAY_TRIP = /\b(depart(?:ing|s)?|return(?:ing|s)?|flights?|trips?|travell?ing|fly(?:ing)?)\b/i;
+const AWAY_TRIP = /\b(depart(?:ing|s)?|return(?:ing|s)?|travell?ing|fly(?:ing)?|going out|out .*\bback\b)\b/i;
 
 /** A question about the calendar itself: then every event on the day it names is the answer (D44). */
 export const ASKS_SCHEDULE = /\b(calendar|schedule|diary|agenda|plans?|busy|free|on for|happening|booked)\b/i;

@@ -255,9 +255,14 @@ export function timeWindow(text: string, now: number, offsetMinutes = 0): TimeWi
         if (endAt !== null) returning.at = endAt;
       }
       if (returning.at > departing.at) {
-        add(departing.at, Math.min(Math.round((returning.at - departing.at) / DAY) + 1, RANGE_MAX_DAYS));
-        // The span cap is the whole window's cap: endpoints already represented by it are not added again below,
-        // so a longer trip cannot become the capped fortnight plus its return and lose the day probe entirely.
+        const inclusive = Math.round((returning.at - departing.at) / DAY) + 1;
+        if (inclusive <= RANGE_MAX_DAYS) add(departing.at, inclusive);
+        else {
+          // A capped long trip still keeps both named ends: the first fortnight less one day, then its return.
+          add(departing.at, RANGE_MAX_DAYS - 1);
+          add(returning.at);
+        }
+        // The span cap is the whole window's cap: endpoints already represented by it are not added again below.
         departing.at = returning.at = 0;
       }
     }

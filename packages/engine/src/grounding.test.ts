@@ -146,6 +146,7 @@ describe("timeWindow", () => {
     expect(outBack).toEqual(["2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10", "2026-12-11"]);
     const longTrip = [...(timeWindow("We are departing on the 1st and returning on the 20th", now)?.days ?? [])].sort();
     expect(longTrip.length).toBeLessThanOrEqual(14);
+    expect(longTrip.at(-1)).toBe("2026-11-20");
     expect(longTrip[0]).toBe("2026-11-01");
   });
 
