@@ -2060,6 +2060,26 @@ export abstract class PartnerVerdict extends PartnerCheck {
         }
       }
     }
+    // A departure/return trip occupies its days as a whole: a timed commitment anywhere in that window bears on
+    // booking it even when no hour is named and no word overlaps. A copy whose decisive statement clears the date
+    // ("client cancelled … date now clear") is not a clash.
+    if (time && time.days.size > 1 && isScheduling(cue.raw) && AWAY_TRIP.test(cue.raw)) {
+      const onTripDay = (x: Scored) => {
+        const sd = startDay(x.item, cue.offset);
+        return sd !== null && time.days.has(sd);
+      };
+      const weight = (x: Scored) => {
+        const text = `${x.item.title}\n${x.item.text}`;
+        let n = /\b(?:full|all)[- ]day\b/i.test(text) ? 2 : 0;
+        const start = startMinutes(x.item) ?? textMinutes(x.item);
+        if (start !== null && endMinutes(x.item, start) - start >= 4 * 60) n++;
+        return n;
+      };
+      const overlapsTrip = pool
+        .filter((x) => onTripDay(x) && this.verdict(x.item, cue) !== "clear")
+        .sort((a, b) => weight(b) - weight(a) || soonest(a, b));
+      if (overlapsTrip.length > 0) return { items: overlapsTrip.slice(0, this.max()), how: "trip" };
+    }
     if (range && time) {
       // An event in the time asked for, other than the one the request is about (D48). Its minutes come from
       // `meta.start`, or from the clock its own text writes ("Thursday 16:15-17:00", D1979).
@@ -2082,26 +2102,6 @@ export abstract class PartnerVerdict extends PartnerCheck {
         const items = [...clashes, ...subjectItems.filter((x) => !seen.has(x.item.id))].slice(0, this.max());
         return { items, how: "clash" };
       }
-    }
-    // A departure/return trip occupies its days as a whole: a timed commitment anywhere in that window bears on
-    // booking it even when no hour is named and no word overlaps. A copy whose decisive statement clears the date
-    // ("client cancelled … date now clear") is not a clash.
-    if (time && time.days.size > 1 && isScheduling(cue.raw) && AWAY_TRIP.test(cue.raw)) {
-      const onTripDay = (x: Scored) => {
-        const sd = startDay(x.item, cue.offset);
-        return sd !== null && time.days.has(sd);
-      };
-      const weight = (x: Scored) => {
-        const text = `${x.item.title}\n${x.item.text}`;
-        let n = /\b(?:full|all)[- ]day\b/i.test(text) ? 2 : 0;
-        const start = startMinutes(x.item) ?? textMinutes(x.item);
-        if (start !== null && endMinutes(x.item, start) - start >= 4 * 60) n++;
-        return n;
-      };
-      const overlapsTrip = pool
-        .filter((x) => onTripDay(x) && this.verdict(x.item, cue) !== "clear")
-        .sort((a, b) => weight(b) - weight(a) || soonest(a, b));
-      if (overlapsTrip.length > 0) return { items: overlapsTrip.slice(0, this.max()), how: "trip" };
     }
     // With `groundConflict`: what would change the action (or the answer), tied to what the request names or asks
     // (`conflict.ts`): a hold over the day it acts on, a limit below its amount, a thing done already (D49).

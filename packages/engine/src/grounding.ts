@@ -180,10 +180,10 @@ export function timeWindow(text: string, now: number, offsetMinutes = 0): TimeWi
     }
     return null;
   };
-  const DEPART_NEAR = /\b(?:depart(?:ing|s)?|leav(?:ing|es)?|fly(?:ing)?(?:\s+out)?|going)(?:\s+[\w'’-]+){0,3}\s*$/;
+  const DEPART_NEAR = /\b(?:depart(?:ing|s)?|leav(?:ing|es)?|fly(?:ing)?(?:\s+out)?|going|out)(?:\s+[\w'’-]+){0,3}\s*$/;
   const RETURN_NEAR = /\b(?:return(?:ing|s)?|coming back|come back|back)(?:\s+[\w'’-]+){0,3}\s*$/;
   const travelWords =
-    /\b(depart(?:ing|s)?|leav(?:ing|es)?|fly(?:ing)?|going)\b/.test(t) &&
+    /\b(depart(?:ing|s)?|leav(?:ing|es)?|fly(?:ing)?|going|out)\b/.test(t) &&
     /\b(return(?:ing|s)?|coming back|come back|back)\b/.test(t);
   const travelPast =
     /\b(?:were|was|had been)\s+(?:\w+\s+){0,2}(?:flying|going|leaving|departing|returning|travell?ing)\b/.test(t) ||
@@ -256,10 +256,13 @@ export function timeWindow(text: string, now: number, offsetMinutes = 0): TimeWi
       }
       if (returning.at > departing.at) {
         add(departing.at, Math.min(Math.round((returning.at - departing.at) / DAY) + 1, RANGE_MAX_DAYS));
+        // The span cap is the whole window's cap: endpoints already represented by it are not added again below,
+        // so a longer trip cannot become the capped fortnight plus its return and lose the day probe entirely.
+        departing.at = returning.at = 0;
       }
     }
   }
-  for (const m of mentions) add(m.at);
+  for (const m of mentions) if (m.at > 0) add(m.at);
   const asksNext = NEXT_EVENT.test(t);
   if (days.size === 0 && !asksNext) return null;
   return { days, next: asksNext };
