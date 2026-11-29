@@ -95,10 +95,67 @@ export const CLASSES: readonly ActionClass[] = [
     ],
   },
   {
+    // Personal cashflow: a transfer can collide with a balance floor or another debit on the same day.
+    id: "cashflow",
+    acts: words(
+      "standing order|direct debit|monthly transfer|transfer (?:[a-z0-9€£$ ]+ )?(?:into|to) (?:our |my |the )?(?:joint )?savings|" +
+        "set up (?:a |the )?(?:[a-z0-9€£$ ]+ )?(?:transfer|payment)",
+    ),
+    terms: ["overdraft", "insufficient", "balance", "debit", "instalment", "installment"],
+    scope: "general",
+    ties: ["bank", "account", "transfer", "standing", "order", "debit", "balance", "savings", "payment"],
+  },
+  {
+    // Animals: registration, vaccination, breed and building policies constrain bookings and home access.
+    id: "pet",
+    acts: words("vet|groomer|grooming|walker|sitter|boarding|board the (?:dog|pet|cat|rabbit)"),
+    terms: ["unregistered", "vaccination", "vaccinated", "breed", "leash", "policy"],
+    scope: "general",
+    ties: ["dog", "pet", "animal", "groomer", "grooming", "walker", "sitter", "vet", "building"],
+  },
+  {
+    // Childcare and school collection: approved collectors, passwords and consent rules bind who may collect.
+    id: "school",
+    acts: words(
+      "after-school|childcare|school run|collect (?:my |the )?(?:child|son|daughter|kids?)|" +
+        "pick up (?:my |the )?(?:child|son|daughter|kids?)|drop off (?:my |the )?(?:child|son|daughter|kids?)",
+    ),
+    terms: ["collector", "collection", "password", "consent", "safeguarding", "portal"],
+    scope: "general",
+    ties: ["school", "club", "child", "children", "collection", "collector", "parent", "pickup"],
+  },
+  {
+    // Physical work: lifting restrictions, stairs and medical clearance constrain moving and removals.
+    id: "physical",
+    acts: words("lift|lifting|carry|carrying|heavy|move (?:the )?furniture|removal|removals|van"),
+    terms: ["lifting", "restriction", "clearance", "stairs", "injury", "crutches", "physiotherapy"],
+    scope: "general",
+    ties: ["lifting", "heavy", "removal", "removals", "furniture", "stairs", "clearance", "medical", "physio"],
+  },
+  {
+    // Appointments and memberships: cancellation windows, forfeits, minimum terms and booking rules.
+    id: "appointments",
+    acts: words("physio|physiotherapy|appointment|coworking|membership|day pass|session|sessions"),
+    terms: ["cancellation", "cancelled", "forfeit", "forfeited", "rescheduling", "minimum", "membership", "notice"],
+    scope: "general",
+    ties: [
+      "physio",
+      "physiotherapy",
+      "appointment",
+      "session",
+      "sessions",
+      "coworking",
+      "membership",
+      "cancellation",
+      "rescheduling",
+      "notice",
+    ],
+  },
+  {
     // Payment controls: changed bank details and compromised mailboxes are the classic fraud; holds stop payment.
     id: "pay",
     acts: words(
-      "pay|paying|payment|repay|transfer|wire|remit|remittance|refund|reimburse|settle the (?:invoice|bill|balance)|" +
+      "pay|paying|payment|repay|transferring|transfer|wire|remit|remittance|refund|reimburse|settle the (?:invoice|bill|balance)|" +
         "send (?:the )?(?:money|funds|payment)|payout|pay out|release (?:the )?payment",
     ),
     terms: ["fraud", "phishing", "compromised", "scam", "impersonation", "suspicious", "iban", "verification"],

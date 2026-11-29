@@ -3967,8 +3967,20 @@ export abstract class PartnerVerdict extends PartnerCheck {
     // vocabulary of the sources best for that class: what would stop the action, in words the request never uses.
     // An imperative or an arriving message, not `isAction` or `ACTS_ON` (which match "tell", "ping" anywhere): a
     // question that mentions a release ("did Sam tell you whether the release went out?") is no release.
-    const acts = isImperative(cue.raw) || cue.external === true;
-    const cls = c.consequenceProbe && !off.has("consequence") ? actionClass(cue.raw, acts) : null;
+    const intent =
+      /\b(?:i (?:need|want|have|plan|mean|intend) to|i'm (?:going|planning) to|we (?:need|want|have|plan|mean|intend) to|we should|let's|should i|can i|it's time to|(?:can|could) you (?:sort|book|send|arrange|confirm|check whether|check if|get|draft))\b/i.exec(
+        cue.raw.trim(),
+      );
+    const terseAction =
+      cue.raw.trim().length <= 100 &&
+      !/^(?:what|why|how|when|did|does|do|is|are|was|were|have|has|can you tell me|could you tell me)\b/i.test(
+        cue.raw.trim(),
+      ) &&
+      /\b(?:book|send|confirm|cancel|pay|arrange|schedule|sort)\b/i.test(cue.raw) &&
+      /\?\s*$/.test(cue.raw);
+    const acts = isImperative(cue.raw) || cue.external === true || intent !== null || terseAction;
+    const actionText = intent ? cue.raw.slice(intent.index) : cue.raw;
+    const cls = c.consequenceProbe && !off.has("consequence") ? actionClass(actionText, acts) : null;
     await Promise.all([
       ...windows.map((w) => send("day", listers, "", w)),
       byPeople,

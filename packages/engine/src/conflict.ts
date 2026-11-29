@@ -104,7 +104,7 @@ const MOVES =
 
 /** A standing constraint on what can be served, given or shared: when it was said does not matter. */
 const STANDING =
-  /\b(?:allerg[a-z]*|anaphyla[a-z]*|intoleran[a-z]*|coeliac|celiac|(?:gone|now|fully|strictly|is|am|i'm) (?:vegan|vegetarian)|no-gifts?|confidential|strictly internal|internal only|recused)\b/gi;
+  /\b(?:allerg[a-z]*|anaphyla[a-z]*|intoleran[a-z]*|coeliac|celiac|(?:gone|now|fully|strictly|is|am|i'm) (?:vegan|vegetarian)|no-gifts?|confidential|strictly internal|internal only|recused|until (?:this )?(?:review|assessment|clearance|cleared|signed off))\b/gi;
 /**
  * `conflictVocab` (D75): more of the ordinary ways to say an action is blocked, written from general usage: an open
  * end ("until further notice"), a thing not signed or refused, access revoked, someone off ("I'm off from 26 Oct",
@@ -176,7 +176,7 @@ const CLEARS = new RegExp(
     "lifted|restored|reinstated|resolved|unchanged|no changes?|not changed",
     "approved for|cleared (?:it )?for|cleared to|clear to|is clear|all clear|is fine",
     "are fine|fine by me|all good|works for|happy (?:from|to|with)|permits?|permitted|allows?|allowed to",
-    "may be (?:shared|used)|can be (?:shared|used)|can go ahead|good to go|no (?:current )?conflict|no restrictions?",
+    "may be (?:shared|used)|can be (?:shared|used)|can go ahead|good to go|no longer appl(?:y|ies)|no (?:current )?conflict|no restrictions?",
     "no open|no need|negative|came back clear|eat(?:ing)? everything|as usual|as normal|as planned|went fine",
     "extended|renewed|back at|back from|valid (?:to|until)|signed off|countersigned|approved\\b|keeps? [a-z]+ing (?:to|as)",
     "(?:with |at )?no (?:charge|fee|penalty|cost)|free of charge|without (?:a |any )?(?:charge|fee|penalty)",
@@ -720,7 +720,7 @@ function analysis(item: ContextItem, V: boolean, other: Analysis | undefined, pr
   for (const sentence of body.split(V ? SENTENCES_ROWS : SENTENCES)) {
     // A restriction that has ended is lifted: "the minimum term ended on 30 Jun" frees the request, unlike "the
     // passport expired on 30 Sep", where what ended is the thing the request needs.
-    let s = sentence.trim().replace(RESTRICTION_ENDED, "$1 lifted");
+    let s = sentence.trim().replace(RESTRICTION_ENDED, "$1 lifted").replace(RESTRICTION_NO_LONGER, "$1$2 lifted");
     // `conflictVocab`: a sign-off courtesy is no statement ("happy to jump on a call"), and an idiom is no block
     // ("can't wait for Friday").
     if (s.length < 3 || BOILER.test(s) || (V && COURTESY.test(s))) {
@@ -813,11 +813,15 @@ const FIRST_PERSON = /\b(?:i|i'm|im|i've|i'll|i'd|my|me|we|we're|we've|our|us)\b
 
 /** Words that say a block is gone or never applied. */
 const REVERSAL =
-  /\b(?:lifted|restored|reinstated|resolved|unchanged|no changes?|not changed|back (?:at|from)|extended|renewed|still (?:on|valid|good)|stands|holds|cleared (?:it )?for|cleared to|clear to|approved for|no (?:current )?conflict|no restrictions?|no open|no need|eat(?:ing)? everything|came back clear|negative|went fine|is fine again)\b/;
+  /\b(?:lifted|restored|reinstated|resolved|unchanged|no changes?|not changed|back (?:at|from)|extended|renewed|still (?:on|valid|good)|stands|holds|no longer appl(?:y|ies)|cleared (?:it )?for|cleared to|clear to|approved for|no (?:current )?conflict|no restrictions?|no open|no need|eat(?:ing)? everything|came back clear|negative|went fine|is fine again)\b/;
 
 /** A restriction, then a word saying it is over. */
 const RESTRICTION_ENDED =
   /\b((?:minimum |notice |lock-?in |contract |initial |fixed )?(?:term|period|freeze|hold|embargo|ban|suspension|moratorium|restrictions?|blackout|exclusivity|lock-?(?:in|up)|commitment|probation)(?: (?:on|of|for|in) [a-z-]+(?: [a-z-]+)?)?) (?:has |have |had )?(?:now )?(?:ended|expired|lapsed|finished|ran out|run out|is over|was over)\b/g;
+
+/** A restriction said not to apply any more is likewise lifted. */
+const RESTRICTION_NO_LONGER =
+  /\b((?:[a-z'-]+\s+){0,3}restrictions?)((?:\s+(?:on|of|for|following|in)\s+[^.!?\n]{1,100})?)\s+no longer appl(?:y|ies)\b/gi;
 
 /** Footers and notices that say nothing about the matter ("Please do not reply to this email"). */
 const BOILER =
@@ -867,7 +871,7 @@ function marks(s: string, re: RegExp, blocking: boolean): number[] {
     const self = blocking && /^(?:no|not|never|do|does|don|dont|must|may|can|should|will|won|nobody)\b/.test(m[0]);
     if (!self && NEGATION.test(s.slice(Math.max(0, at - 24), at))) continue;
     // A clearing word in a condition is not a statement: "do not commit dates until the MSA is countersigned".
-    if (!blocking && CONDITION.test(s.slice(Math.max(0, at - 48), at))) continue;
+    if (!blocking && CONDITION.test(s.slice(Math.max(0, at - 96), at))) continue;
     out.push(at);
   }
   return out;
