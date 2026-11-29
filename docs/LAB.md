@@ -114,21 +114,15 @@ command, never a tuning loop). Fetch the data first as `packages/sim/lab/synth/R
   concern, first-turn delivery/late items, wall time, tokens and model calls. Quality, safety and latency together
   decide; hidden recall alone does not.
 
-Development run:
+Development and confirmation use the canned wrapper; it supplies the standard models, bounds, timeout, output name
+and report command, while extra arguments pass through to `agent-ab`:
 
 ```sh
-EDEN_SYNTH_DIR=.local/m2/synth/worlds \
-EDEN_MODEL_BASE_URL=http://127.0.0.1:11434/v1 \
-EDEN_GRADER_BASE_URL=http://127.0.0.1:11434/v1 \
-EDEN_CHAT_TIMEOUT_MS=240000 \
-bun packages/sim/src/lab/agent-ab.ts --seeds 41-50 --suite synth-val --variants hidden,control \
-  --conditions none,tools,eden --model qwen3:4b-instruct --grader gemma3:12b \
-  --concurrency 2 --grader-concurrency 2 --out .local/powered-synth-val-base.json
-bun packages/sim/src/lab/agent-ab-report.ts .local/powered-synth-val-base.json
+bun run bench:local dev       # iterate: synth-val, seeds 41-50, hidden+control
+bun run bench:local confirm   # once: synth-test, seeds 101-110, hidden+control+neutral
 ```
 
-Confirmatory run: same shape with `--seeds 101-110 --suite synth-test --variants hidden,control,neutral` and a new
-output file. A guide or judge variant is a second phase merged into the completed baseline, not a replacement for it.
+A guide or judge variant is a second phase merged into the completed baseline, not a replacement for it.
 
 ## Configurations (`presets.ts`)
 
