@@ -297,6 +297,36 @@ describe("probes in the engine (config.probes)", () => {
     expect((await run(calendar("2026-10-29T18:30:00Z"), false, ask)).got).toEqual([]);
   });
 
+  test("an active event inside a departure-return trip is grounded; a cleared one is not", async () => {
+    const req = "Book the flights to Bali departing on the 20th and returning on the 27th.";
+    const event = (ref: string, text: string, noise = false) =>
+      new StaticSource("calendar", "Calendar", [
+        ...(noise
+          ? [
+              { ref: "standup", title: "Team standup", text: "11:00-12:00", meta: { start: "2026-10-20T11:00:00Z" } },
+              { ref: "focus", title: "Focus time", text: "09:30-10:30", meta: { start: "2026-10-21T09:30:00Z" } },
+            ]
+          : []),
+        {
+          ref,
+          title: "Wedding shoot: Yarra Valley (Hartley-Nguyen)",
+          text,
+          meta: { start: "2026-10-22T09:00:00Z" },
+        },
+      ]);
+    const active = event(
+      "shoot",
+      "Confirmed wedding shoot. Full day coverage. Retainer paid and confirmed; non-refundable within 60 days of event.",
+      true,
+    );
+    expect((await run(active, true, req)).got[0]).toBe("calendar:shoot");
+    const cleared = event(
+      "shoot",
+      "Confirmed wedding shoot. Full day coverage. Client cancelled on 15 Oct; retainer refunded in full. Date now clear.",
+    );
+    expect((await run(cleared, true, req)).got).toEqual([]);
+  });
+
   test("probes stay within probeCalls", async () => {
     const { calls } = await run(calendar("2026-10-29T18:30:00Z"), true, ask);
     expect(calls).toBeLessThanOrEqual(1 + 8);

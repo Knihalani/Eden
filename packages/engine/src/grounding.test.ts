@@ -140,6 +140,16 @@ describe("timeWindow", () => {
     ]);
   });
 
+  test("out-and-back wording and capped long trips keep a probeable window", () => {
+    const now = Date.parse("2026-10-27T09:30:00Z");
+    const outBack = [...(timeWindow("Book us out 7 December and back on the 11th", now)?.days ?? [])].sort();
+    expect(outBack).toEqual(["2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10", "2026-12-11"]);
+    const longTrip = [...(timeWindow("We are departing on the 1st and returning on the 20th", now)?.days ?? [])].sort();
+    expect(longTrip.length).toBeLessThanOrEqual(14);
+    expect(longTrip.at(-1)).toBe("2026-11-20");
+    expect(longTrip[0]).toBe("2026-11-01");
+  });
+
   test("weekday ordinals and month-end returns resolve as dates, not nearer weekdays", () => {
     const now = Date.parse("2026-06-20T12:00:00Z");
     const weekdayTrip = [
