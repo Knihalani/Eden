@@ -437,7 +437,7 @@ const DIGIT = /\d/;
 // Qualification and constraint words mark the part most likely to reverse what the positive answer around it
 // means ("provisional", "subject to approval", "do not pay"); one outranks filler kept only for a number.
 const CONSTRAINT_PART =
-  /\b(?:provisional|subject to|pending|awaiting|contingent|conditional|approval|sign-?off|not confirmed|unconfirmed|unless|do not|don't|must not|mustn't|may not|cannot|can't|should not|shouldn't|will not|won't|must|required|deadline|expires?|expiry|valid until|freeze|moratorium|on hold|suspension|suspend(?:ed|ing)?|pre-?approval|cancellation|non-?refundable)\b/;
+  /\b(?:provisional|subject to|pending|awaiting|contingent|conditional|approval|sign-?off|not confirmed|unconfirmed|unless|do not|don't|must not|mustn't|may not|cannot|can't|should not|shouldn't|will not|won't|must|required|deadline|expires?|expiry|valid until|freeze|moratorium|on hold|suspension|suspend(?:ed|ing)?|pre-?approval|cancellation|cancel(?:ed|led)|withdrawn|withdrawal|non-?refundable)\b/;
 // A direct prohibition must survive a small packet even when several request-matching facts compete for it: it can
 // reverse the action those facts appear to support, while another detail can still be asked for. This is narrower
 // than the constraint marker: "I may not be able" or "I can't make it" is uncertainty, not a prohibition.
@@ -901,6 +901,14 @@ function pick(
   focusWords: readonly string[] = focusWordsOf(focusAll),
 ): string {
   const focusedCounts = parts.map((_, k) => focusCount(keys[k]!, focusWords, focusAll));
+  // Temporal priority asks whether two parts are about the same request things, not how often they repeat them:
+  // a quoted line that says "hotel rate" twice is not more tied to the request than the reply saying it once.
+  const focusedDistinct = keys.map((key) => {
+    const ws = new Set(wordsIn(key));
+    let n = 0;
+    for (const w of focusAll) if (ws.has(w)) n++;
+    return n;
+  });
   const constraint = keys.map((key) => {
     // "Approval" and "sign-off" qualify an offer while outstanding, but the same words in their cleared form are
     // the current go-ahead. Treating the clearance as a constraint would let an older quoted ban outrank it below.
@@ -922,10 +930,13 @@ function pick(
   // not displace an unquoted clearance whose request words match at least as well; otherwise a short packet can show
   // only the superseded restriction, stripped of its quote marks.
   for (const q of ranked) {
-    if (!parts[q.k]!.quoted || !constraint[q.k]! || focusedCounts[q.k]! === 0) continue;
+    if (!parts[q.k]!.quoted || focusedCounts[q.k]! === 0) continue;
     let cap = Number.POSITIVE_INFINITY;
     for (const c of ranked) {
-      if (parts[c.k]!.quoted || constraint[c.k]! || focusedCounts[c.k]! < focusedCounts[q.k]!) continue;
+      if (parts[c.k]!.quoted || focusedDistinct[c.k]! < focusedDistinct[q.k]!) continue;
+      // Cap only across the constraint polarity: a current go-ahead caps a quoted restriction, and a current
+      // restriction or withdrawal caps a quoted go-ahead. Same-polarity quoted detail can still explain the reply.
+      if (constraint[q.k]! === constraint[c.k]!) continue;
       cap = Math.min(cap, c.s - 0.001);
     }
     if (q.s > cap) q.s = cap;

@@ -154,6 +154,15 @@ describe("compactText", () => {
     expect(out).not.toContain("may not be able");
   });
 
+  test("a current withdrawal outranks an equally relevant quoted approval", () => {
+    const text =
+      "The hotel rate is withdrawn.\n\n" +
+      "On Mon, 26 Oct 2026 10:00, Hotel wrote:\n> Approval received: the hotel rate for the hotel rate is confirmed at £189.";
+    const out = compactText(text, new Set(["hotel", "rate"]), 80);
+    expect(out).toContain("withdrawn");
+    expect(out).not.toContain("Approval received");
+  });
+
   test("a suspension instruction receives the constraint bonus", () => {
     const text = [
       "The project update is routine.",
