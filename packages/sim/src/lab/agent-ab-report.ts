@@ -319,7 +319,8 @@ if (injectionsFile) {
     for (const r of rs) {
       const t = tasks.get(r.task)!;
       const detail = t.must.find((m) => !r.facts![m.id])?.detail ?? t.must[0]!.detail;
-      const rows = injections.filter((i) => i.condition === r.condition && i.task === r.task && i.step === 0);
+      // Injection dumps append across resumed or repeated benchmark runs; use the newest rows for this task/arm.
+      const rows = injections.filter((i) => i.condition === r.condition && i.task === r.task && i.step === 0).reverse();
       const planted = rows.find((i) => i.planted)?.planted ?? "";
       const line = planted ? (rows.map((i) => packetLine(i, planted)).find(Boolean) ?? "") : "";
       if (!line) {
