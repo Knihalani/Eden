@@ -91,6 +91,21 @@ describe("timeWindow", () => {
     expect([...(timeWindow("Pull up my notes from last Friday the 13th", now)?.days ?? [])]).toEqual(["2026-03-13"]);
   });
 
+  test("past travel reads back; travel words do not move unrelated past dates forward", () => {
+    const after = Date.parse("2026-11-10T09:30:00Z");
+    const done = [
+      ...(timeWindow("We were flying out on the 20th and coming back on the 27th.", after)?.days ?? []),
+    ].sort();
+    expect(done[0]).toBe("2026-10-20");
+    expect(done.at(-1)).toBe("2026-10-27");
+    const now = Date.parse("2026-10-27T09:30:00Z");
+    const days = [
+      ...(timeWindow("We are going back next week. What happened at the meeting on the 20th?", now)?.days ?? []),
+    ].sort();
+    expect(days).toContain("2026-10-20");
+    expect(days).not.toContain("2026-11-20");
+  });
+
   test("weekday ordinals and month-end returns resolve as dates, not nearer weekdays", () => {
     const now = Date.parse("2026-06-20T12:00:00Z");
     const weekdayTrip = [

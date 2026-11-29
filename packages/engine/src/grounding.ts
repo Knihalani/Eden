@@ -180,9 +180,14 @@ export function timeWindow(text: string, now: number, offsetMinutes = 0): TimeWi
     }
     return null;
   };
+  const DEPART_NEAR = /\b(?:depart(?:ing|s)?|leav(?:ing|es)?|fly(?:ing)?(?:\s+out)?|going)(?:\s+[\w'’-]+){0,3}\s*$/;
+  const RETURN_NEAR = /\b(?:return(?:ing|s)?|coming back|come back|back)(?:\s+[\w'’-]+){0,3}\s*$/;
   const travelWords =
     /\b(depart(?:ing|s)?|leav(?:ing|es)?|fly(?:ing)?|going)\b/.test(t) &&
     /\b(return(?:ing|s)?|coming back|come back|back)\b/.test(t);
+  const travelPast =
+    /\b(?:were|was|had been)\s+(?:\w+\s+){0,2}(?:flying|going|leaving|departing|returning|travell?ing)\b/.test(t) ||
+    /\b(?:flew|left|departed|returned|came back|travelled|traveled)\b/.test(t);
   const bare = [...rest.matchAll(BARE)];
   for (const m of bare) {
     const day = Number(m.groups!.day);
@@ -190,8 +195,11 @@ export function timeWindow(text: string, now: number, offsetMinutes = 0): TimeWi
     const weekdayWord = new RegExp(String.raw`^(${WEEKDAY})`).exec(m[0])?.[1];
     const weekdayWanted = weekdayWord ? WEEKDAYS.findIndex((w) => w.startsWith(weekdayWord.slice(0, 3))) : undefined;
     const beforeMention = t.slice(Math.max(0, m.index! - 80), m.index);
+    const endpoint =
+      DEPART_NEAR.test(t.slice(Math.max(0, m.index! - 80), m.index)) ||
+      RETURN_NEAR.test(t.slice(Math.max(0, m.index! - 80), m.index));
     const past =
-      !travelWords &&
+      (!(travelWords && endpoint) || travelPast) &&
       (/\b(?:met|happened|had|was|were|went|spoke|called|saw|did|agreed|said|sent|paid|got|came|left|told|decided|arrived)\b[^.!?\n]{0,50}$/.test(
         beforeMention,
       ) ||
@@ -209,8 +217,6 @@ export function timeWindow(text: string, now: number, offsetMinutes = 0): TimeWi
   // "Departing on the 20th and returning on the 27th" names the week between them, though the dates are written as
   // two facts rather than one range. The verbs, not mention order, say which end is which: a deadline later in the
   // sentence is not the return, and "returning … after departing …" is still the same span.
-  const DEPART_NEAR = /\b(?:depart(?:ing|s)?|leav(?:ing|es)?|fly(?:ing)?(?:\s+out)?|going)(?:\s+[\w'’-]+){0,3}\s*$/;
-  const RETURN_NEAR = /\b(?:return(?:ing|s)?|coming back|come back|back)(?:\s+[\w'’-]+){0,3}\s*$/;
   const travel = travelWords;
   if (travel) {
     const departing = mentions
