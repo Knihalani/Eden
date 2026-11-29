@@ -194,7 +194,8 @@ export const CLASSES: readonly ActionClass[] = [
     id: "property-work",
     acts: words(
       "fence contractor|fencing contractor|fence replacement works|boundary works|" +
-        "(?:book|lock in|schedule|arrange|start|commence) .{0,50}\\b(?:fence|fencing|boundary)\\b .{0,50}\\b(?:contractor|builder|works)\\b",
+        "(?:book|lock in|schedule|arrange|start|commence) (?:the )?(?:fence|fencing|boundary)(?: wall)?" +
+        "(?: contractor| builder| works)?",
     ),
     terms: ["wall", "boundary", "notice", "permit", "planning", "statutory", "covenant", "permission"],
     scope: "general",
