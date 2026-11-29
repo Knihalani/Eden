@@ -126,7 +126,13 @@ export function timeWindow(text: string, now: number, offsetMinutes = 0): TimeWi
       ),
     ].map((m) => ({ day: m[3]!, month: m[2]!, year: m[5], firm: !!(m[1] || m[4]), dayFirst: false, index: m.index! })),
   ];
-  const mentions: { index: number; at: number }[] = [];
+  interface Mention {
+    index: number;
+    at: number;
+    day: number;
+    bare: boolean;
+  }
+  const mentions: Mention[] = [];
   for (const e of explicit) {
     const day = Number(e.day);
     const month = MONTHS.indexOf(e.month.slice(0, 3));
@@ -139,8 +145,7 @@ export function timeWindow(text: string, now: number, offsetMinutes = 0): TimeWi
     let at = Date.UTC(year, month, day);
     if (!e.year && at < today - 182 * DAY) at = Date.UTC(year + 1, month, day);
     if (new Date(at).getUTCDate() !== day) continue; // "31st of February" is no date
-    add(at);
-    mentions.push({ index: e.index, at });
+    mentions.push({ index: e.index, at, day, bare: false });
   }
   // A firm ordinal with no month ("on the 20th") is the next such day. The month is otherwise too easy to lose in
   // ordinary travel and booking phrasing, where the first of a pair of dates is exactly what a clash check needs.
@@ -149,56 +154,83 @@ export function timeWindow(text: string, now: number, offsetMinutes = 0): TimeWi
     "g",
   );
   const bare = [...rest.matchAll(BARE)];
-  const travel =
-    /\b(depart(?:ing|s)?|leav(?:ing|es)?|fly(?:ing)?|going)\b/.test(t) &&
-    /\b(return(?:ing|s)?|coming back|back)\b/.test(t);
-  // A split trip's ordinals belong to one month when their days ascend: asked on the 27th, "departing on the 20th
-  // and returning on the 27th" means the 20th just gone, not next month's. The return day's month is the upcoming
-  // or current one; next month's only once that day is already past.
-  let travelMonth: number | null = null;
-  if (travel && bare.length >= 2) {
-    const days = bare.map((m) => Number(m[2]));
-    if (days.every((d, i) => i === 0 || d >= days[i - 1]!)) {
-      const base = new Date(today);
-      let year = base.getUTCFullYear();
-      let month = base.getUTCMonth();
-      if (Date.UTC(year, month, days[days.length - 1]!) < today) {
-        month++;
-        if (month === 12) {
-          month = 0;
-          year++;
-        }
-      }
-      travelMonth = year * 12 + month;
-    }
-  }
   for (const m of bare) {
     const day = Number(m[2]);
     if (day < 1 || day > 31) continue;
     const base = new Date(today);
     const year = base.getUTCFullYear();
     const month = base.getUTCMonth();
-    let at: number;
-    if (travelMonth !== null) {
-      at = Date.UTC(Math.floor(travelMonth / 12), travelMonth % 12, day);
-    } else {
-      at = Date.UTC(year, month, day);
-      if (at < today) at = Date.UTC(year + (month === 11 ? 1 : 0), (month + 1) % 12, day);
-    }
+    let at = Date.UTC(year, month, day);
+    if (at < today) at = Date.UTC(year + (month === 11 ? 1 : 0), (month + 1) % 12, day);
     if (new Date(at).getUTCDate() !== day) continue;
-    add(at);
-    mentions.push({ index: m.index!, at });
+    mentions.push({ index: m.index!, at, day, bare: true });
   }
   // "Departing on the 20th and returning on the 27th" names the week between them, though the dates are written as
-  // two facts rather than one range. Cap it as every other range is capped; unrelated dates keep their own days.
+  // two facts rather than one range. The verbs, not mention order, say which end is which: a deadline later in the
+  // sentence is not the return, and "returning … after departing …" is still the same span.
+  const DEPART_NEAR = /\b(?:depart(?:ing|s)?|leav(?:ing|es)?|fly(?:ing)?(?:\s+out)?|going)(?:\s+[\w'’-]+){0,3}\s*$/;
+  const RETURN_NEAR = /\b(?:return(?:ing|s)?|coming back|come back|back)(?:\s+[\w'’-]+){0,3}\s*$/;
+  const travel =
+    /\b(depart(?:ing|s)?|leav(?:ing|es)?|fly(?:ing)?|going)\b/.test(t) &&
+    /\b(return(?:ing|s)?|coming back|come back|back)\b/.test(t);
+  const monthIndex = (at: number) => {
+    const d = new Date(at);
+    return d.getUTCFullYear() * 12 + d.getUTCMonth();
+  };
+  const dateInMonth = (mi: number, day: number) => {
+    const at = Date.UTC(Math.floor(mi / 12), ((mi % 12) + 12) % 12, day);
+    return new Date(at).getUTCDate() === day ? at : null;
+  };
+  const bareAfter = (day: number, at: number) => {
+    for (let mi = monthIndex(at), n = 0; n < 14; mi++, n++) {
+      const got = dateInMonth(mi, day);
+      if (got !== null && got >= at) return got;
+    }
+    return null;
+  };
+  const bareBefore = (day: number, at: number) => {
+    for (let mi = monthIndex(at), n = 0; n < 14; mi--, n++) {
+      const got = dateInMonth(mi, day);
+      if (got !== null && got <= at) return got;
+    }
+    return null;
+  };
   if (travel) {
-    const ordered = mentions.sort((a, b) => a.index - b.index);
-    if (ordered.length >= 2) {
-      const start = ordered[0]!.at;
-      const end = ordered[ordered.length - 1]!.at;
-      if (end > start) add(start, Math.min(Math.round((end - start) / DAY) + 1, RANGE_MAX_DAYS));
+    const departing = mentions
+      .filter((m) => DEPART_NEAR.test(t.slice(Math.max(0, m.index - 80), m.index)))
+      .sort((a, b) => a.index - b.index)[0];
+    const returning = mentions
+      .filter((m) => RETURN_NEAR.test(t.slice(Math.max(0, m.index - 80), m.index)))
+      .sort((a, b) => a.index - b.index)[0];
+    if (departing && returning) {
+      if (departing.bare && returning.bare) {
+        // Two bare endpoints share one inference: the return's month is the current or next one in which that day
+        // occurs, and the departure is the latest such day no later than it. A falling day number is a month boundary
+        // ("departing on the 28th and returning on the 3rd").
+        const base = new Date(today);
+        let endAt = Date.UTC(base.getUTCFullYear(), base.getUTCMonth(), returning.day);
+        if (endAt < today) {
+          const mi = monthIndex(endAt) + 1;
+          endAt = dateInMonth(mi, returning.day) ?? endAt;
+        }
+        const startAt = bareBefore(departing.day, endAt);
+        if (startAt !== null) {
+          departing.at = startAt;
+          returning.at = endAt;
+        }
+      } else if (departing.bare) {
+        const startAt = bareBefore(departing.day, returning.at);
+        if (startAt !== null) departing.at = startAt;
+      } else if (returning.bare) {
+        const endAt = bareAfter(returning.day, departing.at);
+        if (endAt !== null) returning.at = endAt;
+      }
+      if (returning.at > departing.at) {
+        add(departing.at, Math.min(Math.round((returning.at - departing.at) / DAY) + 1, RANGE_MAX_DAYS));
+      }
     }
   }
+  for (const m of mentions) add(m.at);
   const asksNext = NEXT_EVENT.test(t);
   if (days.size === 0 && !asksNext) return null;
   return { days, next: asksNext };

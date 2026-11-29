@@ -50,6 +50,36 @@ describe("timeWindow", () => {
     expect(timeWindow("the 20th anniversary edition is out", NOW)).toBeNull();
   });
 
+  test("trip endpoints keep their travel roles over mention order and other dates", () => {
+    const before = Date.parse("2026-10-19T12:00:00Z");
+    const reversed = [
+      ...(timeWindow("Book the flights returning on the 27th after departing on the 20th.", before)?.days ?? []),
+    ].sort();
+    expect(reversed[0]).toBe("2026-10-20");
+    expect(reversed.at(-1)).toBe("2026-10-27");
+    const deadline = [
+      ...(timeWindow(
+        "Book the flights departing on the 20th and returning on the 27th. Pay the deposit by the 1st.",
+        before,
+      )?.days ?? []),
+    ].sort();
+    expect(deadline).toContain("2026-11-01");
+    expect(deadline).not.toContain("2026-10-28");
+  });
+
+  test("bare return endpoints follow an explicit or month-crossing departure", () => {
+    const before = Date.parse("2026-10-19T12:00:00Z");
+    const named = [
+      ...(timeWindow("Book flights departing on 30 November and returning on the 2nd.", before)?.days ?? []),
+    ].sort();
+    expect(named).toEqual(["2026-11-30", "2026-12-01", "2026-12-02"]);
+    const bare = [
+      ...(timeWindow("Book flights departing on the 28th and returning on the 3rd.", before)?.days ?? []),
+    ].sort();
+    expect(bare[0]).toBe("2026-10-28");
+    expect(bare.at(-1)).toBe("2026-11-03");
+  });
+
   test("a split trip asked on its return day reads the departure just gone", () => {
     const onReturn = Date.parse("2026-10-27T12:10:00Z");
     const got = [
