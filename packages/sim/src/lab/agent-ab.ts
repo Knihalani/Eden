@@ -472,7 +472,8 @@ try {
       const arm = armName(c);
       const streamTasks = new Set(w.tasks.map((t) => t.id));
       const existing = RESUME ? results.filter((r) => r.condition === arm && streamTasks.has(r.task)) : [];
-      if (RESUME && existing.length === w.tasks.length) {
+      const finished = existing.filter((r) => !r.error);
+      if (RESUME && finished.length === w.tasks.length) {
         done++;
         console.error(`[stream ${done}/${total}] seed ${w.seed} ${w.tasks[0]?.suite ?? "?"} ${arm}: complete, resumed`);
         return [];
