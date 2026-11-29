@@ -442,6 +442,8 @@ const CONSTRAINT_PART =
 // reverse the action those facts appear to support, while another detail can still be asked for. This is narrower
 // than the constraint marker: "I may not be able" or "I can't make it" is uncertainty, not a prohibition.
 const HARD_CONSTRAINT_PART = /\b(?:do not|don't|must not|mustn't)\b/;
+const APPROVAL_CLEARED =
+  /\b(?:(?:approval|sign-?off) (?:received|granted|given|confirmed)|(?:received|granted|given|confirmed) (?:approval|sign-?off))\b/;
 // A sentence ends at ". " before a capital or digit; with `dense`, not after a title or street abbreviation ("booked
 // St. John for Tuesday", "Dr. Okafor"), which would split a place or a name in two.
 const SENTENCE = /(?<=[.!?])\s+(?=[\p{Lu}\d—-])/u;
@@ -899,7 +901,11 @@ function pick(
   focusWords: readonly string[] = focusWordsOf(focusAll),
 ): string {
   const focusedCounts = parts.map((_, k) => focusCount(keys[k]!, focusWords, focusAll));
-  const constraint = keys.map((key) => CONSTRAINT_PART.test(key));
+  const constraint = keys.map((key) => {
+    // "Approval" and "sign-off" qualify an offer while outstanding, but the same words in their cleared form are
+    // the current go-ahead. Treating the clearance as a constraint would let an older quoted ban outrank it below.
+    return CONSTRAINT_PART.test(key.replace(APPROVAL_CLEARED, ""));
+  });
   const score = (part: Part, k: number) => {
     let n = k === 0 ? 0.5 : 0;
     // Its words in `focus`, read from its text in lower case (`readParts`' keys).

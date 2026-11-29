@@ -135,6 +135,15 @@ describe("compactText", () => {
     expect(out).toContain("do not provide references");
   });
 
+  test("a current approval outranks an equally relevant quoted prohibition", () => {
+    const text =
+      "Approval received: the hotel rate is confirmed.\n\n" +
+      "On Mon, 26 Oct 2026 10:00, Hotel wrote:\n> Do not book the hotel rate until approval.";
+    const out = compactText(text, new Set(["hotel", "rate"]), 80);
+    expect(out).toContain("Approval received");
+    expect(out).not.toContain("Do not book");
+  });
+
   test("an uncertain aside is not treated as a direct prohibition", () => {
     const text = [
       "I may not be able to join the call.",
