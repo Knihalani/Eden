@@ -13,11 +13,13 @@
  * network beyond the embedded Eden it spawns: it calls `ask_context` once with the user's request, then replies
  * with what it was given, so the whole loop (observe, injected context, ask) runs for free. OPENAI_BASE_URL /
  * AGENT_MODEL point the agent at any OpenAI-compatible endpoint (OpenRouter works; a local Ollama, LM Studio or
- * vLLM needs no key — the Authorization header is sent only when OPENAI_API_KEY is set). EDEN_URL points the
- * example at an existing server instead of spawning the embedded child. Eden's background roles inherit
- * EDEN_MODEL_BASE_URL + EDEN_MODEL in the child (D2109).
+ * vLLM needs no key — the Authorization header is sent only when OPENAI_API_KEY is set). A loopback endpoint is
+ * preflighted once with `probeLocalModel` before the loop, so a reasoning-only or JSON-incompatible pairing fails
+ * with an actionable warning instead of silent empty context. EDEN_URL points the example at an existing server
+ * instead of spawning the embedded child. Eden's background roles inherit EDEN_MODEL_BASE_URL + EDEN_MODEL in the
+ * child (D2109).
  */
-import { ASK_CONTEXT_DESCRIPTION, EdenClient, LocalEden, guardTools, withContext } from "@eden/client";
+import { ASK_CONTEXT_DESCRIPTION, EdenClient, LocalEden, guardTools, probeLocalModel, withContext } from "@eden/client";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { homedir } from "node:os";
@@ -55,6 +57,30 @@ const model = process.env.AGENT_MODEL ?? "gpt-4o-mini";
 const offline = model === "stub" || (!process.env.OPENAI_API_KEY && !baseUrl);
 if (offline)
   console.error("[agent] no model endpoint (OPENAI_API_KEY or OPENAI_BASE_URL): running the offline stub model");
+
+// The integration's cheap startup check for a local pairing (D2116): two tiny calls catch the failure modes that
+// otherwise look like Eden doing nothing — an endpoint that only emits hidden reasoning, empty content, or no
+// parseable JSON for the card/check roles. Advisory rather than fatal: a strict server can still answer plain chats.
+function loopbackBase(url: string | undefined): boolean {
+  if (!url) return false;
+  try {
+    const host = new URL(url).hostname;
+    if (host === "localhost" || host.endsWith(".localhost") || host === "0.0.0.0" || host === "::1" || host === "[::1]")
+      return true;
+    const parts = host.split(".");
+    return (
+      parts.length === 4 && parts[0] === "127" && parts.every((part) => /^\d{1,3}$/.test(part) && Number(part) <= 255)
+    );
+  } catch {
+    return false;
+  }
+}
+if (!offline && loopbackBase(baseUrl)) {
+  const probe = await probeLocalModel({ baseUrl: baseUrl!, model, apiKey: process.env.OPENAI_API_KEY });
+  if (probe.ok && probe.problems.length === 0)
+    console.error(`[agent] local model preflight ok in ${Math.round(probe.latencyMs)} ms`);
+  else console.error(`[agent] local model preflight ${probe.ok ? "warning" : "failed"}: ${probe.problems.join("; ")}`);
+}
 
 type Message = { role: string; content: string | null; tool_calls?: ToolCall[]; tool_call_id?: string };
 type ToolCall = { id: string; function: { name: string; arguments: string } };
