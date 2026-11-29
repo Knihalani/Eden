@@ -540,7 +540,9 @@ export class SimSource implements Source {
       throw new Error("500 Internal Server Error");
     }
     const it = this.index.items.find((x) => x.ref === ref);
-    return it ? render(it, p.snippetChars) : null;
+    // A read-one call is the connector's full record, not another search snippet: this is what lets a synced
+    // snippet be hydrated when the source's own search found the item in its tail.
+    return it ? render(it, 0) : null;
   }
 
   /** Rebuilds this connector's index from the world's current items (after an update at the source). */

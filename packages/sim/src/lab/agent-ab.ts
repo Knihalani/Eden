@@ -203,6 +203,9 @@ const SETTINGS: Record<string, Record<string, unknown>> = {
   g: { ...FULL, judgeCandidates: 6 },
   p4: { probes: true, probeCalls: 4 },
   pc: { probes: true, compactInjection: true },
+  // On-demand read-one hydration of truncated search/probe hits (the candidate retrieval fix measured before any
+  // default): two full-item reads at most, only first-party/flat-rate sources.
+  h: { lookupHydrateItems: 2 },
   // D48's candidate: probes, compaction, the no-model grounds and the judged contested sure set.
   C: {
     probes: true,
