@@ -200,7 +200,11 @@ export function timeWindow(text: string, now: number, offsetMinutes = 0): TimeWi
       RETURN_NEAR.test(t.slice(Math.max(0, m.index! - 80), m.index));
     const lastWanted = /\blast\s+(?:on\s+)?$/.test(beforeMention);
     // Tense does not cross a sentence boundary: “I called Sam. Can we meet on the 15th?” is a future meeting.
-    const tenseText = beforeMention.split(/[.!?\n]/).pop() ?? beforeMention;
+    const tenseText =
+      beforeMention
+        .replace(/\b([ap])\.m\./gi, "$1m")
+        .split(/[.!?\n]/)
+        .pop() ?? beforeMention;
     const lastAt = (re: RegExp) => {
       let at = -1;
       for (const x of tenseText.matchAll(re)) at = x.index!;

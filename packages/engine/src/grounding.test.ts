@@ -132,6 +132,9 @@ describe("timeWindow", () => {
     expect(days).toContain("2026-10-15");
     expect(days).not.toContain("2026-11-15");
     expect([...(timeWindow("I called Sam. Can we meet on the 15th?", now)?.days ?? [])]).toEqual(["2026-11-15"]);
+    expect([...(timeWindow("What happened at the 9 a.m. meeting on the 15th?", now)?.days ?? [])]).toEqual([
+      "2026-10-15",
+    ]);
   });
 
   test("weekday ordinals and month-end returns resolve as dates, not nearer weekdays", () => {
