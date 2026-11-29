@@ -916,9 +916,8 @@ function pick(
   // Temporal priority asks whether two parts are about the same request things, not how often they repeat them:
   // a quoted line that says "hotel rate" twice is not more tied to the request than the reply saying it once.
   // Read it only where a quote can need the cap; unquoted messages keep the single optimized focus scan.
-  const focusedSets = parts.some((p) => p.quoted)
-    ? keys.map((key) => new Set(wordsIn(key).filter((w) => focus.has(w))))
-    : [];
+  const focusedWords = parts.some((p) => p.quoted) ? keys.map((key) => wordsIn(key).filter((w) => focus.has(w))) : [];
+  const focusedSets = focusedWords.map((ws) => new Set(ws));
   const approved = keys.map((key) => approvalCleared(key));
   const constraint = keys.map((key, k) => {
     // "Approval" and "sign-off" qualify an offer while outstanding, but the same words in their cleared form are
@@ -948,9 +947,12 @@ function pick(
     for (const c of ranked) {
       if (parts[c.k]!.quoted) continue;
       const shared = [...focusedSets[q.k]!].filter((w) => focusedSets[c.k]!.has(w)).length;
-      // The narrower topic must be wholly inside the wider one. One broad word such as "hotel" does not make
-      // parking the same thing as the room rate; a terse "rate confirmed" still matches the fuller rate thread.
-      if (shared < Math.min(focusedSets[q.k]!.size, focusedSets[c.k]!.size)) continue;
+      // The narrower topic must be wholly inside the wider one, or the parts must share their final focus word —
+      // the head of an English noun phrase ("hotel rate" and "room rate", but not "hotel rate" and "hotel parking").
+      // One broad shared modifier such as "hotel" is not enough by itself.
+      const head = focusedWords[q.k]!.at(-1);
+      const sameHead = head !== undefined && head === focusedWords[c.k]!.at(-1);
+      if (!sameHead && shared < Math.min(focusedSets[q.k]!.size, focusedSets[c.k]!.size)) continue;
       const opposite = (constraint[q.k]! && clearance[c.k]!) || (clearance[q.k]! && constraint[c.k]!);
       if (!opposite) continue;
       cap = Math.min(cap, c.s - 0.001);

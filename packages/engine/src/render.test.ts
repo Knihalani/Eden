@@ -200,6 +200,15 @@ describe("compactText", () => {
     expect(out).not.toContain("non-refundable parking");
   });
 
+  test("approval and prohibition match through a shared rate head", () => {
+    const text =
+      "Approval received: the room rate is confirmed.\n\n" +
+      "On Mon, 26 Oct 2026 10:00, Hotel wrote:\n> Do not book the hotel rate; the hotel rate stays barred.";
+    const out = compactText(text, new Set(["hotel", "room", "rate", "book"]), 80);
+    expect(out).toContain("Approval received");
+    expect(out).not.toContain("Do not book");
+  });
+
   test("an unrelated confirmation does not outrank a quoted prohibition", () => {
     const text =
       "The hotel parking is confirmed for level 2.\n\n" +
