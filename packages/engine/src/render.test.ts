@@ -209,6 +209,15 @@ describe("compactText", () => {
     expect(out).not.toContain("Do not book");
   });
 
+  test("a same-head approval with different subject modifiers does not outrank a prohibition", () => {
+    const text =
+      "Approval received: the airport parking rate is confirmed.\n\n" +
+      "On Mon, 26 Oct 2026 10:00, Hotel wrote:\n> Do not book the hotel room rate; the hotel room rate stays barred.";
+    const out = compactText(text, new Set(["hotel", "room", "airport", "parking", "rate", "book"]), 80);
+    expect(out).toContain("Do not book the hotel room rate");
+    expect(out).not.toContain("airport parking rate");
+  });
+
   test("an unrelated confirmation does not outrank a quoted prohibition", () => {
     const text =
       "The hotel parking is confirmed for level 2.\n\n" +

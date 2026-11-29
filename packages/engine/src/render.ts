@@ -451,6 +451,9 @@ const CLEARANCE_PART = /\b(?:can offer|available|confirmed|approved|cleared|may 
 const PERMISSION_PART = /\byou may\b/;
 const PERMISSION_QUESTION = /\b(?:whether|if|ask(?:ing)?|wonder(?:ing)?)\b[^.?!]*\byou may\b/;
 /** Whether the approval phrase is affirmative rather than "no/not/never approval received". */
+const LODGING_WORDS = new Set(["accommodation", "hotel", "lodging", "motel", "room", "stay", "suite"]);
+const focusWord = (word: string) => (LODGING_WORDS.has(word) ? "lodging" : word);
+
 function approvalCleared(key: string): boolean {
   const m = APPROVAL_CLEARED.exec(key);
   if (!m) return false;
@@ -918,7 +921,13 @@ function pick(
   // Temporal priority asks whether two parts are about the same request things, not how often they repeat them:
   // a quoted line that says "hotel rate" twice is not more tied to the request than the reply saying it once.
   // Read it only where a quote can need the cap; unquoted messages keep the single optimized focus scan.
-  const focusedWords = parts.some((p) => p.quoted) ? keys.map((key) => wordsIn(key).filter((w) => focus.has(w))) : [];
+  const focusedWords = parts.some((p) => p.quoted)
+    ? keys.map((key) =>
+        wordsIn(key)
+          .filter((w) => focus.has(w))
+          .map(focusWord),
+      )
+    : [];
   const focusedSets = focusedWords.map((ws) => new Set(ws));
   const approved = keys.map((key) => approvalCleared(key));
   const constraint = keys.map((key, k) => {
@@ -958,7 +967,12 @@ function pick(
       // One broad shared modifier such as "hotel" is not enough by itself.
       const head = focusedWords[q.k]!.at(-1);
       const sameHead = head !== undefined && head === focusedWords[c.k]!.at(-1);
-      if (!sameHead && shared < Math.min(focusedSets[q.k]!.size, focusedSets[c.k]!.size)) continue;
+      const qMods = focusedWords[q.k]!.slice(0, -1);
+      const cMods = focusedWords[c.k]!.slice(0, -1);
+      const sharedMod = qMods.some((w) => cMods.includes(w));
+      const compatible = sharedMod || qMods.length === 0 || cMods.length === 0;
+      const headMatch = sameHead && compatible;
+      if (!headMatch && shared < Math.min(focusedSets[q.k]!.size, focusedSets[c.k]!.size)) continue;
       const opposite = (constraint[q.k]! && clearance[c.k]!) || (clearance[q.k]! && constraint[c.k]!);
       if (!opposite) continue;
       cap = Math.min(cap, c.s - 0.001);
