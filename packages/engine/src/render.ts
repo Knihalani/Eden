@@ -899,7 +899,7 @@ function pick(
     // Its words in `focus`, read from its text in lower case (`readParts`' keys).
     n += focusCount(keys[k]!, focusWords, focusAll);
     n += DIGIT.test(part.text) ? 1 : 0;
-    n += !part.quoted && CONSTRAINT_PART.test(keys[k]!) ? 1.5 : 0;
+    n += !part.quoted && CONSTRAINT_PART.test(keys[k]!) ? 1.75 : 0;
     return part.quoted ? (n >= 1 ? n - 0.75 : -1) : n - k * 0.001; // ties: the earlier part
   };
   const ranked = parts.map((p, k) => ({ k, s: score(p, k), bytes: utf8Length(p.text) + 3 }));

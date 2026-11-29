@@ -88,6 +88,18 @@ describe("compactText", () => {
     expect(out).not.toContain("88231");
   });
 
+  test("a leading reference does not displace an unrelated-worded qualification", () => {
+    const text = [
+      "Reference: INV-44817.",
+      "We can offer four rooms at the corporate group rate.",
+      "Please note this offer is currently provisional and remains subject to sign-off.",
+      "Other practical details follow here.",
+    ].join(" ");
+    const out = compactText(text, new Set(["rooms", "rate"]), 140);
+    expect(out).toContain("provisional and remains subject to sign-off");
+    expect(out).not.toContain("INV-44817");
+  });
+
   test("a quoted restriction does not receive the current text's constraint bonus", () => {
     const text =
       "Payments are cleared now and normal payments may resume today.\n\n" +
