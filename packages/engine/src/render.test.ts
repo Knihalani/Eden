@@ -173,6 +173,15 @@ describe("compactText", () => {
     expect(out).toContain("No approval received");
   });
 
+  test("emphatic not-only approval is still an approval", () => {
+    const text =
+      "Not only was approval received, the hotel rate is confirmed.\n\n" +
+      "On Mon, 26 Oct 2026 10:00, Hotel wrote:\n> Do not book the hotel rate until approval.";
+    const out = compactText(text, new Set(["hotel", "rate"]), 80);
+    expect(out).toContain("Not only was approval received");
+    expect(out).not.toContain("Do not book");
+  });
+
   test("a suspension instruction receives the constraint bonus", () => {
     const text = [
       "The project update is routine.",

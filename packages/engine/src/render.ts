@@ -449,7 +449,9 @@ const APPROVAL_NEGATED = /\b(?:no|not|never)(?:\s+[\p{L}\p{N}]+){0,2}\s*$/u;
 function approvalCleared(key: string): boolean {
   const m = APPROVAL_CLEARED.exec(key);
   if (!m) return false;
-  return !APPROVAL_NEGATED.test(key.slice(Math.max(0, m.index - 40), m.index));
+  // "Not only was approval received" is emphatic assent, not negation.
+  const before = key.slice(Math.max(0, m.index - 40), m.index).replace(/\bnot only\b/giu, "");
+  return !APPROVAL_NEGATED.test(before);
 }
 // A sentence ends at ". " before a capital or digit; with `dense`, not after a title or street abbreviation ("booked
 // St. John for Tuesday", "Dr. Okafor"), which would split a place or a name in two.
