@@ -514,6 +514,7 @@ const writeOut = () => {
       sanitizeJson({
         model: MODEL,
         grader: GRADER,
+        protocol: PROTOCOL,
         seeds: SEEDS,
         suites: SUITE_LIST,
         limit: LIMIT,
