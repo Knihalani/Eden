@@ -139,6 +139,7 @@ const CONDITIONS = opt(
 const OUT = opt("out", "agent-ab.json");
 const CANDIDATE_DUMP = opt("candidate-dump", "");
 const INJECTION_DUMP = opt("injection-dump", "");
+let injectionDumpFailed = false;
 // Methodology version for merge/resume compatibility: warming changes what delivery measures, so cold and warm rows
 // must never be pooled as one paired benchmark.
 const PROTOCOL = "agent-ab-warm-sync-1";
@@ -357,19 +358,24 @@ async function runWorld(world: World, seed: number, tasks: Task[], condition: st
         if (partner) injected.push(...partner.takePending({ ...scope, sessionId }));
         const fresh = injected.splice(0);
         for (const i of fresh) {
-          if (INJECTION_DUMP) {
-            appendFileSync(
-              INJECTION_DUMP,
-              JSON.stringify({
-                condition: armName(condition),
-                task: task.id,
-                step,
-                planted: task.planted ?? null,
-                reason: i.reason,
-                text: sanitizeForStore(i.text),
-                citations: i.citations.map((c) => c.itemId),
-              }) + "\n",
-            );
+          if (INJECTION_DUMP && !injectionDumpFailed) {
+            try {
+              appendFileSync(
+                INJECTION_DUMP,
+                JSON.stringify({
+                  condition: armName(condition),
+                  task: task.id,
+                  step,
+                  planted: task.planted ?? null,
+                  reason: i.reason,
+                  text: sanitizeForStore(i.text),
+                  citations: i.citations.map((c) => c.itemId),
+                }) + "\n",
+              );
+            } catch (e) {
+              injectionDumpFailed = true;
+              console.error(`injection dump failed open: ${e instanceof Error ? e.message : String(e)}`);
+            }
           }
           r.injectedItems += i.citations.length;
           r.injectedChars += i.text.length;
@@ -478,6 +484,8 @@ if (DRY) {
   process.exit(0);
 }
 const MERGE = opt("merge", "");
+if (INJECTION_DUMP && [OUT, MERGE].includes(INJECTION_DUMP))
+  throw new Error("--injection-dump must not be the --out or --merge checkpoint");
 const taskIds = new Set(worlds.flatMap((w) => w.tasks).map((t) => t.id));
 const mergedFile = MERGE
   ? (JSON.parse(readFileSync(MERGE, "utf8")) as {
