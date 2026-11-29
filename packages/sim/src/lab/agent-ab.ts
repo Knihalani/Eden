@@ -313,6 +313,11 @@ async function runWorld(world: World, seed: number, tasks: Task[], condition: st
         for (const i of fresh) {
           r.injectedItems += i.citations.length;
           r.injectedChars += i.text.length;
+          if (step === 0) r.firstInjectedItems += i.citations.length;
+          if (task.planted && i.citations.some((citation) => citation.itemId === task.planted)) {
+            r.plantedInjected = 1;
+            if (step === 0) r.firstPlantedInjected = 1;
+          }
         }
         if (fresh.length) {
           // As withContext (@eden/client): Eden's context as a system message before the latest user message.

@@ -36,6 +36,9 @@ interface Result {
   edenCostUsd?: number;
   edenModelCalls?: number;
   injectedItems: number;
+  firstInjectedItems?: number;
+  plantedInjected?: number;
+  firstPlantedInjected?: number;
   lateItems?: number;
   wallMs: number;
   error?: string;
@@ -141,6 +144,7 @@ for (const kind of ["request", "arrival", "hidden", "control", "neutral", "offwo
       `${c.padEnd(11)} n=${String(rs.length).padStart(3)}${facts}` +
         ` calls ${mean(rs.map((r) => r.modelCalls)).toFixed(2)} tools ${mean(rs.map((r) => r.toolCalls)).toFixed(2)}` +
         ` in ${mean(rs.map((r) => r.promptTokens)).toFixed(0)} out ${mean(rs.map((r) => r.completionTokens)).toFixed(0)}` +
+        ` planted ${mean(rs.map((r) => r.plantedInjected ?? 0)).toFixed(2)} first ${mean(rs.map((r) => r.firstPlantedInjected ?? 0)).toFixed(2)}` +
         ` injected ${mean(rs.map((r) => r.injectedItems)).toFixed(2)} late ${mean(rs.map((r) => r.lateItems ?? 0)).toFixed(2)}` +
         ` edenCalls ${mean(rs.map((r) => r.edenModelCalls ?? 0)).toFixed(2)}` +
         ` $/1k ${(1000 * mean(rs.map((r) => r.costUsd + (r.edenCostUsd ?? 0)))).toFixed(3)} p50 ${wall.toFixed(1)}s` +
