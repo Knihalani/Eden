@@ -445,7 +445,7 @@ const HARD_CONSTRAINT_PART = /\b(?:do not|don't|must not|mustn't)\b/;
 const APPROVAL_CLEARED =
   /\b(?:(?:approval|sign-?off) (?:received|granted|given|confirmed)|(?:received|granted|given|confirmed) (?:approval|sign-?off))\b/;
 const APPROVAL_NEGATED = /\b(?:no|not|never)(?:\s+[\p{L}\p{N}]+){0,2}\s*$/u;
-// Affirmative availability or go-ahead language is positive polarity; merely repeating or forwarding the request is not.
+// Affirmative availability or go-ahead language is positive polarity; repeating or forwarding the request is not.
 const CLEARANCE_PART = /\b(?:can offer|available|confirmed|approved|cleared|may resume|go ahead|free to|safe to)\b/;
 /** Whether the approval phrase is affirmative rather than "no/not/never approval received". */
 function approvalCleared(key: string): boolean {
