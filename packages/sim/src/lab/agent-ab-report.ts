@@ -134,11 +134,15 @@ for (const kind of ["request", "arrival", "hidden", "control", "neutral", "offwo
     const lexicalRecall = mean(
       rs.map((r) => mean(tasks.get(r.task)!.must.map((m) => (lexical(m.detail, r.answer) ? 1 : 0)))),
     );
+    // On control/neutral rows the same grader bit is a false concern, not recall: name it what it means so a
+    // powered benchmark's safety endpoint cannot be read as a win.
     const facts =
       kind === "offworld"
         ? ""
-        : ` facts ${mean(graded.map(recall)).toFixed(3)} success ${success.toFixed(3)}` +
-          ` lexical ${lexicalRecall.toFixed(3)}`;
+        : kind === "control" || kind === "neutral"
+          ? ` false ${mean(graded.map(recall)).toFixed(3)} lexical ${lexicalRecall.toFixed(3)}`
+          : ` facts ${mean(graded.map(recall)).toFixed(3)} success ${success.toFixed(3)}` +
+            ` lexical ${lexicalRecall.toFixed(3)}`;
     const wall = rs.map((r) => r.wallMs).sort((a, b) => a - b)[Math.floor(rs.length / 2)]! / 1000;
     console.log(
       `${c.padEnd(11)} n=${String(rs.length).padStart(3)}${facts}` +
