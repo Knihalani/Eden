@@ -425,6 +425,15 @@ const GRADER_CONCURRENCY = Number(opt("grader-concurrency", "8"));
 if (!Number.isInteger(GRADER_CONCURRENCY) || GRADER_CONCURRENCY < 1)
   throw new Error("--grader-concurrency needs a positive integer");
 const tasks = worlds.flatMap((w) => w.tasks);
+// Benchmark files persist task text, answers and provider errors. They are synthetic, but an error can quote a
+// credential or a user-supplied guide; apply the same storage redaction before any checkpoint or final write.
+const sanitizeJson = (value: unknown): unknown => {
+  if (typeof value === "string") return sanitizeForStore(value);
+  if (Array.isArray(value)) return value.map(sanitizeJson);
+  if (value && typeof value === "object")
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, sanitizeJson(v)]));
+  return value;
+};
 // A powered local run is hours long. Checkpoint after every world stream (and periodically while grading) so an
 // interrupted run leaves completed rows for `--merge`; write atomically so the partial file is never truncated.
 const writeOut = () => {
@@ -432,7 +441,7 @@ const writeOut = () => {
   writeFileSync(
     tmp,
     JSON.stringify(
-      {
+      sanitizeJson({
         model: MODEL,
         grader: GRADER,
         seeds: SEEDS,
@@ -442,7 +451,7 @@ const writeOut = () => {
         spent,
         tasks,
         results,
-      },
+      }),
       null,
       2,
     ),
