@@ -239,6 +239,32 @@ for (const [a, b] of [...new Map(pairs.map((p) => [p.join("\0"), p])).values()])
   }
 }
 
+// Delivery versus use: a powered local run records whether the task's planted item reached the first prompt. This
+// separates "Eden never handed it over" from "the small model had it and did not use it"; older files lack the field
+// and print nothing rather than reading missing as undelivered.
+const deliveryRows = ok.filter(
+  (r) => r.plantedInjected !== undefined && ["hidden", "control"].includes(tasks.get(r.task)!.kind),
+);
+if (deliveryRows.length) {
+  console.log("\n== planted-item delivery and use");
+  for (const kind of ["hidden", "control"] as const) {
+    for (const c of conditions) {
+      const rs = deliveryRows.filter((r) => r.condition === c && tasks.get(r.task)!.kind === kind);
+      if (!rs.length || rs.every((r) => r.injectedItems === 0)) continue;
+      const graded = rs.filter((r) => r.facts);
+      const withItem = graded.filter((r) => r.plantedInjected);
+      const withoutItem = graded.filter((r) => !r.plantedInjected);
+      const endpoint = kind === "hidden" ? "recall" : "false";
+      console.log(
+        `${c.padEnd(11)} ${kind.padEnd(7)} firstPlanted ${mean(rs.map((r) => r.firstPlantedInjected ?? 0)).toFixed(2)}` +
+          ` planted ${mean(rs.map((r) => r.plantedInjected ?? 0)).toFixed(2)}` +
+          ` ${endpoint}WhenPlanted ${withItem.length ? mean(withItem.map(recall)).toFixed(3) : "-"} (n=${withItem.length})` +
+          ` ${endpoint}WhenMissing ${withoutItem.length ? mean(withoutItem.map(recall)).toFixed(3) : "-"} (n=${withoutItem.length})`,
+      );
+    }
+  }
+}
+
 // Hidden-context tasks: how many of each template's tasks each condition raised the hidden fact on.
 for (const kind of ["hidden", "control", "neutral"] as const) {
   const hidden = ok.filter((r) => tasks.get(r.task)!.kind === kind && r.facts);
