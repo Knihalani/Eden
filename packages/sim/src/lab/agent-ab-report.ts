@@ -5,7 +5,8 @@
  * and wall time; paired fact-recall differences between conditions with a cluster-bootstrap 95% interval over
  * seeds; and how often the grader agrees with the lexical check.
  *
- *   bun packages/sim/src/lab/agent-ab-report.ts ab.json [more.json ...] [--record [label]] [--note text]
+ *   bun packages/sim/src/lab/agent-ab-report.ts ab.json [more.json ...] [--injections dump.jsonl]
+ *     [--record [label]] [--note text]
  *
  * Several results files are merged: their tasks and results pooled, a task run under the same condition in two files
  * kept from the later file. The hidden-context tasks also get a per-suite table (suites.ts).
@@ -50,10 +51,14 @@ interface Result {
 // Positional arguments are results files; `--record` takes an optional label and `--note` a value.
 const argv = process.argv.slice(2);
 const files: string[] = [];
+let injectionsFile = "";
 for (let i = 0; i < argv.length; i++) {
   const a = argv[i]!;
   if (a === "--note") i++;
-  else if (a === "--record") {
+  else if (a === "--injections") {
+    injectionsFile = argv[++i] ?? "";
+    if (!injectionsFile) throw new Error("--injections needs a JSONL file");
+  } else if (a === "--record") {
     if (argv[i + 1] && !argv[i + 1]!.startsWith("--") && !argv[i + 1]!.endsWith(".json")) i++;
   } else if (!a.startsWith("--")) files.push(a);
 }
@@ -271,6 +276,67 @@ if (deliveryRows.length) {
           ` ${endpoint}WhenMissing ${withoutItem.length ? mean(withoutItem.map(recall)).toFixed(3) : "-"} (n=${withoutItem.length})`,
       );
     }
+  }
+}
+
+interface InjectionRow {
+  condition: string;
+  task: string;
+  step: number;
+  planted: string | null;
+  text: string;
+  citations: string[];
+}
+
+// Injection dumps join the outcome to what the model could actually read. A citation alone is not usable context:
+// compaction or a connector snippet can omit the sentence the detail depends on, so count use misses by how much of
+// the hidden detail's distinctive wording survived in the planted item's own packet line. The threshold is the same
+// lexical convenience as the answer cross-check — an audit ordering, not proof that a paraphrase was unusable.
+if (injectionsFile) {
+  const injections = readFileSync(injectionsFile, "utf8")
+    .split("\n")
+    .filter((l) => l.trim())
+    .map((l) => JSON.parse(l) as InjectionRow);
+  const packetLine = (r: InjectionRow, planted: string) => {
+    const at = r.citations.indexOf(planted);
+    if (at < 0) return "";
+    return r.text.split(/\r\n|\r|\n/).filter((l) => l.startsWith("- ["))[at] ?? "";
+  };
+  console.log("\n== hidden use misses by surviving packet detail");
+  for (const c of conditions) {
+    if (noEden(c)) continue;
+    const rs = ok.filter(
+      (r) =>
+        r.condition === c &&
+        tasks.get(r.task)!.kind === "hidden" &&
+        r.facts &&
+        r.firstPlantedInjected === 1 &&
+        recall(r) < 1,
+    );
+    if (!rs.length) continue;
+    const buckets = { high: 0, partial: 0, low: 0, missing: 0 };
+    const examples: string[] = [];
+    for (const r of rs) {
+      const t = tasks.get(r.task)!;
+      const detail = t.must.find((m) => !r.facts![m.id])?.detail ?? t.must[0]!.detail;
+      const rows = injections.filter((i) => i.condition === r.condition && i.task === r.task && i.step === 0);
+      const planted = rows.find((i) => i.planted)?.planted ?? "";
+      const line = planted ? (rows.map((i) => packetLine(i, planted)).find(Boolean) ?? "") : "";
+      if (!line) {
+        buckets.missing++;
+        continue;
+      }
+      const hits =
+        tokens(detail).filter((w) => line.toLowerCase().includes(w)).length / Math.max(1, tokens(detail).length);
+      if (hits >= 0.7) buckets.high++;
+      else if (hits >= 0.3) buckets.partial++;
+      else buckets.low++;
+      if (examples.length < 8 && hits < 0.7) examples.push(`${r.task} detailWords ${hits.toFixed(2)}`);
+    }
+    console.log(
+      `${c.padEnd(11)} useMisses ${rs.length}: detail>=0.70 ${buckets.high}, 0.30-0.69 ${buckets.partial}, <0.30 ${buckets.low}, noPacketLine ${buckets.missing}` +
+        (examples.length ? `; audit ${examples.join(", ")}` : ""),
+    );
   }
 }
 
