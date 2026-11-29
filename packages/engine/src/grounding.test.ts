@@ -106,6 +106,15 @@ describe("timeWindow", () => {
     expect(days).not.toContain("2026-11-20");
   });
 
+  test("an explicit future deadline stays future after earlier past-tense words", () => {
+    const now = Date.parse("2026-10-27T09:30:00Z");
+    const days = [
+      ...(timeWindow("We are going back next week. I told Sam I'll pay by the 15th.", now)?.days ?? []),
+    ].sort();
+    expect(days).toContain("2026-11-15");
+    expect(days).not.toContain("2026-10-15");
+  });
+
   test("weekday ordinals and month-end returns resolve as dates, not nearer weekdays", () => {
     const now = Date.parse("2026-06-20T12:00:00Z");
     const weekdayTrip = [

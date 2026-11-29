@@ -198,7 +198,9 @@ export function timeWindow(text: string, now: number, offsetMinutes = 0): TimeWi
     const endpoint =
       DEPART_NEAR.test(t.slice(Math.max(0, m.index! - 80), m.index)) ||
       RETURN_NEAR.test(t.slice(Math.max(0, m.index! - 80), m.index));
+    const future = /\b(?:i'll|we'll|will|need to|have to|must|going to)\b[^.!?\n]{0,50}$/.test(beforeMention);
     const past =
+      !future &&
       (!(travelWords && endpoint) || travelPast) &&
       (/\b(?:met|happened|had|was|were|went|spoke|called|saw|did|agreed|said|sent|paid|got|came|left|told|decided|arrived)\b[^.!?\n]{0,50}$/.test(
         beforeMention,
