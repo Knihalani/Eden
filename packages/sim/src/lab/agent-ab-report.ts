@@ -193,6 +193,15 @@ for (const [a, b] of [...new Map(pairs.map((p) => [p.join("\0"), p])).values()])
     const clusters = [...new Set(xs.map((x) => x.cluster))].map(
       (cluster) => [cluster, xs.filter((x) => x.cluster === cluster).map((x) => x.diff)] as const,
     );
+    const f = (x: number) => (x >= 0 ? "+" : "") + x.toFixed(3);
+    const point = mean(xs.map((x) => x.diff));
+    if (clusters.length < 3) {
+      console.log(
+        `${a.padEnd(10)} - ${b.padEnd(6)} ${(kind ?? "all").padEnd(8)} n=${String(xs.length).padStart(3)} ` +
+          `clusters=${String(clusters.length).padStart(2)} ${f(point)} (interval needs 3+ seed clusters)`,
+      );
+      continue;
+    }
     const boots = Array.from({ length: 2_000 }, () => {
       const sample = Array.from(
         { length: clusters.length },
@@ -200,11 +209,9 @@ for (const [a, b] of [...new Map(pairs.map((p) => [p.join("\0"), p])).values()])
       ).flat();
       return mean(sample);
     }).sort((x, y) => x - y);
-    const f = (x: number) => (x >= 0 ? "+" : "") + x.toFixed(3);
     console.log(
       `${a.padEnd(10)} - ${b.padEnd(6)} ${(kind ?? "all").padEnd(8)} n=${String(xs.length).padStart(3)} ` +
-        `clusters=${String(clusters.length).padStart(2)} ${f(mean(xs.map((x) => x.diff)))}` +
-        ` (${f(boots[50]!)}..${f(boots[1_949]!)})`,
+        `clusters=${String(clusters.length).padStart(2)} ${f(point)} (${f(boots[50]!)}..${f(boots[1_949]!)})`,
     );
   }
 }
