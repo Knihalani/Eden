@@ -101,8 +101,9 @@ generated worlds rather than one hand-written seed: iterate on `synth-val`; conf
 command, never a tuning loop). Fetch the data first as `packages/sim/lab/synth/README.md` says.
 
 - **Scale:** at least 50 paired tasks per kind and arm across at least ten seed clusters; the standard development
-  run below has about 75 hidden and 75 control tasks per arm across ten generated users. Add `neutral` for a final nothing-planted false-concern
-  read when time permits.
+  run below has about 75 hidden and 75 control tasks per arm across ten generated users. Eden is backfill-warmed before the first request and ticked between requests, as a running
+  on-device sidecar is; a cold-install first request is a separate measurement, not the default quality arm. Add
+  `neutral` for a final nothing-planted false-concern read when time permits.
 - **Grading:** an independent stronger model (`gemma3:12b` for a qwen3 agent), never the small agent grading itself.
   A run with errors or ungraded answers is incomplete, not evidence.
 - **Statistics:** read the paired seed-cluster bootstrap intervals in `agent-ab-report.ts`. A positive point difference whose
