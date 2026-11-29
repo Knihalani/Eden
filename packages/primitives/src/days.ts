@@ -60,6 +60,11 @@ export function datedText(text: string, now: number, offsetMinutes = 0): string 
   const today = local - (((local % DAY) + DAY) % DAY);
   const t0 = new Date(today);
   const lower = text.toLowerCase();
+  // A departure/return pair has to be read together: rewriting each bare ordinal independently can move the
+  // departure to next month on the return day and invert the trip. `timeWindow` reads these endpoints as one span.
+  const tripPair =
+    /\b(depart(?:ing|s)?|leav(?:ing|es)?|fly(?:ing)?|going)\b/.test(lower) &&
+    /\b(return(?:ing|s)?|coming back|come back|back)\b/.test(lower);
   let out = "";
   let last = 0;
   let n = 0;
@@ -83,6 +88,7 @@ export function datedText(text: string, now: number, offsetMinutes = 0): string 
     // A range's first day ("the 12th–14th November", "the 10th to 16th of November"): `timeWindow` reads the range
     // with its month (D1773); given the next 12th's month here, its end would fall in another year.
     if (RANGE_ON.test(lower.slice(end, end + 48))) continue;
+    if (tripPair) continue;
     if (english && (!BEFORE_DAY.test(before) || !AFTER_DAY.test(after))) continue;
     if (PAST.test(lower.slice(Math.max(0, at - 80), at))) continue;
     const wd = new RegExp(String.raw`\b(${WEEKDAY}),?\s+(?:the\s+)?$`).exec(before);

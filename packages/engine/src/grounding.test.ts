@@ -39,6 +39,151 @@ describe("timeWindow", () => {
     expect(days("back on the 3rd of January")).toEqual(["2027-01-03"]);
   });
 
+  test("firm bare ordinals resolve as upcoming dates", () => {
+    const before = Date.parse("2026-10-19T12:00:00Z");
+    expect([...(timeWindow("book dinner on the 20th", before)?.days ?? [])]).toEqual(["2026-10-20"]);
+    expect([...(timeWindow("book dinner on the 20th", NOW)?.days ?? [])]).toEqual(["2026-11-20"]);
+    expect([...(timeWindow("move the meeting from the 20th to the 21st", NOW)?.days ?? [])].sort()).toEqual([
+      "2026-11-20",
+      "2026-11-21",
+    ]);
+    expect(timeWindow("the 20th anniversary edition is out", NOW)).toBeNull();
+  });
+
+  test("trip endpoints keep their travel roles over mention order and other dates", () => {
+    const before = Date.parse("2026-10-19T12:00:00Z");
+    const reversed = [
+      ...(timeWindow("Book the flights returning on the 27th after departing on the 20th.", before)?.days ?? []),
+    ].sort();
+    expect(reversed[0]).toBe("2026-10-20");
+    expect(reversed.at(-1)).toBe("2026-10-27");
+    const deadline = [
+      ...(timeWindow(
+        "Book the flights departing on the 20th and returning on the 27th. Pay the deposit by the 1st.",
+        before,
+      )?.days ?? []),
+    ].sort();
+    expect(deadline).toContain("2026-11-01");
+    expect(deadline).not.toContain("2026-10-28");
+  });
+
+  test("bare return endpoints follow an explicit or month-crossing departure", () => {
+    const before = Date.parse("2026-10-19T12:00:00Z");
+    const named = [
+      ...(timeWindow("Book flights departing on 30 November and returning on the 2nd.", before)?.days ?? []),
+    ].sort();
+    expect(named).toEqual(["2026-11-30", "2026-12-01", "2026-12-02"]);
+    const bare = [
+      ...(timeWindow("Book flights departing on the 28th and returning on the 3rd.", before)?.days ?? []),
+    ].sort();
+    expect(bare[0]).toBe("2026-10-28");
+    expect(bare.at(-1)).toBe("2026-11-03");
+  });
+
+  test("booking verbs do not backdate trips; last weekday ordinals read backward", () => {
+    const before = Date.parse("2026-10-19T09:30:00Z");
+    const trip = [
+      ...(timeWindow("We got flights departing on the 20th and returning on the 27th.", before)?.days ?? []),
+    ].sort();
+    expect(trip[0]).toBe("2026-10-20");
+    expect(trip.at(-1)).toBe("2026-10-27");
+    const now = Date.parse("2026-10-27T09:30:00Z");
+    expect([...(timeWindow("Pull up my notes from last Friday the 13th", now)?.days ?? [])]).toEqual(["2026-03-13"]);
+  });
+
+  test("past travel reads back; travel words do not move unrelated past dates forward", () => {
+    const after = Date.parse("2026-11-10T09:30:00Z");
+    const done = [
+      ...(timeWindow("We were flying out on the 20th and coming back on the 27th.", after)?.days ?? []),
+    ].sort();
+    expect(done[0]).toBe("2026-10-20");
+    expect(done.at(-1)).toBe("2026-10-27");
+    const now = Date.parse("2026-10-27T09:30:00Z");
+    const days = [
+      ...(timeWindow("We are going back next week. What happened at the meeting on the 20th?", now)?.days ?? []),
+    ].sort();
+    expect(days).toContain("2026-10-20");
+    expect(days).not.toContain("2026-11-20");
+  });
+
+  test("an explicit future deadline stays future after earlier past-tense words", () => {
+    const now = Date.parse("2026-10-27T09:30:00Z");
+    const days = [
+      ...(timeWindow("We are going back next week. I told Sam I'll pay by the 15th.", now)?.days ?? []),
+    ].sort();
+    expect(days).toContain("2026-11-15");
+    expect(days).not.toContain("2026-10-15");
+  });
+
+  test("a future auxiliary does not move historical questions forward", () => {
+    const now = Date.parse("2026-10-27T09:30:00Z");
+    expect([...(timeWindow("I'll check what happened on the 15th", now)?.days ?? [])]).toEqual(["2026-10-15"]);
+    expect([...(timeWindow("I'll check the notes from last Friday the 13th", now)?.days ?? [])]).toEqual([
+      "2026-03-13",
+    ]);
+  });
+
+  test("the nearest tense marker owns a bare ordinal", () => {
+    const now = Date.parse("2026-10-27T09:30:00Z");
+    expect([...(timeWindow("I told Sam I'll meet Alex on the 15th", now)?.days ?? [])]).toEqual(["2026-11-15"]);
+    const days = [
+      ...(timeWindow("I need to book the venue, but first tell me what happened on the 15th", now)?.days ?? []),
+    ];
+    expect(days).toContain("2026-10-15");
+    expect(days).not.toContain("2026-11-15");
+    expect([...(timeWindow("I called Sam. Can we meet on the 15th?", now)?.days ?? [])]).toEqual(["2026-11-15"]);
+    expect([...(timeWindow("What happened at the 9 a.m. meeting on the 15th?", now)?.days ?? [])]).toEqual([
+      "2026-10-15",
+    ]);
+    expect([...(timeWindow("I called Sam at 9 a.m. Can we meet on the 15th?", now)?.days ?? [])]).toEqual([
+      "2026-11-15",
+    ]);
+  });
+
+  test("weekday ordinals and month-end returns resolve as dates, not nearer weekdays", () => {
+    const now = Date.parse("2026-06-20T12:00:00Z");
+    const weekdayTrip = [
+      ...(timeWindow("Book flights departing Friday the 23rd and returning Monday the 26th.", now)?.days ?? []),
+    ].sort();
+    expect(weekdayTrip).toEqual(["2026-10-23", "2026-10-24", "2026-10-25", "2026-10-26"]);
+    const monthEnd = [
+      ...(timeWindow("Book flights departing on 28 July and returning on the 31st.", now)?.days ?? []),
+    ].sort();
+    expect(monthEnd[0]).toBe("2026-07-28");
+    expect(monthEnd.at(-1)).toBe("2026-07-31");
+    expect([...(timeWindow("pay it on the 31st", now)?.days ?? [])]).toEqual(["2026-07-31"]);
+  });
+
+  test("a split trip asked on its return day reads the departure just gone", () => {
+    const onReturn = Date.parse("2026-10-27T12:10:00Z");
+    const got = [
+      ...(timeWindow("Book the flights to Bali departing on the 20th and returning on the 27th.", onReturn)?.days ??
+        []),
+    ].sort();
+    expect(got[0]).toBe("2026-10-20");
+    expect(got).toContain("2026-10-22");
+    expect(got.at(-1)).toBe("2026-10-27");
+  });
+
+  test("departing and returning dates name the days of the trip", () => {
+    const before = Date.parse("2026-10-19T12:00:00Z");
+    expect(
+      [
+        ...(timeWindow("Book the flights to Bali departing on the 20th and returning on the 27th.", before)?.days ??
+          []),
+      ].sort(),
+    ).toEqual([
+      "2026-10-20",
+      "2026-10-21",
+      "2026-10-22",
+      "2026-10-23",
+      "2026-10-24",
+      "2026-10-25",
+      "2026-10-26",
+      "2026-10-27",
+    ]);
+  });
+
   test("'the next X' asks for the earliest upcoming; no time named is null", () => {
     expect(timeWindow("When is the next Priya Raman talk?", NOW)).toEqual({ days: new Set(), next: true });
     expect(timeWindow("next week", NOW)!.next).toBe(false);

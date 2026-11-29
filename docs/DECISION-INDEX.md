@@ -1000,3 +1000,4 @@ Statuses are read from the text by heuristics, so read the row before relying on
 | D2094 | 2026-11-22 | Adopted: a multi-word party's contraction joins its alias table, and the expanded set drives lookup and ranking. | adopted |
 | D2095 | 2026-11-22 | Adopted: a three-word party's initials join the contraction table too. | adopted |
 | D2096 | 2026-11-22 | Adopted: the request's expanded entities drive routing and rarity too. | adopted |
+| D2125 | 2026-11-29 | Adopted: firm bare ordinals and split trip endpoints ground the days they act on. | adopted |

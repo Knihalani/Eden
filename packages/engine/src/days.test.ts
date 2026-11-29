@@ -69,6 +69,10 @@ describe("datedText (pushDaySeats, D1400)", () => {
 
   test("a day past the month's end is no date; input with many ordinals is bounded", () => {
     expect(datedText("on the 45th", NOW)).toBe("on the 45th");
+
+    const onReturn = Date.parse("2026-10-27T12:10:00Z");
+    const trip = "Book the flights to Bali departing on the 20th and returning on the 27th.";
+    expect(datedText(trip, onReturn)).toBe(trip);
     const many = Array.from({ length: 40 }, (_, i) => `the ${(i % 28) + 1}th`).join(", ");
     expect(datedText(many, NOW).match(/October|November/g)?.length).toBe(8);
   });

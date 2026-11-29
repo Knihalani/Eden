@@ -11,7 +11,8 @@
  *   Friday") resolve against the event's clock, in the user's own UTC offset, to a set of days; an item whose
  *   `meta.start` falls on one of them is in the window. "The next X" asks for the earliest upcoming one. A range
  *   ("12–14 November", "30 November to 4 December", "from 2 Nov until 9 Nov") is every day in it, up to
- *   `RANGE_MAX_DAYS`; a longer one is its two ends (D1773).
+ *   `RANGE_MAX_DAYS`; a longer one is its two ends (D1773). A firm ordinal with no month ("on the 20th") is its
+ *   next such day, and a departing/returning pair is every day of the trip, capped the same way (D2125).
  *
  * Dates are compared as calendar days: an item's day is the date in its own start timestamp (its own offset), the
  * request's days are days at the user's offset (`userOffset`: the offset most of their events carry). A start in UTC
@@ -22,6 +23,7 @@ import type { ContextItem } from "@eden/protocol";
 
 const DAY = 86_400_000;
 const WEEKDAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
+const WEEKDAY = String.raw`(?:sun|mon|tues?|wed(?:nes)?|thu(?:rs?)?|fri|sat(?:ur)?)(?:day)?`;
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 const MONTH = String.raw`(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)`;
 /** Month names that are also verbs ("I may 2 …", "march 5 miles"): dates only with an ordinal, "of" or "on". */
@@ -79,9 +81,9 @@ export function timeWindow(text: string, now: number, offsetMinutes = 0): TimeWi
     const target = WEEKDAYS.indexOf(m[2]!);
     // A weekday written with its date ("Wednesday 4 November", "Wednesday, Nov 4") is that date, not the coming one.
     if (
-      new RegExp(String.raw`^,?\s+(\d{1,2}(st|nd|rd|th)?(\s+of)?\s+${MONTH}|${MONTH}\s+\d{1,2})\b`).test(
-        t.slice(m.index! + m[0].length),
-      )
+      new RegExp(
+        String.raw`^,?\s+(?:(?:the\s+)?\d{1,2}(?:st|nd|rd|th)\b|\d{1,2}(st|nd|rd|th)?(\s+of)?\s+${MONTH}|${MONTH}\s+\d{1,2}\b)`,
+      ).test(t.slice(m.index! + m[0].length))
     ) {
       continue;
     }
@@ -111,13 +113,28 @@ export function timeWindow(text: string, now: number, offsetMinutes = 0): TimeWi
       ...rest.matchAll(
         new RegExp(String.raw`\b(on |by |from |until )?(\d{1,2})(st|nd|rd|th)?(\s+of)?\s+${MONTH}\b${YEAR}`, "g"),
       ),
-    ].map((m) => ({ day: m[2]!, month: m[5]!, year: m[6], firm: !!(m[1] || m[3] || m[4]), dayFirst: true })),
+    ].map((m) => ({
+      day: m[2]!,
+      month: m[5]!,
+      year: m[6],
+      firm: !!(m[1] || m[3] || m[4]),
+      dayFirst: true,
+      index: m.index!,
+    })),
     ...[
       ...rest.matchAll(
         new RegExp(String.raw`\b(on |by |from |until )?${MONTH}\s+(\d{1,2})(st|nd|rd|th)?\b${YEAR}`, "g"),
       ),
-    ].map((m) => ({ day: m[3]!, month: m[2]!, year: m[5], firm: !!(m[1] || m[4]), dayFirst: false })),
+    ].map((m) => ({ day: m[3]!, month: m[2]!, year: m[5], firm: !!(m[1] || m[4]), dayFirst: false, index: m.index! })),
   ];
+  interface Mention {
+    index: number;
+    at: number;
+    day: number;
+    bare: boolean;
+    weekday?: number;
+  }
+  const mentions: Mention[] = [];
   for (const e of explicit) {
     const day = Number(e.day);
     const month = MONTHS.indexOf(e.month.slice(0, 3));
@@ -130,8 +147,119 @@ export function timeWindow(text: string, now: number, offsetMinutes = 0): TimeWi
     let at = Date.UTC(year, month, day);
     if (!e.year && at < today - 182 * DAY) at = Date.UTC(year + 1, month, day);
     if (new Date(at).getUTCDate() !== day) continue; // "31st of February" is no date
-    add(at);
+    mentions.push({ index: e.index, at, day, bare: false });
   }
+  // A firm ordinal with no month ("on the 20th", or "Friday the 23rd") is the next such day. A month without that
+  // day is skipped ("the 31st" in June is July's), and a weekday beside the number is part of the date rather than
+  // license to read the nearest weekday instead.
+  const BARE = new RegExp(
+    String.raw`\b(?:(?:on|by|from|until|to)\s+(?:the\s+)?|(?:${WEEKDAY}),?\s+(?:the\s+)?)(?<day>\d{1,2})(?:st|nd|rd|th)\b(?!\s+(?:of\s+)?${MONTH})`,
+    "g",
+  );
+  const monthIndex = (at: number) => {
+    const d = new Date(at);
+    return d.getUTCFullYear() * 12 + d.getUTCMonth();
+  };
+  const dateInMonth = (mi: number, day: number) => {
+    const at = Date.UTC(Math.floor(mi / 12), ((mi % 12) + 12) % 12, day);
+    return new Date(at).getUTCDate() === day ? at : null;
+  };
+  const dateOk = (at: number, weekdayWanted?: number) =>
+    weekdayWanted === undefined || new Date(at).getUTCDay() === weekdayWanted;
+  const bareAfter = (day: number, at: number, weekdayWanted?: number) => {
+    for (let mi = monthIndex(at), n = 0; n < 14; mi++, n++) {
+      const got = dateInMonth(mi, day);
+      if (got !== null && got >= at && dateOk(got, weekdayWanted)) return got;
+    }
+    return null;
+  };
+  const bareBefore = (day: number, at: number, weekdayWanted?: number) => {
+    for (let mi = monthIndex(at), n = 0; n < 14; mi--, n++) {
+      const got = dateInMonth(mi, day);
+      if (got !== null && got <= at && dateOk(got, weekdayWanted)) return got;
+    }
+    return null;
+  };
+  const DEPART_NEAR = /\b(?:depart(?:ing|s)?|leav(?:ing|es)?|fly(?:ing)?(?:\s+out)?|going)(?:\s+[\w'’-]+){0,3}\s*$/;
+  const RETURN_NEAR = /\b(?:return(?:ing|s)?|coming back|come back|back)(?:\s+[\w'’-]+){0,3}\s*$/;
+  const travelWords =
+    /\b(depart(?:ing|s)?|leav(?:ing|es)?|fly(?:ing)?|going)\b/.test(t) &&
+    /\b(return(?:ing|s)?|coming back|come back|back)\b/.test(t);
+  const travelPast =
+    /\b(?:were|was|had been)\s+(?:\w+\s+){0,2}(?:flying|going|leaving|departing|returning|travell?ing)\b/.test(t) ||
+    /\b(?:flew|left|departed|returned|came back|travelled|traveled)\b/.test(t);
+  const bare = [...rest.matchAll(BARE)];
+  for (const m of bare) {
+    const day = Number(m.groups!.day);
+    if (day < 1 || day > 31) continue;
+    const weekdayWord = new RegExp(String.raw`^(${WEEKDAY})`).exec(m[0])?.[1];
+    const weekdayWanted = weekdayWord ? WEEKDAYS.findIndex((w) => w.startsWith(weekdayWord.slice(0, 3))) : undefined;
+    const beforeMention = t.slice(Math.max(0, m.index! - 80), m.index);
+    const endpoint =
+      DEPART_NEAR.test(t.slice(Math.max(0, m.index! - 80), m.index)) ||
+      RETURN_NEAR.test(t.slice(Math.max(0, m.index! - 80), m.index));
+    const lastWanted = /\blast\s+(?:on\s+)?$/.test(beforeMention);
+    // Tense does not cross a sentence boundary: “I called Sam. Can we meet on the 15th?” is a future meeting.
+    const rawBefore = text.slice(Math.max(0, m.index! - 80), m.index);
+    let sentenceAt = 0;
+    for (const x of rawBefore.matchAll(/[.!?](?=\s+[A-Z])|\n/g)) sentenceAt = x.index! + 1;
+    const tenseText = beforeMention.slice(sentenceAt);
+    const lastAt = (re: RegExp) => {
+      let at = -1;
+      for (const x of tenseText.matchAll(re)) at = x.index!;
+      return at;
+    };
+    const futureAt = lastAt(
+      /\b(?:i'll|we'll|will|need to|have to|must|going to)\s+(?:\w+\s+){0,3}(?:pay|transfer|send|submit|book|schedule|arrange|make|complete|finish|file|return|renew|cancel|meet)\b/g,
+    );
+    const pastAt = lastAt(
+      /\b(?:met|happened|had|was|were|went|spoke|called|saw|did|agreed|said|sent|paid|got|came|left|told|decided|arrived)\b/g,
+    );
+    // The nearest tense marker owns the date: narration before a future obligation does not backdate it, and a
+    // retrospective question after that obligation is not moved forward by it. `last` is lexically part of the date.
+    const future = !lastWanted && futureAt >= 0 && futureAt > pastAt;
+    const past =
+      !future && (!(travelWords && endpoint) || travelPast) && ((pastAt >= 0 && pastAt > futureAt) || lastWanted);
+    const at = past ? bareBefore(day, today, weekdayWanted) : bareAfter(day, today, weekdayWanted);
+    if (at === null) continue;
+    mentions.push({
+      index: m.index!,
+      at,
+      day,
+      bare: true,
+      ...(weekdayWanted !== undefined ? { weekday: weekdayWanted } : {}),
+    });
+  }
+  // "Departing on the 20th and returning on the 27th" names the week between them, though the dates are written as
+  // two facts rather than one range. The verbs, not mention order, say which end is which: a deadline later in the
+  // sentence is not the return, and "returning … after departing …" is still the same span.
+  const travel = travelWords;
+  if (travel) {
+    const departing = mentions
+      .filter((m) => DEPART_NEAR.test(t.slice(Math.max(0, m.index - 80), m.index)))
+      .sort((a, b) => a.index - b.index)[0];
+    const returning = mentions
+      .filter((m) => RETURN_NEAR.test(t.slice(Math.max(0, m.index - 80), m.index)))
+      .sort((a, b) => a.index - b.index)[0];
+    if (departing && returning) {
+      if (departing.bare && returning.bare) {
+        // Two bare endpoints share one inference: the departure is the latest such day no later than the return's
+        // next valid date. A falling day number is a month boundary ("departing on the 28th and returning on the 3rd").
+        const startAt = bareBefore(departing.day, returning.at, departing.weekday);
+        if (startAt !== null) departing.at = startAt;
+      } else if (departing.bare) {
+        const startAt = bareBefore(departing.day, returning.at, departing.weekday);
+        if (startAt !== null) departing.at = startAt;
+      } else if (returning.bare) {
+        const endAt = bareAfter(returning.day, departing.at, returning.weekday);
+        if (endAt !== null) returning.at = endAt;
+      }
+      if (returning.at > departing.at) {
+        add(departing.at, Math.min(Math.round((returning.at - departing.at) / DAY) + 1, RANGE_MAX_DAYS));
+      }
+    }
+  }
+  for (const m of mentions) add(m.at);
   const asksNext = NEXT_EVENT.test(t);
   if (days.size === 0 && !asksNext) return null;
   return { days, next: asksNext };
