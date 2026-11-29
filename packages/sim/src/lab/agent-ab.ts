@@ -138,6 +138,9 @@ const CONDITIONS = opt(
 ).split(",");
 const OUT = opt("out", "agent-ab.json");
 const CANDIDATE_DUMP = opt("candidate-dump", "");
+// Methodology version for merge/resume compatibility: warming changes what delivery measures, so cold and warm rows
+// must never be pooled as one paired benchmark.
+const PROTOCOL = "agent-ab-warm-sync-1";
 // `--limit`, as pi-ab.ts: a quick smoke over the first n tasks of each world; 0 runs the suite whole.
 const RAW_LIMIT = args.includes("--limit") ? opt("limit", "") : "0";
 if (!/^\d+$/.test(RAW_LIMIT)) throw new Error("--limit needs a non-negative integer");
@@ -461,9 +464,14 @@ const mergedFile = MERGE
   ? (JSON.parse(readFileSync(MERGE, "utf8")) as {
       results: RunResult[];
       spent?: number;
+      protocol?: string;
       runSettings?: { variants: string[]; waitMs: number; concurrency: number; graderConcurrency: number }[];
     })
   : null;
+if (mergedFile && mergedFile.protocol !== PROTOCOL)
+  throw new Error(
+    `--merge file uses ${mergedFile.protocol ?? "a pre-warm protocol"}; start a fresh ${PROTOCOL} output instead`,
+  );
 const merged = mergedFile?.results ?? [];
 // Select rows by their recorded arm, not the requested base condition: a guided eden rerun must retain the
 // unguided eden baseline while still replacing rows of the same guided arm. A smoke reuses only rows still in
