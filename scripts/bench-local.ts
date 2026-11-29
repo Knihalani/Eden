@@ -13,6 +13,22 @@ const phase = process.argv[2] && !process.argv[2]!.startsWith("--") ? process.ar
 if (!["dev", "confirm"].includes(phase)) throw new Error("usage: bench-local.ts [dev|confirm] [agent-ab args]");
 const guide = process.argv.includes("--guide");
 const passthrough = process.argv.slice(phase === process.argv[2] ? 3 : 2).filter((a) => a !== "--guide" && a !== "--");
+const VALUE_OPTIONS = new Set([
+  "seeds",
+  "suite",
+  "variants",
+  "conditions",
+  "model",
+  "grader",
+  "concurrency",
+  "grader-concurrency",
+  "budget",
+  "out",
+  "merge",
+]);
+for (const [i, arg] of passthrough.entries())
+  if (VALUE_OPTIONS.has(arg.slice(2)) && (!passthrough[i + 1] || passthrough[i + 1]!.startsWith("--")))
+    throw new Error(`${arg} needs a value`);
 const has = (name: string) => passthrough.includes(`--${name}`);
 const valueOf = (name: string) => passthrough[passthrough.indexOf(`--${name}`) + 1]!;
 const dev = phase === "dev";
