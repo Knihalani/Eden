@@ -53,6 +53,22 @@ describe("ItemCache bounds (branch review)", () => {
     expect(cache.search(alice, q.ids, q.n, 20)).toHaveLength(10);
   });
 
+  test("an unchanged record's later snippet does not replace a fuller copy", () => {
+    const cache = new ItemCache();
+    const full = {
+      ...item("mail", "1", "From: A <a@x>\n\nFirst part.\n\nThe decisive tail is here."),
+      updatedAt: 10,
+    };
+    const snippet = { ...full, text: "From: A <a@x>\n\nFirst part. The decisive…" };
+    cache.put(alice, [full], 0);
+    expect(cache.put(alice, [snippet], 100, true, true)).toEqual([]);
+    expect(cache.get(alice, "mail:1", 100)?.text).toBe(full.text);
+    const q = termIds("decisive", cache.peekVocab(alice)!, false);
+    expect(cache.search(alice, q.ids, q.n, 5, 100).map((h) => h.item.id)).toEqual(["mail:1"]);
+    const changed = { ...snippet, updatedAt: 11 };
+    expect(cache.put(alice, [changed], 200, true, true).map((i) => i.text)).toEqual([snippet.text]);
+  });
+
   test("reading a user with no cache allocates nothing", () => {
     const cache = new ItemCache();
     expect(cache.peekVocab(alice)).toBeUndefined();
