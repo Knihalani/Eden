@@ -439,9 +439,9 @@ const DIGIT = /\d/;
 const CONSTRAINT_PART =
   /\b(?:provisional|subject to|pending|awaiting|contingent|conditional|approval|sign-?off|not confirmed|unconfirmed|unless|do not|don't|must not|mustn't|may not|cannot|can't|should not|shouldn't|will not|won't|must|required|deadline|expires?|expiry|valid until|freeze|moratorium|on hold|suspension|suspend(?:ed|ing)?|pre-?approval|cancellation|non-?refundable)\b/;
 // A direct prohibition must survive a small packet even when several request-matching facts compete for it: it can
-// reverse the action those facts appear to support, while another detail can still be asked for.
-const HARD_CONSTRAINT_PART =
-  /\b(?:do not|don't|must not|mustn't|may not|cannot|can't|should not|shouldn't|will not|won't)\b/;
+// reverse the action those facts appear to support, while another detail can still be asked for. This is narrower
+// than the constraint marker: "I may not be able" or "I can't make it" is uncertainty, not a prohibition.
+const HARD_CONSTRAINT_PART = /\b(?:do not|don't|must not|mustn't)\b/;
 // A sentence ends at ". " before a capital or digit; with `dense`, not after a title or street abbreviation ("booked
 // St. John for Tuesday", "Dr. Okafor"), which would split a place or a name in two.
 const SENTENCE = /(?<=[.!?])\s+(?=[\p{Lu}\d—-])/u;

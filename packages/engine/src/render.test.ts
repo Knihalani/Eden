@@ -135,6 +135,16 @@ describe("compactText", () => {
     expect(out).toContain("do not provide references");
   });
 
+  test("an uncertain aside is not treated as a direct prohibition", () => {
+    const text = [
+      "I may not be able to join the call.",
+      "The requested hotel rate is provisional and subject to sign-off.",
+    ].join(" ");
+    const out = compactText(text, new Set(["hotel", "rate"]), 90);
+    expect(out).toContain("provisional and subject to sign-off");
+    expect(out).not.toContain("may not be able");
+  });
+
   test("a suspension instruction receives the constraint bonus", () => {
     const text = [
       "The project update is routine.",
