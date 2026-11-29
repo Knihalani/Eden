@@ -356,6 +356,9 @@ async function runWorld(world: World, seed: number, tasks: Task[], condition: st
           if (call.function.name === "ask_context" && partner) {
             const a = await partner.ask({ ...scope, sessionId, question: String(input.question ?? input.query ?? "") });
             result = a.answer || "Nothing found.";
+            // The agent sees only the answer text, but a citation means the planted item informed that answer;
+            // count it as delivered before the final answer even when no proactive push carried it.
+            if (task.planted && a.citations.some((citation) => citation.itemId === task.planted)) r.plantedInjected = 1;
           } else {
             const source = sources.find((s) => `search_${s.id}` === call.function.name);
             if (source) {
