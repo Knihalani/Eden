@@ -434,6 +434,10 @@ export function spacedOut(s: string): boolean {
 }
 const SPACING = /[\t\r\f\v]/;
 const DIGIT = /\d/;
+// Qualification and constraint words mark the part most likely to reverse what the positive answer around it
+// means ("provisional", "subject to approval", "do not pay"); one outranks filler kept only for a number.
+const CONSTRAINT_PART =
+  /\b(?:provisional|subject to|pending|awaiting|contingent|conditional|approval|sign-?off|not confirmed|unconfirmed|unless|do not|don't|cannot|can't|won't|must|required|deadline|expires?|expiry|valid until|freeze|moratorium|on hold|suspension|suspend(?:ed|ing)?|pre-?approval|cancellation|non-?refundable)\b/;
 // A sentence ends at ". " before a capital or digit; with `dense`, not after a title or street abbreviation ("booked
 // St. John for Tuesday", "Dr. Okafor"), which would split a place or a name in two.
 const SENTENCE = /(?<=[.!?])\s+(?=[\p{Lu}\d—-])/u;
@@ -890,14 +894,32 @@ function pick(
   focusAll: readonly string[] = [...focus],
   focusWords: readonly string[] = focusWordsOf(focusAll),
 ): string {
+  const focusedCounts = parts.map((_, k) => focusCount(keys[k]!, focusWords, focusAll));
+  const constraint = keys.map((key) => CONSTRAINT_PART.test(key));
   const score = (part: Part, k: number) => {
     let n = k === 0 ? 0.5 : 0;
     // Its words in `focus`, read from its text in lower case (`readParts`' keys).
-    n += focusCount(keys[k]!, focusWords, focusAll);
+    const focused = focusedCounts[k]!;
+    n += focused;
     n += DIGIT.test(part.text) ? 1 : 0;
+    // A quote earns the bonus only when the request itself ties it here: a reaffirmed term can still outrank an
+    // unrelated restriction, while an old prohibition with no bearing is not promoted into a current clearance.
+    n += (!part.quoted || focused > 0) && constraint[k]! ? 1.75 : 0;
     return part.quoted ? (n >= 1 ? n - 0.75 : -1) : n - k * 0.001; // ties: the earlier part
   };
   const ranked = parts.map((p, k) => ({ k, s: score(p, k), bytes: utf8Length(p.text) + 3 }));
+  // Quoted text is older than the reply around it. A quoted qualification can explain a current answer, but it must
+  // not displace an unquoted clearance whose request words match at least as well; otherwise a short packet can show
+  // only the superseded restriction, stripped of its quote marks.
+  for (const q of ranked) {
+    if (!parts[q.k]!.quoted || !constraint[q.k]! || focusedCounts[q.k]! === 0) continue;
+    let cap = Number.POSITIVE_INFINITY;
+    for (const c of ranked) {
+      if (parts[c.k]!.quoted || constraint[c.k]! || focusedCounts[c.k]! < focusedCounts[q.k]!) continue;
+      cap = Math.min(cap, c.s - 0.001);
+    }
+    if (q.s > cap) q.s = cap;
+  }
   const whole = parts.filter((p, k) => !p.quoted || ranked[k]!.s > 0).map((p) => p.text);
   // The joined text's bytes are its parts' and a space between each (no pair of surrogates forms across a space), so
   // the text is joined only when it is the answer or must be cut (D1933).

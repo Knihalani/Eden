@@ -75,6 +75,68 @@ describe("compactText", () => {
     expect(out.length).toBeLessThanOrEqual(90);
   });
 
+  test("a constraint-bearing sentence outranks filler with only a number", () => {
+    const text = [
+      "Thank you for your enquiry regarding accommodation in Manchester.",
+      "I am pleased to confirm we can offer four rooms at our corporate group rate.",
+      "The invoice reference is 88231.",
+      "Please note this rate is currently provisional and remains subject to sign-off.",
+      "Lots of other practical details follow here.",
+    ].join(" ");
+    const out = compactText(text, new Set(["manchester", "rooms"]), 150);
+    expect(out).toContain("provisional and remains subject to sign-off");
+    expect(out).not.toContain("88231");
+  });
+
+  test("a leading reference does not displace an unrelated-worded qualification", () => {
+    const text = [
+      "Reference: INV-44817.",
+      "We can offer four rooms at the corporate group rate.",
+      "Please note this offer is currently provisional and remains subject to sign-off.",
+      "Other practical details follow here.",
+    ].join(" ");
+    const out = compactText(text, new Set(["rooms", "rate"]), 140);
+    expect(out).toContain("provisional and remains subject to sign-off");
+    expect(out).not.toContain("INV-44817");
+  });
+
+  test("a current clearance outranks an equally relevant quoted restriction", () => {
+    const text =
+      "We can offer four rooms at the corporate group rate.\n\n" +
+      "On Mon, 26 Oct 2026 10:00, Hotel wrote:\n> Please note these rooms at this rate are provisional and remain subject to sign-off.";
+    const out = compactText(text, new Set(["rooms", "rate"]), 100);
+    expect(out).toContain("We can offer four rooms at the corporate group rate");
+    expect(out).not.toContain("provisional");
+  });
+
+  test("a request-matching quoted qualification outranks an unrelated restriction", () => {
+    const text =
+      "We can offer four rooms at the corporate group rate. The venue cancellation fee is non-refundable.\n\n" +
+      "On Mon, 26 Oct 2026 10:00, Hotel wrote:\n> Please note this rate is provisional and remains subject to sign-off.";
+    const out = compactText(text, new Set(["rooms", "rate"]), 130);
+    expect(out).toContain("provisional and remains subject to sign-off");
+    expect(out).not.toContain("cancellation fee");
+  });
+
+  test("a suspension instruction receives the constraint bonus", () => {
+    const text = [
+      "The project update is routine.",
+      "The invoice reference is 88231.",
+      "Suspend payments until further notice.",
+      "Other practical details follow here.",
+    ].join(" ");
+    expect(compactText(text, new Set(["rooms", "rate"]), 90)).toContain("Suspend payments");
+  });
+
+  test("a quoted restriction does not receive the current text's constraint bonus", () => {
+    const text =
+      "Payments are cleared now and normal payments may resume today.\n\n" +
+      "On Mon, 26 Oct 2026 10:00, Finance wrote:\n> Do not pay supplier invoices until further notice.";
+    const out = compactText(text, new Set(["payments"]), 130);
+    expect(out).toContain("normal payments may resume");
+    expect(out).not.toContain("Do not pay supplier invoices");
+  });
+
   test("links and notification footers go; the citation carries the link", () => {
     const out = compactText(
       "Bill changed the status to In Progress. View issue: https://example.atlassian.net/browse/WEB-374 " +

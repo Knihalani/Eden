@@ -22,6 +22,7 @@ Statuses are read from the text by heuristics, so read the row before relying on
 | D2119 | 2026-11-28 | Adopted: the embedded personal-agent example preflights loopback model endpoints before its loop. | adopted |
 | D2121 | 2026-11-29 | Adopted: local-model quality claims require the powered synth benchmark protocol in docs/LAB.md. | adopted |
 | D2122 | 2026-11-29 | Adopted: the first powered warm local benchmark is a strong positive synth-val signal, and the current `edenGuide` wording is not a… | adopted |
+| D2124 | 2026-11-29 | Adopted: constraint-bearing sentences outrank numeric filler in packet compaction. | adopted |
 | D2123 | 2026-11-29 | Trial `lookupHydrateItems`: snippet-index probes search live once, and truncated hits are read whole before ranking. | trial |
 | D2117 | 2026-11-28 | Trial `edenGuide` revised to relevance-first wording, still opt-in. | adopted |
 | D2116 | 2026-11-28 | Adopted: `probeLocalModel` preflights an OpenAI-compatible model pairing before an embedding app entrusts Eden's roles to it. | adopted |
