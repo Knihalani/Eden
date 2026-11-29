@@ -491,6 +491,9 @@ export async function gradeWith(
 export interface RunResult {
   task: string;
   condition: string;
+  /** The world/arm replay attempt that produced this row; injection dumps carry the same id so appended or
+   * discarded replays cannot be mistaken for the packet this answer saw. */
+  runId?: string;
   answer: string;
   modelCalls: number;
   toolCalls: number;

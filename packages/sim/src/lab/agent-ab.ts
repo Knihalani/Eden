@@ -30,6 +30,7 @@
  * re-runs the listed ones, and grades every result that has no grade yet.
  */
 import { appendFileSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
 import { ContextPartner, ItemCache, type CandidateDump } from "@eden/engine";
 import { sanitizeForStore } from "@eden/redact";
 import { loopbackModelBase } from "@eden/server";
@@ -245,6 +246,7 @@ function armName(condition: string): string {
 
 /** One world under one condition: a fresh Eden (if any) sees the world's tasks in order, as it would in use. */
 async function runWorld(world: World, seed: number, tasks: Task[], condition: string): Promise<RunResult[]> {
+  const runId = randomUUID();
   const sources = simSources(world, REALISTIC, 0, seed);
   // A suffix ("+p", "+f", ...) runs Eden with that variant's settings (`SETTINGS`); the rest is the condition.
   const plus = condition.lastIndexOf("+");
@@ -328,6 +330,7 @@ async function runWorld(world: World, seed: number, tasks: Task[], condition: st
     // The prompt variant is part of the arm's identity, as in pi-ab: a guide run must not overwrite or
     // compare as the same condition in agent-ab-report.
     const r: RunResult = emptyResult(task.id, armName(condition));
+    r.runId = runId;
     const guide = guideText(condition);
     if (guide) r.edenGuideText = guide;
     await closePrevious();
@@ -365,6 +368,7 @@ async function runWorld(world: World, seed: number, tasks: Task[], condition: st
                 JSON.stringify({
                   condition: armName(condition),
                   task: task.id,
+                  runId,
                   step,
                   planted: task.planted ?? null,
                   reason: i.reason,
