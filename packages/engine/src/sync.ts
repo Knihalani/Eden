@@ -895,7 +895,9 @@ export class SyncManager {
     const changed = new Set<string>();
     // Read under the mark its signal set (`sourceChanged` comes first): no doubt of what it brought. Items a ref notice
     // fetched (`sourceRefs`, D347) are read under the mark their call began with (D133).
-    const n = await this.store(u, s, items, readMark ?? this.marks, changed);
+    // A pushed or ref-fetched copy is authoritative, not a search/listing snippet: it must be able to shorten a
+    // record even when the shorter text ends in an ellipsis.
+    const n = await this.store(u, s, items, readMark ?? this.marks, changed, false, false);
     for (const id of changed) {
       s.pushed.delete(id); // Re-insert: the map stays in arrival order.
       s.pushed.set(id, ++s.pushSeq);
@@ -2001,6 +2003,7 @@ export class SyncManager {
     readMark: number,
     changedIds?: Set<string>,
     keepCut = false,
+    snippets = true,
   ): Promise<number> {
     // The same user object and source state: work for a user forgotten and back since must not land.
     const stale = () => u.gone || this.users.get(u.key) !== u || u.sources.get(s.id) !== s;
@@ -2027,7 +2030,7 @@ export class SyncManager {
         this.stats.firstPageCount++;
         this.stats.firstPageSumSeconds += secs;
       }
-      return await this.storeHeld(u, s, items, readMark, changedIds, keepCut, stale);
+      return await this.storeHeld(u, s, items, readMark, changedIds, keepCut, snippets, stale);
     } finally {
       release();
       if (--this.stores === 0) this.wakeIdle();
@@ -2042,6 +2045,7 @@ export class SyncManager {
     readMark: number,
     changedIds: Set<string> | undefined,
     keepCut: boolean,
+    snippets: boolean,
     stale: () => boolean,
   ): Promise<number> {
     const sliceMs = this.o.storeSliceMsForTests ?? STORE_SLICE_MS;
@@ -2108,7 +2112,7 @@ export class SyncManager {
     for (let off = 0; off < own.length;) {
       const end = Math.min(own.length, off + take);
       const t0 = since();
-      const part = this.deps.cache.put(u.scope, own.slice(off, end), now, true, true, readMark, stamp);
+      const part = this.deps.cache.put(u.scope, own.slice(off, end), now, true, true, readMark, stamp, snippets);
       const spent = since() - t0;
       changed.push(...part);
       off = end;

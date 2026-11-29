@@ -116,6 +116,32 @@ const RAW_SEED = new BigUint64Array(crypto.getRandomValues(new Uint32Array(2)).b
  * the event loop), and fields are named, not serialized whole: a getter or `toJSON` cannot hide a change. Undefined
  * when the item cannot be hashed (the caller then redacts it as usual).
  */
+/**
+ * Whether `short` is a connector's truncated rendering of `full`: the same bytes to the ellipsis, except that a
+ * snippet collapses each whitespace run. The comparison walks the short text only (a sync can hold thousands of
+ * listings), and the caller requires the record's `updatedAt` to be unchanged before it keeps the fuller copy.
+ */
+function snippetOfFull(short: string, full: string): boolean {
+  if (!short.endsWith("…")) return false;
+  const space = (c: number) => c === 32 || (c >= 9 && c <= 13);
+  let si = 0;
+  let fi = 0;
+  const end = short.length - 1;
+  while (si < end) {
+    const c = short.charCodeAt(si);
+    if (space(c)) {
+      while (si < end && space(short.charCodeAt(si))) si++;
+      if (fi >= full.length || !space(full.charCodeAt(fi))) return false;
+      while (fi < full.length && space(full.charCodeAt(fi))) fi++;
+      continue;
+    }
+    if (fi >= full.length || short[si] !== full[fi]) return false;
+    si++;
+    fi++;
+  }
+  return true;
+}
+
 function rawHash(raw: ContextItem, maxTextChars: number): number | undefined {
   try {
     // Each part prefixed with its length, so no field's content can pass for a boundary between two.
@@ -1343,6 +1369,7 @@ export class ItemCache {
     synced = false,
     readMark = 0,
     stamp = 0,
+    snippets = false,
   ): ContextItem[] {
     this.lastNow = now;
     this.lastWall = Date.now();
@@ -1354,7 +1381,7 @@ export class ItemCache {
     const changed: ContextItem[] = [];
     const held = this.holds.get(scope.tenantId);
     for (const raw of items) {
-      const item = sanitized ? raw : sanitizeItem(raw, this.limits.maxTextChars);
+      let item = sanitized ? raw : sanitizeItem(raw, this.limits.maxTextChars);
       if (held !== undefined && held.isGone(scope.userId, item.id, now)) continue;
       const old = u.items.get(item.id);
       if (old && synced && !old.synced) {
@@ -1366,6 +1393,17 @@ export class ItemCache {
       }
       // A lookup's copy of a synced item leaves it synced: the sync still lists it, and drops it once it does not.
       const isSynced = synced || old?.synced === true;
+      // A connector's later listing/search snippet of the same unchanged record must not replace a fuller read-one
+      // copy hydration or verification already brought in. Its metadata still refreshes below; only the cut text is
+      // refused. When `updatedAt` moves the record changed, so even an identical-looking snippet is a new copy.
+      if (
+        snippets &&
+        old &&
+        item.updatedAt === old.item.updatedAt &&
+        item.text.length < old.item.text.length &&
+        snippetOfFull(item.text, old.item.text)
+      )
+        item = { ...item, text: old.item.text };
       // A marked read that began after this listing's already stored its copy (`readMark` is the read's order): this
       // page predates what is held, and its older words must not downgrade it. Two stores interleave once a store
       // yields between slices (STORE_SLICE_MS), and the sync's reads run at once (a poll beside a notice's ingest).

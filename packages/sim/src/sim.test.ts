@@ -105,6 +105,10 @@ describe("simulated sources", () => {
     );
     expect(long.length).toBeLessThanOrEqual(hits.length);
     for (const h of hits) expect(h.text.length).toBeLessThanOrEqual(w.items.find((i) => i.id === h.id)!.text.length);
+    const cut = hits.find((h) => h.text.endsWith("…"));
+    expect(cut).toBeDefined();
+    const full = await gmail.fetch(cut!.ref, scope, signal);
+    expect(full?.text).toBe(w.items.find((i) => i.id === cut!.id)!.text);
   });
 
   test("ranked search finds the arc's event by its terms", async () => {

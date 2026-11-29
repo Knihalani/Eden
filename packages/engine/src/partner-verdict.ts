@@ -2562,7 +2562,7 @@ export abstract class PartnerVerdict extends PartnerCheck {
                 if (!o || !reachedSource(o)) return o;
                 made++;
                 if (serving) madeEarly++;
-                if (!s.closed) this.store(s, o.items, span?.id ?? cue.span ?? 0, false, readMark);
+                if (!s.closed) this.store(s, o.items, span?.id ?? cue.span ?? 0, false, readMark, true);
                 return o;
               }),
           ),
@@ -3034,6 +3034,59 @@ export abstract class PartnerVerdict extends PartnerCheck {
    * the sources called and the planner's plans for this lookup alone: a session can run an ask and a slow path at once,
    * so plans are never kept on the session where the other could read them.
    */
+  /**
+   * Re-reads the few hits a connector found but returned as truncated snippets (`lookupHydrateItems`). Connectors
+   * commonly search a whole body and answer with only its head: the hit is relevant, but the cached words cannot
+   * show why. Only first-party/flat-rate sources are re-read here; a per-call connector is never bought another call.
+   * Best-effort and bounded by the lookup's own deadline.
+   */
+  private async hydrateHits(
+    s: Session,
+    cue: Cue,
+    ids: readonly string[],
+    all: readonly Source[],
+    readMark: number,
+    deadlineAt: number,
+  ): Promise<number> {
+    const cap = this.config.lookupHydrateItems;
+    if (cap <= 0 || ids.length === 0 || s.closed) return 0;
+    const byId = new Map(all.map((x) => [x.id, x]));
+    const picks: { item: ContextItem; source: Source }[] = [];
+    const seen = new Set<string>();
+    for (const id of ids) {
+      if (picks.length >= cap) break;
+      if (seen.has(id)) continue;
+      seen.add(id);
+      const item = this.deps.cache.get(s.scope, id, this.now());
+      if (!item || !item.text.endsWith("…")) continue;
+      const source = byId.get(item.sourceId);
+      if (!source?.fetch || source.callPriced !== false) continue;
+      picks.push({ item, source });
+    }
+    if (picks.length === 0) return 0;
+    let calls = 0;
+    await Promise.all(
+      picks.map(async ({ item, source }) => {
+        const left = deadlineAt - performance.now();
+        if (s.closed || left < 50) return;
+        const got = await this.fanout.fetchChecked(source, s.scope, item.ref, {
+          timeoutMs: Math.min(left, this.config.verifyTimeoutMs),
+          signal: s.abort.signal,
+        });
+        if (got.status === "failed" && (got.why === "refused" || got.why === "no-fetch" || got.why === "aborted"))
+          return;
+        calls++;
+        if (got.status !== "ok" || s.closed) return;
+        // The source's id and our id; the ref as the fan-out's gate left it. A lookup's copy of a synced item leaves
+        // the item synced (`ItemCache.put`), so the sync still owns its freshness and deletion lifecycle.
+        const copy = { ...got.item, id: item.id, sourceId: item.sourceId, ref: item.ref };
+        if (copy.text === item.text && copy.title === item.title) return;
+        this.store(s, [copy], cue.span ?? 0, false, readMark);
+      }),
+    );
+    return calls;
+  }
+
   protected async searchLive(
     s: Session,
     cue: Cue,
@@ -3381,8 +3434,10 @@ export abstract class PartnerVerdict extends PartnerCheck {
       // Mentions are recorded for items new to the cache or changed, so an item many lookups return is not counted
       // each time (that let one item dominate routing, and was ~10% of server CPU). They are written with the put,
       // before the next yield: a session closing in between must not leave items cached whose mentions never land.
-      this.store(s, o.items, cue.span ?? 0, false, readMark);
+      this.store(s, o.items, cue.span ?? 0, false, readMark, true);
     }
+    let probeIds: string[] = [];
+    let consequenceOut: { cls: ActionClass; ids: string[] } | undefined;
     if (probing) {
       const graceSpan = spans?.open("probes.grace", cue.span, { async: true });
       // The lookup waits at most `probeGraceMs` past its own search for the probes: a slow probe must not hold up
@@ -3393,16 +3448,31 @@ export abstract class PartnerVerdict extends PartnerCheck {
       await Promise.race([probing, new Promise<void>((done) => (timer = setTimeout(done, grace)))]);
       clearTimeout(timer);
       if (graceSpan) spans!.close(graceSpan);
-      // What the request's own search returned, beside the probes' finds: an item both found is twice supported.
-      const looked = [...outcomes.flatMap((o) => o.items.map((i) => i.id)), ...answeredHere];
-      // What the lookup's own search found too is not a probe's contribution (`probeYield`).
-      if (this.config.probeYield) this.economy.claimed(s.scope, looked);
+      probeIds = probed.kept.slice(0, 20);
+      consequenceOut = probed.consequence;
+    }
+    // What the request's own search returned, beside the probes' finds: an item both found is twice supported.
+    const looked = [...outcomes.flatMap((o) => o.items.map((i) => i.id)), ...answeredHere];
+    if (probing && this.config.probeYield) this.economy.claimed(s.scope, looked);
+    // A consequence hit is first: its warning is the one kind of find that can reverse the action, and the
+    // constraint term that made the probe hit may itself live in the snippet's omitted tail. Other probes come
+    // before the request's own search hits: a lexical hit can still rank on its terms in a snippet, while a
+    // semantic/topic hit often cannot.
+    result.calls += await this.hydrateHits(
+      s,
+      cue,
+      [...(consequenceOut?.ids ?? []), ...probeIds, ...looked],
+      all,
+      readMark,
+      deadlineAt,
+    );
+    if (probing) {
       return {
         ...result,
         calls: result.calls + probed.calls,
-        probed: probed.kept.slice(0, 20),
+        probed: probeIds,
         looked,
-        ...(probed.consequence ? { consequence: probed.consequence } : {}),
+        ...(consequenceOut ? { consequence: consequenceOut } : {}),
       };
     }
     return result;
@@ -3523,7 +3593,7 @@ export abstract class PartnerVerdict extends PartnerCheck {
       ? Promise.all(
           sources.map((x) =>
             this.fanout.search([x], query, opts).then(([o]) => {
-              if (!s.closed) early += this.store(s, o!.items, cue.span ?? 0, false, readMark);
+              if (!s.closed) early += this.store(s, o!.items, cue.span ?? 0, false, readMark, true);
               each.set(o!.sourceId, o!.status);
               return { ...o!, items: [] };
             }),
@@ -3555,7 +3625,7 @@ export abstract class PartnerVerdict extends PartnerCheck {
         for (let k = 0; k < outcomes.length; k++) {
           if (k > 0) await yieldToLoop();
           if (s.closed) return false;
-          fresh += this.store(s, outcomes[k]!.items, cue.span ?? 0, false, readMark);
+          fresh += this.store(s, outcomes[k]!.items, cue.span ?? 0, false, readMark, true);
         }
         return fresh > 0;
       })
@@ -3623,11 +3693,31 @@ export abstract class PartnerVerdict extends PartnerCheck {
       // Synced sources whose copy is current answer from the local index (D57), at no call and outside `probeCalls`.
       let here: ContextItem[] = [];
       if (local) {
-        const mine = new Set(sources.filter((x) => local.has(x.id)).map((x) => x.id));
-        sources = sources.filter((x) => !local.has(x.id));
-        if (mine.size > 0) {
-          here = this.localAnswer(s, mine, text, window ? 20 : 5, window);
+        const localSources = sources.filter((x) => local.has(x.id));
+        if (localSources.length > 0) {
+          here = this.localAnswer(s, new Set(localSources.map((x) => x.id)), text, window ? 20 : 5, window);
           if (keep) for (const i of here) if (!kept.includes(i.id)) kept.push(i.id);
+          // With hydration on, a synced copy can be an index of snippets rather than of the bodies the connector
+          // searches. An empty local answer is then no evidence of absence: a first-party/flat-rate source is asked
+          // live once, but only one that can read the hit whole: a fetchless connector's second snippet cannot
+          // supply the omitted words, yet its slot can crowd out a connector that can. Priced or unknown sources
+          // keep the local answer rather than buying another call.
+          const answered = new Set(here.map((i) => i.sourceId));
+          const incomplete = new Set(
+            localSources
+              .filter(
+                (x) =>
+                  text.length > 0 &&
+                  this.config.lookupHydrateItems > 0 &&
+                  x.callPriced === false &&
+                  x.fetchesById === true &&
+                  !answered.has(x.id),
+              )
+              .map((x) => x.id),
+          );
+          sources = sources.filter((x) => !local.has(x.id) || incomplete.has(x.id));
+        } else {
+          sources = sources.filter((x) => !local.has(x.id));
         }
         if (sources.length === 0) return here;
       }
@@ -3759,7 +3849,7 @@ export abstract class PartnerVerdict extends PartnerCheck {
       }
       if (!s.closed) {
         const kept = whole > 5 && !window ? outcomes.flatMap((o) => o.items.slice(0, whole)) : items;
-        this.store(s, kept, parent, false, readMark);
+        this.store(s, kept, parent, false, readMark, true);
       }
       if (keep) for (const i of items) if (!kept.includes(i.id)) kept.push(i.id);
       // Only a complete answer is remembered: a source that failed or timed out is asked again next time.
@@ -3852,7 +3942,19 @@ export abstract class PartnerVerdict extends PartnerCheck {
       byPeople,
       ...roles.map((r) => send("role", found.slice(0, 2), r)),
       // The topic's finds share the request's words, and rank on them; the others get seats of their own.
-      ...(topic ? [send("topic", found.slice(0, this.config.probeTopicSources), topic, undefined, false)] : []),
+      ...(topic
+        ? [
+            send(
+              "topic",
+              found.slice(0, this.config.probeTopicSources),
+              topic,
+              undefined,
+              // Ordinarily a topic find ranks on the request's own words, so it needs no probe seat. When hits are
+              // hydrated, keep it: a snippet index may not hold those words until the hit's body is re-read.
+              this.config.lookupHydrateItems > 0,
+            ),
+          ]
+        : []),
       // Last: a source's probe calls go one at a time, and the request's own probes go first.
       ...(cls ? [this.consequence(s, cls, all, found, send, out)] : []),
     ]);
@@ -3914,7 +4016,17 @@ export abstract class PartnerVerdict extends PartnerCheck {
           if (text === joined) this.economy.observeForm(s.scope, id, cls.terms, page, true);
         };
         const got = await send(kind, [source], text, undefined, false, learn);
-        take(got);
+        // With hydration on, a truncated live consequence hit needs no term visible in its snippet: the connector
+        // was asked only this class's constraint vocabulary, and connectors that search the whole body can return a
+        // snippet before the matching term. A complete hit still must show one (`take`), as cached and recalled
+        // hits must: without that gate a fuzzy or irrelevant payment hit can borrow the class's generic ties.
+        for (const i of got) {
+          if (
+            matchesClass(cls, `${i.title}\n${i.text}`) ||
+            (this.config.lookupHydrateItems > 0 && i.text.endsWith("…"))
+          )
+            ids.add(i.id);
+        }
       }),
     );
     if (s.closed) return;
@@ -3950,10 +4062,17 @@ export abstract class PartnerVerdict extends PartnerCheck {
    * Caches sanitized items, read under `readMark` (`Sync.mark` when their read began), and records the entity mentions
    * of those new to the cache or changed.
    */
-  protected store(s: Session, items: ContextItem[], parent: number, synced: boolean, readMark: number): number {
+  protected store(
+    s: Session,
+    items: ContextItem[],
+    parent: number,
+    synced: boolean,
+    readMark: number,
+    snippets = false,
+  ): number {
     const spans = this.spans;
     const putting = items.length > 0 ? spans?.open("cache.put", parent, { items: items.length }) : undefined;
-    const added = this.deps.cache.put(s.scope, items, this.now(), true, synced, readMark);
+    const added = this.deps.cache.put(s.scope, items, this.now(), true, synced, readMark, 0, snippets);
     if (putting) spans!.close(putting, { added: added.length });
     // An item seen again unchanged keeps its card alive; one evicted by the same put is not carded at all.
     if (this.config.cards)
