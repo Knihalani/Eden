@@ -15,8 +15,9 @@ Point the agent itself at any OpenAI-compatible endpoint. A local model needs no
 OPENAI_BASE_URL=http://localhost:11434/v1 AGENT_MODEL=qwen3:8b bun run example:local -- "move lunch with Priya Raman to Friday"
 ```
 
-Eden's own background model roles use the same kind of endpoint through `EDEN_MODEL_BASE_URL` and `EDEN_MODEL`
-(`EDEN_MODEL_ROLES` can limit them). With no model endpoint the example uses its deterministic stub, so the full
+A loopback agent endpoint is preflighted once with `probeLocalModel`, so reasoning-only or JSON-incompatible
+pairings surface before the loop. Eden's own background model roles use the same kind of endpoint through
+`EDEN_MODEL_BASE_URL` and `EDEN_MODEL` (`EDEN_MODEL_ROLES` can limit them). With no model endpoint the example uses its deterministic stub, so the full
 observe → inject → ask loop is testable at zero cost.
 
 ## The embedding pattern
