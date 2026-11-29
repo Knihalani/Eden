@@ -115,6 +115,14 @@ describe("timeWindow", () => {
     expect(days).not.toContain("2026-10-15");
   });
 
+  test("a future auxiliary does not move historical questions forward", () => {
+    const now = Date.parse("2026-10-27T09:30:00Z");
+    expect([...(timeWindow("I'll check what happened on the 15th", now)?.days ?? [])]).toEqual(["2026-10-15"]);
+    expect([...(timeWindow("I'll check the notes from last Friday the 13th", now)?.days ?? [])]).toEqual([
+      "2026-03-13",
+    ]);
+  });
+
   test("weekday ordinals and month-end returns resolve as dates, not nearer weekdays", () => {
     const now = Date.parse("2026-06-20T12:00:00Z");
     const weekdayTrip = [
