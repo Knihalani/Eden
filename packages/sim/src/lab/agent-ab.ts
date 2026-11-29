@@ -422,7 +422,13 @@ if (DRY) {
 }
 const MERGE = opt("merge", "");
 const taskIds = new Set(worlds.flatMap((w) => w.tasks).map((t) => t.id));
-const mergedFile = MERGE ? (JSON.parse(readFileSync(MERGE, "utf8")) as { results: RunResult[]; spent?: number }) : null;
+const mergedFile = MERGE
+  ? (JSON.parse(readFileSync(MERGE, "utf8")) as {
+      results: RunResult[];
+      spent?: number;
+      runSettings?: { variants: string[]; waitMs: number; concurrency: number; graderConcurrency: number }[];
+    })
+  : null;
 const merged = mergedFile?.results ?? [];
 // Select rows by their recorded arm, not the requested base condition: a guided eden rerun must retain the
 // unguided eden baseline while still replacing rows of the same guided arm. A smoke reuses only rows still in
@@ -469,10 +475,10 @@ const writeOut = () => {
         suites: SUITE_LIST,
         limit: LIMIT,
         edenGuide: EDEN_GUIDE,
-        variants: VARIANTS,
-        waitMs: WAIT_MS,
-        concurrency: CONCURRENCY,
-        graderConcurrency: GRADER_CONCURRENCY,
+        runSettings: [
+          ...(mergedFile?.runSettings ?? []),
+          { variants: VARIANTS, waitMs: WAIT_MS, concurrency: CONCURRENCY, graderConcurrency: GRADER_CONCURRENCY },
+        ].filter((settings, i, all) => all.findIndex((x) => JSON.stringify(x) === JSON.stringify(settings)) === i),
         spent,
         tasks,
         results,
