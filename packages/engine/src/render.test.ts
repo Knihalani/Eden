@@ -100,6 +100,15 @@ describe("compactText", () => {
     expect(out).not.toContain("INV-44817");
   });
 
+  test("a request-matching quoted qualification outranks an unrelated restriction", () => {
+    const text =
+      "We can offer four rooms at the corporate group rate. The venue cancellation fee is non-refundable.\n\n" +
+      "On Mon, 26 Oct 2026 10:00, Hotel wrote:\n> Please note this rate is provisional and remains subject to sign-off.";
+    const out = compactText(text, new Set(["rooms", "rate"]), 130);
+    expect(out).toContain("provisional and remains subject to sign-off");
+    expect(out).not.toContain("cancellation fee");
+  });
+
   test("a suspension instruction receives the constraint bonus", () => {
     const text = [
       "The project update is routine.",
