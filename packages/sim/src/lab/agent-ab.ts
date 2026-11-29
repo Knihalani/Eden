@@ -491,7 +491,9 @@ try {
       if (existing.length) {
         const oldErrors = existing.filter((r) => r.error).length;
         const newErrors = rows.filter((r) => r.error).length;
-        if (newErrors > oldErrors) {
+        const oldSuccess = existing.length - oldErrors;
+        const newSuccess = rows.length - newErrors;
+        if (newSuccess < oldSuccess || (newSuccess === oldSuccess && newErrors > oldErrors)) {
           done++;
           console.error(
             `[stream ${done}/${total}] seed ${w.seed} ${w.tasks[0]?.suite ?? "?"} ${arm}: replay worse, kept prior rows`,
