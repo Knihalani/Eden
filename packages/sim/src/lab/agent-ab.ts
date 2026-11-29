@@ -29,8 +29,8 @@
  * --merge keeps an earlier run's results for the conditions not listed in --conditions (same seeds and task counts),
  * re-runs the listed ones, and grades every result that has no grade yet.
  */
-import { readFileSync, renameSync, writeFileSync } from "node:fs";
-import { ContextPartner, ItemCache } from "@eden/engine";
+import { appendFileSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { ContextPartner, ItemCache, type CandidateDump } from "@eden/engine";
 import { sanitizeForStore } from "@eden/redact";
 import { loopbackModelBase } from "@eden/server";
 import { SourceMap } from "@eden/graph";
@@ -137,6 +137,7 @@ const CONDITIONS = opt(
   JUDGE ? "none,tools,eden,both,eden-judge,both-judge" : "none,tools,eden,both",
 ).split(",");
 const OUT = opt("out", "agent-ab.json");
+const CANDIDATE_DUMP = opt("candidate-dump", "");
 // `--limit`, as pi-ab.ts: a quick smoke over the first n tasks of each world; 0 runs the suite whole.
 const RAW_LIMIT = args.includes("--limit") ? opt("limit", "") : "0";
 if (!/^\d+$/.test(RAW_LIMIT)) throw new Error("--limit needs a non-negative integer");
@@ -272,6 +273,15 @@ async function runWorld(world: World, seed: number, tasks: Task[], condition: st
           }
           spent += t.costUsd;
         },
+        // Opt-in lab diagnostics: ids and rule facts only (`CandidateDump` carries no content), keyed by the task id
+        // that is the session id. This explains a delivery miss without turning the benchmark output into a content log.
+        ...(CANDIDATE_DUMP
+          ? {
+              onCandidates: (
+                dump: Parameters<NonNullable<ConstructorParameters<typeof ContextPartner>[0]["onCandidates"]>>[0],
+              ) => appendFileSync(CANDIDATE_DUMP, JSON.stringify({ condition: armName(condition), ...dump }) + "\n"),
+            }
+          : {}),
       })
     : null;
   // Eden in use is not installed in the instant before the first request: its owner has been syncing in the
