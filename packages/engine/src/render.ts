@@ -448,8 +448,9 @@ const APPROVAL_NEGATED = /\b(?:no|not|never)(?:\s+[\p{L}\p{N}]+){0,2}\s*$/u;
 // Affirmative availability or go-ahead language is positive polarity; repeating or forwarding the request is not.
 const CLEARANCE_PART = /\b(?:can offer|available|confirmed|approved|cleared|may resume|go ahead|free to|safe to)\b/;
 // "You may …" is permission in a declarative reply, but not in speculation or in "whether you may …" questions.
-const PERMISSION_PART = /\byou may\b/;
-const PERMISSION_QUESTION = /\b(?:whether|if|ask(?:ing)?|wonder(?:ing)?)\b[^.?!]*\byou may\b/;
+const PERMISSION_PART = /\b(?:you|your(?:\s+[\p{L}\p{N}]+){0,2}|we|they) may\b/u;
+const PERMISSION_QUESTION =
+  /\b(?:whether|if|ask(?:ing)?|wonder(?:ing)?|think|believe|guess|perhaps|maybe)\b[^.?!]*\bmay\b/;
 /** Whether the approval phrase is affirmative rather than "no/not/never approval received". */
 const LODGING_WORDS = new Set(["accommodation", "hotel", "lodging", "motel", "room", "stay", "suite"]);
 const focusWord = (word: string) => (LODGING_WORDS.has(word) ? "lodging" : word);

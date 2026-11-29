@@ -236,10 +236,20 @@ describe("compactText", () => {
     expect(out).not.toContain("Do not book");
   });
 
+  test("direct team permission outranks a quoted prohibition", () => {
+    const text =
+      "Your team may book the hotel rate.\n\n" +
+      "On Mon, 26 Oct 2026 10:00, Hotel wrote:\n> Do not book the hotel rate; the hotel rate stays barred.";
+    const out = compactText(text, new Set(["hotel", "rate", "book"]), 80);
+    expect(out).toContain("Your team may book");
+    expect(out).not.toContain("Do not book");
+  });
+
   test("speculation and indirect questions are not permission", () => {
     for (const first of [
       "The hotel rate may now be higher.",
       "Should I ask whether you may proceed with the hotel rate?",
+      "I think your team may book the hotel rate.",
     ]) {
       const text =
         first +
