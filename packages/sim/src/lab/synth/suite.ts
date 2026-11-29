@@ -30,7 +30,7 @@ export function readWorlds(path: string): SynthWorld[] {
   if (!existsSync(path))
     throw new Error(
       `synth: no worlds file at ${path} (the dataset lives on the Modal volume eden-synth: ` +
-        "`modal volume get eden-synth worlds/<split>.jsonl .local/m2/synth/worlds/`, see packages/sim/lab/synth/README.md)",
+        "`modal volume get eden-synth v2/worlds/<split>.jsonl .local/m2/synth/worlds/<split>.jsonl`, see packages/sim/lab/synth/README.md)",
     );
   return readFileSync(path, "utf8")
     .split("\n")
