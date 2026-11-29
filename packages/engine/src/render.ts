@@ -910,12 +910,15 @@ function pick(
   const focusedCounts = parts.map((_, k) => focusCount(keys[k]!, focusWords, focusAll));
   // Temporal priority asks whether two parts are about the same request things, not how often they repeat them:
   // a quoted line that says "hotel rate" twice is not more tied to the request than the reply saying it once.
-  const focusedDistinct = keys.map((key) => {
-    const ws = new Set(wordsIn(key));
-    let n = 0;
-    for (const w of focusAll) if (ws.has(w)) n++;
-    return n;
-  });
+  // Read it only where a quote can need the cap; unquoted messages keep the single optimized focus scan.
+  const focusedDistinct = parts.some((p) => p.quoted)
+    ? keys.map((key) => {
+        const ws = new Set(wordsIn(key));
+        let n = 0;
+        for (const w of focusAll) if (ws.has(w)) n++;
+        return n;
+      })
+    : focusedCounts;
   const constraint = keys.map((key) => {
     // "Approval" and "sign-off" qualify an offer while outstanding, but the same words in their cleared form are
     // the current go-ahead. Treating the clearance as a constraint would let an older quoted ban outrank it below.
