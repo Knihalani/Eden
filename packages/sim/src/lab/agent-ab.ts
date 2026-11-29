@@ -405,16 +405,17 @@ if (DRY) {
 }
 const MERGE = opt("merge", "");
 const taskIds = new Set(worlds.flatMap((w) => w.tasks).map((t) => t.id));
-const merged = MERGE ? (JSON.parse(readFileSync(MERGE, "utf8")) as { results: RunResult[] }).results : [];
+const mergedFile = MERGE ? (JSON.parse(readFileSync(MERGE, "utf8")) as { results: RunResult[]; spent?: number }) : null;
+const merged = mergedFile?.results ?? [];
 // Select rows by their recorded arm, not the requested base condition: a guided eden rerun must retain the
 // unguided eden baseline while still replacing rows of the same guided arm. A smoke reuses only rows still in
 // its task set; rows for tasks the limit omitted are out of this file.
 const selectedArms = new Set(CONDITIONS.map(armName));
 const RESUME = args.includes("--resume");
 const earlier = merged.filter((r) => (RESUME || !selectedArms.has(r.condition)) && taskIds.has(r.task));
-// Restored rows represent money already spent. Count their recorded agent/Eden cost toward this run's budget;
-// otherwise a resumed paid benchmark gets a second full budget and under-reports its total.
-spent += earlier.reduce((n, r) => n + r.costUsd + (r.edenCostUsd ?? 0), 0);
+// `--resume` continues one measurement under one cumulative budget, including grading charges not attributed to
+// rows. `--merge` without it starts a new pass: retained baseline rows were already paid for and must not block it.
+if (RESUME) spent += mergedFile?.spent ?? 0;
 const results: RunResult[] = [...earlier];
 const byId = new Map(worlds.flatMap((w) => w.tasks).map((t) => [t.id, t]));
 // World streams run under a bounded pool: a local endpoint serializes requests (one CPU), so 48
