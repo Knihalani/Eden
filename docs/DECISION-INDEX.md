@@ -1004,3 +1004,4 @@ Statuses are read from the text by heuristics, so read the row before relying on
 | D2126 | 2026-11-29 | Adopted: multi-day travel requests ground timed commitments inside the trip as conflicts. | adopted |
 | D2127 | 2026-11-29 | Adopted: personal-life consequence probes ground constraints written outside the request's vocabulary. | adopted |
 | D2129 | 2026-11-29 | Adopted: powered-run reports join injections to use failures. | adopted |
+| D2130 | 2026-11-29 | Adopted: property-work consequence probes ground notice and permit constraints. | adopted |
