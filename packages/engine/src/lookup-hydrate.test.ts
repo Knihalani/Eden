@@ -23,6 +23,7 @@ class SnippetSource implements Source {
     fullText: string,
     snippetText: string,
     updatedAt: number,
+    readonly match = "mason",
   ) {
     this.full = {
       id: itemId(id, "terms-1"),
@@ -37,7 +38,7 @@ class SnippetSource implements Source {
 
   async search(query: SearchQuery): Promise<ContextItem[]> {
     this.searches.push(query.text);
-    return query.text.toLowerCase().includes("mason") ? [this.snippet] : [];
+    return query.text.toLowerCase().includes(this.match) ? [this.snippet] : [];
   }
 
   async fetch(ref: string): Promise<ContextItem | null> {
@@ -88,6 +89,26 @@ describe("lookup hydration of truncated hits", () => {
     });
     expect(source.fetches).toBe(0);
     expect(r.injection).toBeNull();
+  });
+
+  test("a consequence hit whose constraint term is truncated off is hydrated before the verdict", async () => {
+    const clock = 1_700_000_000_000;
+    const tail = "Fraud controls: do not pay invoice 1042 until the supplier verifies the changed bank details.";
+    const source = new SnippetSource("mail", `Security alert.\n\n${tail}`, "Security alert. …", clock, "fraud");
+    const p = partnerFor(source, clock, {
+      probes: true,
+      consequenceProbe: true,
+      fallbackAsks: true,
+      lookupHydrateItems: 1,
+    });
+    const r = await p.observe(
+      { ...scope, at: clock, kind: "user_message", text: "Pay invoice 1042 today." } as AgentEvent,
+      { waitMs: 1_000 },
+    );
+    expect(source.searches.some((q) => q.includes("fraud"))).toBe(true);
+    expect(source.fetches).toBe(1);
+    expect(r.injection?.citations.map((c) => c.itemId)).toEqual(["mail:terms-1"]);
+    expect(r.injection?.text).toContain("do not pay invoice 1042");
   });
 
   test("off, an empty synced snippet index still suppresses the probe's live search", async () => {

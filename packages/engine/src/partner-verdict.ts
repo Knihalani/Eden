@@ -3454,9 +3454,18 @@ export abstract class PartnerVerdict extends PartnerCheck {
     // What the request's own search returned, beside the probes' finds: an item both found is twice supported.
     const looked = [...outcomes.flatMap((o) => o.items.map((i) => i.id)), ...answeredHere];
     if (probing && this.config.probeYield) this.economy.claimed(s.scope, looked);
-    // A probe's hit is the better hydration candidate when both kinds compete for the cap: the request's own
-    // lexical search can still rank on its terms in a snippet, while a semantic/topic hit often cannot.
-    result.calls += await this.hydrateHits(s, cue, [...probeIds, ...looked], all, readMark, deadlineAt);
+    // A consequence hit is first: its warning is the one kind of find that can reverse the action, and the
+    // constraint term that made the probe hit may itself live in the snippet's omitted tail. Other probes come
+    // before the request's own search hits: a lexical hit can still rank on its terms in a snippet, while a
+    // semantic/topic hit often cannot.
+    result.calls += await this.hydrateHits(
+      s,
+      cue,
+      [...(consequenceOut?.ids ?? []), ...probeIds, ...looked],
+      all,
+      readMark,
+      deadlineAt,
+    );
     if (probing) {
       return {
         ...result,
@@ -4004,7 +4013,10 @@ export abstract class PartnerVerdict extends PartnerCheck {
           if (text === joined) this.economy.observeForm(s.scope, id, cls.terms, page, true);
         };
         const got = await send(kind, [source], text, undefined, false, learn);
-        take(got);
+        // A live consequence hit needs no term visible in its snippet: the connector was asked only this class's
+        // constraint vocabulary, and connectors that search the whole body can return a snippet before the matching
+        // term. Cached and recalled hits still must show the term (`take`) because nothing else ties them now.
+        for (const i of got) ids.add(i.id);
       }),
     );
     if (s.closed) return;
