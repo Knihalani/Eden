@@ -250,7 +250,7 @@ if (deliveryRows.length) {
   for (const kind of ["hidden", "control"] as const) {
     for (const c of conditions) {
       const rs = deliveryRows.filter((r) => r.condition === c && tasks.get(r.task)!.kind === kind);
-      if (!rs.length || rs.every((r) => r.injectedItems === 0)) continue;
+      if (!rs.length || c === "none" || c === "tools") continue;
       const graded = rs.filter((r) => r.facts);
       const withItem = graded.filter((r) => r.plantedInjected);
       const withoutItem = graded.filter((r) => !r.plantedInjected);
