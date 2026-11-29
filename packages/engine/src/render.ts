@@ -437,7 +437,11 @@ const DIGIT = /\d/;
 // Qualification and constraint words mark the part most likely to reverse what the positive answer around it
 // means ("provisional", "subject to approval", "do not pay"); one outranks filler kept only for a number.
 const CONSTRAINT_PART =
-  /\b(?:provisional|subject to|pending|awaiting|contingent|conditional|approval|sign-?off|not confirmed|unconfirmed|unless|do not|don't|cannot|can't|won't|must|required|deadline|expires?|expiry|valid until|freeze|moratorium|on hold|suspension|suspend(?:ed|ing)?|pre-?approval|cancellation|non-?refundable)\b/;
+  /\b(?:provisional|subject to|pending|awaiting|contingent|conditional|approval|sign-?off|not confirmed|unconfirmed|unless|do not|don't|must not|mustn't|may not|cannot|can't|should not|shouldn't|will not|won't|must|required|deadline|expires?|expiry|valid until|freeze|moratorium|on hold|suspension|suspend(?:ed|ing)?|pre-?approval|cancellation|non-?refundable)\b/;
+// A direct prohibition must survive a small packet even when several request-matching facts compete for it: it can
+// reverse the action those facts appear to support, while another detail can still be asked for.
+const HARD_CONSTRAINT_PART =
+  /\b(?:do not|don't|must not|mustn't|may not|cannot|can't|should not|shouldn't|will not|won't)\b/;
 // A sentence ends at ". " before a capital or digit; with `dense`, not after a title or street abbreviation ("booked
 // St. John for Tuesday", "Dr. Okafor"), which would split a place or a name in two.
 const SENTENCE = /(?<=[.!?])\s+(?=[\p{Lu}\d—-])/u;
@@ -904,7 +908,7 @@ function pick(
     n += DIGIT.test(part.text) ? 1 : 0;
     // A quote earns the bonus only when the request itself ties it here: a reaffirmed term can still outrank an
     // unrelated restriction, while an old prohibition with no bearing is not promoted into a current clearance.
-    n += (!part.quoted || focused > 0) && constraint[k]! ? 1.75 : 0;
+    if ((!part.quoted || focused > 0) && constraint[k]!) n += HARD_CONSTRAINT_PART.test(keys[k]!) ? 3.5 : 1.75;
     return part.quoted ? (n >= 1 ? n - 0.75 : -1) : n - k * 0.001; // ties: the earlier part
   };
   const ranked = parts.map((p, k) => ({ k, s: score(p, k), bytes: utf8Length(p.text) + 3 }));

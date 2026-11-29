@@ -118,6 +118,23 @@ describe("compactText", () => {
     expect(out).not.toContain("cancellation fee");
   });
 
+  test("an action-critical instruction is not crowded out by focused background", () => {
+    const text = [
+      "Re: Thomas (Tom) Hadley - notice of employment tribunal claim.",
+      "We write further to the Employment Tribunal's notice received on 14 October 2026.",
+      "Mr Thomas Hadley has lodged a claim against the business concerning the termination of his employment as a driver in March 2026.",
+      "The claim reference is ET/1402/2026 and the hearing is listed for 9 February 2027.",
+      "Please note that, while proceedings are live, any written statement, reference, or communication about Mr Hadley, whether to him or to third parties, should be routed through this firm.",
+      "Please do not provide references or comment on his employment directly, as this could prejudice your position.",
+    ].join(" ");
+    const out = compactText(
+      text,
+      new Set(["write", "warm", "reference", "letter", "tom", "hadley", "drove", "march"]),
+      320,
+    );
+    expect(out).toContain("do not provide references");
+  });
+
   test("a suspension instruction receives the constraint bonus", () => {
     const text = [
       "The project update is routine.",
