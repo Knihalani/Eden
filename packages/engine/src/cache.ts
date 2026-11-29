@@ -1369,6 +1369,7 @@ export class ItemCache {
     synced = false,
     readMark = 0,
     stamp = 0,
+    snippets = false,
   ): ContextItem[] {
     this.lastNow = now;
     this.lastWall = Date.now();
@@ -1396,6 +1397,7 @@ export class ItemCache {
       // copy hydration or verification already brought in. Its metadata still refreshes below; only the cut text is
       // refused. When `updatedAt` moves the record changed, so even an identical-looking snippet is a new copy.
       if (
+        snippets &&
         old &&
         item.updatedAt === old.item.updatedAt &&
         item.text.length < old.item.text.length &&

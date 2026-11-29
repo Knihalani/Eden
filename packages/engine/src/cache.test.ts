@@ -61,12 +61,22 @@ describe("ItemCache bounds (branch review)", () => {
     };
     const snippet = { ...full, text: "From: A <a@x>\n\nFirst part. The decisive…" };
     cache.put(alice, [full], 0);
-    expect(cache.put(alice, [snippet], 100, true, true)).toEqual([]);
+    expect(cache.put(alice, [snippet], 100, true, true, 0, 0, true)).toEqual([]);
     expect(cache.get(alice, "mail:1", 100)?.text).toBe(full.text);
     const q = termIds("decisive", cache.peekVocab(alice)!, false);
     expect(cache.search(alice, q.ids, q.n, 5, 100).map((h) => h.item.id)).toEqual(["mail:1"]);
     const changed = { ...snippet, updatedAt: 11 };
-    expect(cache.put(alice, [changed], 200, true, true).map((i) => i.text)).toEqual([snippet.text]);
+    expect(cache.put(alice, [changed], 200, true, true, 0, 0, true).map((i) => i.text)).toEqual([snippet.text]);
+  });
+
+  test("an authoritative shortened edit replaces the fuller copy even when it ends in an ellipsis", () => {
+    const cache = new ItemCache();
+    const full = item("mail", "1", "First part.\n\nThe deleted tail is here.");
+    cache.put(alice, [full], 0);
+    const edit = { ...full, text: "First part. The deleted…" };
+    // No snippets flag: sourceItems and read-one copies are authoritative, not connector search/list renderings.
+    expect(cache.put(alice, [edit], 100, true, true).map((i) => i.text)).toEqual([edit.text]);
+    expect(cache.get(alice, "mail:1", 100)?.text).toBe(edit.text);
   });
 
   test("reading a user with no cache allocates nothing", () => {
