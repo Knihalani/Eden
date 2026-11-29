@@ -480,12 +480,22 @@ try {
         return [];
       }
       // A torn stream is rerun whole: Eden learns within a world's task sequence, so running only its missing tasks
-      // would measure a different state. Drop its partial rows first, then run the stream fresh.
+      // would measure a different state. Replace its old rows only after the replay finishes, and never with a worse
+      // one: a budget stop must not erase completed answers and grades it failed to reproduce.
+      const rows = await runWorld(w.world, w.seed, w.tasks, c);
       if (existing.length) {
+        const oldErrors = existing.filter((r) => r.error).length;
+        const newErrors = rows.filter((r) => r.error).length;
+        if (newErrors > oldErrors) {
+          done++;
+          console.error(
+            `[stream ${done}/${total}] seed ${w.seed} ${w.tasks[0]?.suite ?? "?"} ${arm}: replay worse, kept prior rows`,
+          );
+          return [];
+        }
         for (let i = results.length - 1; i >= 0; i--)
           if (results[i]!.condition === arm && streamTasks.has(results[i]!.task)) results.splice(i, 1);
       }
-      const rows = await runWorld(w.world, w.seed, w.tasks, c);
       done++;
       console.error(
         `[stream ${done}/${total}] seed ${w.seed} ${w.tasks[0]?.suite ?? "?"} ${c}: ${rows.length} runs, ` +
