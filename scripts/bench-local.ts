@@ -8,6 +8,7 @@
  * `--guide` reruns only the eden arm with the embedding guide and merges it into that phase's baseline file.
  */
 import { spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
 
 const phase = process.argv[2] && !process.argv[2]!.startsWith("--") ? process.argv[2] : "dev";
 if (!["dev", "confirm"].includes(phase)) throw new Error("usage: bench-local.ts [dev|confirm] [agent-ab args]");
@@ -25,6 +26,7 @@ const VALUE_OPTIONS = new Set([
   "budget",
   "out",
   "merge",
+  "injection-dump",
 ]);
 for (let i = 0; i < passthrough.length; i++) {
   const arg = passthrough[i]!;
@@ -50,6 +52,8 @@ add("concurrency", "2");
 add("grader-concurrency", "2");
 add("budget", "1");
 add("out", out);
+const injections = has("injection-dump") ? valueOf("injection-dump") : out.replace(/\.json$/, ".injections.jsonl");
+add("injection-dump", injections);
 // `--resume` is meaningless without the checkpoint to resume; the canned phase knows that path. A guide phase is a
 // merge by construction, whether or not it is resuming an interrupted guide pass.
 if ((guide || passthrough.includes("--resume")) && !has("merge")) args.push("--merge", out);
@@ -62,5 +66,7 @@ env.EDEN_CHAT_TIMEOUT_MS ??= "240000";
 const run = (cmd: string[]) => spawnSync(process.execPath, cmd, { stdio: "inherit", env });
 const agent = run(args);
 if (agent.status !== 0 || passthrough.includes("--dry")) process.exit(agent.status ?? 1);
-const report = run(["packages/sim/src/lab/agent-ab-report.ts", out]);
+const reportArgs = ["packages/sim/src/lab/agent-ab-report.ts", out];
+if (existsSync(injections)) reportArgs.push("--injections", injections);
+const report = run(reportArgs);
 process.exit(report.status ?? 1);
