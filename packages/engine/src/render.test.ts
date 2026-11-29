@@ -88,6 +88,15 @@ describe("compactText", () => {
     expect(out).not.toContain("88231");
   });
 
+  test("a quoted restriction does not receive the current text's constraint bonus", () => {
+    const text =
+      "Payments are cleared now and normal payments may resume today.\n\n" +
+      "On Mon, 26 Oct 2026 10:00, Finance wrote:\n> Do not pay supplier invoices until further notice.";
+    const out = compactText(text, new Set(["payments"]), 130);
+    expect(out).toContain("normal payments may resume");
+    expect(out).not.toContain("Do not pay supplier invoices");
+  });
+
   test("links and notification footers go; the citation carries the link", () => {
     const out = compactText(
       "Bill changed the status to In Progress. View issue: https://example.atlassian.net/browse/WEB-374 " +

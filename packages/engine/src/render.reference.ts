@@ -536,7 +536,7 @@ function pick(parts: Part[], focus: ReadonlySet<string>, maxBytes: number): stri
     let n = k === 0 ? 0.5 : 0;
     for (const w of part.text.toLowerCase().match(WORDS) ?? []) if (focus.has(w)) n += 1;
     n += DIGIT.test(part.text) ? 1 : 0;
-    n += CONSTRAINT_PART.test(part.text.toLowerCase()) ? 1.5 : 0;
+    n += !part.quoted && CONSTRAINT_PART.test(part.text.toLowerCase()) ? 1.5 : 0;
     return part.quoted ? (n >= 1 ? n - 0.75 : -1) : n - k * 0.001; // ties: the earlier part
   };
   const ranked = parts.map((p, k) => ({ k, s: score(p, k), bytes: utf8Length(p.text) + 3 }));
