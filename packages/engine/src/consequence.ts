@@ -193,8 +193,8 @@ export const CLASSES: readonly ActionClass[] = [
     // though the request says only the contractor and the weekend.
     id: "property-work",
     acts: words(
-      "fencing|shared fence|boundary wall|party wall|boundary works|fence repair|fence replacement|" +
-        "(?:book|lock in|schedule|arrange|start|commence) .{0,50}(?:contractor|builder) .{0,50}(?:fence|boundary|neighbou?r)",
+      "fence contractor|fencing contractor|fence replacement works|boundary works|" +
+        "(?:book|lock in|schedule|arrange|start|commence) .{0,50}(?:fence|fencing|boundary) .{0,50}(?:contractor|builder|works)",
     ),
     terms: ["wall", "boundary", "notice", "permit", "planning", "statutory", "covenant", "permission"],
     scope: "general",
