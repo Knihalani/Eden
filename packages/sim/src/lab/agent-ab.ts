@@ -19,7 +19,7 @@
  *   OPENROUTER_API_KEY=… bun packages/sim/src/lab/agent-ab.ts [--seeds 41-50] [--tasks 30] [--offworld 5]
  *     [--conditions none,tools,eden,both] [--judge] [--model z-ai/glm-5.3-flash] [--grader anthropic/claude-haiku-5.5]
  *     [--budget 3] [--out results.json] [--merge earlier.json] [--suite lookups|hidden|heldout-all|all|a,b]
- *     [--limit n] [--grader-concurrency n] [--wait-ms n] [--eden-guide] [--resume] [--dry]
+ *     [--limit n] [--grader-concurrency n] [--wait-ms n] [--eden-guide] [--resume] [--dry] [--injection-dump file]
  *
  * --suite hidden runs the hidden-context tasks instead (hidden-context.ts, docs/research/agent-hidden.md): requests
  * whose answer depends on something they do not ask about, planted in each world. Any suite of `suites.ts` can be
@@ -138,6 +138,8 @@ const CONDITIONS = opt(
 ).split(",");
 const OUT = opt("out", "agent-ab.json");
 const CANDIDATE_DUMP = opt("candidate-dump", "");
+const INJECTION_DUMP = opt("injection-dump", "");
+let injectionDumpFailed = false;
 // Methodology version for merge/resume compatibility: warming changes what delivery measures, so cold and warm rows
 // must never be pooled as one paired benchmark.
 const PROTOCOL = "agent-ab-warm-sync-1";
@@ -356,6 +358,27 @@ async function runWorld(world: World, seed: number, tasks: Task[], condition: st
         if (partner) injected.push(...partner.takePending({ ...scope, sessionId }));
         const fresh = injected.splice(0);
         for (const i of fresh) {
+          if (INJECTION_DUMP && !injectionDumpFailed) {
+            try {
+              appendFileSync(
+                INJECTION_DUMP,
+                JSON.stringify({
+                  condition: armName(condition),
+                  task: task.id,
+                  step,
+                  planted: task.planted ?? null,
+                  reason: i.reason,
+                  text: sanitizeForStore(i.text),
+                  citations: i.citations.map((c) => c.itemId),
+                }) + "\n",
+              );
+            } catch (e) {
+              injectionDumpFailed = true;
+              console.error(
+                `injection dump failed open: ${sanitizeForStore(e instanceof Error ? e.message : String(e))}`,
+              );
+            }
+          }
           r.injectedItems += i.citations.length;
           r.injectedChars += i.text.length;
           if (step === 0) r.firstInjectedItems += i.citations.length;
@@ -463,6 +486,8 @@ if (DRY) {
   process.exit(0);
 }
 const MERGE = opt("merge", "");
+if (INJECTION_DUMP && [OUT, MERGE].includes(INJECTION_DUMP))
+  throw new Error("--injection-dump must not be the --out or --merge checkpoint");
 const taskIds = new Set(worlds.flatMap((w) => w.tasks).map((t) => t.id));
 const mergedFile = MERGE
   ? (JSON.parse(readFileSync(MERGE, "utf8")) as {
