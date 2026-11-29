@@ -200,6 +200,15 @@ describe("compactText", () => {
     expect(out).not.toContain("non-refundable parking");
   });
 
+  test("an unrelated confirmation does not outrank a quoted prohibition", () => {
+    const text =
+      "The hotel parking is confirmed for level 2.\n\n" +
+      "On Mon, 26 Oct 2026 10:00, Hotel wrote:\n> Do not book the hotel room rate; the hotel room rate stays barred.";
+    const out = compactText(text, new Set(["hotel", "parking", "room", "rate", "book"]), 100);
+    expect(out).toContain("Do not book the hotel room rate");
+    expect(out).not.toContain("parking is confirmed");
+  });
+
   test("a suspension instruction receives the constraint bonus", () => {
     const text = [
       "The project update is routine.",

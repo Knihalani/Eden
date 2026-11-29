@@ -946,8 +946,10 @@ function pick(
     let cap = Number.POSITIVE_INFINITY;
     for (const c of ranked) {
       if (parts[c.k]!.quoted) continue;
-      const shared = [...focusedSets[q.k]!].some((w) => focusedSets[c.k]!.has(w));
-      if (!shared) continue;
+      const shared = [...focusedSets[q.k]!].filter((w) => focusedSets[c.k]!.has(w)).length;
+      // The narrower topic must be wholly inside the wider one. One broad word such as "hotel" does not make
+      // parking the same thing as the room rate; a terse "rate confirmed" still matches the fuller rate thread.
+      if (shared < Math.min(focusedSets[q.k]!.size, focusedSets[c.k]!.size)) continue;
       const opposite = (constraint[q.k]! && clearance[c.k]!) || (clearance[q.k]! && constraint[c.k]!);
       if (!opposite) continue;
       cap = Math.min(cap, c.s - 0.001);
