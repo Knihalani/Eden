@@ -19,7 +19,7 @@
  *   OPENROUTER_API_KEY=… bun packages/sim/src/lab/agent-ab.ts [--seeds 41,42,43] [--tasks 30] [--offworld 5]
  *     [--conditions none,tools,eden,both] [--judge] [--model z-ai/glm-5.3-flash] [--grader anthropic/claude-haiku-5.5]
  *     [--budget 3] [--out results.json] [--merge earlier.json] [--suite lookups|hidden|heldout-all|all|a,b]
- *     [--limit n] [--eden-guide] [--dry]
+ *     [--limit n] [--wait-ms n] [--eden-guide] [--dry]
  *
  * --suite hidden runs the hidden-context tasks instead (hidden-context.ts, docs/research/agent-hidden.md): requests
  * whose answer depends on something they do not ask about, planted in each world. Any suite of `suites.ts` can be
@@ -130,6 +130,11 @@ const OUT = opt("out", "agent-ab.json");
 const RAW_LIMIT = args.includes("--limit") ? opt("limit", "") : "0";
 if (!/^\d+$/.test(RAW_LIMIT)) throw new Error("--limit needs a non-negative integer");
 const LIMIT = Number(RAW_LIMIT);
+// The first user event's slow-path wait, as an embedding client passes it; the server and SDK cap the wait at
+// 5,000 ms, so the harness refuses a value it could not measure through the product path.
+const RAW_WAIT_MS = args.includes("--wait-ms") ? opt("wait-ms", "") : "3000";
+if (!/^\d+$/.test(RAW_WAIT_MS) || Number(RAW_WAIT_MS) > 5_000) throw new Error("--wait-ms needs an integer 0-5000");
+const WAIT_MS = Number(RAW_WAIT_MS);
 const SUITE = opt("suite", "lookups");
 // `lookups` is the sessions' fact-needing tasks; anything else names hidden-context suites (suites.ts).
 const LOOKUPS = SUITE === "lookups";
@@ -209,7 +214,13 @@ function guideText(condition: string): string | undefined {
 }
 
 function armName(condition: string): string {
-  return guideText(condition) && !condition.endsWith("+edenGuide") ? `${condition}+edenGuide` : condition;
+  if (!usesEden(condition)) return condition;
+  const guided = guideText(condition) && !condition.endsWith("+edenGuide") ? `${condition}+edenGuide` : condition;
+  if (WAIT_MS === 3_000) return guided;
+  const suffix = `+w${WAIT_MS}`;
+  return guided.endsWith("+edenGuide")
+    ? `${guided.slice(0, -"+edenGuide".length)}${suffix}+edenGuide`
+    : `${guided}${suffix}`;
 }
 
 /** One world under one condition: a fresh Eden (if any) sees the world's tasks in order, as it would in use. */
@@ -293,7 +304,7 @@ async function runWorld(world: World, seed: number, tasks: Task[], condition: st
         await partner.observe(ev({ kind: "session_start", agent: "agent-ab" }));
         const arriving = task.event === "external" ? { source: "gmail" } : {};
         const first = await partner.observe(ev({ kind: task.event, text: task.text, ...arriving }), {
-          waitMs: 3_000,
+          waitMs: WAIT_MS,
         });
         if (first.injection) injected.push(first.injection);
       }
