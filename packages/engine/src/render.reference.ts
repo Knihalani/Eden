@@ -532,16 +532,28 @@ export function messageParts(
 
 /** The parts that bear most on the request's words, at most `maxBytes`, in their own order, gaps marked "…". */
 function pick(parts: Part[], focus: ReadonlySet<string>, maxBytes: number): string {
+  const focusedCounts = parts.map(
+    (part) => (part.text.toLowerCase().match(WORDS) ?? []).filter((w) => focus.has(w)).length,
+  );
+  const constraint = parts.map((part) => CONSTRAINT_PART.test(part.text.toLowerCase()));
   const score = (part: Part, k: number) => {
     let n = k === 0 ? 0.5 : 0;
-    let focused = 0;
-    for (const w of part.text.toLowerCase().match(WORDS) ?? []) if (focus.has(w)) focused += 1;
+    const focused = focusedCounts[k]!;
     n += focused;
     n += DIGIT.test(part.text) ? 1 : 0;
-    n += (!part.quoted || focused > 0) && CONSTRAINT_PART.test(part.text.toLowerCase()) ? 1.75 : 0;
+    n += (!part.quoted || focused > 0) && constraint[k]! ? 1.75 : 0;
     return part.quoted ? (n >= 1 ? n - 0.75 : -1) : n - k * 0.001; // ties: the earlier part
   };
   const ranked = parts.map((p, k) => ({ k, s: score(p, k), bytes: utf8Length(p.text) + 3 }));
+  for (const q of ranked) {
+    if (!parts[q.k]!.quoted || !constraint[q.k]! || focusedCounts[q.k]! === 0) continue;
+    let cap = Number.POSITIVE_INFINITY;
+    for (const c of ranked) {
+      if (parts[c.k]!.quoted || constraint[c.k]! || focusedCounts[c.k]! < focusedCounts[q.k]!) continue;
+      cap = Math.min(cap, c.s - 0.001);
+    }
+    if (q.s > cap) q.s = cap;
+  }
   const whole = parts.filter((p, k) => !p.quoted || ranked[k]!.s > 0).map((p) => p.text);
   if (utf8Length(whole.join(" ")) <= maxBytes) return whole.join(" ");
   const keep = new Set<number>();

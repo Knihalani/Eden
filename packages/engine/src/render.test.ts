@@ -100,6 +100,15 @@ describe("compactText", () => {
     expect(out).not.toContain("INV-44817");
   });
 
+  test("a current clearance outranks an equally relevant quoted restriction", () => {
+    const text =
+      "We can offer four rooms at the corporate group rate.\n\n" +
+      "On Mon, 26 Oct 2026 10:00, Hotel wrote:\n> Please note these rooms at this rate are provisional and remain subject to sign-off.";
+    const out = compactText(text, new Set(["rooms", "rate"]), 100);
+    expect(out).toContain("We can offer four rooms at the corporate group rate");
+    expect(out).not.toContain("provisional");
+  });
+
   test("a request-matching quoted qualification outranks an unrelated restriction", () => {
     const text =
       "We can offer four rooms at the corporate group rate. The venue cancellation fee is non-refundable.\n\n" +
