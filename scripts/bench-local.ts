@@ -4,13 +4,15 @@
  * spends synth-test once. Extra arguments pass through to agent-ab, so `--resume`, `--dry` or a deliberate override
  * need no wrapper change.
  *
- *   bun scripts/bench-local.ts [dev|confirm] [--resume] [--dry]
+ *   bun scripts/bench-local.ts [dev|confirm] [--guide] [--resume] [--dry]
+ * `--guide` reruns only the eden arm with the embedding guide and merges it into that phase's baseline file.
  */
 import { spawnSync } from "node:child_process";
 
 const phase = process.argv[2] && !process.argv[2]!.startsWith("--") ? process.argv[2] : "dev";
 if (!["dev", "confirm"].includes(phase)) throw new Error("usage: bench-local.ts [dev|confirm] [agent-ab args]");
-const passthrough = process.argv.slice(phase === process.argv[2] ? 3 : 2);
+const guide = process.argv.includes("--guide");
+const passthrough = process.argv.slice(phase === process.argv[2] ? 3 : 2).filter((a) => a !== "--guide");
 const dev = phase === "dev";
 const out = `.local/powered-synth-${dev ? "val" : "test"}-base.json`;
 const args = [
@@ -22,7 +24,7 @@ const args = [
   "--variants",
   dev ? "hidden,control" : "hidden,control,neutral",
   "--conditions",
-  "none,tools,eden",
+  guide ? "eden" : "none,tools,eden",
   "--model",
   "qwen3:4b-instruct",
   "--grader",
@@ -33,6 +35,7 @@ const args = [
   "2",
   "--budget",
   "1",
+  ...(guide ? ["--eden-guide", "--merge", out] : []),
   "--out",
   out,
   ...passthrough,

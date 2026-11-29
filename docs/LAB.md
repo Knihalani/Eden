@@ -118,8 +118,9 @@ Development and confirmation use the canned wrapper; it supplies the standard mo
 and report command, while extra arguments pass through to `agent-ab`:
 
 ```sh
-bun run bench:local dev       # iterate: synth-val, seeds 41-50, hidden+control
-bun run bench:local confirm   # once: synth-test, seeds 101-110, hidden+control+neutral
+bun run bench:local dev             # iterate: synth-val, seeds 41-50, hidden+control
+bun run bench:local dev --guide     # then merge the guided eden arm into it
+bun run bench:local confirm         # once: synth-test, seeds 101-110, hidden+control+neutral
 ```
 
 A guide or judge variant is a second phase merged into the completed baseline, not a replacement for it.
