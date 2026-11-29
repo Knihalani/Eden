@@ -118,7 +118,8 @@ export async function chat(
   const target = new URL(options.baseUrl ?? "https://openrouter.ai/api/v1");
   target.pathname = target.pathname.replace(/\/+$/, "") + "/chat/completions";
   const url = target.toString();
-  const local = options.baseUrl !== undefined;
+  // Only real https OpenRouter takes OpenRouter extensions; an explicitly configured OpenRouter URL is not "local".
+  const local = target.hostname !== "openrouter.ai" || target.protocol !== "https:";
   for (let attempt = 0; ; attempt++) {
     const res = await send(url, {
       method: "POST",
