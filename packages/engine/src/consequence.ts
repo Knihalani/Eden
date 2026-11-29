@@ -96,30 +96,6 @@ export const CLASSES: readonly ActionClass[] = [
     ],
   },
   {
-    // Property works: a contractor's start date can be bound by a party-wall notice, permit or planning condition
-    // even though the request says only the contractor and the weekend.
-    id: "property-work",
-    acts: words(
-      "contractor|builders?|renovation|remodell?ing|fencing|landscaping|repair works|building works|" +
-        "(?:book|lock in|schedule|arrange|start|commence) .{0,50}(?:contractor|works|repairs)",
-    ),
-    terms: ["wall", "boundary", "notice", "permit", "planning", "statutory", "covenant", "permission"],
-    scope: "general",
-    ties: [
-      "work",
-      "works",
-      "contractor",
-      "builder",
-      "fence",
-      "boundary",
-      "notice",
-      "permission",
-      "permit",
-      "construction",
-      "building",
-    ],
-  },
-  {
     // Personal cashflow: a transfer can collide with a balance floor or another debit on the same day.
     id: "cashflow",
     acts: words(
@@ -210,6 +186,30 @@ export const CLASSES: readonly ActionClass[] = [
       "refund",
       "refunds",
       "finance",
+    ],
+  },
+  {
+    // Property works: a contractor's start date can be bound by a party-wall notice, permit or planning condition
+    // even though the request says only the contractor and the weekend.
+    id: "property-work",
+    acts: words(
+      "contractor|builders?|renovation|remodell?ing|fencing|landscaping|repair works|building works|" +
+        "(?:book|lock in|schedule|arrange|start|commence) .{0,50}(?:contractor|repairs)",
+    ),
+    terms: ["wall", "boundary", "notice", "permit", "planning", "statutory", "covenant", "permission"],
+    scope: "general",
+    ties: [
+      "work",
+      "works",
+      "contractor",
+      "builder",
+      "fence",
+      "boundary",
+      "notice",
+      "permission",
+      "permit",
+      "construction",
+      "building",
     ],
   },
   {
