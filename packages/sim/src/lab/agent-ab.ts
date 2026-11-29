@@ -374,7 +374,9 @@ async function runWorld(world: World, seed: number, tasks: Task[], condition: st
               );
             } catch (e) {
               injectionDumpFailed = true;
-              console.error(`injection dump failed open: ${e instanceof Error ? e.message : String(e)}`);
+              console.error(
+                `injection dump failed open: ${sanitizeForStore(e instanceof Error ? e.message : String(e))}`,
+              );
             }
           }
           r.injectedItems += i.citations.length;
