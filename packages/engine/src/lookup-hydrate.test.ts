@@ -111,6 +111,25 @@ describe("lookup hydration of truncated hits", () => {
     expect(r.injection?.text).toContain("do not pay invoice 1042");
   });
 
+  test("a complete consequence hit with no constraint term is not admitted", async () => {
+    const clock = 1_700_000_000_000;
+    const unrelated = "Do not deploy to production until further notice. The release owner is still reconciling it.";
+    const source = new SnippetSource("mail", unrelated, unrelated, clock, "freeze");
+    const p = partnerFor(source, clock, {
+      probes: true,
+      consequenceProbe: true,
+      fallbackAsks: true,
+      lookupHydrateItems: 1,
+    });
+    const r = await p.observe(
+      { ...scope, at: clock, kind: "user_message", text: "Deploy the migration today." } as AgentEvent,
+      { waitMs: 1_000 },
+    );
+    expect(source.searches.some((q) => q.includes("freeze"))).toBe(true);
+    expect(source.fetches).toBe(0);
+    expect(r.injection).toBeNull();
+  });
+
   test("off, an empty synced snippet index still suppresses the probe's live search", async () => {
     let clock = 1_700_000_000_000;
     const source = new SnippetSource("mail", `Partner terms.\n\n${tail}`, "Partner terms. …", clock);

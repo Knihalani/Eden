@@ -2562,7 +2562,7 @@ export abstract class PartnerVerdict extends PartnerCheck {
                 if (!o || !reachedSource(o)) return o;
                 made++;
                 if (serving) madeEarly++;
-                if (!s.closed) this.store(s, o.items, span?.id ?? cue.span ?? 0, false, readMark);
+                if (!s.closed) this.store(s, o.items, span?.id ?? cue.span ?? 0, false, readMark, true);
                 return o;
               }),
           ),
@@ -3434,7 +3434,7 @@ export abstract class PartnerVerdict extends PartnerCheck {
       // Mentions are recorded for items new to the cache or changed, so an item many lookups return is not counted
       // each time (that let one item dominate routing, and was ~10% of server CPU). They are written with the put,
       // before the next yield: a session closing in between must not leave items cached whose mentions never land.
-      this.store(s, o.items, cue.span ?? 0, false, readMark);
+      this.store(s, o.items, cue.span ?? 0, false, readMark, true);
     }
     let probeIds: string[] = [];
     let consequenceOut: { cls: ActionClass; ids: string[] } | undefined;
@@ -3593,7 +3593,7 @@ export abstract class PartnerVerdict extends PartnerCheck {
       ? Promise.all(
           sources.map((x) =>
             this.fanout.search([x], query, opts).then(([o]) => {
-              if (!s.closed) early += this.store(s, o!.items, cue.span ?? 0, false, readMark);
+              if (!s.closed) early += this.store(s, o!.items, cue.span ?? 0, false, readMark, true);
               each.set(o!.sourceId, o!.status);
               return { ...o!, items: [] };
             }),
@@ -3625,7 +3625,7 @@ export abstract class PartnerVerdict extends PartnerCheck {
         for (let k = 0; k < outcomes.length; k++) {
           if (k > 0) await yieldToLoop();
           if (s.closed) return false;
-          fresh += this.store(s, outcomes[k]!.items, cue.span ?? 0, false, readMark);
+          fresh += this.store(s, outcomes[k]!.items, cue.span ?? 0, false, readMark, true);
         }
         return fresh > 0;
       })
@@ -3849,7 +3849,7 @@ export abstract class PartnerVerdict extends PartnerCheck {
       }
       if (!s.closed) {
         const kept = whole > 5 && !window ? outcomes.flatMap((o) => o.items.slice(0, whole)) : items;
-        this.store(s, kept, parent, false, readMark);
+        this.store(s, kept, parent, false, readMark, true);
       }
       if (keep) for (const i of items) if (!kept.includes(i.id)) kept.push(i.id);
       // Only a complete answer is remembered: a source that failed or timed out is asked again next time.
@@ -4016,10 +4016,17 @@ export abstract class PartnerVerdict extends PartnerCheck {
           if (text === joined) this.economy.observeForm(s.scope, id, cls.terms, page, true);
         };
         const got = await send(kind, [source], text, undefined, false, learn);
-        // A live consequence hit needs no term visible in its snippet: the connector was asked only this class's
-        // constraint vocabulary, and connectors that search the whole body can return a snippet before the matching
-        // term. Cached and recalled hits still must show the term (`take`) because nothing else ties them now.
-        for (const i of got) ids.add(i.id);
+        // With hydration on, a truncated live consequence hit needs no term visible in its snippet: the connector
+        // was asked only this class's constraint vocabulary, and connectors that search the whole body can return a
+        // snippet before the matching term. A complete hit still must show one (`take`), as cached and recalled
+        // hits must: without that gate a fuzzy or irrelevant payment hit can borrow the class's generic ties.
+        for (const i of got) {
+          if (
+            matchesClass(cls, `${i.title}\n${i.text}`) ||
+            (this.config.lookupHydrateItems > 0 && i.text.endsWith("…"))
+          )
+            ids.add(i.id);
+        }
       }),
     );
     if (s.closed) return;
@@ -4055,10 +4062,17 @@ export abstract class PartnerVerdict extends PartnerCheck {
    * Caches sanitized items, read under `readMark` (`Sync.mark` when their read began), and records the entity mentions
    * of those new to the cache or changed.
    */
-  protected store(s: Session, items: ContextItem[], parent: number, synced: boolean, readMark: number): number {
+  protected store(
+    s: Session,
+    items: ContextItem[],
+    parent: number,
+    synced: boolean,
+    readMark: number,
+    snippets = false,
+  ): number {
     const spans = this.spans;
     const putting = items.length > 0 ? spans?.open("cache.put", parent, { items: items.length }) : undefined;
-    const added = this.deps.cache.put(s.scope, items, this.now(), true, synced, readMark);
+    const added = this.deps.cache.put(s.scope, items, this.now(), true, synced, readMark, 0, snippets);
     if (putting) spans!.close(putting, { added: added.length });
     // An item seen again unchanged keeps its card alive; one evicted by the same put is not carded at all.
     if (this.config.cards)
