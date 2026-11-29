@@ -100,8 +100,8 @@ A `--limit` smoke is a tripwire for wiring, never evidence for a quality claim. 
 generated worlds rather than one hand-written seed: iterate on `synth-val`; confirm once on `synth-test` (its own
 command, never a tuning loop). Fetch the data first as `packages/sim/lab/synth/README.md` says.
 
-- **Scale:** at least 50 independent tasks per kind and arm; the standard development run below has about 75 hidden
-  and 75 control tasks per arm across ten generated users. Add `neutral` for a final nothing-planted false-concern
+- **Scale:** at least 50 paired tasks per kind and arm across at least ten seed clusters; the standard development
+  run below has about 75 hidden and 75 control tasks per arm across ten generated users. Add `neutral` for a final nothing-planted false-concern
   read when time permits.
 - **Grading:** an independent stronger model (`gemma3:12b` for a qwen3 agent), never the small agent grading itself.
   A run with errors or ungraded answers is incomplete, not evidence.
