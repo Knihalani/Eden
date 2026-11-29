@@ -274,6 +274,21 @@ async function runWorld(world: World, seed: number, tasks: Task[], condition: st
         },
       })
     : null;
+  // Eden in use is not installed in the instant before the first request: its owner has been syncing in the
+  // background. Warm the same backfill pi-ab warms before the stream, then tick it between tasks, so delivery measures
+  // retrieval and use rather than a cold-install artifact.
+  const sync = partner?.sync ?? null;
+  if (sync) {
+    const start = clock;
+    clock -= 30 * 60_000;
+    sync.track(scope, clock);
+    for (let i = 0; i < 120 && !sync.warm(scope); i++) {
+      await sync.tick();
+      clock += 60_000;
+    }
+    clock = start;
+    if (!sync.warm(scope)) throw new Error(`sync never warmed for ${scope.userId}`);
+  }
   const tools = [...(useTools ? searchTools(sources) : []), ...(useEden && !useTools ? [ASK_TOOL] : [])];
   const out: RunResult[] = [];
   const bySession = new Map<string, RunResult>();
@@ -288,6 +303,7 @@ async function runWorld(world: World, seed: number, tasks: Task[], condition: st
   };
   for (const task of tasks) {
     clock += 3_600_000; // an hour between tasks: Eden's clock, for its caches and planner
+    if (sync) await sync.tick();
     const sessionId = task.id;
     const ev = (e: Record<string, unknown>) => ({ ...scope, sessionId, at: clock, ...e }) as AgentEvent;
     // The prompt variant is part of the arm's identity, as in pi-ab: a guide run must not overwrite or
