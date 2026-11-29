@@ -95,6 +95,13 @@ const suiteOf = (t: Task) =>
     : "lookups");
 const conditions = [...new Set(results.map((r) => r.condition))];
 const mean = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0);
+/** The delivery table is about Eden's handoff; none/tools baselines never had one, with or without `-act`. */
+const noEden = (condition: string) => {
+  const stem = condition.split("+")[0]!.split("@")[0]!;
+  const acted = stem.endsWith("-act") ? stem.slice(0, -4) : stem;
+  const base = acted.split("~")[0]!;
+  return base === "none" || base === "tools";
+};
 
 const STOP = new Set("the a an at on in of to for and or with by from is are be not before after".split(" "));
 /** A fact's distinctive tokens: words of three or more letters and anything with a digit or a currency sign. */
@@ -250,7 +257,7 @@ if (deliveryRows.length) {
   for (const kind of ["hidden", "control"] as const) {
     for (const c of conditions) {
       const rs = deliveryRows.filter((r) => r.condition === c && tasks.get(r.task)!.kind === kind);
-      if (!rs.length || c === "none" || c === "tools") continue;
+      if (!rs.length || noEden(c)) continue;
       const graded = rs.filter((r) => r.facts);
       const withItem = graded.filter((r) => r.plantedInjected);
       const withoutItem = graded.filter((r) => !r.plantedInjected);
