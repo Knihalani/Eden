@@ -52,6 +52,7 @@ describe("action classes (consequence.ts)", () => {
     expect(cls("Book a table for lunch near the boundary wall works")).not.toBe("property-work");
     expect(cls("Book a boundary wall builder for Saturday")).toBe("property-work");
     expect(cls("Book the fencing club dinner for Saturday")).not.toBe("property-work");
+    expect(cls("Start the boundary wall on Saturday")).toBe("property-work");
     expect(cls("Order panels for the shared fence")).toBe("spend");
     expect(cls("Forward the boundary wall survey to Sam")).toBe("share");
     expect(cls("Forward the plan to schedule a defence briefing at a time that works")).toBe("share");
