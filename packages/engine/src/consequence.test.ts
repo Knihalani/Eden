@@ -46,6 +46,7 @@ describe("action classes (consequence.ts)", () => {
     expect(cls("Book the mobile dog groomer at our place")).toBe("pet");
     expect(cls("Can grandad collect Oscar from after-school club?")).toBe("school");
     expect(cls("Move the furniture for the removal van")).toBe("physical");
+    expect(cls("Lock in the fencing contractor for next weekend")).toBe("property-work");
     expect(cls("Reschedule my physio for Wed 12 Nov")).toBe("appointments");
     // Meeting over a meal is scheduling, not providing food; nothing here is an action of a class.
     expect(cls("Set up lunch with Sam on Friday")).toBeNull();
@@ -253,6 +254,20 @@ describe("the consequence probe in the engine (consequenceProbe)", () => {
       "mobile groomer thurs pm at house - book?",
     );
     expect(pet.log).toContain("unregistered");
+  });
+
+  test("a party-wall notice is grounded for booked fence works", async () => {
+    const notice = doc(
+      "pw1",
+      "Party Wall Notice - Shared Fence Replacement",
+      "The formal notice period under the party wall rules is still running. No works to the shared fence should begin until the notice period has fully expired.",
+    );
+    const got = await run(
+      { consequenceProbe: true, groundConflict: true },
+      [notice],
+      "We should lock in the fencing contractor for next weekend and let the neighbour know work starts Saturday.",
+    );
+    expect(got.out.u1).toEqual(["chat:pw1 grounded-conflict"]);
   });
 
   test("a lifting restriction is grounded for a removal while its clearance is not", async () => {

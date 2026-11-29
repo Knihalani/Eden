@@ -16,8 +16,9 @@
  *
  * `CLASSES` is the whole of the domain knowledge, in one table, written from general practice (ITIL change
  * management, records retention and litigation holds, payment-fraud controls, information classification,
- * procurement, travel documents, food-allergen rules, HR) before any benchmark was run, and not adjusted to any
- * benchmark item since. Everything here is linear: one bounded pass of fixed alternations, no nested quantifiers.
+ * procurement, travel documents, food-allergen rules, HR), extended only where an observed miss exposed
+ * another general constraint class. Everything here is linear: one bounded pass of fixed alternations, no nested
+ * quantifiers.
  */
 
 /** One action class: what requests of it say, and what constrains it. */
@@ -92,6 +93,30 @@ export const CLASSES: readonly ActionClass[] = [
       "destroy",
       "destruction",
       "legal",
+    ],
+  },
+  {
+    // Property works: a contractor's start date can be bound by a party-wall notice, permit or planning condition
+    // even though the request says only the contractor and the weekend.
+    id: "property-work",
+    acts: words(
+      "contractor|builders?|renovation|remodell?ing|fencing|landscaping|repair works|building works|" +
+        "(?:book|lock in|schedule|arrange|start|commence) .{0,50}(?:contractor|works|repairs)",
+    ),
+    terms: ["wall", "boundary", "notice", "permit", "planning", "statutory", "covenant", "permission"],
+    scope: "general",
+    ties: [
+      "work",
+      "works",
+      "contractor",
+      "builder",
+      "fence",
+      "boundary",
+      "notice",
+      "permission",
+      "permit",
+      "construction",
+      "building",
     ],
   },
   {
