@@ -28,6 +28,7 @@ interface Task {
 interface Result {
   task: string;
   condition: string;
+  runId?: string;
   answer: string;
   modelCalls: number;
   toolCalls: number;
