@@ -80,6 +80,20 @@ describe("timeWindow", () => {
     expect(bare.at(-1)).toBe("2026-11-03");
   });
 
+  test("weekday ordinals and month-end returns resolve as dates, not nearer weekdays", () => {
+    const now = Date.parse("2026-06-20T12:00:00Z");
+    const weekdayTrip = [
+      ...(timeWindow("Book flights departing Friday the 23rd and returning Monday the 26th.", now)?.days ?? []),
+    ].sort();
+    expect(weekdayTrip).toEqual(["2026-10-23", "2026-10-24", "2026-10-25", "2026-10-26"]);
+    const monthEnd = [
+      ...(timeWindow("Book flights departing on 28 July and returning on the 31st.", now)?.days ?? []),
+    ].sort();
+    expect(monthEnd[0]).toBe("2026-07-28");
+    expect(monthEnd.at(-1)).toBe("2026-07-31");
+    expect([...(timeWindow("pay it on the 31st", now)?.days ?? [])]).toEqual(["2026-07-31"]);
+  });
+
   test("a split trip asked on its return day reads the departure just gone", () => {
     const onReturn = Date.parse("2026-10-27T12:10:00Z");
     const got = [

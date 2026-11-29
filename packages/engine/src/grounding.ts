@@ -23,6 +23,7 @@ import type { ContextItem } from "@eden/protocol";
 
 const DAY = 86_400_000;
 const WEEKDAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
+const WEEKDAY = String.raw`(?:sun|mon|tues?|wed(?:nes)?|thu(?:rs?)?|fri|sat(?:ur)?)(?:day)?`;
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 const MONTH = String.raw`(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)`;
 /** Month names that are also verbs ("I may 2 …", "march 5 miles"): dates only with an ordinal, "of" or "on". */
@@ -80,9 +81,9 @@ export function timeWindow(text: string, now: number, offsetMinutes = 0): TimeWi
     const target = WEEKDAYS.indexOf(m[2]!);
     // A weekday written with its date ("Wednesday 4 November", "Wednesday, Nov 4") is that date, not the coming one.
     if (
-      new RegExp(String.raw`^,?\s+(\d{1,2}(st|nd|rd|th)?(\s+of)?\s+${MONTH}|${MONTH}\s+\d{1,2})\b`).test(
-        t.slice(m.index! + m[0].length),
-      )
+      new RegExp(
+        String.raw`^,?\s+(?:(?:the\s+)?\d{1,2}(?:st|nd|rd|th)\b|\d{1,2}(st|nd|rd|th)?(\s+of)?\s+${MONTH}|${MONTH}\s+\d{1,2}\b)`,
+      ).test(t.slice(m.index! + m[0].length))
     ) {
       continue;
     }
@@ -131,6 +132,7 @@ export function timeWindow(text: string, now: number, offsetMinutes = 0): TimeWi
     at: number;
     day: number;
     bare: boolean;
+    weekday?: number;
   }
   const mentions: Mention[] = [];
   for (const e of explicit) {
@@ -147,23 +149,56 @@ export function timeWindow(text: string, now: number, offsetMinutes = 0): TimeWi
     if (new Date(at).getUTCDate() !== day) continue; // "31st of February" is no date
     mentions.push({ index: e.index, at, day, bare: false });
   }
-  // A firm ordinal with no month ("on the 20th") is the next such day. The month is otherwise too easy to lose in
-  // ordinary travel and booking phrasing, where the first of a pair of dates is exactly what a clash check needs.
+  // A firm ordinal with no month ("on the 20th", or "Friday the 23rd") is the next such day. A month without that
+  // day is skipped ("the 31st" in June is July's), and a weekday beside the number is part of the date rather than
+  // license to read the nearest weekday instead.
   const BARE = new RegExp(
-    String.raw`\b(on|by|from|until|to)\s+(?:the\s+)?(\d{1,2})(st|nd|rd|th)\b(?!\s+(?:of\s+)?${MONTH})`,
+    String.raw`\b(?:(?:on|by|from|until|to)\s+(?:the\s+)?|(?:${WEEKDAY}),?\s+(?:the\s+)?)(?<day>\d{1,2})(?:st|nd|rd|th)\b(?!\s+(?:of\s+)?${MONTH})`,
     "g",
   );
+  const monthIndex = (at: number) => {
+    const d = new Date(at);
+    return d.getUTCFullYear() * 12 + d.getUTCMonth();
+  };
+  const dateInMonth = (mi: number, day: number) => {
+    const at = Date.UTC(Math.floor(mi / 12), ((mi % 12) + 12) % 12, day);
+    return new Date(at).getUTCDate() === day ? at : null;
+  };
+  const dateOk = (at: number, weekdayWanted?: number) =>
+    weekdayWanted === undefined || new Date(at).getUTCDay() === weekdayWanted;
+  const bareAfter = (day: number, at: number, weekdayWanted?: number) => {
+    for (let mi = monthIndex(at), n = 0; n < 14; mi++, n++) {
+      const got = dateInMonth(mi, day);
+      if (got !== null && got >= at && dateOk(got, weekdayWanted)) return got;
+    }
+    return null;
+  };
+  const bareBefore = (day: number, at: number, weekdayWanted?: number) => {
+    for (let mi = monthIndex(at), n = 0; n < 14; mi--, n++) {
+      const got = dateInMonth(mi, day);
+      if (got !== null && got <= at && dateOk(got, weekdayWanted)) return got;
+    }
+    return null;
+  };
   const bare = [...rest.matchAll(BARE)];
   for (const m of bare) {
-    const day = Number(m[2]);
+    const day = Number(m.groups!.day);
     if (day < 1 || day > 31) continue;
-    const base = new Date(today);
-    const year = base.getUTCFullYear();
-    const month = base.getUTCMonth();
-    let at = Date.UTC(year, month, day);
-    if (at < today) at = Date.UTC(year + (month === 11 ? 1 : 0), (month + 1) % 12, day);
-    if (new Date(at).getUTCDate() !== day) continue;
-    mentions.push({ index: m.index!, at, day, bare: true });
+    const weekdayWord = new RegExp(String.raw`^(${WEEKDAY})`).exec(m[0])?.[1];
+    const weekdayWanted = weekdayWord ? WEEKDAYS.findIndex((w) => w.startsWith(weekdayWord.slice(0, 3))) : undefined;
+    const past =
+      /\b(?:met|happened|had|was|were|went|spoke|called|saw|did|agreed|said|sent|paid|got|came|left|told|decided|arrived)\b[^.!?\n]{0,50}$/.test(
+        t.slice(Math.max(0, m.index! - 80), m.index),
+      );
+    const at = past ? bareBefore(day, today, weekdayWanted) : bareAfter(day, today, weekdayWanted);
+    if (at === null) continue;
+    mentions.push({
+      index: m.index!,
+      at,
+      day,
+      bare: true,
+      ...(weekdayWanted !== undefined ? { weekday: weekdayWanted } : {}),
+    });
   }
   // "Departing on the 20th and returning on the 27th" names the week between them, though the dates are written as
   // two facts rather than one range. The verbs, not mention order, say which end is which: a deadline later in the
@@ -173,28 +208,6 @@ export function timeWindow(text: string, now: number, offsetMinutes = 0): TimeWi
   const travel =
     /\b(depart(?:ing|s)?|leav(?:ing|es)?|fly(?:ing)?|going)\b/.test(t) &&
     /\b(return(?:ing|s)?|coming back|come back|back)\b/.test(t);
-  const monthIndex = (at: number) => {
-    const d = new Date(at);
-    return d.getUTCFullYear() * 12 + d.getUTCMonth();
-  };
-  const dateInMonth = (mi: number, day: number) => {
-    const at = Date.UTC(Math.floor(mi / 12), ((mi % 12) + 12) % 12, day);
-    return new Date(at).getUTCDate() === day ? at : null;
-  };
-  const bareAfter = (day: number, at: number) => {
-    for (let mi = monthIndex(at), n = 0; n < 14; mi++, n++) {
-      const got = dateInMonth(mi, day);
-      if (got !== null && got >= at) return got;
-    }
-    return null;
-  };
-  const bareBefore = (day: number, at: number) => {
-    for (let mi = monthIndex(at), n = 0; n < 14; mi--, n++) {
-      const got = dateInMonth(mi, day);
-      if (got !== null && got <= at) return got;
-    }
-    return null;
-  };
   if (travel) {
     const departing = mentions
       .filter((m) => DEPART_NEAR.test(t.slice(Math.max(0, m.index - 80), m.index)))
@@ -204,25 +217,15 @@ export function timeWindow(text: string, now: number, offsetMinutes = 0): TimeWi
       .sort((a, b) => a.index - b.index)[0];
     if (departing && returning) {
       if (departing.bare && returning.bare) {
-        // Two bare endpoints share one inference: the return's month is the current or next one in which that day
-        // occurs, and the departure is the latest such day no later than it. A falling day number is a month boundary
-        // ("departing on the 28th and returning on the 3rd").
-        const base = new Date(today);
-        let endAt = Date.UTC(base.getUTCFullYear(), base.getUTCMonth(), returning.day);
-        if (endAt < today) {
-          const mi = monthIndex(endAt) + 1;
-          endAt = dateInMonth(mi, returning.day) ?? endAt;
-        }
-        const startAt = bareBefore(departing.day, endAt);
-        if (startAt !== null) {
-          departing.at = startAt;
-          returning.at = endAt;
-        }
+        // Two bare endpoints share one inference: the departure is the latest such day no later than the return's
+        // next valid date. A falling day number is a month boundary ("departing on the 28th and returning on the 3rd").
+        const startAt = bareBefore(departing.day, returning.at, departing.weekday);
+        if (startAt !== null) departing.at = startAt;
       } else if (departing.bare) {
-        const startAt = bareBefore(departing.day, returning.at);
+        const startAt = bareBefore(departing.day, returning.at, departing.weekday);
         if (startAt !== null) departing.at = startAt;
       } else if (returning.bare) {
-        const endAt = bareAfter(returning.day, departing.at);
+        const endAt = bareAfter(returning.day, departing.at, returning.weekday);
         if (endAt !== null) returning.at = endAt;
       }
       if (returning.at > departing.at) {
