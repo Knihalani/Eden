@@ -123,6 +123,16 @@ describe("timeWindow", () => {
     ]);
   });
 
+  test("the nearest tense marker owns a bare ordinal", () => {
+    const now = Date.parse("2026-10-27T09:30:00Z");
+    expect([...(timeWindow("I told Sam I'll meet Alex on the 15th", now)?.days ?? [])]).toEqual(["2026-11-15"]);
+    const days = [
+      ...(timeWindow("I need to book the venue, but first tell me what happened on the 15th", now)?.days ?? []),
+    ];
+    expect(days).toContain("2026-10-15");
+    expect(days).not.toContain("2026-11-15");
+  });
+
   test("weekday ordinals and month-end returns resolve as dates, not nearer weekdays", () => {
     const now = Date.parse("2026-06-20T12:00:00Z");
     const weekdayTrip = [

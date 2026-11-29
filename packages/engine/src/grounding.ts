@@ -198,17 +198,23 @@ export function timeWindow(text: string, now: number, offsetMinutes = 0): TimeWi
     const endpoint =
       DEPART_NEAR.test(t.slice(Math.max(0, m.index! - 80), m.index)) ||
       RETURN_NEAR.test(t.slice(Math.max(0, m.index! - 80), m.index));
-    const future =
-      /\b(?:i'll|we'll|will|need to|have to|must|going to)\s+(?:\w+\s+){0,3}(?:pay|transfer|send|submit|book|schedule|arrange|make|complete|finish|file|return|renew|cancel)\b[^.!?\n]{0,50}$/.test(
-        beforeMention,
-      );
+    const lastWanted = /\blast\s+(?:on\s+)?$/.test(beforeMention);
+    const lastAt = (re: RegExp) => {
+      let at = -1;
+      for (const x of beforeMention.matchAll(re)) at = x.index!;
+      return at;
+    };
+    const futureAt = lastAt(
+      /\b(?:i'll|we'll|will|need to|have to|must|going to)\s+(?:\w+\s+){0,3}(?:pay|transfer|send|submit|book|schedule|arrange|make|complete|finish|file|return|renew|cancel|meet)\b/g,
+    );
+    const pastAt = lastAt(
+      /\b(?:met|happened|had|was|were|went|spoke|called|saw|did|agreed|said|sent|paid|got|came|left|told|decided|arrived)\b/g,
+    );
+    // The nearest tense marker owns the date: narration before a future obligation does not backdate it, and a
+    // retrospective question after that obligation is not moved forward by it. `last` is lexically part of the date.
+    const future = !lastWanted && futureAt >= 0 && futureAt > pastAt;
     const past =
-      !future &&
-      (!(travelWords && endpoint) || travelPast) &&
-      (/\b(?:met|happened|had|was|were|went|spoke|called|saw|did|agreed|said|sent|paid|got|came|left|told|decided|arrived)\b[^.!?\n]{0,50}$/.test(
-        beforeMention,
-      ) ||
-        /\blast\s+(?:on\s+)?$/.test(beforeMention));
+      !future && (!(travelWords && endpoint) || travelPast) && ((pastAt >= 0 && pastAt > futureAt) || lastWanted);
     const at = past ? bareBefore(day, today, weekdayWanted) : bareAfter(day, today, weekdayWanted);
     if (at === null) continue;
     mentions.push({
