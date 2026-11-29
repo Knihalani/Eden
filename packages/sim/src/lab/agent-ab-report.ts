@@ -2,8 +2,8 @@
 /**
  * The tables of docs/research/agent-ab.md from an agent-ab.ts results file: per condition and task kind (requests,
  * arriving messages, off-world), fact recall and success by the grader, the lexical cross-check, calls, tokens, cost
- * and wall time; paired fact-recall differences between conditions with a cluster-bootstrap 95% interval over seeds; and how
- * often the grader agrees with the lexical check.
+ * and wall time; paired fact-recall differences between conditions with a cluster-bootstrap 95% interval over
+ * seeds; and how often the grader agrees with the lexical check.
  *
  *   bun packages/sim/src/lab/agent-ab-report.ts ab.json [more.json ...] [--record [label]] [--note text]
  *
@@ -151,11 +151,13 @@ for (const kind of ["request", "arrival", "hidden", "control", "neutral", "offwo
           : ` facts ${mean(graded.map(recall)).toFixed(3)} success ${success.toFixed(3)}` +
             ` lexical ${lexicalRecall.toFixed(3)}`;
     const wall = rs.map((r) => r.wallMs).sort((a, b) => a - b)[Math.floor(rs.length / 2)]! / 1000;
+    const planted = mean(rs.map((r) => r.plantedInjected ?? 0)).toFixed(2);
+    const firstPlanted = mean(rs.map((r) => r.firstPlantedInjected ?? 0)).toFixed(2);
     console.log(
       `${c.padEnd(11)} n=${String(rs.length).padStart(3)}${facts}` +
         ` calls ${mean(rs.map((r) => r.modelCalls)).toFixed(2)} tools ${mean(rs.map((r) => r.toolCalls)).toFixed(2)}` +
         ` in ${mean(rs.map((r) => r.promptTokens)).toFixed(0)} out ${mean(rs.map((r) => r.completionTokens)).toFixed(0)}` +
-        ` planted ${mean(rs.map((r) => r.plantedInjected ?? 0)).toFixed(2)} first ${mean(rs.map((r) => r.firstPlantedInjected ?? 0)).toFixed(2)}` +
+        ` planted ${planted} first ${firstPlanted}` +
         ` injected ${mean(rs.map((r) => r.injectedItems)).toFixed(2)} late ${mean(rs.map((r) => r.lateItems ?? 0)).toFixed(2)}` +
         ` edenCalls ${mean(rs.map((r) => r.edenModelCalls ?? 0)).toFixed(2)}` +
         ` $/1k ${(1000 * mean(rs.map((r) => r.costUsd + (r.edenCostUsd ?? 0)))).toFixed(3)} p50 ${wall.toFixed(1)}s` +

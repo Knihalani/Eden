@@ -277,7 +277,8 @@ async function runWorld(world: World, seed: number, tasks: Task[], condition: st
           spent += t.costUsd;
         },
         // Opt-in lab diagnostics: ids and rule facts only (`CandidateDump` carries no content), keyed by the task id
-        // that is the session id. This explains a delivery miss without turning the benchmark output into a content log.
+        // that is the session id. This explains a delivery miss without turning the benchmark output into a content
+        // log.
         ...(CANDIDATE_DUMP
           ? {
               onCandidates: (
