@@ -17,6 +17,7 @@ Statuses are read from the text by heuristics, so read the row before relying on
 
 | # | Date | Decision | Status |
 |---|---|---|---|
+| D2119 | 2026-11-28 | Adopted: the embedded personal-agent example preflights loopback model endpoints before its loop. | adopted |
 | D2117 | 2026-11-28 | Trial `edenGuide` revised to relevance-first wording, still opt-in. | adopted |
 | D2116 | 2026-11-28 | Adopted: `probeLocalModel` preflights an OpenAI-compatible model pairing before an embedding app entrusts Eden's roles to it. | adopted |
 | D2113 | 2026-11-28 | Eden's primary product shape is embedded and on-device; development and release devops consolidate around that path. | adopted |
