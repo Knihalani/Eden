@@ -446,8 +446,10 @@ const APPROVAL_CLEARED =
   /\b(?:(?:approval|sign-?off) (?:received|granted|given|confirmed)|(?:received|granted|given|confirmed) (?:approval|sign-?off))\b/;
 const APPROVAL_NEGATED = /\b(?:no|not|never)(?:\s+[\p{L}\p{N}]+){0,2}\s*$/u;
 // Affirmative availability or go-ahead language is positive polarity; repeating or forwarding the request is not.
-const CLEARANCE_PART =
-  /\b(?:can offer|available|confirmed|approved|cleared|may resume|may now|may book|may proceed|go ahead|free to|safe to)\b/;
+const CLEARANCE_PART = /\b(?:can offer|available|confirmed|approved|cleared|may resume|go ahead|free to|safe to)\b/;
+// "You may …" is permission in a declarative reply, but not in speculation or in "whether you may …" questions.
+const PERMISSION_PART = /\byou may\b/;
+const PERMISSION_QUESTION = /\b(?:whether|if|ask(?:ing)?|wonder(?:ing)?)\b[^.?!]*\byou may\b/;
 /** Whether the approval phrase is affirmative rather than "no/not/never approval received". */
 function approvalCleared(key: string): boolean {
   const m = APPROVAL_CLEARED.exec(key);
@@ -924,7 +926,11 @@ function pick(
     // the current go-ahead. Treating the clearance as a constraint would let an older quoted ban outrank it below.
     return CONSTRAINT_PART.test(approved[k] ? key.replace(APPROVAL_CLEARED, "") : key);
   });
-  const clearance = keys.map((key, k) => (approved[k]! || CLEARANCE_PART.test(key)) && !constraint[k]!);
+  const clearance = keys.map(
+    (key, k) =>
+      (approved[k]! || CLEARANCE_PART.test(key) || (PERMISSION_PART.test(key) && !PERMISSION_QUESTION.test(key))) &&
+      !constraint[k]!,
+  );
   const score = (part: Part, k: number) => {
     let n = k === 0 ? 0.5 : 0;
     // Its words in `focus`, read from its text in lower case (`readParts`' keys).

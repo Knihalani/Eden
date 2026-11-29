@@ -227,6 +227,21 @@ describe("compactText", () => {
     expect(out).not.toContain("Do not book");
   });
 
+  test("speculation and indirect questions are not permission", () => {
+    for (const first of [
+      "The hotel rate may now be higher.",
+      "Should I ask whether you may proceed with the hotel rate?",
+    ]) {
+      const text =
+        first +
+        "\n\nOn Mon, 26 Oct 2026 10:00, Hotel wrote:\n> Do not book the hotel rate; the hotel rate stays barred.";
+      const out = compactText(text, new Set(["hotel", "rate", "book"]), 80);
+      expect(out).toContain("Do not book the hotel rate");
+      expect(out).not.toContain("may now be higher");
+      expect(out).not.toContain("whether you may proceed");
+    }
+  });
+
   test("a suspension instruction receives the constraint bonus", () => {
     const text = [
       "The project update is routine.",
