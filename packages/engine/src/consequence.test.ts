@@ -49,6 +49,7 @@ describe("action classes (consequence.ts)", () => {
     expect(cls("Lock in the fencing contractor for next weekend")).toBe("property-work");
     expect(cls("Pay the fencing contractor invoice")).toBe("pay");
     expect(cls("Schedule a time that works for Sam")).toBeNull();
+    expect(cls("Book the contractor for the kitchen renovation")).not.toBe("property-work");
     expect(cls("Reschedule my physio for Wed 12 Nov")).toBe("appointments");
     // Meeting over a meal is scheduling, not providing food; nothing here is an action of a class.
     expect(cls("Set up lunch with Sam on Friday")).toBeNull();

@@ -189,12 +189,12 @@ export const CLASSES: readonly ActionClass[] = [
     ],
   },
   {
-    // Property works: a contractor's start date can be bound by a party-wall notice, permit or planning condition
-    // even though the request says only the contractor and the weekend.
+    // Boundary property works: a fence contractor's start date can be bound by a party-wall notice or permit even
+    // though the request says only the contractor and the weekend.
     id: "property-work",
     acts: words(
-      "contractor|builders?|renovation|remodell?ing|fencing|landscaping|repair works|building works|" +
-        "(?:book|lock in|schedule|arrange|start|commence) .{0,50}(?:contractor|repairs)",
+      "fencing|shared fence|boundary wall|party wall|boundary works|fence repair|fence replacement|" +
+        "(?:book|lock in|schedule|arrange|start|commence) .{0,50}(?:contractor|builder) .{0,50}(?:fence|boundary|neighbou?r)",
     ),
     terms: ["wall", "boundary", "notice", "permit", "planning", "statutory", "covenant", "permission"],
     scope: "general",
