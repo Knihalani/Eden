@@ -163,6 +163,16 @@ describe("compactText", () => {
     expect(out).not.toContain("Approval received");
   });
 
+  test("a missing approval remains a constraint", () => {
+    const text = [
+      "The hotel rate is available for the requested rooms.",
+      "No approval received for the hotel rate.",
+      "The invoice reference is 88231.",
+    ].join(" ");
+    const out = compactText(text, new Set(["hotel", "rate"]), 90);
+    expect(out).toContain("No approval received");
+  });
+
   test("a suspension instruction receives the constraint bonus", () => {
     const text = [
       "The project update is routine.",

@@ -444,6 +444,13 @@ const CONSTRAINT_PART =
 const HARD_CONSTRAINT_PART = /\b(?:do not|don't|must not|mustn't)\b/;
 const APPROVAL_CLEARED =
   /\b(?:(?:approval|sign-?off) (?:received|granted|given|confirmed)|(?:received|granted|given|confirmed) (?:approval|sign-?off))\b/;
+const APPROVAL_NEGATED = /\b(?:no|not|never)(?:\s+[\p{L}\p{N}]+){0,2}\s*$/u;
+/** Whether the approval phrase is affirmative rather than "no/not/never approval received". */
+function approvalCleared(key: string): boolean {
+  const m = APPROVAL_CLEARED.exec(key);
+  if (!m) return false;
+  return !APPROVAL_NEGATED.test(key.slice(Math.max(0, m.index - 40), m.index));
+}
 // A sentence ends at ". " before a capital or digit; with `dense`, not after a title or street abbreviation ("booked
 // St. John for Tuesday", "Dr. Okafor"), which would split a place or a name in two.
 const SENTENCE = /(?<=[.!?])\s+(?=[\p{Lu}\d—-])/u;
@@ -912,7 +919,7 @@ function pick(
   const constraint = keys.map((key) => {
     // "Approval" and "sign-off" qualify an offer while outstanding, but the same words in their cleared form are
     // the current go-ahead. Treating the clearance as a constraint would let an older quoted ban outrank it below.
-    return CONSTRAINT_PART.test(key.replace(APPROVAL_CLEARED, ""));
+    return CONSTRAINT_PART.test(approvalCleared(key) ? key.replace(APPROVAL_CLEARED, "") : key);
   });
   const score = (part: Part, k: number) => {
     let n = k === 0 ? 0.5 : 0;
