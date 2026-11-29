@@ -1001,3 +1001,4 @@ Statuses are read from the text by heuristics, so read the row before relying on
 | D2095 | 2026-11-22 | Adopted: a three-word party's initials join the contraction table too. | adopted |
 | D2096 | 2026-11-22 | Adopted: the request's expanded entities drive routing and rarity too. | adopted |
 | D2125 | 2026-11-29 | Adopted: firm bare ordinals and split trip endpoints ground the days they act on. | adopted |
+| D2126 | 2026-11-29 | Adopted: multi-day travel requests ground timed commitments inside the trip as conflicts. | adopted |

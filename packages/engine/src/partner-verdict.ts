@@ -76,13 +76,23 @@ import { sourcePriors } from "./source-prior";
 import type { Evidence } from "./source-yield";
 import { ProbeEconomy, type ProbeKind } from "./economy";
 import { judgeMessages, parseJudge } from "./judge";
-import { dayOf, namesParticipant, participantWords, startDay, startMs, timeWindow, titleNames } from "./grounding";
+import {
+  dayOf,
+  namesParticipant,
+  participantWords,
+  startDay,
+  startMs,
+  timeWindow,
+  titleNames,
+  RANGE_MAX_DAYS,
+} from "./grounding";
 import {
   absenceSpan,
   ASKS_OWN,
   ASKS_WHO,
   cleanEntities,
   daysNamed,
+  endMinutes,
   isAction,
   isImperative,
   pushStart,
@@ -414,6 +424,8 @@ export const TIME_WORD =
  * they were, since the source map learns per label.
  */
 export const ACTS_ON = /\b(write|note|thank|chase|ping|tell|intro(duce)?)\b/i;
+/** Words that make a multi-day scheduling request an away trip, whose days are occupied as a whole. */
+const AWAY_TRIP = /\b(depart(?:ing|s)?|return(?:ing|s)?|flights?|trips?|travell?ing|fly(?:ing)?)\b/i;
 
 /** A question about the calendar itself: then every event on the day it names is the answer (D44). */
 export const ASKS_SCHEDULE = /\b(calendar|schedule|diary|agenda|plans?|busy|free|on for|happening|booked)\b/i;
@@ -2070,6 +2082,26 @@ export abstract class PartnerVerdict extends PartnerCheck {
         const items = [...clashes, ...subjectItems.filter((x) => !seen.has(x.item.id))].slice(0, this.max());
         return { items, how: "clash" };
       }
+    }
+    // A departure/return trip occupies its days as a whole: a timed commitment anywhere in that window bears on
+    // booking it even when no hour is named and no word overlaps. A copy whose decisive statement clears the date
+    // ("client cancelled … date now clear") is not a clash.
+    if (time && time.days.size > 1 && isScheduling(cue.raw) && AWAY_TRIP.test(cue.raw)) {
+      const onTripDay = (x: Scored) => {
+        const sd = startDay(x.item, cue.offset);
+        return sd !== null && time.days.has(sd);
+      };
+      const weight = (x: Scored) => {
+        const text = `${x.item.title}\n${x.item.text}`;
+        let n = /\b(?:full|all)[- ]day\b/i.test(text) ? 2 : 0;
+        const start = startMinutes(x.item) ?? textMinutes(x.item);
+        if (start !== null && endMinutes(x.item, start) - start >= 4 * 60) n++;
+        return n;
+      };
+      const overlapsTrip = pool
+        .filter((x) => onTripDay(x) && this.verdict(x.item, cue) !== "clear")
+        .sort((a, b) => weight(b) - weight(a) || soonest(a, b));
+      if (overlapsTrip.length > 0) return { items: overlapsTrip.slice(0, this.max()), how: "trip" };
     }
     // With `groundConflict`: what would change the action (or the answer), tied to what the request names or asks
     // (`conflict.ts`): a hold over the day it acts on, a limit below its amount, a thing done already (D49).
@@ -3874,7 +3906,7 @@ export abstract class PartnerVerdict extends PartnerCheck {
       !off.has("day") &&
       !listed &&
       days.length > 0 &&
-      days.length <= 7 &&
+      days.length <= RANGE_MAX_DAYS &&
       (isScheduling(cue.raw) || ASKS_FREE.test(cue.raw) || (onlyTime(cue) && ASKS_SCHEDULE.test(cue.raw)))
     ) {
       const next = (d: string) => new Date(Date.parse(d) + 86_400_000).toISOString().slice(0, 10);
