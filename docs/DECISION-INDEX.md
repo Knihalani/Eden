@@ -18,6 +18,7 @@ Statuses are read from the text by heuristics, so read the row before relying on
 | # | Date | Decision | Status |
 |---|---|---|---|
 | D2120 | 2026-11-28 | Adopted: `agent-ab` exposes the user-message wait as `--wait-ms` (default 3,000, bounded 0–5,000). | adopted |
+| D2118 | 2026-11-28 | Adopted: `regrade.ts` uses the same local-endpoint key discipline as `agent-ab`. | adopted |
 | D2119 | 2026-11-28 | Adopted: the embedded personal-agent example preflights loopback model endpoints before its loop. | adopted |
 | D2117 | 2026-11-28 | Trial `edenGuide` revised to relevance-first wording, still opt-in. | adopted |
 | D2116 | 2026-11-28 | Adopted: `probeLocalModel` preflights an OpenAI-compatible model pairing before an embedding app entrusts Eden's roles to it. | adopted |
