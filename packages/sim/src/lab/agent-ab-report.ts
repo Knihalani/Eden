@@ -2,7 +2,7 @@
 /**
  * The tables of docs/research/agent-ab.md from an agent-ab.ts results file: per condition and task kind (requests,
  * arriving messages, off-world), fact recall and success by the grader, the lexical cross-check, calls, tokens, cost
- * and wall time; paired fact-recall differences between conditions with a bootstrap 95% interval over tasks; and how
+ * and wall time; paired fact-recall differences between conditions with a cluster-bootstrap 95% interval over seeds; and how
  * often the grader agrees with the lexical check.
  *
  *   bun packages/sim/src/lab/agent-ab-report.ts ab.json [more.json ...] [--record [label]] [--note text]
@@ -149,7 +149,10 @@ for (const kind of ["request", "arrival", "hidden", "control", "neutral", "offwo
   }
 }
 
-// Paired differences: the same task under two conditions; a bootstrap over tasks for the interval.
+// Paired differences: the same task under two conditions. Tasks of one synthetic user are not independent, so the
+// interval bootstraps seed clusters (`w41:synth-val:...`) rather than individual tasks; an id without a seed prefix is
+// its own cluster, preserving the old behaviour for the hand-written suites.
+const clusterOf = (task: string) => /^w\d+:/.exec(task)?.[0] ?? task;
 const byTask = new Map<string, Map<string, number>>();
 for (const r of ok) {
   if (tasks.get(r.task)!.kind === "offworld" || !r.facts) continue;
@@ -185,14 +188,22 @@ for (const [a, b] of [...new Map(pairs.map((p) => [p.join("\0"), p])).values()])
     if (kind === undefined) continue;
     const xs = [...byTask]
       .filter(([t, v]) => v.has(a) && v.has(b) && (kind === null || tasks.get(t)!.kind === kind))
-      .map(([, v]) => v.get(a)! - v.get(b)!);
+      .map(([t, v]) => ({ cluster: clusterOf(t), diff: v.get(a)! - v.get(b)! }));
     if (!xs.length) continue;
-    const boots = Array.from({ length: 2_000 }, () => mean(xs.map(() => xs[Math.floor(rng.next() * xs.length)]!))).sort(
-      (x, y) => x - y,
+    const clusters = [...new Set(xs.map((x) => x.cluster))].map(
+      (cluster) => [cluster, xs.filter((x) => x.cluster === cluster).map((x) => x.diff)] as const,
     );
+    const boots = Array.from({ length: 2_000 }, () => {
+      const sample = Array.from(
+        { length: clusters.length },
+        () => clusters[Math.floor(rng.next() * clusters.length)]![1],
+      ).flat();
+      return mean(sample);
+    }).sort((x, y) => x - y);
     const f = (x: number) => (x >= 0 ? "+" : "") + x.toFixed(3);
     console.log(
-      `${a.padEnd(10)} - ${b.padEnd(6)} ${(kind ?? "all").padEnd(8)} n=${String(xs.length).padStart(3)} ${f(mean(xs))}` +
+      `${a.padEnd(10)} - ${b.padEnd(6)} ${(kind ?? "all").padEnd(8)} n=${String(xs.length).padStart(3)} ` +
+        `clusters=${String(clusters.length).padStart(2)} ${f(mean(xs.map((x) => x.diff)))}` +
         ` (${f(boots[50]!)}..${f(boots[1_949]!)})`,
     );
   }

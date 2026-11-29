@@ -105,7 +105,7 @@ command, never a tuning loop). Fetch the data first as `packages/sim/lab/synth/R
   read when time permits.
 - **Grading:** an independent stronger model (`gemma3:12b` for a qwen3 agent), never the small agent grading itself.
   A run with errors or ungraded answers is incomplete, not evidence.
-- **Statistics:** read the paired bootstrap intervals in `agent-ab-report.ts`. A positive point difference whose
+- **Statistics:** read the paired seed-cluster bootstrap intervals in `agent-ab-report.ts`. A positive point difference whose
   interval crosses zero is directional only; do not write it up as a win.
 - **Operations:** `--concurrency 2 --grader-concurrency 2` on one CPU-only Ollama box, a raised
   `EDEN_CHAT_TIMEOUT_MS`, no cold check or second benchmark while it runs. Results checkpoint after every stream;
