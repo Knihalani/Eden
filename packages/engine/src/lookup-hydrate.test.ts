@@ -134,6 +134,34 @@ describe("lookup hydration of truncated hits", () => {
     expect(r.injection).toBeNull();
   });
 
+  test("a fetchless source does not spend a snippet fallback probe slot", async () => {
+    let clock = 1_700_000_000_000;
+    const inner = new SnippetSource("mail", `Partner terms.\n\n${tail}`, "Partner terms. …", clock);
+    const source: Source = {
+      kind: inner.kind,
+      id: inner.id,
+      description: inner.description,
+      callPriced: false,
+      fetchesById: false,
+      search: (query) => inner.search(query),
+      list: (user, cursor) => inner.list(user, cursor),
+    };
+    const p = partnerFor(source, clock, {
+      sync: true,
+      probes: true,
+      fallbackAsks: true,
+      lookupHydrateItems: 1,
+    });
+    const user = { tenantId: scope.tenantId, userId: scope.userId };
+    p.sync?.track(user, clock);
+    for (let i = 0; i < 10 && !p.sync?.warm(user); i++) await p.sync?.tick();
+    expect(p.sync?.warm(user)).toBe(true);
+    inner.searches.length = 0;
+    clock += 60_000;
+    await p.observe({ ...scope, at: clock, kind: "user_message", text: request } as AgentEvent, { waitMs: 1_000 });
+    expect(inner.searches.some((q) => q.includes("mason"))).toBe(false);
+  });
+
   test("an empty synced snippet index does not suppress the probe's live search", async () => {
     let clock = 1_700_000_000_000;
     const source = new SnippetSource("mail", `Partner terms.\n\n${tail}`, "Partner terms. …", clock);
