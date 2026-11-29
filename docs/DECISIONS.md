@@ -1018,6 +1018,9 @@ generated pages (`.gitattributes` merges them as a union so a merge never stops 
 
 | D2129 | 2026-11-29 | **Adopted: powered-run reports join injections to use failures.** First-turn delivery is only a citation count; the Tom Hadley audit showed the decisive sentence can still be absent from the packet. `agent-ab-report --injections` now joins the benchmark's injection dump to graded hidden use misses and buckets how much of the detail's distinctive wording survived in the planted item's own packet line; `bench:local` writes and reads that dump by default. Each result and injection row carries its replay's `runId`, so repeated or discarded streams cannot contribute packets to answers they did not produce. The buckets order audit work rather than prove usability, because benchmark details paraphrase their source items. |
 
+| D2130 | 2026-11-29 | **Adopted: property-work consequence probes ground notice and permit constraints.** A request to lock in a contractor or start works often names only the contractor, fence and weekend, while the binding constraint is written as a party-wall notice, planning condition or permit requirement. A narrow property-work class now probes that vocabulary; it is intentionally not the rejected occupancy-licence probe, because its ties are works/contractor/fence/notice rather than a bare address. Falsified: the exact fencing-contractor funnel moves hidden delivery false → true while its control stays false and connector calls stay at three; across synth-val seeds 41–50 hidden delivery moves 64/75 → 65/75, control delivery stays 45/75, connector calls stay 269/281, and the only per-task difference is the intended hidden gain. Eval metrics are unchanged. |
+
+
 ## Trial switches
 
 A trial is decided in the branch or session that opened it, as soon as its evidence is in (D814): promoted into
