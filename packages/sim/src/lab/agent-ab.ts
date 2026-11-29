@@ -412,6 +412,9 @@ const merged = MERGE ? (JSON.parse(readFileSync(MERGE, "utf8")) as { results: Ru
 const selectedArms = new Set(CONDITIONS.map(armName));
 const RESUME = args.includes("--resume");
 const earlier = merged.filter((r) => (RESUME || !selectedArms.has(r.condition)) && taskIds.has(r.task));
+// Restored rows represent money already spent. Count their recorded agent/Eden cost toward this run's budget;
+// otherwise a resumed paid benchmark gets a second full budget and under-reports its total.
+spent += earlier.reduce((n, r) => n + r.costUsd + (r.edenCostUsd ?? 0), 0);
 const results: RunResult[] = [...earlier];
 const byId = new Map(worlds.flatMap((w) => w.tasks).map((t) => [t.id, t]));
 // World streams run under a bounded pool: a local endpoint serializes requests (one CPU), so 48
