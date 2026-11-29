@@ -11,7 +11,8 @@
  *   Friday") resolve against the event's clock, in the user's own UTC offset, to a set of days; an item whose
  *   `meta.start` falls on one of them is in the window. "The next X" asks for the earliest upcoming one. A range
  *   ("12–14 November", "30 November to 4 December", "from 2 Nov until 9 Nov") is every day in it, up to
- *   `RANGE_MAX_DAYS`; a longer one is its two ends (D1773).
+ *   `RANGE_MAX_DAYS`; a longer one is its two ends (D1773). A firm ordinal with no month ("on the 20th") is its
+ *   next such day, and a departing/returning pair is every day of the trip, capped the same way (D2125).
  *
  * Dates are compared as calendar days: an item's day is the date in its own start timestamp (its own offset), the
  * request's days are days at the user's offset (`userOffset`: the offset most of their events carry). A start in UTC
@@ -111,13 +112,21 @@ export function timeWindow(text: string, now: number, offsetMinutes = 0): TimeWi
       ...rest.matchAll(
         new RegExp(String.raw`\b(on |by |from |until )?(\d{1,2})(st|nd|rd|th)?(\s+of)?\s+${MONTH}\b${YEAR}`, "g"),
       ),
-    ].map((m) => ({ day: m[2]!, month: m[5]!, year: m[6], firm: !!(m[1] || m[3] || m[4]), dayFirst: true })),
+    ].map((m) => ({
+      day: m[2]!,
+      month: m[5]!,
+      year: m[6],
+      firm: !!(m[1] || m[3] || m[4]),
+      dayFirst: true,
+      index: m.index!,
+    })),
     ...[
       ...rest.matchAll(
         new RegExp(String.raw`\b(on |by |from |until )?${MONTH}\s+(\d{1,2})(st|nd|rd|th)?\b${YEAR}`, "g"),
       ),
-    ].map((m) => ({ day: m[3]!, month: m[2]!, year: m[5], firm: !!(m[1] || m[4]), dayFirst: false })),
+    ].map((m) => ({ day: m[3]!, month: m[2]!, year: m[5], firm: !!(m[1] || m[4]), dayFirst: false, index: m.index! })),
   ];
+  const mentions: { index: number; at: number }[] = [];
   for (const e of explicit) {
     const day = Number(e.day);
     const month = MONTHS.indexOf(e.month.slice(0, 3));
@@ -131,6 +140,64 @@ export function timeWindow(text: string, now: number, offsetMinutes = 0): TimeWi
     if (!e.year && at < today - 182 * DAY) at = Date.UTC(year + 1, month, day);
     if (new Date(at).getUTCDate() !== day) continue; // "31st of February" is no date
     add(at);
+    mentions.push({ index: e.index, at });
+  }
+  // A firm ordinal with no month ("on the 20th") is the next such day. The month is otherwise too easy to lose in
+  // ordinary travel and booking phrasing, where the first of a pair of dates is exactly what a clash check needs.
+  const BARE = new RegExp(
+    String.raw`\b(on|by|from|until|to)\s+(?:the\s+)?(\d{1,2})(st|nd|rd|th)\b(?!\s+(?:of\s+)?${MONTH})`,
+    "g",
+  );
+  const bare = [...rest.matchAll(BARE)];
+  const travel =
+    /\b(depart(?:ing|s)?|leav(?:ing|es)?|fly(?:ing)?|going)\b/.test(t) &&
+    /\b(return(?:ing|s)?|coming back|back)\b/.test(t);
+  // A split trip's ordinals belong to one month when their days ascend: asked on the 27th, "departing on the 20th
+  // and returning on the 27th" means the 20th just gone, not next month's. The return day's month is the upcoming
+  // or current one; next month's only once that day is already past.
+  let travelMonth: number | null = null;
+  if (travel && bare.length >= 2) {
+    const days = bare.map((m) => Number(m[2]));
+    if (days.every((d, i) => i === 0 || d >= days[i - 1]!)) {
+      const base = new Date(today);
+      let year = base.getUTCFullYear();
+      let month = base.getUTCMonth();
+      if (Date.UTC(year, month, days[days.length - 1]!) < today) {
+        month++;
+        if (month === 12) {
+          month = 0;
+          year++;
+        }
+      }
+      travelMonth = year * 12 + month;
+    }
+  }
+  for (const m of bare) {
+    const day = Number(m[2]);
+    if (day < 1 || day > 31) continue;
+    const base = new Date(today);
+    const year = base.getUTCFullYear();
+    const month = base.getUTCMonth();
+    let at: number;
+    if (travelMonth !== null) {
+      at = Date.UTC(Math.floor(travelMonth / 12), travelMonth % 12, day);
+    } else {
+      at = Date.UTC(year, month, day);
+      if (at < today) at = Date.UTC(year + (month === 11 ? 1 : 0), (month + 1) % 12, day);
+    }
+    if (new Date(at).getUTCDate() !== day) continue;
+    add(at);
+    mentions.push({ index: m.index!, at });
+  }
+  // "Departing on the 20th and returning on the 27th" names the week between them, though the dates are written as
+  // two facts rather than one range. Cap it as every other range is capped; unrelated dates keep their own days.
+  if (travel) {
+    const ordered = mentions.sort((a, b) => a.index - b.index);
+    if (ordered.length >= 2) {
+      const start = ordered[0]!.at;
+      const end = ordered[ordered.length - 1]!.at;
+      if (end > start) add(start, Math.min(Math.round((end - start) / DAY) + 1, RANGE_MAX_DAYS));
+    }
   }
   const asksNext = NEXT_EVENT.test(t);
   if (days.size === 0 && !asksNext) return null;
