@@ -22,6 +22,7 @@
     "sim": "bun run packages/sim/src/quality-cli.ts",
     "sim:perf": "bun run packages/sim/src/perf-cli.ts",
     "sim:lab:build": "bun run packages/sim/src/lab/build.ts",
+    "bench:local": "bun scripts/bench-local.ts",
     "sim:lab": "bun run packages/sim/src/lab/lab-cli.ts",
     "proxy": "bun packages/proxy/src/main.ts",
     "pack:client": "bun packages/client/pack.ts",

@@ -16,10 +16,10 @@
  * tokens, model calls and wall time are recorded. Off-world requests ("write a haiku") measure what each condition
  * costs when nothing in the sources helps. Spend stops at `--budget` dollars (OpenRouter's reported cost).
  *
- *   OPENROUTER_API_KEY=… bun packages/sim/src/lab/agent-ab.ts [--seeds 41,42,43] [--tasks 30] [--offworld 5]
+ *   OPENROUTER_API_KEY=… bun packages/sim/src/lab/agent-ab.ts [--seeds 41-50] [--tasks 30] [--offworld 5]
  *     [--conditions none,tools,eden,both] [--judge] [--model z-ai/glm-5.3-flash] [--grader anthropic/claude-haiku-5.5]
  *     [--budget 3] [--out results.json] [--merge earlier.json] [--suite lookups|hidden|heldout-all|all|a,b]
- *     [--limit n] [--wait-ms n] [--eden-guide] [--dry]
+ *     [--limit n] [--grader-concurrency n] [--wait-ms n] [--eden-guide] [--resume] [--dry]
  *
  * --suite hidden runs the hidden-context tasks instead (hidden-context.ts, docs/research/agent-hidden.md): requests
  * whose answer depends on something they do not ask about, planted in each world. Any suite of `suites.ts` can be
@@ -29,8 +29,8 @@
  * --merge keeps an earlier run's results for the conditions not listed in --conditions (same seeds and task counts),
  * re-runs the listed ones, and grades every result that has no grade yet.
  */
-import { readFileSync, writeFileSync } from "node:fs";
-import { ContextPartner, ItemCache } from "@eden/engine";
+import { appendFileSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { ContextPartner, ItemCache, type CandidateDump } from "@eden/engine";
 import { sanitizeForStore } from "@eden/redact";
 import { loopbackModelBase } from "@eden/server";
 import { SourceMap } from "@eden/graph";
@@ -112,7 +112,18 @@ for (const [name, url] of [
     }
   }
 }
-const SEEDS = opt("seeds", "41,42,43").split(",").map(Number);
+/** `--seeds`: a comma list of seeds and ranges (`41-50`, `41,45-48`). */
+function parseSeeds(arg: string): number[] {
+  return arg.split(",").flatMap((part) => {
+    const m = /^(\d+)(?:-(\d+))?$/.exec(part.trim());
+    if (!m) throw new Error("--seeds needs integers or ranges like 41-50");
+    const lo = Number(m[1]);
+    const hi = Number(m[2] ?? m[1]);
+    if (hi < lo) throw new Error("--seeds ranges must rise");
+    return Array.from({ length: hi - lo + 1 }, (_, i) => lo + i);
+  });
+}
+const SEEDS = parseSeeds(opt("seeds", "41,42,43"));
 const MAX_TASKS = Number(opt("tasks", "30"));
 const OFFWORLD = Number(opt("offworld", "5"));
 const MODEL = opt("model", "z-ai/glm-5.3-flash");
@@ -126,6 +137,10 @@ const CONDITIONS = opt(
   JUDGE ? "none,tools,eden,both,eden-judge,both-judge" : "none,tools,eden,both",
 ).split(",");
 const OUT = opt("out", "agent-ab.json");
+const CANDIDATE_DUMP = opt("candidate-dump", "");
+// Methodology version for merge/resume compatibility: warming changes what delivery measures, so cold and warm rows
+// must never be pooled as one paired benchmark.
+const PROTOCOL = "agent-ab-warm-sync-1";
 // `--limit`, as pi-ab.ts: a quick smoke over the first n tasks of each world; 0 runs the suite whole.
 const RAW_LIMIT = args.includes("--limit") ? opt("limit", "") : "0";
 if (!/^\d+$/.test(RAW_LIMIT)) throw new Error("--limit needs a non-negative integer");
@@ -261,8 +276,33 @@ async function runWorld(world: World, seed: number, tasks: Task[], condition: st
           }
           spent += t.costUsd;
         },
+        // Opt-in lab diagnostics: ids and rule facts only (`CandidateDump` carries no content), keyed by the task id
+        // that is the session id. This explains a delivery miss without turning the benchmark output into a content
+        // log.
+        ...(CANDIDATE_DUMP
+          ? {
+              onCandidates: (
+                dump: Parameters<NonNullable<ConstructorParameters<typeof ContextPartner>[0]["onCandidates"]>>[0],
+              ) => appendFileSync(CANDIDATE_DUMP, JSON.stringify({ condition: armName(condition), ...dump }) + "\n"),
+            }
+          : {}),
       })
     : null;
+  // Eden in use is not installed in the instant before the first request: its owner has been syncing in the
+  // background. Warm the same backfill pi-ab warms before the stream, then tick it between tasks, so delivery measures
+  // retrieval and use rather than a cold-install artifact.
+  const sync = partner?.sync ?? null;
+  if (sync) {
+    const start = clock;
+    clock -= 30 * 60_000;
+    sync.track(scope, clock);
+    for (let i = 0; i < 120 && !sync.warm(scope); i++) {
+      await sync.tick();
+      clock += 60_000;
+    }
+    clock = start;
+    if (!sync.warm(scope)) throw new Error(`sync never warmed for ${scope.userId}`);
+  }
   const tools = [...(useTools ? searchTools(sources) : []), ...(useEden && !useTools ? [ASK_TOOL] : [])];
   const out: RunResult[] = [];
   const bySession = new Map<string, RunResult>();
@@ -277,6 +317,7 @@ async function runWorld(world: World, seed: number, tasks: Task[], condition: st
   };
   for (const task of tasks) {
     clock += 3_600_000; // an hour between tasks: Eden's clock, for its caches and planner
+    if (sync) await sync.tick();
     const sessionId = task.id;
     const ev = (e: Record<string, unknown>) => ({ ...scope, sessionId, at: clock, ...e }) as AgentEvent;
     // The prompt variant is part of the arm's identity, as in pi-ab: a guide run must not overwrite or
@@ -314,6 +355,11 @@ async function runWorld(world: World, seed: number, tasks: Task[], condition: st
         for (const i of fresh) {
           r.injectedItems += i.citations.length;
           r.injectedChars += i.text.length;
+          if (step === 0) r.firstInjectedItems += i.citations.length;
+          if (task.planted && i.citations.some((citation) => citation.itemId === task.planted)) {
+            r.plantedInjected = 1;
+            if (step === 0) r.firstPlantedInjected = 1;
+          }
         }
         if (fresh.length) {
           // As withContext (@eden/client): Eden's context as a system message before the latest user message.
@@ -340,6 +386,15 @@ async function runWorld(world: World, seed: number, tasks: Task[], condition: st
           if (call.function.name === "ask_context" && partner) {
             const a = await partner.ask({ ...scope, sessionId, question: String(input.question ?? input.query ?? "") });
             result = a.answer || "Nothing found.";
+            // The agent sees only the answer text, but a citation means the planted item informed that answer;
+            // count it as delivered only when another model step can read the tool reply. On the last step the reply
+            // is appended after the final assistant message, so marking it delivered would credit unseen context.
+            if (
+              step < MAX_STEPS - 1 &&
+              task.planted &&
+              a.citations.some((citation) => citation.itemId === task.planted)
+            )
+              r.plantedInjected = 1;
           } else {
             const source = sources.find((s) => `search_${s.id}` === call.function.name);
             if (source) {
@@ -379,7 +434,9 @@ const grade = async (task: Task, answer: string) =>
   (await gradeVia(GRADER_KEY ?? "", meter, GRADER, task, answer, { baseUrl: GRADER_BASE_URL })).facts;
 
 // Hidden-context suites run each world twice: with the hidden item planted, and with its decoy (`--variants`).
-const VARIANTS = opt("variants", "hidden").split(",") as ("hidden" | "control")[];
+const VARIANTS = opt("variants", "hidden").split(",") as ("hidden" | "control" | "neutral")[];
+for (const variant of VARIANTS)
+  if (!["hidden", "control", "neutral"].includes(variant)) throw new Error(`unknown variant ${variant}`);
 // Several suites: each is planted in its own copy of the world, so their items never share a slot.
 const worlds = SEEDS.flatMap((seed) =>
   SUITE_LIST.flatMap((suite) =>
@@ -387,7 +444,7 @@ const worlds = SEEDS.flatMap((seed) =>
   ),
 );
 /** One world for one seed, suite and variant, with its tasks (ab-common.ts). */
-function worldOf(seed: number, suite: string, variant: "hidden" | "control") {
+function worldOf(seed: number, suite: string, variant: "hidden" | "control" | "neutral") {
   const built = worldVia(seed, suite, variant, { maxTasks: MAX_TASKS, maxOffworld: OFFWORLD });
   return LIMIT > 0 ? { ...built, tasks: built.tasks.slice(0, LIMIT) } : built;
 }
@@ -404,12 +461,28 @@ if (DRY) {
 }
 const MERGE = opt("merge", "");
 const taskIds = new Set(worlds.flatMap((w) => w.tasks).map((t) => t.id));
-const merged = MERGE ? (JSON.parse(readFileSync(MERGE, "utf8")) as { results: RunResult[] }).results : [];
+const mergedFile = MERGE
+  ? (JSON.parse(readFileSync(MERGE, "utf8")) as {
+      results: RunResult[];
+      spent?: number;
+      protocol?: string;
+      runSettings?: { variants: string[]; waitMs: number; concurrency: number; graderConcurrency: number }[];
+    })
+  : null;
+if (mergedFile && mergedFile.protocol !== PROTOCOL)
+  throw new Error(
+    `--merge file uses ${mergedFile.protocol ?? "a pre-warm protocol"}; start a fresh ${PROTOCOL} output instead`,
+  );
+const merged = mergedFile?.results ?? [];
 // Select rows by their recorded arm, not the requested base condition: a guided eden rerun must retain the
 // unguided eden baseline while still replacing rows of the same guided arm. A smoke reuses only rows still in
 // its task set; rows for tasks the limit omitted are out of this file.
 const selectedArms = new Set(CONDITIONS.map(armName));
-const earlier = merged.filter((r) => !selectedArms.has(r.condition) && taskIds.has(r.task));
+const RESUME = args.includes("--resume");
+const earlier = merged.filter((r) => (RESUME || !selectedArms.has(r.condition)) && taskIds.has(r.task));
+// `--resume` continues one measurement under one cumulative budget, including grading charges not attributed to
+// rows. `--merge` without it starts a new pass: retained baseline rows were already paid for and must not block it.
+if (RESUME) spent += mergedFile?.spent ?? 0;
 const results: RunResult[] = [...earlier];
 const byId = new Map(worlds.flatMap((w) => w.tasks).map((t) => [t.id, t]));
 // World streams run under a bounded pool: a local endpoint serializes requests (one CPU), so 48
@@ -419,6 +492,48 @@ const CONCURRENCY = Number(opt("concurrency", "8"));
 // A flag swallowed as the value (`--concurrency --out x`) is NaN — say so rather than running zero
 // workers and writing an empty file.
 if (!Number.isFinite(CONCURRENCY) || CONCURRENCY < 1) throw new Error("--concurrency needs a positive number");
+const GRADER_CONCURRENCY = Number(opt("grader-concurrency", "8"));
+if (!Number.isInteger(GRADER_CONCURRENCY) || GRADER_CONCURRENCY < 1)
+  throw new Error("--grader-concurrency needs a positive integer");
+const tasks = worlds.flatMap((w) => w.tasks);
+// Benchmark files persist task text, answers and provider errors. They are synthetic, but an error can quote a
+// credential or a user-supplied guide; apply the same storage redaction before any checkpoint or final write.
+const sanitizeJson = (value: unknown): unknown => {
+  if (typeof value === "string") return sanitizeForStore(value);
+  if (Array.isArray(value)) return value.map(sanitizeJson);
+  if (value && typeof value === "object")
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, sanitizeJson(v)]));
+  return value;
+};
+// A powered local run is hours long. Checkpoint after every world stream (and periodically while grading) so an
+// interrupted run leaves completed rows for `--merge`; write atomically so the partial file is never truncated.
+const writeOut = () => {
+  const tmp = `${OUT}.tmp`;
+  writeFileSync(
+    tmp,
+    JSON.stringify(
+      sanitizeJson({
+        model: MODEL,
+        grader: GRADER,
+        protocol: PROTOCOL,
+        seeds: SEEDS,
+        suites: SUITE_LIST,
+        limit: LIMIT,
+        edenGuide: EDEN_GUIDE,
+        runSettings: [
+          ...(mergedFile?.runSettings ?? []),
+          { variants: VARIANTS, waitMs: WAIT_MS, concurrency: CONCURRENCY, graderConcurrency: GRADER_CONCURRENCY },
+        ].filter((settings, i, all) => all.findIndex((x) => JSON.stringify(x) === JSON.stringify(settings)) === i),
+        spent,
+        tasks,
+        results,
+      }),
+      null,
+      2,
+    ),
+  );
+  renameSync(tmp, OUT);
+};
 let skipped = 0;
 try {
   // Results write only at the end, so without a per-stream line a multi-hour run is a black box —
@@ -427,7 +542,34 @@ try {
   let done = 0;
   const pending = worlds.flatMap((w) =>
     CONDITIONS.map((c) => async () => {
+      const arm = armName(c);
+      const streamTasks = new Set(w.tasks.map((t) => t.id));
+      const existing = RESUME ? results.filter((r) => r.condition === arm && streamTasks.has(r.task)) : [];
+      const finished = existing.filter((r) => !r.error);
+      if (RESUME && finished.length === w.tasks.length) {
+        done++;
+        console.error(`[stream ${done}/${total}] seed ${w.seed} ${w.tasks[0]?.suite ?? "?"} ${arm}: complete, resumed`);
+        return [];
+      }
+      // A torn stream is rerun whole: Eden learns within a world's task sequence, so running only its missing tasks
+      // would measure a different state. Replace its old rows only after the replay finishes, and never with a worse
+      // one: a budget stop must not erase completed answers and grades it failed to reproduce.
       const rows = await runWorld(w.world, w.seed, w.tasks, c);
+      if (existing.length) {
+        const oldErrors = existing.filter((r) => r.error).length;
+        const newErrors = rows.filter((r) => r.error).length;
+        const oldSuccess = existing.length - oldErrors;
+        const newSuccess = rows.length - newErrors;
+        if (newSuccess < oldSuccess || (newSuccess === oldSuccess && newErrors > oldErrors)) {
+          done++;
+          console.error(
+            `[stream ${done}/${total}] seed ${w.seed} ${w.tasks[0]?.suite ?? "?"} ${arm}: replay worse, kept prior rows`,
+          );
+          return [];
+        }
+        for (let i = results.length - 1; i >= 0; i--)
+          if (results[i]!.condition === arm && streamTasks.has(results[i]!.task)) results.splice(i, 1);
+      }
       done++;
       console.error(
         `[stream ${done}/${total}] seed ${w.seed} ${w.tasks[0]?.suite ?? "?"} ${c}: ${rows.length} runs, ` +
@@ -447,6 +589,7 @@ try {
           break;
         }
         results.push(...(await run()));
+        writeOut();
       }
     }),
   );
@@ -457,13 +600,19 @@ try {
 const queue = results.filter((r) => !r.error && !r.facts && byId.has(r.task));
 let ungraded = 0;
 let gradingError = "";
+let gradedSinceWrite = 0;
 await Promise.all(
-  Array.from({ length: 8 }, async () => {
+  Array.from({ length: GRADER_CONCURRENCY }, async () => {
     for (let r = queue.shift(); r; r = queue.shift()) {
       try {
         r.facts = await grade(byId.get(r.task)!, r.answer);
         // A merged file can hold verdicts from different graders; each carries its own.
         r.grader = GRADER;
+        gradedSinceWrite++;
+        if (gradedSinceWrite >= 10) {
+          gradedSinceWrite = 0;
+          writeOut();
+        }
       } catch (e) {
         ungraded++;
         if (!gradingError)
@@ -475,25 +624,7 @@ await Promise.all(
     }
   }),
 );
-const tasks = worlds.flatMap((w) => w.tasks);
-writeFileSync(
-  OUT,
-  JSON.stringify(
-    {
-      model: MODEL,
-      grader: GRADER,
-      seeds: SEEDS,
-      suites: SUITE_LIST,
-      limit: LIMIT,
-      edenGuide: EDEN_GUIDE,
-      spent,
-      tasks,
-      results,
-    },
-    null,
-    2,
-  ),
-);
+writeOut();
 console.error(
   `spent $${spent.toFixed(4)}; ${results.length} runs, ${ungraded} left ungraded` +
     (gradingError ? `; first grading error: ${gradingError}` : "") +

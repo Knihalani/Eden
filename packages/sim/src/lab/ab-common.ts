@@ -500,6 +500,10 @@ export interface RunResult {
   wallMs: number;
   injectedItems: number;
   injectedChars: number;
+  /** Injections present before the first model call, and whether they cited this task's planted item. */
+  firstInjectedItems: number;
+  plantedInjected: number;
+  firstPlantedInjected: number;
   /** Eden's own model calls and spend for this task (its judge, in the -judge conditions). */
   edenModelCalls: number;
   edenCostUsd: number;
@@ -552,6 +556,9 @@ export const emptyResult = (task: string, condition: string): RunResult => ({
   wallMs: 0,
   injectedItems: 0,
   injectedChars: 0,
+  firstInjectedItems: 0,
+  plantedInjected: 0,
+  firstPlantedInjected: 0,
   edenModelCalls: 0,
   edenCostUsd: 0,
   lateItems: 0,

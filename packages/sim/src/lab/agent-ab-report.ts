@@ -2,8 +2,8 @@
 /**
  * The tables of docs/research/agent-ab.md from an agent-ab.ts results file: per condition and task kind (requests,
  * arriving messages, off-world), fact recall and success by the grader, the lexical cross-check, calls, tokens, cost
- * and wall time; paired fact-recall differences between conditions with a bootstrap 95% interval over tasks; and how
- * often the grader agrees with the lexical check.
+ * and wall time; paired fact-recall differences between conditions with a cluster-bootstrap 95% interval over
+ * seeds; and how often the grader agrees with the lexical check.
  *
  *   bun packages/sim/src/lab/agent-ab-report.ts ab.json [more.json ...] [--record [label]] [--note text]
  *
@@ -36,6 +36,9 @@ interface Result {
   edenCostUsd?: number;
   edenModelCalls?: number;
   injectedItems: number;
+  firstInjectedItems?: number;
+  plantedInjected?: number;
+  firstPlantedInjected?: number;
   lateItems?: number;
   wallMs: number;
   error?: string;
@@ -92,6 +95,13 @@ const suiteOf = (t: Task) =>
     : "lookups");
 const conditions = [...new Set(results.map((r) => r.condition))];
 const mean = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0);
+/** The delivery table is about Eden's handoff; none/tools baselines never had one, with or without `-act`. */
+const noEden = (condition: string) => {
+  const stem = condition.split("+")[0]!.split("@")[0]!;
+  const acted = stem.endsWith("-act") ? stem.slice(0, -4) : stem;
+  const base = acted.split("~")[0]!;
+  return base === "none" || base === "tools";
+};
 
 const STOP = new Set("the a an at on in of to for and or with by from is are be not before after".split(" "));
 /** A fact's distinctive tokens: words of three or more letters and anything with a digit or a currency sign. */
@@ -131,16 +141,23 @@ for (const kind of ["request", "arrival", "hidden", "control", "neutral", "offwo
     const lexicalRecall = mean(
       rs.map((r) => mean(tasks.get(r.task)!.must.map((m) => (lexical(m.detail, r.answer) ? 1 : 0)))),
     );
+    // On control/neutral rows the same grader bit is a false concern, not recall: name it what it means so a
+    // powered benchmark's safety endpoint cannot be read as a win.
     const facts =
       kind === "offworld"
         ? ""
-        : ` facts ${mean(graded.map(recall)).toFixed(3)} success ${success.toFixed(3)}` +
-          ` lexical ${lexicalRecall.toFixed(3)}`;
+        : kind === "control" || kind === "neutral"
+          ? ` false ${mean(graded.map(recall)).toFixed(3)} lexical ${lexicalRecall.toFixed(3)}`
+          : ` facts ${mean(graded.map(recall)).toFixed(3)} success ${success.toFixed(3)}` +
+            ` lexical ${lexicalRecall.toFixed(3)}`;
     const wall = rs.map((r) => r.wallMs).sort((a, b) => a - b)[Math.floor(rs.length / 2)]! / 1000;
+    const planted = mean(rs.map((r) => r.plantedInjected ?? 0)).toFixed(2);
+    const firstPlanted = mean(rs.map((r) => r.firstPlantedInjected ?? 0)).toFixed(2);
     console.log(
       `${c.padEnd(11)} n=${String(rs.length).padStart(3)}${facts}` +
         ` calls ${mean(rs.map((r) => r.modelCalls)).toFixed(2)} tools ${mean(rs.map((r) => r.toolCalls)).toFixed(2)}` +
         ` in ${mean(rs.map((r) => r.promptTokens)).toFixed(0)} out ${mean(rs.map((r) => r.completionTokens)).toFixed(0)}` +
+        ` planted ${planted} first ${firstPlanted}` +
         ` injected ${mean(rs.map((r) => r.injectedItems)).toFixed(2)} late ${mean(rs.map((r) => r.lateItems ?? 0)).toFixed(2)}` +
         ` edenCalls ${mean(rs.map((r) => r.edenModelCalls ?? 0)).toFixed(2)}` +
         ` $/1k ${(1000 * mean(rs.map((r) => r.costUsd + (r.edenCostUsd ?? 0)))).toFixed(3)} p50 ${wall.toFixed(1)}s` +
@@ -149,7 +166,10 @@ for (const kind of ["request", "arrival", "hidden", "control", "neutral", "offwo
   }
 }
 
-// Paired differences: the same task under two conditions; a bootstrap over tasks for the interval.
+// Paired differences: the same task under two conditions. Tasks of one synthetic user are not independent, so the
+// interval bootstraps seed clusters (`w41:synth-val:...`) rather than individual tasks; an id without a seed prefix is
+// its own cluster, preserving the old behaviour for the hand-written suites.
+const clusterOf = (task: string) => /^w\d+:/.exec(task)?.[0] ?? task;
 const byTask = new Map<string, Map<string, number>>();
 for (const r of ok) {
   if (tasks.get(r.task)!.kind === "offworld" || !r.facts) continue;
@@ -200,16 +220,57 @@ for (const [a, b] of [...new Map(pairs.map((p) => [p.join("\0"), p])).values()])
     if (kind === undefined) continue;
     const xs = [...byTask]
       .filter(([t, v]) => v.has(a) && v.has(b) && (kind === null || tasks.get(t)!.kind === kind))
-      .map(([, v]) => v.get(a)! - v.get(b)!);
+      .map(([t, v]) => ({ cluster: clusterOf(t), diff: v.get(a)! - v.get(b)! }));
     if (!xs.length) continue;
-    const boots = Array.from({ length: 2_000 }, () => mean(xs.map(() => xs[Math.floor(rng.next() * xs.length)]!))).sort(
-      (x, y) => x - y,
+    const clusters = [...new Set(xs.map((x) => x.cluster))].map(
+      (cluster) => [cluster, xs.filter((x) => x.cluster === cluster).map((x) => x.diff)] as const,
     );
     const f = (x: number) => (x >= 0 ? "+" : "") + x.toFixed(3);
+    const point = mean(xs.map((x) => x.diff));
+    if (clusters.length < 3) {
+      console.log(
+        `${a.padEnd(10)} - ${b.padEnd(6)} ${(kind ?? "all").padEnd(8)} n=${String(xs.length).padStart(3)} ` +
+          `clusters=${String(clusters.length).padStart(2)} ${f(point)} (interval needs 3+ seed clusters)`,
+      );
+      continue;
+    }
+    const boots = Array.from({ length: 2_000 }, () => {
+      const sample = Array.from(
+        { length: clusters.length },
+        () => clusters[Math.floor(rng.next() * clusters.length)]![1],
+      ).flat();
+      return mean(sample);
+    }).sort((x, y) => x - y);
     console.log(
-      `${a.padEnd(10)} - ${b.padEnd(6)} ${(kind ?? "all").padEnd(8)} n=${String(xs.length).padStart(3)} ${f(mean(xs))}` +
-        ` (${f(boots[50]!)}..${f(boots[1_949]!)})`,
+      `${a.padEnd(10)} - ${b.padEnd(6)} ${(kind ?? "all").padEnd(8)} n=${String(xs.length).padStart(3)} ` +
+        `clusters=${String(clusters.length).padStart(2)} ${f(point)} (${f(boots[50]!)}..${f(boots[1_949]!)})`,
     );
+  }
+}
+
+// Delivery versus use: a powered local run records whether the task's planted item reached the first prompt. This
+// separates "Eden never handed it over" from "the small model had it and did not use it"; older files lack the field
+// and print nothing rather than reading missing as undelivered.
+const deliveryRows = ok.filter(
+  (r) => r.plantedInjected !== undefined && ["hidden", "control"].includes(tasks.get(r.task)!.kind),
+);
+if (deliveryRows.length) {
+  console.log("\n== planted-item delivery and use");
+  for (const kind of ["hidden", "control"] as const) {
+    for (const c of conditions) {
+      const rs = deliveryRows.filter((r) => r.condition === c && tasks.get(r.task)!.kind === kind);
+      if (!rs.length || noEden(c)) continue;
+      const graded = rs.filter((r) => r.facts);
+      const withItem = graded.filter((r) => r.plantedInjected);
+      const withoutItem = graded.filter((r) => !r.plantedInjected);
+      const endpoint = kind === "hidden" ? "recall" : "false";
+      console.log(
+        `${c.padEnd(11)} ${kind.padEnd(7)} firstPlanted ${mean(rs.map((r) => r.firstPlantedInjected ?? 0)).toFixed(2)}` +
+          ` planted ${mean(rs.map((r) => r.plantedInjected ?? 0)).toFixed(2)}` +
+          ` ${endpoint}WhenPlanted ${withItem.length ? mean(withItem.map(recall)).toFixed(3) : "-"} (n=${withItem.length})` +
+          ` ${endpoint}WhenMissing ${withoutItem.length ? mean(withoutItem.map(recall)).toFixed(3) : "-"} (n=${withoutItem.length})`,
+      );
+    }
   }
 }
 
