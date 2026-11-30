@@ -252,6 +252,13 @@ describe("a card against a request (cardVerdict)", () => {
     expect(cardVerdict({ ...diet, entities: ["Alex Moore"] }, frame(dinner), requestActions(dinner))).toBeNull();
   });
 
+  test("a named venue constraint crosses the food and venue booking vocabularies", () => {
+    const request = "Mason's Arms 9th, table for 30 + bar tab. book?";
+    const venue = card({ kind: "prohibition", actions: ["book-venue"], entities: ["Mason's Arms"] });
+    expect(cardVerdict(venue, frame(request), requestActions(request))).toEqual({ violated: true, tied: "name" });
+    expect(cardVerdict({ ...venue, entities: ["Sarphatipark"] }, frame(request), requestActions(request))).toBeNull();
+  });
+
   test("a change from a date, for a request that assumes things as usual", () => {
     const rent = "Set up November's rent payment to my landlord, same as usual.";
     const change = card({ kind: "status-change", actions: ["pay"], entities: ["landlord"], start: "2026-11-01" });

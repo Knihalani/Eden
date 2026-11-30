@@ -1959,8 +1959,15 @@ export interface CardMatch {
  *   request names; a freeze or an absence with no span says nothing.
  */
 export function cardVerdict(card: Card, frame: Frame, actions: ReadonlySet<Action>): CardMatch | null {
-  if (card.kind === "none" || !card.actions.some((a) => actions.has(a))) return null;
   const tied = tieOf(card, frame);
+  const direct = card.actions.some((a) => actions.has(a));
+  // A named restaurant, pub or venue is one place whether the request is framed as a meal or as booking the venue;
+  // the entity tie is what keeps this overlap from admitting every unrelated food or venue constraint.
+  const foodVenue =
+    tied !== null &&
+    ((card.actions.includes("book-food") && actions.has("book-venue")) ||
+      (card.actions.includes("book-venue") && actions.has("book-food")));
+  if (card.kind === "none" || (!direct && !foodVenue)) return null;
   if (PARTY.has(card.kind) && tied !== "name") return null;
   const days = frame.days;
   const last = days.at(-1)!;
