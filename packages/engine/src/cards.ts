@@ -1909,33 +1909,15 @@ export function requestActions(raw: string): Set<Action> {
   for (const [a, re] of EXTRA) if (re.test(t)) out.add(a);
   if (/\b(?:book|booked|booking|reserve|reserved|secure|claim)\b[a-z0-9' -]{0,30}\bentries?\b/.test(t))
     out.add("book-venue");
-  // Cancellation suppresses only the action domains without an active replacement. Split clauses first so
-  // "cancel the order for dinner" is not itself an order, while "cancel the reservation and order dinner" is.
-  const clauses = t.split(/[.;!?]|\b(?:and|but|then)\b/);
-  const active = clauses
-    .filter((c) => {
-      const act = c.search(/\b(?:book|reserve|schedule|arrange|re-?book|replace|order|find|get|look for|search for)\b/);
-      const cancel = c.search(/\b(?:cancel|cancell?ing|cancell?ed)\b/);
-      return act >= 0 && (cancel < 0 || act < cancel);
-    })
-    .join(" ");
-  const bookingAct = /\b(?:book|reserve|schedule|arrange|re-?book|replace)\b/.test(active);
-  const replacementAct = /\b(?:find|get|look for|search for)\b[a-z0-9' -]{0,25}\b(?:new|another|replacement)\b/.test(
-    active,
-  );
-  const mealOrder = /\border(?:ing)?\b[a-z0-9' -]{0,30}\b(?:dinner|lunch|brunch|meal|food|restaurant|table)\b/.test(
-    active,
-  );
-  const positive = bookingAct || replacementAct || mealOrder;
-  const food = mealOrder || (positive && /\b(?:dinner|lunch|brunch|meal|food|restaurant|table)\b/.test(t));
-  const venue = positive && /\b(?:venue|table|hotel|rooms?|ticket|event|class|activity|outing|reservation)\b/.test(t);
-  const travel = positive && /\b(?:flight|flights|hotel|trip|travel|train|ferry|crossing)\b/.test(t);
-  const attend = positive && /\b(?:appointment|physio|clinic|meeting|call|interview|service)\b/.test(t);
-  if (/\b(?:cancel|cancell?ing|cancell?ed)\b/.test(t)) {
-    if (!attend) out.delete("attend");
-    if (!travel) out.delete("travel");
-    if (!venue) out.delete("book-venue");
-    if (!food) out.delete("book-food");
+  // Cancelling is a scheduling act, not going there in person; replacement searches still bear on what replaces it.
+  const positive =
+    "(?:book(?:ed|ing)?|schedule|arrange|re-?book|replace)\\b|" +
+    "(?:find|get|look for|search for)\\b[a-z0-9' -]{0,25}\\b(?:new|another|replacement)\\b";
+  const replacing = new RegExp("(?:^|[.;!?]|\\b(?:and|but|then)\\b)\\s*(?:instead\\s+)?(?:" + positive + ")").test(t);
+  if (/\b(?:cancel|cancell?ing|cancell?ed)\b/.test(t) && !replacing) {
+    out.delete("attend");
+    out.delete("travel");
+    out.delete("book-venue");
   }
   return out;
 }
@@ -2004,7 +1986,9 @@ export function cardVerdict(card: Card, frame: Frame, actions: ReadonlySet<Actio
   const direct = card.actions.some((a) => actions.has(a));
   // A named restaurant, pub or venue is one place whether the request is framed as a meal or as booking the venue;
   // the entity tie is what keeps this overlap from admitting every unrelated food or venue constraint.
+  const cancelling = [...frame.wordTies].some((w) => w.startsWith("cancel"));
   const foodVenue =
+    !cancelling &&
     venueTie(card, frame) &&
     ((card.actions.includes("book-food") && actions.has("book-venue")) ||
       (card.actions.includes("book-venue") && actions.has("book-food")));
