@@ -261,7 +261,14 @@ const ROLE_VARIANTS: Record<string, { checker: boolean; oracle?: boolean; config
     oracle: true,
     config: { pushCheckedFacts: true, pushCheckItemChars: 400, lookupHydrateItems: 2 },
   },
-  // The clean uptake ceiling: candidate-only delivery (`eden+co`) against the same delivery carrying oracle facts.
+  // Candidate-only delivery with the same oracle selection and retrieval as `oracleFactsCand`; the pair isolates
+  // explicit facts rather than the checker's ability to choose the right item.
+  oracleCand: {
+    checker: true,
+    oracle: true,
+    config: { ...CANDIDATE_ONLY, pushCheckItemChars: 400, lookupHydrateItems: 2 },
+  },
+  // The clean uptake ceiling: `oracleCand` against the same delivery carrying oracle facts.
   oracleFactsCand: {
     checker: true,
     oracle: true,
