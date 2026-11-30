@@ -349,6 +349,49 @@ if (injectionsFile) {
     if (at < 0) return "";
     return r.text.split(/\r\n|\r|\n/).filter((l) => l.startsWith("- ["))[at] ?? "";
   };
+  const detailHits = (detail: string, line: string) =>
+    tokens(detail).filter((w) => line.toLowerCase().replace(/,/g, "").includes(w)).length /
+    Math.max(1, tokens(detail).length);
+  const packetEvidence = (r: Result, detail: string) => {
+    // Injection dumps append across resumed or repeated benchmark runs; use the newest rows for this task/arm.
+    const rows = injections
+      .filter(
+        (i) =>
+          i.condition === r.condition &&
+          i.task === r.task &&
+          i.step === 0 &&
+          (r.runId ? i.runId === r.runId : !i.runId),
+      )
+      .reverse();
+    const planted = rows.find((i) => i.planted)?.planted ?? "";
+    const line = planted ? (rows.map((i) => packetLine(i, planted)).find(Boolean) ?? "") : "";
+    return { line, hits: line ? detailHits(detail, line) : 0 };
+  };
+  console.log("\n== hidden planted-packet detail survival");
+  for (const c of conditions) {
+    if (noEden(c)) continue;
+    const rs = ok.filter(
+      (r) => r.condition === c && tasks.get(r.task)!.kind === "hidden" && r.facts && r.firstPlantedInjected === 1,
+    );
+    if (!rs.length) continue;
+    const buckets = { high: 0, partial: 0, low: 0, missing: 0 };
+    const hits: number[] = [];
+    for (const r of rs) {
+      const evidence = packetEvidence(r, tasks.get(r.task)!.must[0]!.detail);
+      if (!evidence.line) {
+        buckets.missing++;
+        continue;
+      }
+      hits.push(evidence.hits);
+      if (evidence.hits >= 0.7) buckets.high++;
+      else if (evidence.hits >= 0.3) buckets.partial++;
+      else buckets.low++;
+    }
+    console.log(
+      `${c.padEnd(11)} n=${String(rs.length).padStart(3)} meanDetail ${mean(hits).toFixed(3)}` +
+        ` >=0.70 ${buckets.high}, 0.30-0.69 ${buckets.partial}, <0.30 ${buckets.low}, noPacketLine ${buckets.missing}`,
+    );
+  }
   console.log("\n== hidden use misses by surviving packet detail");
   for (const c of conditions) {
     if (noEden(c)) continue;
@@ -366,29 +409,16 @@ if (injectionsFile) {
     for (const r of rs) {
       const t = tasks.get(r.task)!;
       const detail = t.must.find((m) => !r.facts![m.id])?.detail ?? t.must[0]!.detail;
-      // Injection dumps append across resumed or repeated benchmark runs; use the newest rows for this task/arm.
-      const rows = injections
-        .filter(
-          (i) =>
-            i.condition === r.condition &&
-            i.task === r.task &&
-            i.step === 0 &&
-            (r.runId ? i.runId === r.runId : !i.runId),
-        )
-        .reverse();
-      const planted = rows.find((i) => i.planted)?.planted ?? "";
-      const line = planted ? (rows.map((i) => packetLine(i, planted)).find(Boolean) ?? "") : "";
-      if (!line) {
+      const evidence = packetEvidence(r, detail);
+      if (!evidence.line) {
         buckets.missing++;
         continue;
       }
-      const hits =
-        tokens(detail).filter((w) => line.toLowerCase().replace(/,/g, "").includes(w)).length /
-        Math.max(1, tokens(detail).length);
-      if (hits >= 0.7) buckets.high++;
-      else if (hits >= 0.3) buckets.partial++;
+      if (evidence.hits >= 0.7) buckets.high++;
+      else if (evidence.hits >= 0.3) buckets.partial++;
       else buckets.low++;
-      if (examples.length < 8 && hits < 0.7) examples.push(`${r.task} detailWords ${hits.toFixed(2)}`);
+      if (examples.length < 8 && evidence.hits < 0.7)
+        examples.push(`${r.task} detailWords ${evidence.hits.toFixed(2)}`);
     }
     console.log(
       `${c.padEnd(11)} useMisses ${rs.length}: detail>=0.70 ${buckets.high}, 0.30-0.69 ${buckets.partial}, <0.30 ${buckets.low}, noPacketLine ${buckets.missing}` +
