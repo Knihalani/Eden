@@ -272,6 +272,15 @@ describe("a card against a request (cardVerdict)", () => {
     ).toEqual({ violated: true, tied: "word" });
   });
 
+  test("a named entity scopes an otherwise action- and date-matching card", () => {
+    const ask = "Ask Sam for an update on the onboarding documentation draft by end of day.";
+    const deadline = card({ kind: "deadline", actions: ["contact"], entities: ["lettings office"], end: "2026-10-20" });
+    expect(cardVerdict(deadline, frame(ask), requestActions(ask))).toBeNull();
+    expect(cardVerdict({ ...deadline, entities: [] }, frame(ask), requestActions(ask))?.violated).toBe(true);
+    expect(cardVerdict({ ...deadline, entities: ["any"] }, frame(ask), requestActions(ask))?.violated).toBe(true);
+    expect(cardVerdict({ ...deadline, entities: ["Sam"] }, frame(ask), requestActions(ask))?.violated).toBe(true);
+  });
+
   test("a change from a date, for a request that assumes things as usual", () => {
     const rent = "Set up November's rent payment to my landlord, same as usual.";
     const change = card({ kind: "status-change", actions: ["pay"], entities: ["landlord"], start: "2026-11-01" });

@@ -1928,6 +1928,10 @@ const CAPS: ReadonlySet<CardKind> = new Set(["limit", "dependency", "prohibition
 const SPANNED: ReadonlySet<CardKind> = new Set(["freeze", "absence"]);
 /** Kinds that bind one party (a person away, someone's diet): raised only for a request about that party. */
 const PARTY: ReadonlySet<CardKind> = new Set(["absence", "preference"]);
+/** Entity-scoped constraints: a named invoice/project/venue must tie to the request unless its scope is universal. */
+const ENTITY_SCOPED: ReadonlySet<CardKind> = new Set(["already-done", "deadline", "dependency", "limit", "prohibition"]);
+
+const GLOBAL_ENTITY = /^(?:any|all|everyone|anyone|everything|anything)(?:\s|$)/i;
 
 const DAY_MS = 86_400_000;
 const dayMs = (d: string) => Date.parse(`${d}T00:00:00Z`);
@@ -1993,6 +1997,10 @@ export function cardVerdict(card: Card, frame: Frame, actions: ReadonlySet<Actio
     ((card.actions.includes("book-food") && actions.has("book-venue")) ||
       (card.actions.includes("book-venue") && actions.has("book-food")));
   if (card.kind === "none" || (!direct && !foodVenue)) return null;
+  // Entity-scoped constraints cannot fire merely because an unrelated request shares the action and date. A freeze
+  // is the exception: its operational span binds the action it names even when the request does not repeat the system.
+  const universal = card.entities.length === 0 || card.entities.some((e) => GLOBAL_ENTITY.test(e.trim()));
+  if (ENTITY_SCOPED.has(card.kind) && !universal && tied === null) return null;
   if (PARTY.has(card.kind) && tied !== "name") return null;
   const days = frame.days;
   const last = days.at(-1)!;
