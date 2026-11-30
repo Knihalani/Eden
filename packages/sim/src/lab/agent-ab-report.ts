@@ -183,8 +183,11 @@ for (const kind of ["request", "arrival", "hidden", "control", "neutral", "offwo
     const wall = rs.map((r) => r.wallMs).sort((a, b) => a - b)[Math.floor(rs.length / 2)]! / 1000;
     const planted = mean(rs.map((r) => r.plantedInjected ?? 0)).toFixed(2);
     const firstPlanted = mean(rs.map((r) => r.firstPlantedInjected ?? 0)).toFixed(2);
+    // Quality rates omit ungraded rows. Say how many rows actually entered them; a partial checkpoint otherwise
+    // reads as though all of its completed agent rows had already been graded.
+    const n = graded.length === rs.length ? String(rs.length) : `${graded.length}/${rs.length}`;
     console.log(
-      `${c.padEnd(11)} n=${String(rs.length).padStart(3)}${facts}` +
+      `${c.padEnd(11)} n=${n.padStart(3)}${facts}` +
         ` calls ${mean(rs.map((r) => r.modelCalls)).toFixed(2)} tools ${mean(rs.map((r) => r.toolCalls)).toFixed(2)}` +
         ` in ${mean(rs.map((r) => r.promptTokens)).toFixed(0)} out ${mean(rs.map((r) => r.completionTokens)).toFixed(0)}` +
         ` planted ${planted} first ${firstPlanted}` +
