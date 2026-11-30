@@ -602,3 +602,17 @@ test("a deadline anchored to an unknown event is not invented", async () => {
   );
   expect(made.cards[0]!.end).toBeUndefined();
 });
+
+test("an explicit deadline wins over an unrelated relative countdown", async () => {
+  const model = new FakeModel(() =>
+    JSON.stringify({
+      cards: [{ i: 0, kind: "deadline", actions: ["pay"], entities: ["invoice"], statement: "invoice deadline" }],
+    }),
+  );
+  const made = await new CompactCardMaker(model).make(
+    [item("Invoice", "The receipt arrives in two days. Payment is due by 15 November 2026.")],
+    "2026-11-01",
+    new AbortController().signal,
+  );
+  expect(made.cards[0]!.end).toBe("2026-11-15");
+});
