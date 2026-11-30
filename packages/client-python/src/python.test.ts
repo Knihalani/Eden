@@ -25,6 +25,7 @@ describe.skipIf(!python)("eden_client (Python)", () => {
     // One subprocess per module, run in parallel: the modules are independent and the combined
     // serial run is the tail of the real-time test stage.
     const modules = [
+      "test_aio",
       "test_claude",
       "test_cursor",
       "test_devincli",
