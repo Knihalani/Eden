@@ -215,6 +215,8 @@ const basePairs: (readonly [string, string])[] = [
   ["both-judge+p", "both-judge"],
   ["eden-judge+p", "tools"],
   ["both-judge+p", "tools"],
+  // The oracle candidate pair isolates checked-fact presentation; there is no unsuffixed arm in those runs.
+  ["eden+oracleFactsCand", "eden+oracleCand"],
 ];
 // Guide arms are named by the harness rather than listed in --conditions; compare each with the exact arm it
 // reran, including settings variants (`eden+p+edenGuide` against `eden+p`).
