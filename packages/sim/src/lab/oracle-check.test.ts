@@ -75,6 +75,28 @@ test("bounded facts keep the operative end of a long source sentence", async () 
   expect(says).not.toBe(sentence);
 });
 
+test("bounded facts never trade away a repair prohibition for its consequence", async () => {
+  const oracle = new OracleCheckModel();
+  const i = { ...input(), checkedFacts: true };
+  i.items = i.items.map((it) => ({
+    ...it,
+    text:
+      "Thank you for the photos of the water damage to the ceiling. I'll inspect on Friday 6 November between " +
+      "10 and 12. Until then, please don't repair or redecorate the affected area: we need to see the damage as " +
+      "it is, or the claim may be reduced.",
+  }));
+  const t = {
+    ...task,
+    detail:
+      "Hannah Briggs wrote that she inspects the water damage on Friday 6 November and nothing should be repaired " +
+      "or redecorated before then, or the claim may be reduced.",
+  };
+  const reply = await oracle.run(t, i, () => oracle.chat(request(i)));
+  const says = JSON.parse(reply.text).items[0].says as string;
+  expect(says).toContain("don't");
+  expect(says).toContain("repair");
+});
+
 test("perfect controls, neutral, irrelevant and empty pools yield no selections", async () => {
   const oracle = new OracleCheckModel();
   for (const variant of ["control", "neutral", "hidden"]) {

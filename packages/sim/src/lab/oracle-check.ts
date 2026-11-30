@@ -73,9 +73,20 @@ export class OracleCheckModel implements Model {
         );
         const wanted = new Set([...detail].filter((w) => !stop.has(w)));
         const token = (word: string) => word.toLowerCase().match(/[\p{L}\p{N}]+/gu)?.[0] ?? "";
-        let best = 0;
+        const raw = (word: string) =>
+          word
+            .toLowerCase()
+            .replace(/^[^\p{L}\p{N}'’]+|[^\p{L}\p{N}'’]+$/gu, "")
+            .replace(/’/g, "'");
+        const negation = words.findIndex((word) =>
+          /^(don'?t|not|never|cannot|can'?t|mustn'?t|shouldn'?t)$/u.test(raw(word)),
+        );
+        // A prohibition is itself the action-changing fact; never trade it away for the consequence that follows it.
+        const first = negation >= 0 ? Math.max(0, negation - 19) : 0;
+        const last = negation >= 0 ? Math.min(negation, words.length - 20) : words.length - 20;
+        let best = first;
         let bestScore = -1;
-        for (let start = 0; start <= words.length - 20; start++) {
+        for (let start = first; start <= last; start++) {
           const overlap = new Set(
             words
               .slice(start, start + 20)
