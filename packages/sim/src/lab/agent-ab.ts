@@ -625,7 +625,14 @@ const mergedFile = MERGE
       results: RunResult[];
       spent?: number;
       protocol?: string;
-      runSettings?: { variants: string[]; waitMs: number; concurrency: number; graderConcurrency: number }[];
+      runSettings?: {
+        variants: string[];
+        waitMs: number;
+        concurrency: number;
+        graderConcurrency: number;
+        roleModel?: string;
+        conditions?: string[];
+      }[];
     })
   : null;
 if (mergedFile && mergedFile.protocol !== PROTOCOL)
@@ -692,7 +699,14 @@ const writeOut = () => {
         edenGuide: EDEN_GUIDE,
         runSettings: [
           ...(mergedFile?.runSettings ?? []),
-          { variants: VARIANTS, waitMs: WAIT_MS, concurrency: CONCURRENCY, graderConcurrency: GRADER_CONCURRENCY },
+          {
+            variants: VARIANTS,
+            waitMs: WAIT_MS,
+            concurrency: CONCURRENCY,
+            graderConcurrency: GRADER_CONCURRENCY,
+            roleModel: ROLE_MODEL,
+            conditions: CONDITIONS,
+          },
         ].filter((settings, i, all) => all.findIndex((x) => JSON.stringify(x) === JSON.stringify(settings)) === i),
         spent,
         tasks,
