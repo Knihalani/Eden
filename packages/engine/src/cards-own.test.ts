@@ -8,8 +8,8 @@ import { packItem } from "./packed-text";
 /*
  * D1915: the card queue's strict prefilter and sentence key read the item's own text once (`strictOwnText`, passed to
  * both by `enqueue`), where each made it from a spread copy of the item. The reference implementations below
- * read that copy independently (`DEONTIC` imported); every answer here must be theirs, given the text read once or not, on
- * the eval's items, fuzzed mail (footers, greetings, replies, relative days, constraint words, long texts past the
+ * read that copy independently (`DEONTIC` imported); every answer here must be theirs,
+ * given the text read once or not, on the eval's items, fuzzed mail (footers, greetings, replies, relative days, constraint words, long texts past the
  * 2,700-character read) and packed copies.
  */
 
