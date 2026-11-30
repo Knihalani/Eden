@@ -205,7 +205,19 @@ const FULL = {
   compactInjection: true,
   judgeCandidates: 4,
 };
+/** Candidate-push-only delivery: the no-model direct paths are off, so a checker arm's presentation is measured where its facts can actually reach the agent. */
+const CANDIDATE_ONLY: Record<string, unknown> = {
+  confidentItems: 0,
+  fallbackMatchedTerms: 0,
+  fallbackAsks: false,
+  groundAway: false,
+  groundConflict: false,
+  groundOccasion: false,
+  groundSubject: false,
+};
+
 const SETTINGS: Record<string, Record<string, unknown>> = {
+  co: CANDIDATE_ONLY,
   p: { probes: true },
   f: FULL,
   g: { ...FULL, judgeCandidates: 6 },
@@ -242,6 +254,19 @@ const ROLE_VARIANTS: Record<string, { checker: boolean; oracle?: boolean; config
   // lever before spending local inference on a real checker; never interpret their recall as Eden's quality.
   oracleWhy: { checker: true, oracle: true, config: { pushCheckedWhy: true } },
   oracleFacts: { checker: true, oracle: true, config: { pushCheckedFacts: true } },
+  // The uptake ceiling with complete enough candidate text: pair it with `eden+h`, whose retrieval cost is the
+  // same broad hydration. A real product checker still has to earn those reads back; this arm isolates presentation.
+  oracleFactsFull: {
+    checker: true,
+    oracle: true,
+    config: { pushCheckedFacts: true, pushCheckItemChars: 400, lookupHydrateItems: 2 },
+  },
+  // The clean uptake ceiling: candidate-only delivery (`eden+co`) against the same delivery carrying oracle facts.
+  oracleFactsCand: {
+    checker: true,
+    oracle: true,
+    config: { ...CANDIDATE_ONLY, pushCheckedFacts: true, pushCheckItemChars: 400, lookupHydrateItems: 2 },
+  },
 };
 
 let roleModel: Model | undefined;
