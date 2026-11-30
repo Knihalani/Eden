@@ -139,6 +139,34 @@ ${tail}`,
     expect(r.injection?.text).toContain("do not pay invoice 1042");
   });
 
+  test("a truncated consequence hit that cannot verify its constraint term is not admitted", async () => {
+    const clock = 1_700_000_000_000;
+    const source = new SnippetSource(
+      "mail",
+      "Security alert. The sender is discussing routine supplier onboarding.",
+      "Security alert. …",
+      clock,
+      "fraud",
+    );
+    source.fetch = async () => {
+      source.fetches++;
+      return source.snippet;
+    };
+    const p = partnerFor(source, clock, {
+      probes: true,
+      consequenceProbe: true,
+      fallbackAsks: true,
+      lookupHydrateItems: 0,
+      consequenceHydrateItems: 1,
+    });
+    const r = await p.observe(
+      { ...scope, at: clock, kind: "user_message", text: "Pay invoice 1042 today." } as AgentEvent,
+      { waitMs: 1_000 },
+    );
+    expect(source.fetches).toBe(1);
+    expect(r.injection).toBeNull();
+  });
+
   test("a complete consequence hit with no constraint term is not admitted", async () => {
     const clock = 1_700_000_000_000;
     const unrelated = "Do not deploy to production until further notice. The release owner is still reconciling it.";

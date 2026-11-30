@@ -349,7 +349,7 @@ export const MAX_CONSEQUENCE = 8;
 export interface ProbeOut {
   calls: number;
   kept: string[];
-  consequence?: { cls: ActionClass; ids: string[] };
+  consequence?: { cls: ActionClass; ids: string[]; unverified?: string[] };
 }
 
 /** One probe query (`Partner.probe`'s `send`): its kind, sources, words or day, and what to do with live answers. */
@@ -3129,7 +3129,7 @@ export abstract class PartnerVerdict extends PartnerCheck {
     plans?: Trace["plans"];
     probed?: string[];
     looked?: string[];
-    consequence?: { cls: ActionClass; ids: string[] };
+    consequence?: { cls: ActionClass; ids: string[]; unverified?: string[] };
     /** With `sync`: sources answered from the local index, and listing calls of on-demand polls (in `calls`). */
     local?: number;
     syncCalls?: number;
@@ -3499,6 +3499,18 @@ export abstract class PartnerVerdict extends PartnerCheck {
       deadlineAt,
       this.config.consequenceHydrateItems,
     );
+    // A truncated consequence hit is admitted only so its body can verify the class term. If the bounded re-read
+    // did not happen or the body still does not show one, it is only a fuzzy probe hit and must not borrow the
+    // class's generic ties as a warning.
+    if (consequenceOut?.unverified?.length) {
+      const unverified = new Set(consequenceOut.unverified);
+      const verified = consequenceOut.ids.filter((id) => {
+        if (!unverified.has(id)) return true;
+        const item = this.deps.cache.get(s.scope, id, this.now());
+        return !!item && matchesClass(consequenceOut!.cls, `${item.title}\n${item.text}`);
+      });
+      consequenceOut = verified.length > 0 ? { cls: consequenceOut.cls, ids: verified } : undefined;
+    }
     result.calls += await this.hydrateHits(
       s,
       cue,
@@ -4037,6 +4049,7 @@ export abstract class PartnerVerdict extends PartnerCheck {
     const now = this.now();
     const joined = cls.terms.join(" ");
     const ids = new Set<string>();
+    const unverified = new Set<string>();
     const take = (items: ContextItem[]) => {
       for (const i of items) if (matchesClass(cls, `${i.title}\n${i.text}`)) ids.add(i.id);
     };
@@ -4074,11 +4087,11 @@ export abstract class PartnerVerdict extends PartnerCheck {
         // snippet before the matching term. A complete hit still must show one (`take`), as cached and recalled
         // hits must: without that gate a fuzzy or irrelevant payment hit can borrow the class's generic ties.
         for (const i of got) {
-          if (
-            matchesClass(cls, `${i.title}\n${i.text}`) ||
-            ((this.config.lookupHydrateItems > 0 || this.config.consequenceHydrateItems > 0) && i.text.endsWith("…"))
-          )
+          if (matchesClass(cls, `${i.title}\n${i.text}`)) ids.add(i.id);
+          else if ((this.config.lookupHydrateItems > 0 || this.config.consequenceHydrateItems > 0) && i.text.endsWith("…")) {
             ids.add(i.id);
+            unverified.add(i.id);
+          }
         }
       }),
     );
@@ -4093,7 +4106,11 @@ export abstract class PartnerVerdict extends PartnerCheck {
         if (last) take(this.deps.cache.hits(s.scope, last, now).map((h) => h.item));
       }
     }
-    if (ids.size > 0) out.consequence = { cls, ids: [...ids].slice(0, MAX_CONSEQUENCE) };
+    if (ids.size > 0) {
+      const chosen = [...ids].slice(0, MAX_CONSEQUENCE);
+      const pending = chosen.filter((id) => unverified.has(id));
+      out.consequence = { cls, ids: chosen, ...(pending.length > 0 ? { unverified: pending } : {}) };
+    }
   }
 
   /**
