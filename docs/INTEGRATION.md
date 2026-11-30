@@ -10,8 +10,8 @@ D64's timelines, not tested in a tenant's agent. Measure in your own agent befor
 
 The default product integration is not a tenant server. Your application ships or downloads `eden-local`, starts it,
 owns its state directory, and talks to it over loopback. Install the SDK with
-`npm install @knihalani/eden-client`; ship or download the `eden-local` binary beside your app (see
-[RELEASE.md](RELEASE.md)):
+`npm install @knihalani/eden-client`; install `eden-local` once with the release installer or vendor it beside your app
+(see [RELEASE.md](RELEASE.md)). The starter discovers an installed binary automatically:
 
 ```ts
 import { edenId, startLocalEden } from "@knihalani/eden-client";
