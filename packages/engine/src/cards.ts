@@ -1420,7 +1420,7 @@ export class CardEnricher {
       const waiting = this.gather !== null && u.queue.length < this.limits.batch ? this.gather() : null;
       if (waiting) {
         await this.gathered(u, waiting);
-        if (u.abort.signal.aborted) return;
+        if (u.abort.signal.aborted || this.paused()) return;
       }
       // With `sentenceReuse`: an item whose constraint sentences a card already says takes that card; one whose
       // sentences another item of this batch says waits for that item's card (`followers`), with no call of its own.
