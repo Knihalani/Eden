@@ -149,3 +149,14 @@ test("a missing deadline uses the first operative date in its sentence", async (
   );
   expect(made.cards[0]!.end).toBe("2026-11-07");
 });
+
+
+test("an unbreached payment cap keeps its amount limit", async () => {
+  const model = new FakeModel(() => JSON.stringify({
+    cards: [{ i: 0, kind: "limit", actions: ["pay"], entities: ["Hardship fund"], limit: 500, unit: "£", statement: "cap not reached" }],
+  }));
+  const made = await new CompactCardMaker(model).make([
+    item("Hardship fund cap", "The £500 cap for 2026/27 has not been reached. Further payments remain available."),
+  ], "2026-11-01", new AbortController().signal);
+  expect(made.cards[0]).toMatchObject({ kind: "limit", limit: 500, unit: "£" });
+});

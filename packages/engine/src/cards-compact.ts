@@ -78,11 +78,10 @@ function repairCompactCard(
     !/\b(?:freeze|hold|blackout|outage)\b/.test(text)
   )
     out.kind = "deadline";
-  if (
-    /\b(?:ceiling|cap|limit)\b[^.\n]{0,40}\breached\b|\bno further\b[^.\n]{0,40}\b(?:payments?|remain|available)\b/.test(
-      text,
-    )
-  ) {
+  const capReached = /\b(?:ceiling|cap|limit)\b[^.\n]{0,40}\breached\b/.test(text);
+  const capNegated = /\b(?:not|n't)\s+(?:yet\s+)?(?:been\s+)?reached\b/.test(text);
+  const noFurther = /\bno further\b[^.\n]{0,40}\b(?:payments?|remain|available)\b/.test(text);
+  if ((capReached && !capNegated) || noFurther) {
     out.kind = "prohibition";
     delete out.limit;
     delete out.unit;
