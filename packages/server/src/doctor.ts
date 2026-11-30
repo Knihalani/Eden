@@ -148,8 +148,15 @@ export function configEvidence(env: Record<string, string | undefined>): ConfigE
       roles: enabled,
     };
   } catch (e) {
-    // modelRolesFromEnv's startup errors are already credential-safe (D2109); keep only the rule they name.
-    out.modelError = e instanceof Error ? e.message.slice(0, 300) : "invalid model configuration";
+    // Numeric/cache validation can echo the rejected value. Never forward a model environment value: an operator
+    // can paste a credential into the wrong variable, and doctor output is meant to be shared.
+    let message = e instanceof Error ? e.message : "invalid model configuration";
+    for (const [name, value] of Object.entries(env)) {
+      if ((name.startsWith("EDEN_MODEL_") || name.startsWith("OPENROUTER_")) && value) {
+        message = message.split(value).join("<redacted>");
+      }
+    }
+    out.modelError = message.slice(0, 300);
   }
   const path = env.EDEN_USER_SOURCES_FILE;
   if (!path) return out;

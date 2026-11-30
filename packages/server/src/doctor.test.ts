@@ -189,6 +189,13 @@ describe("eden doctor (D852)", () => {
     });
     expect(both.modelError).toContain("not both");
     expect(render(diagnose({ config: both }))).not.toContain("sekrit");
+    const misplaced = configEvidence({
+      EDEN_MODEL_BASE_URL: "http://localhost:11434/v1",
+      EDEN_MODEL: "qwen3:4b-instruct",
+      EDEN_MODEL_TIMEOUT_MS: "sekrit-timeout-value",
+    });
+    expect(misplaced.modelError).toContain("<redacted>");
+    expect(render(diagnose({ config: misplaced }))).not.toContain("sekrit");
   });
 });
 
