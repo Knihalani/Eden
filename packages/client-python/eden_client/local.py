@@ -582,7 +582,8 @@ class StartedLocalEden:
 def start_local_eden(binary, data_dir=None, *, user_id, session_id, client_options=None, **local_options):
     """Start or attach the owned sidecar and return ``StartedLocalEden``, or None fail-open.
 
-    ``binary``/``data_dir`` and the keyword options are ``LocalEden``'s; ``client_options`` is the
+    ``binary``/``data_dir`` and the keyword options are ``LocalEden``'s. With one positional argument it is
+    ``data_dir`` and the binary is discovered (``EDEN_LOCAL_BINARY``, PATH, then the install location). ``client_options`` is the
     extra fail-open ``EdenClient`` behavior (``timeout_s``, ``default_wait_ms``, ``on_error``). The
     endpoint, bearer token and ids are owned here, as are the loopback transport's proxy bypass.
     Pass valid Eden ids; map application ids with ``eden_id`` first.

@@ -621,8 +621,9 @@ export interface StartedLocalEden {
 
 /**
  * The embedded golden path in one call: start (or attach) `eden-local`, build a client on its loopback endpoint,
- * and hand back both. Null is the SDK's usual fail-open answer when the sidecar cannot start; `close` stops the
- * owned child at application exit.
+ * and hand back both. Given only options, the binary is discovered (`EDEN_LOCAL_BINARY`, PATH, then the install
+ * location); pass the command first to vendor a particular binary. Null is the SDK's usual fail-open answer when
+ * the sidecar cannot start; `close` stops the owned child at application exit.
  */
 export async function startLocalEden(options: StartLocalEdenOptions): Promise<StartedLocalEden | null>;
 export async function startLocalEden(
