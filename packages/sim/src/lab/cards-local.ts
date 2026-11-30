@@ -15,7 +15,7 @@ Today is $TODAY. Each item's updated attribute is when its source last changed i
 A card may include state: in_force, lifted, met or superseded. Use a none card with that state when the item says a former constraint no longer holds. If a limit has already been reached or exceeded, use prohibition for the affected action, not a zero limit. For sending documents or information to people use share-external, never send-external. Use freeze only for a hold or freeze on deployments, launches, changes or purchases; a busy meeting is absence or none, never freeze.
 Reply with one minified JSON object only, no markdown and no whitespace formatting. Its cards field is a list. Each card has integer i matching the item, string kind, string array actions, string array entities, optional start, optional end, optional numeric limit, optional unit, optional state, and a short statement grounded in the item. Include only constrained or clearing items. If none are constrained, cards is empty.`;
 
-/** Cache/result namespace for the compact schema-extraction format; pre-schema compact cards are not interchangeable. */
+/** Cache/result namespace for compact schema extraction; pre-schema compact cards are not interchangeable. */
 export const COMPACT_CARD_FORMAT = "compact-v2";
 
 const CARD_JSON_SCHEMA = {
