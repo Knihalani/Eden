@@ -49,6 +49,44 @@ const CARD_JSON_SCHEMA = {
   required: ["cards"],
 } as const;
 
+const RELATIVE_DEADLINE =
+  /\b(?:within|in)\s+(\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty)\s+(day|week|month)s?\b/i;
+const NUMBER_WORDS: Record<string, number> = {
+  one: 1,
+  two: 2,
+  three: 3,
+  four: 4,
+  five: 5,
+  six: 6,
+  seven: 7,
+  eight: 8,
+  nine: 9,
+  ten: 10,
+  eleven: 11,
+  twelve: 12,
+  thirteen: 13,
+  fourteen: 14,
+  fifteen: 15,
+  sixteen: 16,
+  seventeen: 17,
+  eighteen: 18,
+  nineteen: 19,
+  twenty: 20,
+};
+
+/** A relative deadline's end date, anchored when the source last changed the item. */
+function relativeDeadline(sentence: string, anchor: number): string | undefined {
+  const match = RELATIVE_DEADLINE.exec(sentence);
+  if (!match) return undefined;
+  const amount = /^\d+$/.test(match[1]!) ? Number(match[1]) : NUMBER_WORDS[match[1]!.toLowerCase()];
+  if (!amount) return undefined;
+  const at = new Date(anchor);
+  if (!Number.isFinite(at.getTime())) return undefined;
+  if (match[2]!.toLowerCase() === "month") at.setUTCMonth(at.getUTCMonth() + amount);
+  else at.setUTCDate(at.getUTCDate() + amount * (match[2]!.toLowerCase() === "week" ? 7 : 1));
+  return at.toISOString().slice(0, 10);
+}
+
 /** Deterministic repair for small local extractors: they often classify the constraint but omit its operative date
  * or choose the wrong action vocabulary. The repair only uses the item's own text; uncertain fields stay absent. */
 function repairCompactCard(
@@ -126,18 +164,24 @@ function repairCompactCard(
     return null;
   if (
     out.kind === "deadline" &&
-    !/\b(?:before|by|within|in \d+ (?:days?|weeks?|months?)|due(?! to)|deadline|expires?|expiry|must be\s+[a-z]+ed|drop(?:ped)? off|valid (?:until|to|till)|no longer covered)\b/.test(
+    !/\b(?:before|by|within|due(?! to)|deadline|expires?|expiry|must be\s+[a-z]+ed|drop(?:ped)? off|valid (?:until|to|till)|no longer covered)\b/.test(
       text,
-    )
+    ) &&
+    !RELATIVE_DEADLINE.test(text)
   )
     return null;
   if (out.kind === "deadline" && !out.end) {
     const anchor = typeof item.updatedAt === "number" ? item.updatedAt : Date.parse(`${today}T12:00:00Z`);
     for (const sentence of `${item.title}\n${item.text}`.split(/(?<=[.!?])\s+|\n/)) {
-      if (!/\b(?:before|due|deadline|expires?|expiry|must be\s+[a-z]+ed|drop(?:ped)? off)\b/i.test(sentence)) continue;
+      if (
+        !/\b(?:before|due|deadline|expires?|expiry|must be\s+[a-z]+ed|drop(?:ped)? off)\b/i.test(sentence) &&
+        !RELATIVE_DEADLINE.test(sentence)
+      )
+        continue;
       const days = [...(timeWindow(sentence, anchor)?.days ?? [])].sort();
-      if (days.length > 0) {
-        out.end = days[0];
+      const end = days[0] ?? relativeDeadline(sentence, anchor);
+      if (end) {
+        out.end = end;
         break;
       }
     }

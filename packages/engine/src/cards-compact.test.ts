@@ -574,3 +574,17 @@ test("an unrelated approval refusal does not override a refund deadline", async 
   );
   expect(made.cards[0]!.kind).toBe("deadline");
 });
+
+test("a relative deadline omitted by the model is calculated", async () => {
+  const model = new FakeModel(() =>
+    JSON.stringify({
+      cards: [{ i: 0, kind: "deadline", actions: ["pay"], entities: ["invoice"], statement: "invoice deadline" }],
+    }),
+  );
+  const made = await new CompactCardMaker(model).make(
+    [item("Invoice", "Please pay the invoice within seven days.")],
+    "2026-11-01",
+    new AbortController().signal,
+  );
+  expect(made.cards[0]!.end).toBe("2026-10-08");
+});
