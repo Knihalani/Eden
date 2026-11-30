@@ -11,6 +11,7 @@ state is a set add.
 from __future__ import annotations
 
 import asyncio
+import threading
 from typing import Any, Dict, List, Optional
 
 from . import EdenClient
@@ -85,30 +86,40 @@ async def start_local_eden(binary, data_dir, *, user_id, session_id, client_opti
     """
     from .local import StartedLocalEden, start_local_eden as start_sync
 
-    starting = asyncio.create_task(asyncio.to_thread(
-        start_sync,
-        binary,
-        data_dir,
-        user_id=user_id,
-        session_id=session_id,
-        client_options=client_options,
-        **local_options,
-    ))
+    finished = threading.Event()
+    outcome = {}
+
+    def run_start():
+        try:
+            made = start_sync(
+                binary,
+                data_dir,
+                user_id=user_id,
+                session_id=session_id,
+                client_options=client_options,
+                **local_options,
+            )
+            outcome["made"] = made
+            return made
+        finally:
+            finished.set()
+
+    starting = asyncio.create_task(asyncio.to_thread(run_start))
     try:
         started = await asyncio.shield(starting)
     except asyncio.CancelledError:
-        # Cancelling the awaiting coroutine does not cancel the worker thread. Close the sidecar when that
-        # worker eventually finishes, or a successful startup would be orphaned without a handle.
-        def close_started(done):
-            try:
-                made = done.result()
-            except Exception:
-                return
+        # Cancelling the awaiting coroutine cancels neither the worker thread nor the loop's end. Wait in a plain
+        # daemon thread, not an asyncio callback: those callbacks never run when the loop closes before startup ends.
+        def close_started():
+            finished.wait()
+            made = outcome.get("made")
             if made is not None:
-                # ``close`` waits for the child; run it off the loop this callback executes on.
-                asyncio.get_running_loop().run_in_executor(None, made.close)
+                try:
+                    made.close()
+                except Exception:
+                    pass
 
-        starting.add_done_callback(close_started)
+        threading.Thread(target=close_started, daemon=True).start()
         raise
     if started is None:
         return None
