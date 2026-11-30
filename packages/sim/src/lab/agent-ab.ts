@@ -585,6 +585,15 @@ const GRADER_CONCURRENCY = Number(opt("grader-concurrency", "8"));
 if (!Number.isInteger(GRADER_CONCURRENCY) || GRADER_CONCURRENCY < 1)
   throw new Error("--grader-concurrency needs a positive integer");
 const tasks = worlds.flatMap((w) => w.tasks);
+const oracleArm = CONDITIONS.some((condition) => {
+  const plus = condition.lastIndexOf("+");
+  return plus > 0 && ROLE_VARIANTS[condition.slice(plus + 1)]?.oracle;
+});
+if (oracleArm && tasks.some((t) => (t.kind === "request" || t.kind === "arrival") && t.must.length && !t.planted)) {
+  throw new Error(
+    "oracle checker arms measure planted hidden/control uptake only; lookup tasks have no planted item, so run them with --suite (for example synth-val)",
+  );
+}
 // Benchmark files persist task text, answers and provider errors. They are synthetic, but an error can quote a
 // credential or a user-supplied guide; apply the same storage redaction before any checkpoint or final write.
 const sanitizeJson = (value: unknown): unknown => {
