@@ -575,6 +575,7 @@ which is also its normal answer. `eden doctor` names the ones your integration s
 
 ```bash
 EDEN_API_KEY=… bun run doctor --url http://127.0.0.1:8790    # no key against a dev server; or: bun run eden doctor
+./bin/eden-local doctor --url http://127.0.0.1:8790           # the standalone release binary
 docker exec <container> bun packages/server/src/cli.ts doctor --env   # in the image, with the server's own config
 ```
 

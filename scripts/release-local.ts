@@ -121,7 +121,9 @@ const eden = new EdenClient({ baseUrl: endpoint.url, apiKey: endpoint.token, use
 
 Then follow \`example/agent.ts\`: observe events, pass \`withContext\` before each model call, expose \`ask_context\`,
 and wrap acting tools with \`guardTools\`. \`example/sources.json\` shows the static-source format; local files can be
-configured directly in a sources file. See the repository's docs/INTEGRATION.md for the full contract.
+configured directly in a sources file. Run \`./bin/eden-local doctor --url http://127.0.0.1:8790\` against the sidecar
+to check the integration's reporting, waiting and acting-tool checks. See the repository's docs/INTEGRATION.md for
+the full contract.
 
 ## Python quick start
 

@@ -1,6 +1,6 @@
 // `bun run build:local` — compile eden-local standalone binaries (A1).
 //
-// Builds `packages/server/src/main.ts` with `bun build --compile` into `dist/local/`
+// Builds `packages/server/src/local-main.ts` with `bun build --compile` into `dist/local/`
 // for the current platform; `--all` cross-compiles the release matrix (the same
 // targets `scripts/hermes-local/install.py` ships: x64 gets the baseline build so
 // pre-AVX2 CPUs start). `--target=bun-<os>-<arch>[-baseline]` builds one.
@@ -48,7 +48,7 @@ for (const [target, name] of jobs) {
       target,
       "--no-compile-autoload-dotenv",
       "--no-compile-autoload-bunfig",
-      "packages/server/src/main.ts",
+      "packages/server/src/local-main.ts",
       "--outfile",
       output,
     ],
