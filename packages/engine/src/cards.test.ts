@@ -572,6 +572,30 @@ describe("the enricher (CardEnricher)", () => {
     expect(e.carded(scope)).toHaveLength(1);
   });
 
+  test("an unreadable batch is not retried after its source is forgotten", async () => {
+    let calls = 0;
+    let began!: () => void;
+    let release!: () => void;
+    const beganPromise = new Promise<void>((r) => (began = r));
+    const gate = new Promise<void>((r) => (release = r));
+    const maker: CardMaker = {
+      make: async (items) => {
+        calls++;
+        began();
+        await gate;
+        return { cards: items.map(() => null), costUsd: 0.0015, unreadable: true };
+      },
+    };
+    const e = new CardEnricher({ maker, budget: new Budget(), now: () => NOW });
+    e.enqueue(scope, [frozen(0)]);
+    await beganPromise;
+    e.forget(scope, "chat");
+    release();
+    await e.idle();
+    expect(calls).toBe(1);
+    expect(e.stats.retries).toBe(0);
+  });
+
   test("a failed batch is not retried after its source is forgotten", async () => {
     let calls = 0;
     let began!: () => void;

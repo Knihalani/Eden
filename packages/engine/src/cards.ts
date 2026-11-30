@@ -707,7 +707,9 @@ export interface CardBatch {
   requests?: (string[] | null)[];
   costUsd: number;
   truncated?: boolean;
-  /** The reply could not be read as card output at all; the enricher may retry it once, with its cost already counted. */
+  /**
+   * The reply could not be read as card output at all; the enricher may retry it once, its cost already counted.
+   */
   unreadable?: boolean;
 }
 
@@ -1449,7 +1451,9 @@ export class CardEnricher {
         this.stats.costUsd += costUsd;
         // Forgotten or dropped while the call ran: keep nothing.
         if (u.abort.signal.aborted || this.users.get(key) !== u) return;
-        if (made.truncated || made.unreadable) {
+        // A forget/eviction while the first call ran must not put the removed text back on the wire for its retry.
+        const stillHeld = batch.every((q) => u.byItem.get(q.item.id) === q.hash);
+        if ((made.truncated || made.unreadable) && stillHeld) {
           made = await this.retry(key, session, items, today, u, made);
           if (u.abort.signal.aborted || this.users.get(key) !== u) return;
         }
