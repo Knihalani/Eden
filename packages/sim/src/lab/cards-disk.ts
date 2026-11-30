@@ -506,7 +506,7 @@ export class DiskCardMaker implements CardMaker {
         missing.forEach((i, k) => {
           const h = formKey(items[i]!, askedForm);
           const r = got.requests?.[k] ?? undefined;
-          // Read back in this run under the form the live call was actually asked in; replayed requests still use theirs.
+          // Read back in this run under the live call's form; replayed requests still use theirs.
           if (r) this.requests.set(formKey(items[i]!, askedForm), r);
           const c = got.cards[k];
           if (c === undefined || c === null) {
