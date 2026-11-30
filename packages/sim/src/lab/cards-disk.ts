@@ -351,6 +351,8 @@ export class DiskCardMaker implements CardMaker {
       [this.requests.keys(), this.heldRequestForms],
     ] as const) {
       for (const h of keys) {
+        if (held === this.heldCardForms) this.hasCardLines = true;
+        else this.hasRequestLines = true;
         const m = /:f(\d+)$/.exec(h);
         if (m) held.add(Number(m[1]));
       }
@@ -366,8 +368,8 @@ export class DiskCardMaker implements CardMaker {
     options: CardMakeOptions = {},
   ): Promise<CardBatch> {
     const asked = options.form ?? 0;
-    const cardForm = this.replayed(asked, this.heldCardForms);
-    const requestForm = this.replayed(asked, this.heldRequestForms);
+    const cardForm = this.replayed(asked, this.heldCardForms, this.hasCardLines);
+    const requestForm = this.replayed(asked, this.heldRequestForms, this.hasRequestLines);
     if (options.requestsOnly) return this.makeRequests(items, today, signal, options, requestForm);
     const got = await this.makeCards(items, today, signal, retry, intent, cardForm, requestForm, asked);
     if (!intent) return got;
@@ -385,15 +387,17 @@ export class DiskCardMaker implements CardMaker {
    */
   /** The key an item's replayed requests are read under when a call asks in `form` (diagnostics read it too). */
   requestKey(item: ContextItem, form = 0): string {
-    return formKey(item, this.replayed(form, this.heldRequestForms));
+    return formKey(item, this.replayed(form, this.heldRequestForms, this.hasRequestLines));
   }
 
   /** The key an item's replayed card is read under when a call asks in `form`. */
   cardKeyFor(item: ContextItem, form = 0): string {
-    return formKey(item, this.replayed(form, this.heldCardForms));
+    return formKey(item, this.replayed(form, this.heldCardForms, this.hasCardLines));
   }
 
-  private replayed(form: number, held: ReadonlySet<number>): number {
+  private replayed(form: number, held: ReadonlySet<number>, hasLines: boolean): number {
+    // An empty file is not a legacy file: lines its live calls are about to write belong to the form being asked.
+    if (!hasLines) return form;
     return form && held.has(form) ? form : 0;
   }
 
@@ -403,6 +407,8 @@ export class DiskCardMaker implements CardMaker {
    */
   private readonly heldCardForms = new Set<number>();
   private readonly heldRequestForms = new Set<number>();
+  private hasCardLines = false;
+  private hasRequestLines = false;
 
   /**
    * `cardsRequestsFix`'s re-ask (D1060): each item's replayed requests under the form; the items with none go to the
