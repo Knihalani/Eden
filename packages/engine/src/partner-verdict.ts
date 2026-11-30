@@ -47,7 +47,7 @@ import {
 import { nearDuplicate, sanitizedId, type CacheHit, type ItemCache, type Sketch } from "./cache";
 import type { EngineConfig } from "./config";
 import { assess, frameOf, namesRef, unmeasuredLimit, type Frame, type Verdict } from "./conflict";
-import { cardKey, cardVerdict, requestActions, type Card, type CardEnricher } from "./cards";
+import { cardHydrationRank, cardKey, cardVerdict, requestActions, type Card, type CardEnricher } from "./cards";
 import { glossOf } from "./gloss";
 import { intentCut, intentReach, intentTerms, keepIntents, stemWord } from "./intent";
 import {
@@ -1080,6 +1080,9 @@ export function sourcesById(all: readonly Source[]): Map<string, Source> {
 }
 
 export abstract class PartnerVerdict extends PartnerCheck {
+  /** Body re-reads preparing card items, by user and item id, so two stores of one snippet share one connector call. */
+  private readonly cardHydrating = new Map<string, Promise<ContextItem>>();
+
   /** Work a lookup left running behind its answer (`syncPollBehind`), for harnesses to wait on. */
   protected addBehind(s: Session, work: Promise<void>): void {
     const all = s.behind ? Promise.all([s.behind, work]).then(() => {}) : work;
@@ -4171,7 +4174,92 @@ export abstract class PartnerVerdict extends PartnerCheck {
 
   /** `cards`: what is new to the cache (looked up or synced) is read for constraints in the background, off-path. */
   protected enqueueCards(scope: Scope, added: ContextItem[], defer?: (item: ContextItem) => boolean): void {
-    if (this.config.cards && this.deps.cards && added.length > 0) this.deps.cards.enqueue(scope, added, defer);
+    if (!this.config.cards || !this.deps.cards || added.length === 0) return;
+    const cap = this.config.cardHydrateItems;
+    if (cap <= 0) {
+      this.deps.cards.enqueue(scope, added, defer);
+      return;
+    }
+    const candidates = added.filter((item) => cardHydrationRank(item) > 0);
+    const ready = added.filter((item) => cardHydrationRank(item) === 0);
+    if (ready.length > 0) this.deps.cards.enqueue(scope, ready, defer);
+    if (candidates.length === 0) return;
+    const work = (async () => {
+      await this.sync?.pending();
+      return this.hydrateCardItems(scope, candidates, cap);
+    })().then(
+      ({ items, skipped }) => {
+        const kept = [...items, ...skipped].filter((item) => this.deps.cache.get(scope, item.id, this.now()) !== null);
+        if (kept.length > 0) this.deps.cards?.enqueue(scope, kept, defer);
+      },
+      () => this.deps.cards?.enqueue(scope, candidates, defer),
+    );
+    this.deps.cards.hold(work);
+  }
+
+  /**
+   * Re-reads truncated constraint-like items before their first card extraction. The read is deliberately outside the
+   * sync's store path: only carding waits on it, while listings keep their snippets and their own ingest pace. Items
+   * over the cap, or from priced/fetchless sources, are returned as `skipped` so they keep the old snippet path.
+   */
+  private async hydrateCardItems(
+    scope: Scope,
+    candidates: ContextItem[],
+    cap: number,
+  ): Promise<{ items: ContextItem[]; skipped: ContextItem[] }> {
+    const all = await this.deps.sources(scope).catch(() => [] as Source[]);
+    const byId = new Map(all.map((source) => [source.id, source]));
+    const eligible = candidates
+      .filter((item) => {
+        const source = byId.get(item.sourceId);
+        return source?.fetch !== undefined && source.callPriced === false;
+      })
+      .sort((a, b) => cardHydrationRank(b) - cardHydrationRank(a));
+    const items = eligible.slice(0, cap);
+    const picked = new Set(items);
+    const skipped = candidates.filter((item) => !picked.has(item));
+    const hydrated = await Promise.all(
+      items.map(async (item) => {
+        const key = `${scopeKey(scope)}|${item.id}`;
+        const held = this.cardHydrating.get(key);
+        if (held) return held.catch(() => item);
+        const source = byId.get(item.sourceId)!;
+        const readMark = this.sync?.mark() ?? 0;
+        const work = (async (): Promise<ContextItem> => {
+          for (let attempt = 0; attempt < 5; attempt++) {
+            const got = await this.fanout.fetchChecked(source, scope, item.ref, {
+              timeoutMs: this.config.verifyTimeoutMs,
+            });
+            if (got.status === "ok") {
+              const copy = { ...got.item, id: item.id, sourceId: item.sourceId, ref: item.ref };
+              // A forget or eviction while the read was in flight must not be undone by it.
+              const held = this.deps.cache.get(scope, item.id, this.now()) !== null;
+              if (held && (copy.text !== item.text || copy.title !== item.title)) {
+                this.deps.cache.put(scope, [copy], this.now(), true, false, readMark);
+              }
+              return copy;
+            }
+            if (got.status !== "failed" || got.why !== "refused" || attempt === 4) return item;
+            await new Promise<void>((resolve) => {
+              const after =
+                this.deps.after ??
+                ((ms: number, fn: () => void) => {
+                  const timer = setTimeout(fn, ms);
+                  return () => clearTimeout(timer);
+                });
+              after(100 * (attempt + 1), resolve);
+            });
+          }
+          return item;
+        })();
+        const tracked = work.finally(() => {
+          if (this.cardHydrating.get(key) === tracked) this.cardHydrating.delete(key);
+        });
+        this.cardHydrating.set(key, tracked);
+        return tracked.catch(() => item);
+      }),
+    );
+    return { items: hydrated, skipped };
   }
 
   /**

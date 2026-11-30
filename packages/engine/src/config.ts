@@ -47,6 +47,12 @@ export interface EngineConfig {
    * past the connector's snippet cut; unlike ordinary hydration this is scoped to those hits. 0 off.
    */
   consequenceHydrateItems: number;
+  /**
+   * Truncated items re-read before background implication-card extraction, at most this many from one batch and only
+   * from first-party/flat-rate sources. Unlike lookup hydration this cost is off the request path: a connector snippet
+   * can cut before the constraint the cardmaker needs. 0 off.
+   */
+  cardHydrateItems: number;
   sourceTimeoutMs: number;
   /** Most candidates shown to the model judge. Bounds its input tokens. */
   judgeCandidates: number;
@@ -999,6 +1005,7 @@ export const DEFAULT_CONFIG: EngineConfig = {
   askSources: 6,
   lookupHydrateItems: 0,
   consequenceHydrateItems: 1,
+  cardHydrateItems: 16,
   sourceTimeoutMs: 1_500,
   judgeCandidates: 6,
   windowEvents: 12,
