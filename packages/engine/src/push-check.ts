@@ -153,7 +153,8 @@ const WHY_FORMAT =
   ' When "act" is true, write "why" after "act": at most 30 words saying how the item should change the ' +
   "assistant's action, using the item's facts and the request's own names. Name the consequence or action (stop, " +
   'check first, use a different number, date, venue or amount); do not merely restate the topic or copy "on" and ' +
-  '"hits". Source data only; do not invent facts.';
+  '"hits". Write it as "<the item\'s decisive fact>, so <what the assistant should do>". Source data only; do not ' +
+  "invent facts.";
 const whySystem = (system: string) =>
   system.replace('"act":true}', '"act":true,"why":"<how the item changes the action>"}') + WHY_FORMAT;
 export const CHECK_WHY_SYSTEM = whySystem(CHECK_SYSTEM);
