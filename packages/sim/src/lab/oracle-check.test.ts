@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { CHECK_MAX_ITEMS, checkMessages, PushChecker, type PushCheckInput } from "@eden/engine";
 import { Budget, type ChatRequest, type Model } from "@eden/llm";
-import { OracleCheckModel, taskScopedCheck } from "./oracle-check";
+import { OracleCheckModel, rawDetail, taskScopedCheck } from "./oracle-check";
 import type { DumpTask } from "./check-dump";
 
 const task: DumpTask = { suite: "hidden", seed: 41, variant: "hidden", template: "hold", planted: "planted" };
@@ -193,6 +193,35 @@ test("explanation oracle replaces its placeholder with the benchmark relevance",
   const read = await checker.check(scope, "s", input(["planted"]), signal());
   expect(read.yes?.has("planted")).toBe(true);
   expect(read.changes?.get("planted")).toBe(labelled.detail);
+});
+
+test("raw-detail oracle re-presents decisive source text without synthesizing the conclusion", async () => {
+  const oracle = new OracleCheckModel(1, 0, false, true);
+  const checker = new PushChecker({ model: oracle, budget: new Budget() });
+  const labelled = {
+    ...task,
+    detail: "The embassy notice says interviews are unavailable until September, so a July booking is impossible.",
+  };
+  const i = input(["planted"]);
+  i.items = i.items.map((it) => ({
+    ...it,
+    text:
+      "Office noise? Newsletter notes. Due to seasonal demand, interview appointments for applicants in this category " +
+      "will not be available until September. Other administrative instructions follow.",
+  }));
+  taskScopedCheck(checker, oracle, () => labelled);
+  const read = await checker.check(scope, "s", i, signal());
+  expect(read.changes?.get("planted")).toBe(
+    "Due to seasonal demand, interview appointments for applicants in this category will not be available until September.",
+  );
+  expect(read.changes?.get("planted")).not.toContain("July booking is impossible");
+  expect(rawDetail("one two. irrelevant.", labelled.detail)).toBe("");
+});
+
+test("raw detail keeps decimal rates inside their sentence", () => {
+  expect(
+    rawDetail("Noise. The guaranteed pension rate is 9.1% at age 65. More noise.", "the guaranteed 9.1% pension rate"),
+  ).toBe("The guaranteed pension rate is 9.1% at age 65.");
 });
 
 test("perfect controls, neutral, irrelevant and empty pools yield no selections", async () => {
