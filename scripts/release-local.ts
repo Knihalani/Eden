@@ -45,7 +45,7 @@ function stagePythonSdk(stage: string): void {
   const src = join(root, "packages", "client-python");
   const dest = join(stage, "sdk", "python", "eden-client");
   mkdirSync(dest, { recursive: true });
-  for (const f of ["eden_client", "pyproject.toml", "README.md"])
+  for (const f of ["eden_client", "pyproject.toml", "setup.cfg", "README.md"])
     cpSync(join(src, f), join(dest, f), { recursive: true });
   cpSync(join(root, "LICENSE"), join(dest, "LICENSE"));
   rmSync(join(dest, "eden_client", "__pycache__"), { recursive: true, force: true });
