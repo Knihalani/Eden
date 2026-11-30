@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from typing import Any, Dict, List, Optional
 from urllib.parse import urlsplit, urlunsplit
@@ -21,9 +22,31 @@ def _endpoint(base_url: str) -> Optional[str]:
         if parts.scheme not in ("http", "https") or not parts.netloc:
             return None
         path = parts.path.rstrip("/") + "/chat/completions"
-        return urlunsplit((parts.scheme, parts.netloc, path, "", ""))
+        return urlunsplit((parts.scheme, parts.netloc, path, parts.query, ""))
     except Exception:
         return None
+
+
+class _RedirectWithoutCredentials(urllib.request.HTTPRedirectHandler):
+    """Follow explicit method-preserving redirects, never forwarding the bearer across origins."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if code not in (307, 308):
+            return None
+        newheaders = dict(req.headers)
+        if urllib.parse.urlsplit(req.full_url).netloc != urllib.parse.urlsplit(newurl).netloc:
+            newheaders.pop("Authorization", None)
+        return urllib.request.Request(
+            newurl,
+            data=req.data,
+            headers=newheaders,
+            method=req.get_method(),
+            origin_req_host=req.origin_req_host,
+            unverifiable=True,
+        )
+
+
+_OPENER = urllib.request.build_opener(_RedirectWithoutCredentials)
 
 
 def _chat(url: str, model: str, api_key: Optional[str], timeout_s: float, messages: List[Dict[str, str]],
@@ -42,9 +65,10 @@ def _chat(url: str, model: str, api_key: Optional[str], timeout_s: float, messag
         headers["authorization"] = "Bearer " + api_key
     req = urllib.request.Request(url, data=json.dumps(body).encode(), headers=headers, method="POST")
     try:
-        with urllib.request.urlopen(req, timeout=timeout_s) as res:
+        with _OPENER.open(req, timeout=timeout_s) as res:
+            data = res.read().decode("utf-8")
             try:
-                parsed = json.loads(res.read().decode("utf-8"))
+                parsed = json.loads(data)
             except Exception:
                 parsed = None
             return {"status": res.status, "body": parsed, "latency_ms": (time.monotonic() - started) * 1000}
@@ -58,6 +82,10 @@ def _chat(url: str, model: str, api_key: Optional[str], timeout_s: float, messag
             "latency_ms": (time.monotonic() - started) * 1000,
             "error": f"no answer within {int(timeout_s * 1000)} ms" if timed_out else "cannot reach the endpoint",
         }
+
+
+def _reject_constant(value: str) -> None:
+    raise ValueError(value)
 
 
 def _first_message(body: Any) -> Optional[Dict[str, Any]]:
@@ -135,7 +163,7 @@ def probe_local_model(base_url: str, model: str, *, api_key: Optional[str] = Non
             problems.append("the JSON probe returned no content")
         else:
             try:
-                json_ok = isinstance(json.loads(structured_text), dict)
+                json_ok = isinstance(json.loads(structured_text, parse_constant=_reject_constant), dict)
             except Exception:
                 json_ok = False
             if not json_ok:
