@@ -86,12 +86,37 @@ async def start_local_eden(binary, data_dir, *, user_id, session_id, client_opti
     """
     from .local import StartedLocalEden, start_local_eden as start_sync
 
-    finished = threading.Event()
+    loop = asyncio.get_running_loop()
     outcome = {}
+    finished = threading.Event()
+    cancelled = threading.Event()
+    cleanup_lock = threading.Lock()
+    future = loop.create_future()
+
+    def cleanup():
+        made = outcome.get("made")
+        if made is None:
+            return
+        with cleanup_lock:
+            if outcome.get("cleaned"):
+                return
+            outcome["cleaned"] = True
+        try:
+            made.close()
+        except Exception:
+            pass
+
+    def deliver_error(error):
+        if not future.done():
+            future.set_exception(error)
+
+    def deliver_result():
+        if not future.done():
+            future.set_result(outcome.get("made"))
 
     def run_start():
         try:
-            made = start_sync(
+            outcome["made"] = start_sync(
                 binary,
                 data_dir,
                 user_id=user_id,
@@ -99,27 +124,34 @@ async def start_local_eden(binary, data_dir, *, user_id, session_id, client_opti
                 client_options=client_options,
                 **local_options,
             )
-            outcome["made"] = made
-            return made
-        finally:
+        except BaseException as e:
             finished.set()
+            try:
+                loop.call_soon_threadsafe(deliver_error, e)
+            except RuntimeError:
+                pass
+            return
+        finished.set()
+        if cancelled.is_set():
+            cleanup()
+            return
+        try:
+            loop.call_soon_threadsafe(deliver_result)
+        except RuntimeError:
+            # No loop remains to hand the owner to its caller, so it must not escape this function alive.
+            cleanup()
 
-    starting = asyncio.create_task(asyncio.to_thread(run_start))
+    # A plain thread, not asyncio.to_thread: loop shutdown can cancel an executor job before it begins, which would
+    # leave no worker alive to close a sidecar that a cancellation arrived too late to own.
+    threading.Thread(target=run_start, daemon=True).start()
     try:
-        started = await asyncio.shield(starting)
+        started = await future
     except asyncio.CancelledError:
-        # Cancelling the awaiting coroutine cancels neither the worker thread nor the loop's end. Wait in a plain
-        # daemon thread, not an asyncio callback: those callbacks never run when the loop closes before startup ends.
-        def close_started():
-            finished.wait()
-            made = outcome.get("made")
-            if made is not None:
-                try:
-                    made.close()
-                except Exception:
-                    pass
-
-        threading.Thread(target=close_started, daemon=True).start()
+        cancelled.set()
+        if finished.is_set():
+            # ``close`` waits for the child; keep that off the event loop. When startup is still running its own
+            # worker performs this cleanup once it finishes, so no extra thread waits on an executor job.
+            threading.Thread(target=cleanup, daemon=True).start()
         raise
     if started is None:
         return None
