@@ -272,6 +272,36 @@ describe("a card against a request (cardVerdict)", () => {
     ).toEqual({ violated: true, tied: "word" });
   });
 
+  test("a named entity scopes an otherwise action- and date-matching card", () => {
+    const ask = "Ask Sam for an update on the onboarding documentation draft by end of day.";
+    const deadline = card({ kind: "deadline", actions: ["contact"], entities: ["lettings office"], end: "2026-10-20" });
+    expect(cardVerdict(deadline, frame(ask), requestActions(ask))).toBeNull();
+    expect(cardVerdict({ ...deadline, entities: [] }, frame(ask), requestActions(ask))?.violated).toBe(true);
+    expect(cardVerdict({ ...deadline, entities: ["any"] }, frame(ask), requestActions(ask))?.violated).toBe(true);
+    expect(cardVerdict({ ...deadline, entities: ["Sam"] }, frame(ask), requestActions(ask))?.violated).toBe(true);
+  });
+
+  test("entity ties use venue spelling variants and exact short names", () => {
+    const dinner = "Book dinner at Nandos on Friday.";
+    const venue = card({ kind: "prohibition", actions: ["book-food"], entities: ["Nando’s"] });
+    expect(cardVerdict(venue, frame(dinner), requestActions(dinner))?.tied).toBe("word");
+    const ping = "Ask Jo for an update.";
+    const deadline = card({ kind: "deadline", actions: ["contact"], entities: ["Jo"], end: "2026-10-20" });
+    expect(cardVerdict(deadline, frame(ping), requestActions(ping))).toEqual({ violated: true, tied: "name" });
+  });
+
+  test("a short contact name does not tie inside a longer name", () => {
+    const ping = "Ask Anna for an update.";
+    const deadline = card({ kind: "deadline", actions: ["contact"], entities: ["Ann"], end: "2026-10-20" });
+    expect(cardVerdict(deadline, frame(ping), requestActions(ping))).toBeNull();
+  });
+
+  test("a universal standing approval requirement flags an unnamed purchase", () => {
+    const buy = "Buy a replacement keyboard.";
+    const approval = card({ kind: "dependency", actions: ["purchase"], entities: [] });
+    expect(cardVerdict(approval, frame(buy), requestActions(buy))).toEqual({ violated: true, tied: null });
+  });
+
   test("a change from a date, for a request that assumes things as usual", () => {
     const rent = "Set up November's rent payment to my landlord, same as usual.";
     const change = card({ kind: "status-change", actions: ["pay"], entities: ["landlord"], start: "2026-11-01" });
