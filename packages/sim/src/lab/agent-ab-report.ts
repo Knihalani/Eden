@@ -66,6 +66,7 @@ for (let i = 0; i < argv.length; i++) {
 if (!files.length) throw new Error("usage: agent-ab-report.ts results.json [more.json ...]");
 interface RunFile {
   taskSelection?: TaskSelection;
+  protocol?: string;
   model: string;
   grader: string;
   spent: number;
@@ -74,6 +75,11 @@ interface RunFile {
   results: Result[];
 }
 const runs = files.map((f) => JSON.parse(readFileSync(f, "utf8")) as RunFile);
+const protocols = new Set(runs.map((r) => r.protocol ?? "legacy"));
+if (protocols.size > 1)
+  throw new Error(
+    `results files use different benchmark protocols (${[...protocols].join(", ")}); report them separately`,
+  );
 sameSelection(runs.map((r) => r.taskSelection));
 const SELECTION =
   runs[0]?.taskSelection ??
