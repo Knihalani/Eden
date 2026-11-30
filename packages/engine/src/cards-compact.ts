@@ -182,14 +182,15 @@ ${list}
       signal,
     });
     const parsed = parseCards(res.text, items.length);
-    // A syntactically readable empty answer is a list of none cards; all null means the reply was malformed. Treat
-    // it as a failed call so the enricher gives the batch its one bounded retry instead of uncovering it silently.
-    if (parsed.every((card) => card === null)) throw new Error("compact-card output unreadable");
+    // A syntactically readable empty answer is a list of none cards; all null means the reply was malformed. Mark
+    // it unreadable, keeping the call's cost, so the enricher gives the batch its one bounded retry.
+    const unreadable = parsed.every((card) => card === null);
     const cards = parsed.map((card, i) => repairCompactCard(card, items[i]!, today));
     return {
       cards,
       costUsd: res.costUsd,
       truncated: res.truncated === true,
+      ...(unreadable ? { unreadable: true } : {}),
     };
   }
 }

@@ -45,7 +45,7 @@ test("compact local cards use constrained decoding and repair only stated fields
   expect(made.cards[0]!.entities).toEqual(["Veltherm boiler"]);
 });
 
-test("malformed compact output fails the batch for the bounded retry path", async () => {
+test("malformed compact output is marked unreadable for the bounded retry path", async () => {
   const model = new FakeModel(() =>
     JSON.stringify({
       cards: [
@@ -54,13 +54,13 @@ test("malformed compact output fails the batch for the bounded retry path", asyn
       ],
     }),
   );
-  await expect(
-    new CompactCardMaker(model).make(
-      [item("Boiler service", "The boiler must be serviced by Friday.")],
-      "2026-11-01",
-      new AbortController().signal,
-    ),
-  ).rejects.toThrow("compact-card output unreadable");
+  const made = await new CompactCardMaker(model).make(
+    [item("Boiler service", "The boiler must be serviced by Friday.")],
+    "2026-11-01",
+    new AbortController().signal,
+  );
+  expect(made.cards).toEqual([null]);
+  expect(made.unreadable).toBe(true);
 });
 
 test("conditional approval language is a dependency even when receipt is future-tense", async () => {

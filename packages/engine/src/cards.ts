@@ -707,6 +707,8 @@ export interface CardBatch {
   requests?: (string[] | null)[];
   costUsd: number;
   truncated?: boolean;
+  /** The reply could not be read as card output at all; the enricher may retry it once, with its cost already counted. */
+  unreadable?: boolean;
 }
 
 /**
@@ -1447,7 +1449,7 @@ export class CardEnricher {
         this.stats.costUsd += costUsd;
         // Forgotten or dropped while the call ran: keep nothing.
         if (u.abort.signal.aborted || this.users.get(key) !== u) return;
-        if (made.truncated) {
+        if (made.truncated || made.unreadable) {
           made = await this.retry(key, session, items, today, u, made);
           if (u.abort.signal.aborted || this.users.get(key) !== u) return;
         }
@@ -1577,9 +1579,9 @@ export class CardEnricher {
   }
 
   /**
-   * A batch cut off at the output cap is unreadable as a whole, so it is sent once more, as `retry` (the maker's
+   * A batch cut off at the output cap or unreadable as a whole is sent once more, as `retry` (the maker's
    * default-routed model: docs/research/econ-background.md), under a reservation of its own. Its cards fill only what
-   * the cut call left unread (its requests likewise). Over budget or failing, the cut call's cards stand.
+   * the first call left unread (its requests likewise). Over budget or failing, the first call's cards stand.
    */
   private async retry(
     key: string,

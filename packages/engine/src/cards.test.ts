@@ -533,6 +533,25 @@ describe("the enricher (CardEnricher)", () => {
     expect(e.carded(scope)).toEqual([]);
   });
 
+  test("an unreadable batch is retried once while both answers count their cost", async () => {
+    const inner = new TableMaker(table);
+    let calls = 0;
+    const maker: CardMaker = {
+      make: async (items) => {
+        calls++;
+        if (calls === 1) return { cards: items.map(() => null), costUsd: 0.0015, unreadable: true };
+        return inner.make(items);
+      },
+    };
+    const e = new CardEnricher({ maker, budget: new Budget(), now: () => NOW });
+    e.enqueue(scope, [frozen(0)]);
+    await e.idle();
+    expect(calls).toBe(2);
+    expect(e.stats.costUsd).toBeCloseTo(0.003);
+    expect(e.stats.retries).toBe(1);
+    expect(e.carded(scope)).toHaveLength(1);
+  });
+
   test("a transient batch failure is retried instead of dropping the item's card", async () => {
     const inner = new TableMaker(table);
     let failed = false;
