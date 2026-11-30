@@ -13,6 +13,7 @@ import {
   ASK_CONTEXT_DESCRIPTION,
   EDEN_CONTEXT_GUIDE,
   startLocalEden,
+  edenId,
   probeLocalModel,
   guardTools,
   withContext,
@@ -24,8 +25,8 @@ const started = await startLocalEden(["./bin/eden-local"], {
   sourcesFile: "./sources.json",
   modelBaseUrl: "http://localhost:11434/v1", // optional: Ollama, LM Studio, vLLM…
   model: "qwen3:4b-instruct",
-  userId: user.id, // raw app ids are fine; startLocalEden maps them safely
-  sessionId: chat.id,
+  userId: edenId(user.id),
+  sessionId: edenId(chat.id),
 });
 // Before trusting a local model for Eden's roles, catch reasoning-only or non-JSON models at startup.
 const modelProbe = await probeLocalModel({ baseUrl: "http://localhost:11434/v1", model: "qwen3:4b-instruct" });
