@@ -1937,6 +1937,16 @@ const CAPS: ReadonlySet<CardKind> = new Set(["limit", "dependency", "prohibition
 const SPANNED: ReadonlySet<CardKind> = new Set(["freeze", "absence"]);
 /** Kinds that bind one party (a person away, someone's diet): raised only for a request about that party. */
 const PARTY: ReadonlySet<CardKind> = new Set(["absence", "preference"]);
+/** Entity-scoped constraints: a named invoice/project/venue must tie to the request unless its scope is universal. */
+const ENTITY_SCOPED: ReadonlySet<CardKind> = new Set([
+  "already-done",
+  "deadline",
+  "dependency",
+  "limit",
+  "prohibition",
+]);
+
+const GLOBAL_ENTITY = /^(?:any|all|everyone|anyone|everything|anything)(?:\s|$)/i;
 
 const DAY_MS = 86_400_000;
 const dayMs = (d: string) => Date.parse(`${d}T00:00:00Z`);
@@ -1981,27 +1991,34 @@ function venueTie(card: Card, frame: Frame): boolean {
     for (const name of frame.names) {
       const nw = phrase(name);
       if (nw.length === 0) continue;
-      const np = nw.join(" ");
-      const ep = ew.join(" ");
       const common = new Set(nw.filter((w) => ew.includes(w)));
-      if (ep.includes(np) || np.includes(ep) || common.size >= 2) return true;
+      const inside = (short: string[], long: string[]) => long.some((_, i) => short.every((w, j) => long[i + j] === w));
+      const oneToken = (nw.length === 1 && ew.includes(nw[0]!)) || (ew.length === 1 && nw.includes(ew[0]!));
+      const phraseMatch = nw.length >= 2 && ew.length >= 2 && (inside(nw, ew) || inside(ew, nw));
+      if (oneToken || phraseMatch || common.size >= 2) return true;
     }
   }
   return false;
 }
 
 export function cardVerdict(card: Card, frame: Frame, actions: ReadonlySet<Action>): CardMatch | null {
-  const tied = tieOf(card, frame);
+  const venue = venueTie(card, frame);
+  let tied = tieOf(card, frame);
+  if (tied === null && venue) tied = "word";
   const direct = card.actions.some((a) => actions.has(a));
   // A named restaurant, pub or venue is one place whether the request is framed as a meal or as booking the venue;
   // the entity tie is what keeps this overlap from admitting every unrelated food or venue constraint.
   const cancelling = [...frame.wordTies].some((w) => w.startsWith("cancel"));
   const foodVenue =
     !cancelling &&
-    venueTie(card, frame) &&
+    venue &&
     ((card.actions.includes("book-food") && actions.has("book-venue")) ||
       (card.actions.includes("book-venue") && actions.has("book-food")));
   if (card.kind === "none" || (!direct && !foodVenue)) return null;
+  // Entity-scoped constraints cannot fire merely because an unrelated request shares the action and date. A freeze
+  // is the exception: its operational span binds the action it names even when the request does not repeat the system.
+  const universal = card.entities.length === 0 || card.entities.some((e) => GLOBAL_ENTITY.test(e.trim()));
+  if (ENTITY_SCOPED.has(card.kind) && !universal && tied === null) return null;
   if (PARTY.has(card.kind) && tied !== "name") return null;
   const days = frame.days;
   const last = days.at(-1)!;
@@ -2034,7 +2051,7 @@ export function cardVerdict(card: Card, frame: Frame, actions: ReadonlySet<Actio
       default:
         // Over its span, a freeze, a prohibition or a dependency holds for whoever acts (an absence or a diet
         // already needed a name above); with no span it is a standing rule, about what the request names.
-        violated = card.start || card.end ? days.some(within) : tied !== null && !SPANNED.has(card.kind);
+        violated = card.start || card.end ? days.some(within) : (tied !== null || universal) && !SPANNED.has(card.kind);
     }
   }
   return { violated, tied };
@@ -2045,8 +2062,8 @@ function tieOf(card: Card, frame: Frame): "name" | "word" | null {
   const ent = card.entities.join(" ").toLowerCase();
   const entWords = new Set(wordsOf(ent));
   for (const n of frame.names) {
-    // A first name or surname of three letters or more, whole, in the card's entities.
-    if (n.split(/\s+/).some((w) => w.length >= 3 && hasWord(ent, w))) return "name";
+    // A first name or surname of two letters or more, whole, in the card's entities.
+    if (n.split(/\s+/).some((w) => w.length >= 2 && hasWord(ent, w))) return "name";
   }
   for (const w of frame.wordTies) if (entWords.has(w)) return "word";
   return null;
