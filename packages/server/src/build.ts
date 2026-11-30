@@ -223,16 +223,19 @@ export function buildPartner(options: BuildOptions): ContextPartner {
   const budget = () => new Budget(DEFAULT_LIMITS, undefined, tenants);
   const cards =
     models.cards && config.cards
-      ? new CardEnricher({
-          maker: options.compactCards
-            ? new CompactCardMaker(countedModel(models.cards, "cards"))
-            : new ModelCardMaker(
-                countedModel(models.cards, "cards"),
-                models.cardsRetry ? { retry: countedModel(models.cardsRetry, "cards") } : {},
-              ),
-          budget: budget(),
-          now,
-        })
+      ? new CardEnricher(
+          {
+            maker: options.compactCards
+              ? new CompactCardMaker(countedModel(models.cards, "cards"))
+              : new ModelCardMaker(
+                  countedModel(models.cards, "cards"),
+                  models.cardsRetry ? { retry: countedModel(models.cardsRetry, "cards") } : {},
+                ),
+            budget: budget(),
+            now,
+          },
+          options.compactCards ? { batch: 5 } : {},
+        )
       : undefined;
   const reader =
     models.reader && config.askReader
