@@ -18,35 +18,40 @@ A card may include state: in_force, lifted, met or superseded. Use a none card w
 Reply with one minified JSON object only, no markdown and no whitespace formatting. Its cards field is a list. Each card has integer i matching the item, string kind, string array actions, string array entities, optional start, optional end, optional numeric limit, optional unit, optional state, and a short statement grounded in the item. Include only constrained or clearing items. If none are constrained, cards is empty.`;
 
 /** Cache/result namespace for compact schema extraction; pre-schema compact cards are not interchangeable. */
-export const COMPACT_CARD_FORMAT = "compact-v4";
+export const COMPACT_CARD_FORMAT = "compact-v5";
 
-const CARD_JSON_SCHEMA = {
-  type: "object",
-  additionalProperties: false,
-  properties: {
-    cards: {
-      type: "array",
-      items: {
-        type: "object",
-        additionalProperties: false,
-        properties: {
-          i: { type: "integer", minimum: 0 },
-          kind: { type: "string", enum: [...CARD_KINDS] },
-          actions: { type: "array", items: { type: "string", enum: Object.keys(ACTIONS) } },
-          entities: { type: "array", items: { type: "string" } },
-          start: { type: "string", pattern: "^\\d{4}-\\d{2}-\\d{2}$" },
-          end: { type: "string", pattern: "^\\d{4}-\\d{2}-\\d{2}$" },
-          limit: { type: "number", exclusiveMinimum: 0 },
-          unit: { type: "string", enum: ["", "£", "$", "€", "%"] },
-          state: { type: "string", enum: ["in_force", "lifted", "met", "superseded"] },
-          statement: { type: "string" },
+function cardJsonSchema(count: number): Record<string, unknown> {
+  return {
+    type: "object",
+    additionalProperties: false,
+    properties: {
+      cards: {
+        type: "array",
+        // One card per input item is the contract; a numeric ceiling keeps a verbose small model from spending
+        // the whole completion budget on duplicate or ordinary cards before the operative one.
+        maxItems: count,
+        items: {
+          type: "object",
+          additionalProperties: false,
+          properties: {
+            i: { type: "integer", minimum: 0 },
+            kind: { type: "string", enum: [...CARD_KINDS] },
+            actions: { type: "array", maxItems: 3, items: { type: "string", enum: Object.keys(ACTIONS) } },
+            entities: { type: "array", maxItems: 4, items: { type: "string", maxLength: 60 } },
+            start: { type: "string", pattern: "^\\d{4}-\\d{2}-\\d{2}$" },
+            end: { type: "string", pattern: "^\\d{4}-\\d{2}-\\d{2}$" },
+            limit: { type: "number", exclusiveMinimum: 0 },
+            unit: { type: "string", enum: ["", "£", "$", "€", "%"] },
+            state: { type: "string", enum: ["in_force", "lifted", "met", "superseded"] },
+            statement: { type: "string", maxLength: 160 },
+          },
+          required: ["i", "kind", "actions", "entities", "statement"],
         },
-        required: ["i", "kind", "actions", "entities", "statement"],
       },
     },
-  },
-  required: ["cards"],
-} as const;
+    required: ["cards"],
+  };
+}
 
 const RELATIVE_DEADLINE =
   /\b(?:within|in)\s+(\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty)\s+(day|week|month)s?\b/i;
@@ -173,14 +178,19 @@ ${list}
       ],
       maxTokens: Math.max(800, 200 * items.length),
       json: true,
-      jsonSchema: CARD_JSON_SCHEMA,
+      jsonSchema: cardJsonSchema(items.length),
       signal,
     });
-    const cards = parseCards(res.text, items.length).map((card, i) => repairCompactCard(card, items[i]!, today));
+    const parsed = parseCards(res.text, items.length);
+    // A syntactically readable empty answer is a list of none cards; all null means the reply was malformed. Mark
+    // it unreadable, keeping the call's cost, so the enricher gives the batch its one bounded retry.
+    const unreadable = parsed.every((card) => card === null);
+    const cards = parsed.map((card, i) => repairCompactCard(card, items[i]!, today));
     return {
       cards,
       costUsd: res.costUsd,
       truncated: res.truncated === true,
+      ...(unreadable ? { unreadable: true } : {}),
     };
   }
 }

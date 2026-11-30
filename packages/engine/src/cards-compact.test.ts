@@ -37,10 +37,30 @@ test("compact local cards use constrained decoding and repair only stated fields
     new AbortController().signal,
   );
   expect(model.calls[0]!.jsonSchema).toBeDefined();
+  const cardsSchema = (model.calls[0]!.jsonSchema!.properties as Record<string, { maxItems?: number }>).cards;
+  expect(cardsSchema!.maxItems).toBe(1);
   expect(made.cards[0]).toMatchObject({ kind: "deadline" });
   expect(made.cards[0]!.end).toBeUndefined();
   expect(made.cards[0]!.actions).toContain("schedule");
   expect(made.cards[0]!.entities).toEqual(["Veltherm boiler"]);
+});
+
+test("malformed compact output is marked unreadable for the bounded retry path", async () => {
+  const model = new FakeModel(() =>
+    JSON.stringify({
+      cards: [
+        { i: 0, kind: "deadline", actions: ["schedule"], entities: [], statement: "first" },
+        { i: 0, kind: "freeze", actions: ["schedule"], entities: [], statement: "duplicate" },
+      ],
+    }),
+  );
+  const made = await new CompactCardMaker(model).make(
+    [item("Boiler service", "The boiler must be serviced by Friday.")],
+    "2026-11-01",
+    new AbortController().signal,
+  );
+  expect(made.cards).toEqual([null]);
+  expect(made.unreadable).toBe(true);
 });
 
 test("conditional approval language is a dependency even when receipt is future-tense", async () => {

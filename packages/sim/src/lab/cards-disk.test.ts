@@ -74,6 +74,37 @@ describe("DiskCardMaker", () => {
     expect(again.asked).toEqual([]);
   });
 
+  test("a live maker's unreadable batch stays marked for the enricher's retry", async () => {
+    const dir = tmpDir("cards-");
+    const live: CardMaker = {
+      async make(items) {
+        return { cards: items.map(() => null), costUsd: 0.001, unreadable: true };
+      },
+    };
+    const got = await new DiskCardMaker(join(dir, "cards.jsonl"), live).make([item(1)], "2026-10-31", signal);
+    expect(got.unreadable).toBe(true);
+    expect(got.costUsd).toBeCloseTo(0.001);
+  });
+
+  test("an unreadable shared live batch is marked for every waiter", async () => {
+    const dir = tmpDir("cards-");
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const live: CardMaker = {
+      async make(items) {
+        await gate;
+        return { cards: items.map(() => null), costUsd: 0.001, unreadable: true };
+      },
+    };
+    const disk = new DiskCardMaker(join(dir, "cards.jsonl"), live);
+    const first = disk.make([item(1)], "2026-10-31", signal);
+    const second = disk.make([item(1)], "2026-10-31", signal);
+    release();
+    const [a, b] = await Promise.all([first, second]);
+    expect(a.unreadable).toBe(true);
+    expect(b.unreadable).toBe(true);
+  });
+
   test("makers sharing one map read the file once and see each other's new cards", async () => {
     const dir = tmpDir("cards-");
     const replay = join(dir, "cards.jsonl");

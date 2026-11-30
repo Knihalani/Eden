@@ -502,6 +502,7 @@ export function parseCards(text: string, count: number): (Card | null)[] {
   if (!Array.isArray(v.cards)) return out;
   // Readable output: every item it left out has no constraint.
   for (let i = 0; i < count; i++) out[i] = { kind: "none", actions: [], entities: [], statement: "" };
+  const seen = new Set<number>();
   for (const raw of v.cards.slice(0, count * 2)) {
     if (!raw || typeof raw !== "object") continue;
     const c = raw as Record<string, unknown>;
@@ -515,6 +516,10 @@ export function parseCards(text: string, count: number): (Card | null)[] {
           ? Number(rawI.trim())
           : NaN;
     if (!Number.isInteger(i) || i < 0 || i >= count) continue;
+    // One item cannot have two readings in one batch. A duplicate means indexes crossed or output slots were spent
+    // repeating an item while another was crowded out, so the batch is unreadable rather than partly trusted.
+    if (seen.has(i)) return Array.from({ length: count }, () => null);
+    seen.add(i);
     if (typeof c.kind !== "string" || !(CARD_KINDS as readonly string[]).includes(c.kind)) continue;
     const actions = Array.isArray(c.actions)
       ? [...new Set(c.actions.filter((a): a is Action => typeof a === "string" && a in ACTIONS))]
@@ -702,6 +707,10 @@ export interface CardBatch {
   requests?: (string[] | null)[];
   costUsd: number;
   truncated?: boolean;
+  /**
+   * The reply could not be read as card output at all; the enricher may retry it once, its cost already counted.
+   */
+  unreadable?: boolean;
 }
 
 /**
@@ -1442,18 +1451,31 @@ export class CardEnricher {
         this.stats.costUsd += costUsd;
         // Forgotten or dropped while the call ran: keep nothing.
         if (u.abort.signal.aborted || this.users.get(key) !== u) return;
-        if (made.truncated) {
-          made = await this.retry(key, session, items, today, u, made);
+        // A forget/eviction while the first call ran must not put the removed text back on the wire for its retry.
+        // Keep the batch's positions with sterile placeholders so the surviving items still get their one retry.
+        const held = batch.map((q) => u.byItem.get(q.item.id) === q.hash);
+        const sendItems = batch.map((q, i) =>
+          held[i] ? q.item : { id: q.item.id, sourceId: "", ref: "", title: "", text: "" },
+        );
+        if ((made.truncated || made.unreadable) && held.some(Boolean)) {
+          made = await this.retry(key, session, sendItems, today, u, made);
           if (u.abort.signal.aborted || this.users.get(key) !== u) return;
+          // A sterile placeholder's none is not a reading of the removed item, nor of any surviving duplicate of it.
+          made = {
+            ...made,
+            cards: made.cards.map((c, i) => (held[i] ? c : null)),
+            ...(made.requests ? { requests: made.requests.map((r, i) => (held[i] ? r : null)) } : {}),
+          };
         }
         // `cardsRequestsFix` (D1060): a reply with no requests list leaves every item of the batch without requests.
         // Only a readable reply is asked again (some card read, or an item read for its requests only, which keeps
         // what the re-ask gives it): an unreadable one keeps no item, so its re-ask would be paid for nothing.
         const readable = made.cards.some((c) => c !== null) || batch.some((b) => b.only);
         const dropped = !made.requests?.some((r) => r !== null);
-        if (intent && this.limits.requestsFix && !made.truncated && readable && dropped) {
-          made = await this.reask(key, session, items, today, u, made);
+        if (intent && this.limits.requestsFix && !made.truncated && readable && dropped && held.some(Boolean)) {
+          made = await this.reask(key, session, sendItems, today, u, made);
           if (u.abort.signal.aborted || this.users.get(key) !== u) return;
+          if (made.requests) made = { ...made, requests: made.requests.map((r, i) => (held[i] ? r : null)) };
         }
         // Only now, after any retry: until the cards are kept, another lane's twin must wait, not call.
         if (spawn) for (const k of inBatch) u.flying.delete(k);
@@ -1572,9 +1594,9 @@ export class CardEnricher {
   }
 
   /**
-   * A batch cut off at the output cap is unreadable as a whole, so it is sent once more, as `retry` (the maker's
+   * A batch cut off at the output cap or unreadable as a whole is sent once more, as `retry` (the maker's
    * default-routed model: docs/research/econ-background.md), under a reservation of its own. Its cards fill only what
-   * the cut call left unread (its requests likewise). Over budget or failing, the cut call's cards stand.
+   * the first call left unread (its requests likewise). Over budget or failing, the first call's cards stand.
    */
   private async retry(
     key: string,

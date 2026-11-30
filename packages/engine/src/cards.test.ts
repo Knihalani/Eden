@@ -115,6 +115,19 @@ describe("the model's output (parseCards)", () => {
     expect(out[3]?.kind).toBe("none");
   });
 
+  test("duplicate item indexes make the batch unreadable", () => {
+    const out = parseCards(
+      JSON.stringify({
+        cards: [
+          { i: 0, kind: "prohibition", actions: ["share-external"], statement: "do not share" },
+          { i: 0, kind: "deadline", actions: ["sign"], end: "2026-12-01", statement: "sign by then" },
+        ],
+      }),
+      2,
+    );
+    expect(out).toEqual([null, null]);
+  });
+
   test("numeric string indexes identify the same item while malformed indexes are dropped", () => {
     const out = parseCards(
       JSON.stringify({
@@ -520,6 +533,25 @@ describe("the enricher (CardEnricher)", () => {
     expect(e.carded(scope)).toEqual([]);
   });
 
+  test("an unreadable batch is retried once while both answers count their cost", async () => {
+    const inner = new TableMaker(table);
+    let calls = 0;
+    const maker: CardMaker = {
+      make: async (items) => {
+        calls++;
+        if (calls === 1) return { cards: items.map(() => null), costUsd: 0.0015, unreadable: true };
+        return inner.make(items);
+      },
+    };
+    const e = new CardEnricher({ maker, budget: new Budget(), now: () => NOW });
+    e.enqueue(scope, [frozen(0)]);
+    await e.idle();
+    expect(calls).toBe(2);
+    expect(e.stats.costUsd).toBeCloseTo(0.003);
+    expect(e.stats.retries).toBe(1);
+    expect(e.carded(scope)).toHaveLength(1);
+  });
+
   test("a transient batch failure is retried instead of dropping the item's card", async () => {
     const inner = new TableMaker(table);
     let failed = false;
@@ -538,6 +570,60 @@ describe("the enricher (CardEnricher)", () => {
     expect(inner.calls).toEqual([1]);
     expect(e.stats.failures).toBe(1);
     expect(e.carded(scope)).toHaveLength(1);
+  });
+
+  test("an unreadable batch is not retried after its source is forgotten", async () => {
+    let calls = 0;
+    let began!: () => void;
+    let release!: () => void;
+    const beganPromise = new Promise<void>((r) => (began = r));
+    const gate = new Promise<void>((r) => (release = r));
+    const maker: CardMaker = {
+      make: async (items) => {
+        calls++;
+        began();
+        await gate;
+        return { cards: items.map(() => null), costUsd: 0.0015, unreadable: true };
+      },
+    };
+    const e = new CardEnricher({ maker, budget: new Budget(), now: () => NOW });
+    e.enqueue(scope, [frozen(0)]);
+    await beganPromise;
+    e.forget(scope, "chat");
+    release();
+    await e.idle();
+    expect(calls).toBe(1);
+    expect(e.stats.retries).toBe(0);
+  });
+
+  test("a forgotten item uses a sterile placeholder so a surviving batchmate is still retried", async () => {
+    const inner = new TableMaker(table);
+    let calls = 0;
+    let began!: () => void;
+    let release!: () => void;
+    const beganPromise = new Promise<void>((r) => (began = r));
+    const gate = new Promise<void>((r) => (release = r));
+    const maker: CardMaker = {
+      make: async (items) => {
+        calls++;
+        if (calls === 1) {
+          began();
+          await gate;
+          return { cards: items.map(() => null), costUsd: 0.0015, unreadable: true };
+        }
+        expect(items[0]).toMatchObject({ title: "", text: "", sourceId: "" });
+        return inner.make(items);
+      },
+    };
+    const e = new CardEnricher({ maker, budget: new Budget(), now: () => NOW }, { batch: 2 });
+    const gone = { ...frozen(0), id: "gone:0", sourceId: "gone" };
+    e.enqueue(scope, [gone, frozen(1)]);
+    await beganPromise;
+    e.forget(scope, "gone");
+    release();
+    await e.idle();
+    expect(calls).toBe(2);
+    expect(e.carded(scope)).toEqual(["chat:f1"]);
   });
 
   test("a failed batch is not retried after its source is forgotten", async () => {
