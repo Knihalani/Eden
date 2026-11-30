@@ -73,7 +73,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command "[Net.ServicePointManager
 
 Applications that vendor or ship `bin/eden-local` themselves can skip either installer.
 
-TypeScript/JavaScript (`npm install @knihalani/eden-client`; use the installed or vendored `eden-local` binary):
+TypeScript/JavaScript (`npm install @knihalani/eden-client`; discovers `eden-local` from `EDEN_LOCAL_BINARY`, PATH, or the installer location — pass `[path]` first when vendoring it):
 
 ```ts
 import { edenId, guardTools, startLocalEden, withContext } from "@knihalani/eden-client";

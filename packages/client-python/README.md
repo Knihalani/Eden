@@ -13,7 +13,7 @@ probe = probe_local_model("http://localhost:11434/v1", "qwen3:4b-instruct")
 if not probe["ok"]:
     raise RuntimeError("local model preflight: " + "; ".join(probe["problems"]))
 
-# Embedded local mode: your app owns the sidecar. Ship bin/eden-local beside it or pass another binary path.
+# Embedded local mode: your app owns the sidecar; eden-local is found on PATH/in the install location, or pass its path first.
 started = start_local_eden(".eden", sources_file="sources.json",
                            model_base_url="http://localhost:11434/v1", model="qwen3:4b-instruct",
                            user_id=eden_id(user.email), session_id=eden_id(chat.id),
