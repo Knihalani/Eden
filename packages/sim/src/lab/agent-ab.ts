@@ -68,7 +68,7 @@ import {
   type Task,
 } from "./ab-common";
 import { DiskCardMaker } from "./cards-disk";
-import { CompactCardMaker } from "./cards-local";
+import { COMPACT_CARD_FORMAT, CompactCardMaker } from "./cards-local";
 import { OracleCheckModel, taskScopedCheck } from "./oracle-check";
 import { parseSuites } from "./suites";
 
@@ -418,9 +418,10 @@ const cardMaker = (condition = ""): CardMaker => {
       : base;
     const inner = compact ? new CompactCardMaker(budgetedModel(model)) : new ModelCardMaker(budgetedModel(model));
     // The compact prompt is not the shipped prompt, so its cache is separate even when --cards names one file.
-    const file = compact ? `${CARDS_FILE}.compact` : CARDS_FILE;
-    // An empty --cards-out means "write back to the input cache", not a hidden relative file named `.compact`.
-    const out = compact && CARDS_OUT ? `${CARDS_OUT}.compact` : CARDS_OUT;
+    const file = compact ? `${CARDS_FILE}.${COMPACT_CARD_FORMAT}` : CARDS_FILE;
+    // An empty --cards-out means "write back to the input cache", not a hidden relative file named for
+    // the compact format.
+    const out = compact && CARDS_OUT ? `${CARDS_OUT}.${COMPACT_CARD_FORMAT}` : CARDS_OUT;
     maker = new DiskCardMaker(file, inner, {
       ...(out ? { out } : {}),
     });
@@ -482,7 +483,8 @@ function armName(condition: string): string {
   // A real checker variant's answer depends on its role model; oracle variants do not use one. Keep the model in
   // the arm name or a multi-file report would merge unlike checker runs and drop overlapping rows.
   const role = roles?.checker && !roles.oracle && ROLE_MODEL !== MODEL ? `[role=${ROLE_MODEL}]` : "";
-  const cards = usesCards(condition) && CARD_MODEL !== MODEL ? `[cards=${CARD_MODEL}]` : "";
+  const cardFormat = usesLocalCards(condition) ? `/${COMPACT_CARD_FORMAT}` : "";
+  const cards = usesCards(condition) && CARD_MODEL !== MODEL ? `[cards=${CARD_MODEL}${cardFormat}]` : "";
   const named = `${condition}${role}${cards}`;
   const guided = guideText(condition) && !condition.endsWith("+edenGuide") ? `${named}+edenGuide` : named;
   if (WAIT_MS === 3_000) return guided;

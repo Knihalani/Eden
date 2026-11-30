@@ -92,6 +92,39 @@ describe("LocalModel", () => {
     expect(calls[2]!.body.response_format).toBeUndefined();
   });
 
+  test("a JSON schema is sent as constrained decoding and falls back to plain JSON once refused", async () => {
+    const schema = { type: "object", properties: { kind: { enum: ["none", "deadline"] } } };
+    let first = true;
+    const { calls, fetch } = fakeFetch(() => (first ? ((first = false), { status: 400, json: {} }) : ok()));
+    const model = new LocalModel({ baseUrl: "http://x/v1", model: "m", fetch });
+    const res = await model.chat({ ...REQ, json: true, jsonSchema: schema });
+    expect(res.text).toBe("hello");
+    expect(calls[0]!.body.response_format).toEqual({
+      type: "json_schema",
+      json_schema: { name: "eden_response", schema },
+    });
+    expect(calls[1]!.body.response_format).toEqual({ type: "json_object" });
+    await model.chat({ ...REQ, json: true, jsonSchema: schema });
+    expect(calls[2]!.body.response_format).toEqual({ type: "json_object" });
+  });
+
+  test("overlapping schema refusals fall back to JSON mode without disabling it", async () => {
+    const schema = { type: "object" };
+    const { calls, fetch } = fakeFetch((body) => {
+      const format = body.response_format as { type?: string } | undefined;
+      return format?.type === "json_schema" ? { status: 400, json: {} } : ok();
+    });
+    const model = new LocalModel({ baseUrl: "http://x/v1", model: "m", fetch });
+    await Promise.all([
+      model.chat({ ...REQ, json: true, jsonSchema: schema }),
+      model.chat({ ...REQ, json: true, jsonSchema: schema }),
+    ]);
+    expect(calls.filter((c) => (c.body.response_format as { type?: string })?.type === "json_object").length).toBe(2);
+    expect(calls.some((c) => c.body.response_format === undefined)).toBe(false);
+    await model.chat({ ...REQ, json: true, jsonSchema: schema });
+    expect(calls.at(-1)!.body.response_format).toEqual({ type: "json_object" });
+  });
+
   test("a 400 for another reason is not retried; a provider error names the status", async () => {
     const { calls, fetch } = fakeFetch((body) => ({ status: body.stop ? 400 : 500, json: { error: "nope" } }));
     const model = new LocalModel({ baseUrl: "http://x/v1", model: "m", fetch });
