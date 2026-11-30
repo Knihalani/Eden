@@ -214,9 +214,7 @@ export function checkKey(input: PushCheckInput): string {
   // "c": the compare-first reply's key since D527, kept so the lab's recorded replies still replay.
   const form = "c";
   const version = `${input.checkedFacts ? CHECK_FACTS_VERSION : CHECK_VERSION}${input.checkedWhy ? "w" : ""}`;
-  const h = createHash("sha256").update(
-    `v${version}${form}\n${input.today}\n${head(input.request).toLowerCase()}\n`,
-  );
+  const h = createHash("sha256").update(`v${version}${form}\n${input.today}\n${head(input.request).toLowerCase()}\n`);
   for (const it of input.items.slice(0, CHECK_MAX_ITEMS)) {
     h.update(`${itemMark(it)}\t${it.text}\n`);
     if (it.affiliation) h.update(`affiliation\t${oneLine(it.affiliation, 240)}\n`);
