@@ -237,6 +237,14 @@ test("gold facts keep source negation and reject only truly absent lexical units
   expect(laptop).toBeDefined();
   expect(laptop).toContain("MacBook Pro");
   expect(laptop).toContain("PO-4123");
+  const fasting = await run(
+    "Your fasting blood test: 05/11/2026 at 08:40, Whittington Hospital, outpatients level 3. Do not eat for 10 hours beforehand; water is fine. Bring your request form.",
+    "Robin has a fasting blood test at 08:40 on Thursday 5 November 2026 at the Whittington (no food for 10 hours before, hospital confirmation), so an 8am breakfast that day clashes.",
+  );
+  expect(fasting).toContain("not");
+  expect(fasting).toContain("eat");
+  expect(fasting).toContain("10");
+  expect(fasting).not.toContain("not for 10");
 });
 
 test("perfect controls, neutral, irrelevant and empty pools yield no selections", async () => {

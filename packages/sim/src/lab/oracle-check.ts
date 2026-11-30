@@ -76,15 +76,25 @@ export class OracleCheckModel implements Model {
       // The gold ceiling composes its fact from the benchmark truth, filtered to words the source actually has.
       // That is deliberately not a realistic checker: it answers whether even a clearer faithful fact moves use.
       let gold = "";
+      const score = (s: string) => (s.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter((w) => detail.has(w)).length;
+      const emphasis = new Set(detail);
       if (this.goldFacts && relevant) {
         const seen = new Set<string>();
-        gold = (task.detail ?? "")
-          .split(/\s+/)
-          .map((word) => {
+        const detailWords = (task.detail ?? "").split(/\s+/);
+        const detailTokens = detailWords.map(token);
+        const negative = /\b(?:no|not|never|without|cannot|can't|don't|doesn't|didn't|mustn't|shouldn't)\b/.test(
+          (task.detail ?? "").toLowerCase(),
+        );
+        const goldWords = detailWords
+          .map((word, index) => {
             const tok = token(word);
-            // A perfect checker may paraphrase within source vocabulary; negation is the decisive case. Keep the
-            // source's negative operator rather than dropping it because the label used the other English form.
-            if (tok === "no" && !sourceWords.has("no") && sourceWords.has("not")) return "not";
+            // A perfect checker may paraphrase within source vocabulary; negation is the decisive case. Substitute
+            // the source's operator only when the negated detail word survives too: otherwise "no food" can become
+            // a dangerous "not for 10 hours". When it does not survive, the source's own negative clause below
+            // carries the constraint instead.
+            if (tok === "no" && !sourceWords.has("no") && sourceWords.has("not")) {
+              return sourceWords.has(detailTokens[index + 1] ?? "") ? "not" : "";
+            }
             if (["not", "cannot", "can't"].includes(tok) && !sourceWords.has(tok) && sourceWords.has("no")) return "no";
             return word;
           })
@@ -93,10 +103,22 @@ export class OracleCheckModel implements Model {
             if (!sourceWords.has(tok) || seen.has(tok)) return false;
             seen.add(tok);
             return true;
-          })
-          .join(" ");
+          });
+        if (negative) {
+          const negCue = /\b(?:not|no|never|without|cannot|can't|don't|doesn't|didn't|mustn't|shouldn't)\b/i;
+          const negativeSentence = [...sentences]
+            .filter((sentence) => negCue.test(sentence))
+            .sort((a, b) => score(b) - score(a))[0];
+          for (const word of negativeSentence?.split(/\s+/) ?? []) {
+            const tok = token(word);
+            emphasis.add(tok);
+            if (!sourceWords.has(tok) || seen.has(tok)) continue;
+            seen.add(tok);
+            goldWords.push(word);
+          }
+        }
+        gold = goldWords.join(" ");
       }
-      const score = (s: string) => (s.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter((w) => detail.has(w)).length;
       const decisive =
         gold || (relevant ? ([...sentences].sort((a, b) => score(b) - score(a))[0] ?? text) : (sentences[0] ?? text));
       // Reader excerpts mark a cut with an ellipsis, often in the middle of a word. Those fragments are not facts
@@ -115,7 +137,7 @@ export class OracleCheckModel implements Model {
             " ",
           ),
         );
-        const wanted = new Set([...detail].filter((w) => !stop.has(w)));
+        const wanted = new Set([...emphasis].filter((w) => !stop.has(w)));
         const constraint = new Set(
           "approval before cancel cancelled cancelling cap consent delay delayed exceed exceeds forbid forbids forfeit forfeited freeze frozen hold limit must never no not paid pay payment permit prohibit prohibited received redecorate refund refundable repair require required requires shall should underlet underletting unless until without cannot can't don't doesn't didn't mustn't shouldn't".split(
             " ",
