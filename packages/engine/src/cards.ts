@@ -1454,13 +1454,11 @@ export class CardEnricher {
         // A forget/eviction while the first call ran must not put the removed text back on the wire for its retry.
         // Keep the batch's positions with sterile placeholders so the surviving items still get their one retry.
         const held = batch.map((q) => u.byItem.get(q.item.id) === q.hash);
-        let sendItems = items;
+        const sendItems = batch.map((q, i) =>
+          held[i] ? q.item : { id: q.item.id, sourceId: "", ref: "", title: "", text: "" },
+        );
         if ((made.truncated || made.unreadable) && held.some(Boolean)) {
-          const retryItems = batch.map((q, i) =>
-            held[i] ? q.item : { id: q.item.id, sourceId: "", ref: "", title: "", text: "" },
-          );
-          sendItems = retryItems;
-          made = await this.retry(key, session, retryItems, today, u, made);
+          made = await this.retry(key, session, sendItems, today, u, made);
           if (u.abort.signal.aborted || this.users.get(key) !== u) return;
           // A sterile placeholder's none is not a reading of the removed item, nor of any surviving duplicate of it.
           made = {
@@ -1474,7 +1472,7 @@ export class CardEnricher {
         // what the re-ask gives it): an unreadable one keeps no item, so its re-ask would be paid for nothing.
         const readable = made.cards.some((c) => c !== null) || batch.some((b) => b.only);
         const dropped = !made.requests?.some((r) => r !== null);
-        if (intent && this.limits.requestsFix && !made.truncated && readable && dropped) {
+        if (intent && this.limits.requestsFix && !made.truncated && readable && dropped && held.some(Boolean)) {
           made = await this.reask(key, session, sendItems, today, u, made);
           if (u.abort.signal.aborted || this.users.get(key) !== u) return;
         }
