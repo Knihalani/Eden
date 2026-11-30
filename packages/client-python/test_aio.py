@@ -147,6 +147,39 @@ class AsyncSurface(unittest.TestCase):
         self.assertNotEqual(close_threads[0], main_thread)
         self.assertTrue(ticks)
 
+    def test_cancelled_async_startup_closes_even_when_the_loop_exits_first(self):
+        closed = threading.Event()
+
+        class Owner:
+            def close(self):
+                closed.set()
+
+        class Made:
+            def __init__(self):
+                self.client = object()
+                self.local = Owner()
+
+            def close(self):
+                self.local.close()
+
+        def slow_start(*_args, **_kwargs):
+            time.sleep(0.15)
+            return Made()
+
+        async def run():
+            from eden_client.aio import start_local_eden
+
+            with patch("eden_client.local.start_local_eden", slow_start):
+                starting = asyncio.create_task(start_local_eden("bin", "home", user_id="u", session_id="s"))
+                await asyncio.sleep(0)
+                starting.cancel()
+                with self.assertRaises(asyncio.CancelledError):
+                    await starting
+            # The loop returns at once; the startup worker is still running and finishes after it closes.
+
+        asyncio.run(run())
+        self.assertTrue(closed.wait(1.0))
+
     def test_a_call_does_not_block_the_loop(self):
         slow = Stub(answer, delay=0.3)
         try:
