@@ -30,6 +30,8 @@ import urllib.error
 import urllib.request
 from typing import Any, Callable, Dict, List, Optional
 
+from .model_probe import probe_local_model
+
 __all__ = [
     "ASK_CONTEXT_DESCRIPTION",
     "DEFAULT_WAIT_MS",
@@ -43,6 +45,7 @@ __all__ = [
     "guard_tools",
     "held_result",
     "with_context",
+    "probe_local_model",
 ]
 
 #: The observe wait on a sent user message (D112): the wait the shipped default was measured with.
