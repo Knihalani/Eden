@@ -201,7 +201,11 @@ async function main(): Promise<void> {
     sums.push(`${sha256(archive)}  ${basename(archive)}`);
   }
   writeFileSync(join(outRoot, "SHA256SUMS"), `${sums.join("\n")}\n`);
-  cpSync(join(root, "scripts", "install-local.sh"), join(outRoot, "install-eden-local.sh"));
+  writeFileSync(
+    join(outRoot, "install-eden-local.sh"),
+    readFileSync(join(root, "scripts", "install-local.sh"), "utf8").replaceAll("\r\n", "\n"),
+    { mode: 0o755 },
+  );
   writeFileSync(
     join(outRoot, "manifest.json"),
     `${JSON.stringify({ version: version.sdk, git: version.git, artifacts: artifacts.map((a) => basename(a)) }, null, 2)}\n`,
