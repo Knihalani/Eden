@@ -1006,3 +1006,5 @@ Statuses are read from the text by heuristics, so read the row before relying on
 | D2129 | 2026-11-29 | Adopted: powered-run reports join injections to use failures. | adopted |
 | D2130 | 2026-11-29 | Adopted: property-work consequence probes ground notice and permit constraints. | adopted |
 | D2131 | 2026-11-30 | Adopted: oracle checked-packet arms as uptake ceilings. | adopted |
+| D2132 | 2026-11-30 | Adopted: incomplete grader replies stay ungraded, never become false verdicts. | adopted |
+| D2133 | 2026-11-30 | Adopted: hidden grading credits use, not mere mention. | adopted |

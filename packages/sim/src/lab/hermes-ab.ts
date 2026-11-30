@@ -1070,12 +1070,12 @@ async function gradeTask(t: Task, r: RunResult, tl: Timeline, unit: OpenUnit | n
   let failure = "";
   try {
     if (t.must.length > 0 && r.answer.trim()) {
-      reserve(est);
+      reserve(est * 2);
       reserved = true;
     }
-    const meter: Meter = { before: () => {}, after: (c) => (cost = c) };
+    const meter: Meter = { before: () => {}, after: (c) => (cost += c) };
     r.facts = GRADER_MODEL
-      ? await gradeWith(GRADER_MODEL, t, r.answer, (c) => (cost = c))
+      ? await gradeWith(GRADER_MODEL, t, r.answer, (c) => (cost += c))
       : (await grade(KEY!, meter, GRADER, t, r.answer, { fetch: ACCESS.fetch, allowLogging: ACCESS.allowLogging }))
           .facts;
   } catch (e) {
@@ -1088,7 +1088,7 @@ async function gradeTask(t: Task, r: RunResult, tl: Timeline, unit: OpenUnit | n
             ? e.message.slice(0, 60)
             : "error";
   } finally {
-    if (reserved) settle(est, cost, "grader");
+    if (reserved) settle(est * 2, cost, "grader");
     tl.end(g, { cost, ...(failure ? { error: failure } : {}) });
     // The open journal unit books the grade's cost and is not written if it failed.
     if (unit) {

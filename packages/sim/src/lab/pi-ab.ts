@@ -1214,16 +1214,16 @@ async function runWorld(
       let failure = "";
       try {
         if (task.must.length > 0 && answer.trim()) {
-          reserve(est);
+          reserve(est * 2);
           reserved = true;
         }
-        const meter: Meter = { before: () => {}, after: (c) => (cost = c) };
+        const meter: Meter = { before: () => {}, after: (c) => (cost += c) };
         const via = { fetch: ACCESS.fetch, allowLogging: ACCESS.allowLogging };
         // `--replay`: the same prompt through the replay cache (a replayed grade costs nothing).
         const model = graderReplay ?? GRADER_MODEL;
         set(
           model
-            ? await gradeWith(model, task, answer, (c) => (cost = c))
+            ? await gradeWith(model, task, answer, (c) => (cost += c))
             : (await grade(KEY!, meter, GRADER, task, answer, via)).facts,
         );
       } catch (e) {
@@ -1238,7 +1238,7 @@ async function runWorld(
                 ? e.message.slice(0, 60)
                 : "error";
       } finally {
-        if (reserved) settle(est, cost, "grader");
+        if (reserved) settle(est * 2, cost, "grader");
         tl.end(g, { cost, ...(failure ? { error: failure } : {}) });
         if (u) {
           u.data.spend.grader += cost;
