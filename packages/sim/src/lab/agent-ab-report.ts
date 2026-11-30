@@ -283,7 +283,11 @@ const pairs = [
     const parts = splitArm(c);
     const plus = parts.core.lastIndexOf("+");
     if (plus <= 0) return [];
-    const base = joinArm(parts.core.slice(0, plus), parts.wait, parts.guided);
+    const baseCore = parts.core.slice(0, plus);
+    const cardTag = parts.core.match(/\[cards=[^\]]+\]$/)?.[0] ?? "";
+    const tagged = joinArm(`${baseCore}${cardTag}`, parts.wait, parts.guided);
+    const plain = joinArm(baseCore, parts.wait, parts.guided);
+    const base = conditions.includes(tagged) ? tagged : plain;
     return conditions.includes(base) ? [[c, base] as const] : [];
   }),
 ];
