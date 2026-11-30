@@ -6,7 +6,7 @@
 // pre-AVX2 CPUs start). `--target=bun-<os>-<arch>[-baseline]` builds one.
 // Then `bun run verify:local` smoke-tests the native binary.
 
-import { mkdirSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 const root = join(import.meta.dir, "..");
@@ -35,6 +35,8 @@ if (jobs.length === 0 && !one) throw new Error(`no build:local job for ${process
 if (one && jobs.length === 0)
   throw new Error(`unknown --target=${one} (want one of ${ALL.map(([t]) => t).join(", ")})`);
 
+const version = JSON.parse(readFileSync(join(root, "packages/client/package.json"), "utf8")).version as string;
+
 mkdirSync(out, { recursive: true });
 for (const [target, name] of jobs) {
   const output = join(out, name);
@@ -48,11 +50,13 @@ for (const [target, name] of jobs) {
       target,
       "--no-compile-autoload-dotenv",
       "--no-compile-autoload-bunfig",
+      "--env",
+      "EDEN_LOCAL_VERSION*",
       "packages/server/src/local-main.ts",
       "--outfile",
       output,
     ],
-    { cwd: root, stdout: "inherit", stderr: "pipe" },
+    { cwd: root, stdout: "inherit", stderr: "pipe", env: { ...process.env, EDEN_LOCAL_VERSION: version } },
   );
   const code = await build.exited;
   if (code !== 0) {

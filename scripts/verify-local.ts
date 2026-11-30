@@ -1,7 +1,7 @@
 // `bun run verify:local` — smoke-test the native eden-local binary in dist/local/ (A1).
 // Spawns it with a token, expects EDEN_LOCAL_READY, then a 200/401 pair on /v1/whoami.
 
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
@@ -10,6 +10,10 @@ const root = join(import.meta.dir, "..");
 const osName = process.platform === "win32" ? "windows" : process.platform;
 const bin = join(root, "dist", "local", `eden-local-${osName}-${process.arch}${osName === "windows" ? ".exe" : ""}`);
 if (!existsSync(bin)) throw new Error(`${bin} not built — run \`bun run build:local\` first`);
+
+const version = JSON.parse(readFileSync(join(root, "packages/client/package.json"), "utf8")).version as string;
+const versionOut = Bun.spawnSync([bin, "--version"]).stdout.toString().trim();
+if (versionOut !== `eden-local ${version}`) throw new Error(`unexpected --version output: ${versionOut}`);
 
 // A random token: a fixed one would hand every process on the machine the daemon's credential.
 const token = `local_${randomBytes(24).toString("hex")}`;
