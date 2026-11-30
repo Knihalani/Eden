@@ -19,7 +19,7 @@ A card may include state: in_force, lifted, met or superseded. Use a none card w
 Reply with one minified JSON object only, no markdown and no whitespace formatting. Its cards field is a list. Each card has integer i matching the item, string kind, string array actions, string array entities, optional start, optional end, optional numeric limit, optional unit, optional state, and a short statement grounded in the item. Include only constrained or clearing items. If none are constrained, cards is empty.`;
 
 /** Cache/result namespace for compact schema extraction; pre-schema compact cards are not interchangeable. */
-export const COMPACT_CARD_FORMAT = "compact-v2";
+export const COMPACT_CARD_FORMAT = "compact-v3";
 
 const CARD_JSON_SCHEMA = {
   type: "object",
