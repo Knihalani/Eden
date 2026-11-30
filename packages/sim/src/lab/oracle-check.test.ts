@@ -219,9 +219,9 @@ test("raw-detail oracle re-presents decisive source text without synthesizing th
 });
 
 test("raw detail keeps decimal rates inside their sentence", () => {
-  expect(rawDetail("Noise. The guaranteed pension rate is 9.1% at age 65. More noise.", "the guaranteed 9.1% pension rate")).toBe(
-    "The guaranteed pension rate is 9.1% at age 65.",
-  );
+  expect(
+    rawDetail("Noise. The guaranteed pension rate is 9.1% at age 65. More noise.", "the guaranteed 9.1% pension rate"),
+  ).toBe("The guaranteed pension rate is 9.1% at age 65.");
 });
 
 test("perfect controls, neutral, irrelevant and empty pools yield no selections", async () => {
