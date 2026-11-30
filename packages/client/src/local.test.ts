@@ -37,6 +37,27 @@ test("a local child answers on loopback with its fresh token, then closes", asyn
   }
 });
 
+test("startLocalEden returns a working client for its owned child", async () => {
+  const dir = tmpDir("eden-start-live-");
+  const started = await startLocalEden([process.execPath, join(root, "packages/server/src/main.ts")], {
+    home: join(dir, "data"),
+    sourcesFile: undefined,
+    logPath: join(dir, "logs", "eden-local.log"),
+    env: { HOME: dir, PATH: process.env.PATH },
+    readyTimeoutMs: 10_000,
+    warn: () => {},
+    userId: "u1",
+    sessionId: "s1",
+  });
+  try {
+    expect(started).not.toBeNull();
+    expect((await started!.client.health()).ok).toBe(true);
+  } finally {
+    started?.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("the spawned child sees the local-model options, else the owner's EDEN_MODEL_* (D2109)", async () => {
   const dir = tmpDir("eden-local-model-env-");
   const script = join(dir, "dump-env.ts");
