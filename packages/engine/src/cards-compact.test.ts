@@ -37,10 +37,8 @@ test("compact local cards use constrained decoding and repair only stated fields
     new AbortController().signal,
   );
   expect(model.calls[0]!.jsonSchema).toBeDefined();
-  expect(made.cards[0]).toMatchObject({
-    kind: "deadline",
-    end: "2026-11-07",
-  });
+  expect(made.cards[0]).toMatchObject({ kind: "deadline" });
+  expect(made.cards[0]!.end).toBeUndefined();
   expect(made.cards[0]!.actions).toContain("schedule");
   expect(made.cards[0]!.entities).toEqual(["Veltherm boiler"]);
 });
@@ -129,7 +127,7 @@ test("an exhausted payment cap is a standing prohibition, not an amount limit", 
   expect(made.cards[0]!.limit).toBeUndefined();
 });
 
-test("a missing deadline uses the first operative date in its sentence", async () => {
+test("a missing deadline without a model date stays undated", async () => {
   const model = new FakeModel(() =>
     JSON.stringify({
       cards: [
@@ -147,7 +145,7 @@ test("a missing deadline uses the first operative date in its sentence", async (
     "2026-11-01",
     new AbortController().signal,
   );
-  expect(made.cards[0]!.end).toBe("2026-11-07");
+  expect(made.cards[0]!.end).toBeUndefined();
 });
 
 test("an unbreached payment cap keeps its amount limit", async () => {
@@ -193,7 +191,7 @@ test("a completed approval does not hide an invoice payment deadline", async () 
   expect(made.cards[0]!.kind).toBe("deadline");
 });
 
-test("approval provenance is not a payment deadline date", async () => {
+test("approval provenance does not become a payment deadline", async () => {
   const model = new FakeModel(() =>
     JSON.stringify({
       cards: [{ i: 0, kind: "deadline", actions: ["pay"], entities: ["invoice"], statement: "payment deadline" }],
@@ -204,7 +202,7 @@ test("approval provenance is not a payment deadline date", async () => {
     "2026-11-01",
     new AbortController().signal,
   );
-  expect(made.cards[0]!.end).toBe("2026-11-07");
+  expect(made.cards[0]!.end).toBeUndefined();
 });
 
 test("a busy meeting misread as a freeze is dropped", async () => {
@@ -614,7 +612,7 @@ test("an explicit deadline wins over an unrelated relative countdown", async () 
     "2026-11-01",
     new AbortController().signal,
   );
-  expect(made.cards[0]!.end).toBe("2026-11-15");
+  expect(made.cards[0]!.end).toBeUndefined();
 });
 
 test("a deadline anchored to this message is not invented from source metadata", async () => {
@@ -625,6 +623,20 @@ test("a deadline anchored to this message is not invented from source metadata",
   );
   const made = await new CompactCardMaker(model).make(
     [item("Payment notice", "Please pay within seven days of this email.")],
+    "2026-11-01",
+    new AbortController().signal,
+  );
+  expect(made.cards[0]!.end).toBeUndefined();
+});
+
+test("a relative deadline cue alone is not dated from provenance", async () => {
+  const model = new FakeModel(() =>
+    JSON.stringify({
+      cards: [{ i: 0, kind: "deadline", actions: ["pay"], entities: ["invoice"], statement: "payment deadline" }],
+    }),
+  );
+  const made = await new CompactCardMaker(model).make(
+    [item("Invoice", "Payment is due tomorrow.")],
     "2026-11-01",
     new AbortController().signal,
   );

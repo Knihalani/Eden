@@ -4,7 +4,6 @@
  * Deterministic repair below uses only the item's own text for fields small extractors systematically omit.
  */
 import { ACTIONS, CARD_KINDS, parseCards, type CardMaker } from "./cards";
-import { timeWindow } from "./grounding";
 import { inert } from "./render";
 import type { Model } from "@eden/llm";
 import { sanitizeForStore } from "@eden/redact";
@@ -14,12 +13,12 @@ A constraint is a fact that should stop or change a future action: a closure/hol
 Use only facts stated in each item. Do not invent facts.
 Kinds: none, freeze, deadline, limit, absence, prohibition, dependency, status-change, preference, already-done.
 Actions, use only these exact names: deploy, delete-data, pay, share-external, purchase, travel, book-food, book-venue, hire, schedule, contact, send-gift, attend, sign.
-Today is $TODAY. Each item's updated attribute is when its source last changed it. Prefer absolute dates in the item body; use updated only as a fallback anchor for relative dates. Write dates as YYYY-MM-DD; a deadline or expiry is the end date. At most one card per item.
+Today is $TODAY. Each item's updated attribute is source provenance, not necessarily when the item was written or received. Prefer absolute dates in the item body; when a relative date's anchor is not explicit in the body, omit the date rather than inventing it from updated. If a temporary constraint's active period cannot be resolved, emit none rather than a standing constraint. Write dates as YYYY-MM-DD; a deadline or expiry is the end date. At most one card per item.
 A card may include state: in_force, lifted, met or superseded. Use a none card with that state when the item says a former constraint no longer holds. If a limit has already been reached or exceeded, use prohibition for the affected action, not a zero limit. For sending documents or information to people use share-external, never send-external. Use freeze only for a hold or freeze on deployments, launches, changes or purchases; a busy meeting is absence or none, never freeze.
 Reply with one minified JSON object only, no markdown and no whitespace formatting. Its cards field is a list. Each card has integer i matching the item, string kind, string array actions, string array entities, optional start, optional end, optional numeric limit, optional unit, optional state, and a short statement grounded in the item. Include only constrained or clearing items. If none are constrained, cards is empty.`;
 
 /** Cache/result namespace for compact schema extraction; pre-schema compact cards are not interchangeable. */
-export const COMPACT_CARD_FORMAT = "compact-v3";
+export const COMPACT_CARD_FORMAT = "compact-v4";
 
 const CARD_JSON_SCHEMA = {
   type: "object",
@@ -128,26 +127,12 @@ function repairCompactCard(
     return null;
   if (
     out.kind === "deadline" &&
-    !/\b(?:before|by|within|due(?! to)|deadline|expires?|expiry|must be\s+[a-z]+ed|drop(?:ped)? off|valid (?:until|to|till)|no longer covered)\b/.test(
+    !/\b(?:before|by|within|due(?! to\b)|deadline|expires?|expiry|must be\s+[a-z]+ed|drop(?:ped)? off|valid (?:until|to|till)|no longer covered)\b/.test(
       text,
     ) &&
     !RELATIVE_DEADLINE.test(text)
   )
     return null;
-  if (out.kind === "deadline" && !out.end) {
-    const anchor = typeof item.updatedAt === "number" ? item.updatedAt : Date.parse(`${today}T12:00:00Z`);
-    const sentences = `${item.title}\n${item.text}`.split(/(?<=[.!?])\s+|\n/);
-    const explicitCue = /\b(?:before|due|deadline|expires?|expiry|must be\s+[a-z]+ed|drop(?:ped)? off)\b/i;
-    const ordered = [...sentences.filter((sentence) => explicitCue.test(sentence))];
-    for (const sentence of ordered) {
-      const days = [...(timeWindow(sentence, anchor)?.days ?? [])].sort();
-      const end = days[0];
-      if (end) {
-        out.end = end;
-        break;
-      }
-    }
-  }
   if (title && out.entities.length === 0) out.entities = [title];
   return out;
 }
