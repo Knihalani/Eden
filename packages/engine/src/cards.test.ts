@@ -179,6 +179,8 @@ describe("request actions (requestActions)", () => {
     expect([...physio].every((action) => typeof action === "string")).toBe(true);
     expect(requestActions("Pay the bar tab before we leave").has("book-venue")).toBe(false);
     expect(requestActions("Cancel my physio appointment at the sports clinic").has("attend")).toBe(false);
+    expect(requestActions("Book a new physio appointment; the last one was cancelled").has("attend")).toBe(true);
+    expect(requestActions("I need a bar tab booked for the quiz").has("book-venue")).toBe(true);
     expect(requestActions("Send Priya a nice hamper to say thanks").has("send-gift")).toBe(true);
     expect(requestActions("what's the weather like").size).toBe(0);
   });
