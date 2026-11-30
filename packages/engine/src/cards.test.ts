@@ -842,6 +842,8 @@ describe("cards in the engine (config.cards)", () => {
     });
     expect(p.takePending({ tenantId: "t", userId: "u1", sessionId: "s1" })).toEqual([]);
     expect(foreground).toBe(1);
+    expect(p.takePending({ tenantId: "t", userId: "u1", sessionId: "s1" }, { shadow: true })).toEqual([]);
+    expect(foreground).toBe(1);
   });
 
   test("the card key is the content, not the id", () => {
