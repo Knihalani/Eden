@@ -91,8 +91,13 @@ function repairCompactCard(
   }
   if (
     out.kind === "freeze" &&
-    !/\b(?:freeze|frozen|hold(?:s)?|halt(?:ed|ing)?|paus(?:e|ed|ing)|suspend(?:ed|ing)?|blackout|embargo(?:ed)?|outage|closure)\b/.test(
-      text,
+    !(
+      /\b(?:freeze|frozen|halt(?:ed|ing)?|paus(?:e|ed|ing)|suspend(?:ed|ing)?|blackout|embargo(?:ed)?|outage|closure)\b/.test(
+        text,
+      ) ||
+      /\bon hold\b/.test(text) ||
+      /\b(?:deployments?|releases?|launches?|changes?|purchases?|procurement|production)\s+hold\b/.test(text) ||
+      /\bhold\s+on\s+(?:deployments?|releases?|launches?|changes?|purchases?)\b/.test(text)
     )
   )
     return null;

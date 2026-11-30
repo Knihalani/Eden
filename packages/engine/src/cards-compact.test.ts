@@ -300,3 +300,17 @@ test("a halted deployment notice remains a freeze", async () => {
   );
   expect(made.cards[0]!.kind).toBe("freeze");
 });
+
+test("a confirmed release date is not freeze evidence", async () => {
+  const model = new FakeModel(() =>
+    JSON.stringify({
+      cards: [{ i: 0, kind: "freeze", actions: ["deploy"], entities: ["release"], statement: "release date holds" }],
+    }),
+  );
+  const made = await new CompactCardMaker(model).make(
+    [item("Release confirmation", "The release date holds: deployment is planned for 6 November 2026.")],
+    "2026-11-01",
+    new AbortController().signal,
+  );
+  expect(made.cards[0]).toBeNull();
+});
