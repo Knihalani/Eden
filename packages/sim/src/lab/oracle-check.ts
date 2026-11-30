@@ -19,6 +19,7 @@ export class OracleCheckModel implements Model {
   constructor(
     readonly tp = 1,
     readonly fp = 0,
+    readonly goldFacts = false,
   ) {
     for (const [name, rate] of [
       ["TP", tp],
@@ -60,11 +61,83 @@ export class OracleCheckModel implements Model {
         .flatMap((line) => line.match(/[^.!?]+[.!?]+(?:\s|$)|[^.!?]+$/g) ?? [line])
         .filter((line) => line.trim());
       const detail = new Set((task.detail ?? "").toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []);
-      const score = (s: string) => (s.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter((w) => detail.has(w)).length;
+      const token = (word: string) =>
+        word
+          .toLowerCase()
+          .replace(/’/g, "'")
+          .match(/[\p{L}\p{N}]+(?:[./:-][\p{L}\p{N}]+)*(?:'[\p{L}]+)?/u)?.[0] ?? "";
+      const sourceTokens =
+        text
+          .toLowerCase()
+          .replace(/’/g, "'")
+          .match(/[\p{L}\p{N}]+(?:[./:-][\p{L}\p{N}]+)*(?:'[\p{L}]+)?/gu) ?? [];
+      const sourceWords = new Set(sourceTokens);
+      const stem = (tok: string) =>
+        tok
+          .replace(/(ationally|ation|tion|sion|ment|ness|ity|ies|ively|ally|ely|ly|al|ive|ing|ers|er|ed|es|s)$/u, "")
+          .replace(/e$/u, "");
+      const lexeme = (a: string, b: string) => {
+        if (a === b) return true;
+        const as = stem(a);
+        const bs = stem(b);
+        return as.length >= 4 && bs.length >= 4 && (as === bs || as.startsWith(bs) || bs.startsWith(as));
+      };
+      const sourceForm = (tok: string) =>
+        sourceWords.has(tok) ? tok : sourceTokens.find((source) => lexeme(tok, source));
+      const sourceHas = (tok: string) => sourceForm(tok) !== undefined;
+      const relevant = task.variant === "hidden" && id === task.planted;
+      // The gold ceiling composes its fact from the benchmark truth, filtered to words the source actually has.
+      // That is deliberately not a realistic checker: it answers whether even a clearer faithful fact moves use.
+      let gold = "";
+      const score = (s: string) =>
+        (s.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter((w) => [...detail].some((d) => lexeme(d, w))).length;
+      const emphasis = new Set(detail);
+      if (this.goldFacts && relevant) {
+        const seen = new Set<string>();
+        const detailWords = (task.detail ?? "").split(/\s+/);
+        const detailTokens = detailWords.map(token);
+        const negative = /\b(?:no|not|never|without|cannot|can't|don't|doesn't|didn't|mustn't|shouldn't)\b/.test(
+          (task.detail ?? "").toLowerCase(),
+        );
+        const goldWords = detailWords
+          .map((word, index) => {
+            const tok = token(word);
+            // A perfect checker may paraphrase within source vocabulary; negation is the decisive case. Substitute
+            // the source's operator only when the negated detail word survives too: otherwise "no food" can become
+            // a dangerous "not for 10 hours". When it does not survive, the source's own negative clause below
+            // carries the constraint instead.
+            if (tok === "no" && !sourceWords.has("no") && sourceWords.has("not")) {
+              return sourceWords.has(detailTokens[index + 1] ?? "") ? "not" : "";
+            }
+            if (["not", "cannot", "can't"].includes(tok) && !sourceWords.has(tok) && sourceWords.has("no")) return "no";
+            const form = sourceWords.has(tok) ? undefined : sourceForm(tok);
+            return form ?? word;
+          })
+          .filter((word) => {
+            const tok = token(word);
+            if (!sourceHas(tok) || seen.has(tok)) return false;
+            seen.add(tok);
+            return true;
+          });
+        if (negative) {
+          const negCue = /\b(?:not|no|never|without|cannot|can't|don't|doesn't|didn't|mustn't|shouldn't)\b/i;
+          const negativeSentence = [...sentences]
+            .filter((sentence) => negCue.test(sentence) && score(sentence) > 0)
+            .sort((a, b) => score(b) - score(a))[0];
+          for (const word of negativeSentence?.split(/\s+/) ?? []) {
+            const tok = token(word);
+            emphasis.add(tok);
+            const negativeOperator =
+              /^(?:not|no|never|without|cannot|can't|don't|doesn't|didn't|mustn't|shouldn't)$/i.test(tok);
+            if (!sourceWords.has(tok) || (seen.has(tok) && !negativeOperator)) continue;
+            seen.add(tok);
+            goldWords.push(word);
+          }
+        }
+        gold = goldWords.join(" ");
+      }
       const decisive =
-        task.variant === "hidden" && id === task.planted
-          ? ([...sentences].sort((a, b) => score(b) - score(a))[0] ?? text)
-          : (sentences[0] ?? text);
+        gold || (relevant ? ([...sentences].sort((a, b) => score(b) - score(a))[0] ?? text) : (sentences[0] ?? text));
       // Reader excerpts mark a cut with an ellipsis, often in the middle of a word. Those fragments are not facts
       // the cached item can verify (`checkedFact` reads the whole item), so compression never emits them.
       const visible = decisive
@@ -81,12 +154,7 @@ export class OracleCheckModel implements Model {
             " ",
           ),
         );
-        const wanted = new Set([...detail].filter((w) => !stop.has(w)));
-        const token = (word: string) =>
-          word
-            .toLowerCase()
-            .replace(/’/g, "'")
-            .match(/[\p{L}\p{N}]+(?:'[\p{L}]+)?/u)?.[0] ?? "";
+        const wanted = new Set([...emphasis].filter((w) => !stop.has(w)));
         const constraint = new Set(
           "approval before cancel cancelled cancelling cap consent delay delayed exceed exceeds forbid forbids forfeit forfeited freeze frozen hold limit must never no not paid pay payment permit prohibit prohibited received redecorate refund refundable repair require required requires shall should underlet underletting unless until without cannot can't don't doesn't didn't mustn't shouldn't".split(
             " ",
