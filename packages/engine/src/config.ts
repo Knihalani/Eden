@@ -841,7 +841,7 @@ export interface EngineConfig {
   pushCheckAdaptiveWait: boolean;
   /** OpenRouter routing for the checker only; null leaves the model's existing routing unchanged. */
   pushCheckProviderSort: ProviderSort | null;
-  /** Trial: check order and short per-item request links on check-named packets. */
+  /** Trial: check order and bounded per-item actionability explanations on check-named packets. */
   pushCheckedWhy: boolean;
   pushCheckedWhyChars: number;
   /** Trial: check-named packets state faithful source facts before their excerpts. */
@@ -1152,7 +1152,7 @@ export const DEFAULT_CONFIG: EngineConfig = {
   pushCheckAdaptiveWait: true,
   pushCheckProviderSort: "throughput",
   pushCheckedWhy: false,
-  pushCheckedWhyChars: 60,
+  pushCheckedWhyChars: 240,
   pushCheckedFacts: false,
   packetCoversLine: false,
   pushUnsureAskNudge: false,
