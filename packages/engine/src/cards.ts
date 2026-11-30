@@ -849,6 +849,11 @@ export interface CardLimits {
    */
   lanes: number;
   /**
+   * How long (ms on the engine clock) after a foreground request before queued card batches may start. In-flight
+   * batches finish; new ones wait, so background extraction does not start beside the agent's own local generation.
+   */
+  foregroundQuietMs?: number;
+  /**
    * How long (ms, wall time) a drain with less than a batch queued waits for stores still waiting their turn
    * (`CardEnricher.gather`, D370); `GATHER_MS` when unset. A lab hook, never set by the partner: `Infinity` waits
    * until a batch is queued or nothing waits, so the batches follow the items and not the machine's load (the
@@ -856,6 +861,9 @@ export interface CardLimits {
    */
   gatherMs?: number;
 }
+
+/** The compact local sidecar's foreground quiet window: background extraction yields to the agent's own generation. */
+export const LOCAL_CARD_FOREGROUND_QUIET_MS = 30_000;
 
 export const DEFAULT_CARD_LIMITS: CardLimits = {
   maxCardsPerUser: 4_000,
@@ -980,7 +988,10 @@ export function orderQueue<Q extends { item: ContextItem; only?: true }>(queue: 
 }
 
 class UserCards {
-  constructor(readonly tenantId: string) {}
+  constructor(
+    readonly tenantId: string,
+    readonly scope: Scope,
+  ) {}
   /** Content hash → card (null: the prefilter or the model said none; still remembered, so never re-read). */
   readonly byHash = new Map<string, Stored>();
   /** Item id → content hash of the copy last enqueued. */
@@ -1054,6 +1065,8 @@ export interface CardStats {
 export class CardEnricher {
   private readonly users = new Map<string, UserCards>();
   private readonly perTenant = new Map<string, number>();
+  private quietUntil = 0;
+  private quietTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly holds = new Set<Promise<unknown>>();
   private limits: CardLimits;
   readonly stats: CardStats = {
@@ -1178,7 +1191,7 @@ export class CardEnricher {
         }
       }
     }
-    u = new UserCards(scope.tenantId);
+    u = new UserCards(scope.tenantId, scope);
     this.users.set(key, u);
     this.perTenant.set(scope.tenantId, (this.perTenant.get(scope.tenantId) ?? 0) + 1);
     return u;
@@ -1195,9 +1208,38 @@ export class CardEnricher {
   }
 
   /**
-   * Items that entered the user's cache (already redacted). Those whose content has a card already are linked to it;
-   * those the prefilter rejects get none at no call; the rest wait for the next batch. Returns at once.
+   * Notes foreground agent work (`foregroundQuietMs`). The agent's own model call is outside Eden, but a context
+   * request or ask is the last point before it usually starts; queued card batches wait out that window.
    */
+  foreground(): void {
+    const ms = this.limits.foregroundQuietMs ?? 0;
+    if (ms <= 0) return;
+    const until = this.deps.now() + ms;
+    if (until <= this.quietUntil) return;
+    this.quietUntil = until;
+    if (this.quietTimer) clearTimeout(this.quietTimer);
+    // The engine clock is real time in the product. A synthetic clock may jump instead; enqueue/idle wake it then.
+    this.quietTimer = setTimeout(
+      () => {
+        this.quietTimer = null;
+        this.startQueued();
+      },
+      Math.max(0, until - Date.now()),
+    );
+    this.quietTimer.unref?.();
+  }
+
+  private paused(): boolean {
+    return this.deps.now() < this.quietUntil;
+  }
+
+  private startQueued(): void {
+    if (this.paused()) return;
+    for (const u of this.users.values()) {
+      if (u.queue.length > 0 && !u.draining && !u.abort.signal.aborted) this.start(u.scope, u);
+    }
+  }
+
   /**
    * Items the cache still holds, seen again unchanged (a lookup returned them, a sweep listed them): their cards'
    * time to live starts again, since the content they describe is still held. Never makes a card.
@@ -1213,6 +1255,10 @@ export class CardEnricher {
     }
   }
 
+  /**
+   * Items that entered the user's cache (already redacted). Those whose content has a card already are linked to it;
+   * those the prefilter rejects get none at no call; the rest wait for the next batch. Returns at once.
+   */
   /**
    * `defer` (`cardsSourceAware`): an item it holds is left unread for now, with no card and no entry (uncovered, as an
    * item not yet read), unless its content already has one; enqueued again later, it is read as any new item.
@@ -1272,7 +1318,7 @@ export class CardEnricher {
     }
     this.trim(u);
     while (u.byItem.size > this.limits.maxCardsPerUser * 2) unlink(u, u.byItem.keys().next().value as string);
-    if (u.queue.length > 0 && !u.draining) {
+    if (u.queue.length > 0 && !u.draining && !this.paused()) {
       this.start(scope, u);
     }
   }
@@ -1340,7 +1386,8 @@ export class CardEnricher {
     const work = this.limits.lanes > 1 ? this.drainLanes(scope, u) : this.drain(scope, u);
     u.draining = work.finally(() => {
       u.draining = null;
-      if (u.queue.length > 0 && !u.abort.signal.aborted && this.users.get(scopeKey(scope)) === u) this.start(scope, u);
+      if (u.queue.length > 0 && !u.abort.signal.aborted && !this.paused() && this.users.get(scopeKey(scope)) === u)
+        this.start(scope, u);
     });
   }
 
@@ -1371,11 +1418,12 @@ export class CardEnricher {
     // Background work: let the caller's turn finish first.
     await Promise.resolve();
     while (u.queue.length > 0 && !u.abort.signal.aborted) {
+      if (this.paused()) return;
       // No await unless stores wait their turn: an extra hop here moves the default's cards (CL3).
       const waiting = this.gather !== null && u.queue.length < this.limits.batch ? this.gather() : null;
       if (waiting) {
         await this.gathered(u, waiting);
-        if (u.abort.signal.aborted) return;
+        if (u.abort.signal.aborted || this.paused()) return;
       }
       // With `sentenceReuse`: an item whose constraint sentences a card already says takes that card; one whose
       // sentences another item of this batch says waits for that item's card (`followers`), with no call of its own.
@@ -1693,9 +1741,15 @@ export class CardEnricher {
   /** Waits for every user's enrichment in flight (tests and the lab). */
   async idle(): Promise<void> {
     for (;;) {
+      this.startQueued();
       const busy = [...this.users.values()].map((u) => u.draining).filter((d): d is Promise<void> => d !== null);
       const held = [...this.holds];
-      if (busy.length === 0 && held.length === 0) return;
+      const paused = [...this.users.values()].some((u) => u.queue.length > 0 && this.paused());
+      if (busy.length === 0 && held.length === 0 && !paused) return;
+      if (busy.length === 0 && held.length === 0) {
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        continue;
+      }
       await Promise.all([...busy, ...held]);
     }
   }

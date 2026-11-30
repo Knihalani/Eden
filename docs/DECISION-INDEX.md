@@ -1025,3 +1025,4 @@ Statuses are read from the text by heuristics, so read the row before relying on
 | D2149 | 2026-11-30 | Adopted: entity-scoped matching for deadlines, limits, dependencies, prohibitions and already-done cards. | adopted |
 | D2150 | 2026-11-30 | Adopted: shared local daemons get a startup watchdog. | adopted |
 | D2151 | 2026-11-30 | Adopted: compact card extraction gets schema output bounds. | adopted |
+| D2152 | 2026-11-30 | Adopted: foreground quiet for local card extraction. | adopted |

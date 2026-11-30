@@ -502,6 +502,12 @@ export class ContextPartner extends PartnerAsk {
    * trial taught the source map that every source it would have cited went unused).
    */
   async observe(event: AgentEvent, options: { waitMs?: number; shadow?: boolean } = {}): Promise<ObserveResult> {
+    if (
+      event.kind !== "session_end" &&
+      event.kind !== "context_reset" &&
+      !(event.kind === "user_message" && event.draft === true)
+    )
+      this.deps.cards?.foreground();
     // A user frozen while idle (D325) is thawed in slices first, so other users' events do not wait behind it. A
     // session's end and a draft read no item (`observeEvent` returns before any): they start no thaw, but wait on one
     // an earlier event of theirs waits on, or they would run before it (A24 and its review).

@@ -73,6 +73,7 @@ export {
   requestMessages,
   cardVerdict,
   ModelCardMaker,
+  LOCAL_CARD_FOREGROUND_QUIET_MS,
   parseCards,
   parseRequests,
   readForIntent,
