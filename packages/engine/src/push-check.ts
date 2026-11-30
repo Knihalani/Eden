@@ -402,8 +402,17 @@ export function parseCompareSheet(
   const named: number[] = [];
   for (const { e, rule } of all) {
     if (!e || typeof e !== "object") return null;
-    const { i, r, hits, act, says, why } = e as {
+    const {
+      i,
+      n: itemN,
+      r,
+      hits,
+      act,
+      says,
+      why,
+    } = e as {
       i?: unknown;
+      n?: unknown;
       r?: unknown;
       hits?: unknown;
       act?: unknown;
@@ -432,13 +441,16 @@ export function parseCompareSheet(
       }
       continue;
     }
-    const n = typeof i === "string" && /^\d+$/.test(i) ? Number(i) : i;
-    if (typeof n !== "number" || !Number.isInteger(n) || n < 1 || n > count) return null;
-    if (!out.includes(n - 1) && out.length < 5) {
-      out.push(n - 1);
+    // Small local models sometimes echo the prompt's `<item n=...>` attribute as `"n"` rather than the requested
+    // `"i"`. The two cannot mean different things in this reply format, so accept either rather than failing open.
+    const itemRef = i === undefined ? itemN : i;
+    const num = typeof itemRef === "string" && /^\d+$/.test(itemRef) ? Number(itemRef) : itemRef;
+    if (typeof num !== "number" || !Number.isInteger(num) || num < 1 || num > count) return null;
+    if (!out.includes(num - 1) && out.length < 5) {
+      out.push(num - 1);
       onHit?.(
         "item",
-        n - 1,
+        num - 1,
         hits,
         typeof says === "string" ? says : undefined,
         typeof why === "string" ? why : undefined,

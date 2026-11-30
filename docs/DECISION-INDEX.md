@@ -1015,3 +1015,4 @@ Statuses are read from the text by heuristics, so read the row before relying on
 | D2139 | 2026-11-30 | Adopted: negative availability is a compaction constraint. | adopted |
 | D2140 | 2026-11-30 | Rejected: source-extractive compressed checked facts. | rejected |
 | D2141 | 2026-11-30 | Directionally supported: correct actionability explanations can unlock delivered context. | adopted |
+| D2142 | 2026-11-30 | Adopted: tolerate local checkers echoing item numbers as `n`. | adopted |
