@@ -23,7 +23,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { EdenClient, type EdenClientOptions } from "./client";
+import { EdenClient, edenId, type EdenClientOptions } from "./client";
 import { randomBytes } from "node:crypto";
 
 /** The child sees only these inherited names plus the credential names its sources file asks for. */
@@ -605,7 +605,9 @@ export class LocalEden {
 }
 
 export interface StartLocalEdenOptions extends LocalEdenOptions {
+  /** Your stable end-user id; any string is accepted and mapped with `edenId`. */
   userId: string;
+  /** Your conversation id; any string is accepted and mapped with `edenId`. */
   sessionId: string;
   /** Extra fail-open client behavior (timeouts, error logging, waits); endpoint and ids are owned by the starter. */
   client?: Omit<EdenClientOptions, "apiKey" | "baseUrl" | "userId" | "sessionId" | "tenantId">;
@@ -636,8 +638,8 @@ export async function startLocalEden(
     ...options.client,
     baseUrl: endpoint.url,
     apiKey: endpoint.token,
-    userId: options.userId,
-    sessionId: options.sessionId,
+    userId: edenId(options.userId),
+    sessionId: edenId(options.sessionId),
     tenantId: "local",
   });
   return { client, local, close: () => local.close() };
