@@ -205,7 +205,10 @@ const FULL = {
   compactInjection: true,
   judgeCandidates: 4,
 };
-/** Candidate-push-only delivery: the no-model direct paths are off, so a checker arm's presentation is measured where its facts can actually reach the agent. */
+/**
+ * Candidate-push-only delivery: the no-model direct paths are off, so a checker arm's presentation is measured
+ * where its facts can actually reach the agent.
+ */
 const CANDIDATE_ONLY: Record<string, unknown> = {
   confidentItems: 0,
   fallbackMatchedTerms: 0,
