@@ -11,6 +11,7 @@ state is a set add.
 from __future__ import annotations
 
 import asyncio
+import threading
 from typing import Any, Dict, List, Optional
 
 from . import EdenClient
@@ -85,30 +86,72 @@ async def start_local_eden(binary, data_dir, *, user_id, session_id, client_opti
     """
     from .local import StartedLocalEden, start_local_eden as start_sync
 
-    starting = asyncio.create_task(asyncio.to_thread(
-        start_sync,
-        binary,
-        data_dir,
-        user_id=user_id,
-        session_id=session_id,
-        client_options=client_options,
-        **local_options,
-    ))
-    try:
-        started = await asyncio.shield(starting)
-    except asyncio.CancelledError:
-        # Cancelling the awaiting coroutine does not cancel the worker thread. Close the sidecar when that
-        # worker eventually finishes, or a successful startup would be orphaned without a handle.
-        def close_started(done):
-            try:
-                made = done.result()
-            except Exception:
-                return
-            if made is not None:
-                # ``close`` waits for the child; run it off the loop this callback executes on.
-                asyncio.get_running_loop().run_in_executor(None, made.close)
+    loop = asyncio.get_running_loop()
+    outcome = {}
+    finished = threading.Event()
+    cancelled = threading.Event()
+    cleanup_lock = threading.Lock()
+    future = loop.create_future()
 
-        starting.add_done_callback(close_started)
+    def cleanup():
+        made = outcome.get("made")
+        if made is None:
+            return
+        with cleanup_lock:
+            if outcome.get("cleaned"):
+                return
+            outcome["cleaned"] = True
+        try:
+            made.close()
+        except Exception:
+            pass
+
+    def deliver_error(error):
+        if not future.done():
+            future.set_exception(error)
+
+    def deliver_result():
+        if not future.done():
+            future.set_result(outcome.get("made"))
+
+    def run_start():
+        try:
+            outcome["made"] = start_sync(
+                binary,
+                data_dir,
+                user_id=user_id,
+                session_id=session_id,
+                client_options=client_options,
+                **local_options,
+            )
+        except BaseException as e:
+            finished.set()
+            try:
+                loop.call_soon_threadsafe(deliver_error, e)
+            except RuntimeError:
+                pass
+            return
+        finished.set()
+        if cancelled.is_set():
+            cleanup()
+            return
+        try:
+            loop.call_soon_threadsafe(deliver_result)
+        except RuntimeError:
+            # No loop remains to hand the owner to its caller, so it must not escape this function alive.
+            cleanup()
+
+    # A plain thread, not asyncio.to_thread: loop shutdown can cancel an executor job before it begins, which would
+    # leave no worker alive to close a sidecar that a cancellation arrived too late to own.
+    threading.Thread(target=run_start, daemon=True).start()
+    try:
+        started = await future
+    except asyncio.CancelledError:
+        cancelled.set()
+        if finished.is_set():
+            # ``close`` waits for the child; keep that off the event loop. When startup is still running its own
+            # worker performs this cleanup once it finishes, so no extra thread waits on an executor job.
+            threading.Thread(target=cleanup, daemon=True).start()
         raise
     if started is None:
         return None
