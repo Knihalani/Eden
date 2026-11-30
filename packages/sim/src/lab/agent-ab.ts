@@ -20,6 +20,7 @@
  *     [--conditions none,tools,eden,both] [--judge] [--model z-ai/glm-5.3-flash] [--grader anthropic/claude-haiku-5.5]
  *     [--budget 3] [--out results.json] [--merge earlier.json] [--suite lookups|hidden|heldout-all|all|a,b]
  *     [--limit n] [--grader-concurrency n] [--wait-ms n] [--eden-guide] [--resume] [--dry] [--injection-dump file]
+ *     [--cards cache.jsonl] [--cards-out new.jsonl] [--card-model model]
  *
  * --suite hidden runs the hidden-context tasks instead (hidden-context.ts, docs/research/agent-hidden.md): requests
  * whose answer depends on something they do not ask about, planted in each world. Any suite of `suites.ts` can be
@@ -31,7 +32,15 @@
  */
 import { appendFileSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
-import { ContextPartner, ItemCache, PushChecker, type CandidateDump } from "@eden/engine";
+import {
+  CardEnricher,
+  ContextPartner,
+  ItemCache,
+  ModelCardMaker,
+  PushChecker,
+  type CandidateDump,
+  type CardMaker,
+} from "@eden/engine";
 import { sanitizeForStore } from "@eden/redact";
 import { loopbackModelBase } from "@eden/server";
 import { SourceMap } from "@eden/graph";
@@ -58,6 +67,7 @@ import {
   type RunResult,
   type Task,
 } from "./ab-common";
+import { DiskCardMaker } from "./cards-disk";
 import { OracleCheckModel, taskScopedCheck } from "./oracle-check";
 import { parseSuites } from "./suites";
 
@@ -143,6 +153,12 @@ const CONDITIONS = opt(
   JUDGE ? "none,tools,eden,both,eden-judge,both-judge" : "none,tools,eden,both",
 ).split(",");
 const OUT = opt("out", "agent-ab.json");
+// Implication cards are background inference and are inert unless the dependency exists, as in buildPartner.
+// A `+cards` variant wires them; `--card-model` chooses their model, `--cards` replays a cache and `--cards-out`
+// appends live misses. Unset, the cache beside --out shares cards across the run's paired arms.
+const CARD_MODEL = opt("card-model", process.env.EDEN_CARD_MODEL ?? MODEL);
+const CARDS_FILE = opt("cards", `${OUT}.cards.jsonl`);
+const CARDS_OUT = opt("cards-out", "");
 const CANDIDATE_DUMP = opt("candidate-dump", "");
 const INJECTION_DUMP = opt("injection-dump", "");
 let injectionDumpFailed = false;
@@ -253,8 +269,16 @@ SETTINGS.F = { ...SETTINGS.C2, fallbackAsks: true };
  */
 const ROLE_VARIANTS: Record<
   string,
-  { checker: boolean; oracle?: boolean; explain?: boolean; raw?: boolean; config?: Record<string, unknown> }
+  {
+    checker?: boolean;
+    oracle?: boolean;
+    explain?: boolean;
+    raw?: boolean;
+    cards?: boolean;
+    config?: Record<string, unknown>;
+  }
 > = {
+  cards: { cards: true },
   check: { checker: true },
   checkWhy: { checker: true, config: { pushCheckedWhy: true, pushCheckedWhyChars: 240 } },
   checkFacts: { checker: true, config: { pushCheckedFacts: true } },
@@ -317,6 +341,25 @@ const checkerModel = (): Model => {
   return roleModel;
 };
 
+let sharedCardMaker: CardMaker | undefined;
+/** One cache-backed card maker across every stream: paired arms must see the same card for the same item. */
+const cardMaker = (): CardMaker => {
+  if (!sharedCardMaker) {
+    const model = BASE_URL
+      ? new LocalModel({ baseUrl: BASE_URL, model: CARD_MODEL, apiKey: KEY, freeCalls: loopbackModelBase(BASE_URL) })
+      : new OpenRouterModel({ apiKey: KEY!, model: CARD_MODEL });
+    sharedCardMaker = new DiskCardMaker(CARDS_FILE, new ModelCardMaker(model), {
+      ...(CARDS_OUT ? { out: CARDS_OUT } : {}),
+    });
+  }
+  return sharedCardMaker;
+};
+
+function usesCards(condition: string): boolean {
+  // Variants compose left to right: `eden+cards+checkWhy` is the checkWhy role over the cards dependency.
+  return condition.split("+").includes("cards");
+}
+
 function usesEden(condition: string): boolean {
   const plus = condition.lastIndexOf("+");
   const base = plus > 0 ? condition.slice(0, plus) : condition;
@@ -334,7 +377,8 @@ function armName(condition: string): string {
   // A real checker variant's answer depends on its role model; oracle variants do not use one. Keep the model in
   // the arm name or a multi-file report would merge unlike checker runs and drop overlapping rows.
   const role = roles?.checker && !roles.oracle && ROLE_MODEL !== MODEL ? `[role=${ROLE_MODEL}]` : "";
-  const named = `${condition}${role}`;
+  const cards = usesCards(condition) && CARD_MODEL !== MODEL ? `[cards=${CARD_MODEL}]` : "";
+  const named = `${condition}${role}${cards}`;
   const guided = guideText(condition) && !condition.endsWith("+edenGuide") ? `${named}+edenGuide` : named;
   if (WAIT_MS === 3_000) return guided;
   const suffix = `+w${WAIT_MS}`;
@@ -384,6 +428,10 @@ async function runWorld(world: World, seed: number, tasks: Task[], condition: st
     );
     taskScopedCheck(checker, oracle, (session) => truth.get(session.slice(session.indexOf("#") + 1)));
   }
+  const cards =
+    useEden && usesCards(condition)
+      ? new CardEnricher({ maker: cardMaker(), budget: new Budget(), now: () => clock })
+      : undefined;
   const partner = useEden
     ? new ContextPartner({
         sources: async () => sources,
@@ -401,6 +449,7 @@ async function runWorld(world: World, seed: number, tasks: Task[], condition: st
         now: () => clock,
         config: variant ?? {},
         ...(checker ? { checker } : {}),
+        ...(cards ? { cards } : {}),
         // Charged to the task whose session the trace is from: a slow-path verdict can land after it ended.
         onTrace: (t) => {
           const owner = bySession.get(t.sessionId);
@@ -436,6 +485,9 @@ async function runWorld(world: World, seed: number, tasks: Task[], condition: st
     }
     clock = start;
     if (!sync.warm(scope)) throw new Error(`sync never warmed for ${scope.userId}`);
+    // The hour-scale backfill has had idle time in product use. Card inference is background work, so wait for it
+    // before the first request rather than measuring an artifact of the benchmark's compressed clock.
+    await cards?.idle();
   }
   const tools = [...(useTools ? searchTools(sources) : []), ...(useEden && !useTools ? [ASK_TOOL] : [])];
   const out: RunResult[] = [];
@@ -452,6 +504,10 @@ async function runWorld(world: World, seed: number, tasks: Task[], condition: st
   for (const task of tasks) {
     clock += 3_600_000; // an hour between tasks: Eden's clock, for its caches and planner
     if (sync) await sync.tick();
+    await cards?.idle();
+    // A card finished in that idle hour is known at the request; the strict "made before" cutoff otherwise hides
+    // everything completed at the task's exact millisecond in the benchmark's compressed clock.
+    if (cards) clock += 1;
     const sessionId = task.id;
     const ev = (e: Record<string, unknown>) => ({ ...scope, sessionId, at: clock, ...e }) as AgentEvent;
     // The prompt variant is part of the arm's identity, as in pi-ab: a guide run must not overwrite or
@@ -631,6 +687,7 @@ const mergedFile = MERGE
         concurrency: number;
         graderConcurrency: number;
         roleModel?: string;
+        cardModel?: string;
         conditions?: string[];
       }[];
     })
@@ -690,6 +747,7 @@ const writeOut = () => {
       sanitizeJson({
         model: MODEL,
         roleModel: ROLE_MODEL,
+        cardModel: CARD_MODEL,
         grader: GRADER,
         conditions: CONDITIONS,
         protocol: PROTOCOL,
@@ -705,6 +763,7 @@ const writeOut = () => {
             concurrency: CONCURRENCY,
             graderConcurrency: GRADER_CONCURRENCY,
             roleModel: ROLE_MODEL,
+            cardModel: CARD_MODEL,
             conditions: CONDITIONS,
           },
         ].filter((settings, i, all) => all.findIndex((x) => JSON.stringify(x) === JSON.stringify(settings)) === i),
