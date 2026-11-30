@@ -111,6 +111,25 @@ export class OracleCheckModel implements Model {
           }
           kept.splice(drop, 1);
         }
+        const trailing = new Set([
+          "a",
+          "an",
+          "and",
+          "are",
+          "as",
+          "be",
+          "been",
+          "him",
+          "is",
+          "it",
+          "not",
+          "of",
+          "or",
+          "the",
+          "them",
+          "to",
+        ]);
+        while (kept.length && trailing.has(token(kept[kept.length - 1]!.word))) kept.pop();
         return kept.map((entry) => entry.word).join(" ");
       };
       return {
