@@ -8,31 +8,32 @@ D64's timelines, not tested in a tenant's agent. Measure in your own agent befor
 
 ## Start here: embedded local mode
 
-The default product integration is not a tenant server. Your application ships or downloads `eden-local`, starts it
-with `LocalEden`, owns its state directory, and talks to it over loopback. Install the SDK with
+The default product integration is not a tenant server. Your application ships or downloads `eden-local`, starts it,
+owns its state directory, and talks to it over loopback. Install the SDK with
 `npm install @knihalani/eden-client`; ship or download the `eden-local` binary beside your app (see
 [RELEASE.md](RELEASE.md)):
 
 ```ts
-import { EdenClient, LocalEden } from "@knihalani/eden-client";
+import { startLocalEden } from "@knihalani/eden-client";
 
-const local = new LocalEden(["./bin/eden-local"], {
+const started = await startLocalEden(["./bin/eden-local"], {
   home: "./.eden",
   sourcesFile: "./sources.json",
   modelBaseUrl: "http://localhost:11434/v1", // optional local model endpoint
   model: "qwen3:4b-instruct",
+  userId,
+  sessionId,
 });
-const endpoint = await local.endpoint();
-if (!endpoint) throw new Error("eden-local did not start");
-const eden = new EdenClient({ baseUrl: endpoint.url, apiKey: endpoint.token, userId, sessionId });
+if (!started) throw new Error("eden-local did not start");
+const eden = started.client; // call started.close() when your app exits
 ```
 
-`startLocalEden` combines those steps when the app owns the sidecar directly: it returns `{ client, local, close }`
-or null fail-open. The lower-level form remains useful when endpoint lifetime is managed separately.
+`startLocalEden` returns `{ client, local, close }` or null fail-open. The lower-level `LocalEden`/`EdenClient` pair
+remains useful when endpoint lifetime is managed separately.
 
 `examples/personal-agent` is the canonical end-to-end implementation and smoke test. `bun run example:local` runs it
 offline; `bun run release:local` builds the self-contained artifact an application can ship. Python applications use
-`eden_client.local.LocalEden` from `packages/client-python`. Hosted `EDEN_URL` mode uses the same client API and is
+`start_local_eden` from `eden_client.local`. Hosted `EDEN_URL` mode uses the same client API and is
 covered below, but it is a secondary deployment shape.
 
 ## The loop
@@ -58,7 +59,8 @@ On Hermes Agent the plugin does all of this for you: see "Hermes Agent" below. O
   session (D9); a shared id would mix users' context.
 - **Ids are 1-128 characters of `[A-Za-z0-9._:@-]`** (`isId` in `@eden/protocol`) for `tenantId`, `userId` and
   `sessionId`. The server refuses anything else with a 400, so `alice+work@x.com`, `chat/123` or an id with a space
-  get no context at all. Map ids you do not control with `edenId(raw)` from `@knihalani/eden-client`: it keeps a valid id as it
+  get no context at all. When constructing `EdenClient` yourself, map ids you do not control with `edenId(raw)` from `@knihalani/eden-client`
+  (`startLocalEden`/`start_local_eden` already do it): the mapping keeps a valid id as it
   is and maps any other string injectively (a reversible escape of its UTF-16 code units, `e:alice_2bwork@x.com`, or
   `h:` + SHA-256 when that would pass 128 characters), so two users never share an id, even when an id holds a lone
   surrogate from cutting a string mid-character. Use the same mapping everywhere; the id is how Eden
@@ -787,23 +789,45 @@ same loopback-only, per-process sidecar the plugins get — and hand it a fresh 
 your config. Everything still fails open (D14): no binary, no endpoint, no packet — your agent just runs on.
 
 ```ts
-import { EdenClient, LocalEden } from "@knihalani/eden-client";   // or: from eden_client import EdenClient, LocalEden
+import { startLocalEden } from "@knihalani/eden-client";
 
-const eden = new LocalEden(["/path/to/eden-local"], {
+const started = await startLocalEden(["/path/to/eden-local"], {
   home: "<your-app>/eden",          // its state dir
   sourcesFile: "./sources.json",    // optional static docs
   modelBaseUrl: "http://localhost:11434/v1", // optional: your local model endpoint…
-  model: "qwen3:4b-instruct",                              // …and the model it serves (D2109)
+  model: "qwen3:4b-instruct",                   // …and the model it serves (D2109)
+  userId,
+  sessionId,
 });
-const endpoint = await eden.endpoint();            // starts the sidecar lazily; null = run without Eden
-const client = endpoint && new EdenClient(endpoint.url, { token: endpoint.token });
+if (!started) throw new Error("eden-local did not start");
+const eden = started.client; // call started.close() when your app exits
+```
+
+Python uses the same one call:
+
+```python
+from eden_client.local import start_local_eden
+
+started = start_local_eden(
+    "/path/to/eden-local",
+    "<your-app>/eden",
+    sources_file="./sources.json",
+    model_base_url="http://localhost:11434/v1",
+    model="qwen3:4b-instruct",
+    user_id=user_id,
+    session_id=session_id,
+)
+if started is None:
+    raise RuntimeError("eden-local did not start")
+eden = started.client  # call started.close() when your app exits
 ```
 
 Point the model options at the same endpoint your agent calls and Eden's roles run there too; unset, the owner's
 own `EDEN_MODEL_*` environment carries through, so a launcher that already exports them needs nothing new. With
 no model configuration at all the sidecar runs its no-model path — the push's candidates included — at $0.
 `eden-local` is the single-file binary the release archives ship (or `bun packages/server/src/main.ts` from a
-checkout); `findLocalBinary`/`resolveLocalEden` encode the search order the plugins use.
+checkout); `findLocalBinary`/`resolveLocalEden` encode the search order the plugins use. Use the lower-level
+`LocalEden`/`EdenClient` pair only when your application manages endpoint lifetime separately.
 
 **Building the binary yourself** (A1): `bun run build:local` writes `dist/local/eden-local-<platform>-<arch>`
 for the current platform; `bun run build:local --all` builds the whole matrix (linux-x64/arm64, darwin-arm64,
@@ -812,8 +836,12 @@ it starts it, expects the `EDEN_LOCAL_READY` line, and checks auth. Ship the mat
 command at it:
 
 ```ts
-const eden = new LocalEden(["/opt/eden/eden-local-linux-x64"], { home: "<your-app>/eden" });
-// Python: LocalEden(["/opt/eden/eden-local-linux-x64"], home="<your-app>/eden")
+const started = await startLocalEden(["/opt/eden/eden-local-linux-x64"], {
+  home: "<your-app>/eden",
+  userId,
+  sessionId,
+});
+// Python: start_local_eden("/opt/eden/eden-local-linux-x64", "<your-app>/eden", user_id=user_id, session_id=session_id)
 ```
 
 ## Other languages

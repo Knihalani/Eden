@@ -14,7 +14,7 @@ import time
 import unittest
 from unittest.mock import patch
 
-from eden_client import EdenClient
+from eden_client import EdenClient, eden_id
 from eden_client.local import LocalEden, start_local_eden
 
 
@@ -125,12 +125,15 @@ class LocalTests(unittest.TestCase):
 
     def test_start_local_eden_returns_a_working_client_for_its_owned_child(self):
         started = start_local_eden(
-            self.binary(), self.root / "data", user_id="u", session_id="s", client_options={"on_error": None}
+            self.binary(), self.root / "data", user_id="alice+work@x.com", session_id="chat/123", client_options={"on_error": None}
         )
         try:
             self.assertIsNotNone(started)
             self.assertTrue(started.client.health()["ok"])
             process = started.local._process
+            request = json.loads((self.root / "requests").read_text().splitlines()[-1])
+            self.assertEqual(request["body"]["userId"], eden_id("alice+work@x.com"))
+            self.assertEqual(request["body"]["sessionId"], eden_id("chat/123"))
         finally:
             if started is not None:
                 started.close()

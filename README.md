@@ -90,9 +90,27 @@ const answer = await eden.ask("What did Dana say about the renewal?");
 const tools = guardTools(eden, { send_email, book_meeting });
 ```
 
-Python agents use `eden_client` from `packages/client-python` (or the SDK directory in a release archive). The full
-contract — event timing, source configuration, MCP connectors, local-file sources, wait behaviour, failure policy —
-is in [docs/INTEGRATION.md](docs/INTEGRATION.md).
+Python agents use `eden_client` from `packages/client-python` (or the SDK directory in a release archive):
+
+```python
+from eden_client.local import start_local_eden
+
+started = start_local_eden(
+    "./bin/eden-local",
+    "./.eden",
+    sources_file="./sources.json",
+    model_base_url="http://localhost:11434/v1",
+    model="qwen3:4b-instruct",
+    user_id=user_id,
+    session_id=session_id,
+)
+if started is None:
+    raise RuntimeError("eden-local did not start")
+eden = started.client  # call started.close() when your app exits
+```
+
+The full contract — event timing, source configuration, MCP connectors, local-file sources, wait behaviour, failure
+policy — is in [docs/INTEGRATION.md](docs/INTEGRATION.md).
 
 ## Local development loop
 
