@@ -241,8 +241,23 @@ const splitArm = (condition: string) => {
   return { core, wait, guided };
 };
 const joinArm = (core: string, wait: string, guided: boolean) => `${core}${wait}${guided ? "+edenGuide" : ""}`;
+const armShapes = [
+  ...new Map(
+    conditions.map((c) => {
+      const parts = splitArm(c);
+      return [`${parts.wait}\0${parts.guided}`, parts] as const;
+    }),
+  ).values(),
+];
 const pairs = [
   ...basePairs,
+  ...basePairs.flatMap(([a, b]) =>
+    armShapes.flatMap(({ wait, guided }) => {
+      const aa = joinArm(a, wait, guided);
+      const bb = joinArm(b, wait, guided);
+      return conditions.includes(aa) && conditions.includes(bb) ? [[aa, bb] as const] : [];
+    }),
+  ),
   ...basePairs.flatMap(([a, b]) =>
     conditions
       .filter((c) => c !== a && unwaited(c) === a)
