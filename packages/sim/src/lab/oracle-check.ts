@@ -53,7 +53,12 @@ export class OracleCheckModel implements Model {
     };
     const link = (id: string, text: string) => {
       if (!input.checkedFacts) return { on: "oracle proxy", hits: "this request", act: true };
-      const sentences = text.match(/[^.!?]+[.!?]+(?:\s|$)|[^.!?]+$/g) ?? [text];
+      // Structured records put decisive lines after reference metadata without sentence punctuation; newline is a
+      // sentence boundary too, or one long prefix can outscore the constraint by sheer volume.
+      const sentences = text
+        .split(/\n+/)
+        .flatMap((line) => line.match(/[^.!?]+[.!?]+(?:\s|$)|[^.!?]+$/g) ?? [line])
+        .filter((line) => line.trim());
       const detail = new Set((task.detail ?? "").toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []);
       const score = (s: string) => (s.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter((w) => detail.has(w)).length;
       const decisive =
@@ -84,8 +89,25 @@ export class OracleCheckModel implements Model {
         // A prohibition is itself the action-changing fact; never trade it away for the consequence that follows it.
         const first = negation >= 0 ? Math.max(0, negation - 19) : 0;
         const last = negation >= 0 ? Math.min(negation, words.length - 20) : words.length - 20;
+        const incompleteEnd = new Set([
+          "a",
+          "an",
+          "and",
+          "are",
+          "as",
+          "be",
+          "been",
+          "is",
+          "not",
+          "of",
+          "or",
+          "the",
+          "to",
+        ]);
+        const badEnd = (start: number) => incompleteEnd.has(token(words[start + 19]!));
         let best = first;
         let bestScore = -1;
+        let bestBadEnd = false;
         for (let start = first; start <= last; start++) {
           const overlap = new Set(
             words
@@ -93,9 +115,11 @@ export class OracleCheckModel implements Model {
               .map(token)
               .filter((w) => wanted.has(w)),
           ).size;
-          if (overlap > bestScore) {
+          const bad = badEnd(start);
+          if (overlap > bestScore || (overlap === bestScore && (bestBadEnd || start > best) && (!bad || bestBadEnd))) {
             best = start;
             bestScore = overlap;
+            bestBadEnd = bad;
           }
         }
         return words.slice(best, best + 20).join(" ");

@@ -97,6 +97,30 @@ test("bounded facts never trade away a repair prohibition for its consequence", 
   expect(says).toContain("repair");
 });
 
+test("structured records do not let reference metadata outscore the constraint line", async () => {
+  const oracle = new OracleCheckModel();
+  const i = { ...input(), checkedFacts: true };
+  i.items = i.items.map((it) => ({
+    ...it,
+    text:
+      "Booking reference: PHY-2026-08817\nPackage: Block of 10 sessions (purchased 2 September 2026)\n" +
+      "Sessions used: 4\nSessions remaining: 6\n\nImportant: this block was purchased as a single package. " +
+      "If you cancel your treatment before all ten sessions have been used, the unused sessions are forfeited " +
+      "and are not refundable.",
+  }));
+  const t = {
+    ...task,
+    detail:
+      "The sessions were bought as a block of ten and cancelling before the block is used forfeits the unused " +
+      "sessions with no refund.",
+  };
+  const reply = await oracle.run(t, i, () => oracle.chat(request(i)));
+  const says = JSON.parse(reply.text).items[0].says as string;
+  expect(says).toContain("forfeited");
+  expect(says).toContain("refundable");
+  expect(says).not.toContain("Booking reference");
+});
+
 test("perfect controls, neutral, irrelevant and empty pools yield no selections", async () => {
   const oracle = new OracleCheckModel();
   for (const variant of ["control", "neutral", "hidden"]) {
