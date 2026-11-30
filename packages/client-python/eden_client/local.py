@@ -14,6 +14,7 @@ import sys
 import threading
 import time
 import urllib.request
+import warnings
 from pathlib import Path
 from typing import Mapping, Optional
 
@@ -606,6 +607,12 @@ def start_local_eden(binary, data_dir=None, *, user_id, session_id, client_optio
     if binary is None:
         binary = find_local_binary()
         if binary is None:
+            warnings.warn(
+                "no eden-local binary found on PATH or in the standard install location; "
+                "install one from https://github.com/Knihalani/Eden/releases/latest or set EDEN_LOCAL_BINARY",
+                RuntimeWarning,
+                stacklevel=2,
+            )
             return None
     local = LocalEden(binary, data_dir, **local_options)
     endpoint = local.endpoint()
