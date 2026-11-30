@@ -388,7 +388,7 @@ if (injectionsFile) {
       else buckets.low++;
     }
     console.log(
-      `${c.padEnd(11)} n=${String(rs.length).padStart(3)} meanDetail ${mean(hits).toFixed(3)}` +
+      `${c.padEnd(11)} n=${String(rs.length).padStart(3)} meanDetail ${hits.length ? mean(hits).toFixed(3) : "n/a"}` +
         ` >=0.70 ${buckets.high}, 0.30-0.69 ${buckets.partial}, <0.30 ${buckets.low}, noPacketLine ${buckets.missing}`,
     );
   }
