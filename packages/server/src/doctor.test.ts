@@ -194,14 +194,14 @@ describe("eden doctor (D852)", () => {
       EDEN_MODEL: "qwen3:4b-instruct",
       EDEN_MODEL_TIMEOUT_MS: "sekrit-timeout-value",
     });
-    expect(misplaced.modelError).toContain("<redacted>");
+    expect(misplaced.modelError).not.toContain("sekrit");
     expect(render(diagnose({ config: misplaced }))).not.toContain("sekrit");
     const cacheTypo = configEvidence({
       OPENROUTER_API_KEY: "sekrit-openrouter-key",
       EDEN_MODEL_CACHE: "o",
     });
     expect(cacheTypo.modelError).toContain("on or off");
-    expect(cacheTypo.modelError).toContain("<redacted>");
+    expect(cacheTypo.modelError).not.toContain("sekrit");
   });
 });
 

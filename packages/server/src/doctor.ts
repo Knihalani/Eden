@@ -150,13 +150,10 @@ export function configEvidence(env: Record<string, string | undefined>): ConfigE
   } catch (e) {
     // Numeric/cache validation can echo the rejected value. Never forward a model environment value: an operator
     // can paste a credential into the wrong variable, and doctor output is meant to be shared.
-    let message = e instanceof Error ? e.message : "invalid model configuration";
-    for (const [name, value] of Object.entries(env)) {
-      if ((name.startsWith("EDEN_MODEL_") || name.startsWith("OPENROUTER_")) && value) {
-        message = message.split(`got ${value}`).join("got <redacted>").split(JSON.stringify(value)).join(JSON.stringify("<redacted>"));
-      }
-    }
-    out.modelError = message.slice(0, 300);
+    // Validation errors can echo the rejected setting. Keep the rule but never the value: endpoint settings are
+    // operator-provided strings, and a credential pasted into the wrong one must not enter a shareable report.
+    const message = e instanceof Error ? e.message : "invalid model configuration";
+    out.modelError = message.replace(/, got [^]*$/, "").replace(/: unknown role .*/, ": unknown role").slice(0, 300);
   }
   const path = env.EDEN_USER_SOURCES_FILE;
   if (!path) return out;
