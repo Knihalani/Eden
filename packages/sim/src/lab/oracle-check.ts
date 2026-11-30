@@ -65,12 +65,12 @@ export class OracleCheckModel implements Model {
         word
           .toLowerCase()
           .replace(/’/g, "'")
-          .match(/[\p{L}\p{N}]+(?:'[\p{L}]+)?/u)?.[0] ?? "";
+          .match(/[\p{L}\p{N}]+(?:[./:-][\p{L}\p{N}]+)*(?:'[\p{L}]+)?/u)?.[0] ?? "";
       const sourceWords = new Set(
         text
           .toLowerCase()
           .replace(/’/g, "'")
-          .match(/[\p{L}\p{N}]+(?:'[\p{L}]+)?/gu) ?? [],
+          .match(/[\p{L}\p{N}]+(?:[./:-][\p{L}\p{N}]+)*(?:'[\p{L}]+)?/gu) ?? [],
       );
       const relevant = task.variant === "hidden" && id === task.planted;
       // The gold ceiling composes its fact from the benchmark truth, filtered to words the source actually has.
@@ -80,6 +80,14 @@ export class OracleCheckModel implements Model {
         const seen = new Set<string>();
         gold = (task.detail ?? "")
           .split(/\s+/)
+          .map((word) => {
+            const tok = token(word);
+            // A perfect checker may paraphrase within source vocabulary; negation is the decisive case. Keep the
+            // source's negative operator rather than dropping it because the label used the other English form.
+            if (tok === "no" && !sourceWords.has("no") && sourceWords.has("not")) return "not";
+            if (["not", "cannot", "can't"].includes(tok) && !sourceWords.has(tok) && sourceWords.has("no")) return "no";
+            return word;
+          })
           .filter((word) => {
             const tok = token(word);
             if (!sourceWords.has(tok) || seen.has(tok)) return false;

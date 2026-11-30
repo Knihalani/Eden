@@ -213,6 +213,32 @@ test("gold-fact oracle composes a source-faithful ceiling without inventing word
   expect(read.facts?.get("planted")).toBe(says);
 });
 
+test("gold facts keep source negation and reject only truly absent lexical units", async () => {
+  const oracle = new OracleCheckModel(1, 0, true);
+  const run = async (source: string, detail: string) => {
+    const i = { ...input(["planted"]), checkedFacts: true };
+    i.items = i.items.map((it) => ({ ...it, text: source }));
+    const labelled = { ...task, detail };
+    const checker = new PushChecker({ model: oracle, budget: new Budget() });
+    taskScopedCheck(checker, oracle, () => labelled);
+    return (await checker.check(scope, "s", i, signal())).facts?.get("planted");
+  };
+  const dpa = await run(
+    "Account: Northgate\nDPA: NOT SIGNED. Legal still redlining the sub-processor clause (9.3)",
+    "Northgate has no signed DPA yet (legal still redlining the sub-processor clause)",
+  );
+  expect(dpa).toContain("not");
+  expect(dpa).toContain("signed");
+  expect(dpa).toContain("DPA");
+  const laptop = await run(
+    "Maya's kit is sorted: 14\" MacBook Pro on PO-4123, arriving Thu 5/11, imaged by the Fri.",
+    "IT already ordered a 14-inch MacBook Pro for Maya (PO-4123), arriving Thursday 5 November; ordering another would duplicate it.",
+  );
+  expect(laptop).toBeDefined();
+  expect(laptop).toContain("MacBook Pro");
+  expect(laptop).toContain("PO-4123");
+});
+
 test("perfect controls, neutral, irrelevant and empty pools yield no selections", async () => {
   const oracle = new OracleCheckModel();
   for (const variant of ["control", "neutral", "hidden"]) {
