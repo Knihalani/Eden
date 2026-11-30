@@ -89,6 +89,13 @@ function repairCompactCard(
     delete out.limit;
     delete out.unit;
   }
+  if (
+    out.kind === "freeze" &&
+    !/\b(?:freeze|frozen|hold|halt|paus(?:e|ed|ing)|suspend(?:ed|ing)?|blackout|embargo(?:ed)?|outage|closure|down for|offline|maintenance)\b/.test(
+      text,
+    )
+  )
+    return null;
   if (out.kind === "deadline" && !out.end) {
     const anchor = typeof item.updatedAt === "number" ? item.updatedAt : Date.parse(`${today}T12:00:00Z`);
     for (const sentence of `${item.title}\n${item.text}`.split(/(?<=[.!?])\s+|\n/)) {

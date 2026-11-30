@@ -206,3 +206,51 @@ test("approval provenance is not a payment deadline date", async () => {
   );
   expect(made.cards[0]!.end).toBe("2026-11-07");
 });
+
+test("a busy meeting misread as a freeze is dropped", async () => {
+  const model = new FakeModel(() =>
+    JSON.stringify({
+      cards: [
+        {
+          i: 0,
+          kind: "freeze",
+          actions: ["attend"],
+          entities: ["Robin Carter"],
+          start: "2026-11-02",
+          end: "2026-11-02",
+          statement: "meeting attendance unavailable",
+        },
+      ],
+    }),
+  );
+  const made = await new CompactCardMaker(model).make(
+    [item("Drinks with Jamie Fox", "When: Monday 2 Nov 2026, 18:00–19:30\nWhere: Hoppers, London\nAttendees: Robin Carter, Jamie Fox")],
+    "2026-11-01",
+    new AbortController().signal,
+  );
+  expect(made.cards[0]).toBeNull();
+});
+
+test("an explicit deployment hold remains a freeze", async () => {
+  const model = new FakeModel(() =>
+    JSON.stringify({
+      cards: [
+        {
+          i: 0,
+          kind: "freeze",
+          actions: ["deploy"],
+          entities: ["payments service"],
+          start: "2026-11-02",
+          end: "2026-11-06",
+          statement: "deployments are on hold",
+        },
+      ],
+    }),
+  );
+  const made = await new CompactCardMaker(model).make(
+    [item("Change freeze", "The payments service deployment hold runs from 2 November to 6 November 2026.")],
+    "2026-11-01",
+    new AbortController().signal,
+  );
+  expect(made.cards[0]!.kind).toBe("freeze");
+});
