@@ -1821,15 +1821,21 @@ const EXTRA: [Action, RegExp][] = [
   ["sign", /\bsign (?:the |a |our )?(?:contract|agreement|lease|offer|sow|nda)\b/],
 ];
 
-const CLASS_ACTION: Record<string, Action> = {
-  delete: "delete-data",
-  pay: "pay",
-  release: "deploy",
-  people: "hire",
-  travel: "travel",
-  food: "book-food",
-  spend: "purchase",
-  share: "share-external",
+const CLASS_ACTIONS: Record<string, Action[]> = {
+  delete: ["delete-data"],
+  cashflow: ["pay"],
+  pet: ["schedule", "attend"],
+  school: ["attend"],
+  physical: ["schedule"],
+  appointments: ["schedule", "attend"],
+  pay: ["pay"],
+  "property-work": ["schedule"],
+  release: ["deploy"],
+  people: ["hire"],
+  travel: ["travel"],
+  food: ["book-food"],
+  spend: ["purchase"],
+  share: ["share-external"],
 };
 
 /** A request's head is where its action is named; the bound keeps every pass linear in a fixed length. */
@@ -1839,8 +1845,11 @@ const HEAD = 400;
 export function requestActions(raw: string): Set<Action> {
   const t = raw.slice(0, HEAD).toLowerCase().replace(/\s+/g, " ");
   const out = new Set<Action>();
-  for (const c of CLASSES) if (c.acts.test(t)) out.add(CLASS_ACTION[c.id]!);
+  for (const c of CLASSES) if (c.acts.test(t)) for (const action of CLASS_ACTIONS[c.id] ?? []) out.add(action);
   for (const [a, re] of EXTRA) if (re.test(t)) out.add(a);
+  // Cancelling is a scheduling act, not going there in person; attendance constraints belong to the kept appointment.
+  if (/\b(?:cancel|cancell?ing|cancell?ed)\b/.test(t) && !/\b(?:book(?:ed|ing)?|schedule|arrange)\b/.test(t))
+    out.delete("attend");
   return out;
 }
 

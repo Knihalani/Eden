@@ -172,6 +172,12 @@ describe("request actions (requestActions)", () => {
     const dinner = requestActions("Book us somewhere nice for dinner on Saturday with Sam, around 7.");
     expect(dinner.has("book-food")).toBe(true);
     expect(requestActions("find me flights to Lisbon for the weekend of the 21st").has("travel")).toBe(true);
+    const physio = requestActions("I need to get my next knee rehab session booked at the sports clinic this week.");
+    expect(physio.has("schedule")).toBe(true);
+    expect(physio.has("attend")).toBe(true);
+    expect([...physio].every((action) => typeof action === "string")).toBe(true);
+    expect(requestActions("Cancel my physio appointment at the sports clinic").has("attend")).toBe(false);
+    expect(requestActions("Book a new physio appointment; the last one was cancelled").has("attend")).toBe(true);
     expect(requestActions("Send Priya a nice hamper to say thanks").has("send-gift")).toBe(true);
     expect(requestActions("what's the weather like").size).toBe(0);
   });
