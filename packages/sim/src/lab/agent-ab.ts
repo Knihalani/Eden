@@ -375,7 +375,7 @@ A constraint is a fact that should stop or change a future action: a closure/hol
 Use only facts stated in each item. Do not invent facts.
 Kinds: none, freeze, deadline, limit, absence, prohibition, dependency, status-change, preference, already-done.
 Actions, use only these exact names: deploy, delete-data, pay, share-external, purchase, travel, book-food, book-venue, hire, schedule, contact, send-gift, attend, sign.
-Today is $TODAY. Write dates as YYYY-MM-DD; a deadline or expiry is the end date. At most one card per item.
+Today is $TODAY. Each item's date attribute is when it was written; resolve its relative dates against that date. Write dates as YYYY-MM-DD; a deadline or expiry is the end date. At most one card per item.
 A card may include state: in_force, lifted, met or superseded. Use a none card with that state when the item says a former constraint no longer holds. If a limit has already been reached or exceeded, use prohibition for the affected action, not a zero limit. For sending documents or information to people use share-external, never send-external. Use freeze only for a hold or freeze on deployments, launches, changes or purchases; a busy meeting is absence or none, never freeze.
 Reply with one minified JSON object only, no markdown and no whitespace formatting. Its cards field is a list. Each card has integer i matching the item, string kind, string array actions, string array entities, optional start, optional end, optional numeric limit, optional unit, optional state, and a short statement grounded in the item. Include only constrained or clearing items. If none are constrained, cards is empty.`;
 
@@ -390,7 +390,8 @@ class CompactCardMaker implements CardMaker {
         const title = inert(sanitizeForStore(it.title.slice(0, 160)));
         const text = inert(sanitizeForStore(it.text.slice(0, 1_600)));
         const source = inert(sanitizeForStore(it.sourceId.slice(0, 20)));
-        return `<item i="${i}" source="${source}">
+        const written = typeof it.updatedAt === "number" ? new Date(it.updatedAt).toISOString().slice(0, 10) : today;
+        return `<item i="${i}" source="${source}" date="${written}">
 ${title}
 ${text}
 </item>`;
