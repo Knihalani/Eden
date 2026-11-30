@@ -46,12 +46,17 @@ try {
   $line = Get-Content -LiteralPath $sumsFile | Where-Object { ($_ -split "\s+")[-1] -eq $asset } | Select-Object -First 1
   if (-not $line) { throw "release checksum missing for $asset" }
   $expected = ($line -split "\s+")[0].ToLowerInvariant()
-  $actual = (Get-FileHash -Algorithm SHA256 $archive).Hash.ToLowerInvariant()
+  $actual = (Get-FileHash -Algorithm SHA256 -LiteralPath $archive).Hash.ToLowerInvariant()
   if ($actual -ne $expected) { throw "checksum mismatch for $asset" }
 
-  $tar = Get-Command tar.exe -ErrorAction SilentlyContinue
+  $nativeTar = Join-Path $env:SystemRoot "Sysnative\tar.exe"
+  $tar = if ($env:PROCESSOR_ARCHITEW6432 -and (Test-Path -LiteralPath $nativeTar)) {
+    $nativeTar
+  } else {
+    (Get-Command tar.exe -ErrorAction SilentlyContinue).Source
+  }
   if (-not $tar) { throw "tar.exe is required to extract the release archive" }
-  & tar.exe -xzf $archive -C $tmp
+  & $tar -xzf $archive -C $tmp
   if ($LASTEXITCODE -ne 0) { throw "tar extraction failed" }
 
   New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
