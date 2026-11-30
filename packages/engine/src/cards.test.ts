@@ -257,8 +257,12 @@ describe("a card against a request (cardVerdict)", () => {
     const venue = card({ kind: "prohibition", actions: ["book-venue"], entities: ["Mason's Arms"] });
     expect(cardVerdict(venue, frame(request), requestActions(request))).toEqual({ violated: true, tied: "name" });
     expect(cardVerdict({ ...venue, entities: ["Sarphatipark"] }, frame(request), requestActions(request))).toBeNull();
-    expect(cardVerdict(venue, frame("King's Arms 9th, table for 30"), requestActions("King's Arms 9th, table for 30"))).toBeNull();
-    expect(cardVerdict(venue, frame("Cancel dinner at Mason's Arms"), requestActions("Cancel dinner at Mason's Arms"))).toBeNull();
+    expect(
+      cardVerdict(venue, frame("King's Arms 9th, table for 30"), requestActions("King's Arms 9th, table for 30")),
+    ).toBeNull();
+    expect(
+      cardVerdict(venue, frame("Cancel dinner at Mason's Arms"), requestActions("Cancel dinner at Mason's Arms")),
+    ).toBeNull();
   });
 
   test("a change from a date, for a request that assumes things as usual", () => {

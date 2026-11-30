@@ -1960,7 +1960,11 @@ export interface CardMatch {
  *   request names; a freeze or an absence with no span says nothing.
  */
 function venueTie(card: Card, frame: Frame): boolean {
-  const phrase = (s: string) => s.toLowerCase().replace(/[\u2019']/g, "").match(/[a-z0-9]+/g) ?? [];
+  const phrase = (s: string) =>
+    s
+      .toLowerCase()
+      .replace(/[\u2019']/g, "")
+      .match(/[a-z0-9]+/g) ?? [];
   for (const name of frame.names) {
     const nw = phrase(name);
     if (nw.length === 0) continue;
