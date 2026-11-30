@@ -8,6 +8,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
+  accessSync,
   appendFileSync,
   chmodSync,
   existsSync,
@@ -21,6 +22,7 @@ import {
   closeSync,
   readFileSync,
   writeFileSync,
+  constants,
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { EdenClient, type EdenClientOptions } from "./client";
@@ -678,12 +680,24 @@ export function findLocalBinary(
     process.platform === "win32"
       ? [envOf(env, "LOCALAPPDATA") ? join(envOf(env, "LOCALAPPDATA")!, "Programs", "eden", "bin") : ""]
       : [envOf(env, "HOME") ? join(envOf(env, "HOME")!, ".local", "bin") : ""];
-  const candidates = [
+  const bundled = [
     ...(pluginDir ? names.map((n) => join(pluginDir, "bin", n)) : []),
     ...fallbackDirs.flatMap((dir) => names.map((n) => join(dir, "bin", n))),
-    ...[...pathDirs, ...standard].filter(Boolean).flatMap((dir) => names.map((n) => join(dir, n))),
   ];
-  for (const candidate of candidates) if (existsSync(candidate)) return candidate;
+  for (const candidate of bundled) if (existsSync(candidate)) return candidate;
+  const executable = (path: string): boolean => {
+    if (process.platform === "win32") return existsSync(path);
+    try {
+      accessSync(path, constants.X_OK);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  // PATH lookup follows execvp semantics: a non-executable namesake does not hide a later executable one.
+  for (const candidate of [...pathDirs, ...standard].filter(Boolean).flatMap((dir) => names.map((n) => join(dir, n)))) {
+    if (executable(candidate)) return candidate;
+  }
   return null;
 }
 
