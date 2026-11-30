@@ -4397,10 +4397,13 @@ export abstract class PartnerVerdict extends PartnerCheck {
         : CHECKED_LEAD;
     return {
       lead: nudge ? `${lead} ${ASK_NUDGE}` : lead,
-      ...(this.config.pushCheckedWhy ? { changes: check?.changes } : {}),
+      ...(this.config.pushCheckedWhy ? { changes: check?.changes, changeChars: this.config.pushCheckedWhyChars } : {}),
       ...(this.config.pushCheckedFacts ? { facts: check?.facts } : {}),
       itemBytes: each,
-      maxBytes: Math.max(this.config.maxInjectionBytes, 400 + k * (each + 120)),
+      maxBytes: Math.max(
+        this.config.maxInjectionBytes,
+        400 + k * (each + 120 + (this.config.pushCheckedWhy ? Math.max(0, this.config.pushCheckedWhyChars - 60) : 0)),
+      ),
     };
   }
 

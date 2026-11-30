@@ -1758,7 +1758,13 @@ export class ContextPartner extends PartnerAsk {
       maxBytes: frame?.maxBytes ?? this.config.maxInjectionBytes,
       packetCoversLine: this.config.packetCoversLine,
       ...(frame
-        ? { lead: frame.lead, changes: frame.changes, facts: frame.facts, unsureAskTopic: frame.unsureAskTopic }
+        ? {
+            lead: frame.lead,
+            changes: frame.changes,
+            changeChars: frame.changeChars,
+            facts: frame.facts,
+            unsureAskTopic: frame.unsureAskTopic,
+          }
         : {}),
       ...(this.config.compactInjection || frame
         ? {
@@ -1846,6 +1852,7 @@ export interface PacketFrame {
   lead: string;
   unsureAskTopic?: string;
   changes?: ReadonlyMap<string, string>;
+  changeChars?: number;
   facts?: ReadonlyMap<string, string>;
   itemBytes: number;
   maxBytes: number;

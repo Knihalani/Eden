@@ -185,6 +185,16 @@ test("compressed facts fit the validated byte budget without losing the operativ
   expect(says).toContain("venue");
 });
 
+test("explanation oracle replaces its placeholder with the benchmark relevance", async () => {
+  const oracle = new OracleCheckModel(1, 0, true);
+  const checker = new PushChecker({ model: oracle, budget: new Budget() });
+  const labelled = { ...task, detail: "the venue rule forbids this booking" };
+  taskScopedCheck(checker, oracle, () => labelled);
+  const read = await checker.check(scope, "s", input(["planted"]), signal());
+  expect(read.yes?.has("planted")).toBe(true);
+  expect(read.changes?.get("planted")).toBe(labelled.detail);
+});
+
 test("perfect controls, neutral, irrelevant and empty pools yield no selections", async () => {
   const oracle = new OracleCheckModel();
   for (const variant of ["control", "neutral", "hidden"]) {

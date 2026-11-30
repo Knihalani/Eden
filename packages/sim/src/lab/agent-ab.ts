@@ -251,13 +251,28 @@ SETTINGS.F = { ...SETTINGS.C2, fallbackAsks: true };
  * inert unless a checker dependency exists; these suffixes exist so the benchmark can compare the same retrieval
  * stack with and without that local-model use check. `checkWhy`/`checkFacts` are D2098/D2107's uptake trials.
  */
-const ROLE_VARIANTS: Record<string, { checker: boolean; oracle?: boolean; config?: Record<string, unknown> }> = {
+const ROLE_VARIANTS: Record<
+  string,
+  { checker: boolean; oracle?: boolean; explain?: boolean; config?: Record<string, unknown> }
+> = {
   check: { checker: true },
   checkWhy: { checker: true, config: { pushCheckedWhy: true } },
   checkFacts: { checker: true, config: { pushCheckedFacts: true } },
   // Lab ceilings, not product arms: the oracle knows the planted answer and costs nothing. They size the uptake
   // lever before spending local inference on a real checker; never interpret their recall as Eden's quality.
   oracleWhy: { checker: true, oracle: true, config: { pushCheckedWhy: true } },
+  oracleWhyCand: {
+    checker: true,
+    oracle: true,
+    explain: true,
+    config: {
+      ...CANDIDATE_ONLY,
+      pushCheckedWhy: true,
+      pushCheckedWhyChars: 320,
+      pushCheckItemChars: 400,
+      lookupHydrateItems: 2,
+    },
+  },
   oracleFacts: { checker: true, oracle: true, config: { pushCheckedFacts: true } },
   // The uptake ceiling with complete enough candidate text: pair it with `eden+h`, whose retrieval cost is the
   // same broad hydration. A real product checker still has to earn those reads back; this arm isolates presentation.
@@ -337,7 +352,7 @@ async function runWorld(world: World, seed: number, tasks: Task[], condition: st
   const judge = base.endsWith("-judge");
   const scope = { tenantId: "ab", userId: `w${seed}` };
   let clock = world.now;
-  const oracle = roles?.oracle ? new OracleCheckModel() : undefined;
+  const oracle = roles?.oracle ? new OracleCheckModel(1, 0, roles.explain === true) : undefined;
   const checker = roles?.checker
     ? new PushChecker({ model: oracle ?? checkerModel(), budget: new Budget() })
     : undefined;

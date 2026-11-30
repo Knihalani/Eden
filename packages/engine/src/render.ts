@@ -54,6 +54,7 @@ export function renderPacket(
     unsureAskTopic?: string;
     /** Check-authored request links, rendered as quoted data on the item's line. */
     changes?: ReadonlyMap<string, string>;
+    changeChars?: number;
     facts?: ReadonlyMap<string, string>;
     /**
      * Lab only (M6's dump, `hidden-funnel --packet-parts`, D921): told each compacted item's parts as `messageParts`
@@ -154,9 +155,14 @@ export function renderPacket(
     const prefix = text.length > room * 2 + 64 ? text.slice(0, room * 2 + 64) : text;
     const cut = prefix.length < text.length;
     const change = sanitizeForStore(options.changes?.get(item.id) ?? "");
+    const changeChars = Math.max(0, options.changeChars ?? 60);
     const linkBytes = Math.max(0, room - 54);
-    let link = change ? safeLine(change.slice(0, 60)).replace(/"/g, "'") : "";
-    for (let n = Math.min(change?.length ?? 0, 60); link.length > 60 || utf8Length(link) > linkBytes; n--) {
+    let link = change ? safeLine(change.slice(0, changeChars)).replace(/"/g, "'") : "";
+    for (
+      let n = Math.min(change?.length ?? 0, changeChars);
+      link.length > changeChars || utf8Length(link) > linkBytes;
+      n--
+    ) {
       link = safeLine(change!.slice(0, n)).replace(/"/g, "'");
     }
     const suffix = link ? ` (changes: "${link}")` : "";

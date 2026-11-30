@@ -19,6 +19,7 @@ export class OracleCheckModel implements Model {
   constructor(
     readonly tp = 1,
     readonly fp = 0,
+    readonly explain = false,
   ) {
     for (const [name, rate] of [
       ["TP", tp],
@@ -178,6 +179,14 @@ export function taskScopedCheck(
   taskOf: (session: string) => DumpTask | undefined,
 ): void {
   const check = checker.check.bind(checker);
-  checker.check = (scope, session, input, signal) =>
-    model.run(taskOf(session), input, () => check(scope, session, input, signal));
+  checker.check = async (scope, session, input, signal) => {
+    const task = taskOf(session);
+    const read = await model.run(task, input, () => check(scope, session, input, signal));
+    if (!model.explain || task?.variant !== "hidden" || !task.planted || !read.changes?.has(task.planted)) return read;
+    // The circular explanation ceiling: the oracle knows the benchmark truth, so it can say exactly why the item
+    // matters. Product render bounds still apply; this only replaces the placeholder comparison text.
+    const changes = new Map(read.changes);
+    changes.set(task.planted, task.detail ?? "");
+    return { ...read, changes };
+  };
 }
