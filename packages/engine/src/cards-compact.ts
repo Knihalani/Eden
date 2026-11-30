@@ -80,7 +80,12 @@ function relativeDeadline(sentence: string, anchor: number): string | undefined 
   if (!match) return undefined;
   // "within 30 days of delivery/purchase/the event" is anchored to that event, not to the source update.
   // Without the event's own date, calculating from the update would invent a cutoff.
-  if (/^\s+(?:of|after)\b/i.test(sentence.slice(match.index + match[0].length))) return undefined;
+  const anchored = /^\s+(?:of|after)\b/i.exec(sentence.slice(match.index + match[0].length));
+  if (
+    anchored &&
+    !/^\s+of\s+(?:this|the)\s+(?:email|message|letter|notice)\b/i.test(sentence.slice(match.index + match[0].length))
+  )
+    return undefined;
   const amount = /^\d+$/.test(match[1]!) ? Number(match[1]) : NUMBER_WORDS[match[1]!.toLowerCase()];
   if (!amount) return undefined;
   const at = new Date(anchor);
