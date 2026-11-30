@@ -1523,11 +1523,16 @@ export class CardEnricher {
         // A local endpoint can lose a batch to a transient timeout under foreground load. Give each item one later
         // chance, bounded so a down endpoint cannot loop; followers were never sent, so they wait with it.
         for (const q of batch) q.failed = (q.failed ?? 0) + 1;
-        for (const q of [...batch.filter((q) => q.failed === 1), ...followers]) {
+        const retryable = [...batch.filter((q) => q.failed === 1), ...followers].filter(
+          // A batch in flight outlives forgetItems/source forget. Its failure must not put the removed item back on
+          // the wire; a holder still linked to the same content is the only proof it may be sent again.
+          (q) => u.byItem.get(q.item.id) === q.hash,
+        );
+        for (const q of retryable) {
           u.queued.add(q.hash);
           u.queue.push(q);
         }
-        if (followers.length > 0 || batch.some((q) => q.failed === 1)) u.queueDirty = true;
+        if (retryable.length > 0) u.queueDirty = true;
       }
     }
   }

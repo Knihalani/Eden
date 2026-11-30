@@ -510,6 +510,31 @@ describe("the enricher (CardEnricher)", () => {
     expect(e.carded(scope)).toHaveLength(1);
   });
 
+  test("a failed batch is not retried after its source is forgotten", async () => {
+    let calls = 0;
+    let began!: () => void;
+    let release!: () => void;
+    const beganPromise = new Promise<void>((r) => (began = r));
+    const gate = new Promise<void>((r) => (release = r));
+    const maker: CardMaker = {
+      make: async () => {
+        calls++;
+        began();
+        await gate;
+        throw new Error("model timeout");
+      },
+    };
+    const e = new CardEnricher({ maker, budget: new Budget(), now: () => NOW });
+    e.enqueue(scope, [frozen(0)]);
+    await beganPromise;
+    e.forget(scope, "chat");
+    release();
+    await e.idle();
+    expect(calls).toBe(1);
+    expect(e.stats.failures).toBe(1);
+    expect(e.carded(scope)).toEqual([]);
+  });
+
   test("ModelCardMaker sends one prompt per batch and parses its reply", async () => {
     const seen: ChatRequest[] = [];
     const model = new FakeModel((r) => {
