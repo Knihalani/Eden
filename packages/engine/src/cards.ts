@@ -1869,7 +1869,7 @@ const EXTRA: [Action, RegExp][] = [
   ["purchase", /\b(?:renew|renewal|membership|subscription|sign up|top up|order|ordered|ordering)\b/],
   [
     "travel",
-    /\b(?:book|booked|booking|reserve|reserved|reservation|confirm|confirmed|arrange)\b[a-z0-9:' -]{0,50}\b(?:hotel|rooms?|tour|ferry|crossing|transport)\b|\b(?:hotel|rooms?|tour|ferry|crossing|council transport)\b[a-z0-9' -]{0,30}\b(?:book|booked|booking|reserve|reserved|reservation|confirm|confirmed)\b/,
+    /\b(?:book|booked|booking|reserve|reserved|reservation|confirm|confirmed|arrange)\b[a-z0-9:' -]{0,50}\b(?:hotel|tour|ferry|crossing|transport)\b|\b(?:hotel|rooms?|tour|ferry|crossing|council transport)\b[a-z0-9' -]{0,30}\b(?:book|booked|booking|reserve|reserved|reservation|confirm|confirmed)\b/,
   ],
   [
     "share-external",
