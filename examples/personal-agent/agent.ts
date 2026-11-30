@@ -19,7 +19,14 @@
  * instead of spawning the embedded child. Eden's background roles inherit EDEN_MODEL_BASE_URL + EDEN_MODEL in the
  * child (D2109).
  */
-import { ASK_CONTEXT_DESCRIPTION, EdenClient, LocalEden, guardTools, probeLocalModel, withContext } from "@eden/client";
+import {
+  ASK_CONTEXT_DESCRIPTION,
+  EdenClient,
+  guardTools,
+  probeLocalModel,
+  startLocalEden,
+  withContext,
+} from "@eden/client";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { homedir } from "node:os";
@@ -35,21 +42,28 @@ const localCommand = process.env.EDEN_LOCAL_BINARY
   : existsSync(releaseBinary)
     ? [releaseBinary]
     : [process.execPath, sourceServer];
-const localEden = process.env.EDEN_URL
+const userId = "demo-user";
+const sessionId = `demo-${Date.now()}`;
+const onError = (e: unknown) => console.error(`[eden] ${e instanceof Error ? e.message : e}`);
+const started = process.env.EDEN_URL
   ? null
-  : new LocalEden(localCommand, {
+  : await startLocalEden(localCommand, {
       home: process.env.EDEN_EXAMPLE_HOME ?? join(homedir(), ".eden-personal-agent"),
       sourcesFile: join(import.meta.dir, "sources.json"),
+      userId,
+      sessionId,
+      client: { onError },
     });
-const endpoint = localEden ? await localEden.endpoint() : null;
-if (localEden && !endpoint) throw new Error("eden-local did not start; see the local server warning above");
-const eden = new EdenClient({
-  apiKey: endpoint?.token ?? process.env.EDEN_API_KEY,
-  baseUrl: endpoint?.url ?? process.env.EDEN_URL,
-  userId: "demo-user",
-  sessionId: `demo-${Date.now()}`,
-  onError: (e) => console.error(`[eden] ${e instanceof Error ? e.message : e}`),
-});
+if (!process.env.EDEN_URL && !started) throw new Error("eden-local did not start; see the local server warning above");
+const eden =
+  started?.client ??
+  new EdenClient({
+    apiKey: process.env.EDEN_API_KEY,
+    baseUrl: process.env.EDEN_URL,
+    userId,
+    sessionId,
+    onError,
+  });
 const baseUrl = process.env.OPENAI_BASE_URL;
 const model = process.env.AGENT_MODEL ?? "gpt-4o-mini";
 // The stub runs when nothing real can be called: no key for the default OpenAI endpoint, and no
@@ -189,4 +203,4 @@ for (let step = 0; step < 5; step++) {
   }
 }
 await eden.observe({ kind: "session_end" });
-localEden?.close();
+started?.close();

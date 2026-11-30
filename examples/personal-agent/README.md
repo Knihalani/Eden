@@ -23,23 +23,18 @@ observe → inject → ask loop is testable at zero cost.
 ## The embedding pattern
 
 ```ts
-import { EdenClient, LocalEden, withContext } from "@knihalani/eden-client";
+import { startLocalEden, withContext } from "@knihalani/eden-client";
 
-const local = new LocalEden(["./bin/eden-local"], {
+const started = await startLocalEden(["./bin/eden-local"], {
   home: "./.eden",                    // your app's durable Eden state
   sourcesFile: "./sources.json",      // static or local-file sources
   modelBaseUrl: "http://localhost:11434/v1",
   model: "qwen3:4b-instruct",
-});
-const endpoint = await local.endpoint();
-if (!endpoint) throw new Error("eden-local did not start");
-
-const eden = new EdenClient({
-  baseUrl: endpoint.url,
-  apiKey: endpoint.token,
   userId: "stable-user-id",
   sessionId: crypto.randomUUID(),
 });
+if (!started) throw new Error("eden-local did not start");
+const eden = started.client; // call started.close() when your app exits
 ```
 
 Then follow `agent.ts`:
@@ -48,7 +43,7 @@ Then follow `agent.ts`:
 2. `withContext(messages, await eden.collect(injection))` immediately before every model call.
 3. Register `ask_context` as a tool using `ASK_CONTEXT_DESCRIPTION`.
 4. Wrap acting tools with `guardTools` so Eden can stop actions contradicted by the user's world.
-5. `local.close()` when your app exits.
+5. `started.close()` when your app exits.
 
 Everything is fail-open in the SDK, but this example deliberately throws if the sidecar never becomes ready: it is a
 smoke test of the whole path, not a production agent's degradation policy.
