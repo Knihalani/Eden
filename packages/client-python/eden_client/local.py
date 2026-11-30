@@ -606,6 +606,13 @@ def start_local_eden(binary, data_dir=None, *, user_id, session_id, client_optio
     if binary is None:
         binary = find_local_binary()
         if binary is None:
+            # stderr, as the supervisor's other startup problems use: fail-open means even
+            # `python -W error` must not turn this diagnostic into an exception.
+            print(
+                "eden-local: no binary found on PATH or in the standard install location; "
+                "install one from https://github.com/Knihalani/Eden/releases/latest or set EDEN_LOCAL_BINARY",
+                file=sys.stderr,
+            )
             return None
     local = LocalEden(binary, data_dir, **local_options)
     endpoint = local.endpoint()

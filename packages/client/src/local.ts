@@ -641,7 +641,9 @@ export async function startLocalEden(
   if (!command) {
     const found = findLocalBinary(options.env ?? (process.env as Record<string, string | undefined>));
     if (!found) {
-      options.warn?.("no eden-local binary found on PATH or in the standard install location");
+      options.warn?.(
+        "no eden-local binary found on PATH or in the standard install location; install one from https://github.com/Knihalani/Eden/releases/latest or set EDEN_LOCAL_BINARY",
+      );
       return null;
     }
     command = [found];
