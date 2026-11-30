@@ -16,7 +16,8 @@ if ($PSVersionTable.PSVersion.Major -ge 6) {
   throw "install-local.ps1 installs the Windows binary; use install-local.sh on Linux/macOS"
 }
 
-$archName = $env:PROCESSOR_ARCHITECTURE.ToLowerInvariant()
+# A 32-bit PowerShell on 64-bit Windows reports its own x86 architecture; the OS override names the real one.
+$archName = ($(if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { $env:PROCESSOR_ARCHITECTURE })).ToLowerInvariant()
 switch ($archName) {
   "amd64" { $arch = "x64" }
   "arm64" { $arch = "arm64" }
