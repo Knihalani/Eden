@@ -376,9 +376,37 @@ function usesCards(condition: string): boolean {
   return condition.split("+").includes("cards");
 }
 
+interface ParsedCondition {
+  base: string;
+  config?: Record<string, unknown>;
+  checkerRole?: (typeof ROLE_VARIANTS)[string] & { name: string };
+}
+
+/** A condition's `+` suffixes compose left to right (`eden+h+cards+checkWhy`): settings merge, and one checker role. */
+function parseCondition(condition: string): ParsedCondition {
+  const [base, ...suffixes] = condition.split("+");
+  const config: Record<string, unknown> = {};
+  let checkerRole: ParsedCondition["checkerRole"];
+  for (const suffix of suffixes) {
+    const settings = SETTINGS[suffix];
+    const role = ROLE_VARIANTS[suffix];
+    if (!settings && !role) {
+      throw new Error(
+        `unknown variant in ${condition}: ${[...Object.keys(SETTINGS), ...Object.keys(ROLE_VARIANTS)].join(", ")}`,
+      );
+    }
+    if (settings) Object.assign(config, settings);
+    if (role?.config) Object.assign(config, role.config);
+    if (role?.checker) {
+      if (checkerRole) throw new Error(`${condition} names two checker variants`);
+      checkerRole = { ...role, name: suffix };
+    }
+  }
+  return { base: base!, ...(Object.keys(config).length ? { config } : {}), ...(checkerRole ? { checkerRole } : {}) };
+}
+
 function usesEden(condition: string): boolean {
-  const plus = condition.lastIndexOf("+");
-  const base = plus > 0 ? condition.slice(0, plus) : condition;
+  const base = condition.split("+", 1)[0]!;
   return base !== "none" && base !== "tools";
 }
 
@@ -388,8 +416,7 @@ function guideText(condition: string): string | undefined {
 
 function armName(condition: string): string {
   if (!usesEden(condition)) return condition;
-  const plus = condition.lastIndexOf("+");
-  const roles = plus > 0 ? ROLE_VARIANTS[condition.slice(plus + 1)] : undefined;
+  const roles = parseCondition(condition).checkerRole;
   // A real checker variant's answer depends on its role model; oracle variants do not use one. Keep the model in
   // the arm name or a multi-file report would merge unlike checker runs and drop overlapping rows.
   const role = roles?.checker && !roles.oracle && ROLE_MODEL !== MODEL ? `[role=${ROLE_MODEL}]` : "";
@@ -407,18 +434,10 @@ function armName(condition: string): string {
 async function runWorld(world: World, seed: number, tasks: Task[], condition: string): Promise<RunResult[]> {
   const runId = randomUUID();
   const sources = simSources(world, REALISTIC, 0, seed);
-  // A suffix ("+p", "+f", ...) runs Eden with that variant's settings (`SETTINGS`) or roles (`ROLE_VARIANTS`);
-  // the rest is the condition.
-  const plus = condition.lastIndexOf("+");
-  const suffix = plus > 0 ? condition.slice(plus + 1) : "";
-  const roles = plus > 0 ? ROLE_VARIANTS[suffix] : undefined;
-  const variant = plus > 0 ? (roles?.config ?? SETTINGS[suffix]) : undefined;
-  if (plus > 0 && !variant && !roles) {
-    throw new Error(
-      `unknown variant in ${condition}: ${[...Object.keys(SETTINGS), ...Object.keys(ROLE_VARIANTS)].join(", ")}`,
-    );
-  }
-  const base = plus > 0 ? condition.slice(0, plus) : condition;
+  const parsed = parseCondition(condition);
+  const roles = parsed.checkerRole;
+  const variant = parsed.config;
+  const base = parsed.base;
   const useEden = base !== "none" && base !== "tools";
   const useTools = base === "tools" || base.startsWith("both");
   const judge = base.endsWith("-judge");
