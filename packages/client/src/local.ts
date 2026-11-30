@@ -604,7 +604,6 @@ export class LocalEden {
   }
 }
 
-
 export interface StartLocalEdenOptions extends LocalEdenOptions {
   userId: string;
   sessionId: string;
