@@ -1454,10 +1454,12 @@ export class CardEnricher {
         // A forget/eviction while the first call ran must not put the removed text back on the wire for its retry.
         // Keep the batch's positions with sterile placeholders so the surviving items still get their one retry.
         const held = batch.map((q) => u.byItem.get(q.item.id) === q.hash);
+        let sendItems = items;
         if ((made.truncated || made.unreadable) && held.some(Boolean)) {
           const retryItems = batch.map((q, i) =>
-            held[i] ? q.item : { ...q.item, sourceId: "", ref: "", title: "", text: "" },
+            held[i] ? q.item : { id: q.item.id, sourceId: "", ref: "", title: "", text: "" },
           );
+          sendItems = retryItems;
           made = await this.retry(key, session, retryItems, today, u, made);
           if (u.abort.signal.aborted || this.users.get(key) !== u) return;
         }
@@ -1467,7 +1469,7 @@ export class CardEnricher {
         const readable = made.cards.some((c) => c !== null) || batch.some((b) => b.only);
         const dropped = !made.requests?.some((r) => r !== null);
         if (intent && this.limits.requestsFix && !made.truncated && readable && dropped) {
-          made = await this.reask(key, session, items, today, u, made);
+          made = await this.reask(key, session, sendItems, today, u, made);
           if (u.abort.signal.aborted || this.users.get(key) !== u) return;
         }
         // Only now, after any retry: until the cards are kept, another lane's twin must wait, not call.
