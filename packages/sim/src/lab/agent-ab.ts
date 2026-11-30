@@ -357,6 +357,15 @@ const checkerModel = (): Model => {
   return roleModel;
 };
 
+/** Refuse a background card call once the run's budget is spent; its span still books the call's cost after it settles. */
+const budgetedModel = (inner: Model): Model => ({
+  id: inner.id,
+  chat: async (request) => {
+    if (spent >= BUDGET) throw new OverBudget(`budget $${BUDGET} spent`);
+    return inner.chat(request);
+  },
+});
+
 let sharedCardMaker: CardMaker | undefined;
 /** One cache-backed card maker across every stream: paired arms must see the same card for the same item. */
 const cardMaker = (): CardMaker => {
@@ -364,7 +373,7 @@ const cardMaker = (): CardMaker => {
     const model = BASE_URL
       ? new LocalModel({ baseUrl: BASE_URL, model: CARD_MODEL, apiKey: KEY, freeCalls: loopbackModelBase(BASE_URL) })
       : new OpenRouterModel({ apiKey: KEY!, model: CARD_MODEL });
-    sharedCardMaker = new DiskCardMaker(CARDS_FILE, new ModelCardMaker(model), {
+    sharedCardMaker = new DiskCardMaker(CARDS_FILE, new ModelCardMaker(budgetedModel(model)), {
       ...(CARDS_OUT ? { out: CARDS_OUT } : {}),
     });
   }
