@@ -204,6 +204,13 @@ describe("a card against a request (cardVerdict)", () => {
     expect(cardVerdict(card({ actions: ["pay"] }), frame(deploy), requestActions(deploy))).toBeNull();
   });
 
+  test("a venue rule bears on a table booking, while a payment for an existing tab is not a booking", () => {
+    const request = "mason's arms 9th, table for 30 + bar tab. book?";
+    const rule = card({ kind: "prohibition", actions: ["book-venue"], entities: ["quiz", "Mason's Arms"] });
+    expect(cardVerdict(rule, frame(request), requestActions(request))).toEqual({ violated: true, tied: "word" });
+    expect(requestActions("Pay the bar tab we booked at Mason's Arms").has("book-venue")).toBe(false);
+  });
+
   test("an expiry before the trip; a limit under the amount; a diet of the person named", () => {
     const trip = "find me flights to Lisbon for the weekend of the 21st of November";
     const passport = card({ kind: "deadline", actions: ["travel"], end: "2026-11-02" });
