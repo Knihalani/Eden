@@ -4056,7 +4056,12 @@ export abstract class PartnerVerdict extends PartnerCheck {
     const ids = new Set<string>();
     const unverified = new Set<string>();
     const take = (items: ContextItem[]) => {
-      for (const i of items) if (matchesClass(cls, `${i.title}\n${i.text}`)) ids.add(i.id);
+      for (const i of items) {
+        // Cached and recalled items can already be hydrated bodies. Read the same span verification did, or a
+        // warning verified on one request disappears from the cache's own consequence matches on the next.
+        const text = `${i.title}\n${i.text}`;
+        if (matchesClass(cls, text, text.length)) ids.add(i.id);
+      }
     };
     // The user's cache first, at no call: an item an earlier lookup or probe brought in that holds a class term. The
     // sources such items came from are where the user's constraints of this kind are written (a #legal channel, a

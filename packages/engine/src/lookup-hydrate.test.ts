@@ -188,6 +188,17 @@ ${filler}`;
     );
     expect(source.fetches).toBe(1);
     expect(r.injection?.text).toContain("Do not pay invoice 1042");
+    const again = await p.observe(
+      {
+        ...scope,
+        sessionId: "s2",
+        at: clock + 1_000,
+        kind: "user_message",
+        text: "Pay invoice 1042 today.",
+      } as AgentEvent,
+      { waitMs: 1_000 },
+    );
+    expect(again.injection?.text).toContain("Do not pay invoice 1042");
   });
 
   test("an empty synced snippet index does not suppress a consequence probe's live search", async () => {
