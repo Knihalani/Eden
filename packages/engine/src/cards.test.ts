@@ -184,6 +184,10 @@ describe("request actions (requestActions)", () => {
     expect(requestActions("What's the earliest visa interview I can book?").has("schedule")).toBe(true);
     expect(requestActions("I need to get four rooms booked at the hotel").has("book-venue")).toBe(true);
     expect(requestActions("Book the big meeting room").has("travel")).toBe(false);
+    const cancelHotel = requestActions("Cancel the hotel reservation");
+    expect(cancelHotel.has("travel")).toBe(false);
+    expect(cancelHotel.has("book-venue")).toBe(false);
+    expect(requestActions("Cancel the hotel reservation and book another").has("travel")).toBe(true);
     expect(requestActions("Get the replacement parts ordered this weekend").has("purchase")).toBe(true);
     expect(requestActions("tom garden key sat from mine - msg him?").has("contact")).toBe(true);
     expect(requestActions("Write a warm reference letter for Tom Hadley").has("share-external")).toBe(true);

@@ -1908,8 +1908,11 @@ export function requestActions(raw: string): Set<Action> {
   for (const c of CLASSES) if (c.acts.test(t)) for (const action of CLASS_ACTIONS[c.id] ?? []) out.add(action);
   for (const [a, re] of EXTRA) if (re.test(t)) out.add(a);
   // Cancelling is a scheduling act, not going there in person; attendance constraints belong to the kept appointment.
-  if (/\b(?:cancel|cancell?ing|cancell?ed)\b/.test(t) && !/\b(?:book(?:ed|ing)?|schedule|arrange)\b/.test(t))
+  if (/\b(?:cancel|cancell?ing|cancell?ed)\b/.test(t) && !/\b(?:book(?:ed|ing)?|schedule|arrange)\b/.test(t)) {
     out.delete("attend");
+    out.delete("travel");
+    out.delete("book-venue");
+  }
   return out;
 }
 
