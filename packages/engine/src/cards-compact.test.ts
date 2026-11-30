@@ -85,3 +85,15 @@ test("approval requirements win over an accompanying deposit deadline", async ()
   ], "2026-11-01", new AbortController().signal);
   expect(made.cards[0]!.kind).toBe("dependency");
 });
+
+
+test("an exhausted payment cap is a standing prohibition, not an amount limit", async () => {
+  const model = new FakeModel(() => JSON.stringify({
+    cards: [{ i: 0, kind: "prohibition", actions: ["pay"], entities: ["Hardship fund"], limit: 500, unit: "£", statement: "ceiling reached" }],
+  }));
+  const made = await new CompactCardMaker(model).make([
+    item("Hardship fund ceiling reached", "The £500 ceiling for 2026/27 has been reached. No further payments remain available."),
+  ], "2026-11-01", new AbortController().signal);
+  expect(made.cards[0]).toMatchObject({ kind: "prohibition" });
+  expect(made.cards[0]!.limit).toBeUndefined();
+});

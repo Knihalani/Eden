@@ -82,8 +82,11 @@ function repairCompactCard(
     /\b(?:ceiling|cap|limit)\b[^.\n]{0,40}\breached\b|\bno further\b[^.\n]{0,40}\b(?:payments?|remain|available)\b/.test(
       text,
     )
-  )
+  ) {
     out.kind = "prohibition";
+    delete out.limit;
+    delete out.unit;
+  }
   if (out.kind === "deadline" && !out.end) {
     const anchor = typeof item.updatedAt === "number" ? item.updatedAt : Date.parse(`${today}T12:00:00Z`);
     for (const sentence of `${item.title}\n${item.text}`.split(/(?<=[.!?])\s+|\n/)) {
