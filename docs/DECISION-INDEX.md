@@ -1005,3 +1005,4 @@ Statuses are read from the text by heuristics, so read the row before relying on
 | D2127 | 2026-11-29 | Adopted: personal-life consequence probes ground constraints written outside the request's vocabulary. | adopted |
 | D2129 | 2026-11-29 | Adopted: powered-run reports join injections to use failures. | adopted |
 | D2130 | 2026-11-29 | Adopted: property-work consequence probes ground notice and permit constraints. | adopted |
+| D2131 | 2026-11-30 | Adopted: oracle checked-packet arms as uptake ceilings. | adopted |

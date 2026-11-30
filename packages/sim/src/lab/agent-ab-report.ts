@@ -218,6 +218,16 @@ const pairs = [
   ),
   ...conditions.filter((c) => c !== unwaited(c)).map((c) => [c, unwaited(c)] as const),
   ...conditions.filter((c) => c.endsWith("+edenGuide")).map((c) => [c, c.slice(0, -"+edenGuide".length)] as const),
+  // Setting/role variants are the experiment of most local runs (`eden+oracleFacts`, `both+h`); compare each
+  // with the same base arm rather than requiring a hand-coded pair for every suffix.
+  ...conditions.flatMap((c) => {
+    const plus = c.lastIndexOf("+");
+    if (plus <= 0) return [];
+    const base = c.slice(0, plus);
+    return conditions.includes(base) && (base === "eden" || base === "both" || base.endsWith("-judge"))
+      ? [[c, base] as const]
+      : [];
+  }),
 ];
 for (const [a, b] of [...new Map(pairs.map((p) => [p.join("\0"), p])).values()]) {
   // Pooled only where the kinds measure one thing: a hidden task's hit and a control's false alarm do not add.
