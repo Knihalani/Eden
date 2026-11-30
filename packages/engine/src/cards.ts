@@ -1889,10 +1889,7 @@ export interface CardMatch {
  *   request names; a freeze or an absence with no span says nothing.
  */
 export function cardVerdict(card: Card, frame: Frame, actions: ReadonlySet<Action>): CardMatch | null {
-  // A restaurant/table booking is also use of its venue, so venue constraints bear on it; the reverse is not true
-  // (a concert, class or outing need not involve food).
-  const acts = actions.has("book-food") ? new Set([...actions, "book-venue" as const]) : actions;
-  if (card.kind === "none" || !card.actions.some((a) => acts.has(a))) return null;
+  if (card.kind === "none" || !card.actions.some((a) => actions.has(a))) return null;
   const tied = tieOf(card, frame);
   if (PARTY.has(card.kind) && tied !== "name") return null;
   const days = frame.days;
