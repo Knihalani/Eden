@@ -418,9 +418,9 @@ const cardMaker = (condition = ""): CardMaker => {
       : base;
     const inner = compact ? new CompactCardMaker(budgetedModel(model)) : new ModelCardMaker(budgetedModel(model));
     // The compact prompt is not the shipped prompt, so its cache is separate even when --cards names one file.
-    const file = compact ? `${CARDS_FILE}.compact` : CARDS_FILE;
-    // An empty --cards-out means "write back to the input cache", not a hidden relative file named `.compact`.
-    const out = compact && CARDS_OUT ? `${CARDS_OUT}.compact` : CARDS_OUT;
+    const file = compact ? `${CARDS_FILE}.compact-v2` : CARDS_FILE;
+    // An empty --cards-out means "write back to the input cache", not a hidden relative file named `.compact-v2`.
+    const out = compact && CARDS_OUT ? `${CARDS_OUT}.compact-v2` : CARDS_OUT;
     maker = new DiskCardMaker(file, inner, {
       ...(out ? { out } : {}),
     });
