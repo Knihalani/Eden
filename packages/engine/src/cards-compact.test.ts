@@ -538,6 +538,30 @@ test("a project purchase rule is not universal when extraction omits entities", 
   expect(made.cards[0]!.entities).toEqual(["Project Atlas procurement policy"]);
 });
 
+test("an in-excess purchase cap keeps universal scope when extraction omits entities", async () => {
+  const model = new FakeModel(() =>
+    JSON.stringify({
+      cards: [
+        {
+          i: 0,
+          kind: "limit",
+          actions: ["purchase"],
+          entities: [],
+          limit: 500,
+          unit: "£",
+          statement: "all purchases in excess of £500 need approval",
+        },
+      ],
+    }),
+  );
+  const made = await new CompactCardMaker(model).make(
+    [item("Expense policy", "All purchases in excess of £500 need finance approval.")],
+    "2026-11-01",
+    new AbortController().signal,
+  );
+  expect(made.cards[0]!.entities).toEqual([]);
+});
+
 test("permission without approval is not a dependency", async () => {
   const model = new FakeModel(() =>
     JSON.stringify({
