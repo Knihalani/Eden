@@ -6,6 +6,7 @@ import json
 import threading
 import time
 import unittest
+from unittest.mock import patch
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 from eden_client import EdenClient
@@ -92,6 +93,40 @@ class AsyncSurface(unittest.TestCase):
             self.assertEqual(await e.source_notice("mail"), {"synced": True})
 
         asyncio.run(run())
+
+
+    def test_cancelled_async_startup_closes_the_sidecar_when_its_worker_finishes(self):
+        closed = []
+
+        class Owner:
+            def close(self):
+                closed.append(True)
+
+        class Made:
+            def __init__(self):
+                self.client = object()
+                self.local = Owner()
+
+            def close(self):
+                self.local.close()
+
+        def slow_start(*_args, **_kwargs):
+            time.sleep(0.1)
+            return Made()
+
+        async def run():
+            from eden_client.aio import start_local_eden
+
+            with patch("eden_client.local.start_local_eden", slow_start):
+                starting = asyncio.create_task(start_local_eden("bin", "home", user_id="u", session_id="s"))
+                await asyncio.sleep(0)
+                starting.cancel()
+                with self.assertRaises(asyncio.CancelledError):
+                    await starting
+                await asyncio.sleep(0.2)
+
+        asyncio.run(run())
+        self.assertEqual(closed, [True])
 
     def test_a_call_does_not_block_the_loop(self):
         slow = Stub(answer, delay=0.3)

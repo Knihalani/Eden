@@ -85,7 +85,7 @@ async def start_local_eden(binary, data_dir, *, user_id, session_id, client_opti
     """
     from .local import StartedLocalEden, start_local_eden as start_sync
 
-    started = await asyncio.to_thread(
+    starting = asyncio.create_task(asyncio.to_thread(
         start_sync,
         binary,
         data_dir,
@@ -93,7 +93,22 @@ async def start_local_eden(binary, data_dir, *, user_id, session_id, client_opti
         session_id=session_id,
         client_options=client_options,
         **local_options,
-    )
+    ))
+    try:
+        started = await asyncio.shield(starting)
+    except asyncio.CancelledError:
+        # Cancelling the awaiting coroutine does not cancel the worker thread. Close the sidecar when that
+        # worker eventually finishes, or a successful startup would be orphaned without a handle.
+        def close_started(done):
+            try:
+                made = done.result()
+            except Exception:
+                return
+            if made is not None:
+                made.close()
+
+        starting.add_done_callback(close_started)
+        raise
     if started is None:
         return None
     return StartedLocalEden(AsyncEden(sync=started.client), started.local)
