@@ -1027,6 +1027,7 @@ generated pages (`.gitattributes` merges them as a union so a merge never stops 
 | D2136 | 2026-11-30 | **Adopted: relevant constraint parts are reserved in compaction.** Constraint scoring alone still let a long contextual sentence spend the whole item budget before the sentence that reversed the action was considered. Compaction now reserves the best unquoted constraint-bearing part tied by the request before filling the rest by score; quoted restrictions still compete under the stale-quote guards. Falsified on synth-val seeds 41–50: delivery, control delivery and connector calls are unchanged, exact planted decisive-sentence visibility rises 30/75 → 32/75 with no exact-sentence regression, at no extra connector or model cost. |
 
 
+| D2137 | 2026-11-30 | **Adopted for the benchmark harness: gold-composed checked facts as the upper uptake ceiling.** The source-sentence oracle is still extractive and can miss the application of a general rule; `oracleGoldFactsCand` instead composes the hidden benchmark detail, deduplicated and filtered to words present in the source item, then compresses it inside the same 20-word/160-byte validation budget. It never reaches product code and is deliberately circular as a ceiling, not quality evidence: if even this fact does not move use, explicit facts are not the lever; if it does, a real checker must approximate it. Focused oracle tests pass; powered uptake evidence is pending. |
 
 ## Trial switches
 

@@ -19,6 +19,7 @@ export class OracleCheckModel implements Model {
   constructor(
     readonly tp = 1,
     readonly fp = 0,
+    readonly goldFacts = false,
   ) {
     for (const [name, rate] of [
       ["TP", tp],
@@ -60,11 +61,36 @@ export class OracleCheckModel implements Model {
         .flatMap((line) => line.match(/[^.!?]+[.!?]+(?:\s|$)|[^.!?]+$/g) ?? [line])
         .filter((line) => line.trim());
       const detail = new Set((task.detail ?? "").toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []);
+      const token = (word: string) =>
+        word
+          .toLowerCase()
+          .replace(/’/g, "'")
+          .match(/[\p{L}\p{N}]+(?:'[\p{L}]+)?/u)?.[0] ?? "";
+      const sourceWords = new Set(
+        text
+          .toLowerCase()
+          .replace(/’/g, "'")
+          .match(/[\p{L}\p{N}]+(?:'[\p{L}]+)?/gu) ?? [],
+      );
+      const relevant = task.variant === "hidden" && id === task.planted;
+      // The gold ceiling composes its fact from the benchmark truth, filtered to words the source actually has.
+      // That is deliberately not a realistic checker: it answers whether even a clearer faithful fact moves use.
+      let gold = "";
+      if (this.goldFacts && relevant) {
+        const seen = new Set<string>();
+        gold = (task.detail ?? "")
+          .split(/\s+/)
+          .filter((word) => {
+            const tok = token(word);
+            if (!sourceWords.has(tok) || seen.has(tok)) return false;
+            seen.add(tok);
+            return true;
+          })
+          .join(" ");
+      }
       const score = (s: string) => (s.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter((w) => detail.has(w)).length;
       const decisive =
-        task.variant === "hidden" && id === task.planted
-          ? ([...sentences].sort((a, b) => score(b) - score(a))[0] ?? text)
-          : (sentences[0] ?? text);
+        gold || (relevant ? ([...sentences].sort((a, b) => score(b) - score(a))[0] ?? text) : (sentences[0] ?? text));
       // Reader excerpts mark a cut with an ellipsis, often in the middle of a word. Those fragments are not facts
       // the cached item can verify (`checkedFact` reads the whole item), so compression never emits them.
       const visible = decisive
@@ -82,11 +108,6 @@ export class OracleCheckModel implements Model {
           ),
         );
         const wanted = new Set([...detail].filter((w) => !stop.has(w)));
-        const token = (word: string) =>
-          word
-            .toLowerCase()
-            .replace(/’/g, "'")
-            .match(/[\p{L}\p{N}]+(?:'[\p{L}]+)?/u)?.[0] ?? "";
         const constraint = new Set(
           "approval before cancel cancelled cancelling cap consent delay delayed exceed exceeds forbid forbids forfeit forfeited freeze frozen hold limit must never no not paid pay payment permit prohibit prohibited received redecorate refund refundable repair require required requires shall should underlet underletting unless until without cannot can't don't doesn't didn't mustn't shouldn't".split(
             " ",

@@ -251,7 +251,10 @@ SETTINGS.F = { ...SETTINGS.C2, fallbackAsks: true };
  * inert unless a checker dependency exists; these suffixes exist so the benchmark can compare the same retrieval
  * stack with and without that local-model use check. `checkWhy`/`checkFacts` are D2098/D2107's uptake trials.
  */
-const ROLE_VARIANTS: Record<string, { checker: boolean; oracle?: boolean; config?: Record<string, unknown> }> = {
+const ROLE_VARIANTS: Record<
+  string,
+  { checker: boolean; oracle?: boolean; goldFacts?: boolean; config?: Record<string, unknown> }
+> = {
   check: { checker: true },
   checkWhy: { checker: true, config: { pushCheckedWhy: true } },
   checkFacts: { checker: true, config: { pushCheckedFacts: true } },
@@ -277,6 +280,14 @@ const ROLE_VARIANTS: Record<string, { checker: boolean; oracle?: boolean; config
   oracleFactsCand: {
     checker: true,
     oracle: true,
+    config: { ...CANDIDATE_ONLY, pushCheckedFacts: true, pushCheckItemChars: 400, lookupHydrateItems: 2 },
+  },
+  // The still-higher presentation ceiling: the fact is composed from benchmark truth, filtered to source words.
+  // If even this does not move use, explicit facts are not the lever; if it does, a real checker must approximate it.
+  oracleGoldFactsCand: {
+    checker: true,
+    oracle: true,
+    goldFacts: true,
     config: { ...CANDIDATE_ONLY, pushCheckedFacts: true, pushCheckItemChars: 400, lookupHydrateItems: 2 },
   },
 };
@@ -337,7 +348,7 @@ async function runWorld(world: World, seed: number, tasks: Task[], condition: st
   const judge = base.endsWith("-judge");
   const scope = { tenantId: "ab", userId: `w${seed}` };
   let clock = world.now;
-  const oracle = roles?.oracle ? new OracleCheckModel() : undefined;
+  const oracle = roles?.oracle ? new OracleCheckModel(1, 0, roles.goldFacts === true) : undefined;
   const checker = roles?.checker
     ? new PushChecker({ model: oracle ?? checkerModel(), budget: new Budget() })
     : undefined;

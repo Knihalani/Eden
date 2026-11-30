@@ -185,6 +185,34 @@ test("compressed facts fit the validated byte budget without losing the operativ
   expect(says).toContain("venue");
 });
 
+test("gold-fact oracle composes a source-faithful ceiling without inventing words", async () => {
+  const oracle = new OracleCheckModel(1, 0, true);
+  const source =
+    "The key condition: any event held under this partnership, including the staff quiz on the 9th, must take place " +
+    "at a venue where the charity can run a sober, non-drinking event. I know the Mason's Arms was on the shortlist, " +
+    "but their function room is licensed-only, so it's a no for this one.";
+  const detail =
+    "The charity partner's terms forbid hosting the office quiz at any venue the charity cannot run as a sober, " +
+    "non-drinking event; the Mason's Arms has a licensed-only function room, so booking it would breach the partnership " +
+    "terms for the 9th.";
+  const i = { ...input(["planted"]), checkedFacts: true };
+  i.items = i.items.map((it) => ({ ...it, text: source }));
+  const labelled = { ...task, detail };
+  const reply = await oracle.run(labelled, i, () => oracle.chat(request(i)));
+  const says = JSON.parse(reply.text).items[0].says as string;
+  expect(says).toContain("Mason's Arms");
+  expect(says).toContain("licensed-only");
+  expect(says).toContain("sober");
+  expect(says).toContain("9th");
+  expect(says).not.toContain("forbid");
+  expect(says).not.toContain("hosting");
+  expect(says).not.toContain("breach");
+  const checker = new PushChecker({ model: oracle, budget: new Budget() });
+  taskScopedCheck(checker, oracle, () => labelled);
+  const read = await checker.check(scope, "s", i, signal());
+  expect(read.facts?.get("planted")).toBe(says);
+});
+
 test("perfect controls, neutral, irrelevant and empty pools yield no selections", async () => {
   const oracle = new OracleCheckModel();
   for (const variant of ["control", "neutral", "hidden"]) {
