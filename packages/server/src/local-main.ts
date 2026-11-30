@@ -12,7 +12,7 @@ if (command === "doctor") {
 } else if (command === "--help" || command === "-h") {
   console.log("usage: eden-local [serve|doctor] [args]");
   process.exit(0);
-} else if (command !== undefined && command !== "serve") {
+} else if (command !== undefined && command !== "serve" && !/[\\/]main\.ts$/.test(command)) {
   console.error("usage: eden-local [serve|doctor] [args]");
   process.exit(2);
 } else {
