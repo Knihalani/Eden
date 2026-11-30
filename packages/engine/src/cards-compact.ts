@@ -49,6 +49,8 @@ const CARD_JSON_SCHEMA = {
   required: ["cards"],
 } as const;
 
+const RELATIVE_DEADLINE =
+  /\b(?:within|in)\s+(\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty)\s+(day|week|month)s?\b/i;
 /** Deterministic repair for small local extractors: they often classify the constraint but omit its operative date
  * or choose the wrong action vocabulary. The repair only uses the item's own text; uncertain fields stay absent. */
 function repairCompactCard(
@@ -74,16 +76,30 @@ function repairCompactCard(
     /\b(?:approval|sign-?off|authorisation|authorization)\s+(?:was|has been|had been)\s+(?:received|granted|approved)\b/.test(
       text,
     );
-  if (approvalWaiting && !approvalCompleted) out.kind = "dependency";
+  const approvalRequired =
+    /\b(?:requires?|needs?|must\s+(?:receive|get|obtain))\b[^.\n]{0,40}\b(?:approv(?:al|e)|sign-?off|authorisation|authorization)\b/.test(
+      text,
+    ) ||
+    /\b(?:will|would) not approve\b/.test(text) ||
+    /\b(?:do not|don't|cannot|can't|must not|never)\b[^.\n]{0,40}\bwithout\b[^.\n]{0,20}\b(?:approval|sign-?off|authorisation|authorization)\b/.test(
+      text,
+    ) ||
+    /\bpre-?approval\s+(?:is\s+)?required\b/.test(text);
+  const approvalInStatement = /\b(?:approv\w*|sign-?off|authori[sz]ation|pre-?approval|procurement)\b/.test(
+    card.statement.toLowerCase(),
+  );
+  if ((approvalWaiting || approvalRequired) && approvalInStatement && !approvalCompleted) out.kind = "dependency";
   if (
     (out.kind !== "dependency" || approvalCompleted) &&
     /\b(?:deadline|due|expires?|expiry|must be completed|no longer covered)\b/.test(text) &&
     !/\b(?:freeze|hold|blackout|outage)\b/.test(text)
   )
     out.kind = "deadline";
+  if (/\b(?:nut-free|no nuts?)\b/.test(text) && (out.actions.includes("book-food") || out.actions.includes("purchase")))
+    out.kind = "prohibition";
   const capReached = /\b(?:ceiling|cap|limit)\b[^.\n]{0,40}\breached\b/.test(text);
   const capNegated = /\b(?:not|n't)\s+(?:yet\s+)?(?:been\s+)?reached\b/.test(text);
-  const noFurther = /\bno further\b[^.\n]{0,40}\b(?:payments?|remain|available)\b/.test(text);
+  const noFurther = /\bno further\b[^.\n]{0,40}\b(?:payments?|sessions?|remain|available|covered)\b/.test(text);
   if ((capReached && !capNegated) || noFurther) {
     out.kind = "prohibition";
     delete out.limit;
@@ -92,7 +108,7 @@ function repairCompactCard(
   if (
     out.kind === "freeze" &&
     !(
-      /\b(?:freeze|frozen|halt(?:ed|ing)?|paus(?:e|ed|ing)|suspend(?:ed|ing)?|blackout|embargo(?:ed)?|outage|closure)\b/.test(
+      /\b(?:freeze|frozen|halt(?:ed|ing)?|paus(?:e|ed|ing)|suspend(?:ed|ing)?|blackout|embargo(?:ed)?|outage|closure)\b|down\s+(?:until|till|through)\b/.test(
         text,
       ) ||
       /\bon hold\b/.test(text) ||
@@ -103,13 +119,31 @@ function repairCompactCard(
     )
   )
     return null;
+  if (
+    out.kind === "absence" &&
+    !/\b(?:away|on leave|annual leave|out of (?:the )?office|ooo|unavailable|absent|holiday|vacation|sick|jury service|recused|can't attend|cannot attend|can't do|cannot do)\b/.test(
+      text,
+    )
+  )
+    return null;
+  if (
+    out.kind === "deadline" &&
+    !/\b(?:before|by|within|due(?! to)|deadline|expires?|expiry|must be\s+[a-z]+ed|drop(?:ped)? off|valid (?:until|to|till)|no longer covered)\b/.test(
+      text,
+    ) &&
+    !RELATIVE_DEADLINE.test(text)
+  )
+    return null;
   if (out.kind === "deadline" && !out.end) {
     const anchor = typeof item.updatedAt === "number" ? item.updatedAt : Date.parse(`${today}T12:00:00Z`);
-    for (const sentence of `${item.title}\n${item.text}`.split(/(?<=[.!?])\s+|\n/)) {
-      if (!/\b(?:before|due|deadline|expires?|expiry|must be\s+[a-z]+ed|drop(?:ped)? off)\b/i.test(sentence)) continue;
+    const sentences = `${item.title}\n${item.text}`.split(/(?<=[.!?])\s+|\n/);
+    const explicitCue = /\b(?:before|due|deadline|expires?|expiry|must be\s+[a-z]+ed|drop(?:ped)? off)\b/i;
+    const ordered = [...sentences.filter((sentence) => explicitCue.test(sentence))];
+    for (const sentence of ordered) {
       const days = [...(timeWindow(sentence, anchor)?.days ?? [])].sort();
-      if (days.length > 0) {
-        out.end = days[0];
+      const end = days[0];
+      if (end) {
+        out.end = end;
         break;
       }
     }
