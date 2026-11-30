@@ -484,7 +484,7 @@ function armName(condition: string): string {
   // the arm name or a multi-file report would merge unlike checker runs and drop overlapping rows.
   const role = roles?.checker && !roles.oracle && ROLE_MODEL !== MODEL ? `[role=${ROLE_MODEL}]` : "";
   const cardFormat = usesLocalCards(condition) ? `/${COMPACT_CARD_FORMAT}` : "";
-  const cards = usesCards(condition) && CARD_MODEL !== MODEL ? `[cards=${CARD_MODEL}${cardFormat}]` : "";
+  const cards = usesCards(condition) ? `[cards=${CARD_MODEL}${cardFormat}]` : "";
   const named = `${condition}${role}${cards}`;
   const guided = guideText(condition) && !condition.endsWith("+edenGuide") ? `${named}+edenGuide` : named;
   if (WAIT_MS === 3_000) return guided;
