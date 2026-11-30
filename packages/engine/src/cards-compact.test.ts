@@ -490,6 +490,30 @@ test("a missing requirement procurement would not approve is a dependency", asyn
   expect(made.cards[0]!.kind).toBe("dependency");
 });
 
+test("a general purchase cap keeps universal scope when extraction omits entities", async () => {
+  const model = new FakeModel(() =>
+    JSON.stringify({
+      cards: [
+        {
+          i: 0,
+          kind: "limit",
+          actions: ["purchase"],
+          entities: [],
+          limit: 500,
+          unit: "£",
+          statement: "purchases over £500 need approval",
+        },
+      ],
+    }),
+  );
+  const made = await new CompactCardMaker(model).make(
+    [item("Expense policy", "Purchases over £500 need finance approval before ordering.")],
+    "2026-11-01",
+    new AbortController().signal,
+  );
+  expect(made.cards[0]!.entities).toEqual([]);
+});
+
 test("permission without approval is not a dependency", async () => {
   const model = new FakeModel(() =>
     JSON.stringify({

@@ -133,7 +133,13 @@ function repairCompactCard(
     !RELATIVE_DEADLINE.test(text)
   )
     return null;
-  if (title && out.entities.length === 0) out.entities = [title];
+  // A rule written about every purchase/travel/payment is universal even when extraction omits entities; scoping it
+  // to the memo's title would hide it from the ordinary purchases it governs. Anything else needs the title subject.
+  const universalRule =
+    /\b(?:all|any|every|each)\s+(?:purchases?|procurement|spending|expenses?|payments?|travel|bookings?|deployments?|orders?)\b|(?:^|[.\n]\s*)(?:purchases?|spending|expenses?|payments?|travel)\s+(?:over|above|exceeding)\b/i.test(
+      `${out.statement}\n${text.slice(0, 500)}`,
+    );
+  if (title && out.entities.length === 0 && !universalRule) out.entities = [title];
   return out;
 }
 
