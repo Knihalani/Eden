@@ -229,6 +229,8 @@ const basePairs: (readonly [string, string])[] = [
   ["eden+oracleFactsCand", "eden+oracleCand"],
   ["eden+oracleWhyCand", "eden+oracleCand"],
   ["eden+oracleWhyCand", "eden+oracleFactsCand"],
+  ["eden+oracleRawCand", "eden+oracleCand"],
+  ["eden+oracleWhyCand", "eden+oracleRawCand"],
 ];
 // Guide arms are named by the harness rather than listed in --conditions; compare each with the exact arm it
 // reran, including settings variants (`eden+p+edenGuide` against `eden+p`).
