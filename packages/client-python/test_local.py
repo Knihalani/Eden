@@ -318,7 +318,7 @@ class LocalTests(unittest.TestCase):
                 path = Path(f"/proc/{child_pid}/stat")
                 try:
                     return not path.exists() or path.read_text().split()[2] == "Z"
-                except FileNotFoundError:
+                except (FileNotFoundError, ProcessLookupError):
                     return True
 
             self.assertTrue(wait_for(gone))
