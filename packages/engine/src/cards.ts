@@ -1475,6 +1475,7 @@ export class CardEnricher {
         if (intent && this.limits.requestsFix && !made.truncated && readable && dropped && held.some(Boolean)) {
           made = await this.reask(key, session, sendItems, today, u, made);
           if (u.abort.signal.aborted || this.users.get(key) !== u) return;
+          if (made.requests) made = { ...made, requests: made.requests.map((r, i) => (held[i] ? r : null)) };
         }
         // Only now, after any retry: until the cards are kept, another lane's twin must wait, not call.
         if (spawn) for (const k of inBatch) u.flying.delete(k);
