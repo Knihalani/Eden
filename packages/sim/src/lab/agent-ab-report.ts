@@ -90,6 +90,24 @@ const run = {
   seeds: [...new Set(runs.flatMap((r) => r.seeds ?? []))],
   tasks: [...new Map(runs.flatMap((r) => r.tasks).map((t) => [t.id, t])).values()],
 };
+// A report cannot pair unlike agent models: rows carry their arm, not the file's model, so a shared baseline
+// would otherwise be deduplicated to one model and compared with another model's variant.
+if (new Set(runs.map((r) => r.model)).size > 1) {
+  const seen = new Set<string>();
+  const overlap = runs.some((runFile) =>
+    runFile.results.some((r) => {
+      const key = `${r.task}\u0000${r.condition}`;
+      const duplicate = seen.has(key);
+      seen.add(key);
+      return duplicate;
+    }),
+  );
+  if (overlap) {
+    throw new Error(
+      "multi-file report mixes agent models for the same task and condition; report each agent model separately",
+    );
+  }
+}
 // The later file wins for a task run under the same condition.
 const results = [...new Map(runs.flatMap((r) => r.results).map((r) => [`${r.task}\u0000${r.condition}`, r])).values()];
 const tasks = new Map(run.tasks.map((t) => [t.id, t]));
