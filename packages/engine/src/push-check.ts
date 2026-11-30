@@ -149,9 +149,23 @@ export const CHECK_FACTS_SYSTEM =
   CHECK_SYSTEM.replace('"act":true}', '"says":"<the item\'s fact>","act":true}') + FACTS_FORMAT;
 const SHEET_FACTS_HEAD = SHEET_HEAD.replace('"act":true}', '"says":"<the item\'s fact>","act":true}') + FACTS_FORMAT;
 
+const WHY_FORMAT =
+  ' When "act" is true, write "why" after "act": at most 30 words saying how the item should change the ' +
+  "assistant's action, using the item's facts and the request's own names. Name the consequence or action (stop, " +
+  'check first, use a different number, date, venue or amount); do not merely restate the topic or copy "on" and ' +
+  '"hits". Source data only; do not invent facts.';
+const whySystem = (system: string) =>
+  system.replace('"act":true}', '"act":true,"why":"<how the item changes the action>"}') + WHY_FORMAT;
+export const CHECK_WHY_SYSTEM = whySystem(CHECK_SYSTEM);
+export const CHECK_FACTS_WHY_SYSTEM = whySystem(CHECK_FACTS_SYSTEM);
+const SHEET_WHY_HEAD = whySystem(SHEET_HEAD);
+const SHEET_FACTS_WHY_HEAD = whySystem(SHEET_FACTS_HEAD);
+
 /** What one check is asked: the request's head, the pool's items as the reader renders them, and the user's day. */
 export interface PushCheckInput {
   checkedFacts?: boolean;
+  /** `pushCheckedWhy`: ask yes entries for a bounded actionability explanation, not only the comparison link. */
+  checkedWhy?: boolean;
   /** Routing only: omitted uses the default; null preserves the model's routing, not part of the replay key. */
   providerSort?: EngineConfig["pushCheckProviderSort"];
   request: string;
@@ -199,9 +213,8 @@ const head = (text: string) =>
 export function checkKey(input: PushCheckInput): string {
   // "c": the compare-first reply's key since D527, kept so the lab's recorded replies still replay.
   const form = "c";
-  const h = createHash("sha256").update(
-    `v${input.checkedFacts ? CHECK_FACTS_VERSION : CHECK_VERSION}${form}\n${input.today}\n${head(input.request).toLowerCase()}\n`,
-  );
+  const version = `${input.checkedFacts ? CHECK_FACTS_VERSION : CHECK_VERSION}${input.checkedWhy ? "w" : ""}`;
+  const h = createHash("sha256").update(`v${version}${form}\n${input.today}\n${head(input.request).toLowerCase()}\n`);
   for (const it of input.items.slice(0, CHECK_MAX_ITEMS)) {
     h.update(`${itemMark(it)}\t${it.text}\n`);
     if (it.affiliation) h.update(`affiliation\t${oneLine(it.affiliation, 240)}\n`);
@@ -288,14 +301,28 @@ export function checkMessages(
     // `systemHour` (D1800): the instructions ask the hour on their own; a marked sheet carries them to it anyway.
     {
       role: "system",
-      content: input.checkedFacts ? CHECK_FACTS_SYSTEM : CHECK_SYSTEM,
+      content: input.checkedWhy
+        ? input.checkedFacts
+          ? CHECK_FACTS_WHY_SYSTEM
+          : CHECK_WHY_SYSTEM
+        : input.checkedFacts
+          ? CHECK_FACTS_SYSTEM
+          : CHECK_SYSTEM,
       ...(systemHour ? { cache: true, cacheTtl: "1h" as const } : {}),
     },
     ...(sheet.length > 0
       ? [
           {
             role: "user" as const,
-            content: `${input.checkedFacts ? SHEET_FACTS_HEAD : SHEET_HEAD}\n\n<rules count="${sheet.length}">\n${sheetText(sheet)}\n</rules>`,
+            content: `${
+              input.checkedWhy
+                ? input.checkedFacts
+                  ? SHEET_FACTS_WHY_HEAD
+                  : SHEET_WHY_HEAD
+                : input.checkedFacts
+                  ? SHEET_FACTS_HEAD
+                  : SHEET_HEAD
+            }\n\n<rules count="${sheet.length}">\n${sheetText(sheet)}\n</rules>`,
             // A user's checks are often more than five minutes apart: on the 5-minute TTL most would write the sheet
             // again at 1.25x, dearer than sending it uncached; an hour keeps about three in four of an active user's
             // as reads (D1197). A user whose checks are hours apart would only write it, at 2x: plain (D1800).
@@ -344,7 +371,7 @@ export function parseCompareSheet(
   text: string,
   count: number,
   rules: number,
-  onHit?: (kind: "item" | "rule", index: number, hits: string, says?: string) => void,
+  onHit?: (kind: "item" | "rule", index: number, hits: string, says?: string, why?: string) => void,
 ): { items: number[]; rules: number[] } | null {
   if (!OPENING.test(text)) return null;
   let entries: unknown;
@@ -374,7 +401,14 @@ export function parseCompareSheet(
   const named: number[] = [];
   for (const { e, rule } of all) {
     if (!e || typeof e !== "object") return null;
-    const { i, r, hits, act, says } = e as { i?: unknown; r?: unknown; hits?: unknown; act?: unknown; says?: unknown };
+    const { i, r, hits, act, says, why } = e as {
+      i?: unknown;
+      r?: unknown;
+      hits?: unknown;
+      act?: unknown;
+      says?: unknown;
+      why?: unknown;
+    };
     if (act !== true && act !== "true") continue;
     // A yes whose link is not text (an array, null, another format's entry) is a format error: fail open, never
     // closed (a yes read as nothing would silence the push). A missing link is the entry contradicting itself.
@@ -387,7 +421,13 @@ export function parseCompareSheet(
       if (typeof k !== "number" || !Number.isInteger(k) || k < 1 || k > rules) return null;
       if (!named.includes(k - 1) && named.length < SHEET_MAX_NAMED) {
         named.push(k - 1);
-        onHit?.("rule", k - 1, hits, typeof says === "string" ? says : undefined);
+        onHit?.(
+          "rule",
+          k - 1,
+          hits,
+          typeof says === "string" ? says : undefined,
+          typeof why === "string" ? why : undefined,
+        );
       }
       continue;
     }
@@ -395,7 +435,13 @@ export function parseCompareSheet(
     if (typeof n !== "number" || !Number.isInteger(n) || n < 1 || n > count) return null;
     if (!out.includes(n - 1) && out.length < 5) {
       out.push(n - 1);
-      onHit?.("item", n - 1, hits, typeof says === "string" ? says : undefined);
+      onHit?.(
+        "item",
+        n - 1,
+        hits,
+        typeof says === "string" ? says : undefined,
+        typeof why === "string" ? why : undefined,
+      );
     }
   }
   return { items: out, rules: named };
@@ -535,9 +581,10 @@ export class PushChecker {
       const facts = new Map<string, string>();
       const at = res.truncated
         ? null
-        : parseCompareSheet(res.text, items.length, sheet.length, (kind, index, hits, says) => {
+        : parseCompareSheet(res.text, items.length, sheet.length, (kind, index, hits, says, why) => {
             const id = kind === "item" ? items[index]!.id : sheet[index]!.id;
-            if (!changes.has(id)) changes.set(id, sanitizeForStore(hits).slice(0, 120));
+            const link = input.checkedWhy && why?.trim() ? why : hits;
+            if (!changes.has(id)) changes.set(id, sanitizeForStore(link).slice(0, 240));
             if (input.checkedFacts) {
               const fact = checkedFact(says, kind === "item" ? items[index]!.text : sheet[index]!.statement);
               if (fact && !facts.has(id)) facts.set(id, fact);

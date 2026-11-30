@@ -172,6 +172,7 @@ describe("pushCheck (I3, D500): one model call picks the push's candidates", () 
     await checker.check(ref, "default-sort", input, new AbortController().signal);
     expect(model.calls[0]!.provider).toEqual({ sort: "throughput" });
     expect(checkKey(input)).toBe(checkKey({ ...input, providerSort: "price" }));
+    expect(checkKey({ ...input, checkedWhy: true })).not.toBe(checkKey(input));
     const offModel = says([]);
     const off = setup({ pushCheck: false }, offModel);
     await handed(off.partner);
@@ -361,6 +362,34 @@ describe("pushCheck (I3, D500): one model call picks the push's candidates", () 
     expect(on.citations.map((c) => c.itemId)).toEqual(["mail:other", "mail:dated"]);
     expect(on.text).toContain(CHECKED_WHY_LEAD);
     expect(on.text.match(/\(changes: "the Harlow deposit"\)/g)?.length).toBe(2);
+  });
+
+  test("checked why uses the reply's actionability explanation", async () => {
+    const model = new FakeModel((req) => {
+      const n = numbers(req).get("Harlow deposit")!;
+      return JSON.stringify({
+        items: [
+          {
+            i: n,
+            on: "Harlow deposit due Friday",
+            hits: "deposit",
+            act: true,
+            why: "The Harlow deposit is due Friday, so paying the wrong invoice now would miss its deadline.",
+          },
+        ],
+      });
+    });
+    const { partner } = setup(
+      { pushCheck: true, pushCandidatesSettled: 0, pushCheckedWhy: true, pushCheckedWhyChars: 180 },
+      model,
+    );
+    await partner.observe({ ...ref, at: NOW, kind: "user_message", text: REQUEST } as AgentEvent, { waitMs: 2_000 });
+    const packet = partner.takePending(ref).find((p) => p.reason.startsWith("candidates:"))!;
+    expect(model.calls[0]!.messages[0]!.content).toContain('write "why" after "act"');
+    expect(packet.text).toContain(
+      '(changes: "The Harlow deposit is due Friday, so paying the wrong invoice now would miss its deadline.")',
+    );
+    expect(packet.text).not.toContain('(changes: "deposit")');
   });
 
   test("a late check retains its request link for the D2082 packet", async () => {
