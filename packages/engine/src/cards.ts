@@ -1910,7 +1910,9 @@ export function requestActions(raw: string): Set<Action> {
   const bookedEntries = /\b(?:book|booked|booking|reserve|reserved|secure|claim)\b[a-z0-9' -]{0,30}\bentries?\b/.test(
     t,
   );
-  const availableEntries = /\bentries?\b[a-z0-9' -]{0,30}\b(?:left|available|remaining)\b/.test(t);
+  const availableEntries =
+    /\bentries?\b[a-z0-9' -]{0,30}\b(?:left|available|remaining)\b/.test(t) ||
+    /\b(?:left|available|remaining)\b[a-z0-9' -]{0,20}\bentries?\b/.test(t);
   const entryCleanup = /\b(?:delete|remove|clean|dedupe|spreadsheet|log)\b/.test(t);
   if (bookedEntries || (availableEntries && !entryCleanup)) out.add("book-venue");
   // Cancelling is a scheduling act, not going there in person; replacement searches still bear on what replaces it.

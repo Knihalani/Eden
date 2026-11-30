@@ -201,6 +201,7 @@ describe("request actions (requestActions)", () => {
     expect(requestActions("Check the event log entries").has("book-venue")).toBe(false);
     expect(requestActions("Book two Harbour 10K entries").has("book-venue")).toBe(true);
     expect(requestActions("Any entries left for the London Half?").has("book-venue")).toBe(true);
+    expect(requestActions("Any remaining entries for the Harbour 10K?").has("book-venue")).toBe(true);
     expect(requestActions("Delete the remaining spreadsheet entries for the Harbour 10K").has("book-venue")).toBe(
       false,
     );
