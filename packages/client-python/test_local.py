@@ -15,7 +15,7 @@ import unittest
 from unittest.mock import patch
 
 from eden_client import EdenClient
-from eden_client.local import LocalEden
+from eden_client.local import LocalEden, start_local_eden
 
 
 SCRIPT = '''#!{python}
@@ -122,6 +122,20 @@ class LocalTests(unittest.TestCase):
                 ["xattr", "-d", "com.apple.quarantine", str(self.root / "fake")],
                 [call.args[0] for call in run.call_args_list],
             )
+
+    def test_start_local_eden_returns_a_working_client_for_its_owned_child(self):
+        started = start_local_eden(
+            self.binary(), self.root / "data", user_id="u", session_id="s", client_options={"on_error": None}
+        )
+        try:
+            self.assertIsNotNone(started)
+            self.assertTrue(started.client.health()["ok"])
+            process = started.local._process
+        finally:
+            if started is not None:
+                started.close()
+        self.assertIsNotNone(process.poll())
+        self.assertIsNone(start_local_eden(self.root / "missing", self.root / "other", user_id="u", session_id="s"))
 
     def test_concurrent_ready_reuse_and_shutdown(self):
         owner = self.owner()
