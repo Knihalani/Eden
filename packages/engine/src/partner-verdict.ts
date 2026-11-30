@@ -3761,7 +3761,8 @@ export abstract class PartnerVerdict extends PartnerCheck {
               .filter(
                 (x) =>
                   text.length > 0 &&
-                  this.config.lookupHydrateItems > 0 &&
+                  (this.config.lookupHydrateItems > 0 ||
+                    (kind === "consequence" && this.config.consequenceHydrateItems > 0)) &&
                   x.callPriced === false &&
                   x.fetchesById === true &&
                   !answered.has(x.id),

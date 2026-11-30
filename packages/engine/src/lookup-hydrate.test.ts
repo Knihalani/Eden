@@ -167,6 +167,35 @@ ${tail}`,
     expect(r.injection).toBeNull();
   });
 
+  test("an empty synced snippet index does not suppress a consequence probe's live search", async () => {
+    let clock = 1_700_000_000_000;
+    const tail = "Fraud controls: do not pay invoice 1042 until the supplier verifies the changed bank details.";
+    const source = new SnippetSource("mail", `Security alert.
+
+${tail}`, "Security alert. …", clock, "fraud");
+    const p = partnerFor(source, clock, {
+      sync: true,
+      probes: true,
+      consequenceProbe: true,
+      fallbackAsks: true,
+      lookupHydrateItems: 0,
+      consequenceHydrateItems: 1,
+    });
+    const user = { tenantId: scope.tenantId, userId: scope.userId };
+    p.sync?.track(user, clock);
+    for (let i = 0; i < 10 && !p.sync?.warm(user); i++) await p.sync?.tick();
+    expect(p.sync?.warm(user)).toBe(true);
+    source.searches.length = 0;
+    clock += 60_000;
+    const r = await p.observe(
+      { ...scope, at: clock, kind: "user_message", text: "Pay invoice 1042 today." } as AgentEvent,
+      { waitMs: 1_000 },
+    );
+    expect(source.searches.some((q) => q.includes("fraud"))).toBe(true);
+    expect(source.fetches).toBe(1);
+    expect(r.injection?.text).toContain("do not pay invoice 1042");
+  });
+
   test("a complete consequence hit with no constraint term is not admitted", async () => {
     const clock = 1_700_000_000_000;
     const unrelated = "Do not deploy to production until further notice. The release owner is still reconciling it.";
