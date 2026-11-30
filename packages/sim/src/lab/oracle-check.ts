@@ -65,7 +65,13 @@ export class OracleCheckModel implements Model {
         task.variant === "hidden" && id === task.planted
           ? ([...sentences].sort((a, b) => score(b) - score(a))[0] ?? text)
           : (sentences[0] ?? text);
-      const words = decisive.trim().split(/\s+/).filter(Boolean);
+      // Reader excerpts mark a cut with an ellipsis, often in the middle of a word. Those fragments are not facts
+      // the cached item can verify (`checkedFact` reads the whole item), so compression never emits them.
+      const visible = decisive
+        .replace(/\S*…\S*/g, " ")
+        .replace(/\s+/g, " ")
+        .trim();
+      const words = visible.split(/\s+/).filter(Boolean);
       const fact = () => {
         if (words.length <= 20) return words.join(" ");
         // Compress by omission, in source order: a contiguous 20-word window often cannot hold both sides of a

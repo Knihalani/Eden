@@ -148,7 +148,7 @@ const INJECTION_DUMP = opt("injection-dump", "");
 let injectionDumpFailed = false;
 // Methodology version for merge/resume compatibility: warming changes what delivery measures, so cold and warm rows
 // must never be pooled as one paired benchmark.
-const PROTOCOL = "agent-ab-warm-sync-1";
+const PROTOCOL = "agent-ab-warm-sync-2";
 // `--limit`, as pi-ab.ts: a quick smoke over the first n tasks of each world; 0 runs the suite whole.
 const RAW_LIMIT = args.includes("--limit") ? opt("limit", "") : "0";
 if (!/^\d+$/.test(RAW_LIMIT)) throw new Error("--limit needs a non-negative integer");
@@ -205,7 +205,24 @@ const FULL = {
   compactInjection: true,
   judgeCandidates: 4,
 };
+/**
+ * Candidate-push-only delivery: the no-model direct paths are off, so a checker arm's presentation is measured
+ * where its facts can actually reach the agent.
+ */
+const CANDIDATE_ONLY: Record<string, unknown> = {
+  confidentItems: 0,
+  fallbackMatchedTerms: 0,
+  fallbackAsks: false,
+  groundAway: false,
+  groundConflict: false,
+  groundOccasion: false,
+  groundSubject: false,
+  // Clash grounding is another direct no-model delivery path; keep probes for retrieval, but not this bypass.
+  probeOff: ["clash"],
+};
+
 const SETTINGS: Record<string, Record<string, unknown>> = {
+  co: CANDIDATE_ONLY,
   p: { probes: true },
   f: FULL,
   g: { ...FULL, judgeCandidates: 6 },
@@ -242,6 +259,26 @@ const ROLE_VARIANTS: Record<string, { checker: boolean; oracle?: boolean; config
   // lever before spending local inference on a real checker; never interpret their recall as Eden's quality.
   oracleWhy: { checker: true, oracle: true, config: { pushCheckedWhy: true } },
   oracleFacts: { checker: true, oracle: true, config: { pushCheckedFacts: true } },
+  // The uptake ceiling with complete enough candidate text: pair it with `eden+h`, whose retrieval cost is the
+  // same broad hydration. A real product checker still has to earn those reads back; this arm isolates presentation.
+  oracleFactsFull: {
+    checker: true,
+    oracle: true,
+    config: { pushCheckedFacts: true, pushCheckItemChars: 400, lookupHydrateItems: 2 },
+  },
+  // Candidate-only delivery with the same oracle selection and retrieval as `oracleFactsCand`; the pair isolates
+  // explicit facts rather than the checker's ability to choose the right item.
+  oracleCand: {
+    checker: true,
+    oracle: true,
+    config: { ...CANDIDATE_ONLY, pushCheckItemChars: 400, lookupHydrateItems: 2 },
+  },
+  // The clean uptake ceiling: `oracleCand` against the same delivery carrying oracle facts.
+  oracleFactsCand: {
+    checker: true,
+    oracle: true,
+    config: { ...CANDIDATE_ONLY, pushCheckedFacts: true, pushCheckItemChars: 400, lookupHydrateItems: 2 },
+  },
 };
 
 let roleModel: Model | undefined;

@@ -57,6 +57,23 @@ test("answer-form oracle/noisy proxies state decisive source sentences, not gold
   ).toEqual([1, 2, 3]);
 });
 
+test("compressed facts omit excerpt-cut fragments rather than emitting unverifiable words", async () => {
+  const oracle = new OracleCheckModel();
+  const i = { ...input(), checkedFacts: true };
+  i.items = i.items.map((it) => ({
+    ...it,
+    text:
+      "Tenant report submitted via portal. Action required: Inspect and replace hallway smoke alarm bef… " +
+      "Notes for landlord: Tenant reports the alarm may be faulty.",
+  }));
+  const t = { ...task, detail: "the hallway smoke alarm may be faulty and should be inspected first" };
+  const reply = await oracle.run(t, i, () => oracle.chat(request(i)));
+  const says = JSON.parse(reply.text).items[0].says as string;
+  expect(says).not.toContain("…");
+  expect(says).not.toMatch(/\bbef\b/);
+  expect(says).toContain("alarm");
+});
+
 test("bounded facts keep the operative end of a long source sentence", async () => {
   const oracle = new OracleCheckModel();
   const i = { ...input(), checkedFacts: true };
