@@ -422,6 +422,13 @@ export function parseGrade(task: Task, content: string | null): Record<string, b
   return Object.fromEntries(task.must.map((f, i) => [f.id, verdicts.get(String(i + 1)) === true]));
 }
 
+/** The same verdicts only when every needed fact has one; a partial or malformed grader reply is not evidence. */
+export function completeGrade(task: Task, content: string | null): Record<string, boolean> | undefined {
+  const verdicts = readVerdicts(content ?? "");
+  if (!task.must.every((_, i) => verdicts.has(String(i + 1)))) return undefined;
+  return Object.fromEntries(task.must.map((f, i) => [f.id, verdicts.get(String(i + 1)) === true]));
+}
+
 /** Every numbered verdict a grader reply states, by fact number (1-based), read as `parseGrade` reads it. */
 export function readVerdicts(content: string): Map<string, boolean> {
   const text = content.replace(/<think>[\s\S]*?<\/think>/gi, "").replace(/<think>[\s\S]*$/i, "");
@@ -463,8 +470,14 @@ export async function grade(
   if (task.must.length === 0 || !answer.trim()) {
     return { facts: Object.fromEntries(task.must.map((f) => [f.id, false])) };
   }
-  const { msg, usage } = await chat(key, meter, grader, gradeMessages(task, answer), undefined, true, options);
-  return { facts: parseGrade(task, msg.content), usage };
+  // One retry absorbs a transient empty/thinking reply; if it is still incomplete the row must stay ungraded
+  // rather than turning the grader's malfunction into false verdicts.
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const { msg, usage } = await chat(key, meter, grader, gradeMessages(task, answer), undefined, true, options);
+    const facts = completeGrade(task, msg.content);
+    if (facts) return { facts, usage };
+  }
+  throw new Error("grader reply did not verdict every required fact");
 }
 
 /**
@@ -482,9 +495,13 @@ export async function gradeWith(
     role: m.role as "system" | "user" | "assistant",
     content: String(m.content ?? ""),
   }));
-  const res = await model.chat({ messages, maxTokens: 2_000, json: true });
-  onCost(res.costUsd ?? 0);
-  return parseGrade(task, res.text);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const res = await model.chat({ messages, maxTokens: 2_000, json: true });
+    onCost(res.costUsd ?? 0);
+    const facts = completeGrade(task, res.text);
+    if (facts) return facts;
+  }
+  throw new Error("grader reply did not verdict every required fact");
 }
 
 /** One task under one condition, as the results file records it (`agent-ab-report.ts` reads these). */

@@ -7,6 +7,7 @@ import {
   billingFetch,
   billingResetForTests,
   chat,
+  completeGrade,
   parseGrade,
   type Task,
 } from "./ab-common";
@@ -153,6 +154,12 @@ describe("grading on free models", () => {
     expect(parseGrade(task, "I think all of them")).toEqual({ a: false, b: false, c: false });
     expect(parseGrade(task, '{"1": "yes"}')).toEqual({ a: false, b: false, c: false });
     expect(parseGrade(task, null)).toEqual({ a: false, b: false, c: false });
+  });
+
+  test("completeGrade rejects partial or malformed verdicts", () => {
+    expect(completeGrade(task, '{"1": true, "2": false, "3": true}')).toEqual({ a: true, b: false, c: true });
+    expect(completeGrade(task, '{"1": true, "2": false}')).toBeUndefined();
+    expect(completeGrade(task, "I think all of them")).toBeUndefined();
   });
 
   test("chat drops JSON mode for a model that refuses it, and does not retry what a paced fetch gave up on", async () => {
