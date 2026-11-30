@@ -57,6 +57,24 @@ test("answer-form oracle/noisy proxies state decisive source sentences, not gold
   ).toEqual([1, 2, 3]);
 });
 
+test("bounded facts keep the operative end of a long source sentence", async () => {
+  const oracle = new OracleCheckModel();
+  const i = { ...input(), checkedFacts: true };
+  const sentence =
+    "We are writing to let you know that the annual per-family ceiling for this academic year (2026/27) " +
+    "has now been reached, following the payment for Noah's music tour in September.";
+  i.items = i.items.map((it) => ({ ...it, text: sentence }));
+  const t = {
+    ...task,
+    detail: "The school hardship fund has a per-family annual ceiling already reached after Noah's music tour payment.",
+  };
+  const reply = await oracle.run(t, i, () => oracle.chat(request(i)));
+  const says = JSON.parse(reply.text).items[0].says as string;
+  expect(says.split(/\s+/).length).toBeLessThanOrEqual(20);
+  expect(says).toContain("reached");
+  expect(says).not.toBe(sentence);
+});
+
 test("perfect controls, neutral, irrelevant and empty pools yield no selections", async () => {
   const oracle = new OracleCheckModel();
   for (const variant of ["control", "neutral", "hidden"]) {

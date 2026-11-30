@@ -60,10 +60,39 @@ export class OracleCheckModel implements Model {
         task.variant === "hidden" && id === task.planted
           ? ([...sentences].sort((a, b) => score(b) - score(a))[0] ?? text)
           : (sentences[0] ?? text);
+      const words = decisive.trim().split(/\s+/).filter(Boolean);
+      const fact = () => {
+        if (words.length <= 20) return words.join(" ");
+        // A long source sentence can put the operative word after word 20 ("the ceiling ... has now been
+        // reached"). Pick the bounded contiguous span carrying the most hidden-fact vocabulary instead of
+        // always quoting its preamble.
+        const stop = new Set(
+          "a an and are as at be been by for from has have in is it its of on or that the this to was were with".split(
+            " ",
+          ),
+        );
+        const wanted = new Set([...detail].filter((w) => !stop.has(w)));
+        const token = (word: string) => word.toLowerCase().match(/[\p{L}\p{N}]+/gu)?.[0] ?? "";
+        let best = 0;
+        let bestScore = -1;
+        for (let start = 0; start <= words.length - 20; start++) {
+          const overlap = new Set(
+            words
+              .slice(start, start + 20)
+              .map(token)
+              .filter((w) => wanted.has(w)),
+          ).size;
+          if (overlap > bestScore) {
+            best = start;
+            bestScore = overlap;
+          }
+        }
+        return words.slice(best, best + 20).join(" ");
+      };
       return {
         on: "oracle proxy",
         hits: "this request",
-        ...(input.checkedFacts ? { says: decisive.trim().split(/\s+/).slice(0, 20).join(" ") } : {}),
+        ...(input.checkedFacts ? { says: fact() } : {}),
         act: true,
       };
     };
