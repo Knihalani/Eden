@@ -9,6 +9,9 @@ if (command === "doctor") {
   void import("./doctor").then(async ({ runDoctor }) => {
     process.exit(await runDoctor(args));
   });
+} else if (command === "--version" || command === "-v") {
+  console.log(`eden-local ${process.env.EDEN_LOCAL_VERSION ?? "dev"}`);
+  process.exit(0);
 } else if (command === "--help" || command === "-h") {
   console.log("usage: eden-local [serve|doctor] [args]");
   process.exit(0);
