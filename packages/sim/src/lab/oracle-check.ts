@@ -107,12 +107,14 @@ export class OracleCheckModel implements Model {
         if (negative) {
           const negCue = /\b(?:not|no|never|without|cannot|can't|don't|doesn't|didn't|mustn't|shouldn't)\b/i;
           const negativeSentence = [...sentences]
-            .filter((sentence) => negCue.test(sentence))
+            .filter((sentence) => negCue.test(sentence) && score(sentence) > 0)
             .sort((a, b) => score(b) - score(a))[0];
           for (const word of negativeSentence?.split(/\s+/) ?? []) {
             const tok = token(word);
             emphasis.add(tok);
-            if (!sourceWords.has(tok) || seen.has(tok)) continue;
+            const negativeOperator =
+              /^(?:not|no|never|without|cannot|can't|don't|doesn't|didn't|mustn't|shouldn't)$/i.test(tok);
+            if (!sourceWords.has(tok) || (seen.has(tok) && !negativeOperator)) continue;
             seen.add(tok);
             goldWords.push(word);
           }
