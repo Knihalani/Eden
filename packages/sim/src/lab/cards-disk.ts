@@ -370,8 +370,13 @@ export class DiskCardMaker implements CardMaker {
     const asked = options.form ?? 0;
     const cardForm = this.replayed(asked, this.heldCardForms, this.hasCardLines);
     const requestForm = this.replayed(asked, this.heldRequestForms, this.hasRequestLines);
-    if (options.requestsOnly) return this.makeRequests(items, today, signal, options, requestForm);
-    const got = await this.makeCards(items, today, signal, retry, intent, cardForm, requestForm, asked);
+    // A legacy file is replayed in the legacy form wholesale: fresh misses use that same form, or they would be
+    // written under keys this run never reads. An empty/new file has no legacy mode and uses the requested form.
+    const liveCardForm = this.hasCardLines ? cardForm : asked;
+    const liveRequestForm = this.hasRequestLines ? requestForm : asked;
+    if (options.requestsOnly)
+      return this.makeRequests(items, today, signal, { ...options, form: liveRequestForm }, requestForm);
+    const got = await this.makeCards(items, today, signal, retry, intent, cardForm, requestForm, liveCardForm);
     if (!intent) return got;
     const requests = items.map((it) => this.requests.get(formKey(it, requestForm)) ?? null);
     // Requests with no card: the item is covered, with no constraint (as a card file's uncovered item matches none).

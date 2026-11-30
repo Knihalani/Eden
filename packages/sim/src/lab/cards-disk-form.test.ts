@@ -138,3 +138,24 @@ test("an empty cache still asks a live maker in the requested form", async () =>
   expect(asked).toEqual([F]);
   expect(readFileSync(f, "utf8")).toContain(`"h":"${formKey(it1, CARD_FORM_REQUESTS)}"`);
 });
+
+test("a legacy replay file keeps fresh misses in its form within the run", async () => {
+  const f = join(tmpDir("eden-form-"), "legacy.jsonl");
+  writeFileSync(f, `${JSON.stringify({ h: cardKey(it1), c: null })}\n`);
+  const asked: CardMakeOptions[] = [];
+  const live: CardMaker = {
+    async make(items: ContextItem[], _t, _s, _r, _i, options: CardMakeOptions = {}): Promise<CardBatch> {
+      asked.push(options);
+      return {
+        cards: items.map(() => ({ kind: "deadline", actions: [], entities: [], statement: "x" }) as never),
+        costUsd: 0,
+      };
+    },
+  };
+  const disk = new DiskCardMaker(f, live);
+  const third: ContextItem = { id: "mail:3", sourceId: "mail", ref: "3", title: "Sink", text: "The sink is back." };
+  await disk.make([third], "2026-10-27", signal, false, false, F);
+  await disk.make([third], "2026-10-27", signal, false, false, F);
+  expect(asked).toEqual([{}]);
+});
+
