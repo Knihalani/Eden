@@ -49,6 +49,9 @@ const CARD_JSON_SCHEMA = {
   required: ["cards"],
 } as const;
 
+const EXPLICIT_CALENDAR_DATE =
+  /\b(?:\d{1,2}(?:st|nd|rd|th)?\s+(?:of\s+)?(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)|(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s+\d{1,2}(?:st|nd|rd|th)?|\d{4}-\d{2}-\d{2})\b/i;
+
 const RELATIVE_DEADLINE =
   /\b(?:within|in)\s+(\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty)\s+(day|week|month)s?\b/i;
 /** Deterministic repair for small local extractors: they often classify the constraint but omit its operative date
@@ -127,8 +130,15 @@ function repairCompactCard(
   )
     return null;
   if (
+    out.kind === "prohibition" &&
+    !out.start &&
+    !out.end &&
+    /\b(?:do not|don't|cannot|can't|must not|should not)\b[^.\n]{0,80}\b(?:until|till|before)\b/.test(text)
+  )
+    return null;
+  if (
     out.kind === "deadline" &&
-    !/\b(?:before|by|within|due(?! to)|deadline|expires?|expiry|must be\s+[a-z]+ed|drop(?:ped)? off|valid (?:until|to|till)|no longer covered)\b/.test(
+    !/\b(?:before|by|within|due(?! to\b)|deadline|expires?|expiry|must be\s+[a-z]+ed|drop(?:ped)? off|valid (?:until|to|till)|no longer covered)\b/.test(
       text,
     ) &&
     !RELATIVE_DEADLINE.test(text)
@@ -140,6 +150,7 @@ function repairCompactCard(
     const explicitCue = /\b(?:before|due|deadline|expires?|expiry|must be\s+[a-z]+ed|drop(?:ped)? off)\b/i;
     const ordered = [...sentences.filter((sentence) => explicitCue.test(sentence))];
     for (const sentence of ordered) {
+      if (!EXPLICIT_CALENDAR_DATE.test(sentence)) continue;
       const days = [...(timeWindow(sentence, anchor)?.days ?? [])].sort();
       const end = days[0];
       if (end) {

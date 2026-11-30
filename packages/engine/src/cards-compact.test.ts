@@ -630,3 +630,31 @@ test("a deadline anchored to this message is not invented from source metadata",
   );
   expect(made.cards[0]!.end).toBeUndefined();
 });
+
+test("a relative deadline cue alone is not dated from provenance", async () => {
+  const model = new FakeModel(() =>
+    JSON.stringify({
+      cards: [{ i: 0, kind: "deadline", actions: ["pay"], entities: ["invoice"], statement: "payment deadline" }],
+    }),
+  );
+  const made = await new CompactCardMaker(model).make(
+    [item("Invoice", "Payment is due tomorrow.")],
+    "2026-11-01",
+    new AbortController().signal,
+  );
+  expect(made.cards[0]!.end).toBeUndefined();
+});
+
+test("an undated temporary prohibition is not a standing rule", async () => {
+  const model = new FakeModel(() =>
+    JSON.stringify({
+      cards: [{ i: 0, kind: "prohibition", actions: ["pay"], entities: ["invoice"], statement: "do not pay yet" }],
+    }),
+  );
+  const made = await new CompactCardMaker(model).make(
+    [item("Invoice hold", "Don't pay this invoice until tomorrow.")],
+    "2026-11-01",
+    new AbortController().signal,
+  );
+  expect(made.cards[0]).toBeNull();
+});
