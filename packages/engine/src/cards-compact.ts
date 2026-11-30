@@ -78,6 +78,9 @@ const NUMBER_WORDS: Record<string, number> = {
 function relativeDeadline(sentence: string, anchor: number): string | undefined {
   const match = RELATIVE_DEADLINE.exec(sentence);
   if (!match) return undefined;
+  // "within 30 days of delivery/purchase/the event" is anchored to that event, not to the source update.
+  // Without the event's own date, calculating from the update would invent a cutoff.
+  if (/^\s+(?:of|after)\b/i.test(sentence.slice(match.index + match[0].length))) return undefined;
   const amount = /^\d+$/.test(match[1]!) ? Number(match[1]) : NUMBER_WORDS[match[1]!.toLowerCase()];
   if (!amount) return undefined;
   const at = new Date(anchor);
