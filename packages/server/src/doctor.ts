@@ -435,7 +435,7 @@ export async function fetchCounts(
   }
 }
 
-async function main(argv: string[]): Promise<number> {
+export async function runDoctor(argv: string[]): Promise<number> {
   const json = argv.includes("--json");
   const at = argv.indexOf("--url");
   const url = at >= 0 ? argv[at + 1]! : (process.env.EDEN_URL ?? "http://127.0.0.1:8790");
@@ -469,4 +469,4 @@ async function main(argv: string[]): Promise<number> {
   return findings.some((f) => f.status === "unmet") ? 1 : 0;
 }
 
-if (import.meta.main) process.exit(await main(process.argv.slice(2)));
+if (import.meta.main) process.exit(await runDoctor(process.argv.slice(2)));
