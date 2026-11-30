@@ -354,6 +354,7 @@ interface InjectionRow {
   runId?: string;
   step: number;
   planted: string | null;
+  reason?: string;
   text: string;
   citations: string[];
 }
@@ -390,6 +391,62 @@ if (injectionsFile) {
     const line = planted ? (rows.map((i) => packetLine(i, planted)).find(Boolean) ?? "") : "";
     return { line, hits: line ? detailHits(detail, line) : 0 };
   };
+  const firstRows = (r: Result) =>
+    injections
+      .filter(
+        (i) =>
+          i.condition === r.condition &&
+          i.task === r.task &&
+          i.step === 0 &&
+          (r.runId ? i.runId === r.runId : !i.runId),
+      )
+      .reverse();
+  console.log("\n== hidden first-turn delivery by packet reason");
+  for (const c of conditions) {
+    if (noEden(c)) continue;
+    const rs = ok.filter((r) => r.condition === c && tasks.get(r.task)!.kind === "hidden" && r.facts);
+    if (!rs.length) continue;
+    const counts = new Map<string, number>();
+    for (const r of rs) {
+      let reason = "not-first-turn";
+      if (r.firstPlantedInjected === 1) {
+        reason = "injected-no-row";
+        const hit = firstRows(r).find((i) => i.planted && i.citations.includes(i.planted));
+        if (hit) reason = hit.reason?.split(":")[0] || "unknown";
+      }
+      counts.set(reason, (counts.get(reason) ?? 0) + 1);
+    }
+    console.log(
+      `${c.padEnd(11)} n=${String(rs.length).padStart(3)} ` +
+        [...counts]
+          .sort((a, b) => b[1] - a[1])
+          .map(([k, n]) => `${k} ${n}`)
+          .join(", "),
+    );
+  }
+  console.log("\n== control first packets by reason and concern");
+  for (const c of conditions) {
+    if (noEden(c)) continue;
+    const rs = ok.filter((r) => r.condition === c && tasks.get(r.task)!.kind === "control" && r.facts);
+    if (!rs.length) continue;
+    const counts = new Map<string, { n: number; concern: number }>();
+    for (const r of rs) {
+      const first = firstRows(r)[0];
+      const key = first ? first.reason?.split(":")[0] || "unknown" : "no-packet";
+      const x = counts.get(key) ?? { n: 0, concern: 0 };
+      x.n++;
+      if (recall(r) > 0) x.concern++;
+      counts.set(key, x);
+    }
+    console.log(
+      `${c.padEnd(11)} n=${String(rs.length).padStart(3)} ` +
+        [...counts]
+          .sort((a, b) => b[1].n - a[1].n)
+          .map(([k, x]) => `${k} ${x.concern}/${x.n}`)
+          .join(", "),
+    );
+  }
+
   console.log("\n== hidden planted-packet detail survival");
   for (const c of conditions) {
     if (noEden(c)) continue;
