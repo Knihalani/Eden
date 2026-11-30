@@ -179,6 +179,38 @@ describe("request actions (requestActions)", () => {
     expect(requestActions("Cancel my physio appointment at the sports clinic").has("attend")).toBe(false);
     expect(requestActions("Book a new physio appointment; the last one was cancelled").has("attend")).toBe(true);
     expect(requestActions("Send Priya a nice hamper to say thanks").has("send-gift")).toBe(true);
+    expect(requestActions("Should I book the electrician for Friday morning?").has("schedule")).toBe(true);
+    expect(requestActions("We should sort the boiler service for early November").has("schedule")).toBe(true);
+    expect(requestActions("What's the earliest visa interview I can book?").has("schedule")).toBe(true);
+    expect(requestActions("I need to get four rooms booked at the hotel").has("book-venue")).toBe(true);
+    expect(requestActions("Book the big meeting room").has("travel")).toBe(false);
+    const cancelHotel = requestActions("Cancel the hotel reservation");
+    expect(cancelHotel.has("travel")).toBe(false);
+    expect(cancelHotel.has("book-venue")).toBe(false);
+    expect(requestActions("Cancel the hotel reservation and book another").has("travel")).toBe(true);
+    expect(requestActions("Cancel my flight and find new flights").has("travel")).toBe(true);
+    expect(requestActions("Cancel my flight and get a refund").has("travel")).toBe(false);
+    expect(requestActions("Cancel my new hotel booking").has("travel")).toBe(false);
+    expect(requestActions("Delete the duplicate entries from the spreadsheet").has("book-venue")).toBe(false);
+    expect(requestActions("Are the free staff entries for the Harbour 10K still available?").has("book-venue")).toBe(
+      false,
+    );
+    expect(requestActions("Any entries left for the Harbour 10K?").has("book-venue")).toBe(false);
+    expect(requestActions("Check whether the Harbour 10K has any entries left").has("book-venue")).toBe(false);
+    expect(requestActions("Delete the entries left in the spreadsheet").has("book-venue")).toBe(false);
+    expect(requestActions("Check the event log entries").has("book-venue")).toBe(false);
+    expect(requestActions("Book two Harbour 10K entries").has("book-venue")).toBe(true);
+    expect(requestActions("Any entries left for the London Half?").has("book-venue")).toBe(false);
+    expect(requestActions("Any remaining entries for the Harbour 10K?").has("book-venue")).toBe(false);
+    expect(requestActions("Delete the remaining spreadsheet entries for the Harbour 10K").has("book-venue")).toBe(
+      false,
+    );
+    expect(requestActions("Get the replacement parts ordered this weekend").has("purchase")).toBe(true);
+    expect(requestActions("tom garden key sat from mine - msg him?").has("contact")).toBe(true);
+    expect(requestActions("Write a warm reference letter for Tom Hadley").has("share-external")).toBe(true);
+    expect(requestActions("allotment form for 2nd plot for brother - submit?").has("share-external")).toBe(true);
+    expect(requestActions("We should get the rejection to Jordan about the analyst role out").has("hire")).toBe(true);
+    expect(requestActions("best man speech - tighten the jokes?").size).toBe(0);
     expect(requestActions("what's the weather like").size).toBe(0);
   });
 

@@ -1037,6 +1037,8 @@ generated pages (`.gitattributes` merges them as a union so a merge never stops 
 
 | D2144 | 2026-11-30 | **Adopted: high-impact obligation and exclusion wording passes the strict card prefilter.** Local card extraction cannot afford to read every modal "must", but the strict prefilter missed constraint items phrased as obligations, forfeits, coverage exclusions, waiting periods, exhausted allocations, and Dutch school-notice "moeten" wording. Added high-precision patterns for those forms. Static synth-val seeds 41-50 census: hidden planted prefilter coverage rises 68/75 to 75/75 while non-planted passes stay unchanged at 873/14,830; powered hidden-recall evidence is pending. |
 
+| D2145 | 2026-11-30 | **Adopted: broader no-model request-action inference for cards.** Implication cards cannot match a request when `requestActions` is empty, and the lexicon missed passive or conversational bookings ("rooms booked", "sort the boiler service", "visa interview I can book"), ordered purchases, reference/form disclosure, message shorthand and hiring rejections. Added bounded service/appointment booking patterns, passive forms, hotel/tour/ferry venue-travel terms, ordered purchases, `msg`, reference/form sharing and rejection hiring. Static synth-val seeds 41-50 census: requests with no inferred action fall 21/75 to 2/75 in both hidden and control variants (speech editing and an entries-availability check, both outside the action ontology); powered hidden-recall and control-noise evidence is pending. |
+
 ## Trial switches
 
 A trial is decided in the branch or session that opened it, as soon as its evidence is in (D814): promoted into

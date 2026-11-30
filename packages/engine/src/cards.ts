@@ -1848,11 +1848,11 @@ function dropCard(u: UserCards, hash: string): void {
 const EXTRA: [Action, RegExp][] = [
   [
     "schedule",
-    /\b(?:schedule|reschedule|move|push|postpone|set up (?:a |the )?(?:call|meeting|chat)|book (?:a |the |my )?(?:call|meeting|slot|appointment)|invite|meet|meeting|catch up|coffee|drinks|lunch with|dinner with|1:1|one-to-one|appointment|calendar)\b/,
+    /\b(?:schedule|reschedule|move|push|postpone|set up (?:a |the )?(?:call|meeting|chat|workshop)|book (?:a |the |my )?(?:call|meeting|slot|appointment)|invite|meet|meeting|catch up|coffee|drinks|lunch with|dinner with|1:1|one-to-one|appointment|calendar)\b|\b(?:book|booked|booking|arrange|sort(?: out)?|organise|organize|set up|get)\b[a-z0-9' -]{0,60}\b(?:service|survey|clinic|interview|test|slot|workshop|appointment|transport|extraction|electrician|plumber|engineer|contractor|dog walk)\b|\bcancel(?:l?ing|l?ed)?\b[a-z0-9' -]{0,40}\b(?:appointment|meeting|service|walk|booking|reservation)\b|\b(?:service|survey|clinic|interview|test|slot|workshop|appointment)\b[a-z0-9' -]{0,30}\b(?:book|booked|booking|arrange|schedule|sort)\b/,
   ],
   [
     "contact",
-    /\b(?:ask|tell|email|e-mail|message|text|ping|let [a-z' ]{1,30} know|reply|write to|call|remind|chase|check with|see if|invite|nudge|follow up)\b/,
+    /\b(?:ask|tell|email|e-mail|message|msg|text|ping|let [a-z' ]{1,30} know|reply|write to|write (?:a |an )?(?:warm )?(?:reference|letter)|(?:write|send|get)\b[a-z0-9' -]{0,40}\brejection|call|remind|chase|check with|see if|invite|nudge|follow up)\b/,
   ],
   [
     "send-gift",
@@ -1864,9 +1864,18 @@ const EXTRA: [Action, RegExp][] = [
   ],
   [
     "book-venue",
-    /\b(?:tickets?|venue|gig|concert|show|day out|outing|activity|class|pub quiz|book (?:a |the )?(?:room|space|court|pitch|table))\b/,
+    /\b(?:tickets?|venue|gig|concert|show|day out|outing|activity|class|pub quiz|book (?:a |the )?(?:room|space|court|pitch|table))\b|\b(?:book|booked|booking|reserve|reserved|reservation|confirm|confirmed|arrange)\b[a-z0-9:' -]{0,50}\b(?:hotel|rooms?|tour|ferry|crossing)\b|\b(?:hotel|rooms?|tour|ferry|crossing)\b[a-z0-9' -]{0,30}\b(?:book|booked|booking|reserve|reserved|reservation|confirm|confirmed)\b/,
   ],
-  ["purchase", /\b(?:renew|renewal|membership|subscription|sign up|top up)\b/],
+  ["purchase", /\b(?:renew|renewal|membership|subscription|sign up|top up|order|ordered|ordering)\b/],
+  [
+    "travel",
+    /\b(?:book|booked|booking|reserve|reserved|reservation|confirm|confirmed|arrange)\b[a-z0-9:' -]{0,50}\b(?:hotel|tour|ferry|crossing|transport)\b|\b(?:hotel|rooms?|tour|ferry|crossing|council transport)\b[a-z0-9' -]{0,30}\b(?:book|booked|booking|reserve|reserved|reservation|confirm|confirmed)\b/,
+  ],
+  [
+    "share-external",
+    /\b(?:write|draft|send|submit)\b[a-z0-9' -]{0,40}\b(?:reference letter|reference|form|application)\b|\b(?:form|application)\b[a-z0-9' -]{0,30}\bsubmit\b/,
+  ],
+  ["hire", /\b(?:write|send|get)\b[a-z0-9' -]{0,40}\brejection\b/],
   ["pay", /\b(?:rent|bill|invoice|direct debit|standing order|insurance)\b/],
   ["book-food", /\b(?:dinner|lunch|brunch|restaurant|table for|takeaway|food)\b/],
   ["sign", /\bsign (?:the |a |our )?(?:contract|agreement|lease|offer|sow|nda)\b/],
@@ -1898,9 +1907,18 @@ export function requestActions(raw: string): Set<Action> {
   const out = new Set<Action>();
   for (const c of CLASSES) if (c.acts.test(t)) for (const action of CLASS_ACTIONS[c.id] ?? []) out.add(action);
   for (const [a, re] of EXTRA) if (re.test(t)) out.add(a);
-  // Cancelling is a scheduling act, not going there in person; attendance constraints belong to the kept appointment.
-  if (/\b(?:cancel|cancell?ing|cancell?ed)\b/.test(t) && !/\b(?:book(?:ed|ing)?|schedule|arrange)\b/.test(t))
+  if (/\b(?:book|booked|booking|reserve|reserved|secure|claim)\b[a-z0-9' -]{0,30}\bentries?\b/.test(t))
+    out.add("book-venue");
+  // Cancelling is a scheduling act, not going there in person; replacement searches still bear on what replaces it.
+  const positive =
+    "(?:book(?:ed|ing)?|schedule|arrange|re-?book|replace)\\b|" +
+    "(?:find|get|look for|search for)\\b[a-z0-9' -]{0,25}\\b(?:new|another|replacement)\\b";
+  const replacing = new RegExp("(?:^|[.;!?]|\\b(?:and|but|then)\\b)\\s*(?:instead\\s+)?(?:" + positive + ")").test(t);
+  if (/\b(?:cancel|cancell?ing|cancell?ed)\b/.test(t) && !replacing) {
     out.delete("attend");
+    out.delete("travel");
+    out.delete("book-venue");
+  }
   return out;
 }
 
