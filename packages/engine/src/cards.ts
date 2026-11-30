@@ -1239,15 +1239,15 @@ export class CardEnricher {
     if (this.quietTimer) clearTimeout(this.quietTimer);
     this.quietTimer = null;
     if (!until) return;
-    // The engine clock is real time in the product. A synthetic clock may jump instead; enqueue/idle wake it then.
-    this.quietTimer = setTimeout(
-      () => {
-        this.quietTimer = null;
-        this.resetQuiet();
-        this.startQueued();
-      },
-      Math.max(0, until - Date.now()),
-    );
+    // The engine clock is real time in the product. With a synthetic or past-dated clock there is no meaningful
+    // wall-clock delay; enqueue/idle starts the queue when that clock jumps instead of polling it in a busy loop.
+    const delay = until - Date.now();
+    if (delay <= 0) return;
+    this.quietTimer = setTimeout(() => {
+      this.quietTimer = null;
+      this.resetQuiet();
+      this.startQueued();
+    }, delay);
     this.quietTimer.unref?.();
   }
 
