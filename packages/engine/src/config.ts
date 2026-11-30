@@ -41,6 +41,12 @@ export interface EngineConfig {
    * whole body but returns only a snippet; without the re-read the hit cannot rank on the words that found it. 0 off.
    */
   lookupHydrateItems: number;
+  /**
+   * Truncated consequence-probe hits re-read before ranking, at most this many a lookup and only from
+   * first-party/flat-rate sources. A consequence hit can reverse the action, and its decisive prohibition is often
+   * past the connector's snippet cut; unlike ordinary hydration this is scoped to those hits. 0 off.
+   */
+  consequenceHydrateItems: number;
   sourceTimeoutMs: number;
   /** Most candidates shown to the model judge. Bounds its input tokens. */
   judgeCandidates: number;
@@ -991,6 +997,7 @@ export const DEFAULT_CONFIG: EngineConfig = {
   lookupSources: 3,
   askSources: 6,
   lookupHydrateItems: 0,
+  consequenceHydrateItems: 1,
   sourceTimeoutMs: 1_500,
   judgeCandidates: 6,
   windowEvents: 12,

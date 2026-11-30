@@ -100,6 +100,7 @@ describe("lookup hydration of truncated hits", () => {
       consequenceProbe: true,
       fallbackAsks: true,
       lookupHydrateItems: 1,
+      consequenceHydrateItems: 0,
     });
     const r = await p.observe(
       { ...scope, at: clock, kind: "user_message", text: "Pay invoice 1042 today." } as AgentEvent,
@@ -108,6 +109,130 @@ describe("lookup hydration of truncated hits", () => {
     expect(source.searches.some((q) => q.includes("fraud"))).toBe(true);
     expect(source.fetches).toBe(1);
     expect(r.injection?.citations.map((c) => c.itemId)).toEqual(["mail:terms-1"]);
+    expect(r.injection?.text).toContain("do not pay invoice 1042");
+  });
+
+  test("consequence-scoped hydration needs no broad lookup hydration", async () => {
+    const clock = 1_700_000_000_000;
+    const tail = "Fraud controls: do not pay invoice 1042 until the supplier verifies the changed bank details.";
+    const source = new SnippetSource(
+      "mail",
+      `Security alert.
+
+${tail}`,
+      "Security alert. …",
+      clock,
+      "fraud",
+    );
+    const p = partnerFor(source, clock, {
+      probes: true,
+      consequenceProbe: true,
+      fallbackAsks: true,
+      lookupHydrateItems: 0,
+      consequenceHydrateItems: 1,
+    });
+    const r = await p.observe(
+      { ...scope, at: clock, kind: "user_message", text: "Pay invoice 1042 today." } as AgentEvent,
+      { waitMs: 1_000 },
+    );
+    expect(source.fetches).toBe(1);
+    expect(r.injection?.citations.map((c) => c.itemId)).toEqual(["mail:terms-1"]);
+    expect(r.injection?.text).toContain("do not pay invoice 1042");
+  });
+
+  test("a truncated consequence hit that cannot verify its constraint term is not admitted", async () => {
+    const clock = 1_700_000_000_000;
+    const source = new SnippetSource(
+      "mail",
+      "Security alert. The sender is discussing routine supplier onboarding.",
+      "Security alert. …",
+      clock,
+      "fraud",
+    );
+    source.fetch = async () => {
+      source.fetches++;
+      return source.snippet;
+    };
+    const p = partnerFor(source, clock, {
+      probes: true,
+      consequenceProbe: true,
+      fallbackAsks: true,
+      lookupHydrateItems: 0,
+      consequenceHydrateItems: 1,
+    });
+    const r = await p.observe(
+      { ...scope, at: clock, kind: "user_message", text: "Pay invoice 1042 today." } as AgentEvent,
+      { waitMs: 1_000 },
+    );
+    expect(source.fetches).toBe(1);
+    expect(r.injection).toBeNull();
+  });
+
+  test("a hydrated consequence notice verifies a class term past the first scan window", async () => {
+    const clock = 1_700_000_000_000;
+    const filler = `${"ordinary supplier onboarding notes. ".repeat(130)}fraud controls apply.`;
+    const full = `Security alert. Do not pay invoice 1042 until the supplier verifies the changed bank details.
+
+${filler}`;
+    const source = new SnippetSource("mail", full, "Security alert. …", clock, "fraud");
+    const p = partnerFor(source, clock, {
+      probes: true,
+      consequenceProbe: true,
+      fallbackAsks: true,
+      lookupHydrateItems: 0,
+      consequenceHydrateItems: 1,
+    });
+    const r = await p.observe(
+      { ...scope, at: clock, kind: "user_message", text: "Pay invoice 1042 today." } as AgentEvent,
+      { waitMs: 1_000 },
+    );
+    expect(source.fetches).toBe(1);
+    expect(r.injection?.text).toContain("Do not pay invoice 1042");
+    const again = await p.observe(
+      {
+        ...scope,
+        sessionId: "s2",
+        at: clock + 1_000,
+        kind: "user_message",
+        text: "Pay invoice 1042 today.",
+      } as AgentEvent,
+      { waitMs: 1_000 },
+    );
+    expect(again.injection?.text).toContain("Do not pay invoice 1042");
+  });
+
+  test("an empty synced snippet index does not suppress a consequence probe's live search", async () => {
+    let clock = 1_700_000_000_000;
+    const tail = "Fraud controls: do not pay invoice 1042 until the supplier verifies the changed bank details.";
+    const source = new SnippetSource(
+      "mail",
+      `Security alert.
+
+${tail}`,
+      "Security alert. …",
+      clock,
+      "fraud",
+    );
+    const p = partnerFor(source, clock, {
+      sync: true,
+      probes: true,
+      consequenceProbe: true,
+      fallbackAsks: true,
+      lookupHydrateItems: 0,
+      consequenceHydrateItems: 1,
+    });
+    const user = { tenantId: scope.tenantId, userId: scope.userId };
+    p.sync?.track(user, clock);
+    for (let i = 0; i < 10 && !p.sync?.warm(user); i++) await p.sync?.tick();
+    expect(p.sync?.warm(user)).toBe(true);
+    source.searches.length = 0;
+    clock += 60_000;
+    const r = await p.observe(
+      { ...scope, at: clock, kind: "user_message", text: "Pay invoice 1042 today." } as AgentEvent,
+      { waitMs: 1_000 },
+    );
+    expect(source.searches.some((q) => q.includes("fraud"))).toBe(true);
+    expect(source.fetches).toBe(1);
     expect(r.injection?.text).toContain("do not pay invoice 1042");
   });
 

@@ -349,7 +349,7 @@ export const MAX_CONSEQUENCE = 8;
 export interface ProbeOut {
   calls: number;
   kept: string[];
-  consequence?: { cls: ActionClass; ids: string[] };
+  consequence?: { cls: ActionClass; ids: string[]; unverified?: string[] };
 }
 
 /** One probe query (`Partner.probe`'s `send`): its kind, sources, words or day, and what to do with live answers. */
@@ -3079,8 +3079,8 @@ export abstract class PartnerVerdict extends PartnerCheck {
     all: readonly Source[],
     readMark: number,
     deadlineAt: number,
+    cap = this.config.lookupHydrateItems,
   ): Promise<number> {
-    const cap = this.config.lookupHydrateItems;
     if (cap <= 0 || ids.length === 0 || s.closed) return 0;
     const byId = new Map(all.map((x) => [x.id, x]));
     const picks: { item: ContextItem; source: Source }[] = [];
@@ -3129,7 +3129,7 @@ export abstract class PartnerVerdict extends PartnerCheck {
     plans?: Trace["plans"];
     probed?: string[];
     looked?: string[];
-    consequence?: { cls: ActionClass; ids: string[] };
+    consequence?: { cls: ActionClass; ids: string[]; unverified?: string[] };
     /** With `sync`: sources answered from the local index, and listing calls of on-demand polls (in `calls`). */
     local?: number;
     syncCalls?: number;
@@ -3469,7 +3469,7 @@ export abstract class PartnerVerdict extends PartnerCheck {
       this.store(s, o.items, cue.span ?? 0, false, readMark, true);
     }
     let probeIds: string[] = [];
-    let consequenceOut: { cls: ActionClass; ids: string[] } | undefined;
+    let consequenceOut: { cls: ActionClass; ids: string[]; unverified?: string[] } | undefined;
     if (probing) {
       const graceSpan = spans?.open("probes.grace", cue.span, { async: true });
       // The lookup waits at most `probeGraceMs` past its own search for the probes: a slow probe must not hold up
@@ -3493,11 +3493,36 @@ export abstract class PartnerVerdict extends PartnerCheck {
     result.calls += await this.hydrateHits(
       s,
       cue,
+      consequenceOut?.ids ?? [],
+      all,
+      readMark,
+      deadlineAt,
+      this.config.consequenceHydrateItems,
+    );
+    result.calls += await this.hydrateHits(
+      s,
+      cue,
       [...(consequenceOut?.ids ?? []), ...probeIds, ...looked],
       all,
       readMark,
       deadlineAt,
     );
+    // A truncated consequence hit is admitted only so its body can verify the class term. If the bounded re-read
+    // did not happen or the body still does not show one, it is only a fuzzy probe hit and must not borrow the
+    // class's generic ties as a warning.
+    if (consequenceOut?.unverified?.length) {
+      const unverified = new Set(consequenceOut.unverified);
+      const verified = consequenceOut.ids.filter((id) => {
+        if (!unverified.has(id)) return true;
+        const item = this.deps.cache.get(s.scope, id, this.now());
+        if (!item) return false;
+        // Verification reads the body the connector matched, not only the first scan window: a long notice can put
+        // its class term after the prohibition that term legitimises.
+        const text = `${item.title}\n${item.text}`;
+        return matchesClass(consequenceOut!.cls, text, text.length);
+      });
+      consequenceOut = verified.length > 0 ? { cls: consequenceOut.cls, ids: verified } : undefined;
+    }
     if (probing) {
       return {
         ...result,
@@ -3740,7 +3765,8 @@ export abstract class PartnerVerdict extends PartnerCheck {
               .filter(
                 (x) =>
                   text.length > 0 &&
-                  this.config.lookupHydrateItems > 0 &&
+                  (this.config.lookupHydrateItems > 0 ||
+                    (kind === "consequence" && this.config.consequenceHydrateItems > 0)) &&
                   x.callPriced === false &&
                   x.fetchesById === true &&
                   !answered.has(x.id),
@@ -4028,8 +4054,14 @@ export abstract class PartnerVerdict extends PartnerCheck {
     const now = this.now();
     const joined = cls.terms.join(" ");
     const ids = new Set<string>();
+    const unverified = new Set<string>();
     const take = (items: ContextItem[]) => {
-      for (const i of items) if (matchesClass(cls, `${i.title}\n${i.text}`)) ids.add(i.id);
+      for (const i of items) {
+        // Cached and recalled items can already be hydrated bodies. Read the same span verification did, or a
+        // warning verified on one request disappears from the cache's own consequence matches on the next.
+        const text = `${i.title}\n${i.text}`;
+        if (matchesClass(cls, text, text.length)) ids.add(i.id);
+      }
     };
     // The user's cache first, at no call: an item an earlier lookup or probe brought in that holds a class term. The
     // sources such items came from are where the user's constraints of this kind are written (a #legal channel, a
@@ -4065,11 +4097,14 @@ export abstract class PartnerVerdict extends PartnerCheck {
         // snippet before the matching term. A complete hit still must show one (`take`), as cached and recalled
         // hits must: without that gate a fuzzy or irrelevant payment hit can borrow the class's generic ties.
         for (const i of got) {
-          if (
-            matchesClass(cls, `${i.title}\n${i.text}`) ||
-            (this.config.lookupHydrateItems > 0 && i.text.endsWith("…"))
-          )
+          if (matchesClass(cls, `${i.title}\n${i.text}`)) ids.add(i.id);
+          else if (
+            (this.config.lookupHydrateItems > 0 || this.config.consequenceHydrateItems > 0) &&
+            i.text.endsWith("…")
+          ) {
             ids.add(i.id);
+            unverified.add(i.id);
+          }
         }
       }),
     );
@@ -4084,7 +4119,11 @@ export abstract class PartnerVerdict extends PartnerCheck {
         if (last) take(this.deps.cache.hits(s.scope, last, now).map((h) => h.item));
       }
     }
-    if (ids.size > 0) out.consequence = { cls, ids: [...ids].slice(0, MAX_CONSEQUENCE) };
+    if (ids.size > 0) {
+      const chosen = [...ids].slice(0, MAX_CONSEQUENCE);
+      const pending = chosen.filter((id) => unverified.has(id));
+      out.consequence = { cls, ids: chosen, ...(pending.length > 0 ? { unverified: pending } : {}) };
+    }
   }
 
   /**

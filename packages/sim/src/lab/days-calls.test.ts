@@ -20,6 +20,8 @@ describe("days-calls: connector calls over a user's days (A8)", () => {
       push: "payload",
       onPlanted: (row) => void planted.push(row),
       onPackets: (row) => void packets.push(row),
+      // This measurement isolates payload-notice freshness from consequence hydration's intentional read-one cost.
+      config: { consequenceHydrateItems: 0 },
     }));
 
   // E1 (D1030): `--packets` writes what the agent was handed per request, each text with the ids it cites in order.
@@ -35,7 +37,12 @@ describe("days-calls: connector calls over a user's days (A8)", () => {
   });
 
   test("payload notices that carry the changed items re-read nothing, and still announce and hold the change", async () => {
-    const before = await daysCalls(41, { days: 2, push: "payload", recapSignal: true });
+    const before = await daysCalls(41, {
+      days: 2,
+      push: "payload",
+      recapSignal: true,
+      config: { consequenceHydrateItems: 0 },
+    });
     const after = await payloadRun();
     expect(before.changed).toBeGreaterThan(0);
     expect(after.changed).toBe(before.changed);
