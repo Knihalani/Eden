@@ -265,7 +265,13 @@ function guideText(condition: string): string | undefined {
 
 function armName(condition: string): string {
   if (!usesEden(condition)) return condition;
-  const guided = guideText(condition) && !condition.endsWith("+edenGuide") ? `${condition}+edenGuide` : condition;
+  const plus = condition.lastIndexOf("+");
+  const roles = plus > 0 ? ROLE_VARIANTS[condition.slice(plus + 1)] : undefined;
+  // A real checker variant's answer depends on its role model; oracle variants do not use one. Keep the model in
+  // the arm name or a multi-file report would merge unlike checker runs and drop overlapping rows.
+  const role = roles?.checker && !roles.oracle && ROLE_MODEL !== MODEL ? `[role=${ROLE_MODEL}]` : "";
+  const named = `${condition}${role}`;
+  const guided = guideText(condition) && !condition.endsWith("+edenGuide") ? `${named}+edenGuide` : named;
   if (WAIT_MS === 3_000) return guided;
   const suffix = `+w${WAIT_MS}`;
   return guided.endsWith("+edenGuide")
