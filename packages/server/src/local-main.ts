@@ -13,10 +13,24 @@ if (command === "doctor") {
   console.log(`eden-local ${process.env.EDEN_LOCAL_VERSION ?? "dev"}`);
   process.exit(0);
 } else if (command === "--help" || command === "-h") {
-  console.log("usage: eden-local [serve|doctor] [args]");
+  console.log(`usage: eden-local [serve]
+       eden-local doctor [--url URL] [--json] [--verbose] [--env] [--no-server] [server.log …]
+       eden-local --version
+
+serve (the default) starts the on-device context runtime on loopback. Agents normally own it through
+startLocalEden/start_local_eden rather than running it directly. Useful environment settings:
+  EDEN_HOME                  state directory
+  EDEN_SOURCES_FILE          static source configuration JSON shared by every user
+  EDEN_USER_SOURCES_FILE     per-user connector/source configuration JSON
+  EDEN_MODEL_BASE_URL        OpenAI-compatible model endpoint (for example http://localhost:11434/v1)
+  EDEN_MODEL                 default local model role (for example qwen3:4b-instruct)
+  EDEN_LOCAL_TOKEN           bearer token required by the local API
+
+doctor checks whether an embedding is reporting events, waiting for context, exposing ask_context and
+checking acting tools. See docs/INTEGRATION.md for the full embedded-agent contract.`);
   process.exit(0);
 } else if (command !== undefined && command !== "serve" && !/[\\/]main\.ts$/.test(command)) {
-  console.error("usage: eden-local [serve|doctor] [args]");
+  console.error("usage: eden-local [serve|doctor|--version] [args]");
   process.exit(2);
 } else {
   void import("./main");
