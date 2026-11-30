@@ -1907,14 +1907,8 @@ export function requestActions(raw: string): Set<Action> {
   const out = new Set<Action>();
   for (const c of CLASSES) if (c.acts.test(t)) for (const action of CLASS_ACTIONS[c.id] ?? []) out.add(action);
   for (const [a, re] of EXTRA) if (re.test(t)) out.add(a);
-  const bookedEntries = /\b(?:book|booked|booking|reserve|reserved|secure|claim)\b[a-z0-9' -]{0,30}\bentries?\b/.test(
-    t,
-  );
-  const availableEntries =
-    /\bentries?\b[a-z0-9' -]{0,30}\b(?:left|available|remaining)\b/.test(t) ||
-    /\b(?:left|available|remaining)\b[a-z0-9' -]{0,20}\bentries?\b/.test(t);
-  const entryCleanup = /\b(?:delete|remove|clean|dedupe|spreadsheet|log)\b/.test(t);
-  if (bookedEntries || (availableEntries && !entryCleanup)) out.add("book-venue");
+  if (/\b(?:book|booked|booking|reserve|reserved|secure|claim)\b[a-z0-9' -]{0,30}\bentries?\b/.test(t))
+    out.add("book-venue");
   // Cancelling is a scheduling act, not going there in person; replacement searches still bear on what replaces it.
   const positive =
     "(?:book(?:ed|ing)?|schedule|arrange|re-?book|replace)\\b|" +

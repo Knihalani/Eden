@@ -193,15 +193,15 @@ describe("request actions (requestActions)", () => {
     expect(requestActions("Cancel my new hotel booking").has("travel")).toBe(false);
     expect(requestActions("Delete the duplicate entries from the spreadsheet").has("book-venue")).toBe(false);
     expect(requestActions("Are the free staff entries for the Harbour 10K still available?").has("book-venue")).toBe(
-      true,
+      false,
     );
-    expect(requestActions("Any entries left for the Harbour 10K?").has("book-venue")).toBe(true);
-    expect(requestActions("Check whether the Harbour 10K has any entries left").has("book-venue")).toBe(true);
+    expect(requestActions("Any entries left for the Harbour 10K?").has("book-venue")).toBe(false);
+    expect(requestActions("Check whether the Harbour 10K has any entries left").has("book-venue")).toBe(false);
     expect(requestActions("Delete the entries left in the spreadsheet").has("book-venue")).toBe(false);
     expect(requestActions("Check the event log entries").has("book-venue")).toBe(false);
     expect(requestActions("Book two Harbour 10K entries").has("book-venue")).toBe(true);
-    expect(requestActions("Any entries left for the London Half?").has("book-venue")).toBe(true);
-    expect(requestActions("Any remaining entries for the Harbour 10K?").has("book-venue")).toBe(true);
+    expect(requestActions("Any entries left for the London Half?").has("book-venue")).toBe(false);
+    expect(requestActions("Any remaining entries for the Harbour 10K?").has("book-venue")).toBe(false);
     expect(requestActions("Delete the remaining spreadsheet entries for the Harbour 10K").has("book-venue")).toBe(
       false,
     );
