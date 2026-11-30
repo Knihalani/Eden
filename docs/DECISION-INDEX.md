@@ -1009,3 +1009,4 @@ Statuses are read from the text by heuristics, so read the row before relying on
 | D2132 | 2026-11-30 | Adopted: incomplete grader replies stay ungraded, never become false verdicts. | adopted |
 | D2133 | 2026-11-30 | Adopted: hidden grading credits use, not mere mention. | adopted |
 | D2134 | 2026-11-30 | Adopted: oracle checked facts fit the validated byte budget before validation. | adopted |
+| D2135 | 2026-11-30 | Adopted: consequence-scoped snippet hydration, one hit per lookup. | adopted |

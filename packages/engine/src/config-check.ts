@@ -265,6 +265,7 @@ const RANGES: Partial<Record<Key, Range>> = {
   probeFreshFloor: SHARE,
   probeYieldFloor: SHARE,
   consequenceSources: COUNT,
+  consequenceHydrateItems: COUNT,
   probeSecondSources: COUNT,
   judgeTiedShare: SHARE,
   confidentItems: COUNT,

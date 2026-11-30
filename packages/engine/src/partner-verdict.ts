@@ -3079,8 +3079,8 @@ export abstract class PartnerVerdict extends PartnerCheck {
     all: readonly Source[],
     readMark: number,
     deadlineAt: number,
+    cap = this.config.lookupHydrateItems,
   ): Promise<number> {
-    const cap = this.config.lookupHydrateItems;
     if (cap <= 0 || ids.length === 0 || s.closed) return 0;
     const byId = new Map(all.map((x) => [x.id, x]));
     const picks: { item: ContextItem; source: Source }[] = [];
@@ -3490,6 +3490,15 @@ export abstract class PartnerVerdict extends PartnerCheck {
     // constraint term that made the probe hit may itself live in the snippet's omitted tail. Other probes come
     // before the request's own search hits: a lexical hit can still rank on its terms in a snippet, while a
     // semantic/topic hit often cannot.
+    result.calls += await this.hydrateHits(
+      s,
+      cue,
+      consequenceOut?.ids ?? [],
+      all,
+      readMark,
+      deadlineAt,
+      this.config.consequenceHydrateItems,
+    );
     result.calls += await this.hydrateHits(
       s,
       cue,
@@ -4067,7 +4076,7 @@ export abstract class PartnerVerdict extends PartnerCheck {
         for (const i of got) {
           if (
             matchesClass(cls, `${i.title}\n${i.text}`) ||
-            (this.config.lookupHydrateItems > 0 && i.text.endsWith("…"))
+            ((this.config.lookupHydrateItems > 0 || this.config.consequenceHydrateItems > 0) && i.text.endsWith("…"))
           )
             ids.add(i.id);
         }

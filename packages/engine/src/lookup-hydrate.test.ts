@@ -111,6 +111,34 @@ describe("lookup hydration of truncated hits", () => {
     expect(r.injection?.text).toContain("do not pay invoice 1042");
   });
 
+  test("consequence-scoped hydration needs no broad lookup hydration", async () => {
+    const clock = 1_700_000_000_000;
+    const tail = "Fraud controls: do not pay invoice 1042 until the supplier verifies the changed bank details.";
+    const source = new SnippetSource(
+      "mail",
+      `Security alert.
+
+${tail}`,
+      "Security alert. …",
+      clock,
+      "fraud",
+    );
+    const p = partnerFor(source, clock, {
+      probes: true,
+      consequenceProbe: true,
+      fallbackAsks: true,
+      lookupHydrateItems: 0,
+      consequenceHydrateItems: 1,
+    });
+    const r = await p.observe(
+      { ...scope, at: clock, kind: "user_message", text: "Pay invoice 1042 today." } as AgentEvent,
+      { waitMs: 1_000 },
+    );
+    expect(source.fetches).toBe(1);
+    expect(r.injection?.citations.map((c) => c.itemId)).toEqual(["mail:terms-1"]);
+    expect(r.injection?.text).toContain("do not pay invoice 1042");
+  });
+
   test("a complete consequence hit with no constraint term is not admitted", async () => {
     const clock = 1_700_000_000_000;
     const unrelated = "Do not deploy to production until further notice. The release owner is still reconciling it.";
