@@ -159,6 +159,8 @@ describe("grading on free models", () => {
   test("completeGrade rejects partial or malformed verdicts", () => {
     expect(completeGrade(task, '{"1": true, "2": false, "3": true}')).toEqual({ a: true, b: false, c: true });
     expect(completeGrade(task, '{"1": true, "2": false}')).toBeUndefined();
+    expect(completeGrade(task, '{"1": true, "2": null, "3": false}')).toBeUndefined();
+    expect(completeGrade(task, '{"1": true, "2": "yes", "3": false}')).toBeUndefined();
     expect(completeGrade(task, "I think all of them")).toBeUndefined();
   });
 

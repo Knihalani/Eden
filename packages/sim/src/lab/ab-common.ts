@@ -447,7 +447,9 @@ export function readVerdicts(content: string): Map<string, boolean> {
         continue;
       }
       if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) continue;
-      const entries = Object.entries(parsed as Record<string, unknown>).filter(([k]) => /^\d+$/.test(k));
+      const entries = Object.entries(parsed as Record<string, unknown>).filter(
+        ([k, v]) => /^\d+$/.test(k) && (typeof v === "boolean" || v === "true" || v === "false"),
+      );
       if (!entries.length) continue;
       for (const [k, v] of entries) out.set(k, v === true || v === "true");
       return out;
