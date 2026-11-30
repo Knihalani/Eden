@@ -121,6 +121,28 @@ test("structured records do not let reference metadata outscore the constraint l
   expect(says).not.toContain("Booking reference");
 });
 
+test("compressed facts keep prohibitions with their consent exceptions", async () => {
+  const oracle = new OracleCheckModel();
+  const i = { ...input(), checkedFacts: true };
+  i.items = i.items.map((it) => ({
+    ...it,
+    text:
+      "14.2 The Tenant shall not underlet, assign or part with possession of the whole or any part of the " +
+      "Property, nor permit any person to occupy it for payment, without the Landlord's prior written consent.",
+  }));
+  const t = {
+    ...task,
+    detail: "the tenancy forbids underletting or paid occupation without the landlord's written consent",
+  };
+  const reply = await oracle.run(t, i, () => oracle.chat(request(i)));
+  const says = JSON.parse(reply.text).items[0].says as string;
+  expect(says.split(/\s+/).length).toBeLessThanOrEqual(20);
+  expect(says).toContain("not");
+  expect(says).toContain("underlet");
+  expect(says).toContain("without");
+  expect(says).toContain("consent");
+});
+
 test("perfect controls, neutral, irrelevant and empty pools yield no selections", async () => {
   const oracle = new OracleCheckModel();
   for (const variant of ["control", "neutral", "hidden"]) {

@@ -68,61 +68,50 @@ export class OracleCheckModel implements Model {
       const words = decisive.trim().split(/\s+/).filter(Boolean);
       const fact = () => {
         if (words.length <= 20) return words.join(" ");
-        // A long source sentence can put the operative word after word 20 ("the ceiling ... has now been
-        // reached"). Pick the bounded contiguous span carrying the most hidden-fact vocabulary instead of
-        // always quoting its preamble.
+        // Compress by omission, in source order: a contiguous 20-word window often cannot hold both sides of a
+        // constraint ("shall not underlet ... without written consent"), while dropping low-information words can.
         const stop = new Set(
           "a an and are as at be been by for from has have in is it its of on or that the this to was were with".split(
             " ",
           ),
         );
         const wanted = new Set([...detail].filter((w) => !stop.has(w)));
-        const token = (word: string) => word.toLowerCase().match(/[\p{L}\p{N}]+/gu)?.[0] ?? "";
-        const raw = (word: string) =>
+        const token = (word: string) =>
           word
             .toLowerCase()
-            .replace(/^[^\p{L}\p{N}'’]+|[^\p{L}\p{N}'’]+$/gu, "")
-            .replace(/’/g, "'");
-        const negation = words.findIndex((word) =>
-          /^(don'?t|not|never|cannot|can'?t|mustn'?t|shouldn'?t)$/u.test(raw(word)),
+            .replace(/’/g, "'")
+            .match(/[\p{L}\p{N}]+(?:'[\p{L}]+)?/u)?.[0] ?? "";
+        const constraint = new Set(
+          "approval before cancel cancelled cancelling cap consent delay delayed exceed exceeds forbid forbids forfeit forfeited freeze frozen hold limit must never no not paid pay payment permit prohibit prohibited received redecorate refund refundable repair require required requires shall should underlet underletting unless until without cannot can't don't doesn't didn't mustn't shouldn't".split(
+            " ",
+          ),
         );
-        // A prohibition is itself the action-changing fact; never trade it away for the consequence that follows it.
-        const first = negation >= 0 ? Math.max(0, negation - 19) : 0;
-        const last = negation >= 0 ? Math.min(negation, words.length - 20) : words.length - 20;
-        const incompleteEnd = new Set([
-          "a",
-          "an",
-          "and",
-          "are",
-          "as",
-          "be",
-          "been",
-          "is",
-          "not",
-          "of",
-          "or",
-          "the",
-          "to",
-        ]);
-        const badEnd = (start: number) => incompleteEnd.has(token(words[start + 19]!));
-        let best = first;
-        let bestScore = -1;
-        let bestBadEnd = false;
-        for (let start = first; start <= last; start++) {
-          const overlap = new Set(
-            words
-              .slice(start, start + 20)
-              .map(token)
-              .filter((w) => wanted.has(w)),
-          ).size;
-          const bad = badEnd(start);
-          if (overlap > bestScore || (overlap === bestScore && (bestBadEnd || start > best) && (!bad || bestBadEnd))) {
-            best = start;
-            bestScore = overlap;
-            bestBadEnd = bad;
+        const low = new Set(
+          "a an and are as at be been by for from has have had in is it its of on or that the this these those to was were we you your".split(
+            " ",
+          ),
+        );
+        const stems = [...wanted].filter((w) => w.length > 4);
+        const detailish = (tok: string) =>
+          wanted.has(tok) || (tok.length > 4 && stems.some((w) => w.startsWith(tok) || tok.startsWith(w)));
+        const kept = words.map((word, index) => {
+          const tok = token(word);
+          let score = 1;
+          if (detailish(tok)) score += 5;
+          if (constraint.has(tok)) score += 6;
+          if (/\d/.test(tok)) score += 2;
+          if (/^\p{Lu}/u.test(word)) score += 1;
+          if (low.has(tok)) score -= 2;
+          return { word, score, index };
+        });
+        while (kept.length > 20) {
+          let drop = 0;
+          for (let i = 1; i < kept.length; i++) {
+            if (kept[i]!.score < kept[drop]!.score) drop = i;
           }
+          kept.splice(drop, 1);
         }
-        return words.slice(best, best + 20).join(" ");
+        return kept.map((entry) => entry.word).join(" ");
       };
       return {
         on: "oracle proxy",
