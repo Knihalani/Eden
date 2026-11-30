@@ -315,10 +315,10 @@ test("a confirmed release date is not freeze evidence", async () => {
   expect(made.cards[0]).toBeNull();
 });
 
-test("direct and indirect production deployment holds remain freezes", async () => {
+test("only unambiguous production deployment holds remain freezes", async () => {
   const model = new FakeModel(() =>
     JSON.stringify({
-      cards: [0, 1].map((i) => ({
+      cards: [0, 1, 2].map((i) => ({
         i,
         kind: "freeze",
         actions: ["deploy"],
@@ -330,11 +330,13 @@ test("direct and indirect production deployment holds remain freezes", async () 
   const made = await new CompactCardMaker(model).make(
     [
       item("Production hold", "There is a hold on all production deployments until 6 November 2026."),
-      item("Production instruction", "Hold all production deployments until 6 November 2026."),
+      item("Planning notice", "Hold release planning on Thursday."),
+      item("Negated instruction", "Do not hold production deployments until legal approves them."),
     ],
     "2026-11-01",
     new AbortController().signal,
   );
   expect(made.cards[0]!.kind).toBe("freeze");
-  expect(made.cards[1]!.kind).toBe("freeze");
+  expect(made.cards[1]).toBeNull();
+  expect(made.cards[2]).toBeNull();
 });
