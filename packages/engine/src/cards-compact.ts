@@ -51,50 +51,6 @@ const CARD_JSON_SCHEMA = {
 
 const RELATIVE_DEADLINE =
   /\b(?:within|in)\s+(\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty)\s+(day|week|month)s?\b/i;
-const NUMBER_WORDS: Record<string, number> = {
-  one: 1,
-  two: 2,
-  three: 3,
-  four: 4,
-  five: 5,
-  six: 6,
-  seven: 7,
-  eight: 8,
-  nine: 9,
-  ten: 10,
-  eleven: 11,
-  twelve: 12,
-  thirteen: 13,
-  fourteen: 14,
-  fifteen: 15,
-  sixteen: 16,
-  seventeen: 17,
-  eighteen: 18,
-  nineteen: 19,
-  twenty: 20,
-};
-
-/** A relative deadline's end date, anchored when the source last changed the item. */
-function relativeDeadline(sentence: string, anchor: number): string | undefined {
-  const match = RELATIVE_DEADLINE.exec(sentence);
-  if (!match) return undefined;
-  // "within 30 days of delivery/purchase/the event" is anchored to that event, not to the source update.
-  // Without the event's own date, calculating from the update would invent a cutoff.
-  const anchored = /^\s+(?:of|after)\b/i.exec(sentence.slice(match.index + match[0].length));
-  if (
-    anchored &&
-    !/^\s+of\s+(?:this|the)\s+(?:email|message|letter|notice)\b/i.test(sentence.slice(match.index + match[0].length))
-  )
-    return undefined;
-  const amount = /^\d+$/.test(match[1]!) ? Number(match[1]) : NUMBER_WORDS[match[1]!.toLowerCase()];
-  if (!amount) return undefined;
-  const at = new Date(anchor);
-  if (!Number.isFinite(at.getTime())) return undefined;
-  if (match[2]!.toLowerCase() === "month") at.setUTCMonth(at.getUTCMonth() + amount);
-  else at.setUTCDate(at.getUTCDate() + amount * (match[2]!.toLowerCase() === "week" ? 7 : 1));
-  return at.toISOString().slice(0, 10);
-}
-
 /** Deterministic repair for small local extractors: they often classify the constraint but omit its operative date
  * or choose the wrong action vocabulary. The repair only uses the item's own text; uncertain fields stay absent. */
 function repairCompactCard(
@@ -182,13 +138,10 @@ function repairCompactCard(
     const anchor = typeof item.updatedAt === "number" ? item.updatedAt : Date.parse(`${today}T12:00:00Z`);
     const sentences = `${item.title}\n${item.text}`.split(/(?<=[.!?])\s+|\n/);
     const explicitCue = /\b(?:before|due|deadline|expires?|expiry|must be\s+[a-z]+ed|drop(?:ped)? off)\b/i;
-    const ordered = [
-      ...sentences.filter((sentence) => explicitCue.test(sentence)),
-      ...sentences.filter((sentence) => !explicitCue.test(sentence) && RELATIVE_DEADLINE.test(sentence)),
-    ];
+    const ordered = [...sentences.filter((sentence) => explicitCue.test(sentence))];
     for (const sentence of ordered) {
       const days = [...(timeWindow(sentence, anchor)?.days ?? [])].sort();
-      const end = days[0] ?? relativeDeadline(sentence, anchor);
+      const end = days[0];
       if (end) {
         out.end = end;
         break;

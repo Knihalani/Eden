@@ -575,7 +575,7 @@ test("an unrelated approval refusal does not override a refund deadline", async 
   expect(made.cards[0]!.kind).toBe("deadline");
 });
 
-test("a relative deadline omitted by the model is calculated", async () => {
+test("a relative deadline omitted by the model is not invented", async () => {
   const model = new FakeModel(() =>
     JSON.stringify({
       cards: [{ i: 0, kind: "deadline", actions: ["pay"], entities: ["invoice"], statement: "invoice deadline" }],
@@ -586,7 +586,7 @@ test("a relative deadline omitted by the model is calculated", async () => {
     "2026-11-01",
     new AbortController().signal,
   );
-  expect(made.cards[0]!.end).toBe("2026-10-08");
+  expect(made.cards[0]!.end).toBeUndefined();
 });
 
 test("a deadline anchored to an unknown event is not invented", async () => {
@@ -617,7 +617,7 @@ test("an explicit deadline wins over an unrelated relative countdown", async () 
   expect(made.cards[0]!.end).toBe("2026-11-15");
 });
 
-test("a deadline anchored to this message uses the message date", async () => {
+test("a deadline anchored to this message is not invented from source metadata", async () => {
   const model = new FakeModel(() =>
     JSON.stringify({
       cards: [{ i: 0, kind: "deadline", actions: ["pay"], entities: ["payment"], statement: "payment deadline" }],
@@ -628,5 +628,5 @@ test("a deadline anchored to this message uses the message date", async () => {
     "2026-11-01",
     new AbortController().signal,
   );
-  expect(made.cards[0]!.end).toBe("2026-10-08");
+  expect(made.cards[0]!.end).toBeUndefined();
 });
