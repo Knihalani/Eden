@@ -68,7 +68,7 @@ curl -fsSL https://github.com/Knihalani/Eden/releases/latest/download/install-ed
 On Windows, the matching PowerShell installer verifies the same release checksums:
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://github.com/Knihalani/Eden/releases/latest/download/install-eden-local.ps1 | iex"
+powershell -NoProfile -ExecutionPolicy Bypass -Command "[Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; irm https://github.com/Knihalani/Eden/releases/latest/download/install-eden-local.ps1 | iex"
 ```
 
 Applications that vendor or ship `bin/eden-local` themselves can skip either installer.
