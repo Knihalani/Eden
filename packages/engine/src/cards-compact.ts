@@ -73,6 +73,7 @@ function repairCompactCard(
   )
     out.kind = "dependency";
   if (
+    out.kind !== "dependency" &&
     /\b(?:deadline|due|expires?|expiry|must be completed|no longer covered)\b/.test(text) &&
     !/\b(?:freeze|hold|blackout|outage)\b/.test(text)
   )

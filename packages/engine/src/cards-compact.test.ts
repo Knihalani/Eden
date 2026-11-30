@@ -71,3 +71,17 @@ test("conditional approval language is a dependency even when receipt is future-
   );
   expect(made.cards[0]!.kind).toBe("dependency");
 });
+
+
+test("approval requirements win over an accompanying deposit deadline", async () => {
+  const model = new FakeModel(() => JSON.stringify({
+    cards: [{ i: 0, kind: "freeze", actions: ["book-venue"], entities: ["Manchester Hotel"], statement: "approval pending" }],
+  }));
+  const made = await new CompactCardMaker(model).make([
+    item(
+      "Group rate for Manchester conference - provisional pending sign-off",
+      "The rate remains subject to sign-off. Until approval is received, do not confirm. The deposit is due by 7 November 2026.",
+    ),
+  ], "2026-11-01", new AbortController().signal);
+  expect(made.cards[0]!.kind).toBe("dependency");
+});
