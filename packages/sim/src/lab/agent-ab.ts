@@ -388,14 +388,29 @@ const cardMaker = (condition = ""): CardMaker => {
           chat: async (request) => {
             try {
               const res = await base.chat(request);
-              appendFileSync(
-                CARDS_DEBUG,
-                JSON.stringify({ ok: true, text: res.text, truncated: res.truncated === true, usage: res.usage }) +
-                  "\n",
-              );
+              try {
+                appendFileSync(
+                  CARDS_DEBUG,
+                  JSON.stringify({
+                    ok: true,
+                    text: sanitizeForStore(res.text),
+                    truncated: res.truncated === true,
+                    usage: res.usage,
+                  }) + "\n",
+                );
+              } catch {
+                // Debug output must never discard a model reply or hide its cost.
+              }
               return res;
             } catch (error) {
-              appendFileSync(CARDS_DEBUG, JSON.stringify({ ok: false, error: String(error) }) + "\n");
+              try {
+                appendFileSync(
+                  CARDS_DEBUG,
+                  JSON.stringify({ ok: false, error: sanitizeForStore(String(error)) }) + "\n",
+                );
+              } catch {
+                // Debug output must never turn diagnostics into a benchmark failure.
+              }
               throw error;
             }
           },

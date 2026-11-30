@@ -9,8 +9,11 @@
  *   bun packages/sim/src/lab/cards-local-eval.ts --seeds 41 --tasks 3 --model qwen3:4b-instruct --out /tmp/cards.jsonl
  */
 import { appendFileSync, rmSync } from "node:fs";
-import { cardVerdict, requestActions, timeWindow, worthCardingStrict, type Card } from "@eden/engine";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { cardVerdict, extractEntities, requestActions, timeWindow, worthCardingStrict, type Card } from "@eden/engine";
 import { LocalModel } from "@eden/llm";
+import { sanitizeForStore } from "@eden/redact";
 import type { ContextItem } from "@eden/protocol";
 import { frameOf } from "../../../engine/src/conflict";
 import { worldOf as worldVia, type Task } from "./ab-common";
@@ -23,7 +26,7 @@ const opt = (name: string, fallback: string) => {
   return i >= 0 && args[i + 1] ? args[i + 1]! : fallback;
 };
 const MODEL = opt("model", "qwen3:4b-instruct");
-const OUT = opt("out", `/tmp/cards-local-eval.${MODEL.replace(/[^a-z0-9.-]+/gi, "_")}.jsonl`);
+const OUT = opt("out", join(tmpdir(), `cards-local-eval-${process.pid}-${MODEL.replace(/[^a-z0-9.-]+/gi, "_")}.jsonl`));
 const TASKS = Number(opt("tasks", "3"));
 const NEUTRALS = Number(opt("neutrals", "2"));
 const BASE_URL = process.env.EDEN_MODEL_BASE_URL ?? "http://127.0.0.1:11434/v1";
@@ -38,7 +41,13 @@ const seeds = opt("seeds", "41")
   });
 
 const maker = new CompactCardMaker(
-  new LocalModel({ baseUrl: BASE_URL, model: MODEL, freeCalls: true, timeoutMs: 120_000 }),
+  new LocalModel({
+    baseUrl: BASE_URL,
+    model: MODEL,
+    apiKey: process.env.EDEN_MODEL_API_KEY,
+    freeCalls: true,
+    timeoutMs: 120_000,
+  }),
 );
 if (args.includes("--fresh")) rmSync(OUT, { force: true });
 parseSuites("synth-val");
@@ -97,7 +106,7 @@ async function probe(
     totals.batches++;
     totals.latencyMs += elapsed;
     if (batch.truncated) totals.truncated++;
-    const frame = frameOf(task.text, timeWindow(task.text, at)?.days ?? null, at);
+    const frame = frameOf(task.text, timeWindow(task.text, at)?.days ?? null, at, extractEntities(task.text));
     const actions = requestActions(task.text);
     batch.cards.forEach((card: Card | null, i) => {
       const label = labels[i]!;
@@ -122,7 +131,7 @@ async function probe(
           variant,
           task: task.id,
           type: task.type,
-          request: task.text,
+          request: sanitizeForStore(task.text),
           label,
           item: ids[i],
           card,
@@ -134,7 +143,10 @@ async function probe(
     });
   } catch (error) {
     totals.errors++;
-    appendFileSync(OUT, JSON.stringify({ seed, variant, task: task.id, type: task.type, error: String(error) }) + "\n");
+    appendFileSync(
+      OUT,
+      JSON.stringify({ seed, variant, task: task.id, type: task.type, error: sanitizeForStore(String(error)) }) + "\n",
+    );
   }
 }
 
