@@ -128,7 +128,10 @@ test("an empty cache still asks a live maker in the requested form", async () =>
   const live: CardMaker = {
     async make(items: ContextItem[], _t, _s, _r, _i, options: CardMakeOptions = {}): Promise<CardBatch> {
       asked.push(options);
-      return { cards: items.map(() => ({ kind: "none", actions: [], entities: [], statement: "", state: "met" }) as never), costUsd: 0.0002 };
+      return {
+        cards: items.map(() => ({ kind: "none", actions: [], entities: [], statement: "", state: "met" }) as never),
+        costUsd: 0.0002,
+      };
     },
   };
   await new DiskCardMaker(f, live).make([it1], "2026-10-27", signal, false, false, F);

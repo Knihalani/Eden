@@ -357,7 +357,7 @@ const checkerModel = (): Model => {
   return roleModel;
 };
 
-/** Refuse a background card call once the run's budget is spent; its span still books the call's cost after it settles. */
+/** Refuse a background card call once the budget is spent; its span still books the call's cost after it settles. */
 const budgetedModel = (inner: Model): Model => ({
   id: inner.id,
   chat: async (request) => {
