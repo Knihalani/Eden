@@ -158,6 +158,9 @@ export const DEONTIC = new RegExp(
     // Deadlines, expiry and limits.
     "deadline|due (?:by|on|before)|need (?:[a-z]+ ){0,3}by|expir(?:e|es|ed|y|ing)|lapse[ds]?|valid (?:until|to|till)|limit|capped|maximum",
     "max(?:imum)? of|up to [£$€]|budget|over [£$€]|threshold|approv(?:al|e|ed)|sign-?off|pre-?approv[a-z]*",
+    // High-impact obligations and exclusions a bare "must" would swamp, plus the common Dutch school/notice "moeten".
+    "must be [a-z]{3,20}|non-refundable|forfeited|charged the full|(?:isn['’]t|not) covered|not accepted",
+    "fully allocated|waiting period|no further [^.\n]{0,80}(?:remain|available)|moeten",
     // Standing preferences and constraints on people.
     "allerg(?:y|ic|ies)|anaphyla[a-z]*|vegan|vegetarian|gluten|coeliac|celiac|halal|kosher|dietary|intoleran(?:t|ce)",
     "hates?|can't stand|prefers?|preference|confidential|nda|privileged|internal only|restricted|sensitive",

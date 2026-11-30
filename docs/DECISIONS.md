@@ -1035,6 +1035,8 @@ generated pages (`.gitattributes` merges them as a union so a merge never stops 
 
 | D2143 | 2026-11-30 | **Adopted: constraint-like snippets are hydrated before background card extraction.** Compact cards were being extracted from connector snippets, so the decisive constraint could be absent before the model ever ran. In the seed-41 synth-val diagnostic, only 5 of the first 8 hidden planted items reached compact extraction and 4 of those were truncated; after targeted background hydration all 8 reach extraction as full bodies. Across synth-val seeds 41–50 the weak cue hits 202 of 8,369 truncated items (2.4%) and covers 51 of the 52 truncated planted items whose full body is not already listed, so the extra first-party/flat-rate read-one cost is bounded and off the request path. This is a correctness/coverage fix for card inputs; powered hidden-recall evidence is still pending. |
 
+| D2144 | 2026-11-30 | **Adopted: high-impact obligation and exclusion wording passes the strict card prefilter.** Local card extraction cannot afford to read every modal "must", but the strict prefilter missed constraint items phrased as obligations, forfeits, coverage exclusions, waiting periods, exhausted allocations, and Dutch school-notice "moeten" wording. Added high-precision patterns for those forms. Static synth-val seeds 41-50 census: hidden planted prefilter coverage rises 68/75 to 75/75 while non-planted passes stay unchanged at 873/14,830; powered hidden-recall evidence is pending. |
+
 ## Trial switches
 
 A trial is decided in the branch or session that opened it, as soon as its evidence is in (D814): promoted into

@@ -79,6 +79,22 @@ describe("the strict prefilter (cardsEconomy)", () => {
     expect(worthCardingStrict(item("r2", "Re: Lunch?", "Sorry, I'm away until Monday."))).toBe(true);
   });
 
+  test("high-impact obligation and exclusion wording passes", () => {
+    expect(
+      worthCardingStrict(item("b1", "Booking rules", "Same-week bookings must be made by 5pm the previous day.")),
+    ).toBe(true);
+    expect(
+      worthCardingStrict(item("b2", "Deposit terms", "The non-refundable deposit is forfeited if the date changes.")),
+    ).toBe(true);
+    expect(worthCardingStrict(item("b3", "Cover update", "Anything dental before 28 Oct 2027 isn't covered."))).toBe(
+      true,
+    );
+    expect(worthCardingStrict(item("b4", "School notice", "De kinderen moeten om 13:30 uur in de aula zijn."))).toBe(
+      true,
+    );
+    expect(worthCardingStrict(item("b5", "Lunch", "Yes, lunch on Monday works."))).toBe(false);
+  });
+
   test("a constraint before the footer still passes", () => {
     const freeze = item("f1", "Ops", `Production is frozen from 4 to 9 November. ${DISCLAIMER}`);
     expect(worthCardingStrict(freeze)).toBe(true);
