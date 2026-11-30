@@ -16,7 +16,7 @@ owns its state directory, and talks to it over loopback. Install the SDK with
 ```ts
 import { edenId, startLocalEden } from "@knihalani/eden-client";
 
-const started = await startLocalEden(["./bin/eden-local"], {
+const started = await startLocalEden({
   home: "./.eden",
   sourcesFile: "./sources.json",
   modelBaseUrl: "http://localhost:11434/v1", // optional local model endpoint
@@ -791,7 +791,7 @@ your config. Everything still fails open (D14): no binary, no endpoint, no packe
 ```ts
 import { edenId, startLocalEden } from "@knihalani/eden-client";
 
-const started = await startLocalEden(["/path/to/eden-local"], {
+const started = await startLocalEden({
   home: "<your-app>/eden",          // its state dir
   sourcesFile: "./sources.json",    // optional static docs
   modelBaseUrl: "http://localhost:11434/v1", // optional: your local model endpoint…

@@ -73,7 +73,7 @@ TypeScript/JavaScript (`npm install @knihalani/eden-client`; use the installed o
 ```ts
 import { edenId, guardTools, startLocalEden, withContext } from "@knihalani/eden-client";
 
-const started = await startLocalEden(["./bin/eden-local"], {
+const started = await startLocalEden({
   home: "./.eden",
   sourcesFile: "./sources.json",
   modelBaseUrl: "http://localhost:11434/v1",

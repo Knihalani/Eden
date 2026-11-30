@@ -317,6 +317,10 @@ test("binary discovery: EDEN_LOCAL_BINARY, then the plugin's bin/, then the home
     mkdirSync(dirname(explicit), { recursive: true });
     writeFileSync(explicit, "");
     expect(findLocalBinary({ EDEN_LOCAL_BINARY: explicit }, plugin, [])).toBe(resolve(explicit));
+    const pathBin = join(dir, "path-bin");
+    mkdirSync(pathBin, { recursive: true });
+    writeFileSync(join(pathBin, name), "");
+    expect(findLocalBinary({ PATH: pathBin }, join(dir, "nope"), [])).toBe(join(pathBin, name));
     expect(findLocalBinary({}, join(dir, "nope"), [])).toBeNull();
   } finally {
     rmSync(dir, { recursive: true, force: true });
