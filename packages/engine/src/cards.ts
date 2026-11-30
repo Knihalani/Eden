@@ -1813,7 +1813,7 @@ const EXTRA: [Action, RegExp][] = [
   ],
   [
     "book-venue",
-    /\b(?:tickets?|venue|gig|concert|show|day out|outing|activity|class|pub quiz|book (?:a |the )?(?:room|space|court|pitch|table))\b/,
+    /\b(?:tickets?|venue|gig|concert|show|day out|outing|activity|class|pub quiz|bar tab|book (?:a |the )?(?:room|space|court|pitch|table))\b/,
   ],
   ["purchase", /\b(?:renew|renewal|membership|subscription|sign up|top up)\b/],
   ["pay", /\b(?:rent|bill|invoice|direct debit|standing order|insurance)\b/],
