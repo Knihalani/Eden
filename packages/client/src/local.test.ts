@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { tmpDir } from "../../primitives/src/tmpdir";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { findLocalBinary, LocalEden, resolveLocalEden, startLocalEden } from "./local";
 import type { EdenClient } from "./client";
