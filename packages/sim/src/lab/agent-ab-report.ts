@@ -394,10 +394,7 @@ if (injectionsFile) {
   const firstRows = (r: Result) => {
     const rows = injections.filter(
       (i) =>
-        i.condition === r.condition &&
-        i.task === r.task &&
-        i.step === 0 &&
-        (r.runId ? i.runId === r.runId : !i.runId),
+        i.condition === r.condition && i.task === r.task && i.step === 0 && (r.runId ? i.runId === r.runId : !i.runId),
     );
     // Within one run the dump is chronological. Only legacy rows without run ids need the newest-copy reversal.
     return r.runId ? rows : rows.reverse();
