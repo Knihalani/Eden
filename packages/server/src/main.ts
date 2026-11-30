@@ -152,6 +152,7 @@ async function serve(config: ServerConfig): Promise<void> {
     sourceMap,
     queryPlanner: config.queryPlanner,
     engine,
+    compactCards: local,
     // Cards, intent and the reader on the configured model (D112; OpenRouter or EDEN_MODEL_BASE_URL, D2109);
     // with neither, the default's no-model path.
     models,

@@ -13,7 +13,8 @@ hosted account to create and no control plane in the loop.
   on any OpenAI-compatible endpoint, including Ollama, LM Studio, vLLM and llama.cpp (`EDEN_MODEL_BASE_URL` +
   `EDEN_MODEL`, D2109).
 - **Model as last resort.** Cues, a learned source map and the local index decide most turns with no model call. A
-  configured model writes implication cards and the intent index in the background; without one the no-model path
+  configured model writes compact implication cards in the background; the one-model local sidecar deliberately
+  leaves the separate intent-extraction lane off so background work stays bounded. Without a model the no-model path
   still serves candidates (D276).
 - **Read-only, per-user, redacted.** Eden never calls a write tool; users never share state; secrets are scrubbed
   before anything is stored or sent to a model.
@@ -85,16 +86,16 @@ is in [docs/INTEGRATION.md](docs/INTEGRATION.md).
 
 ## Local development loop
 
-| Command | Use |
-| ------- | --- |
-| `bun run example:local` | Run the canonical embedded integration offline |
-| `bun run test:changed` | Test files affected by the current diff |
-| `bun run check` | Format, typecheck and the test suite |
-| `CHECK_COLD=1 bun run check` | The cold merge gate |
-| `bun run eval` | The no-model scenario regression metrics |
-| `bun run build:local && bun run verify:local` | Compile and smoke-test the native sidecar |
-| `bun run release:local` | Build the complete local release for this machine |
-| `bun run demo` | Simulated-user demonstration and evidence trace |
+| Command                                       | Use                                               |
+| --------------------------------------------- | ------------------------------------------------- |
+| `bun run example:local`                       | Run the canonical embedded integration offline    |
+| `bun run test:changed`                        | Test files affected by the current diff           |
+| `bun run check`                               | Format, typecheck and the test suite              |
+| `CHECK_COLD=1 bun run check`                  | The cold merge gate                               |
+| `bun run eval`                                | The no-model scenario regression metrics          |
+| `bun run build:local && bun run verify:local` | Compile and smoke-test the native sidecar         |
+| `bun run release:local`                       | Build the complete local release for this machine |
+| `bun run demo`                                | Simulated-user demonstration and evidence trace   |
 
 Development should stay focused on the local runtime, the engine, the SDKs, local-file/MCP sources, and the embedded
 personal-agent path. Hosted/multi-tenant operation and the compatibility adapters under `examples/` are secondary:
@@ -122,24 +123,24 @@ real-account data, and daily use of one embedded agent. The release pipeline abo
 
 ## Repository
 
-| Path | What it is |
-| ---- | ---------- |
-| `packages/protocol` | Wire types, ids, validation |
-| `packages/engine` | The partner: cues, cache, two-speed pipeline, delivery, learning |
-| `packages/sources` | Source interface, MCP read-only source, local files, fan-out |
-| `packages/graph` | Source map: who holds which entities, what helps when |
-| `packages/llm` | Model clients, pricing, budgets and caps |
-| `packages/redact` | Secret gate |
-| `packages/server` | HTTP API, MCP server and the `eden-local` runtime |
-| `packages/client` | TypeScript SDK, including `LocalEden` |
-| `packages/client-python` | Python SDK (`eden_client`) |
-| `packages/proxy` | Compatibility proxy in front of an agent's model endpoint |
-| `packages/eval` | Scenario harness and metrics |
-| `packages/sim` | Simulated users, lab and demo |
-| `examples/personal-agent` | Canonical embedded custom-agent example |
-| `examples/` | Compatibility integrations for existing agents |
-| `scripts/` | Local checks, test selection, local builds, release and publishing |
-| `docs/` | Vision, architecture, decisions, roadmap, cost, privacy, research |
+| Path                      | What it is                                                         |
+| ------------------------- | ------------------------------------------------------------------ |
+| `packages/protocol`       | Wire types, ids, validation                                        |
+| `packages/engine`         | The partner: cues, cache, two-speed pipeline, delivery, learning   |
+| `packages/sources`        | Source interface, MCP read-only source, local files, fan-out       |
+| `packages/graph`          | Source map: who holds which entities, what helps when              |
+| `packages/llm`            | Model clients, pricing, budgets and caps                           |
+| `packages/redact`         | Secret gate                                                        |
+| `packages/server`         | HTTP API, MCP server and the `eden-local` runtime                  |
+| `packages/client`         | TypeScript SDK, including `LocalEden`                              |
+| `packages/client-python`  | Python SDK (`eden_client`)                                         |
+| `packages/proxy`          | Compatibility proxy in front of an agent's model endpoint          |
+| `packages/eval`           | Scenario harness and metrics                                       |
+| `packages/sim`            | Simulated users, lab and demo                                      |
+| `examples/personal-agent` | Canonical embedded custom-agent example                            |
+| `examples/`               | Compatibility integrations for existing agents                     |
+| `scripts/`                | Local checks, test selection, local builds, release and publishing |
+| `docs/`                   | Vision, architecture, decisions, roadmap, cost, privacy, research  |
 
 ## Security and privacy
 

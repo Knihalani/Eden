@@ -38,6 +38,17 @@ describe("EDEN_ENGINE_CONFIG (D103)", () => {
     expect(partner.config.pushPartyOrgLink).toBe(true);
   });
 
+  test("compact local cards bound the one-model background lanes", () => {
+    const partner = buildPartner({
+      sources: async () => [],
+      model: null,
+      compactCards: true,
+      engine: { intent: true, cardsLanes: 4 },
+    });
+    expect(partner.config.intent).toBe(false);
+    expect(partner.config.cardsLanes).toBe(1);
+  });
+
   test("check-only retrieval seats can be disabled over the server defaults", () => {
     const off = { pushConstraintStemSeats: false, pushPartyOrgLink: false };
     const path = file("check-seats-off.json", JSON.stringify(off));

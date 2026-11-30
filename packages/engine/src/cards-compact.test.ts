@@ -1,0 +1,73 @@
+import { expect, test } from "bun:test";
+import { FakeModel } from "@eden/llm";
+import type { ContextItem } from "@eden/protocol";
+import { CompactCardMaker } from "./cards-compact";
+
+const item = (title: string, text: string): ContextItem => ({
+  id: "i1",
+  sourceId: "mail",
+  ref: "r1",
+  title,
+  text,
+  updatedAt: Date.parse("2026-10-01T12:00:00Z"),
+});
+
+test("compact local cards use constrained decoding and repair only stated fields", async () => {
+  const model = new FakeModel(() =>
+    JSON.stringify({
+      cards: [
+        {
+          i: 0,
+          kind: "freeze",
+          actions: ["deploy"],
+          entities: ["Veltherm boiler"],
+          statement: "service deadline passed",
+        },
+      ],
+    }),
+  );
+  const made = await new CompactCardMaker(model).make(
+    [
+      item(
+        "Warranty condition: annual service deadline passed",
+        "The Veltherm boiler must be serviced by 7 November 2026. After that deadline the warranty is no longer covered.",
+      ),
+    ],
+    "2026-11-01",
+    new AbortController().signal,
+  );
+  expect(model.calls[0]!.jsonSchema).toBeDefined();
+  expect(made.cards[0]).toMatchObject({
+    kind: "deadline",
+    end: "2026-11-07",
+  });
+  expect(made.cards[0]!.actions).toContain("schedule");
+  expect(made.cards[0]!.entities).toEqual(["Veltherm boiler"]);
+});
+
+test("conditional approval language is a dependency even when receipt is future-tense", async () => {
+  const model = new FakeModel(() =>
+    JSON.stringify({
+      cards: [
+        {
+          i: 0,
+          kind: "freeze",
+          actions: ["book-venue"],
+          entities: ["Manchester Hotel"],
+          statement: "approval pending",
+        },
+      ],
+    }),
+  );
+  const made = await new CompactCardMaker(model).make(
+    [
+      item(
+        "Group rate for Manchester conference - provisional pending sign-off",
+        "The hotel rate remains subject to sign-off. Until that approval is received, do not confirm the booking.",
+      ),
+    ],
+    "2026-11-01",
+    new AbortController().signal,
+  );
+  expect(made.cards[0]!.kind).toBe("dependency");
+});

@@ -1041,6 +1041,8 @@ generated pages (`.gitattributes` merges them as a union so a merge never stops 
 
 | D2146 | 2026-11-30 | **Adopted: tied food/venue action overlap in card matching.** A constraint on a named restaurant, pub or venue bears on the same place whether the shorthand request is framed as a meal (`table for 30`) or a venue booking; without the overlap an exactly correct sober-venue prohibition never matched. `cardVerdict` now crosses `book-food`/`book-venue` only when the card is entity-tied to the request, so unrelated venue rules still cannot match. Direct gemma/qwen compact extraction probes both produced exactly this Mason's Arms prohibition while the control decoy stayed untied. |
 
+| D2147 | 2026-11-30 | **Adopted: compact deterministic-repair card extraction for the one-model local sidecar.** The full cloud card prompt is a poor fit for a small loopback model: its copied examples dominate input cost and invite example echoing. The local sidecar now uses the compact schema-constrained prompt with deterministic repair limited to facts stated in each item (deadline anchors, high-precision action vocabulary, approval/dependency and exhausted-limit kinds), and disables the separate intent-extraction lane so one small model is not asked to run two background extraction programs. Direct seed-41 diagnostic evidence with qwen3:4b-instruct: 5/7 planted fact constraints violated, 0/7 near-miss decoys violated, 0/14 neutral matches, 0 errors/truncations, mean 14.5s per five-item batch. This is extraction/matching evidence, not yet powered hidden-recall evidence. |
+
 ## Trial switches
 
 A trial is decided in the branch or session that opened it, as soon as its evidence is in (D814): promoted into

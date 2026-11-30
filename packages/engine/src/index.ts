@@ -89,6 +89,7 @@ export {
   type CardKind,
   type CardMaker,
 } from "./cards";
+export { CompactCardMaker, COMPACT_CARD_FORMAT, COMPACT_CARD_SYSTEM } from "./cards-compact";
 export {
   cleanRequests,
   IntentIndex,
