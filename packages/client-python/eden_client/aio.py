@@ -105,7 +105,8 @@ async def start_local_eden(binary, data_dir, *, user_id, session_id, client_opti
             except Exception:
                 return
             if made is not None:
-                made.close()
+                # ``close`` waits for the child; run it off the loop this callback executes on.
+                asyncio.get_running_loop().run_in_executor(None, made.close)
 
         starting.add_done_callback(close_started)
         raise

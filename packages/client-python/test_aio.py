@@ -95,12 +95,16 @@ class AsyncSurface(unittest.TestCase):
         asyncio.run(run())
 
 
-    def test_cancelled_async_startup_closes_the_sidecar_when_its_worker_finishes(self):
-        closed = []
+    def test_cancelled_async_startup_closes_the_sidecar_off_the_loop(self):
+        closed = threading.Event()
+        close_threads = []
+        ticks = []
 
         class Owner:
             def close(self):
-                closed.append(True)
+                close_threads.append(threading.get_ident())
+                time.sleep(0.1)
+                closed.set()
 
         class Made:
             def __init__(self):
@@ -123,10 +127,25 @@ class AsyncSurface(unittest.TestCase):
                 starting.cancel()
                 with self.assertRaises(asyncio.CancelledError):
                     await starting
-                await asyncio.sleep(0.2)
 
+                async def tick():
+                    while not closed.is_set():
+                        ticks.append(True)
+                        await asyncio.sleep(0.01)
+
+                ticking = asyncio.create_task(tick())
+                for _ in range(100):
+                    if closed.is_set():
+                        break
+                    await asyncio.sleep(0.01)
+                await ticking
+
+        main_thread = threading.get_ident()
         asyncio.run(run())
-        self.assertEqual(closed, [True])
+        self.assertTrue(closed.is_set())
+        self.assertEqual(len(close_threads), 1)
+        self.assertNotEqual(close_threads[0], main_thread)
+        self.assertTrue(ticks)
 
     def test_a_call_does_not_block_the_loop(self):
         slow = Stub(answer, delay=0.3)
