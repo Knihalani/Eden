@@ -168,7 +168,7 @@ const INJECTION_DUMP = opt("injection-dump", "");
 let injectionDumpFailed = false;
 // Methodology version for merge/resume compatibility: warming changes what delivery measures, so cold and warm rows
 // must never be pooled as one paired benchmark.
-const PROTOCOL = "agent-ab-warm-sync-3";
+const PROTOCOL = "agent-ab-warm-sync-4";
 // `--limit`, as pi-ab.ts: a quick smoke over the first n tasks of each world; 0 runs the suite whole.
 const RAW_LIMIT = args.includes("--limit") ? opt("limit", "") : "0";
 if (!/^\d+$/.test(RAW_LIMIT)) throw new Error("--limit needs a non-negative integer");
@@ -733,6 +733,10 @@ async function runWorld(world: World, seed: number, tasks: Task[], condition: st
         }
         if (step === MAX_STEPS - 1) r.answer = msg.content ?? "";
       }
+      // The embedded contract reports the assistant's reply (examples/personal-agent). Eden uses that lifecycle
+      // signal to release background extraction into the inter-turn gap instead of treating the reply as more
+      // foreground work.
+      if (partner && r.answer) await partner.observe(ev({ kind: "agent_message", text: r.answer }));
     } catch (e) {
       r.error = e instanceof Error ? e.message : String(e);
     }

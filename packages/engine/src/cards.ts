@@ -1229,6 +1229,15 @@ export class CardEnricher {
     this.quietTimer.unref?.();
   }
 
+  /** The agent reported a completed model step, so queued background extraction may use the inter-turn gap. */
+  foregroundEnd(): void {
+    if (!this.quietUntil) return;
+    this.quietUntil = 0;
+    if (this.quietTimer) clearTimeout(this.quietTimer);
+    this.quietTimer = null;
+    this.startQueued();
+  }
+
   private paused(): boolean {
     return this.deps.now() < this.quietUntil;
   }
