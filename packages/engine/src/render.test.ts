@@ -131,6 +131,17 @@ describe("compactText", () => {
     expect(out).not.toContain("cancellation fee");
   });
 
+  test("negative availability receives the constraint bonus", () => {
+    const visa = [
+      "We are writing to inform you of an update to applications in this visa category.",
+      "Due to seasonal demand, interview appointments for applicants in this category will not be available until September.",
+      "Other administrative instructions follow here for applicants.",
+    ].join(" ");
+    expect(compactText(visa, new Set(["visa", "interview", "book"]), 180)).toContain(
+      "not be available until September",
+    );
+  });
+
   test("a suspension instruction receives the constraint bonus", () => {
     const text = [
       "The project update is routine.",
