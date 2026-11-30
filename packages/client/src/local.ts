@@ -605,7 +605,9 @@ export class LocalEden {
 }
 
 export interface StartLocalEdenOptions extends LocalEdenOptions {
+  /** Eden user id; map application ids with `edenId` first. */
   userId: string;
+  /** Eden session id; map application ids with `edenId` first. */
   sessionId: string;
   /** Extra fail-open client behavior (timeouts, error logging, waits); endpoint and ids are owned by the starter. */
   client?: Omit<EdenClientOptions, "apiKey" | "baseUrl" | "userId" | "sessionId" | "tenantId">;

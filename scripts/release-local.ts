@@ -106,17 +106,18 @@ The example's \`package.json\` already depends on the SDK tarball. In your own a
 \`npm install /path/to/${sdkFile}\`.
 
 \`\`\`ts
-import { EdenClient, LocalEden, withContext } from "@knihalani/eden-client";
+import { startLocalEden, withContext } from "@knihalani/eden-client";
 
-const local = new LocalEden(["./bin/eden-local"], {
+const started = await startLocalEden(["./bin/eden-local"], {
   home: "./.eden",
   sourcesFile: "./sources.json",
   modelBaseUrl: "http://localhost:11434/v1", // optional: Ollama, LM Studio, vLLM…
   model: "qwen3:4b-instruct",
+  userId: "me",
+  sessionId: crypto.randomUUID(),
 });
-const endpoint = await local.endpoint();
-if (!endpoint) throw new Error("eden-local did not start");
-const eden = new EdenClient({ baseUrl: endpoint.url, apiKey: endpoint.token, userId: "me", sessionId: crypto.randomUUID() });
+if (!started) throw new Error("eden-local did not start");
+const eden = started.client; // call started.close() when your app exits
 \`\`\`
 
 Then follow \`example/agent.ts\`: observe events, pass \`withContext\` before each model call, expose \`ask_context\`,
