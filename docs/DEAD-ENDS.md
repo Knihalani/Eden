@@ -180,6 +180,7 @@ come from a keyword map, so an idea can sit under a neighbouring topic: search t
 | D1123 | Trial `packetChanges` (F3, off): Eden keeps what changed in an item at its source and says it when it hands the item over; with it, silent… | killed by D1126: stopped on D1125's pre-registered rule |
 | D1720 | Rejected: a specialised store for the source map (an in-memory map per user with an append-only log and compaction) in place of… | measured first, docs only; docs/research/source-map-store.md |
 | D1914 | Rejected (measured): `extractTypedEntities` reading a one-word capitalised run without its split, join and three `isCalendar` calls. | measured |
+| D2140 | Rejected: source-extractive compressed checked facts. | Compression into the 20-word/160-byte fact budget removed or obscured decisive tails often enough to cost… |
 
 ## Ask
 
