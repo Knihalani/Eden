@@ -59,7 +59,16 @@ Use the lower-level commands while iterating: `bun run build:local`, `bun run ve
 
 ## Embed Eden in your agent
 
-TypeScript/JavaScript (`npm install @knihalani/eden-client`; ship `bin/eden-local` from the release archive):
+Install the runtime once on macOS or Linux (checksum-verified against the release manifest):
+
+```sh
+curl -fsSL https://github.com/Knihalani/Eden/releases/latest/download/install-eden-local.sh | sh
+```
+
+Windows users can download the matching archive from the latest release directly. Applications that vendor or ship
+`bin/eden-local` themselves can skip the installer.
+
+TypeScript/JavaScript (`npm install @knihalani/eden-client`; use the installed or vendored `eden-local` binary):
 
 ```ts
 import { guardTools, startLocalEden, withContext } from "@knihalani/eden-client";
