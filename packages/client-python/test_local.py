@@ -1,5 +1,6 @@
 """Local supervisor lifecycle and transport checks; no Hermes or model dependencies."""
 
+import asyncio
 import concurrent.futures
 import contextlib
 import io
@@ -15,6 +16,7 @@ import unittest
 from unittest.mock import patch
 
 from eden_client import EdenClient
+from eden_client.aio import AsyncEden, start_local_eden as start_local_eden_async
 from eden_client.local import LocalEden, start_local_eden
 
 
@@ -136,6 +138,24 @@ class LocalTests(unittest.TestCase):
                 started.close()
         self.assertIsNotNone(process.poll())
         self.assertIsNone(start_local_eden(self.root / "missing", self.root / "other", user_id="u", session_id="s"))
+
+
+    def test_async_start_local_eden_returns_an_async_client_for_its_owned_child(self):
+        async def start():
+            return await start_local_eden_async(
+                self.binary(), self.root / "async-data", user_id="u", session_id="s", client_options={"on_error": None}
+            )
+
+        started = asyncio.run(start())
+        try:
+            self.assertIsNotNone(started)
+            self.assertIsInstance(started.client, AsyncEden)
+            self.assertTrue(asyncio.run(started.client.health())["ok"])
+            process = started.local._process
+        finally:
+            if started is not None:
+                started.close()
+        self.assertIsNotNone(process.poll())
 
     def test_concurrent_ready_reuse_and_shutdown(self):
         owner = self.owner()

@@ -73,3 +73,27 @@ class AsyncEden:
     async def source_notice(self, source_id: str) -> Optional[Dict[str, Any]]:
         """``EdenClient.source_notice`` in a worker thread."""
         return await asyncio.to_thread(self._sync.source_notice, source_id)
+
+
+
+async def start_local_eden(binary, data_dir, *, user_id, session_id, client_options=None, **local_options):
+    """Start the owned sidecar without blocking the event loop, returning an ``AsyncEden`` client.
+
+    The arguments and fail-open ``None`` are ``eden_client.local.start_local_eden``'s; startup itself runs in a
+    worker thread because spawning and waiting for ``eden-local`` can take seconds. ``close()`` on the returned
+    pair remains synchronous and fast.
+    """
+    from .local import StartedLocalEden, start_local_eden as start_sync
+
+    started = await asyncio.to_thread(
+        start_sync,
+        binary,
+        data_dir,
+        user_id=user_id,
+        session_id=session_id,
+        client_options=client_options,
+        **local_options,
+    )
+    if started is None:
+        return None
+    return StartedLocalEden(AsyncEden(sync=started.client), started.local)
