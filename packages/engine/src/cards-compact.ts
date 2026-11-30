@@ -181,7 +181,11 @@ ${list}
       jsonSchema: cardJsonSchema(items.length),
       signal,
     });
-    const cards = parseCards(res.text, items.length).map((card, i) => repairCompactCard(card, items[i]!, today));
+    const parsed = parseCards(res.text, items.length);
+    // A syntactically readable empty answer is a list of none cards; all null means the reply was malformed. Treat
+    // it as a failed call so the enricher gives the batch its one bounded retry instead of uncovering it silently.
+    if (parsed.every((card) => card === null)) throw new Error("compact-card output unreadable");
+    const cards = parsed.map((card, i) => repairCompactCard(card, items[i]!, today));
     return {
       cards,
       costUsd: res.costUsd,

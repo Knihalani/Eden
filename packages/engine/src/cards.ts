@@ -502,6 +502,7 @@ export function parseCards(text: string, count: number): (Card | null)[] {
   if (!Array.isArray(v.cards)) return out;
   // Readable output: every item it left out has no constraint.
   for (let i = 0; i < count; i++) out[i] = { kind: "none", actions: [], entities: [], statement: "" };
+  const seen = new Set<number>();
   for (const raw of v.cards.slice(0, count * 2)) {
     if (!raw || typeof raw !== "object") continue;
     const c = raw as Record<string, unknown>;
@@ -515,6 +516,10 @@ export function parseCards(text: string, count: number): (Card | null)[] {
           ? Number(rawI.trim())
           : NaN;
     if (!Number.isInteger(i) || i < 0 || i >= count) continue;
+    // One item cannot have two readings in one batch. A duplicate means indexes crossed or output slots were spent
+    // repeating an item while another was crowded out, so the batch is unreadable rather than partly trusted.
+    if (seen.has(i)) return Array.from({ length: count }, () => null);
+    seen.add(i);
     if (typeof c.kind !== "string" || !(CARD_KINDS as readonly string[]).includes(c.kind)) continue;
     const actions = Array.isArray(c.actions)
       ? [...new Set(c.actions.filter((a): a is Action => typeof a === "string" && a in ACTIONS))]

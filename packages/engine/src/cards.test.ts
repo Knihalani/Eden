@@ -115,6 +115,19 @@ describe("the model's output (parseCards)", () => {
     expect(out[3]?.kind).toBe("none");
   });
 
+  test("duplicate item indexes make the batch unreadable", () => {
+    const out = parseCards(
+      JSON.stringify({
+        cards: [
+          { i: 0, kind: "prohibition", actions: ["share-external"], statement: "do not share" },
+          { i: 0, kind: "deadline", actions: ["sign"], end: "2026-12-01", statement: "sign by then" },
+        ],
+      }),
+      2,
+    );
+    expect(out).toEqual([null, null]);
+  });
+
   test("numeric string indexes identify the same item while malformed indexes are dropped", () => {
     const out = parseCards(
       JSON.stringify({
