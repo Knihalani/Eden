@@ -495,6 +495,7 @@ export class DiskCardMaker implements CardMaker {
     });
     let costUsd = 0;
     let truncated = false;
+    let unreadable = false;
     if (this.live && missing.length > 0) {
       const made = new Map<string, Card>();
       try {
@@ -508,6 +509,7 @@ export class DiskCardMaker implements CardMaker {
         );
         costUsd = got.costUsd;
         truncated = got.truncated === true;
+        unreadable = got.unreadable === true;
         missing.forEach((i, k) => {
           const h = formKey(items[i]!, askedForm);
           const r = got.requests?.[k] ?? undefined;
@@ -533,7 +535,7 @@ export class DiskCardMaker implements CardMaker {
       }
     }
     for (const [i, p] of waiting) out[i] = (await p) ?? null;
-    return { cards: out, costUsd, truncated };
+    return { cards: out, costUsd, truncated, ...(unreadable ? { unreadable: true } : {}) };
   }
 
   /** Keeps a card (and, when the call asked for them, the item's requests) and appends it to `out`. */

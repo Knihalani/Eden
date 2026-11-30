@@ -74,6 +74,18 @@ describe("DiskCardMaker", () => {
     expect(again.asked).toEqual([]);
   });
 
+  test("a live maker's unreadable batch stays marked for the enricher's retry", async () => {
+    const dir = tmpDir("cards-");
+    const live: CardMaker = {
+      async make(items) {
+        return { cards: items.map(() => null), costUsd: 0.001, unreadable: true };
+      },
+    };
+    const got = await new DiskCardMaker(join(dir, "cards.jsonl"), live).make([item(1)], "2026-10-31", signal);
+    expect(got.unreadable).toBe(true);
+    expect(got.costUsd).toBeCloseTo(0.001);
+  });
+
   test("makers sharing one map read the file once and see each other's new cards", async () => {
     const dir = tmpDir("cards-");
     const replay = join(dir, "cards.jsonl");
