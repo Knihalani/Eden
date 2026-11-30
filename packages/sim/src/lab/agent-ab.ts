@@ -256,7 +256,7 @@ const ROLE_VARIANTS: Record<
   { checker: boolean; oracle?: boolean; explain?: boolean; config?: Record<string, unknown> }
 > = {
   check: { checker: true },
-  checkWhy: { checker: true, config: { pushCheckedWhy: true } },
+  checkWhy: { checker: true, config: { pushCheckedWhy: true, pushCheckedWhyChars: 240 } },
   checkFacts: { checker: true, config: { pushCheckedFacts: true } },
   // Lab ceilings, not product arms: the oracle knows the planted answer and costs nothing. They size the uptake
   // lever before spending local inference on a real checker; never interpret their recall as Eden's quality.
