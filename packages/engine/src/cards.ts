@@ -2042,7 +2042,7 @@ export function cardVerdict(card: Card, frame: Frame, actions: ReadonlySet<Actio
       default:
         // Over its span, a freeze, a prohibition or a dependency holds for whoever acts (an absence or a diet
         // already needed a name above); with no span it is a standing rule, about what the request names.
-        violated = card.start || card.end ? days.some(within) : tied !== null && !SPANNED.has(card.kind);
+        violated = card.start || card.end ? days.some(within) : (tied !== null || universal) && !SPANNED.has(card.kind);
     }
   }
   return { violated, tied };

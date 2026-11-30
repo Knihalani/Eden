@@ -296,6 +296,12 @@ describe("a card against a request (cardVerdict)", () => {
     expect(cardVerdict(deadline, frame(ping), requestActions(ping))).toBeNull();
   });
 
+  test("a universal standing approval requirement flags an unnamed purchase", () => {
+    const buy = "Buy a replacement keyboard.";
+    const approval = card({ kind: "dependency", actions: ["purchase"], entities: [] });
+    expect(cardVerdict(approval, frame(buy), requestActions(buy))).toEqual({ violated: true, tied: null });
+  });
+
   test("a change from a date, for a request that assumes things as usual", () => {
     const rent = "Set up November's rent payment to my landlord, same as usual.";
     const change = card({ kind: "status-change", actions: ["pay"], entities: ["landlord"], start: "2026-11-01" });
