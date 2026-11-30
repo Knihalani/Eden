@@ -5,8 +5,13 @@ library only (`urllib`), Python 3.9+, synchronous; asyncio agents use `eden_clie
 (the same calls as coroutines, run in a worker thread — D2013).
 
 ```python
-from eden_client import with_context, eden_id, ASK_CONTEXT_DESCRIPTION
+from eden_client import with_context, eden_id, ASK_CONTEXT_DESCRIPTION, probe_local_model
 from eden_client.local import start_local_eden
+
+# Optional preflight: catches a reasoning-only or unreachable local model before the first agent turn.
+probe = probe_local_model("http://localhost:11434/v1", "qwen3:4b-instruct")
+if not probe["ok"]:
+    raise RuntimeError("local model preflight: " + "; ".join(probe["problems"]))
 
 # Embedded local mode: your app owns the sidecar. Ship bin/eden-local beside it or pass another binary path.
 started = start_local_eden("bin/eden-local", ".eden", sources_file="sources.json",

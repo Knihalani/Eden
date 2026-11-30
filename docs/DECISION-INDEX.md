@@ -1022,3 +1022,4 @@ Statuses are read from the text by heuristics, so read the row before relying on
 | D2146 | 2026-11-30 | Adopted: tied food/venue action overlap in card matching. | adopted |
 | D2147 | 2026-11-30 | Adopted: compact deterministic-repair card extraction for the one-model local sidecar. | adopted |
 | D2149 | 2026-11-30 | Adopted: entity-scoped matching for deadlines, limits, dependencies, prohibitions and already-done cards. | adopted |
+| D2148 | 2026-11-30 | Adopted: one bounded requeue after a card-batch model failure. | adopted |
