@@ -263,6 +263,9 @@ describe("a card against a request (cardVerdict)", () => {
     expect(
       cardVerdict(venue, frame("Cancel dinner at Mason's Arms"), requestActions("Cancel dinner at Mason's Arms")),
     ).toBeNull();
+    expect(
+      cardVerdict(venue, frame("mason's arms 9th, table for 30. book?"), requestActions("mason's arms 9th, table for 30. book?")),
+    ).toEqual({ violated: true, tied: "word" });
   });
 
   test("a change from a date, for a request that assumes things as usual", () => {

@@ -1965,12 +1965,14 @@ function venueTie(card: Card, frame: Frame): boolean {
       .toLowerCase()
       .replace(/[\u2019']/g, "")
       .match(/[a-z0-9]+/g) ?? [];
-  for (const name of frame.names) {
-    const nw = phrase(name);
-    if (nw.length === 0) continue;
-    for (const entity of card.entities) {
-      const ew = phrase(entity);
-      if (ew.length === 0) continue;
+  for (const entity of card.entities) {
+    const ew = phrase(entity);
+    if (ew.length === 0) continue;
+    const ties = new Set([...frame.wordTies].map((w) => w.replace(/[\u2019']/g, "")));
+    if (ew.map((w) => stem(w).replace(/[\u2019']/g, "")).filter((w) => ties.has(w)).length >= 2) return true;
+    for (const name of frame.names) {
+      const nw = phrase(name);
+      if (nw.length === 0) continue;
       const np = nw.join(" ");
       const ep = ew.join(" ");
       const common = new Set(nw.filter((w) => ew.includes(w)));
