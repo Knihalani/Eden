@@ -132,7 +132,25 @@ the full contract.
 pip install ./sdk/python/eden-client
 \`\`\`
 
-The Python package includes the same fail-open local-sidecar owner as the TypeScript SDK.
+\`\`\`python
+from eden_client import eden_id
+from eden_client.local import start_local_eden
+
+started = start_local_eden(
+    "./bin/eden-local",
+    "./.eden",
+    sources_file="./sources.json",
+    model_base_url="http://localhost:11434/v1",  # optional: Ollama, LM Studio, vLLM…
+    model="qwen3:4b-instruct",
+    user_id=eden_id(user.email),
+    session_id=eden_id(chat.id),
+)
+if started is None:
+    raise RuntimeError("eden-local did not start")
+eden = started.client  # call started.close() when your app exits
+\`\`\`
+
+The Python package includes the same fail-open one-call local-sidecar owner as the TypeScript SDK.
 `;
 }
 
