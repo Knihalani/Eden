@@ -881,6 +881,9 @@ describe("the compare-first reply (N5, D527)", () => {
     expect(parseCompare(`{"items":[${e(1, null, true)}]}`, 5)).toBeNull();
     expect(parseCompare(`{"items":[${e(1, null, false)}]}`, 5)).toEqual([]);
     expect(parseCompare(`{"items":[${e("3", "its venue", "true")}]}`, 5)).toEqual([2]);
+    // Local models sometimes echo the prompt's `<item n=...>` attribute instead of the requested `i` field.
+    expect(parseCompare('{"items":[{"n":2,"on":"x","hits":"its venue","act":true}]}', 5)).toEqual([1]);
+    expect(parseCompare('{"items":[{"n":"4","on":"x","hits":"its venue","act":"true"}]}', 5)).toEqual([3]);
     // A yes naming no item of the pool fails the reply open; so does a cut or wordy reply.
     expect(parseCompare(`{"items":[${e(9, "its venue", true)}]}`, 5)).toBeNull();
     expect(parseCompare(`{"items":[${e(2, "its venue", true)},{"i":3,"on":"y","hi`, 5)).toBeNull();
