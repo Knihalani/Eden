@@ -596,6 +596,36 @@ describe("the enricher (CardEnricher)", () => {
     expect(e.stats.retries).toBe(0);
   });
 
+  test("a forgotten item uses a sterile placeholder so a surviving batchmate is still retried", async () => {
+    const inner = new TableMaker(table);
+    let calls = 0;
+    let began!: () => void;
+    let release!: () => void;
+    const beganPromise = new Promise<void>((r) => (began = r));
+    const gate = new Promise<void>((r) => (release = r));
+    const maker: CardMaker = {
+      make: async (items) => {
+        calls++;
+        if (calls === 1) {
+          began();
+          await gate;
+          return { cards: items.map(() => null), costUsd: 0.0015, unreadable: true };
+        }
+        expect(items[0]).toMatchObject({ title: "", text: "", sourceId: "" });
+        return inner.make(items);
+      },
+    };
+    const e = new CardEnricher({ maker, budget: new Budget(), now: () => NOW }, { batch: 2 });
+    const gone = { ...frozen(0), id: "gone:0", sourceId: "gone" };
+    e.enqueue(scope, [gone, frozen(1)]);
+    await beganPromise;
+    e.forget(scope, "gone");
+    release();
+    await e.idle();
+    expect(calls).toBe(2);
+    expect(e.carded(scope)).toEqual(["chat:f1"]);
+  });
+
   test("a failed batch is not retried after its source is forgotten", async () => {
     let calls = 0;
     let began!: () => void;

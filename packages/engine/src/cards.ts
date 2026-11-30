@@ -1452,9 +1452,13 @@ export class CardEnricher {
         // Forgotten or dropped while the call ran: keep nothing.
         if (u.abort.signal.aborted || this.users.get(key) !== u) return;
         // A forget/eviction while the first call ran must not put the removed text back on the wire for its retry.
-        const stillHeld = batch.every((q) => u.byItem.get(q.item.id) === q.hash);
-        if ((made.truncated || made.unreadable) && stillHeld) {
-          made = await this.retry(key, session, items, today, u, made);
+        // Keep the batch's positions with sterile placeholders so the surviving items still get their one retry.
+        const held = batch.map((q) => u.byItem.get(q.item.id) === q.hash);
+        if ((made.truncated || made.unreadable) && held.some(Boolean)) {
+          const retryItems = batch.map((q, i) =>
+            held[i] ? q.item : { ...q.item, sourceId: "", ref: "", title: "", text: "" },
+          );
+          made = await this.retry(key, session, retryItems, today, u, made);
           if (u.abort.signal.aborted || this.users.get(key) !== u) return;
         }
         // `cardsRequestsFix` (D1060): a reply with no requests list leaves every item of the batch without requests.
