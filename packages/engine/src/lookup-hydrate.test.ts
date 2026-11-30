@@ -100,6 +100,7 @@ describe("lookup hydration of truncated hits", () => {
       consequenceProbe: true,
       fallbackAsks: true,
       lookupHydrateItems: 1,
+      consequenceHydrateItems: 0,
     });
     const r = await p.observe(
       { ...scope, at: clock, kind: "user_message", text: "Pay invoice 1042 today." } as AgentEvent,
@@ -170,9 +171,15 @@ ${tail}`,
   test("an empty synced snippet index does not suppress a consequence probe's live search", async () => {
     let clock = 1_700_000_000_000;
     const tail = "Fraud controls: do not pay invoice 1042 until the supplier verifies the changed bank details.";
-    const source = new SnippetSource("mail", `Security alert.
+    const source = new SnippetSource(
+      "mail",
+      `Security alert.
 
-${tail}`, "Security alert. …", clock, "fraud");
+${tail}`,
+      "Security alert. …",
+      clock,
+      "fraud",
+    );
     const p = partnerFor(source, clock, {
       sync: true,
       probes: true,

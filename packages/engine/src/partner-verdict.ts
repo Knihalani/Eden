@@ -3469,7 +3469,7 @@ export abstract class PartnerVerdict extends PartnerCheck {
       this.store(s, o.items, cue.span ?? 0, false, readMark, true);
     }
     let probeIds: string[] = [];
-    let consequenceOut: { cls: ActionClass; ids: string[] } | undefined;
+    let consequenceOut: { cls: ActionClass; ids: string[]; unverified?: string[] } | undefined;
     if (probing) {
       const graceSpan = spans?.open("probes.grace", cue.span, { async: true });
       // The lookup waits at most `probeGraceMs` past its own search for the probes: a slow probe must not hold up
@@ -3499,6 +3499,14 @@ export abstract class PartnerVerdict extends PartnerCheck {
       deadlineAt,
       this.config.consequenceHydrateItems,
     );
+    result.calls += await this.hydrateHits(
+      s,
+      cue,
+      [...(consequenceOut?.ids ?? []), ...probeIds, ...looked],
+      all,
+      readMark,
+      deadlineAt,
+    );
     // A truncated consequence hit is admitted only so its body can verify the class term. If the bounded re-read
     // did not happen or the body still does not show one, it is only a fuzzy probe hit and must not borrow the
     // class's generic ties as a warning.
@@ -3511,14 +3519,6 @@ export abstract class PartnerVerdict extends PartnerCheck {
       });
       consequenceOut = verified.length > 0 ? { cls: consequenceOut.cls, ids: verified } : undefined;
     }
-    result.calls += await this.hydrateHits(
-      s,
-      cue,
-      [...(consequenceOut?.ids ?? []), ...probeIds, ...looked],
-      all,
-      readMark,
-      deadlineAt,
-    );
     if (probing) {
       return {
         ...result,
@@ -4089,7 +4089,10 @@ export abstract class PartnerVerdict extends PartnerCheck {
         // hits must: without that gate a fuzzy or irrelevant payment hit can borrow the class's generic ties.
         for (const i of got) {
           if (matchesClass(cls, `${i.title}\n${i.text}`)) ids.add(i.id);
-          else if ((this.config.lookupHydrateItems > 0 || this.config.consequenceHydrateItems > 0) && i.text.endsWith("…")) {
+          else if (
+            (this.config.lookupHydrateItems > 0 || this.config.consequenceHydrateItems > 0) &&
+            i.text.endsWith("…")
+          ) {
             ids.add(i.id);
             unverified.add(i.id);
           }
