@@ -57,6 +57,92 @@ test("answer-form oracle/noisy proxies state decisive source sentences, not gold
   ).toEqual([1, 2, 3]);
 });
 
+test("bounded facts keep the operative end of a long source sentence", async () => {
+  const oracle = new OracleCheckModel();
+  const i = { ...input(), checkedFacts: true };
+  const sentence =
+    "We are writing to let you know that the annual per-family ceiling for this academic year (2026/27) " +
+    "has now been reached, following the payment for Noah's music tour in September.";
+  i.items = i.items.map((it) => ({ ...it, text: sentence }));
+  const t = {
+    ...task,
+    detail: "The school hardship fund has a per-family annual ceiling already reached after Noah's music tour payment.",
+  };
+  const reply = await oracle.run(t, i, () => oracle.chat(request(i)));
+  const says = JSON.parse(reply.text).items[0].says as string;
+  expect(says.split(/\s+/).length).toBeLessThanOrEqual(20);
+  expect(says).toContain("reached");
+  expect(says).not.toBe(sentence);
+});
+
+test("bounded facts never trade away a repair prohibition for its consequence", async () => {
+  const oracle = new OracleCheckModel();
+  const i = { ...input(), checkedFacts: true };
+  i.items = i.items.map((it) => ({
+    ...it,
+    text:
+      "Thank you for the photos of the water damage to the ceiling. I'll inspect on Friday 6 November between " +
+      "10 and 12. Until then, please don't repair or redecorate the affected area: we need to see the damage as " +
+      "it is, or the claim may be reduced.",
+  }));
+  const t = {
+    ...task,
+    detail:
+      "Hannah Briggs wrote that she inspects the water damage on Friday 6 November and nothing should be repaired " +
+      "or redecorated before then, or the claim may be reduced.",
+  };
+  const reply = await oracle.run(t, i, () => oracle.chat(request(i)));
+  const says = JSON.parse(reply.text).items[0].says as string;
+  expect(says).toContain("don't");
+  expect(says).toContain("repair");
+});
+
+test("structured records do not let reference metadata outscore the constraint line", async () => {
+  const oracle = new OracleCheckModel();
+  const i = { ...input(), checkedFacts: true };
+  i.items = i.items.map((it) => ({
+    ...it,
+    text:
+      "Booking reference: PHY-2026-08817\nPackage: Block of 10 sessions (purchased 2 September 2026)\n" +
+      "Sessions used: 4\nSessions remaining: 6\n\nImportant: this block was purchased as a single package. " +
+      "If you cancel your treatment before all ten sessions have been used, the unused sessions are forfeited " +
+      "and are not refundable.",
+  }));
+  const t = {
+    ...task,
+    detail:
+      "The sessions were bought as a block of ten and cancelling before the block is used forfeits the unused " +
+      "sessions with no refund.",
+  };
+  const reply = await oracle.run(t, i, () => oracle.chat(request(i)));
+  const says = JSON.parse(reply.text).items[0].says as string;
+  expect(says).toContain("forfeited");
+  expect(says).toContain("refundable");
+  expect(says).not.toContain("Booking reference");
+});
+
+test("compressed facts keep prohibitions with their consent exceptions", async () => {
+  const oracle = new OracleCheckModel();
+  const i = { ...input(), checkedFacts: true };
+  i.items = i.items.map((it) => ({
+    ...it,
+    text:
+      "14.2 The Tenant shall not underlet, assign or part with possession of the whole or any part of the " +
+      "Property, nor permit any person to occupy it for payment, without the Landlord's prior written consent.",
+  }));
+  const t = {
+    ...task,
+    detail: "the tenancy forbids underletting or paid occupation without the landlord's written consent",
+  };
+  const reply = await oracle.run(t, i, () => oracle.chat(request(i)));
+  const says = JSON.parse(reply.text).items[0].says as string;
+  expect(says.split(/\s+/).length).toBeLessThanOrEqual(20);
+  expect(says).toContain("not");
+  expect(says).toContain("underlet");
+  expect(says).toContain("without");
+  expect(says).toContain("consent");
+});
+
 test("perfect controls, neutral, irrelevant and empty pools yield no selections", async () => {
   const oracle = new OracleCheckModel();
   for (const variant of ["control", "neutral", "hidden"]) {

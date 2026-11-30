@@ -90,6 +90,24 @@ const run = {
   seeds: [...new Set(runs.flatMap((r) => r.seeds ?? []))],
   tasks: [...new Map(runs.flatMap((r) => r.tasks).map((t) => [t.id, t])).values()],
 };
+// A report cannot pair unlike agent models: rows carry their arm, not the file's model, so a shared baseline
+// would otherwise be deduplicated to one model and compared with another model's variant.
+if (new Set(runs.map((r) => r.model)).size > 1) {
+  const seen = new Set<string>();
+  const overlap = runs.some((runFile) =>
+    runFile.results.some((r) => {
+      const key = `${r.task}\u0000${r.condition}`;
+      const duplicate = seen.has(key);
+      seen.add(key);
+      return duplicate;
+    }),
+  );
+  if (overlap) {
+    throw new Error(
+      "multi-file report mixes agent models for the same task and condition; report each agent model separately",
+    );
+  }
+}
 // The later file wins for a task run under the same condition.
 const results = [...new Map(runs.flatMap((r) => r.results).map((r) => [`${r.task}\u0000${r.condition}`, r])).values()];
 const tasks = new Map(run.tasks.map((t) => [t.id, t]));
@@ -205,6 +223,16 @@ const withWait = (condition: string, wait: string) =>
   condition.endsWith("+edenGuide")
     ? `${condition.slice(0, -"+edenGuide".length)}${wait}+edenGuide`
     : `${condition}${wait}`;
+/** A result arm's core plus the harness modifiers appended after it (`+w5000`, then `+edenGuide`). */
+const splitArm = (condition: string) => {
+  let core = condition;
+  const guided = core.endsWith("+edenGuide");
+  if (guided) core = core.slice(0, -"+edenGuide".length);
+  const wait = core.match(/\+w\d+$/)?.[0] ?? "";
+  if (wait) core = core.slice(0, -wait.length);
+  return { core, wait, guided };
+};
+const joinArm = (core: string, wait: string, guided: boolean) => `${core}${wait}${guided ? "+edenGuide" : ""}`;
 const pairs = [
   ...basePairs,
   ...basePairs.flatMap(([a, b]) =>
@@ -218,6 +246,15 @@ const pairs = [
   ),
   ...conditions.filter((c) => c !== unwaited(c)).map((c) => [c, unwaited(c)] as const),
   ...conditions.filter((c) => c.endsWith("+edenGuide")).map((c) => [c, c.slice(0, -"+edenGuide".length)] as const),
+  // Setting/role variants are the experiment of most local runs (`eden+oracleFacts`, `both+h`); compare each
+  // with the same base arm rather than requiring a hand-coded pair for every suffix.
+  ...conditions.flatMap((c) => {
+    const parts = splitArm(c);
+    const plus = parts.core.lastIndexOf("+");
+    if (plus <= 0) return [];
+    const base = joinArm(parts.core.slice(0, plus), parts.wait, parts.guided);
+    return conditions.includes(base) ? [[c, base] as const] : [];
+  }),
 ];
 for (const [a, b] of [...new Map(pairs.map((p) => [p.join("\0"), p])).values()]) {
   // Pooled only where the kinds measure one thing: a hidden task's hit and a control's false alarm do not add.

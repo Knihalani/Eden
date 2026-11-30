@@ -31,11 +31,11 @@
  */
 import { appendFileSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
-import { ContextPartner, ItemCache, type CandidateDump } from "@eden/engine";
+import { ContextPartner, ItemCache, PushChecker, type CandidateDump } from "@eden/engine";
 import { sanitizeForStore } from "@eden/redact";
 import { loopbackModelBase } from "@eden/server";
 import { SourceMap } from "@eden/graph";
-import { Budget, LocalModel, OpenRouterModel } from "@eden/llm";
+import { Budget, LocalModel, OpenRouterModel, type Model } from "@eden/llm";
 import { EDEN_CONTEXT_GUIDE, type AgentEvent, type Injection } from "@eden/protocol";
 import { QueryPlanner } from "@eden/sources";
 import { REALISTIC, simSources, type SimSource } from "../sources";
@@ -58,6 +58,7 @@ import {
   type RunResult,
   type Task,
 } from "./ab-common";
+import { OracleCheckModel, taskScopedCheck } from "./oracle-check";
 import { parseSuites } from "./suites";
 
 const args = process.argv.slice(2);
@@ -128,6 +129,10 @@ const SEEDS = parseSeeds(opt("seeds", "41,42,43"));
 const MAX_TASKS = Number(opt("tasks", "30"));
 const OFFWORLD = Number(opt("offworld", "5"));
 const MODEL = opt("model", "z-ai/glm-5.3-flash");
+// Eden's own request-time roles are part of the product, but not the system under test in the default arm.
+// `--role-model` (or EDEN_ROLE_MODEL) names the model a `+*check*` variant's checker uses; unset, it shares the
+// agent's endpoint and model, the realistic single-machine deployment.
+const ROLE_MODEL = opt("role-model", process.env.EDEN_ROLE_MODEL ?? MODEL);
 const GRADER = opt("grader", "anthropic/claude-haiku-5.5");
 const BUDGET = Number(opt("budget", "3"));
 const JUDGE = args.includes("--judge");
@@ -224,6 +229,30 @@ SETTINGS.C2 = { ...SETTINGS.C, probeShare: true, probeTopicAlone: true };
 // D48's measured configuration: C2 with the no-model fallback for requests that ask about something they name.
 SETTINGS.F = { ...SETTINGS.C2, fallbackAsks: true };
 
+/**
+ * Variants that wire Eden's push checker. The engine's default already has `pushCheck` true, but the role is
+ * inert unless a checker dependency exists; these suffixes exist so the benchmark can compare the same retrieval
+ * stack with and without that local-model use check. `checkWhy`/`checkFacts` are D2098/D2107's uptake trials.
+ */
+const ROLE_VARIANTS: Record<string, { checker: boolean; oracle?: boolean; config?: Record<string, unknown> }> = {
+  check: { checker: true },
+  checkWhy: { checker: true, config: { pushCheckedWhy: true } },
+  checkFacts: { checker: true, config: { pushCheckedFacts: true } },
+  // Lab ceilings, not product arms: the oracle knows the planted answer and costs nothing. They size the uptake
+  // lever before spending local inference on a real checker; never interpret their recall as Eden's quality.
+  oracleWhy: { checker: true, oracle: true, config: { pushCheckedWhy: true } },
+  oracleFacts: { checker: true, oracle: true, config: { pushCheckedFacts: true } },
+};
+
+let roleModel: Model | undefined;
+/** The role model shared by every checker variant in this run (LocalModel remembers a server's JSON refusal). */
+const checkerModel = (): Model => {
+  roleModel ??= BASE_URL
+    ? new LocalModel({ baseUrl: BASE_URL, model: ROLE_MODEL, apiKey: KEY, freeCalls: loopbackModelBase(BASE_URL) })
+    : new OpenRouterModel({ apiKey: KEY!, model: ROLE_MODEL });
+  return roleModel;
+};
+
 function usesEden(condition: string): boolean {
   const plus = condition.lastIndexOf("+");
   const base = plus > 0 ? condition.slice(0, plus) : condition;
@@ -236,7 +265,13 @@ function guideText(condition: string): string | undefined {
 
 function armName(condition: string): string {
   if (!usesEden(condition)) return condition;
-  const guided = guideText(condition) && !condition.endsWith("+edenGuide") ? `${condition}+edenGuide` : condition;
+  const plus = condition.lastIndexOf("+");
+  const roles = plus > 0 ? ROLE_VARIANTS[condition.slice(plus + 1)] : undefined;
+  // A real checker variant's answer depends on its role model; oracle variants do not use one. Keep the model in
+  // the arm name or a multi-file report would merge unlike checker runs and drop overlapping rows.
+  const role = roles?.checker && !roles.oracle && ROLE_MODEL !== MODEL ? `[role=${ROLE_MODEL}]` : "";
+  const named = `${condition}${role}`;
+  const guided = guideText(condition) && !condition.endsWith("+edenGuide") ? `${named}+edenGuide` : named;
   if (WAIT_MS === 3_000) return guided;
   const suffix = `+w${WAIT_MS}`;
   return guided.endsWith("+edenGuide")
@@ -248,16 +283,43 @@ function armName(condition: string): string {
 async function runWorld(world: World, seed: number, tasks: Task[], condition: string): Promise<RunResult[]> {
   const runId = randomUUID();
   const sources = simSources(world, REALISTIC, 0, seed);
-  // A suffix ("+p", "+f", ...) runs Eden with that variant's settings (`SETTINGS`); the rest is the condition.
+  // A suffix ("+p", "+f", ...) runs Eden with that variant's settings (`SETTINGS`) or roles (`ROLE_VARIANTS`);
+  // the rest is the condition.
   const plus = condition.lastIndexOf("+");
-  const variant = plus > 0 ? SETTINGS[condition.slice(plus + 1)] : undefined;
-  if (plus > 0 && !variant) throw new Error(`unknown variant in ${condition}: ${Object.keys(SETTINGS).join(", ")}`);
+  const suffix = plus > 0 ? condition.slice(plus + 1) : "";
+  const roles = plus > 0 ? ROLE_VARIANTS[suffix] : undefined;
+  const variant = plus > 0 ? (roles?.config ?? SETTINGS[suffix]) : undefined;
+  if (plus > 0 && !variant && !roles) {
+    throw new Error(
+      `unknown variant in ${condition}: ${[...Object.keys(SETTINGS), ...Object.keys(ROLE_VARIANTS)].join(", ")}`,
+    );
+  }
   const base = plus > 0 ? condition.slice(0, plus) : condition;
   const useEden = base !== "none" && base !== "tools";
   const useTools = base === "tools" || base.startsWith("both");
   const judge = base.endsWith("-judge");
   const scope = { tenantId: "ab", userId: `w${seed}` };
   let clock = world.now;
+  const oracle = roles?.oracle ? new OracleCheckModel() : undefined;
+  const checker = roles?.checker
+    ? new PushChecker({ model: oracle ?? checkerModel(), budget: new Budget() })
+    : undefined;
+  if (checker && oracle) {
+    const truth = new Map(
+      tasks.map((t) => [
+        t.id,
+        {
+          detail: t.must[0]?.detail,
+          suite: t.suite,
+          seed,
+          variant: t.kind,
+          template: t.type,
+          planted: t.planted ?? "",
+        },
+      ]),
+    );
+    taskScopedCheck(checker, oracle, (session) => truth.get(session.slice(session.indexOf("#") + 1)));
+  }
   const partner = useEden
     ? new ContextPartner({
         sources: async () => sources,
@@ -274,6 +336,7 @@ async function runWorld(world: World, seed: number, tasks: Task[], condition: st
         planner: new QueryPlanner({ seed }),
         now: () => clock,
         config: variant ?? {},
+        ...(checker ? { checker } : {}),
         // Charged to the task whose session the trace is from: a slow-path verdict can land after it ended.
         onTrace: (t) => {
           const owner = bySession.get(t.sessionId);
@@ -528,6 +591,15 @@ const GRADER_CONCURRENCY = Number(opt("grader-concurrency", "8"));
 if (!Number.isInteger(GRADER_CONCURRENCY) || GRADER_CONCURRENCY < 1)
   throw new Error("--grader-concurrency needs a positive integer");
 const tasks = worlds.flatMap((w) => w.tasks);
+const oracleArm = CONDITIONS.some((condition) => {
+  const plus = condition.lastIndexOf("+");
+  return plus > 0 && ROLE_VARIANTS[condition.slice(plus + 1)]?.oracle;
+});
+if (oracleArm && tasks.some((t) => (t.kind === "request" || t.kind === "arrival") && t.must.length && !t.planted)) {
+  throw new Error(
+    "oracle checker arms measure planted hidden/control uptake only; lookup tasks have no planted item, so run them with --suite (for example synth-val)",
+  );
+}
 // Benchmark files persist task text, answers and provider errors. They are synthetic, but an error can quote a
 // credential or a user-supplied guide; apply the same storage redaction before any checkpoint or final write.
 const sanitizeJson = (value: unknown): unknown => {

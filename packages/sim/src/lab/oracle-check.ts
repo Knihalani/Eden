@@ -53,17 +53,89 @@ export class OracleCheckModel implements Model {
     };
     const link = (id: string, text: string) => {
       if (!input.checkedFacts) return { on: "oracle proxy", hits: "this request", act: true };
-      const sentences = text.match(/[^.!?]+[.!?]+(?:\s|$)|[^.!?]+$/g) ?? [text];
+      // Structured records put decisive lines after reference metadata without sentence punctuation; newline is a
+      // sentence boundary too, or one long prefix can outscore the constraint by sheer volume.
+      const sentences = text
+        .split(/\n+/)
+        .flatMap((line) => line.match(/[^.!?]+[.!?]+(?:\s|$)|[^.!?]+$/g) ?? [line])
+        .filter((line) => line.trim());
       const detail = new Set((task.detail ?? "").toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []);
       const score = (s: string) => (s.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter((w) => detail.has(w)).length;
       const decisive =
         task.variant === "hidden" && id === task.planted
           ? ([...sentences].sort((a, b) => score(b) - score(a))[0] ?? text)
           : (sentences[0] ?? text);
+      const words = decisive.trim().split(/\s+/).filter(Boolean);
+      const fact = () => {
+        if (words.length <= 20) return words.join(" ");
+        // Compress by omission, in source order: a contiguous 20-word window often cannot hold both sides of a
+        // constraint ("shall not underlet ... without written consent"), while dropping low-information words can.
+        const stop = new Set(
+          "a an and are as at be been by for from has have in is it its of on or that the this to was were with".split(
+            " ",
+          ),
+        );
+        const wanted = new Set([...detail].filter((w) => !stop.has(w)));
+        const token = (word: string) =>
+          word
+            .toLowerCase()
+            .replace(/’/g, "'")
+            .match(/[\p{L}\p{N}]+(?:'[\p{L}]+)?/u)?.[0] ?? "";
+        const constraint = new Set(
+          "approval before cancel cancelled cancelling cap consent delay delayed exceed exceeds forbid forbids forfeit forfeited freeze frozen hold limit must never no not paid pay payment permit prohibit prohibited received redecorate refund refundable repair require required requires shall should underlet underletting unless until without cannot can't don't doesn't didn't mustn't shouldn't".split(
+            " ",
+          ),
+        );
+        const low = new Set(
+          "a an and are as at be been by for from has have had in is it its of on or that the this these those to was were we you your".split(
+            " ",
+          ),
+        );
+        const stems = [...wanted].filter((w) => w.length > 4);
+        const detailish = (tok: string) =>
+          wanted.has(tok) || (tok.length > 4 && stems.some((w) => w.startsWith(tok) || tok.startsWith(w)));
+        const kept = words.map((word, index) => {
+          const tok = token(word);
+          let score = 1;
+          if (detailish(tok)) score += 5;
+          if (constraint.has(tok)) score += 6;
+          if (/\d/.test(tok)) score += 2;
+          if (/^\p{Lu}/u.test(word)) score += 1;
+          if (low.has(tok)) score -= 2;
+          return { word, score, index };
+        });
+        while (kept.length > 20) {
+          let drop = 0;
+          for (let i = 1; i < kept.length; i++) {
+            if (kept[i]!.score < kept[drop]!.score) drop = i;
+          }
+          kept.splice(drop, 1);
+        }
+        const trailing = new Set([
+          "a",
+          "an",
+          "and",
+          "are",
+          "as",
+          "be",
+          "been",
+          "him",
+          "is",
+          "it",
+          "not",
+          "of",
+          "or",
+          "the",
+          "them",
+          "to",
+        ]);
+        while (kept.length && trailing.has(token(kept[kept.length - 1]!.word))) kept.pop();
+        return kept.map((entry) => entry.word).join(" ");
+      };
       return {
         on: "oracle proxy",
         hits: "this request",
-        ...(input.checkedFacts ? { says: decisive.trim().split(/\s+/).slice(0, 20).join(" ") } : {}),
+        ...(input.checkedFacts ? { says: fact() } : {}),
         act: true,
       };
     };
