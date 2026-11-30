@@ -548,17 +548,18 @@ describe("the enricher (CardEnricher)", () => {
 
   test("a foreground request during the gather keeps its batch queued", async () => {
     let now = NOW;
-    let release: (() => void) | null = null;
+    const release: (() => void)[] = [];
     const maker = new TableMaker(table);
     const e = new CardEnricher({ maker, budget: new Budget(), now: () => now }, { foregroundQuietMs: 1_000 });
     e.gather = () =>
       new Promise<void>((resolve) => {
-        release = resolve;
+        release.push(resolve);
       });
     e.enqueue(scope, [frozen(0)]);
     await Bun.sleep(5);
     e.foreground();
-    release?.();
+    expect(release).toHaveLength(1);
+    release[0]!();
     await Bun.sleep(10);
     expect(maker.calls).toEqual([]);
     now += 1_001;
