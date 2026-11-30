@@ -25,6 +25,7 @@ Outputs land in `dist/release/local/`:
 - `eden-local-<version>-<target>.tar.gz` for each target — `bin/eden-local`, the TypeScript SDK tarball, the Python
   SDK source, the embedded example, its `package.json` and `GETTING-STARTED.md`
 - `SHA256SUMS`
+- `install-eden-local.sh` / `install-eden-local.ps1` — checksum-verifying macOS/Linux and Windows installers
 - `manifest.json`
 
 The native binary is smoke-tested as part of the command, and `verify:release` then extracts the native archive,
