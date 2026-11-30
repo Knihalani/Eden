@@ -131,6 +131,7 @@ class LocalTests(unittest.TestCase):
         path_bin.mkdir()
         binary = path_bin / "eden-local"
         binary.write_text("")
+        binary.chmod(0o700)
         self.assertEqual(find_local_binary({"PATH": str(path_bin)}), binary)
         home_bin = self.root / "home" / ".local" / "bin"
         home_bin.mkdir(parents=True)
