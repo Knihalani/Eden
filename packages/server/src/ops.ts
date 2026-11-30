@@ -316,6 +316,13 @@ export class Ops {
       this.counts.set('eden_sync_listing_calls_total{tier="demand"}', st.demandCalls);
       this.counts.set('eden_sync_listing_throttled_total{tier="demand"}', st.demandThrottled);
     }
+    const cards = this.partner.cardStats();
+    if (cards) {
+      // Counts and aggregate cost only; card text, users and tenants never become labels or values.
+      for (const [key, value] of Object.entries(cards)) {
+        this.counts.set(`eden_cards_${key.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`)}_total`, value);
+      }
+    }
     if (this.disk) {
       gauge("eden_persisted_users", "Users with a blob in the local persistence directory", this.disk.count);
       if ("remote" in this.disk) {
