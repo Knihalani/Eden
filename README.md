@@ -65,8 +65,13 @@ Install the runtime once on macOS or Linux (checksum-verified against the releas
 curl -fsSL https://github.com/Knihalani/Eden/releases/latest/download/install-eden-local.sh | sh
 ```
 
-Windows users can download the matching archive from the latest release directly. Applications that vendor or ship
-`bin/eden-local` themselves can skip the installer.
+On Windows, the matching PowerShell installer verifies the same release checksums:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://github.com/Knihalani/Eden/releases/latest/download/install-eden-local.ps1 | iex"
+```
+
+Applications that vendor or ship `bin/eden-local` themselves can skip either installer.
 
 TypeScript/JavaScript (`npm install @knihalani/eden-client`; use the installed or vendored `eden-local` binary):
 
