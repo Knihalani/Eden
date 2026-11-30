@@ -1911,10 +1911,12 @@ export function requestActions(raw: string): Set<Action> {
     out.add("book-venue");
   // Cancelling is a scheduling act, not going there in person; replacement searches still bear on what replaces it.
   const positive =
-    "(?:book(?:ed|ing)?|schedule|arrange|re-?book|replace)\\b|" +
+    "(?:book(?:ed|ing)?|order|schedule|arrange|re-?book|replace)\\b|" +
     "(?:find|get|look for|search for)\\b[a-z0-9' -]{0,25}\\b(?:new|another|replacement)\\b";
   const replacing = new RegExp("(?:^|[.;!?]|\\b(?:and|but|then)\\b)\\s*(?:instead\\s+)?(?:" + positive + ")").test(t);
-  if (/\b(?:cancel|cancell?ing|cancell?ed)\b/.test(t) && !replacing) {
+  const positiveAt = t.search(new RegExp(positive));
+  const cancelAt = t.search(/\b(?:cancel|cancell?ing|cancell?ed)\b/);
+  if (cancelAt >= 0 && !replacing && (positiveAt < 0 || cancelAt < positiveAt)) {
     out.delete("attend");
     out.delete("travel");
     out.delete("book-venue");
