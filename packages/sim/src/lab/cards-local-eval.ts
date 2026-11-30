@@ -8,7 +8,7 @@
  *
  *   bun packages/sim/src/lab/cards-local-eval.ts --seeds 41 --tasks 3 --model qwen3:4b-instruct --out /tmp/cards.jsonl
  */
-import { appendFileSync, rmSync } from "node:fs";
+import { appendFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { cardVerdict, extractEntities, requestActions, timeWindow, worthCardingStrict, type Card } from "@eden/engine";
@@ -26,7 +26,7 @@ const opt = (name: string, fallback: string) => {
   return i >= 0 && args[i + 1] ? args[i + 1]! : fallback;
 };
 const MODEL = opt("model", "qwen3:4b-instruct");
-const OUT = opt("out", join(tmpdir(), `cards-local-eval-${process.pid}-${MODEL.replace(/[^a-z0-9.-]+/gi, "_")}.jsonl`));
+const OUT = opt("out", join(mkdtempSync(join(tmpdir(), "eden-cards-")), "report.jsonl"));
 const TASKS = Number(opt("tasks", "3"));
 const NEUTRALS = Number(opt("neutrals", "2"));
 const BASE_URL = process.env.EDEN_MODEL_BASE_URL ?? "http://127.0.0.1:11434/v1";
