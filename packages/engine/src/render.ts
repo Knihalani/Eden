@@ -155,7 +155,7 @@ export function renderPacket(
     const prefix = text.length > room * 2 + 64 ? text.slice(0, room * 2 + 64) : text;
     const cut = prefix.length < text.length;
     const change = sanitizeForStore(options.changes?.get(item.id) ?? "");
-    const changeChars = options.changeChars ?? 60;
+    const changeChars = Math.max(0, options.changeChars ?? 60);
     const linkBytes = Math.max(0, room - 54);
     let link = change ? safeLine(change.slice(0, changeChars)).replace(/"/g, "'") : "";
     for (

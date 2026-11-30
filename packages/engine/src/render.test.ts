@@ -291,6 +291,7 @@ describe("renderPacket with focus", () => {
     const suffix = (text: string) => /\(changes: "([^"]*)"\)/.exec(text)?.[1] ?? "";
     expect(suffix(renderPacket([it], { maxBytes: 1_200, changes })).length).toBeLessThanOrEqual(60);
     expect(suffix(renderPacket([it], { maxBytes: 1_200, changes, changeChars: 160 })).length).toBeGreaterThan(100);
+    expect(renderPacket([it], { maxBytes: 1_200, changes, changeChars: -1 })).not.toContain("changes:");
   });
 
   test("check links are short quoted data on the item line, with no forged envelope or instruction line", () => {
