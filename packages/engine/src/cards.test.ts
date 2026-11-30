@@ -533,6 +533,19 @@ describe("the enricher (CardEnricher)", () => {
     expect(e.carded(scope)).toEqual([]);
   });
 
+  test("foreground quiet holds queued card batches until the engine clock passes it", async () => {
+    let now = NOW;
+    const maker = new TableMaker(table);
+    const e = new CardEnricher({ maker, budget: new Budget(), now: () => now }, { foregroundQuietMs: 1_000 });
+    e.foreground();
+    e.enqueue(scope, [frozen(0)]);
+    await Bun.sleep(10);
+    expect(maker.calls).toEqual([]);
+    now += 1_001;
+    await e.idle();
+    expect(maker.calls).toEqual([1]);
+  });
+
   test("an unreadable batch is retried once while both answers count their cost", async () => {
     const inner = new TableMaker(table);
     let calls = 0;

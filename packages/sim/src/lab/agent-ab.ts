@@ -531,7 +531,7 @@ async function runWorld(world: World, seed: number, tasks: Task[], condition: st
     useEden && usesCards(condition)
       ? new CardEnricher(
           { maker: cardMaker(condition), budget: new Budget(), now: () => clock },
-          usesLocalCards(condition) ? { batch: 5 } : {},
+          usesLocalCards(condition) ? { batch: 5, foregroundQuietMs: 30_000 } : {},
         )
       : undefined;
   const partner = useEden

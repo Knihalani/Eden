@@ -234,7 +234,7 @@ export function buildPartner(options: BuildOptions): ContextPartner {
             budget: budget(),
             now,
           },
-          options.compactCards ? { batch: 5 } : {},
+          options.compactCards ? { batch: 5, foregroundQuietMs: 30_000 } : {},
         )
       : undefined;
   const reader =

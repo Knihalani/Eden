@@ -278,6 +278,7 @@ export abstract class PartnerAsk extends PartnerVerdict {
   }
   async ask(request: AskRequest, internal: AskInternal = {}): Promise<AskResponse> {
     const t0 = performance.now();
+    this.deps.cards?.foreground();
     const thawing = this.deps.cache.ready(request); // D325, as in `observe`.
     if (thawing) await thawing;
     const spans = this.spans;
