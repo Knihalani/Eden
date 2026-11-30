@@ -97,7 +97,9 @@ function repairCompactCard(
       ) ||
       /\bon hold\b/.test(text) ||
       /\b(?:deployments?|releases?|launches?|changes?|purchases?|procurement|production)\s+hold\b/.test(text) ||
-      /\bhold\s+on\s+(?:deployments?|releases?|launches?|changes?|purchases?)\b/.test(text)
+      /\bhold\s+(?:on\s+)?(?:all\s+|any\s+)?(?:production\s+)?(?:deployments?|releases?|launches?|changes?|purchases?)\b/.test(
+        text,
+      )
     )
   )
     return null;
