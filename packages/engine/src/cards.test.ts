@@ -558,6 +558,22 @@ describe("the enricher (CardEnricher)", () => {
     expect(maker.calls).toEqual([1]);
   });
 
+  test("one session's completed model step does not release another session's foreground window", async () => {
+    const maker = new TableMaker(table);
+    const e = new CardEnricher({ maker, budget: new Budget(), now: () => NOW }, { foregroundQuietMs: 60_000 });
+    const s1 = { ...scope, sessionId: "s1" };
+    const s2 = { ...scope, sessionId: "s2" };
+    e.foreground(s1);
+    e.foreground(s2);
+    e.enqueue(scope, [frozen(0)]);
+    e.foregroundEnd(s1);
+    await Bun.sleep(10);
+    expect(maker.calls).toEqual([]);
+    e.foregroundEnd(s2);
+    await e.idle();
+    expect(maker.calls).toEqual([1]);
+  });
+
   test("a foreground request during the gather keeps its batch queued", async () => {
     let now = NOW;
     const release: (() => void)[] = [];

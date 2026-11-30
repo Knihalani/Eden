@@ -1066,6 +1066,7 @@ export class CardEnricher {
   private readonly users = new Map<string, UserCards>();
   private readonly perTenant = new Map<string, number>();
   private quietUntil = 0;
+  private readonly foregroundWindows = new Map<string, number>();
   private quietTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly holds = new Set<Promise<unknown>>();
   private limits: CardLimits;
@@ -1211,31 +1212,43 @@ export class CardEnricher {
    * Notes foreground agent work (`foregroundQuietMs`). The agent's own model call is outside Eden, but a context
    * request or ask is the last point before it usually starts; queued card batches wait out that window.
    */
-  foreground(): void {
+  foreground(scope?: Scope & { sessionId?: string }): void {
     const ms = this.limits.foregroundQuietMs ?? 0;
     if (ms <= 0) return;
-    const until = this.deps.now() + ms;
-    if (until <= this.quietUntil) return;
+    const key = scope ? `${scopeKey(scope)}:${scope.sessionId ?? ""}` : "";
+    this.foregroundWindows.set(key, this.deps.now() + ms);
+    this.resetQuiet();
+  }
+
+  /** One session's completed model step; another session's still-open foreground window stays in force. */
+  foregroundEnd(scope?: Scope & { sessionId?: string }): void {
+    const key = scope ? `${scopeKey(scope)}:${scope.sessionId ?? ""}` : "";
+    if (!this.foregroundWindows.delete(key)) return;
+    this.resetQuiet();
+    if (!this.paused()) this.startQueued();
+  }
+
+  private resetQuiet(): void {
+    const now = this.deps.now();
+    let until = 0;
+    for (const [key, end] of this.foregroundWindows) {
+      if (end <= now) this.foregroundWindows.delete(key);
+      else if (end > until) until = end;
+    }
     this.quietUntil = until;
     if (this.quietTimer) clearTimeout(this.quietTimer);
+    this.quietTimer = null;
+    if (!until) return;
     // The engine clock is real time in the product. A synthetic clock may jump instead; enqueue/idle wake it then.
     this.quietTimer = setTimeout(
       () => {
         this.quietTimer = null;
+        this.resetQuiet();
         this.startQueued();
       },
       Math.max(0, until - Date.now()),
     );
     this.quietTimer.unref?.();
-  }
-
-  /** The agent reported a completed model step, so queued background extraction may use the inter-turn gap. */
-  foregroundEnd(): void {
-    if (!this.quietUntil) return;
-    this.quietUntil = 0;
-    if (this.quietTimer) clearTimeout(this.quietTimer);
-    this.quietTimer = null;
-    this.startQueued();
   }
 
   private paused(): boolean {
