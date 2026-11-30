@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { tmpDir } from "../../primitives/src/tmpdir";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { findLocalBinary, LocalEden, resolveLocalEden } from "./local";
+import { findLocalBinary, LocalEden, resolveLocalEden, startLocalEden } from "./local";
 import type { EdenClient } from "./client";
 
 const root = resolve(import.meta.dir, "../../..");
@@ -263,6 +263,22 @@ test("a missing binary fails open: null endpoint, one warning, a retry backoff",
     eden.close();
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("startLocalEden fails open when the sidecar cannot start", async () => {
+  const dir = tmpDir("eden-start-missing-");
+  const warnings: string[] = [];
+  const started = await startLocalEden([join(dir, "no-such-binary")], {
+    home: join(dir, "data"),
+    env: {},
+    readyTimeoutMs: 50,
+    warn: (p) => warnings.push(p),
+    userId: "u",
+    sessionId: "s",
+  });
+  expect(started).toBeNull();
+  expect(warnings.length).toBeGreaterThan(0);
+  rmSync(dir, { recursive: true, force: true });
 });
 
 test("binary discovery: EDEN_LOCAL_BINARY, then the plugin's bin/, then the home's plugins/eden/bin", () => {

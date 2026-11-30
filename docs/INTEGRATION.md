@@ -27,6 +27,9 @@ if (!endpoint) throw new Error("eden-local did not start");
 const eden = new EdenClient({ baseUrl: endpoint.url, apiKey: endpoint.token, userId, sessionId });
 ```
 
+`startLocalEden` combines those steps when the app owns the sidecar directly: it returns `{ client, local, close }`
+or null fail-open. The lower-level form remains useful when endpoint lifetime is managed separately.
+
 `examples/personal-agent` is the canonical end-to-end implementation and smoke test. `bun run example:local` runs it
 offline; `bun run release:local` builds the self-contained artifact an application can ship. Python applications use
 `eden_client.local.LocalEden` from `packages/client-python`. Hosted `EDEN_URL` mode uses the same client API and is

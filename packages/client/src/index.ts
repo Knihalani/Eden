@@ -8,7 +8,15 @@ export {
   type SourceChange,
 } from "./client";
 export { defaultOnError, edenEnv, fixFor, type EdenEnv } from "./on-error";
-export { findLocalBinary, LocalEden, resolveLocalEden, type LocalEdenOptions } from "./local";
+export {
+  findLocalBinary,
+  LocalEden,
+  resolveLocalEden,
+  startLocalEden,
+  type LocalEdenOptions,
+  type StartedLocalEden,
+  type StartLocalEdenOptions,
+} from "./local";
 export {
   createLocalSurface,
   envOf,

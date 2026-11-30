@@ -12,8 +12,7 @@ npm install @knihalani/eden-client
 import {
   ASK_CONTEXT_DESCRIPTION,
   EDEN_CONTEXT_GUIDE,
-  EdenClient,
-  LocalEden,
+  startLocalEden,
   edenId,
   probeLocalModel,
   guardTools,
@@ -21,25 +20,20 @@ import {
 } from "@knihalani/eden-client";
 
 // Embedded local mode: your app owns the sidecar. Ship bin/eden-local beside it or pass another binary path.
-const local = new LocalEden(["./bin/eden-local"], {
+const started = await startLocalEden(["./bin/eden-local"], {
   home: "./.eden",
   sourcesFile: "./sources.json",
   modelBaseUrl: "http://localhost:11434/v1", // optional: Ollama, LM Studio, vLLM…
   model: "qwen3:4b-instruct",
+  userId: edenId(user.id),
+  sessionId: edenId(chat.id),
 });
 // Before trusting a local model for Eden's roles, catch reasoning-only or non-JSON models at startup.
 const modelProbe = await probeLocalModel({ baseUrl: "http://localhost:11434/v1", model: "qwen3:4b-instruct" });
 for (const problem of modelProbe.problems) console.warn(`eden model probe: ${problem}`);
 
-const endpoint = await local.endpoint();
-if (!endpoint) throw new Error("eden-local did not start");
-
-const eden = new EdenClient({
-  baseUrl: endpoint.url,
-  apiKey: endpoint.token,
-  userId: edenId(user.id),
-  sessionId: edenId(chat.id),
-});
+if (!started) throw new Error("eden-local did not start");
+const eden = started.client; // call started.close() when your app exits
 
 await eden.observe({ kind: "session_start" }); // when the user connects: Eden starts reading their sources
 
