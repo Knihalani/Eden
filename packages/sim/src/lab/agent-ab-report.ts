@@ -223,8 +223,6 @@ const basePairs: (readonly [string, string])[] = [
   ["both-judge+p", "tools"],
   // The oracle candidate pair isolates checked-fact presentation; there is no unsuffixed arm in those runs.
   ["eden+oracleFactsCand", "eden+oracleCand"],
-  ["eden+oracleGoldFactsCand", "eden+oracleCand"],
-  ["eden+oracleGoldFactsCand", "eden+oracleFactsCand"],
 ];
 // Guide arms are named by the harness rather than listed in --conditions; compare each with the exact arm it
 // reran, including settings variants (`eden+p+edenGuide` against `eden+p`).
@@ -243,8 +241,6 @@ const splitArm = (condition: string) => {
   return { core, wait, guided };
 };
 const joinArm = (core: string, wait: string, guided: boolean) => `${core}${wait}${guided ? "+edenGuide" : ""}`;
-// Base comparisons apply at whatever wait/guide modifiers the run used. Without this, a guided oracle experiment
-// silently loses its gold-versus-candidate pairing because every arm carries the same `+edenGuide` suffix.
 const armShapes = [
   ...new Map(
     conditions.map((c) => {
