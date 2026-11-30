@@ -1864,7 +1864,7 @@ const EXTRA: [Action, RegExp][] = [
   ],
   [
     "book-venue",
-    /\b(?:tickets?|venue|gig|concert|show|day out|outing|activity|class|pub quiz|staff entries|book (?:a |the )?(?:room|space|court|pitch|table))\b|\bentries?\b[a-z0-9' -]{0,30}\b(?:left|available|remaining)\b|\b(?:book|booked|booking|reserve|reserved|reservation|confirm|confirmed|arrange)\b[a-z0-9:' -]{0,50}\b(?:hotel|rooms?|tour|ferry|crossing)\b|\b(?:hotel|rooms?|tour|ferry|crossing)\b[a-z0-9' -]{0,30}\b(?:book|booked|booking|reserve|reserved|reservation|confirm|confirmed)\b/,
+    /\b(?:tickets?|venue|gig|concert|show|day out|outing|activity|class|pub quiz|staff entries|book (?:a |the )?(?:room|space|court|pitch|table))\b|\bentries?\b[a-z0-9' -]{0,30}\b(?:left|available|remaining)\b[a-z0-9' -]{0,20}\bfor\b|\b(?:book|booked|booking|reserve|reserved|reservation|confirm|confirmed|arrange)\b[a-z0-9:' -]{0,50}\b(?:hotel|rooms?|tour|ferry|crossing)\b|\b(?:hotel|rooms?|tour|ferry|crossing)\b[a-z0-9' -]{0,30}\b(?:book|booked|booking|reserve|reserved|reservation|confirm|confirmed)\b/,
   ],
   ["purchase", /\b(?:renew|renewal|membership|subscription|sign up|top up|order|ordered|ordering)\b/],
   [
