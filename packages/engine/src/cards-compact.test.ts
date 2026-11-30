@@ -475,3 +475,17 @@ test("a missing requirement procurement would not approve is a dependency", asyn
   );
   expect(made.cards[0]!.kind).toBe("dependency");
 });
+
+test("permission without approval is not a dependency", async () => {
+  const model = new FakeModel(() =>
+    JSON.stringify({
+      cards: [{ i: 0, kind: "limit", actions: ["travel"], entities: ["travel"], statement: "travel policy" }],
+    }),
+  );
+  const made = await new CompactCardMaker(model).make(
+    [item("Travel policy", "Staff can proceed without approval for travel under £500.")],
+    "2026-11-01",
+    new AbortController().signal,
+  );
+  expect(made.cards[0]!.kind).toBe("limit");
+});

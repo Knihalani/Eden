@@ -75,9 +75,11 @@ function repairCompactCard(
       text,
     );
   const approvalRequired =
-    /\b(?:requires?|needs?|without|must\s+(?:receive|get|obtain))\b[^.\n]{0,40}\b(?:approv(?:al|e)|sign-?off|authorisation|authorization)\b/.test(
+    /\b(?:requires?|needs?|must\s+(?:receive|get|obtain))\b[^.\n]{0,40}\b(?:approv(?:al|e)|sign-?off|authorisation|authorization)\b/.test(
       text,
-    ) || /\bpre-?approval\s+(?:is\s+)?required\b/.test(text);
+    ) ||
+    /\b(?:will|would) not approve\b/.test(text) ||
+    /\bpre-?approval\s+(?:is\s+)?required\b/.test(text);
   if ((approvalWaiting || approvalRequired) && !approvalCompleted) out.kind = "dependency";
   if (
     (out.kind !== "dependency" || approvalCompleted) &&
