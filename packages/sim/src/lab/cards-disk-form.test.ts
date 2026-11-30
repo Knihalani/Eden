@@ -121,3 +121,17 @@ test("a live form-19 none card with a state is recorded with it and replays with
   const replayed = await new DiskCardMaker(out).make([it1], "2026-10-27", signal, false, false, { form });
   expect(replayed.cards[0]).toMatchObject({ kind: "none", state: "lifted" });
 });
+
+test("an empty cache still asks a live maker in the requested form", async () => {
+  const f = join(tmpDir("eden-form-"), "empty.jsonl");
+  const asked: CardMakeOptions[] = [];
+  const live: CardMaker = {
+    async make(items: ContextItem[], _t, _s, _r, _i, options: CardMakeOptions = {}): Promise<CardBatch> {
+      asked.push(options);
+      return { cards: items.map(() => ({ kind: "none", actions: [], entities: [], statement: "", state: "met" }) as never), costUsd: 0.0002 };
+    },
+  };
+  await new DiskCardMaker(f, live).make([it1], "2026-10-27", signal, false, false, F);
+  expect(asked).toEqual([F]);
+  expect(readFileSync(f, "utf8")).toContain(`"h":"${formKey(it1, CARD_FORM_REQUESTS)}"`);
+});
