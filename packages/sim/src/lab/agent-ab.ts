@@ -159,7 +159,7 @@ const OUT = opt("out", "agent-ab.json");
 // A `+cards` variant wires them; `--card-model` chooses their model, `--cards` replays a cache and `--cards-out`
 // appends live misses. Unset, the cache beside --out shares cards across the run's paired arms.
 const CARD_MODEL = opt("card-model", process.env.EDEN_CARD_MODEL ?? MODEL);
-const CARDS_FILE = opt("cards", `${OUT}.cards.jsonl`);
+const CARDS_FILE = opt("cards", `${OUT}.${CARD_MODEL.replace(/[^a-z0-9.-]+/gi, "_")}.cards.jsonl`);
 const CARDS_OUT = opt("cards-out", "");
 const CANDIDATE_DUMP = opt("candidate-dump", "");
 const INJECTION_DUMP = opt("injection-dump", "");
@@ -432,8 +432,9 @@ const cardMaker = (condition = ""): CardMaker => {
     const inner = compact ? new CompactCardMaker(budgetedModel(model)) : new ModelCardMaker(budgetedModel(model));
     // The compact prompt is not the shipped prompt, so its cache is separate even when --cards names one file.
     const file = compact ? `${CARDS_FILE}.compact` : CARDS_FILE;
+    const out = compact ? `${CARDS_OUT}.compact` : CARDS_OUT;
     maker = new DiskCardMaker(file, inner, {
-      ...(CARDS_OUT ? { out: CARDS_OUT } : {}),
+      ...(out ? { out } : {}),
     });
     sharedCardMakers.set(kind, maker);
   }
