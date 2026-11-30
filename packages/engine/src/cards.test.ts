@@ -173,6 +173,10 @@ describe("request actions (requestActions)", () => {
     expect(dinner.has("book-food")).toBe(true);
     expect(requestActions("find me flights to Lisbon for the weekend of the 21st").has("travel")).toBe(true);
     expect(requestActions("mason's arms 9th, table for 30 + bar tab. book?").has("book-venue")).toBe(true);
+    const physio = requestActions("I need to get my next knee rehab session booked at the sports clinic this week.");
+    expect(physio.has("schedule")).toBe(true);
+    expect(physio.has("attend")).toBe(true);
+    expect([...physio].every((action) => typeof action === "string")).toBe(true);
     expect(requestActions("Send Priya a nice hamper to say thanks").has("send-gift")).toBe(true);
     expect(requestActions("what's the weather like").size).toBe(0);
   });
