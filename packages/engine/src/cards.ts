@@ -1982,10 +1982,11 @@ function venueTie(card: Card, frame: Frame): boolean {
     for (const name of frame.names) {
       const nw = phrase(name);
       if (nw.length === 0) continue;
-      const np = nw.join(" ");
-      const ep = ew.join(" ");
       const common = new Set(nw.filter((w) => ew.includes(w)));
-      if (ep.includes(np) || np.includes(ep) || common.size >= 2) return true;
+      const inside = (short: string[], long: string[]) => long.some((_, i) => short.every((w, j) => long[i + j] === w));
+      const oneToken = (nw.length === 1 && ew.includes(nw[0]!)) || (ew.length === 1 && nw.includes(ew[0]!));
+      const phraseMatch = nw.length >= 2 && ew.length >= 2 && (inside(nw, ew) || inside(ew, nw));
+      if (oneToken || phraseMatch || common.size >= 2) return true;
     }
   }
   return false;

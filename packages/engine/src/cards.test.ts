@@ -290,6 +290,12 @@ describe("a card against a request (cardVerdict)", () => {
     expect(cardVerdict(deadline, frame(ping), requestActions(ping))).toEqual({ violated: true, tied: "name" });
   });
 
+  test("a short contact name does not tie inside a longer name", () => {
+    const ping = "Ask Anna for an update.";
+    const deadline = card({ kind: "deadline", actions: ["contact"], entities: ["Ann"], end: "2026-10-20" });
+    expect(cardVerdict(deadline, frame(ping), requestActions(ping))).toBeNull();
+  });
+
   test("a change from a date, for a request that assumes things as usual", () => {
     const rent = "Set up November's rent payment to my landlord, same as usual.";
     const change = card({ kind: "status-change", actions: ["pay"], entities: ["landlord"], start: "2026-11-01" });
