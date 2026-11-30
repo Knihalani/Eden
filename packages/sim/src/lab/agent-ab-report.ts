@@ -205,6 +205,16 @@ const withWait = (condition: string, wait: string) =>
   condition.endsWith("+edenGuide")
     ? `${condition.slice(0, -"+edenGuide".length)}${wait}+edenGuide`
     : `${condition}${wait}`;
+/** A result arm's core plus the harness modifiers appended after it (`+w5000`, then `+edenGuide`). */
+const splitArm = (condition: string) => {
+  let core = condition;
+  const guided = core.endsWith("+edenGuide");
+  if (guided) core = core.slice(0, -"+edenGuide".length);
+  const wait = core.match(/\+w\d+$/)?.[0] ?? "";
+  if (wait) core = core.slice(0, -wait.length);
+  return { core, wait, guided };
+};
+const joinArm = (core: string, wait: string, guided: boolean) => `${core}${wait}${guided ? "+edenGuide" : ""}`;
 const pairs = [
   ...basePairs,
   ...basePairs.flatMap(([a, b]) =>
@@ -221,12 +231,11 @@ const pairs = [
   // Setting/role variants are the experiment of most local runs (`eden+oracleFacts`, `both+h`); compare each
   // with the same base arm rather than requiring a hand-coded pair for every suffix.
   ...conditions.flatMap((c) => {
-    const plus = c.lastIndexOf("+");
+    const parts = splitArm(c);
+    const plus = parts.core.lastIndexOf("+");
     if (plus <= 0) return [];
-    const base = c.slice(0, plus);
-    return conditions.includes(base) && (base === "eden" || base === "both" || base.endsWith("-judge"))
-      ? [[c, base] as const]
-      : [];
+    const base = joinArm(parts.core.slice(0, plus), parts.wait, parts.guided);
+    return conditions.includes(base) ? [[c, base] as const] : [];
   }),
 ];
 for (const [a, b] of [...new Map(pairs.map((p) => [p.join("\0"), p])).values()]) {
