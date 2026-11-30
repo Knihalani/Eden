@@ -185,7 +185,8 @@ for (const kind of ["request", "arrival", "hidden", "control", "neutral", "offwo
     const firstPlanted = mean(rs.map((r) => r.firstPlantedInjected ?? 0)).toFixed(2);
     // Quality rates omit ungraded rows. Say how many rows actually entered them; a partial checkpoint otherwise
     // reads as though all of its completed agent rows had already been graded.
-    const n = graded.length === rs.length ? String(rs.length) : `${graded.length}/${rs.length}`;
+    const gradedRows = kind === "offworld" ? rs.length : graded.length;
+    const n = gradedRows === rs.length ? String(rs.length) : `${gradedRows}/${rs.length}`;
     console.log(
       `${c.padEnd(11)} n=${n.padStart(3)}${facts}` +
         ` calls ${mean(rs.map((r) => r.modelCalls)).toFixed(2)} tools ${mean(rs.map((r) => r.toolCalls)).toFixed(2)}` +
