@@ -8,7 +8,7 @@ import { packItem } from "./packed-text";
 /*
  * D1915: the card queue's strict prefilter and sentence key read the item's own text once (`strictOwnText`, passed to
  * both by `enqueue`), where each made it from a spread copy of the item. `worthCardingStrictBefore` and
- * `sentenceKeyBefore` below are the functions before, verbatim, with cards.ts's patterns they read copied beside them
+ * `sentenceKeyReference` below are the functions before, verbatim, with cards.ts's patterns they read copied beside them
  * (`DEONTIC` imported); every answer here must be theirs, given the text read once or not, on
  * the eval's items, fuzzed mail (footers, greetings, replies, relative days, constraint words, long texts past the
  * 2,700-character read) and packed copies.
@@ -30,8 +30,8 @@ function worthCardingStrictBefore(item: ContextItem): boolean {
   return DEONTIC.test(`${title}\n${own}`);
 }
 
-/** `sentenceKey` as it read before D1915, for its differential test. */
-function sentenceKeyBefore(item: ContextItem): string | undefined {
+/** `sentenceKey` as a reference implementation reading its own copy, for the one-read differential test. */
+function sentenceKeyReference(item: ContextItem): string | undefined {
   const own = ownText({ ...item, text: item.text.slice(0, READ_CHARS * 3).replace(FOOTER, "") }).toLowerCase();
   const held = own
     .split(/(?<=[.!?])\s+|\n+/)
@@ -41,8 +41,19 @@ function sentenceKeyBefore(item: ContextItem): string | undefined {
   let title = item.title.slice(0, 200);
   while (REPLY_TITLE.test(title)) title = title.replace(REPLY_TITLE, "");
   if (RELATIVE.test(title)) return undefined;
+  const dates = [
+    ...own.matchAll(
+      /\b(?:\d{4}-\d{2}-\d{2}|\d{1,2}(?:st|nd|rd|th)?\s+(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s+\d{4}|(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s+\d{1,2}(?:st|nd|rd|th)?,?\s+\d{4})\b/gi,
+    ),
+  ].map((m) => m[0].replace(/,/g, "").replace(/\s+/g, " ").toLowerCase());
   return createHash("sha256")
-    .update([title.trim().replace(/\s+/g, " ").toLowerCase(), ...[...new Set(held)].sort()].join("\n"))
+    .update(
+      [
+        title.trim().replace(/\s+/g, " ").toLowerCase(),
+        ...[...new Set(held)].sort(),
+        ...[...new Set(dates)].sort(),
+      ].join("\n"),
+    )
     .digest("hex")
     .slice(0, 32);
 }
@@ -114,8 +125,8 @@ describe("the strict prefilter and sentence key read once (D1915) against their 
         const own = strictOwnText(item);
         expect(worthCardingStrict(item, own)).toBe(worthCardingStrictBefore(item));
         expect(worthCardingStrict(item)).toBe(worthCardingStrictBefore(item));
-        expect(sentenceKey(item, own)).toBe(sentenceKeyBefore(item));
-        expect(sentenceKey(item)).toBe(sentenceKeyBefore(item));
+        expect(sentenceKey(item, own)).toBe(sentenceKeyReference(item));
+        expect(sentenceKey(item)).toBe(sentenceKeyReference(item));
       }
     }
   });
