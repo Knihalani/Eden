@@ -558,8 +558,15 @@ function pick(parts: Part[], focus: ReadonlySet<string>, maxBytes: number): stri
   if (utf8Length(whole.join(" ")) <= maxBytes) return whole.join(" ");
   const keep = new Set<number>();
   let room = maxBytes;
+  const reserved = ranked
+    .filter((o) => !parts[o.k]!.quoted && constraint[o.k]! && focusedCounts[o.k]! > 0)
+    .sort((a, b) => b.s - a.s)[0];
+  if (reserved && reserved.bytes <= room) {
+    keep.add(reserved.k);
+    room -= reserved.bytes;
+  }
   for (const o of ranked.filter((x) => x.s > -1).sort((a, b) => b.s - a.s)) {
-    if (o.bytes > room) continue;
+    if (keep.has(o.k) || o.bytes > room) continue;
     keep.add(o.k);
     room -= o.bytes;
   }
