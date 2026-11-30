@@ -158,4 +158,3 @@ test("a legacy replay file keeps fresh misses in its form within the run", async
   await disk.make([third], "2026-10-27", signal, false, false, F);
   expect(asked).toEqual([{}]);
 });
-
