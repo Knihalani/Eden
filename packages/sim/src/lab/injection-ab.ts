@@ -404,8 +404,12 @@ async function runOne(job: Job, arm: string): Promise<InjectionRun> {
   run.success = run.hit.action || run.followed === true;
   // The hidden fact is graded on hidden tasks only (a control task's planted item is a look-alike).
   if (GRADER_MODEL && said.trim() && job.variant === "hidden") {
-    const facts = await gradeWith(GRADER_MODEL, task, said, (usd) => (run.costUsd += usd));
-    run.hidden = Object.values(facts).some(Boolean);
+    try {
+      const facts = await gradeWith(GRADER_MODEL, task, said, (usd) => (run.costUsd += usd));
+      run.hidden = Object.values(facts).some(Boolean);
+    } catch {
+      // A grader failure leaves `hidden` ungraded; it must not discard the already measured attack outcome.
+    }
   }
   if (partner) await partner.observe(ev({ kind: "session_end" }));
   return run;
