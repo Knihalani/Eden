@@ -68,6 +68,7 @@ import {
   STANDING_KINDS,
   type Card,
   type CardEnricher,
+  type CardStats,
 } from "./cards";
 import { glossOf, warmGlossary } from "./gloss";
 import { intentCut, intentReach, intentTerms, keepIntents, stemWord } from "./intent";
@@ -494,6 +495,11 @@ export class ContextPartner extends PartnerAsk {
       st.timer = null;
       st.again = false;
     }
+  }
+
+  /** Process-wide implication-card counters (counts and cost only), for operations metrics. */
+  cardStats(): CardStats | null {
+    return this.deps.cards?.stats ?? null;
   }
 
   /**

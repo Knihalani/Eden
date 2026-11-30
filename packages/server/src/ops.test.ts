@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { SourceMap } from "@eden/graph";
 import { Budget, type ChatResponse, type Model } from "@eden/llm";
-import { ContextPartner, ItemCache } from "@eden/engine";
+import { CardEnricher, ContextPartner, ItemCache } from "@eden/engine";
 import { countedModel, modelCache, modelFailures, readerFailureLog, turnGateNotice } from "./build";
 import { clusterKeyMatches, Ops, serveError, sumMetrics } from "./ops";
 
@@ -58,6 +58,31 @@ test("model failures reach /metrics by role and kind, and sum across processes (
   expect(text).toMatch(/^eden_model_failures_total\{kind="unreadable",role="reader"\} \d+$/m);
   const summed = sumMetrics([text, text]);
   expect(summed).toContain(`eden_model_failures_total{kind="error",role="check"} ${2 * (before + 1)}`);
+});
+
+test("card enrichment counters reach /metrics without text, users or tenants", async () => {
+  const cards = new CardEnricher(
+    { maker: { make: async () => ({ cards: [], costUsd: 0 }) }, budget: new Budget(), now: () => 0 },
+    {},
+  );
+  cards.stats.sent = 7;
+  cards.stats.failures = 2;
+  cards.stats.costUsd = 0.25;
+  const cache = new ItemCache();
+  cache.close();
+  const partner = new ContextPartner({
+    sources: async () => [],
+    sourceMap: new SourceMap(":memory:"),
+    cache,
+    budget: new Budget(),
+    model: null,
+    cards,
+  });
+  const o = new Ops(partner, null, { clusterKey: KEY, child: { index: 0, count: 1 }, releaseMs: 1_000 });
+  const text = await (await o.wrap(() => new Response("api"))(new Request("http://x/metrics"))).text();
+  expect(text).toContain("eden_cards_sent_total 7");
+  expect(text).toContain("eden_cards_failures_total 2");
+  expect(text).toContain("eden_cards_cost_usd_total 0.25");
 });
 
 test("sumMetrics adds samples with the same name and labels, keeps the largest _max", () => {
