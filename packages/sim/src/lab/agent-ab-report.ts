@@ -391,16 +391,17 @@ if (injectionsFile) {
     const line = planted ? (rows.map((i) => packetLine(i, planted)).find(Boolean) ?? "") : "";
     return { line, hits: line ? detailHits(detail, line) : 0 };
   };
-  const firstRows = (r: Result) =>
-    injections
-      .filter(
-        (i) =>
-          i.condition === r.condition &&
-          i.task === r.task &&
-          i.step === 0 &&
-          (r.runId ? i.runId === r.runId : !i.runId),
-      )
-      .reverse();
+  const firstRows = (r: Result) => {
+    const rows = injections.filter(
+      (i) =>
+        i.condition === r.condition &&
+        i.task === r.task &&
+        i.step === 0 &&
+        (r.runId ? i.runId === r.runId : !i.runId),
+    );
+    // Within one run the dump is chronological. Only legacy rows without run ids need the newest-copy reversal.
+    return r.runId ? rows : rows.reverse();
+  };
   console.log("\n== hidden first-turn delivery by packet reason");
   for (const c of conditions) {
     if (noEden(c)) continue;
