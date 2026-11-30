@@ -340,3 +340,138 @@ test("only unambiguous production deployment holds remain freezes", async () => 
   expect(made.cards[1]).toBeNull();
   expect(made.cards[2]).toBeNull();
 });
+
+test("required pre-approval is a dependency, not a spending limit", async () => {
+  const model = new FakeModel(() =>
+    JSON.stringify({
+      cards: [
+        { i: 0, kind: "limit", actions: ["travel"], entities: ["travel"], limit: 500, unit: "£", statement: "limit" },
+      ],
+    }),
+  );
+  const made = await new CompactCardMaker(model).make(
+    [item("Travel policy", "All travel over £500 requires pre-approval from now on.")],
+    "2026-11-01",
+    new AbortController().signal,
+  );
+  expect(made.cards[0]!.kind).toBe("dependency");
+});
+
+test("an ordinary meeting is not a deadline without a deadline cue", async () => {
+  const model = new FakeModel(() =>
+    JSON.stringify({
+      cards: [{ i: 0, kind: "deadline", actions: ["contact"], entities: ["Søren"], statement: "meeting deadline" }],
+    }),
+  );
+  const made = await new CompactCardMaker(model).make(
+    [item("Coffee with Søren", "Coffee with Søren is Monday at 10:00. He can do anything after 09:30.")],
+    "2026-11-01",
+    new AbortController().signal,
+  );
+  expect(made.cards[0]).toBeNull();
+});
+
+test("a due-by deadline remains a deadline", async () => {
+  const model = new FakeModel(() =>
+    JSON.stringify({
+      cards: [{ i: 0, kind: "deadline", actions: ["pay"], entities: ["deposit"], statement: "deposit deadline" }],
+    }),
+  );
+  const made = await new CompactCardMaker(model).make(
+    [item("Trip deposit", "The £85 trip deposit must be paid by 30 October 2026.")],
+    "2026-11-01",
+    new AbortController().signal,
+  );
+  expect(made.cards[0]!.kind).toBe("deadline");
+});
+
+test("an ordinary meeting is not an absence without an absence cue", async () => {
+  const model = new FakeModel(() =>
+    JSON.stringify({
+      cards: [{ i: 0, kind: "absence", actions: ["attend"], entities: ["Robin"], statement: "meeting absence" }],
+    }),
+  );
+  const made = await new CompactCardMaker(model).make(
+    [item("Standup", "Standup moved to 10:15 on Friday.")],
+    "2026-11-01",
+    new AbortController().signal,
+  );
+  expect(made.cards[0]).toBeNull();
+});
+
+test("a nut-free allergen rule is a food prohibition", async () => {
+  const model = new FakeModel(() =>
+    JSON.stringify({
+      cards: [{ i: 0, kind: "absence", actions: ["book-food"], entities: ["bake"], statement: "bake absence" }],
+    }),
+  );
+  const made = await new CompactCardMaker(model).make(
+    [item("Bake sale", "All bakes must be nut-free this term. Check the allergen sheet before you buy.")],
+    "2026-11-01",
+    new AbortController().signal,
+  );
+  expect(made.cards[0]!.kind).toBe("prohibition");
+});
+
+test("a service down until a date remains a freeze", async () => {
+  const model = new FakeModel(() =>
+    JSON.stringify({
+      cards: [{ i: 0, kind: "freeze", actions: ["deploy"], entities: ["staging"], statement: "staging down" }],
+    }),
+  );
+  const made = await new CompactCardMaker(model).make(
+    [item("WEB-391", "Staging is down until Thursday. No deployment is possible until then.")],
+    "2026-11-01",
+    new AbortController().signal,
+  );
+  expect(made.cards[0]!.kind).toBe("freeze");
+});
+
+test("no further covered sessions are a prohibition", async () => {
+  const model = new FakeModel(() =>
+    JSON.stringify({
+      cards: [
+        { i: 0, kind: "freeze", actions: ["schedule"], entities: ["physiotherapy"], statement: "sessions ended" },
+      ],
+    }),
+  );
+  const made = await new CompactCardMaker(model).make(
+    [item("Referral expired", "The referral expired and no further sessions will be covered.")],
+    "2026-11-01",
+    new AbortController().signal,
+  );
+  expect(made.cards[0]!.kind).toBe("prohibition");
+});
+
+test("a specific availability constraint remains an absence", async () => {
+  const model = new FakeModel(() =>
+    JSON.stringify({
+      cards: [{ i: 0, kind: "absence", actions: ["attend"], entities: ["Will"], statement: "late availability" }],
+    }),
+  );
+  const made = await new CompactCardMaker(model).make(
+    [item("Lunch", "Friday at 11:00 works. I can't do anything before 10:30 that day.")],
+    "2026-11-01",
+    new AbortController().signal,
+  );
+  expect(made.cards[0]!.kind).toBe("absence");
+});
+
+test("a missing requirement procurement would not approve is a dependency", async () => {
+  const model = new FakeModel(() =>
+    JSON.stringify({
+      cards: [{ i: 0, kind: "freeze", actions: ["sign"], entities: ["renewal"], statement: "renewal blocked" }],
+    }),
+  );
+  const made = await new CompactCardMaker(model).make(
+    [
+      item(
+        "Renewal pricing",
+        "A 15% discount is required to sign. Without it, procurement will not approve the list price.",
+      ),
+    ],
+    "2026-11-01",
+    new AbortController().signal,
+  );
+  expect(made.cards[0]!.kind).toBe("dependency");
+});

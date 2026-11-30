@@ -74,16 +74,22 @@ function repairCompactCard(
     /\b(?:approval|sign-?off|authorisation|authorization)\s+(?:was|has been|had been)\s+(?:received|granted|approved)\b/.test(
       text,
     );
-  if (approvalWaiting && !approvalCompleted) out.kind = "dependency";
+  const approvalRequired =
+    /\b(?:requires?|needs?|without|must\s+(?:receive|get|obtain))\b[^.\n]{0,40}\b(?:approv(?:al|e)|sign-?off|authorisation|authorization)\b/.test(
+      text,
+    ) || /\bpre-?approval\s+(?:is\s+)?required\b/.test(text);
+  if ((approvalWaiting || approvalRequired) && !approvalCompleted) out.kind = "dependency";
   if (
     (out.kind !== "dependency" || approvalCompleted) &&
     /\b(?:deadline|due|expires?|expiry|must be completed|no longer covered)\b/.test(text) &&
     !/\b(?:freeze|hold|blackout|outage)\b/.test(text)
   )
     out.kind = "deadline";
+  if (/\b(?:nut-free|no nuts?)\b/.test(text) && (out.actions.includes("book-food") || out.actions.includes("purchase")))
+    out.kind = "prohibition";
   const capReached = /\b(?:ceiling|cap|limit)\b[^.\n]{0,40}\breached\b/.test(text);
   const capNegated = /\b(?:not|n't)\s+(?:yet\s+)?(?:been\s+)?reached\b/.test(text);
-  const noFurther = /\bno further\b[^.\n]{0,40}\b(?:payments?|remain|available)\b/.test(text);
+  const noFurther = /\bno further\b[^.\n]{0,40}\b(?:payments?|sessions?|remain|available|covered)\b/.test(text);
   if ((capReached && !capNegated) || noFurther) {
     out.kind = "prohibition";
     delete out.limit;
@@ -92,7 +98,7 @@ function repairCompactCard(
   if (
     out.kind === "freeze" &&
     !(
-      /\b(?:freeze|frozen|halt(?:ed|ing)?|paus(?:e|ed|ing)|suspend(?:ed|ing)?|blackout|embargo(?:ed)?|outage|closure)\b/.test(
+      /\b(?:freeze|frozen|halt(?:ed|ing)?|paus(?:e|ed|ing)|suspend(?:ed|ing)?|blackout|embargo(?:ed)?|outage|closure)\b|down\s+(?:until|till|through)\b/.test(
         text,
       ) ||
       /\bon hold\b/.test(text) ||
@@ -100,6 +106,20 @@ function repairCompactCard(
       /\b(?:a|the|this|that)\s+hold\s+on\s+(?:all\s+|any\s+)?(?:production\s+)?(?:deployments?|releases?|launches?|changes?|purchases?)\b/.test(
         text,
       )
+    )
+  )
+    return null;
+  if (
+    out.kind === "absence" &&
+    !/\b(?:away|on leave|annual leave|out of (?:the )?office|ooo|unavailable|absent|holiday|vacation|sick|jury service|recused|can't attend|cannot attend|can't do anything|cannot do anything)\b/.test(
+      text,
+    )
+  )
+    return null;
+  if (
+    out.kind === "deadline" &&
+    !/\b(?:before|by|due(?! to)|deadline|expires?|expiry|must be\s+[a-z]+ed|drop(?:ped)? off|valid (?:until|to|till)|no longer covered)\b/.test(
+      text,
     )
   )
     return null;
