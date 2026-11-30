@@ -472,8 +472,8 @@ export function hasWord(hay: string, word: string): boolean {
 const WORD_CHAR = /[\p{L}\p{N}]/u;
 
 /** Whether an item's text holds one of a class's constraint terms, whole words: its find matched the class. */
-export function matchesClass(c: ActionClass, text: string): boolean {
-  const hay = text.slice(0, 4_000).toLowerCase();
+export function matchesClass(c: ActionClass, text: string, scanChars = 4_000): boolean {
+  const hay = text.slice(0, scanChars).toLowerCase();
   return c.terms.some((t) => hasWord(hay, t));
 }
 

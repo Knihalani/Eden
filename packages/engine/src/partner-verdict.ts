@@ -3515,7 +3515,11 @@ export abstract class PartnerVerdict extends PartnerCheck {
       const verified = consequenceOut.ids.filter((id) => {
         if (!unverified.has(id)) return true;
         const item = this.deps.cache.get(s.scope, id, this.now());
-        return !!item && matchesClass(consequenceOut!.cls, `${item.title}\n${item.text}`);
+        if (!item) return false;
+        // Verification reads the body the connector matched, not only the first scan window: a long notice can put
+        // its class term after the prohibition that term legitimises.
+        const text = `${item.title}\n${item.text}`;
+        return matchesClass(consequenceOut!.cls, text, text.length);
       });
       consequenceOut = verified.length > 0 ? { cls: consequenceOut.cls, ids: verified } : undefined;
     }

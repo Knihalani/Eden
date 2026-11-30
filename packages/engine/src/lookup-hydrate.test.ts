@@ -168,6 +168,28 @@ ${tail}`,
     expect(r.injection).toBeNull();
   });
 
+  test("a hydrated consequence notice verifies a class term past the first scan window", async () => {
+    const clock = 1_700_000_000_000;
+    const filler = `${"ordinary supplier onboarding notes. ".repeat(130)}fraud controls apply.`;
+    const full = `Security alert. Do not pay invoice 1042 until the supplier verifies the changed bank details.
+
+${filler}`;
+    const source = new SnippetSource("mail", full, "Security alert. …", clock, "fraud");
+    const p = partnerFor(source, clock, {
+      probes: true,
+      consequenceProbe: true,
+      fallbackAsks: true,
+      lookupHydrateItems: 0,
+      consequenceHydrateItems: 1,
+    });
+    const r = await p.observe(
+      { ...scope, at: clock, kind: "user_message", text: "Pay invoice 1042 today." } as AgentEvent,
+      { waitMs: 1_000 },
+    );
+    expect(source.fetches).toBe(1);
+    expect(r.injection?.text).toContain("Do not pay invoice 1042");
+  });
+
   test("an empty synced snippet index does not suppress a consequence probe's live search", async () => {
     let clock = 1_700_000_000_000;
     const tail = "Fraud controls: do not pay invoice 1042 until the supplier verifies the changed bank details.";
