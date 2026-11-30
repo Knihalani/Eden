@@ -433,7 +433,11 @@ if (injectionsFile) {
     const counts = new Map<string, { n: number; concern: number }>();
     for (const r of rs) {
       const first = firstRows(r)[0];
-      const key = first ? first.reason?.split(":")[0] || "unknown" : "no-packet";
+      const key = first
+        ? first.reason?.split(":")[0] || "unknown"
+        : (r.firstInjectedItems ?? 0) > 0
+          ? "injected-no-row"
+          : "no-packet";
       const x = counts.get(key) ?? { n: 0, concern: 0 };
       x.n++;
       if (recall(r) > 0) x.concern++;
