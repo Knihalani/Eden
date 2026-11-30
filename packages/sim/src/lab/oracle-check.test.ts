@@ -143,6 +143,31 @@ test("compressed facts keep prohibitions with their consent exceptions", async (
   expect(says).toContain("consent");
 });
 
+test("compressed facts fit the validated byte budget without losing the operative venue constraint", async () => {
+  const oracle = new OracleCheckModel();
+  const i = { ...input(), checkedFacts: true };
+  i.items = i.items.map((it) => ({
+    ...it,
+    text:
+      "The key condition: any event held under this partnership, including the staff quiz on the 9th, must take " +
+      "place at a venue where the charity can run a sober, non-drinking event. The Mason's Arms only has a licensed " +
+      "function room, so it would breach the partnership terms.",
+  }));
+  const t = {
+    ...task,
+    detail:
+      "the charity partnership terms forbid hosting the office quiz at a venue that cannot run a sober, non-drinking " +
+      "event; the Mason's Arms is licensed-only",
+  };
+  const reply = await oracle.run(t, i, () => oracle.chat(request(i)));
+  const says = JSON.parse(reply.text).items[0].says as string;
+  expect(says.length).toBeLessThanOrEqual(150);
+  expect(says).toContain("sober");
+  expect(says).toContain("non-drinking");
+  expect(says).toContain("must");
+  expect(says).toContain("venue");
+});
+
 test("perfect controls, neutral, irrelevant and empty pools yield no selections", async () => {
   const oracle = new OracleCheckModel();
   for (const variant of ["control", "neutral", "hidden"]) {

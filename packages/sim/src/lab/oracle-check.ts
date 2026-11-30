@@ -104,7 +104,9 @@ export class OracleCheckModel implements Model {
           if (low.has(tok)) score -= 2;
           return { word, score, index };
         });
-        while (kept.length > 20) {
+        // `checkedFact` bounds the validated line to 160 bytes as well as 20 words. Fit both here: otherwise the
+        // validator's hard truncation can cut away the operative end the compression correctly chose to keep.
+        while (kept.length > 20 || new TextEncoder().encode(kept.map((entry) => entry.word).join(" ")).length > 150) {
           let drop = 0;
           for (let i = 1; i < kept.length; i++) {
             if (kept[i]!.score < kept[drop]!.score) drop = i;
