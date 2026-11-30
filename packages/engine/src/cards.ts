@@ -1462,6 +1462,12 @@ export class CardEnricher {
           sendItems = retryItems;
           made = await this.retry(key, session, retryItems, today, u, made);
           if (u.abort.signal.aborted || this.users.get(key) !== u) return;
+          // A sterile placeholder's none is not a reading of the removed item, nor of any surviving duplicate of it.
+          made = {
+            ...made,
+            cards: made.cards.map((c, i) => (held[i] ? c : null)),
+            ...(made.requests ? { requests: made.requests.map((r, i) => (held[i] ? r : null)) } : {}),
+          };
         }
         // `cardsRequestsFix` (D1060): a reply with no requests list leaves every item of the batch without requests.
         // Only a readable reply is asked again (some card read, or an item read for its requests only, which keeps
