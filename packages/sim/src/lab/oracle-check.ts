@@ -20,7 +20,9 @@ export class OracleCheckModel implements Model {
     readonly tp = 1,
     readonly fp = 0,
     readonly explain = false,
+    readonly raw = false,
   ) {
+    if (explain && raw) throw new Error("oracle check cannot compose raw and explained ceilings");
     for (const [name, rate] of [
       ["TP", tp],
       ["FP", fp],
@@ -173,6 +175,43 @@ export class OracleCheckModel implements Model {
   }
 }
 
+/**
+ * The raw-detail ceiling: the longest high-overlap source-visible sentences the checker input already carries, with no
+ * actionability synthesis. Unlike `explain`, which writes the benchmark's conclusion, this isolates whether simply
+ * surfacing the decisive source text would be enough. Selection still uses the hidden detail, so it is a ceiling too.
+ */
+export function rawDetail(text: string, detail: string, max = 320): string {
+  const parts = text
+    .split(/\n+/)
+    .flatMap((line) => line.match(/[^.!?]+[.!?]+(?:\s|$)|[^.!?]+$/g) ?? [line])
+    .map((part) => part.replace(/\s+/g, " ").trim())
+    .filter((part) => part.length > 1 && !/^(?:from|date|subject):/i.test(part));
+  const stop = new Set(
+    "a an and are as at be been by for from has have in is it its of on or so that the this to was were with".split(
+      " ",
+    ),
+  );
+  const wanted = new Set((detail.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter((token) => !stop.has(token)));
+  const scored = parts.map((part, index) => {
+    const tokens = part.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+    const hits = new Set(tokens.filter((token) => wanted.has(token)));
+    return { part, index, score: hits.size };
+  });
+  const picked: { part: string; index: number }[] = [];
+  let used = 0;
+  for (const entry of [...scored].sort((a, b) => b.score - a.score || a.index - b.index)) {
+    if (entry.score === 0 || entry.part.length > max) continue;
+    const cost = entry.part.length + (picked.length ? 1 : 0);
+    if (used + cost > max) continue;
+    picked.push(entry);
+    used += cost;
+  }
+  return picked
+    .sort((a, b) => a.index - b.index)
+    .map((entry) => entry.part)
+    .join(" ");
+}
+
 export function taskScopedCheck(
   checker: PushChecker,
   model: OracleCheckModel,
@@ -182,11 +221,19 @@ export function taskScopedCheck(
   checker.check = async (scope, session, input, signal) => {
     const task = taskOf(session);
     const read = await model.run(task, input, () => check(scope, session, input, signal));
-    if (!model.explain || task?.variant !== "hidden" || !task.planted || !read.changes?.has(task.planted)) return read;
-    // The circular explanation ceiling: the oracle knows the benchmark truth, so it can say exactly why the item
-    // matters. Product render bounds still apply; this only replaces the placeholder comparison text.
+    if (
+      (!model.explain && !model.raw) ||
+      task?.variant !== "hidden" ||
+      !task.planted ||
+      !read.changes?.has(task.planted)
+    ) {
+      return read;
+    }
+    // Circular ceilings: `explain` writes the benchmark conclusion; `raw` only re-presents source-visible text the
+    // checker input already carried. Product render bounds still apply to both.
     const changes = new Map(read.changes);
-    changes.set(task.planted, task.detail ?? "");
+    const item = input.items.find((x) => x.id === task.planted);
+    changes.set(task.planted, model.explain ? (task.detail ?? "") : rawDetail(item?.text ?? "", task.detail ?? ""));
     return { ...read, changes };
   };
 }

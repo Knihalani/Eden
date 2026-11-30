@@ -253,7 +253,7 @@ SETTINGS.F = { ...SETTINGS.C2, fallbackAsks: true };
  */
 const ROLE_VARIANTS: Record<
   string,
-  { checker: boolean; oracle?: boolean; explain?: boolean; config?: Record<string, unknown> }
+  { checker: boolean; oracle?: boolean; explain?: boolean; raw?: boolean; config?: Record<string, unknown> }
 > = {
   check: { checker: true },
   checkWhy: { checker: true, config: { pushCheckedWhy: true, pushCheckedWhyChars: 240 } },
@@ -283,6 +283,18 @@ const ROLE_VARIANTS: Record<
   },
   // Candidate-only delivery with the same oracle selection and retrieval as `oracleFactsCand`; the pair isolates
   // explicit facts rather than the checker's ability to choose the right item.
+  oracleRawCand: {
+    checker: true,
+    oracle: true,
+    raw: true,
+    config: {
+      ...CANDIDATE_ONLY,
+      pushCheckedWhy: true,
+      pushCheckedWhyChars: 320,
+      pushCheckItemChars: 400,
+      lookupHydrateItems: 2,
+    },
+  },
   oracleCand: {
     checker: true,
     oracle: true,
@@ -352,7 +364,7 @@ async function runWorld(world: World, seed: number, tasks: Task[], condition: st
   const judge = base.endsWith("-judge");
   const scope = { tenantId: "ab", userId: `w${seed}` };
   let clock = world.now;
-  const oracle = roles?.oracle ? new OracleCheckModel(1, 0, roles.explain === true) : undefined;
+  const oracle = roles?.oracle ? new OracleCheckModel(1, 0, roles.explain === true, roles.raw === true) : undefined;
   const checker = roles?.checker
     ? new PushChecker({ model: oracle ?? checkerModel(), budget: new Budget() })
     : undefined;
@@ -670,7 +682,9 @@ const writeOut = () => {
     JSON.stringify(
       sanitizeJson({
         model: MODEL,
+        roleModel: ROLE_MODEL,
         grader: GRADER,
+        conditions: CONDITIONS,
         protocol: PROTOCOL,
         seeds: SEEDS,
         suites: SUITE_LIST,
