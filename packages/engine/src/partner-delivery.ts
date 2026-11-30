@@ -183,6 +183,9 @@ export abstract class PartnerDelivery extends PartnerCore {
    * not handed to an agent (see `observe`).
    */
   takePending(ref: Scope & { sessionId: string }, options: { shadow?: boolean } = {}): Injection[] {
+    // `collect` immediately precedes the agent's own model call in the embedded loop. Treat it as foreground work
+    // too: otherwise extraction can resume thirty seconds after the user message while that loop is still generating.
+    if (!options.shadow) this.deps.cards?.foreground();
     const s = this.sessions.get(sessionKey(ref));
     if (!s) return [];
     this.checkPlans(s);
