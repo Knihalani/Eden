@@ -22,6 +22,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import type { IntegrationCounts } from "./integration-stats";
 import { readTrace } from "./trace-report";
+import { modelRolesFromEnv } from "./models";
 import { readUsersFile } from "./user-sources";
 
 export type Status = "met" | "unmet" | "unknown";
@@ -56,6 +57,9 @@ export interface ConfigEvidence {
   /** Per-user sources, when `EDEN_USER_SOURCES_FILE` names a readable file. */
   sources?: { users: number; mcp: number; notifying: number; withFetch: number; broken: number };
   sourcesError?: string;
+  /** Model-role configuration: endpoint family and enabled roles; no endpoint value or credential. */
+  model?: { kind: "none" | "local" | "openrouter"; roles: number };
+  modelError?: string;
 }
 
 /**
@@ -127,11 +131,33 @@ const CONFIG_NAMES = [
   "EDEN_PERSIST",
   "EDEN_PERSIST_KEY",
   "EDEN_PERSIST_FROZEN_DIR",
+  "EDEN_MODEL",
+  "EDEN_MODEL_BASE_URL",
+  "EDEN_MODEL_ROLES",
+  "EDEN_MODEL_TIMEOUT_MS",
 ] as const;
 
 export function configEvidence(env: Record<string, string | undefined>): ConfigEvidence {
   const set = new Set(CONFIG_NAMES.filter((n) => (env[n] ?? "") !== ""));
   const out: ConfigEvidence = { set };
+  try {
+    const roles = modelRolesFromEnv(env);
+    const enabled = [roles.reader, roles.cards, roles.cardsRetry].filter((role) => role !== null).length;
+    out.model = {
+      kind: env.EDEN_MODEL_BASE_URL ? "local" : env.OPENROUTER_API_KEY ? "openrouter" : "none",
+      roles: enabled,
+    };
+  } catch (e) {
+    // Numeric/cache validation can echo the rejected value. Never forward a model environment value: an operator
+    // can paste a credential into the wrong variable, and doctor output is meant to be shared.
+    // Validation errors can echo the rejected setting. Keep the rule but never the value: endpoint settings are
+    // operator-provided strings, and a credential pasted into the wrong one must not enter a shareable report.
+    const message = e instanceof Error ? e.message : "invalid model configuration";
+    out.modelError = message
+      .replace(/, got [^]*$/, "")
+      .replace(/: unknown role .*/, ": unknown role")
+      .slice(0, 300);
+  }
   const path = env.EDEN_USER_SOURCES_FILE;
   if (!path) return out;
   if (!existsSync(path)) return { ...out, sourcesError: "EDEN_USER_SOURCES_FILE names no file here" };
@@ -377,6 +403,22 @@ export function diagnose(input: { counts?: IntegrationCounts; traces?: TraceEvid
             : "no sources configured here",
       penalty: "Eden reads only what it is connected to: with no user sources it has nothing of the user's to give.",
       fix: "EDEN_USER_SOURCES_FILE (or a SourceDirectory), a preset per common server (docs/INTEGRATION.md, D294).",
+    });
+    add({
+      id: "config-model",
+      obligation: "Server config (this machine's environment): model roles are unambiguous when configured",
+      status: config.modelError ? "unmet" : config.model?.kind === "none" ? "unknown" : "met",
+      evidence: config.modelError
+        ? config.modelError
+        : config.model?.kind === "none"
+          ? "no model endpoint configured (the no-model path stays available)"
+          : `${config.model?.kind} endpoint, ${config.model?.roles} of 3 roles enabled`,
+      penalty:
+        "A malformed endpoint pair stops startup; with no endpoint the reader and implication cards stay off, while " +
+        "the no-model path still serves candidates.",
+      fix:
+        "For a local endpoint set EDEN_MODEL_BASE_URL and EDEN_MODEL together (for example Ollama plus " +
+        "qwen3:4b-instruct), or use OPENROUTER_API_KEY alone; never both endpoint families.",
     });
     add({
       id: "config-traces",

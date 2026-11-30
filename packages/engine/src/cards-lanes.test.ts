@@ -286,7 +286,7 @@ test("a user forgotten while lanes are in flight keeps nothing, and the lanes en
   expect(maker.batches).toHaveLength(3);
 });
 
-test("a maker that throws in every lane loses those batches only", async () => {
+test("a maker that throws once in every lane retries those batches", async () => {
   let n = 0;
   const maker: CardMaker = {
     async make(items) {
@@ -308,5 +308,5 @@ test("a maker that throws in every lane loses those batches only", async () => {
       refs(8).map((r) => `mail:${r}`),
       NOW + 1,
     ).size,
-  ).toBe(4);
+  ).toBe(8);
 });

@@ -174,6 +174,34 @@ describe("eden doctor (D852)", () => {
     expect(out).not.toContain("sekrit");
     expect(statusOf(diagnose({ config: cfg }), "config-auth")).toBe("met");
     expect(statusOf(diagnose({ config: configEvidence({ EDEN_DEV: "1" }) }), "config-sources")).toBe("unmet");
+
+    const incomplete = configEvidence({ EDEN_MODEL_BASE_URL: "http://localhost:11434/v1" });
+    expect(incomplete.modelError).toContain("EDEN_MODEL");
+    expect(statusOf(diagnose({ config: incomplete }), "config-model")).toBe("unmet");
+    const local = configEvidence({ EDEN_MODEL_BASE_URL: "http://localhost:11434/v1", EDEN_MODEL: "qwen3:4b-instruct" });
+    expect(local.model).toEqual({ kind: "local", roles: 3 });
+    expect(statusOf(diagnose({ config: local }), "config-model")).toBe("met");
+    expect(statusOf(diagnose({ config: configEvidence({}) }), "config-model")).toBe("unknown");
+    const both = configEvidence({
+      EDEN_MODEL_BASE_URL: "http://localhost:11434/v1",
+      EDEN_MODEL: "qwen3:4b-instruct",
+      OPENROUTER_API_KEY: "sekrit-openrouter-key",
+    });
+    expect(both.modelError).toContain("not both");
+    expect(render(diagnose({ config: both }))).not.toContain("sekrit");
+    const misplaced = configEvidence({
+      EDEN_MODEL_BASE_URL: "http://localhost:11434/v1",
+      EDEN_MODEL: "qwen3:4b-instruct",
+      EDEN_MODEL_TIMEOUT_MS: "sekrit-timeout-value",
+    });
+    expect(misplaced.modelError).not.toContain("sekrit");
+    expect(render(diagnose({ config: misplaced }))).not.toContain("sekrit");
+    const cacheTypo = configEvidence({
+      OPENROUTER_API_KEY: "sekrit-openrouter-key",
+      EDEN_MODEL_CACHE: "o",
+    });
+    expect(cacheTypo.modelError).toContain("on or off");
+    expect(cacheTypo.modelError).not.toContain("sekrit");
   });
 });
 
