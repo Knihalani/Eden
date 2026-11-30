@@ -8,6 +8,7 @@ import os
 import re
 import secrets
 import signal
+import shutil
 import subprocess
 import sys
 import threading
@@ -100,6 +101,39 @@ _HOLDER = (
     " stop(child);sys.exit(0)\n"
     "while alive(child):time.sleep(60)\n"
 )
+
+
+def find_local_binary(env=None):
+    """Find ``eden-local``: EDEN_LOCAL_BINARY, then PATH, then the standard per-user install location."""
+    env = os.environ if env is None else env
+    override = env.get("EDEN_LOCAL_BINARY")
+    if override:
+        # Keep the directory prefix: Path("./eden-local") would otherwise stringify as a bare PATH lookup.
+        candidate = Path(os.path.abspath(override))
+        try:
+            return candidate if candidate.exists() else None
+        except OSError:
+            # Python 3.10 raises rather than returning false for some inaccessible parents. Let the supervisor
+            # reach its ordinary fail-open startup error instead of raising from discovery.
+            return candidate
+    found = shutil.which("eden-local", path=env.get("PATH"))
+    if found:
+        return Path(found)
+    names = ("eden-local.exe", "eden-local") if os.name == "nt" else ("eden-local",)
+    homes = []
+    if os.name == "nt" and env.get("LOCALAPPDATA"):
+        homes.append(Path(env["LOCALAPPDATA"]) / "Programs" / "eden" / "bin")
+    if env.get("HOME"):
+        homes.append(Path(env["HOME"]) / ".local" / "bin")
+    for directory in homes:
+        for name in names:
+            candidate = directory / name
+            try:
+                if candidate.exists():
+                    return candidate
+            except OSError:
+                continue
+    return None
 
 
 class LocalEden:
@@ -555,16 +589,24 @@ class StartedLocalEden:
         self.local.close()
 
 
-def start_local_eden(binary, data_dir, *, user_id, session_id, client_options=None, **local_options):
+def start_local_eden(binary, data_dir=None, *, user_id, session_id, client_options=None, **local_options):
     """Start or attach the owned sidecar and return ``StartedLocalEden``, or None fail-open.
 
-    ``binary``/``data_dir`` and the keyword options are ``LocalEden``'s; ``client_options`` is the
+    ``binary``/``data_dir`` and the keyword options are ``LocalEden``'s. With one positional argument it is
+    ``data_dir`` and the binary is discovered (``EDEN_LOCAL_BINARY``, PATH, then the install location). ``client_options`` is the
     extra fail-open ``EdenClient`` behavior (``timeout_s``, ``default_wait_ms``, ``on_error``). The
     endpoint, bearer token and ids are owned here, as are the loopback transport's proxy bypass.
     Pass valid Eden ids; map application ids with ``eden_id`` first.
     """
     from eden_client import EdenClient
 
+    if data_dir is None:
+        data_dir = binary
+        binary = None
+    if binary is None:
+        binary = find_local_binary()
+        if binary is None:
+            return None
     local = LocalEden(binary, data_dir, **local_options)
     endpoint = local.endpoint()
     if endpoint is None:

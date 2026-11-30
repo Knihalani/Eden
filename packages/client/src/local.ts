@@ -8,6 +8,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
+  accessSync,
   appendFileSync,
   chmodSync,
   existsSync,
@@ -21,6 +22,7 @@ import {
   closeSync,
   readFileSync,
   writeFileSync,
+  constants,
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { EdenClient, type EdenClientOptions } from "./client";
@@ -621,13 +623,29 @@ export interface StartedLocalEden {
 
 /**
  * The embedded golden path in one call: start (or attach) `eden-local`, build a client on its loopback endpoint,
- * and hand back both. Null is the SDK's usual fail-open answer when the sidecar cannot start; `close` stops the
- * owned child at application exit.
+ * and hand back both. Given only options, the binary is discovered (`EDEN_LOCAL_BINARY`, PATH, then the install
+ * location); pass the command first to vendor a particular binary. Null is the SDK's usual fail-open answer when
+ * the sidecar cannot start; `close` stops the owned child at application exit.
  */
+export async function startLocalEden(options: StartLocalEdenOptions): Promise<StartedLocalEden | null>;
 export async function startLocalEden(
   command: string[],
   options: StartLocalEdenOptions,
+): Promise<StartedLocalEden | null>;
+export async function startLocalEden(
+  first: string[] | StartLocalEdenOptions,
+  second?: StartLocalEdenOptions,
 ): Promise<StartedLocalEden | null> {
+  const options = (Array.isArray(first) ? second : first)!;
+  let command = Array.isArray(first) ? first : null;
+  if (!command) {
+    const found = findLocalBinary(options.env ?? (process.env as Record<string, string | undefined>));
+    if (!found) {
+      options.warn?.("no eden-local binary found on PATH or in the standard install location");
+      return null;
+    }
+    command = [found];
+  }
   const local = new LocalEden(command, options);
   const endpoint = await local.endpoint();
   if (!endpoint) {
@@ -645,7 +663,10 @@ export async function startLocalEden(
   return { client, local, close: () => local.close() };
 }
 
-/** `eden-local` for an install: `EDEN_LOCAL_BINARY`, then `<pluginDir>/bin`, then each fallback dir's `bin/`. */
+/**
+ * `eden-local` for an install: `EDEN_LOCAL_BINARY`, then `<pluginDir>/bin`, each fallback dir's `bin/`, PATH, and
+ * the standard per-user installer locations. PATH entries name the directory itself; fallback dirs name its parent.
+ */
 export function findLocalBinary(
   env: Record<string, string | undefined> = process.env as Record<string, string | undefined>,
   pluginDir?: string,
@@ -654,11 +675,29 @@ export function findLocalBinary(
   const names = process.platform === "win32" ? ["eden-local.exe", "eden-local.cmd"] : ["eden-local"];
   const override = envOf(env, "EDEN_LOCAL_BINARY");
   if (override) return existsSync(override) ? resolve(override) : null;
-  const candidates = [
+  const pathDirs = (envOf(env, "PATH") ?? "").split(process.platform === "win32" ? ";" : ":").filter(Boolean);
+  const standard =
+    process.platform === "win32"
+      ? [envOf(env, "LOCALAPPDATA") ? join(envOf(env, "LOCALAPPDATA")!, "Programs", "eden", "bin") : ""]
+      : [envOf(env, "HOME") ? join(envOf(env, "HOME")!, ".local", "bin") : ""];
+  const bundled = [
     ...(pluginDir ? names.map((n) => join(pluginDir, "bin", n)) : []),
     ...fallbackDirs.flatMap((dir) => names.map((n) => join(dir, "bin", n))),
   ];
-  for (const candidate of candidates) if (existsSync(candidate)) return candidate;
+  for (const candidate of bundled) if (existsSync(candidate)) return candidate;
+  const executable = (path: string): boolean => {
+    if (process.platform === "win32") return existsSync(path);
+    try {
+      accessSync(path, constants.X_OK);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  // PATH lookup follows execvp semantics: a non-executable namesake does not hide a later executable one.
+  for (const candidate of [...pathDirs, ...standard].filter(Boolean).flatMap((dir) => names.map((n) => join(dir, n)))) {
+    if (executable(candidate)) return candidate;
+  }
   return null;
 }
 

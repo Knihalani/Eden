@@ -17,7 +17,7 @@ from unittest.mock import patch
 
 from eden_client import EdenClient
 from eden_client.aio import AsyncEden, start_local_eden as start_local_eden_async
-from eden_client.local import LocalEden, start_local_eden
+from eden_client.local import LocalEden, find_local_binary, start_local_eden
 
 
 SCRIPT = '''#!{python}
@@ -126,6 +126,19 @@ class LocalTests(unittest.TestCase):
                 [call.args[0] for call in run.call_args_list],
             )
 
+    def test_find_local_binary_uses_path_and_standard_install(self):
+        path_bin = self.root / "path-bin"
+        path_bin.mkdir()
+        binary = path_bin / "eden-local"
+        binary.write_text("")
+        binary.chmod(0o700)
+        self.assertEqual(find_local_binary({"PATH": str(path_bin)}), binary)
+        home_bin = self.root / "home" / ".local" / "bin"
+        home_bin.mkdir(parents=True)
+        standard = home_bin / "eden-local"
+        standard.write_text("")
+        self.assertEqual(find_local_binary({"PATH": "", "HOME": str(self.root / "home")}), standard)
+
     def test_start_local_eden_returns_a_working_client_for_its_owned_child(self):
         started = start_local_eden(
             self.binary(), self.root / "data", user_id="u", session_id="s", client_options={"on_error": None}
@@ -140,6 +153,17 @@ class LocalTests(unittest.TestCase):
         self.assertIsNotNone(process.poll())
         self.assertIsNone(start_local_eden(self.root / "missing", self.root / "other", user_id="u", session_id="s"))
 
+
+    def test_start_local_eden_discovers_the_binary_with_one_positional_home(self):
+        self.binary()
+        with patch("eden_client.local.find_local_binary", return_value=self.root / "fake"):
+            started = start_local_eden(self.root / "discovered-data", user_id="u", session_id="s")
+        try:
+            self.assertIsNotNone(started)
+            self.assertTrue(started.client.health()["ok"])
+        finally:
+            if started is not None:
+                started.close()
 
     def test_async_start_local_eden_returns_an_async_client_for_its_owned_child(self):
         async def start():

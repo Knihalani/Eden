@@ -77,7 +77,7 @@ class AsyncEden:
 
 
 
-async def start_local_eden(binary, data_dir, *, user_id, session_id, client_options=None, **local_options):
+async def start_local_eden(binary, data_dir=None, *, user_id, session_id, client_options=None, **local_options):
     """Start the owned sidecar without blocking the event loop, returning an ``AsyncEden`` client.
 
     The arguments and fail-open ``None`` are ``eden_client.local.start_local_eden``'s; startup itself runs in a
