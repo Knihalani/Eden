@@ -55,22 +55,48 @@ _MODEL_ENV = (
 
 _HOLDER = (
     # Keeps the detached server's stdin pipe open past the spawning process's exit; dies with the server.
+    # During startup it also watches the owner and the share record: a daemon whose owner died before
+    # recording it would otherwise be detached forever, invisible to later attachers.
     "import os,sys,time\n"
-    "p=int(sys.argv[1])\n"
-    "if sys.platform=='win32':\n"
+    "child=int(sys.argv[1]);owner=int(sys.argv[2]);share=sys.argv[3];startup=sys.argv[4];deadline=float(sys.argv[5])\n"
+    "win=sys.platform=='win32'\n"
+    "if win:\n"
     " import ctypes\n"
     " k=ctypes.windll.kernel32\n"
-    " while True:\n"
+    "def alive(p):\n"
+    " if win:\n"
     "  h=k.OpenProcess(0x1000,False,p)\n"
-    "  if not h: break\n"
+    "  if not h:return False\n"
+    "  code=ctypes.c_ulong()\n"
+    "  ok=k.GetExitCodeProcess(h,ctypes.byref(code))\n"
     "  k.CloseHandle(h)\n"
-    "  time.sleep(60)\n"
+    "  return bool(ok and code.value==259)\n"
+    " try:\n"
+    "  os.kill(p,0);return True\n"
+    " except OSError:return False\n"
+    " except Exception:return True\n"
+    "def stop(p):\n"
+    " if win:\n"
+    "  h=k.OpenProcess(0x0001,False,p)\n"
+    "  if h:\n"
+    "   k.TerminateProcess(h,1);k.CloseHandle(h)\n"
+    " else:\n"
+    "  try:os.kill(p,15)\n"
+    "  except Exception:pass\n"
+    "  time.sleep(1)\n"
+    "  if alive(p):\n"
+    "   try:os.kill(p,9)\n"
+    "   except Exception:pass\n"
+    "while time.time()<deadline:\n"
+    " try:\n"
+    "  if startup in open(share,encoding='utf-8').read():break\n"
+    " except Exception:pass\n"
+    " if not alive(owner):\n"
+    "  stop(child);sys.exit(0)\n"
+    " time.sleep(.2)\n"
     "else:\n"
-    " while True:\n"
-    "  try: os.kill(p,0)\n"
-    "  except OSError: break\n"
-    "  except Exception: pass\n"
-    "  time.sleep(60)\n"
+    " stop(child);sys.exit(0)\n"
+    "while alive(child):time.sleep(60)\n"
 )
 
 
@@ -113,6 +139,7 @@ class LocalEden:
         self._warned = set()
         self._share = Path(share_path) if share_path else None
         self._attached = False
+        self._startup = None
 
     def _warn(self, problem):
         if problem not in self._warned:
@@ -324,7 +351,8 @@ class LocalEden:
             try:
                 os.write(fd, json.dumps({"url": self._endpoint[0], "token": self._endpoint[1],
                                         "pid": self._process.pid, "generation": self._endpoint[2],
-                                        "sources": self._sources_sig(), "model": self._model_sig()}).encode())
+                                        "sources": self._sources_sig(), "model": self._model_sig(),
+                                        "startup": self._startup}).encode())
             finally:
                 os.close(fd)
             os.chmod(tmp, 0o600)
@@ -332,7 +360,7 @@ class LocalEden:
         except Exception:
             pass
 
-    def _spawn_shared(self, token):
+    def _spawn_shared(self, token, startup, deadline):
         """Spawn detached: stderr appends to the log file (no pipe to block on), and a holder process
         keeps the lifetime pipe's write end open past this process's exit, dying with the server."""
         err = None
@@ -361,14 +389,18 @@ class LocalEden:
         try:
             if sys.platform == "win32":  # pass_fds is POSIX-only; the holder inherits the handle
                 os.set_inheritable(wfd, True)
-                subprocess.Popen([sys.executable, "-c", _HOLDER, str(proc.pid)],
-                                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                                 stderr=subprocess.DEVNULL, close_fds=False)
+                subprocess.Popen(
+                    [sys.executable, "-c", _HOLDER, str(proc.pid), str(os.getpid()), str(self._share),
+                     startup, str(deadline)],
+                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL, close_fds=False)
             else:
-                subprocess.Popen([sys.executable, "-c", _HOLDER, str(proc.pid)],
-                                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                                 stderr=subprocess.DEVNULL, close_fds=True, pass_fds=(wfd,),
-                                 start_new_session=True)
+                subprocess.Popen(
+                    [sys.executable, "-c", _HOLDER, str(proc.pid), str(os.getpid()), str(self._share),
+                     startup, str(deadline)],
+                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL, close_fds=True, pass_fds=(wfd,),
+                    start_new_session=True)
         finally:
             os.close(wfd)
         return proc
@@ -415,7 +447,10 @@ class LocalEden:
                             close_fds=True, env=self._child_env(token),
                         )
                     else:
-                        self._process = self._spawn_shared(token)
+                        self._startup = secrets.token_hex(8)
+                        self._process = self._spawn_shared(
+                            token, self._startup, time.time() + self._timeout + 15
+                        )
                     ready, result = threading.Event(), []
                     thread = threading.Thread(target=self._stdout, args=(self._process.stdout, ready, result), daemon=True)
                     self._threads = [thread]

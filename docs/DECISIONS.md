@@ -1046,6 +1046,8 @@ generated pages (`.gitattributes` merges them as a union so a merge never stops 
 
 | D2149 | 2026-11-30 | **Adopted: entity-scoped matching for deadlines, limits, dependencies, prohibitions and already-done cards.** Partial compact-v4 injection evidence showed `grounded-card` packets triggered by unrelated same-action/date constraints: hidden card rows carried the planted item 0/6 times and control rows 1/9 times before grading, a mechanism defect rather than quality evidence. A card naming a particular invoice, project, person or venue now matches only when its entities tie to the request, unless its scope is empty or explicitly universal (`any`/`all`/everyone); a missed structured card still leaves the source item retrievable, while a false one displaces better context. Spanned freezes remain the deliberate exception: an operational freeze over the action's day binds without repeating the system name. |
 
+| D2150 | 2026-11-30 | **Adopted: shared local daemons get a startup watchdog.** A detached shared sidecar is useful only after its endpoint record exists; if the spawning process exits first, the holder otherwise keeps an unrecorded daemon alive and later owners cannot attach to it. The holder now watches a unique startup token in the share record until a bounded startup deadline, terminating the child when the owner dies or the record never appears; once the record is written it returns to the intended shared-daemon lifetime and survives owner exit. |
+
 ## Trial switches
 
 A trial is decided in the branch or session that opened it, as soon as its evidence is in (D814): promoted into

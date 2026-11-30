@@ -60,6 +60,7 @@ def lifetime():
     os._exit(0)
 if mode != "ignores-stdin": threading.Thread(target=lifetime, daemon=True).start()
 else: signal.signal(signal.SIGTERM, signal.SIG_IGN)
+if mode == "slow-ready": time.sleep(2)
 # Raw bytes: text-mode stdout on Windows translates LF again, so crlf mode must not use print(end=...).
 sys.stdout.buffer.write(b"EDEN_LOCAL_READY %d%s" % (server.server_port, b"\\r\\n" if mode == "crlf" else b"\\n"))
 sys.stdout.buffer.flush()
@@ -300,6 +301,64 @@ class LocalTests(unittest.TestCase):
                            base_env={"CONNECTOR_TOKEN": "secret", **WINDOWS_ENV})
         self.assertIsNotNone(owner.endpoint())
         self.assertNotIn("CONNECTOR_TOKEN", json.loads((self.root / "env").read_text()))
+
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "owner-exit process check")
+    def test_shared_daemon_dies_when_owner_exits_before_record(self):
+        binary = self.binary("slow-ready")
+        share = self.root / "shared.json"
+        script = ("from eden_client.local import start_local_eden; "
+                  f"start_local_eden({str(binary)!r}, {str(self.root / 'data')!r}, user_id='u', session_id='s', "
+                  f"share_path={str(share)!r})")
+        helper = subprocess.Popen([sys.executable, "-c", script])
+        child_pid = None
+        try:
+            self.assertTrue(wait_for(lambda: (self.root / "starts").exists()))
+            child_pid = int((self.root / "starts").read_text().splitlines()[0])
+            helper.kill()
+            helper.wait(timeout=2)
+            self.assertFalse(share.exists())
+
+            def gone():
+                path = Path(f"/proc/{child_pid}/stat")
+                try:
+                    return not path.exists() or path.read_text().split()[2] == "Z"
+                except (FileNotFoundError, ProcessLookupError):
+                    return True
+
+            self.assertTrue(wait_for(gone, timeout=5))
+        finally:
+            if helper.poll() is None:
+                helper.kill()
+                helper.wait()
+            if child_pid and Path(f"/proc/{child_pid}").exists():
+                with contextlib.suppress(ProcessLookupError):
+                    os.kill(child_pid, signal.SIGKILL)
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "owner-exit process check")
+    def test_shared_daemon_survives_owner_exit_after_record(self):
+        binary = self.binary()
+        share = self.root / "shared.json"
+        script = ("from eden_client.local import start_local_eden; "
+                  f"start_local_eden({str(binary)!r}, {str(self.root / 'data')!r}, user_id='u', session_id='s', "
+                  f"share_path={str(share)!r})")
+        child_pid = None
+        try:
+            helper = subprocess.run([sys.executable, "-c", script], timeout=5)
+            self.assertEqual(helper.returncode, 0)
+            self.assertTrue(share.exists())
+            child_pid = int((self.root / "starts").read_text().splitlines()[0])
+            self.assertTrue(Path(f"/proc/{child_pid}").exists())
+            self.assertIn("startup", json.loads(share.read_text()))
+
+            attached = self.owner(share_path=share)
+            self.assertIsNotNone(attached.endpoint())
+            self.assertTrue(attached._attached)
+            self.assertEqual(len((self.root / "starts").read_text().splitlines()), 1)
+        finally:
+            if child_pid and Path(f"/proc/{child_pid}").exists():
+                with contextlib.suppress(ProcessLookupError):
+                    os.kill(child_pid, signal.SIGTERM)
 
     @unittest.skipUnless(sys.platform.startswith("linux"), "SIGKILL and /proc check")
     def test_parent_sigkill_closes_lifetime_pipe(self):
