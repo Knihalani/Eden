@@ -47,7 +47,7 @@ import {
 import { nearDuplicate, sanitizedId, type CacheHit, type ItemCache, type Sketch } from "./cache";
 import type { EngineConfig } from "./config";
 import { assess, frameOf, namesRef, unmeasuredLimit, type Frame, type Verdict } from "./conflict";
-import { cardKey, cardVerdict, requestActions, type Card, type CardEnricher } from "./cards";
+import { cardHydrationRank, cardKey, cardVerdict, requestActions, type Card, type CardEnricher } from "./cards";
 import { glossOf } from "./gloss";
 import { intentCut, intentReach, intentTerms, keepIntents, stemWord } from "./intent";
 import {
@@ -1080,6 +1080,9 @@ export function sourcesById(all: readonly Source[]): Map<string, Source> {
 }
 
 export abstract class PartnerVerdict extends PartnerCheck {
+  /** Body re-reads preparing card items, by user and item id, so two stores of one snippet share one connector call. */
+  private readonly cardHydrating = new Map<string, Promise<ContextItem>>();
+
   /** Work a lookup left running behind its answer (`syncPollBehind`), for harnesses to wait on. */
   protected addBehind(s: Session, work: Promise<void>): void {
     const all = s.behind ? Promise.all([s.behind, work]).then(() => {}) : work;
@@ -4171,7 +4174,79 @@ export abstract class PartnerVerdict extends PartnerCheck {
 
   /** `cards`: what is new to the cache (looked up or synced) is read for constraints in the background, off-path. */
   protected enqueueCards(scope: Scope, added: ContextItem[], defer?: (item: ContextItem) => boolean): void {
-    if (this.config.cards && this.deps.cards && added.length > 0) this.deps.cards.enqueue(scope, added, defer);
+    if (!this.config.cards || !this.deps.cards || added.length === 0) return;
+    const cap = this.config.cardHydrateItems;
+    if (cap <= 0) {
+      this.deps.cards.enqueue(scope, added, defer);
+      return;
+    }
+    const hydrate: ContextItem[] = [];
+    const ready: ContextItem[] = [];
+    const ranked = added
+      .filter((item) => cardHydrationRank(item) > 0)
+      .sort((a, b) => cardHydrationRank(b) - cardHydrationRank(a));
+    const hydrating = new Set(ranked.slice(0, cap).map((item) => item.id));
+    for (const item of added) (hydrating.has(item.id) ? hydrate : ready).push(item);
+    if (ready.length > 0) this.deps.cards.enqueue(scope, ready, defer);
+    if (hydrate.length === 0) return;
+    const work = (async () => {
+      await this.sync?.pending();
+      return this.hydrateCardItems(scope, hydrate);
+    })().then(
+      (items) => {
+        if (items.length > 0) this.deps.cards?.enqueue(scope, items, defer);
+      },
+      () => this.deps.cards?.enqueue(scope, hydrate, defer),
+    );
+    this.deps.cards.hold(work);
+  }
+
+  /**
+   * Re-reads truncated constraint-like items before their first card extraction. The read is deliberately outside the
+   * sync's store path: only carding waits on it, while listings keep their snippets and their own ingest pace.
+   */
+  private async hydrateCardItems(scope: Scope, items: ContextItem[]): Promise<ContextItem[]> {
+    const all = await this.deps.sources(scope).catch(() => [] as Source[]);
+    const byId = new Map(all.map((source) => [source.id, source]));
+    return Promise.all(
+      items.map(async (item) => {
+        const key = `${scopeKey(scope)}|${item.id}`;
+        const held = this.cardHydrating.get(key);
+        if (held) return held.catch(() => item);
+        const source = byId.get(item.sourceId);
+        const work = (async (): Promise<ContextItem> => {
+          if (!source?.fetch || source.callPriced !== false) return item;
+          for (let attempt = 0; attempt < 5; attempt++) {
+            const got = await this.fanout.fetchChecked(source, scope, item.ref, {
+              timeoutMs: this.config.verifyTimeoutMs,
+            });
+            if (got.status === "ok") {
+              const copy = { ...got.item, id: item.id, sourceId: item.sourceId, ref: item.ref };
+              if (copy.text !== item.text || copy.title !== item.title) {
+                this.deps.cache.put(scope, [copy], this.now(), true, false);
+              }
+              return copy;
+            }
+            if (got.status !== "failed" || got.why !== "refused" || attempt === 4) return item;
+            await new Promise<void>((resolve) => {
+              const after =
+                this.deps.after ??
+                ((ms: number, fn: () => void) => {
+                  const timer = setTimeout(fn, ms);
+                  return () => clearTimeout(timer);
+                });
+              after(100 * (attempt + 1), resolve);
+            });
+          }
+          return item;
+        })();
+        const tracked = work.finally(() => {
+          if (this.cardHydrating.get(key) === tracked) this.cardHydrating.delete(key);
+        });
+        this.cardHydrating.set(key, tracked);
+        return tracked.catch(() => item);
+      }),
+    );
   }
 
   /**

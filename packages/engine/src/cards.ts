@@ -264,6 +264,32 @@ export function worthCardingStrict(item: ContextItem, own = strictOwnText(item))
   return DEONTIC.test(`${title}\n${own}`);
 }
 
+/**
+ * Weak constraint words worth one background body re-read when a connector's snippet cuts the item. Broader than the
+ * card prefilter: a false positive costs a flat-rate read off the request path, while a missed constraint after the cut
+ * can never become a card.
+ */
+const CARD_HYDRATE_HINT =
+  /\b(?:terms|conditions|ceiling|subject to|provisional|requires?|requirement|restrict(?:ion|ed)?|warranty|allerg\w*|must)\b/i;
+
+/**
+ * A truncated item's re-read priority: constraint-worded titles first, then the strict prefilter, then weak body
+ * cues.
+ */
+export function cardHydrationRank(item: ContextItem): number {
+  if (!item.text.endsWith("…")) return 0;
+  const own = strictOwnText(item);
+  const title = REPLY_TITLE.test(item.title) ? "" : item.title.slice(0, 200);
+  if (CARD_HYDRATE_HINT.test(title)) return 3;
+  if (worthCardingStrict(item, own)) return 2;
+  return CARD_HYDRATE_HINT.test(own) ? 1 : 0;
+}
+
+/** Whether a truncated item is constraint-like enough to re-read before background card extraction. */
+export function worthCardHydration(item: ContextItem): boolean {
+  return cardHydrationRank(item) > 0;
+}
+
 /** A greeting at the head of a sentence ("Hi Robin, …", "Morning all -"): who is greeted is not what is said. */
 const GREETING =
   /^(?:hi|hello|hey|hiya|dear|morning|good (?:morning|afternoon|evening)|all)\b[^,.!?:;\n]{0,40}[,!:–—-]\s*/;
@@ -1003,6 +1029,7 @@ export interface CardStats {
 export class CardEnricher {
   private readonly users = new Map<string, UserCards>();
   private readonly perTenant = new Map<string, number>();
+  private readonly holds = new Set<Promise<unknown>>();
   private limits: CardLimits;
   readonly stats: CardStats = {
     enqueued: 0,
@@ -1609,12 +1636,22 @@ export class CardEnricher {
     }
   }
 
+  /**
+   * Keeps `idle` waiting while the caller prepares items it will enqueue (a connector body re-read). `work` must
+   * already handle its own rejection; this only observes completion.
+   */
+  hold(work: Promise<unknown>): void {
+    const tracked = work.finally(() => this.holds.delete(tracked));
+    this.holds.add(tracked);
+  }
+
   /** Waits for every user's enrichment in flight (tests and the lab). */
   async idle(): Promise<void> {
     for (;;) {
       const busy = [...this.users.values()].map((u) => u.draining).filter((d): d is Promise<void> => d !== null);
-      if (busy.length === 0) return;
-      await Promise.all(busy);
+      const held = [...this.holds];
+      if (busy.length === 0 && held.length === 0) return;
+      await Promise.all([...busy, ...held]);
     }
   }
 

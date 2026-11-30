@@ -1035,6 +1035,7 @@ generated pages (`.gitattributes` merges them as a union so a merge never stops 
 
 | D2142 | 2026-11-30 | **Adopted: tolerate local checkers echoing item numbers as `n`.** qwen2.5:1.5b often answers the checked-why format with `"n"` because the pool labels items `<item n=...>`, even when its actionability explanation is otherwise valid; reading that as a format error failed the whole reply open and turned a correct local check into an unchecked packet. The compare parser now accepts `n` as an unambiguous alias for the requested `i` item reference, while still failing open on missing, out-of-range or contradictory yes entries. |
 
+| D2143 | 2026-11-30 | **Adopted: constraint-like snippets are hydrated before background card extraction.** Compact cards were being extracted from connector snippets, so the decisive constraint could be absent before the model ever ran. In the seed-41 synth-val diagnostic, only 5 of the first 8 hidden planted items reached compact extraction and 4 of those were truncated; after targeted background hydration all 8 reach extraction as full bodies. The weak cue hits only 23 of 832 truncated items in that world, so the extra first-party/flat-rate read-one cost is bounded and off the request path. This is a correctness/coverage fix for card inputs; powered hidden-recall evidence is still pending. |
 
 ## Trial switches
 
