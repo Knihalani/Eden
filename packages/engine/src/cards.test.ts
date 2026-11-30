@@ -188,6 +188,8 @@ describe("request actions (requestActions)", () => {
     expect(cancelHotel.has("travel")).toBe(false);
     expect(cancelHotel.has("book-venue")).toBe(false);
     expect(requestActions("Cancel the hotel reservation and book another").has("travel")).toBe(true);
+    expect(requestActions("Delete the duplicate entries from the spreadsheet").has("book-venue")).toBe(false);
+    expect(requestActions("Are the free staff entries for the Harbour 10K still available?").has("book-venue")).toBe(true);
     expect(requestActions("Get the replacement parts ordered this weekend").has("purchase")).toBe(true);
     expect(requestActions("tom garden key sat from mine - msg him?").has("contact")).toBe(true);
     expect(requestActions("Write a warm reference letter for Tom Hadley").has("share-external")).toBe(true);
