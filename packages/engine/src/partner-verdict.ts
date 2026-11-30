@@ -4194,7 +4194,8 @@ export abstract class PartnerVerdict extends PartnerCheck {
       return this.hydrateCardItems(scope, hydrate);
     })().then(
       (items) => {
-        if (items.length > 0) this.deps.cards?.enqueue(scope, items, defer);
+        const kept = items.filter((item) => this.deps.cache.get(scope, item.id, this.now()) !== null);
+        if (kept.length > 0) this.deps.cards?.enqueue(scope, kept, defer);
       },
       () => this.deps.cards?.enqueue(scope, hydrate, defer),
     );
@@ -4222,7 +4223,9 @@ export abstract class PartnerVerdict extends PartnerCheck {
             });
             if (got.status === "ok") {
               const copy = { ...got.item, id: item.id, sourceId: item.sourceId, ref: item.ref };
-              if (copy.text !== item.text || copy.title !== item.title) {
+              // A forget or eviction while the read was in flight must not be undone by it.
+              const held = this.deps.cache.get(scope, item.id, this.now()) !== null;
+              if (held && (copy.text !== item.text || copy.title !== item.title)) {
                 this.deps.cache.put(scope, [copy], this.now(), true, false);
               }
               return copy;
