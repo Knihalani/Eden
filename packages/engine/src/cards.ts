@@ -1918,6 +1918,7 @@ export function requestActions(raw: string): Set<Action> {
     out.delete("attend");
     out.delete("travel");
     out.delete("book-venue");
+    out.delete("book-food");
   }
   return out;
 }
