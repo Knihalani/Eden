@@ -73,3 +73,43 @@ class AsyncEden:
     async def source_notice(self, source_id: str) -> Optional[Dict[str, Any]]:
         """``EdenClient.source_notice`` in a worker thread."""
         return await asyncio.to_thread(self._sync.source_notice, source_id)
+
+
+
+async def start_local_eden(binary, data_dir, *, user_id, session_id, client_options=None, **local_options):
+    """Start the owned sidecar without blocking the event loop, returning an ``AsyncEden`` client.
+
+    The arguments and fail-open ``None`` are ``eden_client.local.start_local_eden``'s; startup itself runs in a
+    worker thread because spawning and waiting for ``eden-local`` can take seconds. ``close()`` on the returned
+    pair remains synchronous and fast.
+    """
+    from .local import StartedLocalEden, start_local_eden as start_sync
+
+    starting = asyncio.create_task(asyncio.to_thread(
+        start_sync,
+        binary,
+        data_dir,
+        user_id=user_id,
+        session_id=session_id,
+        client_options=client_options,
+        **local_options,
+    ))
+    try:
+        started = await asyncio.shield(starting)
+    except asyncio.CancelledError:
+        # Cancelling the awaiting coroutine does not cancel the worker thread. Close the sidecar when that
+        # worker eventually finishes, or a successful startup would be orphaned without a handle.
+        def close_started(done):
+            try:
+                made = done.result()
+            except Exception:
+                return
+            if made is not None:
+                # ``close`` waits for the child; run it off the loop this callback executes on.
+                asyncio.get_running_loop().run_in_executor(None, made.close)
+
+        starting.add_done_callback(close_started)
+        raise
+    if started is None:
+        return None
+    return StartedLocalEden(AsyncEden(sync=started.client), started.local)
