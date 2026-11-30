@@ -928,8 +928,19 @@ function pick(
   if (wholeBytes <= maxBytes) return whole.join(" ");
   const keep = new Set<number>();
   let room = maxBytes;
+  // A long contextual sentence can spend the whole item budget before the constraint that reverses the action is
+  // considered ("one allotment plot is registered…" over "a second is rejected unless the first is surrendered").
+  // Reserve the best unquoted constraint the request itself ties here; quoted restrictions still compete by score,
+  // so a stale quoted prohibition cannot displace a current clearance.
+  const reserved = ranked
+    .filter((o) => !parts[o.k]!.quoted && constraint[o.k]! && focusedCounts[o.k]! > 0)
+    .sort((a, b) => b.s - a.s)[0];
+  if (reserved && reserved.bytes <= room) {
+    keep.add(reserved.k);
+    room -= reserved.bytes;
+  }
   for (const o of ranked.filter((x) => x.s > -1).sort((a, b) => b.s - a.s)) {
-    if (o.bytes > room) continue;
+    if (keep.has(o.k) || o.bytes > room) continue;
     keep.add(o.k);
     room -= o.bytes;
   }

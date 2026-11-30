@@ -88,6 +88,19 @@ describe("compactText", () => {
     expect(out).not.toContain("88231");
   });
 
+  test("a relevant constraint is reserved before context spends the item budget", () => {
+    const text = [
+      "Our records show that the household at Maarten Trompstraat 14 holds one allotment plot, plot 37, Westerpark",
+      "allotment complex, and that this plot is still registered in the household name.",
+      "Under the allotment regulations a single household may hold only one plot at a time.",
+      "Applications for an additional plot will be rejected while a plot is registered to the household, unless the existing plot is formally surrendered first.",
+      "To surrender plot 37, return the surrender form by post or sign it at the allotment office.",
+      "Reference: VT-2024-0837.",
+    ].join(" ");
+    const out = compactText(text, new Set(["allotment", "form", "plot", "brother", "submit"]), 320);
+    expect(out).toContain("Applications for an additional plot will be rejected");
+  });
+
   test("a leading reference does not displace an unrelated-worded qualification", () => {
     const text = [
       "Reference: INV-44817.",
