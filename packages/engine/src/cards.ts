@@ -270,7 +270,7 @@ export function worthCardingStrict(item: ContextItem, own = strictOwnText(item))
  * can never become a card.
  */
 const CARD_HYDRATE_HINT =
-  /\b(?:terms|conditions|ceiling|subject to|provisional|requires?|requirement|restrict(?:ion|ed)?|warranty|allerg\w*|must)\b/i;
+  /\b(?:terms|conditions|ceiling|subject to|provisional|requires?|requirement|restrict(?:ion|ed)?|warranty|allerg\w*|must|mandatory|non-refundable|allocated|excluded|unfinished|incomplete|increased|decreased|required)\b/i;
 
 /**
  * A truncated item's re-read priority: constraint-worded titles first, then the strict prefilter, then weak body
