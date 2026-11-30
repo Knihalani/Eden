@@ -217,6 +217,8 @@ const CANDIDATE_ONLY: Record<string, unknown> = {
   groundConflict: false,
   groundOccasion: false,
   groundSubject: false,
+  // Clash grounding is another direct no-model delivery path; keep probes for retrieval, but not this bypass.
+  probeOff: ["clash"],
 };
 
 const SETTINGS: Record<string, Record<string, unknown>> = {
