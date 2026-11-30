@@ -351,6 +351,8 @@ export class DiskCardMaker implements CardMaker {
       [this.requests.keys(), this.heldRequestForms],
     ] as const) {
       for (const h of keys) {
+        if (held === this.heldCardForms) this.hasCardLines = true;
+        else this.hasRequestLines = true;
         const m = /:f(\d+)$/.exec(h);
         if (m) held.add(Number(m[1]));
       }
@@ -366,10 +368,15 @@ export class DiskCardMaker implements CardMaker {
     options: CardMakeOptions = {},
   ): Promise<CardBatch> {
     const asked = options.form ?? 0;
-    const cardForm = this.replayed(asked, this.heldCardForms);
-    const requestForm = this.replayed(asked, this.heldRequestForms);
-    if (options.requestsOnly) return this.makeRequests(items, today, signal, { ...options, form: requestForm });
-    const got = await this.makeCards(items, today, signal, retry, intent, cardForm, requestForm);
+    const cardForm = this.replayed(asked, this.heldCardForms, this.hasCardLines);
+    const requestForm = this.replayed(asked, this.heldRequestForms, this.hasRequestLines);
+    // A legacy file is replayed in the legacy form wholesale: fresh misses use that same form, or they would be
+    // written under keys this run never reads. An empty/new file has no legacy mode and uses the requested form.
+    const liveCardForm = this.hasCardLines ? cardForm : asked;
+    const liveRequestForm = this.hasRequestLines ? requestForm : asked;
+    if (options.requestsOnly)
+      return this.makeRequests(items, today, signal, { ...options, form: liveRequestForm }, requestForm);
+    const got = await this.makeCards(items, today, signal, retry, intent, cardForm, requestForm, liveCardForm);
     if (!intent) return got;
     const requests = items.map((it) => this.requests.get(formKey(it, requestForm)) ?? null);
     // Requests with no card: the item is covered, with no constraint (as a card file's uncovered item matches none).
@@ -385,15 +392,17 @@ export class DiskCardMaker implements CardMaker {
    */
   /** The key an item's replayed requests are read under when a call asks in `form` (diagnostics read it too). */
   requestKey(item: ContextItem, form = 0): string {
-    return formKey(item, this.replayed(form, this.heldRequestForms));
+    return formKey(item, this.replayed(form, this.heldRequestForms, this.hasRequestLines));
   }
 
   /** The key an item's replayed card is read under when a call asks in `form`. */
   cardKeyFor(item: ContextItem, form = 0): string {
-    return formKey(item, this.replayed(form, this.heldCardForms));
+    return formKey(item, this.replayed(form, this.heldCardForms, this.hasCardLines));
   }
 
-  private replayed(form: number, held: ReadonlySet<number>): number {
+  private replayed(form: number, held: ReadonlySet<number>, hasLines: boolean): number {
+    // An empty file is not a legacy file: lines its live calls are about to write belong to the form being asked.
+    if (!hasLines) return form;
     return form && held.has(form) ? form : 0;
   }
 
@@ -403,14 +412,22 @@ export class DiskCardMaker implements CardMaker {
    */
   private readonly heldCardForms = new Set<number>();
   private readonly heldRequestForms = new Set<number>();
+  private hasCardLines = false;
+  private hasRequestLines = false;
 
   /**
    * `cardsRequestsFix`'s re-ask (D1060): each item's replayed requests under the form; the items with none go to the
    * live maker when there is one, and its answers are kept and appended (`{h, r}` with the form's key).
    */
-  private async makeRequests(items: ContextItem[], today: string, signal: AbortSignal, options: CardMakeOptions) {
+  private async makeRequests(
+    items: ContextItem[],
+    today: string,
+    signal: AbortSignal,
+    options: CardMakeOptions,
+    replayForm: number,
+  ) {
     const form = options.form ?? 0;
-    const requests = items.map((it) => this.requests.get(formKey(it, form)) ?? null);
+    const requests = items.map((it) => this.requests.get(formKey(it, replayForm)) ?? null);
     const missing = items.flatMap((_, i) => (requests[i] === null ? [i] : []));
     let costUsd = 0;
     if (this.live && missing.length > 0) {
@@ -443,6 +460,7 @@ export class DiskCardMaker implements CardMaker {
     intent: boolean,
     form: number,
     requestForm: number,
+    askedForm: number,
   ) {
     const out: (Card | null)[] = [];
     const missing: number[] = [];
@@ -452,7 +470,7 @@ export class DiskCardMaker implements CardMaker {
     items.forEach((it, i) => {
       const h = formKey(it, form);
       out[i] = null;
-      const pending = this.inflight.get(h);
+      const pending = this.inflight.get(formKey(it, askedForm));
       if (this.cards.has(h)) {
         // A retry (the live call was cut off) re-reads the same batch: counted once.
         if (!retry) this.hits++;
@@ -469,8 +487,9 @@ export class DiskCardMaker implements CardMaker {
         if (!retry) this.misses++;
         if (!this.live) return;
         missing.push(i);
-        const p = new Promise<Card | undefined>((done) => settle.set(h, done));
-        this.inflight.set(h, p);
+        const liveKey = formKey(it, askedForm);
+        const p = new Promise<Card | undefined>((done) => settle.set(liveKey, done));
+        this.inflight.set(liveKey, p);
         waiting.push([i, p]);
       }
     });
@@ -485,15 +504,15 @@ export class DiskCardMaker implements CardMaker {
           signal,
           retry,
           intent,
-          form ? { form } : {},
+          askedForm ? { form: askedForm } : {},
         );
         costUsd = got.costUsd;
         truncated = got.truncated === true;
         missing.forEach((i, k) => {
-          const h = formKey(items[i]!, form);
+          const h = formKey(items[i]!, askedForm);
           const r = got.requests?.[k] ?? undefined;
-          // Read back in this run under the requests' replay form; kept in the file under the form that made it.
-          if (r) this.requests.set(formKey(items[i]!, requestForm), r);
+          // Read back in this run under the live call's form; replayed requests still use theirs.
+          if (r) this.requests.set(formKey(items[i]!, askedForm), r);
           const c = got.cards[k];
           if (c === undefined || c === null) {
             // Requests with no card: kept for the next run, the card left uncovered (asked again then).
