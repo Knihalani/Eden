@@ -4,7 +4,6 @@
  * Deterministic repair below uses only the item's own text for fields small extractors systematically omit.
  */
 import { ACTIONS, CARD_KINDS, parseCards, type CardMaker } from "./cards";
-import { timeWindow } from "./grounding";
 import { inert } from "./render";
 import type { Model } from "@eden/llm";
 import { sanitizeForStore } from "@eden/redact";
@@ -48,9 +47,6 @@ const CARD_JSON_SCHEMA = {
   },
   required: ["cards"],
 } as const;
-
-const EXPLICIT_CALENDAR_DATE =
-  /\b(?:\d{1,2}(?:st|nd|rd|th)?\s+(?:of\s+)?(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)|(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s+\d{1,2}(?:st|nd|rd|th)?|\d{4}-\d{2}-\d{2})\b/i;
 
 const RELATIVE_DEADLINE =
   /\b(?:within|in)\s+(\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty)\s+(day|week|month)s?\b/i;
@@ -133,7 +129,7 @@ function repairCompactCard(
     out.kind === "prohibition" &&
     !out.start &&
     !out.end &&
-    /\b(?:do not|don't|cannot|can't|must not|should not)\b[^.\n]{0,80}\b(?:until|till|before)\b/.test(text)
+    /\b(?:do not|don't|cannot|can't|must not|should not)\b[^.,;:\n]{0,50}\b(?:until|till|before)\b/.test(text)
   )
     return null;
   if (
@@ -144,21 +140,6 @@ function repairCompactCard(
     !RELATIVE_DEADLINE.test(text)
   )
     return null;
-  if (out.kind === "deadline" && !out.end) {
-    const anchor = typeof item.updatedAt === "number" ? item.updatedAt : Date.parse(`${today}T12:00:00Z`);
-    const sentences = `${item.title}\n${item.text}`.split(/(?<=[.!?])\s+|\n/);
-    const explicitCue = /\b(?:before|due|deadline|expires?|expiry|must be\s+[a-z]+ed|drop(?:ped)? off)\b/i;
-    const ordered = [...sentences.filter((sentence) => explicitCue.test(sentence))];
-    for (const sentence of ordered) {
-      if (!EXPLICIT_CALENDAR_DATE.test(sentence)) continue;
-      const days = [...(timeWindow(sentence, anchor)?.days ?? [])].sort();
-      const end = days[0];
-      if (end) {
-        out.end = end;
-        break;
-      }
-    }
-  }
   if (title && out.entities.length === 0) out.entities = [title];
   return out;
 }
