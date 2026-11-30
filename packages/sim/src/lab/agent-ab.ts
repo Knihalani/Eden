@@ -282,6 +282,22 @@ const ROLE_VARIANTS: Record<
   check: { checker: true },
   checkWhy: { checker: true, config: { pushCheckedWhy: true, pushCheckedWhyChars: 240 } },
   checkFacts: { checker: true, config: { pushCheckedFacts: true } },
+  // Real-checker uptake, isolated from the deterministic fallback/grounding paths that otherwise answer first and
+  // bypass checked-candidate frames. These are mechanism measurements, not the shipped configuration.
+  checkCand: {
+    checker: true,
+    config: { ...CANDIDATE_ONLY, pushCheckItemChars: 400, lookupHydrateItems: 2 },
+  },
+  checkWhyCand: {
+    checker: true,
+    config: {
+      ...CANDIDATE_ONLY,
+      pushCheckedWhy: true,
+      pushCheckedWhyChars: 240,
+      pushCheckItemChars: 400,
+      lookupHydrateItems: 2,
+    },
+  },
   // Lab ceilings, not product arms: the oracle knows the planted answer and costs nothing. They size the uptake
   // lever before spending local inference on a real checker; never interpret their recall as Eden's quality.
   oracleWhy: { checker: true, oracle: true, config: { pushCheckedWhy: true } },
