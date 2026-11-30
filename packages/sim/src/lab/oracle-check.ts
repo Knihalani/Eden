@@ -183,7 +183,7 @@ export class OracleCheckModel implements Model {
 export function rawDetail(text: string, detail: string, max = 320): string {
   const parts = text
     .split(/\n+/)
-    .flatMap((line) => line.match(/[^.!?]+[.!?]+(?:\s|$)|[^.!?]+$/g) ?? [line])
+    .flatMap((line) => line.split(/(?<=[.!?])\s+/))
     .map((part) => part.replace(/\s+/g, " ").trim())
     .filter((part) => part.length > 1 && !/^(?:from|date|subject):/i.test(part));
   const stop = new Set(
