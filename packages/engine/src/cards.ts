@@ -1992,14 +1992,16 @@ function venueTie(card: Card, frame: Frame): boolean {
 }
 
 export function cardVerdict(card: Card, frame: Frame, actions: ReadonlySet<Action>): CardMatch | null {
-  const tied = tieOf(card, frame);
+  const venue = venueTie(card, frame);
+  let tied = tieOf(card, frame);
+  if (tied === null && venue) tied = "word";
   const direct = card.actions.some((a) => actions.has(a));
   // A named restaurant, pub or venue is one place whether the request is framed as a meal or as booking the venue;
   // the entity tie is what keeps this overlap from admitting every unrelated food or venue constraint.
   const cancelling = [...frame.wordTies].some((w) => w.startsWith("cancel"));
   const foodVenue =
     !cancelling &&
-    venueTie(card, frame) &&
+    venue &&
     ((card.actions.includes("book-food") && actions.has("book-venue")) ||
       (card.actions.includes("book-venue") && actions.has("book-food")));
   if (card.kind === "none" || (!direct && !foodVenue)) return null;
@@ -2050,8 +2052,8 @@ function tieOf(card: Card, frame: Frame): "name" | "word" | null {
   const ent = card.entities.join(" ").toLowerCase();
   const entWords = new Set(wordsOf(ent));
   for (const n of frame.names) {
-    // A first name or surname of three letters or more, whole, in the card's entities.
-    if (n.split(/\s+/).some((w) => w.length >= 3 && hasWord(ent, w))) return "name";
+    // A first name or surname of two letters or more, whole, in the card's entities.
+    if (n.split(/\s+/).some((w) => w.length >= 2 && hasWord(ent, w))) return "name";
   }
   for (const w of frame.wordTies) if (entWords.has(w)) return "word";
   return null;

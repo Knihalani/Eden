@@ -281,6 +281,15 @@ describe("a card against a request (cardVerdict)", () => {
     expect(cardVerdict({ ...deadline, entities: ["Sam"] }, frame(ask), requestActions(ask))?.violated).toBe(true);
   });
 
+  test("entity ties use venue spelling variants and exact short names", () => {
+    const dinner = "Book dinner at Nandos on Friday.";
+    const venue = card({ kind: "prohibition", actions: ["book-food"], entities: ["Nando’s"] });
+    expect(cardVerdict(venue, frame(dinner), requestActions(dinner))?.tied).toBe("word");
+    const ping = "Ask Jo for an update.";
+    const deadline = card({ kind: "deadline", actions: ["contact"], entities: ["Jo"], end: "2026-10-20" });
+    expect(cardVerdict(deadline, frame(ping), requestActions(ping))).toEqual({ violated: true, tied: "name" });
+  });
+
   test("a change from a date, for a request that assumes things as usual", () => {
     const rent = "Set up November's rent payment to my landlord, same as usual.";
     const change = card({ kind: "status-change", actions: ["pay"], entities: ["landlord"], start: "2026-11-01" });
