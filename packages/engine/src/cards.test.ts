@@ -480,12 +480,34 @@ describe("the enricher (CardEnricher)", () => {
     expect(anchored(card({}), frozen(0))).toBe(true);
   });
 
-  test("a failing model fails open: nothing is carded, nothing throws", async () => {
-    const e = new CardEnricher({ maker: new TableMaker(table, true), budget: new Budget(), now: () => NOW });
+  test("a failing model gets one bounded retry, then fails open", async () => {
+    const maker = new TableMaker(table, true);
+    const e = new CardEnricher({ maker, budget: new Budget(), now: () => NOW });
     e.enqueue(scope, [frozen(0)]);
     await e.idle();
-    expect(e.stats.failures).toBe(1);
+    expect(maker.calls).toEqual([1, 1]);
+    expect(e.stats.failures).toBe(2);
     expect(e.carded(scope)).toEqual([]);
+  });
+
+  test("a transient batch failure is retried instead of dropping the item's card", async () => {
+    const inner = new TableMaker(table);
+    let failed = false;
+    const maker: CardMaker = {
+      make: async (items, today, signal, retry, intent, options) => {
+        if (!failed) {
+          failed = true;
+          throw new Error("model timeout");
+        }
+        return inner.make(items);
+      },
+    };
+    const e = new CardEnricher({ maker, budget: new Budget(), now: () => NOW });
+    e.enqueue(scope, [frozen(0)]);
+    await e.idle();
+    expect(inner.calls).toEqual([1]);
+    expect(e.stats.failures).toBe(1);
+    expect(e.carded(scope)).toHaveLength(1);
   });
 
   test("ModelCardMaker sends one prompt per batch and parses its reply", async () => {
