@@ -279,8 +279,8 @@ export function samePath(a: string, b: string): boolean {
 
 const NONE: Card = { kind: "none", actions: [], entities: [], statement: "" };
 
-/** Cards a live call is making now, by hash (undefined when the call failed or the model gave none back). */
-type Inflight = Map<string, Promise<Card | undefined>>;
+/** Cards a live call is making now, by hash, with whether that call's reply was unreadable as a batch. */
+type Inflight = Map<string, Promise<{ card?: Card; unreadable?: boolean }>>;
 
 /**
  * The replay key of an item's card and requests under a prompt form (`CardMakeOptions.form`, D1060): the content hash
@@ -465,8 +465,8 @@ export class DiskCardMaker implements CardMaker {
     const out: (Card | null)[] = [];
     const missing: number[] = [];
     // Items whose card a call (this one's, or another stream's) is making: filled in when it settles.
-    const waiting: [number, Promise<Card | undefined>][] = [];
-    const settle = new Map<string, (c: Card | undefined) => void>();
+    const waiting: [number, Promise<{ card?: Card; unreadable?: boolean }>][] = [];
+    const settle = new Map<string, (c: { card?: Card; unreadable?: boolean }) => void>();
     items.forEach((it, i) => {
       const h = formKey(it, form);
       out[i] = null;
@@ -488,7 +488,7 @@ export class DiskCardMaker implements CardMaker {
         if (!this.live) return;
         missing.push(i);
         const liveKey = formKey(it, askedForm);
-        const p = new Promise<Card | undefined>((done) => settle.set(liveKey, done));
+        const p = new Promise<{ card?: Card; unreadable?: boolean }>((done) => settle.set(liveKey, done));
         this.inflight.set(liveKey, p);
         waiting.push([i, p]);
       }
@@ -530,11 +530,15 @@ export class DiskCardMaker implements CardMaker {
         // call that misses it asks again (a cut-off call's own stream sends it again as `retry`).
         for (const [h, done] of settle) {
           this.inflight.delete(h);
-          done(made.get(h));
+          done({ card: made.get(h), unreadable });
         }
       }
     }
-    for (const [i, p] of waiting) out[i] = (await p) ?? null;
+    for (const [i, p] of waiting) {
+      const got = await p;
+      out[i] = got.card ?? null;
+      unreadable ||= got.unreadable === true;
+    }
     return { cards: out, costUsd, truncated, ...(unreadable ? { unreadable: true } : {}) };
   }
 
