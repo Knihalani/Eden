@@ -198,6 +198,7 @@ describe("request actions (requestActions)", () => {
     expect(requestActions("Any entries left for the Harbour 10K?").has("book-venue")).toBe(true);
     expect(requestActions("Check whether the Harbour 10K has any entries left").has("book-venue")).toBe(true);
     expect(requestActions("Delete the entries left in the spreadsheet").has("book-venue")).toBe(false);
+    expect(requestActions("Check the event log entries").has("book-venue")).toBe(false);
     expect(requestActions("Get the replacement parts ordered this weekend").has("purchase")).toBe(true);
     expect(requestActions("tom garden key sat from mine - msg him?").has("contact")).toBe(true);
     expect(requestActions("Write a warm reference letter for Tom Hadley").has("share-external")).toBe(true);

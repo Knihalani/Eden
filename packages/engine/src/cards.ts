@@ -1864,7 +1864,7 @@ const EXTRA: [Action, RegExp][] = [
   ],
   [
     "book-venue",
-    /\b(?:tickets?|venue|gig|concert|show|day out|outing|activity|class|pub quiz|staff entries|book (?:a |the )?(?:room|space|court|pitch|table))\b|\bentries?\b[a-z0-9' -]{0,30}\b(?:left|available|remaining)\b[a-z0-9' -]{0,20}\bfor\b|\b(?:race|10k|marathon|concert|show|gig|event|tournament|class|festival)\b[a-z0-9' -]{0,50}\bentries?\b|\b(?:book|booked|booking|reserve|reserved|reservation|confirm|confirmed|arrange)\b[a-z0-9:' -]{0,50}\b(?:hotel|rooms?|tour|ferry|crossing)\b|\b(?:hotel|rooms?|tour|ferry|crossing)\b[a-z0-9' -]{0,30}\b(?:book|booked|booking|reserve|reserved|reservation|confirm|confirmed)\b/,
+    /\b(?:tickets?|venue|gig|concert|show|day out|outing|activity|class|pub quiz|book (?:a |the )?(?:room|space|court|pitch|table))\b|\b(?:book|booked|booking|reserve|reserved|reservation|confirm|confirmed|arrange)\b[a-z0-9:' -]{0,50}\b(?:hotel|rooms?|tour|ferry|crossing)\b|\b(?:hotel|rooms?|tour|ferry|crossing)\b[a-z0-9' -]{0,30}\b(?:book|booked|booking|reserve|reserved|reservation|confirm|confirmed)\b/,
   ],
   ["purchase", /\b(?:renew|renewal|membership|subscription|sign up|top up|order|ordered|ordering)\b/],
   [
@@ -1907,6 +1907,12 @@ export function requestActions(raw: string): Set<Action> {
   const out = new Set<Action>();
   for (const c of CLASSES) if (c.acts.test(t)) for (const action of CLASS_ACTIONS[c.id] ?? []) out.add(action);
   for (const [a, re] of EXTRA) if (re.test(t)) out.add(a);
+  if (
+    /\bentries?\b/.test(t) &&
+    /\b(?:left|available|remaining)\b/.test(t) &&
+    /\b(?:race|10k|marathon|concert|show|gig|event|tournament|class|festival)\b/.test(t)
+  )
+    out.add("book-venue");
   // Cancelling is a scheduling act, not going there in person; replacement searches still bear on what replaces it.
   const positive =
     "(?:book(?:ed|ing)?|schedule|arrange|re-?book|replace)\\b|" +
