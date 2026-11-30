@@ -917,7 +917,7 @@ function pick(
     // A quote earns the bonus only when the request itself ties it here: a reaffirmed term can still outrank an
     // unrelated restriction, while an old prohibition with no bearing is not promoted into a current clearance.
     n += (!part.quoted || focused > 0) && hardConstraint[k]! ? 1.75 : 0;
-    n += !part.quoted && focused > 0 && negativeConstraint[k]! ? 1.75 : 0;
+    n += !hardConstraint[k]! && !part.quoted && focused > 0 && negativeConstraint[k]! ? 1.75 : 0;
     return part.quoted ? (n >= 1 ? n - 0.75 : -1) : n - k * 0.001; // ties: the earlier part
   };
   const ranked = parts.map((p, k) => ({ k, s: score(p, k), bytes: utf8Length(p.text) + 3 }));
