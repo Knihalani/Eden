@@ -504,3 +504,45 @@ class LocalEden:
                 self._stop()
         except Exception:
             pass
+
+
+class StartedLocalEden:
+    """The one-call embedded owner's pair: the ready client plus the child supervisor."""
+
+    def __init__(self, client, local):
+        self.client = client
+        self.local = local
+
+    def close(self):
+        """Close the owned child. Safe to call more than once."""
+        self.local.close()
+
+
+def start_local_eden(binary, data_dir, *, user_id, session_id, client_options=None, **local_options):
+    """Start or attach the owned sidecar and return ``StartedLocalEden``, or None fail-open.
+
+    ``binary``/``data_dir`` and the keyword options are ``LocalEden``'s; ``client_options`` is the
+    extra fail-open ``EdenClient`` behavior (``timeout_s``, ``default_wait_ms``, ``on_error``). The
+    endpoint, bearer token and ids are owned here, as are the loopback transport's proxy bypass.
+    Pass valid Eden ids; map application ids with ``eden_id`` first.
+    """
+    from eden_client import EdenClient
+
+    local = LocalEden(binary, data_dir, **local_options)
+    endpoint = local.endpoint()
+    if endpoint is None:
+        local.close()
+        return None
+    url, token, _generation = endpoint
+    options = dict(client_options or {})
+    for owned in ("api_key", "base_url", "user_id", "session_id", "tenant_id", "bypass_proxies"):
+        options.pop(owned, None)
+    client = EdenClient(
+        user_id=user_id,
+        session_id=session_id,
+        api_key=token,
+        base_url=url,
+        bypass_proxies=True,
+        **options,
+    )
+    return StartedLocalEden(client, local)

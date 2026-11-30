@@ -5,19 +5,17 @@ library only (`urllib`), Python 3.9+, synchronous; asyncio agents use `eden_clie
 (the same calls as coroutines, run in a worker thread — D2013).
 
 ```python
-from eden_client import EdenClient, with_context, eden_id, ASK_CONTEXT_DESCRIPTION
-from eden_client.local import LocalEden
+from eden_client import with_context, eden_id, ASK_CONTEXT_DESCRIPTION
+from eden_client.local import start_local_eden
 
 # Embedded local mode: your app owns the sidecar. Ship bin/eden-local beside it or pass another binary path.
-local = LocalEden("bin/eden-local", ".eden", sources_file="sources.json",
-                  model_base_url="http://localhost:11434/v1", model="qwen3:8b")
-endpoint = local.endpoint()      # (base_url, token, generation), or None when the sidecar failed open
-if endpoint is None:
+started = start_local_eden("bin/eden-local", ".eden", sources_file="sources.json",
+                           model_base_url="http://localhost:11434/v1", model="qwen3:4b-instruct",
+                           user_id=eden_id(user.email), session_id=eden_id(chat.id),
+                           client_options={"on_error": log.warning})
+if started is None:
     raise RuntimeError("eden-local did not start")
-base_url, token, _generation = endpoint
-
-eden = EdenClient(api_key=token, user_id=eden_id(user.email), session_id=eden_id(chat.id),
-                  base_url=base_url, bypass_proxies=True, on_error=log.warning)
+eden = started.client  # call started.close() when your app exits
 eden.observe({"kind": "session_start"})                            # when the user connects: Eden starts reading
 
 result = eden.observe({"kind": "user_message", "text": text})      # each event (waits up to 3 s on a user message)
@@ -56,10 +54,11 @@ release owner's deliberate act (docs/RELEASE.md).
 
 ### Local process ownership
 
-`eden_client.local.LocalEden(binary, data_dir, ...)` lazily supervises a local-protocol binary, independently of
-Hermes. `endpoint()` returns `(base_url, token, generation)` or `None`; discard cached clients when the generation
-changes. Use `EdenClient(..., bypass_proxies=True)` for that endpoint. Redirects remain disabled in both modes.
-The owner must register `close()` with `atexit` and any plugin unload callback; closing stdin ends the child's lifetime.
+`eden_client.local.start_local_eden(binary, data_dir, user_id=..., session_id=...)` supervises a local-protocol
+binary and returns a `StartedLocalEden` with `.client`, `.local` and `.close()`, or `None` fail-open. The lower-level
+`LocalEden.endpoint()` remains `(base_url, token, generation)` or `None` for owners that manage clients themselves;
+discard cached clients when the generation changes. The owner must register `close()` with `atexit` and any plugin
+unload callback; closing stdin ends the child's lifetime.
 
 Child configuration starts with only runtime/path/locale variables, plus connector credentials named by exact
 `{"env": "NAME"}` objects in `user_sources_file`. Runtime variables, proxy variables, `EDEN_`, `LD_`, `DYLD_`,
