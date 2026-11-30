@@ -909,6 +909,8 @@ interface Queued {
   only?: true;
   /** The item's place in the order the user's items were queued (`UserCards.enlisted`). */
   seq?: number;
+  /** Batches already lost to a model error; one requeue, then the item stays uncovered. */
+  failed?: number;
 }
 
 /** An address on a mail's From line, and on its To and Cc lines (header block only; bounded). */
@@ -1518,12 +1520,19 @@ export class CardEnricher {
         this.deps.budget.settle(reservation, 0);
         this.stats.failures++;
         if (u.abort.signal.aborted) return;
-        // `cardsLanes`: a follower may wait on another lane's batch, which this failure says nothing about.
-        if (spawn) {
-          for (const f of followers) u.queued.add(f.hash);
-          u.queue.push(...followers);
-          u.queueDirty = true;
+        // A local endpoint can lose a batch to a transient timeout under foreground load. Give each item one later
+        // chance, bounded so a down endpoint cannot loop; followers were never sent, so they wait with it.
+        for (const q of batch) q.failed = (q.failed ?? 0) + 1;
+        const retryable = [...batch.filter((q) => q.failed === 1), ...followers].filter(
+          // A batch in flight outlives forgetItems/source forget. Its failure must not put the removed item back on
+          // the wire; a holder still linked to the same content is the only proof it may be sent again.
+          (q) => u.byItem.get(q.item.id) === q.hash,
+        );
+        for (const q of retryable) {
+          u.queued.add(q.hash);
+          u.queue.push(q);
         }
+        if (retryable.length > 0) u.queueDirty = true;
       }
     }
   }
