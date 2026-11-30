@@ -37,6 +37,8 @@ test("compact local cards use constrained decoding and repair only stated fields
     new AbortController().signal,
   );
   expect(model.calls[0]!.jsonSchema).toBeDefined();
+  const cardsSchema = (model.calls[0]!.jsonSchema!.properties as Record<string, { maxItems?: number }>).cards;
+  expect(cardsSchema!.maxItems).toBe(1);
   expect(made.cards[0]).toMatchObject({ kind: "deadline" });
   expect(made.cards[0]!.end).toBeUndefined();
   expect(made.cards[0]!.actions).toContain("schedule");
