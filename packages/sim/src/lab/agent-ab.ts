@@ -36,6 +36,7 @@ import {
   CardEnricher,
   ContextPartner,
   ItemCache,
+  LOCAL_CARD_FOREGROUND_QUIET_MS,
   ModelCardMaker,
   PushChecker,
   type CandidateDump,
@@ -167,7 +168,7 @@ const INJECTION_DUMP = opt("injection-dump", "");
 let injectionDumpFailed = false;
 // Methodology version for merge/resume compatibility: warming changes what delivery measures, so cold and warm rows
 // must never be pooled as one paired benchmark.
-const PROTOCOL = "agent-ab-warm-sync-2";
+const PROTOCOL = "agent-ab-warm-sync-3";
 // `--limit`, as pi-ab.ts: a quick smoke over the first n tasks of each world; 0 runs the suite whole.
 const RAW_LIMIT = args.includes("--limit") ? opt("limit", "") : "0";
 if (!/^\d+$/.test(RAW_LIMIT)) throw new Error("--limit needs a non-negative integer");
@@ -483,7 +484,9 @@ function armName(condition: string): string {
   // A real checker variant's answer depends on its role model; oracle variants do not use one. Keep the model in
   // the arm name or a multi-file report would merge unlike checker runs and drop overlapping rows.
   const role = roles?.checker && !roles.oracle && ROLE_MODEL !== MODEL ? `[role=${ROLE_MODEL}]` : "";
-  const cardFormat = usesLocalCards(condition) ? `/${COMPACT_CARD_FORMAT}` : "";
+  const cardFormat = usesLocalCards(condition)
+    ? `/${COMPACT_CARD_FORMAT}/quiet${Math.round(LOCAL_CARD_FOREGROUND_QUIET_MS / 1000)}`
+    : "";
   const cards = usesCards(condition) ? `[cards=${CARD_MODEL}${cardFormat}]` : "";
   const named = `${condition}${role}${cards}`;
   const guided = guideText(condition) && !condition.endsWith("+edenGuide") ? `${named}+edenGuide` : named;
@@ -531,7 +534,7 @@ async function runWorld(world: World, seed: number, tasks: Task[], condition: st
     useEden && usesCards(condition)
       ? new CardEnricher(
           { maker: cardMaker(condition), budget: new Budget(), now: () => clock },
-          usesLocalCards(condition) ? { batch: 5, foregroundQuietMs: 30_000 } : {},
+          usesLocalCards(condition) ? { batch: 5, foregroundQuietMs: LOCAL_CARD_FOREGROUND_QUIET_MS } : {},
         )
       : undefined;
   const partner = useEden

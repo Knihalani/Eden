@@ -862,6 +862,9 @@ export interface CardLimits {
   gatherMs?: number;
 }
 
+/** The compact local sidecar's foreground quiet window: background extraction yields to the agent's own generation. */
+export const LOCAL_CARD_FOREGROUND_QUIET_MS = 30_000;
+
 export const DEFAULT_CARD_LIMITS: CardLimits = {
   maxCardsPerUser: 4_000,
   maxUsersPerTenant: 10_000,
