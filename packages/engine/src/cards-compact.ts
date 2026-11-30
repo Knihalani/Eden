@@ -94,7 +94,7 @@ function repairCompactCard(
         continue;
       const days = [...(timeWindow(sentence, anchor)?.days ?? [])].sort();
       if (days.length > 0) {
-        out.end = days.at(-1);
+        out.end = days[0];
         break;
       }
     }

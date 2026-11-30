@@ -97,3 +97,14 @@ test("an exhausted payment cap is a standing prohibition, not an amount limit", 
   expect(made.cards[0]).toMatchObject({ kind: "prohibition" });
   expect(made.cards[0]!.limit).toBeUndefined();
 });
+
+
+test("a missing deadline uses the first operative date in its sentence", async () => {
+  const model = new FakeModel(() => JSON.stringify({
+    cards: [{ i: 0, kind: "deadline", actions: ["purchase"], entities: ["insurance"], statement: "renewal deadline" }],
+  }));
+  const made = await new CompactCardMaker(model).make([
+    item("Insurance renewal deadline", "The renewal must be completed by 7 November 2026; coverage ends on 15 November 2026."),
+  ], "2026-11-01", new AbortController().signal);
+  expect(made.cards[0]!.end).toBe("2026-11-07");
+});
