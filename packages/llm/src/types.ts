@@ -24,6 +24,8 @@ export interface ChatRequest {
   temperature?: number;
   /** Ask for a JSON object back. The caller still validates it. */
   json?: boolean;
+  /** Optional JSON Schema for servers with constrained decoding; callers still validate the reply. */
+  jsonSchema?: Record<string, unknown>;
   signal?: AbortSignal;
   /**
    * A stable, opaque key for the caller (e.g. a hash of tenant/user): providers that support it route repeat calls

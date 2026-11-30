@@ -55,6 +55,8 @@ export class LocalModel implements Model {
   readonly id: string;
   /** Set for the model's life once a 400 to a `response_format` request came back: it is not sent again. */
   private jsonRefused = false;
+  /** JSON Schema is newer than plain JSON mode; a server that rejects it can still take plain JSON mode. */
+  private jsonSchemaRefused = false;
   private readonly url: string;
 
   constructor(private readonly options: LocalModelOptions) {
@@ -75,7 +77,13 @@ export class LocalModel implements Model {
       hold.skipped++;
       throw new ModelHeldError(`local-model: rate limit hold, ${this.options.model} call refused without sending`);
     }
-    let res = await this.post(request, !this.jsonRefused, signal);
+    let res = await this.post(request, !this.jsonRefused, !this.jsonSchemaRefused, signal);
+    if (res.status === 400 && request.json && request.jsonSchema && !this.jsonSchemaRefused) {
+      // Constrained decoding is optional across OpenAI-compatible local servers. Fall back to plain JSON mode once.
+      await res.text();
+      this.jsonSchemaRefused = true;
+      res = await this.post(request, !this.jsonRefused, false, signal);
+    }
     if (res.status === 400 && request.json && !this.jsonRefused) {
       // The server refused `response_format`; it is dropped for good, not retried per call.
       await res.text();
@@ -86,7 +94,7 @@ export class LocalModel implements Model {
           `local-model: rate limit hold, ${this.options.model} json-fallback refused without sending`,
         );
       }
-      res = await this.post(request, false, signal);
+      res = await this.post(request, false, false, signal);
     }
     if (res.status === 429) hold?.note(res);
     if (!res.ok) {
@@ -97,14 +105,18 @@ export class LocalModel implements Model {
     return this.read(res, t0);
   }
 
-  private post(request: ChatRequest, json: boolean, signal: AbortSignal): Promise<Response> {
+  private post(request: ChatRequest, json: boolean, schema: boolean, signal: AbortSignal): Promise<Response> {
+    const format =
+      request.jsonSchema && schema
+        ? { type: "json_schema", json_schema: { name: "eden_response", schema: request.jsonSchema } }
+        : { type: "json_object" };
     const body = {
       model: this.options.model,
       messages: request.messages.map(({ role, content }) => ({ role, content })),
       max_tokens: request.maxTokens,
       ...(request.stop?.length ? { stop: request.stop } : {}),
       temperature: request.temperature ?? 0,
-      ...(request.json && json ? { response_format: { type: "json_object" } } : {}),
+      ...(request.json && json ? { response_format: format } : {}),
     };
     const headers: Record<string, string> = { "content-type": "application/json" };
     if (this.options.apiKey) headers.authorization = `Bearer ${this.options.apiKey}`;
