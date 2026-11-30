@@ -77,14 +77,22 @@ export class LocalModel implements Model {
       hold.skipped++;
       throw new ModelHeldError(`local-model: rate limit hold, ${this.options.model} call refused without sending`);
     }
-    let res = await this.post(request, !this.jsonRefused, !this.jsonSchemaRefused, signal);
-    if (res.status === 400 && request.json && request.jsonSchema && !this.jsonSchemaRefused) {
+    let format: "schema" | "object" | "none" =
+      request.json && !this.jsonRefused
+        ? request.jsonSchema && !this.jsonSchemaRefused
+          ? "schema"
+          : "object"
+        : "none";
+    let res = await this.post(request, format, signal);
+    if (res.status === 400 && format === "schema") {
       // Constrained decoding is optional across OpenAI-compatible local servers. Fall back to plain JSON mode once.
+      // `format` is this call's own sent mode, so overlapping schema refusals cannot look like plain-JSON refusals.
       await res.text();
       this.jsonSchemaRefused = true;
-      res = await this.post(request, !this.jsonRefused, false, signal);
+      format = request.json && !this.jsonRefused ? "object" : "none";
+      res = await this.post(request, format, signal);
     }
-    if (res.status === 400 && request.json && !this.jsonRefused) {
+    if (res.status === 400 && format === "object") {
       // The server refused `response_format`; it is dropped for good, not retried per call.
       await res.text();
       this.jsonRefused = true;
@@ -94,7 +102,8 @@ export class LocalModel implements Model {
           `local-model: rate limit hold, ${this.options.model} json-fallback refused without sending`,
         );
       }
-      res = await this.post(request, false, false, signal);
+      format = "none";
+      res = await this.post(request, format, signal);
     }
     if (res.status === 429) hold?.note(res);
     if (!res.ok) {
@@ -105,9 +114,9 @@ export class LocalModel implements Model {
     return this.read(res, t0);
   }
 
-  private post(request: ChatRequest, json: boolean, schema: boolean, signal: AbortSignal): Promise<Response> {
+  private post(request: ChatRequest, jsonMode: "schema" | "object" | "none", signal: AbortSignal): Promise<Response> {
     const format =
-      request.jsonSchema && schema
+      jsonMode === "schema"
         ? { type: "json_schema", json_schema: { name: "eden_response", schema: request.jsonSchema } }
         : { type: "json_object" };
     const body = {
@@ -116,7 +125,7 @@ export class LocalModel implements Model {
       max_tokens: request.maxTokens,
       ...(request.stop?.length ? { stop: request.stop } : {}),
       temperature: request.temperature ?? 0,
-      ...(request.json && json ? { response_format: format } : {}),
+      ...(jsonMode !== "none" ? { response_format: format } : {}),
     };
     const headers: Record<string, string> = { "content-type": "application/json" };
     if (this.options.apiKey) headers.authorization = `Bearer ${this.options.apiKey}`;
