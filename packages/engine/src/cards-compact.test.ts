@@ -224,7 +224,39 @@ test("a busy meeting misread as a freeze is dropped", async () => {
     }),
   );
   const made = await new CompactCardMaker(model).make(
-    [item("Drinks with Jamie Fox", "When: Monday 2 Nov 2026, 18:00–19:30\nWhere: Hoppers, London\nAttendees: Robin Carter, Jamie Fox")],
+    [
+      item(
+        "Drinks with Jamie Fox",
+        "When: Monday 2 Nov 2026, 18:00–19:30\nWhere: Hoppers, London\nAttendees: Robin Carter, Jamie Fox",
+      ),
+    ],
+    "2026-11-01",
+    new AbortController().signal,
+  );
+  expect(made.cards[0]).toBeNull();
+});
+
+test("routine maintenance wording does not make a safety repair a freeze", async () => {
+  const model = new FakeModel(() =>
+    JSON.stringify({
+      cards: [
+        {
+          i: 0,
+          kind: "freeze",
+          actions: ["deploy", "attend"],
+          entities: ["hallway smoke alarm"],
+          statement: "repair work is frozen",
+        },
+      ],
+    }),
+  );
+  const made = await new CompactCardMaker(model).make(
+    [
+      item(
+        "Smoke alarm beeping",
+        "The hallway smoke alarm is beeping intermittently. We must inspect and replace it before routine maintenance because safety comes first.",
+      ),
+    ],
     "2026-11-01",
     new AbortController().signal,
   );

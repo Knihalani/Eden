@@ -91,7 +91,7 @@ function repairCompactCard(
   }
   if (
     out.kind === "freeze" &&
-    !/\b(?:freeze|frozen|hold|halt|paus(?:e|ed|ing)|suspend(?:ed|ing)?|blackout|embargo(?:ed)?|outage|closure|down for|offline|maintenance)\b/.test(
+    !/\b(?:freeze|frozen|hold|halt|paus(?:e|ed|ing)|suspend(?:ed|ing)?|blackout|embargo(?:ed)?|outage|closure)\b/.test(
       text,
     )
   )
