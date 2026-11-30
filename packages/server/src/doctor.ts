@@ -153,7 +153,7 @@ export function configEvidence(env: Record<string, string | undefined>): ConfigE
     let message = e instanceof Error ? e.message : "invalid model configuration";
     for (const [name, value] of Object.entries(env)) {
       if ((name.startsWith("EDEN_MODEL_") || name.startsWith("OPENROUTER_")) && value) {
-        message = message.split(value).join("<redacted>");
+        message = message.split(`got ${value}`).join("got <redacted>").split(JSON.stringify(value)).join(JSON.stringify("<redacted>"));
       }
     }
     out.modelError = message.slice(0, 300);
