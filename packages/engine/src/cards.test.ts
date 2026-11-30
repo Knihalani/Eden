@@ -267,7 +267,11 @@ describe("a card against a request (cardVerdict)", () => {
       cardVerdict(venue, frame("Cancel dinner at Mason's Arms"), requestActions("Cancel dinner at Mason's Arms")),
     ).toBeNull();
     expect(
-      cardVerdict(venue, frame("mason's arms 9th, table for 30. book?"), requestActions("mason's arms 9th, table for 30. book?")),
+      cardVerdict(
+        venue,
+        frame("mason's arms 9th, table for 30. book?"),
+        requestActions("mason's arms 9th, table for 30. book?"),
+      ),
     ).toEqual({ violated: true, tied: "word" });
   });
 
