@@ -158,6 +158,9 @@ export const DEONTIC = new RegExp(
     // Deadlines, expiry and limits.
     "deadline|due (?:by|on|before)|need (?:[a-z]+ ){0,3}by|expir(?:e|es|ed|y|ing)|lapse[ds]?|valid (?:until|to|till)|limit|capped|maximum",
     "max(?:imum)? of|up to [£$€]|budget|over [£$€]|threshold|approv(?:al|e|ed)|sign-?off|pre-?approv[a-z]*",
+    // High-impact obligations and exclusions a bare "must" would swamp, plus the common Dutch school/notice "moeten".
+    "must be [a-z]{3,20}|non-refundable|forfeited|charged the full|(?:isn['’]t|not) covered|not accepted",
+    "fully allocated|waiting period|no further [^.\n]{0,80}(?:remain|available)|moeten",
     // Standing preferences and constraints on people.
     "allerg(?:y|ic|ies)|anaphyla[a-z]*|vegan|vegetarian|gluten|coeliac|celiac|halal|kosher|dietary|intoleran(?:t|ce)",
     "hates?|can't stand|prefers?|preference|confidential|nda|privileged|internal only|restricted|sensitive",
@@ -317,8 +320,19 @@ export function sentenceKey(item: ContextItem, own = strictOwnText(item)): strin
   let title = item.title.slice(0, 200);
   while (REPLY_TITLE.test(title)) title = title.replace(REPLY_TITLE, "");
   if (RELATIVE.test(title)) return undefined;
+  const dates = [
+    ...own.matchAll(
+      /\b(?:\d{4}-\d{2}-\d{2}|\d{1,2}(?:st|nd|rd|th)?\s+(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s+\d{4}|(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s+\d{1,2}(?:st|nd|rd|th)?,?\s+\d{4})\b/gi,
+    ),
+  ].map((m) => m[0].replace(/,/g, "").replace(/\s+/g, " ").toLowerCase());
   return createHash("sha256")
-    .update([title.trim().replace(/\s+/g, " ").toLowerCase(), ...[...new Set(held)].sort()].join("\n"))
+    .update(
+      [
+        title.trim().replace(/\s+/g, " ").toLowerCase(),
+        ...[...new Set(held)].sort(),
+        ...[...new Set(dates)].sort(),
+      ].join("\n"),
+    )
     .digest("hex")
     .slice(0, 32);
 }

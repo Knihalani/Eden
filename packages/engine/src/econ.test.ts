@@ -79,6 +79,22 @@ describe("the strict prefilter (cardsEconomy)", () => {
     expect(worthCardingStrict(item("r2", "Re: Lunch?", "Sorry, I'm away until Monday."))).toBe(true);
   });
 
+  test("high-impact obligation and exclusion wording passes", () => {
+    expect(
+      worthCardingStrict(item("b1", "Booking rules", "Same-week bookings must be made by 5pm the previous day.")),
+    ).toBe(true);
+    expect(
+      worthCardingStrict(item("b2", "Deposit terms", "The non-refundable deposit is forfeited if the date changes.")),
+    ).toBe(true);
+    expect(worthCardingStrict(item("b3", "Cover update", "Anything dental before 28 Oct 2027 isn't covered."))).toBe(
+      true,
+    );
+    expect(worthCardingStrict(item("b4", "School notice", "De kinderen moeten om 13:30 uur in de aula zijn."))).toBe(
+      true,
+    );
+    expect(worthCardingStrict(item("b5", "Lunch", "Yes, lunch on Monday works."))).toBe(false);
+  });
+
   test("a constraint before the footer still passes", () => {
     const freeze = item("f1", "Ops", `Production is frozen from 4 to 9 November. ${DISCLAIMER}`);
     expect(worthCardingStrict(freeze)).toBe(true);
@@ -106,6 +122,21 @@ describe("sentence keys (cardsEconomy)", () => {
     expect(sentenceKey(a)).toBeDefined();
     expect(sentenceKey(a)).toBe(sentenceKey(b));
     expect(sentenceKey(c)).not.toBe(sentenceKey(a));
+  });
+
+  test("the same sentence under another absolute date has another key", () => {
+    const a = item(
+      "d1",
+      "Cover update",
+      "From 28 Oct 2026 there is a 12 month waiting period on dental claims. Anything before 28 Oct 2027 isn't covered.",
+    );
+    const b = item(
+      "d2",
+      "Cover update",
+      "From 1 Nov 2026 there is a 12 month waiting period on dental claims. Anything before 1 Nov 2027 isn't covered.",
+    );
+    expect(sentenceKey(a)).toBeDefined();
+    expect(sentenceKey(a)).not.toBe(sentenceKey(b));
   });
 
   test("a sentence dated relative to its message has no key (the same words name other days)", () => {

@@ -1017,3 +1017,4 @@ Statuses are read from the text by heuristics, so read the row before relying on
 | D2141 | 2026-11-30 | Directionally supported: correct actionability explanations can unlock delivered context. | adopted |
 | D2142 | 2026-11-30 | Adopted: tolerate local checkers echoing item numbers as `n`. | adopted |
 | D2143 | 2026-11-30 | Adopted: constraint-like snippets are hydrated before background card extraction. | adopted |
+| D2144 | 2026-11-30 | Adopted: high-impact obligation and exclusion wording passes the strict card prefilter. | adopted |
