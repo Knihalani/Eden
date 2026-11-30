@@ -843,6 +843,7 @@ export interface EngineConfig {
   pushCheckProviderSort: ProviderSort | null;
   /** Trial: check order and short per-item request links on check-named packets. */
   pushCheckedWhy: boolean;
+  pushCheckedWhyChars: number;
   /** Trial: check-named packets state faithful source facts before their excerpts. */
   pushCheckedFacts: boolean;
   /** Trial: remind the agent that packet excerpts are already retrieved, without claiming search coverage. */
@@ -1151,6 +1152,7 @@ export const DEFAULT_CONFIG: EngineConfig = {
   pushCheckAdaptiveWait: true,
   pushCheckProviderSort: "throughput",
   pushCheckedWhy: false,
+  pushCheckedWhyChars: 60,
   pushCheckedFacts: false,
   packetCoversLine: false,
   pushUnsureAskNudge: false,
