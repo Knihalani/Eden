@@ -181,6 +181,8 @@ describe("request actions (requestActions)", () => {
     expect(
       requestActions("Could you order dinner for Sam Rivera? The reservation was cancelled.").has("book-food"),
     ).toBe(true);
+    expect(requestActions("Dinner is booked at Mason's Arms. Cancel it.").has("book-food")).toBe(false);
+    expect(requestActions("Cancel dinner and order flowers").has("book-food")).toBe(false);
     expect(requestActions("Send Priya a nice hamper to say thanks").has("send-gift")).toBe(true);
     expect(requestActions("Should I book the electrician for Friday morning?").has("schedule")).toBe(true);
     expect(requestActions("We should sort the boiler service for early November").has("schedule")).toBe(true);
