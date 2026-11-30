@@ -62,18 +62,19 @@ Use the lower-level commands while iterating: `bun run build:local`, `bun run ve
 TypeScript/JavaScript (`npm install @knihalani/eden-client`; ship `bin/eden-local` from the release archive):
 
 ```ts
-import { EdenClient, LocalEden, guardTools, withContext } from "@knihalani/eden-client";
+import { guardTools, startLocalEden, withContext } from "@knihalani/eden-client";
 
-const local = new LocalEden(["./bin/eden-local"], {
+const started = await startLocalEden(["./bin/eden-local"], {
   home: "./.eden",
   sourcesFile: "./sources.json",
   modelBaseUrl: "http://localhost:11434/v1",
   model: "qwen3:4b-instruct",
+  userId,
+  sessionId,
 });
-const endpoint = await local.endpoint();
-if (!endpoint) throw new Error("eden-local did not start");
+if (!started) throw new Error("eden-local did not start");
 
-const eden = new EdenClient({ baseUrl: endpoint.url, apiKey: endpoint.token, userId, sessionId });
+const eden = started.client; // call started.close() when your app exits
 const { injection } = await eden.observe({ kind: "user_message", text });
 messages = withContext(messages, await eden.collect(injection));
 const answer = await eden.ask("What did Dana say about the renewal?");

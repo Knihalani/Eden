@@ -23,6 +23,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
+import { EdenClient, type EdenClientOptions } from "./client";
 import { randomBytes } from "node:crypto";
 
 /** The child sees only these inherited names plus the credential names its sources file asks for. */
@@ -601,6 +602,45 @@ export class LocalEden {
     this.closed = true;
     this.stop();
   }
+}
+
+export interface StartLocalEdenOptions extends LocalEdenOptions {
+  userId: string;
+  sessionId: string;
+  /** Extra fail-open client behavior (timeouts, error logging, waits); endpoint and ids are owned by the starter. */
+  client?: Omit<EdenClientOptions, "apiKey" | "baseUrl" | "userId" | "sessionId" | "tenantId">;
+}
+
+export interface StartedLocalEden {
+  client: EdenClient;
+  local: LocalEden;
+  close(): void;
+}
+
+/**
+ * The embedded golden path in one call: start (or attach) `eden-local`, build a client on its loopback endpoint,
+ * and hand back both. Null is the SDK's usual fail-open answer when the sidecar cannot start; `close` stops the
+ * owned child at application exit.
+ */
+export async function startLocalEden(
+  command: string[],
+  options: StartLocalEdenOptions,
+): Promise<StartedLocalEden | null> {
+  const local = new LocalEden(command, options);
+  const endpoint = await local.endpoint();
+  if (!endpoint) {
+    local.close();
+    return null;
+  }
+  const client = new EdenClient({
+    ...options.client,
+    baseUrl: endpoint.url,
+    apiKey: endpoint.token,
+    userId: options.userId,
+    sessionId: options.sessionId,
+    tenantId: "local",
+  });
+  return { client, local, close: () => local.close() };
 }
 
 /** `eden-local` for an install: `EDEN_LOCAL_BINARY`, then `<pluginDir>/bin`, then each fallback dir's `bin/`. */
