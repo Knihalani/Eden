@@ -489,3 +489,17 @@ test("permission without approval is not a dependency", async () => {
   );
   expect(made.cards[0]!.kind).toBe("limit");
 });
+
+test("a relative within-days deadline remains a deadline", async () => {
+  const model = new FakeModel(() =>
+    JSON.stringify({
+      cards: [{ i: 0, kind: "deadline", actions: ["pay"], entities: ["invoice"], statement: "invoice deadline" }],
+    }),
+  );
+  const made = await new CompactCardMaker(model).make(
+    [item("Invoice", "Please pay the invoice within seven days.")],
+    "2026-11-01",
+    new AbortController().signal,
+  );
+  expect(made.cards[0]!.kind).toBe("deadline");
+});

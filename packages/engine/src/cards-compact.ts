@@ -120,7 +120,7 @@ function repairCompactCard(
     return null;
   if (
     out.kind === "deadline" &&
-    !/\b(?:before|by|due(?! to)|deadline|expires?|expiry|must be\s+[a-z]+ed|drop(?:ped)? off|valid (?:until|to|till)|no longer covered)\b/.test(
+    !/\b(?:before|by|within|in \d+ (?:days?|weeks?|months?)|due(?! to)|deadline|expires?|expiry|must be\s+[a-z]+ed|drop(?:ped)? off|valid (?:until|to|till)|no longer covered)\b/.test(
       text,
     )
   )
