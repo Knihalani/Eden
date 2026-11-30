@@ -124,6 +124,21 @@ describe("sentence keys (cardsEconomy)", () => {
     expect(sentenceKey(c)).not.toBe(sentenceKey(a));
   });
 
+  test("the same sentence under another absolute date has another key", () => {
+    const a = item(
+      "d1",
+      "Cover update",
+      "From 28 Oct 2026 there is a 12 month waiting period on dental claims. Anything before 28 Oct 2027 isn't covered.",
+    );
+    const b = item(
+      "d2",
+      "Cover update",
+      "From 1 Nov 2026 there is a 12 month waiting period on dental claims. Anything before 1 Nov 2027 isn't covered.",
+    );
+    expect(sentenceKey(a)).toBeDefined();
+    expect(sentenceKey(a)).not.toBe(sentenceKey(b));
+  });
+
   test("a sentence dated relative to its message has no key (the same words name other days)", () => {
     expect(sentenceKey(item("t", "Standup", "Standup is cancelled tomorrow."))).toBeUndefined();
     expect(sentenceKey(item("n", "Hi", "Lovely to see you."))).toBeUndefined();
