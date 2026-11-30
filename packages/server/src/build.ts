@@ -1,6 +1,7 @@
 import {
   AskReader,
   CardEnricher,
+  CompactCardMaker,
   ContextPartner,
   DEFAULT_CONFIG,
   GATE_MODULE,
@@ -39,6 +40,8 @@ export interface BuildOptions {
    * A null role leaves its part of the default inert, so the same configuration runs its no-model path.
    */
   models?: ModelRoles;
+  /** Use the compact one-model card extractor (the loopback sidecar); intent extraction is disabled with it. */
+  compactCards?: boolean;
   onTrace?: TraceSink;
   /** Whether the agent used each injection, once known (D293); `main.ts` logs it with `EDEN_TRACE=1`. */
   onUsage?: UsageSink;
@@ -208,7 +211,11 @@ export function readerFailureLog(
 export function buildPartner(options: BuildOptions): ContextPartner {
   const sourceMap = options.sourceMap ?? new SourceMap(options.sourceMapPath);
   const mode = options.queryPlanner ?? "serve";
-  const config = { ...DEFAULT_CONFIG, ...options.engine };
+  const config = {
+    ...DEFAULT_CONFIG,
+    ...options.engine,
+    ...(options.compactCards ? { intent: false, cardsLanes: 1 } : {}),
+  };
   const models = options.models ?? NO_MODELS;
   const now = options.now ?? Date.now;
   // One cap per tenant per UTC day shared by every role, besides each role's own per-session and per-user-day caps.
@@ -216,14 +223,19 @@ export function buildPartner(options: BuildOptions): ContextPartner {
   const budget = () => new Budget(DEFAULT_LIMITS, undefined, tenants);
   const cards =
     models.cards && config.cards
-      ? new CardEnricher({
-          maker: new ModelCardMaker(
-            countedModel(models.cards, "cards"),
-            models.cardsRetry ? { retry: countedModel(models.cardsRetry, "cards") } : {},
-          ),
-          budget: budget(),
-          now,
-        })
+      ? new CardEnricher(
+          {
+            maker: options.compactCards
+              ? new CompactCardMaker(countedModel(models.cards, "cards"))
+              : new ModelCardMaker(
+                  countedModel(models.cards, "cards"),
+                  models.cardsRetry ? { retry: countedModel(models.cardsRetry, "cards") } : {},
+                ),
+            budget: budget(),
+            now,
+          },
+          options.compactCards ? { batch: 5 } : {},
+        )
       : undefined;
   const reader =
     models.reader && config.askReader
@@ -267,7 +279,7 @@ export function buildPartner(options: BuildOptions): ContextPartner {
     planner:
       mode === "off" ? undefined : new QueryPlanner({ seed: (Math.random() * 2 ** 32) >>> 0, store: sourceMap, mode }),
     onShadow: options.onShadow,
-    config: options.engine ?? {},
+    config,
   });
   if (config.sync) partner.startSync();
   return partner;

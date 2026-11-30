@@ -13,7 +13,8 @@ hosted account to create and no control plane in the loop.
   on any OpenAI-compatible endpoint, including Ollama, LM Studio, vLLM and llama.cpp (`EDEN_MODEL_BASE_URL` +
   `EDEN_MODEL`, D2109).
 - **Model as last resort.** Cues, a learned source map and the local index decide most turns with no model call. A
-  configured model writes implication cards and the intent index in the background; without one the no-model path
+  configured model writes compact implication cards in the background; the one-model local sidecar deliberately
+  leaves the separate intent-extraction lane off so background work stays bounded. Without a model the no-model path
   still serves candidates (D276).
 - **Read-only, per-user, redacted.** Eden never calls a write tool; users never share state; secrets are scrubbed
   before anything is stored or sent to a model.
