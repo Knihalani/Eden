@@ -89,6 +89,20 @@ function repairCompactCard(
     delete out.limit;
     delete out.unit;
   }
+  if (
+    out.kind === "freeze" &&
+    !(
+      /\b(?:freeze|frozen|halt(?:ed|ing)?|paus(?:e|ed|ing)|suspend(?:ed|ing)?|blackout|embargo(?:ed)?|outage|closure)\b/.test(
+        text,
+      ) ||
+      /\bon hold\b/.test(text) ||
+      /\b(?:deployments?|releases?|launches?|changes?|purchases?|procurement|production)\s+hold\b/.test(text) ||
+      /\b(?:a|the|this|that)\s+hold\s+on\s+(?:all\s+|any\s+)?(?:production\s+)?(?:deployments?|releases?|launches?|changes?|purchases?)\b/.test(
+        text,
+      )
+    )
+  )
+    return null;
   if (out.kind === "deadline" && !out.end) {
     const anchor = typeof item.updatedAt === "number" ? item.updatedAt : Date.parse(`${today}T12:00:00Z`);
     for (const sentence of `${item.title}\n${item.text}`.split(/(?<=[.!?])\s+|\n/)) {

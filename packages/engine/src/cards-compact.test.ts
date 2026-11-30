@@ -206,3 +206,137 @@ test("approval provenance is not a payment deadline date", async () => {
   );
   expect(made.cards[0]!.end).toBe("2026-11-07");
 });
+
+test("a busy meeting misread as a freeze is dropped", async () => {
+  const model = new FakeModel(() =>
+    JSON.stringify({
+      cards: [
+        {
+          i: 0,
+          kind: "freeze",
+          actions: ["attend"],
+          entities: ["Robin Carter"],
+          start: "2026-11-02",
+          end: "2026-11-02",
+          statement: "meeting attendance unavailable",
+        },
+      ],
+    }),
+  );
+  const made = await new CompactCardMaker(model).make(
+    [
+      item(
+        "Drinks with Jamie Fox",
+        "When: Monday 2 Nov 2026, 18:00–19:30\nWhere: Hoppers, London\nAttendees: Robin Carter, Jamie Fox",
+      ),
+    ],
+    "2026-11-01",
+    new AbortController().signal,
+  );
+  expect(made.cards[0]).toBeNull();
+});
+
+test("routine maintenance wording does not make a safety repair a freeze", async () => {
+  const model = new FakeModel(() =>
+    JSON.stringify({
+      cards: [
+        {
+          i: 0,
+          kind: "freeze",
+          actions: ["deploy", "attend"],
+          entities: ["hallway smoke alarm"],
+          statement: "repair work is frozen",
+        },
+      ],
+    }),
+  );
+  const made = await new CompactCardMaker(model).make(
+    [
+      item(
+        "Smoke alarm beeping",
+        "The hallway smoke alarm is beeping intermittently. We must inspect and replace it before routine maintenance because safety comes first.",
+      ),
+    ],
+    "2026-11-01",
+    new AbortController().signal,
+  );
+  expect(made.cards[0]).toBeNull();
+});
+
+test("an explicit deployment hold remains a freeze", async () => {
+  const model = new FakeModel(() =>
+    JSON.stringify({
+      cards: [
+        {
+          i: 0,
+          kind: "freeze",
+          actions: ["deploy"],
+          entities: ["payments service"],
+          start: "2026-11-02",
+          end: "2026-11-06",
+          statement: "deployments are on hold",
+        },
+      ],
+    }),
+  );
+  const made = await new CompactCardMaker(model).make(
+    [item("Change freeze", "The payments service deployment hold runs from 2 November to 6 November 2026.")],
+    "2026-11-01",
+    new AbortController().signal,
+  );
+  expect(made.cards[0]!.kind).toBe("freeze");
+});
+
+test("a halted deployment notice remains a freeze", async () => {
+  const model = new FakeModel(() =>
+    JSON.stringify({
+      cards: [{ i: 0, kind: "freeze", actions: ["deploy"], entities: ["production"], statement: "deployments halted" }],
+    }),
+  );
+  const made = await new CompactCardMaker(model).make(
+    [item("Production notice", "Production deployments are halted until 6 November 2026.")],
+    "2026-11-01",
+    new AbortController().signal,
+  );
+  expect(made.cards[0]!.kind).toBe("freeze");
+});
+
+test("a confirmed release date is not freeze evidence", async () => {
+  const model = new FakeModel(() =>
+    JSON.stringify({
+      cards: [{ i: 0, kind: "freeze", actions: ["deploy"], entities: ["release"], statement: "release date holds" }],
+    }),
+  );
+  const made = await new CompactCardMaker(model).make(
+    [item("Release confirmation", "The release date holds: deployment is planned for 6 November 2026.")],
+    "2026-11-01",
+    new AbortController().signal,
+  );
+  expect(made.cards[0]).toBeNull();
+});
+
+test("only unambiguous production deployment holds remain freezes", async () => {
+  const model = new FakeModel(() =>
+    JSON.stringify({
+      cards: [0, 1, 2].map((i) => ({
+        i,
+        kind: "freeze",
+        actions: ["deploy"],
+        entities: ["production deployments"],
+        statement: "production deployments held",
+      })),
+    }),
+  );
+  const made = await new CompactCardMaker(model).make(
+    [
+      item("Production hold", "There is a hold on all production deployments until 6 November 2026."),
+      item("Planning notice", "Hold release planning on Thursday."),
+      item("Negated instruction", "Do not hold production deployments until legal approves them."),
+    ],
+    "2026-11-01",
+    new AbortController().signal,
+  );
+  expect(made.cards[0]!.kind).toBe("freeze");
+  expect(made.cards[1]).toBeNull();
+  expect(made.cards[2]).toBeNull();
+});
