@@ -83,7 +83,10 @@ function repairCompactCard(
       text,
     ) ||
     /\bpre-?approval\s+(?:is\s+)?required\b/.test(text);
-  if ((approvalWaiting || approvalRequired) && !approvalCompleted) out.kind = "dependency";
+  const approvalInStatement = /\b(?:approv\w*|sign-?off|authori[sz]ation|pre-?approval|procurement)\b/.test(
+    card.statement.toLowerCase(),
+  );
+  if ((approvalWaiting || approvalRequired) && approvalInStatement && !approvalCompleted) out.kind = "dependency";
   if (
     (out.kind !== "dependency" || approvalCompleted) &&
     /\b(?:deadline|due|expires?|expiry|must be completed|no longer covered)\b/.test(text) &&

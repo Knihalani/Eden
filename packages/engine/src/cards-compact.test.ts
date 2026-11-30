@@ -345,7 +345,15 @@ test("required pre-approval is a dependency, not a spending limit", async () => 
   const model = new FakeModel(() =>
     JSON.stringify({
       cards: [
-        { i: 0, kind: "limit", actions: ["travel"], entities: ["travel"], limit: 500, unit: "£", statement: "limit" },
+        {
+          i: 0,
+          kind: "limit",
+          actions: ["travel"],
+          entities: ["travel"],
+          limit: 500,
+          unit: "£",
+          statement: "travel pre-approval required",
+        },
       ],
     }),
   );
@@ -460,7 +468,15 @@ test("a specific availability constraint remains an absence", async () => {
 test("a missing requirement procurement would not approve is a dependency", async () => {
   const model = new FakeModel(() =>
     JSON.stringify({
-      cards: [{ i: 0, kind: "freeze", actions: ["sign"], entities: ["renewal"], statement: "renewal blocked" }],
+      cards: [
+        {
+          i: 0,
+          kind: "freeze",
+          actions: ["sign"],
+          entities: ["renewal"],
+          statement: "procurement will not approve the renewal",
+        },
+      ],
     }),
   );
   const made = await new CompactCardMaker(model).make(
@@ -538,4 +554,23 @@ test("a prohibition on signing without approval is a dependency", async () => {
     new AbortController().signal,
   );
   expect(made.cards[0]!.kind).toBe("dependency");
+});
+
+test("an unrelated approval refusal does not override a refund deadline", async () => {
+  const model = new FakeModel(() =>
+    JSON.stringify({
+      cards: [{ i: 0, kind: "deadline", actions: ["pay"], entities: ["refund"], statement: "refund deadline" }],
+    }),
+  );
+  const made = await new CompactCardMaker(model).make(
+    [
+      item(
+        "Account notice",
+        "The refund must be issued by Friday. Separately, procurement will not approve the renewal at list price.",
+      ),
+    ],
+    "2026-11-01",
+    new AbortController().signal,
+  );
+  expect(made.cards[0]!.kind).toBe("deadline");
 });
