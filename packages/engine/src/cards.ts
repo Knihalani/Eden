@@ -1929,7 +1929,13 @@ const SPANNED: ReadonlySet<CardKind> = new Set(["freeze", "absence"]);
 /** Kinds that bind one party (a person away, someone's diet): raised only for a request about that party. */
 const PARTY: ReadonlySet<CardKind> = new Set(["absence", "preference"]);
 /** Entity-scoped constraints: a named invoice/project/venue must tie to the request unless its scope is universal. */
-const ENTITY_SCOPED: ReadonlySet<CardKind> = new Set(["already-done", "deadline", "dependency", "limit", "prohibition"]);
+const ENTITY_SCOPED: ReadonlySet<CardKind> = new Set([
+  "already-done",
+  "deadline",
+  "dependency",
+  "limit",
+  "prohibition",
+]);
 
 const GLOBAL_ENTITY = /^(?:any|all|everyone|anyone|everything|anything)(?:\s|$)/i;
 
