@@ -194,6 +194,7 @@ describe("request actions (requestActions)", () => {
     expect(requestActions("Are the free staff entries for the Harbour 10K still available?").has("book-venue")).toBe(
       true,
     );
+    expect(requestActions("Any entries left for the Harbour 10K?").has("book-venue")).toBe(true);
     expect(requestActions("Get the replacement parts ordered this weekend").has("purchase")).toBe(true);
     expect(requestActions("tom garden key sat from mine - msg him?").has("contact")).toBe(true);
     expect(requestActions("Write a warm reference letter for Tom Hadley").has("share-external")).toBe(true);
