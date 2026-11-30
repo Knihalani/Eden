@@ -1959,13 +1959,30 @@ export interface CardMatch {
  * - with no span: a standing rule (a prohibition, a dependency, a preference, a thing already done) about what the
  *   request names; a freeze or an absence with no span says nothing.
  */
+function venueTie(card: Card, frame: Frame): boolean {
+  const phrase = (s: string) => s.toLowerCase().replace(/[\u2019']/g, "").match(/[a-z0-9]+/g) ?? [];
+  for (const name of frame.names) {
+    const nw = phrase(name);
+    if (nw.length === 0) continue;
+    for (const entity of card.entities) {
+      const ew = phrase(entity);
+      if (ew.length === 0) continue;
+      const np = nw.join(" ");
+      const ep = ew.join(" ");
+      const common = new Set(nw.filter((w) => ew.includes(w)));
+      if (ep.includes(np) || np.includes(ep) || common.size >= 2) return true;
+    }
+  }
+  return false;
+}
+
 export function cardVerdict(card: Card, frame: Frame, actions: ReadonlySet<Action>): CardMatch | null {
   const tied = tieOf(card, frame);
   const direct = card.actions.some((a) => actions.has(a));
   // A named restaurant, pub or venue is one place whether the request is framed as a meal or as booking the venue;
   // the entity tie is what keeps this overlap from admitting every unrelated food or venue constraint.
   const foodVenue =
-    tied !== null &&
+    venueTie(card, frame) &&
     ((card.actions.includes("book-food") && actions.has("book-venue")) ||
       (card.actions.includes("book-venue") && actions.has("book-food")));
   if (card.kind === "none" || (!direct && !foodVenue)) return null;
