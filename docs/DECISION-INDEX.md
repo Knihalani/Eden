@@ -1012,3 +1012,4 @@ Statuses are read from the text by heuristics, so read the row before relying on
 | D2135 | 2026-11-30 | Adopted: consequence-scoped snippet hydration, one hit per lookup. | adopted |
 | D2136 | 2026-11-30 | Adopted: relevant constraint parts are reserved in compaction. | adopted |
 | D2138 | 2026-11-30 | Adopted for the benchmark harness: a circular checked-why uptake ceiling, with configurable explanation width. | adopted |
+| D2139 | 2026-11-30 | Adopted: negative availability is a compaction constraint. | adopted |

@@ -131,6 +131,30 @@ describe("compactText", () => {
     expect(out).not.toContain("cancellation fee");
   });
 
+  test("negative availability receives the constraint bonus", () => {
+    const visa = [
+      "We are writing to inform you of an update to applications in this visa category.",
+      "Due to seasonal demand, interview appointments for applicants in this category will not be available until September.",
+      "Other administrative instructions follow here for applicants.",
+    ].join(" ");
+    expect(compactText(visa, new Set(["visa", "interview", "book"]), 180)).toContain(
+      "not be available until September",
+    );
+  });
+
+  test("an unrelated or older negative availability note does not displace the current answer", () => {
+    const unrelated = [
+      "Your interview is confirmed at the embassy.",
+      "The office is unavailable for passport collections on Friday.",
+    ].join(" ");
+    expect(compactText(unrelated, new Set(["visa", "interview"]), 70)).toContain("interview is confirmed");
+
+    const quoted =
+      "Your interview is confirmed at the embassy.\n\n" +
+      "On Mon, 26 Oct 2026 10:00, Embassy wrote:\n> Interview appointments will not be available until September.";
+    expect(compactText(quoted, new Set(["visa", "interview"]), 90)).toContain("interview is confirmed");
+  });
+
   test("a suspension instruction receives the constraint bonus", () => {
     const text = [
       "The project update is routine.",
