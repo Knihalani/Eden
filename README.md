@@ -35,7 +35,7 @@ observes the session, injects context, exposes `ask_context`, and checks acting 
 agent is a deterministic stub, so the whole loop costs nothing. Point the agent at a local model like this:
 
 ```bash
-OPENAI_BASE_URL=http://localhost:11434/v1 AGENT_MODEL=qwen3:8b \
+OPENAI_BASE_URL=http://localhost:11434/v1 AGENT_MODEL=qwen3:4b-instruct \
   bun run example:local -- "move lunch with Priya Raman to Friday"
 ```
 
@@ -58,7 +58,7 @@ Use the lower-level commands while iterating: `bun run build:local`, `bun run ve
 
 ## Embed Eden in your agent
 
-TypeScript/JavaScript:
+TypeScript/JavaScript (`npm install @knihalani/eden-client`; ship `bin/eden-local` from the release archive):
 
 ```ts
 import { EdenClient, LocalEden, guardTools, withContext } from "@knihalani/eden-client";
@@ -67,7 +67,7 @@ const local = new LocalEden(["./bin/eden-local"], {
   home: "./.eden",
   sourcesFile: "./sources.json",
   modelBaseUrl: "http://localhost:11434/v1",
-  model: "qwen3:8b",
+  model: "qwen3:4b-instruct",
 });
 const endpoint = await local.endpoint();
 if (!endpoint) throw new Error("eden-local did not start");

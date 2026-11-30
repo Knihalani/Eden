@@ -112,7 +112,7 @@ const local = new LocalEden(["./bin/eden-local"], {
   home: "./.eden",
   sourcesFile: "./sources.json",
   modelBaseUrl: "http://localhost:11434/v1", // optional: Ollama, LM Studio, vLLM…
-  model: "qwen3:8b",
+  model: "qwen3:4b-instruct",
 });
 const endpoint = await local.endpoint();
 if (!endpoint) throw new Error("eden-local did not start");
