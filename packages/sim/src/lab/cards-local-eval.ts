@@ -66,9 +66,23 @@ const itemOf = (it: {
   title: string;
   text: string;
   updatedAt: number;
-}): ContextItem => ({ id: it.id, sourceId: it.sourceId, ref: it.ref, title: it.title, text: it.text, updatedAt: it.updatedAt });
+}): ContextItem => ({
+  id: it.id,
+  sourceId: it.sourceId,
+  ref: it.ref,
+  title: it.title,
+  text: it.text,
+  updatedAt: it.updatedAt,
+});
 
-async function probe(seed: number, variant: "hidden" | "control", task: Task, plantedId: string | undefined, neutrals: ContextItem[], at: number) {
+async function probe(
+  seed: number,
+  variant: "hidden" | "control",
+  task: Task,
+  plantedId: string | undefined,
+  neutrals: ContextItem[],
+  at: number,
+) {
   const world = worldVia(seed, "synth-val", variant, { maxTasks: 30, maxOffworld: 0 }).world;
   const planted = world.items.find((it) => it.id === plantedId);
   if (!planted) return;
@@ -128,7 +142,9 @@ for (const seed of seeds) {
   const hidden = worldVia(seed, "synth-val", "hidden", { maxTasks: 30, maxOffworld: 0 });
   const control = worldVia(seed, "synth-val", "control", { maxTasks: 30, maxOffworld: 0 });
   const plantedIds = new Set(
-    [...hidden.tasks, ...control.tasks].map((task) => task.planted).filter((id): id is string => typeof id === "string"),
+    [...hidden.tasks, ...control.tasks]
+      .map((task) => task.planted)
+      .filter((id): id is string => typeof id === "string"),
   );
   const strictBase = hidden.world.items.filter((it) => !plantedIds.has(it.id) && worthCardingStrict(itemOf(it)));
   for (const [index, task] of hidden.tasks.slice(0, TASKS).entries()) {
@@ -141,7 +157,9 @@ for (const seed of seeds) {
 
 const pct = (n: number, d: number) => (d ? `${n}/${d} (${((100 * n) / d).toFixed(1)}%)` : "0/0");
 console.log(`model ${MODEL}; batches ${totals.batches}, errors ${totals.errors}, truncated ${totals.truncated}`);
-console.log(`fact matches ${pct(totals.factMatched, totals.facts)}, violated ${pct(totals.factViolated, totals.facts)}`);
+console.log(
+  `fact matches ${pct(totals.factMatched, totals.facts)}, violated ${pct(totals.factViolated, totals.facts)}`,
+);
 console.log(
   `decoy matches ${pct(totals.decoyMatched, totals.decoys)}, violated ${pct(totals.decoyViolated, totals.decoys)}`,
 );

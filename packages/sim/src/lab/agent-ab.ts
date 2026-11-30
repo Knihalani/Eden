@@ -390,7 +390,8 @@ const cardMaker = (condition = ""): CardMaker => {
               const res = await base.chat(request);
               appendFileSync(
                 CARDS_DEBUG,
-                JSON.stringify({ ok: true, text: res.text, truncated: res.truncated === true, usage: res.usage }) + "\n",
+                JSON.stringify({ ok: true, text: res.text, truncated: res.truncated === true, usage: res.usage }) +
+                  "\n",
               );
               return res;
             } catch (error) {
