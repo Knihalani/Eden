@@ -113,7 +113,7 @@ function repairCompactCard(
     return null;
   if (
     out.kind === "absence" &&
-    !/\b(?:away|on leave|annual leave|out of (?:the )?office|ooo|unavailable|absent|holiday|vacation|sick|jury service|recused|can't attend|cannot attend|can't do anything|cannot do anything)\b/.test(
+    !/\b(?:away|on leave|annual leave|out of (?:the )?office|ooo|unavailable|absent|holiday|vacation|sick|jury service|recused|can't attend|cannot attend|can't do|cannot do)\b/.test(
       text,
     )
   )

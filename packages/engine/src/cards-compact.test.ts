@@ -503,3 +503,17 @@ test("a relative within-days deadline remains a deadline", async () => {
   );
   expect(made.cards[0]!.kind).toBe("deadline");
 });
+
+test("a day-specific refusal remains an absence", async () => {
+  const model = new FakeModel(() =>
+    JSON.stringify({
+      cards: [{ i: 0, kind: "absence", actions: ["attend"], entities: ["Will"], statement: "Wednesday refusal" }],
+    }),
+  );
+  const made = await new CompactCardMaker(model).make(
+    [item("Lunch", "I can't do Wednesday anymore.")],
+    "2026-11-01",
+    new AbortController().signal,
+  );
+  expect(made.cards[0]!.kind).toBe("absence");
+});
