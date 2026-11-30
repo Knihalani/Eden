@@ -6,6 +6,7 @@ import json
 import threading
 import time
 import unittest
+from unittest.mock import patch
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 from eden_client import EdenClient
@@ -92,6 +93,59 @@ class AsyncSurface(unittest.TestCase):
             self.assertEqual(await e.source_notice("mail"), {"synced": True})
 
         asyncio.run(run())
+
+
+    def test_cancelled_async_startup_closes_the_sidecar_off_the_loop(self):
+        closed = threading.Event()
+        close_threads = []
+        ticks = []
+
+        class Owner:
+            def close(self):
+                close_threads.append(threading.get_ident())
+                time.sleep(0.1)
+                closed.set()
+
+        class Made:
+            def __init__(self):
+                self.client = object()
+                self.local = Owner()
+
+            def close(self):
+                self.local.close()
+
+        def slow_start(*_args, **_kwargs):
+            time.sleep(0.1)
+            return Made()
+
+        async def run():
+            from eden_client.aio import start_local_eden
+
+            with patch("eden_client.local.start_local_eden", slow_start):
+                starting = asyncio.create_task(start_local_eden("bin", "home", user_id="u", session_id="s"))
+                await asyncio.sleep(0)
+                starting.cancel()
+                with self.assertRaises(asyncio.CancelledError):
+                    await starting
+
+                async def tick():
+                    while not closed.is_set():
+                        ticks.append(True)
+                        await asyncio.sleep(0.01)
+
+                ticking = asyncio.create_task(tick())
+                for _ in range(100):
+                    if closed.is_set():
+                        break
+                    await asyncio.sleep(0.01)
+                await ticking
+
+        main_thread = threading.get_ident()
+        asyncio.run(run())
+        self.assertTrue(closed.is_set())
+        self.assertEqual(len(close_threads), 1)
+        self.assertNotEqual(close_threads[0], main_thread)
+        self.assertTrue(ticks)
 
     def test_a_call_does_not_block_the_loop(self):
         slow = Stub(answer, delay=0.3)
