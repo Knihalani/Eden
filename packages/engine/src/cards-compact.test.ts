@@ -517,3 +517,25 @@ test("a day-specific refusal remains an absence", async () => {
   );
   expect(made.cards[0]!.kind).toBe("absence");
 });
+
+test("a prohibition on signing without approval is a dependency", async () => {
+  const model = new FakeModel(() =>
+    JSON.stringify({
+      cards: [
+        {
+          i: 0,
+          kind: "freeze",
+          actions: ["sign"],
+          entities: ["contract"],
+          statement: "legal approval required before signing",
+        },
+      ],
+    }),
+  );
+  const made = await new CompactCardMaker(model).make(
+    [item("Contract approval", "Do not sign without legal approval.")],
+    "2026-11-01",
+    new AbortController().signal,
+  );
+  expect(made.cards[0]!.kind).toBe("dependency");
+});

@@ -79,6 +79,9 @@ function repairCompactCard(
       text,
     ) ||
     /\b(?:will|would) not approve\b/.test(text) ||
+    /\b(?:do not|don't|cannot|can't|must not|never)\b[^.\n]{0,40}\bwithout\b[^.\n]{0,20}\b(?:approval|sign-?off|authorisation|authorization)\b/.test(
+      text,
+    ) ||
     /\bpre-?approval\s+(?:is\s+)?required\b/.test(text);
   if ((approvalWaiting || approvalRequired) && !approvalCompleted) out.kind = "dependency";
   if (
