@@ -153,7 +153,10 @@ export function configEvidence(env: Record<string, string | undefined>): ConfigE
     // Validation errors can echo the rejected setting. Keep the rule but never the value: endpoint settings are
     // operator-provided strings, and a credential pasted into the wrong one must not enter a shareable report.
     const message = e instanceof Error ? e.message : "invalid model configuration";
-    out.modelError = message.replace(/, got [^]*$/, "").replace(/: unknown role .*/, ": unknown role").slice(0, 300);
+    out.modelError = message
+      .replace(/, got [^]*$/, "")
+      .replace(/: unknown role .*/, ": unknown role")
+      .slice(0, 300);
   }
   const path = env.EDEN_USER_SOURCES_FILE;
   if (!path) return out;
