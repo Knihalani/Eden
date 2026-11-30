@@ -207,6 +207,10 @@ async function main(): Promise<void> {
     { mode: 0o755 },
   );
   writeFileSync(
+    join(outRoot, "install-eden-local.ps1"),
+    readFileSync(join(root, "scripts", "install-local.ps1"), "utf8").replaceAll("\r\n", "\n"),
+  );
+  writeFileSync(
     join(outRoot, "manifest.json"),
     `${JSON.stringify({ version: version.sdk, git: version.git, artifacts: artifacts.map((a) => basename(a)) }, null, 2)}\n`,
   );
