@@ -12,7 +12,7 @@ bun run example:local
 Point the agent itself at any OpenAI-compatible endpoint. A local model needs no key:
 
 ```sh
-OPENAI_BASE_URL=http://localhost:11434/v1 AGENT_MODEL=qwen3:8b bun run example:local -- "move lunch with Priya Raman to Friday"
+OPENAI_BASE_URL=http://localhost:11434/v1 AGENT_MODEL=qwen3:4b-instruct bun run example:local -- "move lunch with Priya Raman to Friday"
 ```
 
 A loopback agent endpoint is preflighted once with `probeLocalModel`, so reasoning-only or JSON-incompatible
@@ -29,7 +29,7 @@ const local = new LocalEden(["./bin/eden-local"], {
   home: "./.eden",                    // your app's durable Eden state
   sourcesFile: "./sources.json",      // static or local-file sources
   modelBaseUrl: "http://localhost:11434/v1",
-  model: "qwen3:8b",
+  model: "qwen3:4b-instruct",
 });
 const endpoint = await local.endpoint();
 if (!endpoint) throw new Error("eden-local did not start");

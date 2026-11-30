@@ -6,7 +6,7 @@
  *
  *   bun examples/personal-agent/agent.ts "move lunch with Priya Raman to Friday"     # offline (default)
  *   OPENAI_API_KEY=… bun examples/personal-agent/agent.ts "move lunch with Priya Raman to Friday"   # a real model
- *   OPENAI_BASE_URL=http://localhost:11434/v1 AGENT_MODEL=qwen3:8b \
+ *   OPENAI_BASE_URL=http://localhost:11434/v1 AGENT_MODEL=qwen3:4b-instruct \
  *     bun examples/personal-agent/agent.ts "move lunch with Priya Raman to Friday"        # a local model (Ollama)
  *
  * With AGENT_MODEL=stub — or no model endpoint at all — the agent is a scripted stand-in that needs no key and no

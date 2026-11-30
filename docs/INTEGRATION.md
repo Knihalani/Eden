@@ -9,7 +9,9 @@ D64's timelines, not tested in a tenant's agent. Measure in your own agent befor
 ## Start here: embedded local mode
 
 The default product integration is not a tenant server. Your application ships or downloads `eden-local`, starts it
-with `LocalEden`, owns its state directory, and talks to it over loopback:
+with `LocalEden`, owns its state directory, and talks to it over loopback. Install the SDK with
+`npm install @knihalani/eden-client`; ship or download the `eden-local` binary beside your app (see
+[RELEASE.md](RELEASE.md)):
 
 ```ts
 import { EdenClient, LocalEden } from "@knihalani/eden-client";
@@ -18,7 +20,7 @@ const local = new LocalEden(["./bin/eden-local"], {
   home: "./.eden",
   sourcesFile: "./sources.json",
   modelBaseUrl: "http://localhost:11434/v1", // optional local model endpoint
-  model: "qwen3:8b",
+  model: "qwen3:4b-instruct",
 });
 const endpoint = await local.endpoint();
 if (!endpoint) throw new Error("eden-local did not start");
@@ -87,7 +89,7 @@ relevant ones directly, ignore unrelated ones, do not search again for facts the
 `ask_context` only when a needed fact is missing. Import the canonical wording rather than maintaining a copy:
 
 ```ts
-import { EDEN_CONTEXT_GUIDE } from "@eden/client";
+import { EDEN_CONTEXT_GUIDE } from "@knihalani/eden-client";
 
 const systemPrompt = `${baseSystemPrompt}\n${EDEN_CONTEXT_GUIDE}`;
 ```
@@ -787,7 +789,7 @@ const eden = new LocalEden(["/path/to/eden-local"], {
   home: "<your-app>/eden",          // its state dir
   sourcesFile: "./sources.json",    // optional static docs
   modelBaseUrl: "http://localhost:11434/v1", // optional: your local model endpoint…
-  model: "qwen3:8b",                              // …and the model it serves (D2109)
+  model: "qwen3:4b-instruct",                              // …and the model it serves (D2109)
 });
 const endpoint = await eden.endpoint();            // starts the sidecar lazily; null = run without Eden
 const client = endpoint && new EdenClient(endpoint.url, { token: endpoint.token });
