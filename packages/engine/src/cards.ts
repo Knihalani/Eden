@@ -1909,15 +1909,13 @@ export function requestActions(raw: string): Set<Action> {
   for (const [a, re] of EXTRA) if (re.test(t)) out.add(a);
   if (/\b(?:book|booked|booking|reserve|reserved|secure|claim)\b[a-z0-9' -]{0,30}\bentries?\b/.test(t))
     out.add("book-venue");
-  // Cancelling is a scheduling act, not going there in person; replacement searches still bear on what replaces it.
-  const positive =
-    "(?:book(?:ed|ing)?|schedule|arrange|re-?book|replace)\\b|" +
-    "(?:find|get|look for|search for)\\b[a-z0-9' -]{0,25}\\b(?:new|another|replacement)\\b";
-  const replacing = new RegExp("(?:^|[.;!?]|\\b(?:and|but|then)\\b)\\s*(?:instead\\s+)?(?:" + positive + ")").test(t);
-  const activeCancel =
-    /\bcancel(?:l?ing)?\b/.test(t) ||
-    (/\bcancell?ed\b/.test(t) && !/\b(?:was|were|has been|have been|had been|been)\s+cancell?ed\b/.test(t));
-  if (activeCancel && !replacing) {
+  // Cancelling is a scheduling act, not going there in person. An explicit active replacement keeps the action;
+  // a passive cancellation in the background does not erase it either. Bare "booked" is often a state, not an act.
+  const bookingAct = /\b(?:book|schedule|arrange|re-?book|replace)\b/.test(t);
+  const replacementAct = /\b(?:find|get|look for|search for)\b[a-z0-9' -]{0,25}\b(?:new|another|replacement)\b/.test(t);
+  const mealOrder = /\border(?:ing)?\b[a-z0-9' -]{0,30}\b(?:dinner|lunch|brunch|meal|food|restaurant|table)\b/.test(t);
+  const cancellation = /\b(?:cancel|cancell?ing|cancell?ed)\b/.test(t);
+  if (cancellation && !bookingAct && !replacementAct && !mealOrder) {
     out.delete("attend");
     out.delete("travel");
     out.delete("book-venue");
