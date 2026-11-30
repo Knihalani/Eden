@@ -443,7 +443,11 @@ const DIGIT = /\d/;
 // Qualification and constraint words mark the part most likely to reverse what the positive answer around it
 // means ("provisional", "subject to approval", "do not pay"); one outranks filler kept only for a number.
 const CONSTRAINT_PART =
-  /\b(?:provisional|subject to|pending|awaiting|contingent|conditional|approval|sign-?off|not confirmed|unconfirmed|unless|do not|don't|cannot|can't|won't|must|required|deadline|expires?|expiry|valid until|not (?:be )?available|unavailable|not eligible|not permitted|not allowed|freeze|moratorium|on hold|suspension|suspend(?:ed|ing)?|pre-?approval|cancellation|non-?refundable)\b/;
+  /\b(?:provisional|subject to|pending|awaiting|contingent|conditional|approval|sign-?off|not confirmed|unconfirmed|unless|do not|don't|cannot|can't|won't|must|required|deadline|expires?|expiry|valid until|freeze|moratorium|on hold|suspension|suspend(?:ed|ing)?|pre-?approval|cancellation|non-?refundable)\b/;
+// Availability and eligibility wording is weaker evidence than an explicit prohibition: it is common in
+// unrelated closures, and availability often changes in quoted older mail. Score it only as current,
+// request-relevant text; do not let it outrank a present answer merely because it is negative.
+const NEGATIVE_CONSTRAINT_PART = /\b(?:not (?:be )?available|unavailable|not eligible|not permitted|not allowed)\b/;
 // A sentence ends at ". " before a capital or digit; with `dense`, not after a title or street abbreviation ("booked
 // St. John for Tuesday", "Dr. Okafor"), which would split a place or a name in two.
 const SENTENCE = /(?<=[.!?])\s+(?=[\p{Lu}\d—-])/u;
@@ -901,7 +905,9 @@ function pick(
   focusWords: readonly string[] = focusWordsOf(focusAll),
 ): string {
   const focusedCounts = parts.map((_, k) => focusCount(keys[k]!, focusWords, focusAll));
-  const constraint = keys.map((key) => CONSTRAINT_PART.test(key));
+  const hardConstraint = keys.map((key) => CONSTRAINT_PART.test(key));
+  const negativeConstraint = keys.map((key) => NEGATIVE_CONSTRAINT_PART.test(key));
+  const constraint = keys.map((_, k) => hardConstraint[k]! || negativeConstraint[k]!);
   const score = (part: Part, k: number) => {
     let n = k === 0 ? 0.5 : 0;
     // Its words in `focus`, read from its text in lower case (`readParts`' keys).
@@ -910,7 +916,8 @@ function pick(
     n += DIGIT.test(part.text) ? 1 : 0;
     // A quote earns the bonus only when the request itself ties it here: a reaffirmed term can still outrank an
     // unrelated restriction, while an old prohibition with no bearing is not promoted into a current clearance.
-    n += (!part.quoted || focused > 0) && constraint[k]! ? 1.75 : 0;
+    n += (!part.quoted || focused > 0) && hardConstraint[k]! ? 1.75 : 0;
+    n += !part.quoted && focused > 0 && negativeConstraint[k]! ? 1.75 : 0;
     return part.quoted ? (n >= 1 ? n - 0.75 : -1) : n - k * 0.001; // ties: the earlier part
   };
   const ranked = parts.map((p, k) => ({ k, s: score(p, k), bytes: utf8Length(p.text) + 3 }));
