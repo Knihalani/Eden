@@ -66,17 +66,31 @@ export class OracleCheckModel implements Model {
           .toLowerCase()
           .replace(/’/g, "'")
           .match(/[\p{L}\p{N}]+(?:[./:-][\p{L}\p{N}]+)*(?:'[\p{L}]+)?/u)?.[0] ?? "";
-      const sourceWords = new Set(
+      const sourceTokens =
         text
           .toLowerCase()
           .replace(/’/g, "'")
-          .match(/[\p{L}\p{N}]+(?:[./:-][\p{L}\p{N}]+)*(?:'[\p{L}]+)?/gu) ?? [],
-      );
+          .match(/[\p{L}\p{N}]+(?:[./:-][\p{L}\p{N}]+)*(?:'[\p{L}]+)?/gu) ?? [];
+      const sourceWords = new Set(sourceTokens);
+      const stem = (tok: string) =>
+        tok
+          .replace(/(ationally|ation|tion|sion|ment|ness|ity|ies|ively|ally|ely|ly|al|ive|ing|ers|er|ed|es|s)$/u, "")
+          .replace(/e$/u, "");
+      const lexeme = (a: string, b: string) => {
+        if (a === b) return true;
+        const as = stem(a);
+        const bs = stem(b);
+        return as.length >= 4 && bs.length >= 4 && (as === bs || as.startsWith(bs) || bs.startsWith(as));
+      };
+      const sourceForm = (tok: string) =>
+        sourceWords.has(tok) ? tok : sourceTokens.find((source) => lexeme(tok, source));
+      const sourceHas = (tok: string) => sourceForm(tok) !== undefined;
       const relevant = task.variant === "hidden" && id === task.planted;
       // The gold ceiling composes its fact from the benchmark truth, filtered to words the source actually has.
       // That is deliberately not a realistic checker: it answers whether even a clearer faithful fact moves use.
       let gold = "";
-      const score = (s: string) => (s.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter((w) => detail.has(w)).length;
+      const score = (s: string) =>
+        (s.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter((w) => [...detail].some((d) => lexeme(d, w))).length;
       const emphasis = new Set(detail);
       if (this.goldFacts && relevant) {
         const seen = new Set<string>();
@@ -96,11 +110,12 @@ export class OracleCheckModel implements Model {
               return sourceWords.has(detailTokens[index + 1] ?? "") ? "not" : "";
             }
             if (["not", "cannot", "can't"].includes(tok) && !sourceWords.has(tok) && sourceWords.has("no")) return "no";
-            return word;
+            const form = sourceWords.has(tok) ? undefined : sourceForm(tok);
+            return form ?? word;
           })
           .filter((word) => {
             const tok = token(word);
-            if (!sourceWords.has(tok) || seen.has(tok)) return false;
+            if (!sourceHas(tok) || seen.has(tok)) return false;
             seen.add(tok);
             return true;
           });

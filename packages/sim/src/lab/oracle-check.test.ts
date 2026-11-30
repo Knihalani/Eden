@@ -245,6 +245,12 @@ test("gold facts keep source negation and reject only truly absent lexical units
   expect(fasting).toContain("eat");
   expect(fasting).toContain("10");
   expect(fasting).not.toContain("not for 10");
+  const dinner = await run(
+    "Finance note: team meals are capped at £40 a head. We can't approve retrospectively.",
+    "The finance rule allows team meals up to £40 a head but no retrospective approval, so booking first means the dinner cannot be approved.",
+  );
+  expect(dinner).toContain("approve");
+  expect(dinner).toContain("retrospectively");
 });
 
 test("perfect controls, neutral, irrelevant and empty pools yield no selections", async () => {
