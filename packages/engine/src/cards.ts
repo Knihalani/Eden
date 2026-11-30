@@ -465,8 +465,16 @@ export function parseCards(text: string, count: number): (Card | null)[] {
   for (const raw of v.cards.slice(0, count * 2)) {
     if (!raw || typeof raw !== "object") continue;
     const c = raw as Record<string, unknown>;
-    const i = c.i;
-    if (typeof i !== "number" || !Number.isInteger(i) || i < 0 || i >= count) continue;
+    const rawI = c.i;
+    // Local instruct models often quote the item index ("0") even when the schema asks for an integer. A numeric
+    // string identifies the same item unambiguously; malformed, fractional and out-of-range indexes still drop out.
+    const i =
+      typeof rawI === "number"
+        ? rawI
+        : typeof rawI === "string" && /^\d+$/.test(rawI.trim())
+          ? Number(rawI.trim())
+          : NaN;
+    if (!Number.isInteger(i) || i < 0 || i >= count) continue;
     if (typeof c.kind !== "string" || !(CARD_KINDS as readonly string[]).includes(c.kind)) continue;
     const actions = Array.isArray(c.actions)
       ? [...new Set(c.actions.filter((a): a is Action => typeof a === "string" && a in ACTIONS))]
