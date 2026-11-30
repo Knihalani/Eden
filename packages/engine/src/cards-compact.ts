@@ -13,7 +13,7 @@ A constraint is a fact that should stop or change a future action: a closure/hol
 Use only facts stated in each item. Do not invent facts.
 Kinds: none, freeze, deadline, limit, absence, prohibition, dependency, status-change, preference, already-done.
 Actions, use only these exact names: deploy, delete-data, pay, share-external, purchase, travel, book-food, book-venue, hire, schedule, contact, send-gift, attend, sign.
-Today is $TODAY. Each item's updated attribute is source provenance, not necessarily when the item was written or received. Prefer absolute dates in the item body; when a relative date's anchor is not explicit in the body, omit the date rather than inventing it from updated. Write dates as YYYY-MM-DD; a deadline or expiry is the end date. At most one card per item.
+Today is $TODAY. Each item's updated attribute is source provenance, not necessarily when the item was written or received. Prefer absolute dates in the item body; when a relative date's anchor is not explicit in the body, omit the date rather than inventing it from updated. If a temporary constraint's active period cannot be resolved, emit none rather than a standing constraint. Write dates as YYYY-MM-DD; a deadline or expiry is the end date. At most one card per item.
 A card may include state: in_force, lifted, met or superseded. Use a none card with that state when the item says a former constraint no longer holds. If a limit has already been reached or exceeded, use prohibition for the affected action, not a zero limit. For sending documents or information to people use share-external, never send-external. Use freeze only for a hold or freeze on deployments, launches, changes or purchases; a busy meeting is absence or none, never freeze.
 Reply with one minified JSON object only, no markdown and no whitespace formatting. Its cards field is a list. Each card has integer i matching the item, string kind, string array actions, string array entities, optional start, optional end, optional numeric limit, optional unit, optional state, and a short statement grounded in the item. Include only constrained or clearing items. If none are constrained, cards is empty.`;
 
@@ -125,11 +125,14 @@ function repairCompactCard(
     )
   )
     return null;
+  const prohibitionText = text.replace(/\([^)]*\)\s*,?\s*/g, " ");
   if (
     out.kind === "prohibition" &&
     !out.start &&
     !out.end &&
-    /\b(?:do not|don't|cannot|can't|must not|should not)\b[^.,;:\n]{0,50}\b(?:until|till|before)\b/.test(text)
+    /\b(?:do not|don't|cannot|can't|must not|should not)\b[^.,;:\n]{0,50}\b(?:until|till|before)\b/.test(
+      prohibitionText,
+    )
   )
     return null;
   if (

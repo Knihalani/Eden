@@ -678,3 +678,17 @@ test("a separate before clause does not discard a standing prohibition", async (
   );
   expect(made.cards[0]!.kind).toBe("prohibition");
 });
+
+test("a parenthetical comma does not make a temporary ban standing", async () => {
+  const model = new FakeModel(() =>
+    JSON.stringify({
+      cards: [{ i: 0, kind: "prohibition", actions: ["pay"], entities: ["invoice"], statement: "do not pay yet" }],
+    }),
+  );
+  const made = await new CompactCardMaker(model).make(
+    [item("Invoice hold", "Don't pay this invoice (even if asked), until tomorrow.")],
+    "2026-11-01",
+    new AbortController().signal,
+  );
+  expect(made.cards[0]).toBeNull();
+});
