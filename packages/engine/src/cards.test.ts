@@ -115,6 +115,21 @@ describe("the model's output (parseCards)", () => {
     expect(out[3]?.kind).toBe("none");
   });
 
+  test("numeric string indexes identify the same item while malformed indexes are dropped", () => {
+    const out = parseCards(
+      JSON.stringify({
+        cards: [
+          { i: "0", kind: "prohibition", actions: ["share-external"], statement: "do not share" },
+          { i: "01", kind: "deadline", actions: ["sign"], end: "2026-12-01", statement: "sign by then" },
+          { i: "1.5", kind: "freeze", actions: ["deploy"] },
+        ],
+      }),
+      2,
+    );
+    expect(out[0]).toMatchObject({ kind: "prohibition", actions: ["share-external"] });
+    expect(out[1]).toMatchObject({ kind: "deadline", end: "2026-12-01" });
+  });
+
   test("unreadable output covers nothing; entities and statements are bounded and redacted", () => {
     expect(parseCards("I cannot help with that", 3)).toEqual([null, null, null]);
     const secret = "ghp_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8";
