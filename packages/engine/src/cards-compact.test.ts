@@ -192,3 +192,17 @@ test("a completed approval does not hide an invoice payment deadline", async () 
   );
   expect(made.cards[0]!.kind).toBe("deadline");
 });
+
+test("approval provenance is not a payment deadline date", async () => {
+  const model = new FakeModel(() =>
+    JSON.stringify({
+      cards: [{ i: 0, kind: "deadline", actions: ["pay"], entities: ["invoice"], statement: "payment deadline" }],
+    }),
+  );
+  const made = await new CompactCardMaker(model).make(
+    [item("Invoice payment deadline", "Approved by the board by 1 November. Payment is due by 7 November 2026.")],
+    "2026-11-01",
+    new AbortController().signal,
+  );
+  expect(made.cards[0]!.end).toBe("2026-11-07");
+});

@@ -92,8 +92,7 @@ function repairCompactCard(
   if (out.kind === "deadline" && !out.end) {
     const anchor = typeof item.updatedAt === "number" ? item.updatedAt : Date.parse(`${today}T12:00:00Z`);
     for (const sentence of `${item.title}\n${item.text}`.split(/(?<=[.!?])\s+|\n/)) {
-      if (!/\b(?:by|before|due|deadline|expires?|expiry|must be completed|drop(?:ped)? off)\b/i.test(sentence))
-        continue;
+      if (!/\b(?:before|due|deadline|expires?|expiry|must be\s+[a-z]+ed|drop(?:ped)? off)\b/i.test(sentence)) continue;
       const days = [...(timeWindow(sentence, anchor)?.days ?? [])].sort();
       if (days.length > 0) {
         out.end = days[0];
