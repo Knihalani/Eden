@@ -108,7 +108,14 @@ def find_local_binary(env=None):
     env = os.environ if env is None else env
     override = env.get("EDEN_LOCAL_BINARY")
     if override:
-        return Path(override) if Path(override).exists() else None
+        # Keep the directory prefix: Path("./eden-local") would otherwise stringify as a bare PATH lookup.
+        candidate = Path(os.path.abspath(override))
+        try:
+            return candidate if candidate.exists() else None
+        except OSError:
+            # Python 3.10 raises rather than returning false for some inaccessible parents. Let the supervisor
+            # reach its ordinary fail-open startup error instead of raising from discovery.
+            return candidate
     found = shutil.which("eden-local", path=env.get("PATH"))
     if found:
         return Path(found)
@@ -121,8 +128,11 @@ def find_local_binary(env=None):
     for directory in homes:
         for name in names:
             candidate = directory / name
-            if candidate.exists():
-                return candidate
+            try:
+                if candidate.exists():
+                    return candidate
+            except OSError:
+                continue
     return None
 
 
