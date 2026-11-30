@@ -30,6 +30,10 @@ def _endpoint(base_url: str) -> Optional[str]:
 class _RedirectWithoutCredentials(urllib.request.HTTPRedirectHandler):
     """Follow explicit method-preserving redirects, never forwarding the bearer across origins."""
 
+    def http_error_308(self, req, fp, code, msg, headers):
+        # Python 3.10's urllib has no permanent-redirect handler, so 308 otherwise never reaches redirect_request.
+        return self.http_error_307(req, fp, code, msg, headers)
+
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         if code not in (307, 308):
             return None
