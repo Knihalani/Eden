@@ -1911,9 +1911,7 @@ export function requestActions(raw: string): Set<Action> {
   const positive =
     "(?:book(?:ed|ing)?|schedule|arrange|re-?book|replace)\\b|" +
     "(?:find|get|look for|search for)\\b[a-z0-9' -]{0,25}\\b(?:new|another|replacement)\\b";
-  const replacing = new RegExp(
-    "(?:^|[.;!?]|\\b(?:and|but|then)\\b)\\s*(?:instead\\s+)?(?:" + positive + ")",
-  ).test(t);
+  const replacing = new RegExp("(?:^|[.;!?]|\\b(?:and|but|then)\\b)\\s*(?:instead\\s+)?(?:" + positive + ")").test(t);
   if (/\b(?:cancel|cancell?ing|cancell?ed)\b/.test(t) && !replacing) {
     out.delete("attend");
     out.delete("travel");
