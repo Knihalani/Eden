@@ -81,6 +81,11 @@ async function main(): Promise<void> {
       throw new Error(`embedded example did not answer with the sample context:\n${r.out}`);
     }
     if (r.err.includes("[eden]")) throw new Error(`embedded example reported an Eden error: ${r.err}`);
+    const binary = join(release, "bin", process.platform === "win32" ? "eden-local.exe" : "eden-local");
+    r = await run([binary, "doctor", "--no-server", "--json"], release);
+    if (r.code !== 0 || !r.out.includes('"findings"')) {
+      throw new Error(`release binary doctor failed (${r.code}): ${r.err || r.out.slice(0, 300)}`);
+    }
     console.log(`verified release artifact ${archive}`);
   } finally {
     rmSync(tmp, { recursive: true, force: true });
