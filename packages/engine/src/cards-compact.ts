@@ -66,14 +66,17 @@ function repairCompactCard(
   if (/\b(?:food|nuts?|allergy|bake sale|cupcakes?|meal|restaurant)\b/.test(text)) actions.add("book-food");
   if (/\b(?:payment|refund|chargeback|invoice|transfer)\b/.test(text)) actions.add("pay");
   const out = { ...card, actions: [...actions] };
-  if (
+  const approvalWaiting =
     /\b(?:provisional|pending|awaiting|subject to|until)\b[^.\n]{0,60}\b(?:approval|sign-?off|authorisation|authorization)\b/.test(
       text,
-    )
-  )
-    out.kind = "dependency";
+    );
+  const approvalCompleted =
+    /\b(?:approval|sign-?off|authorisation|authorization)\s+(?:was|has been|had been)\s+(?:received|granted|approved)\b/.test(
+      text,
+    );
+  if (approvalWaiting && !approvalCompleted) out.kind = "dependency";
   if (
-    out.kind !== "dependency" &&
+    (out.kind !== "dependency" || approvalCompleted) &&
     /\b(?:deadline|due|expires?|expiry|must be completed|no longer covered)\b/.test(text) &&
     !/\b(?:freeze|hold|blackout|outage)\b/.test(text)
   )

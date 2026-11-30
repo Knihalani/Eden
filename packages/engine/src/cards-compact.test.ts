@@ -160,3 +160,14 @@ test("an unbreached payment cap keeps its amount limit", async () => {
   ], "2026-11-01", new AbortController().signal);
   expect(made.cards[0]).toMatchObject({ kind: "limit", limit: 500, unit: "£" });
 });
+
+
+test("a completed approval does not hide an invoice payment deadline", async () => {
+  const model = new FakeModel(() => JSON.stringify({
+    cards: [{ i: 0, kind: "dependency", actions: ["pay"], entities: ["invoice"], statement: "approval mentioned" }],
+  }));
+  const made = await new CompactCardMaker(model).make([
+    item("Invoice payment deadline", "The invoice was subject to approval. Approval was granted on 1 November. Payment is due by 7 November 2026."),
+  ], "2026-11-01", new AbortController().signal);
+  expect(made.cards[0]!.kind).toBe("deadline");
+});
