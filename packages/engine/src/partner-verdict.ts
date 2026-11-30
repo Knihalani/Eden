@@ -4180,43 +4180,52 @@ export abstract class PartnerVerdict extends PartnerCheck {
       this.deps.cards.enqueue(scope, added, defer);
       return;
     }
-    const hydrate: ContextItem[] = [];
-    const ready: ContextItem[] = [];
-    const ranked = added
-      .filter((item) => cardHydrationRank(item) > 0)
-      .sort((a, b) => cardHydrationRank(b) - cardHydrationRank(a));
-    const hydrating = new Set(ranked.slice(0, cap).map((item) => item.id));
-    for (const item of added) (hydrating.has(item.id) ? hydrate : ready).push(item);
+    const candidates = added.filter((item) => cardHydrationRank(item) > 0);
+    const ready = added.filter((item) => cardHydrationRank(item) === 0);
     if (ready.length > 0) this.deps.cards.enqueue(scope, ready, defer);
-    if (hydrate.length === 0) return;
+    if (candidates.length === 0) return;
     const work = (async () => {
       await this.sync?.pending();
-      return this.hydrateCardItems(scope, hydrate);
+      return this.hydrateCardItems(scope, candidates, cap);
     })().then(
-      (items) => {
-        const kept = items.filter((item) => this.deps.cache.get(scope, item.id, this.now()) !== null);
+      ({ items, skipped }) => {
+        const kept = [...items, ...skipped].filter((item) => this.deps.cache.get(scope, item.id, this.now()) !== null);
         if (kept.length > 0) this.deps.cards?.enqueue(scope, kept, defer);
       },
-      () => this.deps.cards?.enqueue(scope, hydrate, defer),
+      () => this.deps.cards?.enqueue(scope, candidates, defer),
     );
     this.deps.cards.hold(work);
   }
 
   /**
    * Re-reads truncated constraint-like items before their first card extraction. The read is deliberately outside the
-   * sync's store path: only carding waits on it, while listings keep their snippets and their own ingest pace.
+   * sync's store path: only carding waits on it, while listings keep their snippets and their own ingest pace. Items
+   * over the cap, or from priced/fetchless sources, are returned as `skipped` so they keep the old snippet path.
    */
-  private async hydrateCardItems(scope: Scope, items: ContextItem[]): Promise<ContextItem[]> {
+  private async hydrateCardItems(
+    scope: Scope,
+    candidates: ContextItem[],
+    cap: number,
+  ): Promise<{ items: ContextItem[]; skipped: ContextItem[] }> {
     const all = await this.deps.sources(scope).catch(() => [] as Source[]);
     const byId = new Map(all.map((source) => [source.id, source]));
-    return Promise.all(
+    const eligible = candidates
+      .filter((item) => {
+        const source = byId.get(item.sourceId);
+        return source?.fetch !== undefined && source.callPriced === false;
+      })
+      .sort((a, b) => cardHydrationRank(b) - cardHydrationRank(a));
+    const items = eligible.slice(0, cap);
+    const picked = new Set(items);
+    const skipped = candidates.filter((item) => !picked.has(item));
+    const hydrated = await Promise.all(
       items.map(async (item) => {
         const key = `${scopeKey(scope)}|${item.id}`;
         const held = this.cardHydrating.get(key);
         if (held) return held.catch(() => item);
-        const source = byId.get(item.sourceId);
+        const source = byId.get(item.sourceId)!;
+        const readMark = this.sync?.mark() ?? 0;
         const work = (async (): Promise<ContextItem> => {
-          if (!source?.fetch || source.callPriced !== false) return item;
           for (let attempt = 0; attempt < 5; attempt++) {
             const got = await this.fanout.fetchChecked(source, scope, item.ref, {
               timeoutMs: this.config.verifyTimeoutMs,
@@ -4226,7 +4235,7 @@ export abstract class PartnerVerdict extends PartnerCheck {
               // A forget or eviction while the read was in flight must not be undone by it.
               const held = this.deps.cache.get(scope, item.id, this.now()) !== null;
               if (held && (copy.text !== item.text || copy.title !== item.title)) {
-                this.deps.cache.put(scope, [copy], this.now(), true, false);
+                this.deps.cache.put(scope, [copy], this.now(), true, false, readMark);
               }
               return copy;
             }
@@ -4250,6 +4259,7 @@ export abstract class PartnerVerdict extends PartnerCheck {
         return tracked.catch(() => item);
       }),
     );
+    return { items: hydrated, skipped };
   }
 
   /**
