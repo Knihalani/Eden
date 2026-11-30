@@ -14,15 +14,15 @@ owns its state directory, and talks to it over loopback. Install the SDK with
 [RELEASE.md](RELEASE.md)):
 
 ```ts
-import { startLocalEden } from "@knihalani/eden-client";
+import { edenId, startLocalEden } from "@knihalani/eden-client";
 
 const started = await startLocalEden(["./bin/eden-local"], {
   home: "./.eden",
   sourcesFile: "./sources.json",
   modelBaseUrl: "http://localhost:11434/v1", // optional local model endpoint
   model: "qwen3:4b-instruct",
-  userId,
-  sessionId,
+  userId: edenId(rawUserId),
+  sessionId: edenId(rawSessionId),
 });
 if (!started) throw new Error("eden-local did not start");
 const eden = started.client; // call started.close() when your app exits
@@ -789,15 +789,15 @@ same loopback-only, per-process sidecar the plugins get — and hand it a fresh 
 your config. Everything still fails open (D14): no binary, no endpoint, no packet — your agent just runs on.
 
 ```ts
-import { startLocalEden } from "@knihalani/eden-client";
+import { edenId, startLocalEden } from "@knihalani/eden-client";
 
 const started = await startLocalEden(["/path/to/eden-local"], {
   home: "<your-app>/eden",          // its state dir
   sourcesFile: "./sources.json",    // optional static docs
   modelBaseUrl: "http://localhost:11434/v1", // optional: your local model endpoint…
   model: "qwen3:4b-instruct",                   // …and the model it serves (D2109)
-  userId,
-  sessionId,
+  userId: edenId(rawUserId),
+  sessionId: edenId(rawSessionId),
 });
 if (!started) throw new Error("eden-local did not start");
 const eden = started.client; // call started.close() when your app exits
@@ -806,6 +806,7 @@ const eden = started.client; // call started.close() when your app exits
 Python uses the same one call:
 
 ```python
+from eden_client import eden_id
 from eden_client.local import start_local_eden
 
 started = start_local_eden(
@@ -814,8 +815,8 @@ started = start_local_eden(
     sources_file="./sources.json",
     model_base_url="http://localhost:11434/v1",
     model="qwen3:4b-instruct",
-    user_id=user_id,
-    session_id=session_id,
+    user_id=eden_id(raw_user_id),
+    session_id=eden_id(raw_session_id),
 )
 if started is None:
     raise RuntimeError("eden-local did not start")
@@ -838,10 +839,11 @@ command at it:
 ```ts
 const started = await startLocalEden(["/opt/eden/eden-local-linux-x64"], {
   home: "<your-app>/eden",
-  userId,
-  sessionId,
+  userId: edenId(rawUserId),
+  sessionId: edenId(rawSessionId),
 });
-// Python: start_local_eden("/opt/eden/eden-local-linux-x64", "<your-app>/eden", user_id=user_id, session_id=session_id)
+// Python: start_local_eden("/opt/eden/eden-local-linux-x64", "<your-app>/eden",
+//   user_id=eden_id(raw_user_id), session_id=eden_id(raw_session_id))
 ```
 
 ## Other languages

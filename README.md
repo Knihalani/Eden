@@ -71,15 +71,15 @@ Windows users can download the matching archive from the latest release directly
 TypeScript/JavaScript (`npm install @knihalani/eden-client`; use the installed or vendored `eden-local` binary):
 
 ```ts
-import { guardTools, startLocalEden, withContext } from "@knihalani/eden-client";
+import { edenId, guardTools, startLocalEden, withContext } from "@knihalani/eden-client";
 
 const started = await startLocalEden(["./bin/eden-local"], {
   home: "./.eden",
   sourcesFile: "./sources.json",
   modelBaseUrl: "http://localhost:11434/v1",
   model: "qwen3:4b-instruct",
-  userId,
-  sessionId,
+  userId: edenId(rawUserId),
+  sessionId: edenId(rawSessionId),
 });
 if (!started) throw new Error("eden-local did not start");
 
@@ -93,6 +93,7 @@ const tools = guardTools(eden, { send_email, book_meeting });
 Python agents use `eden_client` from `packages/client-python` (or the SDK directory in a release archive):
 
 ```python
+from eden_client import eden_id
 from eden_client.local import start_local_eden
 
 started = start_local_eden(
@@ -101,8 +102,8 @@ started = start_local_eden(
     sources_file="./sources.json",
     model_base_url="http://localhost:11434/v1",
     model="qwen3:4b-instruct",
-    user_id=user_id,
-    session_id=session_id,
+    user_id=eden_id(raw_user_id),
+    session_id=eden_id(raw_session_id),
 )
 if started is None:
     raise RuntimeError("eden-local did not start")

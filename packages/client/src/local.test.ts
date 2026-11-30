@@ -46,8 +46,8 @@ test("startLocalEden returns a working client for its owned child", async () => 
     env: { HOME: dir, PATH: process.env.PATH },
     readyTimeoutMs: 10_000,
     warn: () => {},
-    userId: "alice+work@x.com",
-    sessionId: "chat/123",
+    userId: "u1",
+    sessionId: "s1",
   });
   try {
     expect(started).not.toBeNull();
