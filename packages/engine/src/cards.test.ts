@@ -827,6 +827,23 @@ describe("cards in the engine (config.cards)", () => {
     expect(cards.carded({ tenantId: "t", userId: "u2" })).toEqual(["chat:k1"]);
   });
 
+  test("taking pending packets is foreground work for card extraction", () => {
+    let foreground = 0;
+    const cards = { foreground: () => foreground++ } as unknown as CardEnricher;
+    const p = new ContextPartner({
+      sources: async () => [],
+      sourceMap: new SourceMap(),
+      cache: new ItemCache(),
+      budget: new Budget(),
+      model: null,
+      now: () => NOW,
+      config: CORE_CONFIG,
+      cards,
+    });
+    expect(p.takePending({ tenantId: "t", userId: "u1", sessionId: "s1" })).toEqual([]);
+    expect(foreground).toBe(1);
+  });
+
   test("the card key is the content, not the id", () => {
     const a = item("1", "T", "same words");
     expect(cardKey(a)).toBe(cardKey({ ...a, id: "other:2" }));
