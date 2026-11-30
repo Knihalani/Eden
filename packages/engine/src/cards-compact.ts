@@ -125,16 +125,6 @@ function repairCompactCard(
     )
   )
     return null;
-  const prohibitionText = text.replace(/\([^)]*\)\s*,?\s*/g, " ");
-  if (
-    out.kind === "prohibition" &&
-    !out.start &&
-    !out.end &&
-    /\b(?:do not|don't|cannot|can't|must not|should not)\b[^.,;:\n]{0,50}\b(?:until|till|before)\b/.test(
-      prohibitionText,
-    )
-  )
-    return null;
   if (
     out.kind === "deadline" &&
     !/\b(?:before|by|within|due(?! to\b)|deadline|expires?|expiry|must be\s+[a-z]+ed|drop(?:ped)? off|valid (?:until|to|till)|no longer covered)\b/.test(
