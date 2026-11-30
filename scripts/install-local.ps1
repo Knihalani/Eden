@@ -43,7 +43,7 @@ try {
   $sumsFile = Join-Path $tmp "SHA256SUMS"
   Invoke-WebRequest -Uri "$BaseUrl/SHA256SUMS" -OutFile $sumsFile
 
-  $line = Get-Content $sumsFile | Where-Object { ($_ -split "\s+")[-1] -eq $asset } | Select-Object -First 1
+  $line = Get-Content -LiteralPath $sumsFile | Where-Object { ($_ -split "\s+")[-1] -eq $asset } | Select-Object -First 1
   if (-not $line) { throw "release checksum missing for $asset" }
   $expected = ($line -split "\s+")[0].ToLowerInvariant()
   $actual = (Get-FileHash -Algorithm SHA256 $archive).Hash.ToLowerInvariant()
@@ -56,12 +56,12 @@ try {
 
   New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
   $binary = Join-Path $tmp "eden-local-$version-$target\bin\eden-local.exe"
-  if (-not (Test-Path $binary)) { throw "the release archive does not contain bin/eden-local.exe" }
-  Copy-Item -Force $binary (Join-Path $InstallDir "eden-local.exe")
+  if (-not (Test-Path -LiteralPath $binary)) { throw "the release archive does not contain bin/eden-local.exe" }
+  Copy-Item -Force -LiteralPath $binary (Join-Path $InstallDir "eden-local.exe")
   Write-Host "installed eden-local $version to $(Join-Path $InstallDir 'eden-local.exe')"
 
   $onPath = ($env:PATH -split ";") | Where-Object { $_.TrimEnd("\") -ieq $InstallDir.TrimEnd("\") }
   if (-not $onPath) { Write-Host "add $InstallDir to PATH to run eden-local directly" }
 } finally {
-  Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $tmp
+  Remove-Item -Recurse -Force -ErrorAction SilentlyContinue -LiteralPath $tmp
 }
