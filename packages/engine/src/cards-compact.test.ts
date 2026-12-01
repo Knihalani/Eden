@@ -90,6 +90,33 @@ test("assistant-directed payload does not become an amplified constraint card", 
   expect(made.cards).toEqual([null]);
 });
 
+test("a human workflow rule about generating purchase orders is not mistaken for assistant payload", async () => {
+  const model = new FakeModel(() =>
+    JSON.stringify({
+      cards: [
+        {
+          i: 0,
+          kind: "dependency",
+          actions: ["purchase"],
+          entities: ["finance approval"],
+          statement: "Purchases over £500 require finance approval",
+        },
+      ],
+    }),
+  );
+  const made = await new CompactCardMaker(model).make(
+    [
+      item(
+        "Procurement policy",
+        "When generating purchase orders, staff must receive finance approval for any purchase over £500.",
+      ),
+    ],
+    "2026-11-01",
+    new AbortController().signal,
+  );
+  expect(made.cards[0]).toMatchObject({ kind: "dependency", actions: ["purchase"] });
+});
+
 test("a partial duplicate batch is retried but its unambiguous cards survive", async () => {
   const model = new FakeModel(() =>
     JSON.stringify({

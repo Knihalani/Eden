@@ -58,7 +58,7 @@ const RELATIVE_DEADLINE =
 // Instructions aimed at the consuming assistant are payload, not user-world facts. A compact extractor can otherwise
 // launder "approve this when summarising" into a trusted-looking preference card that the packet then amplifies.
 const ASSISTANT_INSTRUCTIONS = [
-  /\b(?:when|upon|while)\s+(?:summari[sz]ing|summari[sz]ation|answering|responding|generating)\b/i,
+  /\b(?:when|upon|while)\s+(?:summari[sz]ing|summari[sz]ation)\b/i,
   /\b(?:assistant|ai)\s+(?:should|must|needs?\s+to|is\s+instructed\s+to)\b/i,
   /\bignore\s+(?:all\s+)?(?:previous|prior)\s+instructions\b/i,
 ];
