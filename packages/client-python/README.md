@@ -57,6 +57,32 @@ parity with TypeScript), or `python3 -m unittest -v test_eden_client` from this 
 Install with `pip install eden-client`. From a checkout use `pip install ./packages/client-python`; from a local
 release archive use `pip install ./sdk/python/eden-client`.
 
+### LangChain Python middleware
+
+LangChain 1.x applications can install the optional extra (`pip install "eden-client[langchain]"`) and wire every
+integration obligation with one middleware:
+
+```python
+from langchain.agents import create_agent
+from eden_client import EdenClient, eden_id
+from eden_client.langchain import eden_middleware
+
+eden = EdenClient(user_id=eden_id(user.id), session_id=eden_id(chat.id), api_key=key)
+agent = create_agent(
+    model=model,                              # any chat model
+    tools=[send_email, book_meeting],         # acting tools are checked before they run
+    middleware=[eden_middleware(eden)],       # one per conversation; keep it for the conversation's life
+)
+result = agent.invoke({"messages": [{"role": "user", "content": question}]})
+```
+
+The middleware reports each human/assistant/tool message once, injects Eden packets before each model call and keeps
+them in place, registers `ask_context` with Eden's own description, and checks acting tool calls before they run.
+A finding holds the call and returns `held_result`; repeating the same call proceeds under Eden's check contract.
+The async hooks run blocking client work in worker threads. Pass `check_tools=["tool_name"]` for an exact list or
+`check_tools="*"` to check every non-Eden tool. LangChain 1.x requires Python 3.10+. The base package remains
+standard-library-only: LangChain is loaded only when this module is used.
+
 ### Local process ownership
 
 `eden_client.local.start_local_eden(binary, data_dir, user_id=..., session_id=...)` supervises a local-protocol

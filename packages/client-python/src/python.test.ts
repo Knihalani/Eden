@@ -33,6 +33,7 @@ describe.skipIf(!python)("eden_client (Python)", () => {
       "test_gemini",
       "test_gptme",
       "test_hermes",
+      "test_langchain",
       "test_local",
       "test_model_probe",
       "test_qwen",
