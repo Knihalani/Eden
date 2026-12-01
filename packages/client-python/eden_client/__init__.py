@@ -571,6 +571,21 @@ class EdenClient:
         res = self._post("/v1/usage", {}, timeout_s, lambda v: isinstance(v, dict))
         return res
 
+    def sources(self, timeout_s: Optional[float] = None) -> Dict[str, Any]:
+        """Lists the user's configured per-user sources (``/v1/sources``): ids and kinds only, never credentials or
+        content. For connection/setup UX and diagnostics. User-scoped rather than session-scoped; the server's first
+        listing also starts that user's source backfill. Shared static sources are not part of this per-user answer.
+        On any failure the result is ``ok:false`` with ``sources: []`` and the server's reason, never an exception."""
+        errors: List[Exception] = []
+        body = self._who(session=False)
+        res = self._post("/v1/sources", body, timeout_s,
+                         lambda v: isinstance(v, dict) and isinstance(v.get("sources"), list), failed=errors.append)
+        if res is None:
+            return {"ok": False, "sources": [], "error": str(errors[0]) if errors else "eden: unavailable"}
+        sources = [s for s in res["sources"] if isinstance(s, dict) and isinstance(s.get("id"), str)
+                   and isinstance(s.get("kind"), str)]
+        return {"ok": True, "sources": sources}
+
     def explain(self, timeout_s: Optional[float] = None) -> List[Dict[str, Any]]:
         """Why Eden spoke or stayed silent in this session (D277): its last decisions, each with ``why``; no content."""
         res = self._post("/v1/explain", self._who(), timeout_s,

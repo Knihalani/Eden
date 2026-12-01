@@ -1068,6 +1068,8 @@ generated pages (`.gitattributes` merges them as a union so a merge never stops 
 
 | D2165 | 2026-12-01 | **Adopted: embedded local persistence is explicit in the privacy and integration contract.** `eden-local` now treats a `LocalEden` home (`EDEN_HOME`) as its durable state directory when `EDEN_LOCAL_STATE_DIR` is unset: the source map and AES-256-GCM frozen-user blobs live there under a locally generated `persist.key`, superseding D1993/D1994’s older volatile-per-process wording. This records and documents existing owner-directed behavior rather than changing it; an unwritable home stays volatile, unreadable blobs are discarded, and deletion remains scoped to `forget`, source removal, eviction and expiry. | Users and integrators must know that embedded Eden’s redacted source-derived state can survive sidecar restarts on the device, where it is stored, and how it is deleted; the docs previously promised the opposite. |
 
+| D2166 | 2026-12-01 | **Adopted: source setup inspection is part of both embedded SDKs.** `/v1/sources` was the remaining user integration primitive available only as raw HTTP. TypeScript now exposes `eden.sources()`, and sync/async Python expose `eden.sources()`; both omit `sessionId` because source configuration is user-scoped, return ids/kinds only, preserve the server’s configuration error as `ok:false`, and document that a first listing can start the user’s backfill. Shared static sources remain outside the per-user answer. | Embedding apps can build connection/setup and diagnostics UX through the same SDK surface rather than hand-writing HTTP, completing SDK coverage of the public integration routes without exposing credentials or item content. |
+
 
 ## Trial switches
 
