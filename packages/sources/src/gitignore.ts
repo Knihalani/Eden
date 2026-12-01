@@ -77,15 +77,23 @@ function globRegex(pattern: string): RegExp {
       let j = i + 1;
       if (pattern[j] === "!" || pattern[j] === "^") j++;
       if (pattern[j] === "]") j++;
-      while (j < pattern.length && pattern[j] !== "]") j++;
+      while (j < pattern.length) {
+        if (pattern[j] === "\\" && j + 1 < pattern.length) j += 2;
+        else if (pattern[j] === "]") break;
+        else j++;
+      }
       if (j >= pattern.length) {
         out += "\\[";
       } else {
         let body = pattern.slice(i + 1, j);
         const negated = body.startsWith("!") || body.startsWith("^");
         if (negated) body = body.slice(1);
-        body = body.replace(/\\/g, "\\\\").replace(/\[/g, "\\[").replace(/\]/g, "\\]").replace(/\^/g, "\\^");
-        out += `[${negated ? "^" : ""}${body}]`;
+        let escaped = "";
+        for (let k = 0; k < body.length; k++) {
+          const c = body[k] === "\\" && k + 1 < body.length ? body[++k]! : body[k]!;
+          escaped += c.replace(/[\\\]\[]/g, "\\$&").replace(/\^/g, "\\^");
+        }
+        out += `[${negated ? "^" : ""}${escaped}]`;
         i = j;
       }
     } else {

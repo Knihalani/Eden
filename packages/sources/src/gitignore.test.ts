@@ -27,6 +27,8 @@ test("gitignore basename, anchoring, directory and globstar rules", () => {
     ["f[oa]o.txt", "foo.txt", false, true],
     ["f[!o]o.txt", "foo.txt", false, false],
     ["f[!o]o.txt", "fao.txt", false, true],
+    ["f[a\\]]x.txt", "f]x.txt", false, true],
+    ["f[a\\]]x.txt", "fax.txt", false, true],
   ];
   for (const [rules, path, isDirectory, want] of cases) expect(ignored(rules, path, isDirectory)).toBe(want);
 });
