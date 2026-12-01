@@ -34,9 +34,10 @@ import { appendFileSync, readFileSync, renameSync, writeFileSync } from "node:fs
 import { randomUUID } from "node:crypto";
 import {
   CardEnricher,
+  COMPACT_CARD_LIMITS,
+  LOCAL_CARD_FOREGROUND_QUIET_MS,
   ContextPartner,
   ItemCache,
-  LOCAL_CARD_FOREGROUND_QUIET_MS,
   ModelCardMaker,
   PushChecker,
   type CandidateDump,
@@ -534,7 +535,7 @@ async function runWorld(world: World, seed: number, tasks: Task[], condition: st
     useEden && usesCards(condition)
       ? new CardEnricher(
           { maker: cardMaker(condition), budget: new Budget(), now: () => clock },
-          usesLocalCards(condition) ? { batch: 5, foregroundQuietMs: LOCAL_CARD_FOREGROUND_QUIET_MS } : {},
+          usesLocalCards(condition) ? COMPACT_CARD_LIMITS : {},
         )
       : undefined;
   const partner = useEden

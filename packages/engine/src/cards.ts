@@ -874,6 +874,14 @@ export interface CardLimits {
 /** The compact local sidecar's foreground quiet window: background extraction yields to the agent's own generation. */
 export const LOCAL_CARD_FOREGROUND_QUIET_MS = 30_000;
 
+/** The compact one-model local extractor's economy bounds: small batches, strict prefiltering and sentence reuse. */
+export const COMPACT_CARD_LIMITS: Partial<CardLimits> = {
+  batch: 5,
+  foregroundQuietMs: LOCAL_CARD_FOREGROUND_QUIET_MS,
+  strict: true,
+  sentenceReuse: true,
+};
+
 export const DEFAULT_CARD_LIMITS: CardLimits = {
   maxCardsPerUser: 4_000,
   maxUsersPerTenant: 10_000,
