@@ -277,6 +277,23 @@ const pairs = [
   ),
   ...conditions.filter((c) => c !== unwaited(c)).map((c) => [c, unwaited(c)] as const),
   ...conditions.filter((c) => c.endsWith("+edenGuide")).map((c) => [c, c.slice(0, -"+edenGuide".length)] as const),
+  // `cardsLocal` and `cardsHydrate` carry different explanatory tags, so the generic suffix pairer cannot line
+  // them up. Compare matching shapes directly: this is the extraction effect after hydration cost is held fixed.
+  ...conditions.flatMap((c) => {
+    const parts = splitArm(c);
+    const match = /^(.*)\+cardsLocal(?:\[cards=[^\]]+\])?$/.exec(parts.core);
+    if (!match) return [];
+    const hydrateCore = `${match[1]}+cardsHydrate`;
+    const other = conditions.find((candidate) => {
+      const otherParts = splitArm(candidate);
+      return (
+        otherParts.wait === parts.wait &&
+        otherParts.guided === parts.guided &&
+        (otherParts.core === hydrateCore || otherParts.core.startsWith(`${hydrateCore}[cards=`))
+      );
+    });
+    return other ? [[c, other] as const] : [];
+  }),
   // Setting/role variants are the experiment of most local runs (`eden+oracleFacts`, `both+h`); compare each
   // with the same base arm rather than requiring a hand-coded pair for every suffix.
   ...conditions.flatMap((c) => {
