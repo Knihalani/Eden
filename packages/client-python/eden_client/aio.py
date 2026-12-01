@@ -46,30 +46,33 @@ class AsyncEden:
         return await asyncio.to_thread(self._sync.collect, injection)
 
     async def watch_injections(self, reconnect_s: float = 1.0):
-        """Yields newly pending batches from ``EdenClient.watch_injections`` without blocking the event loop.
+        """Yields newly pending batches without blocking the event loop.
 
-        Use ``async for``; breaking out of the iterator asks the worker's stream to stop. The worker can remain in a
-        socket read until the next heartbeat timeout, but it is a daemon and never blocks loop shutdown.
+        The worker reads only wakeup bytes; this async iterator drains ``pending`` itself. Breaking out can therefore
+        leave the worker waiting for one heartbeat timeout, but it cannot keep draining context into an unreachable
+        private queue.
         """
         stop = threading.Event()
-        batches = queue.Queue()
+        wakes = queue.Queue()
 
         def produce() -> None:
             try:
-                for batch in self._sync.watch_injections(stop, reconnect_s):
-                    batches.put(batch)
+                for _ in self._sync._watch_wakeups(stop, reconnect_s):
+                    wakes.put(True)
                     if stop.is_set():
                         break
             finally:
-                batches.put(None)
+                wakes.put(None)
 
         threading.Thread(target=produce, daemon=True).start()
         try:
             while True:
-                batch = await asyncio.to_thread(batches.get)
-                if batch is None:
+                wake = await asyncio.to_thread(wakes.get)
+                if wake is None:
                     break
-                yield batch
+                batch = await self.pending()
+                if batch:
+                    yield batch
         finally:
             stop.set()
 

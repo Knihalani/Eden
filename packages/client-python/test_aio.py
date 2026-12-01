@@ -72,8 +72,11 @@ def answer(path, _body):
 class AsyncWatchTest(unittest.IsolatedAsyncioTestCase):
     async def test_watch_injections_yields_worker_batches(self):
         class FakeSync:
-            def watch_injections(self, stop, reconnect_s=1.0):
-                yield [INJ]
+            def _watch_wakeups(self, stop, reconnect_s=1.0):
+                yield None
+
+            def pending(self):
+                return [INJ]
 
         out = []
         async for batch in AsyncEden(sync=FakeSync()).watch_injections():

@@ -462,15 +462,9 @@ class EdenClient:
         """``observe``'s injection plus anything pending, in one list."""
         return ([injection] if injection else []) + self.pending()
 
-    def watch_injections(self, stop_event: Optional[threading.Event] = None,
-                         reconnect_s: float = 1.0) -> Iterator[List[Dict[str, Any]]]:
-        """Yields each newly pending batch as Eden's push stream wakes this client.
-
-        For a long-running agent this replaces polling ``pending``. The stream carries only wakeups and this method
-        still drains through ``pending``, so a disconnect or reconnect cannot lose a packet. It reconnects after
-        failures and never raises: problems go to ``on_error``. ``stop_event`` stops the iterator; without one it
-        runs while the server is reachable. In an asyncio agent, run the iterator in a worker thread.
-        """
+    def _watch_wakeups(self, stop_event: Optional[threading.Event] = None,
+                       reconnect_s: float = 1.0) -> Iterator[None]:
+        """Yields once for each server push-stream wakeup, reconnecting and failing open as ``watch_injections``."""
         route = "/v1/pending/stream"
         headers = {"content-type": "application/json"}
         if self._key:
@@ -484,16 +478,13 @@ class EdenClient:
             try:
                 data = json.dumps(self._who()).encode()
                 req = urllib.request.Request(self._base + route, data=data, method="POST", headers=headers)
-                # Heartbeats arrive every 15 s, so 35 s bounds a dead connection without cutting a live one short.
+                # Heartbeats arrive well before this, so 35 s bounds a dead connection without cutting a live one.
                 with self._opener.open(req, timeout=35) as res:
                     for raw in res:
                         if stopped():
                             break
-                        if raw.strip() != b"event: pending":
-                            continue
-                        batch = self.pending()
-                        if batch:
-                            yield batch
+                        if raw.strip() == b"event: pending":
+                            yield None
             except urllib.error.HTTPError as e:
                 self._report(EdenError(f"eden {route}: {e.code}{_server_error(e)}"))
                 if e.code < 500:
@@ -506,6 +497,20 @@ class EdenClient:
                 end = time.monotonic() + reconnect
                 while not stopped() and time.monotonic() < end:
                     time.sleep(min(0.05, end - time.monotonic()))
+
+    def watch_injections(self, stop_event: Optional[threading.Event] = None,
+                         reconnect_s: float = 1.0) -> Iterator[List[Dict[str, Any]]]:
+        """Yields each newly pending batch as Eden's push stream wakes this client.
+
+        For a long-running agent this replaces polling ``pending``. The stream carries only wakeups and this method
+        still drains through ``pending``, so a disconnect or reconnect cannot lose a packet. It reconnects after
+        failures and never raises: problems go to ``on_error``. ``stop_event`` stops the iterator; without one it
+        runs while the server is reachable. Asyncio agents use ``eden_client.aio.AsyncEden.watch_injections``.
+        """
+        for _ in self._watch_wakeups(stop_event, reconnect_s):
+            batch = self.pending()
+            if batch:
+                yield batch
 
     def ask(self, question: str, max_items: Optional[int] = None,
             timeout_s: Optional[float] = None,
