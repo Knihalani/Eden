@@ -144,11 +144,13 @@ export function edenOpenAIAgents(eden: EdenClient, checkTools?: "*" | Iterable<s
   const forcedUserCountOfInput = (input: string | AgentInputItem[]): number => {
     if (typeof input === "string") return 1;
     if (!Array.isArray(input)) return 0;
-    // Manual histories and new-turn arrays both put the user's new message at the end. Forcing only
-    // trailing user items covers repeated and trimmed questions without mistaking an older user in a
-    // tool-result continuation for a new turn.
+    // Manual histories and new-turn arrays both put the user's new message at the end, optionally
+    // followed by passive system/developer instructions. Forcing only those trailing user items covers
+    // repeated and trimmed questions without mistaking an older user in a tool-result continuation for a new turn.
     let count = 0;
-    for (let i = input.length - 1; i >= 0; i--) {
+    let i = input.length - 1;
+    while (i >= 0 && ["system", "developer"].includes(String((input[i] as Record<string, any>).role ?? ""))) i--;
+    for (; i >= 0; i--) {
       if ((input[i] as Record<string, any>).role !== "user") break;
       count++;
     }

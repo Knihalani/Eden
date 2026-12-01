@@ -152,6 +152,30 @@ describe("Eden in an OpenAI Agents SDK agent", () => {
     expect(events.filter((kind) => kind === "user_message")).toHaveLength(2);
   });
 
+  test("trailing developer instructions do not hide repeated questions", async () => {
+    const events: string[] = [];
+    const eden = {
+      observe: async (event: { kind: string }) => {
+        events.push(event.kind);
+        return { injection: null };
+      },
+      pending: async () => [],
+      ask: async () => ({ answer: "", citations: [] }),
+      check: async () => ({ verdict: "clear" }),
+    } as unknown as EdenClient;
+    const session = edenOpenAIAgents(eden);
+    const input = [
+      { type: "message", role: "user", content: "same question" },
+      { type: "message", role: "developer", content: "answer briefly" },
+    ] as AgentInputItem[];
+    for (let i = 0; i < 2; i++) {
+      const model = new ScriptedModel([[assistantMessage(`answer ${i}`)]]);
+      const agent = new Agent({ name: "developer-input-test", model, tools: session.tools([]) });
+      await session.run(agent, input);
+    }
+    expect(events.filter((kind) => kind === "user_message")).toHaveLength(2);
+  });
+
   test("a tool-result-only continuation does not report the old user again", async () => {
     const events: string[] = [];
     const eden = {
