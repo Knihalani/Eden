@@ -37,7 +37,7 @@ import {
   type SourceChangedResult,
 } from "@eden/protocol";
 import { sanitizeForStore } from "@eden/redact";
-import { hashString, Vocab, type WorkerPool } from "@eden/primitives";
+import { hashString, utf8Length, Vocab, type WorkerPool } from "@eden/primitives";
 import {
   PlanError,
   PlannedSource,
@@ -1805,13 +1805,18 @@ export class ContextPartner extends PartnerAsk {
     const items = shownItems.map((x) => x.item);
     let changes = frame?.changes;
     let changeChars = frame?.changeChars;
+    let cardNoteBytes = 0;
     if (cardNotes) {
       const merged = new Map(frame?.changes ?? []);
+      const packetIds = new Set(items.map((x) => x.id));
       let added = false;
       for (const [id, note] of cardNotes) {
-        if (!merged.has(id)) {
+        if (!merged.has(id) && packetIds.has(id)) {
           merged.set(id, note);
           added = true;
+          // The note is additive evidence, not part of the item's excerpt budget: reserve its own suffix bytes so an
+          // annotated early candidate cannot push a later candidate out of the packet (` (changes: "…")` is 14 more).
+          cardNoteBytes += utf8Length(note.slice(0, CARD_NOTE_CHARS)) + 14;
         }
       }
       if (added) {
@@ -1823,7 +1828,7 @@ export class ContextPartner extends PartnerAsk {
     }
     const rendering = spans?.open("render", parent, { items: items.length });
     const options: Parameters<typeof renderPacket>[1] = {
-      maxBytes: frame?.maxBytes ?? this.config.maxInjectionBytes,
+      maxBytes: (frame?.maxBytes ?? this.config.maxInjectionBytes) + cardNoteBytes,
       packetCoversLine: this.config.packetCoversLine,
       ...(frame
         ? {
