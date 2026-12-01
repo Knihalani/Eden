@@ -321,6 +321,7 @@ test("startLocalEden preflights the resolved model endpoint and warns without fa
       sessionId: "s",
     });
     expect(started).toBeNull();
+    for (let i = 0; i < 100 && !warnings.some((p) => p.includes("local model preflight")); i++) await Bun.sleep(5);
     expect(warnings.some((p) => p.includes("local model preflight") && p.includes("empty content"))).toBe(true);
   } finally {
     server.stop();
