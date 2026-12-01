@@ -107,12 +107,6 @@
       "devDependencies": {
         "ai": "7.0.154",
       },
-      "peerDependencies": {
-        "ai": ">=7",
-      },
-      "optionalPeers": [
-        "ai",
-      ],
     },
     "packages/client-python": {
       "name": "@eden/client-python",

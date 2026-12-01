@@ -11,14 +11,6 @@
   "dependencies": {
     "@eden/protocol": "workspace:*"
   },
-  "peerDependencies": {
-    "ai": ">=7"
-  },
-  "peerDependenciesMeta": {
-    "ai": {
-      "optional": true
-    }
-  },
   "devDependencies": {
     "ai": "7.0.154"
   }

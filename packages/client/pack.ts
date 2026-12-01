@@ -92,8 +92,6 @@ export async function packClient(out: string): Promise<string> {
       ".": { types: "./types/client/src/index.d.ts", default: "./index.js" },
       "./ai-sdk": { types: "./types/client/src/ai-sdk.d.ts", default: "./ai-sdk.js" },
     },
-    peerDependencies: { ai: ">=7" },
-    peerDependenciesMeta: { ai: { optional: true } },
     engines: { node: ">=18" },
     license: "Apache-2.0",
     keywords: ["agents", "llm", "context", "eden"],

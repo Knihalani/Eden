@@ -52,7 +52,7 @@ bun run doctor    # reads EDEN_URL, default http://127.0.0.1:8790
 ## In your own project
 
 Install the client and the AI SDK: `npm install @knihalani/eden-client ai@7`. Import the adapter from
-`@knihalani/eden-client/ai-sdk`; no file copying is needed. The optional `ai` peer is only needed when this subpath is imported.
+`@knihalani/eden-client/ai-sdk`; no file copying is needed. `ai` stays a dependency of the agent application and is needed only when this subpath is imported.
 
 For a script of your own with no model key, the AI SDK's `MockLanguageModelV4` (`ai/test`) stands in for the model;
 `agent.ts`'s `scripted()` is a complete one (it asks `ask_context` once, then answers).
