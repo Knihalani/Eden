@@ -90,6 +90,23 @@ describe("HTTP API", () => {
     }
   });
 
+  test("pending streams are bounded per tenant and release their slots on cancel", async () => {
+    const held: Response[] = [];
+    try {
+      for (let i = 0; i < 64; i++) {
+        const res = await post("/v1/pending/stream", { userId: "ucap", sessionId: `cap${i}` });
+        expect(res.status).toBe(200);
+        held.push(res);
+      }
+      expect((await post("/v1/pending/stream", { userId: "ucap", sessionId: "cap-overflow" })).status).toBe(503);
+    } finally {
+      await Promise.all(held.map((res) => res.body?.cancel().catch(() => {})));
+    }
+    const after = await post("/v1/pending/stream", { userId: "ucap", sessionId: "cap-after" });
+    expect(after.status).toBe(200);
+    await after.body?.cancel().catch(() => {});
+  });
+
   test("whoami: ok for a good key and ids, which are checked; nothing changes", async () => {
     expect(await (await post("/v1/whoami", { userId: "u1" })).json()).toEqual({ ok: true });
     expect((await post("/v1/whoami", { userId: "a/b" })).status).toBe(400);
