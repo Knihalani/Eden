@@ -185,7 +185,8 @@ const waitMs = Number.isFinite(parsedWaitMs) ? Math.max(0, parsedWaitMs) : undef
 const { injection } = await eden.observe({ kind: "user_message", text: userText }, { waitMs });
 
 for (let step = 0; step < 5; step++) {
-  const reply = await chat(withContext(messages, await eden.collect(step === 0 ? injection : null)));
+  messages = withContext(messages, await eden.collect(step === 0 ? injection : null));
+  const reply = await chat(messages);
   messages.push(reply);
   if (!reply.tool_calls?.length) {
     console.log(reply.content);

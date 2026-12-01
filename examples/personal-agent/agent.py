@@ -202,7 +202,8 @@ def main():
     injection = eden.observe({"kind": "user_message", "text": user_text}, wait_ms()).get("injection")
 
     for step in range(5):
-        reply = chat(with_context(messages, eden.collect(injection if step == 0 else None)))
+        messages = with_context(messages, eden.collect(injection if step == 0 else None))
+        reply = chat(messages)
         messages.append(reply)
         calls = reply.get("tool_calls") or []
         if not calls:
