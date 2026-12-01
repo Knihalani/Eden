@@ -452,9 +452,10 @@ class EdenClient:
         )
         return {"injection": (res or {}).get("injection"), "pending": (res or {}).get("pending") is True}
 
-    def pending(self) -> List[Dict[str, Any]]:
+    def pending(self, *, stream: bool = False) -> List[Dict[str, Any]]:
         """Injections queued by slower lookups since the last call (drains the queue)."""
-        res = self._post("/v1/pending?shadow=1" if self._shadow else "/v1/pending", self._who(),
+        parts = (["shadow=1"] if self._shadow else []) + (["stream=1"] if stream else [])
+        res = self._post("/v1/pending" + (("?" + "&".join(parts)) if parts else ""), self._who(),
                          valid=lambda v: isinstance(v, dict) and isinstance(v.get("injections"), list))
         return [i for i in (res or {}).get("injections", []) if _is_injection(i)]
 
@@ -508,7 +509,7 @@ class EdenClient:
         runs while the server is reachable. Asyncio agents use ``eden_client.aio.AsyncEden.watch_injections``.
         """
         for _ in self._watch_wakeups(stop_event, reconnect_s):
-            batch = self.pending()
+            batch = self.pending(stream=True)
             if batch:
                 yield batch
 

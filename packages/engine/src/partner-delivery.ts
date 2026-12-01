@@ -231,10 +231,7 @@ export abstract class PartnerDelivery extends PartnerCore {
    * Injections the slow path queued for a session, oldest first. Integrations that poll call this. `shadow`: taken but
    * not handed to an agent (see `observe`).
    */
-  takePending(ref: Scope & { sessionId: string }, options: { shadow?: boolean } = {}): Injection[] {
-    // `collect` immediately precedes the agent's own model call in the embedded loop. Treat it as foreground work
-    // too: otherwise extraction can resume thirty seconds after the user message while that loop is still generating.
-    if (!options.shadow) this.deps.cards?.foreground(ref);
+  takePending(ref: Scope & { sessionId: string }, options: { shadow?: boolean; stream?: boolean } = {}): Injection[] {
     const s = this.sessions.get(sessionKey(ref));
     if (!s) return [];
     this.checkPlans(s);
@@ -244,6 +241,9 @@ export abstract class PartnerDelivery extends PartnerCore {
     this.dropRemovedPending(s);
     this.dropCheckedOut(s);
     const out = this.currentLast(s, this.withoutCoveredUpdates(s.pending.splice(0)));
+    // `collect` immediately precedes the agent's own model call in the embedded loop. A stream-triggered empty
+    // drain does not, so only a nonempty stream drain (or any direct drain) opens the foreground quiet window.
+    if (!options.shadow && (out.length > 0 || !options.stream)) this.deps.cards?.foreground(ref);
     if (!options.shadow) for (const injection of out) this.handOut(s, injection);
     return out;
   }
@@ -478,7 +478,10 @@ export abstract class PartnerDelivery extends PartnerCore {
       const { pool, cards } = this.pushPool(s, this.rank(s, cue, { ignoreLedger: true }), now);
       // The candidates' rule (`candidatesOf`): the pool holds something that could constrain the request, and the new
       // item is among its first `pushCandidates` (bulk mail out), as it would have been had it been there then.
-      const top = pool.filter((x) => !bulkMail(x.item)).slice(0, Math.max(1, this.config.pushCandidates));
+      const deferred = new Set(later);
+      const top = pool
+        .filter((x) => !bulkMail(x.item) && !deferred.has(x.item.id))
+        .slice(0, Math.max(1, this.config.pushCandidates));
       const hits = top.filter((x) => fresh.has(x.item.id) && !said.has(x.item.id));
       if (hits.length === 0) continue;
       if (!pool.some((x) => this.constraintLike(x, cards))) continue;

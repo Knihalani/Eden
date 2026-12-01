@@ -323,8 +323,9 @@ export class EdenClient {
   }
 
   /** Injections queued by slower lookups since the last call. */
-  async pending(): Promise<Injection[]> {
-    const path = this.options.shadow ? "/v1/pending?shadow=1" : "/v1/pending";
+  async pending(options: { stream?: boolean } = {}): Promise<Injection[]> {
+    const parts = [...(this.options.shadow ? ["shadow=1"] : []), ...(options.stream ? ["stream=1"] : [])];
+    const path = `/v1/pending${parts.length ? `?${parts.join("&")}` : ""}`;
     const res = await this.post<{ injections: unknown[] }>(path, this.who, undefined, undefined, (v) => {
       return isRecord(v) && Array.isArray(v.injections);
     });
@@ -387,7 +388,7 @@ export class EdenClient {
             const events = buffered.split("\n\n");
             buffered = events.pop() ?? "";
             if (!events.some((event) => event.includes("event: pending"))) continue;
-            const batch = await this.pending();
+            const batch = await this.pending({ stream: true });
             if (batch.length) yield batch;
           }
         } finally {

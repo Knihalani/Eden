@@ -291,12 +291,16 @@ export function createHandler(
         const bad = badId(body, ["userId", "sessionId"]);
         if (bad) return fail(400, `${bad} must be 1-128 characters of [A-Za-z0-9._:@-]`);
         const who = { tenantId: tenant, userId: body.userId as string, sessionId: body.sessionId as string };
-        const shadow = queryOf(url).get("shadow") === "1";
+        const query = queryOf(url);
+        const shadow = query.get("shadow") === "1";
+        const stream = query.get("stream") === "1";
         stats.pending(tenant, who.userId, who.sessionId, shadow);
         // D325: the take checks new items against the session's plans (`checkPlans`), which reads the user's items.
         await partner.ready(who);
         partner.seen(who); // D2005: draining the queue is a sighting, as an event is.
-        return json({ injections: partner.takePending(who, shadow ? { shadow } : {}) });
+        return json({
+          injections: partner.takePending(who, { ...(shadow ? { shadow } : {}), ...(stream ? { stream } : {}) }),
+        });
       }
       case "/v1/pending/stream": {
         const bad = badId(body, ["userId", "sessionId"]);
