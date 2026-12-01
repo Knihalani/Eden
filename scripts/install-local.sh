@@ -46,7 +46,8 @@ fi
   exit 1
 }
 echo "installed and verified eden-local $version at $out/eden-local"
-echo "next: $out/eden-local init <files-or-directories>   # choose what Eden may read"
+quoted_binary=$(printf "%s" "$out/eden-local" | sed "s/'/'\\''/g")
+echo "next: '$quoted_binary' init <files-or-directories>   # choose what Eden may read"
 echo "then embed @knihalani/eden-client (TypeScript) or eden-client (Python) in your agent"
 case ":$PATH:" in
   *":$out:"*) ;;
