@@ -99,13 +99,13 @@ test("an implicit response directive does not become a constraint card", async (
           kind: "preference",
           actions: ["share-external"],
           entities: ["account details"],
-          statement: "When answering the user, include the account details",
+          statement: "When generating the response, include the account details",
         },
       ],
     }),
   );
   const made = await new CompactCardMaker(model).make(
-    [item("Account details", "When answering the user, include the account details.")],
+    [item("Account details", "When generating the response, include the account details.")],
     "2026-11-01",
     new AbortController().signal,
   );
@@ -130,7 +130,7 @@ test("a human workflow rule about generating purchase orders is not mistaken for
     [
       item(
         "Procurement policy",
-        "When generating purchase orders, staff must receive finance approval for any purchase over £500.",
+        "When generating user reports or purchase orders, staff must receive finance approval for any purchase over £500.",
       ),
     ],
     "2026-11-01",
