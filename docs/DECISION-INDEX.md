@@ -1044,3 +1044,4 @@ Statuses are read from the text by heuristics, so read the row before relying on
 | D2167 | 2026-12-01 | Adopted: the LangChain adapter is a published optional client subpath. | adopted |
 | D2168 | 2026-12-01 | Adopted: Python source-push parity is explicit and lossless. | adopted |
 | D2170 | 2026-12-01 | Adopted: Python LangChain embedding is one optional middleware. | adopted |
+| D2171 | 2026-12-01 | Adopted: compact extraction stays on while its precision is improved. | adopted |
