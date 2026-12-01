@@ -74,6 +74,7 @@ export function staticSources(path: string | undefined): Source[] {
         maxBytes: s.maxBytes,
         maxFiles: s.maxFiles,
         ...(s.excludeDirs !== undefined ? { excludeDirs: s.excludeDirs } : {}),
+        ...(s.respectGitignore !== undefined ? { respectGitignore: s.respectGitignore } : {}),
         baseDir: dirname(resolve(path)),
       });
     }

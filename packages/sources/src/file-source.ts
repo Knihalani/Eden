@@ -66,7 +66,7 @@ function readGitignore(dir: string): GitignoreRule | null {
   }
 }
 
-/** `.gitignore` files between a repository root and the scan root, nearest repository rule first. */
+/** `.gitignore` files between a repository root and the scan root, outermost first. */
 function inheritedGitignoreRules(root: string): GitignoreRule[] {
   const chain: string[] = [];
   for (let dir = root; ; ) {

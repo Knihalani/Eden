@@ -357,8 +357,10 @@ the process's current directory. Each poll rescans the paths and re-reads only f
 (per-file text cut, default 512 KiB) and `maxFiles` (default 10,000, newest kept). Binary files are skipped; text is
 cut, never refused. Recursive directory scans do not descend into generated dependency/cache directories named
 `node_modules`, `bower_components`, `__pycache__`, `venv`, or `site-packages`; watching a project root should not spend
-the file cap on dependencies. If one of those directories is intentional user content, add that directory itself as a
-separate `paths` entry (the scan root is not pruned) or name the file explicitly. Optional `excludeDirs` adds your own
+the file cap on dependencies. Recursive scans also honor the repository's `.gitignore` chain and nested `.gitignore`
+files, so ignored generated output does not become context merely because its parent is watched. If an ignored path is
+intentional user content, add that directory or file itself as a separate `paths` entry (explicit entries and glob
+patterns are not rewritten) or set `"respectGitignore": false` on the file source. Optional `excludeDirs` adds your own
 recursive directory basenames, for example `"excludeDirs": ["build", "dist"]`; they are names, not paths. `eden-local init`
 accepts the same setting as a repeatable `--exclude-dir NAME` flag.
 

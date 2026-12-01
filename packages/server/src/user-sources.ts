@@ -98,6 +98,8 @@ export interface FileSpec {
   maxFiles?: number;
   /** Extra directory basenames recursive scans do not descend into. */
   excludeDirs?: string[];
+  /** Whether recursive scans honor `.gitignore` files (default true). */
+  respectGitignore?: boolean;
   /** Programmatic directories may set this; file loaders fill it with the configuration file's directory. */
   baseDir?: string;
 }
@@ -412,6 +414,7 @@ function build(spec: SourceSpec): Source {
       ...(spec.maxBytes !== undefined ? { maxBytes: spec.maxBytes } : {}),
       ...(spec.maxFiles !== undefined ? { maxFiles: spec.maxFiles } : {}),
       ...(spec.excludeDirs !== undefined ? { excludeDirs: spec.excludeDirs } : {}),
+      ...(spec.respectGitignore !== undefined ? { respectGitignore: spec.respectGitignore } : {}),
       ...(spec.baseDir !== undefined ? { baseDir: spec.baseDir } : {}),
     });
   }
@@ -514,6 +517,9 @@ export function checkSpecs(input: unknown, where: string): SourceSpec[] {
           !s.excludeDirs.every((d) => typeof d === "string" && d.trim() && !d.includes("/") && !d.includes("\\")))
       ) {
         throw new SourceConfigError(`${at}.excludeDirs must be directory names, not paths`);
+      }
+      if (s.respectGitignore !== undefined && typeof s.respectGitignore !== "boolean") {
+        throw new SourceConfigError(`${at}.respectGitignore must be a boolean`);
       }
       if (s.baseDir !== undefined && (typeof s.baseDir !== "string" || !s.baseDir.trim())) {
         throw new SourceConfigError(`${at}.baseDir must be a directory path`);
