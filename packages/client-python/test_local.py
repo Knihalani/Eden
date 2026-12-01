@@ -118,6 +118,13 @@ class LocalTests(unittest.TestCase):
         self.owners.append(owner)
         return owner
 
+    def test_command_may_carry_arguments(self):
+        script = self.binary()
+        owner = LocalEden([sys.executable, str(script)], self.root / "data")
+        self.owners.append(owner)
+        self.assertIsNotNone(owner.endpoint())
+        owner.close()
+
     @unittest.skipUnless(sys.platform == "darwin", "the quarantine strip is macOS-only")
     def test_darwin_quarantine_stripped_before_spawn(self):
         with patch("eden_client.local.subprocess.run", wraps=subprocess.run) as run:

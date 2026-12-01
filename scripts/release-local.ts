@@ -55,7 +55,7 @@ function stageExample(stage: string): void {
   const src = join(root, "examples", "personal-agent");
   const dest = join(stage, "example");
   mkdirSync(dest, { recursive: true });
-  for (const f of ["agent.ts", "sources.json", "README.md", "data"]) {
+  for (const f of ["agent.ts", "agent.py", "sources.json", "README.md", "data"]) {
     const from = join(src, f);
     if (!existsSync(from)) continue;
     if (f === "agent.ts") {
@@ -100,6 +100,13 @@ npm install
 bun example/agent.ts "move lunch with Priya Raman to Friday"
 \`\`\`
 
+Or the Python form (no Bun needed for the agent itself):
+
+\`\`\`sh
+pip install ./sdk/python/eden-client
+python3 example/agent.py "move lunch with Priya Raman to Friday"
+\`\`\`
+
 ## TypeScript quick start
 
 The example's \`package.json\` already depends on the SDK tarball. In your own app, install it with
@@ -134,7 +141,7 @@ pip install ./sdk/python/eden-client
 
 \`\`\`python
 from eden_client import eden_id
-from eden_client.local import start_local_eden
+from eden_client import start_local_eden
 
 started = start_local_eden(
     "./bin/eden-local",

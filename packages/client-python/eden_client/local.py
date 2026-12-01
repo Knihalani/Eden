@@ -148,7 +148,9 @@ class LocalEden:
     def __init__(self, binary, data_dir, *, sources_file=None, user_sources_file=None, log_path=None,
                  base_env: Optional[Mapping[str, str]] = None, ready_timeout=10.0, share_path=None,
                  model=None, model_base_url=None, model_api_key=None, model_timeout_ms=None):
-        self._binary = str(binary)
+        # One executable path, or an argv-style command (the TypeScript owner's command form). The list form is
+        # what lets a checkout run `[bun, packages/server/src/main.ts]` while a release uses `["bin/eden-local"]`.
+        self._binary = [str(part) for part in binary] if isinstance(binary, (list, tuple)) else [str(binary)]
         self._home = str(data_dir)
         self._sources = sources_file
         self._users = user_sources_file
@@ -412,7 +414,7 @@ class LocalEden:
             # The share file's directory is the daemon's durable home (D1994).
             env["EDEN_LOCAL_STATE_DIR"] = str(self._share.parent)
             proc = subprocess.Popen(
-                [self._binary], stdin=rfd, stdout=subprocess.PIPE,
+                self._binary, stdin=rfd, stdout=subprocess.PIPE,
                 stderr=err if err is not None else subprocess.DEVNULL,
                 close_fds=True, env=env, start_new_session=True,
             )
@@ -471,14 +473,14 @@ class LocalEden:
                         # A plugin installed by Finder/ditto keeps the download's quarantine xattr, and the kernel
                         # refuses exec of an unsigned quarantined binary (EPERM); stripping it is harmless otherwise.
                         try:
-                            subprocess.run(["xattr", "-d", "com.apple.quarantine", self._binary],
+                            subprocess.run(["xattr", "-d", "com.apple.quarantine", self._binary[0]],
                                            capture_output=True, timeout=10)
                         except (OSError, subprocess.TimeoutExpired):
                             pass
                     token = secrets.token_urlsafe(32)
                     if self._share is None:
                         self._process = subprocess.Popen(
-                            [self._binary], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                            self._binary, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                             stderr=subprocess.PIPE if self._log_path else subprocess.DEVNULL,
                             close_fds=True, env=self._child_env(token),
                         )

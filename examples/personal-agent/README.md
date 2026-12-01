@@ -7,6 +7,7 @@ Run it from a checkout, offline:
 
 ```sh
 bun run example:local
+python3 examples/personal-agent/agent.py   # the same loop in Python
 ```
 
 Its `sources.json` uses the built-in local-file source over `data/calendar` and `data/mail`, so the smoke test is the
@@ -41,7 +42,7 @@ if (!started) throw new Error("eden-local did not start");
 const eden = started.client; // call started.close() when your app exits
 ```
 
-Then follow `agent.ts`:
+Then follow `agent.ts` (or `agent.py` in Python):
 
 1. `eden.observe(...)` every user message, tool call/result, agent message and session boundary.
 2. `withContext(messages, await eden.collect(injection))` immediately before every model call.

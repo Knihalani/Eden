@@ -59,7 +59,8 @@ release owner's deliberate act (docs/RELEASE.md).
 ### Local process ownership
 
 `eden_client.local.start_local_eden(binary, data_dir, user_id=..., session_id=...)` supervises a local-protocol
-binary and returns a `StartedLocalEden` with `.client`, `.local` and `.close()`, or `None` fail-open. When its Eden
+binary (or an argv-style command list, as the TypeScript owner accepts) and returns a `StartedLocalEden`
+with `.client`, `.local` and `.close()`, or `None` fail-open. When its Eden
 model is configured it preflights that endpoint once by default (`probe_model=False` opts out) and prints actionable
 model problems on stderr without failing closed. The lower-level
 `LocalEden.endpoint()` remains `(base_url, token, generation)` or `None` for owners that manage clients themselves;
