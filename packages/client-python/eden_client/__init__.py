@@ -617,7 +617,11 @@ class EdenClient:
             if res is None or res["synced"] is not True:
                 delivered = False
         for i in range(0, len(items), MAX_PUSHED_ITEMS):
-            if self._pushed("/v1/sources/items", "items", "stored", source_id, items[i:i + MAX_PUSHED_ITEMS]) is None:
+            pushed = self._pushed("/v1/sources/items", "items", "stored", source_id,
+                                  items[i:i + MAX_PUSHED_ITEMS])
+            # Entries the server skipped are not delivered: the bare signal below lets the listing re-read them,
+            # as the TypeScript client does.
+            if pushed is None or pushed[1] > 0:
                 delivered = False
         for i in range(0, len(removed), MAX_PUSHED_ITEMS):
             if self._pushed("/v1/sources/removed", "refs", "removed", source_id,
@@ -646,10 +650,33 @@ class EdenClient:
             out["advice"] = "refs"
         return out
 
-    def _pushed(self, path: str, field: str, count: str, source_id: str, part: List[Any]) -> Optional[int]:
+    def source_removed(self, source_id: str, refs: List[str]) -> int:
+        """Forwards a deletion notification: how many cached items were dropped.
+
+        Zero is a success when none were cached (the hold still stands); it is also the fail-open answer when the
+        partner could not be reached, which is reported through ``on_error``.
+        """
+        part = list(refs) if isinstance(refs, _SEQUENCES) else []
+        pushed = self._pushed("/v1/sources/removed", "refs", "removed", source_id, part)
+        return 0 if pushed is None else pushed[0]
+
+    def source_items(self, source_id: str, items: List[Dict[str, Any]]) -> int:
+        """Forwards items a change notification carried: how many were stored new or changed.
+
+        Zero is both a legitimate count and the fail-open answer when unreachable, as in the TypeScript client.
+        """
+        part = list(items) if isinstance(items, _SEQUENCES) else []
+        pushed = self._pushed("/v1/sources/items", "items", "stored", source_id, part)
+        return 0 if pushed is None else pushed[0]
+
+    def _pushed(self, path: str, field: str, count: str, source_id: str, part: List[Any]) -> Optional[tuple[int, int]]:
         res = self._post(path, {**self._who(session=False), "sourceId": source_id, field: part},
                          valid=lambda v: isinstance(v, dict) and _count(v.get(count)))
-        return None if res is None else int(res[count])
+        if res is None:
+            return None
+        skipped = res.get("skipped")
+        # An older server sends no skipped count: its answer meant every entry was held.
+        return int(res[count]), int(skipped) if _count(skipped) else 0
 
 
 def _read_by(res: Any, deadline: float) -> bytes:
