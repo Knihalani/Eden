@@ -12,6 +12,7 @@ import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, write
 import { basename, join, resolve } from "node:path";
 import { packClient } from "../packages/client/pack";
 import { PUBLIC_CLIENT_PACKAGE } from "../packages/client/public-name";
+import { stagePythonPackage } from "./python-package";
 
 const root = resolve(import.meta.dir, "..");
 const args = new Set(process.argv.slice(2));
@@ -42,13 +43,7 @@ function versions(): { sdk: string; python: string; git: string } {
 }
 
 function stagePythonSdk(stage: string): void {
-  const src = join(root, "packages", "client-python");
-  const dest = join(stage, "sdk", "python", "eden-client");
-  mkdirSync(dest, { recursive: true });
-  for (const f of ["eden_client", "pyproject.toml", "setup.cfg", "README.md"])
-    cpSync(join(src, f), join(dest, f), { recursive: true });
-  cpSync(join(root, "LICENSE"), join(dest, "LICENSE"));
-  rmSync(join(dest, "eden_client", "__pycache__"), { recursive: true, force: true });
+  stagePythonPackage(root, join(stage, "sdk", "python", "eden-client"));
 }
 
 function stageExample(stage: string): void {

@@ -14,10 +14,11 @@
  * A step whose tool is missing (no python `build`, no Docker daemon) is reported as skipped and fails the run unless
  * `--allow-skip`. Prints one line per step and exits 1 on any failure.
  */
-import { cpSync, existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { packClient } from "../packages/client/pack";
 import { PUBLIC_CLIENT_PACKAGE } from "../packages/client/public-name";
+import { stagePythonPackage } from "./python-package";
 
 const root = resolve(import.meta.dir, "..");
 const out = join(root, "dist", "publish");
@@ -62,13 +63,19 @@ async function pythonStep() {
   const stage = join(out, "client-python");
   rmSync(stage, { recursive: true, force: true });
   mkdirSync(stage, { recursive: true });
-  const src = join(root, "packages", "client-python");
-  for (const f of ["eden_client", "pyproject.toml", "README.md"])
-    cpSync(join(src, f), join(stage, f), { recursive: true });
-  cpSync(join(root, "LICENSE"), join(stage, "LICENSE"));
-  rmSync(join(stage, "eden_client", "__pycache__"), { recursive: true, force: true });
+  stagePythonPackage(root, stage);
   const built = await run([python, "-m", "build", "-o", "dist", "."], stage);
   if (built.code !== 0) return results.push({ step: "python -m build", status: "failed", detail: tail(built.out) });
+  const fallback = await run(
+    [
+      python,
+      "-c",
+      "import glob,tarfile,sys; f=glob.glob('dist/*.tar.gz')[0]; sys.exit(0 if any(n.endswith('/setup.cfg') for n in tarfile.open(f).getnames()) else 1)",
+    ],
+    stage,
+  );
+  if (fallback.code !== 0)
+    return results.push({ step: "python sdist setup.cfg fallback", status: "failed", detail: "setup.cfg missing" });
   const dists = readdirSync(join(stage, "dist")).map((f) => join(stage, "dist", f));
   const checked = await run([python, "-m", "twine", "check", "--strict", ...dists], stage);
   results.push({

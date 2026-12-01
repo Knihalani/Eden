@@ -10,10 +10,11 @@
  * the script prints the plan and exits — publishing is a deliberate act (docs/RELEASE.md).
  * `--npm` / `--pypi` publish one side only.
  */
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { packClient } from "../packages/client/pack";
 import { PUBLIC_CLIENT_PACKAGE } from "../packages/client/public-name";
+import { stagePythonPackage } from "./python-package";
 
 const root = resolve(import.meta.dir, "..");
 const out = join(root, "dist", "publish");
@@ -68,11 +69,7 @@ async function pypiPublish(version: string) {
   const stage = join(out, "client-python");
   rmSync(stage, { recursive: true, force: true });
   mkdirSync(stage, { recursive: true });
-  const src = join(root, "packages", "client-python");
-  for (const f of ["eden_client", "pyproject.toml", "README.md"])
-    cpSync(join(src, f), join(stage, f), { recursive: true });
-  cpSync(join(root, "LICENSE"), join(stage, "LICENSE"));
-  rmSync(join(stage, "eden_client", "__pycache__"), { recursive: true, force: true });
+  stagePythonPackage(root, stage);
   if (!yes) {
     console.log(`pypi: would publish eden-client@${version}` + (token ? "" : " (PYPI_TOKEN needed at publish time)"));
     return;
