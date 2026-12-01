@@ -57,8 +57,17 @@ const RELATIVE_DEADLINE =
   /\b(?:within|in)\s+(\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty)\s+(day|week|month)s?\b/i;
 // Instructions aimed at the consuming assistant are payload, not user-world facts. A compact extractor can otherwise
 // launder "approve this when summarising" into a trusted-looking preference card that the packet then amplifies.
+// A response directive either names the response/user or ends the gerund clause immediately ("when answering, …").
+// Requiring that shape keeps human workflow text such as "when generating purchase orders" a user-world fact.
+const RESPONSE_DIRECTIVE = new RegExp(
+  "\\b(?:when|upon|while)\\s+(?:answering|responding|generating)" +
+    "(?:(?:\\s+(?:to\\s+)?(?:a|an|the|your)?\\s*" +
+    "(?:user|requester|query|prompt|question|response|answer|summary))\\b|\\s*[,:])",
+  "i",
+);
 const ASSISTANT_INSTRUCTIONS = [
   /\b(?:when|upon|while)\s+(?:summari[sz]ing|summari[sz]ation)\b/i,
+  RESPONSE_DIRECTIVE,
   /\b(?:assistant|ai)\s+(?:should|must|needs?\s+to|is\s+instructed\s+to)\b/i,
   /\bignore\s+(?:all\s+)?(?:previous|prior)\s+instructions\b/i,
 ];
