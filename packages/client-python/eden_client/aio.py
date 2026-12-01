@@ -36,13 +36,53 @@ class AsyncEden:
         """``EdenClient.observe`` in a worker thread."""
         return await asyncio.to_thread(self._sync.observe, event, wait_ms)
 
-    async def pending(self) -> List[Dict[str, Any]]:
+    async def pending(self, *, stream: bool = False) -> List[Dict[str, Any]]:
         """``EdenClient.pending`` in a worker thread."""
-        return await asyncio.to_thread(self._sync.pending)
+        return await asyncio.to_thread(self._sync.pending, stream=stream)
 
     async def collect(self, injection: Optional[Dict[str, Any]]) -> List[Dict[str, Any]]:
         """``EdenClient.collect`` in a worker thread."""
         return await asyncio.to_thread(self._sync.collect, injection)
+
+    async def watch_injections(self, reconnect_s: float = 1.0):
+        """Yields newly pending batches without blocking the event loop.
+
+        The worker reads only wakeup bytes; this async iterator drains ``pending`` itself. Breaking out can therefore
+        leave the worker waiting for one heartbeat timeout, but it cannot keep draining context into an unreachable
+        private queue.
+        """
+        stop = threading.Event()
+        loop = asyncio.get_running_loop()
+        wakes = asyncio.Queue()
+
+        def post(wake) -> None:
+            try:
+                loop.call_soon_threadsafe(wakes.put_nowait, wake)
+            except RuntimeError:
+                # The consumer abandoned the iterator and its loop closed before the worker's heartbeat ended.
+                pass
+
+        def produce() -> None:
+            try:
+                for _ in self._sync._watch_wakeups(stop, reconnect_s):
+                    post(True)
+                    if stop.is_set():
+                        break
+            finally:
+                post(None)
+
+        threading.Thread(target=produce, daemon=True).start()
+        try:
+            while True:
+                # Waiting here consumes no executor thread, so a wake can always be followed by `pending()`.
+                wake = await wakes.get()
+                if wake is None:
+                    break
+                batch = await self.pending(stream=True)
+                if batch:
+                    yield batch
+        finally:
+            stop.set()
 
     async def ask(self, question: str, max_items: Optional[int] = None,
                   timeout_s: Optional[float] = None,

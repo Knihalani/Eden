@@ -323,8 +323,9 @@ export class EdenClient {
   }
 
   /** Injections queued by slower lookups since the last call. */
-  async pending(): Promise<Injection[]> {
-    const path = this.options.shadow ? "/v1/pending?shadow=1" : "/v1/pending";
+  async pending(options: { stream?: boolean } = {}): Promise<Injection[]> {
+    const parts = [...(this.options.shadow ? ["shadow=1"] : []), ...(options.stream ? ["stream=1"] : [])];
+    const path = `/v1/pending${parts.length ? `?${parts.join("&")}` : ""}`;
     const res = await this.post<{ injections: unknown[] }>(path, this.who, undefined, undefined, (v) => {
       return isRecord(v) && Array.isArray(v.injections);
     });
@@ -335,6 +336,69 @@ export class EdenClient {
   /** `observe`'s injection plus anything pending, in one list. */
   async collect(injection: Injection | null): Promise<Injection[]> {
     return [...(injection ? [injection] : []), ...(await this.pending())];
+  }
+
+  /**
+   * Watches Eden's push stream and yields each newly pending batch as it is drained. For a long-running agent this
+   * replaces polling `/v1/pending`; the stream carries only wakeups and this method still drains through `pending`,
+   * so a disconnect or reconnect cannot lose a packet. It reconnects after failures and never throws: problems go to
+   * `onError`. Stop it with the option's `signal`; breaking out of the iterator closes it at the next stream chunk.
+   */
+  async *watchInjections(options: { signal?: AbortSignal; reconnectMs?: number } = {}): AsyncGenerator<Injection[]> {
+    const reconnectMs = Math.max(100, options.reconnectMs ?? 1_000);
+    const path = "/v1/pending/stream";
+    const sleep = (ms: number) =>
+      new Promise<void>((resolve) => {
+        const timer = setTimeout(resolve, ms);
+        options.signal?.addEventListener(
+          "abort",
+          () => {
+            clearTimeout(timer);
+            resolve();
+          },
+          { once: true },
+        );
+      });
+    while (!options.signal?.aborted) {
+      try {
+        const res = await (this.options.fetch ?? fetch)(`${this.baseUrl}${path}`, {
+          method: "POST",
+          headers: {
+            ...(this.apiKey ? { authorization: `Bearer ${this.apiKey}` } : {}),
+            "content-type": "application/json",
+          },
+          body: JSON.stringify(this.who),
+          ...(options.signal ? { signal: options.signal } : {}),
+        });
+        if (!res.ok) {
+          this.report(new Error(`eden ${path}: ${res.status}${await serverError(res)}`));
+          if (res.status < 500) return; // Refused configuration does not become a reconnect loop.
+          await sleep(reconnectMs);
+          continue;
+        }
+        if (!res.body) throw new Error(`eden ${path}: an unreadable answer`);
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buffered = "";
+        try {
+          for (;;) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            buffered += decoder.decode(value, { stream: true });
+            const events = buffered.split("\n\n");
+            buffered = events.pop() ?? "";
+            if (!events.some((event) => event.includes("event: pending"))) continue;
+            const batch = await this.pending({ stream: true });
+            if (batch.length) yield batch;
+          }
+        } finally {
+          reader.cancel().catch(() => {});
+        }
+      } catch (e) {
+        if (!options.signal?.aborted) this.report(e instanceof Error ? e : new Error(String(e)));
+      }
+      if (!options.signal?.aborted) await sleep(reconnectMs);
+    }
   }
 
   async ask(

@@ -858,7 +858,7 @@ export class ContextPartner extends PartnerAsk {
     // `slow`, so its rejection would ride to the process as unhandled. The seat drops it as `push`'s does above.
     const queueLater = () =>
       void slow.then(
-        (inj) => inj && !s.closed && s.pending.push(inj),
+        (inj) => inj && !s.closed && this.queuePending(s, inj),
         () => {},
       );
     const waitMs = options.waitMs ?? 0;
@@ -908,7 +908,7 @@ export class ContextPartner extends PartnerAsk {
         });
         s.inflight = tracked;
         const later = await tracked;
-        if (later && !s.closed) s.pending.push(later);
+        if (later && !s.closed) this.queuePending(s, later);
       })
       .catch(() => {});
     this.addBehind(s, chain);
@@ -1073,7 +1073,7 @@ export class ContextPartner extends PartnerAsk {
       // Promised now: a second store of the same version, before the agent takes this, queues nothing more.
       // Its times are noted when it is handed out (`watchCopies`): one superseded in the queue was never shown.
       for (const it of said) s.ledger.noteShown(it.id, versionOf(it), it.sourceId);
-      s.pending.push(injection);
+      this.queuePending(s, injection);
       this.trace(s, {
         sessionId: s.id,
         turn: s.turn,
@@ -1303,13 +1303,39 @@ export class ContextPartner extends PartnerAsk {
     for (const s of sessions) {
       if (s.closed) continue;
       const waiting = (s.planNew ??= new Set());
+      const added: ContextItem[] = [];
       for (const it of items) {
         if (bulkMail(it)) continue;
         waiting.delete(it.id);
         waiting.add(it.id);
+        added.push(it);
         if (waiting.size > PLAN_WAITING) waiting.delete(waiting.values().next().value as string);
       }
+      // A stream subscriber is the idle agent's next take. The wake waits only for these copies' extraction:
+      // `checkPlans` itself leaves any still-pending copy for its own later wake, so one cannot alert early.
+      if (added.length > 0) void this.wakePlansWhenSettled(s, added);
     }
+  }
+
+  /**
+   * Wakes an idle stream subscriber once these items' background card extraction has finished. `checkPlans` also
+   * guards the drain, so a racing or unrelated wake evaluates only copies whose extraction is no longer pending.
+   */
+  private async wakePlansWhenSettled(s: Session, items: readonly ContextItem[]): Promise<void> {
+    const cards = this.config.cards ? this.deps.cards : undefined;
+    if (cards) await cards.settled(s.scope, items).catch(() => {});
+    if (s.closed) return;
+    // A long hydration/extraction can outlive a burst of later pages. Those pages may have evicted one of these
+    // copies from the bounded wait set before it could be judged once; put the settled copy back for this drain.
+    const waiting = (s.planNew ??= new Set());
+    const now = this.now();
+    for (const item of items) {
+      if ((s.planSent?.get(item.id)?.n ?? 0) >= 2 || this.deps.cache.get(s.scope, item.id, now) === null) continue;
+      waiting.delete(item.id);
+      waiting.add(item.id);
+      if (waiting.size > PLAN_WAITING) waiting.delete(waiting.values().next().value as string);
+    }
+    if (waiting.size > 0) this.wakePending(s);
   }
 
   /**

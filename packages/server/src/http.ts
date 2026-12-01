@@ -1,10 +1,13 @@
 /**
- * The HTTP API an agent integration calls. All routes take and return JSON.
+ * The HTTP API an agent integration calls. Routes take and return JSON except `/v1/pending/stream`, which answers SSE.
  *
  *   POST /v1/events    an AgentEvent              → ObserveResult  (?waitMs= to wait for the slow path)
  *   POST /v1/ask       an AskRequest              → AskResponse
  *   POST /v1/check     a tool_call AgentEvent     → ActionCheck   (the party check, D376)
  *   POST /v1/pending   {tenantId,userId,sessionId} → {injections}
+ *   POST /v1/pending/stream {tenantId,userId,sessionId} → text/event-stream wakeups (`event: pending`); the queue
+ *                                                    is still drained through /v1/pending, so a dropped stream
+ *                                                    loses nothing
  *   POST /v1/whoami    {tenantId,userId,sessionId?} → {ok}  (checks the key, tenant and ids; changes nothing)
  *   POST /v1/explain   {tenantId,userId,sessionId} → {decisions}: the session's last decisions and why, no content
  *                                                    (D277; reads only)
@@ -59,6 +62,7 @@ const ROUTES = new Set(
     "check",
     "ask",
     "pending",
+    "pending/stream",
     "whoami",
     "explain",
     "feedback",
@@ -131,6 +135,11 @@ export function utcDay(now: number): string {
   return dayText;
 }
 
+/** Retained pending streams per tenant: generous for app processes, bounded so one tenant cannot pin the server. */
+const MAX_PENDING_STREAMS_PER_TENANT = 64;
+/** Bun closes quiet responses around 10 s; heartbeat well inside that, at little loopback cost. */
+const PENDING_STREAM_HEARTBEAT_MS = 5_000;
+
 const json = (body: unknown, status = 200) => Response.json(body, { status });
 const fail = (status: number, error: string) => json({ error }, status);
 
@@ -176,6 +185,18 @@ export function createHandler(
     let c = counted.get(tenant);
     if (!c) counted.set(tenant, (c = {}));
     c[route] = (c[route] ?? 0) + 1;
+  };
+  const pendingStreams = new Map<string, number>();
+  const streamHeld = (tenant: string): boolean => {
+    const n = pendingStreams.get(tenant) ?? 0;
+    if (n >= MAX_PENDING_STREAMS_PER_TENANT) return false;
+    pendingStreams.set(tenant, n + 1);
+    return true;
+  };
+  const streamReleased = (tenant: string): void => {
+    const n = pendingStreams.get(tenant) ?? 0;
+    if (n <= 1) pendingStreams.delete(tenant);
+    else pendingStreams.set(tenant, n - 1);
   };
 
   return async function handle(req: Request): Promise<Response> {
@@ -223,7 +244,7 @@ export function createHandler(
     // Known routes only (a bounded record), and not a router's fan-out copy (counted once, by the owning child).
     if (ROUTES.has(path) && !copy) count(tenant, path.slice(4));
     try {
-      const answer = await route(path, req.url, body, tenant, chars);
+      const answer = await route(path, req.url, body, tenant, chars, req.signal);
       if (answer.status === 400) stats.refused(tenant);
       return answer;
     } catch (e) {
@@ -232,7 +253,14 @@ export function createHandler(
     }
   };
 
-  async function route(path: string, url: string, body: Json, tenant: string, chars: number): Promise<Response> {
+  async function route(
+    path: string,
+    url: string,
+    body: Json,
+    tenant: string,
+    chars: number,
+    signal: AbortSignal,
+  ): Promise<Response> {
     switch (path) {
       case "/v1/events": {
         const checked = checkEvent(body, chars);
@@ -263,12 +291,93 @@ export function createHandler(
         const bad = badId(body, ["userId", "sessionId"]);
         if (bad) return fail(400, `${bad} must be 1-128 characters of [A-Za-z0-9._:@-]`);
         const who = { tenantId: tenant, userId: body.userId as string, sessionId: body.sessionId as string };
-        const shadow = queryOf(url).get("shadow") === "1";
+        const query = queryOf(url);
+        const shadow = query.get("shadow") === "1";
+        const stream = query.get("stream") === "1";
         stats.pending(tenant, who.userId, who.sessionId, shadow);
         // D325: the take checks new items against the session's plans (`checkPlans`), which reads the user's items.
         await partner.ready(who);
         partner.seen(who); // D2005: draining the queue is a sighting, as an event is.
-        return json({ injections: partner.takePending(who, shadow ? { shadow } : {}) });
+        return json({
+          injections: partner.takePending(who, { ...(shadow ? { shadow } : {}), ...(stream ? { stream } : {}) }),
+        });
+      }
+      case "/v1/pending/stream": {
+        const bad = badId(body, ["userId", "sessionId"]);
+        if (bad) return fail(400, `${bad} must be 1-128 characters of [A-Za-z0-9._:@-]`);
+        const who = { tenantId: tenant, userId: body.userId as string, sessionId: body.sessionId as string };
+        // As with `/v1/pending`, subscribing is integration activity and may begin the user's backfill. The stream
+        // itself carries only wakeups: `/v1/pending` remains the draining read, so reconnecting cannot lose a packet.
+        await partner.ready(who);
+        partner.seen(who);
+        const encode = new TextEncoder();
+        let closed = false;
+        let heartbeat: ReturnType<typeof setInterval> | undefined;
+        let writeEvent: ((pending: number) => void) | undefined;
+        const noticed: number[] = [];
+        if (!streamHeld(tenant)) return fail(503, "too many pending streams");
+        let released = false;
+        const releaseStream = () => {
+          if (released) return;
+          released = true;
+          streamReleased(tenant);
+        };
+        const watched = partner.watchPending(who, (pending) => {
+          if (writeEvent) writeEvent(pending);
+          else noticed.push(pending);
+        });
+        if (!watched) {
+          releaseStream();
+          return fail(503, "too many pending streams");
+        }
+        const unwatch: () => void = watched;
+        const stream = new ReadableStream<Uint8Array>({
+          start(controller) {
+            const write = (text: string): boolean => {
+              if (closed) return false;
+              try {
+                controller.enqueue(encode.encode(text));
+                return true;
+              } catch {
+                cleanup();
+                return false;
+              }
+            };
+            const cleanup = () => {
+              if (closed) return;
+              closed = true;
+              unwatch?.();
+              releaseStream();
+              if (heartbeat) clearInterval(heartbeat);
+              try {
+                controller.close();
+              } catch {
+                // Already closed/cancelled.
+              }
+            };
+            write(": eden pending stream open\n\n");
+            writeEvent = (pending) => write(`event: pending\ndata: {"pending":${pending}}\n\n`);
+            const initial = noticed.pop();
+            noticed.length = 0;
+            if (initial !== undefined) writeEvent(initial);
+            heartbeat = setInterval(() => write(": ping\n\n"), PENDING_STREAM_HEARTBEAT_MS);
+            (heartbeat as unknown as { unref?: () => void }).unref?.();
+            signal.addEventListener("abort", cleanup, { once: true });
+          },
+          cancel() {
+            closed = true;
+            unwatch?.();
+            releaseStream();
+            if (heartbeat) clearInterval(heartbeat);
+          },
+        });
+        return new Response(stream, {
+          headers: {
+            "content-type": "text/event-stream; charset=utf-8",
+            "cache-control": "no-cache, no-transform",
+            connection: "keep-alive",
+          },
+        });
       }
       case "/v1/whoami": {
         // The client's `health()`: the key, the tenant and the ids are checked as any route checks them, and nothing

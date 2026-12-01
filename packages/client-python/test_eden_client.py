@@ -53,6 +53,38 @@ def client(url="http://127.0.0.1:9", **kw):
 INJ = {"id": "inj_1", "text": "<context>x</context>", "citations": []}
 
 
+class WatchInjections(unittest.TestCase):
+    def test_stream_wakeup_drains_pending(self):
+        class Answer:
+            def __init__(self, lines=(), payload=b""):
+                self.lines = lines
+                self.payload = payload
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def __iter__(self):
+                return iter(self.lines)
+
+            def read1(self, _n):
+                payload, self.payload = self.payload, b""
+                return payload
+
+        class Opener:
+            def open(self, req, timeout=0):
+                if req.full_url.endswith("/v1/pending/stream"):
+                    return Answer([b": open\n", b"event: pending\n", b'data: {"pending":1}\n', b"\n"])
+                return Answer(payload=json.dumps({"injections": [INJ]}).encode())
+
+        c, _errors = client()
+        c._opener = Opener()
+        batch = next(c.watch_injections(reconnect_s=10))
+        self.assertEqual([x["text"] for x in batch], [INJ["text"]])
+
+
 class FailOpen(unittest.TestCase):
     def check_all_quiet(self, c):
         self.assertEqual(c.observe({"kind": "user_message", "text": "hi"}, wait_ms=0), {"injection": None,

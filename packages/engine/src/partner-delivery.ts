@@ -115,7 +115,56 @@ export const RULE_PATHS = ["fallback:", "grounded-", "sources:"];
 /** `unverifiable`: how long a held null stands at most, signal or not (a reply lacking the record may be transient). */
 export const UNVERIFIABLE_HOLD_MS = 10 * 60_000;
 
+/** Concurrent stream subscribers per session: enough for app processes, bounded against a forgotten-loop client. */
+export const MAX_PENDING_WATCHERS = 16;
+
 export abstract class PartnerDelivery extends PartnerCore {
+  private pendingWatchers = new Map<string, Set<(pending: number) => void>>();
+
+  /**
+   * Wakes a subscriber when this session's slow-path queue gains a packet. Watching never creates, drains or keeps a
+   * session; the notice is only a count, with the packet left for `/v1/pending` so a dropped stream cannot lose it.
+   * An already nonempty queue is notified asynchronously.
+   */
+  watchPending(ref: Scope & { sessionId: string }, listener: (pending: number) => void): (() => void) | null {
+    const key = sessionKey(ref);
+    let watchers = this.pendingWatchers.get(key);
+    if ((watchers?.size ?? 0) >= MAX_PENDING_WATCHERS) return null;
+    if (!watchers) this.pendingWatchers.set(key, (watchers = new Set()));
+    watchers.add(listener);
+    const pending = this.sessions.get(key)?.pending.length ?? 0;
+    if (pending > 0) {
+      queueMicrotask(() => {
+        if (this.pendingWatchers.get(key)?.has(listener)) listener(pending);
+      });
+    }
+    return () => {
+      const current = this.pendingWatchers.get(key);
+      if (!current) return;
+      current.delete(listener);
+      if (current.size === 0) this.pendingWatchers.delete(key);
+    };
+  }
+
+  /** Wakes any stream subscriber. The queue remains the delivery owner; a wake can mean "check whether work is due". */
+  protected wakePending(s: Session): void {
+    const watchers = this.pendingWatchers.get(s.key);
+    if (!watchers) return;
+    for (const watcher of watchers) {
+      try {
+        watcher(s.pending.length);
+      } catch {
+        // A stream write failure is cleaned up by its own socket; it must never break context delivery.
+      }
+    }
+  }
+
+  /** Queues a slow-path packet and wakes any stream subscriber. */
+  protected queuePending(s: Session, injection: Injection): void {
+    s.pending.push(injection);
+    this.wakePending(s);
+  }
+
   protected abstract dropCheckedOut(s: Session): void;
   protected abstract watchCopies(s: Session, copies: readonly Copy[]): void;
   protected abstract withoutCoveredUpdates(batch: Injection[]): Injection[];
@@ -182,10 +231,9 @@ export abstract class PartnerDelivery extends PartnerCore {
    * Injections the slow path queued for a session, oldest first. Integrations that poll call this. `shadow`: taken but
    * not handed to an agent (see `observe`).
    */
-  takePending(ref: Scope & { sessionId: string }, options: { shadow?: boolean } = {}): Injection[] {
-    // `collect` immediately precedes the agent's own model call in the embedded loop. Treat it as foreground work
-    // too: otherwise extraction can resume thirty seconds after the user message while that loop is still generating.
-    if (!options.shadow) this.deps.cards?.foreground(ref);
+  takePending(ref: Scope & { sessionId: string }, options: { shadow?: boolean; stream?: boolean } = {}): Injection[] {
+    // A direct `collect` immediately precedes the agent's own model call even when its drain is empty.
+    if (!options.shadow && !options.stream) this.deps.cards?.foreground(ref);
     const s = this.sessions.get(sessionKey(ref));
     if (!s) return [];
     this.checkPlans(s);
@@ -195,6 +243,9 @@ export abstract class PartnerDelivery extends PartnerCore {
     this.dropRemovedPending(s);
     this.dropCheckedOut(s);
     const out = this.currentLast(s, this.withoutCoveredUpdates(s.pending.splice(0)));
+    // A stream-triggered drain is not itself generation context collection: only a packet worth answering pauses
+    // background extraction for the model step that may follow it.
+    if (!options.shadow && options.stream && out.length > 0) this.deps.cards?.foreground(ref);
     if (!options.shadow) for (const injection of out) this.handOut(s, injection);
     return out;
   }
@@ -406,10 +457,13 @@ export abstract class PartnerDelivery extends PartnerCore {
     // item said once counts as its repeat; one said twice is never said again.
     const fresh = new Set<string>();
     const later: string[] = [];
+    const enricher = this.config.cards ? this.deps.cards : undefined;
     for (const id of waiting ?? []) {
       const it = this.deps.cache.get(s.scope, id, now);
       if (!it || (sentMap.get(id)?.n ?? 0) >= 2 || !s.ledger.isFresh(id, s.turn)) continue;
-      if (this.config.verifyDelivery && this.doubted(s, it)) later.push(id);
+      // A card still being extracted can change this copy from a constraint into a clearance (`pushStateFilter`).
+      // Leave it waiting for the wake its extraction schedules rather than judging it with the lexical gate early.
+      if (enricher?.cardPending(s.scope, it) || (this.config.verifyDelivery && this.doubted(s, it))) later.push(id);
       else fresh.add(id);
     }
     waiting?.clear();
@@ -426,10 +480,13 @@ export abstract class PartnerDelivery extends PartnerCore {
       const { pool, cards } = this.pushPool(s, this.rank(s, cue, { ignoreLedger: true }), now);
       // The candidates' rule (`candidatesOf`): the pool holds something that could constrain the request, and the new
       // item is among its first `pushCandidates` (bulk mail out), as it would have been had it been there then.
-      const top = pool.filter((x) => !bulkMail(x.item)).slice(0, Math.max(1, this.config.pushCandidates));
+      const deferred = new Set(later);
+      const top = pool
+        .filter((x) => !bulkMail(x.item) && !deferred.has(x.item.id))
+        .slice(0, Math.max(1, this.config.pushCandidates));
       const hits = top.filter((x) => fresh.has(x.item.id) && !said.has(x.item.id));
       if (hits.length === 0) continue;
-      if (!pool.some((x) => this.constraintLike(x, cards))) continue;
+      if (!pool.some((x) => !deferred.has(x.item.id) && this.constraintLike(x, cards))) continue;
       const bearing = hits;
       for (const x of bearing) {
         said.add(x.item.id);
@@ -445,7 +502,7 @@ export abstract class PartnerDelivery extends PartnerCore {
         itemBytes: Math.min(this.config.compactItemBytes, MAX_CANDIDATE_BYTES),
         maxBytes: Math.max(this.config.maxInjectionBytes, 400 + PLAN_QUOTE_CHARS + bearing.length * 2_120),
       });
-      s.pending.push(packet);
+      this.queuePending(s, packet);
       this.trace(s, {
         sessionId: s.id,
         turn: s.turn,

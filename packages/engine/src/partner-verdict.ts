@@ -1527,7 +1527,7 @@ export abstract class PartnerVerdict extends PartnerCheck {
         }
         return;
       }
-      s.pending.push(injection);
+      this.queuePending(s, injection);
     } catch {
       // Best-effort: a late check's delivery must never break the session it serves.
     }
@@ -4184,15 +4184,37 @@ export abstract class PartnerVerdict extends PartnerCheck {
     const ready = added.filter((item) => cardHydrationRank(item) === 0);
     if (ready.length > 0) this.deps.cards.enqueue(scope, ready, defer);
     if (candidates.length === 0) return;
+    const cards = this.deps.cards;
+    const release = cards.prepare(scope, candidates);
     const work = (async () => {
       await this.sync?.pending();
       return this.hydrateCardItems(scope, candidates, cap);
     })().then(
       ({ items, skipped }) => {
-        const kept = [...items, ...skipped].filter((item) => this.deps.cache.get(scope, item.id, this.now()) !== null);
-        if (kept.length > 0) this.deps.cards?.enqueue(scope, kept, defer);
+        try {
+          const kept = [...items, ...skipped].filter(
+            (item) => this.deps.cache.get(scope, item.id, this.now()) !== null,
+          );
+          if (kept.length > 0) cards.enqueue(scope, kept, defer);
+          // Only a body that actually replaced its snippet is new plan evidence; unchanged or unread items were
+          // already queued when sync stored them and must not re-enter the bounded wait set.
+          const before = new Map(candidates.map((item) => [item.id, item]));
+          const replaced = kept.filter((item) => {
+            const old = before.get(item.id);
+            return old !== undefined && (old.text !== item.text || old.title !== item.title);
+          });
+          if (replaced.length > 0) this.queuePlanConflicts(scope, replaced);
+        } finally {
+          release();
+        }
       },
-      () => this.deps.cards?.enqueue(scope, candidates, defer),
+      () => {
+        try {
+          cards.enqueue(scope, candidates, defer);
+        } finally {
+          release();
+        }
+      },
     );
     this.deps.cards.hold(work);
   }

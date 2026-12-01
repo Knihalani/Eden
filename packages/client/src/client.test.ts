@@ -34,6 +34,33 @@ describe("EdenClient", () => {
     expect(sent).toMatchObject({ userId: "u", sessionId: "s", kind: "external", source: "gmail" });
   });
 
+  test("watchInjections drains a batch after the server's push wakeup", async () => {
+    const encode = new TextEncoder();
+    let pendingCalls = 0;
+    const fake = (async (url: string) => {
+      if (url.endsWith("/v1/pending/stream")) {
+        return new Response(
+          new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.enqueue(encode.encode(": open\n\n"));
+              setTimeout(() => controller.enqueue(encode.encode('event: pending\ndata: {"pending":1}\n\n')), 0);
+            },
+          }),
+        );
+      }
+      pendingCalls++;
+      return Response.json({ injections: pendingCalls === 1 ? [inj("pack the quiz rule")] : [] });
+    }) as unknown as typeof fetch;
+    const stop = new AbortController();
+    const eden = new EdenClient({ userId: "u", sessionId: "s", fetch: fake, onError: null });
+    const watched = eden.watchInjections({ signal: stop.signal, reconnectMs: 10_000 });
+    const first = await watched.next();
+    stop.abort();
+    expect(first.done).toBe(false);
+    expect((first.value as Injection[]).map((x) => x.text)).toEqual(["pack the quiz rule"]);
+    expect(pendingCalls).toBe(1);
+  });
+
   test("sends the key as a bearer token, and no authorization header without one (dev server)", async () => {
     const seen: (string | null)[] = [];
     const fake = (async (_u: string, init: RequestInit) => {

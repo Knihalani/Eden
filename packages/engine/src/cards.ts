@@ -1023,6 +1023,10 @@ class UserCards {
   queue: Queued[] = [];
   /** The content hashes waiting in `queue` (one entry each): `enqueue`'s duplicate read without a scan. */
   readonly queued = new Set<string>();
+  /** Content hash → in-flight extraction count (duplicate copies can be read in overlapping lanes). */
+  readonly making = new Map<string, number>();
+  /** Content hash → hydrated/otherwise prepared extraction count: not sent yet, but no longer safe to judge. */
+  readonly preparing = new Map<string, number>();
   /** `cardsOrder`: the queue has had pushes since its last `orderQueue` sort, and wants one again (`sortQueue`). */
   queueDirty = false;
   /** Items queued so far: each one's `seq`, the order the user's items came in whatever order they are read in. */
@@ -1525,6 +1529,8 @@ export class CardEnricher {
       const today = new Date(this.deps.now() + (this.offsetOf?.(scope) ?? 0) * 60_000).toISOString().slice(0, 10);
       const tracer = this.tracer;
       const sp = tracer?.open("cards.make", 0, { async: true, items: batch.length });
+      const processing = [...batch, ...followers];
+      for (const q of processing) u.making.set(q.hash, (u.making.get(q.hash) ?? 0) + 1);
       try {
         const items = batch.map((b) => b.item);
         const intent = this.limits.intent;
@@ -1642,6 +1648,12 @@ export class CardEnricher {
           u.queue.push(q);
         }
         if (retryable.length > 0) u.queueDirty = true;
+      } finally {
+        for (const q of processing) {
+          const n = (u.making.get(q.hash) ?? 1) - 1;
+          if (n > 0) u.making.set(q.hash, n);
+          else u.making.delete(q.hash);
+        }
       }
     }
   }
@@ -1800,6 +1812,49 @@ export class CardEnricher {
   hold(work: Promise<unknown>): void {
     const tracked = work.finally(() => this.holds.delete(tracked));
     this.holds.add(tracked);
+  }
+
+  /** Whether this exact item copy is being prepared for extraction or its current extraction attempt is unfinished. */
+  cardPending(scope: Scope, item: ContextItem): boolean {
+    const u = this.users.get(scopeKey(scope));
+    if (!u) return false;
+    const hash = cardKey(item);
+    return u.preparing.has(hash) || u.queued.has(hash) || u.making.has(hash);
+  }
+
+  /**
+   * Marks copies whose first extraction is being prepared (a truncated snippet being hydrated). The returned release
+   * is idempotent; while it is held the copies count as pending even though no batch has been queued yet.
+   */
+  prepare(scope: Scope, items: readonly ContextItem[]): () => void {
+    const u = this.user(scope);
+    const hashes = items.map((item) => cardKey(item));
+    for (const hash of hashes) u.preparing.set(hash, (u.preparing.get(hash) ?? 0) + 1);
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      for (const hash of hashes) {
+        const n = (u.preparing.get(hash) ?? 1) - 1;
+        if (n > 0) u.preparing.set(hash, n);
+        else u.preparing.delete(hash);
+      }
+    };
+  }
+
+  /**
+   * Waits until the given copies' current extraction attempts have finished. It watches only those copies, so one
+   * user's unrelated backfill cannot delay coordination; copies rejected by the prefilter or already known are
+   * settled at once.
+   */
+  async settled(scope: Scope, items: readonly ContextItem[]): Promise<void> {
+    const key = scopeKey(scope);
+    const hashes = items.map((item) => cardKey(item));
+    for (;;) {
+      const u = this.users.get(key);
+      if (!u || !hashes.some((hash) => u.preparing.has(hash) || u.queued.has(hash) || u.making.has(hash))) return;
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
   }
 
   /** Waits for every user's enrichment in flight (tests and the lab). */
