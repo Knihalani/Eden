@@ -3247,7 +3247,7 @@ export abstract class PartnerVerdict extends PartnerCheck {
           // follow-up runs only when the poll stored something), so the poll gets a trace of its own when it settles:
           // "skipped", not "silent" (it decided nothing), and emitted even if the session has closed by then, as a
           // late reader call is ("reader-late"): the calls were made. A poll that only waited on another's made none.
-          const turn = s.turn;
+          const turn = cue.turn ?? s.turn;
           const started = performance.now();
           cue.polled = polled
             .then((calls) => {
@@ -3653,7 +3653,7 @@ export abstract class PartnerVerdict extends PartnerCheck {
     deadlineAt: number,
     readMark: number,
   ): void {
-    const turn = s.turn;
+    const turn = cue.turn ?? s.turn;
     const started = performance.now();
     const span = this.spans?.open("search.behind", cue.span, { async: true, sources: sources.length });
     const opts = { timeoutMs: Math.max(0, deadlineAt - performance.now()), signal: s.abort.signal };
@@ -4605,7 +4605,7 @@ export abstract class PartnerVerdict extends PartnerCheck {
     const planner = this.deps.planner;
     const sink = this.deps.onShadow;
     if (!planner) return;
-    const turn = s.turn;
+    const turn = cue.turn ?? s.turn;
     const signal = AbortSignal.any([s.abort.signal, AbortSignal.timeout(this.config.sourceTimeoutMs)]);
     // As in serving: no call is started that this timeout would cut off.
     const deadlineAt = performance.now() + this.config.sourceTimeoutMs;

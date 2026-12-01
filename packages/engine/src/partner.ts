@@ -2258,7 +2258,11 @@ export function buildCue(
   if (window) parts.push(`@time:${[...window.days].sort().join(",")}:${window.next ? "next" : "day"}`);
   const span = requestedSpan(text);
   if (span) parts.push(`@clock:${span.from}-${span.to}`);
-  const key = parts.sort().join("|").slice(0, 200);
+  const rawKey = parts.sort().join("|");
+  // Long windows and long names must not truncate the entity half of the key away: past the memory cap,
+  // the key is the bounded digest of the whole need rather than a collision-prone prefix of it.
+  const key =
+    rawKey.length <= 200 ? rawKey : `hash:${createHash("sha256").update(rawKey).digest("hex").slice(0, 48)}`;
   // Traces and reasons carry this id, never the cue itself: the cue is the user's words.
   const id = `cue:${createHash("sha256").update(key).digest("hex").slice(0, 10)}`;
   return {
