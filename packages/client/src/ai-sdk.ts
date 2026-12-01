@@ -25,8 +25,8 @@
  * - **Fails open (D14).** The client never throws; anything else here that throws is caught and the model is
  *   called with the prompt as it came.
  *
- * Published as `@knihalani/eden-client/ai-sdk`; it imports only the client and `ai`. Change notices from your sources' webhooks are outside the agent's
- * loop: forward them with `eden.sourceChanged(sourceId, { refs })` from the webhook handler.
+ * Published as `@knihalani/eden-client/ai-sdk`; it imports only the client and `ai`. Change notices from your
+ * sources' webhooks are outside the agent's loop: forward them with `eden.sourceChanged(sourceId, { refs })` from the webhook handler.
  */
 import { createHash } from "node:crypto";
 import { ASK_CONTEXT_DESCRIPTION, heldResult, withSources, type EdenClient, type Injection } from "./index.ts";
