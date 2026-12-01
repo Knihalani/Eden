@@ -341,7 +341,7 @@ export class EdenClient {
    * Watches Eden's push stream and yields each newly pending batch as it is drained. For a long-running agent this
    * replaces polling `/v1/pending`; the stream carries only wakeups and this method still drains through `pending`,
    * so a disconnect or reconnect cannot lose a packet. It reconnects after failures and never throws: problems go to
-   * `onError`. Stop it with the option's `signal` (or by breaking out of the async iterator).
+   * `onError`. Stop it with the option's `signal`; breaking out of the iterator closes it at the next stream chunk.
    */
   async *watchInjections(options: { signal?: AbortSignal; reconnectMs?: number } = {}): AsyncGenerator<Injection[]> {
     const reconnectMs = Math.max(100, options.reconnectMs ?? 1_000);
