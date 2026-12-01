@@ -2182,7 +2182,9 @@ function venueTie(card: Card, frame: Frame): boolean {
     const ew = phrase(entity);
     if (ew.length === 0) continue;
     const ties = new Set([...frame.wordTies].map((w) => w.replace(/[\u2019']/g, "")));
-    if (ew.map((w) => stem(w).replace(/[\u2019']/g, "")).filter((w) => ties.has(w)).length >= 2) return true;
+    const overlap = new Set(ew.map((w) => stem(w).replace(/[\u2019']/g, "")).filter((w) => ties.has(w)));
+    const needed = new Set(ew.map((w) => stem(w).replace(/[\u2019']/g, "")));
+    if (overlap.size >= 2 || (ew.length >= 2 && overlap.size > 0 && overlap.size === needed.size)) return true;
     for (const name of frame.names) {
       const nw = phrase(name);
       if (nw.length === 0) continue;
@@ -2192,6 +2194,13 @@ function venueTie(card: Card, frame: Frame): boolean {
       const phraseMatch = nw.length >= 2 && ew.length >= 2 && (inside(nw, ew) || inside(ew, nw));
       if (oneToken || phraseMatch || common.size >= 2) return true;
     }
+  }
+  // Compact extractors often put the operative place in the grounded statement but not the entity list. The
+  // statement is bounded item-derived text; requiring two request content words keeps ordinary overlap out.
+  {
+    const ws = phrase(card.statement);
+    const ties = new Set([...frame.wordTies].map((w) => w.replace(/[\u2019']/g, "")));
+    if (new Set(ws.map((w) => stem(w).replace(/[\u2019']/g, "")).filter((w) => ties.has(w))).size >= 2) return true;
   }
   return false;
 }
@@ -2261,5 +2270,8 @@ function tieOf(card: Card, frame: Frame): "name" | "word" | null {
     if (n.split(/\s+/).some((w) => w.length >= 2 && hasWord(ent, w))) return "name";
   }
   for (const w of frame.wordTies) if (entWords.has(w)) return "word";
-  return null;
+  const statementWords = new Set(wordsOf(card.statement));
+  let overlap = 0;
+  for (const w of new Set(frame.wordTies)) if (statementWords.has(w)) overlap++;
+  return overlap >= 2 ? "word" : null;
 }
