@@ -231,7 +231,14 @@ describe("pushCandidates (D236, D237): the push hands the agent candidates, with
     const occurrence = item("event", "Lunch with Dana", "Arrange lunch with Dana Monday 2 Nov 18:00 at Hoppers.");
     const echo = item("reply", "Lunch with Dana", "Lunch with Dana Monday 2 Nov 18:00 at Hoppers.");
     const { p } = setup(
-      { ...quiet, pushCandidates: 3, compactInjection: true, densePacket: true, compactItemBytes: 40, maxInjectionBytes: 180 },
+      {
+        ...quiet,
+        pushCandidates: 3,
+        compactInjection: true,
+        densePacket: true,
+        compactItemBytes: 40,
+        maxInjectionBytes: 180,
+      },
       { items: [filler, occurrence, echo] },
     );
     await say(p, "Pay the Harlow invoice for the venue deposit today and arrange lunch with Dana.");

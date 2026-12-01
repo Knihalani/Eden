@@ -51,7 +51,10 @@ export interface FoldOptions {
   rare: (word: string) => boolean;
 }
 
-/** Folding's result: the items to show plus, for each folded object, the first object above it pinning its occurrence. */
+/**
+ * Folding's result: the items to show plus, for each folded object, the first object above it pinning its
+ * occurrence.
+ */
 export interface Folded<T> {
   kept: T[];
   representatives: Map<T, T>;

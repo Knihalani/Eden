@@ -1859,7 +1859,8 @@ export class ContextPartner extends PartnerAsk {
     for (const x of deliveredScored) {
       if (x.sketch) this.recordDelivered(s, x.item, x.sketch);
     }
-    // Every rendered item counts as delivered, a folded echo whose representative rendered too: the agent has its occurrence.
+    // Every rendered item counts as delivered, a folded echo whose representative rendered too: the agent has its
+    // occurrence.
     // A caller undoing a delivery it never handed out gets each entry the marks replace — captured here, where
     // the write is, not before the awaits that precede it, or another delivery's mark would read as ours.
     if (undoWas) for (const x of deliveredScored) undoWas.set(x.item.id, s.ledger.entry(x.item.id));
