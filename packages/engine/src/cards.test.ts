@@ -308,6 +308,25 @@ describe("a card against a request (cardVerdict)", () => {
     expect(
       cardVerdict(compact, frame("King's Arms 9th, table for 30"), requestActions("King's Arms 9th, table for 30")),
     ).toBeNull();
+    const repeated = {
+      ...compact,
+      entities: ["Red Lion"],
+      statement: "Red Lion Red Lion is closed for private events.",
+    };
+    expect(
+      cardVerdict(repeated, frame("Golden Lion 9th, table for 30"), requestActions("Golden Lion 9th, table for 30")),
+    ).toBeNull();
+  });
+
+  test("one generic statement word does not tie an unrelated entity-scoped card", () => {
+    const pay = "Pay Acme's invoice today.";
+    const prohibition = card({
+      kind: "prohibition",
+      actions: ["pay"],
+      entities: ["Northwind"],
+      statement: "Northwind invoice payment is prohibited until approval.",
+    });
+    expect(cardVerdict(prohibition, frame(pay), requestActions(pay))).toBeNull();
   });
 
   test("a named entity scopes an otherwise action- and date-matching card", () => {

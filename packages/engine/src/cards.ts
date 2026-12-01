@@ -2182,7 +2182,7 @@ function venueTie(card: Card, frame: Frame): boolean {
     const ew = phrase(entity);
     if (ew.length === 0) continue;
     const ties = new Set([...frame.wordTies].map((w) => w.replace(/[\u2019']/g, "")));
-    if (ew.map((w) => stem(w).replace(/[\u2019']/g, "")).filter((w) => ties.has(w)).length >= 2) return true;
+    if (new Set(ew.map((w) => stem(w).replace(/[\u2019']/g, "")).filter((w) => ties.has(w))).size >= 2) return true;
     for (const name of frame.names) {
       const nw = phrase(name);
       if (nw.length === 0) continue;
@@ -2198,7 +2198,7 @@ function venueTie(card: Card, frame: Frame): boolean {
   {
     const ws = phrase(card.statement);
     const ties = new Set([...frame.wordTies].map((w) => w.replace(/[\u2019']/g, "")));
-    if (ws.map((w) => stem(w).replace(/[\u2019']/g, "")).filter((w) => ties.has(w)).length >= 2) return true;
+    if (new Set(ws.map((w) => stem(w).replace(/[\u2019']/g, "")).filter((w) => ties.has(w))).size >= 2) return true;
   }
   return false;
 }
@@ -2267,7 +2267,9 @@ function tieOf(card: Card, frame: Frame): "name" | "word" | null {
     // A first name or surname of two letters or more, whole, in the card's entities.
     if (n.split(/\s+/).some((w) => w.length >= 2 && hasWord(ent, w))) return "name";
   }
-  const cardWords = new Set(wordsOf(`${ent} ${card.statement.toLowerCase()}`));
-  for (const w of frame.wordTies) if (cardWords.has(w)) return "word";
-  return null;
+  for (const w of frame.wordTies) if (entWords.has(w)) return "word";
+  const statementWords = new Set(wordsOf(card.statement));
+  let overlap = 0;
+  for (const w of new Set(frame.wordTies)) if (statementWords.has(w)) overlap++;
+  return overlap >= 2 ? "word" : null;
 }
