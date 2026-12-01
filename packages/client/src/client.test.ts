@@ -806,3 +806,26 @@ test("a waitMs that is not a finite non-negative number still sends the event (c
   expect(errors).toEqual([]);
   expect(urls.map((u) => new URL(u).search)).toEqual(["?waitMs=5000", "", "", "?waitMs=5000", ""]);
 });
+
+test("forget posts the user without the session, optionally one source, and fails open", async () => {
+  const seen: Array<{ path: string; body: any }> = [];
+  const fake = (async (url: string, init: RequestInit) => {
+    seen.push({ path: new URL(url).pathname, body: JSON.parse(String(init.body)) });
+    return Response.json({ ok: true });
+  }) as unknown as typeof fetch;
+  const eden = new EdenClient({ tenantId: "t", userId: "u", sessionId: "s", fetch: fake });
+  expect(await eden.forget()).toBe(true);
+  expect(await eden.forget({ sourceId: "mail" })).toBe(true);
+  expect(seen).toEqual([
+    { path: "/v1/forget", body: { tenantId: "t", userId: "u" } },
+    { path: "/v1/forget", body: { tenantId: "t", userId: "u", sourceId: "mail" } },
+  ]);
+  const down = new EdenClient({
+    userId: "u",
+    sessionId: "s",
+    baseUrl: "http://127.0.0.1:9",
+    timeoutMs: 100,
+    onError: null,
+  });
+  expect(await down.forget()).toBe(false);
+});

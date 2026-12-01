@@ -1036,3 +1036,4 @@ Statuses are read from the text by heuristics, so read the row before relying on
 | D2160 | 2026-12-01 | Adopted: compact local cards use strict extraction economy. | adopted |
 | D2161 | 2026-12-01 | Adopted: pending streams wake long-running agents without owning delivery. | adopted |
 | D2162 | 2026-12-01 | Adopted: card word ties read the bounded statement as well as the entity list. | adopted |
+| D2163 | 2026-12-01 | Adopted: privacy deletion is part of both embedded SDKs. | adopted |

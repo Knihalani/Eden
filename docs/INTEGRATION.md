@@ -320,10 +320,13 @@ What Eden does with them: an MCP source must pass the read-only check (D7: `read
 source). The directory is asked again at most every 60 s: a rotated token reconnects, a removed source closes, and a
 directory error (or no answer within 5 s) closes the user's connections and serves them only the shared sources until
 it is fixed. `POST /v1/sources
-{userId}` lists what a user has, or answers 422 naming their configuration error. `POST /v1/forget` closes the
-user's connections as well as dropping what Eden holds; a user idle 15 minutes is closed too
+{userId}` lists what a user has, or answers 422 naming their configuration error. `await eden.forget()` in TypeScript
+(`eden.forget()` in Python) closes the user's connections as well as dropping what Eden holds; pass
+`{ sourceId }` / `source_id` to forget one revoked source. A user idle 15 minutes is closed too
 (unless background sync keeps reading them), and each tenant holds at most 10,000 users' connections. Forget does not edit
-your configuration: to revoke a connection, remove it from the directory (and forget, to drop what was read).
+your configuration: to revoke a connection, remove it from the directory (and forget, to drop what was read). It returns
+false when the server could not confirm the deletion, so account-deletion paths should retry or alert rather than assume
+privacy cleanup completed.
 
 **Tell Eden when a user connects (D755).** Eden starts reading a user's sources at their first event, of any kind,
 and five sources are read in about ten seconds. Send one as soon as the user has connected their sources, before
