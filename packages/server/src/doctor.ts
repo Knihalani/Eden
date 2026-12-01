@@ -601,6 +601,13 @@ export async function fetchCounts(
 }
 
 export async function runDoctor(argv: string[]): Promise<number> {
+  if (argv.includes("--help") || argv.includes("-h")) {
+    console.log(`usage: eden doctor [--url URL] [--json] [--verbose] [--env] [--no-server] [server.log …]
+
+Checks whether an embedding reports events, waits for context, exposes ask_context and checks acting tools.
+The key is EDEN_API_KEY; --url defaults to EDEN_URL or http://127.0.0.1:8790. Output is content-free.`);
+    return 0;
+  }
   const json = argv.includes("--json");
   const at = argv.indexOf("--url");
   const url = at >= 0 ? argv[at + 1]! : (process.env.EDEN_URL ?? "http://127.0.0.1:8790");
