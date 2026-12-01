@@ -141,9 +141,10 @@ The on-device runtime also supports existing agents through the installers and M
 Pi, OpenClaw, gptme, opencode, Claude Code, Gemini CLI, Cursor, Qwen Code, Windsurf and others). These are
 compatibility surfaces, not the primary product shape. New development should prefer the embedded SDK path above.
 
-The hosted HTTP server, proxy, Docker deployment kit and multi-tenant controls remain in the repository for
-development and for operators who explicitly need them ([docs/DEPLOY.md](docs/DEPLOY.md)), but they are not the
-default distribution target.
+The hosted HTTP server, Docker deployment kit and multi-tenant controls remain in the repository for development
+and for operators who explicitly need them ([docs/DEPLOY.md](docs/DEPLOY.md)), but they are not the default
+distribution target. The model proxy ships inside `eden-local` itself: `eden-local proxy` puts Eden in front of any
+OpenAI- or Anthropic-compatible agent — in any language — with no change to the agent but its base URL.
 
 ## Evidence and status
 
@@ -168,7 +169,7 @@ real-account data, and daily use of one embedded agent. The release pipeline abo
 | `packages/server` | HTTP API, MCP server and the `eden-local` runtime |
 | `packages/client` | TypeScript SDK, including `LocalEden` |
 | `packages/client-python` | Python SDK (`eden_client`) |
-| `packages/proxy` | Compatibility proxy in front of an agent's model endpoint |
+| `packages/proxy` | Zero-code proxy in front of an agent's model endpoint, shipped in `eden-local` |
 | `packages/eval` | Scenario harness and metrics |
 | `packages/sim` | Simulated users, lab and demo |
 | `examples/personal-agent` | Canonical embedded custom-agent example |
