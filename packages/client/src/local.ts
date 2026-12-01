@@ -608,10 +608,12 @@ export class LocalEden {
 }
 
 export interface StartLocalEdenOptions extends LocalEdenOptions {
-  /** Application user id; valid Eden ids stay unchanged, anything else is mapped with `edenId`. */
+  /** Eden user id, or an application id when `mapIds` is true. */
   userId: string;
-  /** Application session id; valid Eden ids stay unchanged, anything else is mapped with `edenId`. */
+  /** Eden session id, or an application id when `mapIds` is true. */
   sessionId: string;
+  /** Map application ids with `edenId` (default false). Do not enable for ids already mapped before this option existed. */
+  mapIds?: boolean;
   /** Probe the resolved Eden model endpoint once at startup (default true); never fatal. */
   probeModel?: boolean;
   /** Extra fail-open client behavior (timeouts, error logging, waits); endpoint and ids are owned by the starter. */
@@ -684,8 +686,8 @@ export async function startLocalEden(
     ...options.client,
     baseUrl: endpoint.url,
     apiKey: endpoint.token,
-    userId: edenId(options.userId),
-    sessionId: edenId(options.sessionId),
+    userId: options.mapIds ? edenId(options.userId) : options.userId,
+    sessionId: options.mapIds ? edenId(options.sessionId) : options.sessionId,
     tenantId: "local",
   });
   return { client, local, close: () => local.close() };

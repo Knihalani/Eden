@@ -49,6 +49,7 @@ test("startLocalEden returns a working client for its owned child and maps appli
     warn: () => {},
     userId: "alice+work@example.com",
     sessionId: "chat/123",
+    mapIds: true,
     client: { onError: (e) => errors.push(String(e)) },
   });
   try {

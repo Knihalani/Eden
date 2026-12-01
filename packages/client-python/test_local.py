@@ -146,6 +146,7 @@ class LocalTests(unittest.TestCase):
             self.root / "data",
             user_id="alice+work@example.com",
             session_id="chat/123",
+            map_ids=True,
             client_options={"on_error": errors.append},
         )
         try:
