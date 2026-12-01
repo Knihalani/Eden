@@ -84,6 +84,7 @@ export {
   STANDING_KINDS,
   automated,
   ECONOMY_CARD_LIMITS,
+  COMPACT_CARD_LIMITS,
   type Action,
   type Card,
   type CardBatch,

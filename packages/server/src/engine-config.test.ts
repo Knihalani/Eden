@@ -38,15 +38,19 @@ describe("EDEN_ENGINE_CONFIG (D103)", () => {
     expect(partner.config.pushPartyOrgLink).toBe(true);
   });
 
-  test("compact local cards bound the one-model background lanes", () => {
+  test("compact local cards bound and economize the one-model background lanes", () => {
+    const model = new FakeModel(() => "{}");
     const partner = buildPartner({
       sources: async () => [],
       model: null,
+      models: { reader: null, cards: model, cardsRetry: null, usdPerTenantDay: 1 },
       compactCards: true,
       engine: { intent: true, cardsLanes: 4 },
     });
     expect(partner.config.intent).toBe(false);
     expect(partner.config.cardsLanes).toBe(1);
+    const cards = (partner as unknown as { deps: { cards: { limits: Record<string, unknown> } } }).deps.cards;
+    expect(cards.limits).toMatchObject({ batch: 5, strict: true, sentenceReuse: true, foregroundQuietMs: 30_000 });
   });
 
   test("check-only retrieval seats can be disabled over the server defaults", () => {

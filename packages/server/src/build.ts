@@ -1,8 +1,8 @@
 import {
   AskReader,
   CardEnricher,
+  COMPACT_CARD_LIMITS,
   CompactCardMaker,
-  LOCAL_CARD_FOREGROUND_QUIET_MS,
   ContextPartner,
   DEFAULT_CONFIG,
   GATE_MODULE,
@@ -235,7 +235,7 @@ export function buildPartner(options: BuildOptions): ContextPartner {
             budget: budget(),
             now,
           },
-          options.compactCards ? { batch: 5, foregroundQuietMs: LOCAL_CARD_FOREGROUND_QUIET_MS } : {},
+          options.compactCards ? COMPACT_CARD_LIMITS : {},
         )
       : undefined;
   const reader =
