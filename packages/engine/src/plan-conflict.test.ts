@@ -146,6 +146,17 @@ describe("planConflict (A9): a new item that bears on an earlier acting request 
     expect(text).toContain("cancelled");
   });
 
+  test("a pending-stream subscriber is woken when a possible plan item arrives", async () => {
+    const t = await setup({ planConflict: true });
+    await say(t.partner, BOOK, "s1", t.now());
+    let wakes = 0;
+    const unwatch = t.partner.watchPending({ ...scope, sessionId: "s1" }, () => wakes++);
+    expect(unwatch).not.toBeNull();
+    await t.arrive(CANCEL);
+    expect(wakes).toBe(1);
+    unwatch?.();
+  });
+
   test("pushStateFilter (F2): a late item carded none because a constraint cleared is no alert", async () => {
     // The cancellation stands in for a clearance here: its card says none, lifted, about its item.
     const maker: CardMaker = {

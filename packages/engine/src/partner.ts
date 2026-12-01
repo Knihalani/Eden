@@ -1303,12 +1303,17 @@ export class ContextPartner extends PartnerAsk {
     for (const s of sessions) {
       if (s.closed) continue;
       const waiting = (s.planNew ??= new Set());
+      let added = false;
       for (const it of items) {
         if (bulkMail(it)) continue;
         waiting.delete(it.id);
         waiting.add(it.id);
+        added = true;
         if (waiting.size > PLAN_WAITING) waiting.delete(waiting.values().next().value as string);
       }
+      // A stream subscriber is the idle agent's next take: wake it so its drain runs `checkPlans` now. When the new
+      // item is no alert the drain is empty, as a poll would be; when it is, the same drain returns the packet.
+      if (added) this.wakePending(s);
     }
   }
 

@@ -146,9 +146,8 @@ export abstract class PartnerDelivery extends PartnerCore {
     };
   }
 
-  /** Queues a slow-path packet and wakes any stream subscriber. The queue remains the delivery owner. */
-  protected queuePending(s: Session, injection: Injection): void {
-    s.pending.push(injection);
+  /** Wakes any stream subscriber. The queue remains the delivery owner; a wake can mean "check whether work is due". */
+  protected wakePending(s: Session): void {
     const watchers = this.pendingWatchers.get(s.key);
     if (!watchers) return;
     for (const watcher of watchers) {
@@ -158,6 +157,12 @@ export abstract class PartnerDelivery extends PartnerCore {
         // A stream write failure is cleaned up by its own socket; it must never break context delivery.
       }
     }
+  }
+
+  /** Queues a slow-path packet and wakes any stream subscriber. */
+  protected queuePending(s: Session, injection: Injection): void {
+    s.pending.push(injection);
+    this.wakePending(s);
   }
 
   protected abstract dropCheckedOut(s: Session): void;
