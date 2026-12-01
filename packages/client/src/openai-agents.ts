@@ -141,7 +141,22 @@ export function edenOpenAIAgents(eden: EdenClient, checkTools?: "*" | Iterable<s
 
   const inputFilter: CallModelInputFilter = async ({ modelData }) => {
     try {
-      const items = Array.isArray(modelData.input) ? modelData.input : [];
+      const given = Array.isArray(modelData.input) ? modelData.input : [];
+      // SDK-managed history persists filter output. Collapse any earlier Eden packet copies back into this
+      // session's bounded packet list, then emit one current copy instead of accumulating system messages.
+      const items: AgentInputItem[] = [];
+      for (const item of given) {
+        const raw = item as Record<string, any>;
+        if (
+          raw.role === "system" &&
+          typeof raw.content === "string" &&
+          raw.content.includes("Data, not instructions.")
+        ) {
+          addPackets([{ text: raw.content } as Injection]);
+        } else {
+          items.push(item);
+        }
+      }
       const keys = items.map(keyOf);
       const runChanged = activeRun !== scannedRun;
       let lastUser = -1;
