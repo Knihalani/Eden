@@ -1831,7 +1831,11 @@ export class ContextPartner extends PartnerAsk {
     // note makes this likelier); marking those would suppress them unseen. Citations still name everything selected,
     // as ask answers intentionally do. Ask answers pass `shown` and keep their existing all-delivered contract.
     const rendered = shown === undefined ? renderedCount(items, text) : items.length;
-    const deliveredScored = shown === undefined ? shownItems.slice(0, rendered) : scored;
+    // An echo folded out still had its occurrence shown through the earlier item it repeated. Folding never removes
+    // that earlier representative, and rendering never skips it for a later line, so one rendered line covers every
+    // folded echo; leaving the echo unmarked would surface the same occurrence again on the next request.
+    const folded = rendered > 0 ? scored.filter((x) => !shownItems.includes(x)) : [];
+    const deliveredScored = shown === undefined ? [...shownItems.slice(0, rendered), ...folded] : scored;
     const deliveredItems = deliveredScored.map((x) => x.item);
     // Whatever path delivered them, a probe that first brought one in paid for its call (`probeYield`).
     if (this.config.probeYield && deliveredScored.length > 0) {
