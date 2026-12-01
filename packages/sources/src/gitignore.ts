@@ -95,7 +95,8 @@ function globRegex(pattern: string): RegExp {
   return new RegExp(`${out}$`);
 }
 
-/** Parse `.gitignore` text into ordered rules. Blank lines and comments have no rule; later rules override earlier ones. */
+/** Parse `.gitignore` text into ordered rules. Blank lines and comments have no rule; later rules override earlier
+ * ones. */
 export function parseGitignore(text: string): GitignoreRule[] {
   const rules: GitignoreRule[] = [];
   for (const raw of text.split(/\r?\n/)) {
@@ -123,7 +124,11 @@ export function parseGitignore(text: string): GitignoreRule[] {
   return rules;
 }
 
-export function gitignoreDirectMatch(rules: readonly GitignoreRule[], rel: string, isDirectory: boolean): boolean | null {
+export function gitignoreDirectMatch(
+  rules: readonly GitignoreRule[],
+  rel: string,
+  isDirectory: boolean,
+): boolean | null {
   let matched: boolean | null = null;
   const basename = rel.slice(rel.lastIndexOf("/") + 1);
   for (const rule of rules) {
@@ -134,7 +139,8 @@ export function gitignoreDirectMatch(rules: readonly GitignoreRule[], rel: strin
   return matched;
 }
 
-/** Whether one ordered rule set matches `rel`, including git's rule that an ignored parent directory ignores its contents. */
+/** Whether one ordered rule set matches `rel`, including git's rule that an ignored parent directory ignores its
+ * contents. */
 export function gitignoreMatch(rules: readonly GitignoreRule[], rel: string, isDirectory: boolean): boolean | null {
   const parts = rel.split("/");
   for (let i = 1; i < parts.length; i++) {

@@ -22,7 +22,8 @@ export interface FileSourceSpec {
   maxFiles?: number;
   /** Extra directory basenames recursive scans do not descend into (the generated dependency defaults always apply). */
   excludeDirs?: string[];
-  /** Whether recursive scans honor `.gitignore` files (default true). Explicit files and glob patterns are deliberate escapes. */
+  /** Whether recursive scans honor `.gitignore` files (default true). Explicit files and globs are deliberate
+   * escapes. */
   respectGitignore?: boolean;
   /** Where relative paths resolve. Source-file loaders pass the configuration file's directory; programmatic specs
    * default to the process cwd. */
@@ -69,7 +70,7 @@ function readGitignore(dir: string): GitignoreRule | null {
 /** `.gitignore` files between a repository root and the scan root, outermost first. */
 function inheritedGitignoreRules(root: string): GitignoreRule[] {
   const chain: string[] = [];
-  for (let dir = root; ; ) {
+  for (let dir = root; ;) {
     chain.push(dir);
     let inRepository = false;
     try {
