@@ -279,7 +279,7 @@ def eden_openai_agents(eden: Any, check_tools: Any = None) -> Any:
                 # second model call as though it had just happened.
                 for key in keys:
                     _remember(self._seen, key)
-                fresh = [i for i in fresh if i == latest_user]
+                fresh = [i for i in fresh if i == latest_user or i in forced_users]
                 self._first = False
             self._scanned_run = self._active_run
             for i in fresh:
