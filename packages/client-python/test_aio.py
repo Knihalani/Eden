@@ -77,7 +77,7 @@ class AsyncWatchTest(unittest.IsolatedAsyncioTestCase):
             def _watch_wakeups(self, stop, reconnect_s=1.0):
                 yield None
 
-            def pending(self):
+            def pending(self, stream=False):
                 return [INJ]
 
         out = []
@@ -93,14 +93,14 @@ class AsyncWatchTest(unittest.IsolatedAsyncioTestCase):
                 if False:
                     yield None
 
-            def pending(self):
+            def pending(self, stream=False):
                 return []
 
         class ReadySync:
             def _watch_wakeups(self, stop, reconnect_s=1.0):
                 yield None
 
-            def pending(self):
+            def pending(self, stream=False):
                 return [INJ]
 
         loop = asyncio.get_running_loop()

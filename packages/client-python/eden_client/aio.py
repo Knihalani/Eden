@@ -36,9 +36,9 @@ class AsyncEden:
         """``EdenClient.observe`` in a worker thread."""
         return await asyncio.to_thread(self._sync.observe, event, wait_ms)
 
-    async def pending(self) -> List[Dict[str, Any]]:
+    async def pending(self, *, stream: bool = False) -> List[Dict[str, Any]]:
         """``EdenClient.pending`` in a worker thread."""
-        return await asyncio.to_thread(self._sync.pending)
+        return await asyncio.to_thread(self._sync.pending, stream=stream)
 
     async def collect(self, injection: Optional[Dict[str, Any]]) -> List[Dict[str, Any]]:
         """``EdenClient.collect`` in a worker thread."""
@@ -78,7 +78,7 @@ class AsyncEden:
                 wake = await wakes.get()
                 if wake is None:
                     break
-                batch = await self.pending()
+                batch = await self.pending(stream=True)
                 if batch:
                     yield batch
         finally:
