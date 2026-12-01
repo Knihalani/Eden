@@ -154,6 +154,16 @@ def stub(messages):
     return {"role": "assistant", "content": "\n\n".join([f"(stub model) Eden says: {tool.get('content')}"] + injected)}
 
 
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Do not let a model endpoint redirect the bearer token to another origin."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+MODEL_OPENER = urllib.request.build_opener(NoRedirect)
+
+
 def chat(messages):
     if offline:
         return stub(messages)
@@ -161,12 +171,14 @@ def chat(messages):
     if os.environ.get("OPENAI_API_KEY"):
         headers["authorization"] = f"Bearer {os.environ['OPENAI_API_KEY']}"
     body = json.dumps({"model": model, "messages": messages, "tools": TOOLS}).encode()
-    request = urllib.request.Request(f"{base_url or 'https://api.openai.com/v1'}/chat/completions", data=body, headers=headers)
+    base = (base_url or "https://api.openai.com/v1").rstrip("/")
+    request = urllib.request.Request(f"{base}/chat/completions", data=body, headers=headers)
     try:
-        with urllib.request.urlopen(request, timeout=120) as response:
+        with MODEL_OPENER.open(request, timeout=120) as response:
             data = json.loads(response.read())
     except urllib.error.HTTPError as error:
-        raise RuntimeError(f"model {error.code}: {error.read().decode(errors='replace')[:500]}") from error
+        # Provider-controlled error text can echo credentials or prompt content; the status is enough for the demo.
+        raise RuntimeError(f"model request failed with HTTP {error.code}") from None
     return data["choices"][0]["message"]
 
 
