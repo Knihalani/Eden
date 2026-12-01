@@ -93,10 +93,12 @@ describe("EDEN_SOURCES_FILE validation", () => {
     const root = mkdtempSync(join(dir, "shared-files-"));
     mkdirSync(join(root, "data"));
     writeFileSync(join(root, "data", "note.md"), "portable needle");
+    writeFileSync(join(root, "data", ".gitignore"), "secret.txt\n");
+    writeFileSync(join(root, "data", "secret.txt"), "portable secret needle");
     const config = writeFileSync(
       join(root, "sources.json"),
       JSON.stringify({
-        sources: [{ kind: "file", id: "notes", description: "notes", paths: ["data"] }],
+        sources: [{ kind: "file", id: "notes", description: "notes", paths: ["data"], respectGitignore: false }],
       }),
     );
     void config;
@@ -105,7 +107,7 @@ describe("EDEN_SOURCES_FILE validation", () => {
       { scope: { tenantId: "t", userId: "u" }, text: "portable needle", entities: [], limit: 5 },
       AbortSignal.timeout(1_000),
     );
-    expect(hits.map((h) => h.text)).toEqual(["portable needle"]);
+    expect(hits.map((h) => h.text).sort()).toEqual(["portable needle", "portable secret needle"]);
   });
 
   test("unset reads nothing; sourcesFromEnv reports the shared count", async () => {

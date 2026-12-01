@@ -5,11 +5,24 @@ import { join } from "node:path";
 import { EdenClient } from "@eden/client";
 import { StaticSource } from "@eden/sources";
 import { buildPartner } from "./build";
-import { configEvidence, diagnose, fetchCounts, render, traceEvidence, type Finding } from "./doctor";
+import { configEvidence, diagnose, fetchCounts, render, runDoctor, traceEvidence, type Finding } from "./doctor";
 import { createHandler } from "./http";
 import { IntegrationStats, isActingTool } from "./integration-stats";
 
 // D852: `eden doctor` names each integration obligation that is not met, from the server's content-free counters.
+
+test("--help prints doctor usage without contacting a server", async () => {
+  const lines: string[] = [];
+  const old = console.log;
+  console.log = (...args: unknown[]) => lines.push(args.join(" "));
+  try {
+    expect(await runDoctor(["--help"])).toBe(0);
+  } finally {
+    console.log = old;
+  }
+  expect(lines.join("\n")).toContain("usage: eden doctor [--url URL]");
+  expect(lines.join("\n")).toContain("--env");
+});
 
 const KEYS = new Map([
   ["k_good_0123456789abcdef", "good"],
