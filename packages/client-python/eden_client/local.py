@@ -327,7 +327,7 @@ class LocalEden:
     def _sources_sig(self):
         """The configured source files' identity: a server started before they existed/changed is stale."""
         sig = []
-        for p in (self._sources, self._users):
+        for p in (self._sources or str(Path(self._home) / "sources.json"), self._users):
             if not p:
                 continue
             try:

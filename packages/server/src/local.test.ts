@@ -1,8 +1,10 @@
 import { expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, statSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { localBoundary, localConfig } from "./local";
+import { runLocalInit } from "./local-init";
+import { staticSpecs } from "./connectors";
 
 const token = "a".repeat(43);
 test("local configuration scrubs capabilities and consumes the token", () => {
@@ -152,4 +154,28 @@ test("local boundary protects all routes before ops and authenticates metrics", 
   expect((await handle(new Request("http://localhost/healthz", { headers: { host: "localhost:1234" } }))).status).toBe(
     200,
   );
+});
+
+test("a home sources.json becomes the default shared source file", () => {
+  const dir = mkdtempSync(join(tmpdir(), "eden-local-default-sources-"));
+  writeFileSync(join(dir, "sources.json"), JSON.stringify({ sources: [] }));
+  const env: Record<string, string> = { EDEN_LOCAL: "1", EDEN_LOCAL_TOKEN: token, EDEN_HOME: dir };
+  expect(localConfig(env)).not.toBeNull();
+  expect(env.EDEN_SOURCES_FILE).toBe(join(dir, "sources.json"));
+  const explicit = { EDEN_LOCAL: "1", EDEN_LOCAL_TOKEN: token, EDEN_HOME: dir, EDEN_SOURCES_FILE: "explicit.json" };
+  expect(localConfig(explicit)).not.toBeNull();
+  expect(explicit.EDEN_SOURCES_FILE).toBe("explicit.json");
+});
+
+test("eden-local init writes a validated default file source config", () => {
+  const dir = mkdtempSync(join(tmpdir(), "eden-local-init-"));
+  expect(runLocalInit(["notes"], { EDEN_HOME: dir }, dir)).toBe(0);
+  const file = join(dir, "sources.json");
+  expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({
+    sources: [{ kind: "file", id: "notes", description: "Local files", paths: [join(dir, "notes")] }],
+  });
+  expect(staticSpecs(file)).toMatchObject([{ kind: "file", id: "notes", paths: [join(dir, "notes")] }]);
+  expect(runLocalInit(["notes"], { EDEN_HOME: dir }, dir)).toBe(2);
+  expect(runLocalInit([], { EDEN_HOME: dir }, dir)).toBe(2);
+  expect(runLocalInit(["--home"], { EDEN_HOME: dir }, dir)).toBe(2);
 });

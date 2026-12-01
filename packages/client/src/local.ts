@@ -298,7 +298,10 @@ export class LocalEden {
   /** The configured source files' identity: a server started before they existed/changed is stale. */
   private sourcesSig(): [string, number | null, number | null][] {
     const sig: [string, number | null, number | null][] = [];
-    for (const p of [this.options.sourcesFile, this.options.userSourcesFile]) {
+    for (const p of [
+      this.options.sourcesFile ?? join(this.options.home, "sources.json"),
+      this.options.userSourcesFile,
+    ]) {
       if (!p) continue;
       try {
         const st = statSync(resolve(p), { bigint: true });
