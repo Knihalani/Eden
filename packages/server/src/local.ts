@@ -18,6 +18,7 @@ import {
   type WriteStream,
 } from "node:fs";
 import { dirname, join } from "node:path";
+import { edenHome } from "@eden/protocol";
 import { DEFAULT_MAX_BODY_BYTES, PersistKey, type ServerConfig } from "./config";
 import { keyOf } from "./auth";
 
@@ -199,7 +200,7 @@ export function localConfig(env = process.env): ServerConfig | null {
   // `home` and names the same durable directory in eden-local (ignored before, D2109's follow-up).
   const home = env.EDEN_LOCAL_STATE_DIR ?? env.EDEN_HOME;
   // The personal setup file `eden-local init` writes beside EDEN_HOME. Explicit EDEN_SOURCES_FILE always wins.
-  const sourceHome = env.EDEN_HOME ?? env.EDEN_LOCAL_STATE_DIR;
+  const sourceHome = env.EDEN_HOME ?? env.EDEN_LOCAL_STATE_DIR ?? edenHome();
   if (!env.EDEN_SOURCES_FILE && sourceHome && existsSync(join(sourceHome, "sources.json"))) {
     env.EDEN_SOURCES_FILE = join(sourceHome, "sources.json");
   }
