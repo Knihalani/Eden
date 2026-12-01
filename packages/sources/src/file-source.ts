@@ -5,7 +5,7 @@
  */
 import { closeSync, openSync, readdirSync, readFileSync, readSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, dirname, extname, join, relative, resolve } from "node:path";
+import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { ContextItem, Scope } from "@eden/protocol";
 import { itemId } from "@eden/protocol";
 import { dayFactsOf } from "@eden/primitives/day-facts";
@@ -94,7 +94,9 @@ function inheritedGitignoreRules(root: string): GitignoreRule[] {
 /** Whether `base` strictly contains `path` — the condition for its `.gitignore` to apply to `path` at all. */
 function strictAncestor(base: string, path: string): boolean {
   const rel = relative(base, path);
-  return rel !== "" && rel !== ".." && !rel.startsWith("../") && !rel.startsWith("/") && !/^[A-Za-z]:/.test(rel);
+  // Platform separators, not a hard-coded slash: on Windows `relative` answers `..\..` for a path outside the
+  // base and a rooted drive path for another drive, both of which a forward-slash test would wave through.
+  return rel !== "" && rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
 }
 
 /** The last matching rule across nested ignore files (deepest file wins) for `path` itself, or null. */
