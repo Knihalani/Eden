@@ -120,7 +120,6 @@ export function edenOpenAIAgents(eden: EdenClient, checkTools?: "*" | Iterable<s
   let first = true;
   let runSerial = 0;
   let activeRun = 0;
-  let activeStringInput = false;
   let scannedRun = 0;
   let runQueue: Promise<unknown> = Promise.resolve();
 
@@ -169,7 +168,7 @@ export function edenOpenAIAgents(eden: EdenClient, checkTools?: "*" | Iterable<s
         const key = keys[i]!;
         const copy = (copies.get(key) ?? 0) + 1;
         copies.set(key, copy);
-        const repeatedStringRun = runChanged && activeStringInput && i === lastUser;
+        const repeatedStringRun = runChanged && i === lastUser;
         if ((seen.get(key) ?? 0) < copy || repeatedStringRun) {
           seen.set(key, Math.max(copy, seen.get(key) ?? 0));
           if (seen.size > MAX_SEEN) seen.delete(seen.keys().next().value!);
@@ -338,11 +337,9 @@ export function edenOpenAIAgents(eden: EdenClient, checkTools?: "*" | Iterable<s
       const existing = options.callModelInputFilter as CallModelInputFilter | undefined;
       const merged = { ...options, callModelInputFilter: chainFilter(existing) };
       const runId = ++runSerial;
-      const stringInput = typeof input === "string";
       // One session is one ordered conversation: concurrent runs would interleave its exactly-once scan state.
       const running = runQueue.then(() => {
         activeRun = runId;
-        activeStringInput = stringInput;
         return runner.run(agent, input, merged as never);
       });
       runQueue = running.catch(() => undefined);

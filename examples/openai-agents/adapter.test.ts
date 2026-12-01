@@ -131,7 +131,7 @@ describe("Eden in an OpenAI Agents SDK agent", () => {
     expect(events.filter((kind) => kind === "user_message")).toHaveLength(2);
   });
 
-  test("repeated array history is not mistaken for a fresh string turn", async () => {
+  test("repeated arrays are fresh turns too", async () => {
     const events: string[] = [];
     const eden = {
       observe: async (event: { kind: string }) => {
@@ -149,7 +149,7 @@ describe("Eden in an OpenAI Agents SDK agent", () => {
       const agent = new Agent({ name: "array-test", model, tools: session.tools([]) });
       await session.run(agent, input);
     }
-    expect(events.filter((kind) => kind === "user_message")).toHaveLength(1);
+    expect(events.filter((kind) => kind === "user_message")).toHaveLength(2);
   });
 
   test("a finding rejects an acting tool before it executes and failures fail open", async () => {
