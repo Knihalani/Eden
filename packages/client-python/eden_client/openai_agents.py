@@ -18,6 +18,17 @@ from . import ASK_CONTEXT_DESCRIPTION, held_result, with_sources
 
 ASK_TOOL = "ask_context"
 MAX_PACKET_BYTES = 64_000
+MAX_SEEN = 4_000
+
+
+def _remember(seen: Dict[str, bool], key: str) -> bool:
+    """One bounded exactly-once key set; oldest entries fall out past MAX_SEEN."""
+    if key in seen:
+        return False
+    seen[key] = True
+    if len(seen) > MAX_SEEN:
+        seen.pop(next(iter(seen)))
+    return True
 
 # The same acting-verb default as the other adapters (D376, D420): a name carrying one of these verbs as
 # a word acts on someone's behalf. camelCase is split before matching.
@@ -158,9 +169,9 @@ def eden_openai_agents(eden: Any, check_tools: Any = None) -> Any:
             self._packet_texts: List[str] = []
             self._client = eden
             self._direct: List[Dict[str, Any]] = []
-            self._reported_agent_texts: Set[str] = set()
-            self._reported_tool_calls: Set[str] = set()
-            self._reported_tool_results: Set[str] = set()
+            self._reported_agent_texts: Dict[str, bool] = {}
+            self._reported_tool_calls: Dict[str, bool] = {}
+            self._reported_tool_results: Dict[str, bool] = {}
             self._tool_names: Dict[str, str] = {}
 
             async def ask_context_async(question: str, item: str = "") -> str:
@@ -211,18 +222,16 @@ def eden_openai_agents(eden: Any, check_tools: Any = None) -> Any:
             if not name or name == ASK_TOOL:
                 return []
             key = call_id or hashlib.sha256((name + _render(tool_input)).encode("utf-8")).hexdigest()
-            if key in self._reported_tool_calls:
+            if not _remember(self._reported_tool_calls, key):
                 return []
-            self._reported_tool_calls.add(key)
             return await self._observe({"kind": "tool_call", "tool": name, "input": tool_input})
 
         async def _report_tool_result(self, name: str, output: Any, call_id: str = "") -> List[Dict[str, Any]]:
             if not name or name == ASK_TOOL:
                 return []
             key = call_id or hashlib.sha256((name + _render(output)).encode("utf-8")).hexdigest()
-            if key in self._reported_tool_results:
+            if not _remember(self._reported_tool_results, key):
                 return []
-            self._reported_tool_results.add(key)
             return await self._observe({"kind": "tool_result", "tool": name, "output": _render(output)})
 
         async def _scan_items(self, items: List[Any]) -> List[Dict[str, Any]]:
@@ -235,7 +244,7 @@ def eden_openai_agents(eden: Any, check_tools: Any = None) -> Any:
                 fresh = [i for i in fresh if i == latest]
                 self._first = False
             for i in fresh:
-                self._seen[keys[i]] = True
+                _remember(self._seen, keys[i])
 
             for item in items:
                 if isinstance(item, dict) and item.get("type") == "function_call":
@@ -243,6 +252,8 @@ def eden_openai_agents(eden: Any, check_tools: Any = None) -> Any:
                     name = str(item.get("name") or "")
                     if call_id and name:
                         self._tool_names[call_id] = name
+                        if len(self._tool_names) > MAX_SEEN:
+                            self._tool_names.pop(next(iter(self._tool_names)))
 
             got: List[Dict[str, Any]] = []
             if not self._started:
@@ -367,9 +378,8 @@ def eden_openai_agents(eden: Any, check_tools: Any = None) -> Any:
             if not text:
                 return
             key = hashlib.sha256(text.encode("utf-8")).hexdigest()
-            if key in self._reported_agent_texts:
+            if not _remember(self._reported_agent_texts, key):
                 return
-            self._reported_agent_texts.add(key)
             await self._report_tool_event({"kind": "agent_message", "text": text})
 
         def _make_hooks(self) -> Any:
