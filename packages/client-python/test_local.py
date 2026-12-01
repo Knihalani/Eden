@@ -518,5 +518,5 @@ class LocalTests(unittest.TestCase):
         traversed = LocalEden(self.root / "missing", self.root / "traversal-data",
                               source_paths=[str(inner / ".." / "watched")])
         data = json.loads(next((self.root / "traversal-data").glob("sources.generated.*.json")).read_text())
-        self.assertEqual(data["sources"][0]["paths"], [str(self.root / "b" / "watched")])
+        self.assertEqual(data["sources"][0]["paths"], [str(self.root / "a" / "watched")])
         traversed.close()

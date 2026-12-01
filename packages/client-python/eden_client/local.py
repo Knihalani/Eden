@@ -28,14 +28,8 @@ def _path_text(value):
 
 
 def _absolute_watch_path(path):
-    """Absolute normalized path resolving symlinks in parent components, while preserving a final symlink itself."""
-    expanded = os.path.expanduser(path)
-    if not os.path.isabs(expanded):
-        expanded = os.path.join(os.getcwd(), expanded)
-    parent, leaf = os.path.split(expanded)
-    if not leaf:
-        return os.path.realpath(expanded)
-    return os.path.join(os.path.realpath(parent), leaf)
+    """Lexically absolute normalized path: symlink components stay logical, matching TypeScript `resolve`."""
+    return os.path.abspath(os.path.expanduser(path))
 
 
 _RUNTIME = frozenset("PATH SYSTEMROOT WINDIR COMSPEC PATHEXT TEMP TMP TMPDIR HOME USERPROFILE LOCALAPPDATA APPDATA "
