@@ -76,15 +76,16 @@ Applications that vendor or ship `bin/eden-local` themselves can skip either ins
 TypeScript/JavaScript (`npm install @knihalani/eden-client`; discovers `eden-local` from `EDEN_LOCAL_BINARY`, PATH, or the installer location — pass `[path]` first when vendoring it):
 
 ```ts
-import { edenId, guardTools, startLocalEden, withContext } from "@knihalani/eden-client";
+import { guardTools, startLocalEden, withContext } from "@knihalani/eden-client";
 
 const started = await startLocalEden({
   home: "./.eden",
   sourcesFile: "./sources.json",
   modelBaseUrl: "http://localhost:11434/v1",
   model: "qwen3:4b-instruct",
-  userId: edenId(rawUserId),
-  sessionId: edenId(rawSessionId),
+  userId: rawUserId,
+  sessionId: rawSessionId,
+  mapIds: true, // new integrations: application ids are mapped injectively
 });
 if (!started) throw new Error("eden-local did not start");
 
@@ -98,7 +99,6 @@ const tools = guardTools(eden, { send_email, book_meeting });
 Python agents use `eden_client` from `packages/client-python` (or the SDK directory in a release archive):
 
 ```python
-from eden_client import eden_id
 from eden_client.local import start_local_eden
 
 started = start_local_eden(
@@ -107,8 +107,9 @@ started = start_local_eden(
     sources_file="./sources.json",
     model_base_url="http://localhost:11434/v1",
     model="qwen3:4b-instruct",
-    user_id=eden_id(raw_user_id),
-    session_id=eden_id(raw_session_id),
+    user_id=raw_user_id,
+    session_id=raw_session_id,
+    map_ids=True,  # new integrations: application ids are mapped injectively
 )
 if started is None:
     raise RuntimeError("eden-local did not start")
