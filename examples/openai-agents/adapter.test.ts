@@ -57,21 +57,28 @@ describe("Eden in an OpenAI Agents SDK agent", () => {
       model,
       tools: session.tools([sendEmail]) as never,
     });
-    const result = await session.run(agent, "Can you move my lunch with Priya Raman?");
+    const question = "Can you move my lunch with Priya Raman?";
+    const result = await session.run(agent, question);
     expect(result.finalOutput).toBe("Lunch is Thursday at 12:30.");
     expect(packetSeen).toBe(true);
     expect(sent).toEqual(["priya@example.com"]);
     expect(model.remainingSteps).toBe(0);
 
+    // Repeating the same words in a fresh string-input run is a new turn, not history replay.
+    model.enqueue([assistantMessage("Again.")]);
+    const repeated = await session.run(agent, question);
+    expect(repeated.finalOutput).toBe("Again.");
+
     const got = await fetchCounts(server.url.href, KEY);
     if (!("counts" in got)) throw new Error(got.error);
     expect(got.counts.sessions.startedFirst).toBe(1);
-    expect(got.counts.userWait.full).toBe(1);
+    expect(got.counts.events.user_message).toBe(2);
+    expect(got.counts.userWait.full).toBe(2);
     expect(got.counts.asks).toBe(1);
     expect(got.counts.actingChecks).toBe(1);
     expect(got.counts.events.tool_call).toBe(1);
     expect(got.counts.events.tool_result).toBe(1);
-    expect(got.counts.events.agent_message).toBe(1);
+    expect(got.counts.events.agent_message).toBe(2);
     const findings = diagnose({ counts: got.counts });
     for (const id of ["report-user-messages", "wait-on-user-message", "report-agent-side", "ask-context"]) {
       expect([id, findings.find((f) => f.id === id)?.status]).not.toEqual([id, "unmet"]);

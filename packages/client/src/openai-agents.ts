@@ -118,6 +118,9 @@ export function edenOpenAIAgents(eden: EdenClient, checkTools?: "*" | Iterable<s
   const reportedToolResults = new Set<string>();
   const reportedAgentTexts = new Set<string>();
   let first = true;
+  let runSerial = 0;
+  let activeRun = 0;
+  let scannedRun = 0;
 
   const addPackets = (injections: Injection[]) => {
     for (const injection of injections) {
@@ -140,6 +143,7 @@ export function edenOpenAIAgents(eden: EdenClient, checkTools?: "*" | Iterable<s
     try {
       const items = Array.isArray(modelData.input) ? modelData.input : [];
       const keys = items.map(keyOf);
+      const runChanged = activeRun !== scannedRun;
       let lastUser = -1;
       for (const [i, item] of items.entries()) if ((item as Record<string, any>).role === "user") lastUser = i;
       const copies = new Map<string, number>();
@@ -148,13 +152,15 @@ export function edenOpenAIAgents(eden: EdenClient, checkTools?: "*" | Iterable<s
         const key = keys[i]!;
         const copy = (copies.get(key) ?? 0) + 1;
         copies.set(key, copy);
-        if ((seen.get(key) ?? 0) < copy) {
-          seen.set(key, copy);
+        const repeatedStringRun = runChanged && i === lastUser;
+        if ((seen.get(key) ?? 0) < copy || repeatedStringRun) {
+          seen.set(key, Math.max(copy, seen.get(key) ?? 0));
           if (seen.size > MAX_SEEN) seen.delete(seen.keys().next().value!);
           if (!first || i >= lastUser) fresh.push({ item, index: i });
         }
       }
       first = false;
+      scannedRun = activeRun;
       const got: Injection[] = [];
       for (const { item, index } of fresh) {
         for (const event of eventsOf(item)) {
@@ -312,6 +318,7 @@ export function edenOpenAIAgents(eden: EdenClient, checkTools?: "*" | Iterable<s
     started,
     tools: (tools) => [askTool, ...tools.map(guardOne)],
     run: async (agent, input, options = {}) => {
+      activeRun = ++runSerial;
       const existing = options.callModelInputFilter as CallModelInputFilter | undefined;
       const merged = { ...options, callModelInputFilter: chainFilter(existing) };
       return runner.run(agent, input, merged as never);
