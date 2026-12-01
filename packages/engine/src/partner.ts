@@ -1785,6 +1785,7 @@ export class ContextPartner extends PartnerAsk {
     const items = shownItems.map((x) => x.item);
     let changes = frame?.changes;
     let changeChars = frame?.changeChars;
+    const wholeCardNotes = new Set<string>();
     if (cardNotes) {
       const merged = new Map(frame?.changes ?? []);
       const packetIds = new Set(items.map((x) => x.id));
@@ -1792,6 +1793,7 @@ export class ContextPartner extends PartnerAsk {
       for (const [id, note] of cardNotes) {
         if (!merged.has(id) && packetIds.has(id)) {
           merged.set(id, note);
+          wholeCardNotes.add(id);
           added = true;
         }
       }
@@ -1815,6 +1817,7 @@ export class ContextPartner extends PartnerAsk {
         : {}),
       ...(changes ? { changes } : {}),
       ...(changeChars !== undefined ? { changeChars } : {}),
+      ...(wholeCardNotes.size > 0 ? { wholeChanges: wholeCardNotes } : {}),
       ...(this.config.compactInjection || frame
         ? {
             focus: focusOf(cue),
@@ -1932,7 +1935,7 @@ export const PLAN_WAITING = 64;
 export const PLAN_SENT = 256;
 
 /** Characters of a deterministic card statement quoted as a delivered item's change note. */
-const CARD_NOTE_CHARS = 100;
+const CARD_NOTE_CHARS = 160;
 
 /** `pushCandidates` (D236): a candidates' packet's framing line and cut. */
 export interface PacketFrame {

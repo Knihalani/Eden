@@ -55,6 +55,8 @@ export function renderPacket(
     /** Check-authored request links, rendered as quoted data on the item's line. */
     changes?: ReadonlyMap<string, string>;
     changeChars?: number;
+    /** Items whose change must be quoted whole or left out: a shortened condition can read as an outright ban. */
+    wholeChanges?: ReadonlySet<string>;
     facts?: ReadonlyMap<string, string>;
     /**
      * Lab only (M6's dump, `hidden-funnel --packet-parts`, D921): told each compacted item's parts as `messageParts`
@@ -157,13 +159,21 @@ export function renderPacket(
     const change = sanitizeForStore(options.changes?.get(item.id) ?? "");
     const changeChars = Math.max(0, options.changeChars ?? 60);
     const linkBytes = Math.max(0, room - 54);
-    let link = change ? safeLine(change.slice(0, changeChars)).replace(/"/g, "'") : "";
-    for (
-      let n = Math.min(change?.length ?? 0, changeChars);
-      link.length > changeChars || utf8Length(link) > linkBytes;
-      n--
-    ) {
-      link = safeLine(change!.slice(0, n)).replace(/"/g, "'");
+    let link = "";
+    if (change) {
+      if (options.wholeChanges?.has(item.id)) {
+        const whole = safeLine(change).replace(/"/g, "'");
+        if (whole.length <= changeChars && utf8Length(whole) <= linkBytes) link = whole;
+      } else {
+        link = safeLine(change.slice(0, changeChars)).replace(/"/g, "'");
+        for (
+          let n = Math.min(change.length, changeChars);
+          link.length > changeChars || utf8Length(link) > linkBytes;
+          n--
+        ) {
+          link = safeLine(change.slice(0, n)).replace(/"/g, "'");
+        }
+      }
     }
     const suffix = link ? ` (changes: "${link}")` : "";
     let line = `- [${item.sourceId}] ${title}${safeLine(prefix)}`;
