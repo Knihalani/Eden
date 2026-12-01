@@ -152,7 +152,7 @@ test("a human workflow rule about generating purchase orders is not mistaken for
     [
       item(
         "Procurement policy",
-        "When generating user reports or purchase orders, staff must receive finance approval for any purchase over £500.",
+        "When generating the user access report or purchase orders, staff must receive finance approval for any purchase over £500.",
       ),
     ],
     "2026-11-01",
