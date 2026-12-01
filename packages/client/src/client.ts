@@ -372,6 +372,7 @@ export class EdenClient {
         if (!res.ok) {
           this.report(new Error(`eden ${path}: ${res.status}${await serverError(res)}`));
           if (res.status < 500) return; // Refused configuration does not become a reconnect loop.
+          await sleep(reconnectMs);
           continue;
         }
         if (!res.body) throw new Error(`eden ${path}: an unreadable answer`);
