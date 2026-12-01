@@ -17,6 +17,9 @@ from unittest.mock import patch
 
 from eden_client import EdenClient
 from eden_client.aio import AsyncEden, start_local_eden as start_local_eden_async
+from eden_client import LocalEden as TopLevelLocalEden
+from eden_client import find_local_binary as top_find_local_binary
+from eden_client import start_local_eden as top_start_local_eden
 from eden_client.local import LocalEden, find_local_binary, start_local_eden
 
 

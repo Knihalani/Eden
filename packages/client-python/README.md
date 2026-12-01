@@ -6,7 +6,7 @@ library only (`urllib`), Python 3.9+, synchronous; asyncio agents use `eden_clie
 
 ```python
 from eden_client import with_context, eden_id, ASK_CONTEXT_DESCRIPTION
-from eden_client.local import start_local_eden
+from eden_client import start_local_eden
 
 # Embedded local mode: your app owns the sidecar; eden-local is found on PATH/in the install location, or pass its path first.
 started = start_local_eden(".eden", sources_file="sources.json",
