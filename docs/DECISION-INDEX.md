@@ -1041,3 +1041,4 @@ Statuses are read from the text by heuristics, so read the row before relying on
 | D2165 | 2026-12-01 | Adopted: embedded local persistence is explicit in the privacy and integration contract. | adopted |
 | D2166 | 2026-12-01 | Adopted: source setup inspection is part of both embedded SDKs. | adopted |
 | D2169 | 2026-12-01 | Adopted: violated cards explain their delivered item. | adopted |
+| D2167 | 2026-12-01 | Adopted: the LangChain adapter is a published optional client subpath. | adopted |
