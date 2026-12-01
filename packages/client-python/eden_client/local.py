@@ -630,13 +630,17 @@ def start_local_eden(
         model = model_value("EDEN_MODEL", "model")
         model_base_url = model_value("EDEN_MODEL_BASE_URL", "model_base_url")
         if model and model_base_url:
-            probe = probe_local_model(
-                model_base_url,
-                model,
-                api_key=model_value("EDEN_MODEL_API_KEY", "model_api_key"),
-            )
-            if probe["problems"]:
-                print("eden-local: local model preflight: " + "; ".join(probe["problems"]), file=sys.stderr)
+            api_key = model_value("EDEN_MODEL_API_KEY", "model_api_key")
+
+            def probe_in_background():
+                try:
+                    probe = probe_local_model(model_base_url, model, api_key=api_key)
+                except Exception:
+                    return
+                if probe["problems"]:
+                    print("eden-local: local model preflight: " + "; ".join(probe["problems"]), file=sys.stderr)
+
+            threading.Thread(target=probe_in_background, daemon=True).start()
     local = LocalEden(binary, data_dir, **local_options)
     endpoint = local.endpoint()
     if endpoint is None:

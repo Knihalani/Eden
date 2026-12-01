@@ -183,6 +183,9 @@ class LocalTests(unittest.TestCase):
                 model_api_key="k",
             )
         self.assertIsNone(started)
+        deadline = time.time() + 2
+        while not err.getvalue() and time.time() < deadline:
+            time.sleep(0.01)
         probe.assert_called_once_with("http://127.0.0.1:1/v1", "m", api_key="k")
         self.assertIn("local model preflight: empty content", err.getvalue())
 
