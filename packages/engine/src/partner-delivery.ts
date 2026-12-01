@@ -115,7 +115,7 @@ export const RULE_PATHS = ["fallback:", "grounded-", "sources:"];
 /** `unverifiable`: how long a held null stands at most, signal or not (a reply lacking the record may be transient). */
 export const UNVERIFIABLE_HOLD_MS = 10 * 60_000;
 
-/** Concurrent stream subscribers per session: enough for an app's processes, bounded against a forgotten-loop client. */
+/** Concurrent stream subscribers per session: enough for app processes, bounded against a forgotten-loop client. */
 export const MAX_PENDING_WATCHERS = 16;
 
 export abstract class PartnerDelivery extends PartnerCore {

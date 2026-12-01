@@ -137,6 +137,8 @@ export function utcDay(now: number): string {
 
 /** Retained pending streams per tenant: generous for app processes, bounded so one tenant cannot pin the server. */
 const MAX_PENDING_STREAMS_PER_TENANT = 64;
+/** Bun closes quiet responses around 10 s; heartbeat well inside that, at little loopback cost. */
+const PENDING_STREAM_HEARTBEAT_MS = 5_000;
 
 const json = (body: unknown, status = 200) => Response.json(body, { status });
 const fail = (status: number, error: string) => json({ error }, status);
@@ -354,7 +356,7 @@ export function createHandler(
             const initial = noticed.pop();
             noticed.length = 0;
             if (initial !== undefined) writeEvent(initial);
-            heartbeat = setInterval(() => write(": ping\n\n"), 15_000);
+            heartbeat = setInterval(() => write(": ping\n\n"), PENDING_STREAM_HEARTBEAT_MS);
             (heartbeat as unknown as { unref?: () => void }).unref?.();
             signal.addEventListener("abort", cleanup, { once: true });
           },
