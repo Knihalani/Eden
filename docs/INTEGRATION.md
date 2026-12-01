@@ -875,7 +875,7 @@ const started = await startLocalEden(["/opt/eden/eden-local-linux-x64"], {
   `npm install /path/to/Eden/dist/eden-client` (or `bun add`). Node 18+, Bun and Deno load it (D365).
 - **Python:** `packages/client-python` (`pip install /path/to/Eden/packages/client-python`, import `eden_client`), the same calls
   as the TypeScript client (`observe`, `pending`, `collect`, `watch_injections`, `ask`, `check`, `feedback`, `health`,
-  `explain`, `source_changed` with `refs=`) with `with_context` and `guard_tools`/`guard_tool`, and the Hermes plugin
+  `explain`, `forget`, `source_changed` with `refs=`) with `with_context` and `guard_tools`/`guard_tool`, and the Hermes plugin
   (`eden_client.hermes`), standard library only, fail-open (D278). `eden_id` maps ids exactly as the
   TypeScript `edenId` does, so a mixed stack finds one user's state. Synchronous: from asyncio, call it through
   `asyncio.to_thread`.
