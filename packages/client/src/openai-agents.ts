@@ -103,7 +103,10 @@ export interface EdenOpenAIAgentsSession {
   run: (agent: Agent<any, any>, input: string | AgentInputItem[], options?: Record<string, unknown>) => Promise<any>;
 }
 
-/** Eden for one OpenAI Agents conversation. Runs through one session are serialized because they share its conversation state. `checkTools` is omitted=acting names, `"*"`=all non-Eden tools, or exact names. */
+/**
+ * Eden for one OpenAI Agents conversation. Runs through one session are serialized because they share
+ * its conversation state. `checkTools` is omitted=acting names, `"*"`=all non-Eden tools, or exact names.
+ */
 export function edenOpenAIAgents(eden: EdenClient, checkTools?: "*" | Iterable<string>): EdenOpenAIAgentsSession {
   const checkNames = checkTools && checkTools !== "*" ? new Set(Array.from(checkTools, String)) : new Set<string>();
   const selectedForCheck = (name: string) =>
