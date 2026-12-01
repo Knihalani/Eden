@@ -546,6 +546,18 @@ class EdenClient:
         """Tells Eden whether the agent used an injection."""
         self._post("/v1/feedback", {**self._who(), "injectionId": injection_id, "used": bool(used)})
 
+    def forget(self, source_id: Optional[str] = None, timeout_s: Optional[float] = None) -> bool:
+        """Drops what Eden holds for this user (or one source with ``source_id``) and closes their source
+        connections. Use it from the embedding app's account-deletion or source-revocation path; it does not edit
+        the app's own source configuration. False rather than an exception when the server cannot confirm it (D14).
+        A later event for the same user starts them again, so do not reuse this client after account deletion."""
+        body = self._who(session=False)
+        if source_id is not None:
+            body["sourceId"] = source_id
+        res = self._post("/v1/forget", body, timeout_s,
+                         lambda v: isinstance(v, dict) and v.get("ok") is True)
+        return res is not None
+
     def health(self, timeout_s: Optional[float] = None) -> Dict[str, Any]:
         """Whether the server answers and accepts the key, tenant and ids (``/v1/whoami``, changes nothing)."""
         errors: List[Exception] = []

@@ -474,6 +474,28 @@ export class EdenClient {
   }
 
   /**
+   * Drops what Eden holds for this user (or one of their sources with `sourceId`) and closes their source
+   * connections. Use it from the embedding app's account-deletion or source-revocation path; it does not edit the
+   * app's own source configuration. Resolves false rather than throwing when the server cannot confirm it (D14).
+   * A later event for the same user starts them again, so do not reuse this client after account deletion.
+   */
+  async forget(options: { sourceId?: string; timeoutMs?: number } = {}): Promise<boolean> {
+    const { tenantId, userId } = this.options;
+    const res = await this.post<{ ok?: unknown }>(
+      "/v1/forget",
+      {
+        ...(tenantId ? { tenantId } : {}),
+        userId,
+        ...(options.sourceId !== undefined ? { sourceId: options.sourceId } : {}),
+      },
+      options.timeoutMs,
+      undefined,
+      (v) => isRecord(v) && v.ok === true,
+    );
+    return res !== null;
+  }
+
+  /**
    * Forwards a change notification for one of the user's sources (a Gmail watch, a Calendar or Drive channel, a Slack
    * event, a webhook). Never throws.
    *

@@ -98,6 +98,10 @@ class AsyncEden:
         """``EdenClient.feedback`` in a worker thread."""
         return await asyncio.to_thread(self._sync.feedback, injection_id, used)
 
+    async def forget(self, source_id: Optional[str] = None, timeout_s: Optional[float] = None) -> bool:
+        """``EdenClient.forget`` in a worker thread."""
+        return await asyncio.to_thread(self._sync.forget, source_id, timeout_s)
+
     async def health(self, timeout_s: Optional[float] = None) -> Dict[str, Any]:
         """``EdenClient.health`` in a worker thread."""
         return await asyncio.to_thread(self._sync.health, timeout_s)

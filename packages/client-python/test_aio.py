@@ -66,6 +66,8 @@ def answer(path, _body):
         return 200, {"ok": True}
     if path == "/v1/explain":
         return 200, {"decisions": [{"decision": "answer", "why": "w", "itemIds": []}]}
+    if path == "/v1/forget":
+        return 200, {"ok": True}
     if path == "/v1/sources/changed":
         return 200, {"synced": True}
     return 200, {}
@@ -138,6 +140,7 @@ class AsyncSurface(unittest.TestCase):
             self.assertEqual(await e.ask("q"), {"answer": "a", "citations": []})
             self.assertEqual((await e.check("send", {}))["verdict"], "proceed")
             self.assertIsNone(await e.feedback("inj_1", True))
+            self.assertTrue(await e.forget())
             self.assertTrue((await e.health())["ok"])
             self.assertEqual(await e.explain(), [{"decision": "answer", "why": "w", "itemIds": []}])
             self.assertTrue(await e.source_changed("mail"))

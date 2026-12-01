@@ -53,6 +53,28 @@ def client(url="http://127.0.0.1:9", **kw):
 INJ = {"id": "inj_1", "text": "<context>x</context>", "citations": []}
 
 
+class Forget(unittest.TestCase):
+    def test_posts_user_without_session_and_optional_source(self):
+        stub = Stub(lambda p, b: (200, {"ok": True}))
+        try:
+            c, _errors = client(stub.url, tenant_id="t")
+            self.assertTrue(c.forget())
+            self.assertTrue(c.forget("mail"))
+            self.assertEqual(stub.seen[0][:2], ("/v1/forget", {"tenantId": "t", "userId": "u"}))
+            self.assertEqual(stub.seen[1][:2], ("/v1/forget", {"tenantId": "t", "userId": "u", "sourceId": "mail"}))
+        finally:
+            stub.close()
+
+    def test_wrong_shape_is_false(self):
+        stub = Stub(lambda p, b: (200, {}))
+        try:
+            c, errors = client(stub.url)
+            self.assertFalse(c.forget())
+            self.assertTrue(errors)
+        finally:
+            stub.close()
+
+
 class WatchInjections(unittest.TestCase):
     def test_stream_wakeup_drains_pending(self):
         class Answer:
@@ -94,6 +116,8 @@ class FailOpen(unittest.TestCase):
         self.assertIsNone(c.ask("q"))
         self.assertEqual(c.check("send", {})["verdict"], "proceed")
         self.assertIsNone(c.feedback("inj_1", True))
+        self.assertFalse(c.forget())
+        self.assertFalse(c.forget("mail"))
         self.assertFalse(c.health()["ok"])
         self.assertEqual(c.explain(), [])
         self.assertFalse(c.source_changed("mail"))
