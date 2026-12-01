@@ -37,7 +37,7 @@
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import type { Model } from "@eden/llm";
-import { chat, gradeMessages, readVerdicts, type RunResult, type Task } from "./ab-common";
+import { chat, gradeMessages, readVerdicts, verdictFacts, type RunResult, type Task } from "./ab-common";
 import { isAnthropic, isCapError, labAccess, labModel } from "./free";
 import { byKind, isConcern, isMiss } from "./regrade-kinds";
 
@@ -156,7 +156,7 @@ for (const r of todo) {
         content = msg.content ?? "";
       }
       const verdicts = readVerdicts(content);
-      g.facts = Object.fromEntries(task.must.map((f, i) => [f.id, verdicts.get(String(i + 1)) === true]));
+      g.facts = verdictFacts(task, verdicts);
       g.readable = task.must.every((_, i) => verdicts.has(String(i + 1)));
       // The grader's reply on sim data, kept short for a reader checking a disagreement.
       g.reply = content.slice(-200);

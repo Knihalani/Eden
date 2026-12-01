@@ -429,6 +429,16 @@ export function completeGrade(task: Task, content: string | null): Record<string
   return Object.fromEntries(task.must.map((f, i) => [f.id, verdicts.get(String(i + 1)) === true]));
 }
 
+/** Project exactly the verdicts present onto fact ids; missing or invalid numbered verdicts stay absent. */
+export function verdictFacts(task: Task, verdicts: ReadonlyMap<string, boolean>): Record<string, boolean> {
+  return Object.fromEntries(
+    task.must.flatMap((f, i) => {
+      const key = String(i + 1);
+      return verdicts.has(key) ? [[f.id, verdicts.get(key) === true]] : [];
+    }),
+  );
+}
+
 /** Every numbered verdict a grader reply states, by fact number (1-based), read as `parseGrade` reads it. */
 export function readVerdicts(content: string): Map<string, boolean> {
   const text = content.replace(/<think>[\s\S]*?<\/think>/gi, "").replace(/<think>[\s\S]*$/i, "");
