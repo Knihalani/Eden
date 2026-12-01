@@ -26,6 +26,7 @@ import {
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { EdenClient, type EdenClientOptions } from "./client";
+import { probeLocalModel } from "./model-probe";
 import { randomBytes } from "node:crypto";
 
 /** The child sees only these inherited names plus the credential names its sources file asks for. */
@@ -611,6 +612,8 @@ export interface StartLocalEdenOptions extends LocalEdenOptions {
   userId: string;
   /** Eden session id; map application ids with `edenId` first. */
   sessionId: string;
+  /** Probe the resolved Eden model endpoint once before startup (default true); never fatal. */
+  probeModel?: boolean;
   /** Extra fail-open client behavior (timeouts, error logging, waits); endpoint and ids are owned by the starter. */
   client?: Omit<EdenClientOptions, "apiKey" | "baseUrl" | "userId" | "sessionId" | "tenantId">;
 }
@@ -637,9 +640,10 @@ export async function startLocalEden(
   second?: StartLocalEdenOptions,
 ): Promise<StartedLocalEden | null> {
   const options = (Array.isArray(first) ? second : first)!;
+  const env = options.env ?? (process.env as Record<string, string | undefined>);
   let command = Array.isArray(first) ? first : null;
   if (!command) {
-    const found = findLocalBinary(options.env ?? (process.env as Record<string, string | undefined>));
+    const found = findLocalBinary(env);
     if (!found) {
       options.warn?.(
         "no eden-local binary found on PATH or in the standard install location; install one from https://github.com/Knihalani/Eden/releases/latest or set EDEN_LOCAL_BINARY",
@@ -647,6 +651,18 @@ export async function startLocalEden(
       return null;
     }
     command = [found];
+  }
+  if (options.probeModel !== false) {
+    const model = options.model ?? envOf(env, "EDEN_MODEL");
+    const modelBaseUrl = options.modelBaseUrl ?? envOf(env, "EDEN_MODEL_BASE_URL");
+    if (model && modelBaseUrl) {
+      const probe = await probeLocalModel({
+        baseUrl: modelBaseUrl,
+        model,
+        apiKey: options.modelApiKey ?? envOf(env, "EDEN_MODEL_API_KEY"),
+      });
+      if (probe.problems.length > 0) options.warn?.(`local model preflight: ${probe.problems.join("; ")}`);
+    }
   }
   const local = new LocalEden(command, options);
   const endpoint = await local.endpoint();

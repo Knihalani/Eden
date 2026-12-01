@@ -589,16 +589,20 @@ class StartedLocalEden:
         self.local.close()
 
 
-def start_local_eden(binary, data_dir=None, *, user_id, session_id, client_options=None, **local_options):
+def start_local_eden(
+    binary, data_dir=None, *, user_id, session_id, client_options=None, probe_model=True, **local_options
+):
     """Start or attach the owned sidecar and return ``StartedLocalEden``, or None fail-open.
 
     ``binary``/``data_dir`` and the keyword options are ``LocalEden``'s. With one positional argument it is
     ``data_dir`` and the binary is discovered (``EDEN_LOCAL_BINARY``, PATH, then the install location). ``client_options`` is the
     extra fail-open ``EdenClient`` behavior (``timeout_s``, ``default_wait_ms``, ``on_error``). The
     endpoint, bearer token and ids are owned here, as are the loopback transport's proxy bypass.
-    Pass valid Eden ids; map application ids with ``eden_id`` first.
+    Pass valid Eden ids; map application ids with ``eden_id`` first. When the Eden model is configured,
+    ``probe_model`` preflights it once and reports problems on stderr without failing closed.
     """
     from eden_client import EdenClient
+    from eden_client.model_probe import probe_local_model
 
     if data_dir is None:
         data_dir = binary
@@ -614,6 +618,25 @@ def start_local_eden(binary, data_dir=None, *, user_id, session_id, client_optio
                 file=sys.stderr,
             )
             return None
+    if probe_model:
+        base_env = local_options.get("base_env")
+        env = os.environ if base_env is None else base_env
+
+        def model_value(env_name, kwarg):
+            given = local_options.get(kwarg)
+            value = given if given is not None else env.get(env_name)
+            return str(value) if value else None
+
+        model = model_value("EDEN_MODEL", "model")
+        model_base_url = model_value("EDEN_MODEL_BASE_URL", "model_base_url")
+        if model and model_base_url:
+            probe = probe_local_model(
+                model_base_url,
+                model,
+                api_key=model_value("EDEN_MODEL_API_KEY", "model_api_key"),
+            )
+            if probe["problems"]:
+                print("eden-local: local model preflight: " + "; ".join(probe["problems"]), file=sys.stderr)
     local = LocalEden(binary, data_dir, **local_options)
     endpoint = local.endpoint()
     if endpoint is None:

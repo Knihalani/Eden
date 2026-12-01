@@ -14,7 +14,6 @@ import {
   EDEN_CONTEXT_GUIDE,
   startLocalEden,
   edenId,
-  probeLocalModel,
   guardTools,
   withContext,
 } from "@knihalani/eden-client";
@@ -28,9 +27,8 @@ const started = await startLocalEden(["./bin/eden-local"], {
   userId: edenId(user.id),
   sessionId: edenId(chat.id),
 });
-// Before trusting a local model for Eden's roles, catch reasoning-only or non-JSON models at startup.
-const modelProbe = await probeLocalModel({ baseUrl: "http://localhost:11434/v1", model: "qwen3:4b-instruct" });
-for (const problem of modelProbe.problems) console.warn(`eden model probe: ${problem}`);
+// startLocalEden preflights a configured Eden model once by default and warns about reasoning-only,
+// unreachable or JSON-incompatible endpoints without failing closed (probeModel: false opts out).
 
 if (!started) throw new Error("eden-local did not start");
 const eden = started.client; // call started.close() when your app exits

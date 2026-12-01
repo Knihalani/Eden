@@ -5,13 +5,8 @@ library only (`urllib`), Python 3.9+, synchronous; asyncio agents use `eden_clie
 (the same calls as coroutines, run in a worker thread — D2013).
 
 ```python
-from eden_client import with_context, eden_id, ASK_CONTEXT_DESCRIPTION, probe_local_model
+from eden_client import with_context, eden_id, ASK_CONTEXT_DESCRIPTION
 from eden_client.local import start_local_eden
-
-# Optional preflight: catches a reasoning-only or unreachable local model before the first agent turn.
-probe = probe_local_model("http://localhost:11434/v1", "qwen3:4b-instruct")
-if not probe["ok"]:
-    raise RuntimeError("local model preflight: " + "; ".join(probe["problems"]))
 
 # Embedded local mode: your app owns the sidecar; eden-local is found on PATH/in the install location, or pass its path first.
 started = start_local_eden(".eden", sources_file="sources.json",
@@ -60,7 +55,9 @@ release owner's deliberate act (docs/RELEASE.md).
 ### Local process ownership
 
 `eden_client.local.start_local_eden(binary, data_dir, user_id=..., session_id=...)` supervises a local-protocol
-binary and returns a `StartedLocalEden` with `.client`, `.local` and `.close()`, or `None` fail-open. The lower-level
+binary and returns a `StartedLocalEden` with `.client`, `.local` and `.close()`, or `None` fail-open. When its Eden
+model is configured it preflights that endpoint once by default (`probe_model=False` opts out) and prints actionable
+model problems on stderr without failing closed. The lower-level
 `LocalEden.endpoint()` remains `(base_url, token, generation)` or `None` for owners that manage clients themselves;
 discard cached clients when the generation changes. The owner must register `close()` with `atexit` and any plugin
 unload callback; closing stdin ends the child's lifetime.

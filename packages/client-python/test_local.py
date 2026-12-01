@@ -165,6 +165,45 @@ class LocalTests(unittest.TestCase):
             if started is not None:
                 started.close()
 
+    def test_start_local_eden_preflights_the_resolved_model_without_failing_closed(self):
+        err = io.StringIO()
+        with (
+            patch("eden_client.local.find_local_binary", return_value=self.root / "fake"),
+            patch("eden_client.local.LocalEden") as local_class,
+            patch("eden_client.model_probe.probe_local_model", return_value={"problems": ["empty content"]}) as probe,
+            contextlib.redirect_stderr(err),
+        ):
+            local_class.return_value.endpoint.return_value = None
+            started = start_local_eden(
+                self.root / "data",
+                user_id="u",
+                session_id="s",
+                model="m",
+                model_base_url="http://127.0.0.1:1/v1",
+                model_api_key="k",
+            )
+        self.assertIsNone(started)
+        probe.assert_called_once_with("http://127.0.0.1:1/v1", "m", api_key="k")
+        self.assertIn("local model preflight: empty content", err.getvalue())
+
+    def test_start_local_eden_probe_model_false_skips_the_preflight(self):
+        with (
+            patch("eden_client.local.find_local_binary", return_value=self.root / "fake"),
+            patch("eden_client.local.LocalEden") as local_class,
+            patch("eden_client.model_probe.probe_local_model") as probe,
+        ):
+            local_class.return_value.endpoint.return_value = None
+            started = start_local_eden(
+                self.root / "data",
+                user_id="u",
+                session_id="s",
+                model="m",
+                model_base_url="http://127.0.0.1:1/v1",
+                probe_model=False,
+            )
+        self.assertIsNone(started)
+        probe.assert_not_called()
+
     def test_async_start_local_eden_returns_an_async_client_for_its_owned_child(self):
         async def start():
             return await start_local_eden_async(

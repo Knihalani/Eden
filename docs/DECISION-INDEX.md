@@ -1026,3 +1026,4 @@ Statuses are read from the text by heuristics, so read the row before relying on
 | D2150 | 2026-11-30 | Adopted: shared local daemons get a startup watchdog. | adopted |
 | D2151 | 2026-11-30 | Adopted: compact card extraction gets schema output bounds. | adopted |
 | D2152 | 2026-11-30 | Adopted: foreground quiet for local card extraction. | adopted |
+| D2153 | 2026-12-01 | Adopted: one-call embedded startup preflights a configured Eden model by default. | adopted |
