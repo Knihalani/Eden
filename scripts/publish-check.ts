@@ -70,7 +70,10 @@ async function pythonStep() {
     [
       python,
       "-c",
-      "import glob,tarfile,sys; f=glob.glob('dist/*.tar.gz')[0]; sys.exit(0 if any(n.endswith('/setup.cfg') for n in tarfile.open(f).getnames()) else 1)",
+      "import glob,re,tarfile,sys,pathlib; f=glob.glob('dist/*.tar.gz')[0]; " +
+        "v=re.search('version = \"([^\"]+)\"',pathlib.Path('pyproject.toml').read_text()).group(1); " +
+        "t=next((tarfile.open(f).extractfile(n) or b'').read().decode() for n in tarfile.open(f).getnames() if n.endswith('/setup.cfg')); " +
+        "sys.exit(0 if 'name = eden-client' in t and 'version = '+v in t and 'packages = eden_client' in t else 1)",
     ],
     stage,
   );
