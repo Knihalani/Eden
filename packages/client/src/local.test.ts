@@ -302,6 +302,62 @@ test("startLocalEden fails open when the sidecar cannot start", async () => {
   rmSync(dir, { recursive: true, force: true });
 });
 
+test("startLocalEden preflights the resolved model endpoint and warns without failing closed", async () => {
+  const server = Bun.serve({
+    port: 0,
+    fetch: () => Response.json({ choices: [{ message: { content: "" } }] }),
+  });
+  const dir = tmpDir("eden-start-probe-");
+  const warnings: string[] = [];
+  try {
+    const started = await startLocalEden([join(dir, "no-such-binary")], {
+      home: join(dir, "data"),
+      env: {},
+      model: "probe-model",
+      modelBaseUrl: `http://127.0.0.1:${server.port}/v1`,
+      readyTimeoutMs: 50,
+      warn: (p) => warnings.push(p),
+      userId: "u",
+      sessionId: "s",
+    });
+    expect(started).toBeNull();
+    for (let i = 0; i < 100 && !warnings.some((p) => p.includes("local model preflight")); i++) await Bun.sleep(5);
+    expect(warnings.some((p) => p.includes("local model preflight") && p.includes("empty content"))).toBe(true);
+  } finally {
+    server.stop();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("startLocalEden probeModel false skips the model endpoint preflight", async () => {
+  let posts = 0;
+  const server = Bun.serve({
+    port: 0,
+    fetch: () => {
+      posts += 1;
+      return Response.json({ choices: [{ message: { content: "yes" } }] });
+    },
+  });
+  const dir = tmpDir("eden-start-no-probe-");
+  try {
+    const started = await startLocalEden([join(dir, "no-such-binary")], {
+      home: join(dir, "data"),
+      env: {},
+      model: "probe-model",
+      modelBaseUrl: `http://127.0.0.1:${server.port}/v1`,
+      probeModel: false,
+      readyTimeoutMs: 50,
+      userId: "u",
+      sessionId: "s",
+    });
+    expect(started).toBeNull();
+    expect(posts).toBe(0);
+  } finally {
+    server.stop();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("binary discovery: EDEN_LOCAL_BINARY, then the plugin's bin/, then the home's plugins/eden/bin", () => {
   const dir = tmpDir("eden-bin-");
   try {
