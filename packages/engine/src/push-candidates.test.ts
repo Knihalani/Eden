@@ -153,6 +153,29 @@ describe("pushCandidates (D236, D237): the push hands the agent candidates, with
     expect(got.length).toBe(1);
     expect(got[0]!.citations.length).toBe(1);
   });
+  test("a confident cached hit carries the violated card's note", async () => {
+    const harlowCard: Card = {
+      kind: "prohibition",
+      actions: ["pay"],
+      entities: ["Harlow"],
+      statement: "Payments to Harlow are on hold",
+    };
+    const enricher = new CardEnricher({
+      maker: new StaticCards({ [HOLD.id]: harlowCard }),
+      budget: new Budget(),
+      now: () => NOW - 1,
+    });
+    const { p } = setup(
+      { confidentScore: 0, fallbackMatchedTerms: 99, cards: true, pushCardNotes: true, readerPush: false },
+      { items: [HOLD], cards: enricher },
+    );
+    await say(p, "Any Harlow news?", "seed");
+    await enricher.idle();
+    const got = await say(p, REQUEST, "s2");
+    expect(got.injection?.reason.startsWith("cache:")).toBe(true);
+    expect(got.injection?.text).toContain('(changes: "Payments to Harlow are on hold")');
+  });
+
   test("a refreshed copy does not inherit the old copy's card note", async () => {
     const harlowCard: Card = {
       kind: "prohibition",

@@ -831,7 +831,17 @@ export class ContextPartner extends PartnerAsk {
     }
     if (answers) {
       this.markCue(s, cue);
-      const injection = this.deliver(s, fast, "proactive", `cache:${cue.id}`, cue);
+      const injection = this.deliver(
+        s,
+        fast,
+        "proactive",
+        `cache:${cue.id}`,
+        cue,
+        undefined,
+        undefined,
+        undefined,
+        this.currentCardNotes(s, fast, cue),
+      );
       trace("fast", cue.id, { itemIds: fast.map((x) => x.item.id) });
       if (queued) s.pending.unshift(queued);
       return reply(injection);
