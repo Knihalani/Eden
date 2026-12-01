@@ -7,6 +7,7 @@
  * credentials must never go here, where every user would read it.
  */
 import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
 import type { Scope } from "@eden/protocol";
 import { FileSource, StaticSource, type Source, type SourceResolver } from "@eden/sources";
 import { checkSpecs, fileDirectory, SourceConfigError, UserSources, type StaticSpec } from "./user-sources";
@@ -55,7 +56,12 @@ export function staticSources(path: string | undefined): Source[] {
   );
   return specs.map((s) => {
     if (s.kind === "file") {
-      return new FileSource(s.id, s.description, { paths: s.paths, maxBytes: s.maxBytes, maxFiles: s.maxFiles });
+      return new FileSource(s.id, s.description, {
+        paths: s.paths,
+        maxBytes: s.maxBytes,
+        maxFiles: s.maxFiles,
+        baseDir: dirname(resolve(path)),
+      });
     }
     return new StaticSource(s.id, s.description, (s as StaticSpec).docs);
   });

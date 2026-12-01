@@ -21,6 +21,7 @@
  */
 import { createHash } from "node:crypto";
 import { readFileSync, statSync } from "node:fs";
+import { dirname, resolve } from "node:path";
 import { isId, scopeKey, type Scope } from "@eden/protocol";
 import { expandPreset } from "./connector-presets";
 import {
@@ -91,10 +92,12 @@ export interface FileSpec {
   kind: "file";
   id: string;
   description: string;
-  /** Directory trees and/or glob patterns to index; ~ expands (A3). */
+  /** Directory trees and/or glob patterns to index; ~ expands (A3). Relative paths resolve beside the sources file. */
   paths: string[];
   maxBytes?: number;
   maxFiles?: number;
+  /** Programmatic directories may set this; file loaders fill it with the configuration file's directory. */
+  baseDir?: string;
 }
 
 export type SourceSpec = StaticSpec | McpSpec | FileSpec;
@@ -406,6 +409,7 @@ function build(spec: SourceSpec): Source {
       paths: spec.paths,
       ...(spec.maxBytes !== undefined ? { maxBytes: spec.maxBytes } : {}),
       ...(spec.maxFiles !== undefined ? { maxFiles: spec.maxFiles } : {}),
+      ...(spec.baseDir !== undefined ? { baseDir: spec.baseDir } : {}),
     });
   }
   let transport = spec.transport;
@@ -501,6 +505,9 @@ export function checkSpecs(input: unknown, where: string): SourceSpec[] {
           throw new SourceConfigError(`${at}.${f} must be a positive number`);
         }
       }
+      if (s.baseDir !== undefined && (typeof s.baseDir !== "string" || !s.baseDir.trim())) {
+        throw new SourceConfigError(`${at}.baseDir must be a directory path`);
+      }
       return;
     }
     if (s.kind !== "mcp") throw new SourceConfigError(`${at}.kind must be "static", "mcp" or "file"`);
@@ -577,7 +584,7 @@ export function fileDirectory(path: string, options: FileDirectoryOptions = {}):
   const log = options.log ?? ((m: string) => console.error(m));
   const only = options.only ? scopeKey(options.only) : undefined;
   let mtime = statSync(path).mtimeMs;
-  let current = readUsersFile(path, only);
+  let current = readUsersFile(path, only, dirname(resolve(path)));
   for (const entry of current.values()) if (!Array.isArray(entry)) throw new SourceConfigError(entry.error);
   const clock = options.now ?? Date.now;
   let checkedAt = clock();
@@ -588,7 +595,7 @@ export function fileDirectory(path: string, options: FileDirectoryOptions = {}):
       try {
         const m = statSync(path).mtimeMs;
         if (m !== mtime) {
-          current = readUsersFile(path, only);
+          current = readUsersFile(path, only, dirname(resolve(path)));
           // Only after a good read: a half-written file read within one mtime tick is read again next time.
           mtime = m;
         }
@@ -604,7 +611,7 @@ export function fileDirectory(path: string, options: FileDirectoryOptions = {}):
   };
 }
 
-export function readUsersFile(path: string, only?: string): UsersFile {
+export function readUsersFile(path: string, only?: string, baseDir = dirname(resolve(path))): UsersFile {
   let raw: unknown;
   try {
     raw = JSON.parse(readFileSync(path, "utf8"));
@@ -620,7 +627,7 @@ export function readUsersFile(path: string, only?: string): UsersFile {
   for (const [key, list] of Object.entries(raw.users)) {
     if (only !== undefined && key !== only) continue;
     try {
-      users.set(key, checkEntry(key, list));
+      users.set(key, checkEntry(key, list, baseDir));
     } catch (e) {
       users.set(key, { error: e instanceof Error ? e.message : String(e) });
     }
@@ -628,12 +635,14 @@ export function readUsersFile(path: string, only?: string): UsersFile {
   return users;
 }
 
-function checkEntry(key: string, list: unknown): SourceSpec[] {
+function checkEntry(key: string, list: unknown, baseDir: string): SourceSpec[] {
   const slash = key.indexOf("/");
   if (slash < 0 || !isId(key.slice(0, slash)) || !isId(key.slice(slash + 1))) {
     throw new SourceConfigError(`EDEN_USER_SOURCES_FILE key "${key}" must be "<tenantId>/<userId>"`);
   }
-  const specs = checkSpecs(list, `EDEN_USER_SOURCES_FILE users["${key}"]`);
+  const specs = checkSpecs(list, `EDEN_USER_SOURCES_FILE users["${key}"]`).map((s) =>
+    s.kind === "file" && s.baseDir === undefined ? { ...s, baseDir } : s,
+  );
   for (const s of specs) {
     if (s.kind !== "mcp") continue;
     if (s.transport !== undefined) throw new SourceConfigError(`users["${key}"] ${s.id}: a file source needs a url`);

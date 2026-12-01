@@ -9,6 +9,10 @@ Run it from a checkout, offline:
 bun run example:local
 ```
 
+Its `sources.json` uses the built-in local-file source over `data/calendar` and `data/mail`, so the smoke test is the
+same path a real notes/files integration uses: edit those files, or point `paths` at your own directory, and Eden
+re-reads changed files on the next source poll.
+
 Point the agent itself at any OpenAI-compatible endpoint. A local model needs no key:
 
 ```sh
