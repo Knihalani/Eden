@@ -1674,8 +1674,10 @@ export class CardEnricher {
 
   /**
    * A batch cut off at the output cap or unreadable as a whole is sent once more, as `retry` (the maker's
-   * default-routed model: docs/research/econ-background.md), under a reservation of its own. Its cards fill only what
-   * the first call left unread (its requests likewise). Over budget or failing, the first call's cards stand.
+   * default-routed model: docs/research/econ-background.md), under a reservation of its own. Only positions the
+   * first call left unread are resent; a duplicate-indexed item no longer makes every readable batchmate pay again.
+   * The retry is a fresh smaller batch, so its indexes are mapped back into the first batch's positions. Over budget
+   * or failing, the first call's cards stand.
    */
   private async retry(
     key: string,
@@ -1685,26 +1687,49 @@ export class CardEnricher {
     u: UserCards,
     cut: CardBatch,
   ): Promise<CardBatch> {
+    const missing = items
+      .map((item, i) => ({ item, i }))
+      .filter(
+        ({ item, i }) =>
+          (item.title !== "" || item.text !== "") &&
+          ((cut.cards[i] ?? null) === null || (this.limits.intent && (cut.requests?.[i] ?? null) === null)),
+      );
+    if (missing.length === 0) return cut;
     const reservation = this.deps.budget.reserve(key, session, this.limits.estimatedCallUsd);
     this.deps.budget.endSession(session);
     if (!reservation) {
       // Only what the cut call left unread goes uncovered: its other cards stand.
-      this.stats.overBudget += items.filter((_, i) => (cut.cards[i] ?? null) === null).length;
+      this.stats.overBudget += missing.length;
       return cut;
     }
     try {
-      const again = await this.deps.maker.make(items, today, u.abort.signal, true, this.limits.intent, this.form());
+      const again = await this.deps.maker.make(
+        missing.map(({ item }) => item),
+        today,
+        u.abort.signal,
+        true,
+        this.limits.intent,
+        this.form(),
+      );
       this.deps.budget.settle(reservation, again.costUsd);
       this.stats.calls++;
       this.stats.retries++;
-      this.stats.sent += items.length;
+      this.stats.sent += missing.length;
       this.stats.costUsd += again.costUsd;
+      const retryAt = new Map(missing.map(({ i }, retryIndex) => [i, retryIndex]));
       const requests =
         cut.requests || again.requests
-          ? items.map((_, i) => cut.requests?.[i] ?? again.requests?.[i] ?? null)
+          ? items.map((_, i) => {
+              const retryIndex = retryAt.get(i);
+              return cut.requests?.[i] ?? (retryIndex === undefined ? null : (again.requests?.[retryIndex] ?? null));
+            })
           : undefined;
       return {
-        cards: cut.cards.map((c, i) => c ?? again.cards[i] ?? null),
+        cards: cut.cards.map((c, i) => {
+          if (c != null) return c;
+          const retryIndex = retryAt.get(i);
+          return retryIndex === undefined ? null : (again.cards[retryIndex] ?? null);
+        }),
         ...(requests ? { requests } : {}),
         costUsd: cut.costUsd + again.costUsd,
         // Cut again: `cardsRequestsFix` asks such a batch nothing more (its re-ask would be cut at a cap too).
