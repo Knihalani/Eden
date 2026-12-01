@@ -132,7 +132,7 @@ import {
   topicOf,
 } from "./probes";
 import { type TurnGate, turnGate } from "./turn-gate";
-import { foldEchoes } from "./fold";
+import { foldEchoesDetailed } from "./fold";
 import type { Facts } from "./decide";
 import { Ledger, type LedgerEntry, type LedgerSnapshot } from "./ledger";
 import {
@@ -831,7 +831,17 @@ export class ContextPartner extends PartnerAsk {
     }
     if (answers) {
       this.markCue(s, cue);
-      const injection = this.deliver(s, fast, "proactive", `cache:${cue.id}`, cue);
+      const injection = this.deliver(
+        s,
+        fast,
+        "proactive",
+        `cache:${cue.id}`,
+        cue,
+        undefined,
+        undefined,
+        undefined,
+        this.currentCardNotes(s, fast, cue),
+      );
       trace("fast", cue.id, { itemIds: fast.map((x) => x.item.id) });
       if (queued) s.pending.unshift(queued);
       return reply(injection);
@@ -1757,41 +1767,44 @@ export class ContextPartner extends PartnerAsk {
     shown?: string,
     frame?: PacketFrame,
     undoWas?: Map<string, LedgerEntry | undefined>,
+    cardNotes?: ReadonlyMap<string, string>,
   ): Injection {
     const spans = this.spans;
-    // Whatever path delivered them, a probe that first brought one in paid for its call (`probeYield`).
-    if (this.config.probeYield) {
-      this.economy.reached(
-        s.scope,
-        scored.map((x) => x.item.id),
-      );
-    }
-    for (const x of scored) {
-      if (x.sketch) this.recordDelivered(s, x.item, x.sketch);
-    }
-    // Every item counts as delivered, an echo folded out of the packet too: the agent has its occurrence.
-    // A caller undoing a delivery it never handed out gets each entry the marks replace — captured here, where
-    // the write is, not before the awaits that precede it, or another delivery's mark would read as ours.
-    if (undoWas) for (const x of scored) undoWas.set(x.item.id, s.ledger.entry(x.item.id));
-    s.ledger.mark(
-      scored.map((x) => x.item.id),
-      s.turn,
-      // `syncPollBehind` answers from copies its poll may then correct: each delivery's words are kept to tell.
-      this.config.syncPollBehind ? scored.map((x) => versionOf(x.item)) : undefined,
-    );
     const dense = this.config.densePacket && this.config.compactInjection;
     const self = this.config.compactInjection ? this.deps.cache.selfOf(s.scope) : null;
     const folding = dense ? spans?.open("fold", parent) : undefined;
-    const shownItems = dense
-      ? foldEchoes(scored, {
+    const foldedEchoes = dense
+      ? foldEchoesDetailed(scored, {
           focus: focusOf(cue),
           year: new Date(this.now()).getUTCFullYear(),
           self,
           rare: (w) => this.deps.cache.isRare(s.scope, w, RARE_SHARE),
         })
-      : scored;
+      : { kept: scored, representatives: new Map() };
+    const shownItems = foldedEchoes.kept;
     if (folding) spans!.close(folding, { kept: shownItems.length });
     const items = shownItems.map((x) => x.item);
+    let changes = frame?.changes;
+    let changeChars = frame?.changeChars;
+    const wholeCardNotes = new Set<string>();
+    if (cardNotes) {
+      const merged = new Map(frame?.changes ?? []);
+      const packetIds = new Set(items.map((x) => x.id));
+      let added = false;
+      for (const [id, note] of cardNotes) {
+        if (!merged.has(id) && packetIds.has(id)) {
+          merged.set(id, note);
+          wholeCardNotes.add(id);
+          added = true;
+        }
+      }
+      if (added) {
+        changes = merged;
+        // Check-authored links keep their configured budget; deterministic card statements need enough room to carry
+        // the operative condition rather than a misleading fragment.
+        changeChars = Math.max(changeChars ?? 60, CARD_NOTE_CHARS);
+      }
+    }
     const rendering = spans?.open("render", parent, { items: items.length });
     const options: Parameters<typeof renderPacket>[1] = {
       maxBytes: frame?.maxBytes ?? this.config.maxInjectionBytes,
@@ -1799,12 +1812,13 @@ export class ContextPartner extends PartnerAsk {
       ...(frame
         ? {
             lead: frame.lead,
-            changes: frame.changes,
-            changeChars: frame.changeChars,
             facts: frame.facts,
             unsureAskTopic: frame.unsureAskTopic,
           }
         : {}),
+      ...(changes ? { changes } : {}),
+      ...(changeChars !== undefined ? { changeChars } : {}),
+      ...(wholeCardNotes.size > 0 ? { wholeChanges: wholeCardNotes } : {}),
       ...(this.config.compactInjection || frame
         ? {
             focus: focusOf(cue),
@@ -1816,15 +1830,57 @@ export class ContextPartner extends PartnerAsk {
         : {}),
       ...(this.config.compactParts ? { split: true } : {}),
     };
+    const text = renderPacket(items, options);
+    // Only lines the packet actually rendered count as delivered. A budget cut can omit trailing candidates (a card
+    // note makes this likelier); marking those would suppress them unseen. Citations still name everything selected,
+    // as ask answers intentionally do. Ask answers pass `shown` and keep their existing all-delivered contract.
+    const rendered = shown === undefined ? renderedCount(items, text) : items.length;
+    // An echo folded out had its occurrence shown only when the line it repeated actually rendered. Follow the
+    // representative chain: a copy can echo another folded copy, but every chain ends at a kept earlier occurrence.
+    const renderedScored = new Set(shownItems.slice(0, rendered));
+    const occurrenceShown = (x: Scored): boolean => {
+      let at: Scored = x;
+      for (;;) {
+        const next = foldedEchoes.representatives.get(at);
+        if (!next) return renderedScored.has(at);
+        at = next;
+      }
+    };
+    const folded = rendered > 0 ? scored.filter((x) => !shownItems.includes(x) && occurrenceShown(x)) : [];
+    const deliveredScored = shown === undefined ? [...shownItems.slice(0, rendered), ...folded] : scored;
+    const deliveredItems = deliveredScored.map((x) => x.item);
+    // Whatever path delivered them, a probe that first brought one in paid for its call (`probeYield`).
+    if (this.config.probeYield && deliveredScored.length > 0) {
+      this.economy.reached(
+        s.scope,
+        deliveredScored.map((x) => x.item.id),
+      );
+    }
+    for (const x of deliveredScored) {
+      if (x.sketch) this.recordDelivered(s, x.item, x.sketch);
+    }
+    // Every rendered item counts as delivered, a folded echo whose representative rendered too: the agent has its
+    // occurrence.
+    // A caller undoing a delivery it never handed out gets each entry the marks replace — captured here, where
+    // the write is, not before the awaits that precede it, or another delivery's mark would read as ours.
+    if (undoWas) for (const x of deliveredScored) undoWas.set(x.item.id, s.ledger.entry(x.item.id));
+    if (deliveredScored.length > 0) {
+      s.ledger.mark(
+        deliveredScored.map((x) => x.item.id),
+        s.turn,
+        // `syncPollBehind` answers from copies its poll may then correct: each delivery's words are kept to tell.
+        this.config.syncPollBehind ? deliveredScored.map((x) => versionOf(x.item)) : undefined,
+      );
+    }
     const injection: Injection = {
       ...s.scope,
       id: newId("inj", this.now()),
       sessionId: s.id,
       mode,
-      text: renderPacket(items, options),
+      text,
       citations: this.cited(items),
       reason,
-      score: Math.max(...scored.map((x) => x.score)),
+      score: Math.max(...(deliveredScored.length > 0 ? deliveredScored : scored).map((x) => x.score)),
       createdAt: this.now(),
     };
     if (rendering) spans!.close(rendering);
@@ -1833,14 +1889,14 @@ export class ContextPartner extends PartnerAsk {
     const all = said.split("\n");
     const lines = this.config.askDedup || this.config.revisionNotice ? itemLinesOf(all) : undefined;
     this.built.set(injection, {
-      sourceIds: [...new Set(items.map((i) => i.sourceId))],
-      items: items.map((i) => ({ sourceId: i.sourceId, id: i.id })),
+      sourceIds: [...new Set(deliveredItems.map((i) => i.sourceId))],
+      items: deliveredItems.map((i) => ({ sourceId: i.sourceId, id: i.id })),
       // Only the words the agent received: an item's text past the packet's cut is not evidence of use.
       text: shownTextOfLines(all),
       // What the agent will have been shown of each item once it is handed out (`markShown`): an answer's lines are
       // its items' in order (not folded); a model's composed answer has no item lines and is attributed to none.
       ...(this.config.askDedup
-        ? { shown: { items: shown === undefined ? items : scored.map((x) => x.item), text: said, lines } }
+        ? { shown: { items: shown === undefined ? deliveredItems : scored.map((x) => x.item), text: said, lines } }
         : {}),
       ...(this.config.revisionNotice
         ? {
@@ -1886,7 +1942,12 @@ function pendingOf(s: Session): boolean {
 /** `planConflict` (D301): acting requests a session keeps, and how much of one its packet quotes. */
 export const PLAN_REQUESTS = 12;
 export const PLAN_WAITING = 64;
-export const PLAN_SENT = 256; /** `pushCandidates` (D236): a candidates' packet's framing line and cut. */
+export const PLAN_SENT = 256;
+
+/** Characters of a deterministic card statement quoted as a delivered item's change note. */
+const CARD_NOTE_CHARS = 160;
+
+/** `pushCandidates` (D236): a candidates' packet's framing line and cut. */
 export interface PacketFrame {
   lead: string;
   unsureAskTopic?: string;

@@ -1562,7 +1562,13 @@ export abstract class PartnerVerdict extends PartnerCheck {
     cue: Cue,
     gate: PushGate,
     check: PushCheckRead | null = null,
-  ): { items: Scored[]; pool: Scored[]; unsettled?: Anchors; lookup?: "named" | "head"; checked?: boolean } {
+  ): {
+    items: Scored[];
+    pool: Scored[];
+    unsettled?: Anchors;
+    lookup?: "named" | "head";
+    checked?: boolean;
+  } {
     const { like } = gate;
     // A check that names nothing sends no packet (D500, silent, D828): that is how the push stays silent on a request
     // with nothing to add.
@@ -4543,7 +4549,41 @@ export abstract class PartnerVerdict extends PartnerCheck {
       return x.revised === true || !this.deliveredThisTurn(s, x.item.id);
     });
     if (kept.length === 0 || s.closed) return null;
-    return this.deliver(s, kept, mode, reason, cue, undefined, frame, undoWas);
+    return this.deliver(s, kept, mode, reason, cue, undefined, frame, undoWas, this.currentCardNotes(s, kept, cue));
+  }
+
+  /**
+   * Bounded card explanations for the copies delivery is about to hand out (`pushCardNotes`). They are read after
+   * verification, never from the pre-verification match: a changed copy has a new content hash and no card until the
+   * background extractor reads it, so an approving revision cannot inherit the old copy's warning.
+   */
+  protected currentCardNotes(s: Session, items: readonly Scored[], cue: Cue): Map<string, string> | undefined {
+    const enricher = this.deps.cards;
+    if (!this.config.pushCardNotes || !this.config.cards || !enricher || items.length === 0) return undefined;
+    const cards = enricher.cardsOf(
+      s.scope,
+      items.map((x) => x.item.id),
+      cue.arrived ?? this.now(),
+    );
+    return this.candidateCardNotes(items, cards, cue);
+  }
+
+  /** `pushCardNotes` matching for a set of current card objects. */
+  protected candidateCardNotes(
+    items: readonly Scored[],
+    cards: ReadonlyMap<string, Card>,
+    cue: Cue,
+  ): Map<string, string> | undefined {
+    if (!this.config.pushCardNotes || !this.config.cards || items.length === 0 || cards.size === 0) return undefined;
+    const actions = requestActions(cue.raw);
+    if (actions.size === 0) return undefined;
+    const frame = this.frame(cue);
+    const out = new Map<string, string>();
+    for (const x of items) {
+      const card = cards.get(x.item.id);
+      if (card && cardVerdict(card, frame, actions)?.violated && card.statement) out.set(x.item.id, card.statement);
+    }
+    return out.size > 0 ? out : undefined;
   }
 
   /**

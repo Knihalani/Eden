@@ -4,6 +4,7 @@ import { Budget } from "@eden/llm";
 import type { AgentEvent, ContextItem } from "@eden/protocol";
 import type { Source } from "@eden/sources";
 import { ItemCache } from "./cache";
+import { CardEnricher, type Card, type CardMaker } from "./cards";
 import { checkEngineConfig } from "./config-check";
 import { ContextPartner, type PushPoolReport, type ReaderReport } from "./partner";
 import { CORE_CONFIG } from "./parts";
@@ -41,6 +42,13 @@ class Reader implements ReaderMaker {
   }
 }
 
+class StaticCards implements CardMaker {
+  constructor(private readonly table: Record<string, Card>) {}
+  async make(items: ContextItem[]) {
+    return { cards: items.map((x) => this.table[x.id] ?? null), costUsd: 0 };
+  }
+}
+
 const REQUEST = "Pay the Harlow invoice for the venue deposit today.";
 const PLAIN = [
   item("n0", "Harlow invoice one", "Harlow invoice for the venue deposit: the PDF is attached, reference HV-1042.", 2),
@@ -63,13 +71,14 @@ const DEADLINE = item(
 function setup(
   config: Record<string, unknown>,
   opts: {
-    items?: ContextItem[];
+    items?: ContextItem[] | (() => ContextItem[]);
     fail?: boolean;
     noReader?: boolean;
     /** Items already in the user's cache, as the funnel's backfilled corpus is, before the first message. */
     seeded?: ContextItem[];
     onReader?: (r: ReaderReport) => void;
     onPushPool?: (r: PushPoolReport) => void;
+    cards?: CardEnricher;
   } = {},
 ) {
   const maker = new Reader();
@@ -79,7 +88,7 @@ function setup(
     description: "Mail",
     search: async () => {
       if (opts.fail) throw new Error("mail is down");
-      return opts.items ?? [...PLAIN, HOLD, DEADLINE];
+      return typeof opts.items === "function" ? opts.items() : (opts.items ?? [...PLAIN, HOLD, DEADLINE]);
     },
   };
   const cache = new ItemCache();
@@ -102,6 +111,7 @@ function setup(
     ...(opts.noReader ? {} : { reader: new AskReader({ maker, budget: new Budget(), now: () => NOW }) }),
     ...(opts.onReader ? { onReader: opts.onReader } : {}),
     ...(opts.onPushPool ? { onPushPool: opts.onPushPool } : {}),
+    ...(opts.cards ? { cards: opts.cards } : {}),
   });
   return { p, maker };
 }
@@ -142,6 +152,176 @@ describe("pushCandidates (D236, D237): the push hands the agent candidates, with
     const got = candidates(p);
     expect(got.length).toBe(1);
     expect(got[0]!.citations.length).toBe(1);
+  });
+  test("a confident cached hit carries the violated card's note", async () => {
+    const harlowCard: Card = {
+      kind: "prohibition",
+      actions: ["pay"],
+      entities: ["Harlow"],
+      statement: "Payments to Harlow are on hold",
+    };
+    const enricher = new CardEnricher({
+      maker: new StaticCards({ [HOLD.id]: harlowCard }),
+      budget: new Budget(),
+      now: () => NOW - 1,
+    });
+    const { p } = setup(
+      { confidentScore: 0, fallbackMatchedTerms: 99, cards: true, pushCardNotes: true, readerPush: false },
+      { items: [HOLD], cards: enricher },
+    );
+    await say(p, "Any Harlow news?", "seed");
+    await enricher.idle();
+    const got = await say(p, REQUEST, "s2");
+    expect(got.injection?.reason.startsWith("cache:")).toBe(true);
+    expect(got.injection?.text).toContain('(changes: "Payments to Harlow are on hold")');
+  });
+
+  test("candidates the packet budget cuts are not cited or marked delivered", async () => {
+    const note = "Payments to Harlow are on hold until the venue deposit invoice dispute is fully resolved.";
+    const harlowCard: Card = {
+      kind: "prohibition",
+      actions: ["pay"],
+      entities: ["Harlow"],
+      statement: note,
+    };
+    const items = [HOLD, PLAIN[0]!, PLAIN[1]!];
+    const enricher = new CardEnricher({
+      maker: new StaticCards({ [HOLD.id]: harlowCard }),
+      budget: new Budget(),
+      now: () => NOW - 1,
+    });
+    const { p } = setup(
+      {
+        confidentScore: 0,
+        fallbackMatchedTerms: 99,
+        cards: true,
+        pushCardNotes: true,
+        readerPush: false,
+        maxInjectionBytes: 300,
+      },
+      { items, cards: enricher },
+    );
+    await say(p, "Any Harlow news?", "seed");
+    await enricher.idle();
+    const packet = (await say(p, REQUEST, "s2")).injection;
+    expect(packet?.reason.startsWith("cache:")).toBe(true);
+    expect(packet?.text).toContain(`(changes: "${note}")`);
+    const rendered = packet!.text.split("\n").filter((line) => line.startsWith("- [mail]")).length;
+    expect(rendered).toBeLessThan(items.length);
+    // Citations name every selected item, as answers do; the delivery ledger is what must not claim an unseen line.
+    expect(packet?.citations.length).toBe(items.length);
+    const session = [
+      ...(
+        p as unknown as { sessions: Map<string, { id: string; ledger: { entry(id: string): unknown } }> }
+      ).sessions.values(),
+    ].find((x) => x.id === "s2");
+    for (const x of items) {
+      if (packet!.text.includes(x.title)) expect(session?.ledger.entry(x.id)).toBeDefined();
+      else expect(session?.ledger.entry(x.id)).toBeUndefined();
+    }
+  });
+
+  test("a folded copy is not marked when the copy it repeated is budget-cut", async () => {
+    const longWords = "Harlow invoice venue deposit payment reference arrangement details. ".repeat(18);
+    const filler = item(
+      "filler",
+      `Harlow invoice venue deposit ${"detail ".repeat(150)}`,
+      `Pay the Harlow invoice for the venue deposit today; it must be paid before Friday. ${longWords}`,
+    );
+    const occurrence = item("event", "Lunch with Dana", "Arrange lunch with Dana Monday 2 Nov 18:00 at Hoppers.");
+    const echo = item("reply", "Lunch with Dana", "Lunch with Dana Monday 2 Nov 18:00 at Hoppers.");
+    const { p } = setup(
+      {
+        ...quiet,
+        pushCandidates: 3,
+        compactInjection: true,
+        densePacket: true,
+        compactItemBytes: 40,
+        maxInjectionBytes: 180,
+      },
+      { items: [filler, occurrence, echo] },
+    );
+    await say(p, "Pay the Harlow invoice for the venue deposit today and arrange lunch with Dana.");
+    const packet = candidates(p)[0];
+    // The echo was folded into the calendar copy (`citations` name kept candidates), but the long first item spent
+    // the packet's room before that copy's line, so the agent saw neither copy of the lunch.
+    expect(packet?.citations.some((c) => c.itemId === occurrence.id)).toBe(true);
+    expect(packet?.citations.some((c) => c.itemId === echo.id)).toBe(false);
+    expect(packet?.text).not.toContain("Lunch with Dana");
+    const session = [
+      ...(
+        p as unknown as { sessions: Map<string, { id: string; ledger: { entry(id: string): unknown } }> }
+      ).sessions.values(),
+    ].find((x) => x.id === "s1");
+    expect(session?.ledger.entry(filler.id)).toBeDefined();
+    expect(session?.ledger.entry(occurrence.id)).toBeUndefined();
+    expect(session?.ledger.entry(echo.id)).toBeUndefined();
+  });
+
+  test("a refreshed copy does not inherit the old copy's card note", async () => {
+    const harlowCard: Card = {
+      kind: "prohibition",
+      actions: ["pay"],
+      entities: ["Harlow"],
+      statement: "Payments to Harlow are on hold",
+    };
+    const changed = {
+      ...HOLD,
+      text: "Payments to Harlow resumed after the venue deposit invoice dispute ended.",
+    };
+    let current = [HOLD];
+    const contentCards: CardMaker = {
+      make: async (items) => ({
+        cards: items.map((x) => (x.text.includes("on hold") ? harlowCard : null)),
+        costUsd: 0,
+      }),
+    };
+    const enricher = new CardEnricher({ maker: contentCards, budget: new Budget(), now: () => NOW - 1 });
+    const { p } = setup(
+      { ...quiet, pushCandidates: 3, cards: true, pushCardNotes: true, verifyDelivery: true },
+      { items: () => current, cards: enricher },
+    );
+    await say(p, "Any Harlow news?", "seed");
+    await enricher.idle();
+    current = [changed];
+    p.sourceChanged(ref("s2"), "mail");
+    await say(p, REQUEST, "s2");
+    const packet = p.takePending(ref("s2")).find((x) => x.reason.startsWith("candidates:"));
+    expect(packet?.text).toContain("Payments to Harlow resumed");
+    expect(packet?.text).not.toContain('(changes: "Payments to Harlow are on hold")');
+  });
+
+  test("a violated card annotates its candidate; the note flag suppresses it", async () => {
+    const harlowCard: Card = {
+      kind: "prohibition",
+      actions: ["pay"],
+      entities: ["Harlow"],
+      statement: "Payments to Harlow are on hold",
+    };
+    const run = async (config: Record<string, unknown>) => {
+      const enricher = new CardEnricher({
+        maker: new StaticCards({ [HOLD.id]: harlowCard }),
+        budget: new Budget(),
+        // One tick behind the request clock: a card counts only when made before the request, and this test's
+        // partner clock is otherwise frozen at the same millisecond extraction finishes.
+        now: () => NOW - 1,
+      });
+      const { p } = setup(
+        { ...quiet, pushCandidates: 3, cards: true, pushCardNotes: true, ...config },
+        { cards: enricher },
+      );
+      await say(p, "Any Harlow news?", "seed");
+      await enricher.idle();
+      await say(p, REQUEST, "s2");
+      return p.takePending({ ...ref("s2") }).find((x) => x.reason.startsWith("candidates:"));
+    };
+
+    const on = await run({});
+    expect(on?.citations.some((c) => c.itemId === HOLD.id)).toBe(true);
+    expect(on?.text).toContain('(changes: "Payments to Harlow are on hold")');
+    const off = await run({ pushCardNotes: false });
+    expect(off?.citations.some((c) => c.itemId === HOLD.id)).toBe(true);
+    expect(off?.text).not.toContain("changes:");
   });
 
   test("each excerpt is cut to compactItemBytes", async () => {
