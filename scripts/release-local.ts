@@ -117,7 +117,7 @@ import { startLocalEden, withContext } from "@knihalani/eden-client";
 
 const started = await startLocalEden(["./bin/eden-local"], {
   home: "./.eden",
-  sourcesFile: "./sources.json",
+  sourcePaths: ["./notes", "./docs/**/*.md"],
   modelBaseUrl: "http://localhost:11434/v1", // optional: Ollama, LM Studio, vLLM…
   model: "qwen3:4b-instruct",
   userId: "me",
@@ -146,7 +146,7 @@ from eden_client import start_local_eden
 started = start_local_eden(
     "./bin/eden-local",
     "./.eden",
-    sources_file="./sources.json",
+    source_paths=["./notes", "./docs/**/*.md"],
     model_base_url="http://localhost:11434/v1",  # optional: Ollama, LM Studio, vLLM…
     model="qwen3:4b-instruct",
     user_id=eden_id(user.email),
