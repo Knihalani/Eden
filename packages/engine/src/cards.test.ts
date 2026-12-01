@@ -630,6 +630,27 @@ describe("the enricher (CardEnricher)", () => {
     expect(e.carded(scope)).toHaveLength(1);
   });
 
+  test("a partly unreadable batch retries only its unread items", async () => {
+    const inner = new TableMaker(table);
+    const seen: string[][] = [];
+    let calls = 0;
+    const maker: CardMaker = {
+      make: async (items) => {
+        calls++;
+        seen.push(items.map((i) => i.title));
+        if (calls === 1) return { cards: [null, table["Ops 1"]!], costUsd: 0.0015, unreadable: true };
+        return inner.make(items);
+      },
+    };
+    const e = new CardEnricher({ maker, budget: new Budget(), now: () => NOW }, { batch: 2 });
+    e.enqueue(scope, [frozen(0), frozen(1)]);
+    await e.idle();
+    expect(seen).toEqual([["Ops 0", "Ops 1"], ["Ops 0"]]);
+    expect(e.stats.sent).toBe(3);
+    expect(e.stats.retries).toBe(1);
+    expect(e.carded(scope)).toEqual(["chat:f0", "chat:f1"]);
+  });
+
   test("a transient batch failure is retried instead of dropping the item's card", async () => {
     const inner = new TableMaker(table);
     let failed = false;
@@ -674,7 +695,7 @@ describe("the enricher (CardEnricher)", () => {
     expect(e.stats.retries).toBe(0);
   });
 
-  test("a forgotten item uses a sterile placeholder so a surviving batchmate is still retried", async () => {
+  test("a forgotten item is not resent while a surviving batchmate is retried", async () => {
     const inner = new TableMaker(table);
     let calls = 0;
     let began!: () => void;
@@ -689,7 +710,8 @@ describe("the enricher (CardEnricher)", () => {
           await gate;
           return { cards: items.map(() => null), costUsd: 0.0015, unreadable: true };
         }
-        expect(items[0]).toMatchObject({ title: "", text: "", sourceId: "" });
+        expect(items).toHaveLength(1);
+        expect(items[0]).toMatchObject({ title: "Ops 1" });
         return inner.make(items);
       },
     };
