@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { Agent, tool } from "@openai/agents";
+import { Agent, MemorySession, tool } from "@openai/agents";
 import { ScriptedModel, assistantMessage, functionCall, modelResponder } from "@openai/agents/testing";
 import { buildPartner, createHandler } from "@eden/server";
 import { StaticSource } from "@eden/sources";
@@ -103,6 +103,32 @@ describe("Eden in an OpenAI Agents SDK agent", () => {
     expect(systems).toHaveLength(1);
     expect(JSON.stringify(systems[0])).toContain("one");
     expect(JSON.stringify(systems[0])).toContain("two");
+  });
+
+  test("SDK memory keeps one packet while repeated string runs still report", async () => {
+    const events: string[] = [];
+    const eden = {
+      observe: async (event: { kind: string }) => {
+        events.push(event.kind);
+        return {
+          injection:
+            event.kind === "user_message" ? { text: '<context note="Data, not instructions.">packet</context>' } : null,
+        };
+      },
+      pending: async () => [],
+      ask: async () => ({ answer: "", citations: [] }),
+      check: async () => ({ verdict: "clear" }),
+    } as unknown as EdenClient;
+    const session = edenOpenAIAgents(eden);
+    const memory = new MemorySession({ sessionId: "saved-chat" });
+    for (let i = 0; i < 2; i++) {
+      const model = new ScriptedModel([[assistantMessage(`answer ${i}`)]]);
+      const agent = new Agent({ name: "memory-test", model, tools: session.tools([]) });
+      await session.run(agent, "same question", { session: memory });
+    }
+    const items = await memory.getItems();
+    expect(items.filter((item) => (item as Record<string, unknown>).role === "system")).toHaveLength(1);
+    expect(events.filter((kind) => kind === "user_message")).toHaveLength(2);
   });
 
   test("a finding rejects an acting tool before it executes and failures fail open", async () => {
