@@ -63,7 +63,13 @@ try {
   $binary = Join-Path $tmp "eden-local-$version-$target\bin\eden-local.exe"
   if (-not (Test-Path -LiteralPath $binary)) { throw "the release archive does not contain bin/eden-local.exe" }
   Copy-Item -Force -LiteralPath $binary (Join-Path $InstallDir "eden-local.exe")
-  Write-Host "installed eden-local $version to $(Join-Path $InstallDir 'eden-local.exe')"
+  $installedBinary = Join-Path $InstallDir "eden-local.exe"
+  $installedVersion = & $installedBinary --version 2>$null
+  if ($LASTEXITCODE -ne 0) { throw "eden-local installed but could not run on this machine" }
+  if ($installedVersion -ne "eden-local $version") { throw "eden-local version mismatch after install: $installedVersion" }
+  Write-Host "installed and verified eden-local $version at $installedBinary"
+  Write-Host "next: $installedBinary init <files-or-directories>   # choose what Eden may read"
+  Write-Host "then embed @knihalani/eden-client (TypeScript) or eden-client (Python) in your agent"
 
   $onPath = ($env:PATH -split ";") | Where-Object { $_.TrimEnd("\") -ieq $InstallDir.TrimEnd("\") }
   if (-not $onPath) { Write-Host "add $InstallDir to PATH to run eden-local directly" }

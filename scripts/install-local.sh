@@ -37,7 +37,17 @@ fi
 tar -xzf "$tmp/$asset" -C "$tmp"
 mkdir -p "$out"
 install -m 0755 "$tmp/eden-local-$version-$target/bin/eden-local" "$out/eden-local"
-echo "installed eden-local $version to $out/eden-local"
+if ! installed_version=$("$out/eden-local" --version 2>/dev/null); then
+  echo "eden-local installed but could not run on this machine" >&2
+  exit 1
+fi
+[ "$installed_version" = "eden-local $version" ] || {
+  echo "eden-local version mismatch after install: $installed_version" >&2
+  exit 1
+}
+echo "installed and verified eden-local $version at $out/eden-local"
+echo "next: $out/eden-local init <files-or-directories>   # choose what Eden may read"
+echo "then embed @knihalani/eden-client (TypeScript) or eden-client (Python) in your agent"
 case ":$PATH:" in
   *":$out:"*) ;;
   *) echo "add $out to PATH to run eden-local directly" ;;
