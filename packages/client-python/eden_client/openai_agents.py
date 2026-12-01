@@ -202,7 +202,7 @@ def eden_openai_agents(eden: Any, check_tools: Any = None) -> Any:
 
         async def _observe(self, event: Dict[str, Any], wait: bool = False) -> List[Dict[str, Any]]:
             try:
-                kwargs = {"wait_ms": None} if wait else {}
+                kwargs = {"wait_ms": None} if wait else {"wait_ms": 0}
                 result = await self._call("observe", event, **kwargs)
                 return _injections_of(result)
             except Exception:  # noqa: BLE001 - fail open (D14)
@@ -275,6 +275,10 @@ def eden_openai_agents(eden: Any, check_tools: Any = None) -> Any:
             fresh = [i for i, key in enumerate(keys) if key not in self._seen or i in forced_users]
             if self._first:
                 # Backfilled history is the conversation's past, not a burst of new user messages.
+                # Mark every copied item seen now; otherwise the skipped history is replayed on the
+                # second model call as though it had just happened.
+                for key in keys:
+                    _remember(self._seen, key)
                 fresh = [i for i in fresh if i == latest_user]
                 self._first = False
             self._scanned_run = self._active_run
@@ -414,6 +418,7 @@ def eden_openai_agents(eden: Any, check_tools: Any = None) -> Any:
                 self._run_serial += 1
                 self._active_run = self._run_serial
                 self._active_forced_user_count = self._input_forced_user_count(input)
+                self._reported_agent_texts.clear()
                 try:
                     return await Runner.run(agent, input, hooks=hooks, run_config=config, **kwargs)
                 finally:
