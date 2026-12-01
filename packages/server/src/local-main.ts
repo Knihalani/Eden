@@ -34,7 +34,7 @@ startLocalEden/start_local_eden rather than running it directly. Useful environm
   EDEN_MODEL_BASE_URL        OpenAI-compatible model endpoint (for example http://localhost:11434/v1)
   EDEN_MODEL                 default local model role (for example qwen3:4b-instruct)
   EDEN_LOCAL_TOKEN           bearer token required by the local API (32+ URL-safe characters)
-  PORT                       fixed loopback port for a manual serve (default random, printed as
+  EDEN_LOCAL_PORT            fixed loopback port for a manual serve (default random, printed as
                              EDEN_LOCAL_READY <port>); set 8790 to match the proxy's default EDEN_URL
 
 proxy puts Eden in front of the agent's model with no change to the agent but its base URL: set

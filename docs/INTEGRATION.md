@@ -554,14 +554,16 @@ manual path on one machine, validated end-to-end against the compiled binary (D2
 ```bash
 eden-local init ~/notes                                   # choose what Eden may read
 export EDEN_LOCAL_TOKEN=$(openssl rand -hex 32)           # any 32+ URL-safe characters
-PORT=8790 EDEN_HOME=~/.eden eden-local serve              # terminal one: the runtime on a fixed port
+EDEN_LOCAL_PORT=8790 EDEN_HOME=~/.eden eden-local serve       # terminal one: the runtime on a fixed port
 EDEN_PROXY_UPSTREAM=http://localhost:11434/v1 \
   EDEN_API_KEY=$EDEN_LOCAL_TOKEN eden-local proxy         # terminal two: the model endpoint on 8791
 # point the agent at http://127.0.0.1:8791/v1 with header x-eden-user-id
 ```
 
-`PORT` is optional but convenient: without it the runtime binds a random port printed as `EDEN_LOCAL_READY <port>`,
-which is what embedded SDK owners use instead.
+`EDEN_LOCAL_PORT` is optional but convenient: without it the runtime binds a random port printed as
+`EDEN_LOCAL_READY <port>`, which is what embedded SDK owners use instead. Ambient `PORT` is deliberately never
+honored — platforms inject it into every environment, and an embedded sidecar must not bind a fixed port because
+of its host's deployment.
 
 `EDEN_PROXY_UPSTREAM` keeps the provider's version path (`/v1`, `/api/v1`; the proxy warns at startup when it has no
 path). `EDEN_URL` defaults to `http://127.0.0.1:8790`; `EDEN_API_KEY` is one of the server's `EDEN_API_KEYS` keys
