@@ -568,6 +568,18 @@ test("sourcePaths writes the generated local-file source and conflicts with sour
   expect(await bad.endpoint()).toBeNull();
   bad.close();
   expect(warnings.some((problem) => problem.includes("cannot both"))).toBe(true);
+
+  const emptyExplicit = new LocalEden([process.execPath], {
+    home,
+    sourcePaths: ["notes"],
+    sourcesFile: "",
+    env: { HOME: dir, PATH: process.env.PATH },
+    warn: () => {},
+  });
+  expect(
+    (emptyExplicit as unknown as { sourcesSig(): [string, number | null, number | null][] }).sourcesSig()[0]![0],
+  ).toContain("sources.generated.");
+  emptyExplicit.close();
   rmSync(dir, { recursive: true, force: true });
 });
 

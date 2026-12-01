@@ -206,7 +206,7 @@ export class LocalEden {
       PORT: "0",
       EDEN_HOME: this.options.home,
     });
-    const sourcesFile = this.options.sourcesFile ?? this.generatedSourcesFile;
+    const sourcesFile = this.options.sourcesFile || this.generatedSourcesFile;
     if (sourcesFile) env.EDEN_SOURCES_FILE = sourcesFile;
     if (this.options.userSourcesFile) env.EDEN_USER_SOURCES_FILE = this.options.userSourcesFile;
     return env;
@@ -336,7 +336,7 @@ export class LocalEden {
   private sourcesSig(): [string, number | null, number | null][] {
     const sig: [string, number | null, number | null][] = [];
     for (const p of [
-      this.options.sourcesFile ?? this.generatedSourcesFile ?? join(this.options.home, "sources.json"),
+      this.options.sourcesFile || this.generatedSourcesFile || join(this.options.home, "sources.json"),
       this.options.userSourcesFile,
     ]) {
       if (!p) continue;
