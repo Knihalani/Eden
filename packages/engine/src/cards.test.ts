@@ -299,6 +299,15 @@ describe("a card against a request (cardVerdict)", () => {
         requestActions("mason's arms 9th, table for 30. book?"),
       ),
     ).toEqual({ violated: true, tied: "word" });
+    const compact = {
+      ...venue,
+      entities: ["charity quiz"],
+      statement: "The quiz event must not be held at a licensed-only venue; Mason's Arms is excluded.",
+    };
+    expect(cardVerdict(compact, frame(request), requestActions(request))).toEqual({ violated: true, tied: "word" });
+    expect(
+      cardVerdict(compact, frame("King's Arms 9th, table for 30"), requestActions("King's Arms 9th, table for 30")),
+    ).toBeNull();
   });
 
   test("a named entity scopes an otherwise action- and date-matching card", () => {
