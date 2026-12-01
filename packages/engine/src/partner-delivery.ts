@@ -62,8 +62,8 @@ export const DELIVERED_TEXT_CHARS = 256;
 
 export interface Built {
   sourceIds: string[];
-  /** The requesting turn's situation: feedback on this packet trains that kind of request, not a later one. */
-  situation: string;
+  /** A requesting turn's situation, when this packet answers one; updates use the activity they are handed into. */
+  situation?: string;
   /** The delivered items, for the planner's delivery credit when the injection is handed out (D39). */
   items: { sourceId: string; id: string }[];
   text: string;
@@ -799,7 +799,7 @@ export abstract class PartnerDelivery extends PartnerCore {
     s.outstanding.set(injection.id, {
       injectionId: injection.id,
       sourceIds: built.sourceIds,
-      situation: built.situation,
+      situation: built.situation ?? s.situation,
       // The handed bytes (C1): the usage record names them so the digest can price the agent's re-reads.
       bytes: utf8.encode(injection.text).byteLength,
       tokens: (() => {

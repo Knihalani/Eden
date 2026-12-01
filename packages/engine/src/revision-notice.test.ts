@@ -148,6 +148,23 @@ describe("revisionNotice: a changed item the session was handed is sent again be
     expect(up[0]!.text.trimEnd().endsWith("</context>")).toBe(true);
   });
 
+  test("a queued update trains the activity it is handed into, not the one it was built in", async () => {
+    const t = await setup();
+    await say(t.partner, "Remind me where the quarterly offsite is", "s1", t.now());
+    t.advance(5 * MIN);
+    move(t.src());
+    t.partner.sourceChanged(scope, "notes");
+    await t.partner.revisionsSettled(scope);
+    t.advance(1 * MIN);
+    const got = await say(t.partner, "buy a gift for the canteen lunch", "s1", t.now());
+    const up = updates(got);
+    expect(up.length).toBe(1);
+    const session = (
+      t.partner as unknown as { sessions: Map<string, { outstanding: Map<string, { situation: string }> }> }
+    ).sessions.get("t/u#s1");
+    expect(session!.outstanding.get(up[0]!.id)?.situation).toBe("purchase");
+  });
+
   test("once per revision: no second packet for the same version, a new one for a second change", async () => {
     const t = await setup();
     await say(t.partner, "Remind me where the quarterly offsite is", "s1", t.now());
