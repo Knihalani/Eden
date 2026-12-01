@@ -1025,6 +1025,8 @@ class UserCards {
   readonly queued = new Set<string>();
   /** Content hash → in-flight extraction count (duplicate copies can be read in overlapping lanes). */
   readonly making = new Map<string, number>();
+  /** Content hash → hydrated/otherwise prepared extraction count: not sent yet, but no longer safe to judge. */
+  readonly preparing = new Map<string, number>();
   /** `cardsOrder`: the queue has had pushes since its last `orderQueue` sort, and wants one again (`sortQueue`). */
   queueDirty = false;
   /** Items queued so far: each one's `seq`, the order the user's items came in whatever order they are read in. */
@@ -1812,12 +1814,32 @@ export class CardEnricher {
     this.holds.add(tracked);
   }
 
-  /** Whether this exact item copy is still waiting for its current extraction attempt to finish. */
+  /** Whether this exact item copy is being prepared for extraction or its current extraction attempt is unfinished. */
   cardPending(scope: Scope, item: ContextItem): boolean {
     const u = this.users.get(scopeKey(scope));
     if (!u) return false;
     const hash = cardKey(item);
-    return u.queued.has(hash) || u.making.has(hash);
+    return u.preparing.has(hash) || u.queued.has(hash) || u.making.has(hash);
+  }
+
+  /**
+   * Marks copies whose first extraction is being prepared (a truncated snippet being hydrated). The returned release
+   * is idempotent; while it is held the copies count as pending even though no batch has been queued yet.
+   */
+  prepare(scope: Scope, items: readonly ContextItem[]): () => void {
+    const u = this.user(scope);
+    const hashes = items.map((item) => cardKey(item));
+    for (const hash of hashes) u.preparing.set(hash, (u.preparing.get(hash) ?? 0) + 1);
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      for (const hash of hashes) {
+        const n = (u.preparing.get(hash) ?? 1) - 1;
+        if (n > 0) u.preparing.set(hash, n);
+        else u.preparing.delete(hash);
+      }
+    };
   }
 
   /**
@@ -1830,7 +1852,7 @@ export class CardEnricher {
     const hashes = items.map((item) => cardKey(item));
     for (;;) {
       const u = this.users.get(key);
-      if (!u || !hashes.some((hash) => u.queued.has(hash) || u.making.has(hash))) return;
+      if (!u || !hashes.some((hash) => u.preparing.has(hash) || u.queued.has(hash) || u.making.has(hash))) return;
       await new Promise((resolve) => setTimeout(resolve, 10));
     }
   }
