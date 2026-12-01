@@ -94,7 +94,7 @@ export interface EdenOpenAIAgentsSession {
   /** The runner this session wired. Reuse it for the conversation's runs. */
   runner: Runner;
   /** `ask_context` plus the given tools, with acting tools checked before execution. */
-  tools: <T>(tools: T[]) => unknown[];
+  tools: <T>(tools: T[]) => any[];
   /** The official model-input filter, for callers composing their own runner configuration. */
   inputFilter: CallModelInputFilter;
   /** The session_start observe. */

@@ -55,7 +55,7 @@ describe("Eden in an OpenAI Agents SDK agent", () => {
       name: "eden-test",
       instructions: "Help the user.",
       model,
-      tools: session.tools([sendEmail]) as never,
+      tools: session.tools([sendEmail]),
     });
     const question = "Can you move my lunch with Priya Raman?";
     const result = await session.run(agent, question);
