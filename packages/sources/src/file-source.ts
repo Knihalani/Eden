@@ -3,13 +3,18 @@
  * line in a sources file, no connector to run. Each `list`/`search` rescans paths and re-reads only
  * files whose mtime or size changed; a deleted file reports gone by ref.
  */
-import { closeSync, openSync, readdirSync, readFileSync, readSync, statSync } from "node:fs";
+import { closeSync, openSync, readdirSync, readFileSync, readSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, extname, join, relative, resolve } from "node:path";
 import type { ContextItem, Scope } from "@eden/protocol";
 import { itemId } from "@eden/protocol";
 import { dayFactsOf } from "@eden/primitives/day-facts";
-import { gitignoreDirectMatch, parseGitignore, type GitignoreRule as CompiledGitignoreRule } from "./gitignore";
+import {
+  gitignoreDirectVerdict,
+  gitignoreMatch,
+  parseGitignore,
+  type GitignoreRule as CompiledGitignoreRule,
+} from "./gitignore";
 import type { ListPage, SearchQuery, Source } from "./source";
 import { StaticSource, type StaticDoc } from "./static-source";
 
@@ -59,9 +64,9 @@ interface GitignoreRule {
   rules: readonly CompiledGitignoreRule[];
 }
 
-function readGitignore(dir: string): GitignoreRule | null {
+function readGitignore(dir: string, base = dir): GitignoreRule | null {
   try {
-    return { base: dir, rules: parseGitignore(readFileSync(join(dir, ".gitignore"), "utf8")) };
+    return { base, rules: parseGitignore(readFileSync(join(dir, ".gitignore"), "utf8")) };
   } catch {
     return null; // absent or unreadable: an ignore file must not break the scan
   }
@@ -82,7 +87,7 @@ function inheritedGitignoreRules(root: string): GitignoreRule[] {
       return chain
         .reverse()
         .slice(0, -1)
-        .map(readGitignore)
+        .map((dir) => readGitignore(dir))
         .filter((r): r is GitignoreRule => r !== null);
     }
     const parent = dirname(dir);
@@ -91,12 +96,27 @@ function inheritedGitignoreRules(root: string): GitignoreRule[] {
   }
 }
 
-function ignoredByGit(path: string, isDirectory: boolean, rules: readonly GitignoreRule[]): boolean {
+function ignoredByGit(
+  path: string,
+  isDirectory: boolean,
+  rules: readonly GitignoreRule[],
+): { ignored: boolean; soft: boolean } | null {
+  let verdict: { ignored: boolean; soft: boolean } | null = null;
+  for (const rule of rules) {
+    const rel = relative(rule.base, path).replaceAll("\\", "/");
+    if (!rel || rel === ".." || rel.startsWith("../") || rel.startsWith("/") || /^[A-Za-z]:/.test(rel)) continue;
+    const matched = gitignoreDirectVerdict(rule.rules, rel, isDirectory);
+    if (matched !== null) verdict = matched;
+  }
+  return verdict;
+}
+
+function ignoredByGitWithParents(path: string, isDirectory: boolean, rules: readonly GitignoreRule[]): boolean {
   let ignored = false;
   for (const rule of rules) {
     const rel = relative(rule.base, path).replaceAll("\\", "/");
     if (!rel || rel === ".." || rel.startsWith("../") || rel.startsWith("/") || /^[A-Za-z]:/.test(rel)) continue;
-    const matched = gitignoreDirectMatch(rule.rules, rel, isDirectory);
+    const matched = gitignoreMatch(rule.rules, rel, isDirectory);
     if (matched !== null) ignored = matched;
   }
   return ignored;
@@ -113,25 +133,59 @@ function ignoredByGit(path: string, isDirectory: boolean, rules: readonly Gitign
  */
 function scanDirectoryTree(root: string, pruned: ReadonlySet<string>, respectGitignore: boolean): string[] {
   const files: string[] = [];
-  const inherited = respectGitignore ? inheritedGitignoreRules(root) : [];
-  const pending: { dir: string; rules: readonly GitignoreRule[] }[] = [{ dir: root, rules: inherited }];
+  let realRoot = root;
+  try {
+    realRoot = realpathSync(root);
+  } catch {
+    /* the root vanished mid-scan; its entries will vanish too */
+  }
+  // Entries are built by joining beneath the lexical root and symlinked directories are never descended into,
+  // so this lexical offset is exactly the canonical target path when the root itself is a symlink.
+  const canonical = (path: string): string => {
+    if (realRoot === root) return path;
+    const offset = relative(root, path);
+    return offset ? join(realRoot, offset) : realRoot;
+  };
+  const inheritedRules = respectGitignore ? inheritedGitignoreRules(realRoot) : [];
+  // Naming an ignored directory itself is the explicit opt-in: ancestor rules still govern an ordinary nested
+  // scan root, but they do not make the deliberately chosen root empty before its own tree is read.
+  const inherited =
+    inheritedRules.length > 0 && !ignoredByGitWithParents(realRoot, true, inheritedRules) ? inheritedRules : [];
+  const pending: { dir: string; rules: readonly GitignoreRule[]; ignored: boolean; hardIgnored: boolean }[] = [
+    { dir: root, rules: inherited, ignored: false, hardIgnored: false },
+  ];
   while (pending.length > 0) {
-    const { dir, rules: inheritedRules } = pending.pop()!;
+    const { dir, rules: inheritedRules, ignored: parentIgnored, hardIgnored: parentHardIgnored } = pending.pop()!;
     let entries;
     try {
       entries = readdirSync(dir, { withFileTypes: true });
     } catch {
       continue; // a directory can vanish or lose read permission mid-scan, like a glob match can vanish
     }
-    const own = respectGitignore && entries.some((e) => e.name === ".gitignore") ? readGitignore(dir) : null;
+    const own =
+      respectGitignore && entries.some((e) => e.name === ".gitignore") ? readGitignore(dir, canonical(dir)) : null;
     const rules = own ? [...inheritedRules, own] : inheritedRules;
     for (const entry of entries) {
       if (entry.name.startsWith(".")) continue;
       const path = join(dir, entry.name);
       const isDirectory = entry.isDirectory();
-      if (respectGitignore && ignoredByGit(path, isDirectory, rules)) continue;
+      const verdict = respectGitignore ? ignoredByGit(canonical(path), isDirectory, rules) : null;
+      // A hard-ignored parent cannot be re-included beneath. A trailing `**` is soft: it ignores what it
+      // matches, but a nested negation can still re-include a descendant once the scan reaches it.
+      let ignored = parentIgnored;
+      let hardIgnored = parentHardIgnored;
+      if (parentHardIgnored) {
+        ignored = true;
+        hardIgnored = true;
+      } else if (verdict !== null) {
+        ignored = verdict.ignored;
+        hardIgnored = verdict.ignored && !verdict.soft;
+      }
+      if (ignored && !isDirectory) continue;
       if (isDirectory) {
-        if (!pruned.has(entry.name.toLowerCase())) pending.push({ dir: path, rules });
+        if (!hardIgnored && !pruned.has(entry.name.toLowerCase())) {
+          pending.push({ dir: path, rules, ignored, hardIgnored });
+        }
       } else if (entry.isFile()) {
         files.push(path);
       }
