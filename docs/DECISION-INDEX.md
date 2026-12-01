@@ -1053,3 +1053,4 @@ Statuses are read from the text by heuristics, so read the row before relying on
 | D2177 | 2026-12-01 | Adopted: local-file exclusion is configurable by directory name. | adopted |
 | D2178 | 2026-12-01 | Adopted: recursive local-file scans honor `.gitignore`. | adopted |
 | D2179 | 2026-12-01 | Adopted: the model proxy ships inside the `eden-local` binary. | adopted |
+| D2180 | 2026-12-01 | Adopted: the compiled binary activates local mode itself, and local mode honors PORT. | adopted |

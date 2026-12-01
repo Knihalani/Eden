@@ -211,7 +211,9 @@ export function localConfig(env = process.env): ServerConfig | null {
     keys: new Map([[token, "local"]]),
     dev: false,
     host: "127.0.0.1",
-    port: 0,
+    // Random by default so two embedded owners never collide; a human running `eden-local serve` for the proxy
+    // path sets PORT to wire a stable address into EDEN_URL.
+    port: /^\d+$/.test(env.PORT ?? "") ? Number(env.PORT) : 0,
     processes: 1,
     child: null,
     gateWorkers: 0,

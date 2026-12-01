@@ -33,7 +33,9 @@ startLocalEden/start_local_eden rather than running it directly. Useful environm
   EDEN_USER_SOURCES_FILE     per-user connector/source configuration JSON
   EDEN_MODEL_BASE_URL        OpenAI-compatible model endpoint (for example http://localhost:11434/v1)
   EDEN_MODEL                 default local model role (for example qwen3:4b-instruct)
-  EDEN_LOCAL_TOKEN           bearer token required by the local API
+  EDEN_LOCAL_TOKEN           bearer token required by the local API (32+ URL-safe characters)
+  PORT                       fixed loopback port for a manual serve (default random, printed as
+                             EDEN_LOCAL_READY <port>); set 8790 to match the proxy's default EDEN_URL
 
 proxy puts Eden in front of the agent's model with no change to the agent but its base URL: set
 EDEN_PROXY_UPSTREAM to the model's base URL with its version path (https://api.openai.com/v1,
@@ -47,5 +49,10 @@ checking acting tools. See docs/INTEGRATION.md for the full embedded-agent contr
   console.error("usage: eden-local [serve|doctor|init|proxy|--version] [args]");
   process.exit(2);
 } else {
+  // The compiled binary is the local runtime: activate local mode itself rather than falling through to the
+  // hosted configuration's EDEN_API_KEYS demand. Embedding owners already pass EDEN_LOCAL=1 explicitly; a human
+  // running `eden-local serve` should not have to discover the activation variable for a binary whose only
+  // purpose is the local runtime.
+  if (!process.env.EDEN_LOCAL) process.env.EDEN_LOCAL = "1";
   void import("./main");
 }
