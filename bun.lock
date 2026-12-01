@@ -112,7 +112,7 @@
     },
     "packages/client": {
       "name": "@eden/client",
-      "version": "0.7.0",
+      "version": "0.7.1",
       "dependencies": {
         "@eden/protocol": "workspace:*",
       },
