@@ -62,7 +62,7 @@ export function staticSpecs(path: string): SourceSpec[] {
     "EDEN_SOURCES_FILE.sources",
   );
   const baseDir = dirname(resolve(path));
-  return specs.map((s) => (s.kind === "file" && s.baseDir === undefined ? { ...s, baseDir } : s));
+  return specs.map((s) => (s.kind === "file" ? { ...s, baseDir } : s));
 }
 
 export function staticSources(path: string | undefined): Source[] {

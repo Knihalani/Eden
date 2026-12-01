@@ -641,7 +641,7 @@ function checkEntry(key: string, list: unknown, baseDir: string): SourceSpec[] {
     throw new SourceConfigError(`EDEN_USER_SOURCES_FILE key "${key}" must be "<tenantId>/<userId>"`);
   }
   const specs = checkSpecs(list, `EDEN_USER_SOURCES_FILE users["${key}"]`).map((s) =>
-    s.kind === "file" && s.baseDir === undefined ? { ...s, baseDir } : s,
+    s.kind === "file" ? { ...s, baseDir } : s,
   );
   for (const s of specs) {
     if (s.kind !== "mcp") continue;

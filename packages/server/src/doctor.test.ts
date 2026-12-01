@@ -211,14 +211,32 @@ describe("eden doctor (D852)", () => {
     const shared = join(dir, "shared.json");
     writeFileSync(
       shared,
-      JSON.stringify({ sources: [{ kind: "file", id: "notes", description: "notes", paths: ["data", "missing"] }] }),
+      JSON.stringify({
+        sources: [
+          {
+            kind: "file",
+            id: "notes",
+            description: "notes",
+            paths: ["data", "missing"],
+            baseDir: "/definitely/not/the/base",
+          },
+        ],
+      }),
     );
     const users = join(dir, "users.json");
     writeFileSync(
       users,
       JSON.stringify({
         users: {
-          "acme/alice": [{ kind: "file", id: "mine", description: "mine", paths: ["data", "empty-glob-*.md"] }],
+          "acme/alice": [
+            {
+              kind: "file",
+              id: "mine",
+              description: "mine",
+              paths: ["data", "empty-glob-*.md"],
+              baseDir: "/definitely/not/the/base",
+            },
+          ],
         },
       }),
     );
