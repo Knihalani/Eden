@@ -218,6 +218,26 @@ class OpenAIAgentsTest(unittest.TestCase):
         self.assertEqual(len([event for event, _ in eden.events if event["kind"] == "user_message"]), 2)
         self.assertEqual(len([event for event, _ in eden.events if event["kind"] == "tool_result"]), 1)
 
+
+    def test_history_shaped_input_forces_only_the_appended_user_message(self):
+        eden = FakeEden()
+        session = self.session(eden)
+        old_user = {"role": "user", "content": "earlier question"}
+        answer = {"role": "assistant", "content": "earlier answer"}
+        continued = {"role": "user", "content": "continued question"}
+        current = {"role": "user", "content": "current question"}
+        history = [old_user, answer, continued, current]
+
+        count = session._input_forced_user_count(history)
+        self.assertEqual(count, 1)
+        session._active_run = 1
+        session._active_forced_user_count = count
+        asyncio.run(session.input_filter(Data(history)))
+
+        users = [event["text"] for event, _ in eden.events if event["kind"] == "user_message"]
+        self.assertEqual(users, ["current question"])
+        self.assertEqual(session._input_forced_user_count([continued, current]), 2)
+
     def test_new_tool_items_are_reported_once_even_when_a_call_was_held(self):
         eden = FakeEden()
         session = self.session(eden)

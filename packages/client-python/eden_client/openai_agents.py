@@ -242,12 +242,23 @@ def eden_openai_agents(eden: Any, check_tools: Any = None) -> Any:
             # Manual histories and new-turn arrays both put the user's new message at the end. Forcing
             # only trailing user items covers repeated/trimmed questions without treating an older user
             # in a tool-result continuation as a new turn.
+            end = len(input_value)
+            while end and _role_of(input_value[end - 1]) in {"system", "developer"}:
+                end -= 1
             count = 0
-            for item in reversed(input_value):
-                if _role_of(item) != "user":
+            for i in range(end - 1, -1, -1):
+                if _role_of(input_value[i]) != "user":
                     break
                 count += 1
-            return count
+            prefix = input_value[: end - count]
+            history_shaped = any(
+                _role_of(item) == "assistant"
+                or (isinstance(item, dict) and item.get("type") in {"function_call", "function_call_output"})
+                for item in prefix
+            )
+            # A history-shaped array cannot say which of several trailing user messages were already
+            # part of the past. Trust only its appended question; user-turn-shaped arrays are new turns.
+            return min(count, 1) if history_shaped else count
 
         def _add_packet_texts(self, texts: Iterable[str]) -> None:
             for text in texts:
