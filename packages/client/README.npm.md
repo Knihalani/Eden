@@ -67,6 +67,7 @@ const result = await generateText({
   `onError`, problems are printed once each with their fix (`EDEN_ENV=production`: the first of each kind).
 - **Hosted or separately managed server?** Construct `EdenClient` with `baseUrl` plus its key instead of the
   `LocalEden` endpoint. Check that integration with `eden doctor` (in the Eden repository: `bun run doctor`).
+  `eden.usage()` returns the tenant's content-free counters when your app surfaces health/cost itself.
 - The full guide is `docs/INTEGRATION.md` in the Eden repository.
 
 Apache-2.0 licence.
