@@ -81,7 +81,8 @@ async function main(): Promise<void> {
       throw new Error(`embedded example did not answer with the sample context:\n${r.out}`);
     }
     if (r.err.includes("[eden]")) throw new Error(`embedded example reported an Eden error: ${r.err}`);
-    const python = process.platform === "win32" ? "python" : "python3";
+    // Windows Python is often exposed only as the `py` launcher; Unix releases use python3.
+    const python = process.platform === "win32" ? (Bun.which("py") ?? Bun.which("python") ?? "python") : "python3";
     r = await run([python, join(release, "example", "agent.py"), "move lunch with Priya Raman to Friday"], release, {
       HOME: join(tmp, "home-py"),
       EDEN_EXAMPLE_HOME: join(tmp, "example-home-py"),
