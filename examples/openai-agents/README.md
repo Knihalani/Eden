@@ -16,3 +16,11 @@ const result = await session.run(agent, question);
 `session.tools` adds `ask_context` and checks acting tools before they run. `session.run` uses the session's runner: its input filter reports user/tool items and injects packets, while runner hooks report model answers and executed tools. Pass `checkTools=["tool_name"]` for exact names or `"*"` for every non-Eden tool.
 
 The adapter is an optional subpath: install `@openai/agents` beside `@knihalani/eden-client`. The base Eden SDK stays dependency-free.
+
+## Run the offline example
+
+```bash
+bun examples/openai-agents/agent.ts
+```
+
+It starts an embedded `eden-local` sidecar unless `EDEN_URL` points at an existing server, uses the personal-agent demo files, and runs a deterministic offline model when `OPENAI_MODEL` is unset. Set `OPENAI_MODEL` plus the provider credentials required by the OpenAI Agents SDK for a real model.
