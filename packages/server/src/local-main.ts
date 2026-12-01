@@ -9,6 +9,8 @@ if (command === "doctor") {
   void import("./doctor").then(async ({ runDoctor }) => {
     process.exit(await runDoctor(args));
   });
+} else if (command === "proxy") {
+  void import("@eden/proxy").then(({ runProxy }) => runProxy());
 } else if (command === "init") {
   void import("./local-init").then(({ runLocalInit }) => {
     process.exit(runLocalInit(args));
@@ -20,6 +22,7 @@ if (command === "doctor") {
   console.log(`usage: eden-local [serve]
        eden-local doctor [--url URL] [--json] [--verbose] [--env] [--no-server] [server.log …]
        eden-local init [--home DIR] [--id notes] [--exclude-dir NAME] [--force] <path> [more paths…]
+       eden-local proxy
        eden-local --version
 
 serve (the default) starts the on-device context runtime on loopback. Agents normally own it through
@@ -32,11 +35,16 @@ startLocalEden/start_local_eden rather than running it directly. Useful environm
   EDEN_MODEL                 default local model role (for example qwen3:4b-instruct)
   EDEN_LOCAL_TOKEN           bearer token required by the local API
 
+proxy puts Eden in front of the agent's model with no change to the agent but its base URL: set
+EDEN_PROXY_UPSTREAM to the model's base URL with its version path (https://api.openai.com/v1,
+http://localhost:11434/v1), then point the agent at http://127.0.0.1:8791/v1. OpenAI chat completions
+and Responses plus Anthropic Messages are supported; PROXY_PORT/PROXY_HOST move the listener.
+
 doctor checks whether an embedding is reporting events, waiting for context, exposing ask_context and
 checking acting tools. See docs/INTEGRATION.md for the full embedded-agent contract.`);
   process.exit(0);
 } else if (command !== undefined && command !== "serve" && !/[\\/]main\.ts$/.test(command)) {
-  console.error("usage: eden-local [serve|doctor|init|--version] [args]");
+  console.error("usage: eden-local [serve|doctor|init|proxy|--version] [args]");
   process.exit(2);
 } else {
   void import("./main");
