@@ -69,9 +69,7 @@ class Scripted extends BaseChatModel {
     const asked = messages.some((m) => m.getType() === "tool" && m.name === "ask_context");
     const message = asked
       ? new AIMessage({
-          content: `[offline model] Eden's packet was ${
-            packet ? "" : "not "
-          }in my prompt. ask_context said:\n${messages
+          content: `[offline model] Eden's packet was ${packet ? "" : "not "}in my prompt. ask_context said:\n${messages
             .filter((m) => m.getType() === "tool" && m.name === "ask_context")
             .map((m) => m.text)
             .join("\n")}`,
