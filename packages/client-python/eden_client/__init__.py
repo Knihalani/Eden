@@ -30,6 +30,7 @@ import urllib.error
 import urllib.request
 from typing import Any, Callable, Dict, List, Optional
 
+from .local import LocalEden, find_local_binary, start_local_eden
 from .model_probe import probe_local_model
 
 __all__ = [
@@ -37,13 +38,16 @@ __all__ = [
     "DEFAULT_WAIT_MS",
     "MAX_PUSHED_ITEMS",
     "EdenClient",
+    "LocalEden",
     "default_on_error",
     "eden_env",
     "eden_id",
+    "find_local_binary",
     "fix_for",
     "guard_tool",
     "guard_tools",
     "held_result",
+    "start_local_eden",
     "with_context",
     "probe_local_model",
 ]

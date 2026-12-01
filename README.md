@@ -99,7 +99,7 @@ const tools = guardTools(eden, { send_email, book_meeting });
 Python agents use `eden_client` from `packages/client-python` (or the SDK directory in a release archive):
 
 ```python
-from eden_client.local import start_local_eden
+from eden_client import start_local_eden
 
 started = start_local_eden(
     "./bin/eden-local",

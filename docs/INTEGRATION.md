@@ -809,7 +809,7 @@ const eden = started.client; // call started.close() when your app exits
 Python uses the same one call:
 
 ```python
-from eden_client.local import start_local_eden
+from eden_client import start_local_eden
 
 started = start_local_eden(
     "/path/to/eden-local",
