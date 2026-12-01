@@ -169,6 +169,8 @@ class FailOpen(unittest.TestCase):
         self.assertFalse(c.source_changed("mail"))
         self.assertFalse(c.source_changed("mail", items=[{"ref": "1", "text": "x"}]))
         self.assertFalse(c.source_changed("mail", refs=["1"]))
+        self.assertEqual(c.source_items("mail", [{"ref": "1", "text": "x"}]), 0)
+        self.assertEqual(c.source_removed("mail", ["1"]), 0)
 
     def test_unreachable(self):
         c, errors = client()
@@ -229,6 +231,37 @@ class FailOpen(unittest.TestCase):
             self.assertEqual([p for p, _, _ in stub.seen], ["/v1/sources/refs", "/v1/sources/changed"])
         finally:
             stub.close()
+
+    def test_skipped_items_send_the_signal(self):
+        # Parity with the TypeScript client: a partly rejected pushed item is not delivered, so the bare signal
+        # makes the source's listing re-read it rather than losing the change.
+        stub = Stub(lambda p, b: (200, {"stored": 0, "skipped": 1, "synced": True}))
+        try:
+            c, _ = client(stub.url)
+            self.assertFalse(c.source_changed("mail", items=[{"ref": "1", "text": "x"}]))
+            self.assertEqual([p for p, _, _ in stub.seen], ["/v1/sources/items", "/v1/sources/changed"])
+        finally:
+            stub.close()
+
+    def test_source_items_and_removed_are_public_fail_open_helpers(self):
+        def answer(path, body):
+            if path == "/v1/sources/items":
+                return 200, {"stored": len(body["items"]), "skipped": 0}
+            if path == "/v1/sources/removed":
+                return 200, {"removed": len(body["refs"])}
+            return 200, {}
+
+        stub = Stub(answer)
+        try:
+            c, errors = client(stub.url)
+            self.assertEqual(c.source_items("mail", [{"ref": "1", "text": "x"}]), 1)
+            self.assertEqual(c.source_removed("mail", ("2",)), 1)
+            self.assertEqual([p for p, _, _ in stub.seen], ["/v1/sources/items", "/v1/sources/removed"])
+            self.assertNotIn("sessionId", stub.seen[0][1])
+            self.assertEqual(errors, [])
+        finally:
+            stub.close()
+
 
     def test_unserialisable_bodies_and_odd_counts_never_throw(self):
         import datetime

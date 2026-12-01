@@ -74,6 +74,10 @@ def answer(path, _body):
         return 200, {"sources": [{"id": "mail", "kind": "mcp"}]}
     if path == "/v1/sources/changed":
         return 200, {"synced": True}
+    if path == "/v1/sources/items":
+        return 200, {"stored": len(_body.get("items", [])), "skipped": 0}
+    if path == "/v1/sources/removed":
+        return 200, {"removed": len(_body.get("refs", []))}
     return 200, {}
 
 
@@ -151,6 +155,8 @@ class AsyncSurface(unittest.TestCase):
             self.assertEqual(await e.explain(), [{"decision": "answer", "why": "w", "itemIds": []}])
             self.assertTrue(await e.source_changed("mail"))
             self.assertEqual(await e.source_notice("mail"), {"synced": True})
+            self.assertEqual(await e.source_items("mail", [{"ref": "1", "text": "x"}]), 1)
+            self.assertEqual(await e.source_removed("mail", ["2"]), 1)
 
         asyncio.run(run())
 

@@ -1071,6 +1071,9 @@ generated pages (`.gitattributes` merges them as a union so a merge never stops 
 | D2166 | 2026-12-01 | **Adopted: source setup inspection is part of both embedded SDKs.** `/v1/sources` was the remaining user integration primitive available only as raw HTTP. TypeScript now exposes `eden.sources()`, and sync/async Python expose `eden.sources()`; both omit `sessionId` because source configuration is user-scoped, return ids/kinds only, preserve the server’s configuration error as `ok:false`, and document that a first listing can start the user’s backfill. Shared static sources remain outside the per-user answer. | Embedding apps can build connection/setup and diagnostics UX through the same SDK surface rather than hand-writing HTTP, completing SDK coverage of the public integration routes without exposing credentials or item content. |
 
 
+| D2168 | 2026-12-01 | **Adopted: Python source-push parity is explicit and lossless.** The TypeScript client already exposed direct `sourceItems`/`sourceRemoved` helpers and treated a partly skipped pushed-items batch as undelivered, falling back to the bare source-change signal; Python only had the composite `source_changed` and counted skipped entries as delivered. Sync and async Python now expose `source_items`/`source_removed`, and `source_changed` treats any skipped item as a failed part exactly as TypeScript does. | Connector-driven embedding apps can use the lower-level push routes from Python without hand-written HTTP, and malformed or partially rejected item pushes cannot silently disappear. |
+
+
 ## Trial switches
 
 A trial is decided in the branch or session that opened it, as soon as its evidence is in (D814): promoted into
