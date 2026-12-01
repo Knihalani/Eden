@@ -451,6 +451,39 @@ describe("source files at startup", () => {
     expect(() => fileDirectory(bad)(alice)).toThrow(/excludeDirs must be directory names/);
   });
 
+  test("file respectGitignore validates and reaches recursive scans", async () => {
+    mkdirSync(join(dir, "user-data-git"), { recursive: true });
+    writeFileSync(join(dir, "user-data-git", ".gitignore"), "secret.txt\n");
+    writeFileSync(join(dir, "user-data-git", "secret.txt"), "portable secret needle");
+    writeFileSync(join(dir, "user-data-git", "note.md"), "portable note needle");
+    const p = write("user-files-gitignore.json", {
+      users: {
+        "acme/alice": [
+          {
+            kind: "file",
+            id: "notes",
+            description: "notes",
+            paths: ["user-data-git"],
+            respectGitignore: false,
+          },
+        ],
+      },
+    });
+    const us = userSources(fileDirectory(p));
+    const [source] = await us.resolver(alice);
+    const hits = await source!.search({ scope: alice, text: "needle", entities: [], limit: 5 }, signal());
+    expect(hits.map((h) => h.title).sort()).toEqual(["note.md", "secret.txt"]);
+
+    const bad = write("user-files-bad-gitignore.json", {
+      users: {
+        "acme/alice": [
+          { kind: "file", id: "notes", description: "notes", paths: ["user-data-git"], respectGitignore: "no" },
+        ],
+      },
+    });
+    expect(() => fileDirectory(bad)(alice)).toThrow(/respectGitignore must be a boolean/);
+  });
+
   test("only: the stdio server reads and checks its own user's entry alone", () => {
     const other = { kind: "mcp", id: "m", description: "", url: "https://x", headers: { A: { env: "EDEN_UNSET_X" } } };
     const p = write("only.json", {

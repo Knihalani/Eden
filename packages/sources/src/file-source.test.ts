@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdtempSync, mkdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { FileSource } from "./file-source";
@@ -70,6 +70,111 @@ test("excludeDirs adds caller-chosen recursive directory pruning", () =>
     writeFileSync(join(dir, "build", "generated.md"), "generated noise");
     writeFileSync(join(dir, "note.md"), "the important note");
     const s = new FileSource("docs", "local docs", { paths: [dir], excludeDirs: [" build "] });
+    expect((await s.list(scope, undefined, 10, signal)).items.map((i) => i.title)).toEqual(["note.md"]);
+  }));
+
+test("recursive scans honor repository and nested .gitignore rules", () =>
+  withDir(async (dir) => {
+    mkdirSync(join(dir, ".git"));
+    mkdirSync(join(dir, "docs", "build"), { recursive: true });
+    mkdirSync(join(dir, "docs", "inner"), { recursive: true });
+    writeFileSync(join(dir, ".gitignore"), "build/\nsecret.txt\n*.log\n");
+    writeFileSync(join(dir, "docs", "note.md"), "the important note");
+    writeFileSync(join(dir, "docs", "secret.txt"), "local secret");
+    writeFileSync(join(dir, "docs", "debug.log"), "ignored log");
+    writeFileSync(join(dir, "docs", "build", "generated.md"), "generated noise");
+    writeFileSync(join(dir, "docs", "inner", ".gitignore"), "!keep.log\n");
+    writeFileSync(join(dir, "docs", "inner", "keep.log"), "explicitly re-included");
+    writeFileSync(join(dir, "docs", "inner", "drop.log"), "still ignored");
+
+    const scanRoot = join(dir, "docs");
+    const s = new FileSource("docs", "local docs", { paths: [scanRoot] });
+    expect((await s.list(scope, undefined, 10, signal)).items.map((i) => i.title).sort()).toEqual([
+      "keep.log",
+      "note.md",
+    ]);
+
+    const explicit = new FileSource("docs", "local docs", { paths: [join(scanRoot, "secret.txt")] });
+    expect((await explicit.list(scope, undefined, 10, signal)).items.map((i) => i.title)).toEqual(["secret.txt"]);
+
+    const all = new FileSource("docs", "local docs", { paths: [scanRoot], respectGitignore: false });
+    expect((await all.list(scope, undefined, 10, signal)).items.map((i) => i.title).sort()).toEqual([
+      "debug.log",
+      "drop.log",
+      "generated.md",
+      "keep.log",
+      "note.md",
+      "secret.txt",
+    ]);
+  }));
+
+test("naming an ignored directory itself overrides ancestor ignore rules", () =>
+  withDir(async (dir) => {
+    mkdirSync(join(dir, ".git"));
+    mkdirSync(join(dir, "archive", "meeting-notes"), { recursive: true });
+    writeFileSync(join(dir, ".gitignore"), "archive/**/*\n");
+    writeFileSync(join(dir, "archive", "meeting-notes", "note.md"), "deliberately watched needle");
+
+    const s = new FileSource("docs", "local docs", { paths: [join(dir, "archive", "meeting-notes")] });
+    expect((await s.list(scope, undefined, 10, signal)).items.map((i) => i.title)).toEqual(["note.md"]);
+  }));
+
+test("a symlinked scan root inherits repository rules from its target", () =>
+  withDir(async (dir) => {
+    mkdirSync(join(dir, "repo", ".git"), { recursive: true });
+    mkdirSync(join(dir, "repo", "target"), { recursive: true });
+    writeFileSync(join(dir, "repo", ".gitignore"), "target/generated.txt\n");
+    writeFileSync(join(dir, "repo", "target", "generated.txt"), "generated noise");
+    writeFileSync(join(dir, "repo", "target", "note.md"), "linked needle");
+    symlinkSync(join(dir, "repo", "target"), join(dir, "linked"), "dir");
+
+    const s = new FileSource("docs", "local docs", { paths: [join(dir, "linked")] });
+    expect((await s.list(scope, undefined, 10, signal)).items.map((i) => i.title)).toEqual(["note.md"]);
+  }));
+
+test("trailing globstar ignores contents without blocking nested negations", () =>
+  withDir(async (dir) => {
+    mkdirSync(join(dir, "docs", "nested"), { recursive: true });
+    writeFileSync(join(dir, "docs", "keep.md"), "re-included needle");
+    writeFileSync(join(dir, "docs", "drop.md"), "ignored needle");
+    writeFileSync(join(dir, "docs", "nested", "deep.md"), "deep needle");
+    writeFileSync(join(dir, ".gitignore"), "docs/**\n!docs/keep.md\n");
+    const s = new FileSource("docs", "local docs", { paths: [dir] });
+    expect((await s.list(scope, undefined, 10, signal)).items.map((i) => i.title)).toEqual(["keep.md"]);
+
+    writeFileSync(join(dir, ".gitignore"), "docs/**/\n");
+    const dirsOnly = new FileSource("docs", "local docs", { paths: [dir] });
+    expect((await dirsOnly.list(scope, undefined, 10, signal)).items.map((i) => i.title).sort()).toEqual([
+      "drop.md",
+      "keep.md",
+    ]);
+  }));
+
+test("a negation cannot re-include files beneath an excluded directory", () =>
+  withDir(async (dir) => {
+    mkdirSync(join(dir, "docs", "nested"), { recursive: true });
+    writeFileSync(join(dir, "docs", "nested", "keep.md"), "unreachable needle");
+    writeFileSync(join(dir, "docs", "nested", "deep.md"), "deep needle");
+    writeFileSync(join(dir, ".gitignore"), "docs/**\n!docs/nested/keep.md\n");
+    const s = new FileSource("docs", "local docs", { paths: [dir] });
+    expect((await s.list(scope, undefined, 10, signal)).items).toEqual([]);
+
+    // Re-including the directory itself first makes the file negation effective, exactly as in git.
+    writeFileSync(join(dir, ".gitignore"), "docs/**\n!docs/nested/\n!docs/nested/keep.md\n");
+    const reIncluded = new FileSource("docs", "local docs", { paths: [dir] });
+    expect((await reIncluded.list(scope, undefined, 10, signal)).items.map((i) => i.title)).toEqual(["keep.md"]);
+  }));
+
+test("a nested negation re-including the scan root keeps inherited rules in force", () =>
+  withDir(async (dir) => {
+    mkdirSync(join(dir, ".git"));
+    mkdirSync(join(dir, "a", "b"), { recursive: true });
+    writeFileSync(join(dir, ".gitignore"), "b/\n*.log\n");
+    writeFileSync(join(dir, "a", ".gitignore"), "!b/\n");
+    writeFileSync(join(dir, "a", "b", "note.md"), "visible needle");
+    writeFileSync(join(dir, "a", "b", "debug.log"), "still excluded noise");
+
+    const s = new FileSource("docs", "local docs", { paths: [join(dir, "a", "b")] });
     expect((await s.list(scope, undefined, 10, signal)).items.map((i) => i.title)).toEqual(["note.md"]);
   }));
 

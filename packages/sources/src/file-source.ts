@@ -3,12 +3,13 @@
  * line in a sources file, no connector to run. Each `list`/`search` rescans paths and re-reads only
  * files whose mtime or size changed; a deleted file reports gone by ref.
  */
-import { closeSync, openSync, readdirSync, readSync, statSync } from "node:fs";
+import { closeSync, openSync, readdirSync, readFileSync, readSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, dirname, extname, join, resolve } from "node:path";
+import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { ContextItem, Scope } from "@eden/protocol";
 import { itemId } from "@eden/protocol";
 import { dayFactsOf } from "@eden/primitives/day-facts";
+import { gitignoreDirectMatch, parseGitignore, type GitignoreRule as CompiledGitignoreRule } from "./gitignore";
 import type { ListPage, SearchQuery, Source } from "./source";
 import { StaticSource, type StaticDoc } from "./static-source";
 
@@ -21,6 +22,9 @@ export interface FileSourceSpec {
   maxFiles?: number;
   /** Extra directory basenames recursive scans do not descend into (the generated dependency defaults always apply). */
   excludeDirs?: string[];
+  /** Whether recursive scans honor `.gitignore` files (default true). Explicit files and globs are deliberate
+   * escapes. */
+  respectGitignore?: boolean;
   /** Where relative paths resolve. Source-file loaders pass the configuration file's directory; programmatic specs
    * default to the process cwd. */
   baseDir?: string;
@@ -50,29 +54,139 @@ export function resolveFileSourcePath(path: string, baseDir = process.cwd()): st
 /** Dependency/build-cache directories a recursive directory scan never descends into. */
 const PRUNED_DIRECTORY_NAMES = new Set(["node_modules", "bower_components", "__pycache__", "venv", "site-packages"]);
 
+interface GitignoreRule {
+  base: string;
+  rules: readonly CompiledGitignoreRule[];
+}
+
+function readGitignore(dir: string, base = dir): GitignoreRule | null {
+  try {
+    return { base, rules: parseGitignore(readFileSync(join(dir, ".gitignore"), "utf8")) };
+  } catch {
+    return null; // absent or unreadable: an ignore file must not break the scan
+  }
+}
+
+/** `.gitignore` files between a repository root and the scan root, outermost first. */
+function inheritedGitignoreRules(root: string): GitignoreRule[] {
+  const chain: string[] = [];
+  for (let dir = root; ;) {
+    chain.push(dir);
+    let inRepository = false;
+    try {
+      statSync(join(dir, ".git"));
+      inRepository = true;
+    } catch {}
+    if (inRepository) {
+      // The scan walker adds the root's own file; these are only its ancestors, outermost first.
+      return chain
+        .reverse()
+        .slice(0, -1)
+        .map((dir) => readGitignore(dir))
+        .filter((r): r is GitignoreRule => r !== null);
+    }
+    const parent = dirname(dir);
+    if (parent === dir) return [];
+    dir = parent;
+  }
+}
+
+/** Whether `base` strictly contains `path` — the condition for its `.gitignore` to apply to `path` at all. */
+function strictAncestor(base: string, path: string): boolean {
+  const rel = relative(base, path);
+  // Platform separators, not a hard-coded slash: on Windows `relative` answers `..\..` for a path outside the
+  // base and a rooted drive path for another drive, both of which a forward-slash test would wave through.
+  return rel !== "" && rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
+}
+
+/** The last matching rule across nested ignore files (deepest file wins) for `path` itself, or null. */
+function ignoredByGit(path: string, isDirectory: boolean, rules: readonly GitignoreRule[]): boolean | null {
+  let verdict: boolean | null = null;
+  for (const rule of rules) {
+    if (!strictAncestor(rule.base, path)) continue;
+    const rel = relative(rule.base, path).replaceAll("\\", "/");
+    const matched = gitignoreDirectMatch(rule.rules, rel, isDirectory);
+    if (matched !== null) verdict = matched;
+  }
+  return verdict;
+}
+
+/** Full git exclusion semantics for one path under a chain of nested ignore files: a path is excluded when its
+ * own last match is positive or when any parent directory is excluded — a negation can re-include a directory
+ * itself, but never anything beneath an excluded parent. */
+function hierarchicallyIgnored(rules: readonly GitignoreRule[], path: string, isDirectory: boolean): boolean {
+  const cache = new Map<string, boolean>();
+  const excluded = (p: string, isDir: boolean): boolean => {
+    const key = `${isDir ? "d" : "f"}${p}`;
+    const hit = cache.get(key);
+    if (hit !== undefined) return hit;
+    let result = false;
+    if (rules.some((r) => strictAncestor(r.base, p))) {
+      const parent = dirname(p);
+      if (parent !== p && excluded(parent, true)) {
+        result = true;
+      } else {
+        result = ignoredByGit(p, isDir, rules) === true;
+      }
+    }
+    cache.set(key, result);
+    return result;
+  };
+  return excluded(path, isDirectory);
+}
+
 /**
  * Recursive file scan matching the source's existing contract (`dot:false`, files only, no symlinked
  * entries), with generated dependency directories pruned before traversal. Watching a project or home
  * directory otherwise walks and stats every dependency file on every poll: those files crowd the newest-file
- * cap and dominate scan cost while almost never being the user's own context. An explicit file path or glob
- * outside this recursive case can still name one of those directories deliberately.
+ * cap and dominate scan cost while almost never being the user's own context. `.gitignore` rules are honored
+ * in the same traversal so ignored build output and local secrets do not become context merely because their
+ * directory is watched. An explicit file path or glob outside this recursive case can still name one of those
+ * paths deliberately.
  */
-function scanDirectoryTree(root: string, pruned: ReadonlySet<string>): string[] {
+function scanDirectoryTree(root: string, pruned: ReadonlySet<string>, respectGitignore: boolean): string[] {
   const files: string[] = [];
-  const pending = [root];
+  let realRoot = root;
+  try {
+    realRoot = realpathSync(root);
+  } catch {
+    /* the root vanished mid-scan; its entries will vanish too */
+  }
+  // Entries are built by joining beneath the lexical root and symlinked directories are never descended into,
+  // so this lexical offset is exactly the canonical target path when the root itself is a symlink.
+  const canonical = (path: string): string => {
+    if (realRoot === root) return path;
+    const offset = relative(root, path);
+    return offset ? join(realRoot, offset) : realRoot;
+  };
+  const inheritedRules = respectGitignore ? inheritedGitignoreRules(realRoot) : [];
+  // Naming an ignored directory itself is the explicit opt-in: ancestor rules still govern an ordinary nested
+  // scan root, but they do not make the deliberately chosen root empty before its own tree is read.
+  const inherited =
+    inheritedRules.length > 0 && !hierarchicallyIgnored(inheritedRules, realRoot, true) ? inheritedRules : [];
+  const pending: { dir: string; rules: readonly GitignoreRule[] }[] = [{ dir: root, rules: inherited }];
   while (pending.length > 0) {
-    const dir = pending.pop()!;
+    const { dir, rules: inheritedRules } = pending.pop()!;
     let entries;
     try {
       entries = readdirSync(dir, { withFileTypes: true });
     } catch {
       continue; // a directory can vanish or lose read permission mid-scan, like a glob match can vanish
     }
+    const own =
+      respectGitignore && entries.some((e) => e.name === ".gitignore") ? readGitignore(dir, canonical(dir)) : null;
+    const rules = own ? [...inheritedRules, own] : inheritedRules;
     for (const entry of entries) {
       if (entry.name.startsWith(".")) continue;
       const path = join(dir, entry.name);
-      if (entry.isDirectory()) {
-        if (!pruned.has(entry.name.toLowerCase())) pending.push(path);
+      const isDirectory = entry.isDirectory();
+      // The walk never descends into an excluded directory, so every scanned entry's parents are unignored
+      // and its own last-match verdict is the whole decision. A negation on a directory itself is honored
+      // here, but nothing beneath an excluded directory can be re-included — matching git exactly.
+      const verdict = respectGitignore ? ignoredByGit(canonical(path), isDirectory, rules) : null;
+      if (verdict === true) continue;
+      if (isDirectory) {
+        if (!pruned.has(entry.name.toLowerCase())) pending.push({ dir: path, rules });
       } else if (entry.isFile()) {
         files.push(path);
       }
@@ -82,7 +196,7 @@ function scanDirectoryTree(root: string, pruned: ReadonlySet<string>): string[] 
 }
 
 /** Every file path a path entry names: a file itself, a directory's tree, a glob's matches. */
-function matchPaths(entry: string, pruned: ReadonlySet<string>): string[] {
+function matchPaths(entry: string, pruned: ReadonlySet<string>, respectGitignore: boolean): string[] {
   if (isGlob(entry)) {
     try {
       return [...new Bun.Glob(entry).scanSync({ absolute: true, onlyFiles: true, dot: false })];
@@ -94,7 +208,7 @@ function matchPaths(entry: string, pruned: ReadonlySet<string>): string[] {
     const st = statSync(entry);
     if (st.isFile()) return [entry];
     if (!st.isDirectory()) return [];
-    return scanDirectoryTree(entry, pruned);
+    return scanDirectoryTree(entry, pruned, respectGitignore);
   } catch {
     return [];
   }
@@ -144,6 +258,7 @@ export class FileSource implements Source {
   private readonly maxFiles: number;
   private readonly entries: string[];
   private readonly prunedDirs: Set<string>;
+  private readonly respectGitignore: boolean;
   private held = new Map<string, Held>();
   /** Every path the last scan matched (in-spec), including ones the cap or a binary sniff left out. */
   private covered = new Set<string>();
@@ -156,6 +271,7 @@ export class FileSource implements Source {
   ) {
     this.maxBytes = spec.maxBytes ?? DEFAULT_MAX_BYTES;
     this.maxFiles = spec.maxFiles ?? DEFAULT_MAX_FILES;
+    this.respectGitignore = spec.respectGitignore ?? true;
     this.entries = spec.paths.map((p) => resolveFileSourcePath(p, spec.baseDir));
     this.prunedDirs = new Set(PRUNED_DIRECTORY_NAMES);
     for (const d of spec.excludeDirs ?? []) {
@@ -171,7 +287,7 @@ export class FileSource implements Source {
    */
   private scan(): void {
     const matched = new Set<string>();
-    for (const e of this.entries) for (const p of matchPaths(e, this.prunedDirs)) matched.add(p);
+    for (const e of this.entries) for (const p of matchPaths(e, this.prunedDirs, this.respectGitignore)) matched.add(p);
     const statred: { path: string; mtimeMs: number; size: number }[] = [];
     for (const path of matched) {
       try {
