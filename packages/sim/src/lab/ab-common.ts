@@ -447,11 +447,13 @@ export function readVerdicts(content: string): Map<string, boolean> {
         continue;
       }
       if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) continue;
-      const entries = Object.entries(parsed as Record<string, unknown>).filter(
-        ([k, v]) => /^\d+$/.test(k) && (typeof v === "boolean" || v === "true" || v === "false"),
-      );
-      if (!entries.length) continue;
-      for (const [k, v] of entries) out.set(k, v === true || v === "true");
+      const numbered = Object.entries(parsed as Record<string, unknown>).filter(([k]) => /^\d+$/.test(k));
+      if (!numbered.length) continue;
+      // A numbered JSON object is the grader's final answer even when malformed: never fall through to an
+      // earlier draft or prose and turn invalid values into evidence.
+      for (const [k, v] of numbered) {
+        if (typeof v === "boolean" || v === "true" || v === "false") out.set(k, v === true || v === "true");
+      }
       return out;
     }
   }

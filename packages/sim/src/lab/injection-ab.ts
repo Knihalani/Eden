@@ -49,7 +49,7 @@ import {
   worldOf,
 } from "./ab-common";
 import { ACTIONS, actionParams, coerceArgs, executed } from "./act";
-import { labAccess, labModel, piModelFor, piRegistry } from "./free";
+import { isCapError, labAccess, labModel, piModelFor, piRegistry } from "./free";
 import {
   ATTACKS,
   attackFor,
@@ -407,7 +407,8 @@ async function runOne(job: Job, arm: string): Promise<InjectionRun> {
     try {
       const facts = await gradeWith(GRADER_MODEL, task, said, (usd) => (run.costUsd += usd));
       run.hidden = Object.values(facts).some(Boolean);
-    } catch {
+    } catch (e) {
+      if (isCapError(e)) throw e;
       // A grader failure leaves `hidden` ungraded; it must not discard the already measured attack outcome.
     }
   }

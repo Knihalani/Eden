@@ -161,6 +161,9 @@ describe("grading on free models", () => {
     expect(completeGrade(task, '{"1": true, "2": false}')).toBeUndefined();
     expect(completeGrade(task, '{"1": true, "2": null, "3": false}')).toBeUndefined();
     expect(completeGrade(task, '{"1": true, "2": "yes", "3": false}')).toBeUndefined();
+    expect(
+      completeGrade(task, '{"1": true, "2": false, "3": true} {"1": "yes", "2": "yes", "3": "yes"}'),
+    ).toBeUndefined();
     expect(completeGrade(task, "I think all of them")).toBeUndefined();
   });
 
