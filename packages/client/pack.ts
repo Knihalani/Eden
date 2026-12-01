@@ -23,33 +23,36 @@ export async function packClient(out: string): Promise<string> {
   mkdirSync(out, { recursive: true });
 
   const built = await Bun.build({
-    entrypoints: [join(here, "src/index.ts"), join(here, "src/ai-sdk.ts")],
+    entrypoints: [join(here, "src/index.ts"), join(here, "src/ai-sdk.ts"), join(here, "src/langchain.ts")],
     target: "node",
     format: "esm",
     outdir: out,
     naming: "[name].js",
-    external: ["ai"],
+    external: ["ai", "langchain"],
   });
   if (!built.success) throw new Error(`pack:client: bundle failed: ${built.logs.map(String).join("\n")}`);
 
   // Declarations for the client and the part of the protocol it names, laid out as types/<package>/*.d.ts.
   const types = join(out, "types");
-  const program = ts.createProgram([join(here, "src/index.ts"), join(here, "src/ai-sdk.ts")], {
-    declaration: true,
-    emitDeclarationOnly: true,
-    outDir: types,
-    rootDir: packages,
-    target: ts.ScriptTarget.ES2022,
-    module: ts.ModuleKind.Preserve,
-    moduleResolution: ts.ModuleResolutionKind.Bundler,
-    allowImportingTsExtensions: true,
-    skipLibCheck: true,
-    strict: true,
-    types: ["bun"],
-    // From the repository, not the caller's directory: `bun packages/client/pack.ts` may run from anywhere.
-    typeRoots: [join(packages, "..", "node_modules", "@types")],
-    paths: { "@eden/protocol": [join(packages, "protocol/src/index.ts")] },
-  });
+  const program = ts.createProgram(
+    [join(here, "src/index.ts"), join(here, "src/ai-sdk.ts"), join(here, "src/langchain.ts")],
+    {
+      declaration: true,
+      emitDeclarationOnly: true,
+      outDir: types,
+      rootDir: packages,
+      target: ts.ScriptTarget.ES2022,
+      module: ts.ModuleKind.Preserve,
+      moduleResolution: ts.ModuleResolutionKind.Bundler,
+      allowImportingTsExtensions: true,
+      skipLibCheck: true,
+      strict: true,
+      types: ["bun"],
+      // From the repository, not the caller's directory: `bun packages/client/pack.ts` may run from anywhere.
+      typeRoots: [join(packages, "..", "node_modules", "@types")],
+      paths: { "@eden/protocol": [join(packages, "protocol/src/index.ts")] },
+    },
+  );
   const emitted = program.emit();
   const errors = [...ts.getPreEmitDiagnostics(program), ...emitted.diagnostics].filter(
     (d) => d.category === ts.DiagnosticCategory.Error,
@@ -91,6 +94,7 @@ export async function packClient(out: string): Promise<string> {
     exports: {
       ".": { types: "./types/client/src/index.d.ts", default: "./index.js" },
       "./ai-sdk": { types: "./types/client/src/ai-sdk.d.ts", default: "./ai-sdk.js" },
+      "./langchain": { types: "./types/client/src/langchain.d.ts", default: "./langchain.js" },
     },
     engines: { node: ">=18" },
     license: "Apache-2.0",

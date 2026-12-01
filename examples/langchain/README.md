@@ -1,6 +1,6 @@
 # Eden in a LangChain agent
 
-`eden-langchain.ts` adds Eden to an agent built on [LangChain](https://docs.langchain.com) `createAgent` (`langchain` 1.x)
+The published `@knihalani/eden-client/langchain` adapter adds Eden to an agent built on [LangChain](https://docs.langchain.com) `createAgent` (`langchain` 1.x)
 with one middleware, and does every integration obligation in [docs/INTEGRATION.md](../../docs/INTEGRATION.md) for
 you: it sends `session_start`, reports each user message (waiting for Eden's lookup) and the agent's tool calls,
 results and replies, puts Eden's packet into the prompt before every model call and keeps it there on later calls,
@@ -9,7 +9,7 @@ gives the agent `ask_context` with Eden's description, and checks each acting to
 ```ts
 import { EdenClient, edenId } from "@eden/client";
 import { createAgent, HumanMessage } from "langchain";
-import { edenMiddleware } from "./eden-langchain";
+import { edenMiddleware } from "@knihalani/eden-client/langchain";
 
 const eden = new EdenClient({ apiKey, userId: edenId(user.id), sessionId: edenId(chat.id) });
 const agent = createAgent({
@@ -50,9 +50,9 @@ bun run doctor    # reads EDEN_URL, default http://127.0.0.1:8790
 
 ## In your own project
 
-Copy `eden-langchain.ts` and install the client and LangChain:
-`npm install langchain @langchain/core /path/to/Eden/dist/eden-client` after `bun run pack:client` in the Eden
-repository (the client is not on npm yet). The adapter imports only `@eden/client` and `langchain`.
+Install the client and LangChain: `npm install langchain @knihalani/eden-client`. Import the adapter as
+`@knihalani/eden-client/langchain`; it is optional, so base SDK users neither install nor load LangChain. The
+repository's `eden-langchain.ts` is only a compatibility re-export for the runnable example.
 
 For a test or script of your own with no model key, `FakeToolCallingModel` (exported by `langchain`) or a small
 `BaseChatModel` subclass like `agent.ts`'s `Scripted` stands in for the model.

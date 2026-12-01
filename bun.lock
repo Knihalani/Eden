@@ -106,6 +106,7 @@
       },
       "devDependencies": {
         "ai": "7.0.154",
+        "langchain": "^1.6.7",
       },
     },
     "packages/client-python": {
