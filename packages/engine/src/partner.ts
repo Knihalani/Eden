@@ -850,17 +850,25 @@ export class ContextPartner extends PartnerAsk {
       trace("repeat", cue.id);
       return reply(queued);
     }
-    if (s.inflight) {
-      // The cue is not put in cooldown: it was not looked up, so the next event may look it up.
-      trace("silent", "slow path busy");
-      return reply(queued);
-    }
+    if (s.inflight) trace("queued", "slow path busy");
 
+    // Rapid user messages must not drop the latest request's lookup. A batched agent can report several
+    // user turns in one model call; the first waitMs=0 observation otherwise keeps the final request out
+    // of the slow path entirely. Mark the cue now so identical repeats do not queue twice, then run one
+    // lookup at a time. Multiple waiters wake together, but there is no await between the last inflight
+    // check and taking the next slot, so they serialize rather than fan out.
     this.markCue(s, cue);
-    const slow = this.slowPath(s, cue, t0, event.kind).finally(() => {
-      s.inflight = null;
-    });
-    s.inflight = slow;
+    const startSlow = async (): Promise<Injection | null> => {
+      while (s.inflight && !s.closed) await s.inflight.catch(() => null);
+      if (s.closed) return null;
+      const current = this.slowPath(s, cue, t0, event.kind);
+      const tracked = current.finally(() => {
+        if (s.inflight === tracked) s.inflight = null;
+      });
+      s.inflight = tracked;
+      return await tracked;
+    };
+    const slow = startSlow();
     if (this.config.syncPollBehind && this.sync && this.config.syncOnDemand) {
       this.afterPoll(s, cue, t0, event.kind, slow);
     }

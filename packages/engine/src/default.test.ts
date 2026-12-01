@@ -309,7 +309,7 @@ describe("the default after D227 and D228", () => {
     p.stopSync();
   });
 
-  test("a request that finds the slow path busy is traced 'slow path busy' and not looked up later", async () => {
+  test("a request that finds the slow path busy is queued and looked up later", async () => {
     const traces: Trace[] = [];
     const notes = new GatedSource("notes");
     const p = build(notes, traces);
@@ -317,13 +317,12 @@ describe("the default after D227 and D228", () => {
     await p.observe(ev("Prep me for the Globex renewal with Dana Lee", 0));
     const busy = await p.observe(ev("Book the Lisbon flights for the Acme offsite", 1));
     expect(busy.injection).toBeNull();
-    expect(traces.some((t) => t.decision === "silent" && t.reason === "slow path busy")).toBe(true);
+    expect(traces.some((t) => t.decision === "queued" && t.reason === "slow path busy")).toBe(true);
     notes.release();
-    // Let the first lookup settle: nothing then looks the busy request up.
+    // Let the first lookup settle: the queued request then gets its own lookup rather than being dropped.
     for (let i = 0; i < 20; i++) await new Promise((r) => setTimeout(r, 5));
-    expect(traces.some((t) => t.reason?.startsWith("queued cue"))).toBe(false);
-    expect(notes.calls).toBeGreaterThan(0);
-    expect(notes.queries.filter((q) => /lisbon|acme/i.test(q))).toEqual([]);
+    expect(notes.calls).toBeGreaterThan(1);
+    expect(notes.queries.filter((q) => /lisbon|acme/i.test(q)).length).toBeGreaterThan(0);
     p.stopSync();
   });
 });
