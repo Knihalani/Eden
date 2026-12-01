@@ -4190,7 +4190,12 @@ export abstract class PartnerVerdict extends PartnerCheck {
     })().then(
       ({ items, skipped }) => {
         const kept = [...items, ...skipped].filter((item) => this.deps.cache.get(scope, item.id, this.now()) !== null);
-        if (kept.length > 0) this.deps.cards?.enqueue(scope, kept, defer);
+        if (kept.length > 0) {
+          this.deps.cards?.enqueue(scope, kept, defer);
+          // A hydrated body can replace the snippet a plan wait queued for. That replacement never passes through
+          // sync storage, so it needs its own settled-extraction wake; re-adding its id is otherwise a no-op.
+          this.queuePlanConflicts(scope, kept);
+        }
       },
       () => this.deps.cards?.enqueue(scope, candidates, defer),
     );
