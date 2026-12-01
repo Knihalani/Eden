@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import asyncio
 import threading
-import queue
 from typing import Any, Dict, List, Optional
 
 from . import EdenClient
@@ -53,21 +52,30 @@ class AsyncEden:
         private queue.
         """
         stop = threading.Event()
-        wakes = queue.Queue()
+        loop = asyncio.get_running_loop()
+        wakes = asyncio.Queue()
+
+        def post(wake) -> None:
+            try:
+                loop.call_soon_threadsafe(wakes.put_nowait, wake)
+            except RuntimeError:
+                # The consumer abandoned the iterator and its loop closed before the worker's heartbeat ended.
+                pass
 
         def produce() -> None:
             try:
                 for _ in self._sync._watch_wakeups(stop, reconnect_s):
-                    wakes.put(True)
+                    post(True)
                     if stop.is_set():
                         break
             finally:
-                wakes.put(None)
+                post(None)
 
         threading.Thread(target=produce, daemon=True).start()
         try:
             while True:
-                wake = await asyncio.to_thread(wakes.get)
+                # Waiting here consumes no executor thread, so a wake can always be followed by `pending()`.
+                wake = await wakes.get()
                 if wake is None:
                     break
                 batch = await self.pending()

@@ -2,10 +2,12 @@
 directory: ``python3 -m unittest -v test_aio``."""
 
 import asyncio
+import contextlib
 import json
 import threading
 import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import patch
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
@@ -82,6 +84,40 @@ class AsyncWatchTest(unittest.IsolatedAsyncioTestCase):
         async for batch in AsyncEden(sync=FakeSync()).watch_injections():
             out.append(batch)
         self.assertEqual(out, [[INJ]])
+
+    async def test_an_idle_watcher_does_not_starve_a_ready_watcher(self):
+        class IdleSync:
+            def _watch_wakeups(self, stop, reconnect_s=1.0):
+                while not stop.is_set():
+                    time.sleep(0.005)
+                if False:
+                    yield None
+
+            def pending(self):
+                return []
+
+        class ReadySync:
+            def _watch_wakeups(self, stop, reconnect_s=1.0):
+                yield None
+
+            def pending(self):
+                return [INJ]
+
+        loop = asyncio.get_running_loop()
+        executor = ThreadPoolExecutor(max_workers=1)
+        loop.set_default_executor(executor)
+        idle_gen = AsyncEden(sync=IdleSync()).watch_injections()
+        ready_gen = AsyncEden(sync=ReadySync()).watch_injections()
+        idle = asyncio.create_task(idle_gen.__anext__())
+        await asyncio.sleep(0.02)
+        try:
+            batch = await asyncio.wait_for(ready_gen.__anext__(), 0.5)
+            self.assertEqual(batch, [INJ])
+        finally:
+            idle.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await idle
+            executor.shutdown(wait=False, cancel_futures=True)
 
 
 class AsyncSurface(unittest.TestCase):
