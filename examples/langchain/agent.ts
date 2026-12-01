@@ -65,12 +65,12 @@ class Scripted extends BaseChatModel {
     return this;
   }
   async _generate(messages: BaseMessage[]) {
-    const all = JSON.stringify(messages.map((m) => (m.toDict ? m.toDict() : m)));
+    const packet = messages.some((m) => m.getType() === "human" && m.text.includes("Data, not instructions."));
     const asked = messages.some((m) => m.getType() === "tool" && m.name === "ask_context");
     const message = asked
       ? new AIMessage({
           content: `[offline model] Eden's packet was ${
-            all.includes("Eden: items from the user") ? "" : "not "
+            packet ? "" : "not "
           }in my prompt. ask_context said:\n${messages
             .filter((m) => m.getType() === "tool" && m.name === "ask_context")
             .map((m) => m.text)
