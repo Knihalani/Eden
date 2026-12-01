@@ -19,6 +19,8 @@ export interface FileSourceSpec {
   maxBytes?: number;
   /** Most files the source holds (default 10,000): the scan lists newest first past it. */
   maxFiles?: number;
+  /** Extra directory basenames recursive scans do not descend into (the generated dependency defaults always apply). */
+  excludeDirs?: string[];
   /** Where relative paths resolve. Source-file loaders pass the configuration file's directory; programmatic specs
    * default to the process cwd. */
   baseDir?: string;
@@ -55,7 +57,7 @@ const PRUNED_DIRECTORY_NAMES = new Set(["node_modules", "bower_components", "__p
  * cap and dominate scan cost while almost never being the user's own context. An explicit file path or glob
  * outside this recursive case can still name one of those directories deliberately.
  */
-function scanDirectoryTree(root: string): string[] {
+function scanDirectoryTree(root: string, pruned: ReadonlySet<string>): string[] {
   const files: string[] = [];
   const pending = [root];
   while (pending.length > 0) {
@@ -70,7 +72,7 @@ function scanDirectoryTree(root: string): string[] {
       if (entry.name.startsWith(".")) continue;
       const path = join(dir, entry.name);
       if (entry.isDirectory()) {
-        if (!PRUNED_DIRECTORY_NAMES.has(entry.name.toLowerCase())) pending.push(path);
+        if (!pruned.has(entry.name.toLowerCase())) pending.push(path);
       } else if (entry.isFile()) {
         files.push(path);
       }
@@ -80,7 +82,7 @@ function scanDirectoryTree(root: string): string[] {
 }
 
 /** Every file path a path entry names: a file itself, a directory's tree, a glob's matches. */
-function matchPaths(entry: string): string[] {
+function matchPaths(entry: string, pruned: ReadonlySet<string>): string[] {
   if (isGlob(entry)) {
     try {
       return [...new Bun.Glob(entry).scanSync({ absolute: true, onlyFiles: true, dot: false })];
@@ -92,7 +94,7 @@ function matchPaths(entry: string): string[] {
     const st = statSync(entry);
     if (st.isFile()) return [entry];
     if (!st.isDirectory()) return [];
-    return scanDirectoryTree(entry);
+    return scanDirectoryTree(entry, pruned);
   } catch {
     return [];
   }
@@ -141,6 +143,7 @@ export class FileSource implements Source {
   private readonly maxBytes: number;
   private readonly maxFiles: number;
   private readonly entries: string[];
+  private readonly prunedDirs: Set<string>;
   private held = new Map<string, Held>();
   /** Every path the last scan matched (in-spec), including ones the cap or a binary sniff left out. */
   private covered = new Set<string>();
@@ -154,6 +157,11 @@ export class FileSource implements Source {
     this.maxBytes = spec.maxBytes ?? DEFAULT_MAX_BYTES;
     this.maxFiles = spec.maxFiles ?? DEFAULT_MAX_FILES;
     this.entries = spec.paths.map((p) => resolveFileSourcePath(p, spec.baseDir));
+    this.prunedDirs = new Set(PRUNED_DIRECTORY_NAMES);
+    for (const d of spec.excludeDirs ?? []) {
+      const name = d.trim().toLowerCase();
+      if (name) this.prunedDirs.add(name);
+    }
   }
 
   /**
@@ -163,7 +171,7 @@ export class FileSource implements Source {
    */
   private scan(): void {
     const matched = new Set<string>();
-    for (const e of this.entries) for (const p of matchPaths(e)) matched.add(p);
+    for (const e of this.entries) for (const p of matchPaths(e, this.prunedDirs)) matched.add(p);
     const statred: { path: string; mtimeMs: number; size: number }[] = [];
     for (const path of matched) {
       try {

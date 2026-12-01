@@ -159,7 +159,7 @@ class LocalEden:
     which would lose the session state (delivered packets, checked parties) the check depends on.
     """
 
-    def __init__(self, binary, data_dir, *, sources_file=None, source_paths=None, user_sources_file=None, log_path=None,
+    def __init__(self, binary, data_dir, *, sources_file=None, source_paths=None, source_exclude_dirs=None, user_sources_file=None, log_path=None,
                  base_env: Optional[Mapping[str, str]] = None, ready_timeout=10.0, share_path=None,
                  model=None, model_base_url=None, model_api_key=None, model_timeout_ms=None):
         # One executable path, or an argv-style command (the TypeScript owner's command form). Keep the single
@@ -168,7 +168,21 @@ class LocalEden:
         self._command = self._binary if isinstance(self._binary, list) else [self._binary]
         self._home = str(data_dir)
         self._config_error = None
-        if source_paths is not None:
+        if source_exclude_dirs is not None:
+            if isinstance(source_exclude_dirs, (str, os.PathLike)):
+                source_exclude_dirs = [source_exclude_dirs]
+            try:
+                exclude_dirs = list(source_exclude_dirs)
+            except TypeError:
+                exclude_dirs = [source_exclude_dirs]
+            exclude_dirs = [os.fsdecode(d).strip() if isinstance(d, os.PathLike) else d.strip() if isinstance(d, str) else d for d in exclude_dirs]
+            if any(not isinstance(d, str) or not d.strip() or "/" in d or "\\" in d for d in exclude_dirs):
+                self._config_error = "source_exclude_dirs must be directory names, not paths"
+            elif source_paths is None and exclude_dirs:
+                self._config_error = "source_exclude_dirs requires source_paths"
+        else:
+            exclude_dirs = []
+        if source_paths is not None and self._config_error is None:
             if sources_file is not None:
                 self._config_error = "sources_file and source_paths cannot both be set"
             else:
@@ -186,7 +200,10 @@ class LocalEden:
                         home = Path(self._home)
                         home.mkdir(parents=True, exist_ok=True)
                         absolute = [p if p.startswith("~") else _absolute_watch_path(p) for p in texts]
-                        payload = json.dumps({"sources": [{"kind": "file", "id": "local-files", "description": "Local files", "paths": absolute}]}, indent=2) + "\n"
+                        source = {"kind": "file", "id": "local-files", "description": "Local files", "paths": absolute}
+                        if exclude_dirs:
+                            source["excludeDirs"] = exclude_dirs
+                        payload = json.dumps({"sources": [source]}, indent=2) + "\n"
                         digest = hashlib.sha256(payload.encode()).hexdigest()[:12]
                         out = home / f"sources.generated.{digest}.json"
                         if not out.exists() or out.read_text() != payload:

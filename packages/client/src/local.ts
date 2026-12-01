@@ -82,6 +82,8 @@ export interface LocalEdenOptions {
   sourcesFile?: string;
   /** Local files/directories/globs Eden watches. Written as a generated file source under `home`. */
   sourcePaths?: string[];
+  /** Extra directory basenames recursive `sourcePaths` scans do not descend into. */
+  sourceExcludeDirs?: string[];
   userSourcesFile?: string;
   logPath?: string;
   /**
@@ -116,9 +118,22 @@ export interface LocalEdenOptions {
 function generatedSources(
   home: string,
   paths: readonly string[] | undefined,
+  excludeDirs: readonly string[] | string | undefined,
   explicit: string | undefined,
 ): { file: string | null; error: string | null } {
-  if (!paths) return { file: null, error: null };
+  const excludes = typeof excludeDirs === "string" ? [excludeDirs] : excludeDirs;
+  if (
+    excludes !== undefined &&
+    excludes.some((d) => typeof d !== "string" || !d.trim() || d.includes("/") || d.includes("\\"))
+  ) {
+    return { file: null, error: "sourceExcludeDirs must be directory names, not paths" };
+  }
+  if (!paths) {
+    return {
+      file: null,
+      error: excludes !== undefined && excludes.length > 0 ? "sourceExcludeDirs requires sourcePaths" : null,
+    };
+  }
   if (explicit) return { file: null, error: "sourcesFile and sourcePaths cannot both be set" };
   if (paths.length === 0 || paths.some((p) => typeof p !== "string" || p.trim() === "")) {
     return { file: null, error: "sourcePaths must be non-empty paths" };
@@ -126,7 +141,14 @@ function generatedSources(
   try {
     mkdirSync(home, { recursive: true, mode: 0o700 });
     const absolute = paths.map((p) => (p.startsWith("~") ? p : resolve(p)));
-    const json = `${JSON.stringify({ sources: [{ kind: "file", id: "local-files", description: "Local files", paths: absolute }] }, null, 2)}\n`;
+    const source: Record<string, unknown> = {
+      kind: "file",
+      id: "local-files",
+      description: "Local files",
+      paths: absolute,
+    };
+    if (excludes !== undefined && excludes.length > 0) source.excludeDirs = excludes.map((d) => d.trim());
+    const json = `${JSON.stringify({ sources: [source] }, null, 2)}\n`;
     // Distinct path sets get distinct files: two embedders sharing one home cannot overwrite each other's config.
     const digest = createHash("sha256").update(json).digest("hex").slice(0, 12);
     const out = join(home, `sources.generated.${digest}.json`);
@@ -164,7 +186,12 @@ export class LocalEden {
     private readonly command: string[],
     private readonly options: LocalEdenOptions,
   ) {
-    const generated = generatedSources(options.home, options.sourcePaths, options.sourcesFile);
+    const generated = generatedSources(
+      options.home,
+      options.sourcePaths,
+      options.sourceExcludeDirs,
+      options.sourcesFile,
+    );
     this.generatedSourcesFile = generated.file;
     this.configError = generated.error;
     this.env = options.env ?? (process.env as Record<string, string | undefined>);

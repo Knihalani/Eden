@@ -96,6 +96,8 @@ export interface FileSpec {
   paths: string[];
   maxBytes?: number;
   maxFiles?: number;
+  /** Extra directory basenames recursive scans do not descend into. */
+  excludeDirs?: string[];
   /** Programmatic directories may set this; file loaders fill it with the configuration file's directory. */
   baseDir?: string;
 }
@@ -409,6 +411,7 @@ function build(spec: SourceSpec): Source {
       paths: spec.paths,
       ...(spec.maxBytes !== undefined ? { maxBytes: spec.maxBytes } : {}),
       ...(spec.maxFiles !== undefined ? { maxFiles: spec.maxFiles } : {}),
+      ...(spec.excludeDirs !== undefined ? { excludeDirs: spec.excludeDirs } : {}),
       ...(spec.baseDir !== undefined ? { baseDir: spec.baseDir } : {}),
     });
   }
@@ -504,6 +507,13 @@ export function checkSpecs(input: unknown, where: string): SourceSpec[] {
         if (s[f] !== undefined && (typeof s[f] !== "number" || s[f] <= 0)) {
           throw new SourceConfigError(`${at}.${f} must be a positive number`);
         }
+      }
+      if (
+        s.excludeDirs !== undefined &&
+        (!Array.isArray(s.excludeDirs) ||
+          !s.excludeDirs.every((d) => typeof d === "string" && d.trim() && !d.includes("/") && !d.includes("\\")))
+      ) {
+        throw new SourceConfigError(`${at}.excludeDirs must be directory names, not paths`);
       }
       if (s.baseDir !== undefined && (typeof s.baseDir !== "string" || !s.baseDir.trim())) {
         throw new SourceConfigError(`${at}.baseDir must be a directory path`);

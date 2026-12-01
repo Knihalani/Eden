@@ -19,7 +19,7 @@ if (command === "doctor") {
 } else if (command === "--help" || command === "-h") {
   console.log(`usage: eden-local [serve]
        eden-local doctor [--url URL] [--json] [--verbose] [--env] [--no-server] [server.log …]
-       eden-local init [--home DIR] [--id notes] [--force] <path> [more paths…]
+       eden-local init [--home DIR] [--id notes] [--exclude-dir NAME] [--force] <path> [more paths…]
        eden-local --version
 
 serve (the default) starts the on-device context runtime on loopback. Agents normally own it through
