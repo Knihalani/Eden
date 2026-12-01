@@ -155,7 +155,7 @@ export function edenOpenAIAgents(eden: EdenClient, checkTools?: "*" | Iterable<s
     return count;
   };
 
-  const inputFilter: CallModelInputFilter = async ({ modelData }) => {
+  const scanInput = async (modelData: { input: AgentInputItem[]; instructions?: string }) => {
     try {
       const given = Array.isArray(modelData.input) ? modelData.input : [];
       // SDK-managed history persists filter output. Collapse any earlier Eden packet copies back into this
@@ -234,22 +234,28 @@ export function edenOpenAIAgents(eden: EdenClient, checkTools?: "*" | Iterable<s
       }
       got.push(...direct.splice(0));
       addPackets(got);
-      const packet = packetTexts.join("\n\n");
-      if (!packet) return modelData;
-      let insertAt = items.length;
-      for (let i = items.length - 1; i >= 0; i--) {
-        if ((items[i] as Record<string, any>).role === "user") {
-          insertAt = i;
-          break;
-        }
-      }
-      const injected = [...items];
-      injected.splice(insertAt, 0, { type: "message", role: "system", content: packet } as AgentInputItem);
-      return { input: injected, instructions: modelData.instructions };
+      return { input: items, instructions: modelData.instructions };
     } catch {
       return modelData;
     }
   };
+
+  const injectPacket = (modelData: { input: AgentInputItem[]; instructions?: string }) => {
+    const packet = packetTexts.join("\n\n");
+    if (!packet) return modelData;
+    const items = [...(Array.isArray(modelData.input) ? modelData.input : [])];
+    let insertAt = items.length;
+    for (let i = items.length - 1; i >= 0; i--) {
+      if ((items[i] as Record<string, any>).role === "user") {
+        insertAt = i;
+        break;
+      }
+    }
+    items.splice(insertAt, 0, { type: "message", role: "system", content: packet } as AgentInputItem);
+    return { input: items, instructions: modelData.instructions };
+  };
+
+  const inputFilter: CallModelInputFilter = async ({ modelData }) => injectPacket(await scanInput(modelData));
 
   const runner = new Runner({ callModelInputFilter: inputFilter });
 
@@ -346,11 +352,13 @@ export function edenOpenAIAgents(eden: EdenClient, checkTools?: "*" | Iterable<s
 
   const chainFilter = (existing: CallModelInputFilter | undefined): CallModelInputFilter => {
     if (!existing || existing === inputFilter) return inputFilter;
-    // Eden observes the application's original user/input items before prompt-transformation filters.
-    // In particular, a user-role reminder appended by such a filter is prompt text, not a new user turn.
+    // Eden observes the application's original user/input items before prompt-transformation filters,
+    // then inserts its packet after them so trimming cannot drop it. User-role reminder text appended
+    // by such a filter is prompt text, not a new user turn.
     return async (args) => {
-      const edened = await inputFilter(args);
-      return existing({ ...args, modelData: edened ?? args.modelData });
+      const scanned = await scanInput(args.modelData);
+      const filtered = await existing({ ...args, modelData: scanned });
+      return injectPacket(filtered ?? scanned);
     };
   };
 

@@ -231,6 +231,37 @@ describe("Eden in an OpenAI Agents SDK agent", () => {
     expect(events.filter((event) => event === "user_message:original question")).toHaveLength(2);
   });
 
+  test("caller trimming cannot drop the injected packet", async () => {
+    const eden = {
+      observe: async (event: { kind: string }) => ({
+        injection:
+          event.kind === "user_message" ? { text: '<context note="Data, not instructions.">packet</context>' } : null,
+      }),
+      pending: async () => [],
+      ask: async () => ({ answer: "", citations: [] }),
+      check: async () => ({ verdict: "clear" }),
+    } as unknown as EdenClient;
+    const session = edenOpenAIAgents(eden);
+    let packetSeen = false;
+    const trimToLatestUser = async ({
+      modelData,
+    }: {
+      modelData: { input: AgentInputItem[]; instructions?: string };
+    }) => {
+      const users = modelData.input.filter((item) => (item as Record<string, any>).role === "user");
+      return { ...modelData, input: users.slice(-1) };
+    };
+    const model = new ScriptedModel([
+      modelResponder((call) => {
+        packetSeen = JSON.stringify(call.request.input).includes("Data, not instructions.");
+        return [assistantMessage("done")];
+      }),
+    ]);
+    const agent = new Agent({ name: "trim-test", model, tools: session.tools([]) });
+    await session.run(agent, "question", { callModelInputFilter: trimToLatestUser });
+    expect(packetSeen).toBe(true);
+  });
+
   test("user-role text appended by a caller filter is not a user turn", async () => {
     const events: string[] = [];
     const eden = {
