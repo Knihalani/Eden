@@ -121,6 +121,9 @@ export abstract class PartnerCheck extends PartnerDelivery {
     );
     this.built.set(injection, {
       sourceIds: [...new Set(said.map((i) => i.sourceId))],
+      // An update is delivered into whatever the agent is doing now; unlike a queued answer it has no earlier
+      // requesting turn of its own.
+      situation: s.situation,
       items: said.map((i) => ({ sourceId: i.sourceId, id: i.id })),
       text: shownText(text),
       ...(this.config.askDedup ? { shown: { items: said, text } } : {}),

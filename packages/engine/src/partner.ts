@@ -1909,6 +1909,7 @@ export class ContextPartner extends PartnerAsk {
     const lines = this.config.askDedup || this.config.revisionNotice ? itemLinesOf(all) : undefined;
     this.built.set(injection, {
       sourceIds: [...new Set(deliveredItems.map((i) => i.sourceId))],
+      situation: cue.situation ?? s.situation,
       items: deliveredItems.map((i) => ({ sourceId: i.sourceId, id: i.id })),
       // Only the words the agent received: an item's text past the packet's cut is not evidence of use.
       text: shownTextOfLines(all),

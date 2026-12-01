@@ -339,6 +339,49 @@ describe("the default after D227 and D228", () => {
     p.stopSync();
   });
 
+  test("a queued packet keeps its requesting situation for feedback learning", async () => {
+    const notes = new GatedSource("notes");
+    const cache = new ItemCache();
+    cache.put(
+      scope,
+      [
+        {
+          id: "notes:qbr",
+          sourceId: "notes",
+          ref: "qbr",
+          title: "Quarterly budget review",
+          text: "Marketing budget review outcome: approved with travel cuts",
+          updatedAt: at,
+        },
+      ],
+      at,
+      true,
+    );
+    const p = new ContextPartner({
+      config: { pushCandidates: 0 },
+      sources: async () => [notes],
+      sourceMap: new SourceMap(":memory:", { seed: 1 }),
+      cache,
+      budget: new Budget(),
+      model: null,
+      now: () => at,
+    });
+    const ev = (text: string, n: number) => ({ ...scope, at: at + n, kind: "user_message", text }) as AgentEvent;
+    await p.observe(ev("schedule what was the outcome of the quarterly marketing budget review", 0));
+    // This turn changes the live session's situation before the first lookup can finish. The packet the first
+    // request queued is still feedback about scheduling, not about this communication turn.
+    await p.observe(ev("reply to the email", 1));
+    notes.release();
+    for (let i = 0; i < 30; i++) await new Promise((r) => setTimeout(r, 5));
+    expect(p.takePending(scope).flatMap((i) => i.citations.map((c) => c.itemId))).toContain("notes:qbr");
+    const session = (
+      p as unknown as { sessions: Map<string, { outstanding: Map<string, { situation: string }> }> }
+    ).sessions.get("t1/u1#s1");
+    expect([...session!.outstanding.values()].some((o) => o.situation === "scheduling")).toBe(true);
+    expect([...session!.outstanding.values()].some((o) => o.situation === "communication")).toBe(false);
+    p.stopSync();
+  });
+
   test("a queued clash lookup reads the conversation as of its own turn", async () => {
     const traces: Trace[] = [];
     const notes = new GatedSource("notes");
