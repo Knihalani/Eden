@@ -2182,7 +2182,9 @@ function venueTie(card: Card, frame: Frame): boolean {
     const ew = phrase(entity);
     if (ew.length === 0) continue;
     const ties = new Set([...frame.wordTies].map((w) => w.replace(/[\u2019']/g, "")));
-    if (new Set(ew.map((w) => stem(w).replace(/[\u2019']/g, "")).filter((w) => ties.has(w))).size >= 2) return true;
+    const overlap = new Set(ew.map((w) => stem(w).replace(/[\u2019']/g, "")).filter((w) => ties.has(w)));
+    const needed = new Set(ew.map((w) => stem(w).replace(/[\u2019']/g, "")));
+    if (overlap.size >= 2 || (ew.length >= 2 && overlap.size > 0 && overlap.size === needed.size)) return true;
     for (const name of frame.names) {
       const nw = phrase(name);
       if (nw.length === 0) continue;

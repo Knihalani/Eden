@@ -308,6 +308,10 @@ describe("a card against a request (cardVerdict)", () => {
     expect(
       cardVerdict(compact, frame("King's Arms 9th, table for 30"), requestActions("King's Arms 9th, table for 30")),
     ).toBeNull();
+    const repeatedName = { ...venue, entities: ["Bora Bora"], statement: "Bora Bora is closed." };
+    expect(
+      cardVerdict(repeatedName, frame("bora bora 9th, table for 30"), requestActions("bora bora 9th, table for 30")),
+    ).not.toBeNull();
     const repeated = {
       ...compact,
       entities: ["Red Lion"],
