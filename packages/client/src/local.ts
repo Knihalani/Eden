@@ -612,7 +612,8 @@ export interface StartLocalEdenOptions extends LocalEdenOptions {
   userId: string;
   /** Eden session id, or an application id when `mapIds` is true. */
   sessionId: string;
-  /** Map application ids with `edenId` (default false). Do not enable for ids already mapped before this option existed. */
+  /** Map application ids with `edenId` (default false). Do not enable for ids already mapped before this
+   * option existed. */
   mapIds?: boolean;
   /** Probe the resolved Eden model endpoint once at startup (default true); never fatal. */
   probeModel?: boolean;
