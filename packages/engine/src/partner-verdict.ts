@@ -4192,7 +4192,9 @@ export abstract class PartnerVerdict extends PartnerCheck {
     })().then(
       ({ items, skipped }) => {
         try {
-          const kept = [...items, ...skipped].filter((item) => this.deps.cache.get(scope, item.id, this.now()) !== null);
+          const kept = [...items, ...skipped].filter(
+            (item) => this.deps.cache.get(scope, item.id, this.now()) !== null,
+          );
           if (kept.length > 0) cards.enqueue(scope, kept, defer);
           // Only a body that actually replaced its snippet is new plan evidence; unchanged or unread items were
           // already queued when sync stored them and must not re-enter the bounded wait set.
