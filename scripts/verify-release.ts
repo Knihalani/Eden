@@ -81,6 +81,32 @@ async function main(): Promise<void> {
       throw new Error(`embedded example did not answer with the sample context:\n${r.out}`);
     }
     if (r.err.includes("[eden]")) throw new Error(`embedded example reported an Eden error: ${r.err}`);
+    // Windows Python is often exposed only as the `py` launcher, but a broken launcher must not win over a
+    // working python.exe. Probe the tiny command rather than trusting PATH order.
+    const pythonCandidates = process.platform === "win32" ? ["py", "python"] : ["python3", "python"];
+    const runs = (cmd: string) => {
+      try {
+        return Bun.spawnSync([cmd, "-c", "pass"], { stdout: "ignore", stderr: "ignore" }).exitCode === 0;
+      } catch {
+        return false;
+      }
+    };
+    const python = pythonCandidates.find(runs) ?? pythonCandidates[0]!;
+    r = await run([python, join(release, "example", "agent.py"), "move lunch with Priya Raman to Friday"], release, {
+      HOME: join(tmp, "home-py"),
+      EDEN_EXAMPLE_HOME: join(tmp, "example-home-py"),
+      EDEN_LOCAL_BINARY: "",
+      EDEN_URL: "",
+      OPENAI_API_KEY: "",
+      OPENAI_BASE_URL: "",
+      AGENT_MODEL: "",
+      PYTHONPATH: join(release, "sdk", "python", "eden-client"),
+    });
+    if (r.code !== 0) throw new Error(`Python embedded example exited ${r.code}: ${r.err}`);
+    if (!r.out.includes("Lunch with Priya Raman") || !r.out.includes("Re: lunch")) {
+      throw new Error(`Python embedded example did not answer with the sample context:\n${r.out}`);
+    }
+    if (r.err.includes("[eden]")) throw new Error(`Python embedded example reported an Eden error: ${r.err}`);
     const binary = join(release, "bin", process.platform === "win32" ? "eden-local.exe" : "eden-local");
     r = await run([binary, "doctor", "--no-server", "--json"], release);
     if (r.code !== 0 || !r.out.includes('"findings"')) {
