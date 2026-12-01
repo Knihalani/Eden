@@ -5,6 +5,8 @@ export {
   redactUrls,
   type EdenClientOptions,
   type EdenUsage,
+  type EdenSourceInfo,
+  type EdenSourcesResult,
   type PushedItem,
   type SourceChange,
 } from "./client";

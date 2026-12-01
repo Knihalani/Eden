@@ -96,6 +96,30 @@ class Usage(unittest.TestCase):
             stub.close()
 
 
+class Sources(unittest.TestCase):
+    def test_posts_user_without_session_and_filters_malformed_rows(self):
+        body = {"sources": [{"id": "mail", "kind": "mcp"}, {"id": 3}, None, {"id": "files", "kind": "file"}]}
+        stub = Stub(lambda p, b: (200, body))
+        try:
+            c, _errors = client(stub.url, tenant_id="t")
+            self.assertEqual(c.sources(), {"ok": True, "sources": [{"id": "mail", "kind": "mcp"},
+                                                                      {"id": "files", "kind": "file"}]})
+            self.assertEqual(stub.seen[0][:2], ("/v1/sources", {"tenantId": "t", "userId": "u"}))
+        finally:
+            stub.close()
+
+    def test_refusal_is_ok_false_with_reason(self):
+        stub = Stub(lambda p, b: (404, {"error": "per-user sources are not configured"}))
+        try:
+            c, _errors = client(stub.url)
+            out = c.sources()
+            self.assertFalse(out["ok"])
+            self.assertEqual(out["sources"], [])
+            self.assertIn("per-user sources are not configured", out["error"])
+        finally:
+            stub.close()
+
+
 class WatchInjections(unittest.TestCase):
     def test_stream_wakeup_drains_pending(self):
         class Answer:

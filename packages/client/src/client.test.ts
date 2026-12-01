@@ -866,3 +866,35 @@ test("usage returns the tenant counters object and fails open", async () => {
   });
   expect(await down.usage()).toBeNull();
 });
+
+test("sources posts the user without the session, filters malformed rows, and fails open", async () => {
+  let sent: unknown;
+  const eden = new EdenClient({
+    tenantId: "t",
+    userId: "u",
+    sessionId: "s",
+    fetch: (async (_u: string, init: RequestInit) => {
+      sent = JSON.parse(String(init.body));
+      return Response.json({ sources: [{ id: "mail", kind: "mcp" }, { id: 3 }, null, { id: "files", kind: "file" }] });
+    }) as unknown as typeof fetch,
+  });
+  expect(await eden.sources()).toEqual({
+    ok: true,
+    sources: [
+      { id: "mail", kind: "mcp" },
+      { id: "files", kind: "file" },
+    ],
+  });
+  expect(sent).toEqual({ tenantId: "t", userId: "u" });
+  const refused = new EdenClient({
+    userId: "u",
+    sessionId: "s",
+    fetch: (async () =>
+      Response.json({ error: "per-user sources are not configured" }, { status: 404 })) as unknown as typeof fetch,
+    onError: null,
+  });
+  const missing = await refused.sources();
+  expect(missing.ok).toBe(false);
+  expect(missing.sources).toEqual([]);
+  expect(missing.error).toContain("per-user sources are not configured");
+});

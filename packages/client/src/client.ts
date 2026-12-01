@@ -194,6 +194,19 @@ export interface PushedItem {
   meta?: Record<string, string>;
 }
 
+/** One configured source `/v1/sources` reports for a user. */
+export interface EdenSourceInfo {
+  id: string;
+  kind: string;
+}
+
+/** The user's per-source configuration listing; on failure `error` carries the server's reason. */
+export interface EdenSourcesResult {
+  ok: boolean;
+  sources: EdenSourceInfo[];
+  error?: string;
+}
+
 /**
  * The tenant's content-free usage counters (`/v1/usage`): model spend/calls, requests by route, users/items held,
  * and the integration counters `eden doctor` reads. Diagnostic shapes evolve with the server, so every field is
@@ -477,6 +490,31 @@ export class EdenClient {
    */
   async usage(options: { timeoutMs?: number } = {}): Promise<EdenUsage | null> {
     return await this.post<EdenUsage>("/v1/usage", {}, options.timeoutMs, undefined, isRecord);
+  }
+
+  /**
+   * Lists the user's configured per-user sources (`/v1/sources`): ids and kinds only, never credentials or content.
+   * This is for connection/setup UX and diagnostics. It is user-scoped rather than session-scoped, and the server's
+   * first listing also starts that user's source backfill. Shared static sources are not part of this per-user answer.
+   * Never throws: `ok:false` means unavailable, unconfigured, or a broken source configuration (with `error`).
+   */
+  async sources(options: { timeoutMs?: number } = {}): Promise<EdenSourcesResult> {
+    let error = "eden: unavailable";
+    const { tenantId, userId } = this.options;
+    const res = await this.post<{ sources?: unknown }>(
+      "/v1/sources",
+      { ...(tenantId ? { tenantId } : {}), userId },
+      options.timeoutMs,
+      (e) => {
+        error = e instanceof Error ? e.message : String(e);
+      },
+      (v) => isRecord(v) && Array.isArray(v.sources),
+    );
+    if (res === null) return { ok: false, sources: [], error };
+    const sources = (res.sources as unknown[]).filter(
+      (s): s is EdenSourceInfo => isRecord(s) && typeof s.id === "string" && typeof s.kind === "string",
+    );
+    return { ok: true, sources };
   }
 
   /**

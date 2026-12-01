@@ -110,6 +110,10 @@ class AsyncEden:
         """``EdenClient.usage`` in a worker thread."""
         return await asyncio.to_thread(self._sync.usage, timeout_s)
 
+    async def sources(self, timeout_s: Optional[float] = None) -> Dict[str, Any]:
+        """``EdenClient.sources`` in a worker thread."""
+        return await asyncio.to_thread(self._sync.sources, timeout_s)
+
     async def explain(self, timeout_s: Optional[float] = None) -> List[Dict[str, Any]]:
         """``EdenClient.explain`` in a worker thread."""
         return await asyncio.to_thread(self._sync.explain, timeout_s)

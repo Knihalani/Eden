@@ -70,6 +70,8 @@ def answer(path, _body):
         return 200, {"ok": True}
     if path == "/v1/usage":
         return 200, {"tenantId": "local", "modelCalls": 2, "integration": {"asks": 1}}
+    if path == "/v1/sources":
+        return 200, {"sources": [{"id": "mail", "kind": "mcp"}]}
     if path == "/v1/sources/changed":
         return 200, {"synced": True}
     return 200, {}
@@ -144,6 +146,7 @@ class AsyncSurface(unittest.TestCase):
             self.assertIsNone(await e.feedback("inj_1", True))
             self.assertTrue(await e.forget())
             self.assertEqual((await e.usage())["modelCalls"], 2)
+            self.assertEqual((await e.sources())["sources"], [{"id": "mail", "kind": "mcp"}])
             self.assertTrue((await e.health())["ok"])
             self.assertEqual(await e.explain(), [{"decision": "answer", "why": "w", "itemIds": []}])
             self.assertTrue(await e.source_changed("mail"))

@@ -319,8 +319,8 @@ What Eden does with them: an MCP source must pass the read-only check (D7: `read
 `trustedReadTools` after you checked it by hand). Connections open on the first lookup and are kept per (tenant, user,
 source). The directory is asked again at most every 60 s: a rotated token reconnects, a removed source closes, and a
 directory error (or no answer within 5 s) closes the user's connections and serves them only the shared sources until
-it is fixed. `POST /v1/sources
-{userId}` lists what a user has, or answers 422 naming their configuration error. `await eden.forget()` in TypeScript
+it is fixed. `await eden.sources()` in TypeScript (`eden.sources()` in Python) lists what a user has — ids and kinds
+only — or returns `ok:false` naming their configuration error. `await eden.forget()` in TypeScript
 (`eden.forget()` in Python) closes the user's connections as well as dropping what Eden holds; pass
 `{ sourceId }` / `source_id` to forget one revoked source. A user idle 15 minutes is closed too
 (unless background sync keeps reading them), and each tenant holds at most 10,000 users' connections. Forget does not edit
@@ -878,7 +878,7 @@ const started = await startLocalEden(["/opt/eden/eden-local-linux-x64"], {
   `npm install /path/to/Eden/dist/eden-client` (or `bun add`). Node 18+, Bun and Deno load it (D365).
 - **Python:** `packages/client-python` (`pip install /path/to/Eden/packages/client-python`, import `eden_client`), the same calls
   as the TypeScript client (`observe`, `pending`, `collect`, `watch_injections`, `ask`, `check`, `feedback`, `health`,
-  `explain`, `forget`, `usage`, `source_changed` with `refs=`) with `with_context` and `guard_tools`/`guard_tool`, and the Hermes plugin
+  `explain`, `forget`, `usage`, `sources`, `source_changed` with `refs=`) with `with_context` and `guard_tools`/`guard_tool`, and the Hermes plugin
   (`eden_client.hermes`), standard library only, fail-open (D278). `eden_id` maps ids exactly as the
   TypeScript `edenId` does, so a mixed stack finds one user's state. Synchronous: from asyncio, call it through
   `asyncio.to_thread`.
