@@ -131,6 +131,27 @@ describe("Eden in an OpenAI Agents SDK agent", () => {
     expect(events.filter((kind) => kind === "user_message")).toHaveLength(2);
   });
 
+  test("repeated array history is not mistaken for a fresh string turn", async () => {
+    const events: string[] = [];
+    const eden = {
+      observe: async (event: { kind: string }) => {
+        events.push(event.kind);
+        return { injection: null };
+      },
+      pending: async () => [],
+      ask: async () => ({ answer: "", citations: [] }),
+      check: async () => ({ verdict: "clear" }),
+    } as unknown as EdenClient;
+    const session = edenOpenAIAgents(eden);
+    const input = [{ type: "message", role: "user", content: "same question" } as any];
+    for (let i = 0; i < 2; i++) {
+      const model = new ScriptedModel([[assistantMessage(`answer ${i}`)]]);
+      const agent = new Agent({ name: "array-test", model, tools: session.tools([]) });
+      await session.run(agent, input);
+    }
+    expect(events.filter((kind) => kind === "user_message")).toHaveLength(1);
+  });
+
   test("a finding rejects an acting tool before it executes and failures fail open", async () => {
     const execute = () => {
       throw new Error("must not run");

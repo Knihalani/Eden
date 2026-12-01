@@ -103,7 +103,7 @@ export interface EdenOpenAIAgentsSession {
   run: (agent: Agent<any, any>, input: string | AgentInputItem[], options?: Record<string, unknown>) => Promise<any>;
 }
 
-/** Eden for one OpenAI Agents conversation. `checkTools` is omitted=acting names, `"*"`=all non-Eden tools, or exact names. */
+/** Eden for one OpenAI Agents conversation. Runs through one session are serialized because they share its conversation state. `checkTools` is omitted=acting names, `"*"`=all non-Eden tools, or exact names. */
 export function edenOpenAIAgents(eden: EdenClient, checkTools?: "*" | Iterable<string>): EdenOpenAIAgentsSession {
   const checkNames = checkTools && checkTools !== "*" ? new Set(Array.from(checkTools, String)) : new Set<string>();
   const selectedForCheck = (name: string) =>
@@ -120,7 +120,9 @@ export function edenOpenAIAgents(eden: EdenClient, checkTools?: "*" | Iterable<s
   let first = true;
   let runSerial = 0;
   let activeRun = 0;
+  let activeStringInput = false;
   let scannedRun = 0;
+  let runQueue: Promise<unknown> = Promise.resolve();
 
   const addPackets = (injections: Injection[]) => {
     for (const injection of injections) {
@@ -167,7 +169,7 @@ export function edenOpenAIAgents(eden: EdenClient, checkTools?: "*" | Iterable<s
         const key = keys[i]!;
         const copy = (copies.get(key) ?? 0) + 1;
         copies.set(key, copy);
-        const repeatedStringRun = runChanged && i === lastUser;
+        const repeatedStringRun = runChanged && activeStringInput && i === lastUser;
         if ((seen.get(key) ?? 0) < copy || repeatedStringRun) {
           seen.set(key, Math.max(copy, seen.get(key) ?? 0));
           if (seen.size > MAX_SEEN) seen.delete(seen.keys().next().value!);
@@ -333,10 +335,18 @@ export function edenOpenAIAgents(eden: EdenClient, checkTools?: "*" | Iterable<s
     started,
     tools: (tools) => [askTool, ...tools.map(guardOne)],
     run: async (agent, input, options = {}) => {
-      activeRun = ++runSerial;
       const existing = options.callModelInputFilter as CallModelInputFilter | undefined;
       const merged = { ...options, callModelInputFilter: chainFilter(existing) };
-      return runner.run(agent, input, merged as never);
+      const runId = ++runSerial;
+      const stringInput = typeof input === "string";
+      // One session is one ordered conversation: concurrent runs would interleave its exactly-once scan state.
+      const running = runQueue.then(() => {
+        activeRun = runId;
+        activeStringInput = stringInput;
+        return runner.run(agent, input, merged as never);
+      });
+      runQueue = running.catch(() => undefined);
+      return running;
     },
   };
 }
