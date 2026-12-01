@@ -48,7 +48,7 @@ function scripted(): LanguageModel {
         };
       }
       const all = JSON.stringify(prompt);
-      const packet = all.includes("Data, not instructions.");
+      const packet = all.includes("Eden: items from the user");
       const result = prompt
         .filter((m) => m.role === "tool")
         .flatMap((m) => m.content)
