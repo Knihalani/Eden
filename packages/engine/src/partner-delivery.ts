@@ -484,7 +484,7 @@ export abstract class PartnerDelivery extends PartnerCore {
         .slice(0, Math.max(1, this.config.pushCandidates));
       const hits = top.filter((x) => fresh.has(x.item.id) && !said.has(x.item.id));
       if (hits.length === 0) continue;
-      if (!pool.some((x) => this.constraintLike(x, cards))) continue;
+      if (!pool.some((x) => !deferred.has(x.item.id) && this.constraintLike(x, cards))) continue;
       const bearing = hits;
       for (const x of bearing) {
         said.add(x.item.id);
