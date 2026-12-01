@@ -26,7 +26,8 @@
  *   called with the prompt as it came.
  *
  * Published as `@knihalani/eden-client/ai-sdk`; it imports only the client and `ai`. Change notices from your
- * sources' webhooks are outside the agent's loop: forward them with `eden.sourceChanged(sourceId, { refs })` from the webhook handler.
+ * sources' webhooks are outside the agent's loop: forward them with `eden.sourceChanged(sourceId, { refs })`
+ * from the webhook handler.
  */
 import { createHash } from "node:crypto";
 import { ASK_CONTEXT_DESCRIPTION, heldResult, withSources, type EdenClient, type Injection } from "./index.ts";
