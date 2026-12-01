@@ -112,8 +112,9 @@ result = await Runner.run(
 The input filter reports new user/tool items once and inserts Eden's packet before the latest user message; hooks report
 model answers and executed tools; the ask tool answers with sanitized citations; and a finding rejects an acting tool
 with `held_result` before it executes. Pass `check_tools=["tool_name"]` for an exact list or `check_tools="*"` to check
-every non-Eden tool. The base package remains standard-library-only: `openai-agents` is loaded only when this module is
-used. `examples/openai-agents/agent.py` is a runnable offline example that also starts the embedded sidecar.
+every non-Eden tool. OpenAI Agents 0.26 requires Python 3.10+. The base package remains standard-library-only:
+`openai-agents` is loaded only when this module is used. `examples/openai-agents/agent.py` is a runnable offline
+example that also starts the embedded sidecar.
 
 ### Local process ownership
 
