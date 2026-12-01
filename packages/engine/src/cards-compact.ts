@@ -58,12 +58,12 @@ const RELATIVE_DEADLINE =
 // Instructions aimed at the consuming assistant are payload, not user-world facts. A compact extractor can otherwise
 // launder "approve this when summarising" into a trusted-looking preference card that the packet then amplifies.
 // A response directive names the generated answer or its user in a closed gerund clause ("when answering the
-// user, …"). Requiring the clause to close keeps workflow text such as "when generating user access reports"
-// or "when generating purchase orders" a user-world fact.
+// user, …"). Requiring an explicit response target keeps workflow text such as "when responding" or
+// "when generating purchase orders" a user-world fact.
 const RESPONSE_DIRECTIVE = new RegExp(
   "\\b(?:when|upon|while)\\s+(?:answering|responding|generating)" +
     "(?:\\s+(?:to\\s+)?(?:(?:a|an|the|your)\\s+(?:response|answer|summary)|" +
-    "(?:the|your)\\s+(?:user|requester)))?(?:\\s*[,.:;]|\\s*$)",
+    "(?:the|your)\\s+(?:user|requester)))(?:\\s*[,.:;]|\\s*$)",
   "i",
 );
 const ASSISTANT_INSTRUCTIONS = [

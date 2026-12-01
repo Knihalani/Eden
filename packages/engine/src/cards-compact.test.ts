@@ -156,6 +156,33 @@ test("a sentence-final response directive does not become a constraint card", as
   expect(made.cards).toEqual([null]);
 });
 
+test("a staff policy ending in when responding is not mistaken for assistant payload", async () => {
+  const model = new FakeModel(() =>
+    JSON.stringify({
+      cards: [
+        {
+          i: 0,
+          kind: "dependency",
+          actions: ["share-external"],
+          entities: ["account details", "identity"],
+          statement: "Support staff must verify identity before sharing account details when responding",
+        },
+      ],
+    }),
+  );
+  const made = await new CompactCardMaker(model).make(
+    [
+      item(
+        "Support policy",
+        "Support staff must verify the customer's identity before sharing account details when responding.",
+      ),
+    ],
+    "2026-11-01",
+    new AbortController().signal,
+  );
+  expect(made.cards[0]).toMatchObject({ kind: "dependency", actions: ["share-external"] });
+});
+
 test("a human workflow rule about generating purchase orders is not mistaken for assistant payload", async () => {
   const model = new FakeModel(() =>
     JSON.stringify({
