@@ -1021,6 +1021,8 @@ class UserCards {
    */
   readonly holders = new Map<string, string | Set<string>>();
   queue: Queued[] = [];
+  /** Incremented once per enqueue call: a waiter can tell writes it started before from ones that raced it. */
+  writeVersion = 0;
   /** The content hashes waiting in `queue` (one entry each): `enqueue`'s duplicate read without a scan. */
   readonly queued = new Set<string>();
   /** `cardsOrder`: the queue has had pushes since its last `orderQueue` sort, and wants one again (`sortQueue`). */
@@ -1305,6 +1307,7 @@ export class CardEnricher {
   enqueue(scope: Scope, items: readonly ContextItem[], defer?: (item: ContextItem) => boolean): void {
     if (items.length === 0) return;
     const u = this.user(scope);
+    u.writeVersion++;
     const now = this.deps.now();
     for (const item of items) {
       this.stats.enqueued++;
@@ -1800,6 +1803,28 @@ export class CardEnricher {
   hold(work: Promise<unknown>): void {
     const tracked = work.finally(() => this.holds.delete(tracked));
     this.holds.add(tracked);
+  }
+
+  /** The user's enqueue write version, for waiters that must notice a write racing their wait. */
+  writeVersion(scope: Scope): number {
+    return this.users.get(scopeKey(scope))?.writeVersion ?? 0;
+  }
+
+  /**
+   * Waits until this user's currently queued extraction has settled. Unlike `idle`, this is scoped to one user and
+   * is suitable for product background coordination; new work enqueued meanwhile can extend the wait.
+   */
+  async idleScope(scope: Scope): Promise<void> {
+    const key = scopeKey(scope);
+    for (;;) {
+      const u = this.users.get(key);
+      if (!u) return;
+      if (u.queue.length === 0 && u.draining === null) return;
+      if (u.queue.length > 0 && u.draining === null && !u.abort.signal.aborted && !this.paused()) this.start(scope, u);
+      const busy = u.draining;
+      if (busy) await busy.catch(() => {});
+      else await new Promise((resolve) => setTimeout(resolve, 10));
+    }
   }
 
   /** Waits for every user's enrichment in flight (tests and the lab). */

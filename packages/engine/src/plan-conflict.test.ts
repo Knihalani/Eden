@@ -157,6 +157,42 @@ describe("planConflict (A9): a new item that bears on an earlier acting request 
     unwatch?.();
   });
 
+  test("a pending-stream wake waits for the possible plan item's card", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    let started = 0;
+    const maker: CardMaker = {
+      async make(items: ContextItem[]) {
+        started++;
+        await gate;
+        return {
+          cards: items.map((it) =>
+            it.id === CANCEL_ID
+              ? { kind: "none", actions: [], entities: [], statement: "quarterly offsite cancelled", state: "lifted" }
+              : null,
+          ),
+          costUsd: 0,
+        } as CardBatch;
+      },
+    };
+    const cards = new CardEnricher({ maker, budget: new Budget(), now: () => T0 });
+    cards.askState();
+    const t = await setup({ planConflict: true, cards: true, cardsState: true, pushStateFilter: true }, [scope], cards);
+    await say(t.partner, BOOK, "s1", t.now());
+    let wakes = 0;
+    const unwatch = t.partner.watchPending({ ...scope, sessionId: "s1" }, () => wakes++);
+    await t.arrive(CANCEL);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(started).toBe(1);
+    expect(wakes).toBe(0);
+    release();
+    t.advance(1); // `cardsOf` reads only cards made before the drain began; the product's real clock moves here.
+    for (let i = 0; i < 30 && wakes === 0; i++) await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(wakes).toBe(1);
+    expect(plans(t.partner.takePending({ ...scope, sessionId: "s1" })).length).toBe(0);
+    unwatch?.();
+  });
+
   test("pushStateFilter (F2): a late item carded none because a constraint cleared is no alert", async () => {
     // The cancellation stands in for a clearance here: its card says none, lifted, about its item.
     const maker: CardMaker = {

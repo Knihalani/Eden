@@ -368,6 +368,9 @@ export interface Session {
   acted?: Cue[];
   /** `planConflict` (D301): ids the sync stored since the last take, at most `PLAN_WAITING`, oldest first. */
   planNew?: Set<string>;
+  /** New-plan-item stamp and whether a waiter already coalesces card-settled wakes for this session. */
+  planStamp?: number;
+  planWaking?: boolean;
   /**
    * `planConflict` (D301): ids a plan packet has sent → its sends and the turn of the latest, at most `PLAN_SENT`.
    * D2010: said once, then one repeat at a later request — 60% of late facts the alert carried were never raised.
@@ -1311,10 +1314,36 @@ export class ContextPartner extends PartnerAsk {
         added = true;
         if (waiting.size > PLAN_WAITING) waiting.delete(waiting.values().next().value as string);
       }
-      // A stream subscriber is the idle agent's next take: wake it so its drain runs `checkPlans` now. When the new
-      // item is no alert the drain is empty, as a poll would be; when it is, the same drain returns the packet.
-      if (added) this.wakePending(s);
+      if (!added) continue;
+      s.planStamp = (s.planStamp ?? 0) + 1;
+      if (!s.planWaking) {
+        s.planWaking = true;
+        void this.wakePlansWhenSettled(s).finally(() => {
+          s.planWaking = false;
+        });
+      }
     }
+  }
+
+  /**
+   * Wakes an idle stream subscriber only once the items waiting for `checkPlans` have finished background card
+   * extraction. Draining earlier can turn a clearance into a false alert because `pushStateFilter` cannot yet read
+   * its card; draining never loses anything because `/v1/pending` remains the owner either way.
+   */
+  private async wakePlansWhenSettled(s: Session): Promise<void> {
+    const cards = this.config.cards ? this.deps.cards : undefined;
+    if (cards) {
+      for (;;) {
+        const planStamp = s.planStamp ?? 0;
+        const writeVersion = cards.writeVersion(s.scope);
+        await cards.idleScope(s.scope);
+        if (s.closed) return;
+        // A store that raced the wait (another page, or another plan item) is not covered by it. Comparing before
+        // the synchronous wake means a racing write must either be seen here or happen after the wake was honest.
+        if ((s.planStamp ?? 0) === planStamp && cards.writeVersion(s.scope) === writeVersion) break;
+      }
+    }
+    if (!s.closed && s.planNew && s.planNew.size > 0) this.wakePending(s);
   }
 
   /**
