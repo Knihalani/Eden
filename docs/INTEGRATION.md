@@ -18,7 +18,7 @@ import { startLocalEden } from "@knihalani/eden-client";
 
 const started = await startLocalEden({
   home: "./.eden",
-  sourcesFile: "./sources.json",
+  sourcePaths: ["./notes", "./docs/**/*.md"],
   modelBaseUrl: "http://localhost:11434/v1", // optional local model endpoint
   model: "qwen3:4b-instruct",
   userId: rawUserId,
@@ -31,6 +31,13 @@ const eden = started.client; // call started.close() when your app exits
 
 `startLocalEden` returns `{ client, local, close }` or null fail-open. The lower-level `LocalEden`/`EdenClient` pair
 remains useful when endpoint lifetime is managed separately.
+
+`sourcePaths` (`source_paths` in Python) is the shortest local-file setup: the SDK writes a generated file-source
+config under `home` and points its sidecar at it. Relative entries resolve against the embedding process's working
+directory, `~` entries remain user-relative for the sidecar, and distinct path sets get distinct generated files so
+coexisting embedders cannot overwrite one another. Use `sourcesFile` only for a hand-written multi-source config;
+it cannot be combined with `sourcePaths`, and misconfiguration fails open with a warning rather than breaking the
+host agent.
 
 `examples/personal-agent` is the canonical end-to-end implementation and smoke test. `bun run example:local` runs it
 offline; `bun run release:local` builds the self-contained artifact an application can ship. Python applications use
@@ -830,7 +837,7 @@ import { startLocalEden } from "@knihalani/eden-client";
 
 const started = await startLocalEden({
   home: "<your-app>/eden",          // its state dir
-  sourcesFile: "./sources.json",    // optional static docs
+  sourcePaths: ["./notes", "./docs/**/*.md"],    // optional static docs
   modelBaseUrl: "http://localhost:11434/v1", // optional: your local model endpoint…
   model: "qwen3:4b-instruct",                   // …and the model it serves (D2109)
   userId: rawUserId,
@@ -848,7 +855,7 @@ from eden_client import start_local_eden
 
 started = start_local_eden(
     "<your-app>/eden",  # discovers eden-local; pass its path first when vendoring it
-    sources_file="./sources.json",
+    source_paths=["./notes", "./docs/**/*.md"],
     model_base_url="http://localhost:11434/v1",
     model="qwen3:4b-instruct",
     user_id=raw_user_id,

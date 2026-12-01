@@ -18,6 +18,20 @@ from pathlib import Path
 from typing import Mapping, Optional
 
 
+def _path_text(value):
+    """A filesystem path as text, or None for a non-path/blank value (`os.DirEntry` uses its real path)."""
+    try:
+        text = os.fsdecode(os.fspath(value))
+    except (TypeError, ValueError):
+        return None
+    return text if text.strip() else None
+
+
+def _absolute_watch_path(path):
+    """Lexically absolute normalized path: symlink components stay logical, matching TypeScript `resolve`."""
+    return os.path.abspath(os.path.expanduser(path))
+
+
 _RUNTIME = frozenset("PATH SYSTEMROOT WINDIR COMSPEC PATHEXT TEMP TMP TMPDIR HOME USERPROFILE LOCALAPPDATA APPDATA "
                      "LANG LC_ALL LC_CTYPE TZ".split())
 _LOG_CAP = 1024 * 1024
@@ -145,7 +159,7 @@ class LocalEden:
     which would lose the session state (delivered packets, checked parties) the check depends on.
     """
 
-    def __init__(self, binary, data_dir, *, sources_file=None, user_sources_file=None, log_path=None,
+    def __init__(self, binary, data_dir, *, sources_file=None, source_paths=None, user_sources_file=None, log_path=None,
                  base_env: Optional[Mapping[str, str]] = None, ready_timeout=10.0, share_path=None,
                  model=None, model_base_url=None, model_api_key=None, model_timeout_ms=None):
         # One executable path, or an argv-style command (the TypeScript owner's command form). Keep the single
@@ -153,6 +167,39 @@ class LocalEden:
         self._binary = [str(part) for part in binary] if isinstance(binary, (list, tuple)) else str(binary)
         self._command = self._binary if isinstance(self._binary, list) else [self._binary]
         self._home = str(data_dir)
+        self._config_error = None
+        if source_paths is not None:
+            if sources_file is not None:
+                self._config_error = "sources_file and source_paths cannot both be set"
+            else:
+                if isinstance(source_paths, (str, os.PathLike)):
+                    source_paths = [source_paths]
+                try:
+                    paths = list(source_paths)
+                except TypeError:
+                    paths = []
+                texts = [_path_text(p) for p in paths]
+                if not paths or any(p is None for p in texts):
+                    self._config_error = "source_paths must be non-empty paths"
+                else:
+                    try:
+                        home = Path(self._home)
+                        home.mkdir(parents=True, exist_ok=True)
+                        absolute = [p if p.startswith("~") else _absolute_watch_path(p) for p in texts]
+                        payload = json.dumps({"sources": [{"kind": "file", "id": "local-files", "description": "Local files", "paths": absolute}]}, indent=2) + "\n"
+                        digest = hashlib.sha256(payload.encode()).hexdigest()[:12]
+                        out = home / f"sources.generated.{digest}.json"
+                        if not out.exists() or out.read_text() != payload:
+                            tmp = out.with_name(f"{out.name}.{os.getpid()}.{secrets.token_hex(4)}.tmp")
+                            tmp.write_text(payload)
+                            os.chmod(tmp, 0o600)
+                            os.replace(tmp, out)
+                        sources_file = str(out)
+                    except Exception:
+                        self._config_error = "source_paths could not be written under home"
+                        sources_file = None
+        if self._config_error is not None:
+            sources_file = None
         self._sources = sources_file
         self._users = user_sources_file
         self._log_path = Path(log_path) if log_path else None
@@ -449,6 +496,9 @@ class LocalEden:
         with self._lock:
             try:
                 if self._closed:
+                    return None
+                if self._config_error is not None:
+                    self._warn(self._config_error)
                     return None
                 if self._process is not None:
                     if self._process.poll() is None:

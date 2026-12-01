@@ -472,3 +472,51 @@ class LocalTests(unittest.TestCase):
             if child_pid and Path(f"/proc/{child_pid}").exists():
                 with contextlib.suppress(ProcessLookupError):
                     os.kill(child_pid, signal.SIGKILL)
+
+    def test_source_paths_write_generated_config_and_conflict(self):
+        home = self.root / "data"
+        owner = LocalEden(self.root / "missing", home, source_paths=["notes", "~/docs/**/*.md"])
+        owner.close()
+        data = json.loads(next(home.glob("sources.generated.*.json")).read_text())
+        self.assertEqual(data["sources"][0]["kind"], "file")
+        self.assertEqual(data["sources"][0]["paths"], [str(Path("notes").resolve()), "~/docs/**/*.md"])
+        bad = LocalEden(self.root / "missing", home, source_paths=["notes"], sources_file="other.json")
+        self.assertIsNone(bad.endpoint())
+        self.assertIn("cannot both", bad._config_error)
+        bad.close()
+
+    def test_source_paths_accepts_scalar_generator_and_preserves_symlink(self):
+        home = self.root / "paths-data"
+        owner = LocalEden(self.root / "missing", home, source_paths=(p for p in ["notes"]))
+        data = json.loads(next(home.glob("sources.generated.*.json")).read_text())
+        self.assertEqual(data["sources"][0]["paths"], [os.path.abspath("notes")])
+        owner.close()
+        link = self.root / "link"
+        target = self.root / "target"
+        target.mkdir()
+        link.symlink_to(target, target_is_directory=True)
+        linked = LocalEden(self.root / "missing", self.root / "link-data", source_paths=str(link))
+        data = json.loads(next((self.root / "link-data").glob("sources.generated.*.json")).read_text())
+        self.assertEqual(data["sources"][0]["paths"], [str(link)])
+        linked.close()
+        entry_home = self.root / "entry-data"
+        with os.scandir(self.root) as entries:
+            entry = next(entries)
+        entered = LocalEden(self.root / "missing", entry_home, source_paths=[entry])
+        data = json.loads(next(entry_home.glob("sources.generated.*.json")).read_text())
+        self.assertEqual(data["sources"][0]["paths"], [entry.path])
+        entered.close()
+        invalid = LocalEden(self.root / "missing", self.root / "bad-data", source_paths=[None])
+        self.assertIsNone(invalid.endpoint())
+        invalid.close()
+        nested = self.root / "a"
+        nested.mkdir()
+        target_dir = self.root / "b" / "dir"
+        target_dir.mkdir(parents=True)
+        inner = nested / "inner"
+        inner.symlink_to(target_dir, target_is_directory=True)
+        traversed = LocalEden(self.root / "missing", self.root / "traversal-data",
+                              source_paths=[str(inner / ".." / "watched")])
+        data = json.loads(next((self.root / "traversal-data").glob("sources.generated.*.json")).read_text())
+        self.assertEqual(data["sources"][0]["paths"], [str(self.root / "a" / "watched")])
+        traversed.close()
