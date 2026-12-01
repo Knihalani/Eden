@@ -103,7 +103,7 @@ const send_email = tool({
   execute: async ({ to, subject }: { to: string; subject: string }) => `demo only, nothing sent: ${to}: ${subject}`,
 });
 
-const modelName = process.env.OPENAI_MODEL;
+const modelName = process.env.OPENAI_MODEL || undefined;
 if (!modelName) {
   process.env.OPENAI_AGENTS_DISABLE_TRACING ??= "true";
   console.error("[agent] no OPENAI_MODEL: running the offline scripted model");
