@@ -75,6 +75,27 @@ class Forget(unittest.TestCase):
             stub.close()
 
 
+class Usage(unittest.TestCase):
+    def test_returns_counter_object_and_posts_no_ids(self):
+        body = {"tenantId": "t", "modelCalls": 2, "requests": {"/v1/events": 3}, "integration": {"asks": 1}}
+        stub = Stub(lambda p, b: (200, body))
+        try:
+            c, _errors = client(stub.url)
+            self.assertEqual(c.usage(), body)
+            self.assertEqual(stub.seen[0][:2], ("/v1/usage", {}))
+        finally:
+            stub.close()
+
+    def test_non_object_is_none(self):
+        stub = Stub(lambda p, b: (200, []))
+        try:
+            c, errors = client(stub.url)
+            self.assertIsNone(c.usage())
+            self.assertTrue(errors)
+        finally:
+            stub.close()
+
+
 class WatchInjections(unittest.TestCase):
     def test_stream_wakeup_drains_pending(self):
         class Answer:
@@ -119,6 +140,7 @@ class FailOpen(unittest.TestCase):
         self.assertFalse(c.forget())
         self.assertFalse(c.forget("mail"))
         self.assertFalse(c.health()["ok"])
+        self.assertIsNone(c.usage())
         self.assertEqual(c.explain(), [])
         self.assertFalse(c.source_changed("mail"))
         self.assertFalse(c.source_changed("mail", items=[{"ref": "1", "text": "x"}]))

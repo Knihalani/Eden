@@ -1064,6 +1064,8 @@ generated pages (`.gitattributes` merges them as a union so a merge never stops 
 
 | D2163 | 2026-12-01 | **Adopted: privacy deletion is part of both embedded SDKs.** `/v1/forget` existed, but integrators had to hand-write the one deletion call that account removal and source revocation depend on, unlike every other integration primitive. TypeScript now exposes `eden.forget({ sourceId? })`, and sync/async Python expose `eden.forget(source_id?)`; both omit `sessionId` because forgetting is user-scoped, return true only when the server confirms, and fail open to false under D14 so callers can retry or alert without risking the agent loop. | Embedded apps can complete account deletion and connector revocation through the same SDK surface they already integrate, making privacy cleanup part of the copy-paste path rather than a hidden raw API requirement. |
 
+| D2164 | 2026-12-01 | **Adopted: tenant usage counters are SDK-visible diagnostics.** `/v1/usage` already returned content-free model, request, retention and integration counters, but embedded apps had no supported way to surface them in their own settings or health UI without hand-writing HTTP. TypeScript now exposes `eden.usage()`, and sync/async Python expose `eden.usage()`; the TypeScript shape keeps every field optional and preserves unknown newer counters because diagnostics evolve with the server. Both return null/None fail-open and are operator diagnostics, never agent-loop context. | Embedding apps can show cost, activity, retention and integration health through the same SDK they already use, closing the observability gap without exporting content, user ids, requests or source text. |
+
 
 ## Trial switches
 

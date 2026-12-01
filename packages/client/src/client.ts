@@ -194,6 +194,27 @@ export interface PushedItem {
   meta?: Record<string, string>;
 }
 
+/**
+ * The tenant's content-free usage counters (`/v1/usage`): model spend/calls, requests by route, users/items held,
+ * and the integration counters `eden doctor` reads. Diagnostic shapes evolve with the server, so every field is
+ * optional and unknown newer fields are preserved rather than stripped.
+ */
+export interface EdenUsage {
+  tenantId?: string;
+  day?: string;
+  processes?: number;
+  modelUsd?: number;
+  modelCalls?: number;
+  capUsd?: number;
+  requests?: Record<string, unknown>;
+  users?: number;
+  frozenUsers?: number;
+  items?: number;
+  syncedUsers?: number;
+  integration?: Record<string, unknown>;
+  [key: string]: unknown;
+}
+
 /** What changed at a source, when the notification says (`sourceChanged`'s second argument). */
 export interface SourceChange {
   /** Items new or changed, in full. */
@@ -447,6 +468,15 @@ export class EdenClient {
       error = e instanceof Error ? e.message : String(e);
     });
     return res === null ? { ok: false, error } : { ok: true };
+  }
+
+  /**
+   * The tenant's content-free usage counters (`/v1/usage`): model spend/calls, requests by route, users/items held,
+   * and the integration evidence `eden doctor` reads. For diagnostics and operator dashboards, not the agent loop.
+   * Never throws: null means the server did not answer with an object (reported to `onError`).
+   */
+  async usage(options: { timeoutMs?: number } = {}): Promise<EdenUsage | null> {
+    return await this.post<EdenUsage>("/v1/usage", {}, options.timeoutMs, undefined, isRecord);
   }
 
   /**
