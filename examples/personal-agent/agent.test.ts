@@ -43,9 +43,35 @@ test("the example agent's default prompt (no argument) cites the sample calendar
   expect(out).not.toContain("Nothing in the connected sources");
 }, 20_000);
 
+test("the Python example agent runs offline with its embedded sidecar", async () => {
+  if (!Bun.which("python3")) return;
+  const agent = Bun.spawn(["python3", join(import.meta.dir, "agent.py"), "move lunch with Priya Raman to Friday"], {
+    cwd: root,
+    env: { ...env, EDEN_WAIT_MS: "0", EDEN_LOCAL_BINARY: "" },
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  const [out, err, code] = await Promise.all([
+    new Response(agent.stdout).text(),
+    new Response(agent.stderr).text(),
+    agent.exited,
+  ]);
+  expect(code).toBe(0);
+  expect(err).toContain("offline stub model");
+  expect(err).not.toContain("[eden]");
+  expect(out).toContain("(stub model) Eden says:");
+  expect(out).toContain("Lunch with Priya Raman");
+}, 20_000);
+
 test("the agent offers ask_context with the description the server's MCP tool gives", async () => {
   const { ASK_CONTEXT_DESCRIPTION } = await import("@eden/client");
   const source = await Bun.file(join(import.meta.dir, "agent.ts")).text();
   expect(source).toContain("description: ASK_CONTEXT_DESCRIPTION");
   expect(ASK_CONTEXT_DESCRIPTION).toContain("connected sources");
+
+  const python = await Bun.file(join(import.meta.dir, "agent.py")).text();
+  expect(python).toContain("MODEL_OPENER.open");
+  expect(python).toContain('.rstrip("/")');
+  expect(python).toContain("Invalid move_event arguments");
+  expect(python).not.toContain("error.read().decode");
 });

@@ -851,8 +851,10 @@ Point the model options at the same endpoint your agent calls and Eden's roles r
 own `EDEN_MODEL_*` environment carries through, so a launcher that already exports them needs nothing new. With
 no model configuration at all the sidecar runs its no-model path — the push's candidates included — at $0.
 `eden-local` is the single-file binary the release archives ship (or `bun packages/server/src/main.ts` from a
-checkout); `findLocalBinary`/`resolveLocalEden` encode the search order the plugins use. Use the lower-level
-`LocalEden`/`EdenClient` pair only when your application manages endpoint lifetime separately.
+checkout); `findLocalBinary`/`resolveLocalEden` encode the search order the plugins use. Both SDKs take an
+argv-style command as well as one executable path, so a checkout can pass the Bun interpreter and server entry
+explicitly. Use the lower-level `LocalEden`/`EdenClient` pair only when your application manages endpoint lifetime
+separately.
 
 **Building the binary yourself** (A1): `bun run build:local` writes `dist/local/eden-local-<platform>-<arch>`
 for the current platform; `bun run build:local --all` builds the whole matrix (linux-x64/arm64, darwin-arm64,
