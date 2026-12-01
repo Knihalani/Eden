@@ -168,6 +168,11 @@ def eden_openai_agents(eden: Any, check_tools: Any = None) -> Any:
             self._reported_tool_calls: Dict[str, bool] = {}
             self._reported_tool_results: Dict[str, bool] = {}
             self._tool_names: Dict[str, str] = {}
+            self._run_serial = 0
+            self._active_run = 0
+            self._scanned_run = 0
+            self._run_lock = asyncio.Lock()
+            self._active_forced_user_count = 0
 
             async def ask_context_async(question: str, item: str = "") -> str:
                 """Ask the user's context partner a question."""
@@ -229,15 +234,51 @@ def eden_openai_agents(eden: Any, check_tools: Any = None) -> Any:
                 return []
             return await self._observe({"kind": "tool_result", "tool": name, "output": _render(output)})
 
+        def _input_forced_user_count(self, input_value: Any) -> int:
+            if isinstance(input_value, str):
+                return 1
+            if not isinstance(input_value, list):
+                return 0
+            # User-turn-shaped input (no assistant/tool history) is new even when it repeats a prior
+            # standalone question. History-shaped input relies on occurrence counts instead, which also
+            # keeps caller-filter rewrites from depending on exact text matching.
+            def user_turn_shaped(item: Any) -> bool:
+                kind = item.get("type") if isinstance(item, dict) else getattr(item, "type", None)
+                return (not kind or kind == "message") and _role_of(item) != "assistant"
+
+            if not all(user_turn_shaped(item) for item in input_value):
+                return 0
+            return sum(1 for item in input_value if _role_of(item) == "user")
+
+        def _add_packet_texts(self, texts: Iterable[str]) -> None:
+            for text in texts:
+                if text.strip() and text not in self._packet_texts:
+                    self._packet_texts.append(text)
+            # Evict whole old packets, never cut one open; 64 KiB is far beyond ordinary local packets.
+            while self._packet_texts and len("\n\n".join(self._packet_texts).encode("utf-8")) > MAX_PACKET_BYTES:
+                self._packet_texts.pop(0)
+
         async def _scan_items(self, items: List[Any]) -> List[Dict[str, Any]]:
             keys = self._copied_keys(items)
             user_indexes = [i for i, item in enumerate(items) if _role_of(item) == "user"]
-            fresh = [i for i, key in enumerate(keys) if key not in self._seen]
+            latest_user = user_indexes[-1] if user_indexes else -1
+            run_changed = self._active_run != self._scanned_run
+            forced_users: Set[int] = set()
+            if run_changed and self._active_forced_user_count:
+                # Session history precedes new input, so user-turn-shaped input means trailing copies.
+                left = self._active_forced_user_count
+                for i in range(len(items) - 1, -1, -1):
+                    if not left:
+                        break
+                    if _role_of(items[i]) == "user":
+                        forced_users.add(i)
+                        left -= 1
+            fresh = [i for i, key in enumerate(keys) if key not in self._seen or i in forced_users]
             if self._first:
                 # Backfilled history is the conversation's past, not a burst of new user messages.
-                latest = user_indexes[-1] if user_indexes else -1
-                fresh = [i for i in fresh if i == latest]
+                fresh = [i for i in fresh if i == latest_user]
                 self._first = False
+            self._scanned_run = self._active_run
             for i in fresh:
                 _remember(self._seen, keys[i])
 
@@ -282,7 +323,17 @@ def eden_openai_agents(eden: Any, check_tools: Any = None) -> Any:
             """The ``RunConfig.call_model_input_filter``: scan new input and insert Eden's packet."""
             model_data = data.model_data
             try:
-                items = list(model_data.input or [])
+                # SDK-managed memory persists the filter's output. Treat earlier Eden system packets as
+                # this session's packet state rather than accumulating another copy on every turn.
+                items = []
+                persisted_packets = []
+                for item in list(model_data.input or []):
+                    text = _text_of(item)
+                    if _role_of(item) == "system" and "Data, not instructions." in text:
+                        persisted_packets.append(text)
+                    else:
+                        items.append(item)
+                self._add_packet_texts(persisted_packets)
                 got = await self._scan_items(items)
                 direct, self._direct = self._direct, []
                 got.extend(direct)
@@ -295,12 +346,7 @@ def eden_openai_agents(eden: Any, check_tools: Any = None) -> Any:
                     for i in got
                     if isinstance(i.get("text"), str) and i.get("text").strip()
                 ]
-                for text in fresh:
-                    if text not in self._packet_texts:
-                        self._packet_texts.append(text)
-                # Evict whole old packets, never cut one open; 64 KiB is far beyond ordinary local packets.
-                while self._packet_texts and len("\n\n".join(self._packet_texts).encode("utf-8")) > MAX_PACKET_BYTES:
-                    self._packet_texts.pop(0)
+                self._add_packet_texts(fresh)
                 packet = "\n\n".join(self._packet_texts)
                 if not packet:
                     return model_data
@@ -350,7 +396,16 @@ def eden_openai_agents(eden: Any, check_tools: Any = None) -> Any:
                         return await self.input_filter(current, model_agent)
 
                     config = replace(config, call_model_input_filter=chained)
-            return await Runner.run(agent, input, hooks=hooks, run_config=config, **kwargs)
+            # One session is one ordered conversation: concurrent runs would interleave its exactly-once
+            # scan state, so they are serialized here.
+            async with self._run_lock:
+                self._run_serial += 1
+                self._active_run = self._run_serial
+                self._active_forced_user_count = self._input_forced_user_count(input)
+                try:
+                    return await Runner.run(agent, input, hooks=hooks, run_config=config, **kwargs)
+                finally:
+                    self._active_forced_user_count = 0
 
         async def _guardrail(self, data: Any) -> Any:
             try:
