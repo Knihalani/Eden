@@ -349,6 +349,18 @@ the process's current directory. Each poll rescans the paths and re-reads only f
 (per-file text cut, default 512 KiB) and `maxFiles` (default 10,000, newest kept). Binary files are skipped; text is
 cut, never refused.
 
+For a personal `eden-local`, the fastest setup is:
+
+```sh
+eden-local init ~/notes ~/docs/**/*.md
+```
+
+That writes `EDEN_HOME/sources.json` (or `~/.eden/sources.json`) atomically with absolute paths. The local runtime
+loads that file automatically when `EDEN_SOURCES_FILE` is unset; an explicit `EDEN_SOURCES_FILE` always wins. Use
+`eden-local init --force …` to replace the file. When your embedding passes a custom `home`, initialize that home
+instead: `eden-local init --home <your-app>/eden ~/notes`. Write `EDEN_USER_SOURCES_FILE` yourself when different
+users of one daemon need different files.
+
 ### Connector presets (D294)
 
 For common servers you can name a preset instead of working out which tools read and how their arguments map:

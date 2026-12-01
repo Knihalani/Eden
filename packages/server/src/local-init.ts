@@ -1,0 +1,45 @@
+/** `eden-local init`: writes the personal sidecar's default local-file source configuration. */
+import { existsSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { edenHome } from "@eden/protocol";
+
+const usage = "usage: eden-local init [--home DIR] [--id notes] [--force] <file-or-directory-or-glob> [more paths…]";
+
+/** Writes `<home>/sources.json`; returns its path, or null with the reason on stderr. */
+export function runLocalInit(args: string[], env = process.env, cwd = process.cwd()): number {
+  let home: string | undefined;
+  let id = "notes";
+  let force = false;
+  const paths: string[] = [];
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i]!;
+    if (a === "--force") force = true;
+    else if (a === "--home") home = args[++i];
+    else if (a === "--id") id = args[++i] ?? "";
+    else if (a.startsWith("--")) {
+      console.error(usage);
+      return 2;
+    } else paths.push(a);
+  }
+  if (!/^[A-Za-z0-9._:@-]+$/.test(id) || paths.length === 0) {
+    console.error(
+      paths.length === 0 ? `eden-local init: give at least one path\n${usage}` : `eden-local init: bad --id\n${usage}`,
+    );
+    return 2;
+  }
+  const dir = home ?? env.EDEN_HOME ?? edenHome();
+  const out = join(dir, "sources.json");
+  if (existsSync(out) && !force) {
+    console.error(`eden-local init: ${out} already exists (use --force to replace it)`);
+    return 2;
+  }
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const absolute = paths.map((p) => (p.startsWith("~") ? p : resolve(cwd, p)));
+  const json = `${JSON.stringify({ sources: [{ kind: "file", id, description: "Local files", paths: absolute }] }, null, 2)}\n`;
+  const tmp = `${out}.${process.pid}.tmp`;
+  writeFileSync(tmp, json, { mode: 0o600 });
+  renameSync(tmp, out);
+  console.log(`eden-local: wrote ${out}`);
+  console.log("eden-local: it is picked up automatically the next time the local runtime starts");
+  return 0;
+}
