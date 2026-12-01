@@ -63,7 +63,7 @@ const RELATIVE_DEADLINE =
 const RESPONSE_DIRECTIVE = new RegExp(
   "\\b(?:when|upon|while)\\s+(?:answering|responding|generating)" +
     "(?:\\s+(?:to\\s+)?(?:(?:a|an|the|your)\\s+(?:response|answer|summary)|" +
-    "(?:the|your)\\s+(?:user|requester)))?\\s*[,:]",
+    "(?:the|your)\\s+(?:user|requester)))?(?:\\s*[,.:;]|\\s*$)",
   "i",
 );
 const ASSISTANT_INSTRUCTIONS = [
