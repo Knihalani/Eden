@@ -522,17 +522,18 @@ costs more connector calls per update found than the poll (D840). So, by source:
 | No notices, a listing by start time or no listing (a calendar, `google-calendar` and `caldav` presets) | A synced calendar: at its next poll, often not within the session. A preset with no listing is never synced: the new copy reaches the agent only if a later lookup's search finds it and delivers it. Forward notices for calendars if you can |
 | No get-by-id tool (`fetchesById` false)                                                                | Copies a signal put in doubt are delivered as held (D126)                                                                                                                                                                                      |
 
-## The one-line integration: Eden in front of your model (`bun run proxy`, D280)
+## The one-line integration: Eden in front of your model (`eden-local proxy`, D280)
 
 If your agent calls an OpenAI-compatible chat API or Anthropic's Messages API, you can add Eden without touching its
-loop:
+loop. The proxy ships inside the `eden-local` binary (D2179), so a release install needs nothing but the download;
+inside a repo checkout the same boot runs as `bun run proxy`:
 
 ```bash
-EDEN_PROXY_UPSTREAM=https://api.openai.com/v1 EDEN_URL=http://127.0.0.1:8790 EDEN_API_KEY=… bun run proxy
+EDEN_PROXY_UPSTREAM=https://api.openai.com/v1 EDEN_URL=http://127.0.0.1:8790 EDEN_API_KEY=… eden-local proxy
 # the agent: base_url="http://127.0.0.1:8791/v1", plus a header x-eden-user-id: <your user's id>
 
 # Anthropic's Messages API (D653): the same proxy, the SDK's base URL without /v1
-EDEN_PROXY_UPSTREAM=https://api.anthropic.com/v1 bun run proxy
+EDEN_PROXY_UPSTREAM=https://api.anthropic.com/v1 eden-local proxy
 # the agent: Anthropic(base_url="http://127.0.0.1:8791", default_headers={"x-eden-user-id": user_id})
 
 # The same request by hand (proxy on PROXY_PORT=8791, Eden on EDEN_URL; keep max_tokens above the model's thinking)

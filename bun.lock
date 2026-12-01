@@ -202,11 +202,13 @@
         "eden": "src/cli.ts",
       },
       "dependencies": {
+        "@eden/client": "workspace:*",
         "@eden/engine": "workspace:*",
         "@eden/graph": "workspace:*",
         "@eden/llm": "workspace:*",
         "@eden/primitives": "workspace:*",
         "@eden/protocol": "workspace:*",
+        "@eden/proxy": "workspace:*",
         "@eden/redact": "workspace:*",
         "@eden/sources": "workspace:*",
       },

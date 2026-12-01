@@ -15,6 +15,37 @@ const version = JSON.parse(readFileSync(join(root, "packages/client/package.json
 const versionOut = Bun.spawnSync([bin, "--version"]).stdout.toString().trim();
 if (versionOut !== `eden-local ${version}`) throw new Error(`unexpected --version output: ${versionOut}`);
 
+// The proxy subcommand is bundled into the same binary: its boot validation must answer exit 2 with its own
+// wording, and with an upstream set it must reach its listening line. A failure here means the compiled
+// artifact silently dropped the proxy module.
+{
+  const noUpstream = Bun.spawnSync([bin, "proxy"], { env: { ...process.env, EDEN_PROXY_UPSTREAM: "" } });
+  if (noUpstream.exitCode !== 2 || !noUpstream.stderr.toString().includes("EDEN_PROXY_UPSTREAM")) {
+    throw new Error(
+      `proxy without upstream: exit ${noUpstream.exitCode}: ${noUpstream.stderr.toString().slice(0, 200)}`,
+    );
+  }
+  const proxyPort = 18000 + Math.floor(Math.random() * 2000);
+  const proxyChild = Bun.spawn([bin, "proxy"], {
+    stdout: "pipe",
+    stderr: "pipe",
+    env: { ...process.env, EDEN_PROXY_UPSTREAM: "http://127.0.0.1:1/v1", PROXY_PORT: String(proxyPort) },
+  });
+  try {
+    const reader = (proxyChild.stdout as ReadableStream<Uint8Array>).getReader();
+    const first = await Promise.race([
+      reader.read().then((r) => new TextDecoder().decode(r.value)),
+      Bun.sleep(10000).then(() => {
+        throw new Error("proxy ready timeout");
+      }),
+    ]);
+    if (!first.includes("eden proxy on http://")) throw new Error(`unexpected proxy first line: ${first}`);
+  } finally {
+    proxyChild.kill();
+    await proxyChild.exited.catch(() => undefined);
+  }
+}
+
 // A random token: a fixed one would hand every process on the machine the daemon's credential.
 const token = `local_${randomBytes(24).toString("hex")}`;
 // The smoke test is not the operator's Eden: never let an inherited EDEN_HOME or EDEN_LOCAL_STATE_DIR make it

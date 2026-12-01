@@ -1051,3 +1051,4 @@ Statuses are read from the text by heuristics, so read the row before relying on
 | D2175 | 2026-12-01 | Adopted: embedded local-file watching is one SDK option. | adopted |
 | D2176 | 2026-12-01 | Adopted: recursive local-file scans prune generated dependency directories. | adopted |
 | D2177 | 2026-12-01 | Adopted: local-file exclusion is configurable by directory name. | adopted |
+| D2179 | 2026-12-01 | Adopted: the model proxy ships inside the `eden-local` binary. | adopted |
