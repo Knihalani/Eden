@@ -178,7 +178,7 @@ class LocalEden:
             exclude_dirs = [os.fsdecode(d).strip() if isinstance(d, os.PathLike) else d.strip() if isinstance(d, str) else d for d in exclude_dirs]
             if any(not isinstance(d, str) or not d.strip() or "/" in d or "\\" in d for d in exclude_dirs):
                 self._config_error = "source_exclude_dirs must be directory names, not paths"
-            elif source_paths is None:
+            elif source_paths is None and exclude_dirs:
                 self._config_error = "source_exclude_dirs requires source_paths"
         else:
             exclude_dirs = []

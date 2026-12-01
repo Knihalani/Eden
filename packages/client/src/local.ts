@@ -130,7 +130,7 @@ function generatedSources(
   if (!paths) {
     return {
       file: null,
-      error: excludeDirs === undefined ? null : "sourceExcludeDirs requires sourcePaths",
+      error: excludeDirs !== undefined && excludeDirs.length > 0 ? "sourceExcludeDirs requires sourcePaths" : null,
     };
   }
   if (explicit) return { file: null, error: "sourcesFile and sourcePaths cannot both be set" };
