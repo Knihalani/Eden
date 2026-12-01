@@ -232,6 +232,18 @@ describe("eden doctor (D852)", () => {
     expect(out).toContain("1 file path entries match no files");
     expect(out).not.toContain(dir);
 
+    const secretPreset = join(dir, "secret-preset.json");
+    writeFileSync(
+      secretPreset,
+      JSON.stringify({
+        sources: [{ kind: "mcp", preset: "sekrit-preset-value", id: "m", description: "m", docs: [] }],
+      }),
+    );
+    const leaky = configEvidence({ EDEN_SOURCES_FILE: secretPreset });
+    expect(leaky.sharedSourcesError).toBe("EDEN_SOURCES_FILE is invalid or unreadable");
+    expect(JSON.stringify(leaky) + render(diagnose({ config: leaky }))).not.toContain("sekrit");
+    expect(JSON.stringify(leaky) + render(diagnose({ config: leaky }))).not.toContain(secretPreset);
+
     const good = configEvidence({ EDEN_SOURCES_FILE: shared.replace("shared.json", "good.json") });
     expect(good.sharedSourcesError).toBe("EDEN_SOURCES_FILE names no file here");
   });

@@ -227,8 +227,10 @@ export function configEvidence(env: Record<string, string | undefined>): ConfigE
         const shared = { sources: specs.length, fileSources: 0, missingFilePaths: 0, unmatchedFilePaths: 0 };
         for (const spec of specs) if (spec.kind === "file") addFileHealth(shared, spec);
         out.sharedSources = shared;
-      } catch (e) {
-        out.sharedSourcesError = e instanceof Error ? e.message.slice(0, 300) : "unreadable";
+      } catch {
+        // Doctor output is meant to be shared. Validation messages can quote the file path, a preset or an id;
+        // the startup error on the operator's own machine is the detailed form.
+        out.sharedSourcesError = "EDEN_SOURCES_FILE is invalid or unreadable";
       }
     }
   }
