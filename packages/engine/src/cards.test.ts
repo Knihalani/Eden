@@ -546,6 +546,34 @@ describe("the enricher (CardEnricher)", () => {
     expect(maker.calls).toEqual([1]);
   });
 
+  test("a completed model step releases foreground quiet for inter-turn extraction", async () => {
+    const maker = new TableMaker(table);
+    const e = new CardEnricher({ maker, budget: new Budget(), now: () => NOW }, { foregroundQuietMs: 60_000 });
+    e.foreground();
+    e.enqueue(scope, [frozen(0)]);
+    await Bun.sleep(10);
+    expect(maker.calls).toEqual([]);
+    e.foregroundEnd();
+    await e.idle();
+    expect(maker.calls).toEqual([1]);
+  });
+
+  test("one session's completed model step does not release another session's foreground window", async () => {
+    const maker = new TableMaker(table);
+    const e = new CardEnricher({ maker, budget: new Budget(), now: () => NOW }, { foregroundQuietMs: 60_000 });
+    const s1 = { ...scope, sessionId: "s1" };
+    const s2 = { ...scope, sessionId: "s2" };
+    e.foreground(s1);
+    e.foreground(s2);
+    e.enqueue(scope, [frozen(0)]);
+    e.foregroundEnd(s1);
+    await Bun.sleep(10);
+    expect(maker.calls).toEqual([]);
+    e.foregroundEnd(s2);
+    await e.idle();
+    expect(maker.calls).toEqual([1]);
+  });
+
   test("a foreground request during the gather keeps its batch queued", async () => {
     let now = NOW;
     const release: (() => void)[] = [];
@@ -844,6 +872,32 @@ describe("cards in the engine (config.cards)", () => {
     expect(foreground).toBe(1);
     expect(p.takePending({ tenantId: "t", userId: "u1", sessionId: "s1" }, { shadow: true })).toEqual([]);
     expect(foreground).toBe(1);
+  });
+
+  test("agent and tool-call messages end card extraction's foreground window", async () => {
+    let foreground = 0;
+    let foregroundEnd = 0;
+    const cards = {
+      foreground: () => foreground++,
+      foregroundEnd: () => foregroundEnd++,
+    } as unknown as CardEnricher;
+    const p = new ContextPartner({
+      sources: async () => [],
+      sourceMap: new SourceMap(),
+      cache: new ItemCache(),
+      budget: new Budget(),
+      model: null,
+      now: () => NOW,
+      config: CORE_CONFIG,
+      cards,
+    });
+    const at = { tenantId: "t", userId: "u1", sessionId: "s1", at: NOW };
+    await p.observe({ ...at, kind: "user_message", text: "hi" });
+    expect([foreground, foregroundEnd]).toEqual([1, 0]);
+    await p.observe({ ...at, kind: "agent_message", text: "done" });
+    expect([foreground, foregroundEnd]).toEqual([1, 1]);
+    await p.observe({ ...at, kind: "tool_call", tool: "send_email", input: {} });
+    expect([foreground, foregroundEnd]).toEqual([1, 2]);
   });
 
   test("the card key is the content, not the id", () => {
