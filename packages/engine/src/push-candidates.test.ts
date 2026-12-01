@@ -71,7 +71,7 @@ const DEADLINE = item(
 function setup(
   config: Record<string, unknown>,
   opts: {
-    items?: ContextItem[];
+    items?: ContextItem[] | (() => ContextItem[]);
     fail?: boolean;
     noReader?: boolean;
     /** Items already in the user's cache, as the funnel's backfilled corpus is, before the first message. */
@@ -88,7 +88,7 @@ function setup(
     description: "Mail",
     search: async () => {
       if (opts.fail) throw new Error("mail is down");
-      return opts.items ?? [...PLAIN, HOLD, DEADLINE];
+      return typeof opts.items === "function" ? opts.items() : (opts.items ?? [...PLAIN, HOLD, DEADLINE]);
     },
   };
   const cache = new ItemCache();
@@ -152,6 +152,38 @@ describe("pushCandidates (D236, D237): the push hands the agent candidates, with
     const got = candidates(p);
     expect(got.length).toBe(1);
     expect(got[0]!.citations.length).toBe(1);
+  });
+  test("a refreshed copy does not inherit the old copy's card note", async () => {
+    const harlowCard: Card = {
+      kind: "prohibition",
+      actions: ["pay"],
+      entities: ["Harlow"],
+      statement: "Payments to Harlow are on hold",
+    };
+    const changed = {
+      ...HOLD,
+      text: "Payments to Harlow resumed after the venue deposit invoice dispute ended.",
+    };
+    let current = [HOLD];
+    const contentCards: CardMaker = {
+      make: async (items) => ({
+        cards: items.map((x) => (x.text.includes("on hold") ? harlowCard : null)),
+        costUsd: 0,
+      }),
+    };
+    const enricher = new CardEnricher({ maker: contentCards, budget: new Budget(), now: () => NOW - 1 });
+    const { p } = setup(
+      { ...quiet, pushCandidates: 3, cards: true, pushCardNotes: true, verifyDelivery: true },
+      { items: () => current, cards: enricher },
+    );
+    await say(p, "Any Harlow news?", "seed");
+    await enricher.idle();
+    current = [changed];
+    p.sourceChanged(ref("s2"), "mail");
+    await say(p, REQUEST, "s2");
+    const packet = p.takePending(ref("s2")).find((x) => x.reason.startsWith("candidates:"));
+    expect(packet?.text).toContain("Payments to Harlow resumed");
+    expect(packet?.text).not.toContain('(changes: "Payments to Harlow are on hold")');
   });
 
   test("a violated card annotates its candidate; the note flag suppresses it", async () => {
