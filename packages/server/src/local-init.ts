@@ -14,16 +14,20 @@ export function runLocalInit(args: string[], env = process.env, cwd = process.cw
   for (let i = 0; i < args.length; i++) {
     const a = args[i]!;
     if (a === "--force") force = true;
-    else if (a === "--home") home = args[++i];
+    else if (a === "--home") home = args[++i] ?? "";
     else if (a === "--id") id = args[++i] ?? "";
     else if (a.startsWith("--")) {
       console.error(usage);
       return 2;
     } else paths.push(a);
   }
-  if (!/^[A-Za-z0-9._:@-]+$/.test(id) || paths.length === 0) {
+  if (home === "" || !/^[A-Za-z0-9._:@-]+$/.test(id) || paths.length === 0) {
     console.error(
-      paths.length === 0 ? `eden-local init: give at least one path\n${usage}` : `eden-local init: bad --id\n${usage}`,
+      home === ""
+        ? `eden-local init: --home needs a directory\n${usage}`
+        : paths.length === 0
+          ? `eden-local init: give at least one path\n${usage}`
+          : `eden-local init: bad --id\n${usage}`,
     );
     return 2;
   }

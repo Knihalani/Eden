@@ -177,4 +177,5 @@ test("eden-local init writes a validated default file source config", () => {
   expect(staticSpecs(file)).toMatchObject([{ kind: "file", id: "notes", paths: [join(dir, "notes")] }]);
   expect(runLocalInit(["notes"], { EDEN_HOME: dir }, dir)).toBe(2);
   expect(runLocalInit([], { EDEN_HOME: dir }, dir)).toBe(2);
+  expect(runLocalInit(["--home"], { EDEN_HOME: dir }, dir)).toBe(2);
 });
