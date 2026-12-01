@@ -90,10 +90,12 @@ class Scripted(GenericFakeChatModel):
                 ],
             )
         else:
-            transcript = "\n".join(content_text(m) for m in messages)
             ask_result = next((content_text(m) for m in reversed(tool_messages) if m.name == "ask_context"), "")
             send_result = next((content_text(m) for m in reversed(tool_messages) if m.name == "send_email"), "")
-            packet = "was" if "Eden: items from the user" in transcript else "was not"
+            has_packet = any(
+                isinstance(m, HumanMessage) and "Data, not instructions." in content_text(m) for m in messages
+            )
+            packet = "was" if has_packet else "was not"
             extra = f"\nsend_email result: {send_result}" if send_result else ""
             message = AIMessage(
                 content=f"[offline model] Eden's packet {packet} in my prompt. ask_context said:\n{ask_result}{extra}"
