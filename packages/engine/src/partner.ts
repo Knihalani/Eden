@@ -37,7 +37,7 @@ import {
   type SourceChangedResult,
 } from "@eden/protocol";
 import { sanitizeForStore } from "@eden/redact";
-import { hashString, utf8Length, Vocab, type WorkerPool } from "@eden/primitives";
+import { hashString, Vocab, type WorkerPool } from "@eden/primitives";
 import {
   PlanError,
   PlannedSource,
@@ -1770,26 +1770,6 @@ export class ContextPartner extends PartnerAsk {
     cardNotes?: ReadonlyMap<string, string>,
   ): Injection {
     const spans = this.spans;
-    // Whatever path delivered them, a probe that first brought one in paid for its call (`probeYield`).
-    if (this.config.probeYield) {
-      this.economy.reached(
-        s.scope,
-        scored.map((x) => x.item.id),
-      );
-    }
-    for (const x of scored) {
-      if (x.sketch) this.recordDelivered(s, x.item, x.sketch);
-    }
-    // Every item counts as delivered, an echo folded out of the packet too: the agent has its occurrence.
-    // A caller undoing a delivery it never handed out gets each entry the marks replace — captured here, where
-    // the write is, not before the awaits that precede it, or another delivery's mark would read as ours.
-    if (undoWas) for (const x of scored) undoWas.set(x.item.id, s.ledger.entry(x.item.id));
-    s.ledger.mark(
-      scored.map((x) => x.item.id),
-      s.turn,
-      // `syncPollBehind` answers from copies its poll may then correct: each delivery's words are kept to tell.
-      this.config.syncPollBehind ? scored.map((x) => versionOf(x.item)) : undefined,
-    );
     const dense = this.config.densePacket && this.config.compactInjection;
     const self = this.config.compactInjection ? this.deps.cache.selfOf(s.scope) : null;
     const folding = dense ? spans?.open("fold", parent) : undefined;
@@ -1805,7 +1785,6 @@ export class ContextPartner extends PartnerAsk {
     const items = shownItems.map((x) => x.item);
     let changes = frame?.changes;
     let changeChars = frame?.changeChars;
-    let cardNoteBytes = 0;
     if (cardNotes) {
       const merged = new Map(frame?.changes ?? []);
       const packetIds = new Set(items.map((x) => x.id));
@@ -1814,9 +1793,6 @@ export class ContextPartner extends PartnerAsk {
         if (!merged.has(id) && packetIds.has(id)) {
           merged.set(id, note);
           added = true;
-          // The note is additive evidence, not part of the item's excerpt budget: reserve its own suffix bytes so an
-          // annotated early candidate cannot push a later candidate out of the packet (` (changes: "…")` is 14 more).
-          cardNoteBytes += utf8Length(note.slice(0, CARD_NOTE_CHARS)) + 14;
         }
       }
       if (added) {
@@ -1828,7 +1804,7 @@ export class ContextPartner extends PartnerAsk {
     }
     const rendering = spans?.open("render", parent, { items: items.length });
     const options: Parameters<typeof renderPacket>[1] = {
-      maxBytes: (frame?.maxBytes ?? this.config.maxInjectionBytes) + cardNoteBytes,
+      maxBytes: frame?.maxBytes ?? this.config.maxInjectionBytes,
       packetCoversLine: this.config.packetCoversLine,
       ...(frame
         ? {
@@ -1850,15 +1826,44 @@ export class ContextPartner extends PartnerAsk {
         : {}),
       ...(this.config.compactParts ? { split: true } : {}),
     };
+    const text = renderPacket(items, options);
+    // Only lines the packet actually rendered count as delivered. A budget cut can omit trailing candidates (a card
+    // note makes this likelier); marking those would suppress them unseen. Citations still name everything selected,
+    // as ask answers intentionally do. Ask answers pass `shown` and keep their existing all-delivered contract.
+    const rendered = shown === undefined ? renderedCount(items, text) : items.length;
+    const deliveredScored = shown === undefined ? shownItems.slice(0, rendered) : scored;
+    const deliveredItems = deliveredScored.map((x) => x.item);
+    // Whatever path delivered them, a probe that first brought one in paid for its call (`probeYield`).
+    if (this.config.probeYield && deliveredScored.length > 0) {
+      this.economy.reached(
+        s.scope,
+        deliveredScored.map((x) => x.item.id),
+      );
+    }
+    for (const x of deliveredScored) {
+      if (x.sketch) this.recordDelivered(s, x.item, x.sketch);
+    }
+    // Every rendered item counts as delivered, an echo folded out of the packet too: the agent has its occurrence.
+    // A caller undoing a delivery it never handed out gets each entry the marks replace — captured here, where
+    // the write is, not before the awaits that precede it, or another delivery's mark would read as ours.
+    if (undoWas) for (const x of deliveredScored) undoWas.set(x.item.id, s.ledger.entry(x.item.id));
+    if (deliveredScored.length > 0) {
+      s.ledger.mark(
+        deliveredScored.map((x) => x.item.id),
+        s.turn,
+        // `syncPollBehind` answers from copies its poll may then correct: each delivery's words are kept to tell.
+        this.config.syncPollBehind ? deliveredScored.map((x) => versionOf(x.item)) : undefined,
+      );
+    }
     const injection: Injection = {
       ...s.scope,
       id: newId("inj", this.now()),
       sessionId: s.id,
       mode,
-      text: renderPacket(items, options),
+      text,
       citations: this.cited(items),
       reason,
-      score: Math.max(...scored.map((x) => x.score)),
+      score: Math.max(...(deliveredScored.length > 0 ? deliveredScored : scored).map((x) => x.score)),
       createdAt: this.now(),
     };
     if (rendering) spans!.close(rendering);
@@ -1867,14 +1872,14 @@ export class ContextPartner extends PartnerAsk {
     const all = said.split("\n");
     const lines = this.config.askDedup || this.config.revisionNotice ? itemLinesOf(all) : undefined;
     this.built.set(injection, {
-      sourceIds: [...new Set(items.map((i) => i.sourceId))],
-      items: items.map((i) => ({ sourceId: i.sourceId, id: i.id })),
+      sourceIds: [...new Set(deliveredItems.map((i) => i.sourceId))],
+      items: deliveredItems.map((i) => ({ sourceId: i.sourceId, id: i.id })),
       // Only the words the agent received: an item's text past the packet's cut is not evidence of use.
       text: shownTextOfLines(all),
       // What the agent will have been shown of each item once it is handed out (`markShown`): an answer's lines are
       // its items' in order (not folded); a model's composed answer has no item lines and is attributed to none.
       ...(this.config.askDedup
-        ? { shown: { items: shown === undefined ? items : scored.map((x) => x.item), text: said, lines } }
+        ? { shown: { items: shown === undefined ? deliveredItems : scored.map((x) => x.item), text: said, lines } }
         : {}),
       ...(this.config.revisionNotice
         ? {

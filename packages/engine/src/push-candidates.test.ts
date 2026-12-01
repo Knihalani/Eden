@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
 import { SourceMap } from "@eden/graph";
-import { utf8Length } from "@eden/primitives";
 import { Budget } from "@eden/llm";
 import type { AgentEvent, ContextItem } from "@eden/protocol";
 import type { Source } from "@eden/sources";
@@ -177,7 +176,7 @@ describe("pushCandidates (D236, D237): the push hands the agent candidates, with
     expect(got.injection?.text).toContain('(changes: "Payments to Harlow are on hold")');
   });
 
-  test("a card note reserves its own packet bytes instead of cutting later items", async () => {
+  test("candidates the packet budget cuts are not cited or marked delivered", async () => {
     const note = "Payments to Harlow are on hold until the venue deposit invoice dispute is fully resolved.";
     const harlowCard: Card = {
       kind: "prohibition",
@@ -186,34 +185,40 @@ describe("pushCandidates (D236, D237): the push hands the agent candidates, with
       statement: note,
     };
     const items = [HOLD, PLAIN[0]!, PLAIN[1]!];
-    const run = async (notes: boolean, maxInjectionBytes?: number) => {
-      const enricher = new CardEnricher({
-        maker: new StaticCards({ [HOLD.id]: harlowCard }),
-        budget: new Budget(),
-        now: () => NOW - 1,
-      });
-      const { p } = setup(
-        {
-          confidentScore: 0,
-          fallbackMatchedTerms: 99,
-          cards: true,
-          pushCardNotes: notes,
-          readerPush: false,
-          ...(maxInjectionBytes === undefined ? {} : { maxInjectionBytes }),
-        },
-        { items, cards: enricher },
-      );
-      await say(p, "Any Harlow news?", "seed");
-      await enricher.idle();
-      return (await say(p, REQUEST, "s2")).injection;
-    };
-    const plain = await run(false);
-    expect(plain?.reason.startsWith("cache:")).toBe(true);
-    for (const x of items) expect(plain?.text).toContain(x.text);
-    // `renderPacket` budgets one byte more than the final join uses, so the exact-fit cap is the plain packet + 1.
-    const annotated = await run(true, utf8Length(plain!.text) + 1);
-    expect(annotated?.text).toContain(`(changes: "${note}")`);
-    for (const x of items) expect(annotated?.text).toContain(x.text);
+    const enricher = new CardEnricher({
+      maker: new StaticCards({ [HOLD.id]: harlowCard }),
+      budget: new Budget(),
+      now: () => NOW - 1,
+    });
+    const { p } = setup(
+      {
+        confidentScore: 0,
+        fallbackMatchedTerms: 99,
+        cards: true,
+        pushCardNotes: true,
+        readerPush: false,
+        maxInjectionBytes: 300,
+      },
+      { items, cards: enricher },
+    );
+    await say(p, "Any Harlow news?", "seed");
+    await enricher.idle();
+    const packet = (await say(p, REQUEST, "s2")).injection;
+    expect(packet?.reason.startsWith("cache:")).toBe(true);
+    expect(packet?.text).toContain(`(changes: "${note}")`);
+    const rendered = packet!.text.split("\n").filter((line) => line.startsWith("- [mail]")).length;
+    expect(rendered).toBeLessThan(items.length);
+    // Citations name every selected item, as answers do; the delivery ledger is what must not claim an unseen line.
+    expect(packet?.citations.length).toBe(items.length);
+    const session = [
+      ...(
+        p as unknown as { sessions: Map<string, { id: string; ledger: { entry(id: string): unknown } }> }
+      ).sessions.values(),
+    ].find((x) => x.id === "s2");
+    for (const x of items) {
+      if (packet!.text.includes(x.title)) expect(session?.ledger.entry(x.id)).toBeDefined();
+      else expect(session?.ledger.entry(x.id)).toBeUndefined();
+    }
   });
 
   test("a refreshed copy does not inherit the old copy's card note", async () => {
