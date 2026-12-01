@@ -141,6 +141,17 @@ const anyMatch = (paths: Iterable<string>) => {
   return false;
 };
 
+/** The fixed directory a glob starts in (`/a/b/*.md` -> `/a/b`), for missing-against-empty validation. */
+function globBase(path: string): string {
+  const at = path.search(/[*?[\]{}]/);
+  const prefix = at >= 0 ? path.slice(0, at) : path;
+  const slash = Math.max(prefix.lastIndexOf("/"), prefix.lastIndexOf("\\"));
+  if (slash < 0) return ".";
+  if (slash === 0) return prefix[0]!;
+  const base = prefix.slice(0, slash);
+  return base || ".";
+}
+
 /** Content-free health of one file source's configured path entries: counts only, never a path. */
 function filePathHealth(spec: FileSpec): { fileSources: number; missingFilePaths: number; unmatchedFilePaths: number } {
   const out = { fileSources: 1, missingFilePaths: 0, unmatchedFilePaths: 0 };
@@ -148,6 +159,11 @@ function filePathHealth(spec: FileSpec): { fileSources: number; missingFilePaths
     const path = resolveFileSourcePath(raw, spec.baseDir);
     try {
       if (isGlob(path)) {
+        const base = globBase(path);
+        if (!existsSync(base) || !statSync(base).isDirectory()) {
+          out.missingFilePaths++;
+          continue;
+        }
         if (!anyMatch(new Bun.Glob(path).scanSync({ absolute: true, onlyFiles: true, dot: false }))) {
           out.unmatchedFilePaths++;
         }
