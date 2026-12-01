@@ -68,4 +68,10 @@ test("the agent offers ask_context with the description the server's MCP tool gi
   const source = await Bun.file(join(import.meta.dir, "agent.ts")).text();
   expect(source).toContain("description: ASK_CONTEXT_DESCRIPTION");
   expect(ASK_CONTEXT_DESCRIPTION).toContain("connected sources");
+
+  const python = await Bun.file(join(import.meta.dir, "agent.py")).text();
+  expect(python).toContain("MODEL_OPENER.open");
+  expect(python).toContain('.rstrip("/")');
+  expect(python).toContain("Invalid move_event arguments");
+  expect(python).not.toContain("error.read().decode");
 });

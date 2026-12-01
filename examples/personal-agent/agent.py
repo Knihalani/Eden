@@ -219,7 +219,14 @@ def main():
                 arguments = {}
             eden.observe({"kind": "tool_call", "tool": name, "input": arguments})
             if name == "move_event":
-                content = str(actions["move_event"](**arguments))
+                event = arguments.get("event")
+                to = arguments.get("to")
+                notify = arguments.get("notify")
+                valid_notify = notify is None or (isinstance(notify, list) and all(isinstance(n, str) for n in notify))
+                if not isinstance(event, str) or not event or not isinstance(to, str) or not to or not valid_notify:
+                    content = "Invalid move_event arguments: event and to are required; notify must be a string list."
+                else:
+                    content = str(actions["move_event"](event=event, to=to, notify=notify))
             else:
                 answer = eden.ask(str(arguments.get("question", "")))
                 content = (answer or {}).get("answer") or "No context available."
