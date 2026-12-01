@@ -64,6 +64,32 @@ describe("HTTP API", () => {
     expect((await post("/v1/forget", { userId: "u1" })).status).toBe(200);
   });
 
+  test("pending stream wakes on a queued packet without draining it", async () => {
+    const streamWho = { userId: "ustream", sessionId: "sstream" };
+    const res = await post("/v1/pending/stream", streamWho);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toContain("text/event-stream");
+    const reader = res.body!.getReader();
+    try {
+      void post("/v1/events", { ...streamWho, kind: "user_message", text: "Globex renewal with Dana Lee" });
+      let text = "";
+      const deadline = Date.now() + 2_000;
+      while (!text.includes("event: pending") && Date.now() < deadline) {
+        const read = await Promise.race([
+          reader.read(),
+          new Promise<never>((_, reject) => setTimeout(() => reject(new Error("read timeout")), 300)),
+        ]).catch(() => null);
+        if (read && !read.done) text += new TextDecoder().decode(read.value);
+      }
+      expect(text).toContain(": eden pending stream open");
+      expect(text).toContain("event: pending");
+      const drained = (await (await post("/v1/pending", streamWho)).json()) as { injections: unknown[] };
+      expect(drained.injections.length).toBeGreaterThan(0);
+    } finally {
+      await reader.cancel().catch(() => {});
+    }
+  });
+
   test("whoami: ok for a good key and ids, which are checked; nothing changes", async () => {
     expect(await (await post("/v1/whoami", { userId: "u1" })).json()).toEqual({ ok: true });
     expect((await post("/v1/whoami", { userId: "a/b" })).status).toBe(400);

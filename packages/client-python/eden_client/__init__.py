@@ -26,9 +26,10 @@ import os
 import re
 import sys
 import time
+import threading
 import urllib.error
 import urllib.request
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, Iterator, List, Optional
 
 from .local import LocalEden, find_local_binary, start_local_eden
 from .model_probe import probe_local_model
@@ -460,6 +461,51 @@ class EdenClient:
     def collect(self, injection: Optional[Dict[str, Any]]) -> List[Dict[str, Any]]:
         """``observe``'s injection plus anything pending, in one list."""
         return ([injection] if injection else []) + self.pending()
+
+    def watch_injections(self, stop_event: Optional[threading.Event] = None,
+                         reconnect_s: float = 1.0) -> Iterator[List[Dict[str, Any]]]:
+        """Yields each newly pending batch as Eden's push stream wakes this client.
+
+        For a long-running agent this replaces polling ``pending``. The stream carries only wakeups and this method
+        still drains through ``pending``, so a disconnect or reconnect cannot lose a packet. It reconnects after
+        failures and never raises: problems go to ``on_error``. ``stop_event`` stops the iterator; without one it
+        runs while the server is reachable. In an asyncio agent, run the iterator in a worker thread.
+        """
+        route = "/v1/pending/stream"
+        headers = {"content-type": "application/json"}
+        if self._key:
+            headers["authorization"] = f"Bearer {self._key}"
+        reconnect = max(0.1, reconnect_s)
+
+        def stopped() -> bool:
+            return bool(stop_event and stop_event.is_set())
+
+        while not stopped():
+            try:
+                data = json.dumps(self._who()).encode()
+                req = urllib.request.Request(self._base + route, data=data, method="POST", headers=headers)
+                # Heartbeats arrive every 15 s, so 35 s bounds a dead connection without cutting a live one short.
+                with self._opener.open(req, timeout=35) as res:
+                    for raw in res:
+                        if stopped():
+                            break
+                        if raw.strip() != b"event: pending":
+                            continue
+                        batch = self.pending()
+                        if batch:
+                            yield batch
+            except urllib.error.HTTPError as e:
+                self._report(EdenError(f"eden {route}: {e.code}{_server_error(e)}"))
+                if e.code < 500:
+                    return  # Refused configuration does not become a reconnect loop.
+            except Exception as e:  # noqa: BLE001 - fail open on anything (D14)
+                self._report(e if isinstance(e, EdenError) else EdenError(
+                    f"eden {route}: cannot reach {redact_urls(self._base)} "
+                    f"({type(e).__name__}: {redact_urls(str(e))})"))
+            if not stopped():
+                end = time.monotonic() + reconnect
+                while not stopped() and time.monotonic() < end:
+                    time.sleep(min(0.05, end - time.monotonic()))
 
     def ask(self, question: str, max_items: Optional[int] = None,
             timeout_s: Optional[float] = None,

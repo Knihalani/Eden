@@ -507,7 +507,7 @@ export abstract class PartnerAsk extends PartnerVerdict {
       if (injection) {
         // Undoable, so a packet the agent has not taken when the user's next request comes is withdrawn whole.
         this.keepUndo(s, injection, checked, was);
-        s.pending.push(injection);
+        this.queuePending(s, injection);
       }
       const latencyMs = Math.round(performance.now() - t0);
       this.trace(s, {
@@ -662,7 +662,7 @@ export abstract class PartnerAsk extends PartnerVerdict {
             : this.deliver(s, checked, "proactive", `reader:${cue.id}`, cue)
           : null;
       if (injection && undo) this.keepUndo(s, injection, checked, undo);
-      if (injection) s.pending.push(injection);
+      if (injection) this.queuePending(s, injection);
       // `askNudge` (D316, D317): the ask the nudge asks for, in this request, may look past what was handed. A settled
       // packet (a `readerPushBehind` second pass replacing a nudged one) ends that look: the agent was not nudged.
       if (injection && candidates && !candidates.unsettled) s.nudged = undefined;

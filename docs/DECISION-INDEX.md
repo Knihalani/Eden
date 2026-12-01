@@ -1034,3 +1034,4 @@ Statuses are read from the text by heuristics, so read the row before relying on
 | D2158 | 2026-12-01 | Adopted: compact cards never amplify assistant-directed payload. | adopted |
 | D2159 | 2026-12-01 | Adopted: card retries resend only unread positions. | adopted |
 | D2160 | 2026-12-01 | Adopted: compact local cards use strict extraction economy. | adopted |
+| D2161 | 2026-12-01 | Adopted: pending streams wake long-running agents without owning delivery. | adopted |

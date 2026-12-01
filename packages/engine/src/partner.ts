@@ -858,7 +858,7 @@ export class ContextPartner extends PartnerAsk {
     // `slow`, so its rejection would ride to the process as unhandled. The seat drops it as `push`'s does above.
     const queueLater = () =>
       void slow.then(
-        (inj) => inj && !s.closed && s.pending.push(inj),
+        (inj) => inj && !s.closed && this.queuePending(s, inj),
         () => {},
       );
     const waitMs = options.waitMs ?? 0;
@@ -908,7 +908,7 @@ export class ContextPartner extends PartnerAsk {
         });
         s.inflight = tracked;
         const later = await tracked;
-        if (later && !s.closed) s.pending.push(later);
+        if (later && !s.closed) this.queuePending(s, later);
       })
       .catch(() => {});
     this.addBehind(s, chain);
@@ -1073,7 +1073,7 @@ export class ContextPartner extends PartnerAsk {
       // Promised now: a second store of the same version, before the agent takes this, queues nothing more.
       // Its times are noted when it is handed out (`watchCopies`): one superseded in the queue was never shown.
       for (const it of said) s.ledger.noteShown(it.id, versionOf(it), it.sourceId);
-      s.pending.push(injection);
+      this.queuePending(s, injection);
       this.trace(s, {
         sessionId: s.id,
         turn: s.turn,

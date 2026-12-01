@@ -85,6 +85,20 @@ the published `@knihalani/eden-client/ai-sdk` adapter does (D854, packaged by D2
   with a fresh `collect`.
 - **Inject before each model call, not only the first**: work Eden finishes after the first request (the slow path, a
   poll behind the lookup, D65) is delivered at the next one through `collect`/`pending`.
+- **Long-running agents can subscribe instead of polling.** `watchInjections` (TypeScript) and `watch_injections`
+  (Python) open Eden's local push stream and yield each newly pending batch as it is drained. The stream carries only
+  wakeups; delivery still drains through `pending`, so a disconnect or reconnect cannot lose a packet. TypeScript:
+
+  ```ts
+  const stop = new AbortController();
+  void (async () => {
+    for await (const batch of eden.watchInjections({ signal: stop.signal })) {
+      // Put batch into the next model call, or interrupt a proactive agent now.
+    }
+  })();
+  ```
+
+  Python's synchronous iterator is meant for a worker thread in asyncio agents; pass a `threading.Event` to stop it.
 - **The SDK fails open.** A timeout or an error is "no context", never an exception in the agent's loop. Keep it that
   way in your wrapper.
 
@@ -856,8 +870,8 @@ const started = await startLocalEden(["/opt/eden/eden-local-linux-x64"], {
   standalone package to `dist/eden-client` (one ESM file, the protocol inlined, with declarations); install it with
   `npm install /path/to/Eden/dist/eden-client` (or `bun add`). Node 18+, Bun and Deno load it (D365).
 - **Python:** `packages/client-python` (`pip install /path/to/Eden/packages/client-python`, import `eden_client`), the same calls
-  as the TypeScript client (`observe`, `pending`, `collect`, `ask`, `check`, `feedback`, `health`, `explain`,
-  `source_changed` with `refs=`) with `with_context` and `guard_tools`/`guard_tool`, and the Hermes plugin
+  as the TypeScript client (`observe`, `pending`, `collect`, `watch_injections`, `ask`, `check`, `feedback`, `health`,
+  `explain`, `source_changed` with `refs=`) with `with_context` and `guard_tools`/`guard_tool`, and the Hermes plugin
   (`eden_client.hermes`), standard library only, fail-open (D278). `eden_id` maps ids exactly as the
   TypeScript `edenId` does, so a mixed stack finds one user's state. Synchronous: from asyncio, call it through
   `asyncio.to_thread`.

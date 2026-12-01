@@ -116,6 +116,46 @@ export const RULE_PATHS = ["fallback:", "grounded-", "sources:"];
 export const UNVERIFIABLE_HOLD_MS = 10 * 60_000;
 
 export abstract class PartnerDelivery extends PartnerCore {
+  private pendingWatchers = new Map<string, Set<(pending: number) => void>>();
+
+  /**
+   * Wakes a subscriber when this session's slow-path queue gains a packet. Watching never creates, drains or keeps a
+   * session; the notice is only a count, with the packet left for `/v1/pending` so a dropped stream cannot lose it.
+   * An already nonempty queue is notified asynchronously.
+   */
+  watchPending(ref: Scope & { sessionId: string }, listener: (pending: number) => void): () => void {
+    const key = sessionKey(ref);
+    let watchers = this.pendingWatchers.get(key);
+    if (!watchers) this.pendingWatchers.set(key, (watchers = new Set()));
+    watchers.add(listener);
+    const pending = this.sessions.get(key)?.pending.length ?? 0;
+    if (pending > 0) {
+      queueMicrotask(() => {
+        if (this.pendingWatchers.get(key)?.has(listener)) listener(pending);
+      });
+    }
+    return () => {
+      const current = this.pendingWatchers.get(key);
+      if (!current) return;
+      current.delete(listener);
+      if (current.size === 0) this.pendingWatchers.delete(key);
+    };
+  }
+
+  /** Queues a slow-path packet and wakes any stream subscriber. The queue remains the delivery owner. */
+  protected queuePending(s: Session, injection: Injection): void {
+    s.pending.push(injection);
+    const watchers = this.pendingWatchers.get(s.key);
+    if (!watchers) return;
+    for (const watcher of watchers) {
+      try {
+        watcher(s.pending.length);
+      } catch {
+        // A stream write failure is cleaned up by its own socket; it must never break context delivery.
+      }
+    }
+  }
+
   protected abstract dropCheckedOut(s: Session): void;
   protected abstract watchCopies(s: Session, copies: readonly Copy[]): void;
   protected abstract withoutCoveredUpdates(batch: Injection[]): Injection[];
@@ -445,7 +485,7 @@ export abstract class PartnerDelivery extends PartnerCore {
         itemBytes: Math.min(this.config.compactItemBytes, MAX_CANDIDATE_BYTES),
         maxBytes: Math.max(this.config.maxInjectionBytes, 400 + PLAN_QUOTE_CHARS + bearing.length * 2_120),
       });
-      s.pending.push(packet);
+      this.queuePending(s, packet);
       this.trace(s, {
         sessionId: s.id,
         turn: s.turn,

@@ -5,6 +5,9 @@
  *   POST /v1/ask       an AskRequest              → AskResponse
  *   POST /v1/check     a tool_call AgentEvent     → ActionCheck   (the party check, D376)
  *   POST /v1/pending   {tenantId,userId,sessionId} → {injections}
+ *   POST /v1/pending/stream {tenantId,userId,sessionId} → text/event-stream wakeups (`event: pending`); the queue
+ *                                                    is still drained through /v1/pending, so a dropped stream
+ *                                                    loses nothing
  *   POST /v1/whoami    {tenantId,userId,sessionId?} → {ok}  (checks the key, tenant and ids; changes nothing)
  *   POST /v1/explain   {tenantId,userId,sessionId} → {decisions}: the session's last decisions and why, no content
  *                                                    (D277; reads only)
@@ -59,6 +62,7 @@ const ROUTES = new Set(
     "check",
     "ask",
     "pending",
+    "pending/stream",
     "whoami",
     "explain",
     "feedback",
@@ -223,7 +227,7 @@ export function createHandler(
     // Known routes only (a bounded record), and not a router's fan-out copy (counted once, by the owning child).
     if (ROUTES.has(path) && !copy) count(tenant, path.slice(4));
     try {
-      const answer = await route(path, req.url, body, tenant, chars);
+      const answer = await route(path, req.url, body, tenant, chars, req.signal);
       if (answer.status === 400) stats.refused(tenant);
       return answer;
     } catch (e) {
@@ -232,7 +236,14 @@ export function createHandler(
     }
   };
 
-  async function route(path: string, url: string, body: Json, tenant: string, chars: number): Promise<Response> {
+  async function route(
+    path: string,
+    url: string,
+    body: Json,
+    tenant: string,
+    chars: number,
+    signal: AbortSignal,
+  ): Promise<Response> {
     switch (path) {
       case "/v1/events": {
         const checked = checkEvent(body, chars);
@@ -269,6 +280,63 @@ export function createHandler(
         await partner.ready(who);
         partner.seen(who); // D2005: draining the queue is a sighting, as an event is.
         return json({ injections: partner.takePending(who, shadow ? { shadow } : {}) });
+      }
+      case "/v1/pending/stream": {
+        const bad = badId(body, ["userId", "sessionId"]);
+        if (bad) return fail(400, `${bad} must be 1-128 characters of [A-Za-z0-9._:@-]`);
+        const who = { tenantId: tenant, userId: body.userId as string, sessionId: body.sessionId as string };
+        // As with `/v1/pending`, subscribing is integration activity and may begin the user's backfill. The stream
+        // itself carries only wakeups: `/v1/pending` remains the draining read, so reconnecting cannot lose a packet.
+        await partner.ready(who);
+        partner.seen(who);
+        const encode = new TextEncoder();
+        let closed = false;
+        let unwatch: (() => void) | undefined;
+        let heartbeat: ReturnType<typeof setInterval> | undefined;
+        const stream = new ReadableStream<Uint8Array>({
+          start(controller) {
+            const write = (text: string): boolean => {
+              if (closed) return false;
+              try {
+                controller.enqueue(encode.encode(text));
+                return true;
+              } catch {
+                cleanup();
+                return false;
+              }
+            };
+            const cleanup = () => {
+              if (closed) return;
+              closed = true;
+              unwatch?.();
+              if (heartbeat) clearInterval(heartbeat);
+              try {
+                controller.close();
+              } catch {
+                // Already closed/cancelled.
+              }
+            };
+            write(": eden pending stream open\n\n");
+            unwatch = partner.watchPending(who, (pending) => {
+              write(`event: pending\ndata: {"pending":${pending}}\n\n`);
+            });
+            heartbeat = setInterval(() => write(": ping\n\n"), 15_000);
+            (heartbeat as unknown as { unref?: () => void }).unref?.();
+            signal.addEventListener("abort", cleanup, { once: true });
+          },
+          cancel() {
+            closed = true;
+            unwatch?.();
+            if (heartbeat) clearInterval(heartbeat);
+          },
+        });
+        return new Response(stream, {
+          headers: {
+            "content-type": "text/event-stream; charset=utf-8",
+            "cache-control": "no-cache, no-transform",
+            connection: "keep-alive",
+          },
+        });
       }
       case "/v1/whoami": {
         // The client's `health()`: the key, the tenant and the ids are checked as any route checks them, and nothing

@@ -1527,7 +1527,7 @@ export abstract class PartnerVerdict extends PartnerCheck {
         }
         return;
       }
-      s.pending.push(injection);
+      this.queuePending(s, injection);
     } catch {
       // Best-effort: a late check's delivery must never break the session it serves.
     }
