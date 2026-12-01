@@ -1,4 +1,6 @@
 import { afterAll, describe, expect, test } from "bun:test";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { EdenClient } from "@eden/client";
 import { buildPartner, createHandler } from "@eden/server";
@@ -254,43 +256,22 @@ describe("Eden in a LangChain agent", () => {
     }
   });
 
-  test("install to working: agent.ts runs against a dev server with no model key", async () => {
+  test("install to working: agent.ts runs its embedded sidecar with no model key", async () => {
     const root = join(import.meta.dir, "../..");
-    const srv = Bun.spawn([process.execPath, join(root, "packages/server/src/main.ts")], {
+    const agent = Bun.spawn([process.execPath, join(import.meta.dir, "agent.ts")], {
       cwd: root,
       env: {
         ...process.env,
-        EDEN_DEV: "1",
-        PORT: "0",
-        EDEN_PROCESSES: "1",
-        EDEN_SOURCES_FILE: join(root, "examples/personal-agent/sources.json"),
+        EDEN_URL: "",
+        ANTHROPIC_API_KEY: "",
+        EDEN_EXAMPLE_HOME: mkdtempSync(join(tmpdir(), "eden-langchain-example-")),
       },
       stdout: "pipe",
-      stderr: "inherit",
+      stderr: "pipe",
     });
-    try {
-      let out = "";
-      let url = "";
-      for await (const chunk of srv.stdout) {
-        out += new TextDecoder().decode(chunk);
-        const m = /listening on (http:\/\/\S+)/.exec(out);
-        if (m) {
-          url = m[1]!;
-          break;
-        }
-      }
-      const agent = Bun.spawn([process.execPath, join(import.meta.dir, "agent.ts")], {
-        cwd: root,
-        env: { ...process.env, EDEN_URL: url, ANTHROPIC_API_KEY: "" },
-        stdout: "pipe",
-        stderr: "pipe",
-      });
-      const text = await new Response(agent.stdout).text();
-      expect(await agent.exited).toBe(0);
-      expect(text).toContain("Eden's packet was in my prompt");
-      expect(text).toContain("Lunch with Priya Raman");
-    } finally {
-      srv.kill();
-    }
+    const text = await new Response(agent.stdout).text();
+    expect(await agent.exited).toBe(0);
+    expect(text).toContain("Eden's packet was in my prompt");
+    expect(text).toContain("Lunch with Priya Raman");
   }, 30_000);
 });
