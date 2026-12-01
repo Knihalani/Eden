@@ -354,7 +354,10 @@ One line in `EDEN_SOURCES_FILE` (shared) or a user's `EDEN_USER_SOURCES_FILE` en
 beside the sources file, so a copied application configuration keeps pointing at its own data rather than depending on
 the process's current directory. Each poll rescans the paths and re-reads only files whose mtime or size changed (a deleted file reports gone by ref). Optional `maxBytes`
 (per-file text cut, default 512 KiB) and `maxFiles` (default 10,000, newest kept). Binary files are skipped; text is
-cut, never refused.
+cut, never refused. Recursive directory scans do not descend into generated dependency/cache directories named
+`node_modules`, `bower_components`, `__pycache__`, `venv`, or `site-packages`; watching a project root should not spend
+the file cap on dependencies. If one of those directories is intentional user content, add that directory itself as a
+separate `paths` entry (the scan root is not pruned) or name the file explicitly.
 
 For a personal `eden-local`, the fastest setup is:
 

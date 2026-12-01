@@ -3,7 +3,7 @@
  * line in a sources file, no connector to run. Each `list`/`search` rescans paths and re-reads only
  * files whose mtime or size changed; a deleted file reports gone by ref.
  */
-import { closeSync, openSync, readSync, statSync } from "node:fs";
+import { closeSync, openSync, readdirSync, readSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, extname, join, resolve } from "node:path";
 import type { ContextItem, Scope } from "@eden/protocol";
@@ -45,6 +45,40 @@ export function resolveFileSourcePath(path: string, baseDir = process.cwd()): st
   return resolve(baseDir, t);
 }
 
+/** Dependency/build-cache directories a recursive directory scan never descends into. */
+const PRUNED_DIRECTORY_NAMES = new Set(["node_modules", "bower_components", "__pycache__", "venv", "site-packages"]);
+
+/**
+ * Recursive file scan matching the source's existing contract (`dot:false`, files only, no symlinked
+ * entries), with generated dependency directories pruned before traversal. Watching a project or home
+ * directory otherwise walks and stats every dependency file on every poll: those files crowd the newest-file
+ * cap and dominate scan cost while almost never being the user's own context. An explicit file path or glob
+ * outside this recursive case can still name one of those directories deliberately.
+ */
+function scanDirectoryTree(root: string): string[] {
+  const files: string[] = [];
+  const pending = [root];
+  while (pending.length > 0) {
+    const dir = pending.pop()!;
+    let entries;
+    try {
+      entries = readdirSync(dir, { withFileTypes: true });
+    } catch {
+      continue; // a directory can vanish or lose read permission mid-scan, like a glob match can vanish
+    }
+    for (const entry of entries) {
+      if (entry.name.startsWith(".")) continue;
+      const path = join(dir, entry.name);
+      if (entry.isDirectory()) {
+        if (!PRUNED_DIRECTORY_NAMES.has(entry.name.toLowerCase())) pending.push(path);
+      } else if (entry.isFile()) {
+        files.push(path);
+      }
+    }
+  }
+  return files;
+}
+
 /** Every file path a path entry names: a file itself, a directory's tree, a glob's matches. */
 function matchPaths(entry: string): string[] {
   if (isGlob(entry)) {
@@ -58,7 +92,7 @@ function matchPaths(entry: string): string[] {
     const st = statSync(entry);
     if (st.isFile()) return [entry];
     if (!st.isDirectory()) return [];
-    return [...new Bun.Glob("**/*").scanSync({ cwd: entry, absolute: true, onlyFiles: true, dot: false })];
+    return scanDirectoryTree(entry);
   } catch {
     return [];
   }
