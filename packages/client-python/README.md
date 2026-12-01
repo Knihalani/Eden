@@ -1,14 +1,15 @@
 # eden-client (Python)
 
 The Python client for Eden: the same calls and the same fail-open contract as the TypeScript client. Standard
-library only (`urllib`), Python 3.9+, synchronous; asyncio agents use `eden_client.aio.AsyncEden` or the async one-call `eden_client.aio.start_local_eden`
-(the same calls as coroutines, run in a worker thread — D2013).
+library only (`urllib`), Python 3.9+, synchronous; asyncio agents use `eden_client.aio.AsyncEden` or the async
+one-call `eden_client.aio.start_local_eden` (the same calls as coroutines, run in a worker thread — D2013).
 
 ```python
 from eden_client import with_context, eden_id, ASK_CONTEXT_DESCRIPTION
 from eden_client import start_local_eden
 
-# Embedded local mode: your app owns the sidecar; eden-local is found on PATH/in the install location, or pass its path first.
+# Embedded local mode: your app owns the sidecar; eden-local is found on PATH/in the install location,
+# or pass its path first.
 started = start_local_eden(".eden", sources_file="sources.json",
                            model_base_url="http://localhost:11434/v1", model="qwen3:4b-instruct",
                            user_id=eden_id(user.email), session_id=eden_id(chat.id),

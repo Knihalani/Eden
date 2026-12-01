@@ -96,14 +96,13 @@ const answer = await eden.ask("What did Dana say about the renewal?");
 const tools = guardTools(eden, { send_email, book_meeting });
 ```
 
-Python agents use `eden_client` from `packages/client-python` (or the SDK directory in a release archive):
+Python agents install the SDK with `pip install eden-client` (the source directory in a release archive also works):
 
 ```python
 from eden_client import start_local_eden
 
 started = start_local_eden(
-    "./bin/eden-local",
-    "./.eden",
+    "./.eden",  # discovers eden-local; pass the binary first when vendoring it
     sources_file="./sources.json",
     model_base_url="http://localhost:11434/v1",
     model="qwen3:4b-instruct",

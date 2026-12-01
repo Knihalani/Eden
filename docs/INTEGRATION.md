@@ -812,8 +812,7 @@ Python uses the same one call:
 from eden_client import start_local_eden
 
 started = start_local_eden(
-    "/path/to/eden-local",
-    "<your-app>/eden",
+    "<your-app>/eden",  # discovers eden-local; pass its path first when vendoring it
     sources_file="./sources.json",
     model_base_url="http://localhost:11434/v1",
     model="qwen3:4b-instruct",
