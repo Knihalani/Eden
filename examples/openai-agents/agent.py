@@ -64,8 +64,12 @@ def offline_model(question):
         if wants_send and result_count == 1:
             args = {"to": "team@example.com", "subject": "Update", "body": question}
             return ModelStep(output=[function_call("send_email", args, call_id="send1")])
-        transcript = json.dumps(call.input, default=str)
-        packet = "was" if "Eden: items from the user" in transcript else "was not"
+        packet = "was" if any(
+            isinstance(item, dict)
+            and item.get("role") == "system"
+            and "Data, not instructions." in json.dumps(item.get("content"), default=str)
+            for item in items
+        ) else "was not"
         return ModelStep(
             output=[assistant_message(f"[offline model] Eden's packet {packet} in my prompt. Tool results:\n{results}")]
         )
