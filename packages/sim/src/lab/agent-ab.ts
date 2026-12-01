@@ -286,6 +286,8 @@ const ROLE_VARIANTS: Record<
   cards: { cards: true },
   // Local-card preset probe: no intent index and one lane; the harness pairs it with small batches below.
   cardsLocal: { cards: true, config: { intent: false, cardsLanes: 1 } },
+  // Mechanism control: the same constraint-triggered hydration and cache path, with extraction itself a no-op.
+  cardsHydrate: { cards: true, config: { intent: false, cardsLanes: 1 } },
   check: { checker: true },
   checkWhy: { checker: true, config: { pushCheckedWhy: true, pushCheckedWhyChars: 240 } },
   checkFacts: { checker: true, config: { pushCheckedFacts: true } },
@@ -378,7 +380,8 @@ const sharedCardMakers = new Map<string, CardMaker>();
  * same item, and the compact local prompt must never replay a card the shipped prompt made (or vice versa). */
 const cardMaker = (condition = ""): CardMaker => {
   const compact = usesLocalCards(condition);
-  const kind = compact ? "compact" : "shipped";
+  const hydrateOnly = usesHydrationOnlyCards(condition);
+  const kind = hydrateOnly ? "hydrate" : compact ? "compact" : "shipped";
   let maker = sharedCardMakers.get(kind);
   if (!maker) {
     const base = BASE_URL
@@ -418,15 +421,27 @@ const cardMaker = (condition = ""): CardMaker => {
           },
         }
       : base;
-    const inner = compact ? new CompactCardMaker(budgetedModel(model)) : new ModelCardMaker(budgetedModel(model));
+    const inner = hydrateOnly
+      ? {
+          make: async (items: Parameters<CardMaker["make"]>[0]) => ({
+            cards: items.map(() => ({ kind: "none" as const, actions: [], entities: [], statement: "" })),
+            costUsd: 0,
+          }),
+        }
+      : compact
+        ? new CompactCardMaker(budgetedModel(model))
+        : new ModelCardMaker(budgetedModel(model));
     // The compact prompt is not the shipped prompt, so its cache is separate even when --cards names one file.
     const file = compact ? `${CARDS_FILE}.${COMPACT_CARD_FORMAT}` : CARDS_FILE;
     // An empty --cards-out means "write back to the input cache", not a hidden relative file named for
     // the compact format.
     const out = compact && CARDS_OUT ? `${CARDS_OUT}.${COMPACT_CARD_FORMAT}` : CARDS_OUT;
-    maker = new DiskCardMaker(file, inner, {
-      ...(out ? { out } : {}),
-    });
+    // Hydration-only is the no-extraction control: replaying compact cards would put the mechanism back.
+    maker = hydrateOnly
+      ? inner
+      : new DiskCardMaker(file, inner, {
+          ...(out ? { out } : {}),
+        });
     sharedCardMakers.set(kind, maker);
   }
   return maker;
@@ -434,11 +449,15 @@ const cardMaker = (condition = ""): CardMaker => {
 
 function usesCards(condition: string): boolean {
   // Variants compose left to right: `eden+cards+checkWhy` is the checkWhy role over the cards dependency.
-  return condition.split("+").some((part) => part === "cards" || part === "cardsLocal");
+  return condition.split("+").some((part) => part === "cards" || part === "cardsLocal" || part === "cardsHydrate");
 }
 
 function usesLocalCards(condition: string): boolean {
-  return condition.split("+").includes("cardsLocal");
+  return condition.split("+").some((part) => part === "cardsLocal" || part === "cardsHydrate");
+}
+
+function usesHydrationOnlyCards(condition: string): boolean {
+  return condition.split("+").includes("cardsHydrate");
 }
 
 interface ParsedCondition {
@@ -488,7 +507,11 @@ function armName(condition: string): string {
   const cardFormat = usesLocalCards(condition)
     ? `/${COMPACT_CARD_FORMAT}/quiet${Math.round(LOCAL_CARD_FOREGROUND_QUIET_MS / 1000)}`
     : "";
-  const cards = usesCards(condition) ? `[cards=${CARD_MODEL}${cardFormat}]` : "";
+  const cards = usesHydrationOnlyCards(condition)
+    ? `[cards=hydrate-only${cardFormat}]`
+    : usesCards(condition)
+      ? `[cards=${CARD_MODEL}${cardFormat}]`
+      : "";
   const named = `${condition}${role}${cards}`;
   const guided = guideText(condition) && !condition.endsWith("+edenGuide") ? `${named}+edenGuide` : named;
   if (WAIT_MS === 3_000) return guided;
