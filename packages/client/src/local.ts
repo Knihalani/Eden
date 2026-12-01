@@ -118,19 +118,20 @@ export interface LocalEdenOptions {
 function generatedSources(
   home: string,
   paths: readonly string[] | undefined,
-  excludeDirs: readonly string[] | undefined,
+  excludeDirs: readonly string[] | string | undefined,
   explicit: string | undefined,
 ): { file: string | null; error: string | null } {
+  const excludes = typeof excludeDirs === "string" ? [excludeDirs] : excludeDirs;
   if (
-    excludeDirs !== undefined &&
-    excludeDirs.some((d) => typeof d !== "string" || !d.trim() || d.includes("/") || d.includes("\\"))
+    excludes !== undefined &&
+    excludes.some((d) => typeof d !== "string" || !d.trim() || d.includes("/") || d.includes("\\"))
   ) {
     return { file: null, error: "sourceExcludeDirs must be directory names, not paths" };
   }
   if (!paths) {
     return {
       file: null,
-      error: excludeDirs !== undefined && excludeDirs.length > 0 ? "sourceExcludeDirs requires sourcePaths" : null,
+      error: excludes !== undefined && excludes.length > 0 ? "sourceExcludeDirs requires sourcePaths" : null,
     };
   }
   if (explicit) return { file: null, error: "sourcesFile and sourcePaths cannot both be set" };
@@ -146,7 +147,7 @@ function generatedSources(
       description: "Local files",
       paths: absolute,
     };
-    if (excludeDirs !== undefined && excludeDirs.length > 0) source.excludeDirs = excludeDirs.map((d) => d.trim());
+    if (excludes !== undefined && excludes.length > 0) source.excludeDirs = excludes.map((d) => d.trim());
     const json = `${JSON.stringify({ sources: [source] }, null, 2)}\n`;
     // Distinct path sets get distinct files: two embedders sharing one home cannot overwrite each other's config.
     const digest = createHash("sha256").update(json).digest("hex").slice(0, 12);
