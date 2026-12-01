@@ -2240,7 +2240,14 @@ export function buildCue(
   // With probes on, a sentence's leading verb is not part of the name it starts ("Send Rose Kimura").
   const entities = (probes ? cleanEntities(extractEntities(text)) : extractEntities(text)).slice(0, 8);
   const terms = contentTermsOf(ids, vocab).slice(0, 16); // Distinct already.
-  const key = (entities.length ? entities.map((e) => e.toLowerCase()) : terms).slice().sort().join("|").slice(0, 200);
+  const window = time !== undefined ? time : timeWindow(text, at, offset);
+  const parts = entities.length ? entities.map((e) => e.toLowerCase()) : [...terms];
+  // The time a request names is part of the information need: "move Dana to Thursday" and the revision
+  // "make it Friday" must not cool down as the same person-shaped cue.
+  if (window) parts.push(`@time:${[...window.days].sort().join(",")}:${window.next ? "next" : "day"}`);
+  const span = requestedSpan(text);
+  if (span) parts.push(`@clock:${span.from}-${span.to}`);
+  const key = parts.sort().join("|").slice(0, 200);
   // Traces and reasons carry this id, never the cue itself: the cue is the user's words.
   const id = `cue:${createHash("sha256").update(key).digest("hex").slice(0, 10)}`;
   return {
@@ -2248,7 +2255,7 @@ export function buildCue(
     entities,
     key,
     id,
-    time: time !== undefined ? time : timeWindow(text, at, offset),
+    time: window,
     at,
     raw: text,
     offset,

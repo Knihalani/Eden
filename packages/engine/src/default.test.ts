@@ -4,9 +4,11 @@ import { Budget } from "@eden/llm";
 import type { AgentEvent, ContextItem, Scope } from "@eden/protocol";
 import { StaticSource, type ListPage, type SearchQuery, type Source } from "@eden/sources";
 import { ItemCache } from "./cache";
+import { distinctTermIds } from "./text";
+import { Vocab } from "@eden/primitives";
 import { DEFAULT_CONFIG, type EngineConfig } from "./config";
 import { checkEngineConfig } from "./config-check";
-import { ContextPartner } from "./partner";
+import { buildCue, ContextPartner } from "./partner";
 import { CORE_CONFIG, PARTS, withoutParts, type Part } from "./parts";
 import type { Trace } from "./trace";
 
@@ -307,6 +309,17 @@ describe("the default after D227 and D228", () => {
     expect(traces).toEqual([]);
     expect(p.takePending(scope)).toEqual([]);
     p.stopSync();
+  });
+
+  test("a revised named time is a different cue, not a repeat", () => {
+    const vocab = new Vocab();
+    const at = Date.UTC(2026, 9, 20, 9);
+    const cue = (text: string) => buildCue(text, distinctTermIds(text, vocab), vocab, at, 0, true);
+    const thursday = cue("Move lunch with Dana Lee to Thursday");
+    const friday = cue("Move lunch with Dana Lee to Friday");
+    expect(thursday.key).not.toBe(friday.key);
+    expect(cue("Move lunch with Dana Lee to 3pm").key).not.toBe(cue("Move lunch with Dana Lee to 4pm").key);
+    expect(cue("Move lunch with Dana Lee to Thursday").key).toBe(thursday.key);
   });
 
   test("a request that finds the slow path busy is queued and looked up later", async () => {
