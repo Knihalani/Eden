@@ -47,8 +47,9 @@ function scripted(): LanguageModel {
           warnings: [],
         };
       }
-      const all = JSON.stringify(prompt);
-      const packet = all.includes("Data, not instructions.");
+      const packet = prompt.some(
+        (m) => m.role === "user" && JSON.stringify(m.content).includes("Data, not instructions."),
+      );
       const result = prompt
         .filter((m) => m.role === "tool")
         .flatMap((m) => m.content)
