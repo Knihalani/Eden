@@ -115,6 +115,9 @@ export const RULE_PATHS = ["fallback:", "grounded-", "sources:"];
 /** `unverifiable`: how long a held null stands at most, signal or not (a reply lacking the record may be transient). */
 export const UNVERIFIABLE_HOLD_MS = 10 * 60_000;
 
+/** Concurrent stream subscribers per session: enough for an app's processes, bounded against a forgotten-loop client. */
+export const MAX_PENDING_WATCHERS = 16;
+
 export abstract class PartnerDelivery extends PartnerCore {
   private pendingWatchers = new Map<string, Set<(pending: number) => void>>();
 
@@ -123,9 +126,10 @@ export abstract class PartnerDelivery extends PartnerCore {
    * session; the notice is only a count, with the packet left for `/v1/pending` so a dropped stream cannot lose it.
    * An already nonempty queue is notified asynchronously.
    */
-  watchPending(ref: Scope & { sessionId: string }, listener: (pending: number) => void): () => void {
+  watchPending(ref: Scope & { sessionId: string }, listener: (pending: number) => void): (() => void) | null {
     const key = sessionKey(ref);
     let watchers = this.pendingWatchers.get(key);
+    if ((watchers?.size ?? 0) >= MAX_PENDING_WATCHERS) return null;
     if (!watchers) this.pendingWatchers.set(key, (watchers = new Set()));
     watchers.add(listener);
     const pending = this.sessions.get(key)?.pending.length ?? 0;

@@ -135,6 +135,9 @@ export function utcDay(now: number): string {
   return dayText;
 }
 
+/** Retained pending streams per tenant: generous for app processes, bounded so one tenant cannot pin the server. */
+const MAX_PENDING_STREAMS_PER_TENANT = 64;
+
 const json = (body: unknown, status = 200) => Response.json(body, { status });
 const fail = (status: number, error: string) => json({ error }, status);
 
@@ -180,6 +183,18 @@ export function createHandler(
     let c = counted.get(tenant);
     if (!c) counted.set(tenant, (c = {}));
     c[route] = (c[route] ?? 0) + 1;
+  };
+  const pendingStreams = new Map<string, number>();
+  const streamHeld = (tenant: string): boolean => {
+    const n = pendingStreams.get(tenant) ?? 0;
+    if (n >= MAX_PENDING_STREAMS_PER_TENANT) return false;
+    pendingStreams.set(tenant, n + 1);
+    return true;
+  };
+  const streamReleased = (tenant: string): void => {
+    const n = pendingStreams.get(tenant) ?? 0;
+    if (n <= 1) pendingStreams.delete(tenant);
+    else pendingStreams.set(tenant, n - 1);
   };
 
   return async function handle(req: Request): Promise<Response> {
@@ -291,8 +306,25 @@ export function createHandler(
         partner.seen(who);
         const encode = new TextEncoder();
         let closed = false;
-        let unwatch: (() => void) | undefined;
         let heartbeat: ReturnType<typeof setInterval> | undefined;
+        let writeEvent: ((pending: number) => void) | undefined;
+        const noticed: number[] = [];
+        if (!streamHeld(tenant)) return fail(503, "too many pending streams");
+        let released = false;
+        const releaseStream = () => {
+          if (released) return;
+          released = true;
+          streamReleased(tenant);
+        };
+        const watched = partner.watchPending(who, (pending) => {
+          if (writeEvent) writeEvent(pending);
+          else noticed.push(pending);
+        });
+        if (!watched) {
+          releaseStream();
+          return fail(503, "too many pending streams");
+        }
+        const unwatch: () => void = watched;
         const stream = new ReadableStream<Uint8Array>({
           start(controller) {
             const write = (text: string): boolean => {
@@ -309,6 +341,7 @@ export function createHandler(
               if (closed) return;
               closed = true;
               unwatch?.();
+              releaseStream();
               if (heartbeat) clearInterval(heartbeat);
               try {
                 controller.close();
@@ -317,9 +350,10 @@ export function createHandler(
               }
             };
             write(": eden pending stream open\n\n");
-            unwatch = partner.watchPending(who, (pending) => {
-              write(`event: pending\ndata: {"pending":${pending}}\n\n`);
-            });
+            writeEvent = (pending) => write(`event: pending\ndata: {"pending":${pending}}\n\n`);
+            const initial = noticed.pop();
+            noticed.length = 0;
+            if (initial !== undefined) writeEvent(initial);
             heartbeat = setInterval(() => write(": ping\n\n"), 15_000);
             (heartbeat as unknown as { unref?: () => void }).unref?.();
             signal.addEventListener("abort", cleanup, { once: true });
@@ -327,6 +361,7 @@ export function createHandler(
           cancel() {
             closed = true;
             unwatch?.();
+            releaseStream();
             if (heartbeat) clearInterval(heartbeat);
           },
         });
