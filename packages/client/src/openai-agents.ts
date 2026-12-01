@@ -121,6 +121,7 @@ export function edenOpenAIAgents(eden: EdenClient, checkTools?: "*" | Iterable<s
   let runSerial = 0;
   let activeRun = 0;
   let scannedRun = 0;
+  let activeNewUserKeys: string[] = [];
   let runQueue: Promise<unknown> = Promise.resolve();
 
   const addPackets = (injections: Injection[]) => {
@@ -138,6 +139,14 @@ export function edenOpenAIAgents(eden: EdenClient, checkTools?: "*" | Iterable<s
     } catch {
       return [];
     }
+  };
+
+  const userKeysOfInput = (input: string | AgentInputItem[]): string[] => {
+    if (typeof input === "string") {
+      return [keyOf({ type: "message", role: "user", content: input } as AgentInputItem)];
+    }
+    if (!Array.isArray(input)) return [];
+    return input.filter((item) => (item as Record<string, any>).role === "user").map((item) => keyOf(item));
   };
 
   const inputFilter: CallModelInputFilter = async ({ modelData }) => {
@@ -163,13 +172,26 @@ export function edenOpenAIAgents(eden: EdenClient, checkTools?: "*" | Iterable<s
       let lastUser = -1;
       for (const [i, item] of items.entries()) if ((item as Record<string, any>).role === "user") lastUser = i;
       const copies = new Map<string, number>();
+      const forcedUsers = new Set<number>();
+      if (runChanged && activeNewUserKeys.length) {
+        const remaining = new Map<string, number>();
+        for (const key of activeNewUserKeys) remaining.set(key, (remaining.get(key) ?? 0) + 1);
+        // Session history precedes new input, so matching repeated questions means the trailing copies.
+        for (let i = items.length - 1; i >= 0; i--) {
+          if ((items[i] as Record<string, any>).role !== "user") continue;
+          const key = keys[i]!;
+          const left = remaining.get(key) ?? 0;
+          if (!left) continue;
+          forcedUsers.add(i);
+          remaining.set(key, left - 1);
+        }
+      }
       const fresh: { item: AgentInputItem; index: number }[] = [];
       for (const [i, item] of items.entries()) {
         const key = keys[i]!;
         const copy = (copies.get(key) ?? 0) + 1;
         copies.set(key, copy);
-        const repeatedStringRun = runChanged && i === lastUser;
-        if ((seen.get(key) ?? 0) < copy || repeatedStringRun) {
+        if ((seen.get(key) ?? 0) < copy || forcedUsers.has(i)) {
           seen.set(key, Math.max(copy, seen.get(key) ?? 0));
           if (seen.size > MAX_SEEN) seen.delete(seen.keys().next().value!);
           if (!first || i >= lastUser) fresh.push({ item, index: i });
@@ -338,9 +360,14 @@ export function edenOpenAIAgents(eden: EdenClient, checkTools?: "*" | Iterable<s
       const merged = { ...options, callModelInputFilter: chainFilter(existing) };
       const runId = ++runSerial;
       // One session is one ordered conversation: concurrent runs would interleave its exactly-once scan state.
-      const running = runQueue.then(() => {
+      const running = runQueue.then(async () => {
         activeRun = runId;
-        return runner.run(agent, input, merged as never);
+        activeNewUserKeys = userKeysOfInput(input);
+        try {
+          return await runner.run(agent, input, merged as never);
+        } finally {
+          activeNewUserKeys = [];
+        }
       });
       runQueue = running.catch(() => undefined);
       return running;

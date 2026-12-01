@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { Agent, MemorySession, tool } from "@openai/agents";
+import { Agent, MemorySession, tool, type AgentInputItem } from "@openai/agents";
 import { ScriptedModel, assistantMessage, functionCall, modelResponder } from "@openai/agents/testing";
 import { buildPartner, createHandler } from "@eden/server";
 import { StaticSource } from "@eden/sources";
@@ -150,6 +150,32 @@ describe("Eden in an OpenAI Agents SDK agent", () => {
       await session.run(agent, input);
     }
     expect(events.filter((kind) => kind === "user_message")).toHaveLength(2);
+  });
+
+  test("a tool-result-only continuation does not report the old user again", async () => {
+    const events: string[] = [];
+    const eden = {
+      observe: async (event: { kind: string }) => {
+        events.push(event.kind);
+        return { injection: null };
+      },
+      pending: async () => [],
+      ask: async () => ({ answer: "", citations: [] }),
+      check: async () => ({ verdict: "clear" }),
+    } as unknown as EdenClient;
+    const session = edenOpenAIAgents(eden);
+    const memory = new MemorySession({ sessionId: "tool-continuation" });
+    const inputs: (string | AgentInputItem[])[] = [
+      "question",
+      [{ type: "function_call_result", callId: "c1", output: "tool output" } as AgentInputItem],
+    ];
+    for (const input of inputs) {
+      const model = new ScriptedModel([[assistantMessage("done")]]);
+      const agent = new Agent({ name: "continuation-test", model, tools: session.tools([]) });
+      await session.run(agent, input, { session: memory });
+    }
+    expect(events.filter((kind) => kind === "user_message")).toHaveLength(1);
+    expect(events.filter((kind) => kind === "tool_result")).toHaveLength(1);
   });
 
   test("a finding rejects an acting tool before it executes and failures fail open", async () => {
