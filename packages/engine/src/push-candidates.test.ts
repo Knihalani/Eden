@@ -221,6 +221,36 @@ describe("pushCandidates (D236, D237): the push hands the agent candidates, with
     }
   });
 
+  test("a folded copy is not marked when the copy it repeated is budget-cut", async () => {
+    const longWords = "Harlow invoice venue deposit payment reference arrangement details. ".repeat(18);
+    const filler = item(
+      "filler",
+      `Harlow invoice venue deposit ${"detail ".repeat(150)}`,
+      `Pay the Harlow invoice for the venue deposit today; it must be paid before Friday. ${longWords}`,
+    );
+    const occurrence = item("event", "Lunch with Dana", "Arrange lunch with Dana Monday 2 Nov 18:00 at Hoppers.");
+    const echo = item("reply", "Lunch with Dana", "Lunch with Dana Monday 2 Nov 18:00 at Hoppers.");
+    const { p } = setup(
+      { ...quiet, pushCandidates: 3, compactInjection: true, densePacket: true, compactItemBytes: 40, maxInjectionBytes: 180 },
+      { items: [filler, occurrence, echo] },
+    );
+    await say(p, "Pay the Harlow invoice for the venue deposit today and arrange lunch with Dana.");
+    const packet = candidates(p)[0];
+    // The echo was folded into the calendar copy (`citations` name kept candidates), but the long first item spent
+    // the packet's room before that copy's line, so the agent saw neither copy of the lunch.
+    expect(packet?.citations.some((c) => c.itemId === occurrence.id)).toBe(true);
+    expect(packet?.citations.some((c) => c.itemId === echo.id)).toBe(false);
+    expect(packet?.text).not.toContain("Lunch with Dana");
+    const session = [
+      ...(
+        p as unknown as { sessions: Map<string, { id: string; ledger: { entry(id: string): unknown } }> }
+      ).sessions.values(),
+    ].find((x) => x.id === "s1");
+    expect(session?.ledger.entry(filler.id)).toBeDefined();
+    expect(session?.ledger.entry(occurrence.id)).toBeUndefined();
+    expect(session?.ledger.entry(echo.id)).toBeUndefined();
+  });
+
   test("a refreshed copy does not inherit the old copy's card note", async () => {
     const harlowCard: Card = {
       kind: "prohibition",

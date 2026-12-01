@@ -132,7 +132,7 @@ import {
   topicOf,
 } from "./probes";
 import { type TurnGate, turnGate } from "./turn-gate";
-import { foldEchoes } from "./fold";
+import { foldEchoesDetailed } from "./fold";
 import type { Facts } from "./decide";
 import { Ledger, type LedgerEntry, type LedgerSnapshot } from "./ledger";
 import {
@@ -1773,14 +1773,15 @@ export class ContextPartner extends PartnerAsk {
     const dense = this.config.densePacket && this.config.compactInjection;
     const self = this.config.compactInjection ? this.deps.cache.selfOf(s.scope) : null;
     const folding = dense ? spans?.open("fold", parent) : undefined;
-    const shownItems = dense
-      ? foldEchoes(scored, {
+    const foldedEchoes = dense
+      ? foldEchoesDetailed(scored, {
           focus: focusOf(cue),
           year: new Date(this.now()).getUTCFullYear(),
           self,
           rare: (w) => this.deps.cache.isRare(s.scope, w, RARE_SHARE),
         })
-      : scored;
+      : { kept: scored, representatives: new Map() };
+    const shownItems = foldedEchoes.kept;
     if (folding) spans!.close(folding, { kept: shownItems.length });
     const items = shownItems.map((x) => x.item);
     let changes = frame?.changes;
@@ -1834,10 +1835,18 @@ export class ContextPartner extends PartnerAsk {
     // note makes this likelier); marking those would suppress them unseen. Citations still name everything selected,
     // as ask answers intentionally do. Ask answers pass `shown` and keep their existing all-delivered contract.
     const rendered = shown === undefined ? renderedCount(items, text) : items.length;
-    // An echo folded out still had its occurrence shown through the earlier item it repeated. Folding never removes
-    // that earlier representative, and rendering never skips it for a later line, so one rendered line covers every
-    // folded echo; leaving the echo unmarked would surface the same occurrence again on the next request.
-    const folded = rendered > 0 ? scored.filter((x) => !shownItems.includes(x)) : [];
+    // An echo folded out had its occurrence shown only when the line it repeated actually rendered. Follow the
+    // representative chain: a copy can echo another folded copy, but every chain ends at a kept earlier occurrence.
+    const renderedScored = new Set(shownItems.slice(0, rendered));
+    const occurrenceShown = (x: Scored): boolean => {
+      let at: Scored = x;
+      for (;;) {
+        const next = foldedEchoes.representatives.get(at);
+        if (!next) return renderedScored.has(at);
+        at = next;
+      }
+    };
+    const folded = rendered > 0 ? scored.filter((x) => !shownItems.includes(x) && occurrenceShown(x)) : [];
     const deliveredScored = shown === undefined ? [...shownItems.slice(0, rendered), ...folded] : scored;
     const deliveredItems = deliveredScored.map((x) => x.item);
     // Whatever path delivered them, a probe that first brought one in paid for its call (`probeYield`).
@@ -1850,7 +1859,7 @@ export class ContextPartner extends PartnerAsk {
     for (const x of deliveredScored) {
       if (x.sketch) this.recordDelivered(s, x.item, x.sketch);
     }
-    // Every rendered item counts as delivered, an echo folded out of the packet too: the agent has its occurrence.
+    // Every rendered item counts as delivered, a folded echo whose representative rendered too: the agent has its occurrence.
     // A caller undoing a delivery it never handed out gets each entry the marks replace — captured here, where
     // the write is, not before the awaits that precede it, or another delivery's mark would read as ours.
     if (undoWas) for (const x of deliveredScored) undoWas.set(x.item.id, s.ledger.entry(x.item.id));

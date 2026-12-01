@@ -51,24 +51,38 @@ export interface FoldOptions {
   rare: (word: string) => boolean;
 }
 
+/** Folding's result: the items to show plus, for each folded object, the first object above it pinning its occurrence. */
+export interface Folded<T> {
+  kept: T[];
+  representatives: Map<T, T>;
+}
+
 /**
  * The items to show, in their order: each one that echoes an item kept above it (same occurrence, nothing rare to
  * add) left out. The first item is always kept. A packet with no occurrence on two items has no echo: it is returned
  * as it is (the same array).
  */
 export function foldEchoes<T extends { item: ContextItem }>(xs: T[], o: FoldOptions): T[] {
-  if (xs.length < 2) return xs;
+  const folded = foldEchoesDetailed(xs, o);
+  return folded.representatives.size === 0 && folded.kept.length === xs.length ? xs : folded.kept;
+}
+
+/** `foldEchoes` with the representative each echo repeated, so delivery can tell a shown occurrence from a cut one. */
+export function foldEchoesDetailed<T extends { item: ContextItem }>(xs: T[], o: FoldOptions): Folded<T> {
+  if (xs.length < 2) return { kept: xs, representatives: new Map() };
   const owns = xs.map((x) => ownOf(x.item, o.self, o.year));
   const texts = owns.map((w) => w.own);
   // Each item's anchors are read once with its own text (D1920): the same items are folded packet after packet.
   const pinned = owns.map((w) => (w.anchors ??= anchorsOf(w.own)));
   // An echo shares an anchor with an item above it: with no anchor on two items there is none, and no item's words
   // need reading (the costly part). Most packets pin no occurrence twice.
-  if (!repeats(pinned)) return xs;
+  if (!repeats(pinned)) return { kept: xs, representatives: new Map() };
   const selfWords = new Set((o.self ?? "").toLowerCase().split(/\s+/).filter(Boolean));
   const words = new Set<string>();
   const anchors = new Set<string>();
+  const firstAnchor = new Map<string, number>();
   const kept: T[] = [];
+  const representatives = new Map<T, T>();
   for (let i = 0; i < xs.length; i++) {
     const x = xs[i]!;
     const said = texts[i]!;
@@ -82,11 +96,19 @@ export function foldEchoes<T extends { item: ContextItem }>(xs: T[], o: FoldOpti
       !CHANGE.test(said) &&
       novel.length <= ECHO_NOVEL &&
       novel.every((w) => !/\d/.test(w) && !names.has(w) && !o.rare(w));
-    if (!echo) kept.push(x);
+    if (!echo) {
+      kept.push(x);
+    } else {
+      const at = Math.min(...mine.map((a) => firstAnchor.get(a)).filter((k): k is number => k !== undefined));
+      representatives.set(x, xs[at]!);
+    }
     for (const w of tokens) words.add(w);
-    for (const a of mine) anchors.add(a);
+    for (const a of mine) {
+      anchors.add(a);
+      if (!firstAnchor.has(a)) firstAnchor.set(a, i);
+    }
   }
-  return kept;
+  return { kept, representatives };
 }
 
 /** Whether one anchor is on two items (`anchorsOf` gives each item's anchors once). */
