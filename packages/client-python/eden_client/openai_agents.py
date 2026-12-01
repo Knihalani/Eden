@@ -239,16 +239,15 @@ def eden_openai_agents(eden: Any, check_tools: Any = None) -> Any:
                 return 1
             if not isinstance(input_value, list):
                 return 0
-            # User-turn-shaped input (no assistant/tool history) is new even when it repeats a prior
-            # standalone question. History-shaped input relies on occurrence counts instead, which also
-            # keeps caller-filter rewrites from depending on exact text matching.
-            def user_turn_shaped(item: Any) -> bool:
-                kind = item.get("type") if isinstance(item, dict) else getattr(item, "type", None)
-                return (not kind or kind == "message") and _role_of(item) != "assistant"
-
-            if not all(user_turn_shaped(item) for item in input_value):
-                return 0
-            return sum(1 for item in input_value if _role_of(item) == "user")
+            # Manual histories and new-turn arrays both put the user's new message at the end. Forcing
+            # only trailing user items covers repeated/trimmed questions without treating an older user
+            # in a tool-result continuation as a new turn.
+            count = 0
+            for item in reversed(input_value):
+                if _role_of(item) != "user":
+                    break
+                count += 1
+            return count
 
         def _add_packet_texts(self, texts: Iterable[str]) -> None:
             for text in texts:
@@ -319,8 +318,8 @@ def eden_openai_agents(eden: Any, check_tools: Any = None) -> Any:
                     got.extend(await self._report_tool_result(name, item.get("output") or "", call_id))
             return got
 
-        async def input_filter(self, data: Any) -> Any:
-            """The ``RunConfig.call_model_input_filter``: scan new input and insert Eden's packet."""
+        async def _scan_input(self, data: Any) -> Any:
+            """Scan application input and remove persisted Eden packet copies before prompt filters run."""
             model_data = data.model_data
             try:
                 # SDK-managed memory persists the filter's output. Treat earlier Eden system packets as
@@ -347,28 +346,48 @@ def eden_openai_agents(eden: Any, check_tools: Any = None) -> Any:
                     if isinstance(i.get("text"), str) and i.get("text").strip()
                 ]
                 self._add_packet_texts(fresh)
-                packet = "\n\n".join(self._packet_texts)
-                if not packet:
+                if not persisted_packets:
                     return model_data
-
-                insert_at = len(items)
-                for i in range(len(items) - 1, -1, -1):
-                    if _role_of(items[i]) == "user":
-                        insert_at = i
-                        break
-                packet_item = {
-                    "role": "system",
-                    "content": [{"type": "input_text", "text": packet}],
-                }
-                injected = list(items)
-                injected.insert(insert_at, packet_item)
-                return ModelInputData(input=injected, instructions=model_data.instructions)
+                return ModelInputData(input=items, instructions=model_data.instructions)
             except Exception:  # noqa: BLE001 - never break the model call (D14)
                 return model_data
+
+        def _inject_packet(self, model_data: Any) -> Any:
+            packet = "\n\n".join(self._packet_texts)
+            if not packet:
+                return model_data
+            items = list(model_data.input or [])
+            insert_at = len(items)
+            for i in range(len(items) - 1, -1, -1):
+                if _role_of(items[i]) == "user":
+                    insert_at = i
+                    break
+            packet_item = {
+                "role": "system",
+                "content": [{"type": "input_text", "text": packet}],
+            }
+            items.insert(insert_at, packet_item)
+            return ModelInputData(input=items, instructions=model_data.instructions)
+
+        async def input_filter(self, data: Any, _agent: Any = None) -> Any:
+            """The ``RunConfig.call_model_input_filter``: scan new input and insert Eden's packet."""
+            return self._inject_packet(await self._scan_input(data))
 
         def run_config(self, **kwargs: Any) -> Any:
             """A ``RunConfig`` wired with this session's input filter; extra keyword arguments pass through."""
             return RunConfig(call_model_input_filter=self.input_filter, **kwargs)
+
+        def _chain_filter(self, existing: Any) -> Any:
+            async def chained(data: Any) -> Any:
+                # Eden observes application input before prompt filters, then injects after them so
+                # trimming cannot drop the packet; user-role reminders they append are not user turns.
+                scanned = await self._scan_input(data)
+                filtered = existing(replace(data, model_data=scanned))
+                if inspect.isawaitable(filtered):
+                    filtered = await filtered
+                return self._inject_packet(filtered if filtered is not None else scanned)
+
+            return chained
 
         async def run(self, agent: Any, input: Any, **kwargs: Any) -> Any:
             """Run ``agent`` with this session's hooks and packet filter wired.
@@ -386,14 +405,7 @@ def eden_openai_agents(eden: Any, check_tools: Any = None) -> Any:
                     config = replace(config, call_model_input_filter=self.input_filter)
                 elif existing is not self.input_filter:
 
-                    async def chained(model_data: Any, model_agent: Any) -> Any:
-                        current = model_data
-                        filtered = existing(current, model_agent)
-                        if inspect.isawaitable(filtered):
-                            filtered = await filtered
-                        if filtered is not None:
-                            current = filtered
-                        return await self.input_filter(current, model_agent)
+                    chained = self._chain_filter(existing)
 
                     config = replace(config, call_model_input_filter=chained)
             # One session is one ordered conversation: concurrent runs would interleave its exactly-once

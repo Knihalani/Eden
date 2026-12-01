@@ -138,9 +138,12 @@ class FakeEden:
         return {"verdict": "finding", "finding": {"text": "Do not send during lunch."}}
 
 
+@dataclass
 class Data:
-    def __init__(self, items):
-        self.model_data = ModelInputData(items, None)
+    model_data: Any
+
+    def __init__(self, items=None, model_data=None):
+        self.model_data = model_data if model_data is not None else ModelInputData(items, None)
 
 
 class Context:
@@ -286,6 +289,21 @@ class OpenAIAgentsTest(unittest.TestCase):
 
         broken = self.session(Broken())
         self.assertEqual(asyncio.run(broken.ask_tool.func("x")), "No context available.")
+
+    def test_chained_filters_observe_original_input_and_append_prompt_text_afterward(self):
+        eden = FakeEden()
+        session = self.session(eden)
+        user = {"role": "user", "content": "original question"}
+
+        async def append_reminder(data):
+            data.model_data.input.append({"role": "user", "content": "remember the house style"})
+            return data.model_data
+
+        out = asyncio.run(session._chain_filter(append_reminder)(Data([user])))
+
+        user_events = [event.get("text") for event, _ in eden.events if event["kind"] == "user_message"]
+        self.assertEqual(user_events, ["original question"])
+        self.assertEqual([item.get("content") for item in out.input if item.get("role") == "user"], ["original question", "remember the house style"])
 
     def test_eden_failure_never_breaks_the_model_call_or_tool(self):
         class Broken(FakeEden):
