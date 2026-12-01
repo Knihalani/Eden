@@ -1031,3 +1031,4 @@ Statuses are read from the text by heuristics, so read the row before relying on
 | D2155 | 2026-12-01 | Adopted: duplicate card indexes contaminate only their own item. | adopted |
 | D2156 | 2026-12-01 | Adopted: the Vercel AI SDK adapter is a published optional client subpath. | adopted |
 | D2157 | 2026-12-01 | Adopted: Python one-call local startup is exported at the package root. | adopted |
+| D2158 | 2026-12-01 | Adopted: compact cards never amplify assistant-directed payload. | adopted |
