@@ -19,7 +19,8 @@ export interface FileSourceSpec {
   maxBytes?: number;
   /** Most files the source holds (default 10,000): the scan lists newest first past it. */
   maxFiles?: number;
-  /** Where relative paths resolve. Source-file loaders pass the configuration file's directory; programmatic specs default to the process cwd. */
+  /** Where relative paths resolve. Source-file loaders pass the configuration file's directory; programmatic specs
+   * default to the process cwd. */
   baseDir?: string;
 }
 
