@@ -55,7 +55,7 @@ function stageExample(stage: string): void {
   const src = join(root, "examples", "personal-agent");
   const dest = join(stage, "example");
   mkdirSync(dest, { recursive: true });
-  for (const f of ["agent.ts", "sources.json", "README.md"]) {
+  for (const f of ["agent.ts", "sources.json", "README.md", "data"]) {
     const from = join(src, f);
     if (!existsSync(from)) continue;
     if (f === "agent.ts") {
@@ -63,7 +63,7 @@ function stageExample(stage: string): void {
       const text = readFileSync(from, "utf8").replaceAll('from "@eden/client"', `from "${PUBLIC_CLIENT_PACKAGE}"`);
       writeFileSync(join(dest, f), text);
     } else {
-      cpSync(from, join(dest, f));
+      cpSync(from, join(dest, f), { recursive: true });
     }
   }
 }
@@ -121,8 +121,8 @@ const eden = started.client; // call started.close() when your app exits
 \`\`\`
 
 Then follow \`example/agent.ts\`: observe events, pass \`withContext\` before each model call, expose \`ask_context\`,
-and wrap acting tools with \`guardTools\`. \`example/sources.json\` shows the static-source format; local files can be
-configured directly in a sources file. Run \`./bin/eden-local doctor --url http://127.0.0.1:8790\` against the sidecar
+and wrap acting tools with \`guardTools\`. \`example/sources.json\` shows the local-file source format over the example's
+own \`example/data\` directory. Run \`./bin/eden-local doctor --url http://127.0.0.1:8790\` against the sidecar
 to check the integration's reporting, waiting and acting-tool checks. See the repository's docs/INTEGRATION.md for
 the full contract.
 
