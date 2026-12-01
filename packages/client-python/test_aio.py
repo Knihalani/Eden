@@ -69,6 +69,18 @@ def answer(path, _body):
     return 200, {}
 
 
+class AsyncWatchTest(unittest.IsolatedAsyncioTestCase):
+    async def test_watch_injections_yields_worker_batches(self):
+        class FakeSync:
+            def watch_injections(self, stop, reconnect_s=1.0):
+                yield [INJ]
+
+        out = []
+        async for batch in AsyncEden(sync=FakeSync()).watch_injections():
+            out.append(batch)
+        self.assertEqual(out, [[INJ]])
+
+
 class AsyncSurface(unittest.TestCase):
     def setUp(self):
         self.stub = Stub(answer)

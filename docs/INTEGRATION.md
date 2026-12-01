@@ -98,7 +98,8 @@ the published `@knihalani/eden-client/ai-sdk` adapter does (D854, packaged by D2
   })();
   ```
 
-  Python's synchronous iterator is meant for a worker thread in asyncio agents; pass a `threading.Event` to stop it.
+  Python's synchronous iterator accepts a `threading.Event` stop signal; asyncio agents use the async form,
+  `async for batch in AsyncEden(...).watch_injections():`.
 - **The SDK fails open.** A timeout or an error is "no context", never an exception in the agent's loop. Keep it that
   way in your wrapper.
 
