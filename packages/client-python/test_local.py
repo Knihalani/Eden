@@ -484,3 +484,18 @@ class LocalTests(unittest.TestCase):
         self.assertIsNone(bad.endpoint())
         self.assertIn("cannot both", bad._config_error)
         bad.close()
+
+    def test_source_paths_accepts_scalar_generator_and_preserves_symlink(self):
+        home = self.root / "paths-data"
+        owner = LocalEden(self.root / "missing", home, source_paths=(p for p in ["notes"]))
+        data = json.loads(next(home.glob("sources.generated.*.json")).read_text())
+        self.assertEqual(data["sources"][0]["paths"], [os.path.abspath("notes")])
+        owner.close()
+        link = self.root / "link"
+        target = self.root / "target"
+        target.mkdir()
+        link.symlink_to(target, target_is_directory=True)
+        linked = LocalEden(self.root / "missing", self.root / "link-data", source_paths=str(link))
+        data = json.loads(next((self.root / "link-data").glob("sources.generated.*.json")).read_text())
+        self.assertEqual(data["sources"][0]["paths"], [str(link)])
+        linked.close()

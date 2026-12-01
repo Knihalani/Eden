@@ -157,25 +157,32 @@ class LocalEden:
         if source_paths is not None:
             if sources_file is not None:
                 self._config_error = "sources_file and source_paths cannot both be set"
-            elif not source_paths or any(not str(p).strip() for p in source_paths):
-                self._config_error = "source_paths must be non-empty paths"
             else:
+                if isinstance(source_paths, (str, os.PathLike)):
+                    source_paths = [source_paths]
                 try:
-                    home = Path(self._home)
-                    home.mkdir(parents=True, exist_ok=True)
-                    absolute = [str(p) if str(p).startswith("~") else str(Path(p).expanduser().resolve()) for p in source_paths]
-                    payload = json.dumps({"sources": [{"kind": "file", "id": "local-files", "description": "Local files", "paths": absolute}]}, indent=2) + "\n"
-                    digest = hashlib.sha256(payload.encode()).hexdigest()[:12]
-                    out = home / f"sources.generated.{digest}.json"
-                    if not out.exists() or out.read_text() != payload:
-                        tmp = out.with_name(f"{out.name}.{os.getpid()}.{secrets.token_hex(4)}.tmp")
-                        tmp.write_text(payload)
-                        os.chmod(tmp, 0o600)
-                        os.replace(tmp, out)
-                    sources_file = str(out)
-                except Exception:
-                    self._config_error = "source_paths could not be written under home"
-                    sources_file = None
+                    paths = list(source_paths)
+                except TypeError:
+                    paths = []
+                if not paths or any(not str(p).strip() for p in paths):
+                    self._config_error = "source_paths must be non-empty paths"
+                else:
+                    try:
+                        home = Path(self._home)
+                        home.mkdir(parents=True, exist_ok=True)
+                        absolute = [str(p) if str(p).startswith("~") else os.path.abspath(os.path.expanduser(str(p))) for p in paths]
+                        payload = json.dumps({"sources": [{"kind": "file", "id": "local-files", "description": "Local files", "paths": absolute}]}, indent=2) + "\n"
+                        digest = hashlib.sha256(payload.encode()).hexdigest()[:12]
+                        out = home / f"sources.generated.{digest}.json"
+                        if not out.exists() or out.read_text() != payload:
+                            tmp = out.with_name(f"{out.name}.{os.getpid()}.{secrets.token_hex(4)}.tmp")
+                            tmp.write_text(payload)
+                            os.chmod(tmp, 0o600)
+                            os.replace(tmp, out)
+                        sources_file = str(out)
+                    except Exception:
+                        self._config_error = "source_paths could not be written under home"
+                        sources_file = None
         if self._config_error is not None:
             sources_file = None
         self._sources = sources_file
