@@ -658,7 +658,9 @@ is known (inferred from the agent's next messages and tool calls, D18, or your `
 own `agent_message` and `tool_call` events, or send feedback: without either the digest says "not measured" rather
 than 0%. "Used" is coarse: it is per injection, and a packet of candidates counts as used when any one of them is.
 The log and the digest hold counts, ids and connector names only, never request or item text (D56). Traces carry no
-user and no clock: pass one deployment's log for the period you want.
+user and no clock: pass one deployment's log for the period you want. The SDKs expose the same content-free tenant
+counters programmatically as `await eden.usage()` / `eden.usage()` for embedding apps that surface health or cost in
+their own settings/diagnostics UI.
 
 Its last section prices connector calls per 1,000 user requests on six market plans (first-party APIs, Composio,
 Unified.to, Arcade.dev, Pipedream Connect, Zapier MCP): the agent's reported tool calls, Eden's calls inside lookups,
@@ -875,7 +877,7 @@ const started = await startLocalEden(["/opt/eden/eden-local-linux-x64"], {
   `npm install /path/to/Eden/dist/eden-client` (or `bun add`). Node 18+, Bun and Deno load it (D365).
 - **Python:** `packages/client-python` (`pip install /path/to/Eden/packages/client-python`, import `eden_client`), the same calls
   as the TypeScript client (`observe`, `pending`, `collect`, `watch_injections`, `ask`, `check`, `feedback`, `health`,
-  `explain`, `forget`, `source_changed` with `refs=`) with `with_context` and `guard_tools`/`guard_tool`, and the Hermes plugin
+  `explain`, `forget`, `usage`, `source_changed` with `refs=`) with `with_context` and `guard_tools`/`guard_tool`, and the Hermes plugin
   (`eden_client.hermes`), standard library only, fail-open (D278). `eden_id` maps ids exactly as the
   TypeScript `edenId` does, so a mixed stack finds one user's state. Synchronous: from asyncio, call it through
   `asyncio.to_thread`.

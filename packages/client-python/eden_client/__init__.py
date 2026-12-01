@@ -564,6 +564,13 @@ class EdenClient:
         res = self._post("/v1/whoami", self._who(), timeout_s, failed=errors.append)
         return {"ok": True} if res is not None else {"ok": False, "error": str(errors[0]) if errors else "unavailable"}
 
+    def usage(self, timeout_s: Optional[float] = None) -> Optional[Dict[str, Any]]:
+        """The tenant's content-free usage counters (``/v1/usage``): model spend/calls, requests by route,
+        users/items held, and the integration evidence ``eden doctor`` reads. For diagnostics and operator
+        dashboards, not the agent loop. None rather than an exception when it is unavailable (D14)."""
+        res = self._post("/v1/usage", {}, timeout_s, lambda v: isinstance(v, dict))
+        return res
+
     def explain(self, timeout_s: Optional[float] = None) -> List[Dict[str, Any]]:
         """Why Eden spoke or stayed silent in this session (D277): its last decisions, each with ``why``; no content."""
         res = self._post("/v1/explain", self._who(), timeout_s,

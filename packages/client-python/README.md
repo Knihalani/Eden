@@ -25,6 +25,7 @@ answer = eden.ask("What did Dana say about the renewal?")          # behind your
 eden.source_changed("gmail", items=[{"ref": msg_id, "title": subject, "text": body}])  # from a source's webhook
 for d in eden.explain():                                           # why Eden spoke or stayed silent (no content)
     print(d["turn"], d["decision"], d["why"])
+usage = eden.usage()                                                  # content-free tenant counters (diagnostics)
 ```
 
 - **Fails open (D14).** A network error, a timeout, a non-2xx or an answer of the wrong shape is "no context"
@@ -40,7 +41,8 @@ for d in eden.explain():                                           # why Eden sp
   that too.
 - **What comes back:** `observe` returns `{"injection": dict or None, "pending": bool}`; `collect` and `pending` a
   list of injections (`{"id", "text", "citations", …}`); `ask` `{"answer", "citations", …}` or None; `check`
-  `{"verdict": "proceed" or "finding", "finding": …}`; `health` `{"ok": bool, "error"?: str}`.
+  `{"verdict": "proceed" or "finding", "finding": …}`; `health` `{"ok": bool, "error"?: str}`; `usage` the
+  tenant's content-free counter object or None.
 - **Ids.** `user_id`, `session_id` and `tenant_id` are 1-128 characters of `[A-Za-z0-9._:@-]`; map any other string
   with `eden_id`, which gives exactly the TypeScript `edenId`'s id (tested), so a mixed stack finds one user's state.
 - **Events** are the protocol's (`docs/INTEGRATION.md`): `user_message`, `agent_message`, `tool_call`

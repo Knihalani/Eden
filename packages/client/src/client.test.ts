@@ -829,3 +829,40 @@ test("forget posts the user without the session, optionally one source, and fail
   });
   expect(await down.forget()).toBe(false);
 });
+
+test("usage returns the tenant counters object and fails open", async () => {
+  const body = {
+    tenantId: "t",
+    day: "2026-12-01",
+    processes: 2,
+    modelUsd: 0,
+    modelCalls: 12,
+    capUsd: 0,
+    requests: { "/v1/events": 8 },
+    users: 3,
+    frozenUsers: 1,
+    items: 40,
+    syncedUsers: 2,
+    integration: { asks: 1 },
+    futureCounter: { nested: true },
+  };
+  let sent: unknown;
+  const eden = new EdenClient({
+    userId: "u",
+    sessionId: "s",
+    fetch: (async (_u: string, init: RequestInit) => {
+      sent = JSON.parse(String(init.body));
+      return Response.json(body);
+    }) as unknown as typeof fetch,
+  });
+  expect(await eden.usage()).toEqual(body);
+  expect(sent).toEqual({});
+  const down = new EdenClient({
+    userId: "u",
+    sessionId: "s",
+    baseUrl: "http://127.0.0.1:9",
+    timeoutMs: 100,
+    onError: null,
+  });
+  expect(await down.usage()).toBeNull();
+});
