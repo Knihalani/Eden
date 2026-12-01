@@ -189,7 +189,7 @@ export function formatReport(r: TraceReport): string {
   return lines.join("\n");
 }
 
-if (import.meta.main) {
+async function main(): Promise<void> {
   const args = process.argv.slice(2);
   const json = args.includes("--json");
   const files = args.filter((a) => a !== "--json");
@@ -204,3 +204,5 @@ if (import.meta.main) {
   const report = traceReport(text.split("\n"));
   console.log(json ? JSON.stringify(report, null, 2) : formatReport(report));
 }
+
+if (import.meta.main) void main();

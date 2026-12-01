@@ -511,4 +511,4 @@ export async function runDoctor(argv: string[]): Promise<number> {
   return findings.some((f) => f.status === "unmet") ? 1 : 0;
 }
 
-if (import.meta.main) process.exit(await runDoctor(process.argv.slice(2)));
+if (import.meta.main) void runDoctor(process.argv.slice(2)).then((code) => process.exit(code));

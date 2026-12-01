@@ -50,6 +50,8 @@ for (const [target, name] of jobs) {
       target,
       "--no-compile-autoload-dotenv",
       "--no-compile-autoload-bunfig",
+      // D1969: startup runs precompiled bytecode rather than parsing the bundle (faster ready, lower RSS).
+      "--bytecode",
       "--env",
       "EDEN_LOCAL_VERSION*",
       "packages/server/src/local-main.ts",
