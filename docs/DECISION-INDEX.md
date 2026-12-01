@@ -1049,3 +1049,4 @@ Statuses are read from the text by heuristics, so read the row before relying on
 | D2173 | 2026-12-01 | Adopted: busy slow-path requests queue instead of dropping their lookup. | adopted |
 | D2174 | 2026-12-01 | Adopted: personal local-file setup is one `eden-local init` command. | adopted |
 | D2175 | 2026-12-01 | Adopted: embedded local-file watching is one SDK option. | adopted |
+| D2176 | 2026-12-01 | Adopted: recursive local-file scans prune generated dependency directories. | adopted |

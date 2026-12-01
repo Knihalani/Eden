@@ -43,6 +43,27 @@ test("a directory's files are listed, searched and fetched; mtime rescan picks u
     expect(await s.fetch(join(dir, "plumber.txt"), scope, signal)).toBeNull();
   }));
 
+test("recursive scans prune generated dependency directories but explicit files can still be watched", () =>
+  withDir(async (dir) => {
+    mkdirSync(join(dir, "node_modules", "pkg"), { recursive: true });
+    mkdirSync(join(dir, "sub", "__pycache__"), { recursive: true });
+    writeFileSync(join(dir, "note.md"), "the important note");
+    writeFileSync(join(dir, "node_modules", "pkg", "junk.md"), "newest dependency noise");
+    writeFileSync(join(dir, "sub", "__pycache__", "junk.md"), "cache noise");
+    const future = new Date(Date.now() + 60_000);
+    utimesSync(join(dir, "node_modules", "pkg", "junk.md"), future, future);
+    utimesSync(join(dir, "sub", "__pycache__", "junk.md"), future, future);
+
+    const s = new FileSource("docs", "local docs", { paths: [dir], maxFiles: 1 });
+    const page = await s.list(scope, undefined, 10, signal);
+    expect(page.items.map((i) => i.title)).toEqual(["note.md"]);
+
+    const explicit = new FileSource("docs", "local docs", {
+      paths: [join(dir, "node_modules", "pkg", "junk.md")],
+    });
+    expect((await explicit.list(scope, undefined, 10, signal)).items.map((i) => i.title)).toEqual(["junk.md"]);
+  }));
+
 test("glob patterns, maxFiles bound and binary skipping", () =>
   withDir(async (dir) => {
     writeFileSync(join(dir, "a.md"), "alpha");
