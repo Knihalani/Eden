@@ -881,10 +881,10 @@ const started = await startLocalEden(["/opt/eden/eden-local-linux-x64"], {
   `npm install /path/to/Eden/dist/eden-client` (or `bun add`). Node 18+, Bun and Deno load it (D365).
 - **Python:** `packages/client-python` (`pip install /path/to/Eden/packages/client-python`, import `eden_client`), the same calls
   as the TypeScript client (`observe`, `pending`, `collect`, `watch_injections`, `ask`, `check`, `feedback`, `health`,
-  `explain`, `forget`, `usage`, `sources`, `source_changed` with `refs=`) with `with_context` and `guard_tools`/`guard_tool`, and the Hermes plugin
-  (`eden_client.hermes`), standard library only, fail-open (D278). `eden_id` maps ids exactly as the
-  TypeScript `edenId` does, so a mixed stack finds one user's state. Synchronous: from asyncio, call it through
-  `asyncio.to_thread`.
+  `explain`, `forget`, `usage`, `sources`, `source_changed` with `refs=`, `source_items`, `source_removed`) with
+  `with_context` and `guard_tools`/`guard_tool`, and the Hermes plugin (`eden_client.hermes`), standard library only,
+  fail-open (D278). `eden_id` maps ids exactly as the TypeScript `edenId` does, so a mixed stack finds one user's
+  state. Asyncio agents use `eden_client.aio.AsyncEden`, whose calls are coroutines.
 - **Anything else:** the HTTP API is a handful of JSON POSTs (`packages/server/src/http.ts` lists them). Keep the
   client's contract: short timeouts (800 ms, plus the observe's `waitMs`), and every error is "no context", never an
   exception in the agent's loop.

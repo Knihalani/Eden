@@ -127,6 +127,14 @@ class AsyncEden:
         """``EdenClient.source_notice`` in a worker thread."""
         return await asyncio.to_thread(self._sync.source_notice, source_id)
 
+    async def source_removed(self, source_id: str, refs: List[str]) -> int:
+        """``EdenClient.source_removed`` in a worker thread."""
+        return await asyncio.to_thread(self._sync.source_removed, source_id, refs)
+
+    async def source_items(self, source_id: str, items: List[Dict[str, Any]]) -> int:
+        """``EdenClient.source_items`` in a worker thread."""
+        return await asyncio.to_thread(self._sync.source_items, source_id, items)
+
 
 
 async def start_local_eden(binary, data_dir=None, *, user_id, session_id, client_options=None, **local_options):

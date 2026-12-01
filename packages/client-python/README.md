@@ -23,6 +23,7 @@ result = eden.observe({"kind": "user_message", "text": text})      # each event 
 messages = with_context(messages, eden.collect(result["injection"]))  # before each model call
 answer = eden.ask("What did Dana say about the renewal?")          # behind your ask_context tool
 eden.source_changed("gmail", items=[{"ref": msg_id, "title": subject, "text": body}])  # from a source's webhook
+# source_items/source_removed are the same routes directly when a connector already batches them itself
 for d in eden.explain():                                           # why Eden spoke or stayed silent (no content)
     print(d["turn"], d["decision"], d["why"])
 usage = eden.usage()                                                  # content-free tenant counters (diagnostics)
@@ -53,8 +54,8 @@ sources = eden.sources()                                              # configur
 Tests: `bun run test:pkg client-python` (the unit tests, an end-to-end run against the real HTTP handler, and id
 parity with TypeScript), or `python3 -m unittest -v test_eden_client` from this directory.
 
-Install from a checkout with `pip install ./packages/client-python` (or copy the whole `eden_client` directory), or from a local release archive with `pip install ./sdk/python/eden-client`. Registry publishing is the
-release owner's deliberate act (docs/RELEASE.md).
+Install with `pip install eden-client`. From a checkout use `pip install ./packages/client-python`; from a local
+release archive use `pip install ./sdk/python/eden-client`.
 
 ### Local process ownership
 
