@@ -9,12 +9,7 @@ import { basename, dirname, extname, join, relative, resolve } from "node:path";
 import type { ContextItem, Scope } from "@eden/protocol";
 import { itemId } from "@eden/protocol";
 import { dayFactsOf } from "@eden/primitives/day-facts";
-import {
-  gitignoreDirectVerdict,
-  gitignoreMatch,
-  parseGitignore,
-  type GitignoreRule as CompiledGitignoreRule,
-} from "./gitignore";
+import { gitignoreDirectMatch, parseGitignore, type GitignoreRule as CompiledGitignoreRule } from "./gitignore";
 import type { ListPage, SearchQuery, Source } from "./source";
 import { StaticSource, type StaticDoc } from "./static-source";
 
@@ -96,30 +91,46 @@ function inheritedGitignoreRules(root: string): GitignoreRule[] {
   }
 }
 
-function ignoredByGit(
-  path: string,
-  isDirectory: boolean,
-  rules: readonly GitignoreRule[],
-): { ignored: boolean; soft: boolean } | null {
-  let verdict: { ignored: boolean; soft: boolean } | null = null;
+/** Whether `base` strictly contains `path` — the condition for its `.gitignore` to apply to `path` at all. */
+function strictAncestor(base: string, path: string): boolean {
+  const rel = relative(base, path);
+  return rel !== "" && rel !== ".." && !rel.startsWith("../") && !rel.startsWith("/") && !/^[A-Za-z]:/.test(rel);
+}
+
+/** The last matching rule across nested ignore files (deepest file wins) for `path` itself, or null. */
+function ignoredByGit(path: string, isDirectory: boolean, rules: readonly GitignoreRule[]): boolean | null {
+  let verdict: boolean | null = null;
   for (const rule of rules) {
+    if (!strictAncestor(rule.base, path)) continue;
     const rel = relative(rule.base, path).replaceAll("\\", "/");
-    if (!rel || rel === ".." || rel.startsWith("../") || rel.startsWith("/") || /^[A-Za-z]:/.test(rel)) continue;
-    const matched = gitignoreDirectVerdict(rule.rules, rel, isDirectory);
+    const matched = gitignoreDirectMatch(rule.rules, rel, isDirectory);
     if (matched !== null) verdict = matched;
   }
   return verdict;
 }
 
-function ignoredByGitWithParents(path: string, isDirectory: boolean, rules: readonly GitignoreRule[]): boolean {
-  let ignored = false;
-  for (const rule of rules) {
-    const rel = relative(rule.base, path).replaceAll("\\", "/");
-    if (!rel || rel === ".." || rel.startsWith("../") || rel.startsWith("/") || /^[A-Za-z]:/.test(rel)) continue;
-    const matched = gitignoreMatch(rule.rules, rel, isDirectory);
-    if (matched !== null) ignored = matched;
-  }
-  return ignored;
+/** Full git exclusion semantics for one path under a chain of nested ignore files: a path is excluded when its
+ * own last match is positive or when any parent directory is excluded — a negation can re-include a directory
+ * itself, but never anything beneath an excluded parent. */
+function hierarchicallyIgnored(rules: readonly GitignoreRule[], path: string, isDirectory: boolean): boolean {
+  const cache = new Map<string, boolean>();
+  const excluded = (p: string, isDir: boolean): boolean => {
+    const key = `${isDir ? "d" : "f"}${p}`;
+    const hit = cache.get(key);
+    if (hit !== undefined) return hit;
+    let result = false;
+    if (rules.some((r) => strictAncestor(r.base, p))) {
+      const parent = dirname(p);
+      if (parent !== p && excluded(parent, true)) {
+        result = true;
+      } else {
+        result = ignoredByGit(p, isDir, rules) === true;
+      }
+    }
+    cache.set(key, result);
+    return result;
+  };
+  return excluded(path, isDirectory);
 }
 
 /**
@@ -150,12 +161,10 @@ function scanDirectoryTree(root: string, pruned: ReadonlySet<string>, respectGit
   // Naming an ignored directory itself is the explicit opt-in: ancestor rules still govern an ordinary nested
   // scan root, but they do not make the deliberately chosen root empty before its own tree is read.
   const inherited =
-    inheritedRules.length > 0 && !ignoredByGitWithParents(realRoot, true, inheritedRules) ? inheritedRules : [];
-  const pending: { dir: string; rules: readonly GitignoreRule[]; ignored: boolean; hardIgnored: boolean }[] = [
-    { dir: root, rules: inherited, ignored: false, hardIgnored: false },
-  ];
+    inheritedRules.length > 0 && !hierarchicallyIgnored(inheritedRules, realRoot, true) ? inheritedRules : [];
+  const pending: { dir: string; rules: readonly GitignoreRule[] }[] = [{ dir: root, rules: inherited }];
   while (pending.length > 0) {
-    const { dir, rules: inheritedRules, ignored: parentIgnored, hardIgnored: parentHardIgnored } = pending.pop()!;
+    const { dir, rules: inheritedRules } = pending.pop()!;
     let entries;
     try {
       entries = readdirSync(dir, { withFileTypes: true });
@@ -169,23 +178,13 @@ function scanDirectoryTree(root: string, pruned: ReadonlySet<string>, respectGit
       if (entry.name.startsWith(".")) continue;
       const path = join(dir, entry.name);
       const isDirectory = entry.isDirectory();
+      // The walk never descends into an excluded directory, so every scanned entry's parents are unignored
+      // and its own last-match verdict is the whole decision. A negation on a directory itself is honored
+      // here, but nothing beneath an excluded directory can be re-included — matching git exactly.
       const verdict = respectGitignore ? ignoredByGit(canonical(path), isDirectory, rules) : null;
-      // A hard-ignored parent cannot be re-included beneath. A trailing `**` is soft: it ignores what it
-      // matches, but a nested negation can still re-include a descendant once the scan reaches it.
-      let ignored = parentIgnored;
-      let hardIgnored = parentHardIgnored;
-      if (parentHardIgnored) {
-        ignored = true;
-        hardIgnored = true;
-      } else if (verdict !== null) {
-        ignored = verdict.ignored;
-        hardIgnored = verdict.ignored && !verdict.soft;
-      }
-      if (ignored && !isDirectory) continue;
+      if (verdict === true) continue;
       if (isDirectory) {
-        if (!hardIgnored && !pruned.has(entry.name.toLowerCase())) {
-          pending.push({ dir: path, rules, ignored, hardIgnored });
-        }
+        if (!pruned.has(entry.name.toLowerCase())) pending.push({ dir: path, rules });
       } else if (entry.isFile()) {
         files.push(path);
       }

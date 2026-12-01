@@ -150,6 +150,34 @@ test("trailing globstar ignores contents without blocking nested negations", () 
     ]);
   }));
 
+test("a negation cannot re-include files beneath an excluded directory", () =>
+  withDir(async (dir) => {
+    mkdirSync(join(dir, "docs", "nested"), { recursive: true });
+    writeFileSync(join(dir, "docs", "nested", "keep.md"), "unreachable needle");
+    writeFileSync(join(dir, "docs", "nested", "deep.md"), "deep needle");
+    writeFileSync(join(dir, ".gitignore"), "docs/**\n!docs/nested/keep.md\n");
+    const s = new FileSource("docs", "local docs", { paths: [dir] });
+    expect((await s.list(scope, undefined, 10, signal)).items).toEqual([]);
+
+    // Re-including the directory itself first makes the file negation effective, exactly as in git.
+    writeFileSync(join(dir, ".gitignore"), "docs/**\n!docs/nested/\n!docs/nested/keep.md\n");
+    const reIncluded = new FileSource("docs", "local docs", { paths: [dir] });
+    expect((await reIncluded.list(scope, undefined, 10, signal)).items.map((i) => i.title)).toEqual(["keep.md"]);
+  }));
+
+test("a nested negation re-including the scan root keeps inherited rules in force", () =>
+  withDir(async (dir) => {
+    mkdirSync(join(dir, ".git"));
+    mkdirSync(join(dir, "a", "b"), { recursive: true });
+    writeFileSync(join(dir, ".gitignore"), "b/\n*.log\n");
+    writeFileSync(join(dir, "a", ".gitignore"), "!b/\n");
+    writeFileSync(join(dir, "a", "b", "note.md"), "visible needle");
+    writeFileSync(join(dir, "a", "b", "debug.log"), "still excluded noise");
+
+    const s = new FileSource("docs", "local docs", { paths: [join(dir, "a", "b")] });
+    expect((await s.list(scope, undefined, 10, signal)).items.map((i) => i.title)).toEqual(["note.md"]);
+  }));
+
 test("glob patterns, maxFiles bound and binary skipping", () =>
   withDir(async (dir) => {
     writeFileSync(join(dir, "a.md"), "alpha");

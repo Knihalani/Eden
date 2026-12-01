@@ -17,7 +17,9 @@ test("gitignore basename, anchoring, directory and globstar rules", () => {
     ["docs/*.md", "x/docs/a.md", false, false],
     ["**/generated.md", "generated.md", false, true],
     ["**/generated.md", "x/y/generated.md", false, true],
-    ["abc/**", "abc", true, true],
+    // A trailing `/**` matches everything inside the directory but never the directory itself: git still
+    // traverses the base, which is what makes immediate-child negations effective.
+    ["abc/**", "abc", true, false],
     ["abc/**", "abc/x/y", false, true],
     ["abc/**", "x/abc/x", false, false],
     ["a/**/b", "a/b", false, true],

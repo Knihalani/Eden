@@ -8,8 +8,6 @@ export interface GitignoreRule {
   negative: boolean;
   directoryOnly: boolean;
   anchored: boolean;
-  /** A trailing `**` matches contents without making its parent impossible to re-include beneath. */
-  tailGlobstar: boolean;
   regex: RegExp;
 }
 
@@ -30,7 +28,7 @@ function stripTrailingSpaces(line: string): string {
 }
 
 /** Translate one gitignore glob (without its leading `!` or trailing `/`) to an anchored regex. */
-function globRegex(pattern: string, directoryOnly: boolean): RegExp {
+function globRegex(pattern: string): RegExp {
   let out = "^";
   for (let i = 0; i < pattern.length; i++) {
     const c = pattern[i]!;
@@ -38,7 +36,10 @@ function globRegex(pattern: string, directoryOnly: boolean): RegExp {
       let end = i + 3;
       while (pattern[end] === "*") end++;
       if (end === pattern.length) {
-        out += directoryOnly ? "/.+" : "(?:/.*)?";
+        // A trailing `/**` matches everything inside the directory but never the directory itself: git
+        // still traverses the base, so a negation can re-include its immediate children, while matched
+        // descendant directories stay excluded like any other ignored directory.
+        out += "/.+";
         i = end - 1;
         continue;
       }
@@ -125,8 +126,7 @@ export function parseGitignore(text: string): GitignoreRule[] {
         negative,
         directoryOnly,
         anchored: leading || pattern.includes("/"),
-        tailGlobstar: pattern === "**" || pattern.endsWith("/**"),
-        regex: globRegex(pattern, directoryOnly),
+        regex: globRegex(pattern),
       });
     } catch {
       // A malformed bracket expression invalidates only its own line, never the rest of the ignore file.
@@ -135,11 +135,13 @@ export function parseGitignore(text: string): GitignoreRule[] {
   return rules;
 }
 
-export function gitignoreDirectVerdict(
+/** The last matching rule's verdict for `rel` itself — true ignored, false re-included, null no match. Parent
+ * directory exclusion is the caller's tree-walk concern, not this function's. */
+export function gitignoreDirectMatch(
   rules: readonly GitignoreRule[],
   rel: string,
   isDirectory: boolean,
-): { ignored: boolean; soft: boolean } | null {
+): boolean | null {
   let matched: GitignoreRule | null = null;
   const basename = rel.slice(rel.lastIndexOf("/") + 1);
   for (const rule of rules) {
@@ -147,15 +149,7 @@ export function gitignoreDirectVerdict(
     const target = rule.anchored ? rel : basename;
     if (rule.regex.test(target)) matched = rule;
   }
-  return matched ? { ignored: !matched.negative, soft: matched.tailGlobstar } : null;
-}
-
-export function gitignoreDirectMatch(
-  rules: readonly GitignoreRule[],
-  rel: string,
-  isDirectory: boolean,
-): boolean | null {
-  return gitignoreDirectVerdict(rules, rel, isDirectory)?.ignored ?? null;
+  return matched ? !matched.negative : null;
 }
 
 /** Whether one ordered rule set matches `rel`, including git's rule that an ignored parent directory ignores its
