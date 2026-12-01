@@ -338,4 +338,48 @@ describe("the default after D227 and D228", () => {
     expect(notes.queries.filter((q) => /lisbon|acme/i.test(q)).length).toBeGreaterThan(0);
     p.stopSync();
   });
+
+  test("a queued clash lookup reads the conversation as of its own turn", async () => {
+    const traces: Trace[] = [];
+    const notes = new GatedSource("notes");
+    const cache = new ItemCache();
+    cache.put(
+      scope,
+      [
+        {
+          id: "calendar:lunch",
+          sourceId: "calendar",
+          ref: "lunch",
+          title: "Lunch with Dana Lee",
+          text: "Thursday 10:00-11:00 with Dana Lee",
+          updatedAt: at,
+          meta: { start: "2026-10-22T10:00:00" },
+        },
+      ],
+      at,
+      true,
+    );
+    const p = new ContextPartner({
+      config: { pushCandidates: 0 },
+      sources: async () => [notes],
+      sourceMap: new SourceMap(":memory:", { seed: 1 }),
+      cache,
+      budget: new Budget(),
+      model: null,
+      now: () => at,
+      onTrace: (t) => traces.push(t),
+    });
+    const ev = (text: string, n: number) => ({ ...scope, at: at + n, kind: "user_message", text }) as AgentEvent;
+    await p.observe(ev("Lunch with Dana Lee is at 10:00 on Thursday", 0));
+    await p.observe(ev("Is there a clash at that time?", 1));
+    // Before the first lookup releases the queue, a later turn says a different time. The queued question still
+    // means the 10:00 it asked about, not this revision.
+    await p.observe(ev("Actually lunch with Dana Lee moved to 14:00", 2));
+    notes.release();
+    for (let i = 0; i < 30; i++) await new Promise((r) => setTimeout(r, 5));
+    expect(traces.some((t) => t.decision === "sources" && t.reason.startsWith("grounded-clash") && t.turn === 2)).toBe(
+      true,
+    );
+    p.stopSync();
+  });
 });

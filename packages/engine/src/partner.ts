@@ -384,6 +384,12 @@ export interface Cue {
   id: string;
   /** `packetHeedsCheck` (D1450): the user request (`Session.requests`) an observed event's cue was made in. */
   request?: number;
+  /** The session turn the request arrived on, frozen so a queued lookup is traced as that request's. */
+  turn?: number;
+  /** The conversation window when the request arrived, frozen so a queued lookup judges that request. */
+  window?: string[];
+  /** The request's situation classification when it arrived. */
+  situation?: string;
   /** The days the request names, resolved against the event's clock (D44); null when it names no time. */
   time: TimeWindow | null;
   /** When the triggering event happened (ms): "the next one" is the first at or after this. */
@@ -797,6 +803,11 @@ export class ContextPartner extends PartnerAsk {
       s.lastUser = { terms: cue.text.split(" ").filter(Boolean), entities: cue.entities, time: cue.time, turn: s.turn };
     }
     if (event.kind === "external") cue.external = true;
+    // A lookup that waits behind another must still answer the turn that requested it. Freeze the conversational
+    // facts it interprets against; delivery ledgers and source caches deliberately stay current.
+    cue.turn = s.turn;
+    cue.window = [...s.window];
+    cue.situation = s.situation;
     cue.arrived = this.now();
     cue.request = s.requests;
     if (root) cue.span = root.id;
