@@ -505,6 +505,9 @@ export function checkSpecs(input: unknown, where: string): SourceSpec[] {
           throw new SourceConfigError(`${at}.${f} must be a positive number`);
         }
       }
+      if (s.baseDir !== undefined && (typeof s.baseDir !== "string" || !s.baseDir.trim())) {
+        throw new SourceConfigError(`${at}.baseDir must be a directory path`);
+      }
       return;
     }
     if (s.kind !== "mcp") throw new SourceConfigError(`${at}.kind must be "static", "mcp" or "file"`);
