@@ -44,8 +44,9 @@ type Prompt = Parameters<NonNullable<LanguageModelMiddleware["transformParams"]>
 type Message = Prompt[number];
 
 export interface EdenSession {
-  /** The model with Eden's middleware: report, inject, keep. */
-  wrap: (model: LanguageModel) => LanguageModel;
+  /** The provider model object with Eden's middleware: report, inject, keep. Model-id strings resolve inside
+   * `generateText`, after wrapping would need the object, so pass the provider object here. */
+  wrap: (model: Parameters<typeof wrapLanguageModel>[0]["model"]) => LanguageModel;
   /** `ask_context`, answered by `eden.ask`. */
   tools: ToolSet;
   /** The given acting tools, each checked by `eden.check` before it runs. */
