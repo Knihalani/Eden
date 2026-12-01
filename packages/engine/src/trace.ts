@@ -7,6 +7,7 @@ export interface Trace {
    * - skipped: the event kind or text carries no information need (chatter, an agent message);
    * - repeat: the cue was looked up recently;
    * - silent: looked, found nothing worth delivering;
+   * - queued: another lookup in this session was still running; this request's lookup runs behind it;
    * - fast: delivered from the cache with no source call and no model;
    * - sources: delivered after a live source search, no model;
    * - model: delivered after the model judged the candidates;
@@ -21,6 +22,7 @@ export interface Trace {
     | "skipped"
     | "repeat"
     | "silent"
+    | "queued"
     | "fast"
     | "sources"
     | "model"
@@ -76,6 +78,7 @@ export const TRACE_DECISIONS: readonly Trace["decision"][] = [
   "skipped",
   "repeat",
   "silent",
+  "queued",
   "fast",
   "sources",
   "model",
@@ -161,6 +164,8 @@ export function explainTrace(t: Trace): string {
       return `Not looked up: this ${t.reason} event carries no information need (chatter, an agent message, a result with nothing new).`;
     case "repeat":
       return "Not looked up again: the same cue was looked up a few turns ago (cueCooldownTurns).";
+    case "queued":
+      return "Another lookup in this session was still running; this request's lookup is queued behind it.";
     case "fast":
       if (t.reason.startsWith("action-")) {
         return `The party check found ${items} bearing on the tool call about to run (no model call).`;

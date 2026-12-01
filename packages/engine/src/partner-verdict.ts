@@ -2064,7 +2064,7 @@ export abstract class PartnerVerdict extends PartnerCheck {
       range = requestedSpan(cue.raw);
       // "a clash at that time?" names no span — the time it means is the one the last turns just said (D1979).
       if (range === null && ANAPHORIC_TIME.test(cue.raw)) {
-        for (const line of [...s.window].reverse().slice(0, 6)) {
+        for (const line of [...(cue.window ?? s.window)].reverse().slice(0, 6)) {
           range = requestedSpan(line);
           if (range) break;
         }
@@ -2580,7 +2580,7 @@ export abstract class PartnerVerdict extends PartnerCheck {
         const span = cue.span
           ? this.spans?.open("search.behind", cue.span, { async: true, sources: toSearch.length })
           : undefined;
-        const turn = s.turn;
+        const turn = cue.turn ?? s.turn;
         const started = performance.now();
         let madeEarly = 0;
         let made = 0;
@@ -2747,7 +2747,12 @@ export abstract class PartnerVerdict extends PartnerCheck {
    * Whether a request acts on someone (scheduling, writing to them, a task) or arrives from outside.
    */
   private acts(s: Session, cue: Cue, eventKind: string): boolean {
-    return eventKind === "external" || eventKind === "ask" || ACTING.has(s.situation) || ACTS_ON.test(cue.raw);
+    return (
+      eventKind === "external" ||
+      eventKind === "ask" ||
+      ACTING.has(cue.situation ?? s.situation) ||
+      ACTS_ON.test(cue.raw)
+    );
   }
 
   /**
@@ -3211,7 +3216,7 @@ export abstract class PartnerVerdict extends PartnerCheck {
         preRanked = this.deps.sourceMap.route({
           scope: s.scope,
           entities,
-          situation: s.situation,
+          situation: cue.situation ?? s.situation,
           sourceIds: all.map((x) => x.id),
           limit: Math.max(width, limit),
           ...(boost ? { boost } : {}),
@@ -3242,7 +3247,7 @@ export abstract class PartnerVerdict extends PartnerCheck {
           // follow-up runs only when the poll stored something), so the poll gets a trace of its own when it settles:
           // "skipped", not "silent" (it decided nothing), and emitted even if the session has closed by then, as a
           // late reader call is ("reader-late"): the calls were made. A poll that only waited on another's made none.
-          const turn = s.turn;
+          const turn = cue.turn ?? s.turn;
           const started = performance.now();
           cue.polled = polled
             .then((calls) => {
@@ -3294,7 +3299,7 @@ export abstract class PartnerVerdict extends PartnerCheck {
       this.deps.sourceMap.route({
         scope: s.scope,
         entities,
-        situation: s.situation,
+        situation: cue.situation ?? s.situation,
         sourceIds: all.map((x) => x.id),
         limit,
         ...(boost ? { boost } : {}),
@@ -3648,7 +3653,7 @@ export abstract class PartnerVerdict extends PartnerCheck {
     deadlineAt: number,
     readMark: number,
   ): void {
-    const turn = s.turn;
+    const turn = cue.turn ?? s.turn;
     const started = performance.now();
     const span = this.spans?.open("search.behind", cue.span, { async: true, sources: sources.length });
     const opts = { timeoutMs: Math.max(0, deadlineAt - performance.now()), signal: s.abort.signal };
@@ -3965,7 +3970,7 @@ export abstract class PartnerVerdict extends PartnerCheck {
         .route({
           scope: s.scope,
           entities: [name],
-          situation: s.situation,
+          situation: cue.situation ?? s.situation,
           sourceIds: allIds,
           limit,
           ...(opts.boost ? { boost: opts.boost } : {}),
@@ -4600,7 +4605,7 @@ export abstract class PartnerVerdict extends PartnerCheck {
     const planner = this.deps.planner;
     const sink = this.deps.onShadow;
     if (!planner) return;
-    const turn = s.turn;
+    const turn = cue.turn ?? s.turn;
     const signal = AbortSignal.any([s.abort.signal, AbortSignal.timeout(this.config.sourceTimeoutMs)]);
     // As in serving: no call is started that this timeout would cut off.
     const deadlineAt = performance.now() + this.config.sourceTimeoutMs;
@@ -4765,8 +4770,9 @@ export abstract class PartnerVerdict extends PartnerCheck {
 
   private async lookup(s: Session, cue: Cue, t0: number, eventKind: string, served = false): Promise<Injection | null> {
     // The turn that triggered the lookup. Traces report it, not the turn current when the lookup finishes: later
-    // events may arrive meanwhile, and evals attribute deliveries by this field.
-    const turn = s.turn;
+    // events may arrive meanwhile, and evals attribute deliveries by this field. A queued lookup uses the turn
+    // frozen on its cue, not the one current when the earlier lookup releases it.
+    const turn = cue.turn ?? s.turn;
     let modelCalls = 0;
     let costUsd = 0;
     let sourceCalls = 0;
@@ -5064,7 +5070,7 @@ export abstract class PartnerVerdict extends PartnerCheck {
       let res: Awaited<ReturnType<Model["chat"]>>;
       const building = spans?.open("judge.build", cue.span, { candidates: candidates.length });
       const messages = judgeMessages(
-        s.window.join("\n"),
+        (cue.window ?? s.window).join("\n"),
         candidates,
         this.config.probes,
         this.config.compactInjection ? focusOf(cue) : undefined,

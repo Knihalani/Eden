@@ -4,9 +4,11 @@ import { Budget } from "@eden/llm";
 import type { AgentEvent, ContextItem, Scope } from "@eden/protocol";
 import { StaticSource, type ListPage, type SearchQuery, type Source } from "@eden/sources";
 import { ItemCache } from "./cache";
+import { distinctTermIds } from "./text";
+import { Vocab } from "@eden/primitives";
 import { DEFAULT_CONFIG, type EngineConfig } from "./config";
 import { checkEngineConfig } from "./config-check";
-import { ContextPartner } from "./partner";
+import { buildCue, ContextPartner } from "./partner";
 import { CORE_CONFIG, PARTS, withoutParts, type Part } from "./parts";
 import type { Trace } from "./trace";
 
@@ -309,7 +311,18 @@ describe("the default after D227 and D228", () => {
     p.stopSync();
   });
 
-  test("a request that finds the slow path busy is traced 'slow path busy' and not looked up later", async () => {
+  test("a revised named time is a different cue, not a repeat", () => {
+    const vocab = new Vocab();
+    const at = Date.UTC(2026, 9, 20, 9);
+    const cue = (text: string) => buildCue(text, distinctTermIds(text, vocab), vocab, at, 0, true);
+    const thursday = cue("Move lunch with Dana Lee to Thursday");
+    const friday = cue("Move lunch with Dana Lee to Friday");
+    expect(thursday.key).not.toBe(friday.key);
+    expect(cue("Move lunch with Dana Lee to 3pm").key).not.toBe(cue("Move lunch with Dana Lee to 4pm").key);
+    expect(cue("Move lunch with Dana Lee to Thursday").key).toBe(thursday.key);
+  });
+
+  test("a request that finds the slow path busy is queued and looked up later", async () => {
     const traces: Trace[] = [];
     const notes = new GatedSource("notes");
     const p = build(notes, traces);
@@ -317,13 +330,99 @@ describe("the default after D227 and D228", () => {
     await p.observe(ev("Prep me for the Globex renewal with Dana Lee", 0));
     const busy = await p.observe(ev("Book the Lisbon flights for the Acme offsite", 1));
     expect(busy.injection).toBeNull();
-    expect(traces.some((t) => t.decision === "silent" && t.reason === "slow path busy")).toBe(true);
+    expect(traces.some((t) => t.decision === "queued" && t.reason === "slow path busy")).toBe(true);
     notes.release();
-    // Let the first lookup settle: nothing then looks the busy request up.
+    // Let the first lookup settle: the queued request then gets its own lookup rather than being dropped.
     for (let i = 0; i < 20; i++) await new Promise((r) => setTimeout(r, 5));
-    expect(traces.some((t) => t.reason?.startsWith("queued cue"))).toBe(false);
-    expect(notes.calls).toBeGreaterThan(0);
-    expect(notes.queries.filter((q) => /lisbon|acme/i.test(q))).toEqual([]);
+    expect(notes.calls).toBeGreaterThan(1);
+    expect(notes.queries.filter((q) => /lisbon|acme/i.test(q)).length).toBeGreaterThan(0);
+    p.stopSync();
+  });
+
+  test("a queued packet keeps its requesting situation for feedback learning", async () => {
+    const notes = new GatedSource("notes");
+    const cache = new ItemCache();
+    cache.put(
+      scope,
+      [
+        {
+          id: "notes:qbr",
+          sourceId: "notes",
+          ref: "qbr",
+          title: "Quarterly budget review",
+          text: "Marketing budget review outcome: approved with travel cuts",
+          updatedAt: at,
+        },
+      ],
+      at,
+      true,
+    );
+    const p = new ContextPartner({
+      config: { pushCandidates: 0 },
+      sources: async () => [notes],
+      sourceMap: new SourceMap(":memory:", { seed: 1 }),
+      cache,
+      budget: new Budget(),
+      model: null,
+      now: () => at,
+    });
+    const ev = (text: string, n: number) => ({ ...scope, at: at + n, kind: "user_message", text }) as AgentEvent;
+    await p.observe(ev("schedule what was the outcome of the quarterly marketing budget review", 0));
+    // This turn changes the live session's situation before the first lookup can finish. The packet the first
+    // request queued is still feedback about scheduling, not about this communication turn.
+    await p.observe(ev("reply to the email", 1));
+    notes.release();
+    for (let i = 0; i < 30; i++) await new Promise((r) => setTimeout(r, 5));
+    expect(p.takePending(scope).flatMap((i) => i.citations.map((c) => c.itemId))).toContain("notes:qbr");
+    const session = (
+      p as unknown as { sessions: Map<string, { outstanding: Map<string, { situation: string }> }> }
+    ).sessions.get("t1/u1#s1");
+    expect([...session!.outstanding.values()].some((o) => o.situation === "scheduling")).toBe(true);
+    expect([...session!.outstanding.values()].some((o) => o.situation === "communication")).toBe(false);
+    p.stopSync();
+  });
+
+  test("a queued clash lookup reads the conversation as of its own turn", async () => {
+    const traces: Trace[] = [];
+    const notes = new GatedSource("notes");
+    const cache = new ItemCache();
+    cache.put(
+      scope,
+      [
+        {
+          id: "calendar:lunch",
+          sourceId: "calendar",
+          ref: "lunch",
+          title: "Lunch with Dana Lee",
+          text: "Thursday 10:00-11:00 with Dana Lee",
+          updatedAt: at,
+          meta: { start: "2026-10-22T10:00:00" },
+        },
+      ],
+      at,
+      true,
+    );
+    const p = new ContextPartner({
+      config: { pushCandidates: 0 },
+      sources: async () => [notes],
+      sourceMap: new SourceMap(":memory:", { seed: 1 }),
+      cache,
+      budget: new Budget(),
+      model: null,
+      now: () => at,
+      onTrace: (t) => traces.push(t),
+    });
+    const ev = (text: string, n: number) => ({ ...scope, at: at + n, kind: "user_message", text }) as AgentEvent;
+    await p.observe(ev("Lunch with Dana Lee is at 10:00 on Thursday", 0));
+    await p.observe(ev("Is there a clash at that time?", 1));
+    // Before the first lookup releases the queue, a later turn says a different time. The queued question still
+    // means the 10:00 it asked about, not this revision.
+    await p.observe(ev("Actually lunch with Dana Lee moved to 14:00", 2));
+    notes.release();
+    for (let i = 0; i < 30; i++) await new Promise((r) => setTimeout(r, 5));
+    expect(traces.some((t) => t.decision === "sources" && t.reason.startsWith("grounded-clash") && t.turn === 2)).toBe(
+      true,
+    );
     p.stopSync();
   });
 });

@@ -384,6 +384,12 @@ export interface Cue {
   id: string;
   /** `packetHeedsCheck` (D1450): the user request (`Session.requests`) an observed event's cue was made in. */
   request?: number;
+  /** The session turn the request arrived on, frozen so a queued lookup is traced as that request's. */
+  turn?: number;
+  /** The conversation window when the request arrived, frozen so a queued lookup judges that request. */
+  window?: string[];
+  /** The request's situation classification when it arrived. */
+  situation?: string;
   /** The days the request names, resolved against the event's clock (D44); null when it names no time. */
   time: TimeWindow | null;
   /** When the triggering event happened (ms): "the next one" is the first at or after this. */
@@ -797,6 +803,11 @@ export class ContextPartner extends PartnerAsk {
       s.lastUser = { terms: cue.text.split(" ").filter(Boolean), entities: cue.entities, time: cue.time, turn: s.turn };
     }
     if (event.kind === "external") cue.external = true;
+    // A lookup that waits behind another must still answer the turn that requested it. Freeze the conversational
+    // facts it interprets against; delivery ledgers and source caches deliberately stay current.
+    cue.turn = s.turn;
+    cue.window = [...s.window];
+    cue.situation = s.situation;
     cue.arrived = this.now();
     cue.request = s.requests;
     if (root) cue.span = root.id;
@@ -850,17 +861,25 @@ export class ContextPartner extends PartnerAsk {
       trace("repeat", cue.id);
       return reply(queued);
     }
-    if (s.inflight) {
-      // The cue is not put in cooldown: it was not looked up, so the next event may look it up.
-      trace("silent", "slow path busy");
-      return reply(queued);
-    }
+    if (s.inflight) trace("queued", "slow path busy");
 
+    // Rapid user messages must not drop the latest request's lookup. A batched agent can report several
+    // user turns in one model call; the first waitMs=0 observation otherwise keeps the final request out
+    // of the slow path entirely. Mark the cue now so identical repeats do not queue twice, then run one
+    // lookup at a time. Multiple waiters wake together, but there is no await between the last inflight
+    // check and taking the next slot, so they serialize rather than fan out.
     this.markCue(s, cue);
-    const slow = this.slowPath(s, cue, t0, event.kind).finally(() => {
-      s.inflight = null;
-    });
-    s.inflight = slow;
+    const startSlow = async (): Promise<Injection | null> => {
+      while (s.inflight && !s.closed) await s.inflight.catch(() => null);
+      if (s.closed) return null;
+      const current = this.slowPath(s, cue, t0, event.kind);
+      const tracked = current.finally(() => {
+        if (s.inflight === tracked) s.inflight = null;
+      });
+      s.inflight = tracked;
+      return await tracked;
+    };
+    const slow = startSlow();
     if (this.config.syncPollBehind && this.sync && this.config.syncOnDemand) {
       this.afterPoll(s, cue, t0, event.kind, slow);
     }
@@ -1890,6 +1909,7 @@ export class ContextPartner extends PartnerAsk {
     const lines = this.config.askDedup || this.config.revisionNotice ? itemLinesOf(all) : undefined;
     this.built.set(injection, {
       sourceIds: [...new Set(deliveredItems.map((i) => i.sourceId))],
+      situation: cue.situation ?? s.situation,
       items: deliveredItems.map((i) => ({ sourceId: i.sourceId, id: i.id })),
       // Only the words the agent received: an item's text past the packet's cut is not evidence of use.
       text: shownTextOfLines(all),
@@ -2232,7 +2252,17 @@ export function buildCue(
   // With probes on, a sentence's leading verb is not part of the name it starts ("Send Rose Kimura").
   const entities = (probes ? cleanEntities(extractEntities(text)) : extractEntities(text)).slice(0, 8);
   const terms = contentTermsOf(ids, vocab).slice(0, 16); // Distinct already.
-  const key = (entities.length ? entities.map((e) => e.toLowerCase()) : terms).slice().sort().join("|").slice(0, 200);
+  const window = time !== undefined ? time : timeWindow(text, at, offset);
+  const parts = entities.length ? entities.map((e) => e.toLowerCase()) : [...terms];
+  // The time a request names is part of the information need: "move Dana to Thursday" and the revision
+  // "make it Friday" must not cool down as the same person-shaped cue.
+  if (window) parts.push(`@time:${[...window.days].sort().join(",")}:${window.next ? "next" : "day"}`);
+  const span = requestedSpan(text);
+  if (span) parts.push(`@clock:${span.from}-${span.to}`);
+  const rawKey = parts.sort().join("|");
+  // Long windows and long names must not truncate the entity half of the key away: past the memory cap,
+  // the key is the bounded digest of the whole need rather than a collision-prone prefix of it.
+  const key = rawKey.length <= 200 ? rawKey : `hash:${createHash("sha256").update(rawKey).digest("hex").slice(0, 48)}`;
   // Traces and reasons carry this id, never the cue itself: the cue is the user's words.
   const id = `cue:${createHash("sha256").update(key).digest("hex").slice(0, 10)}`;
   return {
@@ -2240,7 +2270,7 @@ export function buildCue(
     entities,
     key,
     id,
-    time: time !== undefined ? time : timeWindow(text, at, offset),
+    time: window,
     at,
     raw: text,
     offset,

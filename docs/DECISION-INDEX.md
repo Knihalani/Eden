@@ -1046,3 +1046,4 @@ Statuses are read from the text by heuristics, so read the row before relying on
 | D2170 | 2026-12-01 | Adopted: Python LangChain embedding is one optional middleware. | adopted |
 | D2171 | 2026-12-01 | Adopted: compact extraction stays on while its precision is improved. | adopted |
 | D2172 | 2026-12-01 | Adopted: OpenAI Agents embedding is one optional session adapter. | adopted |
+| D2173 | 2026-12-01 | Adopted: busy slow-path requests queue instead of dropping their lookup. | adopted |
