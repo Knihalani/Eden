@@ -184,6 +184,8 @@ describe("Eden in a Pi session", () => {
     delete process.env.EDEN_URL;
     delete process.env.EDEN_API_KEY;
     delete process.env.EDEN_TENANT_ID;
+    const localBinary = process.env.EDEN_LOCAL_BINARY;
+    process.env.EDEN_LOCAL_BINARY = "/definitely/missing/eden-local";
     try {
       const h = harness("pi-down");
       const [res] = (await h.emit("context", { messages: [{ role: "user", content: "hello" }] })) as {
@@ -207,6 +209,8 @@ describe("Eden in a Pi session", () => {
       process.env.EDEN_URL = url;
       process.env.EDEN_API_KEY = KEY;
       process.env.EDEN_TENANT_ID = "acme";
+      if (localBinary === undefined) delete process.env.EDEN_LOCAL_BINARY;
+      else process.env.EDEN_LOCAL_BINARY = localBinary;
     }
   });
 

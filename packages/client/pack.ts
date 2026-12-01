@@ -23,17 +23,18 @@ export async function packClient(out: string): Promise<string> {
   mkdirSync(out, { recursive: true });
 
   const built = await Bun.build({
-    entrypoints: [join(here, "src/index.ts")],
+    entrypoints: [join(here, "src/index.ts"), join(here, "src/ai-sdk.ts")],
     target: "node",
     format: "esm",
     outdir: out,
-    naming: "index.js",
+    naming: "[name].js",
+    external: ["ai"],
   });
   if (!built.success) throw new Error(`pack:client: bundle failed: ${built.logs.map(String).join("\n")}`);
 
   // Declarations for the client and the part of the protocol it names, laid out as types/<package>/*.d.ts.
   const types = join(out, "types");
-  const program = ts.createProgram([join(here, "src/index.ts")], {
+  const program = ts.createProgram([join(here, "src/index.ts"), join(here, "src/ai-sdk.ts")], {
     declaration: true,
     emitDeclarationOnly: true,
     outDir: types,
@@ -87,7 +88,10 @@ export async function packClient(out: string): Promise<string> {
     type: "module",
     main: "./index.js",
     types: "./types/client/src/index.d.ts",
-    exports: { ".": { types: "./types/client/src/index.d.ts", default: "./index.js" } },
+    exports: {
+      ".": { types: "./types/client/src/index.d.ts", default: "./index.js" },
+      "./ai-sdk": { types: "./types/client/src/ai-sdk.d.ts", default: "./ai-sdk.js" },
+    },
     engines: { node: ">=18" },
     license: "Apache-2.0",
     keywords: ["agents", "llm", "context", "eden"],

@@ -50,6 +50,19 @@ await eden.observe({ kind: "tool_call", tool: "send_email", input: args });
 const tools = guardTools(eden, { send_email: sendEmail });
 ```
 
+For a Vercel AI SDK agent, the optional adapter does the reporting, packet placement, `ask_context` wiring and acting-tool checks:
+
+```ts
+import { edenSession } from "@knihalani/eden-client/ai-sdk"; // install ai@7 too
+
+const session = edenSession(eden); // one per conversation
+const result = await generateText({
+  model: session.wrap(model),
+  tools: { ...session.tools, ...session.guard({ send_email }) },
+  messages,
+});
+```
+
 - **It never throws into your agent's loop.** A network error, a timeout or a refusal is "no context". With no
   `onError`, problems are printed once each with their fix (`EDEN_ENV=production`: the first of each kind).
 - **Hosted or separately managed server?** Construct `EdenClient` with `baseUrl` plus its key instead of the
