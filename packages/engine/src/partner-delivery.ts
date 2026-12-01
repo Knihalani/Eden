@@ -232,6 +232,8 @@ export abstract class PartnerDelivery extends PartnerCore {
    * not handed to an agent (see `observe`).
    */
   takePending(ref: Scope & { sessionId: string }, options: { shadow?: boolean; stream?: boolean } = {}): Injection[] {
+    // A direct `collect` immediately precedes the agent's own model call even when its drain is empty.
+    if (!options.shadow && !options.stream) this.deps.cards?.foreground(ref);
     const s = this.sessions.get(sessionKey(ref));
     if (!s) return [];
     this.checkPlans(s);
@@ -241,9 +243,9 @@ export abstract class PartnerDelivery extends PartnerCore {
     this.dropRemovedPending(s);
     this.dropCheckedOut(s);
     const out = this.currentLast(s, this.withoutCoveredUpdates(s.pending.splice(0)));
-    // `collect` immediately precedes the agent's own model call in the embedded loop. A stream-triggered empty
-    // drain does not, so only a nonempty stream drain (or any direct drain) opens the foreground quiet window.
-    if (!options.shadow && (out.length > 0 || !options.stream)) this.deps.cards?.foreground(ref);
+    // A stream-triggered drain is not itself generation context collection: only a packet worth answering pauses
+    // background extraction for the model step that may follow it.
+    if (!options.shadow && options.stream && out.length > 0) this.deps.cards?.foreground(ref);
     if (!options.shadow) for (const injection of out) this.handOut(s, injection);
     return out;
   }
