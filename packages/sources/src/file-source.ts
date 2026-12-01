@@ -6,10 +6,10 @@
 import { closeSync, openSync, readdirSync, readFileSync, readSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, extname, join, relative, resolve } from "node:path";
-import ignore from "ignore";
 import type { ContextItem, Scope } from "@eden/protocol";
 import { itemId } from "@eden/protocol";
 import { dayFactsOf } from "@eden/primitives/day-facts";
+import { gitignoreDirectMatch, parseGitignore, type GitignoreRule as CompiledGitignoreRule } from "./gitignore";
 import type { ListPage, SearchQuery, Source } from "./source";
 import { StaticSource, type StaticDoc } from "./static-source";
 
@@ -55,14 +55,14 @@ const PRUNED_DIRECTORY_NAMES = new Set(["node_modules", "bower_components", "__p
 
 interface GitignoreRule {
   base: string;
-  matcher: ignore.Ignore;
+  rules: readonly CompiledGitignoreRule[];
 }
 
 function readGitignore(dir: string): GitignoreRule | null {
   try {
-    return { base: dir, matcher: ignore().add(readFileSync(join(dir, ".gitignore"), "utf8")) };
+    return { base: dir, rules: parseGitignore(readFileSync(join(dir, ".gitignore"), "utf8")) };
   } catch {
-    return null; // absent, unreadable, or malformed: an ignore file must not break the scan
+    return null; // absent or unreadable: an ignore file must not break the scan
   }
 }
 
@@ -95,9 +95,8 @@ function ignoredByGit(path: string, isDirectory: boolean, rules: readonly Gitign
   for (const rule of rules) {
     const rel = relative(rule.base, path).replaceAll("\\", "/");
     if (!rel || rel === ".." || rel.startsWith("../") || rel.startsWith("/") || /^[A-Za-z]:/.test(rel)) continue;
-    const result = rule.matcher.test(isDirectory ? `${rel}/` : rel);
-    if (result.ignored) ignored = true;
-    else if (result.unignored) ignored = false;
+    const matched = gitignoreDirectMatch(rule.rules, rel, isDirectory);
+    if (matched !== null) ignored = matched;
   }
   return ignored;
 }
