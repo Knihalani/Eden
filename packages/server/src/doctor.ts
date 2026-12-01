@@ -19,11 +19,13 @@
  * Exit 1 when an obligation is not met, 0 otherwise (unknown is not a failure: there was no evidence either way).
  * Content-free: counts only, as the counters and traces are (D56).
  */
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import type { IntegrationCounts } from "./integration-stats";
 import { readTrace } from "./trace-report";
 import { modelRolesFromEnv } from "./models";
-import { readUsersFile } from "./user-sources";
+import { staticSpecs } from "./connectors";
+import { readUsersFile, type FileSpec } from "./user-sources";
+import { resolveFileSourcePath } from "@eden/sources";
 
 export type Status = "met" | "unmet" | "unknown";
 
@@ -55,8 +57,21 @@ export interface ConfigEvidence {
   /** Variable names set (values are never read into the report). */
   set: Set<string>;
   /** Per-user sources, when `EDEN_USER_SOURCES_FILE` names a readable file. */
-  sources?: { users: number; mcp: number; notifying: number; withFetch: number; broken: number };
+  sources?: {
+    users: number;
+    entries: number;
+    mcp: number;
+    notifying: number;
+    withFetch: number;
+    broken: number;
+    fileSources: number;
+    missingFilePaths: number;
+    unmatchedFilePaths: number;
+  };
   sourcesError?: string;
+  /** Shared sources, when EDEN_SOURCES_FILE names a readable file. */
+  sharedSources?: { sources: number; fileSources: number; missingFilePaths: number; unmatchedFilePaths: number };
+  sharedSourcesError?: string;
   /** Model-role configuration: endpoint family and enabled roles; no endpoint value or credential. */
   model?: { kind: "none" | "local" | "openrouter"; roles: number };
   modelError?: string;
@@ -120,6 +135,51 @@ export function traceEvidence(lines: Iterable<string>): TraceEvidence {
   return ev;
 }
 
+const isGlob = (p: string) => /[*?[\]{}]/.test(p);
+const anyMatch = (paths: Iterable<string>) => {
+  for (const _ of paths) return true;
+  return false;
+};
+
+/** Content-free health of one file source's configured path entries: counts only, never a path. */
+function filePathHealth(spec: FileSpec): { fileSources: number; missingFilePaths: number; unmatchedFilePaths: number } {
+  const out = { fileSources: 1, missingFilePaths: 0, unmatchedFilePaths: 0 };
+  for (const raw of spec.paths) {
+    const path = resolveFileSourcePath(raw, spec.baseDir);
+    try {
+      if (isGlob(path)) {
+        if (!anyMatch(new Bun.Glob(path).scanSync({ absolute: true, onlyFiles: true, dot: false }))) {
+          out.unmatchedFilePaths++;
+        }
+        continue;
+      }
+      const st = statSync(path);
+      if (st.isFile()) continue;
+      if (!st.isDirectory()) {
+        out.unmatchedFilePaths++;
+        continue;
+      }
+      const files = new Bun.Glob("**/*").scanSync({ cwd: path, absolute: true, onlyFiles: true, dot: false });
+      if (!anyMatch(files)) out.unmatchedFilePaths++;
+    } catch {
+      if (isGlob(path)) out.unmatchedFilePaths++;
+      else out.missingFilePaths++;
+    }
+  }
+  return out;
+}
+
+/** Adds one file source's path health to a mutable count object. */
+function addFileHealth<T extends { fileSources: number; missingFilePaths: number; unmatchedFilePaths: number }>(
+  into: T,
+  spec: FileSpec,
+): void {
+  const health = filePathHealth(spec);
+  into.fileSources += health.fileSources;
+  into.missingFilePaths += health.missingFilePaths;
+  into.unmatchedFilePaths += health.unmatchedFilePaths;
+}
+
 const CONFIG_NAMES = [
   "EDEN_API_KEYS",
   "EDEN_DEV",
@@ -158,18 +218,48 @@ export function configEvidence(env: Record<string, string | undefined>): ConfigE
       .replace(/: unknown role .*/, ": unknown role")
       .slice(0, 300);
   }
+  const sharedPath = env.EDEN_SOURCES_FILE;
+  if (sharedPath) {
+    if (!existsSync(sharedPath)) out.sharedSourcesError = "EDEN_SOURCES_FILE names no file here";
+    else {
+      try {
+        const specs = staticSpecs(sharedPath);
+        const shared = { sources: specs.length, fileSources: 0, missingFilePaths: 0, unmatchedFilePaths: 0 };
+        for (const spec of specs) if (spec.kind === "file") addFileHealth(shared, spec);
+        out.sharedSources = shared;
+      } catch (e) {
+        out.sharedSourcesError = e instanceof Error ? e.message.slice(0, 300) : "unreadable";
+      }
+    }
+  }
+
   const path = env.EDEN_USER_SOURCES_FILE;
   if (!path) return out;
   if (!existsSync(path)) return { ...out, sourcesError: "EDEN_USER_SOURCES_FILE names no file here" };
   try {
     const users = readUsersFile(path);
-    const s = { users: users.size, mcp: 0, notifying: 0, withFetch: 0, broken: 0 };
+    const s = {
+      users: users.size,
+      entries: 0,
+      mcp: 0,
+      notifying: 0,
+      withFetch: 0,
+      broken: 0,
+      fileSources: 0,
+      missingFilePaths: 0,
+      unmatchedFilePaths: 0,
+    };
     for (const entry of users.values()) {
       if (!Array.isArray(entry)) {
         s.broken++;
         continue;
       }
       for (const spec of entry) {
+        s.entries++;
+        if (spec.kind === "file") {
+          addFileHealth(s, spec);
+          continue;
+        }
         if (spec.kind !== "mcp") continue;
         s.mcp++;
         if (spec.notifies === true) s.notifying++;
@@ -381,28 +471,42 @@ export function diagnose(input: { counts?: IntegrationCounts; traces?: TraceEvid
       penalty: "Dev mode accepts any caller as tenant 'dev'.",
       fix: 'EDEN_API_KEYS="acme:<openssl rand -hex 24>" on the server; callers send it as the apiKey.',
     });
+    const missingFilePaths = (config.sources?.missingFilePaths ?? 0) + (config.sharedSources?.missingFilePaths ?? 0);
+    const brokenSources = config.sources?.broken ?? 0;
+    const configured = (config.sources?.entries ?? 0) + (config.sharedSources?.sources ?? 0);
+    const sourceEvidence: string[] = [];
+    if (config.sources) {
+      sourceEvidence.push(
+        `${config.sources.users} users, ${config.sources.mcp} MCP sources (${config.sources.withFetch} with a ` +
+          `fetch tool), ${config.sources.fileSources} file sources, ${config.sources.broken} users with a broken entry`,
+      );
+    }
+    if (config.sharedSources) {
+      sourceEvidence.push(
+        `${config.sharedSources.sources} shared sources (${config.sharedSources.fileSources} file sources)`,
+      );
+    }
+    if (missingFilePaths > 0) sourceEvidence.push(`${missingFilePaths} file path entries missing`);
+    const unmatchedFilePaths =
+      (config.sources?.unmatchedFilePaths ?? 0) + (config.sharedSources?.unmatchedFilePaths ?? 0);
+    if (unmatchedFilePaths > 0) sourceEvidence.push(`${unmatchedFilePaths} file path entries match no files`);
     add({
       id: "config-sources",
       obligation: "Server config (this machine's environment): the users' own sources are configured",
-      status: config.sourcesError
-        ? "unmet"
-        : config.sources
-          ? config.sources.broken > 0
-            ? "unmet"
-            : "met"
-          : s.has("EDEN_SOURCES_FILE")
-            ? "unknown"
+      status:
+        config.sourcesError || config.sharedSourcesError || brokenSources > 0 || missingFilePaths > 0
+          ? "unmet"
+          : configured > 0
+            ? "met"
             : "unmet",
-      evidence: config.sourcesError
-        ? config.sourcesError
-        : config.sources
-          ? `${config.sources.users} users, ${config.sources.mcp} MCP sources (${config.sources.withFetch} with a ` +
-            `fetch tool), ${config.sources.broken} users with a broken entry`
-          : s.has("EDEN_SOURCES_FILE")
-            ? "only shared static sources (EDEN_SOURCES_FILE)"
-            : "no sources configured here",
+      evidence:
+        config.sourcesError ??
+        config.sharedSourcesError ??
+        (sourceEvidence.length ? sourceEvidence.join("; ") : "no sources configured here"),
       penalty: "Eden reads only what it is connected to: with no user sources it has nothing of the user's to give.",
-      fix: "EDEN_USER_SOURCES_FILE (or a SourceDirectory), a preset per common server (docs/INTEGRATION.md, D294).",
+      fix:
+        "EDEN_USER_SOURCES_FILE (or a SourceDirectory), a preset per common server (docs/INTEGRATION.md, D294); " +
+        "for file sources, create or correct missing path entries (relative paths resolve beside the sources file).",
     });
     add({
       id: "config-model",

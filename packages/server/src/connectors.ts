@@ -10,7 +10,14 @@ import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import type { Scope } from "@eden/protocol";
 import { FileSource, StaticSource, type Source, type SourceResolver } from "@eden/sources";
-import { checkSpecs, fileDirectory, SourceConfigError, UserSources, type StaticSpec } from "./user-sources";
+import {
+  checkSpecs,
+  fileDirectory,
+  SourceConfigError,
+  UserSources,
+  type SourceSpec,
+  type StaticSpec,
+} from "./user-sources";
 
 export function staticResolver(path: string | undefined): SourceResolver {
   const sources = staticSources(path);
@@ -25,8 +32,8 @@ const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v =
  * at startup instead of loading a source the HTTP API can never address. Throws `SourceConfigError` naming the first
  * bad entry; the servers print it as one line and exit 2.
  */
-export function staticSources(path: string | undefined): Source[] {
-  if (!path) return [];
+/** EDEN_SOURCES_FILE's checked specs; shared with doctor so configuration evidence reads the same file. */
+export function staticSpecs(path: string): SourceSpec[] {
   let file: unknown;
   try {
     file = JSON.parse(readFileSync(path, "utf8"));
@@ -54,7 +61,13 @@ export function staticSources(path: string | undefined): Source[] {
     entries.map((s) => (isObject(s) ? { ...s, kind: s.kind === "file" ? "file" : "static" } : s)),
     "EDEN_SOURCES_FILE.sources",
   );
-  return specs.map((s) => {
+  const baseDir = dirname(resolve(path));
+  return specs.map((s) => (s.kind === "file" && s.baseDir === undefined ? { ...s, baseDir } : s));
+}
+
+export function staticSources(path: string | undefined): Source[] {
+  if (!path) return [];
+  return staticSpecs(path).map((s) => {
     if (s.kind === "file") {
       return new FileSource(s.id, s.description, {
         paths: s.paths,

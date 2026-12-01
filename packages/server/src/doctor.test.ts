@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { EdenClient } from "@eden/client";
@@ -202,6 +202,38 @@ describe("eden doctor (D852)", () => {
     });
     expect(cacheTypo.modelError).toContain("on or off");
     expect(cacheTypo.modelError).not.toContain("sekrit");
+  });
+
+  test("the configuration checks shared and per-user file-source paths without naming them", () => {
+    const dir = mkdtempSync(join(tmpdir(), "eden-doctor-files-"));
+    mkdirSync(join(dir, "data"));
+    writeFileSync(join(dir, "data", "note.md"), "a note");
+    const shared = join(dir, "shared.json");
+    writeFileSync(
+      shared,
+      JSON.stringify({ sources: [{ kind: "file", id: "notes", description: "notes", paths: ["data", "missing"] }] }),
+    );
+    const users = join(dir, "users.json");
+    writeFileSync(
+      users,
+      JSON.stringify({
+        users: {
+          "acme/alice": [{ kind: "file", id: "mine", description: "mine", paths: ["data", "empty-glob-*.md"] }],
+        },
+      }),
+    );
+    const cfg = configEvidence({ EDEN_SOURCES_FILE: shared, EDEN_USER_SOURCES_FILE: users });
+    expect(cfg.sharedSources).toMatchObject({ sources: 1, fileSources: 1, missingFilePaths: 1, unmatchedFilePaths: 0 });
+    expect(cfg.sources).toMatchObject({ users: 1, fileSources: 1, missingFilePaths: 0, unmatchedFilePaths: 1 });
+    const findings = diagnose({ config: cfg });
+    expect(statusOf(findings, "config-sources")).toBe("unmet");
+    const out = render(findings);
+    expect(out).toContain("1 file path entries missing");
+    expect(out).toContain("1 file path entries match no files");
+    expect(out).not.toContain(dir);
+
+    const good = configEvidence({ EDEN_SOURCES_FILE: shared.replace("shared.json", "good.json") });
+    expect(good.sharedSourcesError).toBe("EDEN_SOURCES_FILE names no file here");
   });
 });
 
