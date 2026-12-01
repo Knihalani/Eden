@@ -491,7 +491,7 @@ const validDay = (v: unknown): string | undefined => {
  * checked and bounded: an unknown kind or action is dropped, entities and the statement are clipped and redacted.
  * Unreadable output is no cards (null for every item): a lost batch is uncovered, never a wrong constraint.
  */
-export function parseCards(text: string, count: number): (Card | null)[] {
+export function parseCards(text: string, count: number, duplicates: "batch" | "item" = "batch"): (Card | null)[] {
   const out: (Card | null)[] = Array.from({ length: count }, () => null);
   let v: { cards?: unknown };
   try {
@@ -503,6 +503,7 @@ export function parseCards(text: string, count: number): (Card | null)[] {
   // Readable output: every item it left out has no constraint.
   for (let i = 0; i < count; i++) out[i] = { kind: "none", actions: [], entities: [], statement: "" };
   const seen = new Set<number>();
+  const duplicated = new Set<number>();
   for (const raw of v.cards.slice(0, count * 2)) {
     if (!raw || typeof raw !== "object") continue;
     const c = raw as Record<string, unknown>;
@@ -516,9 +517,13 @@ export function parseCards(text: string, count: number): (Card | null)[] {
           ? Number(rawI.trim())
           : NaN;
     if (!Number.isInteger(i) || i < 0 || i >= count) continue;
-    // One item cannot have two readings in one batch. A duplicate means indexes crossed or output slots were spent
-    // repeating an item while another was crowded out, so the batch is unreadable rather than partly trusted.
-    if (seen.has(i)) return Array.from({ length: count }, () => null);
+    // One item cannot have two readings in one batch. Keep the ambiguous item uncovered, but do not condemn the
+    // batch's other indexed readings: `anchored` still checks each against its own item before it can match.
+    if (seen.has(i)) {
+      if (duplicates === "batch") return Array.from({ length: count }, () => null);
+      duplicated.add(i);
+      continue;
+    }
     seen.add(i);
     if (typeof c.kind !== "string" || !(CARD_KINDS as readonly string[]).includes(c.kind)) continue;
     const actions = Array.isArray(c.actions)
@@ -555,6 +560,7 @@ export function parseCards(text: string, count: number): (Card | null)[] {
     }
     out[i] = card;
   }
+  for (const i of duplicated) out[i] = null;
   return out;
 }
 

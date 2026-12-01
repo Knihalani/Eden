@@ -181,10 +181,11 @@ ${list}
       jsonSchema: cardJsonSchema(items.length),
       signal,
     });
-    const parsed = parseCards(res.text, items.length);
-    // A syntactically readable empty answer is a list of none cards; all null means the reply was malformed. Mark
-    // it unreadable, keeping the call's cost, so the enricher gives the batch its one bounded retry.
-    const unreadable = parsed.every((card) => card === null);
+    const parsed = parseCards(res.text, items.length, "item");
+    // Any null is either whole-batch malformed output or an item the model indexed twice; both violate the batch
+    // contract. Mark it unreadable so the enricher gives its one bounded retry a chance, while the parser still
+    // salvages the unambiguous items if the retry repeats the mistake.
+    const unreadable = parsed.some((card) => card === null);
     const cards = parsed.map((card, i) => repairCompactCard(card, items[i]!, today));
     return {
       cards,

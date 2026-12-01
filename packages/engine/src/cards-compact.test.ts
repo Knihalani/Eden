@@ -63,6 +63,29 @@ test("malformed compact output is marked unreadable for the bounded retry path",
   expect(made.unreadable).toBe(true);
 });
 
+test("a partial duplicate batch is retried but its unambiguous cards survive", async () => {
+  const model = new FakeModel(() =>
+    JSON.stringify({
+      cards: [
+        { i: 0, kind: "deadline", actions: ["schedule"], entities: [], statement: "first" },
+        { i: 0, kind: "freeze", actions: ["schedule"], entities: [], statement: "duplicate" },
+        { i: 1, kind: "deadline", actions: ["pay"], entities: [], statement: "pay by Friday" },
+      ],
+    }),
+  );
+  const made = await new CompactCardMaker(model).make(
+    [
+      item("Boiler service", "The boiler must be serviced by Friday."),
+      item("Trip deposit", "Pay the deposit by Friday."),
+    ],
+    "2026-11-01",
+    new AbortController().signal,
+  );
+  expect(made.cards[0]).toBeNull();
+  expect(made.cards[1]).toMatchObject({ kind: "deadline", actions: ["pay"] });
+  expect(made.unreadable).toBe(true);
+});
+
 test("conditional approval language is a dependency even when receipt is future-tense", async () => {
   const model = new FakeModel(() =>
     JSON.stringify({
