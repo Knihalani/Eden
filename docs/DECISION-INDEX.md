@@ -1029,3 +1029,4 @@ Statuses are read from the text by heuristics, so read the row before relying on
 | D2153 | 2026-12-01 | Adopted: one-call embedded startup preflights a configured Eden model by default. | adopted |
 | D2154 | 2026-12-01 | Adopted: one-call embedded startup gets opt-in application-id mapping. | adopted |
 | D2155 | 2026-12-01 | Adopted: duplicate card indexes contaminate only their own item. | adopted |
+| D2156 | 2026-12-01 | Adopted: the Vercel AI SDK adapter is a published optional client subpath. | adopted |
