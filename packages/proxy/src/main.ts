@@ -84,8 +84,8 @@ export function runProxy(): void {
     `eden proxy on http://${server.hostname}:${server.port}/v1 -> ${redactUrls(upstream)} (Eden at ${shownEden})` +
       (process.env.EDEN_PROXY_SHADOW === "1" ? " in shadow mode: nothing is injected" : ""),
   );
-  // One probe of Eden at startup, so a server that is down or a key it refuses shows here once, not as a line per request
-  // (D365). The proxy runs either way: it fails open, and Eden may start later.
+  // One probe of Eden at startup, so a server that is down or a key it refuses shows here once, not as a line
+  // per request (D365). The proxy runs either way: it fails open, and Eden may start later.
   void new EdenClient({
     baseUrl: edenUrl,
     ...(process.env.EDEN_API_KEY ? { apiKey: process.env.EDEN_API_KEY } : {}),
