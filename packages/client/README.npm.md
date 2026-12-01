@@ -54,6 +54,7 @@ For a LangChain `createAgent` agent, the optional middleware does the same:
 
 ```ts
 import { edenMiddleware } from "@knihalani/eden-client/langchain"; // install langchain@1 too
+import { edenOpenAIAgents } from "@knihalani/eden-client/openai-agents"; // install @openai/agents too
 
 const agent = createAgent({
   model,

@@ -7,13 +7,15 @@
   "exports": {
     ".": "./src/index.ts",
     "./ai-sdk": "./src/ai-sdk.ts",
-    "./langchain": "./src/langchain.ts"
+    "./langchain": "./src/langchain.ts",
+    "./openai-agents": "./src/openai-agents.ts"
   },
   "dependencies": {
     "@eden/protocol": "workspace:*"
   },
   "devDependencies": {
     "ai": "7.0.154",
-    "langchain": "^1.6.7"
+    "langchain": "^1.6.7",
+    "@openai/agents": "0.23.0"
   }
 }

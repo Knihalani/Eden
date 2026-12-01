@@ -23,19 +23,29 @@ export async function packClient(out: string): Promise<string> {
   mkdirSync(out, { recursive: true });
 
   const built = await Bun.build({
-    entrypoints: [join(here, "src/index.ts"), join(here, "src/ai-sdk.ts"), join(here, "src/langchain.ts")],
+    entrypoints: [
+      join(here, "src/index.ts"),
+      join(here, "src/ai-sdk.ts"),
+      join(here, "src/langchain.ts"),
+      join(here, "src/openai-agents.ts"),
+    ],
     target: "node",
     format: "esm",
     outdir: out,
     naming: "[name].js",
-    external: ["ai", "langchain"],
+    external: ["ai", "langchain", "@openai/agents"],
   });
   if (!built.success) throw new Error(`pack:client: bundle failed: ${built.logs.map(String).join("\n")}`);
 
   // Declarations for the client and the part of the protocol it names, laid out as types/<package>/*.d.ts.
   const types = join(out, "types");
   const program = ts.createProgram(
-    [join(here, "src/index.ts"), join(here, "src/ai-sdk.ts"), join(here, "src/langchain.ts")],
+    [
+      join(here, "src/index.ts"),
+      join(here, "src/ai-sdk.ts"),
+      join(here, "src/langchain.ts"),
+      join(here, "src/openai-agents.ts"),
+    ],
     {
       declaration: true,
       emitDeclarationOnly: true,
@@ -95,6 +105,7 @@ export async function packClient(out: string): Promise<string> {
       ".": { types: "./types/client/src/index.d.ts", default: "./index.js" },
       "./ai-sdk": { types: "./types/client/src/ai-sdk.d.ts", default: "./ai-sdk.js" },
       "./langchain": { types: "./types/client/src/langchain.d.ts", default: "./langchain.js" },
+      "./openai-agents": { types: "./types/client/src/openai-agents.d.ts", default: "./openai-agents.js" },
     },
     engines: { node: ">=18" },
     license: "Apache-2.0",

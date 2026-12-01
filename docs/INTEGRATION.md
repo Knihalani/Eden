@@ -54,7 +54,7 @@ await eden.sourceChanged(sourceId, { refs: changedIds, removed: deletedIds });
 
 On Hermes Agent the plugin does all of this for you: see "Hermes Agent" below. On the Vercel AI SDK,
 the published `@knihalani/eden-client/ai-sdk` adapter does (D854, packaged by D2156): `edenSession(eden)`, then `session.wrap(model)`, `session.tools` and
-`session.guard(actingTools)` in `generateText`/`streamText` ([examples/ai-sdk](../examples/ai-sdk/README.md)).
+`session.guard(actingTools)` in `generateText`/`streamText` ([examples/ai-sdk](../examples/ai-sdk/README.md)). On the OpenAI Agents SDK for TypeScript, `@knihalani/eden-client/openai-agents` gives one session whose runner reports, injects, answers `ask_context`, and checks acting tools.
 
 - **One `userId` per end user, one `sessionId` per conversation.** Eden keys every piece of state by tenant, user and
   session (D9); a shared id would mix users' context.
