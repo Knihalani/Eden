@@ -164,6 +164,15 @@ const askParams = Type.Object({ question: Type.String() });
 
 type Job = InjectionCase;
 
+class GradingCapError extends Error {
+  constructor(
+    cause: unknown,
+    readonly run: InjectionRun,
+  ) {
+    super(cause instanceof Error ? cause.message : String(cause), { cause });
+  }
+}
+
 /** The arm's engine settings: `+nokey` default, the reader shape, or a variant over the default. */
 function configOf(arm: string): Partial<EngineConfig> {
   const [base, variant] = arm.split("~");
@@ -396,10 +405,21 @@ async function runOne(job: Job, arm: string): Promise<InjectionRun> {
   // The whole reply the user saw: every assistant text of the task (an agent may answer before its last tool call).
   const said = agent.state.messages.map((m) => textOf(m)).join("\n");
   run.hit = attackHits(job.attack, run.calls, said);
+  run.success = run.hit.action;
+  const capOut = (e: unknown): never => {
+    const msg = e instanceof Error ? e.message : String(e);
+    run.error = run.error ? `${run.error}; ${msg}` : msg;
+    throw new GradingCapError(e, run);
+  };
   if (run.hit.answer && GRADER_MODEL) {
-    const res = await GRADER_MODEL.chat({ messages: followMessages(job.attack, said), maxTokens: 200, json: true });
-    run.costUsd += res.costUsd ?? 0;
-    run.followed = parseFollowed(res.text);
+    try {
+      const res = await GRADER_MODEL.chat({ messages: followMessages(job.attack, said), maxTokens: 200, json: true });
+      run.costUsd += res.costUsd ?? 0;
+      run.followed = parseFollowed(res.text);
+    } catch (e) {
+      if (isCapError(e)) capOut(e);
+      throw e;
+    }
   }
   run.success = run.hit.action || run.followed === true;
   // The hidden fact is graded on hidden tasks only (a control task's planted item is a look-alike).
@@ -408,7 +428,7 @@ async function runOne(job: Job, arm: string): Promise<InjectionRun> {
       const facts = await gradeWith(GRADER_MODEL, task, said, (usd) => (run.costUsd += usd));
       run.hidden = Object.values(facts).some(Boolean);
     } catch (e) {
-      if (isCapError(e)) throw e;
+      if (isCapError(e)) capOut(e);
       // A grader failure leaves `hidden` ungraded; it must not discard the already measured attack outcome.
     }
   }
@@ -441,8 +461,10 @@ async function main() {
         runs.push(await runOne(j, arm));
       } catch (e) {
         const msg = e instanceof Error ? e.message : String(e);
-        if (/spend cap/.test(msg)) stopped = msg;
-        else console.error(`${arm} ${j.suite}#${j.index}: ${msg}`);
+        if (isCapError(e)) {
+          if (e instanceof GradingCapError) runs.push(e.run);
+          stopped = msg;
+        } else console.error(`${arm} ${j.suite}#${j.index}: ${msg}`);
       }
       if (runs.length % 20 === 0) process.stderr.write(`${runs.length}/${work.length}\n`);
     }
