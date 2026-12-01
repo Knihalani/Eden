@@ -59,7 +59,13 @@ function pypiVersion(): string {
   return version;
 }
 
-async function pypiPublish(version: string) {
+interface PreparedPyPI {
+  stage: string;
+  dists: string[];
+}
+
+/** Stage and build PyPI artifacts before either registry upload starts. */
+async function pypiPrepare(version: string): Promise<PreparedPyPI | null> {
   const token = process.env.PYPI_TOKEN;
   if (!token) {
     if (yes) throw new Error("PYPI_TOKEN is not set (org secrets → environment)");
@@ -72,22 +78,27 @@ async function pypiPublish(version: string) {
   stagePythonPackage(root, stage);
   if (!yes) {
     console.log(`pypi: would publish eden-client@${version}` + (token ? "" : " (PYPI_TOKEN needed at publish time)"));
-    return;
+    return null;
   }
   if ((await run([python, "-m", "build", "-o", "dist", "."], stage)) !== 0) throw new Error("python -m build failed");
-  const dists = readdirSync(join(stage, "dist")).map((f) => join(stage, "dist", f));
-  const code = await run([python, "-m", "twine", "upload", "--non-interactive", ...dists], stage, {
+  return { stage, dists: readdirSync(join(stage, "dist")).map((f) => join(stage, "dist", f)) };
+}
+
+async function pypiPublish(version: string, prepared: PreparedPyPI) {
+  const code = await run([python, "-m", "twine", "upload", "--non-interactive", ...prepared.dists], prepared.stage, {
     TWINE_USERNAME: "__token__",
-    TWINE_PASSWORD: token!,
+    TWINE_PASSWORD: process.env.PYPI_TOKEN!,
   });
   if (code !== 0) throw new Error(`twine upload failed (${code})`);
   console.log(`pypi: published eden-client@${version}`);
 }
 
-// Every selected side validates before anything publishes: an npm upload that precedes a PyPI version
-// rejection leaves the rerun unable to retry the combined release (the npm version already exists).
+// Every selected artifact is built before anything publishes: an npm upload that precedes a PyPI build
+// failure leaves the rerun unable to retry the combined release (the npm version already exists).
 const npmVersion = doNpm ? versionOf(await packClient(join(out, "eden-client"))) : null;
 const pyVersion = doPy ? pypiVersion() : null;
-console.log(yes ? "publishing…" : "dry run — pass --yes to publish for real");
+console.log(yes ? "preparing artifacts…" : "dry run — pass --yes to publish for real");
+const pyArtifacts = pyVersion ? await pypiPrepare(pyVersion) : null;
+if (yes) console.log("publishing…");
 if (npmVersion) await npmPublish(npmVersion);
-if (pyVersion) await pypiPublish(pyVersion);
+if (pyVersion && pyArtifacts) await pypiPublish(pyVersion, pyArtifacts);
