@@ -598,10 +598,10 @@ def start_local_eden(
     ``data_dir`` and the binary is discovered (``EDEN_LOCAL_BINARY``, PATH, then the install location). ``client_options`` is the
     extra fail-open ``EdenClient`` behavior (``timeout_s``, ``default_wait_ms``, ``on_error``). The
     endpoint, bearer token and ids are owned here, as are the loopback transport's proxy bypass.
-    Pass valid Eden ids; map application ids with ``eden_id`` first. When the Eden model is configured,
-    ``probe_model`` preflights it once and reports problems on stderr without failing closed.
+    Application ids are mapped with ``eden_id``; already-valid Eden ids stay unchanged. When the Eden model is
+    configured, ``probe_model`` preflights it once and reports problems on stderr without failing closed.
     """
-    from eden_client import EdenClient
+    from eden_client import EdenClient, eden_id
     from eden_client.model_probe import probe_local_model
 
     if data_dir is None:
@@ -651,8 +651,8 @@ def start_local_eden(
     for owned in ("api_key", "base_url", "user_id", "session_id", "tenant_id", "bypass_proxies"):
         options.pop(owned, None)
     client = EdenClient(
-        user_id=user_id,
-        session_id=session_id,
+        user_id=eden_id(user_id),
+        session_id=eden_id(session_id),
         api_key=token,
         base_url=url,
         bypass_proxies=True,

@@ -139,13 +139,19 @@ class LocalTests(unittest.TestCase):
         standard.write_text("")
         self.assertEqual(find_local_binary({"PATH": "", "HOME": str(self.root / "home")}), standard)
 
-    def test_start_local_eden_returns_a_working_client_for_its_owned_child(self):
+    def test_start_local_eden_returns_a_working_client_and_maps_application_ids(self):
+        errors = []
         started = start_local_eden(
-            self.binary(), self.root / "data", user_id="u", session_id="s", client_options={"on_error": None}
+            self.binary(),
+            self.root / "data",
+            user_id="alice+work@example.com",
+            session_id="chat/123",
+            client_options={"on_error": errors.append},
         )
         try:
             self.assertIsNotNone(started)
             self.assertTrue(started.client.health()["ok"])
+            self.assertEqual(errors, [])
             process = started.local._process
         finally:
             if started is not None:
