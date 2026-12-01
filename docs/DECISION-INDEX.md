@@ -1038,3 +1038,4 @@ Statuses are read from the text by heuristics, so read the row before relying on
 | D2162 | 2026-12-01 | Adopted: card word ties read the bounded statement as well as the entity list. | adopted |
 | D2163 | 2026-12-01 | Adopted: privacy deletion is part of both embedded SDKs. | adopted |
 | D2164 | 2026-12-01 | Adopted: tenant usage counters are SDK-visible diagnostics. | adopted |
+| D2165 | 2026-12-01 | Adopted: embedded local persistence is explicit in the privacy and integration contract. | adopted |
