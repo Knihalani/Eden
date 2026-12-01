@@ -83,6 +83,38 @@ The async hooks run blocking client work in worker threads. Pass `check_tools=["
 `check_tools="*"` to check every non-Eden tool. LangChain 1.x requires Python 3.10+. The base package remains
 standard-library-only: LangChain is loaded only when this module is used.
 
+### OpenAI Agents SDK
+
+OpenAI Agents Python applications can install the optional extra (`pip install "eden-client[openai-agents]"`) and
+wire the SDK's official extension points with one session object:
+
+```python
+from agents import Agent, Runner
+from eden_client import EdenClient, eden_id
+from eden_client.openai_agents import eden_openai_agents
+
+eden = EdenClient(user_id=eden_id(user.id), session_id=eden_id(chat.id), api_key=key)
+session = eden_openai_agents(eden)            # one per conversation; keep it for the conversation's life
+agent = Agent(
+    name="assistant",
+    instructions="Help the user.",
+    model=model,
+    tools=session.tools([send_email]),        # ask_context plus acting tools checked before they run
+)
+result = await Runner.run(
+    agent,
+    question,
+    hooks=session.hooks,
+    run_config=session.run_config(),
+)
+```
+
+The input filter reports new user/tool items once and inserts Eden's packet before the latest user message; hooks report
+model answers and executed tools; the ask tool answers with sanitized citations; and a finding rejects an acting tool
+with `held_result` before it executes. Pass `check_tools=["tool_name"]` for an exact list or `check_tools="*"` to check
+every non-Eden tool. The base package remains standard-library-only: `openai-agents` is loaded only when this module is
+used.
+
 ### Local process ownership
 
 `eden_client.local.start_local_eden(binary, data_dir, user_id=..., session_id=...)` supervises a local-protocol
