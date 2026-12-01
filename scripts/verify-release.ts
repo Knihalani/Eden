@@ -81,8 +81,17 @@ async function main(): Promise<void> {
       throw new Error(`embedded example did not answer with the sample context:\n${r.out}`);
     }
     if (r.err.includes("[eden]")) throw new Error(`embedded example reported an Eden error: ${r.err}`);
-    // Windows Python is often exposed only as the `py` launcher; Unix releases use python3.
-    const python = process.platform === "win32" ? (Bun.which("py") ?? Bun.which("python") ?? "python") : "python3";
+    // Windows Python is often exposed only as the `py` launcher, but a broken launcher must not win over a
+    // working python.exe. Probe the tiny command rather than trusting PATH order.
+    const pythonCandidates = process.platform === "win32" ? ["py", "python"] : ["python3", "python"];
+    const runs = (cmd: string) => {
+      try {
+        return Bun.spawnSync([cmd, "-c", "pass"], { stdout: "ignore", stderr: "ignore" }).exitCode === 0;
+      } catch {
+        return false;
+      }
+    };
+    const python = pythonCandidates.find(runs) ?? pythonCandidates[0]!;
     r = await run([python, join(release, "example", "agent.py"), "move lunch with Priya Raman to Friday"], release, {
       HOME: join(tmp, "home-py"),
       EDEN_EXAMPLE_HOME: join(tmp, "example-home-py"),
