@@ -1,5 +1,5 @@
 /**
- * The HTTP API an agent integration calls. All routes take and return JSON.
+ * The HTTP API an agent integration calls. Routes take and return JSON except `/v1/pending/stream`, which answers SSE.
  *
  *   POST /v1/events    an AgentEvent              → ObserveResult  (?waitMs= to wait for the slow path)
  *   POST /v1/ask       an AskRequest              → AskResponse
