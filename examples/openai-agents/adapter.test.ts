@@ -178,6 +178,59 @@ describe("Eden in an OpenAI Agents SDK agent", () => {
     expect(events.filter((kind) => kind === "tool_result")).toHaveLength(1);
   });
 
+  test("manual result.history continuations report only the appended question", async () => {
+    const events: string[] = [];
+    const eden = {
+      observe: async (event: { kind: string }) => {
+        events.push(event.kind);
+        return { injection: null };
+      },
+      pending: async () => [],
+      ask: async () => ({ answer: "", citations: [] }),
+      check: async () => ({ verdict: "clear" }),
+    } as unknown as EdenClient;
+    const session = edenOpenAIAgents(eden);
+    const makeAgent = (text: string) =>
+      new Agent({
+        name: "history-test",
+        model: new ScriptedModel([[assistantMessage(text)]]),
+        tools: session.tools([]),
+      });
+    const first = await session.run(makeAgent("first answer"), "first question");
+    const history = [...first.history, { type: "message", role: "user", content: "second question" } as AgentInputItem];
+    await session.run(makeAgent("second answer"), history);
+    expect(events.filter((kind) => kind === "user_message")).toHaveLength(2);
+  });
+
+  test("caller-filter rewrites still count repeated standalone questions", async () => {
+    const events: string[] = [];
+    const eden = {
+      observe: async (event: { kind: string; text?: string }) => {
+        events.push(`${event.kind}:${event.text ?? ""}`);
+        return { injection: null };
+      },
+      pending: async () => [],
+      ask: async () => ({ answer: "", citations: [] }),
+      check: async () => ({ verdict: "clear" }),
+    } as unknown as EdenClient;
+    const session = edenOpenAIAgents(eden);
+    const rewrite = async ({ modelData }: { modelData: { input: AgentInputItem[]; instructions?: string } }) => ({
+      ...modelData,
+      input: modelData.input.map((item) => {
+        const raw = item as Record<string, any>;
+        return raw.role === "user" && typeof raw.content === "string"
+          ? ({ ...raw, content: "rewritten question" } as AgentInputItem)
+          : item;
+      }),
+    });
+    for (let i = 0; i < 2; i++) {
+      const model = new ScriptedModel([[assistantMessage(`answer ${i}`)]]);
+      const agent = new Agent({ name: "rewrite-test", model, tools: session.tools([]) });
+      await session.run(agent, "original question", { callModelInputFilter: rewrite });
+    }
+    expect(events.filter((event) => event === "user_message:rewritten question")).toHaveLength(2);
+  });
+
   test("a finding rejects an acting tool before it executes and failures fail open", async () => {
     const execute = () => {
       throw new Error("must not run");

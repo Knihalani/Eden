@@ -121,7 +121,7 @@ export function edenOpenAIAgents(eden: EdenClient, checkTools?: "*" | Iterable<s
   let runSerial = 0;
   let activeRun = 0;
   let scannedRun = 0;
-  let activeNewUserKeys: string[] = [];
+  let activeForcedUserCount = 0;
   let runQueue: Promise<unknown> = Promise.resolve();
 
   const addPackets = (injections: Injection[]) => {
@@ -141,12 +141,17 @@ export function edenOpenAIAgents(eden: EdenClient, checkTools?: "*" | Iterable<s
     }
   };
 
-  const userKeysOfInput = (input: string | AgentInputItem[]): string[] => {
-    if (typeof input === "string") {
-      return [keyOf({ type: "message", role: "user", content: input } as AgentInputItem)];
-    }
-    if (!Array.isArray(input)) return [];
-    return input.filter((item) => (item as Record<string, any>).role === "user").map((item) => keyOf(item));
+  const forcedUserCountOfInput = (input: string | AgentInputItem[]): number => {
+    if (typeof input === "string") return 1;
+    if (!Array.isArray(input)) return 0;
+    // A user-turn-shaped array (no assistant/tool history in it) is new input even when it repeats
+    // the prior standalone question. History-shaped arrays need no forcing: copy counts already
+    // distinguish their appended user items, and exact text matching breaks when a caller filter rewrites them.
+    const userTurnShaped = input.every((item) => {
+      const raw = item as Record<string, any>;
+      return (!raw.type || raw.type === "message") && raw.role !== "assistant";
+    });
+    return userTurnShaped ? input.filter((item) => (item as Record<string, any>).role === "user").length : 0;
   };
 
   const inputFilter: CallModelInputFilter = async ({ modelData }) => {
@@ -173,17 +178,13 @@ export function edenOpenAIAgents(eden: EdenClient, checkTools?: "*" | Iterable<s
       for (const [i, item] of items.entries()) if ((item as Record<string, any>).role === "user") lastUser = i;
       const copies = new Map<string, number>();
       const forcedUsers = new Set<number>();
-      if (runChanged && activeNewUserKeys.length) {
-        const remaining = new Map<string, number>();
-        for (const key of activeNewUserKeys) remaining.set(key, (remaining.get(key) ?? 0) + 1);
-        // Session history precedes new input, so matching repeated questions means the trailing copies.
-        for (let i = items.length - 1; i >= 0; i--) {
+      if (runChanged && activeForcedUserCount) {
+        // Session history precedes new input, so user-turn-shaped input means the trailing copies.
+        let left = activeForcedUserCount;
+        for (let i = items.length - 1; i >= 0 && left; i--) {
           if ((items[i] as Record<string, any>).role !== "user") continue;
-          const key = keys[i]!;
-          const left = remaining.get(key) ?? 0;
-          if (!left) continue;
           forcedUsers.add(i);
-          remaining.set(key, left - 1);
+          left--;
         }
       }
       const fresh: { item: AgentInputItem; index: number }[] = [];
@@ -362,11 +363,11 @@ export function edenOpenAIAgents(eden: EdenClient, checkTools?: "*" | Iterable<s
       // One session is one ordered conversation: concurrent runs would interleave its exactly-once scan state.
       const running = runQueue.then(async () => {
         activeRun = runId;
-        activeNewUserKeys = userKeysOfInput(input);
+        activeForcedUserCount = forcedUserCountOfInput(input);
         try {
           return await runner.run(agent, input, merged as never);
         } finally {
-          activeNewUserKeys = [];
+          activeForcedUserCount = 0;
         }
       });
       runQueue = running.catch(() => undefined);
