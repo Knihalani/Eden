@@ -13,12 +13,21 @@ export function runLocalInit(args: string[], env = process.env, cwd = process.cw
   let force = false;
   const paths: string[] = [];
   const excludeDirs: string[] = [];
+  const optionValue = (i: number): { value: string; consumed: boolean } => {
+    const value = args[i + 1];
+    return value === undefined || value.startsWith("--") ? { value: "", consumed: false } : { value, consumed: true };
+  };
   for (let i = 0; i < args.length; i++) {
     const a = args[i]!;
+    const readValue = () => {
+      const got = optionValue(i);
+      if (got.consumed) i++;
+      return got.value;
+    };
     if (a === "--force") force = true;
-    else if (a === "--home") home = args[++i] ?? "";
-    else if (a === "--id") id = args[++i] ?? "";
-    else if (a === "--exclude-dir") excludeDirs.push(args[++i] ?? "");
+    else if (a === "--home") home = readValue();
+    else if (a === "--id") id = readValue();
+    else if (a === "--exclude-dir") excludeDirs.push(readValue());
     else if (a.startsWith("--")) {
       console.error(usage);
       return 2;

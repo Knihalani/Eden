@@ -185,4 +185,5 @@ test("eden-local init writes caller-chosen directory exclusions", () => {
   expect(runLocalInit(["--force", "--exclude-dir", "build", "notes"], { EDEN_HOME: dir }, dir)).toBe(0);
   expect(JSON.parse(readFileSync(join(dir, "sources.json"), "utf8")).sources[0].excludeDirs).toEqual(["build"]);
   expect(runLocalInit(["--force", "--exclude-dir", "x/y", "notes"], { EDEN_HOME: dir }, dir)).toBe(2);
+  expect(runLocalInit(["--force", "--exclude-dir", "--id", "x", "notes"], { EDEN_HOME: dir }, dir)).toBe(2);
 });
