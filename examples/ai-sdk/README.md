@@ -1,6 +1,6 @@
 # Eden in a Vercel AI SDK agent
 
-`eden-ai-sdk.ts` adds Eden to an agent built on the [Vercel AI SDK](https://ai-sdk.dev) (`ai` 7) with three calls,
+The published `@knihalani/eden-client/ai-sdk` adapter adds Eden to an agent built on the [Vercel AI SDK](https://ai-sdk.dev) (`ai` 7) with three calls,
 and does every integration obligation in [docs/INTEGRATION.md](../../docs/INTEGRATION.md) for you: it sends
 `session_start`, reports each user message (waiting for Eden's lookup) and the agent's tool calls, results and
 replies, puts Eden's packet into the prompt before every model call and keeps it there on later calls, gives the
@@ -9,7 +9,7 @@ agent `ask_context` with Eden's description, and checks each acting tool before 
 ```ts
 import { EdenClient, edenId } from "@eden/client";
 import { generateText, stepCountIs } from "ai";
-import { edenSession } from "./eden-ai-sdk";
+import { edenSession } from "@knihalani/eden-client/ai-sdk";
 
 const eden = new EdenClient({ apiKey, userId: edenId(user.id), sessionId: edenId(chat.id) });
 const session = edenSession(eden); // one per conversation; keep it for the conversation's life
@@ -51,9 +51,8 @@ bun run doctor    # reads EDEN_URL, default http://127.0.0.1:8790
 
 ## In your own project
 
-Copy `eden-ai-sdk.ts` and install the client and the AI SDK: `npm install ai@7 /path/to/Eden/dist/eden-client` after
-`bun run pack:client` in the Eden repository (the client is not on npm yet). The adapter imports only `@eden/client`
-and `ai`.
+Install the client and the AI SDK: `npm install @knihalani/eden-client ai@7`. Import the adapter from
+`@knihalani/eden-client/ai-sdk`; no file copying is needed. `ai` stays a dependency of the agent application and is needed only when this subpath is imported.
 
 For a script of your own with no model key, the AI SDK's `MockLanguageModelV4` (`ai/test`) stands in for the model;
 `agent.ts`'s `scripted()` is a complete one (it asks `ask_context` once, then answers).
