@@ -295,7 +295,7 @@ export function edenSession(eden: EdenClient): EdenSession {
         continue;
       }
       out[name] = {
-        ...t,
+        ...(t as object),
         execute: async (input: unknown, options: unknown) => {
           let held: string | null = null;
           try {
