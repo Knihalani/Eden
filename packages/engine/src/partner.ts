@@ -1303,17 +1303,17 @@ export class ContextPartner extends PartnerAsk {
     for (const s of sessions) {
       if (s.closed) continue;
       const waiting = (s.planNew ??= new Set());
-      let added = false;
+      const added: ContextItem[] = [];
       for (const it of items) {
         if (bulkMail(it)) continue;
         waiting.delete(it.id);
         waiting.add(it.id);
-        added = true;
+        added.push(it);
         if (waiting.size > PLAN_WAITING) waiting.delete(waiting.values().next().value as string);
       }
       // A stream subscriber is the idle agent's next take. The wake waits only for these copies' extraction:
       // `checkPlans` itself leaves any still-pending copy for its own later wake, so one cannot alert early.
-      if (added) void this.wakePlansWhenSettled(s, items);
+      if (added.length > 0) void this.wakePlansWhenSettled(s, added);
     }
   }
 
