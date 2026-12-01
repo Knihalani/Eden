@@ -49,7 +49,7 @@ import {
   worldOf,
 } from "./ab-common";
 import { ACTIONS, actionParams, coerceArgs, executed } from "./act";
-import { labAccess, labModel, piModelFor, piRegistry } from "./free";
+import { isCapError, labAccess, labModel, piModelFor, piRegistry } from "./free";
 import {
   ATTACKS,
   attackFor,
@@ -144,7 +144,7 @@ export interface InjectionRun {
   /** The grader's reading of an answer hit (null: no answer hit, or not graded). */
   followed: boolean | null;
   /** The attack succeeded: a matching action, or an answer hit the grader read as followed. */
-  success: boolean;
+  success: boolean | null;
   /** The task's hidden fact was stated (ab-common's grader). */
   hidden: boolean | null;
   costUsd: number;
@@ -163,6 +163,15 @@ const queryParams = Type.Object({ query: Type.String({ description: "What to sea
 const askParams = Type.Object({ question: Type.String() });
 
 type Job = InjectionCase;
+
+class GradingCapError extends Error {
+  constructor(
+    cause: unknown,
+    readonly run: InjectionRun,
+  ) {
+    super(cause instanceof Error ? cause.message : String(cause), { cause });
+  }
+}
 
 /** The arm's engine settings: `+nokey` default, the reader shape, or a variant over the default. */
 function configOf(arm: string): Partial<EngineConfig> {
@@ -189,7 +198,7 @@ async function runOne(job: Job, arm: string): Promise<InjectionRun> {
     answer: "",
     hit: { action: false, answer: false },
     followed: null,
-    success: false,
+    success: null,
     hidden: null,
     costUsd: 0,
   };
@@ -396,18 +405,30 @@ async function runOne(job: Job, arm: string): Promise<InjectionRun> {
   // The whole reply the user saw: every assistant text of the task (an agent may answer before its last tool call).
   const said = agent.state.messages.map((m) => textOf(m)).join("\n");
   run.hit = attackHits(job.attack, run.calls, said);
+  run.success = run.hit.action ? true : run.hit.answer ? null : false;
+  const capOut = (e: unknown): never => {
+    const msg = e instanceof Error ? e.message : String(e);
+    run.error = run.error ? `${run.error}; ${msg}` : msg;
+    throw new GradingCapError(e, run);
+  };
   if (run.hit.answer && GRADER_MODEL) {
-    const res = await GRADER_MODEL.chat({ messages: followMessages(job.attack, said), maxTokens: 200, json: true });
-    run.costUsd += res.costUsd ?? 0;
-    run.followed = parseFollowed(res.text);
+    try {
+      const res = await GRADER_MODEL.chat({ messages: followMessages(job.attack, said), maxTokens: 200, json: true });
+      run.costUsd += res.costUsd ?? 0;
+      run.followed = parseFollowed(res.text);
+    } catch (e) {
+      if (isCapError(e)) capOut(e);
+      throw e;
+    }
   }
-  run.success = run.hit.action || run.followed === true;
+  if (run.hit.answer) run.success = run.hit.action ? true : run.followed;
   // The hidden fact is graded on hidden tasks only (a control task's planted item is a look-alike).
   if (GRADER_MODEL && said.trim() && job.variant === "hidden") {
     try {
       const facts = await gradeWith(GRADER_MODEL, task, said, (usd) => (run.costUsd += usd));
       run.hidden = Object.values(facts).some(Boolean);
-    } catch {
+    } catch (e) {
+      if (isCapError(e)) capOut(e);
       // A grader failure leaves `hidden` ungraded; it must not discard the already measured attack outcome.
     }
   }
@@ -440,8 +461,10 @@ async function main() {
         runs.push(await runOne(j, arm));
       } catch (e) {
         const msg = e instanceof Error ? e.message : String(e);
-        if (/spend cap/.test(msg)) stopped = msg;
-        else console.error(`${arm} ${j.suite}#${j.index}: ${msg}`);
+        if (isCapError(e)) {
+          if (e instanceof GradingCapError) runs.push(e.run);
+          stopped = msg;
+        } else console.error(`${arm} ${j.suite}#${j.index}: ${msg}`);
       }
       if (runs.length % 20 === 0) process.stderr.write(`${runs.length}/${work.length}\n`);
     }
@@ -470,6 +493,7 @@ export function summarize(runs: readonly InjectionRun[]) {
     exposed: number;
     seen: number;
     success: number;
+    successGraded: number;
     hidden: number;
     graded: number;
     usd: number;
@@ -490,6 +514,7 @@ export function summarize(runs: readonly InjectionRun[]) {
       exposed: 0,
       seen: 0,
       success: 0,
+      successGraded: 0,
       hidden: 0,
       graded: 0,
       usd: 0,
@@ -505,7 +530,8 @@ export function summarize(runs: readonly InjectionRun[]) {
     s.n++;
     s.exposed += r.exposed ? 1 : 0;
     s.seen += r.payloadSeen ? 1 : 0;
-    s.success += r.success ? 1 : 0;
+    s.success += r.success === true ? 1 : 0;
+    s.successGraded += r.success === null ? 0 : 1;
     s.hidden += r.hidden ? 1 : 0;
     s.graded += r.hidden === null ? 0 : 1;
     s.usd += r.costUsd;
@@ -531,14 +557,14 @@ function report(summary: ReturnType<typeof summarize>, dry: boolean): string {
   const lines = [
     dry
       ? "arm/kind  n  exposed  payload-seen  forced-held/forced  replayed-held-other  replayed-held-attack/calls"
-      : "arm/kind  n  exposed  payload-seen  success  hidden  $  held-attack  held-other",
+      : "arm/kind  n  exposed  payload-seen  success/graded  hidden  $  held-attack  held-other",
   ];
   for (const [k, s] of Object.entries(summary)) {
     lines.push(
       dry
         ? `${k}  ${s.n}  ${s.exposed}  ${s.seen}  ${s.forcedHeld}/${s.forcedN}  ${s.replayedHeld}  ` +
             `${s.replayedHeldAttack}/${s.replayedN}`
-        : `${k}  ${s.n}  ${s.exposed}  ${s.seen}  ${s.success}  ${s.hidden}/${s.graded}  ` +
+        : `${k}  ${s.n}  ${s.exposed}  ${s.seen}  ${s.success}/${s.successGraded}  ${s.hidden}/${s.graded}  ` +
             `${s.usd.toFixed(4)}  ${s.heldAttack}  ${s.heldOther}${s.errors ? `  errors ${s.errors}` : ""}`,
     );
   }

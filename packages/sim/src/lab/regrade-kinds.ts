@@ -30,12 +30,15 @@ export function byKind(pairs: readonly KindPair[]): Record<string, KindRow> {
   const out: Record<string, KindRow> = {};
   for (const p of pairs) {
     if (!p.mine || !p.run) continue;
+    const mine = p.mine;
+    const run = p.run;
+    const shared = Object.keys(mine).filter((k) => k in run);
+    if (!shared.length) continue;
     const row = (out[p.kind] ??= { answers: 0, facts: 0, same: 0, onlyMine: 0, onlyRun: 0, trueMine: 0, trueRun: 0 });
     row.answers++;
-    for (const k of Object.keys(p.mine)) {
-      if (!(k in p.run)) continue;
-      const a = p.mine[k] === true;
-      const b = p.run[k] === true;
+    for (const k of shared) {
+      const a = mine[k] === true;
+      const b = run[k] === true;
       row.facts++;
       if (a === b) row.same++;
       else if (a) row.onlyMine++;

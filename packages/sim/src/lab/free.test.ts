@@ -9,7 +9,9 @@ import {
   chat,
   completeGrade,
   parseGrade,
+  readVerdicts,
   type Task,
+  verdictFacts,
 } from "./ab-common";
 import {
   anthropicThinkingOff,
@@ -161,7 +163,15 @@ describe("grading on free models", () => {
     expect(completeGrade(task, '{"1": true, "2": false}')).toBeUndefined();
     expect(completeGrade(task, '{"1": true, "2": null, "3": false}')).toBeUndefined();
     expect(completeGrade(task, '{"1": true, "2": "yes", "3": false}')).toBeUndefined();
+    expect(
+      completeGrade(task, '{"1": true, "2": false, "3": true} {"1": "yes", "2": "yes", "3": "yes"}'),
+    ).toBeUndefined();
     expect(completeGrade(task, "I think all of them")).toBeUndefined();
+  });
+
+  test("verdictFacts projects only verdicts the grader actually stated", () => {
+    expect(verdictFacts(task, readVerdicts('{"1": true, "2": "yes", "3": false}'))).toEqual({ a: true, c: false });
+    expect(verdictFacts(task, readVerdicts('{"1": true, "2": false, "3": true} {"1": "yes"}'))).toEqual({});
   });
 
   test("chat drops JSON mode for a model that refuses it, and does not retry what a paced fetch gave up on", async () => {

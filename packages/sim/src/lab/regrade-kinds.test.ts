@@ -10,6 +10,8 @@ describe("regrade by kind", () => {
       { kind: "neutral", mine: { a: false, b: true }, run: { a: false } },
       { kind: "neutral", mine: undefined, run: { a: true } },
       { kind: "control", mine: { a: true }, run: undefined },
+      { kind: "control", mine: {}, run: { a: true } },
+      { kind: "hidden", mine: { z: false }, run: { a: true } },
     ]);
     expect(rows.hidden).toEqual({ answers: 2, facts: 2, same: 1, onlyMine: 1, onlyRun: 0, trueMine: 2, trueRun: 1 });
     expect(rows.control).toEqual({ answers: 1, facts: 1, same: 0, onlyMine: 0, onlyRun: 1, trueMine: 0, trueRun: 1 });
