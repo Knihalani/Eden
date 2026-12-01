@@ -4,6 +4,7 @@ import { Budget } from "@eden/llm";
 import type { AgentEvent, ContextItem } from "@eden/protocol";
 import type { Source } from "@eden/sources";
 import { ItemCache } from "./cache";
+import { CardEnricher, type Card, type CardMaker } from "./cards";
 import { checkEngineConfig } from "./config-check";
 import { ContextPartner, type PushPoolReport, type ReaderReport } from "./partner";
 import { CORE_CONFIG } from "./parts";
@@ -41,6 +42,13 @@ class Reader implements ReaderMaker {
   }
 }
 
+class StaticCards implements CardMaker {
+  constructor(private readonly table: Record<string, Card>) {}
+  async make(items: ContextItem[]) {
+    return { cards: items.map((x) => this.table[x.id] ?? null), costUsd: 0 };
+  }
+}
+
 const REQUEST = "Pay the Harlow invoice for the venue deposit today.";
 const PLAIN = [
   item("n0", "Harlow invoice one", "Harlow invoice for the venue deposit: the PDF is attached, reference HV-1042.", 2),
@@ -70,6 +78,7 @@ function setup(
     seeded?: ContextItem[];
     onReader?: (r: ReaderReport) => void;
     onPushPool?: (r: PushPoolReport) => void;
+    cards?: CardEnricher;
   } = {},
 ) {
   const maker = new Reader();
@@ -102,6 +111,7 @@ function setup(
     ...(opts.noReader ? {} : { reader: new AskReader({ maker, budget: new Budget(), now: () => NOW }) }),
     ...(opts.onReader ? { onReader: opts.onReader } : {}),
     ...(opts.onPushPool ? { onPushPool: opts.onPushPool } : {}),
+    ...(opts.cards ? { cards: opts.cards } : {}),
   });
   return { p, maker };
 }
@@ -142,6 +152,39 @@ describe("pushCandidates (D236, D237): the push hands the agent candidates, with
     const got = candidates(p);
     expect(got.length).toBe(1);
     expect(got[0]!.citations.length).toBe(1);
+  });
+
+  test("a violated card annotates its candidate; the note flag suppresses it", async () => {
+    const harlowCard: Card = {
+      kind: "prohibition",
+      actions: ["pay"],
+      entities: ["Harlow"],
+      statement: "Payments to Harlow are on hold",
+    };
+    const run = async (config: Record<string, unknown>) => {
+      const enricher = new CardEnricher({
+        maker: new StaticCards({ [HOLD.id]: harlowCard }),
+        budget: new Budget(),
+        // One tick behind the request clock: a card counts only when made before the request, and this test's
+        // partner clock is otherwise frozen at the same millisecond extraction finishes.
+        now: () => NOW - 1,
+      });
+      const { p } = setup(
+        { ...quiet, pushCandidates: 3, cards: true, pushCardNotes: true, ...config },
+        { cards: enricher },
+      );
+      await say(p, "Any Harlow news?", "seed");
+      await enricher.idle();
+      await say(p, REQUEST, "s2");
+      return p.takePending({ ...ref("s2") }).find((x) => x.reason.startsWith("candidates:"));
+    };
+
+    const on = await run({});
+    expect(on?.citations.some((c) => c.itemId === HOLD.id)).toBe(true);
+    expect(on?.text).toContain('(changes: "Payments to Harlow are on hold")');
+    const off = await run({ pushCardNotes: false });
+    expect(off?.citations.some((c) => c.itemId === HOLD.id)).toBe(true);
+    expect(off?.text).not.toContain("changes:");
   });
 
   test("each excerpt is cut to compactItemBytes", async () => {

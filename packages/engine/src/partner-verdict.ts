@@ -919,6 +919,8 @@ export interface CardFind {
   tied: "name" | "word" | null;
   /** Days the card's span covers (Infinity when open or none): a narrower span says more about the day asked. */
   spanDays: number;
+  /** The card's bounded, item-derived statement, used to explain a violation in the packet. */
+  statement: string;
 }
 
 /** The head of a request matched against the intent index (`intent`): where its action and objects are named. */
@@ -1562,7 +1564,14 @@ export abstract class PartnerVerdict extends PartnerCheck {
     cue: Cue,
     gate: PushGate,
     check: PushCheckRead | null = null,
-  ): { items: Scored[]; pool: Scored[]; unsettled?: Anchors; lookup?: "named" | "head"; checked?: boolean } {
+  ): {
+    items: Scored[];
+    pool: Scored[];
+    unsettled?: Anchors;
+    lookup?: "named" | "head";
+    checked?: boolean;
+    cardNotes?: ReadonlyMap<string, string>;
+  } {
     const { like } = gate;
     // A check that names nothing sends no packet (D500, silent, D828): that is how the push stays silent on a request
     // with nothing to add.
@@ -1669,9 +1678,11 @@ export abstract class PartnerVerdict extends PartnerCheck {
       // `pushLookup` (D1252): `handed` is reference records, not checked candidates.
       ...(lookup ? { lookup: lookupHead ? "head" : "named" } : {}),
     });
+    const cardNotes = this.candidateCardNotes(items, gate.cards, cue);
     return {
       items,
       pool,
+      ...(cardNotes ? { cardNotes } : {}),
       ...(unsettled ? { unsettled } : {}),
       ...(lookup ? { lookup: lookupHead ? "head" : "named" } : {}),
       // `pushCheckedCandidates` (D2083): a check answer decided the packet — its items carry CHECKED_LEAD, not
@@ -4527,6 +4538,7 @@ export abstract class PartnerVerdict extends PartnerCheck {
     was?: Map<string, LedgerEntry | undefined>,
     frame?: PacketFrame,
     undoWas?: Map<string, LedgerEntry | undefined>,
+    carded?: ReadonlyMap<string, CardFind>,
   ): Promise<Injection | null> {
     // The items were ranked against the ledger before the re-reads' await; a delivery during it (the next request's
     // fast path from the cache) may have handed some out since, and `build` marks without testing again: an item
@@ -4543,7 +4555,39 @@ export abstract class PartnerVerdict extends PartnerCheck {
       return x.revised === true || !this.deliveredThisTurn(s, x.item.id);
     });
     if (kept.length === 0 || s.closed) return null;
-    return this.deliver(s, kept, mode, reason, cue, undefined, frame, undoWas);
+    return this.deliver(s, kept, mode, reason, cue, undefined, frame, undoWas, this.cardedNotes(kept, carded));
+  }
+
+  /** Bounded card explanations for delivered items whose card the request violates (`pushCardNotes`). */
+  private cardedNotes(
+    items: readonly Scored[],
+    carded: ReadonlyMap<string, CardFind> | undefined,
+  ): Map<string, string> | undefined {
+    if (!this.config.pushCardNotes || !this.config.cards || !carded) return undefined;
+    const out = new Map<string, string>();
+    for (const x of items) {
+      const find = carded.get(x.item.id);
+      if (find?.violated && find.statement) out.set(x.item.id, find.statement);
+    }
+    return out.size > 0 ? out : undefined;
+  }
+
+  /** `pushCardNotes` for the candidates push, whose pool already carries the cards it read. */
+  protected candidateCardNotes(
+    items: readonly Scored[],
+    cards: ReadonlyMap<string, Card>,
+    cue: Cue,
+  ): Map<string, string> | undefined {
+    if (!this.config.pushCardNotes || !this.config.cards || items.length === 0 || cards.size === 0) return undefined;
+    const actions = requestActions(cue.raw);
+    if (actions.size === 0) return undefined;
+    const frame = this.frame(cue);
+    const out = new Map<string, string>();
+    for (const x of items) {
+      const card = cards.get(x.item.id);
+      if (card && cardVerdict(card, frame, actions)?.violated && card.statement) out.set(x.item.id, card.statement);
+    }
+    return out.size > 0 ? out : undefined;
   }
 
   /**
@@ -4872,7 +4916,17 @@ export abstract class PartnerVerdict extends PartnerCheck {
           `after-served:${cue.id}`,
           items.map((x) => x.item),
         );
-        return await this.deliverChecked(s, items, "proactive", `sources:${cue.id}`, cue, was);
+        return await this.deliverChecked(
+          s,
+          items,
+          "proactive",
+          `sources:${cue.id}`,
+          cue,
+          was,
+          undefined,
+          undefined,
+          carded,
+        );
       }
       // `judgeContested`: only when more than one item scored as sure (which is meant is then the judge's call), what
       // scores as sure is judged with the rest in the same call.
@@ -4889,7 +4943,17 @@ export abstract class PartnerVerdict extends PartnerCheck {
           cue.id,
           items.map((x) => x.item),
         );
-        return await this.deliverChecked(s, items, "proactive", `sources:${cue.id}`, cue, was);
+        return await this.deliverChecked(
+          s,
+          items,
+          "proactive",
+          `sources:${cue.id}`,
+          cue,
+          was,
+          undefined,
+          undefined,
+          carded,
+        );
       }
       // An event on a day the request names is a candidate whatever it scores on words (D44).
       const onNamedDay = (x: Scored) =>
@@ -4955,7 +5019,17 @@ export abstract class PartnerVerdict extends PartnerCheck {
             cue.id + reasonPrefix,
             items.map((x) => x.item),
           );
-          return await this.deliverChecked(s, items, "proactive", `sources:${cue.id}`, cue, was);
+          return await this.deliverChecked(
+            s,
+            items,
+            "proactive",
+            `sources:${cue.id}`,
+            cue,
+            was,
+            undefined,
+            undefined,
+            carded,
+          );
         }
         // Grounding reads every candidate, not only the judge's few: a day's events rank after every word match.
         const grounding = spans?.open("ground", cue.span, { candidates: eligible.length });
@@ -4972,7 +5046,17 @@ export abstract class PartnerVerdict extends PartnerCheck {
             `grounded-${grounded.how}${reasonPrefix}:${cue.id}`,
             items.map((x) => x.item),
           );
-          return await this.deliverChecked(s, items, "proactive", `grounded-${grounded.how}:${cue.id}`, cue, was);
+          return await this.deliverChecked(
+            s,
+            items,
+            "proactive",
+            `grounded-${grounded.how}:${cue.id}`,
+            cue,
+            was,
+            undefined,
+            undefined,
+            carded,
+          );
         }
         const falling = spans?.open("fallback", cue.span);
         const items = this.fallback(unsure, cue);
@@ -4988,7 +5072,17 @@ export abstract class PartnerVerdict extends PartnerCheck {
             `fallback${reasonPrefix}:${cue.id}`,
             sent.map((x) => x.item),
           );
-          return await this.deliverChecked(s, sent, "proactive", `fallback:${cue.id}`, cue, was);
+          return await this.deliverChecked(
+            s,
+            sent,
+            "proactive",
+            `fallback:${cue.id}`,
+            cue,
+            was,
+            undefined,
+            undefined,
+            carded,
+          );
         }
         done("silent", why);
         return null;
@@ -5075,7 +5169,7 @@ export abstract class PartnerVerdict extends PartnerCheck {
         cue.id,
         sent.map((x) => x.item),
       );
-      return await this.deliverChecked(s, sent, "proactive", `model:${cue.id}`, cue, was);
+      return await this.deliverChecked(s, sent, "proactive", `model:${cue.id}`, cue, was, undefined, undefined, carded);
     } catch {
       // A failing source map or cache never escapes as an unhandled rejection; the lookup just ends silent.
       done("silent", "error");
@@ -5100,7 +5194,7 @@ export abstract class PartnerVerdict extends PartnerCheck {
     const frame = this.frame(cue);
     for (const [id, card] of enricher.cardsOf(s.scope, ids, cue.arrived ?? now)) {
       const m = cardVerdict(card, frame, actions);
-      if (m) out.set(id, { ...m, spanDays: spanDays(card) });
+      if (m) out.set(id, { ...m, spanDays: spanDays(card), statement: card.statement });
     }
     // Bounded: the best matches only, so a user with many constraint cards never floods the candidates.
     return new Map([...out].sort((a, b) => cardRank(b[1]) - cardRank(a[1])).slice(0, MAX_CARD_FINDS));

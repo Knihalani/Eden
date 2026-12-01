@@ -834,15 +834,16 @@ describe("cards in the engine (config.cards)", () => {
       cards,
     });
     const out: Record<string, string[]> = {};
+    const texts: Record<string, string[]> = {};
     for (const userId of users) {
       const scope = { tenantId: "t", userId };
       const say = async (text: string, sessionId: string) => {
         const r = await p.observe({ ...scope, sessionId, at: clock, kind: "user_message", text } as AgentEvent, {
           waitMs: 1_000,
         });
-        return [...(r.injection ? [r.injection] : []), ...p.takePending({ ...scope, sessionId })].flatMap((i) =>
-          i.citations.map((c) => `${c.itemId} ${i.reason.split(":")[0]}`),
-        );
+        const packets = [...(r.injection ? [r.injection] : []), ...p.takePending({ ...scope, sessionId })];
+        (texts[userId] ??= []).push(...packets.map((i) => i.text));
+        return packets.flatMap((i) => i.citations.map((c) => `${c.itemId} ${i.reason.split(":")[0]}`));
       };
       // An earlier lookup brings the item into the cache; its card is made in the background.
       await say("Any news on the Kestrel cluster?", "s1");
@@ -850,8 +851,17 @@ describe("cards in the engine (config.cards)", () => {
       clock += HOUR;
       out[userId] = await say("Deploy the billing migration on Thursday 5 November.", "s2");
     }
-    return { out, maker, cards, partner: p };
+    return { out, texts, maker, cards, partner: p };
   };
+
+  test("a card the request violates is delivered with its bounded implication note", async () => {
+    const on = await run({ cards: true, pushCardNotes: true }, cardFor("2026-11-04", "2026-11-09"));
+    expect(on.out.u1).toEqual(["chat:k1 grounded-card"]);
+    expect(on.texts.u1?.at(-1)).toContain('(changes: "Kestrel frozen")');
+    const off = await run({ cards: true, pushCardNotes: false }, cardFor("2026-11-04", "2026-11-09"));
+    expect(off.out.u1).toEqual(["chat:k1 grounded-card"]);
+    expect(off.texts.u1?.at(-1)).not.toContain("changes:");
+  });
 
   test("a card the request violates is delivered with no model; flag off, no card is made or read", async () => {
     const on = await run({ cards: true }, cardFor("2026-11-04", "2026-11-09"));

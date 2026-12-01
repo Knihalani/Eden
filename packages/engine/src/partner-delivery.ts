@@ -191,6 +191,7 @@ export abstract class PartnerDelivery extends PartnerCore {
     shown?: string,
     frame?: PacketFrame,
     undoWas?: Map<string, LedgerEntry | undefined>,
+    cardNotes?: ReadonlyMap<string, string>,
   ): Injection;
   protected abstract usage(u: UsageRecord): void;
 
@@ -1121,10 +1122,11 @@ export abstract class PartnerDelivery extends PartnerCore {
     shown?: string,
     frame?: PacketFrame,
     undoWas?: Map<string, LedgerEntry | undefined>,
+    cardNotes?: ReadonlyMap<string, string>,
   ): Injection {
     const spans = this.spans;
     const sp = spans?.open("deliver", cue.span, { items: scored.length });
-    const injection = this.build(s, scored, mode, reason, cue, sp?.id ?? 0, shown, frame, undoWas);
+    const injection = this.build(s, scored, mode, reason, cue, sp?.id ?? 0, shown, frame, undoWas, cardNotes);
     if (cue.request !== undefined) this.madeFor.set(injection, cue.request);
     if (sp) spans!.close(sp, { bytes: injection.text.length });
     return injection;

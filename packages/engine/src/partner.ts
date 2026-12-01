@@ -1757,6 +1757,7 @@ export class ContextPartner extends PartnerAsk {
     shown?: string,
     frame?: PacketFrame,
     undoWas?: Map<string, LedgerEntry | undefined>,
+    cardNotes?: ReadonlyMap<string, string>,
   ): Injection {
     const spans = this.spans;
     // Whatever path delivered them, a probe that first brought one in paid for its call (`probeYield`).
@@ -1792,6 +1793,24 @@ export class ContextPartner extends PartnerAsk {
       : scored;
     if (folding) spans!.close(folding, { kept: shownItems.length });
     const items = shownItems.map((x) => x.item);
+    let changes = frame?.changes;
+    let changeChars = frame?.changeChars;
+    if (cardNotes) {
+      const merged = new Map(frame?.changes ?? []);
+      let added = false;
+      for (const [id, note] of cardNotes) {
+        if (!merged.has(id)) {
+          merged.set(id, note);
+          added = true;
+        }
+      }
+      if (added) {
+        changes = merged;
+        // Check-authored links keep their configured budget; deterministic card statements need enough room to carry
+        // the operative condition rather than a misleading fragment.
+        changeChars = Math.max(changeChars ?? 60, CARD_NOTE_CHARS);
+      }
+    }
     const rendering = spans?.open("render", parent, { items: items.length });
     const options: Parameters<typeof renderPacket>[1] = {
       maxBytes: frame?.maxBytes ?? this.config.maxInjectionBytes,
@@ -1799,12 +1818,12 @@ export class ContextPartner extends PartnerAsk {
       ...(frame
         ? {
             lead: frame.lead,
-            changes: frame.changes,
-            changeChars: frame.changeChars,
             facts: frame.facts,
             unsureAskTopic: frame.unsureAskTopic,
           }
         : {}),
+      ...(changes ? { changes } : {}),
+      ...(changeChars !== undefined ? { changeChars } : {}),
       ...(this.config.compactInjection || frame
         ? {
             focus: focusOf(cue),
@@ -1886,7 +1905,12 @@ function pendingOf(s: Session): boolean {
 /** `planConflict` (D301): acting requests a session keeps, and how much of one its packet quotes. */
 export const PLAN_REQUESTS = 12;
 export const PLAN_WAITING = 64;
-export const PLAN_SENT = 256; /** `pushCandidates` (D236): a candidates' packet's framing line and cut. */
+export const PLAN_SENT = 256;
+
+/** Characters of a deterministic card statement quoted as a delivered item's change note. */
+const CARD_NOTE_CHARS = 100;
+
+/** `pushCandidates` (D236): a candidates' packet's framing line and cut. */
 export interface PacketFrame {
   lead: string;
   unsureAskTopic?: string;

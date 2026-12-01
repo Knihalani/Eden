@@ -658,6 +658,8 @@ export abstract class PartnerAsk extends PartnerVerdict {
                   : candidates.checked
                     ? this.checkedFrame(candidates.unsettled !== undefined, check)
                     : this.candidateFrame(candidates.unsettled !== undefined, cue),
+                undefined,
+                candidates.cardNotes,
               )
             : this.deliver(s, checked, "proactive", `reader:${cue.id}`, cue)
           : null;

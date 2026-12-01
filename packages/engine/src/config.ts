@@ -628,6 +628,13 @@ export interface EngineConfig {
    */
   pushStateFilter: boolean;
   /**
+   * With `cards`: a delivered item whose card the request violates carries the card's bounded statement as its
+   * `changes` note, even when lexical candidates were what retrieved the item. No model call: the same deterministic
+   * card match that seats or gates the item decides the note, so the agent sees the implication rather than having
+   * to re-derive it from the raw excerpt.
+   */
+  pushCardNotes: boolean;
+  /**
    * Items the intent index may add to a request's candidates, best first. The default's 12/0.2/1 (with the two
    * below) is D159's arm, promoted by D179 on a Pi held-out 13 pair with intent replayed
    * (docs/research/edge-intent.md).
@@ -1121,6 +1128,7 @@ export const DEFAULT_CONFIG: EngineConfig = {
   cardsRequestsFix: true,
   cardsState: true,
   pushStateFilter: true,
+  pushCardNotes: true,
   intentHits: 12,
   intentMinCoverage: 0.2,
   intentMinMatched: 1,
