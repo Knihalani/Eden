@@ -1021,10 +1021,10 @@ class UserCards {
    */
   readonly holders = new Map<string, string | Set<string>>();
   queue: Queued[] = [];
-  /** Incremented once per enqueue call: a waiter can tell writes it started before from ones that raced it. */
-  writeVersion = 0;
   /** The content hashes waiting in `queue` (one entry each): `enqueue`'s duplicate read without a scan. */
   readonly queued = new Set<string>();
+  /** Content hash → in-flight extraction count (duplicate copies can be read in overlapping lanes). */
+  readonly making = new Map<string, number>();
   /** `cardsOrder`: the queue has had pushes since its last `orderQueue` sort, and wants one again (`sortQueue`). */
   queueDirty = false;
   /** Items queued so far: each one's `seq`, the order the user's items came in whatever order they are read in. */
@@ -1307,7 +1307,6 @@ export class CardEnricher {
   enqueue(scope: Scope, items: readonly ContextItem[], defer?: (item: ContextItem) => boolean): void {
     if (items.length === 0) return;
     const u = this.user(scope);
-    u.writeVersion++;
     const now = this.deps.now();
     for (const item of items) {
       this.stats.enqueued++;
@@ -1528,6 +1527,8 @@ export class CardEnricher {
       const today = new Date(this.deps.now() + (this.offsetOf?.(scope) ?? 0) * 60_000).toISOString().slice(0, 10);
       const tracer = this.tracer;
       const sp = tracer?.open("cards.make", 0, { async: true, items: batch.length });
+      const processing = [...batch, ...followers];
+      for (const q of processing) u.making.set(q.hash, (u.making.get(q.hash) ?? 0) + 1);
       try {
         const items = batch.map((b) => b.item);
         const intent = this.limits.intent;
@@ -1645,6 +1646,12 @@ export class CardEnricher {
           u.queue.push(q);
         }
         if (retryable.length > 0) u.queueDirty = true;
+      } finally {
+        for (const q of processing) {
+          const n = (u.making.get(q.hash) ?? 1) - 1;
+          if (n > 0) u.making.set(q.hash, n);
+          else u.making.delete(q.hash);
+        }
       }
     }
   }
@@ -1805,25 +1812,26 @@ export class CardEnricher {
     this.holds.add(tracked);
   }
 
-  /** The user's enqueue write version, for waiters that must notice a write racing their wait. */
-  writeVersion(scope: Scope): number {
-    return this.users.get(scopeKey(scope))?.writeVersion ?? 0;
+  /** Whether this exact item copy is still waiting for its current extraction attempt to finish. */
+  cardPending(scope: Scope, item: ContextItem): boolean {
+    const u = this.users.get(scopeKey(scope));
+    if (!u) return false;
+    const hash = cardKey(item);
+    return u.queued.has(hash) || u.making.has(hash);
   }
 
   /**
-   * Waits until this user's currently queued extraction has settled. Unlike `idle`, this is scoped to one user and
-   * is suitable for product background coordination; new work enqueued meanwhile can extend the wait.
+   * Waits until the given copies' current extraction attempts have finished. It watches only those copies, so one
+   * user's unrelated backfill cannot delay coordination; copies rejected by the prefilter or already known are
+   * settled at once.
    */
-  async idleScope(scope: Scope): Promise<void> {
+  async settled(scope: Scope, items: readonly ContextItem[]): Promise<void> {
     const key = scopeKey(scope);
+    const hashes = items.map((item) => cardKey(item));
     for (;;) {
       const u = this.users.get(key);
-      if (!u) return;
-      if (u.queue.length === 0 && u.draining === null) return;
-      if (u.queue.length > 0 && u.draining === null && !u.abort.signal.aborted && !this.paused()) this.start(scope, u);
-      const busy = u.draining;
-      if (busy) await busy.catch(() => {});
-      else await new Promise((resolve) => setTimeout(resolve, 10));
+      if (!u || !hashes.some((hash) => u.queued.has(hash) || u.making.has(hash))) return;
+      await new Promise((resolve) => setTimeout(resolve, 10));
     }
   }
 

@@ -455,10 +455,13 @@ export abstract class PartnerDelivery extends PartnerCore {
     // item said once counts as its repeat; one said twice is never said again.
     const fresh = new Set<string>();
     const later: string[] = [];
+    const enricher = this.config.cards ? this.deps.cards : undefined;
     for (const id of waiting ?? []) {
       const it = this.deps.cache.get(s.scope, id, now);
       if (!it || (sentMap.get(id)?.n ?? 0) >= 2 || !s.ledger.isFresh(id, s.turn)) continue;
-      if (this.config.verifyDelivery && this.doubted(s, it)) later.push(id);
+      // A card still being extracted can change this copy from a constraint into a clearance (`pushStateFilter`).
+      // Leave it waiting for the wake its extraction schedules rather than judging it with the lexical gate early.
+      if (enricher?.cardPending(s.scope, it) || (this.config.verifyDelivery && this.doubted(s, it))) later.push(id);
       else fresh.add(id);
     }
     waiting?.clear();

@@ -185,6 +185,9 @@ describe("planConflict (A9): a new item that bears on an earlier acting request 
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(started).toBe(1);
     expect(wakes).toBe(0);
+    // Even an unrelated drain cannot judge the copy before its card: it stays waiting for the extraction wake.
+    expect(plans(t.partner.takePending({ ...scope, sessionId: "s1" })).length).toBe(0);
+    expect(wakes).toBe(0);
     release();
     t.advance(1); // `cardsOf` reads only cards made before the drain began; the product's real clock moves here.
     for (let i = 0; i < 30 && wakes === 0; i++) await new Promise((resolve) => setTimeout(resolve, 5));
