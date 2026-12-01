@@ -135,7 +135,7 @@ train / held-out split for tuning, and text not written by templates.
 - Persistent session state (Redis or SQLite), multi-instance, rate limits per tenant, metrics and tracing export.
 - ~~OpenAI-compatible injecting proxy~~: done (`@eden/proxy`, D280), with a shadow mode. Left: an `ask_context` tool
   injected into the request's tools, and a proxy for Anthropic's native Messages API.
-- Streaming delivery (SSE) for long-running proactive agents.
+- ~~Streaming delivery (SSE) for long-running proactive agents~~: built (D2161), with wakeup-only streams and SDK watchers.
 - DPA template, subprocessor list, data-flow diagram for tenants (PRIVACY.md).
 
 ## M6 — Beyond
