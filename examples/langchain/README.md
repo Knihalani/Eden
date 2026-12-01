@@ -48,24 +48,22 @@ embedded `eden-local` sidecar unless `EDEN_URL` points at one already running.
 From the repository root, after `bun install`:
 
 ```bash
-# terminal 1: Eden with the example's sources, no auth (dev mode), one process
-EDEN_DEV=1 EDEN_PROCESSES=1 EDEN_SOURCES_FILE=examples/personal-agent/sources.json bun run dev
-
-# terminal 2: the TypeScript agent; without ANTHROPIC_API_KEY it runs an offline scripted model
+# The TypeScript example starts its embedded eden-local sidecar itself; without ANTHROPIC_API_KEY it runs an
+# offline scripted model
 bun examples/langchain/agent.ts "Can you move my lunch with Priya Raman to 11:30 on Thursday?"
 
 # or the Python agent (its embedded sidecar starts itself, so terminal 1 is not needed)
 python3 examples/langchain/agent.py "Can you move my lunch with Priya Raman to 11:30 on Thursday?"
 ```
 
-On another port (`PORT=8734 bun run dev`), set `EDEN_URL=http://127.0.0.1:8734` for the agent and the doctor. Eden
+Set `EDEN_URL=http://127.0.0.1:8734` only when developing against a server you started yourself. Eden
 fails open: against no server the agent still answers, printing `cannot reach …` once and "Eden's packet was not
 in my prompt"; that line is how you tell.
 
 With `ANTHROPIC_API_KEY` set it runs `claude-haiku-5-5` via `initChatModel("anthropic:…")` (`AGENT_MODEL` to change
 it), and answers along the lines of "Priya emailed that she can't do anything before 12:15, so 11:30 may not work
-for her": the email reached the agent through Eden's packet, though the agent has no mail tool. Then check what the
-integration did:
+for her": the email reached the agent through Eden's packet, though the agent has no mail tool. When you ran the
+example against a persistent server with `EDEN_URL`, check what the integration did:
 
 ```bash
 bun run doctor    # reads EDEN_URL, default http://127.0.0.1:8790
@@ -83,4 +81,4 @@ For a test or script of your own with no model key, `FakeToolCallingModel` (expo
 `BaseChatModel` subclass like `agent.ts`'s `Scripted` stands in for the model.
 
 `adapter.test.ts` is its smoke test (`bun test examples/langchain`): a scripted model through the real Eden handler,
-the doctor's counters, fail-open, and `agent.ts` run as a process against a dev server.
+the doctor's counters, fail-open, and `agent.ts` run as a process with its embedded sidecar.
