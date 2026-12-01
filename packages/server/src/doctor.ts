@@ -145,7 +145,8 @@ const anyMatch = (paths: Iterable<string>) => {
 function globBase(path: string): string {
   const at = path.search(/[*?[\]{}]/);
   const prefix = at >= 0 ? path.slice(0, at) : path;
-  const slash = Math.max(prefix.lastIndexOf("/"), prefix.lastIndexOf("\\"));
+  // On POSIX a backslash is a glob escape, not a separator (so `foo\*.md` still lives in foo's parent).
+  const slash = Math.max(prefix.lastIndexOf("/"), process.platform === "win32" ? prefix.lastIndexOf("\\") : -1);
   if (slash < 0) return ".";
   if (slash === 0) return prefix[0]!;
   const base = prefix.slice(0, slash);

@@ -208,6 +208,7 @@ describe("eden doctor (D852)", () => {
     const dir = mkdtempSync(join(tmpdir(), "eden-doctor-files-"));
     mkdirSync(join(dir, "data"));
     writeFileSync(join(dir, "data", "note.md"), "a note");
+    writeFileSync(join(dir, "escaped*.md"), "literal star");
     const shared = join(dir, "shared.json");
     writeFileSync(
       shared,
@@ -233,7 +234,7 @@ describe("eden doctor (D852)", () => {
               kind: "file",
               id: "mine",
               description: "mine",
-              paths: ["data", "empty-glob-*.md", "missing-glob/*.md"],
+              paths: ["data", "empty-glob-*.md", "missing-glob/*.md", "escaped\\*.md"],
               baseDir: "/definitely/not/the/base",
             },
           ],
