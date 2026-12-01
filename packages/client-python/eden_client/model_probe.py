@@ -50,7 +50,12 @@ class _RedirectWithoutCredentials(urllib.request.HTTPRedirectHandler):
         )
 
 
-_OPENER = urllib.request.build_opener(_RedirectWithoutCredentials)
+class _NoAmbientProxy(urllib.request.ProxyHandler):
+    # An explicit empty handler suppresses build_opener's ambient-proxy default.
+    pass
+
+
+_OPENER = urllib.request.build_opener(_NoAmbientProxy({}), _RedirectWithoutCredentials)
 
 
 def _chat(url: str, model: str, api_key: Optional[str], timeout_s: float, messages: List[Dict[str, str]],
