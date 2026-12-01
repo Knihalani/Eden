@@ -117,18 +117,13 @@ def eden_openai_agents(eden: Any, check_tools: Any = None) -> Any:
 
         session = eden_openai_agents(eden)
         agent = Agent(..., tools=session.tools([send_email]))
-        result = await Runner.run(
-            agent,
-            question,
-            hooks=session.hooks,
-            run_config=session.run_config(),
-        )
+        result = await session.run(agent, question)
 
     ``check_tools`` selects the calls checked before execution: omitted, tools whose names carry an
     acting verb; ``"*"``, every tool but Eden's own; or an iterable/comma list of exact names.
     """
     try:
-        from agents import RunConfig, RunHooks, ToolGuardrailFunctionOutput, ToolInputGuardrail, function_tool
+        from agents import RunConfig, RunHooks, Runner, ToolGuardrailFunctionOutput, ToolInputGuardrail, function_tool
         from agents.run_config import ModelInputData
     except ImportError as e:  # pragma: no cover - exercised by users without the optional dependency
         raise ImportError(
@@ -328,6 +323,34 @@ def eden_openai_agents(eden: Any, check_tools: Any = None) -> Any:
         def run_config(self, **kwargs: Any) -> Any:
             """A ``RunConfig`` wired with this session's input filter; extra keyword arguments pass through."""
             return RunConfig(call_model_input_filter=self.input_filter, **kwargs)
+
+        async def run(self, agent: Any, input: Any, **kwargs: Any) -> Any:
+            """Run ``agent`` with this session's hooks and packet filter wired.
+
+            Extra keyword arguments pass through to ``Runner.run``. A caller-supplied ``run_config`` keeps its
+            settings; its input filter runs first when it has one, with Eden's packet injection applied after it.
+            """
+            hooks = kwargs.pop("hooks", None) or self.hooks
+            config = kwargs.pop("run_config", None)
+            if config is None:
+                config = self.run_config()
+            else:
+                existing = getattr(config, "call_model_input_filter", None)
+                if existing is None:
+                    config = replace(config, call_model_input_filter=self.input_filter)
+                elif existing is not self.input_filter:
+
+                    async def chained(model_data: Any, model_agent: Any) -> Any:
+                        current = model_data
+                        filtered = existing(current, model_agent)
+                        if inspect.isawaitable(filtered):
+                            filtered = await filtered
+                        if filtered is not None:
+                            current = filtered
+                        return await self.input_filter(current, model_agent)
+
+                    config = replace(config, call_model_input_filter=chained)
+            return await Runner.run(agent, input, hooks=hooks, run_config=config, **kwargs)
 
         async def _guardrail(self, data: Any) -> Any:
             try:

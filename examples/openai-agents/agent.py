@@ -22,7 +22,7 @@ except ImportError:  # running from a source checkout without pip-installing the
     from eden_client import EdenClient, start_local_eden
 
 try:
-    from agents import Agent, Runner, function_tool
+    from agents import Agent, function_tool
     from agents.testing.model import ModelStep, ScriptedModel, assistant_message, function_call
 except ImportError as exc:
     raise SystemExit(
@@ -130,12 +130,7 @@ async def main():
             model=model,
             tools=session.tools([send_email]),
         )
-        result = await Runner.run(
-            agent,
-            QUESTION,
-            hooks=session.hooks,
-            run_config=session.run_config(),
-        )
+        result = await session.run(agent, QUESTION)
         print(result.final_output)
     finally:
         if started is not None:

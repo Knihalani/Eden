@@ -31,6 +31,15 @@ class RunHooks:
     pass
 
 
+class Runner:
+    calls = []
+
+    @classmethod
+    async def run(cls, agent, input, **kwargs):
+        cls.calls.append((agent, input, kwargs))
+        return types.SimpleNamespace(final_output="done")
+
+
 class ToolGuardrailFunctionOutput:
     def __init__(self, behavior, message=None):
         self.behavior = behavior
@@ -78,6 +87,7 @@ def load_adapter():
     agents = types.ModuleType("agents")
     agents.RunConfig = RunConfig
     agents.RunHooks = RunHooks
+    agents.Runner = Runner
     agents.ToolGuardrailFunctionOutput = ToolGuardrailFunctionOutput
     agents.ToolInputGuardrail = ToolInputGuardrail
     agents.function_tool = function_tool
@@ -214,6 +224,22 @@ class OpenAIAgentsTest(unittest.TestCase):
 
         self.assertIsNone(tools[2].tool_input_guardrails)
         self.assertEqual(len(eden.checks), 1)
+
+    def test_run_wires_hooks_and_the_packet_filter_with_runner_kwargs(self):
+        eden = FakeEden()
+        session = self.session(eden)
+        Runner.calls = []
+        agent = object()
+
+        result = asyncio.run(session.run(agent, "question", max_turns=2))
+
+        self.assertEqual(result.final_output, "done")
+        ran_agent, ran_input, kwargs = Runner.calls[-1]
+        self.assertIs(ran_agent, agent)
+        self.assertEqual(ran_input, "question")
+        self.assertIs(kwargs["hooks"], session.hooks)
+        self.assertTrue(callable(kwargs["run_config"].call_model_input_filter))
+        self.assertEqual(kwargs["max_turns"], 2)
 
     def test_ask_context_answers_with_sources_and_fails_open(self):
         eden = FakeEden()

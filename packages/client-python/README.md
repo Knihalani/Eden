@@ -89,7 +89,7 @@ OpenAI Agents Python applications can install the optional extra (`pip install "
 wire the SDK's official extension points with one session object:
 
 ```python
-from agents import Agent, Runner
+from agents import Agent
 from eden_client import EdenClient, eden_id
 from eden_client.openai_agents import eden_openai_agents
 
@@ -101,12 +101,7 @@ agent = Agent(
     model=model,
     tools=session.tools([send_email]),        # ask_context plus acting tools checked before they run
 )
-result = await Runner.run(
-    agent,
-    question,
-    hooks=session.hooks,
-    run_config=session.run_config(),
-)
+result = await session.run(agent, question)
 ```
 
 The input filter reports new user/tool items once and inserts Eden's packet before the latest user message; hooks report
