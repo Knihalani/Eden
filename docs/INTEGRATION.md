@@ -34,7 +34,7 @@ remains useful when endpoint lifetime is managed separately.
 
 `examples/personal-agent` is the canonical end-to-end implementation and smoke test. `bun run example:local` runs it
 offline; `bun run release:local` builds the self-contained artifact an application can ship. Python applications use
-`start_local_eden` from `eden_client.local`. Hosted `EDEN_URL` mode uses the same client API and is
+`start_local_eden` from the `eden_client` package root. Hosted `EDEN_URL` mode uses the same client API and is
 covered below, but it is a secondary deployment shape.
 
 ## The loop
