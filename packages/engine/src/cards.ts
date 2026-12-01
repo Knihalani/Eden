@@ -561,6 +561,9 @@ export function parseCards(text: string, count: number, duplicates: "batch" | "i
     out[i] = card;
   }
   for (const i of duplicated) out[i] = null;
+  // A schema-bounded batch has one slot per item. Once one item was read twice, an omitted item may have been
+  // crowded out rather than read as unconstrained, so it is uncovered too and the bounded retry can read it again.
+  if (duplicated.size > 0) for (let i = 0; i < count; i++) if (!seen.has(i)) out[i] = null;
   return out;
 }
 

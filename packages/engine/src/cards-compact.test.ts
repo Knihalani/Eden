@@ -77,12 +77,14 @@ test("a partial duplicate batch is retried but its unambiguous cards survive", a
     [
       item("Boiler service", "The boiler must be serviced by Friday."),
       item("Trip deposit", "Pay the deposit by Friday."),
+      item("Team lunch", "Lunch is at noon."),
     ],
     "2026-11-01",
     new AbortController().signal,
   );
   expect(made.cards[0]).toBeNull();
   expect(made.cards[1]).toMatchObject({ kind: "deadline", actions: ["pay"] });
+  expect(made.cards[2]).toBeNull(); // possibly crowded out, not evidence of no constraint
   expect(made.unreadable).toBe(true);
 });
 
