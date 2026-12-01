@@ -25,7 +25,7 @@ import {
   constants,
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { EdenClient, type EdenClientOptions } from "./client";
+import { EdenClient, edenId, type EdenClientOptions } from "./client";
 import { probeLocalModel } from "./model-probe";
 import { randomBytes } from "node:crypto";
 
@@ -608,10 +608,13 @@ export class LocalEden {
 }
 
 export interface StartLocalEdenOptions extends LocalEdenOptions {
-  /** Eden user id; map application ids with `edenId` first. */
+  /** Eden user id, or an application id when `mapIds` is true. */
   userId: string;
-  /** Eden session id; map application ids with `edenId` first. */
+  /** Eden session id, or an application id when `mapIds` is true. */
   sessionId: string;
+  /** Map application ids with `edenId` (default false). Do not enable for ids already mapped before this
+   * option existed. */
+  mapIds?: boolean;
   /** Probe the resolved Eden model endpoint once at startup (default true); never fatal. */
   probeModel?: boolean;
   /** Extra fail-open client behavior (timeouts, error logging, waits); endpoint and ids are owned by the starter. */
@@ -684,8 +687,8 @@ export async function startLocalEden(
     ...options.client,
     baseUrl: endpoint.url,
     apiKey: endpoint.token,
-    userId: options.userId,
-    sessionId: options.sessionId,
+    userId: options.mapIds ? edenId(options.userId) : options.userId,
+    sessionId: options.mapIds ? edenId(options.sessionId) : options.sessionId,
     tenantId: "local",
   });
   return { client, local, close: () => local.close() };

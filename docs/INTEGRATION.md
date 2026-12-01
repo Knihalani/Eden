@@ -60,7 +60,7 @@ On Hermes Agent the plugin does all of this for you: see "Hermes Agent" below. O
 - **Ids are 1-128 characters of `[A-Za-z0-9._:@-]`** (`isId` in `@eden/protocol`) for `tenantId`, `userId` and
   `sessionId`. The server refuses anything else with a 400, so `alice+work@x.com`, `chat/123` or an id with a space
   get no context at all. When constructing `EdenClient` yourself, map ids you do not control with `edenId(raw)` from `@knihalani/eden-client`
-  (`startLocalEden`/`start_local_eden` already do it): the mapping keeps a valid id as it
+  (`startLocalEden`/`start_local_eden` can do it with `mapIds`/`map_ids` on a new integration): the mapping keeps a valid id as it
   is and maps any other string injectively (a reversible escape of its UTF-16 code units, `e:alice_2bwork@x.com`, or
   `h:` + SHA-256 when that would pass 128 characters), so two users never share an id, even when an id holds a lone
   surrogate from cutting a string mid-character. Use the same mapping everywhere; the id is how Eden

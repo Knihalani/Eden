@@ -37,8 +37,9 @@ test("a local child answers on loopback with its fresh token, then closes", asyn
   }
 });
 
-test("startLocalEden returns a working client for its owned child", async () => {
+test("startLocalEden returns a working client for its owned child and maps application ids", async () => {
   const dir = tmpDir("eden-start-live-");
+  const errors: string[] = [];
   const started = await startLocalEden([process.execPath, join(root, "packages/server/src/main.ts")], {
     home: join(dir, "data"),
     sourcesFile: undefined,
@@ -46,12 +47,15 @@ test("startLocalEden returns a working client for its owned child", async () => 
     env: { HOME: dir, PATH: process.env.PATH },
     readyTimeoutMs: 10_000,
     warn: () => {},
-    userId: "u1",
-    sessionId: "s1",
+    userId: "alice+work@example.com",
+    sessionId: "chat/123",
+    mapIds: true,
+    client: { onError: (e) => errors.push(String(e)) },
   });
   try {
     expect(started).not.toBeNull();
     expect((await started!.client.health()).ok).toBe(true);
+    expect(errors).toEqual([]);
   } finally {
     started?.close();
     rmSync(dir, { recursive: true, force: true });
