@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { tmpDir } from "@eden/primitives";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { sourcesFromEnv, staticSources } from "./connectors";
 import { SourceConfigError } from "./user-sources";
@@ -87,6 +87,25 @@ describe("EDEN_SOURCES_FILE validation", () => {
     expect(msg).not.toContain("sk-secret");
     expect(() => staticSources(join(dir, "missing.json"))).toThrow(SourceConfigError);
     expect(() => staticSources(join(dir, "missing.json"))).toThrow(/^EDEN_SOURCES_FILE \S+ cannot be read/);
+  });
+
+  test("a file source's relative paths resolve beside EDEN_SOURCES_FILE, not the process cwd", async () => {
+    const root = mkdtempSync(join(dir, "shared-files-"));
+    mkdirSync(join(root, "data"));
+    writeFileSync(join(root, "data", "note.md"), "portable needle");
+    const config = writeFileSync(
+      join(root, "sources.json"),
+      JSON.stringify({
+        sources: [{ kind: "file", id: "notes", description: "notes", paths: ["data"] }],
+      }),
+    );
+    void config;
+    const [source] = staticSources(join(root, "sources.json"));
+    const hits = await source!.search(
+      { scope: { tenantId: "t", userId: "u" }, text: "portable needle", entities: [], limit: 5 },
+      AbortSignal.timeout(1_000),
+    );
+    expect(hits.map((h) => h.text)).toEqual(["portable needle"]);
   });
 
   test("unset reads nothing; sourcesFromEnv reports the shared count", async () => {

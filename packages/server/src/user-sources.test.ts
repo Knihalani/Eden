@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
@@ -410,6 +410,21 @@ describe("source files at startup", () => {
     utimesSync(p, new Date(), new Date(Date.now() + 20_000));
     now = 18_000;
     expect(directory(bob)).toEqual([expect.objectContaining({ id: "fixed" })]);
+  });
+
+  test("EDEN_USER_SOURCES_FILE file paths resolve beside the configuration file", async () => {
+    mkdirSync(join(dir, "user-data"));
+    writeFileSync(join(dir, "user-data", "note.md"), "user portable needle");
+    const p = write("user-files.json", {
+      users: { "acme/alice": [{ kind: "file", id: "notes", description: "notes", paths: ["user-data"] }] },
+    });
+    const us = userSources(fileDirectory(p));
+    const [source] = await us.resolver(alice);
+    const hits = await source!.search(
+      { scope: alice, text: "user portable needle", entities: [], limit: 5 },
+      AbortSignal.timeout(1_000),
+    );
+    expect(hits.map((h) => h.text)).toEqual(["user portable needle"]);
   });
 
   test("only: the stdio server reads and checks its own user's entry alone", () => {

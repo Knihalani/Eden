@@ -19,6 +19,8 @@ export interface FileSourceSpec {
   maxBytes?: number;
   /** Most files the source holds (default 10,000): the scan lists newest first past it. */
   maxFiles?: number;
+  /** Where relative paths resolve. Source-file loaders pass the configuration file's directory; programmatic specs default to the process cwd. */
+  baseDir?: string;
 }
 
 const DEFAULT_MAX_BYTES = 512 * 1024;
@@ -34,12 +36,13 @@ interface Held {
 
 const isGlob = (p: string) => /[*?[\]{}]/.test(p);
 
-const expand = (p: string) => {
-  const t = p.trim();
+/** One configured path made absolute: `~` is the daemon user's home; otherwise a relative path resolves in baseDir. */
+export function resolveFileSourcePath(path: string, baseDir = process.cwd()): string {
+  const t = path.trim();
   if (t === "~") return homedir();
   if (t.startsWith("~/") || t.startsWith("~\\")) return join(homedir(), t.slice(2));
-  return resolve(t);
-};
+  return resolve(baseDir, t);
+}
 
 /** Every file path a path entry names: a file itself, a directory's tree, a glob's matches. */
 function matchPaths(entry: string): string[] {
@@ -115,7 +118,7 @@ export class FileSource implements Source {
   ) {
     this.maxBytes = spec.maxBytes ?? DEFAULT_MAX_BYTES;
     this.maxFiles = spec.maxFiles ?? DEFAULT_MAX_FILES;
-    this.entries = spec.paths.map(expand);
+    this.entries = spec.paths.map((p) => resolveFileSourcePath(p, spec.baseDir));
   }
 
   /**

@@ -343,8 +343,9 @@ One line in `EDEN_SOURCES_FILE` (shared) or a user's `EDEN_USER_SOURCES_FILE` en
 { "kind": "file", "id": "notes", "description": "The user's notes", "paths": ["~/notes", "~/docs/**/*.md"] }
 ```
 
-`paths` entries are a file, a directory tree, or a glob; `~` expands to the daemon's home. Each poll rescans the
-paths and re-reads only files whose mtime or size changed (a deleted file reports gone by ref). Optional `maxBytes`
+`paths` entries are a file, a directory tree, or a glob; `~` expands to the daemon's home. Relative paths resolve
+beside the sources file, so a copied application configuration keeps pointing at its own data rather than depending on
+the process's current directory. Each poll rescans the paths and re-reads only files whose mtime or size changed (a deleted file reports gone by ref). Optional `maxBytes`
 (per-file text cut, default 512 KiB) and `maxFiles` (default 10,000, newest kept). Binary files are skipped; text is
 cut, never refused.
 
