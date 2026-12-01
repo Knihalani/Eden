@@ -472,3 +472,15 @@ class LocalTests(unittest.TestCase):
             if child_pid and Path(f"/proc/{child_pid}").exists():
                 with contextlib.suppress(ProcessLookupError):
                     os.kill(child_pid, signal.SIGKILL)
+
+    def test_source_paths_write_generated_config_and_conflict(self):
+        home = self.root / "data"
+        owner = LocalEden(self.root / "missing", home, source_paths=["notes", "~/docs/**/*.md"])
+        owner.close()
+        data = json.loads(next(home.glob("sources.generated.*.json")).read_text())
+        self.assertEqual(data["sources"][0]["kind"], "file")
+        self.assertEqual(data["sources"][0]["paths"], [str(Path("notes").resolve()), "~/docs/**/*.md"])
+        bad = LocalEden(self.root / "missing", home, source_paths=["notes"], sources_file="other.json")
+        self.assertIsNone(bad.endpoint())
+        self.assertIn("cannot both", bad._config_error)
+        bad.close()

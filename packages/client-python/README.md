@@ -10,13 +10,14 @@ from eden_client import start_local_eden
 
 # Embedded local mode: your app owns the sidecar; eden-local is found on PATH/in the install location,
 # or pass its path first.
-started = start_local_eden(".eden", sources_file="sources.json",
+started = start_local_eden(".eden", source_paths=["notes", "docs/**/*.md"],
                            model_base_url="http://localhost:11434/v1", model="qwen3:4b-instruct",
                            user_id=eden_id(user.email), session_id=eden_id(chat.id),
                            client_options={"on_error": log.warning})
 if started is None:
     raise RuntimeError("eden-local did not start")
 eden = started.client  # call started.close() when your app exits
+# source_paths writes the sidecar's local-file config for you; use sources_file only for a hand-written config.
 eden.observe({"kind": "session_start"})                            # when the user connects: Eden starts reading
 
 result = eden.observe({"kind": "user_message", "text": text})      # each event (waits up to 3 s on a user message)

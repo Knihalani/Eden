@@ -1,6 +1,15 @@
 import { expect, test } from "bun:test";
 import { tmpDir } from "../../primitives/src/tmpdir";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { findLocalBinary, LocalEden, resolveLocalEden, startLocalEden } from "./local";
 import type { EdenClient } from "./client";
@@ -502,4 +511,90 @@ test("surface report serializes concurrent callers on the session's queue", asyn
     surface.report(s, [{ kind: "c" }], false),
   ]);
   expect(order).toEqual(["a", "b", "c"]);
+});
+
+test("sourcePaths writes the generated local-file source and conflicts with sourcesFile", async () => {
+  const dir = tmpDir("eden-source-paths-");
+  const home = join(dir, "data");
+  const eden = new LocalEden([process.execPath, join(root, "packages/server/src/main.ts")], {
+    home,
+    sourcePaths: ["notes", "~/docs/**/*.md"],
+    env: { HOME: dir, PATH: process.env.PATH },
+    warn: () => {},
+  });
+  eden.close();
+  expect(
+    JSON.parse(
+      readFileSync(
+        join(
+          home,
+          readdirSync(home).find((f) => f.startsWith("sources.generated."))!,
+        ),
+        "utf8",
+      ),
+    ),
+  ).toEqual({
+    sources: [
+      {
+        kind: "file",
+        id: "local-files",
+        description: "Local files",
+        paths: [resolve("notes"), "~/docs/**/*.md"],
+      },
+    ],
+  });
+  const generatedNames = readdirSync(home).filter((f) => f.startsWith("sources.generated."));
+  expect(generatedNames.length).toBe(1);
+  expect((eden as unknown as { sourcesSig(): [string, number | null, number | null][] }).sourcesSig()[0]![0]).toContain(
+    "sources.generated.",
+  );
+  const other = new LocalEden([process.execPath], {
+    home,
+    sourcePaths: ["other-notes"],
+    env: { HOME: dir, PATH: process.env.PATH },
+    warn: () => {},
+  });
+  other.close();
+  expect(readdirSync(home).filter((f) => f.startsWith("sources.generated.")).length).toBe(2);
+
+  const warnings: string[] = [];
+  const bad = new LocalEden([process.execPath], {
+    home,
+    sourcePaths: ["notes"],
+    sourcesFile: "other.json",
+    env: { HOME: dir, PATH: process.env.PATH },
+    warn: (problem) => warnings.push(problem),
+  });
+  expect(await bad.endpoint()).toBeNull();
+  bad.close();
+  expect(warnings.some((problem) => problem.includes("cannot both"))).toBe(true);
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test("sourcePaths serves watched local files through the owned child", async () => {
+  const dir = tmpDir("eden-source-paths-live-");
+  const notes = join(dir, "notes");
+  mkdirSync(notes, { recursive: true });
+  writeFileSync(join(notes, "renewal.md"), "Dana Lee wants 12% off the Globex renewal.");
+  const eden = new LocalEden([process.execPath, join(root, "packages/server/src/main.ts")], {
+    home: join(dir, "data"),
+    sourcePaths: [notes],
+    env: { HOME: dir, PATH: process.env.PATH },
+    readyTimeoutMs: 10_000,
+    warn: () => {},
+  });
+  try {
+    const got = await eden.endpoint();
+    expect(got).not.toBeNull();
+    const answer = await fetch(`${got!.url}/v1/ask`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${got!.token}` },
+      body: JSON.stringify({ tenantId: "local", userId: "u1", sessionId: "s1", question: "What does Dana Lee want?" }),
+    });
+    expect(answer.status).toBe(200);
+    expect(await answer.text()).toContain("12%");
+  } finally {
+    eden.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

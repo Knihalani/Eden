@@ -1048,3 +1048,4 @@ Statuses are read from the text by heuristics, so read the row before relying on
 | D2172 | 2026-12-01 | Adopted: OpenAI Agents embedding is one optional session adapter. | adopted |
 | D2173 | 2026-12-01 | Adopted: busy slow-path requests queue instead of dropping their lookup. | adopted |
 | D2174 | 2026-12-01 | Adopted: personal local-file setup is one `eden-local init` command. | adopted |
+| D2175 | 2026-12-01 | Adopted: embedded local-file watching is one SDK option. | adopted |

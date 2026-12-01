@@ -80,6 +80,8 @@ export interface LocalEdenOptions {
   /** `eden-local`'s data directory (`EDEN_HOME`). */
   home: string;
   sourcesFile?: string;
+  /** Local files/directories/globs Eden watches. Written as a generated file source under `home`. */
+  sourcePaths?: string[];
   userSourcesFile?: string;
   logPath?: string;
   /**
@@ -111,6 +113,35 @@ export interface LocalEdenOptions {
 }
 
 /** One endpoint per generation; a dead child is restarted lazily on the next `endpoint()` with backoff. */
+function generatedSources(
+  home: string,
+  paths: readonly string[] | undefined,
+  explicit: string | undefined,
+): { file: string | null; error: string | null } {
+  if (!paths) return { file: null, error: null };
+  if (explicit) return { file: null, error: "sourcesFile and sourcePaths cannot both be set" };
+  if (paths.length === 0 || paths.some((p) => typeof p !== "string" || p.trim() === "")) {
+    return { file: null, error: "sourcePaths must be non-empty paths" };
+  }
+  try {
+    mkdirSync(home, { recursive: true, mode: 0o700 });
+    const absolute = paths.map((p) => (p.startsWith("~") ? p : resolve(p)));
+    const json = `${JSON.stringify({ sources: [{ kind: "file", id: "local-files", description: "Local files", paths: absolute }] }, null, 2)}\n`;
+    // Distinct path sets get distinct files: two embedders sharing one home cannot overwrite each other's config.
+    const digest = createHash("sha256").update(json).digest("hex").slice(0, 12);
+    const out = join(home, `sources.generated.${digest}.json`);
+    try {
+      if (readFileSync(out, "utf8") === json) return { file: out, error: null };
+    } catch {}
+    const tmp = `${out}.${process.pid}.tmp`;
+    writeFileSync(tmp, json, { mode: 0o600 });
+    renameSync(tmp, out);
+    return { file: out, error: null };
+  } catch {
+    return { file: null, error: "sourcePaths could not be written under home" };
+  }
+}
+
 export class LocalEden {
   private process: ChildProcess | null = null;
   private endpointValue: { url: string; token: string; generation: number | string } | null = null;
@@ -126,11 +157,16 @@ export class LocalEden {
   private readonly warned = new Set<string>();
   private readonly timeout: number;
   private readonly env: Record<string, string | undefined>;
+  private readonly generatedSourcesFile: string | null;
+  private readonly configError: string | null;
 
   constructor(
     private readonly command: string[],
     private readonly options: LocalEdenOptions,
   ) {
+    const generated = generatedSources(options.home, options.sourcePaths, options.sourcesFile);
+    this.generatedSourcesFile = generated.file;
+    this.configError = generated.error;
     this.env = options.env ?? (process.env as Record<string, string | undefined>);
     this.timeout = Math.max(10, Math.min(options.readyTimeoutMs ?? 10_000, 10_000));
   }
@@ -170,7 +206,8 @@ export class LocalEden {
       PORT: "0",
       EDEN_HOME: this.options.home,
     });
-    if (this.options.sourcesFile) env.EDEN_SOURCES_FILE = this.options.sourcesFile;
+    const sourcesFile = this.options.sourcesFile ?? this.generatedSourcesFile;
+    if (sourcesFile) env.EDEN_SOURCES_FILE = sourcesFile;
     if (this.options.userSourcesFile) env.EDEN_USER_SOURCES_FILE = this.options.userSourcesFile;
     return env;
   }
@@ -299,7 +336,7 @@ export class LocalEden {
   private sourcesSig(): [string, number | null, number | null][] {
     const sig: [string, number | null, number | null][] = [];
     for (const p of [
-      this.options.sourcesFile ?? join(this.options.home, "sources.json"),
+      this.options.sourcesFile ?? this.generatedSourcesFile ?? join(this.options.home, "sources.json"),
       this.options.userSourcesFile,
     ]) {
       if (!p) continue;
@@ -535,6 +572,10 @@ export class LocalEden {
    */
   async endpoint(): Promise<{ url: string; token: string; generation: number | string } | null> {
     if (this.closed) return null;
+    if (this.configError) {
+      this.warn(this.configError);
+      return null;
+    }
     // Serialize startups: concurrent callers wait on the one spawn in flight.
     if (this.pending) {
       await this.pending.catch(() => undefined);
