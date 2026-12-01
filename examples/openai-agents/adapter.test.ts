@@ -228,7 +228,39 @@ describe("Eden in an OpenAI Agents SDK agent", () => {
       const agent = new Agent({ name: "rewrite-test", model, tools: session.tools([]) });
       await session.run(agent, "original question", { callModelInputFilter: rewrite });
     }
-    expect(events.filter((event) => event === "user_message:rewritten question")).toHaveLength(2);
+    expect(events.filter((event) => event === "user_message:original question")).toHaveLength(2);
+  });
+
+  test("user-role text appended by a caller filter is not a user turn", async () => {
+    const events: string[] = [];
+    const eden = {
+      observe: async (event: { kind: string; text?: string }) => {
+        events.push(`${event.kind}:${event.text ?? ""}`);
+        return { injection: null };
+      },
+      pending: async () => [],
+      ask: async () => ({ answer: "", citations: [] }),
+      check: async () => ({ verdict: "clear" }),
+    } as unknown as EdenClient;
+    const session = edenOpenAIAgents(eden);
+    const appendReminder = async ({
+      modelData,
+    }: {
+      modelData: { input: AgentInputItem[]; instructions?: string };
+    }) => ({
+      ...modelData,
+      input: [
+        ...modelData.input,
+        { type: "message", role: "user", content: "remember the house style" } as AgentInputItem,
+      ],
+    });
+    for (let i = 0; i < 2; i++) {
+      const model = new ScriptedModel([[assistantMessage(`answer ${i}`)]]);
+      const agent = new Agent({ name: "reminder-test", model, tools: session.tools([]) });
+      await session.run(agent, `question ${i}`, { callModelInputFilter: appendReminder });
+    }
+    expect(events.filter((event) => event.startsWith("user_message:question"))).toHaveLength(2);
+    expect(events.some((event) => event.includes("house style"))).toBe(false);
   });
 
   test("a finding rejects an acting tool before it executes and failures fail open", async () => {

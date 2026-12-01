@@ -144,14 +144,15 @@ export function edenOpenAIAgents(eden: EdenClient, checkTools?: "*" | Iterable<s
   const forcedUserCountOfInput = (input: string | AgentInputItem[]): number => {
     if (typeof input === "string") return 1;
     if (!Array.isArray(input)) return 0;
-    // A user-turn-shaped array (no assistant/tool history in it) is new input even when it repeats
-    // the prior standalone question. History-shaped arrays need no forcing: copy counts already
-    // distinguish their appended user items, and exact text matching breaks when a caller filter rewrites them.
-    const userTurnShaped = input.every((item) => {
-      const raw = item as Record<string, any>;
-      return (!raw.type || raw.type === "message") && raw.role !== "assistant";
-    });
-    return userTurnShaped ? input.filter((item) => (item as Record<string, any>).role === "user").length : 0;
+    // Manual histories and new-turn arrays both put the user's new message at the end. Forcing only
+    // trailing user items covers repeated and trimmed questions without mistaking an older user in a
+    // tool-result continuation for a new turn.
+    let count = 0;
+    for (let i = input.length - 1; i >= 0; i--) {
+      if ((input[i] as Record<string, any>).role !== "user") break;
+      count++;
+    }
+    return count;
   };
 
   const inputFilter: CallModelInputFilter = async ({ modelData }) => {
@@ -345,9 +346,11 @@ export function edenOpenAIAgents(eden: EdenClient, checkTools?: "*" | Iterable<s
 
   const chainFilter = (existing: CallModelInputFilter | undefined): CallModelInputFilter => {
     if (!existing || existing === inputFilter) return inputFilter;
+    // Eden observes the application's original user/input items before prompt-transformation filters.
+    // In particular, a user-role reminder appended by such a filter is prompt text, not a new user turn.
     return async (args) => {
-      const filtered = await existing(args);
-      return inputFilter({ ...args, modelData: filtered ?? args.modelData });
+      const edened = await inputFilter(args);
+      return existing({ ...args, modelData: edened ?? args.modelData });
     };
   };
 
