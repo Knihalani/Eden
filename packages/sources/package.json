@@ -13,7 +13,8 @@
   },
   "dependencies": {
     "@eden/primitives": "workspace:*",
-    "@eden/protocol": "workspace:*"
+    "@eden/protocol": "workspace:*",
+    "ignore": "^7.0.17"
   },
   "devDependencies": {
     "@modelcontextprotocol/sdk": "^1.29.0",

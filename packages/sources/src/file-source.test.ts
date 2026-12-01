@@ -73,6 +73,41 @@ test("excludeDirs adds caller-chosen recursive directory pruning", () =>
     expect((await s.list(scope, undefined, 10, signal)).items.map((i) => i.title)).toEqual(["note.md"]);
   }));
 
+test("recursive scans honor repository and nested .gitignore rules", () =>
+  withDir(async (dir) => {
+    mkdirSync(join(dir, ".git"));
+    mkdirSync(join(dir, "docs", "build"), { recursive: true });
+    mkdirSync(join(dir, "docs", "inner"), { recursive: true });
+    writeFileSync(join(dir, ".gitignore"), "build/\nsecret.txt\n*.log\n");
+    writeFileSync(join(dir, "docs", "note.md"), "the important note");
+    writeFileSync(join(dir, "docs", "secret.txt"), "local secret");
+    writeFileSync(join(dir, "docs", "debug.log"), "ignored log");
+    writeFileSync(join(dir, "docs", "build", "generated.md"), "generated noise");
+    writeFileSync(join(dir, "docs", "inner", ".gitignore"), "!keep.log\n");
+    writeFileSync(join(dir, "docs", "inner", "keep.log"), "explicitly re-included");
+    writeFileSync(join(dir, "docs", "inner", "drop.log"), "still ignored");
+
+    const scanRoot = join(dir, "docs");
+    const s = new FileSource("docs", "local docs", { paths: [scanRoot] });
+    expect((await s.list(scope, undefined, 10, signal)).items.map((i) => i.title).sort()).toEqual([
+      "keep.log",
+      "note.md",
+    ]);
+
+    const explicit = new FileSource("docs", "local docs", { paths: [join(scanRoot, "secret.txt")] });
+    expect((await explicit.list(scope, undefined, 10, signal)).items.map((i) => i.title)).toEqual(["secret.txt"]);
+
+    const all = new FileSource("docs", "local docs", { paths: [scanRoot], respectGitignore: false });
+    expect((await all.list(scope, undefined, 10, signal)).items.map((i) => i.title).sort()).toEqual([
+      "debug.log",
+      "drop.log",
+      "generated.md",
+      "keep.log",
+      "note.md",
+      "secret.txt",
+    ]);
+  }));
+
 test("glob patterns, maxFiles bound and binary skipping", () =>
   withDir(async (dir) => {
     writeFileSync(join(dir, "a.md"), "alpha");
