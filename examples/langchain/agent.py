@@ -104,7 +104,7 @@ class Scripted(GenericFakeChatModel):
 @tool
 def send_email(to: str, subject: str, body: str) -> str:
     """Send an email to a recipient."""
-    return f"sent to {to}: {subject}"
+    return f"demo only, nothing sent: {to}: {subject}"
 
 
 def wait_ms():
