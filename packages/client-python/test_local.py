@@ -499,3 +499,24 @@ class LocalTests(unittest.TestCase):
         data = json.loads(next((self.root / "link-data").glob("sources.generated.*.json")).read_text())
         self.assertEqual(data["sources"][0]["paths"], [str(link)])
         linked.close()
+        entry_home = self.root / "entry-data"
+        with os.scandir(self.root) as entries:
+            entry = next(entries)
+        entered = LocalEden(self.root / "missing", entry_home, source_paths=[entry])
+        data = json.loads(next(entry_home.glob("sources.generated.*.json")).read_text())
+        self.assertEqual(data["sources"][0]["paths"], [entry.path])
+        entered.close()
+        invalid = LocalEden(self.root / "missing", self.root / "bad-data", source_paths=[None])
+        self.assertIsNone(invalid.endpoint())
+        invalid.close()
+        nested = self.root / "a"
+        nested.mkdir()
+        target_dir = self.root / "b" / "dir"
+        target_dir.mkdir(parents=True)
+        inner = nested / "inner"
+        inner.symlink_to(target_dir, target_is_directory=True)
+        traversed = LocalEden(self.root / "missing", self.root / "traversal-data",
+                              source_paths=[str(inner / ".." / "watched")])
+        data = json.loads(next((self.root / "traversal-data").glob("sources.generated.*.json")).read_text())
+        self.assertEqual(data["sources"][0]["paths"], [str(self.root / "b" / "watched")])
+        traversed.close()

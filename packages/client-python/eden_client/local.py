@@ -18,6 +18,26 @@ from pathlib import Path
 from typing import Mapping, Optional
 
 
+def _path_text(value):
+    """A filesystem path as text, or None for a non-path/blank value (`os.DirEntry` uses its real path)."""
+    try:
+        text = os.fsdecode(os.fspath(value))
+    except (TypeError, ValueError):
+        return None
+    return text if text.strip() else None
+
+
+def _absolute_watch_path(path):
+    """Absolute normalized path resolving symlinks in parent components, while preserving a final symlink itself."""
+    expanded = os.path.expanduser(path)
+    if not os.path.isabs(expanded):
+        expanded = os.path.join(os.getcwd(), expanded)
+    parent, leaf = os.path.split(expanded)
+    if not leaf:
+        return os.path.realpath(expanded)
+    return os.path.join(os.path.realpath(parent), leaf)
+
+
 _RUNTIME = frozenset("PATH SYSTEMROOT WINDIR COMSPEC PATHEXT TEMP TMP TMPDIR HOME USERPROFILE LOCALAPPDATA APPDATA "
                      "LANG LC_ALL LC_CTYPE TZ".split())
 _LOG_CAP = 1024 * 1024
@@ -164,13 +184,14 @@ class LocalEden:
                     paths = list(source_paths)
                 except TypeError:
                     paths = []
-                if not paths or any(not str(p).strip() for p in paths):
+                texts = [_path_text(p) for p in paths]
+                if not paths or any(p is None for p in texts):
                     self._config_error = "source_paths must be non-empty paths"
                 else:
                     try:
                         home = Path(self._home)
                         home.mkdir(parents=True, exist_ok=True)
-                        absolute = [str(p) if str(p).startswith("~") else os.path.abspath(os.path.expanduser(str(p))) for p in paths]
+                        absolute = [p if p.startswith("~") else _absolute_watch_path(p) for p in texts]
                         payload = json.dumps({"sources": [{"kind": "file", "id": "local-files", "description": "Local files", "paths": absolute}]}, indent=2) + "\n"
                         digest = hashlib.sha256(payload.encode()).hexdigest()[:12]
                         out = home / f"sources.generated.{digest}.json"
