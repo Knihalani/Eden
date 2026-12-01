@@ -717,10 +717,11 @@ rather than reading another profile's process-wide source settings.
 ### What stays local
 
 The plugin owns a private sidecar for its lifetime. The sidecar listens only on IPv4 loopback on an OS-assigned
-port and uses a fresh bearer token never entered into Hermes' config. Eden does not use remote model roles or
-persist its cache or source map in this mode; a restart reads sources again. With `EDEN_MODEL_BASE_URL` set its
+port and uses a fresh bearer token never entered into Hermes' config. With `EDEN_MODEL_BASE_URL` set its
 model roles call that endpoint (loopback included, D2109); unset, it makes no model calls. Eden contacts only the connectors
-you configure. Hermes still sends its prompt, including any injected context, to the model provider **you**
+you configure. Its source map and frozen users are durable under the profile's Eden data home, encrypted with a key
+generated in that directory, so a replacement or restarted sidecar resumes instead of re-reading every source; `forget`
+removes a user's held state. Hermes still sends its prompt, including any injected context, to the model provider **you**
 configured; use a local Hermes model and local sources if that data must not leave the machine.
 
 If the binary is missing, cannot start, or stops responding, Hermes continues without Eden context or checks.

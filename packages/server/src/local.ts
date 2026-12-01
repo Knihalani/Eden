@@ -1,5 +1,5 @@
 /**
- * Hermes' private local sidecar: volatile state avoids independent CLI/gateway processes racing persistent files.
+ * Hermes' private local sidecar: loopback-only access, launch-token authority, and state scoped to its owner's home.
  * Reads only EDEN_LOCAL, EDEN_LOCAL_TOKEN, EDEN_SOURCES_FILE, EDEN_USER_SOURCES_FILE and the EDEN_MODEL_* names a
  * local model endpoint's configuration arrives through (D2109); other Eden/model env is scrubbed.
  */
@@ -110,7 +110,7 @@ export function redirectLocalConsole(env = process.env): void {
  * a reboot) resumes rather than re-reading every user's sources. The persistence key is generated once
  * into `<dir>/persist.key` (0600, tmp+rename) and never leaves the directory; the frozen-user store is
  * discarded rather than blocking a start a rotated/corrupt key cannot read (a local daemon has no
- * operator to re-key it). Unset, local state stays volatile in memory (D1966).
+ * operator to re-key it). With no usable directory, local state stays volatile in memory (D1966).
  */
 function localState(dir: string | undefined): {
   persist: NonNullable<ServerConfig["persist"]>;
@@ -211,8 +211,8 @@ export function localConfig(env = process.env): ServerConfig | null {
     // EDEN_LOCAL_DETACHED=1: the owner (a shared LocalEden) detaches the server so it outlives every
     // short-lived hook/CLI process; stdin carries no lifetime meaning and is closed.
     detached: env.EDEN_LOCAL_DETACHED === "1" ? true : undefined,
-    // EDEN_LOCAL_STATE_DIR: durable local state under it (a shared daemon keeps its source map and frozen
-    // users across a replacement respawn or a reboot) — the local default stays volatile (D1966).
+    // EDEN_LOCAL_STATE_DIR, or a LocalEden's EDEN_HOME when it is unset: durable local state under it (a daemon
+    // keeps its source map and frozen users across a replacement respawn or a reboot); no usable dir stays volatile.
     persist: state?.persist ?? null,
     sourceMapPath: state?.sourceMapPath ?? ":memory:",
     queryPlanner: "serve",

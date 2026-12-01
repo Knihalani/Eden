@@ -1066,6 +1066,8 @@ generated pages (`.gitattributes` merges them as a union so a merge never stops 
 
 | D2164 | 2026-12-01 | **Adopted: tenant usage counters are SDK-visible diagnostics.** `/v1/usage` already returned content-free model, request, retention and integration counters, but embedded apps had no supported way to surface them in their own settings or health UI without hand-writing HTTP. TypeScript now exposes `eden.usage()`, and sync/async Python expose `eden.usage()`; the TypeScript shape keeps every field optional and preserves unknown newer counters because diagnostics evolve with the server. Both return null/None fail-open and are operator diagnostics, never agent-loop context. | Embedding apps can show cost, activity, retention and integration health through the same SDK they already use, closing the observability gap without exporting content, user ids, requests or source text. |
 
+| D2165 | 2026-12-01 | **Adopted: embedded local persistence is explicit in the privacy and integration contract.** `eden-local` now treats a `LocalEden` home (`EDEN_HOME`) as its durable state directory when `EDEN_LOCAL_STATE_DIR` is unset: the source map and AES-256-GCM frozen-user blobs live there under a locally generated `persist.key`, superseding D1993/D1994’s older volatile-per-process wording. This records and documents existing owner-directed behavior rather than changing it; an unwritable home stays volatile, unreadable blobs are discarded, and deletion remains scoped to `forget`, source removal, eviction and expiry. | Users and integrators must know that embedded Eden’s redacted source-derived state can survive sidecar restarts on the device, where it is stored, and how it is deleted; the docs previously promised the opposite. |
+
 
 ## Trial switches
 
