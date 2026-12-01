@@ -50,6 +50,18 @@ await eden.observe({ kind: "tool_call", tool: "send_email", input: args });
 const tools = guardTools(eden, { send_email: sendEmail });
 ```
 
+For a LangChain `createAgent` agent, the optional middleware does the same:
+
+```ts
+import { edenMiddleware } from "@knihalani/eden-client/langchain"; // install langchain@1 too
+
+const agent = createAgent({
+  model,
+  tools: [send_email, book_meeting],
+  middleware: [edenMiddleware(eden)], // one per conversation
+});
+```
+
 For a Vercel AI SDK agent, the optional adapter does the reporting, packet placement, `ask_context` wiring and acting-tool checks:
 
 ```ts

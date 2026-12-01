@@ -1071,6 +1071,9 @@ generated pages (`.gitattributes` merges them as a union so a merge never stops 
 | D2166 | 2026-12-01 | **Adopted: source setup inspection is part of both embedded SDKs.** `/v1/sources` was the remaining user integration primitive available only as raw HTTP. TypeScript now exposes `eden.sources()`, and sync/async Python expose `eden.sources()`; both omit `sessionId` because source configuration is user-scoped, return ids/kinds only, preserve the server’s configuration error as `ok:false`, and document that a first listing can start the user’s backfill. Shared static sources remain outside the per-user answer. | Embedding apps can build connection/setup and diagnostics UX through the same SDK surface rather than hand-writing HTTP, completing SDK coverage of the public integration routes without exposing credentials or item content. |
 
 
+| D2167 | 2026-12-01 | **Adopted: the LangChain adapter is a published optional client subpath.** D854 packaged only the Vercel AI SDK adapter, leaving LangChain users to copy a 290-line example even though the maintained middleware already existed and was tested. `packages/client/src/langchain.ts` is now the implementation, exported as `@knihalani/eden-client/langchain`; the example keeps only a compatibility re-export so its tests exercise the same code. `langchain` is external to the package bundle and deliberately not a peer dependency, matching D2156's npm/Yarn constraint: base SDK users neither install nor load it, while LangChain applications already provide the framework themselves. | Agents using the second measured TypeScript framework can wire Eden with the client package and `langchain` alone, closing another copy-paste integration gap without weakening the base SDK's dependency-free install. |
+
+
 ## Trial switches
 
 A trial is decided in the branch or session that opened it, as soon as its evidence is in (D814): promoted into
