@@ -1324,7 +1324,18 @@ export class ContextPartner extends PartnerAsk {
   private async wakePlansWhenSettled(s: Session, items: readonly ContextItem[]): Promise<void> {
     const cards = this.config.cards ? this.deps.cards : undefined;
     if (cards) await cards.settled(s.scope, items).catch(() => {});
-    if (!s.closed && s.planNew && s.planNew.size > 0) this.wakePending(s);
+    if (s.closed) return;
+    // A long hydration/extraction can outlive a burst of later pages. Those pages may have evicted one of these
+    // copies from the bounded wait set before it could be judged once; put the settled copy back for this drain.
+    const waiting = (s.planNew ??= new Set());
+    const now = this.now();
+    for (const item of items) {
+      if ((s.planSent?.get(item.id)?.n ?? 0) >= 2 || this.deps.cache.get(s.scope, item.id, now) === null) continue;
+      waiting.delete(item.id);
+      waiting.add(item.id);
+      if (waiting.size > PLAN_WAITING) waiting.delete(waiting.values().next().value as string);
+    }
+    if (waiting.size > 0) this.wakePending(s);
   }
 
   /**
