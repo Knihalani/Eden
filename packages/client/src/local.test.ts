@@ -519,6 +519,7 @@ test("sourcePaths writes the generated local-file source and conflicts with sour
   const eden = new LocalEden([process.execPath, join(root, "packages/server/src/main.ts")], {
     home,
     sourcePaths: ["notes", "~/docs/**/*.md"],
+    sourceExcludeDirs: ["build"],
     env: { HOME: dir, PATH: process.env.PATH },
     warn: () => {},
   });
@@ -540,6 +541,7 @@ test("sourcePaths writes the generated local-file source and conflicts with sour
         id: "local-files",
         description: "Local files",
         paths: [resolve("notes"), "~/docs/**/*.md"],
+        excludeDirs: ["build"],
       },
     ],
   });

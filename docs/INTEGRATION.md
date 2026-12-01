@@ -37,7 +37,8 @@ config under `home` and points its sidecar at it. Relative entries resolve again
 directory, `~` entries remain user-relative for the sidecar, and distinct path sets get distinct generated files so
 coexisting embedders cannot overwrite one another. Use `sourcesFile` only for a hand-written multi-source config;
 it cannot be combined with `sourcePaths`, and misconfiguration fails open with a warning rather than breaking the
-host agent.
+host agent. `sourceExcludeDirs` (`source_exclude_dirs` in Python) adds directory names recursive scans skip, such as
+`["build", "dist"]`.
 
 `examples/personal-agent` is the canonical end-to-end implementation and smoke test. `bun run example:local` runs it
 offline; `bun run release:local` builds the self-contained artifact an application can ship. Python applications use
@@ -357,7 +358,9 @@ the process's current directory. Each poll rescans the paths and re-reads only f
 cut, never refused. Recursive directory scans do not descend into generated dependency/cache directories named
 `node_modules`, `bower_components`, `__pycache__`, `venv`, or `site-packages`; watching a project root should not spend
 the file cap on dependencies. If one of those directories is intentional user content, add that directory itself as a
-separate `paths` entry (the scan root is not pruned) or name the file explicitly.
+separate `paths` entry (the scan root is not pruned) or name the file explicitly. Optional `excludeDirs` adds your own
+recursive directory basenames, for example `"excludeDirs": ["build", "dist"]`; they are names, not paths. `eden-local init`
+accepts the same setting as a repeatable `--exclude-dir NAME` flag.
 
 For a personal `eden-local`, the fastest setup is:
 

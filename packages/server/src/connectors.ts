@@ -73,6 +73,7 @@ export function staticSources(path: string | undefined): Source[] {
         paths: s.paths,
         maxBytes: s.maxBytes,
         maxFiles: s.maxFiles,
+        ...(s.excludeDirs !== undefined ? { excludeDirs: s.excludeDirs } : {}),
         baseDir: dirname(resolve(path)),
       });
     }

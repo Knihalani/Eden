@@ -427,6 +427,30 @@ describe("source files at startup", () => {
     expect(hits.map((h) => h.text)).toEqual(["user portable needle"]);
   });
 
+  test("file excludeDirs validate as names and prune recursive scans", async () => {
+    mkdirSync(join(dir, "user-data", "build"), { recursive: true });
+    writeFileSync(join(dir, "user-data", "note.md"), "user portable needle");
+    writeFileSync(join(dir, "user-data", "build", "noise.md"), "generated noise needle");
+    const p = write("user-files-excludes.json", {
+      users: {
+        "acme/alice": [
+          { kind: "file", id: "notes", description: "notes", paths: ["user-data"], excludeDirs: ["build"] },
+        ],
+      },
+    });
+    const us = userSources(fileDirectory(p));
+    const [source] = await us.resolver(alice);
+    const hits = await source!.search({ scope: alice, text: "needle", entities: [], limit: 5 }, signal());
+    expect(hits.map((h) => h.title)).toEqual(["note.md"]);
+
+    const bad = write("user-files-bad-excludes.json", {
+      users: {
+        "acme/alice": [{ kind: "file", id: "notes", description: "notes", paths: ["user-data"], excludeDirs: ["x/y"] }],
+      },
+    });
+    expect(() => fileDirectory(bad)(alice)).toThrow(/excludeDirs must be directory names/);
+  });
+
   test("only: the stdio server reads and checks its own user's entry alone", () => {
     const other = { kind: "mcp", id: "m", description: "", url: "https://x", headers: { A: { env: "EDEN_UNSET_X" } } };
     const p = write("only.json", {

@@ -3,7 +3,8 @@ import { existsSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { edenHome } from "@eden/protocol";
 
-const usage = "usage: eden-local init [--home DIR] [--id notes] [--force] <file-or-directory-or-glob> [more paths…]";
+const usage =
+  "usage: eden-local init [--home DIR] [--id notes] [--exclude-dir NAME] [--force] <file-or-directory-or-glob> [more paths…]";
 
 /** Writes `<home>/sources.json`; returns its path, or null with the reason on stderr. */
 export function runLocalInit(args: string[], env = process.env, cwd = process.cwd()): number {
@@ -11,23 +12,32 @@ export function runLocalInit(args: string[], env = process.env, cwd = process.cw
   let id = "notes";
   let force = false;
   const paths: string[] = [];
+  const excludeDirs: string[] = [];
   for (let i = 0; i < args.length; i++) {
     const a = args[i]!;
     if (a === "--force") force = true;
     else if (a === "--home") home = args[++i] ?? "";
     else if (a === "--id") id = args[++i] ?? "";
+    else if (a === "--exclude-dir") excludeDirs.push(args[++i] ?? "");
     else if (a.startsWith("--")) {
       console.error(usage);
       return 2;
     } else paths.push(a);
   }
-  if (home === "" || !/^[A-Za-z0-9._:@-]+$/.test(id) || paths.length === 0) {
+  if (
+    home === "" ||
+    !/^[A-Za-z0-9._:@-]+$/.test(id) ||
+    paths.length === 0 ||
+    excludeDirs.some((d) => !d.trim() || d.includes("/") || d.includes("\\"))
+  ) {
     console.error(
       home === ""
         ? `eden-local init: --home needs a directory\n${usage}`
         : paths.length === 0
           ? `eden-local init: give at least one path\n${usage}`
-          : `eden-local init: bad --id\n${usage}`,
+          : excludeDirs.some((d) => !d.trim() || d.includes("/") || d.includes("\\"))
+            ? `eden-local init: --exclude-dir needs a directory name, not a path\n${usage}`
+            : `eden-local init: bad --id\n${usage}`,
     );
     return 2;
   }
@@ -39,7 +49,9 @@ export function runLocalInit(args: string[], env = process.env, cwd = process.cw
   }
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   const absolute = paths.map((p) => (p.startsWith("~") ? p : resolve(cwd, p)));
-  const json = `${JSON.stringify({ sources: [{ kind: "file", id, description: "Local files", paths: absolute }] }, null, 2)}\n`;
+  const source: Record<string, unknown> = { kind: "file", id, description: "Local files", paths: absolute };
+  if (excludeDirs.length > 0) source.excludeDirs = excludeDirs.map((d) => d.trim());
+  const json = `${JSON.stringify({ sources: [source] }, null, 2)}\n`;
   const tmp = `${out}.${process.pid}.tmp`;
   writeFileSync(tmp, json, { mode: 0o600 });
   renameSync(tmp, out);

@@ -64,6 +64,15 @@ test("recursive scans prune generated dependency directories but explicit files 
     expect((await explicit.list(scope, undefined, 10, signal)).items.map((i) => i.title)).toEqual(["junk.md"]);
   }));
 
+test("excludeDirs adds caller-chosen recursive directory pruning", () =>
+  withDir(async (dir) => {
+    mkdirSync(join(dir, "build"), { recursive: true });
+    writeFileSync(join(dir, "build", "generated.md"), "generated noise");
+    writeFileSync(join(dir, "note.md"), "the important note");
+    const s = new FileSource("docs", "local docs", { paths: [dir], excludeDirs: [" build "] });
+    expect((await s.list(scope, undefined, 10, signal)).items.map((i) => i.title)).toEqual(["note.md"]);
+  }));
+
 test("glob patterns, maxFiles bound and binary skipping", () =>
   withDir(async (dir) => {
     writeFileSync(join(dir, "a.md"), "alpha");
