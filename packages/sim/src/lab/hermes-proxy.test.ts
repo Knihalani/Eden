@@ -114,6 +114,32 @@ describe("hermes-ab's model proxy", () => {
     expect([...res.headers.values()].join(" ")).not.toContain(KEY);
   });
 
+  test("a local OpenAI-compatible upstream gets no OpenRouter extensions or empty bearer", async () => {
+    const seen: { url: string; init: RequestInit }[] = [];
+    const p = modelProxy({
+      key: "",
+      upstream: "http://127.0.0.1:11434/v1",
+      fetch: (async (url: string, init: RequestInit) => {
+        seen.push({ url, init });
+        return Response.json({ choices: [{ message: { role: "assistant", content: "ok" } }] });
+      }) as unknown as typeof fetch,
+      model: "qwen3:4b-instruct",
+      maxTokens: 100,
+      extraBody: { provider: { zdr: true } },
+      reserve: () => {},
+      settle: () => {},
+      price: () => 0,
+    });
+    const res = await p("chat/completions", chat({ messages: [], stream: false }), () => task());
+    expect(res.status).toBe(200);
+    expect(seen[0]!.url).toBe("http://127.0.0.1:11434/v1/chat/completions");
+    const headers = seen[0]!.init.headers as Record<string, string>;
+    expect(headers.authorization).toBeUndefined();
+    const body = JSON.parse(String(seen[0]!.init.body));
+    expect(body.usage).toBeUndefined();
+    expect(body.provider).toBeUndefined();
+  });
+
   test("a request outside any task is counted as an orphan and still settled", async () => {
     const { proxy, ledger } = setup(async () => Response.json({ usage: { prompt_tokens: 1, completion_tokens: 1 } }));
     let orphans = 0;
