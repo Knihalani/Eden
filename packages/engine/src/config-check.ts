@@ -128,6 +128,7 @@ export const PARENTS: Partial<Record<Key, readonly Key[]>> = {
   semanticCandidates: ["semanticRecall"],
   semanticMinScore: ["semanticRecall"],
   semanticScoreWeight: ["semanticRecall"],
+  semanticTimeoutMs: ["semanticRecall"],
   syncMaxItems: SYNC,
   syncPageSize: SYNC,
   syncPollPageSize: SYNC,

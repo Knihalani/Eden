@@ -21,6 +21,7 @@ export interface EngineConfig {
   semanticMinScore: number;
   /** Dense cosine's weight in hybrid candidate score before lexical evidence is added. */
   semanticScoreWeight: number;
+  semanticTimeoutMs: number;
   /** Weight of an exact entity match in an item, on top of its query coverage (0..1). */
   entityBonus: number;
   /** Distinct query terms an item must hold to be delivered without the model. One shared word is not evidence. */
@@ -1015,6 +1016,7 @@ export const DEFAULT_CONFIG: EngineConfig = {
   semanticCandidates: 8,
   semanticMinScore: 0.45,
   semanticScoreWeight: 0.85,
+  semanticTimeoutMs: 1_000,
   entityBonus: 0.35,
   minMatchedTerms: 2,
   fallbackMatchedTerms: 3,

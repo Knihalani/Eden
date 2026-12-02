@@ -46,6 +46,7 @@ import {
   sameRef,
   sessionKey,
   versionOf,
+  within,
 } from "./partner";
 
 /**
@@ -1044,15 +1045,20 @@ export abstract class PartnerDelivery extends PartnerCore {
     if (!this.config.semanticRecall || !semantic) return undefined;
     const expanded = aliasExpand(this.deps.cache.aliasTable(s.scope), cue.entities);
     const query = `${cue.text} ${expanded.join(" ")}`;
-    const hits = await semantic.search(
-      s.scope,
-      query,
-      this.deps.cache.liveItems(s.scope, this.now()),
-      this.config.semanticCandidates,
-      s.abort.signal,
+    // Dense recall is additive: an endpoint or a cold backfill must never spend the ask's deadline before the
+    // lexical answer can rank. The search continues behind the timeout and warms later turns.
+    const hits = await within(
+      semantic.search(
+        s.scope,
+        query,
+        this.deps.cache.liveItems(s.scope, this.now()),
+        this.config.semanticCandidates,
+        s.abort.signal,
+      ),
+      this.config.semanticTimeoutMs,
     );
     const out = new Map<string, number>();
-    for (const hit of hits) if (hit.score >= this.config.semanticMinScore) out.set(hit.id, hit.score);
+    for (const hit of hits ?? []) if (hit.score >= this.config.semanticMinScore) out.set(hit.id, hit.score);
     return out.size > 0 ? out : undefined;
   }
 
