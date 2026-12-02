@@ -44,10 +44,12 @@ if (config.dev && !config.child && !["127.0.0.1", "localhost", "::1"].includes(c
 // EDEN_MODEL_BASE_URL off this machine can bill too; a loopback one (Ollama, LM Studio) cannot and is let through.
 const paidRoles =
   Boolean(process.env.OPENROUTER_API_KEY) ||
-  (process.env.EDEN_MODEL_BASE_URL !== undefined && !loopbackModelBase(process.env.EDEN_MODEL_BASE_URL));
+  (process.env.EDEN_MODEL_BASE_URL !== undefined && !loopbackModelBase(process.env.EDEN_MODEL_BASE_URL)) ||
+  (process.env.EDEN_EMBED_BASE_URL !== undefined && !loopbackModelBase(process.env.EDEN_EMBED_BASE_URL));
 if (config.dev && !config.child && paidRoles && process.env.EDEN_ALLOW_MODEL_ROLES !== "1") {
   console.error(
-    "eden: EDEN_DEV=1 with a paid model endpoint (OPENROUTER_API_KEY, or an EDEN_MODEL_BASE_URL off this machine) " +
+    "eden: EDEN_DEV=1 with a paid model endpoint (OPENROUTER_API_KEY, or an EDEN_MODEL_BASE_URL/" +
+      "EDEN_EMBED_BASE_URL off this machine) " +
       "would make paid model calls; unset it, or set EDEN_ALLOW_MODEL_ROLES=1 to allow them (D858)",
   );
   process.exit(2);

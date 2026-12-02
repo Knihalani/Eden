@@ -43,6 +43,9 @@ test("a dev server with OPENROUTER_API_KEY refuses to start unless EDEN_ALLOW_MO
   const why = await new Response(refused.stderr).text();
   expect(why).toContain("EDEN_ALLOW_MODEL_ROLES=1");
   expect(why).not.toContain("sk-or-not-a-real-key");
+  const embedOnly = run({ EDEN_EMBED_BASE_URL: "https://embed.example/v1", EDEN_EMBED_MODEL: "embed" });
+  expect(await embedOnly.exited).toBe(2);
+  expect(await new Response(embedOnly.stderr).text()).toContain("EDEN_ALLOW_MODEL_ROLES=1");
   // Allowed: it starts (no model call is made before a request; it is stopped at once).
   const allowed = run({ OPENROUTER_API_KEY: "sk-or-not-a-real-key-0000", EDEN_ALLOW_MODEL_ROLES: "1" });
   let out = "";
