@@ -253,3 +253,20 @@ test("watchChanges: an edit fires one debounced notice, and close disarms it (D2
     await new Promise((r) => setTimeout(r, 700));
     expect(notices).toBe(settled);
   }));
+
+test("watchChanges: a glob's first-ever match fires in its static base tree (D2187)", () =>
+  withDir(async (dir) => {
+    mkdirSync(join(dir, "notes"));
+    writeFileSync(join(dir, "notes", "other.txt"), "not a match");
+    const s = new FileSource("docs", "local docs", { paths: [join(dir, "notes", "**", "*.md")] });
+    await s.list(scope, undefined, 10, signal);
+    let notices = 0;
+    s.watchChanges(() => notices++);
+    await s.list(scope, undefined, 10, signal);
+    // No match exists yet: only the static base's tree can be watched, and the first match lands in it.
+    writeFileSync(join(dir, "notes", "first.md"), "the first match");
+    const deadline = Date.now() + 3000;
+    while (notices === 0 && Date.now() < deadline) await new Promise((r) => setTimeout(r, 50));
+    expect(notices).toBeGreaterThan(0);
+    await s.close();
+  }));

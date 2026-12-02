@@ -15,6 +15,7 @@ import { buildPartner, openSourceMap } from "./build";
 import { warmGate } from "@eden/redact";
 import { plannerMode, stdioSourceMapPath } from "./config";
 import { sourcesOrExit } from "./connectors";
+import { FileSource } from "@eden/sources";
 import { engineConfig } from "./engine-config";
 import { createMcpServer } from "./mcp";
 import { StdioServerTransport } from "./stdio-transport";
@@ -52,6 +53,15 @@ const partner = buildPartner({
   // Cards, intent and the reader on OPENROUTER_API_KEY's model (D112), as in the HTTP server.
   models: modelRolesFromEnv(),
 });
+// D2187 here as in the HTTP server: a file source's notice is wired to the engine, or the armed watch would
+// quiet its polls with the notices dying on the way — the review's finding. Stdio is one user's process, but the
+// per-user and shared shapes both reach it through `sourcesOrExit`.
+if (sources.userSources)
+  sources.userSources.onSourceChanged = (scope, sourceId) => {
+    partner.sourceChanged(scope, sourceId);
+  };
+for (const shared of sources.sharedSources)
+  if (shared instanceof FileSource) shared.watchChanges(() => partner.sharedSourceChanged(shared.id));
 const server = createMcpServer(partner, { tenantId, userId, sessionId: newId("mcp") });
 await server.connect(new StdioServerTransport());
 // After connect, so the compile stays off the client's wait for a ready server but still lands before its first

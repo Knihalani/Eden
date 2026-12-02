@@ -211,6 +211,27 @@ function scanDirectoryTree(
   return files;
 }
 
+/**
+ * The directory a glob's matching tree hangs from: the pattern's segments before its first wildcard, or null when
+ * the pattern starts wildcarded (nothing short of the filesystem root could be watched, and that is not a source's
+ * place). Relative segments resolve against the process's working directory, as the scan itself does.
+ */
+function globBase(pattern: string): string | null {
+  const segments = pattern.split(/[\/]/);
+  const head: string[] = [];
+  for (const seg of segments) {
+    if (/[*?[]/.test(seg)) break;
+    head.push(seg);
+  }
+  if (head.length === 0 || head.length === segments.length) return null;
+  const base = head.join("/");
+  try {
+    return statSync(base).isDirectory() ? base : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Every file path a path entry names: a file itself, a directory's tree, a glob's matches. */
 function matchPaths(
   entry: string,
@@ -220,7 +241,18 @@ function matchPaths(
 ): string[] {
   if (isGlob(entry)) {
     try {
-      return [...new Bun.Glob(entry).scanSync({ absolute: true, onlyFiles: true, dot: false })];
+      const matches = [...new Bun.Glob(entry).scanSync({ absolute: true, onlyFiles: true, dot: false })];
+      if (dirs) {
+        for (const f of matches) dirs.add(dirname(f));
+        // A glob names no directory, so nothing about its tree is watched for the first match ever landing (the
+        // review): the part of the pattern before its first wildcard is a real directory — `notes/**/*.md` has
+        // `notes` — and walking it collects what the scan cannot (a glob walk yields files, not the directories
+        // it passed through). Watching that tree, a new matching file fires in its own directory, a new subdirectory
+        // in its parent, and the rescan either starts picks up both.
+        const base = globBase(entry);
+        if (base) scanDirectoryTree(base, pruned, respectGitignore, dirs);
+      }
+      return matches;
     } catch {
       return [];
     }

@@ -850,6 +850,12 @@ export class SyncManager {
   changed(scope: Scope, sourceId: string): boolean {
     const s = this.users.get(scopeKey(scope))?.sources.get(sourceId);
     if (!s || !s.notifies) return false;
+    // A bare notice names no items, so the poll it starts cannot see what is gone: arm the reconciliation sweep
+    // with it (D2187's review). The sweep's first page is also the poll the notice asks for, and its walk of the
+    // whole listing is what a moved or deleted item — invisible to the incremental boundary — is found by. For the
+    // sources these notices serve today (a watched filesystem) the listing is memory-cheap; a priced connector's
+    // notices, when one exists, arrive per item and do not take this path.
+    s.sweep ??= { cursor: undefined, seen: new Set() };
     s.notices++;
     s.noticedMark = ++this.marks;
     return true;
@@ -865,6 +871,8 @@ export class SyncManager {
     for (const u of this.users.values()) {
       const s = u.sources.get(sourceId);
       if (!s || !s.notifies) continue;
+      // As in `changed`: the bare notice's sweep is the reconciliation, not an extra cost beside it.
+      s.sweep ??= { cursor: undefined, seen: new Set() };
       s.notices++;
       s.noticedMark = ++this.marks;
       told.push(u.scope);
@@ -1450,7 +1458,9 @@ export class SyncManager {
     await Promise.all(
       [...u.sources.values()].map(async (s) => {
         const source = byId.get(s.id);
-        if (!source || s.notifies || s.phase !== "warm" || s.busy || now < s.retryAt) return;
+        // A notifying source is not swept on a schedule — its notices are its currency — but a sweep one of them
+        // armed runs: the notice names no items, and only the walk reconciles a move or a deletion (D2187).
+        if (!source || (s.notifies && s.sweep === null) || s.phase !== "warm" || s.busy || now < s.retryAt) return;
         if (s.sweep !== null || longDue(s)) await this.run(s, () => this.sweep(u, s, source));
         else if (now - s.sweptAt >= this.o.sweepMs) s.skipped = true;
       }),
@@ -1997,7 +2007,11 @@ export class SyncManager {
           s.held.delete(id);
         }
         this.stats.deleted += this.deps.cache.dropSynced(u.scope, gone);
-        s.sweep = null;
+        // Gone is a two-pass verdict against a listing shifting under the walk — but a notifying source is never
+        // swept on a schedule, so the confirming pass would never come (a deletion would reconcile only when some
+        // later change happened to notice). One fresh pass is armed with it; it converges, because the pass either
+        // sees the item again or drops it, and an item genuinely present never misses twice in a row.
+        s.sweep = s.notifies && s.missed.size > 0 ? { cursor: undefined, seen: new Set() } : null;
         s.sweptAt = this.deps.now();
         s.skipped = false;
         return;

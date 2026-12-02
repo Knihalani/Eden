@@ -1144,6 +1144,19 @@ keeps the handle count to the tree's directories; a watch that cannot start (the
 immediacy, since the scan still answers every poll. `notifies` is true only once watching is armed, so an unwatched
 file source keeps the floor poll it had. The 24-hour maximum-stale backstop poll is unchanged beneath it all.
 
+The review of this decision found what the notice alone does not carry, and the design grew the rest of the way
+to meet it. A bare notice names no items, so the incremental poll it starts cannot see a deletion — listings hold
+only what exists — nor a move that kept its date, which sorts past the unchanged boundary the poll stops at; and
+because a notifying source is never swept on a schedule, neither would ever have reconciled. The notice therefore
+arms the reconciliation sweep itself (`Sync.changed`/`changedAll`): its first page is the poll the notice asks
+for, and its walk of the whole listing is what finds the moved item and confirms the missing one gone after the
+guarding second pass — armed again with it, since no scheduled pass ever comes. Both callers of `changed` are
+this decision's wiring, so no priced connector's notice pays for a walk it did not need. A deletion reconciles
+within a tick or two of the sweep; an edit still answers within about a second through the notice's poll. A glob
+entry's watch reaches the tree below its static base (`notes` in `notes/**/*.md`), or a first-ever match in it
+would fire in no watched directory; and MCP stdio wires the notice exactly as the HTTP server does — an armed
+watch with no handler behind it would have quieted the polls with the notices dying on the way.
+
 ## D2186 — The eden-local proxy treats an unnamed user as the machine's one user
 
 A proxied request naming no user — no `x-eden-user-id`, no `user`, no `metadata.user_id` — went upstream without
