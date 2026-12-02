@@ -14,9 +14,7 @@ import { stripFormInstructions } from "./probes";
 
 describe("stripFormInstructions (D2185)", () => {
   test("a trailing form instruction goes, the question stays", () => {
-    expect(stripFormInstructions("When is mum's birthday? Answer in one sentence.")).toBe(
-      "When is mum's birthday?",
-    );
+    expect(stripFormInstructions("When is mum's birthday? Answer in one sentence.")).toBe("When is mum's birthday?");
     expect(stripFormInstructions("When is mum's birthday? Tell me briefly.")).toBe("When is mum's birthday?");
     expect(stripFormInstructions("Book the Lisbon train for Friday. Keep it short.")).toBe(
       "Book the Lisbon train for Friday.",
