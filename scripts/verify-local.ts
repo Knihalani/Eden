@@ -108,11 +108,9 @@ if (versionOut !== `eden-local ${version}`) throw new Error(`unexpected --versio
   mkdirSync(join(zeroHome, "notes"), { recursive: true });
   writeFileSync(join(zeroHome, "notes", "n.md"), "Dana Lee wants 12% off.");
   const setup = Bun.spawnSync([bin, "setup", "--home", zeroHome, join(zeroHome, "notes")], {
-    env: { ...process.env, HOME: zeroHome, EDEN_HOME: zeroHome, EDEN_PROXY_UPSTREAM: "" },
+    env: { ...process.env, HOME: zeroHome, EDEN_HOME: zeroHome, EDEN_PROXY_UPSTREAM: "http://127.0.0.1:1/v1" },
   });
   if (setup.exitCode !== 0) throw new Error(`setup: exit ${setup.exitCode}: ${setup.stderr.toString().slice(0, 200)}`);
-  // No model server runs here: write the upstream explicitly, as the detection would have.
-  writeFileSync(join(zeroHome, "config.json"), JSON.stringify({ upstream: "http://127.0.0.1:1/v1" }));
   const zeroServePort = 22000 + Math.floor(Math.random() * 1500);
   const zeroChild = Bun.spawn([bin, "proxy"], {
     stdout: "pipe",

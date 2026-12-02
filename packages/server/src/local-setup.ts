@@ -118,6 +118,7 @@ export async function runLocalSetup(args: string[], env = process.env): Promise<
       upstreamNote = `detected ${maybe.name} (authentication on: the agent's own model key is forwarded)`;
     }
   }
+  let upstreamValid = Boolean(upstream);
   if (upstream) {
     try {
       new URL(upstream);
@@ -126,6 +127,7 @@ export async function runLocalSetup(args: string[], env = process.env): Promise<
         "model endpoint: the configured upstream is not a URL — set EDEN_PROXY_UPSTREAM to one and re-run setup",
       );
       upstream = "";
+      upstreamValid = false;
     }
   }
   if (upstream) {
@@ -140,11 +142,18 @@ export async function runLocalSetup(args: string[], env = process.env): Promise<
 
   console.log(`eden-local: setup complete in ${dir}`);
   for (const step of steps) console.log(`eden-local:   ${step}`);
-  console.log(`eden-local: everything is wired — start the stack with:
+  if (upstream && upstreamValid) {
+    console.log(`eden-local: everything is wired — start the stack with:
 eden-local:
 eden-local:   eden-local proxy
 eden-local:
 eden-local: then point the agent's model base URL at http://127.0.0.1:8791/v1
 eden-local: (OpenAI or Anthropic SDKs) with header x-eden-user-id: <anything>.`);
+  } else {
+    console.log(`eden-local: token and sources are set, but the model endpoint is missing or invalid —
+eden-local: the proxy cannot start without one. Start Ollama or LM Studio and re-run \`eden-local setup\`,
+eden-local: or export EDEN_PROXY_UPSTREAM (for example https://api.openai.com/v1) and re-run it.`);
+    return 1;
+  }
   return 0;
 }
