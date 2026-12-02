@@ -31,7 +31,7 @@
  * re-runs the listed ones, and grades every result that has no grade yet.
  */
 import { appendFileSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
   CardEnricher,
   COMPACT_CARD_LIMITS,
@@ -168,6 +168,9 @@ const CARDS_OUT = opt("cards-out", "");
 const CARDS_DEBUG = opt("cards-debug", "");
 const CANDIDATE_DUMP = opt("candidate-dump", "");
 const OUTCOME_MODEL = opt("outcome-model", "");
+const outcomeModelText = OUTCOME_MODEL ? readFileSync(OUTCOME_MODEL, "utf8") : "";
+// Results are comparable only within one fitted gate: identify the artifact, never its operator-chosen path.
+const OUTCOME_ID = outcomeModelText ? createHash("sha256").update(outcomeModelText).digest("hex").slice(0, 8) : "";
 if (CONDITIONS.some((c) => c.split("+").includes("ogate")) && !OUTCOME_MODEL)
   throw new Error("+ogate needs --outcome-model");
 const INJECTION_DUMP = opt("injection-dump", "");
@@ -487,7 +490,7 @@ function usesOutcomeGate(condition: string): boolean {
 }
 
 const outcomeGate = OUTCOME_MODEL
-  ? new OutcomeGate(JSON.parse(readFileSync(OUTCOME_MODEL, "utf8")) as ConstructorParameters<typeof OutcomeGate>[0])
+  ? new OutcomeGate(JSON.parse(outcomeModelText) as ConstructorParameters<typeof OutcomeGate>[0])
   : undefined;
 
 interface ParsedCondition {
@@ -542,7 +545,8 @@ function armName(condition: string): string {
     : usesCards(condition)
       ? `[cards=${CARD_MODEL}${cardFormat}]`
       : "";
-  const named = `${condition}${role}${cards}`;
+  const outcome = usesOutcomeGate(condition) ? `-og${OUTCOME_ID}` : "";
+  const named = `${condition}${outcome}${role}${cards}`;
   const guided = guideText(condition) && !condition.endsWith("+edenGuide") ? `${named}+edenGuide` : named;
   if (WAIT_MS === 3_000) return guided;
   const suffix = `+w${WAIT_MS}`;
