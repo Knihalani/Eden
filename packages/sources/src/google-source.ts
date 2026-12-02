@@ -370,7 +370,9 @@ export class CalendarSource implements Source {
       )) as CalendarEvent;
       return e.status === "cancelled" ? null : calendarItem(e, e.id);
     } catch (err) {
-      if (googleStatus(err) === 404) return null;
+      // Google answers 410 Gone for an event deleted after the client first saw it; that is as much a deletion
+      // as 404, and treating it as transient would keep the stale cached event deliverable.
+      if (googleStatus(err) === 404 || googleStatus(err) === 410) return null;
       throw err;
     }
   }
