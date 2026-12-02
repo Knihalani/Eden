@@ -542,6 +542,9 @@ export function endMinutes(item: ContextItem, start: number): number {
   if (iso) {
     const t = Number(iso[1]) * 60 + Number(iso[2]);
     if (t > start && t - start <= 12 * 60) return t;
+    // An end at or before the start clock is the next day (a 22:00-02:00 event): answered past midnight so the
+    // first evening's clashes are not cut short at an hour.
+    if (t <= start && 24 * 60 - start + t <= 12 * 60) return t + 24 * 60;
   }
   for (const m of `${item.title} ${item.text}`.matchAll(CLOCK)) {
     const t = clockOf(m);

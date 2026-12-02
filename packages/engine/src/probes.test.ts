@@ -899,3 +899,15 @@ test("endMinutes prefers a structured meta.end over the ISO text scan", () => {
   // The text scan alone reads the `:15:00` suffix as 15:00; the structured end is 09:15.
   expect(endMinutes(item, 9 * 60)).toBe(9 * 60 + 15);
 });
+
+test("endMinutes wraps an overnight end past midnight", () => {
+  const item = {
+    id: "x",
+    sourceId: "s",
+    ref: "r",
+    title: "Red-eye",
+    text: "",
+    meta: { start: "2026-12-02T22:00:00Z", end: "2026-12-03T02:00:00Z" },
+  } as never;
+  expect(endMinutes(item, 22 * 60)).toBe(2 * 60 + 24 * 60);
+});
