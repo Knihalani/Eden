@@ -314,7 +314,7 @@ export class CanonicalMemory {
     }
     f.status = status;
     f.supersededBy = by;
-    if (status === "superseded") f.supersessionCause = cause;
+    if (status === "superseded") f.supersessionCause = cause === "replay" ? "explicit" : cause;
     if (status === "superseded") this.stats.superseded++;
     else this.stats.retracted++;
   }
