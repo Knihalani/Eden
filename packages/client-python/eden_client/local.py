@@ -64,6 +64,10 @@ _MODEL_ENV = (
     "EDEN_MODEL_BASE_URL",
     "EDEN_MODEL_API_KEY",
     "EDEN_MODEL_TIMEOUT_MS",
+    "EDEN_EMBED_MODEL",
+    "EDEN_EMBED_BASE_URL",
+    "EDEN_EMBED_API_KEY",
+    "EDEN_EMBED_TIMEOUT_MS",
     "EDEN_MODEL_ROLES",
 )
 
@@ -161,7 +165,8 @@ class LocalEden:
 
     def __init__(self, binary, data_dir, *, sources_file=None, source_paths=None, source_exclude_dirs=None, user_sources_file=None, log_path=None,
                  base_env: Optional[Mapping[str, str]] = None, ready_timeout=10.0, share_path=None,
-                 model=None, model_base_url=None, model_api_key=None, model_timeout_ms=None):
+                 model=None, model_base_url=None, model_api_key=None, model_timeout_ms=None,
+                 embed_model=None, embed_base_url=None, embed_api_key=None, embed_timeout_ms=None):
         # One executable path, or an argv-style command (the TypeScript owner's command form). Keep the single
         # path in its historical string form; `_command` is always the argv list handed to subprocess.
         self._binary = [str(part) for part in binary] if isinstance(binary, (list, tuple)) else str(binary)
@@ -228,6 +233,10 @@ class LocalEden:
             "EDEN_MODEL_BASE_URL": model_base_url,
             "EDEN_MODEL_API_KEY": model_api_key,
             "EDEN_MODEL_TIMEOUT_MS": None if model_timeout_ms is None else str(model_timeout_ms),
+            "EDEN_EMBED_MODEL": embed_model,
+            "EDEN_EMBED_BASE_URL": embed_base_url,
+            "EDEN_EMBED_API_KEY": embed_api_key,
+            "EDEN_EMBED_TIMEOUT_MS": None if embed_timeout_ms is None else str(embed_timeout_ms),
         }
         self._timeout = max(0.01, min(float(ready_timeout), 10.0))
         self._lock = threading.Lock()

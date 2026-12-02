@@ -1,7 +1,7 @@
 /**
  * Hermes' private local sidecar: loopback-only access, launch-token authority, and state scoped to its owner's home.
- * Reads only EDEN_LOCAL, EDEN_LOCAL_TOKEN, EDEN_SOURCES_FILE, EDEN_USER_SOURCES_FILE and the EDEN_MODEL_* names a
- * local model endpoint's configuration arrives through (D2109); other Eden/model env is scrubbed.
+ * Reads only EDEN_LOCAL, EDEN_LOCAL_TOKEN, EDEN_SOURCES_FILE, EDEN_USER_SOURCES_FILE and the EDEN_MODEL and EDEN_EMBED names
+ * a local model endpoint's configuration arrives through (D2109, D2188); other Eden/model env is scrubbed.
  */
 import { Console } from "node:console";
 import { randomBytes, timingSafeEqual } from "node:crypto";
@@ -42,6 +42,10 @@ const ALLOWED = new Set([
   "EDEN_MODEL_BASE_URL",
   "EDEN_MODEL_API_KEY",
   "EDEN_MODEL_TIMEOUT_MS",
+  "EDEN_EMBED_MODEL",
+  "EDEN_EMBED_BASE_URL",
+  "EDEN_EMBED_API_KEY",
+  "EDEN_EMBED_TIMEOUT_MS",
   // The role allowlist rides along too: an embedder that cut a role at the owner means it cut.
   "EDEN_MODEL_ROLES",
 ]);

@@ -62,6 +62,10 @@ const MODEL_ENV = [
   "EDEN_MODEL_BASE_URL",
   "EDEN_MODEL_API_KEY",
   "EDEN_MODEL_TIMEOUT_MS",
+  "EDEN_EMBED_MODEL",
+  "EDEN_EMBED_BASE_URL",
+  "EDEN_EMBED_API_KEY",
+  "EDEN_EMBED_TIMEOUT_MS",
   // No option of its own: an owner's role allowlist is inherited like the rest of the endpoint's env.
   "EDEN_MODEL_ROLES",
 ] as const;
@@ -109,6 +113,14 @@ export interface LocalEdenOptions {
   modelApiKey?: string;
   /** The roles' call deadline in ms (`EDEN_MODEL_TIMEOUT_MS`). */
   modelTimeoutMs?: number | string;
+  /** The embedding model for dense candidate recall (`EDEN_EMBED_MODEL`); unset, inherited from the owner. */
+  embedModel?: string;
+  /** The embedding endpoint when separate from the chat endpoint (`EDEN_EMBED_BASE_URL`). */
+  embedBaseUrl?: string;
+  /** The embedding endpoint's bearer when it wants one (`EDEN_EMBED_API_KEY`). */
+  embedApiKey?: string;
+  /** The embedding call deadline in ms (`EDEN_EMBED_TIMEOUT_MS`). */
+  embedTimeoutMs?: number | string;
   readyTimeoutMs?: number;
   /** For the caller's log lines; defaults to `console.error`-style stderr writes. */
   warn?: (problem: string) => void;
@@ -338,6 +350,11 @@ export class LocalEden {
       EDEN_MODEL_API_KEY: this.options.modelApiKey,
       EDEN_MODEL_TIMEOUT_MS:
         this.options.modelTimeoutMs === undefined ? undefined : String(this.options.modelTimeoutMs),
+      EDEN_EMBED_MODEL: this.options.embedModel,
+      EDEN_EMBED_BASE_URL: this.options.embedBaseUrl,
+      EDEN_EMBED_API_KEY: this.options.embedApiKey,
+      EDEN_EMBED_TIMEOUT_MS:
+        this.options.embedTimeoutMs === undefined ? undefined : String(this.options.embedTimeoutMs),
     };
     const out: Record<string, string> = {};
     for (const name of MODEL_ENV) {
