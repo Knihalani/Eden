@@ -345,26 +345,34 @@ const FORM_SHAPE = new Set(
     "short answer short-answer terse tersely compact compactly succinct succinctly"
   ).split(" "),
 );
+const bareFormWord = (w: string) => w.replace(/'s$/, "").replace(/['-]+$/, "");
 export function stripFormInstructions(text: string): string {
   if (!/\S/.test(text)) return text;
-  const kept: string[] = [];
-  for (const part of text.split(/(?<=[.!?])\s+|\n+/u)) {
+  // Split with the separators kept, so a kept sentence keeps its original spacing and line breaks: collapsing them
+  // would rewrite the structure everything downstream reads (a date line's break is meaningful to the grounding).
+  const parts = text.split(/((?<=[.!?])\s+|\n+)/u);
+  let out = "";
+  for (let i = 0; i < parts.length; i += 2) {
+    const part = parts[i] ?? "";
+    const sep = parts[i + 1] ?? "";
     const sentence = part.trim();
-    if (sentence === "") continue;
-    const words = sentence.toLowerCase().match(/[\p{L}][\p{L}'-]*/gu) ?? [];
+    if (sentence === "") {
+      out += part + sep;
+      continue;
+    }
+    // Tokens are alphanumeric: an identifier with digits ("BRIEF-123", "v2") is never reply-shape vocabulary, while a
+    // bare number ("Answer in 3 sentences.") carries no content either way and stays neutral.
+    const words = sentence.toLowerCase().match(/[\p{L}\p{N}][\p{L}\p{N}'-]*/gu) ?? [];
     const allForm =
       words.length > 0 &&
-      words.every((w) => {
-        const bare = w.replace(/'s$/, "").replace(/['-]+$/, "");
-        return FORM_FUNCTION.has(bare) || FORM_SHAPE.has(bare);
-      });
-    const hasShape = words.some((w) => FORM_SHAPE.has(w.replace(/'s$/, "").replace(/['-]+$/, "")));
+      words.every((w) => /^\p{N}+$/u.test(w) || FORM_FUNCTION.has(bareFormWord(w)) || FORM_SHAPE.has(bareFormWord(w)));
+    const hasShape = words.some((w) => FORM_SHAPE.has(bareFormWord(w)));
     // Only a wholly-form sentence with a shape word is stripped: "answer me" is thin but harmless to keep, and no
     // question mark ever goes (a question is never wholly this vocabulary, but the guard is cheap).
     if (allForm && hasShape && !sentence.includes("?")) continue;
-    kept.push(part);
+    out += part + sep;
   }
-  return kept.join(" ").replace(/\s+/g, " ").trim();
+  return out.replace(/[ \t]+/g, " ").trim();
 }
 
 export function pushStart(raw: string, opts: { open: boolean; indirect: boolean }): PushStart | null {

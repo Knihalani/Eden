@@ -31,6 +31,22 @@ describe("stripFormInstructions (D2185)", () => {
   test("a bare question is untouched", () => {
     expect(stripFormInstructions("When is mum's birthday?")).toBe("When is mum's birthday?");
   });
+
+  test("an alphanumeric identifier is content, never form vocabulary", () => {
+    expect(stripFormInstructions("Show me BRIEF-123")).toBe("Show me BRIEF-123");
+    expect(stripFormInstructions("Summarize the brief in short form")).toBe("Summarize the brief in short form");
+  });
+
+  test("a bare number stays neutral but does not strip content", () => {
+    expect(stripFormInstructions("When is the meeting? Answer in 3 sentences.")).toBe("When is the meeting?");
+  });
+
+  test("line breaks and spacing of kept sentences survive", () => {
+    const text = "I went to the store on the 15th.\nWhat's on my calendar on the 15th?";
+    expect(stripFormInstructions(text)).toBe(text);
+    const stripped = "Book the train.\nKeep it short.";
+    expect(stripFormInstructions(stripped)).toBe("Book the train.");
+  });
 });
 
 const scope = { tenantId: "t", userId: "u1", sessionId: "s1" };

@@ -601,7 +601,10 @@ export class ContextPartner extends PartnerAsk {
     const opened = start?.how === "opened";
     // An indirect start (D820) is kept out of plan alerts as an opened one is: "We should get together sometime" can
     // read as listed, and D301 measured only listed-verb requests (the review of D820).
-    if (opened || start?.open === true || (start && event.kind === "user_message" && start.request !== event.text))
+    // The indirect check compares against the stripped text, not the raw event: cleaning a form instruction off a
+    // direct request must not read as the extraction an indirect lead-in produces, or every formatted request
+    // would be kept out of plan alerts (D2185 review).
+    if (opened || start?.open === true || (start && event.kind === "user_message" && start.request !== said))
       internal.open = true;
     const push =
       this.config.readerPush &&
