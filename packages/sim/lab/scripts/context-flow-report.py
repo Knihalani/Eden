@@ -22,7 +22,7 @@ def load(path):
 
 
 def key(e):
-    return (e.get("condition", ""), e.get("task", ""))
+    return (e.get("condition", ""), e.get("task", ""), e.get("runId", ""))
 
 
 def main():
@@ -52,7 +52,7 @@ def main():
     out = []
     counts = defaultdict(Counter)
     examples = defaultdict(lambda: defaultdict(list))
-    for (condition, task), g in sorted(tasks.items()):
+    for (condition, task, run), g in sorted(tasks.items()):
         start = g["starts"][-1] if g["starts"] else {}
         planted = start.get("planted") or (g["ends"][-1].get("planted") if g["ends"] else None)
         if not planted:
@@ -65,8 +65,21 @@ def main():
             first = any(i.get("hasPlanted") and i.get("step", 99) == 0 for i in g["injections"])
             asked = any(a.get("hasPlanted") for a in g["asks"])
             grade = g["grades"][-1] if g["grades"] else None
+            kind = start.get("kind") or (grade or {}).get("kind") or (g["ends"][-1].get("kind") if g["ends"] else None) or "hidden"
             complete = bool(grade and grade.get("needed", 0) > 0 and grade.get("answered", 0) >= grade.get("needed", 0))
-            if not start.get("cached", False):
+            false_concern = bool(grade and grade.get("answered", 0) > 0)
+            if kind in ("control", "neutral"):
+                if injected and false_concern:
+                    stage = "false-concern-used"
+                elif injected or asked:
+                    stage = "false-concern-delivered"
+                elif candidate_hit or pool_hit or delivered_hit:
+                    stage = "false-concern-candidate-only"
+                elif not start.get("cached", False):
+                    stage = "control-not-cached"
+                else:
+                    stage = "success-silent-control"
+            elif not start.get("cached", False):
                 stage = "not-cached"
             elif injected and first and complete:
                 stage = "success-first-delivery-used"
@@ -89,6 +102,7 @@ def main():
         row = {
             "condition": condition,
             "task": task,
+            "runId": run,
             "planted": planted,
             "stage": stage,
             "cached": start.get("cached"),
