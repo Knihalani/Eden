@@ -1132,6 +1132,18 @@ memory frontier is shrinking what local mode loads, not tuning caches.
 shrinks the binary ~5% (about 6 MB of the 120) at zero runtime cost. Full minification saves only a quarter
 megabyte more and renames the identifiers production stack traces are read from, so it stays off.
 
+## D2186 — The eden-local proxy treats an unnamed user as the machine's one user
+
+A proxied request naming no user — no `x-eden-user-id`, no `user`, no `metadata.user_id` — went upstream without
+Eden's context, with one warning line. On the hosted or shared proxy that is right: the user nobody named is
+nobody the tenant knows. In the compiled `eden-local` it was the zero-code path's quietest failure: the machine
+has one user, the person who set it up, and an agent whose framework never sends a user field simply got no
+context, forever, with no visible error. `createProxy`'s `defaultUser` makes an unnamed request that person's: the context would be theirs anyway — any local
+caller can already name any user id, so nothing new is exposed. It is wired only in the personal shape — the compiled
+binary, a loopback listener, a loopback Eden that is not a foreign squatter: a network listener can be shared, and an
+unnamed chat there is a stranger's, whom the machine owner's profile must never answer for. The dev proxy
+(`bun run proxy`) keeps the strict shape so integrators test what they deploy.
+
 ## D2185 — Reply-form instructions are stripped before any classification or retrieval reads a request
 
 A sentence made only of reply-shape vocabulary — "Answer in one sentence.", "Tell me briefly.", "Be concise." —

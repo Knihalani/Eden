@@ -94,6 +94,12 @@ export interface ProxyOptions {
    * measured through the proxy. Never in shadow mode.
    */
   askTool?: boolean;
+  /**
+   * A request naming no user falls back to this id instead of going upstream without context (D2186): the right
+   * default for `eden-local`, a single person's machine where the user nobody named is that person. Unset — the
+   * hosted or shared case — an unnamed request still goes without Eden's context, with the one warning.
+   */
+  defaultUser?: string;
   /** In shadow mode, per request Eden would have changed: the user, session and the packets' item ids (no text). */
   onShadow?: (record: { userId: string; sessionId: string; packets: number; itemIds: string[] }) => void;
   fetch?: typeof fetch;
@@ -374,7 +380,7 @@ export function createProxy(options: ProxyOptions): (req: Request) => Promise<Re
     // route reads only its own field: a chat body's free-form `metadata` names nobody).
     const field = anthropic ? (body.metadata as { user_id?: unknown } | null | undefined)?.user_id : body.user;
     const named = typeof field === "string" ? field : "";
-    const rawUser = req.headers.get("x-eden-user-id") ?? named;
+    const rawUser = req.headers.get("x-eden-user-id") ?? (named !== "" ? named : (options.defaultUser ?? ""));
     if (!rawUser) {
       // Once per proxy, through onError: otherwise a caller that forgot the header saw the agent work with no packet
       // and no word anywhere of why (D365). No content: the line names the header, not the request.

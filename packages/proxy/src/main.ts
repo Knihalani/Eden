@@ -34,7 +34,7 @@ async function ensureLocalEden(edenUrl: string, token: string): Promise<string |
   if ((process.env.EDEN_PROXY_SERVE ?? "1") === "0") return null;
   if (!compiledEdenLocal()) return null;
   const target = new URL(edenUrl);
-  if (!["127.0.0.1", "localhost", "::1"].includes(target.hostname)) return null;
+  if (!["127.0.0.1", "localhost", "::1"].includes(target.hostname.replace(/^\[|\]$/g, ""))) return null;
   // Reachable means an Eden-shaped liveness answer, not just any listener: another service squatting the port
   // must neither be fed the persisted token nor mistaken for the runtime.
   const probe = await fetch(`${edenUrl}/healthz`, { signal: AbortSignal.timeout(3_000) }).then(
@@ -63,6 +63,13 @@ async function ensureLocalEden(edenUrl: string, token: string): Promise<string |
         redactUrls(edenUrl) +
         " and no token to start one (set EDEN_LOCAL_TOKEN, 32+ URL-safe characters)",
     );
+    return null;
+  }
+  if (target.hostname.replace(/^\[|\]$/g, "") === "::1") {
+    // The runtime binds 127.0.0.1, so a child started for an IPv6 target would answer nowhere the proxy looks:
+    // say so once rather than report a start that cannot serve. EDEN_URL=http://127.0.0.1:8790 is the fix.
+    // The probe above still ran: a foreign listener here is named and never trusted, IPv6 or not.
+    console.error("eden proxy: an IPv6 EDEN_URL cannot be auto-started (the runtime binds 127.0.0.1); use 127.0.0.1");
     return null;
   }
   const port = /^(\d+)$/.test(target.port) ? target.port : "8790";
@@ -176,7 +183,9 @@ export function runProxy(): void {
       /* No persisted token. */
     }
   }
-  const loopback = ["127.0.0.1", "localhost", "::1"].includes(new URL(edenUrl).hostname);
+  // WHATWG keeps the brackets on an IPv6 host ("[::1]"), so they come off before the loopback test.
+  const edenHost = new URL(edenUrl).hostname.replace(/^\[|\]$/g, "");
+  const loopback = ["127.0.0.1", "localhost", "::1"].includes(edenHost);
   void ensureLocalEden(edenUrl, explicitKey || localKey).then((spawnedKey) => {
     // A foreign squatter is never sent the persisted token; an explicit EDEN_API_KEY is the operator's own call.
     // The "foreign" sentinel is a marker, never a credential.
@@ -192,6 +201,18 @@ export function runProxy(): void {
       fetch: createProxy({
         upstream,
         edenUrl,
+        // D2186: the compiled eden-local proxy serves one person's machine — a request naming no user is that
+        // person's, and dropping its context for a missing header was the zero-code path's quietest failure.
+        // The dev proxy keeps the strict shape, so integrators test what they deploy. Only the personal shape
+        // counts: a network listener can be shared — an unnamed chat is then a stranger's, and answering it with
+        // the machine owner's profile would hand them the owner's notes — and a foreign or remote Eden is never
+        // fed unnamed events it would not already be trusted with.
+        ...(compiledEdenLocal() &&
+        loopback &&
+        spawnedKey !== "foreign" &&
+        ["127.0.0.1", "localhost", "::1"].includes(host)
+          ? { defaultUser: "local" }
+          : {}),
         ...(edenKey ? { edenApiKey: edenKey } : {}),
         ...(proxyKey ? { proxyKey } : {}),
         ...(process.env.EDEN_PROXY_KEEP_PACKETS === "0" ? { keepPackets: false } : {}),
