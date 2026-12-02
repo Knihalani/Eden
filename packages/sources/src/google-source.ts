@@ -273,7 +273,8 @@ function calendarItem(e: CalendarEvent, ref: string): ContextItem {
     url: e.htmlLink,
     updatedAt: e.updated ? Date.parse(e.updated) : undefined,
     // The cache's day index seats events by meta.start; without it a synced calendar answers no agenda lookup.
-    meta: start ? { start } : undefined,
+    // meta.end keeps clash probes off the text scan, which misreads an ISO end's seconds as a clock time.
+    meta: start ? { start, ...(e.end?.dateTime || e.end?.date ? { end: (e.end?.dateTime ?? e.end?.date)! } : {}) } : undefined,
   };
 }
 

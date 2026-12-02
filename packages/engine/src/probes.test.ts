@@ -886,3 +886,16 @@ describe("the reader's request gate and D168's chat lines", () => {
     expect(isImperative(line, MORE_VERBS)).toBe(false);
   });
 });
+
+test("endMinutes prefers a structured meta.end over the ISO text scan", () => {
+  const item = {
+    id: "x",
+    sourceId: "s",
+    ref: "r",
+    title: "Dentist",
+    text: "When: 2026-12-02T09:00:00Z to 2026-12-02T09:15:00Z",
+    meta: { start: "2026-12-02T09:00:00Z", end: "2026-12-02T09:15:00Z" },
+  } as never;
+  // The text scan alone reads the `:15:00` suffix as 15:00; the structured end is 09:15.
+  expect(endMinutes(item, 9 * 60)).toBe(9 * 60 + 15);
+});
