@@ -1,6 +1,6 @@
 {
   "name": "@eden/client",
-  "version": "0.7.3",
+  "version": "0.7.4",
   "description": "SDK for agent builders: report session events to the Eden context partner, ask it questions, and put its injections into the agent's prompt.",
   "type": "module",
   "main": "src/index.ts",
