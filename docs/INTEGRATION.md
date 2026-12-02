@@ -380,6 +380,32 @@ loads that file automatically when `EDEN_SOURCES_FILE` is unset; an explicit `ED
 instead: `eden-local init --home <your-app>/eden ~/notes`. Write `EDEN_USER_SOURCES_FILE` yourself when different
 users of one daemon need different files.
 
+### Gmail and Calendar with your product's own OAuth (D2188)
+
+Your users already granted your product Google access, so Eden never asks them again: there is no Eden OAuth flow.
+A `kind: "gmail"` or `kind: "calendar"` entry in a user's `EDEN_USER_SOURCES_FILE` carries the tokens you hold for
+that user — the same per-user file and `{"env"}` indirection as MCP headers, checked eagerly at startup:
+
+```json
+{
+  "kind": "gmail",
+  "id": "mail",
+  "description": "The user's Gmail",
+  "accessToken": { "env": "ALICE_GOOGLE_ACCESS" },
+  "refreshToken": { "env": "ALICE_GOOGLE_REFRESH" },
+  "clientId": "your-google-client-id",
+  "clientSecret": { "env": "GOOGLE_CLIENT_SECRET" }
+}
+```
+
+The access token alone works until it dies. With `refreshToken` plus the `clientId`/`clientSecret` it was minted
+under, the source renews it itself; the three come together or not at all. Both sources are read-only (messages,
+events — never a write), first-party quota rather than a billed connector plan, so the freshness floor treats them
+as cheap to poll. Gmail answers cues with the mailbox's own search; the calendar lists what starts in the days a
+request names, so "what's on today" works even when no event word matches. What stays yours is the consent: minting
+the tokens, choosing the scopes (`gmail.readonly`, `calendar.readonly` suffice), and refreshing or revoking them in
+your product — the user sees one product, not two.
+
 ### Connector presets (D294)
 
 For common servers you can name a preset instead of working out which tools read and how their arguments map:

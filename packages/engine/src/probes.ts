@@ -550,6 +550,16 @@ const clockOf = (m: RegExpExecArray | RegExpMatchArray): number => {
  * "departs 07:10, arrives 10:35"), within twelve hours; else an hour after it starts.
  */
 export function endMinutes(item: ContextItem, start: number): number {
+  // A structured end wins over the text scan: an ISO datetime's `:MM:SS` suffix otherwise reads as a clock time
+  // ("09:15:00Z" as 15:00) and stretches the event hours past its end.
+  const iso = /T(\d{2}):(\d{2})/.exec(item.meta?.end ?? "");
+  if (iso) {
+    const t = Number(iso[1]) * 60 + Number(iso[2]);
+    if (t > start && t - start <= 12 * 60) return t;
+    // An end at or before the start clock is the next day (a 22:00-02:00 event): answered past midnight so the
+    // first evening's clashes are not cut short at an hour.
+    if (t <= start && 24 * 60 - start + t <= 12 * 60) return t + 24 * 60;
+  }
   for (const m of `${item.title} ${item.text}`.matchAll(CLOCK)) {
     const t = clockOf(m);
     if (t > start && t - start <= 12 * 60) return t;

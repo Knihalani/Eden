@@ -1132,6 +1132,21 @@ memory frontier is shrinking what local mode loads, not tuning caches.
 shrinks the binary ~5% (about 6 MB of the 120) at zero runtime cost. Full minification saves only a quarter
 megabyte more and renames the identifiers production stack traces are read from, so it stays off.
 
+## D2188 — Google accounts connect with the host product's own tokens, never an Eden OAuth flow
+
+A product whose users already granted it Gmail or Calendar access should not send them through a second consent
+screen for Eden — Eden acts as part of the product, not beside it. The `gmail` and `calendar` source kinds take the
+tokens the host already holds: the access token serves until it dies, and with the refresh token plus the client
+credentials it was minted under, the source renews it itself against Google's token endpoint. Values are literals or
+`{"env"}` indirections exactly as MCP headers are, checked eagerly at startup so a missing variable is named before
+the first lookup rather than after it. The sources are read-only by construction — three endpoints, no client
+library, per the no-production-dependency rule (D1705) — first-party quota rather than a billed connector plan, so
+`callPriced` is false and the freshness floor treats them as cheap to poll. Gmail lists and searches through the
+message API with the query window encoded as `after:`/`before:`; the calendar lists by time (`listsByTime`, D44)
+inside the request's window, or ninety days each way for the sync's whole-listing read. What a host must still do
+itself is mint the tokens: the OAuth consent, the scopes, and the initial grant are the product's own, which is the
+point — the user sees one product, not two.
+
 ## D2187 — A file source watches its own tree and notifies the sync itself
 
 A file source's change channel is the filesystem, and no integrator webhook ever speaks for it: left to the floor
