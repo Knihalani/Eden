@@ -251,7 +251,10 @@ function httpUrl(raw: string, name: string): URL {
   return parsed;
 }
 
-/** Scrubs every configured credential from provider error text, independently (concatenating keys would scrub neither). */
+/**
+ * Scrubs every configured credential from provider error text, independently: concatenating the keys would scrub
+ * neither.
+ */
 function scrubKeys(...keys: (string | undefined)[]): (text: string) => string {
   const scrubbers = keys.filter((key): key is string => !!key).map(keyScrubber);
   return (text) => scrubbers.reduce((out, scrub) => scrub(out), text);
