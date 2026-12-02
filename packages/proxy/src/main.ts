@@ -35,6 +35,12 @@ async function ensureLocalEden(edenUrl: string, token: string): Promise<string |
   if (!compiledEdenLocal()) return null;
   const target = new URL(edenUrl);
   if (!["127.0.0.1", "localhost", "::1"].includes(target.hostname.replace(/^\[|\]$/g, ""))) return null;
+  if (target.hostname.replace(/^\[|\]$/g, "") === "::1") {
+    // The runtime binds 127.0.0.1, so a child started for an IPv6 target would answer nowhere the proxy looks:
+    // say so once rather than report a start that cannot serve. EDEN_URL=http://127.0.0.1:8790 is the fix.
+    console.error("eden proxy: an IPv6 EDEN_URL cannot be auto-started (the runtime binds 127.0.0.1); use 127.0.0.1");
+    return null;
+  }
   // Reachable means an Eden-shaped liveness answer, not just any listener: another service squatting the port
   // must neither be fed the persisted token nor mistaken for the runtime.
   const probe = await fetch(`${edenUrl}/healthz`, { signal: AbortSignal.timeout(3_000) }).then(
