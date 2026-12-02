@@ -777,6 +777,35 @@ describe("the enricher (CardEnricher)", () => {
     expect(got.get(movedA.id)?.actions).toEqual(["deploy"]);
   });
 
+  test("a replacement cap with a changed amount supersedes even when its summary is reused", async () => {
+    const oldCap = {
+      ...item("old-cap", "Hotel cap", "The hotel cap goes from £160 to £180 from 1 November."),
+      updatedAt: NOW - 3_600_000,
+    };
+    const newCap = {
+      ...item("new-cap", "Hotel cap update", "The hotel cap goes from £180 to £210 from 1 November."),
+      updatedAt: NOW,
+    };
+    const capCard = (limit: number) =>
+      card({
+        kind: "status-change",
+        actions: ["travel"],
+        entities: ["hotel"],
+        start: "2026-11-01",
+        limit,
+        unit: "£",
+        statement: "hotel cap changes",
+      });
+    const maker = new TableMaker({ "Hotel cap": capCard(180), "Hotel cap update": capCard(210) });
+    const e = new CardEnricher({ maker, budget: new Budget(), now: () => NOW });
+    e.askState();
+    e.enqueue(scope, [oldCap, newCap]);
+    await e.idle();
+    const got = e.cardsOf(scope, [oldCap.id, newCap.id], NOW + 1);
+    expect(got.has(oldCap.id)).toBe(false);
+    expect(got.get(newCap.id)?.limit).toBe(210);
+  });
+
   test("duplicate provenance survives one copy, and a returning copy is extracted live again", async () => {
     const first = item("copy-a", "Deploy freeze", "Kestrel deploys are frozen from 4 to 9 November.");
     const second = {

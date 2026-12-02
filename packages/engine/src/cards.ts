@@ -1488,10 +1488,11 @@ export class CardEnricher {
         // A correction or clearance is action-specific too: lifting a Kestrel deploy freeze must not retire a
         // Kestrel travel restriction merely because both name Kestrel. No action evidence is no retirement.
         if (!priorFact.action || !actions.has(priorFact.action as Action)) continue;
-        // Another cached copy of the same correction is provenance of the same truth, not an older state to erase:
-        // deleting either copy must leave the correction live through the other.
-        if (inputs.some((input) => sameMemoryStatement(input, priorFact))) continue;
         const prior = u.memoryCards.get(priorFact.id);
+        // Another cached copy of the same correction is provenance of the same truth, not an older state to erase:
+        // deleting either copy must leave the correction live through the other. A reused summary with a changed
+        // structured amount is a replacement instead.
+        if (inputs.some((input) => sameMemoryStatement(input, priorFact)) && sameMemoryAmount(card, prior)) continue;
         if (prior?.kind && prior.kind !== "none" && couldClear(names, prior)) supersedes.push(priorFact.id);
       }
     }
@@ -2215,6 +2216,10 @@ const MEMORY_DAY = /^\d{4}-\d{2}-\d{2}$/;
 const memoryNorm = (x: string) => x.normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim();
 
 /** Whether a new fact and an existing fact are the same statement apart from provenance. */
+function sameMemoryAmount(a: Card, b: Card | undefined): boolean {
+  return a.limit === b?.limit && (a.unit ?? "") === (b?.unit ?? "");
+}
+
 function sameMemoryStatement(input: MemoryFactInput, fact: MemoryFact): boolean {
   return (
     memoryNorm(input.subject) === fact.writtenSubject &&
