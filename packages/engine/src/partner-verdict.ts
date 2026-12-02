@@ -4997,7 +4997,9 @@ export abstract class PartnerVerdict extends PartnerCheck {
       const outcomeSeats = this.deps.outcomeGate
         ? this.deps.outcomeGate.seats(factRows, new Set(eligible), structuralSeats, (x) => x.item.id)
         : [];
-      const seats = [...cardSeat, ...intentSeats, ...probeSeats, ...outcomeSeats];
+      // Outcome seats are a rescue lane, not part of the first judgement: a learned model must never change what
+      // the ordinary candidates would have done when they already produce an injection.
+      const seats = [...cardSeat, ...intentSeats, ...probeSeats];
       const unsure = [...top, ...seats];
       // A probe that brought in what is seated for the judge did its part, whatever the judge then makes of it: the
       // judge rules on relevance, the probe only on finding (`probeYield`).
@@ -5135,6 +5137,57 @@ export abstract class PartnerVerdict extends PartnerCheck {
       // A verdict cut off at the token cap is no verdict: the no-model path decides, as for a failing call (D41,
       // D45), rather than reading the cut-off text as "none".
       if (picked.length === 0 && res.truncated) return noModel("model truncated", ":model-truncated");
+      if (picked.length === 0 && outcomeSeats.length > 0) {
+        // Rescue only a silent baseline. The first judgement ran without these seats, so their noise cannot crowd
+        // out or talk the judge out of what the deterministic/lexical pool would already have delivered.
+        const rescueReservation = this.charge(s);
+        if (rescueReservation) {
+          const rescueCandidates = outcomeSeats.map((x) => x.item);
+          const rescueMessages = judgeMessages(
+            (cue.window ?? s.window).join("\n"),
+            rescueCandidates,
+            this.config.probes,
+            this.config.compactInjection ? focusOf(cue) : undefined,
+            { windowChars: this.config.judgeWindowChars, itemBytes: this.config.judgeItemBytes },
+          );
+          const rescuing = spans?.open("model", cue.span, { async: true, role: "judge-outcome" });
+          let rescue: Awaited<ReturnType<Model["chat"]>> | null = null;
+          try {
+            rescue = await this.deps.model.chat({
+              messages: rescueMessages,
+              cacheKey: userCacheKey(s.scope),
+              maxTokens: JUDGE_MAX_TOKENS,
+              reasoning: "low",
+              json: true,
+              signal: s.abort.signal,
+            });
+          } catch {
+            rescue = null;
+          }
+          if (rescuing) spans!.close(rescuing, rescue ? modelAttrs(rescue) : { error: true });
+          if (!rescue) return null;
+          modelCalls++;
+          costUsd += rescue.costUsd;
+          this.settle(rescueReservation, rescue.costUsd);
+          if (s.closed) return null;
+          const rescued = parseJudge(rescue.text, rescueCandidates.length)
+            .slice(0, this.config.maxItemsPerInjection)
+            .map((i) => outcomeSeats[i]!)
+            .filter((x) => x !== undefined);
+          if (rescued.length > 0) {
+            const was = new Map<string, LedgerEntry | undefined>();
+            const sent = await this.withCompanions(s, cue, rescued, scored, was, (n) => {
+              sourceCalls += n;
+            });
+            done(
+              "model",
+              `outcome-rescue:${cue.id}`,
+              sent.map((x) => x.item),
+            );
+            return await this.deliverChecked(s, sent, "proactive", `outcome-rescue:${cue.id}`, cue, was);
+          }
+        }
+      }
       if (picked.length === 0) {
         done("silent", "model: none");
         return null;

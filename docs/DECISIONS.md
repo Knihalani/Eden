@@ -1254,10 +1254,11 @@ never prompt wording — owns temporal truth, conflict suppression and provenanc
 ## D2192 — Outcome gates earn seats, never vetoes, until measured
 
 The first production use of an outcome-fitted model is deliberately asymmetric. An explicitly supplied `OutcomeGate`
-may add high-utility candidates to the model judge's seats, but it cannot suppress a deterministic candidate, weaken
-exact-term confidence, or bypass the judge/push-checker. This makes the worst case of a bad learned model additive
-noise in a pool that still has a final relevance decision, while the upside is recovery of candidates lexical recall
-ranked outside the judge's few seats. The gate validates the portable model's schema and fact order at construction;
+may rescue high-utility candidates only after the ordinary candidate pool has been judged silent, but it cannot
+suppress a deterministic candidate, weaken exact-term confidence, alter a non-silent ordinary judgement, or bypass
+the judge/push-checker. This keeps a bad learned model from crowding out the deterministic floor; the rescue lane
+still has a final relevance decision, while the upside is recovery of candidates lexical recall ranked outside the
+judge's few seats. The gate validates the portable model's schema and fact order at construction;
 the engine carries no fitted weights and enables nothing by default.
 
 This is a measurement bridge, not a declaration that learned gating is correct. The gate may become part of the

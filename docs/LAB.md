@@ -190,7 +190,7 @@ bun packages/sim/src/lab/outcome-fit.ts rows.jsonl --out gate-model.json
 `outcome-dataset` joins candidate facts to the real agent's graded outcome as content-free rows; `outcome-fit` trains
 the two-stage relevance × uptake model and reports leave-one-template-out hidden delivery and control-decoy cost. To
 A/B the fitted artifact, add `+ogate` to an Eden condition and pass `--outcome-model gate-model.json`; the gate only
-adds high-utility judge seats (D2192) and never suppresses the deterministic floor.
+rescue high-utility candidates after an otherwise silent judgement (D2192) and never changes the deterministic floor.
 
 
 ### Hermes on a local model
