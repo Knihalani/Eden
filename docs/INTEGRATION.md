@@ -354,7 +354,10 @@ One line in `EDEN_SOURCES_FILE` (shared) or a user's `EDEN_USER_SOURCES_FILE` en
 
 `paths` entries are a file, a directory tree, or a glob; `~` expands to the daemon's home. Relative paths resolve
 beside the sources file, so a copied application configuration keeps pointing at its own data rather than depending on
-the process's current directory. Each poll rescans the paths and re-reads only files whose mtime or size changed (a deleted file reports gone by ref). Optional `maxBytes`
+the process's current directory. A running server watches the scanned directories themselves (D2187): an edit or a new
+file is synced within about a second of landing, rather than at the next poll — bursts of writes collapse into one
+notice, and a directory the platform cannot watch (its handle cap) simply falls back to poll freshness. Each poll rescans
+the paths and re-reads only files whose mtime or size changed (a deleted file reports gone by ref). Optional `maxBytes`
 (per-file text cut, default 512 KiB) and `maxFiles` (default 10,000, newest kept). Binary files are skipped; text is
 cut, never refused. Recursive directory scans do not descend into generated dependency/cache directories named
 `node_modules`, `bower_components`, `__pycache__`, `venv`, or `site-packages`; watching a project root should not spend

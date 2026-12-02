@@ -91,12 +91,13 @@ export function staticSources(path: string | undefined): Source[] {
 export function sourcesFromEnv(
   env = process.env,
   only?: Scope,
-): { resolver: SourceResolver; userSources?: UserSources; shared: number } {
+): { resolver: SourceResolver; userSources?: UserSources; shared: number; sharedSources: Source[] } {
   const shared = staticSources(env.EDEN_SOURCES_FILE);
-  if (!env.EDEN_USER_SOURCES_FILE) return { resolver: async () => shared, shared: shared.length };
+  if (!env.EDEN_USER_SOURCES_FILE)
+    return { resolver: async () => shared, shared: shared.length, sharedSources: shared };
   const directory = fileDirectory(env.EDEN_USER_SOURCES_FILE, { only });
   const userSources = new UserSources({ directory, shared }).start();
-  return { resolver: userSources.resolver, userSources, shared: shared.length };
+  return { resolver: userSources.resolver, userSources, shared: shared.length, sharedSources: shared };
 }
 
 /**
