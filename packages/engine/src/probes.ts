@@ -361,11 +361,14 @@ export function stripFormInstructions(text: string): string {
       continue;
     }
     // Tokens are alphanumeric: an identifier with digits ("BRIEF-123", "v2") is never reply-shape vocabulary, while a
-    // bare number ("Answer in 3 sentences.") carries no content either way and stays neutral.
+    // bare number or numeric range ("Answer in 3 sentences.", "in 2-3 sentences" — the range is not a pure number,
+    // and its instruction survived to dilute retrieval until the review of D2185 caught it) stays neutral.
     const words = sentence.toLowerCase().match(/[\p{L}\p{N}][\p{L}\p{N}'-]*/gu) ?? [];
     const allForm =
       words.length > 0 &&
-      words.every((w) => /^\p{N}+$/u.test(w) || FORM_FUNCTION.has(bareFormWord(w)) || FORM_SHAPE.has(bareFormWord(w)));
+      words.every(
+        (w) => /^\p{N}+(-\p{N}+)*$/u.test(w) || FORM_FUNCTION.has(bareFormWord(w)) || FORM_SHAPE.has(bareFormWord(w)),
+      );
     const hasShape = words.some((w) => FORM_SHAPE.has(bareFormWord(w)));
     // Only a wholly-form sentence with a shape word is stripped: "answer me" is thin but harmless to keep, and no
     // question mark ever goes (a question is never wholly this vocabulary, but the guard is cheap).

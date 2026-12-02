@@ -98,3 +98,9 @@ describe("form instructions in a request (D2185)", () => {
     }
   });
 });
+
+test("a numeric range in a reply-length instruction is neutral too (D2185 review)", () => {
+  expect(stripFormInstructions("When is x? Answer in 2-3 sentences.")).toBe("When is x?");
+  // An identifier with digits is never reply-shape vocabulary, hyphenated or not.
+  expect(stripFormInstructions("Tell me about the BRIEF-123 incident.")).toBe("Tell me about the BRIEF-123 incident.");
+});
