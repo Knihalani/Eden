@@ -31,7 +31,7 @@ import type { Frame } from "./conflict";
 import { CLASSES, hasWord } from "./consequence";
 import { parseWhen } from "./grounding";
 import { cleanRequests, IntentIndex, MAX_REQUESTS, type IntentHit } from "./intent";
-import { CanonicalMemory, type MemoryFactInput } from "./memory";
+import { CanonicalMemory, type MemoryFact, type MemoryFactInput } from "./memory";
 import { inert } from "./render";
 import { isStopword } from "./text";
 import type { Tracer } from "./spans";
@@ -1472,25 +1472,28 @@ export class CardEnricher {
     const card = s?.card;
     if (!s || !card) return;
     const at = item.updatedAt ?? s.at;
+    const inputs = cardMemoryInputs(card, item, s.at);
+    if (!inputs.length) return;
     const supersedes: string[] = [];
     const revising =
       this.revisesPrior(card) || (this.limits.state && card.state !== undefined && CLEARED_STATES.has(card.state));
     if (revising) {
       const names = cardNames(card);
+      const actions = this.revisionActions(card);
       for (const priorId of u.constraintMemoryIds) {
         const priorFact = u.memory.fact(priorId);
         if (!priorFact || priorFact.status !== "active" || priorFact.source.itemId === item.id) continue;
         if ((priorFact.source.at ?? 0) > at) continue; // A later constraint is a reinstatement, not what this clears.
         // A correction or clearance is action-specific too: lifting a Kestrel deploy freeze must not retire a
         // Kestrel travel restriction merely because both name Kestrel. No action evidence is no retirement.
-        const actions = this.revisionActions(card);
         if (!priorFact.action || !actions.has(priorFact.action as Action)) continue;
+        // Another cached copy of the same correction is provenance of the same truth, not an older state to erase:
+        // deleting either copy must leave the correction live through the other.
+        if (inputs.some((input) => sameMemoryStatement(input, priorFact))) continue;
         const prior = u.memoryCards.get(priorFact.id);
         if (prior?.kind && prior.kind !== "none" && couldClear(names, prior)) supersedes.push(priorFact.id);
       }
     }
-    const inputs = cardMemoryInputs(card, item, s.at);
-    if (!inputs.length) return;
     const written: string[] = [];
     inputs.forEach((input, i) => {
       // One explicit replacement is enough for the whole card: repeating it per action would only rewrite which
@@ -2208,6 +2211,20 @@ function dropCard(u: UserCards, hash: string): void {
 const MEMORY_DAY = /^\d{4}-\d{2}-\d{2}$/;
 
 /** The temporal forms of one card, one for each action it constrains. Invalid model dates make no fact. */
+const memoryNorm = (x: string) => x.normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim();
+
+/** Whether a new fact and an existing fact are the same statement apart from provenance. */
+function sameMemoryStatement(input: MemoryFactInput, fact: MemoryFact): boolean {
+  return (
+    memoryNorm(input.subject) === fact.writtenSubject &&
+    memoryNorm(input.predicate) === fact.predicate &&
+    (input.action ? memoryNorm(input.action) : undefined) === fact.action &&
+    (input.object !== undefined ? memoryNorm(input.object) : undefined) === fact.object &&
+    input.validFrom === fact.validFrom &&
+    input.validTo === fact.validTo
+  );
+}
+
 function cardMemoryInputs(card: Card, item: ContextItem, at: number): MemoryFactInput[] {
   const validFrom = card.start && MEMORY_DAY.test(card.start) ? card.start : undefined;
   const validTo = card.end && MEMORY_DAY.test(card.end) ? card.end : undefined;

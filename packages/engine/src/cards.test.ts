@@ -666,7 +666,7 @@ describe("the enricher (CardEnricher)", () => {
       "Freeze notice": freeze("Kestrel deploys are frozen from 4 to 9 November.", "2026-11-04", "2026-11-09"),
       "Freeze lifted": {
         kind: "none",
-        actions: [],
+        actions: ["deploy"],
         entities: ["Kestrel"],
         statement: "The Kestrel deploy freeze is lifted.",
         state: "lifted",
@@ -718,7 +718,7 @@ describe("the enricher (CardEnricher)", () => {
       }),
       "Deploy freeze lifted": {
         kind: "none",
-        actions: [],
+        actions: ["deploy"],
         entities: ["Kestrel"],
         statement: "The Kestrel deploy freeze is lifted.",
         state: "lifted",
@@ -731,6 +731,50 @@ describe("the enricher (CardEnricher)", () => {
     const got = e.cardsOf(scope, [deployFreeze.id, travelFreeze.id, lift.id], NOW + 1);
     expect(got.has(deployFreeze.id)).toBe(false);
     expect(got.get(travelFreeze.id)?.actions).toEqual(["travel"]);
+  });
+
+  test("a payment clearance does not retire a deploy freeze, and duplicate corrections survive deletion", async () => {
+    const payFreeze = item("pay-freeze", "Payment freeze", "Kestrel payments are frozen.");
+    const deployFreeze = item("deploy-freeze-2", "Deploy freeze", "Kestrel deploys are frozen.");
+    const lift = item("payment-lift", "Payment freeze lifted", "Please release the payment freeze for Kestrel.");
+    const movedA = item("moved-a", "Freeze moved", "The Kestrel deploy freeze moves to 20 November.");
+    const movedB = {
+      ...item("moved-b", "Freeze moved", "The Kestrel deploy freeze moves to 20 November."),
+      id: "mail:moved-b",
+    };
+    const maker = new TableMaker({
+      "Payment freeze": card({ actions: ["pay"], entities: ["Kestrel"], statement: "Kestrel payments are frozen." }),
+      "Deploy freeze": card({ actions: ["deploy"], entities: ["Kestrel"], statement: "Kestrel deploys are frozen." }),
+      "Payment freeze lifted": {
+        kind: "none",
+        actions: ["pay"],
+        entities: ["Kestrel"],
+        statement: "Please release the payment freeze for Kestrel.",
+        state: "lifted",
+      },
+      "Freeze moved": card({
+        kind: "status-change",
+        actions: ["deploy"],
+        entities: ["Kestrel"],
+        start: "2026-11-20",
+        statement: "The Kestrel deploy freeze moves to 20 November.",
+      }),
+    });
+    const e = new CardEnricher({ maker, budget: new Budget(), now: () => NOW });
+    e.askState();
+    e.enqueue(scope, [payFreeze, deployFreeze, lift]);
+    await e.idle();
+    let got = e.cardsOf(scope, [payFreeze.id, deployFreeze.id, lift.id], NOW + 1);
+    expect(got.has(payFreeze.id)).toBe(false);
+    expect(got.get(deployFreeze.id)?.actions).toEqual(["deploy"]);
+    e.enqueue(scope, [movedA, movedB]);
+    await e.idle();
+    got = e.cardsOf(scope, [movedA.id, movedB.id], NOW + 1);
+    expect(got.get(movedA.id)?.actions).toEqual(["deploy"]);
+    expect(got.get(movedB.id)?.actions).toEqual(["deploy"]);
+    e.forgetItems(scope, [movedB.id]);
+    got = e.cardsOf(scope, [movedA.id], NOW + 1);
+    expect(got.get(movedA.id)?.actions).toEqual(["deploy"]);
   });
 
   test("duplicate provenance survives one copy, and a returning copy is extracted live again", async () => {
