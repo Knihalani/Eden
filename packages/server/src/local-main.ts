@@ -22,7 +22,7 @@ if (command === "doctor") {
   console.log(`usage: eden-local [serve]
        eden-local doctor [--url URL] [--json] [--verbose] [--env] [--no-server] [server.log …]
        eden-local init [--home DIR] [--id notes] [--exclude-dir NAME] [--force] <path> [more paths…]
-       eden-local proxy
+       eden-local proxy        boots the runtime itself when none answers (EDEN_PROXY_SERVE=0 opts out)
        eden-local --version
 
 serve (the default) starts the on-device context runtime on loopback. Agents normally own it through
