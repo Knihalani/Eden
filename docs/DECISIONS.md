@@ -1250,7 +1250,6 @@ text must before indexing or a model call; the memory does not silently persist 
 the safe foundation for a later extractor and utility ranker: a model may propose facts, but canonical memory —
 never prompt wording — owns temporal truth, conflict suppression and provenance deletion.
 
-<<<<<<< HEAD
 ## D2193 — Cards write canonical constraint state, and only live state may match
 
 D2189's memory primitive needed a writer whose output was already action-shaped and provenance-bound. Cards are that
