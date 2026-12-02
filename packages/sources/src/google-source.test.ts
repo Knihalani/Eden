@@ -129,3 +129,71 @@ test("an expired token is renewed once, with the refresh credentials the host mi
   expect(tokenCalls).toBe(1);
   expect(authed).toEqual(["Bearer fresh", "Bearer fresh"]);
 });
+
+test("a 401 with refresh credentials renews the token and retries once", async () => {
+  const calls: { url: string; auth?: string }[] = [];
+  let expired = true;
+  const fetcher: GoogleFetch = async (url, init) => {
+    calls.push({ url, auth: (init?.headers as Record<string, string>)?.authorization });
+    if (url.includes("oauth2.googleapis.com/token")) {
+      expired = false;
+      return new Response(JSON.stringify({ access_token: "fresh-tok", expires_in: 3600 }), { status: 200 });
+    }
+    if (expired) return new Response("unauthorized", { status: 401 });
+    return new Response(JSON.stringify({ messages: [{ id: "m1" }] }), { status: 200 });
+  };
+  const s = new GmailSource("gmail", "mail", {
+    tokens: { accessToken: "stale-tok", refreshToken: "r", clientId: "c", clientSecret: "sec" },
+    fetcher,
+  });
+  const page = await s.list(scope, undefined, 5, signal);
+  expect(page.items.length).toBe(1);
+  expect(calls.filter((c) => c.url.includes("oauth2.googleapis.com/token")).length).toBe(1);
+  expect(calls.at(-1)!.auth).toBe("Bearer fresh-tok");
+});
+
+test("a failed re-read of a message whose id contains 404 is not mistaken for deletion", async () => {
+  const fetcher: GoogleFetch = async (url) => {
+    if (url.includes("messages/nope404nope")) return new Response("quota", { status: 429 });
+    return new Response("not found", { status: 404 });
+  };
+  const s = new GmailSource("gmail", "mail", { tokens: { accessToken: "tok" }, fetcher });
+  await expect(s.fetch!("nope404nope", scope, signal)).rejects.toThrow();
+  expect(await s.fetch!("really-missing", scope, signal)).toBeNull();
+});
+
+test("calendar items carry meta.start so the day index seats them", async () => {
+  const { fetcher } = fakeGoogle({
+    events: {
+      items: [
+        {
+          id: "ev1",
+          summary: "Dentist",
+          start: { dateTime: "2026-12-02T09:00:00Z" },
+          end: { dateTime: "2026-12-02T10:00:00Z" },
+          updated: "2026-11-30T00:00:00Z",
+        },
+      ],
+    },
+  });
+  const s = new CalendarSource("cal", "calendar", { tokens: { accessToken: "tok" }, fetcher });
+  const page = await s.list(scope, undefined, 5, signal);
+  expect(page.items[0]!.meta?.start).toBe("2026-12-02T09:00:00Z");
+});
+
+test("a windowed search shifts the day boundaries by the user's offset", async () => {
+  const calls: string[] = [];
+  const fetcher: GoogleFetch = async (url) => {
+    calls.push(url);
+    return new Response(JSON.stringify({ items: [] }), { status: 200 });
+  };
+  const s = new CalendarSource("cal", "calendar", { tokens: { accessToken: "tok" }, fetcher });
+  await s.search(
+    { scope, text: "", entities: [], limit: 3, window: { start: "2026-12-02", end: "2026-12-03", offsetMinutes: 60 } },
+    signal,
+  );
+  const url = decodeURIComponent(calls[0]!);
+  // Midnight local in UTC+1 is 23:00 UTC the previous day.
+  expect(url).toContain("timeMin=2026-12-01T23:00:00.000Z");
+  expect(url).toContain("timeMax=2026-12-02T23:00:00.000Z");
+});

@@ -41,8 +41,15 @@ class TokenProvider {
     this.expiresAt = tokens.expiresAt ?? Number.POSITIVE_INFINITY;
   }
 
-  private get renewable(): boolean {
+  get renewable(): boolean {
     return !!(this.tokens.refreshToken && this.tokens.clientId && this.tokens.clientSecret);
+  }
+
+  /** Forces a renewal now, whatever the expiry says — the answer to a 401 on a token whose expiry was unknown. */
+  async renew(): Promise<void> {
+    if (!this.renewable) return;
+    this.expiresAt = 0;
+    await this.token();
   }
 
   async token(): Promise<string> {
@@ -80,11 +87,23 @@ async function googleGet(
   url: string,
   signal: AbortSignal,
 ): Promise<unknown> {
-  const token = await provider.token();
-  const r = await fetcher(url, { headers: { authorization: `Bearer ${token}` }, signal });
-  if (!r.ok) throw new Error(`google: ${r.status} for ${url.split("?")[0]}`);
+  // The status rides the error as a property: ids are opaque base64url and can contain "404" as digits, so
+  // matching the message text would read any failure on such an id as a deletion.
+  const fail = (r: Response) => Object.assign(new Error(`google: ${r.status} for ${url.split("?")[0]}`), { status: r.status });
+  const send = async (token: string) => fetcher(url, { headers: { authorization: `Bearer ${token}` }, signal });
+  let r = await send(await provider.token());
+  // A token without a known expiry is used until Google rejects it; with refresh credentials that is the cue to
+  // renew and try once more, rather than every read failing until the host pushes a fresh spec.
+  if (r.status === 401 && provider.renewable) {
+    await provider.renew();
+    r = await send(await provider.token());
+  }
+  if (!r.ok) throw fail(r);
   return r.json();
 }
+
+export const googleStatus = (e: unknown): number | undefined =>
+  e instanceof Error ? (e as Error & { status?: number }).status : undefined;
 
 interface GmailMessage {
   id: string;
@@ -161,7 +180,7 @@ export class GmailSource implements Source {
         signal,
       )) as GmailMessage;
     } catch (e) {
-      if (e instanceof Error && e.message.includes("404")) return null;
+      if (googleStatus(e) === 404) return null;
       throw e;
     }
   }
@@ -244,6 +263,7 @@ function calendarItem(e: CalendarEvent, ref: string): ContextItem {
     .filter(Boolean)
     .join("\n")
     .slice(0, 8000);
+  const start = e.start?.dateTime ?? e.start?.date;
   return {
     id: "",
     sourceId: "",
@@ -252,6 +272,8 @@ function calendarItem(e: CalendarEvent, ref: string): ContextItem {
     text,
     url: e.htmlLink,
     updatedAt: e.updated ? Date.parse(e.updated) : undefined,
+    // The cache's day index seats events by meta.start; without it a synced calendar answers no agenda lookup.
+    meta: start ? { start } : undefined,
   };
 }
 
@@ -293,12 +315,15 @@ export class CalendarSource implements Source {
     return out;
   }
 
-  private windowParams(start: string, end: string): URLSearchParams {
+  private windowParams(start: string, end: string, offsetMinutes = 0): URLSearchParams {
+    // The window's days are the user's local days: midnight local is midnight UTC minus their offset, and events
+    // in the hours between the two belong to the day they experience, not the UTC date.
+    const boundary = (day: string) => new Date(Date.parse(`${day}T00:00:00Z`) - offsetMinutes * 60_000).toISOString();
     return new URLSearchParams({
       singleEvents: "true",
       orderBy: "startTime",
-      timeMin: `${start}T00:00:00Z`,
-      timeMax: `${end}T00:00:00Z`,
+      timeMin: boundary(start),
+      timeMax: boundary(end),
       maxResults: "250",
     });
   }
@@ -321,7 +346,7 @@ export class CalendarSource implements Source {
 
   async search(query: SearchQuery, signal: AbortSignal): Promise<ContextItem[]> {
     const params = query.window
-      ? this.windowParams(query.window.start, query.window.end)
+      ? this.windowParams(query.window.start, query.window.end, query.window.offsetMinutes ?? 0)
       : this.windowParams(
           new Date(Date.now() - 30 * 86400_000).toISOString().slice(0, 10),
           new Date(Date.now() + 90 * 86400_000).toISOString().slice(0, 10),
@@ -341,7 +366,7 @@ export class CalendarSource implements Source {
       )) as CalendarEvent;
       return e.status === "cancelled" ? null : calendarItem(e, e.id);
     } catch (err) {
-      if (err instanceof Error && err.message.includes("404")) return null;
+      if (googleStatus(err) === 404) return null;
       throw err;
     }
   }
