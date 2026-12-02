@@ -224,3 +224,32 @@ test("a note with no dates of its own is placed on its modified day; a dated not
     const hits = await s.search({ scope, text: "", entities: [], limit: 10, window: { start: want, end } }, signal);
     expect(hits.map((h) => h.title)).toEqual(["plain.md"]);
   }));
+
+test("watchChanges: an edit fires one debounced notice, and close disarms it (D2187)", () =>
+  withDir(async (dir) => {
+    writeFileSync(join(dir, "a.md"), "alpha");
+    const s = new FileSource("docs", "local docs", { paths: [dir] });
+    // The watch set is built from a scan, so the first listing precedes it.
+    await s.list(scope, undefined, 10, signal);
+    let notices = 0;
+    s.watchChanges(() => notices++);
+    // Rebuild the watchers now that watching is armed (the scan predated it).
+    await s.list(scope, undefined, 10, signal);
+    expect(s.notifies).toBe(true);
+    writeFileSync(join(dir, "a.md"), "alpha edited");
+    writeFileSync(join(dir, "b.md"), "beta new file");
+    const deadline = Date.now() + 3000;
+    while (notices === 0 && Date.now() < deadline) await new Promise((r) => setTimeout(r, 50));
+    expect(notices).toBeGreaterThan(0);
+    // Debounce: a burst of writes settles into few notices, never one per write.
+    const before = notices;
+    for (let i = 0; i < 6; i++) writeFileSync(join(dir, `burst-${i}.md`), `x${i}`);
+    await new Promise((r) => setTimeout(r, 900));
+    expect(notices - before).toBeLessThan(4);
+    await s.close();
+    expect(s.notifies).toBe(false);
+    const settled = notices;
+    writeFileSync(join(dir, "after-close.md"), "y");
+    await new Promise((r) => setTimeout(r, 700));
+    expect(notices).toBe(settled);
+  }));

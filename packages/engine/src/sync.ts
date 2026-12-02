@@ -856,6 +856,23 @@ export class SyncManager {
   }
 
   /**
+   * `changed` for a shared source, whose notice names no user (D2187): every user it is synced for is told, and
+   * their scopes come back for the caller's own per-user cleanup. A shared file source's filesystem watch is the
+   * one place a notice arrives without a scope — an integrator's webhook always knows its user. O(users), no I/O.
+   */
+  changedAll(sourceId: string): Scope[] {
+    const told: Scope[] = [];
+    for (const u of this.users.values()) {
+      const s = u.sources.get(sourceId);
+      if (!s || !s.notifies) continue;
+      s.notices++;
+      s.noticedMark = ++this.marks;
+      told.push(u.scope);
+    }
+    return told;
+  }
+
+  /**
    * Whether a notification for this source acts (`changed` would take it) and items it names can be stored as synced
    * (`ingest`): synced for the user, warm, and notifying. O(1), no I/O.
    */

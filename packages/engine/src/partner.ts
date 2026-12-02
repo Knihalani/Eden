@@ -1389,6 +1389,20 @@ export class ContextPartner extends PartnerAsk {
   }
 
   /**
+   * A shared source's change notice, naming no user (D2187 — a watched directory's files are every user's):
+   * fanned out to each user the source is synced for, with each user's held search pages dropped as a scoped
+   * notice would do. Nothing syncs for a user the source is not yet synced for; their first lookup reads it as
+   * fresh as their sync is, as before.
+   */
+  sharedSourceChanged(sourceId: string): void {
+    if (!this.config.syncPush || !this.sync) return;
+    for (const scope of this.sync.changedAll(sourceId)) {
+      this.fanout.dropResults(scope, sourceId);
+      this.pollRevised(scope, sourceId);
+    }
+  }
+
+  /**
    * `sourceChanged` with the reason a notification did not act (`SourceChangedResult`). With push on, the source's held
    * search pages are dropped whatever the sync says: a search-only notifying source, or one no lookup has synced yet,
    * has no sync state, and its held page would otherwise keep answering with the copy from before the change. Costs

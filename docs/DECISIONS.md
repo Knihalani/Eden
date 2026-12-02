@@ -1132,6 +1132,18 @@ memory frontier is shrinking what local mode loads, not tuning caches.
 shrinks the binary ~5% (about 6 MB of the 120) at zero runtime cost. Full minification saves only a quarter
 megabyte more and renames the identifiers production stack traces are read from, so it stays off.
 
+## D2187 — A file source watches its own tree and notifies the sync itself
+
+A file source's change channel is the filesystem, and no integrator webhook ever speaks for it: left to the floor
+poll, an edit to a note was invisible to Eden for up to two hours (eight with the quiet-source backoff) — a user
+who corrected a fact in their notes was still answered with the old one all day. `FileSource.watchChanges` arms a
+watcher on every directory a scan enters (and on the parent of a single-file entry); events collapse into one
+notice per 250 ms, the server wires the notice to the engine's `sourceChanged`, and the synced copy — the copy the
+fast path answers from — is refreshed within a second of the write landing. Watching directories, never files,
+keeps the handle count to the tree's directories; a watch that cannot start (the platform's cap) loses only
+immediacy, since the scan still answers every poll. `notifies` is true only once watching is armed, so an unwatched
+file source keeps the floor poll it had. The 24-hour maximum-stale backstop poll is unchanged beneath it all.
+
 ## D2186 — The eden-local proxy treats an unnamed user as the machine's one user
 
 A proxied request naming no user — no `x-eden-user-id`, no `user`, no `metadata.user_id` — went upstream without

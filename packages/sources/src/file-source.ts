@@ -3,7 +3,17 @@
  * line in a sources file, no connector to run. Each `list`/`search` rescans paths and re-reads only
  * files whose mtime or size changed; a deleted file reports gone by ref.
  */
-import { closeSync, openSync, readdirSync, readFileSync, readSync, realpathSync, statSync } from "node:fs";
+import {
+  closeSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  readSync,
+  realpathSync,
+  statSync,
+  watch,
+  type FSWatcher,
+} from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { ContextItem, Scope } from "@eden/protocol";
@@ -144,7 +154,12 @@ function hierarchicallyIgnored(rules: readonly GitignoreRule[], path: string, is
  * directory is watched. An explicit file path or glob outside this recursive case can still name one of those
  * paths deliberately.
  */
-function scanDirectoryTree(root: string, pruned: ReadonlySet<string>, respectGitignore: boolean): string[] {
+function scanDirectoryTree(
+  root: string,
+  pruned: ReadonlySet<string>,
+  respectGitignore: boolean,
+  dirs?: Set<string>,
+): string[] {
   const files: string[] = [];
   let realRoot = root;
   try {
@@ -167,6 +182,7 @@ function scanDirectoryTree(root: string, pruned: ReadonlySet<string>, respectGit
   const pending: { dir: string; rules: readonly GitignoreRule[] }[] = [{ dir: root, rules: inherited }];
   while (pending.length > 0) {
     const { dir, rules: inheritedRules } = pending.pop()!;
+    dirs?.add(dir);
     let entries;
     try {
       entries = readdirSync(dir, { withFileTypes: true });
@@ -196,7 +212,12 @@ function scanDirectoryTree(root: string, pruned: ReadonlySet<string>, respectGit
 }
 
 /** Every file path a path entry names: a file itself, a directory's tree, a glob's matches. */
-function matchPaths(entry: string, pruned: ReadonlySet<string>, respectGitignore: boolean): string[] {
+function matchPaths(
+  entry: string,
+  pruned: ReadonlySet<string>,
+  respectGitignore: boolean,
+  dirs?: Set<string>,
+): string[] {
   if (isGlob(entry)) {
     try {
       return [...new Bun.Glob(entry).scanSync({ absolute: true, onlyFiles: true, dot: false })];
@@ -206,9 +227,12 @@ function matchPaths(entry: string, pruned: ReadonlySet<string>, respectGitignore
   }
   try {
     const st = statSync(entry);
-    if (st.isFile()) return [entry];
+    if (st.isFile()) {
+      dirs?.add(dirname(entry));
+      return [entry];
+    }
     if (!st.isDirectory()) return [];
-    return scanDirectoryTree(entry, pruned, respectGitignore);
+    return scanDirectoryTree(entry, pruned, respectGitignore, dirs);
   } catch {
     return [];
   }
@@ -253,6 +277,12 @@ export class FileSource implements Source {
   readonly callPriced = false;
   /** A missing file is gone for good, not "could not say". */
   readonly fetchReportsGone = true;
+  /** `notifies` once watching is armed (D2187): the filesystem notice is the change channel, and the engine
+   * polls the source when it fires rather than on a guess. Before `watchChanges` the source does not notify,
+   * so it answers as one that does not — the floor poll is the integrator's then. */
+  get notifies(): boolean {
+    return this.watching;
+  }
   readonly fetchesById = true;
   private readonly maxBytes: number;
   private readonly maxFiles: number;
@@ -281,13 +311,74 @@ export class FileSource implements Source {
   }
 
   /**
+   * Watching (D2187): a file source's change notice is its own — the integrator has no webhook to forward, the
+   * filesystem is the channel. Every directory a scan enters, plus the parent of a single-file entry, is watched
+   * (a new file in a watched tree fires in its directory; a new directory fires in its parent, and the rescan it
+   * starts picks the tree up). Events collapse into one notice per `watchDebounceMs` — a build writing fifty files
+   * is one sync, not fifty. Watchers are unref'd: they never keep a process alive, and `close` drops them. A watch
+   * that cannot start (the platform's watch cap) only loses immediacy: the source still answers every poll.
+   */
+  onChange?: () => void;
+  private watching = false;
+  private watchers: FSWatcher[] = [];
+  private noticeTimer: ReturnType<typeof setTimeout> | undefined;
+  private readonly watchDebounceMs = 250;
+
+  /** Arms watching. Idempotent; the next scan's `rewatch` puts the watchers on the tree as scanned. */
+  watchChanges(onChange: () => void): void {
+    this.onChange = onChange;
+    if (this.watching) return;
+    this.watching = true;
+    // Armed after the first scan (the wiring order is not the integrator's to know): rescan so the watch set is
+    // built from the tree as it is — a rewatch of empty sets would watch nothing, silently.
+    if (this.inner) this.scan();
+  }
+
+  private watchedDirs = new Set<string>();
+
+  private rewatch(dirs: Set<string>, files: Set<string>): void {
+    if (!this.watching) return;
+    // A file the scan matched is its parent's event; a glob's matches the same. Watching directories, never files:
+    // one handle covers everything the directory holds, new files included.
+    for (const f of files) dirs.add(dirname(f));
+    // The scan runs on every read; the handles are rebuilt only when the tree's shape did, or an edit in flight
+    // during the rebuild would be lost — and a busy tree would churn inotify handles on every lookup.
+    if (dirs.size === this.watchedDirs.size && [...dirs].every((d) => this.watchedDirs.has(d))) return;
+    for (const w of this.watchers) w.close();
+    this.watchers = [];
+    this.watchedDirs = new Set(dirs);
+    for (const dir of dirs) {
+      try {
+        const w = watch(dir, { persistent: false }, () => this.notice());
+        (w as { unref?: () => void }).unref?.();
+        this.watchers.push(w);
+      } catch {
+        /* the platform's cap or a vanished directory: the poll path still answers, only immediacy is lost */
+      }
+    }
+  }
+
+  private notice(): void {
+    if (this.noticeTimer) clearTimeout(this.noticeTimer);
+    this.noticeTimer = setTimeout(() => {
+      this.noticeTimer = undefined;
+      this.onChange?.();
+    }, this.watchDebounceMs);
+    (this.noticeTimer as { unref?: () => void }).unref?.();
+  }
+
+  /**
    * Rescan: re-read files whose mtime or size changed, drop the missing. The cap keeps the maxFiles
    * *newest* matches — cutting the scan order would keep whichever files sort first and never drop
    * held entries past it. Rebuilds the term index.
    */
   private scan(): void {
     const matched = new Set<string>();
-    for (const e of this.entries) for (const p of matchPaths(e, this.prunedDirs, this.respectGitignore)) matched.add(p);
+    const dirs = new Set<string>();
+    for (const e of this.entries)
+      for (const p of matchPaths(e, this.prunedDirs, this.respectGitignore, this.watching ? dirs : undefined))
+        matched.add(p);
+    if (this.watching) this.rewatch(dirs, matched);
     const statred: { path: string; mtimeMs: number; size: number }[] = [];
     for (const path of matched) {
       try {
@@ -396,5 +487,13 @@ export class FileSource implements Source {
       updatedAt: st.mtimeMs,
       meta: fileMeta(ref, st.size, st.mtimeMs, text),
     };
+  }
+
+  async close(): Promise<void> {
+    this.watching = false;
+    if (this.noticeTimer) clearTimeout(this.noticeTimer);
+    this.noticeTimer = undefined;
+    for (const w of this.watchers) w.close();
+    this.watchers = [];
   }
 }

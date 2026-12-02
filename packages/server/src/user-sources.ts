@@ -162,6 +162,9 @@ interface UserEntry {
 }
 
 export class UserSources {
+  /** Wired by the server to the engine's `sourceChanged` (D2187): a file source's filesystem notice reaches the
+   * sync through it. Settable after construction because the partner is built from the resolver this provides. */
+  onSourceChanged?: (scope: Scope, sourceId: string) => void;
   /** Per tenant, least recently used first: `ready` re-inserts, so the sweep and the cap read from the front. */
   private readonly tenants = new Map<string, Map<string, UserEntry>>();
   private readonly idleMs: number;
@@ -306,7 +309,16 @@ export class UserSources {
         continue;
       }
       try {
-        next.set(spec.id, { lease: new Lease(build(spec)), fingerprint });
+        const built = build(spec);
+        // D2187: a file source's change channel is the filesystem itself. Watching starts here, where the
+        // user's scope exists, and the notice goes to whoever the server wired (`onSourceChanged`) — the
+        // engine's `sourceChanged`, so an edit is synced within a second instead of at the next floor poll.
+        if (built instanceof FileSource) {
+          const scope = u.scope;
+          const id = spec.id;
+          built.watchChanges(() => this.onSourceChanged?.(scope, id));
+        }
+        next.set(spec.id, { lease: new Lease(built), fingerprint });
       } catch (e) {
         // A spec that passed the check but cannot be built (an env header unset since): skip it, say so.
         this.log(`eden: source ${spec.id} of ${u.key} not served: ${e instanceof Error ? e.message : e}`);
