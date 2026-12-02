@@ -1,7 +1,7 @@
 // `bun run verify:local` — smoke-test the native eden-local binary in dist/local/ (A1).
 // Spawns it with a token, expects EDEN_LOCAL_READY, then a 200/401 pair on /v1/whoami.
 
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
@@ -19,7 +19,10 @@ if (versionOut !== `eden-local ${version}`) throw new Error(`unexpected --versio
 // wording, and with an upstream set it must reach its listening line. A failure here means the compiled
 // artifact silently dropped the proxy module.
 {
-  const noUpstream = Bun.spawnSync([bin, "proxy"], { env: { ...process.env, EDEN_PROXY_UPSTREAM: "" } });
+  const noUpstreamHome = mkdtempSync(join(tmpdir(), "eden-proxy-empty-home-"));
+  const noUpstream = Bun.spawnSync([bin, "proxy"], {
+    env: { ...process.env, EDEN_PROXY_UPSTREAM: "", HOME: noUpstreamHome, EDEN_HOME: noUpstreamHome },
+  });
   if (noUpstream.exitCode !== 2 || !noUpstream.stderr.toString().includes("EDEN_PROXY_UPSTREAM")) {
     throw new Error(
       `proxy without upstream: exit ${noUpstream.exitCode}: ${noUpstream.stderr.toString().slice(0, 200)}`,
@@ -98,6 +101,63 @@ if (versionOut !== `eden-local ${version}`) throw new Error(`unexpected --versio
     () => 0,
   );
   if (gone !== 0) throw new Error(`auto-spawned runtime outlived its proxy: healthz ${gone}`);
+
+  // The zero-environment path a user gets from `eden-local setup`: token, sources and upstream persisted in the
+  // home, then `eden-local proxy` alone boots the whole stack. No EDEN_* variable is needed at all.
+  const zeroHome = mkdtempSync(join(tmpdir(), "eden-zero-env-"));
+  mkdirSync(join(zeroHome, "notes"), { recursive: true });
+  writeFileSync(join(zeroHome, "notes", "n.md"), "Dana Lee wants 12% off.");
+  const setup = Bun.spawnSync([bin, "setup", "--home", zeroHome, join(zeroHome, "notes")], {
+    env: { ...process.env, HOME: zeroHome, EDEN_HOME: zeroHome, EDEN_PROXY_UPSTREAM: "http://127.0.0.1:1/v1" },
+  });
+  if (setup.exitCode !== 0) throw new Error(`setup: exit ${setup.exitCode}: ${setup.stderr.toString().slice(0, 200)}`);
+  const zeroServePort = 22000 + Math.floor(Math.random() * 1500);
+  const zeroChild = Bun.spawn([bin, "proxy"], {
+    stdout: "pipe",
+    stderr: "pipe",
+    env: {
+      ...process.env,
+      HOME: zeroHome,
+      EDEN_HOME: zeroHome,
+      EDEN_URL: `http://127.0.0.1:${zeroServePort}`,
+      PROXY_PORT: String(proxyPort + 6000),
+      // Mask everything the zero-environment path must not need.
+      EDEN_API_KEY: "",
+      EDEN_LOCAL_TOKEN: "",
+      EDEN_LOCAL: "",
+      EDEN_PROXY_UPSTREAM: "",
+      EDEN_SOURCES_FILE: "",
+    },
+  });
+  try {
+    const reader = (zeroChild.stdout as ReadableStream<Uint8Array>).getReader();
+    const first = await Promise.race([
+      reader.read().then((r) => new TextDecoder().decode(r.value)),
+      Bun.sleep(25000).then(() => {
+        throw new Error("zero-env proxy ready timeout");
+      }),
+    ]);
+    if (!first.includes("eden proxy on http://")) throw new Error(`unexpected zero-env first line: ${first}`);
+    const health = await fetch(`http://127.0.0.1:${zeroServePort}/healthz`).then(
+      (r) => r.status,
+      () => 0,
+    );
+    if (health !== 200) throw new Error(`zero-env runtime healthz: ${health}`);
+    // The persisted token — never the environment — authenticates the API the proxy talks to.
+    const token = readFileSync(join(zeroHome, "token"), "utf8").trim();
+    const who = await fetch(`http://127.0.0.1:${zeroServePort}/v1/whoami`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+      body: JSON.stringify({ tenantId: "local", userId: "u1", sessionId: "s1" }),
+    }).then(
+      (r) => r.status,
+      () => 0,
+    );
+    if (who !== 200) throw new Error(`zero-env token auth: ${who}`);
+  } finally {
+    zeroChild.kill();
+    await zeroChild.exited.catch(() => undefined);
+  }
 }
 
 // A random token: a fixed one would hand every process on the machine the daemon's credential.

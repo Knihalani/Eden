@@ -11,6 +11,10 @@ if (command === "doctor") {
   });
 } else if (command === "proxy") {
   void import("@eden/proxy").then(({ runProxy }) => runProxy());
+} else if (command === "setup") {
+  void import("./local-setup").then(async ({ runLocalSetup }) => {
+    process.exit(await runLocalSetup(args));
+  });
 } else if (command === "init") {
   void import("./local-init").then(({ runLocalInit }) => {
     process.exit(runLocalInit(args));
@@ -21,6 +25,7 @@ if (command === "doctor") {
 } else if (command === "--help" || command === "-h") {
   console.log(`usage: eden-local [serve]
        eden-local doctor [--url URL] [--json] [--verbose] [--env] [--no-server] [server.log …]
+       eden-local setup [--home DIR] [path…]   one-command personal install: token, sources, model endpoint
        eden-local init [--home DIR] [--id notes] [--exclude-dir NAME] [--force] <path> [more paths…]
        eden-local proxy        boots the runtime itself when none answers (EDEN_PROXY_SERVE=0 opts out)
        eden-local --version
@@ -46,7 +51,7 @@ doctor checks whether an embedding is reporting events, waiting for context, exp
 checking acting tools. See docs/INTEGRATION.md for the full embedded-agent contract.`);
   process.exit(0);
 } else if (command !== undefined && command !== "serve" && !/[\\/]main\.ts$/.test(command)) {
-  console.error("usage: eden-local [serve|doctor|init|proxy|--version] [args]");
+  console.error("usage: eden-local [serve|setup|doctor|init|proxy|--version] [args]");
   process.exit(2);
 } else {
   // The compiled binary is the local runtime: activate local mode itself rather than falling through to the

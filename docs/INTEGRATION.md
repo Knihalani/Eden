@@ -553,11 +553,9 @@ Ollama/LM Studio-style endpoint, so an agent on local models gets context with z
 manual path on one machine, validated end-to-end against the compiled binary (D2180):
 
 ```bash
-eden-local init ~/notes                                   # choose what Eden may read
-export EDEN_LOCAL_TOKEN=$(openssl rand -hex 32)           # any 32+ URL-safe characters
-EDEN_PROXY_UPSTREAM=http://localhost:11434/v1 EDEN_HOME=~/.eden \
-  EDEN_API_KEY=$EDEN_LOCAL_TOKEN eden-local proxy         # one command: boots the runtime, serves on 8791
-# point the agent at http://127.0.0.1:8791/v1 with header x-eden-user-id
+eden-local setup ~/notes     # one command: token, sources, model-endpoint detection — persisted in ~/.eden
+eden-local proxy             # one command: boots the runtime, serves the model endpoint on 8791
+# point the agent at http://127.0.0.1:8791/v1 with header x-eden-user-id — no environment variables at all
 ```
 
 When the proxy boots the runtime itself it serves on the `EDEN_URL` port (default 8790); kill the proxy and the runtime stops with it. `EDEN_LOCAL_PORT` matters for a manually-run `eden-local serve`: without it the runtime binds a random port printed as

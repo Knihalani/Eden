@@ -193,8 +193,18 @@ export function localConfig(env = process.env): ServerConfig | null {
     }
   }
   if (ignored.length) console.error(`eden: local mode ignored ${ignored.sort().join(", ")}`);
-  const token = env.EDEN_LOCAL_TOKEN ?? "";
+  // EDEN_HOME/EDEN_LOCAL_STATE_DIR name the same home the token file lives in; it is read before the deletes.
+  const homeForToken = env.EDEN_HOME ?? env.EDEN_LOCAL_STATE_DIR ?? edenHome();
+  let token = env.EDEN_LOCAL_TOKEN ?? "";
   delete env.EDEN_LOCAL_TOKEN;
+  // `eden-local setup` persists the generated token here so neither serve nor proxy needs any environment.
+  if (!token) {
+    try {
+      token = readFileSync(join(homeForToken, "token"), "utf8").trim();
+    } catch {
+      /* No token file: the error below names the environment variable either way. */
+    }
+  }
   if (!/^[A-Za-z0-9_-]{32,256}$/.test(token)) {
     throw new Error("EDEN_LOCAL_TOKEN must be 32-256 URL-safe characters");
   }
