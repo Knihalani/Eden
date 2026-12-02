@@ -130,6 +130,39 @@ export function modelRolesFromEnv(
 ): ModelRoles {
   const usdPerTenantDay = tenantCap(env.EDEN_MODEL_USD_PER_TENANT_DAY);
   const baseUrl = env.EDEN_MODEL_BASE_URL;
+  const embedModel = env.EDEN_EMBED_MODEL;
+  const embedBase = env.EDEN_EMBED_BASE_URL ?? baseUrl;
+  if (env.EDEN_EMBED_BASE_URL !== undefined && !embedModel) {
+    throw new Error("EDEN_EMBED_BASE_URL needs EDEN_EMBED_MODEL to name the embedding model the endpoint serves");
+  }
+  const embedderFor = (fallbackKey?: string) =>
+    embedModel
+      ? makeEmbedder({
+          baseUrl: embedBase!,
+          model: embedModel,
+          // A separate embedding origin gets only its own credential. Falling back to the chat key is exact-URL-only.
+          apiKey: env.EDEN_EMBED_API_KEY ?? (embedBase === baseUrl ? fallbackKey : undefined),
+          timeoutMs: modelTimeout(env.EDEN_EMBED_TIMEOUT_MS ?? env.EDEN_MODEL_TIMEOUT_MS),
+        })
+      : null;
+  if ((baseUrl === undefined || baseUrl === "") && embedBase && embedModel) {
+    try {
+      new URL(embedBase);
+    } catch {
+      throw new Error("EDEN_EMBED_BASE_URL must be a URL");
+    }
+    return allowRoles(
+      {
+        semantic: embedderFor(),
+        reader: null,
+        cards: null,
+        cardsRetry: null,
+        usdPerTenantDay,
+        scrub: keyScrubber(env.EDEN_EMBED_API_KEY ?? ""),
+      },
+      env.EDEN_MODEL_ROLES,
+    );
+  }
   if (baseUrl !== undefined && baseUrl !== "") {
     if (env.OPENROUTER_API_KEY) {
       throw new Error("set EDEN_MODEL_BASE_URL or OPENROUTER_API_KEY, not both");
@@ -159,19 +192,7 @@ export function modelRolesFromEnv(
       rateHold: new RateHold(),
       freeCalls: free,
     };
-    const embedModel = env.EDEN_EMBED_MODEL;
-    const embedBase = env.EDEN_EMBED_BASE_URL ?? baseUrl;
-    if (env.EDEN_EMBED_BASE_URL !== undefined && !embedModel) {
-      throw new Error("EDEN_EMBED_BASE_URL needs EDEN_EMBED_MODEL to name the embedding model the endpoint serves");
-    }
-    const semantic = embedModel
-      ? makeEmbedder({
-          baseUrl: embedBase,
-          model: embedModel,
-          apiKey: env.EDEN_EMBED_API_KEY ?? env.EDEN_MODEL_API_KEY,
-          timeoutMs: modelTimeout(env.EDEN_EMBED_TIMEOUT_MS ?? env.EDEN_MODEL_TIMEOUT_MS),
-        })
-      : null;
+    const semantic = embedderFor(env.EDEN_MODEL_API_KEY);
     return allowRoles(
       {
         semantic,
