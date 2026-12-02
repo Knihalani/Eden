@@ -1268,7 +1268,7 @@ can name; because extraction order is not temporal truth, the same retirement is
 clearance or correction. A constraint whose source time is later than the clearance is a reinstatement and stays
 live. Retirement stops the old constraint from matching or grounding an action, but `pushStateFilter` can still read
 it as history beside the notice that cleared it: the agent may need the pair to understand what changed. Facts are
-retracted when their card or provenance leaves the same bounded lifecycle as the cache. A malformed model date or
+removed when their card or provenance leaves the same bounded lifecycle as the cache. A malformed model date or
 unusable subject writes no fact and the card behaves as it did before: temporal memory is a correctness layer, never
 a new delivery surface, and model-written statements still never reach the agent.
 

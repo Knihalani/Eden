@@ -1035,6 +1035,8 @@ class UserCards {
    * user's 3,000 items, `live-heap.bench.ts --cards`). `holdersOf` reads either, in the order the items were linked.
    */
   readonly holders = new Map<string, string | Set<string>>();
+  /** Content hash → minimal provenance of each linked copy (the shared hash already proves title/text identical). */
+  readonly copyMeta = new Map<string, Map<string, { sourceId: string; ref?: string; at?: number }>>();
   queue: Queued[] = [];
   /** The content hashes waiting in `queue` (one entry each): `enqueue`'s duplicate read without a scan. */
   readonly queued = new Set<string>();
@@ -1334,10 +1336,13 @@ export class CardEnricher {
         u.byItem.set(item.id, hash);
       } else {
         unlink(u, item.id);
-        link(u, item.id, hash);
+        link(u, item, hash);
       }
       const known = u.byHash.get(hash);
       if (known) known.seenAt = now;
+      // A duplicate is another provenance copy of the same statement. Extraction is reused, but canonical memory is
+      // not: forgetting one copy must not retire the constraint while another cached copy still says it.
+      if (known?.card) this.rememberCard(u, hash, item);
       const queued = u.queued.has(hash);
       if (!known && !queued && defer?.(item)) {
         this.stats.deferred++;
@@ -1433,6 +1438,34 @@ export class CardEnricher {
     return card.kind === "status-change";
   }
 
+  /** The actions a correction or clearance demonstrably bears on; no action evidence means no supersession. */
+  private revisionActions(card: Card, item?: ContextItem): Set<Action> {
+    if (card.actions.length > 0) return new Set(card.actions);
+    return requestActions(`${card.statement} ${item?.title ?? ""}`);
+  }
+
+  /** Writes every cached copy of a kept card into temporal memory, reusing the shared title/text. */
+  private rememberCopies(u: UserCards, hash: string, item: ContextItem): void {
+    const copies = u.copyMeta.get(hash);
+    if (!copies?.size) {
+      this.rememberCard(u, hash, item);
+      return;
+    }
+    for (const [id, meta] of copies) {
+      const copy =
+        id === item.id
+          ? item
+          : {
+              ...item,
+              id,
+              sourceId: meta.sourceId,
+              ...(meta.ref !== undefined ? { ref: meta.ref } : {}),
+              ...(meta.at !== undefined ? { updatedAt: meta.at } : { updatedAt: undefined }),
+            };
+      this.rememberCard(u, hash, copy);
+    }
+  }
+
   /** Writes a kept card into temporal memory; explicit clearances retire the active constraints they name. */
   private rememberCard(u: UserCards, hash: string, item: ContextItem): void {
     const s = u.byHash.get(hash);
@@ -1448,12 +1481,10 @@ export class CardEnricher {
         const priorFact = u.memory.fact(priorId);
         if (!priorFact || priorFact.status !== "active" || priorFact.source.itemId === item.id) continue;
         if ((priorFact.source.at ?? 0) > at) continue; // A later constraint is a reinstatement, not what this clears.
-        // A correction is action-specific too: moving a Kestrel meeting must not retire a Kestrel deploy freeze.
-        if (
-          this.revisesPrior(card) &&
-          (!priorFact.action || !(card.actions as readonly string[]).includes(priorFact.action))
-        )
-          continue;
+        // A correction or clearance is action-specific too: lifting a Kestrel deploy freeze must not retire a
+        // Kestrel travel restriction merely because both name Kestrel. No action evidence is no retirement.
+        const actions = this.revisionActions(card, item);
+        if (!priorFact.action || !actions.has(priorFact.action as Action)) continue;
         const prior = u.memoryCards.get(priorFact.id);
         if (prior?.kind && prior.kind !== "none" && couldClear(names, prior)) supersedes.push(priorFact.id);
       }
@@ -1487,12 +1518,11 @@ export class CardEnricher {
       const clearance = clearer.kind === "none" && clearer.state !== undefined && CLEARED_STATES.has(clearer.state);
       if (!clearance && !(clearer.kind !== "none" && this.revisesPrior(clearer))) continue;
       if (!couldClear(clearer, card)) continue;
-      const targetsForClearer = clearance
-        ? targets
-        : targets.filter((id) => {
-            const action = u.memory.fact(id)?.action;
-            return action !== undefined && (clearer.actions as readonly string[]).includes(action);
-          });
+      const clearerActions = this.revisionActions(clearer);
+      const targetsForClearer = targets.filter((id) => {
+        const action = u.memory.fact(id)?.action;
+        return action !== undefined && clearerActions.has(action as Action);
+      });
       if (!targetsForClearer.length) continue;
       u.memory.ingest({
         subject: clearerFact.writtenSubject,
@@ -1516,7 +1546,7 @@ export class CardEnricher {
     if (old?.memoryIds?.length && !s.memoryIds?.length) s.memoryIds = [...old.memoryIds];
     u.byHash.delete(hash);
     u.byHash.set(hash, s);
-    if (item && s.card) this.rememberCard(u, hash, item);
+    if (item && s.card) this.rememberCopies(u, hash, item);
     // The requests are indexed while their card is held, and go with it (`dropCard`).
     if (s.requests?.length) (u.intent ??= new IntentIndex()).set(hash, s.requests, s.seq);
     else u.intent?.delete(hash);
@@ -2066,7 +2096,7 @@ export class CardEnricher {
     const u = this.users.get(scopeKey(scope));
     if (!u) return;
     const forgotten = [...ids];
-    u.memory.forgetItems(forgotten);
+    u.memory.removeItems(forgotten);
     for (const id of forgotten) unlink(u, id);
   }
 
@@ -2094,7 +2124,9 @@ export class CardEnricher {
     const u = this.users.get(scopeKey(scope));
     if (!u) return;
     const prefix = `${sourceId}:`;
-    for (const id of [...u.byItem.keys()]) if (id.startsWith(prefix)) unlink(u, id);
+    const forgotten = [...u.byItem.keys()].filter((id) => id.startsWith(prefix));
+    u.memory.removeItems(forgotten);
+    for (const id of forgotten) unlink(u, id);
     for (let i = u.queue.length - 1; i >= 0; i--) {
       if (u.queue[i]!.item.sourceId !== sourceId) continue;
       u.queued.delete(u.queue[i]!.hash);
@@ -2110,8 +2142,16 @@ export class CardEnricher {
 }
 
 /** Links an item to the content hash of its copy. */
-function link(u: UserCards, id: string, hash: string): void {
+function link(u: UserCards, item: ContextItem, hash: string): void {
+  const id = item.id;
   u.byItem.set(id, hash);
+  let copies = u.copyMeta.get(hash);
+  if (!copies) u.copyMeta.set(hash, (copies = new Map()));
+  copies.set(id, {
+    sourceId: item.sourceId,
+    ...(item.ref !== undefined ? { ref: item.ref } : {}),
+    ...(item.updatedAt !== undefined ? { at: item.updatedAt } : {}),
+  });
   const ids = u.holders.get(hash);
   if (ids === undefined) u.holders.set(hash, id);
   else if (typeof ids !== "string") ids.add(id);
@@ -2129,6 +2169,9 @@ function unlink(u: UserCards, id: string): void {
   const hash = u.byItem.get(id);
   if (hash === undefined) return;
   u.byItem.delete(id);
+  const copies = u.copyMeta.get(hash);
+  copies?.delete(id);
+  if (copies?.size === 0) u.copyMeta.delete(hash);
   const ids = u.holders.get(hash);
   if (typeof ids === "object") {
     ids.delete(id);
@@ -2154,7 +2197,7 @@ const NONE_CARD: Card = { kind: "none", actions: [], entities: [], statement: ""
  */
 function dropCard(u: UserCards, hash: string): void {
   const old = u.byHash.get(hash);
-  retractMemory(u, old?.memoryIds);
+  removeMemory(u, old?.memoryIds);
   const k = old?.skey;
   u.byHash.delete(hash);
   u.intent?.delete(hash);
@@ -2227,10 +2270,10 @@ function memoryActive(u: UserCards, s: Stored): boolean {
   return memoryCard(u, s) !== null;
 }
 
-/** Retracts the facts one content hash wrote, and drops their card lookup used for clearance resolution. */
-function retractMemory(u: UserCards, ids: readonly string[] | undefined): void {
+/** Removes the facts one content hash wrote, and drops their card lookup used for clearance resolution. */
+function removeMemory(u: UserCards, ids: readonly string[] | undefined): void {
   if (!ids?.length) return;
-  u.memory.retractFacts(ids);
+  u.memory.removeFacts(ids);
   for (const id of ids) {
     u.memoryCards.delete(id);
     u.constraintMemoryIds.delete(id);

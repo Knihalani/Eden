@@ -688,6 +688,79 @@ describe("the enricher (CardEnricher)", () => {
     expect(got.get(again.id)?.statement).toContain("frozen again");
   });
 
+  test("a clearance does not retire a same-entity constraint on another action", async () => {
+    const deployFreeze = {
+      ...item("deploy-freeze", "Deploy freeze", "Kestrel deploys are frozen from 4 to 9 November."),
+      updatedAt: NOW - 3 * HOUR,
+    };
+    const travelFreeze = {
+      ...item("travel-freeze", "Travel freeze", "Kestrel travel is frozen from 4 to 9 November."),
+      updatedAt: NOW - 2 * HOUR,
+    };
+    const lift = {
+      ...item("deploy-lift", "Deploy freeze lifted", "The Kestrel deploy freeze is lifted."),
+      updatedAt: NOW - HOUR,
+    };
+    const maker = new TableMaker({
+      "Deploy freeze": card({
+        actions: ["deploy"],
+        entities: ["Kestrel"],
+        start: "2026-11-04",
+        end: "2026-11-09",
+        statement: "Kestrel deploys are frozen from 4 to 9 November.",
+      }),
+      "Travel freeze": card({
+        actions: ["travel"],
+        entities: ["Kestrel"],
+        start: "2026-11-04",
+        end: "2026-11-09",
+        statement: "Kestrel travel is frozen from 4 to 9 November.",
+      }),
+      "Deploy freeze lifted": {
+        kind: "none",
+        actions: [],
+        entities: ["Kestrel"],
+        statement: "The Kestrel deploy freeze is lifted.",
+        state: "lifted",
+      },
+    });
+    const e = new CardEnricher({ maker, budget: new Budget(), now: () => NOW });
+    e.askState();
+    e.enqueue(scope, [deployFreeze, travelFreeze, lift]);
+    await e.idle();
+    const got = e.cardsOf(scope, [deployFreeze.id, travelFreeze.id, lift.id], NOW + 1);
+    expect(got.has(deployFreeze.id)).toBe(false);
+    expect(got.get(travelFreeze.id)?.actions).toEqual(["travel"]);
+  });
+
+  test("duplicate provenance survives one copy, and a returning copy is extracted live again", async () => {
+    const first = item("copy-a", "Deploy freeze", "Kestrel deploys are frozen from 4 to 9 November.");
+    const second = {
+      ...item("copy-b", "Deploy freeze", "Kestrel deploys are frozen from 4 to 9 November."),
+      id: "mail:copy-b",
+    };
+    const maker = new TableMaker({
+      "Deploy freeze": card({
+        actions: ["deploy"],
+        entities: ["Kestrel"],
+        start: "2026-11-04",
+        end: "2026-11-09",
+        statement: "Kestrel deploys are frozen from 4 to 9 November.",
+      }),
+    });
+    const e = new CardEnricher({ maker, budget: new Budget(), now: () => NOW });
+    e.enqueue(scope, [first, second]);
+    await e.idle();
+    expect(e.cardsOf(scope, [first.id, second.id], NOW + 1).size).toBe(2);
+    e.forgetItems(scope, [first.id]);
+    expect(e.cardsOf(scope, [second.id], NOW + 1).get(second.id)?.actions).toEqual(["deploy"]);
+    e.forgetItems(scope, [second.id]);
+    expect(e.cardsOf(scope, [second.id], NOW + 1).size).toBe(0);
+    e.enqueue(scope, [second]);
+    await e.idle();
+    expect(e.cardsOf(scope, [second.id], NOW + 1).get(second.id)?.actions).toEqual(["deploy"]);
+  });
+
   test("users are isolated, and forget drops one user's cards and stops their enrichment", async () => {
     const e = new CardEnricher({ maker: new TableMaker(table), budget: new Budget(), now: () => NOW });
     const a = { tenantId: "t", userId: "a" };

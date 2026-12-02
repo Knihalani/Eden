@@ -379,7 +379,7 @@ frame (`conflict.ts`) are matched against the live cards of cached items: a matc
 and with `groundConflict` the best violated card is delivered (grounded "card"). Each kept card also writes canonical
 temporal memory, one provenance-bearing fact per action; newer overlapping state supersedes old state, a
 `status-change` retires the earlier state it corrects even across disjoint windows, clearances retire what they name
-in either extraction order, deletion retracts provenance, and inactive actions are filtered before matching (D2193). The card's own statement never reaches the
+in either extraction order, deletion removes its derived provenance, and inactive actions are filtered before matching (D2193). The card's own statement never reaches the
 agent. The servers' `buildPartner` wires the enricher on `EDEN_MODEL` when `OPENROUTER_API_KEY` is set (D112); without a key the part is inert and the no-model
 paths answer.
 
