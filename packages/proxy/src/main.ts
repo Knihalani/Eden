@@ -25,17 +25,16 @@ function compiledEdenLocal(): boolean {
 /** When no Eden answers at the proxy's target URL, boot one as a child whose lifetime is the proxy's own: the
  * pipe the proxy holds open is the runtime's ownership channel, so the runtime shuts down when the proxy exits.
  * One command — `eden-local proxy` — then runs the whole zero-code stack. Opt out with EDEN_PROXY_SERVE=0. */
-async function ensureLocalEden(edenUrl: string): Promise<void> {
+async function ensureLocalEden(edenUrl: string, token: string): Promise<void> {
   if ((process.env.EDEN_PROXY_SERVE ?? "1") === "0") return;
   if (!compiledEdenLocal()) return;
   const target = new URL(edenUrl);
   if (!["127.0.0.1", "localhost", "::1"].includes(target.hostname)) return;
-  const reachable = await fetch(`${edenUrl}/healthz`).then(
+  const reachable = await fetch(`${edenUrl}/healthz`, { signal: AbortSignal.timeout(3_000) }).then(
     (r) => r.ok,
     () => false,
   );
   if (reachable) return;
-  const token = process.env.EDEN_LOCAL_TOKEN || process.env.EDEN_API_KEY || "";
   if (!/^[A-Za-z0-9_-]{32,256}$/.test(token)) {
     console.error(
       "eden proxy: no Eden at " +
@@ -80,10 +79,11 @@ async function ensureLocalEden(edenUrl: string): Promise<void> {
     }
   })();
   if (!first.startsWith("EDEN_LOCAL_READY")) {
+    // Kill before reading stderr: the dead child's end-of-file is what completes the read, never the live one's.
+    child.kill();
     console.error(
       `eden proxy: eden-local serve did not start (${(await errors).trim().split("\n")[0] ?? "unknown"}); requests go upstream without context`,
     );
-    child.kill();
     return;
   }
   console.error(`eden proxy: started eden-local serve on ${redactUrls(edenUrl)}; it stops when this proxy exits`);
@@ -127,7 +127,10 @@ export function runProxy(): void {
     console.error(`eden proxy: PROXY_HOST=${host} needs EDEN_PROXY_KEY (16+ characters) sent as x-eden-proxy-key`);
     process.exit(2);
   }
-  void ensureLocalEden(edenUrl).then(() => {
+  // One credential wires both ends: it authenticates the proxy against Eden, and an auto-spawned runtime is
+  // started with the same. EDEN_API_KEY wins as the explicit owner credential; EDEN_LOCAL_TOKEN is the local default.
+  const edenKey = process.env.EDEN_API_KEY || process.env.EDEN_LOCAL_TOKEN || "";
+  void ensureLocalEden(edenUrl, edenKey).then(() => {
     const server = Bun.serve({
       port: Number(process.env.PROXY_PORT || 8791),
       hostname: host,
@@ -138,7 +141,7 @@ export function runProxy(): void {
       fetch: createProxy({
         upstream,
         edenUrl,
-        ...(process.env.EDEN_API_KEY ? { edenApiKey: process.env.EDEN_API_KEY } : {}),
+        ...(edenKey ? { edenApiKey: edenKey } : {}),
         ...(proxyKey ? { proxyKey } : {}),
         ...(process.env.EDEN_PROXY_KEEP_PACKETS === "0" ? { keepPackets: false } : {}),
         // Trial (D851): Eden's ask_context offered to the model and answered in the proxy.
@@ -161,7 +164,7 @@ export function runProxy(): void {
     // per request (D365). The proxy runs either way: it fails open, and Eden may start later.
     void new EdenClient({
       baseUrl: edenUrl,
-      ...(process.env.EDEN_API_KEY ? { apiKey: process.env.EDEN_API_KEY } : {}),
+      ...(edenKey ? { apiKey: edenKey } : {}),
       userId: "proxy-startup",
       sessionId: "probe",
       // The probe's error is printed below with the proxy's own wording; the client's default would print it twice.
