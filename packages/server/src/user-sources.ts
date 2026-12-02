@@ -26,7 +26,9 @@ import { isId, scopeKey, type Scope } from "@eden/protocol";
 import { expandPreset } from "./connector-presets";
 import {
   McpSource,
+  CalendarSource,
   FileSource,
+  GmailSource,
   StaticSource,
   StreamableHttpTransport,
   type McpSourceOptions,
@@ -104,7 +106,32 @@ export interface FileSpec {
   baseDir?: string;
 }
 
-export type SourceSpec = StaticSpec | McpSpec | FileSpec;
+/**
+ * A Google account the host product already connected (the piggyback model): the product's users granted IT
+ * Gmail/Calendar access, and it injects the tokens it holds — Eden runs no OAuth flow of its own. The access token
+ * alone serves until it dies; with `refreshToken` and the client credentials it was minted under, the source renews
+ * it itself. Values are `HeaderValue`: a literal or the name of an environment variable, so rotation and vaults work
+ * the same as MCP headers do.
+ */
+interface GoogleSpecBase {
+  id: string;
+  description: string;
+  accessToken: HeaderValue;
+  refreshToken?: HeaderValue;
+  clientId?: HeaderValue;
+  clientSecret?: HeaderValue;
+  /** Epoch ms the access token dies, when the host knows it. */
+  expiresAt?: number;
+}
+export interface GmailSpec extends GoogleSpecBase {
+  kind: "gmail";
+}
+export interface CalendarSpec extends GoogleSpecBase {
+  kind: "calendar";
+}
+export type GoogleSpec = GmailSpec | CalendarSpec;
+
+export type SourceSpec = StaticSpec | McpSpec | FileSpec | GoogleSpec;
 
 /**
  * An MCP spec by preset (D294): a common server's read tools filled in by `checkSpecs` (`connector-presets.ts`); any
@@ -430,6 +457,21 @@ function build(spec: SourceSpec): Source {
       ...(spec.baseDir !== undefined ? { baseDir: spec.baseDir } : {}),
     });
   }
+  if (spec.kind === "gmail" || spec.kind === "calendar") {
+    const specTokens = {
+      accessToken: resolveToken(spec.accessToken, spec.id, "accessToken"),
+      ...(spec.refreshToken !== undefined
+        ? { refreshToken: resolveToken(spec.refreshToken, spec.id, "refreshToken") }
+        : {}),
+      ...(spec.clientId !== undefined ? { clientId: resolveToken(spec.clientId, spec.id, "clientId") } : {}),
+      ...(spec.clientSecret !== undefined
+        ? { clientSecret: resolveToken(spec.clientSecret, spec.id, "clientSecret") }
+        : {}),
+      ...(spec.expiresAt !== undefined ? { expiresAt: spec.expiresAt } : {}),
+    };
+    if (spec.kind === "gmail") return new GmailSource(spec.id, spec.description, { tokens: specTokens });
+    return new CalendarSource(spec.id, spec.description, { tokens: specTokens });
+  }
   let transport = spec.transport;
   if (!transport) {
     const url = new URL(spec.url!);
@@ -448,6 +490,17 @@ function build(spec: SourceSpec): Source {
     ...(spec.notifies === true ? { notifies: true } : {}),
     ...(spec.callPriced !== undefined ? { callPriced: spec.callPriced } : {}),
   });
+}
+
+function isHeaderValue(v: unknown): v is HeaderValue {
+  return typeof v === "string" || (isObject(v) && typeof (v as { env?: unknown }).env === "string");
+}
+
+function resolveToken(v: HeaderValue, id: string, field: string): string {
+  if (typeof v === "string") return v;
+  const value = process.env[v.env];
+  if (!value) throw new SourceConfigError(`${id}: ${field} names ${v.env}, which is not set`);
+  return value;
 }
 
 function resolveHeaders(raw: Record<string, HeaderValue>, id: string): Record<string, string> {
@@ -538,7 +591,24 @@ export function checkSpecs(input: unknown, where: string): SourceSpec[] {
       }
       return;
     }
-    if (s.kind !== "mcp") throw new SourceConfigError(`${at}.kind must be "static", "mcp" or "file"`);
+    if (s.kind === "gmail" || s.kind === "calendar") {
+      if (!isHeaderValue(s.accessToken)) throw new SourceConfigError(`${at}.accessToken must be a string or {env}`);
+      for (const f of ["refreshToken", "clientId", "clientSecret"] as const) {
+        if (s[f] !== undefined && !isHeaderValue(s[f]))
+          throw new SourceConfigError(`${at}.${f} must be a string or {env}`);
+      }
+      // Renewing needs all three: a refresh token without the client credentials it was minted under cannot be spent.
+      const renewing = [s.refreshToken, s.clientId, s.clientSecret].filter((v) => v !== undefined).length;
+      if (renewing !== 0 && renewing !== 3) {
+        throw new SourceConfigError(`${at}: refreshToken, clientId and clientSecret come together or not at all`);
+      }
+      if (s.expiresAt !== undefined && typeof s.expiresAt !== "number") {
+        throw new SourceConfigError(`${at}.expiresAt must be epoch milliseconds`);
+      }
+      return;
+    }
+    if (s.kind !== "mcp")
+      throw new SourceConfigError(`${at}.kind must be "static", "mcp", "file", "gmail" or "calendar"`);
     if ((s.url === undefined) === (s.transport === undefined)) {
       throw new SourceConfigError(`${at} needs exactly one of url or transport`);
     }
@@ -672,10 +742,23 @@ function checkEntry(key: string, list: unknown, baseDir: string): SourceSpec[] {
     s.kind === "file" ? { ...s, baseDir } : s,
   );
   for (const s of specs) {
-    if (s.kind !== "mcp") continue;
-    if (s.transport !== undefined) throw new SourceConfigError(`users["${key}"] ${s.id}: a file source needs a url`);
-    // Checked when read, so an unset variable is named at startup rather than at the user's first lookup.
-    resolveHeaders(s.headers ?? {}, `users["${key}"] ${s.id}`);
+    if (s.kind === "mcp") {
+      if (s.transport !== undefined) throw new SourceConfigError(`users["${key}"] ${s.id}: a file source needs a url`);
+      // Checked when read, so an unset variable is named at startup rather than at the user's first lookup.
+      resolveHeaders(s.headers ?? {}, `users["${key}"] ${s.id}`);
+    }
+    if (s.kind === "gmail" || s.kind === "calendar") {
+      // The same eagerness as the MCP headers: a Google token's variable is named at startup, not at the first lookup.
+      const at = `users["${key}"] ${s.id}`;
+      for (const [field, v] of [
+        ["accessToken", s.accessToken],
+        ["refreshToken", s.refreshToken],
+        ["clientId", s.clientId],
+        ["clientSecret", s.clientSecret],
+      ] as const) {
+        if (v !== undefined) resolveToken(v, at, field);
+      }
+    }
   }
   return specs;
 }

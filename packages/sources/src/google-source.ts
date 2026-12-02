@@ -1,0 +1,348 @@
+/**
+ * Google sources (gmail, calendar) the host product's own OAuth feeds: the user already granted the product
+ * Gmail/Calendar access, so Eden never runs an OAuth flow of its own — the host injects the tokens it holds into
+ * the user's source spec, as it does an MCP server's headers (D108). An access token alone works for as long as it
+ * lives; with the refresh token and the client credentials the host minted it with, the source renews it itself.
+ *
+ * No client library: the servers ship without production npm dependencies (D1705), and the read surface here is
+ * three endpoints. Quota is the platform's own, not a billed connector plan, so `callPriced` is false.
+ */
+import type { ContextItem, Scope } from "@eden/protocol";
+import type { ListPage, SearchQuery, Source } from "./source";
+
+export interface GoogleTokens {
+  accessToken: string;
+  /** With `clientId`/`clientSecret`: the source renews the access token itself when it expires. */
+  refreshToken?: string;
+  clientId?: string;
+  clientSecret?: string;
+  /** Epoch ms the access token dies; absent, it is used until a 401 says otherwise. */
+  expiresAt?: number;
+}
+
+/** Tests inject their own; production uses the global fetch. */
+export type GoogleFetch = (url: string, init?: RequestInit) => Promise<Response>;
+
+interface GoogleApiOptions {
+  tokens: GoogleTokens;
+  fetcher?: GoogleFetch;
+}
+
+/** Renews the access token when it can, once at a time; a source without refresh credentials just uses what it was given. */
+class TokenProvider {
+  private current: string;
+  private expiresAt: number;
+  private renewing: Promise<string> | null = null;
+  constructor(
+    private readonly tokens: GoogleTokens,
+    private readonly fetcher: GoogleFetch,
+  ) {
+    this.current = tokens.accessToken;
+    this.expiresAt = tokens.expiresAt ?? Number.POSITIVE_INFINITY;
+  }
+
+  private get renewable(): boolean {
+    return !!(this.tokens.refreshToken && this.tokens.clientId && this.tokens.clientSecret);
+  }
+
+  async token(): Promise<string> {
+    // A minute's margin: a call in flight when the token dies fails either way, and renewing early costs nothing.
+    if (Date.now() < this.expiresAt - 60_000) return this.current;
+    if (!this.renewable) return this.current;
+    this.renewing ??= (async () => {
+      try {
+        const r = await this.fetcher("https://oauth2.googleapis.com/token", {
+          method: "POST",
+          headers: { "content-type": "application/x-www-form-urlencoded" },
+          body: new URLSearchParams({
+            grant_type: "refresh_token",
+            refresh_token: this.tokens.refreshToken!,
+            client_id: this.tokens.clientId!,
+            client_secret: this.tokens.clientSecret!,
+          }),
+        });
+        if (!r.ok) throw new Error(`google token refresh: ${r.status}`);
+        const body = (await r.json()) as { access_token: string; expires_in?: number };
+        this.current = body.access_token;
+        this.expiresAt = Date.now() + (body.expires_in ?? 3600) * 1000;
+        return this.current;
+      } finally {
+        this.renewing = null;
+      }
+    })();
+    return this.renewing;
+  }
+}
+
+async function googleGet(
+  provider: TokenProvider,
+  fetcher: GoogleFetch,
+  url: string,
+  signal: AbortSignal,
+): Promise<unknown> {
+  const token = await provider.token();
+  const r = await fetcher(url, { headers: { authorization: `Bearer ${token}` }, signal });
+  if (!r.ok) throw new Error(`google: ${r.status} for ${url.split("?")[0]}`);
+  return r.json();
+}
+
+interface GmailMessage {
+  id: string;
+  internalDate?: string;
+  snippet?: string;
+  payload?: {
+    headers?: { name: string; value: string }[];
+    body?: { data?: string };
+    parts?: GmailPart[];
+  };
+}
+interface GmailPart {
+  mimeType?: string;
+  body?: { data?: string };
+  parts?: GmailPart[];
+}
+
+function base64url(data: string): string {
+  return Buffer.from(data.replace(/-/g, "+").replace(/_/g, "/"), "base64").toString("utf8");
+}
+
+function gmailBody(part: GmailPart | undefined): string {
+  if (!part) return "";
+  if (part.mimeType === "text/plain" && part.body?.data) return base64url(part.body.data);
+  for (const p of part.parts ?? []) {
+    const found = gmailBody(p);
+    if (found) return found;
+  }
+  return "";
+}
+
+function gmailItem(m: GmailMessage): ContextItem {
+  const headers = m.payload?.headers ?? [];
+  const header = (name: string) => headers.find((h) => h.name.toLowerCase() === name)?.value ?? "";
+  const body = gmailBody(m.payload);
+  const text = [body || m.snippet || "", `\nFrom: ${header("from")}`, header("date") ? `Date: ${header("date")}` : ""]
+    .filter(Boolean)
+    .join("\n")
+    .slice(0, 8000);
+  return {
+    id: "",
+    sourceId: "",
+    ref: m.id,
+    title: header("subject") || "(no subject)",
+    text,
+    url: `https://mail.google.com/mail/u/0/#all/${m.id}`,
+    updatedAt: m.internalDate ? Number(m.internalDate) : undefined,
+  };
+}
+
+/** Gmail read-only. `list` pages newest-first as the sync expects; `search` maps the cue to Gmail's own query. */
+export class GmailSource implements Source {
+  readonly kind = "gmail";
+  readonly callPriced = false;
+  readonly fetchReportsGone = true;
+  readonly fetchesById = true;
+  private readonly provider: TokenProvider;
+  private readonly fetcher: GoogleFetch;
+  constructor(
+    readonly id: string,
+    readonly description: string,
+    options: GoogleApiOptions,
+  ) {
+    this.provider = new TokenProvider(options.tokens, options.fetcher ?? ((u, i) => fetch(u, i)));
+    this.fetcher = options.fetcher ?? ((u, i) => fetch(u, i));
+  }
+
+  private async message(id: string, signal: AbortSignal): Promise<GmailMessage | null> {
+    try {
+      return (await googleGet(
+        this.provider,
+        this.fetcher,
+        `https://gmail.googleapis.com/gmail/v1/users/me/messages/${encodeURIComponent(id)}?format=full`,
+        signal,
+      )) as GmailMessage;
+    } catch (e) {
+      if (e instanceof Error && e.message.includes("404")) return null;
+      throw e;
+    }
+  }
+
+  private async hydrate(ids: string[], signal: AbortSignal): Promise<ContextItem[]> {
+    const out: ContextItem[] = [];
+    // Eight at a time: the sync's pages are 100ish ids and a serial hydrate would take seconds per page.
+    for (let i = 0; i < ids.length; i += 8) {
+      const batch = await Promise.all(ids.slice(i, i + 8).map((id) => this.message(id, signal)));
+      for (const m of batch) if (m) out.push(gmailItem(m));
+    }
+    return out;
+  }
+
+  async list(_scope: Scope, cursor: string | undefined, limit: number, signal: AbortSignal): Promise<ListPage> {
+    const params = new URLSearchParams({ maxResults: String(Math.min(limit, 100)) });
+    if (cursor) params.set("pageToken", cursor);
+    const page = (await googleGet(
+      this.provider,
+      this.fetcher,
+      `https://gmail.googleapis.com/gmail/v1/users/me/messages?${params}`,
+      signal,
+    )) as { messages?: { id: string }[]; nextPageToken?: string };
+    const items = await this.hydrate(
+      (page.messages ?? []).map((m) => m.id),
+      signal,
+    );
+    return { items, next: page.nextPageToken ?? null };
+  }
+
+  async search(query: SearchQuery, signal: AbortSignal): Promise<ContextItem[]> {
+    // Gmail's own query syntax: the cue's words as a broad match, the window as after:/before: when it names days.
+    const parts: string[] = [];
+    if (query.text.trim()) parts.push(query.text.trim().split(/\s+/).slice(0, 12).join(" "));
+    if (query.window) {
+      parts.push(`after:${query.window.start.replaceAll("-", "/")}`);
+      parts.push(`before:${query.window.end.replaceAll("-", "/")}`);
+    }
+    const params = new URLSearchParams({ maxResults: String(Math.min(query.limit * 4, 50)), q: parts.join(" ") });
+    const page = (await googleGet(
+      this.provider,
+      this.fetcher,
+      `https://gmail.googleapis.com/gmail/v1/users/me/messages?${params}`,
+      signal,
+    )) as { messages?: { id: string }[] };
+    const items = await this.hydrate(
+      (page.messages ?? []).slice(0, query.limit * 2).map((m) => m.id),
+      signal,
+    );
+    return items.slice(0, query.limit * 2);
+  }
+
+  async fetch(ref: string, _scope: Scope, signal: AbortSignal): Promise<ContextItem | null> {
+    const m = await this.message(ref, signal);
+    return m ? gmailItem(m) : null;
+  }
+}
+
+interface CalendarEvent {
+  id: string;
+  summary?: string;
+  description?: string;
+  location?: string;
+  start?: { dateTime?: string; date?: string };
+  end?: { dateTime?: string; date?: string };
+  updated?: string;
+  status?: string;
+  attendees?: { email: string }[];
+  htmlLink?: string;
+}
+
+function calendarItem(e: CalendarEvent, ref: string): ContextItem {
+  const when = e.start?.dateTime ?? e.start?.date ?? "";
+  const text = [
+    e.description ?? "",
+    when ? `\nWhen: ${when}${e.end?.dateTime ? ` to ${e.end.dateTime}` : ""}` : "",
+    e.location ? `Where: ${e.location}` : "",
+    e.attendees?.length ? `With: ${e.attendees.map((a) => a.email).join(", ")}` : "",
+  ]
+    .filter(Boolean)
+    .join("\n")
+    .slice(0, 8000);
+  return {
+    id: "",
+    sourceId: "",
+    ref,
+    title: e.summary ?? "(no title)",
+    text,
+    url: e.htmlLink,
+    updatedAt: e.updated ? Date.parse(e.updated) : undefined,
+  };
+}
+
+/**
+ * Calendar read-only, the primary calendar. `listsByTime`: a windowed query lists what starts in it even with no
+ * matching words (D44 — "what's on today" is a listing, not a search). Events are read ±90 days around now for the
+ * sync's listing and inside the query's window for a search: a personal calendar stays small either way.
+ */
+export class CalendarSource implements Source {
+  readonly kind = "calendar";
+  readonly callPriced = false;
+  readonly fetchReportsGone = true;
+  readonly fetchesById = true;
+  readonly listsByTime = true;
+  private readonly provider: TokenProvider;
+  private readonly fetcher: GoogleFetch;
+  constructor(
+    readonly id: string,
+    readonly description: string,
+    options: GoogleApiOptions,
+  ) {
+    this.provider = new TokenProvider(options.tokens, options.fetcher ?? ((u, i) => fetch(u, i)));
+    this.fetcher = options.fetcher ?? ((u, i) => fetch(u, i));
+  }
+
+  private async events(params: URLSearchParams, signal: AbortSignal): Promise<CalendarEvent[]> {
+    const out: CalendarEvent[] = [];
+    for (let pages = 0; pages < 20; pages++) {
+      const page = (await googleGet(
+        this.provider,
+        this.fetcher,
+        `https://www.googleapis.com/calendar/v3/calendars/primary/events?${params}`,
+        signal,
+      )) as { items?: CalendarEvent[]; nextPageToken?: string };
+      out.push(...(page.items ?? []).filter((e) => e.status !== "cancelled"));
+      if (!page.nextPageToken) return out;
+      params.set("pageToken", page.nextPageToken);
+    }
+    return out;
+  }
+
+  private windowParams(start: string, end: string): URLSearchParams {
+    return new URLSearchParams({
+      singleEvents: "true",
+      orderBy: "startTime",
+      timeMin: `${start}T00:00:00Z`,
+      timeMax: `${end}T00:00:00Z`,
+      maxResults: "250",
+    });
+  }
+
+  async list(_scope: Scope, cursor: string | undefined, limit: number, signal: AbortSignal): Promise<ListPage> {
+    // Ninety days each way, newest-updated first as the sync expects: the window is read whole and sorted in memory —
+    // the API orders by start time only, and a personal calendar in six months is small next to an inbox.
+    const now = new Date();
+    const day = 24 * 3600_000;
+    const iso = (d: Date) => d.toISOString().slice(0, 10);
+    const events = await this.events(
+      this.windowParams(iso(new Date(+now - 90 * day)), iso(new Date(+now + 90 * day))),
+      signal,
+    );
+    events.sort((a, b) => Date.parse(b.updated ?? "") - Date.parse(a.updated ?? ""));
+    const from = cursor ? Number(cursor) : 0;
+    const items = events.slice(from, from + limit).map((e) => calendarItem(e, e.id));
+    return { items, next: from + limit < events.length ? String(from + limit) : null };
+  }
+
+  async search(query: SearchQuery, signal: AbortSignal): Promise<ContextItem[]> {
+    const params = query.window
+      ? this.windowParams(query.window.start, query.window.end)
+      : this.windowParams(
+          new Date(Date.now() - 30 * 86400_000).toISOString().slice(0, 10),
+          new Date(Date.now() + 90 * 86400_000).toISOString().slice(0, 10),
+        );
+    if (query.text.trim()) params.set("q", query.text.trim().split(/\s+/).slice(0, 8).join(" "));
+    const events = await this.events(params, signal);
+    return events.slice(0, query.limit * 2).map((e) => calendarItem(e, e.id));
+  }
+
+  async fetch(ref: string, _scope: Scope, signal: AbortSignal): Promise<ContextItem | null> {
+    try {
+      const e = (await googleGet(
+        this.provider,
+        this.fetcher,
+        `https://www.googleapis.com/calendar/v3/calendars/primary/events/${encodeURIComponent(ref)}`,
+        signal,
+      )) as CalendarEvent;
+      return e.status === "cancelled" ? null : calendarItem(e, e.id);
+    } catch (err) {
+      if (err instanceof Error && err.message.includes("404")) return null;
+      throw err;
+    }
+  }
+}

@@ -49,3 +49,5 @@ export {
   type PlannerOptions,
   type PlannerStore,
 } from "./planner";
+export { CalendarSource, GmailSource } from "./google-source";
+export type { GoogleFetch, GoogleTokens } from "./google-source";

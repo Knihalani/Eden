@@ -511,6 +511,47 @@ describe("source files at startup", () => {
     expect((await per.resolver(alice)).map((s) => s.id)).toEqual(["faq", "notes"]);
     expect((await per.resolver(bob)).map((s) => s.id)).toEqual(["faq"]);
   });
+  test("google specs validate token shapes and build read-only sources", async () => {
+    process.env.TEST_GOOGLE_TOKEN = "env-tok";
+    const p = write("user-google.json", {
+      users: {
+        "acme/alice": [
+          { kind: "gmail", id: "mail", description: "mail", accessToken: { env: "TEST_GOOGLE_TOKEN" } },
+          {
+            kind: "calendar",
+            id: "cal",
+            description: "calendar",
+            accessToken: "literal",
+            refreshToken: "r",
+            clientId: "c",
+            clientSecret: "s",
+          },
+        ],
+      },
+    });
+    const us = userSources(fileDirectory(p));
+    const sources = await us.resolver(alice);
+    expect(sources.map((x) => x.kind)).toEqual(["gmail", "calendar"]);
+    expect(sources[0]!.callPriced).toBe(false);
+    expect(sources[1]!.listsByTime).toBe(true);
+    delete process.env.TEST_GOOGLE_TOKEN;
+
+    // Renewing needs all three of refreshToken, clientId and clientSecret.
+    const partial = write("user-google-partial.json", {
+      users: {
+        "acme/alice": [{ kind: "gmail", id: "mail", description: "mail", accessToken: "t", refreshToken: "r" }],
+      },
+    });
+    expect(() => fileDirectory(partial)(alice)).toThrow(/come together or not at all/);
+
+    // A missing env var names itself rather than failing silent.
+    const missing = write("user-google-missing.json", {
+      users: {
+        "acme/alice": [{ kind: "gmail", id: "mail", description: "mail", accessToken: { env: "UNSET_TEST_VAR_xyz" } }],
+      },
+    });
+    expect(() => fileDirectory(missing)(alice)).toThrow(/UNSET_TEST_VAR_xyz/);
+  });
 });
 
 describe("HTTP with per-user sources", () => {
