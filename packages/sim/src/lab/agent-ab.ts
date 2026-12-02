@@ -805,6 +805,7 @@ async function runWorld(world: World, seed: number, tasks: Task[], condition: st
               step,
               citations: a.citations.map((c) => c.itemId),
               hasPlanted: !!task.planted && a.citations.some((citation) => citation.itemId === task.planted),
+              seen: step < MAX_STEPS - 1,
             });
             // The agent sees only the answer text, but a citation means the planted item informed that answer;
             // count it as delivered only when another model step can read the tool reply. On the last step the reply
