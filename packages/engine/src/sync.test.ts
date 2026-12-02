@@ -241,7 +241,8 @@ describe("background sync (D57)", () => {
         const held = heldNow();
         // The rest is read in the background, from where the lookup's poll stopped (audit A5: it restarted from the
         // top, met what the lookup had just stored, and marked the source current with 50 changes never read).
-        for (let i = 0; i < 200 && heldNow() < 250; i++) await new Promise((r) => setTimeout(r, 1));
+        for (let i = 0; i < 500 && (heldNow() < 250 || !partner.sync!.current(scope, "mail")); i++)
+          await new Promise((r) => setTimeout(r, 1));
         const settled = { all: heldNow(), current: partner.sync!.current(scope, "mail") };
         return { limits: src.limits.slice(before, before + 3), calls: stats.demandCalls - calls0, held, settled };
       };
