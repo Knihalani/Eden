@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { localBoundary, localConfig } from "./local";
+import { localBoundary, localConfig, stdinIsLifetimePipe } from "./local";
 import { runLocalInit } from "./local-init";
 import { staticSpecs } from "./connectors";
 
@@ -18,6 +18,11 @@ test("local configuration scrubs capabilities and consumes the token", () => {
     expect(config.keys.get(token)).toBe("local");
     expect(config).toMatchObject({ dev: false, port: 0, host: "127.0.0.1", persist: null, processes: 1 });
     expect(Object.keys(env)).toEqual(["EDEN_LOCAL"]);
+    // EDEN_LOCAL_PORT is honored for a human wiring the proxy path; an invalid value keeps the random port.
+    expect(localConfig({ EDEN_LOCAL: "1", EDEN_LOCAL_TOKEN: token, EDEN_LOCAL_PORT: "8790" })!.port).toBe(8790);
+    expect(localConfig({ EDEN_LOCAL: "1", EDEN_LOCAL_TOKEN: token, EDEN_LOCAL_PORT: "abc" })!.port).toBe(0);
+    // Ambient PORT is never honored: platforms inject it, and the sidecar's port is the owner's business.
+    expect(localConfig({ EDEN_LOCAL: "1", EDEN_LOCAL_TOKEN: token, PORT: "8790" })!.port).toBe(0);
     expect(localConfig({})).toBeNull();
     for (const value of ["", "x", "a".repeat(257), "a".repeat(31), "!".repeat(43)]) {
       expect(() => localConfig({ EDEN_LOCAL: "1", EDEN_LOCAL_TOKEN: value })).toThrow("EDEN_LOCAL_TOKEN");
@@ -112,6 +117,35 @@ test("all local console diagnostics leave stdout empty", async () => {
   for (const marker of ["log", "info", "debug", "[eval]", "dir", "table", "counter", "timer", "nested", "raw-write"]) {
     expect(diagnostics).toContain(marker);
   }
+});
+
+test("local boundary accepts the default-port Host omission only when bound to 80", async () => {
+  const handle80 = localBoundary(
+    () => new Response("ok"),
+    () => 80,
+    token,
+  );
+  for (const host of ["127.0.0.1", "localhost", "127.0.0.1:80", "localhost:80"]) {
+    const res = await handle80(new Request("http://localhost/healthz", { headers: { host } }));
+    expect(res.status).not.toBe(403);
+  }
+  for (const host of ["evil", "localhost:81", "LOCALHOST"]) {
+    expect((await handle80(new Request("http://localhost/healthz", { headers: { host } }))).status).toBe(403);
+  }
+});
+
+test("stdinIsLifetimePipe is false for files and null", () => {
+  // /dev/null and terminals are not ownership pipes: standalone serves must survive them.
+  if (process.platform !== "win32") {
+    const { openSync, closeSync } = require("node:fs") as typeof import("node:fs");
+    const fd = openSync("/dev/null", "r");
+    try {
+      expect(stdinIsLifetimePipe(fd)).toBe(false);
+    } finally {
+      closeSync(fd);
+    }
+  }
+  // The positive pipe case is covered end to end: the EOF-ownership process test spawns with a pipe stdin.
 });
 
 test("local boundary protects all routes before ops and authenticates metrics", async () => {

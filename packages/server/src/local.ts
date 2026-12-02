@@ -8,6 +8,7 @@ import { randomBytes, timingSafeEqual } from "node:crypto";
 import {
   createWriteStream,
   existsSync,
+  fstatSync,
   linkSync,
   mkdirSync,
   readFileSync,
@@ -26,6 +27,7 @@ const ALLOWED = new Set([
   "EDEN_LOCAL",
   "EDEN_LOCAL_TOKEN",
   "EDEN_LOCAL_DETACHED",
+  "EDEN_LOCAL_PORT",
   "EDEN_LOCAL_LOG",
   "EDEN_LOCAL_STATE_DIR",
   // The daemon's durable home: a LocalEden passes its `home` through as EDEN_HOME; under it the
@@ -205,13 +207,19 @@ export function localConfig(env = process.env): ServerConfig | null {
     env.EDEN_SOURCES_FILE = join(sourceHome, "sources.json");
   }
   const state = localState(home);
+  const port = /^\d+$/.test(env.EDEN_LOCAL_PORT ?? "") ? Number(env.EDEN_LOCAL_PORT) : 0;
   delete env.EDEN_LOCAL_STATE_DIR;
   delete env.EDEN_HOME;
+  delete env.EDEN_LOCAL_PORT;
   return {
     keys: new Map([[token, "local"]]),
     dev: false,
     host: "127.0.0.1",
-    port: 0,
+    // Random by default so two embedded owners never collide; a human running `eden-local serve` for the
+    // proxy path sets EDEN_LOCAL_PORT to wire a stable address into EDEN_URL. An EDEN_-namespaced variable,
+    // never ambient PORT: cloud platforms inject PORT into every environment, and an embedded sidecar must
+    // not suddenly bind a fixed port because of its host's deployment.
+    port,
     processes: 1,
     child: null,
     gateWorkers: 0,
@@ -241,7 +249,10 @@ export function localBoundary(
   const expected = Buffer.from(token);
   return (req) => {
     const host = req.headers.get("host");
-    if (req.headers.has("origin") || (host !== `127.0.0.1:${port()}` && host !== `localhost:${port()}`)) {
+    // HTTP clients omit the default port from Host: binding 80 must not reject every request for it.
+    const hosts = [`127.0.0.1:${port()}`, `localhost:${port()}`];
+    if (port() === 80) hosts.push("127.0.0.1", "localhost");
+    if (req.headers.has("origin") || host === null || !hosts.includes(host)) {
       return Response.json({ error: "local mode serves only this machine's Host, with no Origin" }, { status: 403 });
     }
     if (new URL(req.url).pathname === "/metrics") {
@@ -252,6 +263,18 @@ export function localBoundary(
     }
     return handler(req);
   };
+}
+
+/** Whether stdin is a pipe an owner can hold open, where EOF carries ownership meaning. A terminal or
+ * /dev/null closing means nothing: a standalone `eden-local serve` must not shut down when the shell that
+ * launched it goes away. */
+export function stdinIsLifetimePipe(fd = 0): boolean {
+  try {
+    const stats = fstatSync(fd);
+    return stats.isFIFO() || stats.isSocket();
+  } catch {
+    return false;
+  }
 }
 
 /** Treats EOF or an error on the owner's lifetime pipe as a clean shutdown. */

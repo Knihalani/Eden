@@ -21,7 +21,7 @@ import { buildPartner, startGatePool, tenantSpendFor, turnGateNotice } from "./b
 import { engineConfig } from "./engine-config";
 import { createHandler } from "./http";
 import { loopbackModelBase, modelRolesFromEnv } from "./models";
-import { localBoundary, localConfig, redirectLocalConsole, watchLocalInput } from "./local";
+import { localBoundary, localConfig, redirectLocalConsole, stdinIsLifetimePipe, watchLocalInput } from "./local";
 import { S3BlobStore } from "./blob-store";
 import { nodesFromEnv, runCluster, runEdge, topTableFromEnv } from "./cluster";
 import { Ops, serveError } from "./ops";
@@ -248,7 +248,7 @@ async function serve(config: ServerConfig): Promise<void> {
   process.on("SIGINT", shutdown);
   // A closed terminal (or a supervisor that sends it) would otherwise kill the process with its batches unwritten.
   process.on("SIGHUP", shutdown);
-  if (local && !config.detached) void watchLocalInput(shutdown);
+  if (local && !config.detached && stdinIsLifetimePipe()) void watchLocalInput(shutdown);
   const startupMs = Math.round(performance.now() - started);
   const keys = Object.keys(engine);
   console.log(
