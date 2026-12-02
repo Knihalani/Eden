@@ -28,7 +28,7 @@ interface GoogleApiOptions {
   fetcher?: GoogleFetch;
 }
 
-/** Renews the access token when it can, once at a time; a source without refresh credentials just uses what it was given. */
+/** Renews the access token when it can, once at a time; a source without refresh credentials uses what it was given. */
 class TokenProvider {
   private current: string;
   private expiresAt: number;
