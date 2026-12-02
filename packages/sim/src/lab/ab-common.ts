@@ -7,7 +7,7 @@
 import { createHash } from "node:crypto";
 import { inert } from "@eden/engine";
 import { ASK_CONTEXT_DESCRIPTION, EDEN_CONTEXT_GUIDE, type AgentEvent } from "@eden/protocol";
-import type { Model } from "@eden/llm";
+import { priceFor, type Model } from "@eden/llm";
 import { buildSessions } from "../sessions";
 import type { ActionRecord } from "./act";
 import type { SimSource } from "../sources";
@@ -155,8 +155,12 @@ export async function chat(
       };
       if (body.choices?.[0]) {
         const usage = body.usage ?? { prompt_tokens: 0, completion_tokens: 0 };
-        // A free model reports cost 0, which stands (`??`, not `||`).
-        meter.after(usage.cost ?? 0);
+        // A free or loopback model reports/books cost 0. A remote OpenAI-compatible gateway that reports tokens
+        // but no dollars is still priced conservatively: compatibility is not proof that the call was free.
+        const loopback = ["localhost", "127.0.0.1", "::1"].includes(target.hostname);
+        const estimated =
+          (usage.prompt_tokens * priceFor(model).input + usage.completion_tokens * priceFor(model).output) / 1_000_000;
+        meter.after(usage.cost ?? (loopback ? 0 : estimated));
         return { msg: body.choices[0].message, usage };
       }
       if (attempt >= 3) throw new Error(`no choice: ${body.error?.message ?? "empty"}`);

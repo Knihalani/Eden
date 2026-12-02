@@ -95,9 +95,24 @@ export const KEY_ENV = [
   "EDEN_MODEL_ZDR",
   "EDEN_MODEL_BASE_URL",
   "EDEN_GRADER_BASE_URL",
+  "EDEN_CHAT_TIMEOUT_MS",
   "OPENROUTER_BASE_URL",
 ] as const;
-export const envFields = (env = process.env) => Object.fromEntries(KEY_ENV.map((k) => [k, env[k] ?? null]));
+const endpointEnv = (raw: string | undefined): string | null => {
+  if (!raw) return null;
+  try {
+    // Endpoint identity belongs in a resume key; credentials and query-carried gateway keys never do.
+    const u = new URL(raw);
+    u.username = "";
+    u.password = "";
+    u.search = "";
+    return u.toString();
+  } catch {
+    return "invalid";
+  }
+};
+export const envFields = (env = process.env) =>
+  Object.fromEntries(KEY_ENV.map((k) => [k, k.endsWith("BASE_URL") ? endpointEnv(env[k]) : (env[k] ?? null)]));
 
 /**
  * Flag/value pairs of an argv with `drop` left out, sorted: the command's own part of a key, so the order flags were
