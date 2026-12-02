@@ -55,6 +55,43 @@ test("gmail: list hydrates messages newest-first, search passes a window, fetch 
   expect(await s.fetch!("missing", scope, signal)).toBeNull();
 });
 
+test("gmail: nested plain text wins, and html-only mail still carries its body", async () => {
+  const encode = (text: string) => Buffer.from(text).toString("base64").replace(/\+/g, "-").replace(/\//g, "_");
+  const nested = (id: string, parts: object[]) => ({
+    id,
+    internalDate: "1733000000000",
+    snippet: "short snippet",
+    payload: {
+      mimeType: "multipart/alternative",
+      headers: [{ name: "Subject", value: id }],
+      parts,
+    },
+  });
+  const { fetcher } = fakeGoogle({
+    "messages/plain": nested("plain", [
+      { mimeType: "text/plain", body: { data: encode("Plain decision: move launch to Tuesday.") } },
+      { mimeType: "text/html", body: { data: encode("<p>HTML says the wrong day.</p>") } },
+    ]),
+    "messages/html": nested("html", [
+      {
+        mimeType: "text/html",
+        body: {
+          data: encode(
+            "<style>p{display:none}</style><p>Hi Priya,<br>Launch moves to <b>Tuesday</b> &amp; notes are attached.</p>",
+          ),
+        },
+      },
+    ]),
+  });
+  const s = new GmailSource("gmail", "mail", { tokens: { accessToken: "tok" }, fetcher });
+  const plain = await s.fetch!("plain", scope, signal);
+  expect(plain!.text).toContain("Plain decision: move launch to Tuesday.");
+  expect(plain!.text).not.toContain("wrong day");
+  const html = await s.fetch!("html", scope, signal);
+  expect(html!.text).toContain("Hi Priya,\nLaunch moves to Tuesday & notes are attached.");
+  expect(html!.text).not.toContain("display:none");
+});
+
 test("gmail: search encodes after:/before: in gmail date format", async () => {
   const { fetcher, calls } = fakeGoogle({ messages: { messages: [] } });
   const s = new GmailSource("gmail", "mail", { tokens: { accessToken: "tok" }, fetcher });
