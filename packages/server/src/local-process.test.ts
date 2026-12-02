@@ -164,6 +164,10 @@ test("standalone serve survives without a stdin pipe", async () => {
   // or `eden-local serve` would shut down the moment the launching shell exits.
   const dir = mkdtempSync(join(tmpdir(), "eden-local-standalone-"));
   const eden = join(dir, "eden-home");
+  // Never inherit a developer's real EDEN_SOURCES_FILE: this server accepts the public fixture token, so the
+  // sources it serves must be the fixture's own.
+  const fixture = join(dir, "sources.json");
+  writeFileSync(fixture, JSON.stringify({ sources: [] }));
   const child = Bun.spawn([process.execPath, join(root, "packages/server/src/main.ts")], {
     cwd: dir,
     stdin: "ignore",
@@ -177,6 +181,7 @@ test("standalone serve survives without a stdin pipe", async () => {
       EDEN_LOCAL: "1",
       EDEN_LOCAL_TOKEN: token,
       EDEN_LOCAL_DETACHED: "",
+      EDEN_SOURCES_FILE: fixture,
     },
   });
   try {
