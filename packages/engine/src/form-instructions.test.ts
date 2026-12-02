@@ -106,4 +106,6 @@ test("a numeric range in a reply-length instruction is neutral too (D2185 review
   // A range that is the content, not the measure of a length unit, is never neutral: the request survives.
   expect(stripFormInstructions("Show me lines 10-20.")).toBe("Show me lines 10-20.");
   expect(stripFormInstructions("Read lines 10-20 of the file.")).toBe("Read lines 10-20 of the file.");
+  // A parenthesised range is meta-commentary on the length, as neutral as the measure before the unit.
+  expect(stripFormInstructions("What is on today? Answer in a few sentences (2-3).")).toBe("What is on today?");
 });

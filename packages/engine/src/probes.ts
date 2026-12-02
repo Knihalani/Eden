@@ -369,7 +369,11 @@ export function stripFormInstructions(text: string): string {
     // would erase the request itself (the review of the review).
     const neutralNumber = (w: string, next: string | undefined) =>
       /^\p{N}+$/u.test(w) ||
-      (/^\p{N}+(-\p{N}+)+$/u.test(w) && next !== undefined && FORM_SHAPE.has(bareFormWord(next)));
+      (/^\p{N}+(-\p{N}+)+$/u.test(w) &&
+        // …as the measure of a length unit ("in 2-3 sentences") or a parenthesised clarification of one —
+        // "in a few sentences (2-3)" — which is meta-commentary on the shape, never the content itself. A range
+        // that is the content ("show me lines 10-20") stands bare after its noun, not inside parentheses.
+        ((next !== undefined && FORM_SHAPE.has(bareFormWord(next))) || sentence.includes(`(${w})`)));
     const allForm =
       words.length > 0 &&
       words.every(
