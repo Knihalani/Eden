@@ -19,7 +19,7 @@
  *
  *   bun packages/sim/src/lab/outcome-dataset.ts results.json candidates.jsonl rows.jsonl
  */
-import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import type { Facts } from "@eden/engine";
 
 interface CandidateDumpLine {
@@ -59,9 +59,7 @@ const tasks = new Map(benchmark.tasks.map((t) => [t.id, t]));
 const results = benchmark.results.filter((r) => r.facts && tasks.has(r.task));
 const wanted = new Set(results.map((r) => `${r.condition}\0${r.task}\0${r.runId ?? ""}`));
 const seen = new Map<string, Set<string>>();
-for (const line of (existsSync(injectionsFile) ? readFileSync(injectionsFile, "utf8") : "")
-  .split("\n")
-  .filter(Boolean)) {
+for (const line of readFileSync(injectionsFile, "utf8").split("\n").filter(Boolean)) {
   const i = JSON.parse(line) as { condition: string; task: string; runId?: string; citations?: string[] };
   const key = `${i.condition}\0${i.task}\0${i.runId ?? ""}`;
   if (!wanted.has(key)) continue;

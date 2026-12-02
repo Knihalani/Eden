@@ -921,6 +921,9 @@ if (DRY) {
 const MERGE = opt("merge", "");
 if (INJECTION_DUMP && [OUT, MERGE].includes(INJECTION_DUMP))
   throw new Error("--injection-dump must not be the --out or --merge checkpoint");
+// Create the observation file even when no packet is ever delivered: an absent file means the dump was not wired,
+// while an empty file is the legitimate zero-treatment observation `outcome-dataset` must distinguish.
+if (INJECTION_DUMP) appendFileSync(INJECTION_DUMP, "");
 if (CONTEXT_FLOW && [OUT, MERGE].includes(CONTEXT_FLOW))
   throw new Error("--context-flow must not be the --out or --merge checkpoint");
 const taskIds = new Set(worlds.flatMap((w) => w.tasks).map((t) => t.id));
