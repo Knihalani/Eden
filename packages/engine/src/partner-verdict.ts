@@ -50,6 +50,7 @@ import { assess, frameOf, namesRef, unmeasuredLimit, type Frame, type Verdict } 
 import { cardHydrationRank, cardKey, cardVerdict, requestActions, type Card, type CardEnricher } from "./cards";
 import { glossOf } from "./gloss";
 import { intentCut, intentReach, intentTerms, keepIntents, stemWord } from "./intent";
+import type { SemanticIndex } from "./semantic";
 import {
   READER_MAX_ITEMS,
   readerFocus,
@@ -244,6 +245,11 @@ export interface PartnerDeps {
    * Absent (no model key), or the flag off: no call is made and the default's candidates go.
    */
   checker?: PushChecker;
+  /**
+   * Dense per-user recall (`semantic.ts`, `semanticRecall`), derived from sanitized cached items. Absent: lexical,
+   * entity, temporal, card and intent recall run exactly as before.
+   */
+  semantic?: SemanticIndex;
 }
 
 /** One `pushCandidates` pass (`PartnerDeps.onPushPool`): no content, no model call. */
@@ -2831,6 +2837,7 @@ export abstract class PartnerVerdict extends PartnerCheck {
         rank,
         relScore: top > 0 ? x.score / top : 0,
         entity: b(x.entity === true),
+        semantic: x.semantic ?? 0,
         beyond: x.beyond ?? -1,
         beyondName: b(beyondName),
         about: b(about),
@@ -4172,6 +4179,7 @@ export abstract class PartnerVerdict extends PartnerCheck {
     const putting = items.length > 0 ? spans?.open("cache.put", parent, { items: items.length }) : undefined;
     const added = this.deps.cache.put(s.scope, items, this.now(), true, synced, readMark, 0, snippets);
     if (putting) spans!.close(putting, { added: added.length });
+    this.deps.semantic?.prepare(s.scope, added);
     // An item seen again unchanged keeps its card alive; one evicted by the same put is not carded at all.
     if (this.config.cards)
       this.deps.cards?.touch(
@@ -4827,11 +4835,13 @@ export abstract class PartnerVerdict extends PartnerCheck {
       const intentFound = this.intentFinds(s, cue);
       if (intending) spans!.close(intending, { found: intentFound.size });
       const extra = [...consIds, ...carded.keys(), ...intentFound.keys()];
+      const semantic = await this.semanticHits(s, cue);
       const ranking = spans?.open("rank", cue.span);
       const scored = this.rank(s, cue, {
         probed: extra.length > 0 ? [...(probedIds ?? []), ...extra] : probedIds,
+        ...(semantic ? { semantic } : {}),
       });
-      if (ranking) spans!.close(ranking, { candidates: scored.length });
+      if (ranking) spans!.close(ranking, { candidates: scored.length, semantic: semantic?.size ?? 0 });
       // The day's own items sit beside the word-found ones (D1978), marked `dayCls` for `eligible`/`grounded`.
       this.seatDays(s, cue, scored);
       // Only anchored intent hits are eligible as such, take seats or tie the judge (`anchoredIntents`).

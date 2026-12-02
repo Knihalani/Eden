@@ -43,9 +43,12 @@
  * The Anthropic provider is lab only (D97): nothing here constructs it.
  */
 import {
+  LocalEmbedder,
   LocalModel,
   OpenRouterModel,
   RateHold,
+  type Embedder,
+  type LocalEmbedderOptions,
   type LocalModelOptions,
   type Model,
   type OpenRouterOptions,
@@ -57,6 +60,8 @@ export const DEFAULT_ROLE_MODEL = "anthropic/claude-haiku-5.5";
 export const DEFAULT_USD_PER_TENANT_DAY = 25;
 
 export interface ModelRoles {
+  /** The dense-recall embedding model, when EDEN_EMBED_MODEL and an endpoint are configured; otherwise null. */
+  semantic?: Embedder | null;
   /** The ask-time reader's model (D95), routed for throughput: the reader is on the request path. */
   reader: Model | null;
   /** The card and intent model (D59, D87), routed for price: no user waits on it (D66). */
@@ -77,6 +82,7 @@ export interface ModelRoles {
  * since an embedding's own judge (`BuildOptions.model`) is charged against it too.
  */
 export const NO_MODELS: ModelRoles = {
+  semantic: null,
   reader: null,
   cards: null,
   cardsRetry: null,
@@ -120,6 +126,7 @@ export function modelRolesFromEnv(
   env: Record<string, string | undefined> = process.env,
   make: MakeRoleModel = (options) => new OpenRouterModel(options),
   makeLocal: MakeLocalModel = (options) => new LocalModel(options),
+  makeEmbedder: (options: LocalEmbedderOptions) => Embedder = (options) => new LocalEmbedder(options),
 ): ModelRoles {
   const usdPerTenantDay = tenantCap(env.EDEN_MODEL_USD_PER_TENANT_DAY);
   const baseUrl = env.EDEN_MODEL_BASE_URL;
@@ -152,8 +159,22 @@ export function modelRolesFromEnv(
       rateHold: new RateHold(),
       freeCalls: free,
     };
+    const embedModel = env.EDEN_EMBED_MODEL;
+    const embedBase = env.EDEN_EMBED_BASE_URL ?? baseUrl;
+    if (env.EDEN_EMBED_BASE_URL !== undefined && !embedModel) {
+      throw new Error("EDEN_EMBED_BASE_URL needs EDEN_EMBED_MODEL to name the embedding model the endpoint serves");
+    }
+    const semantic = embedModel
+      ? makeEmbedder({
+          baseUrl: embedBase,
+          model: embedModel,
+          apiKey: env.EDEN_EMBED_API_KEY ?? env.EDEN_MODEL_API_KEY,
+          timeoutMs: modelTimeout(env.EDEN_EMBED_TIMEOUT_MS ?? env.EDEN_MODEL_TIMEOUT_MS),
+        })
+      : null;
     return allowRoles(
       {
+        semantic,
         reader: makeLocal(options),
         cards: makeLocal(options),
         cardsRetry: makeLocal(options),
@@ -168,6 +189,11 @@ export function modelRolesFromEnv(
     );
   }
   const apiKey = env.OPENROUTER_API_KEY;
+  if (env.EDEN_EMBED_MODEL || env.EDEN_EMBED_BASE_URL) {
+    throw new Error(
+      "EDEN_EMBED_MODEL needs EDEN_MODEL_BASE_URL or EDEN_EMBED_BASE_URL; OpenRouter embeddings are not wired",
+    );
+  }
   if (!apiKey) return { ...NO_MODELS, usdPerTenantDay };
   // One hold for every role (D2046, S1-P9): the account's rate limit is shared, so a 429 on one role holds them
   // all, and a call made while held fails fast without sending.

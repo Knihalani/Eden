@@ -76,6 +76,8 @@ export const PARTS = {
    * source's vocabulary sketch (D322).
    */
   routing: { routeLocalHits: false, routeSketch: false },
+  /** Dense embedding recall beside lexical retrieval; needs the optional `semantic` dependency to act. */
+  semantic: { semanticRecall: false },
   /**
    * A delivered item its source signalled a change to since it was read is read again first (D126); a handed item
    * changed at its source is sent again as an "updated:" packet (D205), naming the times it no longer has (D342).

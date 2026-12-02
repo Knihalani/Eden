@@ -23,7 +23,7 @@ import { extraKindRules } from "./source-prior";
 type Key = keyof EngineConfig;
 
 /** A partner dependency some settings act through (`PartnerDeps`). */
-export type ConfigDep = "cards" | "reader" | "checker";
+export type ConfigDep = "cards" | "reader" | "checker" | "semantic";
 
 /**
  * Keys that act only when the partner has a dependency, with that dependency. Set to anything but their default
@@ -81,6 +81,9 @@ export const NEEDS_DEP: Partial<Record<Key, ConfigDep>> = {
   pushCheckItems: "checker",
   packetHeedsCheck: "checker",
   pushCheckSheet: "checker",
+  semanticCandidates: "semantic",
+  semanticMinScore: "semantic",
+  semanticScoreWeight: "semantic",
   pushCheckSheetRefs: "checker",
 };
 
@@ -122,6 +125,9 @@ export const NUMBER_PARENTS: Partial<Record<Key, Key>> = {
 };
 
 export const PARENTS: Partial<Record<Key, readonly Key[]>> = {
+  semanticCandidates: ["semanticRecall"],
+  semanticMinScore: ["semanticRecall"],
+  semanticScoreWeight: ["semanticRecall"],
   syncMaxItems: SYNC,
   syncPageSize: SYNC,
   syncPollPageSize: SYNC,

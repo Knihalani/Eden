@@ -392,12 +392,14 @@ export abstract class PartnerAsk extends PartnerVerdict {
     // `intent`: what the question would change, by the requests written for each item (no model, no call).
     const intentFound = this.intentFinds(s, cue);
     const extra = [...intentFound.keys()];
+    const semantic = await this.semanticHits(s, cue);
     const ranking = spans?.open("rank", cue.span);
     const scored = this.rank(s, cue, {
       ignoreLedger: true,
       probed: extra.length > 0 ? [...(probed ?? []), ...extra] : probed,
       // `askExpand` (D2029): explicit asks only — the push's own reads stay on the exact-word path.
       expand: this.config.askExpand && internal.push !== true,
+      ...(semantic ? { semantic } : {}),
     });
     if (ranking) spans!.close(ranking, { candidates: scored.length });
     // Only anchored intent hits are fused in (`anchoredIntents`); every hit still withholds the guard's line.

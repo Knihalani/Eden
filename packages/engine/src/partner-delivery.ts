@@ -862,7 +862,13 @@ export abstract class PartnerDelivery extends PartnerCore {
   protected rank(
     s: Session,
     cue: Cue,
-    options: { ignoreLedger?: boolean; probed?: string[]; expand?: boolean; stemOnly?: boolean } = {},
+    options: {
+      ignoreLedger?: boolean;
+      probed?: string[];
+      expand?: boolean;
+      stemOnly?: boolean;
+      semantic?: ReadonlyMap<string, number>;
+    } = {},
   ): Scored[] {
     const cache = this.deps.cache;
     const vocab = cache.peekVocab(s.scope);
@@ -911,7 +917,7 @@ export abstract class PartnerDelivery extends PartnerCore {
     // Events on a day the request names are candidates whether or not they share its words (D44); they rank after
     // every item that does, so the judge, when there is one, sees them only if there is room.
     const timed = cue.time?.days.size ? cache.timed(s.scope, cue.time.days, this.now(), 30, cue.offset) : [];
-    if (query.length === 0 && timed.length === 0 && !options.probed?.length) return [];
+    if (query.length === 0 && timed.length === 0 && !options.probed?.length && !options.semantic?.size) return [];
     const entities = expanded.map((e) => {
       // An entity with a term no cached item holds matches nothing (never intern it: that grows the cache's vocab).
       const all = termIds(e, s.vocab, true).n;
@@ -950,6 +956,13 @@ export abstract class PartnerDelivery extends PartnerCore {
     // The probes' finds for the request's people, organisations and day are candidates whatever they share in words.
     const probed = options.probed?.length ? cache.hits(s.scope, options.probed, this.now()) : [];
     for (const h of probed) if (!found.some((f) => f.item.id === h.item.id)) found.push(h);
+    // Dense recall is another candidate source, not a delivery proof: its items join the pool here and the
+    // structural/model paths below decide whether they change the action.
+    const semantic = options.semantic;
+    if (semantic?.size) {
+      const missing = [...semantic.keys()].filter((id) => !found.some((f) => f.item.id === id));
+      for (const h of cache.hits(s.scope, missing, this.now())) found.push(h);
+    }
     // `syncPollBehind`: an item delivered from a copy since edited at its source is news again, though the ledger has
     // it and its old words are near the new (D40: what the agent was given must not stand once superseded).
     const revised = new Set(
@@ -993,8 +1006,12 @@ export abstract class PartnerDelivery extends PartnerCore {
             }
             coverage = total > 0 ? covered / total : 0;
           }
-          const score = coverage + (entityHit ? this.config.entityBonus : 0);
+          const cosine = semantic?.get(h.item.id);
+          const dense =
+            cosine === undefined ? 0 : cosine * this.config.semanticScoreWeight + Math.min(coverage, 1) * 0.2;
+          const score = Math.max(coverage, dense) + (entityHit ? this.config.entityBonus : 0);
           const scored: Scored = { item: h.item, matched, score, sketch: h.sketch, doc: h.doc };
+          if (cosine !== undefined) scored.semantic = cosine;
           if (people.length > 0) scored.beyond = beyondOf(h.doc);
           if (entityHit) scored.entity = true;
           if (revised.has(h.item.id)) scored.revised = true;
@@ -1016,6 +1033,27 @@ export abstract class PartnerDelivery extends PartnerCore {
           return !earlier.some((y) => sameRef(refs, y.item));
         })
     );
+  }
+
+  /**
+   * Dense hits for this cue, filtered before hybrid scoring. The search reads only the cache's sanitized live items;
+   * a down or absent endpoint is no recall path, never an error on the request path.
+   */
+  protected async semanticHits(s: Session, cue: Cue): Promise<Map<string, number> | undefined> {
+    const semantic = this.deps.semantic;
+    if (!this.config.semanticRecall || !semantic) return undefined;
+    const expanded = aliasExpand(this.deps.cache.aliasTable(s.scope), cue.entities);
+    const query = `${cue.text} ${expanded.join(" ")}`;
+    const hits = await semantic.search(
+      s.scope,
+      query,
+      this.deps.cache.liveItems(s.scope, this.now()),
+      this.config.semanticCandidates,
+      s.abort.signal,
+    );
+    const out = new Map<string, number>();
+    for (const hit of hits) if (hit.score >= this.config.semanticMinScore) out.set(hit.id, hit.score);
+    return out.size > 0 ? out : undefined;
   }
 
   /**
