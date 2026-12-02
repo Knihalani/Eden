@@ -1219,6 +1219,22 @@ delivery is the binding benchmark metric. The implementation is fail-open: endpo
 dimension changes lose dense recall for that call or user, never the lexical path.
 
 
+## D2191 — Outcome learning separates relevance, treatment and uptake
+
+A planted-item candidate dump is not an outcome dataset. It says what retrieval and the rules considered relevant, but
+not what the agent was shown or whether the answer changed. The outcome pipeline therefore joins three content-free
+records: the benchmark task's planted/decoy identity, the candidate decision's treatment (which ids were delivered),
+and the graded answer's use of every needed fact. Rows keep ids and numeric facts only, never source or answer text.
+
+The learned gate is two-stage for a reason. Relevance asks whether the candidate is the fact the request is about;
+uptake asks whether a delivered fact was used by the real agent. Their product is a utility score. Undelivered rows are
+missing counterfactuals, not negative outcomes: an agent cannot use context it never received. Training uptake only on
+treated rows makes that explicit and avoids teaching the model the delivery policy it is meant to replace. Control
+decoys remain weighted negatives because precision is the product constraint. Evaluation is leave-one-template-out,
+and the fitted artifact stays in the lab until out-of-fold data shows it beats the deterministic rules it would gate.
+
+
+
 ## D2189 — Canonical memory is a provenance-bearing temporal primitive before it is an extraction product
 
 Eden's documents, cards, intent requests and lexical indexes are all retrieval views over items. The context system
@@ -1234,6 +1250,7 @@ text must before indexing or a model call; the memory does not silently persist 
 the safe foundation for a later extractor and utility ranker: a model may propose facts, but canonical memory —
 never prompt wording — owns temporal truth, conflict suppression and provenance deletion.
 
+<<<<<<< HEAD
 ## D2193 — Cards write canonical constraint state, and only live state may match
 
 D2189's memory primitive needed a writer whose output was already action-shaped and provenance-bound. Cards are that
@@ -1247,14 +1264,30 @@ still cached.
 
 State-bearing items use the same memory rather than a second lexical rule layer. A `status-change` card is revision
 knowledge by kind: it retires the earlier constraints it names on the same action even when their validity windows
-are disjoint, as a moved freeze's are. A lifted, met or superseded card explicitly retires the active constraints it can name; because
-extraction order is not temporal truth, the same retirement is also applied when the constraint is read after its
+are disjoint, as a moved freeze's are. A lifted, met or superseded card explicitly retires the active constraints it
+can name; because extraction order is not temporal truth, the same retirement is also applied when the constraint is read after its
 clearance or correction. A constraint whose source time is later than the clearance is a reinstatement and stays
 live. Retirement stops the old constraint from matching or grounding an action, but `pushStateFilter` can still read
 it as history beside the notice that cleared it: the agent may need the pair to understand what changed. Facts are
 retracted when their card or provenance leaves the same bounded lifecycle as the cache. A malformed model date or
 unusable subject writes no fact and the card behaves as it did before: temporal memory is a correctness layer, never
 a new delivery surface, and model-written statements still never reach the agent.
+
+
+## D2192 — Outcome gates earn seats, never vetoes, until measured
+
+The first production use of an outcome-fitted model is deliberately asymmetric. An explicitly supplied `OutcomeGate`
+may rescue high-utility candidates only after the ordinary candidate pool has been judged silent, but it cannot
+suppress a deterministic candidate, weaken exact-term confidence, alter a non-silent ordinary judgement, or bypass
+the judge/push-checker. This keeps a bad learned model from crowding out the deterministic floor; the rescue lane
+still has a final relevance decision, while the upside is recovery of candidates lexical recall ranked outside the
+judge's few seats. The gate validates the portable model's schema and fact order at construction;
+the engine carries no fitted weights and enables nothing by default.
+
+This is a measurement bridge, not a declaration that learned gating is correct. The gate may become part of the
+default decision policy only after paired real-agent data shows higher hidden delivery or uptake at flat-or-lower
+control-decoy delivery; until then it is an opt-in lab/product experiment and the deterministic rules remain the
+floor.
 
 ## Trial switches
 

@@ -180,6 +180,19 @@ table (`not-cached`, `not-in-candidates`, `candidate-not-delivered`, `delivered-
 successes). The file carries ids and booleans only, never item or answer text; use it to attribute a miss to sync, recall,
 ranking/delivery, lateness or uptake before changing the engine.
 
+For learned gating, run `agent-ab` with `--candidate-dump candidates.jsonl`, then:
+
+```bash
+bun packages/sim/src/lab/outcome-dataset.ts results.json candidates.jsonl injections.jsonl rows.jsonl
+bun packages/sim/src/lab/outcome-fit.ts rows.jsonl --out gate-model.json
+```
+
+`outcome-dataset` joins candidate facts to the real agent's graded outcome as content-free rows; `outcome-fit` trains
+the two-stage relevance × uptake model and reports leave-one-template-out hidden delivery and control-decoy cost. To
+A/B the fitted artifact, add `+ogate` to an Eden condition and pass `--outcome-model gate-model.json`; the gate only
+rescue high-utility candidates after an otherwise silent judgement (D2192) and never changes the deterministic floor.
+
+
 ### Hermes on a local model
 
 `hermes-ab` accepts the same local OpenAI-compatible endpoint variables as `agent-ab`. With Ollama serving
