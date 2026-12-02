@@ -7,6 +7,7 @@ export {
   type OpenRouterOptions,
 } from "./openrouter";
 export { LOCAL_TIMEOUT_MS, LocalModel, type LocalModelOptions } from "./local";
+export { LOCAL_EMBED_TIMEOUT_MS, LocalEmbedder, type Embedder, type LocalEmbedderOptions } from "./embeddings";
 export { PRICES, priceFor, costOf, type Price } from "./pricing";
 export { Budget, DEFAULT_LIMITS, TenantSpend, type BudgetLimits, type Reservation } from "./budget";
 export { FakeModel } from "./fake";

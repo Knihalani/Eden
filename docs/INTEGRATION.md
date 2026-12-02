@@ -1001,6 +1001,10 @@ the poll, the slow-path queue, vocabulary release). Run it as shipped:
   — Ollama (`http://localhost:11434/v1`), LM Studio (`http://localhost:1234/v1`), vLLM, llama.cpp, or a hosted
   gateway (D2109). `EDEN_MODEL_API_KEY` and `EDEN_MODEL_TIMEOUT_MS` (default 120 s) are optional; a loopback
   endpoint needs no key and bills $0. Setting this and `OPENROUTER_API_KEY` together stops startup: choose one.
+- **Dense recall is opt-in by endpoint**: set `EDEN_EMBED_MODEL` with the same local endpoint, or
+  `EDEN_EMBED_BASE_URL` for a separate one. Eden keeps per-user quantized embedding vectors in memory, uses them only
+  to add or re-rank candidates, and never lets a dense-only hit satisfy exact-term confidence. Embedding text follows
+  the same sanitisation rules as other model calls; unset, retrieval remains lexical.
 - **Without a key**, the same default runs its no-model path: nothing to change. The push's candidates make no model
   call and run there too (D276): a request that acts or opens like an instruction gets up to five items to check, at $0.
 - Pass the client's default wait (3,000 ms on a sent user message, `DEFAULT_WAIT_MS`); see the waitMs section above.

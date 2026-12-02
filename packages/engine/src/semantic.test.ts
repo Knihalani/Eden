@@ -1,0 +1,101 @@
+import { describe, expect, test } from "bun:test";
+import type { ContextItem, Scope } from "@eden/protocol";
+import type { Embedder } from "@eden/llm";
+import { SemanticIndex } from "./semantic";
+
+const scope: Scope = { tenantId: "t", userId: "u" };
+const item = (id: string, text: string): ContextItem => ({ id, sourceId: "s", ref: id, title: id, text });
+
+class FakeEmbedder implements Embedder {
+  readonly id = "fake";
+  batches = 0;
+  constructor(private readonly vectors: Record<string, number[]>) {}
+  async embed(texts: string[]): Promise<number[][]> {
+    this.batches++;
+    return texts.map((text) => {
+      const key = Object.keys(this.vectors).find((k) => text.includes(k)) ?? "?";
+      return this.vectors[key] ?? [0, 0];
+    });
+  }
+}
+
+describe("SemanticIndex", () => {
+  test("embeds live items once and ranks by cosine, quantized", async () => {
+    const embedder = new FakeEmbedder({
+      travel: [1, 0],
+      passport: [0.95, 0.05],
+      lunch: [0, 1],
+      query: [1, 0],
+    });
+    const index = new SemanticIndex(embedder, { batchSize: 2 });
+    const live = [item("a", "travel rules"), item("b", "passport expires"), item("c", "lunch menu")];
+    const hits = await index.search(scope, "query", live, 2);
+    expect(hits.map((h) => h.id)).toEqual(["a", "b"]);
+    expect(hits[0]!.score).toBeGreaterThan(hits[1]!.score);
+    expect(hits[0]!.score).toBeLessThanOrEqual(1);
+    expect(embedder.batches).toBe(3); // two item batches and the query
+    await index.search(scope, "query", live, 2);
+    expect(embedder.batches).toBe(4); // only the repeated query is embedded again
+  });
+
+  test("re-embeds changed text and forgets dropped ids", async () => {
+    const embedder = new FakeEmbedder({ x: [1, 0], query: [1, 0] });
+    const index = new SemanticIndex(embedder);
+    const before = item("x", "x one");
+    await index.search(scope, "query", [before], 1);
+    const after = item("x", "x two");
+    await index.search(scope, "query", [after], 1);
+    expect(embedder.batches).toBe(4);
+    index.forget(scope, ["x"]);
+    expect(await index.search(scope, "query", [], 1)).toEqual([]);
+  });
+
+  test("endpoint failure fails open with no hits", async () => {
+    const down: Embedder = { id: "down", embed: async () => Promise.reject(new Error("down")) };
+    const index = new SemanticIndex(down);
+    expect(await index.search(scope, "query", [item("x", "x")], 1)).toEqual([]);
+    expect(index.stats.failures).toBeGreaterThan(0);
+  });
+
+  test("forget stops queued batches that have not reached the endpoint", async () => {
+    const sent: string[] = [];
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    let calls = 0;
+    const embedder: Embedder = {
+      id: "slow",
+      async embed(texts: string[]) {
+        calls++;
+        sent.push(...texts);
+        if (calls === 1) await gate;
+        return texts.map(() => [1, 0]);
+      },
+    };
+    const x = new SemanticIndex(embedder, { batchSize: 1 });
+    const items = Array.from({ length: 2 }, (_, i) => item(`i${i}`, `doc ${i}`));
+    x.prepare(scope, items);
+    await Promise.resolve();
+    x.forget(scope);
+    release();
+    await Promise.resolve();
+    await new Promise((r) => setTimeout(r, 5));
+    expect(sent).toHaveLength(1);
+  });
+
+  test("the vector cap covers one newest window instead of churning the whole cache", async () => {
+    const embedded: string[] = [];
+    const embedder: Embedder = {
+      id: "count",
+      async embed(texts: string[]) {
+        embedded.push(...texts);
+        return texts.map(() => [1, 0]);
+      },
+    };
+    const x = new SemanticIndex(embedder, { maxItemsPerUser: 1, batchSize: 1 });
+    const items = [item("old", "old text"), item("new", "new text")];
+    await x.search(scope, "new text", items, 1);
+    await x.search(scope, "new text", items, 1);
+    expect(embedded.filter((text) => text.includes("old text"))).toHaveLength(0);
+    expect(embedded.filter((text) => text === "new\nnew text")).toHaveLength(1);
+  });
+});

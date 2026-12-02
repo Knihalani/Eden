@@ -18,6 +18,8 @@ export interface Facts {
   relScore: number;
   /** A whole cue entity in the item. */
   entity: number;
+  /** Dense cosine similarity for a hybrid-recall hit; 0 when lexical/other recall found it without one. */
+  semantic: number;
   /** Request words beyond names and time words the item holds (`quietNameOnly`'s count); -1 when not counted. */
   beyond: number;
   /** Something besides a name ties it to the request (`beyondName`). */
@@ -73,6 +75,7 @@ export const FACT_NAMES: readonly (keyof Facts)[] = [
   "rank",
   "relScore",
   "entity",
+  "semantic",
   "beyond",
   "beyondName",
   "about",

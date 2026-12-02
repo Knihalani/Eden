@@ -1,0 +1,228 @@
+/**
+ * Local dense recall beside the cache's lexical index. Embeddings are quantized to int16 after L2
+ * normalisation, so a user's index costs roughly two bytes per dimension per item and cosine search is
+ * integer dot product. The index is derived memory only: it is rebuilt from sanitized cached items after
+ * a restart, is never shipped to the hosted service as raw text, and forgets exactly with the cache.
+ *
+ * The embedder is deliberately an interface outside the engine's chat-model roles. A local endpoint can
+ * serve a small embedding model continuously while the larger chat model is unloaded; a hosted deployment
+ * can omit the dependency and the engine keeps its lexical/structural path unchanged.
+ */
+import { createHash } from "node:crypto";
+import { scopeKey, type ContextItem, type Scope } from "@eden/protocol";
+import type { Embedder } from "@eden/llm";
+
+export interface SemanticHit {
+  id: string;
+  /** Cosine similarity in approximately [-1, 1] (int16 quantisation error included). */
+  score: number;
+}
+
+export interface SemanticIndexOptions {
+  /** Most embedded items retained per user; oldest embeddings are evicted past it. Default 768. */
+  maxItemsPerUser?: number;
+  /** Texts embedded per endpoint call. Default 16. */
+  batchSize?: number;
+  /** Most item characters embedded (title plus body). Default 1600. */
+  itemChars?: number;
+  /** Most users with live embedding state. Default 256. */
+  maxUsers?: number;
+}
+
+interface Entry {
+  hash: string;
+  vector: Int16Array;
+  at: number;
+}
+
+interface UserSemantic {
+  entries: Map<string, Entry>;
+  dim: number;
+  working: Promise<void> | null;
+  queued: Map<string, ContextItem>;
+  dead: boolean;
+}
+
+const clampInt16 = (x: number) => Math.max(-32767, Math.min(32767, Math.round(x)));
+
+function quantize(vector: readonly number[]): Int16Array {
+  let norm = 0;
+  for (const x of vector) norm += x * x;
+  norm = Math.sqrt(norm) || 1;
+  const out = new Int16Array(vector.length);
+  for (let i = 0; i < vector.length; i++) out[i] = clampInt16((vector[i]! / norm) * 32767);
+  return out;
+}
+
+function dot(a: Int16Array, b: Int16Array): number {
+  const n = Math.min(a.length, b.length);
+  let x = 0;
+  for (let i = 0; i < n; i++) x += a[i]! * b[i]!;
+  return x / (32767 * 32767);
+}
+
+function hashOf(item: ContextItem): string {
+  return createHash("sha256").update(item.title).update("\n").update(item.text).digest("hex").slice(0, 24);
+}
+
+function textOf(item: ContextItem, chars: number): string {
+  return `${item.title}\n${item.text}`.slice(0, chars);
+}
+
+/** Per-user quantized embedding memory, derived from the item cache and never persisted as content. */
+export class SemanticIndex {
+  private readonly users = new Map<string, UserSemantic>();
+  private readonly maxItems: number;
+  private readonly batchSize: number;
+  private readonly itemChars: number;
+  private readonly maxUsers: number;
+  readonly stats = { embedded: 0, searches: 0, failures: 0, evicted: 0 };
+
+  constructor(
+    private readonly embedder: Embedder,
+    options: SemanticIndexOptions = {},
+  ) {
+    this.maxItems = options.maxItemsPerUser ?? 768;
+    this.batchSize = options.batchSize ?? 16;
+    this.itemChars = options.itemChars ?? 1600;
+    this.maxUsers = options.maxUsers ?? 256;
+  }
+
+  private user(scope: Scope): UserSemantic {
+    const key = scopeKey(scope);
+    let u = this.users.get(key);
+    if (!u) {
+      u = { entries: new Map(), dim: 0, working: null, queued: new Map(), dead: false };
+      this.users.set(key, u);
+    }
+    // Most recently used last; one tenant's cold users cannot hold unbounded vector memory.
+    this.users.delete(key);
+    this.users.set(key, u);
+    while (this.users.size > this.maxUsers) {
+      const key = this.users.keys().next().value as string;
+      const old = this.users.get(key);
+      if (old) {
+        old.dead = true;
+        old.queued.clear();
+      }
+      this.users.delete(key);
+    }
+    return u;
+  }
+
+  /** Queue changed items for embedding. Never throws: dense recall is additive, never a hard dependency. */
+  prepare(scope: Scope, items: readonly ContextItem[]): void {
+    if (items.length === 0) return;
+    const u = this.user(scope);
+    for (const item of items) {
+      const hash = hashOf(item);
+      if (u.entries.get(item.id)?.hash !== hash) u.queued.set(item.id, item);
+    }
+    this.kick(u);
+  }
+
+  private kick(u: UserSemantic): void {
+    if (u.working) return;
+    u.working = this.drain(u).finally(() => {
+      u.working = null;
+      // More items may have arrived while the last batch was on the wire.
+      if (u.queued.size > 0) this.kick(u);
+    });
+  }
+
+  private async drain(u: UserSemantic): Promise<void> {
+    while (u.queued.size > 0 && !u.dead) {
+      const batch = [...u.queued.values()].slice(0, this.batchSize);
+      for (const item of batch) u.queued.delete(item.id);
+      try {
+        const vectors = await this.embedder.embed(batch.map((item) => textOf(item, this.itemChars)));
+        if (u.dead) return;
+        for (let i = 0; i < batch.length; i++) {
+          const item = batch[i]!;
+          const vector = quantize(vectors[i]!);
+          if (u.dim === 0) u.dim = vector.length;
+          if (vector.length !== u.dim) {
+            // A changed endpoint/model cannot be mixed with old vectors; drop the old space rather than
+            // score incompatible indexes against each other.
+            u.entries.clear();
+            u.dim = vector.length;
+          }
+          u.entries.delete(item.id);
+          u.entries.set(item.id, { hash: hashOf(item), vector, at: item.updatedAt ?? 0 });
+          this.stats.embedded++;
+        }
+        while (u.entries.size > this.maxItems) {
+          u.entries.delete(u.entries.keys().next().value as string);
+          this.stats.evicted++;
+        }
+      } catch {
+        this.stats.failures++;
+        // Do not hot-loop a down endpoint. Later stores or searches may try again.
+        u.queued.clear();
+        return;
+      }
+    }
+  }
+
+  /**
+   * Embed any live items not already represented (a restored user, or stores made before wiring), then return
+   * the best cosine hits for `query`. Missing items are bounded by `maxItemsPerUser`; failures answer empty.
+   */
+  async search(
+    scope: Scope,
+    query: string,
+    liveItems: readonly ContextItem[],
+    limit: number,
+    signal?: AbortSignal,
+  ): Promise<SemanticHit[]> {
+    if (!query.trim() || limit <= 0 || liveItems.length === 0) return [];
+    const u = this.user(scope);
+    // Rebuild holes left by a thaw or by stores made before this process wired the index. This is bounded
+    // cache-derived work, not another copy of the corpus.
+    // More live items than the vector cap would otherwise churn forever: embedding the oldest evicted item
+    // evicts another live one, which the next search then embeds again. Dense recall covers the newest cap-sized
+    // window and leaves the rest to lexical retrieval rather than making every request pay for the whole cache.
+    const covered = liveItems.slice(-this.maxItems);
+    const missing = covered.filter((item) => u.entries.get(item.id)?.hash !== hashOf(item));
+    if (missing.length > 0) {
+      for (const item of missing) u.queued.set(item.id, item);
+      if (!u.working) this.kick(u);
+      await u.working;
+    }
+    if (u.entries.size === 0) return [];
+    try {
+      const [raw] = await this.embedder.embed([query.slice(0, this.itemChars)], signal);
+      if (!raw) return [];
+      const q = quantize(raw);
+      if (q.length !== u.dim) return [];
+      const hits: SemanticHit[] = [];
+      for (const [id, e] of u.entries) hits.push({ id, score: dot(q, e.vector) });
+      hits.sort((a, b) => b.score - a.score);
+      this.stats.searches++;
+      return hits.slice(0, limit);
+    } catch {
+      this.stats.failures++;
+      return [];
+    }
+  }
+
+  /** Forget a user's derived vectors, or only the dropped item ids. */
+  forget(scope: Scope, ids?: Iterable<string>): void {
+    const key = scopeKey(scope);
+    if (!ids) {
+      const u = this.users.get(key);
+      if (u) {
+        u.dead = true;
+        u.queued.clear();
+      }
+      this.users.delete(key);
+      return;
+    }
+    const u = this.users.get(key);
+    if (!u) return;
+    for (const id of ids) {
+      u.entries.delete(id);
+      u.queued.delete(id);
+    }
+  }
+}

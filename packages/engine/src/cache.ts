@@ -1782,6 +1782,18 @@ export class ItemCache {
     return e && this.alive(e, now) ? e.item : null;
   }
 
+  /**
+   * The user's live cached items, oldest first, for derived local indexes that rebuild what a frozen user carried.
+   * References are shared with the cache; callers must treat them as read-only.
+   */
+  liveItems(scope: Scope, now = Date.now()): ContextItem[] {
+    const u = this.peek(scope);
+    if (!u) return [];
+    const out: ContextItem[] = [];
+    for (const e of u.items.values()) if (this.alive(e, now)) out.push(e.item);
+    return out;
+  }
+
   /** Enable bounded affiliation indexing for live items and all subsequent stores and thaws. */
   enablePartyOrgs(): void {
     if (this.affiliationsEnabled) return;

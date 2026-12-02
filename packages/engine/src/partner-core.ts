@@ -187,10 +187,17 @@ export abstract class PartnerCore {
     const spans = this.spans;
     // The card enrichment (`cards`) reports its background calls into the same spans.
     if (spans && deps.cards && this.config.cards) deps.cards.tracer = spans;
-    // A card is held no longer than its item: an item leaving the cache (or the whole user) takes its card along.
+    // Derived per-user memory is held no longer than its item: an item leaving the cache (or the whole user)
+    // takes its card and dense vector along.
+    deps.cache.onDropped((scope, ids) => {
+      if (deps.cards && this.config.cards) {
+        if (ids) deps.cards.forgetItems(scope, ids);
+        else deps.cards.forget(scope);
+      }
+      deps.semantic?.forget(scope, ids ?? undefined);
+    });
     if (deps.cards && this.config.cards) {
       const cards = deps.cards;
-      deps.cache.onDropped((scope, ids) => (ids ? cards.forgetItems(scope, ids) : cards.forget(scope)));
       // Dates in an item resolve against the user's day, as the request's do (D44).
       cards.offsetOf = (scope) => deps.cache.offsetOf(scope);
       if (this.config.cardsEconomy) cards.economize();
@@ -242,6 +249,7 @@ export abstract class PartnerCore {
               if (this.config.cards) this.deps.cards?.touch(scope, ids);
             },
             onStored: (scope, items) => {
+              deps.semantic?.prepare(scope, items);
               const mentions = mentionsOf(items);
               this.enqueueCards(scope, items, this.cardDefer(scope, items, mentions));
               this.recordMentions(scope, items, 0, mentions);
@@ -396,10 +404,11 @@ export abstract class PartnerCore {
           // returning event's `ready` waits on this, bounded by the source timeout).
           const checked = sync ? sync.reconcile(scope, this.config.sourceTimeoutMs) : Promise.resolve(0);
           return checked.then(() => {
-            if (items.length > 0 && this.config.cards && this.deps.cards) {
-              const kept = items.filter((it) => this.deps.cache.get(scope, it.id, this.now()) !== null);
-              if (kept.length > 0) this.enqueueCards(scope, kept, this.cardDefer(scope, kept, mentionsOf(kept)));
-            }
+            // Reconcile may have revoked a source while the user was frozen; only survivors may be re-embedded.
+            const kept = items.filter((it) => this.deps.cache.get(scope, it.id, this.now()) !== null);
+            if (kept.length > 0) deps.semantic?.prepare(scope, kept);
+            if (kept.length > 0 && this.config.cards && this.deps.cards)
+              this.enqueueCards(scope, kept, this.cardDefer(scope, kept, mentionsOf(kept)));
           });
         },
       };

@@ -1195,6 +1195,29 @@ vocabulary and none of it is a question, so "tell me the details of the trip" st
 observe path first reads the message (the fast path's cue, the push's classification, the gate) and where the
 ask path reads the question; the event is stored as written.
 
+
+## D2188 — Dense recall seats candidates but never proves exact-word relevance
+
+The benchmark evidence kept pointing at candidate generation, not verdict wording, as the dominant miss: a fact that
+reached the pool was usually used, while an undelivered fact almost never was. Lexical recall alone cannot bridge
+requests whose words differ from the source's. `SemanticIndex` is therefore a derived per-user memory over sanitized
+cached items: normalized vectors are quantized to int16, held only in memory, rebuilt when item text changes, dropped
+with cache entries, bounded per user and across users, and never written to the frozen-user disk format. It is wired
+only when an embedding endpoint is explicitly configured (`EDEN_EMBED_MODEL` plus `EDEN_MODEL_BASE_URL` or
+`EDEN_EMBED_BASE_URL`), so the default product path remains local and no-provider.
+
+Dense scores are deliberately additive rather than authoritative. A hit can seat an item in the candidate pool and
+raise its rank beside BM25, entities, time and structural seats, but `matched` remains zero for a dense-only hit, so
+it cannot satisfy the fast path's exact-term confidence proof or the no-model fallback on its own. This preserves
+Eden's precision contract while measuring whether semantic recall repairs delivery; the first paired benchmark must
+compare hidden delivery/recall against control-decoy delivery, latency and memory before the feature may become
+anything more than an opt-in retrieval aid. A first content-free diagnostic on the four committed validation worlds
+(84 requests, qwen3-embedding:4b) put the needed fact in the dense top 3 for 85.7% of requests and top 8 for 95.2%
+(mean rank 3.5), while also showing weak absolute discrimination: a 0.45 cosine floor kept 94.0% of fact hits but
+62.7% of neutral-item hits. That is why the floor is a weak-signal cutoff, not a relevance verdict, and why control
+delivery is the binding benchmark metric. The implementation is fail-open: endpoint errors, malformed vectors and
+dimension changes lose dense recall for that call or user, never the lexical path.
+
 ## Trial switches
 
 A trial is decided in the branch or session that opened it, as soon as its evidence is in (D814): promoted into

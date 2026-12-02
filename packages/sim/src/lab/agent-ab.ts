@@ -40,13 +40,14 @@ import {
   ItemCache,
   ModelCardMaker,
   PushChecker,
+  SemanticIndex,
   type CandidateDump,
   type CardMaker,
 } from "@eden/engine";
 import { sanitizeForStore } from "@eden/redact";
 import { loopbackModelBase } from "@eden/server";
 import { SourceMap } from "@eden/graph";
-import { Budget, LocalModel, OpenRouterModel, type Model } from "@eden/llm";
+import { Budget, LocalEmbedder, LocalModel, OpenRouterModel, type Model } from "@eden/llm";
 import { EDEN_CONTEXT_GUIDE, type AgentEvent, type Injection } from "@eden/protocol";
 import { QueryPlanner } from "@eden/sources";
 import { REALISTIC, simSources, type SimSource } from "../sources";
@@ -257,6 +258,9 @@ const CANDIDATE_ONLY: Record<string, unknown> = {
 
 const SETTINGS: Record<string, Record<string, unknown>> = {
   co: CANDIDATE_ONLY,
+  // Dense recall A/B: `sem` is the default once an embedder is wired; `nosem` is the lexical baseline.
+  sem: { semanticRecall: true },
+  nosem: { semanticRecall: false },
   p: { probes: true },
   f: FULL,
   g: { ...FULL, judgeCandidates: 6 },
@@ -575,6 +579,18 @@ async function runWorld(world: World, seed: number, tasks: Task[], condition: st
         )
       : undefined;
   const cache = new ItemCache();
+  const embedModel = process.env.EDEN_EMBED_MODEL;
+  const semantic =
+    useEden && embedModel && BASE_URL
+      ? new SemanticIndex(
+          new LocalEmbedder({
+            baseUrl: process.env.EDEN_EMBED_BASE_URL ?? BASE_URL,
+            model: embedModel,
+            apiKey: process.env.EDEN_EMBED_API_KEY ?? KEY,
+          }),
+        )
+      : undefined;
+  if (embedModel && !BASE_URL) throw new Error("EDEN_EMBED_MODEL needs a local EDEN_MODEL_BASE_URL endpoint");
   const partner = useEden
     ? new ContextPartner({
         sources: async () => sources,
@@ -593,6 +609,7 @@ async function runWorld(world: World, seed: number, tasks: Task[], condition: st
         config: variant ?? {},
         ...(checker ? { checker } : {}),
         ...(cards ? { cards } : {}),
+        ...(semantic ? { semantic } : {}),
         // Charged to the task whose session the trace is from: a slow-path verdict can land after it ended.
         onTrace: (t) => {
           const owner = bySession.get(t.sessionId);

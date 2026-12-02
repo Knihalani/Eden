@@ -1,5 +1,5 @@
 import { afterAll, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -43,6 +43,25 @@ test("a dev server with OPENROUTER_API_KEY refuses to start unless EDEN_ALLOW_MO
   const why = await new Response(refused.stderr).text();
   expect(why).toContain("EDEN_ALLOW_MODEL_ROLES=1");
   expect(why).not.toContain("sk-or-not-a-real-key");
+  const embedOnly = run({ EDEN_EMBED_BASE_URL: "https://embed.example/v1", EDEN_EMBED_MODEL: "embed" });
+  expect(await embedOnly.exited).toBe(2);
+  expect(await new Response(embedOnly.stderr).text()).toContain("EDEN_ALLOW_MODEL_ROLES=1");
+  // With semantic recall disabled the embedding endpoint is never called, so it is not a paid role.
+  const enginePath = join(dir, "semantic-off.json");
+  writeFileSync(enginePath, JSON.stringify({ semanticRecall: false }));
+  const disabled = run({
+    EDEN_EMBED_BASE_URL: "https://embed.example/v1",
+    EDEN_EMBED_MODEL: "embed",
+    EDEN_ENGINE_CONFIG: enginePath,
+  });
+  let disabledOut = "";
+  for await (const chunk of disabled.stdout) {
+    disabledOut += new TextDecoder().decode(chunk);
+    if (disabledOut.includes("listening on")) break;
+  }
+  expect(disabledOut).toContain("eden partner listening on");
+  disabled.kill("SIGTERM");
+  await disabled.exited;
   // Allowed: it starts (no model call is made before a request; it is stopped at once).
   const allowed = run({ OPENROUTER_API_KEY: "sk-or-not-a-real-key-0000", EDEN_ALLOW_MODEL_ROLES: "1" });
   let out = "";

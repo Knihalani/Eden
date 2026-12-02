@@ -460,6 +460,8 @@ export interface Scored {
   doc?: number;
   /** A whole cue entity is in the item (`rank`'s entity bonus). */
   entity?: true;
+  /** Dense cosine similarity that seated or boosted the item (`semanticRecall`), when ranked through it. */
+  semantic?: number;
   /**
    * How the item sits on a day the request names (`rank`'s `timed`/`dated` seats): 0 starts that day, 1 covers it
    * (a span or a recurring weekday), 2 names it in text. Undefined for a word-found item off the day.
@@ -1633,6 +1635,7 @@ export class ContextPartner extends PartnerAsk {
     this.deps.reader?.forget(scope);
     // The check's sheet cache state (D1800) is content-free, but it is the user's: dropped with the rest.
     this.deps.checker?.forget(scope);
+    this.deps.semantic?.forget(scope);
   }
 
   /** Users held and their states, for an operator's metrics (D992's `/metrics`): counts only. */

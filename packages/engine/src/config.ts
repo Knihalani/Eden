@@ -10,6 +10,18 @@ export interface EngineConfig {
   confidentScore: number;
   /** A candidate below this is dropped; between the two, the model may judge it. */
   candidateScore: number;
+  /**
+   * Dense recall beside lexical retrieval when a `SemanticIndex` dependency is wired. Hits never satisfy the
+   * exact-term delivery tests by themselves; they earn candidate/pool seats for the structural paths or checker.
+   */
+  semanticRecall: boolean;
+  /** Most dense hits seated beside lexical candidates. */
+  semanticCandidates: number;
+  /** Least cosine similarity a dense hit needs. */
+  semanticMinScore: number;
+  /** Dense cosine's weight in hybrid candidate score before lexical evidence is added. */
+  semanticScoreWeight: number;
+  semanticTimeoutMs: number;
   /** Weight of an exact entity match in an item, on top of its query coverage (0..1). */
   entityBonus: number;
   /** Distinct query terms an item must hold to be delivered without the model. One shared word is not evidence. */
@@ -1000,6 +1012,11 @@ export interface EngineConfig {
 export const DEFAULT_CONFIG: EngineConfig = {
   confidentScore: 1.1,
   candidateScore: 0.3,
+  semanticRecall: true,
+  semanticCandidates: 8,
+  semanticMinScore: 0.45,
+  semanticScoreWeight: 0.85,
+  semanticTimeoutMs: 1_000,
   entityBonus: 0.35,
   minMatchedTerms: 2,
   fallbackMatchedTerms: 3,

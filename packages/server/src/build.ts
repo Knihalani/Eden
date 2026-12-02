@@ -10,6 +10,7 @@ import {
   ModelCardMaker,
   ModelReaderMaker,
   PushChecker,
+  SemanticIndex,
   type EngineConfig,
   type FrozenDisk,
   type ShadowSink,
@@ -261,6 +262,7 @@ export function buildPartner(options: BuildOptions): ContextPartner {
           ),
         })
       : undefined;
+  const semantic = models.semantic && config.semanticRecall ? new SemanticIndex(models.semantic) : undefined;
   const cache = new ItemCache();
   // Before the partner is built: it wires the sync's state into what a persisted user carries.
   if (options.persist) cache.persist(options.persist);
@@ -274,6 +276,7 @@ export function buildPartner(options: BuildOptions): ContextPartner {
     ...(cards ? { cards } : {}),
     ...(reader ? { reader } : {}),
     ...(checker ? { checker } : {}),
+    ...(semantic ? { semantic } : {}),
     onTrace: options.onTrace,
     ...(options.onUsage ? { onUsage: options.onUsage } : {}),
     gatePool: options.gatePool,

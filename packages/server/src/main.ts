@@ -34,6 +34,10 @@ let flushPersistReport: () => void = () => {};
 const started = performance.now();
 let local = false;
 const config = configOrExit();
+// Lazily parsed once: the dev paid-call guard needs `semanticRecall`, and serve() builds the partner
+// from the same object.
+let engineOverrides: ReturnType<typeof engineConfig> | null = null;
+const serverEngine = () => (engineOverrides ??= local ? {} : engineConfig());
 // Dev mode takes requests with no key as tenant "dev": say so loudly when anything but this machine can reach it (a
 // container listens on 0.0.0.0; publish its port on 127.0.0.1 for local use).
 if (config.dev && !config.child && !["127.0.0.1", "localhost", "::1"].includes(config.host)) {
@@ -44,10 +48,14 @@ if (config.dev && !config.child && !["127.0.0.1", "localhost", "::1"].includes(c
 // EDEN_MODEL_BASE_URL off this machine can bill too; a loopback one (Ollama, LM Studio) cannot and is let through.
 const paidRoles =
   Boolean(process.env.OPENROUTER_API_KEY) ||
-  (process.env.EDEN_MODEL_BASE_URL !== undefined && !loopbackModelBase(process.env.EDEN_MODEL_BASE_URL));
-if (config.dev && !config.child && paidRoles && process.env.EDEN_ALLOW_MODEL_ROLES !== "1") {
+  (process.env.EDEN_MODEL_BASE_URL !== undefined && !loopbackModelBase(process.env.EDEN_MODEL_BASE_URL)) ||
+  (process.env.EDEN_EMBED_BASE_URL !== undefined &&
+    serverEngine().semanticRecall !== false &&
+    !loopbackModelBase(process.env.EDEN_EMBED_BASE_URL));
+if (config.dev && paidRoles && process.env.EDEN_ALLOW_MODEL_ROLES !== "1") {
   console.error(
-    "eden: EDEN_DEV=1 with a paid model endpoint (OPENROUTER_API_KEY, or an EDEN_MODEL_BASE_URL off this machine) " +
+    "eden: EDEN_DEV=1 with a paid model endpoint (OPENROUTER_API_KEY, or an EDEN_MODEL_BASE_URL/" +
+      "EDEN_EMBED_BASE_URL off this machine) " +
       "would make paid model calls; unset it, or set EDEN_ALLOW_MODEL_ROLES=1 to allow them (D858)",
   );
   process.exit(2);
@@ -135,7 +143,7 @@ async function serve(config: ServerConfig): Promise<void> {
       process.exit(2);
     }
   }
-  const engine = local ? {} : engineConfig();
+  const engine = serverEngine();
   // D425, on by default since D991: frozen users written encrypted to the machine's directory (this child's buckets,
   // D992), read back on first use; with EDEN_PERSIST_STORE also mirrored to the store every machine reaches.
   const persist = await persistStore(config);
