@@ -34,7 +34,8 @@ let flushPersistReport: () => void = () => {};
 const started = performance.now();
 let local = false;
 const config = configOrExit();
-// Lazily parsed once: the dev paid-call guard needs `semanticRecall`, and serve() builds the partner from the same object.
+// Lazily parsed once: the dev paid-call guard needs `semanticRecall`, and serve() builds the partner
+// from the same object.
 let engineOverrides: ReturnType<typeof engineConfig> | null = null;
 const serverEngine = () => (engineOverrides ??= local ? {} : engineConfig());
 // Dev mode takes requests with no key as tenant "dev": say so loudly when anything but this machine can reach it (a
