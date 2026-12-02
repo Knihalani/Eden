@@ -126,14 +126,51 @@ function base64url(data: string): string {
   return Buffer.from(data.replace(/-/g, "+").replace(/_/g, "/"), "base64").toString("utf8");
 }
 
-function gmailBody(part: GmailPart | undefined): string {
+function htmlEntities(text: string): string {
+  const named: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
+  const point = (n: number) =>
+    n >= 0 && n <= 0x10ffff && !(n >= 0xd800 && n <= 0xdfff) ? String.fromCodePoint(n) : "�";
+  return text
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => point(Number.parseInt(hex, 16)))
+    .replace(/&#(\d+);/g, (_, dec) => point(Number(dec)))
+    .replace(/&([a-z]+);/gi, (all, name) => named[name.toLowerCase()] ?? all);
+}
+
+/** Readable text from one HTML part: no layout, no markup, and no script/style contents. */
+function htmlText(html: string): string {
+  return htmlEntities(
+    html
+      .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, " ")
+      .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, " ")
+      .replace(/<br\s*\/?>/gi, "\n")
+      .replace(/<\/(?:p|div|li|tr|table|blockquote|h[1-6])>/gi, "\n")
+      .replace(/<[^>]+>/g, " "),
+  )
+    .split(/\n+/)
+    .map((line) => line.replace(/\s+/g, " ").trim())
+    .filter(Boolean)
+    .join("\n")
+    .slice(0, 8000);
+}
+
+function gmailPartText(part: GmailPart | undefined, html: boolean): string {
   if (!part) return "";
-  if (part.mimeType === "text/plain" && part.body?.data) return base64url(part.body.data);
+  const wanted = html ? "text/html" : "text/plain";
+  if ((!part.mimeType && !html && part.body?.data) || part.mimeType === wanted) {
+    const text = part.body?.data ? base64url(part.body.data) : "";
+    if (text) return html ? htmlText(text) : text;
+  }
   for (const p of part.parts ?? []) {
-    const found = gmailBody(p);
+    const found = gmailPartText(p, html);
     if (found) return found;
   }
   return "";
+}
+
+function gmailBody(part: GmailPart | undefined): string {
+  // Plain text is canonical when both exist; many real mailers send HTML-only, and dropping that body leaves
+  // retrieval with a generated snippet rather than what the sender actually wrote.
+  return gmailPartText(part, false) || gmailPartText(part, true);
 }
 
 function gmailItem(m: GmailMessage): ContextItem {
