@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { localBoundary, localConfig } from "./local";
+import { localBoundary, localConfig, stdinIsLifetimePipe } from "./local";
 import { runLocalInit } from "./local-init";
 import { staticSpecs } from "./connectors";
 
@@ -132,6 +132,20 @@ test("local boundary accepts the default-port Host omission only when bound to 8
   for (const host of ["evil", "localhost:81", "LOCALHOST"]) {
     expect((await handle80(new Request("http://localhost/healthz", { headers: { host } }))).status).toBe(403);
   }
+});
+
+test("stdinIsLifetimePipe is false for files and null", () => {
+  // /dev/null and terminals are not ownership pipes: standalone serves must survive them.
+  if (process.platform !== "win32") {
+    const { openSync, closeSync } = require("node:fs") as typeof import("node:fs");
+    const fd = openSync("/dev/null", "r");
+    try {
+      expect(stdinIsLifetimePipe(fd)).toBe(false);
+    } finally {
+      closeSync(fd);
+    }
+  }
+  // The positive pipe case is covered end to end: the EOF-ownership process test spawns with a pipe stdin.
 });
 
 test("local boundary protects all routes before ops and authenticates metrics", async () => {

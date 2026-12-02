@@ -8,6 +8,7 @@ import { randomBytes, timingSafeEqual } from "node:crypto";
 import {
   createWriteStream,
   existsSync,
+  fstatSync,
   linkSync,
   mkdirSync,
   readFileSync,
@@ -262,6 +263,18 @@ export function localBoundary(
     }
     return handler(req);
   };
+}
+
+/** Whether stdin is a pipe an owner can hold open, where EOF carries ownership meaning. A terminal or
+ * /dev/null closing means nothing: a standalone `eden-local serve` must not shut down when the shell that
+ * launched it goes away. */
+export function stdinIsLifetimePipe(fd = 0): boolean {
+  try {
+    const stats = fstatSync(fd);
+    return stats.isFIFO() || stats.isSocket();
+  } catch {
+    return false;
+  }
 }
 
 /** Treats EOF or an error on the owner's lifetime pipe as a clean shutdown. */

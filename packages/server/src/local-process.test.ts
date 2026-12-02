@@ -159,6 +159,48 @@ async function exercise(compiled: boolean) {
 test("local source process is private and volatile, with EOF ownership", () => exercise(false), 30000);
 test.skipIf(process.env.LOCAL_COMPILE_TEST !== "1")("standalone local binary", () => exercise(true), 120000);
 
+test("standalone serve survives without a stdin pipe", async () => {
+  // Manual launches have no owner pipe: stdin is a terminal, /dev/null, or closed. EOF-ownership must not fire,
+  // or `eden-local serve` would shut down the moment the launching shell exits.
+  const dir = mkdtempSync(join(tmpdir(), "eden-local-standalone-"));
+  const eden = join(dir, "eden-home");
+  const child = Bun.spawn([process.execPath, join(root, "packages/server/src/main.ts")], {
+    cwd: dir,
+    stdin: "ignore",
+    stdout: "pipe",
+    stderr: "pipe",
+    env: {
+      ...process.env,
+      BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0",
+      HOME: join(dir, "home"),
+      EDEN_HOME: eden,
+      EDEN_LOCAL: "1",
+      EDEN_LOCAL_TOKEN: token,
+      EDEN_LOCAL_DETACHED: "",
+    },
+  });
+  try {
+    const reader = (child.stdout as ReadableStream<Uint8Array>).getReader();
+    const first = await Promise.race([
+      reader.read(),
+      Bun.sleep(15000).then(() => {
+        throw new Error("ready timeout");
+      }),
+    ]);
+    const ready = new TextDecoder().decode(first.value);
+    expect(ready).toMatch(/^EDEN_LOCAL_READY [0-9]+\n$/);
+    const port = Number(ready.trim().split(" ")[1]);
+    await Bun.sleep(500);
+    expect(child.exitCode).toBeNull();
+    const health = await fetch(`http://127.0.0.1:${port}/healthz`);
+    expect(health.status).toBe(200);
+  } finally {
+    child.kill();
+    await child.exited;
+    rmSync(dir, { recursive: true, force: true });
+  }
+}, 30000);
+
 test("local invalid activation and token exit 2 without echoing secrets", async () => {
   for (const [mode, value] of [
     ["1", "bad-secret"],
