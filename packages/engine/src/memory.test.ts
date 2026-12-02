@@ -216,6 +216,48 @@ describe("CanonicalMemory", () => {
     expect(m.all().find((f) => f.id === replaced.id)?.status).toBe("superseded");
   });
 
+  test("forgotten facts and explicit replacements stay retired through alias corrections", () => {
+    const m = new CanonicalMemory(() => 1_000);
+    m.alias("Mum", "Meera Nihalani");
+    const old = m.ingest({ subject: "Mum", predicate: "diet", object: "no peanuts", source: source("mail:old", 100) });
+    const newer = m.ingest({
+      subject: "Meera Nihalani",
+      predicate: "diet",
+      object: "no nuts",
+      source: source("mail:new", 200),
+    });
+    m.forgetItems(["mail:old"]);
+    m.alias("Mum", "Mary Nihalani");
+    expect(m.all().find((f) => f.id === old.id)?.status).toBe("retracted");
+
+    const n = new CanonicalMemory(() => 1_000);
+    n.alias("Mum", "Meera Nihalani");
+    const first = n.ingest({ subject: "Mum", predicate: "diet", object: "no peanuts", source: source("one", 100) });
+    const second = n.ingest({
+      subject: "Meera Nihalani",
+      predicate: "diet",
+      object: "no nuts",
+      source: source("two", 200),
+    });
+    n.ingest({
+      subject: "Other",
+      predicate: "diet",
+      object: "no almonds",
+      supersedes: [first.id],
+      source: source("three", 300),
+    });
+    n.alias("Mum", "Mary Nihalani");
+    expect(n.all().find((f) => f.id === first.id)?.status).toBe("superseded");
+    expect(n.query({ subjects: ["Mary Nihalani"] })).toEqual([]);
+
+    const x = new CanonicalMemory(() => 1_000);
+    const a = x.ingest({ subject: "A", predicate: "p", object: "one", source: source("a", 100) });
+    const b = x.ingest({ subject: "A", predicate: "p", object: "two", source: source("b", 200) });
+    x.ingest({ subject: "B", predicate: "p", object: "three", supersedes: [b.id], source: source("c", 300) });
+    x.alias("unrelated", "elsewhere");
+    expect(x.all().find((f) => f.id === a.id)?.status).toBe("superseded");
+  });
+
   test("rejects malformed dates and ranges", () => {
     const m = new CanonicalMemory();
     expect(() => m.ingest({ subject: "a", predicate: "p", validFrom: "tomorrow", source: source("i", 1) })).toThrow(

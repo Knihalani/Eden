@@ -120,7 +120,7 @@ export class CanonicalMemory {
     for (const f of this.facts.values()) {
       if (f.status !== "superseded" || f.supersessionCause !== "functional" || !f.supersededBy) continue;
       const winner = this.facts.get(f.supersededBy);
-      if (!winner || winner.status !== "active" || winner.key !== f.key || !overlaps(winner, f)) {
+      if (!winner || (winner.status === "active" && (winner.key !== f.key || !overlaps(winner, f)))) {
         f.status = "active";
         delete f.supersededBy;
         delete f.supersessionCause;
@@ -286,7 +286,22 @@ export class CanonicalMemory {
     status: Exclude<MemoryStatus, "active">,
     cause: "functional" | "explicit" = "explicit",
   ): void {
-    if (!f || f.status !== "active") return;
+    if (!f) return;
+    // Retraction is provenance deletion and dominates every other state. Explicit replacement is writer knowledge:
+    // naming an already functionally superseded fact still records that the replacement was deliberate, so a later
+    // alias correction cannot mistake it for an artifact of the merge.
+    if (f.status !== "active") {
+      if (status === "retracted" && f.status !== "retracted") {
+        f.status = status;
+        f.supersededBy = by;
+        delete f.supersessionCause;
+        this.stats.retracted++;
+      } else if (status === "superseded" && cause === "explicit" && f.status === "superseded") {
+        f.supersededBy = by;
+        f.supersessionCause = cause;
+      }
+      return;
+    }
     f.status = status;
     f.supersededBy = by;
     if (status === "superseded") f.supersessionCause = cause;
