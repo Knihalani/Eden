@@ -1218,6 +1218,21 @@ anything more than an opt-in retrieval aid. A first content-free diagnostic on t
 delivery is the binding benchmark metric. The implementation is fail-open: endpoint errors, malformed vectors and
 dimension changes lose dense recall for that call or user, never the lexical path.
 
+
+## D2191 — Outcome learning separates relevance, treatment and uptake
+
+A planted-item candidate dump is not an outcome dataset. It says what retrieval and the rules considered relevant, but
+not what the agent was shown or whether the answer changed. The outcome pipeline therefore joins three content-free
+records: the benchmark task's planted/decoy identity, the candidate decision's treatment (which ids were delivered),
+and the graded answer's use of every needed fact. Rows keep ids and numeric facts only, never source or answer text.
+
+The learned gate is two-stage for a reason. Relevance asks whether the candidate is the fact the request is about;
+uptake asks whether a delivered fact was used by the real agent. Their product is a utility score. Undelivered rows are
+missing counterfactuals, not negative outcomes: an agent cannot use context it never received. Training uptake only on
+treated rows makes that explicit and avoids teaching the model the delivery policy it is meant to replace. Control
+decoys remain weighted negatives because precision is the product constraint. Evaluation is leave-one-template-out,
+and the fitted artifact stays in the lab until out-of-fold data shows it beats the deterministic rules it would gate.
+
 ## Trial switches
 
 A trial is decided in the branch or session that opened it, as soon as its evidence is in (D814): promoted into
