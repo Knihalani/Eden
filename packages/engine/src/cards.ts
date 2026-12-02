@@ -383,7 +383,8 @@ export function cardMessages(items: ContextItem[], today: string, intent = false
         `Actions (use only these names):\n${vocab}\n` +
         `Today is ${today}. Resolve dates to YYYY-MM-DD from the item's own date. A deadline or expiry date goes ` +
         'in "end". A change effective from a date goes in "start". When a rule applies only above an amount, put ' +
-        'that amount in "limit", whatever the kind. Omit what the item does not state.\n' +
+        'that amount in "limit", whatever the kind. Omit what the item does not state. For every card you write, ' +
+        'include a short "statement" naming the constraint, clearance or change.\n' +
         'Reply with JSON only: {"cards":[{"i":0,"kind":"freeze","actions":["deploy"],"entities":["production"],' +
         '"start":"2026-11-04","end":"2026-11-09","limit":null,"unit":"","statement":"production change freeze 4-9 ' +
         // `cardsRequestsFix` (D1060): with intent, the first example reply shows the requests list too. Shown only
