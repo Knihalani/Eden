@@ -27,6 +27,15 @@ describe("Budget", () => {
     expect(b.charge("u", "s", 0.01)).toBe(false);
   });
 
+  test("cost-only rescue reservations keep ordinary call slots but not spend caps", () => {
+    const b = new Budget({ callsPerSession: 1, usdPerSession: 1, usdPerUserDay: 10 });
+    const rescue = b.reserveCost("u", "s", 0.4);
+    expect(rescue).not.toBeNull();
+    expect(b.spent("s").calls).toBe(0);
+    expect(b.reserve("u", "s", 0.4)).not.toBeNull();
+    expect(b.reserveCost("u", "s", 0.4)).toBeNull();
+  });
+
   test("the per-user daily cap spans sessions", () => {
     const b = new Budget({ callsPerSession: 99, usdPerSession: 1, usdPerUserDay: 0.5 });
     expect(b.charge("u", "s1", 0.3)).toBe(true);
