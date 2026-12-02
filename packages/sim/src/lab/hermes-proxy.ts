@@ -116,12 +116,15 @@ export function modelProxy(o: ProxyOptions) {
     const t = running();
     if (!t) o.onOrphan?.();
     const asked = typeof body.max_tokens === "number" ? body.max_tokens : o.maxTokens;
+    const upstreamUrl = new URL(base);
+    const openRouter = upstreamUrl.hostname === "openrouter.ai" && upstreamUrl.protocol === "https:";
     const sent: Record<string, unknown> = {
       ...body,
       model: o.model,
       max_tokens: Math.min(asked, o.maxTokens),
-      usage: { include: true },
-      ...o.extraBody,
+      // `usage.include` is an OpenRouter extension; strict local OpenAI-compatible servers reject it.
+      ...(openRouter ? { usage: { include: true } } : {}),
+      ...(openRouter ? o.extraBody : {}),
     };
     delete sent.max_completion_tokens;
     o.dump?.({ task: t?.record.task ?? null, body: sent });
@@ -166,7 +169,7 @@ export function modelProxy(o: ProxyOptions) {
     try {
       res = await o.fetch(upstream, {
         method: "POST",
-        headers: { authorization: `Bearer ${o.key}`, "content-type": "application/json" },
+        headers: { ...(o.key ? { authorization: `Bearer ${o.key}` } : {}), "content-type": "application/json" },
         body: JSON.stringify(sent),
         signal: AbortSignal.timeout(o.timeoutMs ?? 120_000),
       });

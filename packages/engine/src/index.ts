@@ -160,3 +160,4 @@ export {
   SYSTEM_TTL_TENANTS,
 } from "./sheet-cache";
 export { mayConstrain } from "./conflict";
+export { CanonicalMemory, type MemoryFact, type MemoryFactInput, type MemoryQuery } from "./memory";

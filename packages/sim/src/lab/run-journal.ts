@@ -89,8 +89,33 @@ export function codeVersion(cwd = process.cwd(), env = process.env): string {
 }
 
 /** Environment variables the lab's model and pricing code reads that change a unit's results or its booked cost. */
-export const KEY_ENV = ["EDEN_MODEL", "EDEN_MODEL_PRICE", "EDEN_MODEL_ZDR", "OPENROUTER_BASE_URL"] as const;
-export const envFields = (env = process.env) => Object.fromEntries(KEY_ENV.map((k) => [k, env[k] ?? null]));
+export const KEY_ENV = [
+  "EDEN_MODEL",
+  "EDEN_MODEL_PRICE",
+  "EDEN_MODEL_ZDR",
+  "EDEN_MODEL_BASE_URL",
+  "EDEN_GRADER_BASE_URL",
+  "EDEN_CHAT_TIMEOUT_MS",
+  "OPENROUTER_BASE_URL",
+] as const;
+const endpointEnv = (raw: string | undefined): string | null => {
+  if (!raw) return null;
+  try {
+    // Endpoint identity belongs in a resume key; credentials and query-carried gateway keys never do.
+    const u = new URL(raw);
+    u.username = "";
+    u.password = "";
+    // A query can select a different deployment or carry a gateway key. Keep only its hash: deployments resume
+    // separately, while the key itself is never recoverable from the journal.
+    const queryHash = u.search ? `#q-${createHash("sha256").update(u.search).digest("hex").slice(0, 16)}` : "";
+    u.search = "";
+    return u.toString() + queryHash;
+  } catch {
+    return "invalid";
+  }
+};
+export const envFields = (env = process.env) =>
+  Object.fromEntries(KEY_ENV.map((k) => [k, k.endsWith("BASE_URL") ? endpointEnv(env[k]) : (env[k] ?? null)]));
 
 /**
  * Flag/value pairs of an argv with `drop` left out, sorted: the command's own part of a key, so the order flags were

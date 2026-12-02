@@ -1233,6 +1233,23 @@ treated rows makes that explicit and avoids teaching the model the delivery poli
 decoys remain weighted negatives because precision is the product constraint. Evaluation is leave-one-template-out,
 and the fitted artifact stays in the lab until out-of-fold data shows it beats the deterministic rules it would gate.
 
+
+
+## D2189 — Canonical memory is a provenance-bearing temporal primitive before it is an extraction product
+
+Eden's documents, cards, intent requests and lexical indexes are all retrieval views over items. The context system
+also needs a canonical statement layer: normalized subject/predicate/object facts with actions, validity windows,
+confidence, provenance, explicit supersession and retraction. `CanonicalMemory` is that primitive and deliberately
+contains no model and no hidden extraction heuristics. Writers decide what a fact means; the memory guarantees the
+invariants retrieval must be able to trust: aliases canonicalize subjects, functional predicates keep one current
+overlapping value, multi-valued predicates coexist, newer provenance supersedes older values, explicit replacement
+crosses renamed keys, validity filters are inclusive, and deleting provenance retracts rather than rewrites history.
+
+The primitive is in-memory and local-first. Fact text must already have passed `sanitizeForStore`, exactly as item
+text must before indexing or a model call; the memory does not silently persist a parallel corpus. This separation is
+the safe foundation for a later extractor and utility ranker: a model may propose facts, but canonical memory —
+never prompt wording — owns temporal truth, conflict suppression and provenance deletion.
+
 ## Trial switches
 
 A trial is decided in the branch or session that opened it, as soon as its evidence is in (D814): promoted into
