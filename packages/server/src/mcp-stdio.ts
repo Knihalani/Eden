@@ -58,10 +58,10 @@ const partner = buildPartner({
 // per-user and shared shapes both reach it through `sourcesOrExit`.
 if (sources.userSources)
   sources.userSources.onSourceChanged = (scope, sourceId) => {
-    partner.sourceChanged(scope, sourceId);
+    partner.sourceChanged(scope, sourceId, true);
   };
 for (const shared of sources.sharedSources)
-  if (shared instanceof FileSource) shared.watchChanges(() => partner.sharedSourceChanged(shared.id));
+  if (shared instanceof FileSource) shared.watchChanges(() => partner.sharedSourceChanged(shared.id, true));
 const server = createMcpServer(partner, { tenantId, userId, sessionId: newId("mcp") });
 await server.connect(new StdioServerTransport());
 // After connect, so the compile stays off the client's wait for a ready server but still lands before its first

@@ -1384,8 +1384,8 @@ export class ContextPartner extends PartnerAsk {
    * `revisionNotice`'s background poll); false when push is off, or the source
    * is not synced for the user or does not say it notifies (`sourceNotice` says which).
    */
-  sourceChanged(scope: Scope, sourceId: string): boolean {
-    return this.sourceNotice(scope, sourceId).synced;
+  sourceChanged(scope: Scope, sourceId: string, reconcile = false): boolean {
+    return this.sourceNotice(scope, sourceId, reconcile).synced;
   }
 
   /**
@@ -1394,9 +1394,11 @@ export class ContextPartner extends PartnerAsk {
    * notice would do. Nothing syncs for a user the source is not yet synced for; their first lookup reads it as
    * fresh as their sync is, as before.
    */
-  sharedSourceChanged(sourceId: string): void {
+  // \`reconcile\` as in \`Sync.changed\`: true only from wiring that knows the source's listing is free (a
+  // filesystem's) — a connector integrator's bare signal keeps the doubt-and-reread reading it always had.
+  sharedSourceChanged(sourceId: string, reconcile = false): void {
     if (!this.config.syncPush || !this.sync) return;
-    for (const scope of this.sync.changedAll(sourceId)) {
+    for (const scope of this.sync.changedAll(sourceId, reconcile)) {
       this.fanout.dropResults(scope, sourceId);
       this.pollRevised(scope, sourceId);
     }
@@ -1410,9 +1412,9 @@ export class ContextPartner extends PartnerAsk {
    * `revisionNotice` (D205): a source a live session holds a handed copy from is polled in the background
    * (`pollRevised`: one listing call, at most one at a time per user and source, 30 s apart).
    */
-  sourceNotice(scope: Scope, sourceId: string): SourceChangedResult {
+  sourceNotice(scope: Scope, sourceId: string, reconcile = false): SourceChangedResult {
     if (!this.config.syncPush || !this.sync) return { synced: false, reason: "push-off" };
-    const took = this.sync.changed(scope, sourceId);
+    const took = this.sync.changed(scope, sourceId, reconcile);
     // A held search page predates the change: the next lookup asks the source again.
     this.fanout.dropResults(scope, sourceId);
     if (took) this.pollRevised(scope, sourceId);

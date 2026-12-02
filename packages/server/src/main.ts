@@ -211,10 +211,10 @@ async function serve(config: ServerConfig): Promise<void> {
   // per-user file source's notice names its user; a shared one's fans out to every user it is synced for.
   if (sources.userSources)
     sources.userSources.onSourceChanged = (scope, sourceId) => {
-      partner.sourceChanged(scope, sourceId);
+      partner.sourceChanged(scope, sourceId, true);
     };
   for (const shared of sources.sharedSources)
-    if (shared instanceof FileSource) shared.watchChanges(() => partner.sharedSourceChanged(shared.id));
+    if (shared instanceof FileSource) shared.watchChanges(() => partner.sharedSourceChanged(shared.id, true));
   const handler = ops.wrap(createHandler(partner, config, sources.userSources, tenants));
   const fetch = local ? localBoundary(handler, () => server.port!, config.keys.keys().next().value!) : handler;
   const server: ReturnType<typeof Bun.serve> = Bun.serve({

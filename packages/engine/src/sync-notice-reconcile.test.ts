@@ -70,7 +70,7 @@ async function setup() {
 test("a deletion the poll cannot see reconciles after the notice", async () => {
   const { partner, source, cache } = await setup();
   source.items = source.items.filter((it) => it.ref !== "deep");
-  expect(partner.sync!.changed(scope, "files")).toBe(true);
+  expect(partner.sync!.changed(scope, "files", true)).toBe(true);
   // Two sweeps to a verdict (the listing-shift guard): the first marks the miss, the second drops it.
   for (let i = 0; i < 30 && cache.syncedCount(scope) === 21; i++) await partner.sync!.tick();
   expect(cache.syncedCount(scope)).toBe(20);
@@ -82,7 +82,7 @@ test("a move that kept its date is found despite the unchanged boundary", async 
   // `deep` becomes `moved` at the same old date: deep in the listing, past the boundary a poll stops at.
   source.items = source.items.filter((it) => it.ref !== "deep");
   source.items.push(item("moved", T0 - 60_000 * 60));
-  expect(partner.sync!.changed(scope, "files")).toBe(true);
+  expect(partner.sync!.changed(scope, "files", true)).toBe(true);
   for (let i = 0; i < 30 && !cache.isSynced(scope, "files:moved"); i++) await partner.sync!.tick();
   expect(cache.isSynced(scope, "files:moved")).toBe(true);
   partner.stopSync();
