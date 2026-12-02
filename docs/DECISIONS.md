@@ -1125,6 +1125,13 @@ the local path never touches them. Profiling context: the compiled sidecar idles
 of only a few megabytes — the footprint is native and bytecode execution of the modules actually loaded, so the
 memory frontier is shrinking what local mode loads, not tuning caches.
 
+||||||| parent of 08cc8c01c (release: minify whitespace and syntax in compiled binaries)
+## D2184 — Release binaries minify whitespace and syntax, never identifiers
+
+`bun build --compile --bytecode` embeds the bundle source for its bytecode cache; whitespace/syntax minification
+shrinks the binary ~5% (about 6 MB of the 120) at zero runtime cost. Full minification saves only a quarter
+megabyte more and renames the identifiers production stack traces are read from, so it stays off.
+
 ## Trial switches
 
 A trial is decided in the branch or session that opened it, as soon as its evidence is in (D814): promoted into

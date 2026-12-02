@@ -52,6 +52,10 @@ for (const [target, name] of jobs) {
       "--no-compile-autoload-bunfig",
       // D1969: startup runs precompiled bytecode rather than parsing the bundle (faster ready, lower RSS).
       "--bytecode",
+      // D2184: whitespace/syntax minification shrinks the embedded bundle ~5% (113.9 vs 120 MB); identifiers stay
+      // readable so production stack traces still name their frames.
+      "--minify-whitespace",
+      "--minify-syntax",
       "--env",
       "EDEN_LOCAL_VERSION*",
       "packages/server/src/local-main.ts",
