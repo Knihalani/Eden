@@ -19,7 +19,10 @@ if (versionOut !== `eden-local ${version}`) throw new Error(`unexpected --versio
 // wording, and with an upstream set it must reach its listening line. A failure here means the compiled
 // artifact silently dropped the proxy module.
 {
-  const noUpstream = Bun.spawnSync([bin, "proxy"], { env: { ...process.env, EDEN_PROXY_UPSTREAM: "" } });
+  const noUpstreamHome = mkdtempSync(join(tmpdir(), "eden-proxy-empty-home-"));
+  const noUpstream = Bun.spawnSync([bin, "proxy"], {
+    env: { ...process.env, EDEN_PROXY_UPSTREAM: "", HOME: noUpstreamHome, EDEN_HOME: noUpstreamHome },
+  });
   if (noUpstream.exitCode !== 2 || !noUpstream.stderr.toString().includes("EDEN_PROXY_UPSTREAM")) {
     throw new Error(
       `proxy without upstream: exit ${noUpstream.exitCode}: ${noUpstream.stderr.toString().slice(0, 200)}`,

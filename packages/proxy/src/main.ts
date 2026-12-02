@@ -30,16 +30,33 @@ function compiledEdenLocal(): boolean {
  * One command — `eden-local proxy` — then runs the whole zero-code stack. Opt out with EDEN_PROXY_SERVE=0. */
 /** The credential the proxy may trust beyond EDEN_API_KEY: exactly the token it started its own child runtime
  * with. Anything else — a keyless dev server, a remote EDEN_URL — must never be sent the local token. */
-async function ensureLocalEden(edenUrl: string, token: string): Promise<string | null> {
+async function ensureLocalEden(edenUrl: string, token: string): Promise<string | null | "foreign"> {
   if ((process.env.EDEN_PROXY_SERVE ?? "1") === "0") return null;
   if (!compiledEdenLocal()) return null;
   const target = new URL(edenUrl);
   if (!["127.0.0.1", "localhost", "::1"].includes(target.hostname)) return null;
-  const reachable = await fetch(`${edenUrl}/healthz`, { signal: AbortSignal.timeout(3_000) }).then(
-    (r) => r.ok,
-    () => false,
+  // Reachable means an Eden-shaped liveness answer, not just any listener: another service squatting the port
+  // must neither be fed the persisted token nor mistaken for the runtime.
+  const probe = await fetch(`${edenUrl}/healthz`, { signal: AbortSignal.timeout(3_000) }).then(
+    async (r) => {
+      if (!r.ok) return "down";
+      try {
+        const body = (await r.json()) as { ok?: unknown };
+        return typeof body?.ok === "boolean" ? "eden" : "foreign";
+      } catch {
+        return "foreign";
+      }
+    },
+    () => "down",
   );
-  if (reachable) return null;
+  if (probe === "eden") return null;
+  if (probe === "foreign") {
+    console.error(
+      `eden proxy: something that is not Eden answers at ${redactUrls(edenUrl)}; not sending it credentials — ` +
+        "requests go upstream without context. Stop that service or move Eden with EDEN_URL.",
+    );
+    return "foreign";
+  }
   if (!/^[A-Za-z0-9_-]{32,256}$/.test(token)) {
     console.error(
       "eden proxy: no Eden at " +
@@ -161,7 +178,8 @@ export function runProxy(): void {
   }
   const loopback = ["127.0.0.1", "localhost", "::1"].includes(new URL(edenUrl).hostname);
   void ensureLocalEden(edenUrl, explicitKey || localKey).then((spawnedKey) => {
-    const edenKey = explicitKey || spawnedKey || (loopback ? localKey : "");
+    // A foreign squatter is never sent the persisted token; an explicit EDEN_API_KEY is the operator's own call.
+    const edenKey = explicitKey || spawnedKey || (loopback && spawnedKey !== "foreign" ? localKey : "");
     const server = Bun.serve({
       port: Number(process.env.PROXY_PORT || 8791),
       hostname: host,

@@ -7,6 +7,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { edenHome } from "@eden/protocol";
+import { redactUrls } from "@eden/client";
 import { runLocalInit } from "./local-init";
 
 const usage = "usage: eden-local setup [--home DIR] [file-or-directory-or-glob …]";
@@ -20,7 +21,8 @@ const UPSTREAM_CANDIDATES: { url: string; probe: string; name: string }[] = [
 async function probe(url: string): Promise<boolean> {
   try {
     const res = await fetch(url, { signal: AbortSignal.timeout(1_500) });
-    return res.status > 0;
+    // Only a success answer identifies the service: a 404 means something else happens to hold the port.
+    return res.ok;
   } catch {
     return false;
   }
@@ -58,13 +60,15 @@ export async function runLocalSetup(args: string[], env = process.env): Promise<
     steps.push("token: generated and saved");
   }
 
-  if (paths.length > 0) {
+  if (existsSync(join(dir, "sources.json"))) {
+    // Never fatal: setup must continue to model detection, or a rerun after starting the model server
+    // would still leave the proxy without an upstream.
+    steps.push("sources: kept the existing configuration (replace it with `eden-local init --force <path…>`)");
+  } else if (paths.length > 0) {
     const initArgs = ["--home", dir, ...paths];
     const code = runLocalInit(initArgs, env);
     if (code !== 0) return code;
     steps.push(`sources: watching ${paths.length} path${paths.length === 1 ? "" : "s"}`);
-  } else if (existsSync(join(dir, "sources.json"))) {
-    steps.push("sources: kept the existing configuration");
   } else {
     steps.push("sources: none yet — add them any time with `eden-local init <path…>`");
   }
@@ -95,7 +99,7 @@ export async function runLocalSetup(args: string[], env = process.env): Promise<
     const tmp = `${configPath}.${process.pid}.tmp`;
     writeFileSync(tmp, json, { mode: 0o600 });
     renameSync(tmp, configPath);
-    steps.push(`model endpoint: ${upstreamNote || "as exported"} (${upstream})`);
+    steps.push(`model endpoint: ${upstreamNote || "as exported"} (${redactUrls(upstream)})`);
   } else {
     steps.push("model endpoint: none detected — set EDEN_PROXY_UPSTREAM or run Ollama/LM Studio and re-run setup");
   }
