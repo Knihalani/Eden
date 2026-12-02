@@ -561,7 +561,8 @@ async function runWorld(world: World, seed: number, tasks: Task[], condition: st
   const base = parsed.base;
   const useEden = base !== "none" && base !== "tools";
   const useTools = base === "tools" || base.startsWith("both");
-  const judge = base.endsWith("-judge");
+  // Outcome seats are supplemental judge seats: without the judge they are computed but can never be heard.
+  const judge = base.endsWith("-judge") || usesOutcomeGate(condition);
   const scope = { tenantId: "ab", userId: `w${seed}` };
   let clock = world.now;
   const oracle = roles?.oracle ? new OracleCheckModel(1, 0, roles.explain === true, roles.raw === true) : undefined;
