@@ -89,7 +89,8 @@ async function googleGet(
 ): Promise<unknown> {
   // The status rides the error as a property: ids are opaque base64url and can contain "404" as digits, so
   // matching the message text would read any failure on such an id as a deletion.
-  const fail = (r: Response) => Object.assign(new Error(`google: ${r.status} for ${url.split("?")[0]}`), { status: r.status });
+  const fail = (r: Response) =>
+    Object.assign(new Error(`google: ${r.status} for ${url.split("?")[0]}`), { status: r.status });
   const send = async (token: string) => fetcher(url, { headers: { authorization: `Bearer ${token}` }, signal });
   let r = await send(await provider.token());
   // A token without a known expiry is used until Google rejects it; with refresh credentials that is the cue to
@@ -274,7 +275,9 @@ function calendarItem(e: CalendarEvent, ref: string): ContextItem {
     updatedAt: e.updated ? Date.parse(e.updated) : undefined,
     // The cache's day index seats events by meta.start; without it a synced calendar answers no agenda lookup.
     // meta.end keeps clash probes off the text scan, which misreads an ISO end's seconds as a clock time.
-    meta: start ? { start, ...(e.end?.dateTime || e.end?.date ? { end: (e.end?.dateTime ?? e.end?.date)! } : {}) } : undefined,
+    meta: start
+      ? { start, ...(e.end?.dateTime || e.end?.date ? { end: (e.end?.dateTime ?? e.end?.date)! } : {}) }
+      : undefined,
   };
 }
 
