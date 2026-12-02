@@ -189,13 +189,19 @@ export class CanonicalMemory {
     }
   }
 
-  private retireNamed(fact: MemoryFact, supersedes: readonly string[] | undefined): Set<string> {
+  private retireNamed(
+    fact: MemoryFact,
+    supersedes: readonly string[] | undefined,
+    preserveExplicit = false,
+  ): Set<string> {
     const replace = new Set<string>();
     for (const named of supersedes ?? []) {
       if (this.facts.has(named)) replace.add(named);
       for (const other of this.byKey.get(norm(named)) ?? []) replace.add(other);
     }
-    for (const otherId of replace) if (otherId !== fact.id) this.retire(this.facts.get(otherId), fact.id, "superseded");
+    for (const otherId of replace)
+      if (otherId !== fact.id)
+        this.retire(this.facts.get(otherId), fact.id, "superseded", preserveExplicit ? "replay" : "explicit");
     return replace;
   }
 
@@ -234,7 +240,7 @@ export class CanonicalMemory {
     if (old) {
       // Replaying an active statement may carry replacement knowledge the first write lacked. Apply that metadata
       // without resetting the statement itself; inactive facts stay retired either way.
-      if (old.status === "active") this.retireNamed(old, input.supersedes);
+      if (old.status === "active") this.retireNamed(old, input.supersedes, true);
       return old;
     }
     const fact: MemoryFact = {
@@ -284,7 +290,7 @@ export class CanonicalMemory {
     f: MemoryFact | undefined,
     by: string,
     status: Exclude<MemoryStatus, "active">,
-    cause: "functional" | "explicit" = "explicit",
+    cause: "functional" | "explicit" | "replay" = "explicit",
   ): void {
     if (!f) return;
     // Retraction is provenance deletion and dominates every other state. Explicit replacement is writer knowledge:
@@ -298,12 +304,11 @@ export class CanonicalMemory {
         this.stats.retracted++;
       } else if (
         status === "superseded" &&
-        cause === "explicit" &&
-        f.status === "superseded" &&
-        f.supersessionCause !== "explicit"
+        (cause === "explicit" || (cause === "replay" && f.supersessionCause !== "explicit")) &&
+        f.status === "superseded"
       ) {
         f.supersededBy = by;
-        f.supersessionCause = cause;
+        f.supersessionCause = cause === "replay" ? "explicit" : cause;
       }
       return;
     }
