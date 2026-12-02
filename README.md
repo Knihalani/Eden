@@ -120,16 +120,16 @@ policy — is in [docs/INTEGRATION.md](docs/INTEGRATION.md).
 
 ## Local development loop
 
-| Command | Use |
-| ------- | --- |
-| `bun run example:local` | Run the canonical embedded integration offline |
-| `bun run test:changed` | Test files affected by the current diff |
-| `bun run check` | Format, typecheck and the test suite |
-| `CHECK_COLD=1 bun run check` | The cold merge gate |
-| `bun run eval` | The no-model scenario regression metrics |
-| `bun run build:local && bun run verify:local` | Compile and smoke-test the native sidecar |
-| `bun run release:local` | Build the complete local release for this machine |
-| `bun run demo` | Simulated-user demonstration and evidence trace |
+| Command                                       | Use                                               |
+| --------------------------------------------- | ------------------------------------------------- |
+| `bun run example:local`                       | Run the canonical embedded integration offline    |
+| `bun run test:changed`                        | Test files affected by the current diff           |
+| `bun run check`                               | Format, typecheck and the test suite              |
+| `CHECK_COLD=1 bun run check`                  | The cold merge gate                               |
+| `bun run eval`                                | The no-model scenario regression metrics          |
+| `bun run build:local && bun run verify:local` | Compile and smoke-test the native sidecar         |
+| `bun run release:local`                       | Build the complete local release for this machine |
+| `bun run demo`                                | Simulated-user demonstration and evidence trace   |
 
 Development should stay focused on the local runtime, the engine, the SDKs, local-file/MCP sources, and the embedded
 personal-agent path. Hosted/multi-tenant operation and the compatibility adapters under `examples/` are secondary:
@@ -143,7 +143,7 @@ compatibility surfaces, not the primary product shape. New development should pr
 
 The hosted HTTP server, Docker deployment kit and multi-tenant controls remain in the repository for development
 and for operators who explicitly need them ([docs/DEPLOY.md](docs/DEPLOY.md)), but they are not the default
-distribution target. The model proxy ships inside `eden-local` itself: `eden-local proxy` puts Eden in front of any
+distribution target. The model proxy ships inside `eden-local` itself: `eden-local proxy` puts Eden in front of any Set up is two commands: `eden-local setup <your notes>` then `eden-local proxy` — no environment variables; an agent-facing skill lives in `skills/eden-local/`.
 OpenAI- or Anthropic-compatible agent — in any language — with no change to the agent but its base URL.
 
 ## Evidence and status
@@ -158,24 +158,24 @@ real-account data, and daily use of one embedded agent. The release pipeline abo
 
 ## Repository
 
-| Path | What it is |
-| ---- | ---------- |
-| `packages/protocol` | Wire types, ids, validation |
-| `packages/engine` | The partner: cues, cache, two-speed pipeline, delivery, learning |
-| `packages/sources` | Source interface, MCP read-only source, local files, fan-out |
-| `packages/graph` | Source map: who holds which entities, what helps when |
-| `packages/llm` | Model clients, pricing, budgets and caps |
-| `packages/redact` | Secret gate |
-| `packages/server` | HTTP API, MCP server and the `eden-local` runtime |
-| `packages/client` | TypeScript SDK, including `LocalEden` |
-| `packages/client-python` | Python SDK (`eden_client`) |
-| `packages/proxy` | Zero-code proxy in front of an agent's model endpoint, shipped in `eden-local` |
-| `packages/eval` | Scenario harness and metrics |
-| `packages/sim` | Simulated users, lab and demo |
-| `examples/personal-agent` | Canonical embedded custom-agent example |
-| `examples/` | Compatibility integrations for existing agents |
-| `scripts/` | Local checks, test selection, local builds, release and publishing |
-| `docs/` | Vision, architecture, decisions, roadmap, cost, privacy, research |
+| Path                      | What it is                                                                     |
+| ------------------------- | ------------------------------------------------------------------------------ |
+| `packages/protocol`       | Wire types, ids, validation                                                    |
+| `packages/engine`         | The partner: cues, cache, two-speed pipeline, delivery, learning               |
+| `packages/sources`        | Source interface, MCP read-only source, local files, fan-out                   |
+| `packages/graph`          | Source map: who holds which entities, what helps when                          |
+| `packages/llm`            | Model clients, pricing, budgets and caps                                       |
+| `packages/redact`         | Secret gate                                                                    |
+| `packages/server`         | HTTP API, MCP server and the `eden-local` runtime                              |
+| `packages/client`         | TypeScript SDK, including `LocalEden`                                          |
+| `packages/client-python`  | Python SDK (`eden_client`)                                                     |
+| `packages/proxy`          | Zero-code proxy in front of an agent's model endpoint, shipped in `eden-local` |
+| `packages/eval`           | Scenario harness and metrics                                                   |
+| `packages/sim`            | Simulated users, lab and demo                                                  |
+| `examples/personal-agent` | Canonical embedded custom-agent example                                        |
+| `examples/`               | Compatibility integrations for existing agents                                 |
+| `scripts/`                | Local checks, test selection, local builds, release and publishing             |
+| `docs/`                   | Vision, architecture, decisions, roadmap, cost, privacy, research              |
 
 ## Security and privacy
 

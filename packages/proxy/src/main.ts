@@ -13,6 +13,9 @@
  *   EDEN_PROXY_SHADOW=1  report to Eden but inject nothing; one JSON line per request Eden would have changed
  */
 import { EdenClient, redactUrls } from "@eden/client";
+import { edenHome } from "@eden/protocol";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { createProxy } from "./proxy";
 
 /** Boot the proxy from its environment settings. Shared by `bun run proxy` in the repo and the compiled
@@ -93,7 +96,19 @@ async function ensureLocalEden(edenUrl: string, token: string): Promise<string |
 }
 
 export function runProxy(): void {
-  const upstream = process.env.EDEN_PROXY_UPSTREAM;
+  // EDEN_PROXY_UPSTREAM wins; `eden-local setup` writes the detected endpoint to <home>/config.json so the
+  // zero-environment path is just `eden-local proxy`.
+  let upstream = process.env.EDEN_PROXY_UPSTREAM;
+  if (!upstream) {
+    try {
+      const home = process.env.EDEN_HOME ?? edenHome();
+      upstream =
+        String((JSON.parse(readFileSync(join(home, "config.json"), "utf8")) as { upstream?: string }).upstream ?? "") ||
+        undefined;
+    } catch {
+      /* No config file: the error below names the environment variable. */
+    }
+  }
   if (!upstream || !/^https?:\/\//.test(upstream)) {
     console.error("eden proxy: set EDEN_PROXY_UPSTREAM to the model's base URL (https://api.openai.com/v1)");
     process.exit(2);
@@ -134,8 +149,19 @@ export function runProxy(): void {
   // the local runtime's own secret and must never reach a remote endpoint or a keyless dev server it would fail
   // against. The spawn token is the explicit key when present so the pair always matches.
   const explicitKey = process.env.EDEN_API_KEY || "";
-  void ensureLocalEden(edenUrl, explicitKey || process.env.EDEN_LOCAL_TOKEN || "").then((spawnedKey) => {
-    const edenKey = explicitKey || spawnedKey || "";
+  // The local runtime's persisted credential: only ever sent to a loopback Eden, never a remote one.
+  let localKey = process.env.EDEN_LOCAL_TOKEN || "";
+  if (!localKey) {
+    try {
+      const home = process.env.EDEN_HOME ?? edenHome();
+      localKey = readFileSync(join(home, "token"), "utf8").trim();
+    } catch {
+      /* No persisted token. */
+    }
+  }
+  const loopback = ["127.0.0.1", "localhost", "::1"].includes(new URL(edenUrl).hostname);
+  void ensureLocalEden(edenUrl, explicitKey || localKey).then((spawnedKey) => {
+    const edenKey = explicitKey || spawnedKey || (loopback ? localKey : "");
     const server = Bun.serve({
       port: Number(process.env.PROXY_PORT || 8791),
       hostname: host,

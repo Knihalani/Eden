@@ -148,6 +148,28 @@ test("stdinIsLifetimePipe is false for files and null", () => {
   // The positive pipe case is covered end to end: the EOF-ownership process test spawns with a pipe stdin.
 });
 
+test("eden-local setup writes a token, config, and sources idempotently", async () => {
+  const { mkdtempSync, writeFileSync: write, mkdirSync: mkdir, readFileSync: read } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { runLocalSetup } = await import("./local-setup");
+  const dir = mkdtempSync(join(tmpdir(), "eden-setup-test-"));
+  const home = join(dir, "home");
+  const notes = join(dir, "notes");
+  mkdir(notes, { recursive: true });
+  write(join(notes, "a.md"), "hello");
+  expect(await runLocalSetup(["--home", home, notes])).toBe(0);
+  const token = read(join(home, "token"), "utf8").trim();
+  expect(token).toMatch(/^[A-Za-z0-9_-]{32,256}$/);
+  const sources = JSON.parse(read(join(home, "sources.json"), "utf8"));
+  expect(sources.sources[0].paths).toEqual([notes]);
+  // Idempotent: the token is not rotated, and the existing sources file is kept by init's force guard.
+  expect(await runLocalSetup(["--home", home])).toBe(0);
+  expect(read(join(home, "token"), "utf8").trim()).toBe(token);
+  // A token-file home authenticates a serve with no EDEN_LOCAL_TOKEN at all.
+  expect(localConfig({ EDEN_LOCAL: "1", EDEN_HOME: home })!.keys.has(token)).toBe(true);
+});
+
 test("local boundary protects all routes before ops and authenticates metrics", async () => {
   const handle = localBoundary(
     () => new Response("ok"),

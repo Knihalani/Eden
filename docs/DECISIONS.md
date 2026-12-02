@@ -1106,6 +1106,16 @@ and the proxy authenticates with the local token only for a runtime it spawned i
 reaches a remote EDEN_URL or a keyless dev server. Only the compiled binary self-spawns (dev runs boot
 their own); EDEN_PROXY_SERVE=0 opts out; a runtime already answering is used as-is.
 
+## D2182: `eden-local setup` persists a zero-environment install
+
+One command — `eden-local setup <paths…>` — performs the whole personal install: a generated token persisted
+to `<home>/token` (0600, never rotated on reruns), the file-source configuration, and the model endpoint
+auto-detected (Ollama, LM Studio) into `<home>/config.json`. Serve and the proxy both read the persisted token
+when their environment carries none, and the proxy reads the configured upstream likewise, so the steady-state
+command is just `eden-local proxy` with no variables at all. The persisted token is only ever sent to a loopback
+Eden — never a remote EDEN_URL. `skills/eden-local/SKILL.md` is the agent-facing recipe: a user saying "set up
+eden" is install, setup, proxy, base URL.
+
 ## Trial switches
 
 A trial is decided in the branch or session that opened it, as soon as its evidence is in (D814): promoted into
