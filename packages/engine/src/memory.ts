@@ -99,17 +99,28 @@ export class CanonicalMemory {
 
   constructor(private readonly now: () => number = Date.now) {}
 
-  /** Records that `alias` names `canonical` when canonicalising future and existing lookups. */
+  /** Records that `alias` names `canonical`, canonicalising existing facts as well as future writes and lookups. */
   alias(alias: string, canonical: string): void {
     const a = norm(alias);
     const c = norm(canonical);
     if (!a || !c) throw new Error("memory aliases must be non-empty");
     this.aliases.set(a, c);
+    for (const f of this.facts.values()) {
+      this.unindex(f);
+      f.subject = this.subject(f.subject);
+      f.key = this.key(f.subject, f.predicate, f.action);
+      this.index(f);
+    }
   }
 
   private subject(s: string): string {
-    const n = norm(s);
-    return this.aliases.get(n) ?? n;
+    let n = norm(s);
+    const seen = new Set<string>();
+    while (this.aliases.has(n) && !seen.has(n)) {
+      seen.add(n);
+      n = this.aliases.get(n)!;
+    }
+    return n;
   }
 
   private key(subject: string, predicate: string, action?: string): string {
@@ -158,9 +169,22 @@ export class CanonicalMemory {
     const key = this.key(subject, predicate, action);
     const confidence = Math.max(0, Math.min(1, input.confidence ?? 0.5));
     const at = input.source.at ?? this.now();
-    const id = hash([key, object ?? "", input.source.itemId, String(input.source.at ?? "")]);
+    // Identity is the statement as written plus its provenance, not the alias-dependent canonical key: learning an
+    // alias later must not rename ids a writer may already have used in `supersedes`. Validity is part of identity so
+    // one item can state the same value for disjoint windows. An exact replay is idempotent and never resurrects a
+    // fact retraction or replacement has retired.
+    const id = hash([
+      norm(input.subject),
+      predicate,
+      action ?? "",
+      object ?? "",
+      input.validFrom ?? "",
+      input.validTo ?? "",
+      input.source.itemId,
+      String(input.source.at ?? ""),
+    ]);
     const old = this.facts.get(id);
-    if (old) this.unindex(old);
+    if (old) return old;
     const fact: MemoryFact = {
       ...input,
       subject,

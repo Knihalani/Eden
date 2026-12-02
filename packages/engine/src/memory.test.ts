@@ -79,6 +79,75 @@ describe("CanonicalMemory", () => {
     expect(m.query({ includeInactive: true }).some((f) => f.source.itemId === "mail:new")).toBe(true);
   });
 
+  test("a late alias canonicalises existing facts for lookup and later supersession", () => {
+    const m = new CanonicalMemory(() => 1_000);
+    const old = m.ingest({
+      subject: "Mum",
+      predicate: "dietary-restriction",
+      object: "no peanuts",
+      action: "book-food",
+      source: source("mail:old", 100),
+    });
+    m.alias("Mum", "Meera Nihalani");
+    expect(m.query({ subjects: ["Meera Nihalani"] }).map((f) => f.id)).toEqual([old.id]);
+    const next = m.ingest({
+      subject: "Meera Nihalani",
+      predicate: "dietary-restriction",
+      object: "no nuts",
+      action: "book-food",
+      source: source("mail:new", 200),
+    });
+    expect(m.all().find((f) => f.id === old.id)?.status).toBe("superseded");
+    expect(m.query({ subjects: ["Mum"] }).map((f) => f.id)).toEqual([next.id]);
+  });
+
+  test("replaying a fact does not undo retraction or explicit replacement", () => {
+    const m = new CanonicalMemory(() => 1_000);
+    const input = {
+      subject: "Acme",
+      predicate: "payment-status",
+      object: "unpaid",
+      source: source("mail:old", 100),
+    };
+    const old = m.ingest(input);
+    m.forgetItems(["mail:old"]);
+    expect(m.ingest(input).status).toBe("retracted");
+
+    const n = new CanonicalMemory(() => 1_000);
+    const before = n.ingest(input);
+    n.ingest({
+      subject: "Acme Limited",
+      predicate: "invoice-status",
+      object: "paid",
+      supersedes: [before.id],
+      source: source("mail:new", 200),
+    });
+    expect(n.ingest(input).status).toBe("superseded");
+  });
+
+  test("same values from one item with separate validity windows coexist", () => {
+    const m = new CanonicalMemory(() => 1_000);
+    const jan = m.ingest({
+      subject: "Acme",
+      predicate: "office-access",
+      object: "badge-required",
+      validFrom: "2026-01-01",
+      validTo: "2026-01-31",
+      source: source("mail:policy", 100),
+    });
+    const feb = m.ingest({
+      subject: "Acme",
+      predicate: "office-access",
+      object: "badge-required",
+      validFrom: "2026-02-01",
+      validTo: "2026-02-28",
+      source: source("mail:policy", 100),
+    });
+    expect(jan.id).not.toBe(feb.id);
+    expect(m.query({ subjects: ["Acme"], at: "2026-01-15" }).map((f) => f.id)).toEqual([jan.id]);
+    expect(m.query({ subjects: ["Acme"], at: "2026-02-15" }).map((f) => f.id)).toEqual([feb.id]);
+  });
+
   test("rejects malformed dates and ranges", () => {
     const m = new CanonicalMemory();
     expect(() => m.ingest({ subject: "a", predicate: "p", validFrom: "tomorrow", source: source("i", 1) })).toThrow(
