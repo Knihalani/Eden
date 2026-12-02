@@ -375,10 +375,13 @@ typing (`user_message` with `draft: true`) is ignored: no session is opened for 
 no-model deontic prefilter are queued for a `CardEnricher` (`PartnerDeps.cards`), which reads them ten per call
 through the model, under its own per-user-day `Budget`, into small validated cards (constraint kind, actions from a
 fixed vocabulary, entities, span, limit). At request time, with no model, the request's actions (fixed lexicons) and
-frame (`conflict.ts`) are matched against the cards of cached items: a match is a candidate and a judge seat, and with
-`groundConflict` the best violated card is delivered (grounded "card"). The card's own statement never reaches the
-agent. The servers' `buildPartner` wires the enricher on `EDEN_MODEL` when `OPENROUTER_API_KEY` is set (D112);
-without a key the part is inert and the no-model paths answer.
+frame (`conflict.ts`) are matched against the live cards of cached items: a match is a candidate and a judge seat,
+and with `groundConflict` the best violated card is delivered (grounded "card"). Each kept card also writes canonical
+temporal memory, one provenance-bearing fact per action; newer overlapping state supersedes old state, a
+`status-change` retires the earlier state it corrects even across disjoint windows, clearances retire what they name
+in either extraction order, deletion removes its derived provenance, and inactive actions are filtered before matching (D2193). The card's own statement never reaches the
+agent. The servers' `buildPartner` wires the enricher on `EDEN_MODEL` when `OPENROUTER_API_KEY` is set (D112); without a key the part is inert and the no-model
+paths answer.
 
 **Card economy** (D66, `cardsEconomy`, on in the default, D112, with `cards`; docs/research/econ-background.md): the
 enricher reads fewer items with the same prompt. A strict prefilter cuts legal-disclaimer and notification-settings

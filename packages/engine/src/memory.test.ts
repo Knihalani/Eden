@@ -281,6 +281,15 @@ describe("CanonicalMemory", () => {
     expect(first.status).toBe("active");
   });
 
+  test("removeFacts deletes a derived fact so identical provenance can return", () => {
+    const m = new CanonicalMemory();
+    const f = m.ingest({ subject: "a", predicate: "p", object: "one", source: source("i", 1) });
+    expect(m.fact(f.id)?.status).toBe("active");
+    m.removeFacts([f.id]);
+    expect(m.fact(f.id)).toBeUndefined();
+    expect(m.ingest({ subject: "a", predicate: "p", object: "one", source: source("i", 1) }).status).toBe("active");
+  });
+
   test("rejects malformed dates and ranges", () => {
     const m = new CanonicalMemory();
     expect(() => m.ingest({ subject: "a", predicate: "p", validFrom: "tomorrow", source: source("i", 1) })).toThrow(

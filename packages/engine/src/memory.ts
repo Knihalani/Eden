@@ -363,6 +363,29 @@ export class CanonicalMemory {
     return out.slice(0, q.limit ?? 32);
   }
 
+  /** One fact by id, whatever its state (callers filtering memory-backed records need the inactive states too). */
+  fact(id: string): MemoryFact | undefined {
+    return this.facts.get(id);
+  }
+
+  /** Removes named derived facts when the bounded record that wrote them is dropped. */
+  removeFacts(ids: Iterable<string>): void {
+    for (const id of ids) {
+      const fact = this.facts.get(id);
+      if (!fact) continue;
+      this.unindex(fact);
+      this.facts.delete(id);
+      this.stats.retracted++;
+    }
+  }
+
+  /** Removes every fact whose provenance is one of `itemIds` (or every fact when omitted). */
+  removeItems(itemIds?: Iterable<string>): void {
+    const wanted = itemIds ? new Set(itemIds) : undefined;
+    this.removeFacts([...this.facts.values()].filter((f) => !wanted || wanted.has(f.source.itemId)).map((f) => f.id));
+    this.stats.forgotten++;
+  }
+
   /** A read-only-ish snapshot for diagnostics and tests; callers must not mutate the facts. */
   all(): MemoryFact[] {
     return [...this.facts.values()];
