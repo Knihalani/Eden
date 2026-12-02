@@ -16,18 +16,16 @@ import {
 import { SourceMap } from "@eden/graph";
 import { warmGate } from "@eden/redact";
 import { loadConfig, type ServerConfig } from "./config";
+import { S3BlobStore } from "./blob-store";
 import { sourcesOrExit } from "./connectors";
 import { buildPartner, startGatePool, tenantSpendFor, turnGateNotice } from "./build";
 import { engineConfig } from "./engine-config";
 import { createHandler } from "./http";
 import { loopbackModelBase, modelRolesFromEnv } from "./models";
 import { localBoundary, localConfig, redirectLocalConsole, stdinIsLifetimePipe, watchLocalInput } from "./local";
-import { S3BlobStore } from "./blob-store";
-import { nodesFromEnv, runCluster, runEdge, topTableFromEnv } from "./cluster";
 import { Ops, serveError } from "./ops";
 import { childOwns, prunePersistDirs } from "./persist";
 import { keyOf } from "./auth";
-import { rehomeSourceMaps, runRouter, userOf } from "./router";
 
 /** Logs the persistence problems counted since the last line; shutdown calls it, so the last minute's show (R1). */
 let flushPersistReport: () => void = () => {};
@@ -60,14 +58,22 @@ void (async () => {
     // D992: with EDEN_NODES (or EDEN_NODES_FILE) this process is the cluster router over machines, and holds no
     // users. S1-P8: with EDEN_TOP_TABLE (or _FILE) it is the edge in front of the cells instead — one or the
     // other, since an edge forwarding into itself would loop.
-    const spec = local || config.child ? null : { top: topTableFromEnv(process.env), nodes: nodesFromEnv(process.env) };
+    // Hosted-only machinery (cluster, edge, multi-process router) is imported lazily: the local sidecar never
+    // loads it, and it is the bigger half of the serving bundle.
+    const spec =
+      local || config.child
+        ? null
+        : await import("./cluster").then(({ nodesFromEnv, topTableFromEnv }) => ({
+            top: topTableFromEnv(process.env),
+            nodes: nodesFromEnv(process.env),
+          }));
     if (spec?.top && spec.nodes) throw new Error("set EDEN_TOP_TABLE(_FILE) or EDEN_NODES(_FILE), not both");
     if (spec?.top) {
-      await runEdge(config, spec.top);
+      await import("./cluster").then(({ runEdge }) => runEdge(config, spec.top!));
     } else if (spec?.nodes) {
-      await runCluster(config, spec.nodes);
+      await import("./cluster").then(({ runCluster }) => runCluster(config, spec.nodes!));
     } else if (config.processes > 1) {
-      await runRouter(config);
+      await import("./router").then(({ runRouter }) => runRouter(config));
     } else {
       await serve(config);
     }
@@ -122,7 +128,7 @@ async function serve(config: ServerConfig): Promise<void> {
   // opened, so forget reaches every row (D163). A router child skips this: the router did it before starting it.
   if (!local && !config.child) {
     try {
-      rehomeSourceMaps(config.sourceMapPath, 1);
+      await import("./router").then(({ rehomeSourceMaps }) => rehomeSourceMaps(config.sourceMapPath, 1));
     } catch (e) {
       console.error(`eden: cannot merge stranded source-map files: ${e instanceof Error ? e.message : String(e)}`);
       process.exit(2);
@@ -187,6 +193,7 @@ async function serve(config: ServerConfig): Promise<void> {
       const key = keyOf(req);
       const tenantId = key && config.keys.has(key) ? config.keys.get(key)! : config.dev && !key ? "dev" : null;
       if (tenantId === null) return null;
+      const { userOf } = await import("./router");
       const userId = userOf(new Uint8Array(await req.arrayBuffer()));
       return userId === "" ? null : { tenantId, userId };
     },
