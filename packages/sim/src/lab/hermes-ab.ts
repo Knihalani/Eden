@@ -247,7 +247,9 @@ const RUN_MODELS = [
   ...(USES_READER ? [READER_MODEL] : []),
   ...(USES_CHECK ? [CHECK_MODEL] : []),
 ];
-const ACCESS = labAccess(args, RUN_MODELS);
+// With an explicit endpoint every role uses that OpenAI-compatible endpoint; a claude-* name there is not a
+// direct Anthropic call, so it must not force the Anthropic spend ledger.
+const ACCESS = labAccess(args, BASE_URL ? RUN_MODELS.filter((m) => !isAnthropic(m)) : RUN_MODELS);
 // Every model on Anthropic (`claude-*`, D97): no OpenRouter key needed, and none is used.
 if (!BASE_URL && !KEY && !DRY && RUN_MODELS.some((m) => !isAnthropic(m)))
   throw new Error("needs EDEN_MODEL_BASE_URL or OPENROUTER_API_KEY");
@@ -332,10 +334,10 @@ function settle(est: number, cost: number, who: keyof typeof spend): void {
   spent += cost;
   spend[who] += cost;
 }
-const worstCase = (model: string, inputChars: number, maxTokens: number) => {
+const worstCase = (model: string, inputChars: number, maxTokens: number, baseUrl = BASE_URL) => {
   // A plain OpenAI-compatible endpoint has no OpenRouter price list. Local measurements keep token and latency
   // accounting exact and book cost 0 rather than inventing a price.
-  if (BASE_URL) return 0;
+  if (baseUrl && loopbackModelBase(baseUrl)) return 0;
   const p = priceFor(model);
   return (Math.ceil(inputChars / 4) * p.input + maxTokens * p.output) / 1_000_000;
 };
@@ -343,13 +345,14 @@ const worstCase = (model: string, inputChars: number, maxTokens: number) => {
  * One Eden role model. The local endpoint uses LocalModel (cost 0 on loopback, no OpenRouter extensions); otherwise
  * the lab's metered OpenRouter/Anthropic wiring is unchanged.
  */
+const LOCAL_TIMEOUT = Number(process.env.EDEN_CHAT_TIMEOUT_MS ?? 0) || undefined;
 const roleModel = (model: string, role: string, timeoutMs?: number): Model =>
   BASE_URL
     ? new LocalModel({
         baseUrl: BASE_URL,
         model,
         apiKey: KEY,
-        timeoutMs,
+        timeoutMs: timeoutMs ?? LOCAL_TIMEOUT,
         freeCalls: loopbackModelBase(BASE_URL),
       })
     : labModel(ACCESS, { apiKey: KEY ?? "", model, timeoutMs }, role);
@@ -1103,7 +1106,7 @@ async function runWorld(
 /** Grading runs beside the next task, on this task's timeline: the agent never waits for it (as pi-ab). */
 async function gradeTask(t: Task, r: RunResult, tl: Timeline, unit: OpenUnit | null): Promise<void> {
   const g = tl.begin("grading", "grading", "bg");
-  const est = worstCase(GRADER, 4_000 + r.answer.length + t.text.length, 2_000);
+  const est = worstCase(GRADER, 4_000 + r.answer.length + t.text.length, 2_000, GRADER_BASE_URL);
   let reserved = false;
   let cost = 0;
   let failure = "";
@@ -1144,8 +1147,9 @@ async function gradeTask(t: Task, r: RunResult, tl: Timeline, unit: OpenUnit | n
 
 let orphanRequests = 0;
 /** A `claude-*` grader goes through `AnthropicModel` on the spend ledger; any other through OpenRouter (`grade`). */
-const GRADER_MODEL = isAnthropic(GRADER) ? labModel(ACCESS, { apiKey: "", model: GRADER }, "grader") : null;
-const AGENT_METER = isAnthropic(MODEL) ? ACCESS.ledger!.meter("agent") : null;
+const GRADER_MODEL =
+  !GRADER_BASE_URL && isAnthropic(GRADER) ? labModel(ACCESS, { apiKey: "", model: GRADER }, "grader") : null;
+const AGENT_METER = !BASE_URL && isAnthropic(MODEL) ? ACCESS.ledger!.meter("agent") : null;
 /** Hermes' model endpoint (hermes-proxy.ts): the pacer, the run's budget, and the key kept in this process. */
 const proxy = modelProxy({
   key: KEY ?? "",
@@ -1153,6 +1157,7 @@ const proxy = modelProxy({
   ...(BASE_URL ? { upstream: BASE_URL } : {}),
   model: MODEL,
   maxTokens: AGENT_MAX_TOKENS,
+  timeoutMs: LOCAL_TIMEOUT,
   extraBody: providerPrefs(ACCESS),
   reserve,
   settle: (est, cost) => settle(est, cost, "agent"),

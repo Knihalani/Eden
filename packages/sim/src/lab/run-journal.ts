@@ -89,7 +89,14 @@ export function codeVersion(cwd = process.cwd(), env = process.env): string {
 }
 
 /** Environment variables the lab's model and pricing code reads that change a unit's results or its booked cost. */
-export const KEY_ENV = ["EDEN_MODEL", "EDEN_MODEL_PRICE", "EDEN_MODEL_ZDR", "OPENROUTER_BASE_URL"] as const;
+export const KEY_ENV = [
+  "EDEN_MODEL",
+  "EDEN_MODEL_PRICE",
+  "EDEN_MODEL_ZDR",
+  "EDEN_MODEL_BASE_URL",
+  "EDEN_GRADER_BASE_URL",
+  "OPENROUTER_BASE_URL",
+] as const;
 export const envFields = (env = process.env) => Object.fromEntries(KEY_ENV.map((k) => [k, env[k] ?? null]));
 
 /**
