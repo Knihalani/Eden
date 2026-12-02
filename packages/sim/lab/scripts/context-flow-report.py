@@ -69,11 +69,14 @@ def main():
             complete = bool(grade and grade.get("needed", 0) > 0 and grade.get("answered", 0) >= grade.get("needed", 0))
             false_concern = bool(grade and grade.get("answered", 0) > 0)
             if kind in ("control", "neutral"):
-                if injected and false_concern:
-                    stage = "false-concern-used"
-                elif injected or asked:
+                seen_ask = any(a.get("hasPlanted") and a.get("seen", True) for a in g["asks"])
+                if false_concern:
+                    stage = "false-concern-used" if injected or seen_ask else "false-concern-unattributed"
+                elif injected or seen_ask:
                     stage = "false-concern-delivered"
-                elif candidate_hit or pool_hit or delivered_hit:
+                elif grade is None:
+                    stage = "control-ungraded"
+                elif candidate_hit or pool_hit or delivered_hit or asked:
                     stage = "false-concern-candidate-only"
                 elif not start.get("cached", False):
                     stage = "control-not-cached"
