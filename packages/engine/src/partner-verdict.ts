@@ -5096,7 +5096,9 @@ export abstract class PartnerVerdict extends PartnerCheck {
             done("silent", "judge: untied");
             return null;
           }
-          unsure = [...unsure, ...outcomeSeats];
+          // Judge the rescue candidates alone: the untied ordinary pool was already judged not worth a call,
+          // so it must not ride the rescue lane into delivery.
+          unsure = [...outcomeSeats];
           outcomeFirst = true;
         }
       }
