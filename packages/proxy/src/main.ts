@@ -34,7 +34,7 @@ async function ensureLocalEden(edenUrl: string, token: string): Promise<string |
   if ((process.env.EDEN_PROXY_SERVE ?? "1") === "0") return null;
   if (!compiledEdenLocal()) return null;
   const target = new URL(edenUrl);
-  if (!["127.0.0.1", "localhost", "::1"].includes(target.hostname)) return null;
+  if (!["127.0.0.1", "localhost", "::1"].includes(target.hostname.replace(/^\[|\]$/g, ""))) return null;
   // Reachable means an Eden-shaped liveness answer, not just any listener: another service squatting the port
   // must neither be fed the persisted token nor mistaken for the runtime.
   const probe = await fetch(`${edenUrl}/healthz`, { signal: AbortSignal.timeout(3_000) }).then(
@@ -176,7 +176,9 @@ export function runProxy(): void {
       /* No persisted token. */
     }
   }
-  const loopback = ["127.0.0.1", "localhost", "::1"].includes(new URL(edenUrl).hostname);
+  // WHATWG keeps the brackets on an IPv6 host ("[::1]"), so they come off before the loopback test.
+  const edenHost = new URL(edenUrl).hostname.replace(/^\[|\]$/g, "");
+  const loopback = ["127.0.0.1", "localhost", "::1"].includes(edenHost);
   void ensureLocalEden(edenUrl, explicitKey || localKey).then((spawnedKey) => {
     // A foreign squatter is never sent the persisted token; an explicit EDEN_API_KEY is the operator's own call.
     // The "foreign" sentinel is a marker, never a credential.
