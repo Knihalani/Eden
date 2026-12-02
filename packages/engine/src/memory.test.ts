@@ -258,6 +258,29 @@ describe("CanonicalMemory", () => {
     expect(x.all().find((f) => f.id === a.id)?.status).toBe("superseded");
   });
 
+  test("an exact replay does not rewrite an explicit replacement's target", () => {
+    const m = new CanonicalMemory(() => 1_000);
+    const old = m.ingest({ subject: "A", predicate: "p", object: "old", source: source("old", 100) });
+    const firstInput = {
+      subject: "B",
+      predicate: "p",
+      object: "first",
+      supersedes: [old.id],
+      source: source("first", 200),
+    };
+    const first = m.ingest(firstInput);
+    const second = m.ingest({
+      subject: "C",
+      predicate: "p",
+      object: "second",
+      supersedes: [old.id],
+      source: source("second", 300),
+    });
+    m.ingest(firstInput);
+    expect(m.all().find((f) => f.id === old.id)?.supersededBy).toBe(second.id);
+    expect(first.status).toBe("active");
+  });
+
   test("rejects malformed dates and ranges", () => {
     const m = new CanonicalMemory();
     expect(() => m.ingest({ subject: "a", predicate: "p", validFrom: "tomorrow", source: source("i", 1) })).toThrow(

@@ -296,7 +296,12 @@ export class CanonicalMemory {
         f.supersededBy = by;
         delete f.supersessionCause;
         this.stats.retracted++;
-      } else if (status === "superseded" && cause === "explicit" && f.status === "superseded") {
+      } else if (
+        status === "superseded" &&
+        cause === "explicit" &&
+        f.status === "superseded" &&
+        f.supersessionCause !== "explicit"
+      ) {
         f.supersededBy = by;
         f.supersessionCause = cause;
       }
