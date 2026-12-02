@@ -148,6 +148,53 @@ describe("CanonicalMemory", () => {
     expect(m.query({ subjects: ["Acme"], at: "2026-02-15" }).map((f) => f.id)).toEqual([feb.id]);
   });
 
+  test("merging alias subjects keeps only the newest overlapping functional value", () => {
+    const m = new CanonicalMemory(() => 1_000);
+    const older = m.ingest({
+      subject: "Mum",
+      predicate: "dietary-restriction",
+      object: "no peanuts",
+      source: source("mail:old", 100),
+    });
+    const newer = m.ingest({
+      subject: "Meera Nihalani",
+      predicate: "dietary-restriction",
+      object: "no nuts",
+      source: source("mail:new", 200),
+    });
+    m.alias("Mum", "Meera Nihalani");
+    expect(m.query({ subjects: ["Meera Nihalani"] }).map((f) => f.id)).toEqual([newer.id]);
+    expect(m.all().find((f) => f.id === older.id)?.status).toBe("superseded");
+  });
+
+  test("correcting an alias retargets facts written under the original name", () => {
+    const m = new CanonicalMemory(() => 1_000);
+    m.alias("Mum", "Meera Nihalani");
+    const fact = m.ingest({
+      subject: "Mum",
+      predicate: "dietary-restriction",
+      object: "no nuts",
+      source: source("mail:a", 100),
+    });
+    m.alias("Mum", "Mary Nihalani");
+    expect(m.query({ subjects: ["Mary Nihalani"] }).map((f) => f.id)).toEqual([fact.id]);
+    expect(m.query({ subjects: ["Meera Nihalani"] })).toEqual([]);
+  });
+
+  test("an active replay still applies newly stated replacement instructions", () => {
+    const m = new CanonicalMemory(() => 1_000);
+    const input = { subject: "Acme", predicate: "payment-status", object: "unpaid", source: source("mail:old", 100) };
+    const fact = m.ingest(input);
+    const replaced = m.ingest({
+      subject: "Acme Limited",
+      predicate: "invoice-status",
+      object: "pending",
+      source: source("mail:other", 150),
+    });
+    expect(m.ingest({ ...input, supersedes: [replaced.id] }).id).toBe(fact.id);
+    expect(m.all().find((f) => f.id === replaced.id)?.status).toBe("superseded");
+  });
+
   test("rejects malformed dates and ranges", () => {
     const m = new CanonicalMemory();
     expect(() => m.ingest({ subject: "a", predicate: "p", validFrom: "tomorrow", source: source("i", 1) })).toThrow(

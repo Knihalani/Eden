@@ -45,6 +45,8 @@ export interface MemoryFact extends Omit<MemoryFactInput, "supersedes"> {
   id: string;
   key: string;
   subject: string;
+  /** The normalized subject exactly as written before alias canonicalisation; corrections re-resolve from this. */
+  writtenSubject: string;
   predicate: string;
   object?: string;
   action?: string;
@@ -107,10 +109,11 @@ export class CanonicalMemory {
     this.aliases.set(a, c);
     for (const f of this.facts.values()) {
       this.unindex(f);
-      f.subject = this.subject(f.subject);
+      f.subject = this.subject(f.writtenSubject);
       f.key = this.key(f.subject, f.predicate, f.action);
       this.index(f);
     }
+    this.reconcileFunctional();
   }
 
   private subject(s: string): string {
@@ -152,6 +155,37 @@ export class CanonicalMemory {
     if (f.action) this.dropIndex(this.byAction, norm(f.action), f.id);
   }
 
+  /** Enforces the one-current-value invariant after aliases merge keys that were distinct when their facts arrived. */
+  private reconcileFunctional(): void {
+    for (const ids of this.byKey.values()) {
+      const active = [...ids]
+        .map((id) => this.facts.get(id)!)
+        .filter((f) => f.status === "active" && !f.multi)
+        .sort(
+          (a, b) =>
+            (b.source.at ?? b.ingestedAt) - (a.source.at ?? a.ingestedAt) ||
+            b.confidence - a.confidence ||
+            b.id.localeCompare(a.id),
+        );
+      const kept: MemoryFact[] = [];
+      for (const f of active) {
+        const newer = kept.find((k) => k.object !== f.object && overlaps(k, f));
+        if (newer) this.retire(f, newer.id, "superseded");
+        else kept.push(f);
+      }
+    }
+  }
+
+  private retireNamed(fact: MemoryFact, supersedes: readonly string[] | undefined): Set<string> {
+    const replace = new Set<string>();
+    for (const named of supersedes ?? []) {
+      if (this.facts.has(named)) replace.add(named);
+      for (const other of this.byKey.get(norm(named)) ?? []) replace.add(other);
+    }
+    for (const otherId of replace) if (otherId !== fact.id) this.retire(this.facts.get(otherId), fact.id, "superseded");
+    return replace;
+  }
+
   /**
    * Inserts or replaces one fact. The same provenance deriving the same statement is idempotent; a changed statement
    * from the same item is a new fact and, for a functional predicate, supersedes the old value when it is newer.
@@ -184,7 +218,12 @@ export class CanonicalMemory {
       String(input.source.at ?? ""),
     ]);
     const old = this.facts.get(id);
-    if (old) return old;
+    if (old) {
+      // Replaying an active statement may carry replacement knowledge the first write lacked. Apply that metadata
+      // without resetting the statement itself; inactive facts stay retired either way.
+      if (old.status === "active") this.retireNamed(old, input.supersedes);
+      return old;
+    }
     const fact: MemoryFact = {
       ...input,
       subject,
@@ -192,6 +231,7 @@ export class CanonicalMemory {
       ...(action ? { action } : {}),
       ...(object !== undefined ? { object } : {}),
       confidence,
+      writtenSubject: norm(input.subject),
       validFrom: input.validFrom,
       validTo: input.validTo,
       id,
@@ -205,11 +245,7 @@ export class CanonicalMemory {
     this.index(fact);
     this.stats.ingested++;
 
-    const replace = new Set<string>();
-    for (const named of input.supersedes ?? []) {
-      if (this.facts.has(named)) replace.add(named);
-      for (const other of this.byKey.get(norm(named)) ?? []) replace.add(other);
-    }
+    const replace = this.retireNamed(fact, input.supersedes);
     if (!fact.multi) {
       for (const otherId of this.byKey.get(key) ?? []) {
         if (otherId === id || replace.has(otherId)) continue;
