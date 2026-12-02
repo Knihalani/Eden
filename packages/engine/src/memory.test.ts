@@ -181,6 +181,27 @@ describe("CanonicalMemory", () => {
     expect(m.query({ subjects: ["Meera Nihalani"] })).toEqual([]);
   });
 
+  test("correcting a mistaken alias merge reactivates facts it only appeared to supersede", () => {
+    const m = new CanonicalMemory(() => 1_000);
+    m.alias("Mum", "Meera Nihalani");
+    const old = m.ingest({
+      subject: "Mum",
+      predicate: "dietary-restriction",
+      object: "no peanuts",
+      source: source("mail:old", 100),
+    });
+    const newer = m.ingest({
+      subject: "Meera Nihalani",
+      predicate: "dietary-restriction",
+      object: "no nuts",
+      source: source("mail:new", 200),
+    });
+    expect(m.all().find((f) => f.id === old.id)?.status).toBe("superseded");
+    m.alias("Mum", "Mary Nihalani");
+    expect(m.query({ subjects: ["Mary Nihalani"] }).map((f) => f.id)).toEqual([old.id]);
+    expect(m.query({ subjects: ["Meera Nihalani"] }).map((f) => f.id)).toEqual([newer.id]);
+  });
+
   test("an active replay still applies newly stated replacement instructions", () => {
     const m = new CanonicalMemory(() => 1_000);
     const input = { subject: "Acme", predicate: "payment-status", object: "unpaid", source: source("mail:old", 100) };

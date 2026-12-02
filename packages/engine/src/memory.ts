@@ -53,6 +53,8 @@ export interface MemoryFact extends Omit<MemoryFactInput, "supersedes"> {
   confidence: number;
   status: MemoryStatus;
   supersededBy?: string;
+  /** Whether a supersession came from the functional-key invariant or a writer's explicit replacement. */
+  supersessionCause?: "functional" | "explicit";
   ingestedAt: number;
 }
 
@@ -113,6 +115,17 @@ export class CanonicalMemory {
       f.key = this.key(f.subject, f.predicate, f.action);
       this.index(f);
     }
+    // A correction can separate subjects a mistaken alias had merged. Supersessions caused only by that functional
+    // merge are not historical truth and reopen; explicit replacements still stand across renamed keys.
+    for (const f of this.facts.values()) {
+      if (f.status !== "superseded" || f.supersessionCause !== "functional" || !f.supersededBy) continue;
+      const winner = this.facts.get(f.supersededBy);
+      if (!winner || winner.status !== "active" || winner.key !== f.key || !overlaps(winner, f)) {
+        f.status = "active";
+        delete f.supersededBy;
+        delete f.supersessionCause;
+      }
+    }
     this.reconcileFunctional();
   }
 
@@ -170,7 +183,7 @@ export class CanonicalMemory {
       const kept: MemoryFact[] = [];
       for (const f of active) {
         const newer = kept.find((k) => k.object !== f.object && overlaps(k, f));
-        if (newer) this.retire(f, newer.id, "superseded");
+        if (newer) this.retire(f, newer.id, "superseded", "functional");
         else kept.push(f);
       }
     }
@@ -259,18 +272,24 @@ export class CanonicalMemory {
         )
           continue;
         const otherAt = other.source.at ?? other.ingestedAt;
-        if (at >= otherAt) replace.add(otherId);
-        else this.retire(fact, otherId, "superseded");
+        if (at >= otherAt) this.retire(other, id, "superseded", "functional");
+        else this.retire(fact, otherId, "superseded", "functional");
       }
     }
     for (const otherId of replace) if (otherId !== id) this.retire(this.facts.get(otherId), id, "superseded");
     return fact;
   }
 
-  private retire(f: MemoryFact | undefined, by: string, status: Exclude<MemoryStatus, "active">): void {
+  private retire(
+    f: MemoryFact | undefined,
+    by: string,
+    status: Exclude<MemoryStatus, "active">,
+    cause: "functional" | "explicit" = "explicit",
+  ): void {
     if (!f || f.status !== "active") return;
     f.status = status;
     f.supersededBy = by;
+    if (status === "superseded") f.supersessionCause = cause;
     if (status === "superseded") this.stats.superseded++;
     else this.stats.retracted++;
   }
