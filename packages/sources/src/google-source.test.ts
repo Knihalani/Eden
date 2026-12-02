@@ -72,6 +72,9 @@ test("gmail: nested plain text wins, and html-only mail still carries its body",
       { mimeType: "text/plain", body: { data: encode("Plain decision: move launch to Tuesday.") } },
       { mimeType: "text/html", body: { data: encode("<p>HTML says the wrong day.</p>") } },
     ]),
+    "messages/invalid": nested("invalid", [
+      { mimeType: "text/html", body: { data: encode("<p>Still readable &#x110000; body.</p>") } },
+    ]),
     "messages/html": nested("html", [
       {
         mimeType: "text/html",
@@ -90,6 +93,8 @@ test("gmail: nested plain text wins, and html-only mail still carries its body",
   const html = await s.fetch!("html", scope, signal);
   expect(html!.text).toContain("Hi Priya,\nLaunch moves to Tuesday & notes are attached.");
   expect(html!.text).not.toContain("display:none");
+  const invalid = await s.fetch!("invalid", scope, signal).catch(() => null);
+  expect(invalid).not.toBeNull();
 });
 
 test("gmail: search encodes after:/before: in gmail date format", async () => {

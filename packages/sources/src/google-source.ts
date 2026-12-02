@@ -128,9 +128,11 @@ function base64url(data: string): string {
 
 function htmlEntities(text: string): string {
   const named: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
+  const point = (n: number) =>
+    n >= 0 && n <= 0x10ffff && !(n >= 0xd800 && n <= 0xdfff) ? String.fromCodePoint(n) : "�";
   return text
-    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => String.fromCodePoint(Number.parseInt(hex, 16)))
-    .replace(/&#(\d+);/g, (_, dec) => String.fromCodePoint(Number(dec)))
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => point(Number.parseInt(hex, 16)))
+    .replace(/&#(\d+);/g, (_, dec) => point(Number(dec)))
     .replace(/&([a-z]+);/gi, (all, name) => named[name.toLowerCase()] ?? all);
 }
 
