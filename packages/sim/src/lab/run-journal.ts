@@ -105,8 +105,11 @@ const endpointEnv = (raw: string | undefined): string | null => {
     const u = new URL(raw);
     u.username = "";
     u.password = "";
+    // A query can select a different deployment or carry a gateway key. Keep only its hash: deployments resume
+    // separately, while the key itself is never recoverable from the journal.
+    const queryHash = u.search ? `#q-${createHash("sha256").update(u.search).digest("hex").slice(0, 16)}` : "";
     u.search = "";
-    return u.toString();
+    return u.toString() + queryHash;
   } catch {
     return "invalid";
   }

@@ -249,13 +249,15 @@ const RUN_MODELS = [
 ];
 // With an explicit endpoint every role uses that OpenAI-compatible endpoint; a claude-* name there is not a
 // direct Anthropic call, so it must not force the Anthropic spend ledger.
-const ACCESS_MODELS = RUN_MODELS.filter((m) => {
-  if (!isAnthropic(m)) return true;
-  if (m === GRADER && GRADER_BASE_URL) return false;
-  if (m !== GRADER && BASE_URL) return false;
-  return true;
-});
-const ACCESS = labAccess(args, ACCESS_MODELS);
+const ACCESS_MODELS = [
+  ...RUN_MODELS.filter((m) => !isAnthropic(m)),
+  ...(!BASE_URL && isAnthropic(MODEL) ? [MODEL] : []),
+  ...(!GRADER_BASE_URL && isAnthropic(GRADER) ? [GRADER] : []),
+  ...(usesCards && !BASE_URL && isAnthropic(CARD_MODEL) ? [CARD_MODEL] : []),
+  ...(USES_READER && !BASE_URL && isAnthropic(READER_MODEL) ? [READER_MODEL] : []),
+  ...(USES_CHECK && !BASE_URL && isAnthropic(CHECK_MODEL) ? [CHECK_MODEL] : []),
+];
+const ACCESS = labAccess(args, [...new Set(ACCESS_MODELS)]);
 // Every model on Anthropic (`claude-*`, D97): no OpenRouter key needed, and none is used.
 if (!BASE_URL && !KEY && !DRY && RUN_MODELS.some((m) => !isAnthropic(m)))
   throw new Error("needs EDEN_MODEL_BASE_URL or OPENROUTER_API_KEY");

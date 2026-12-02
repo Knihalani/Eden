@@ -158,8 +158,9 @@ export async function chat(
         // A free or loopback model reports/books cost 0. A remote OpenAI-compatible gateway that reports tokens
         // but no dollars is still priced conservatively: compatibility is not proof that the call was free.
         const loopback = ["localhost", "127.0.0.1", "::1"].includes(target.hostname);
-        const estimated =
-          (usage.prompt_tokens * priceFor(model).input + usage.completion_tokens * priceFor(model).output) / 1_000_000;
+        const inputTokens = Number.isFinite(usage.prompt_tokens) ? usage.prompt_tokens : 0;
+        const outputTokens = Number.isFinite(usage.completion_tokens) ? usage.completion_tokens : 0;
+        const estimated = (inputTokens * priceFor(model).input + outputTokens * priceFor(model).output) / 1_000_000;
         meter.after(usage.cost ?? (loopback ? 0 : estimated));
         return { msg: body.choices[0].message, usage };
       }
