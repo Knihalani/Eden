@@ -31,6 +31,7 @@ import type { Frame } from "./conflict";
 import { CLASSES, hasWord } from "./consequence";
 import { parseWhen } from "./grounding";
 import { cleanRequests, IntentIndex, MAX_REQUESTS, type IntentHit } from "./intent";
+import { CanonicalMemory, type MemoryFactInput } from "./memory";
 import { inert } from "./render";
 import { isStopword } from "./text";
 import type { Tracer } from "./spans";
@@ -918,6 +919,8 @@ export const ECONOMY_CARD_LIMITS: Partial<CardLimits> = {
 
 interface Stored {
   card: Card | null;
+  /** Canonical-memory fact ids written for this card, one per item copy that carried it. */
+  memoryIds?: string[];
   /** With `intent`: the requests the item would change (`intent.ts`), indexed in the user's `IntentIndex`. */
   requests?: string[];
   /** With requests: their place among equal scores in the intent index (`Queued.seq`; `IntentIndex.set`). */
@@ -1008,7 +1011,19 @@ class UserCards {
   constructor(
     readonly tenantId: string,
     readonly scope: Scope,
-  ) {}
+    now: () => number,
+  ) {
+    this.memory = new CanonicalMemory(now);
+  }
+  /** Temporal constraint state derived from the cards; deletion and supersession here decide what is still true. */
+  readonly memory: CanonicalMemory;
+  /** Memory fact id → the card it was written from, used to resolve explicit clearances. */
+  readonly memoryCards = new Map<string, Card>();
+  /** Constraint/clearance fact ids, so a write compares the states that can interact rather than every fact. */
+  readonly constraintMemoryIds = new Set<string>();
+  readonly clearanceMemoryIds = new Set<string>();
+  /** Facts of non-none cards whose kind itself corrects earlier state (`status-change`). */
+  readonly revisionMemoryIds = new Set<string>();
   /** Content hash → card (null: the prefilter or the model said none; still remembered, so never re-read). */
   readonly byHash = new Map<string, Stored>();
   /** Item id → content hash of the copy last enqueued. */
@@ -1213,7 +1228,7 @@ export class CardEnricher {
         }
       }
     }
-    u = new UserCards(scope.tenantId, scope);
+    u = new UserCards(scope.tenantId, scope, this.deps.now);
     this.users.set(key, u);
     this.perTenant.set(scope.tenantId, (this.perTenant.get(scope.tenantId) ?? 0) + 1);
     return u;
@@ -1348,12 +1363,17 @@ export class CardEnricher {
           this.enlist(u, { item, hash, only: true });
         } else {
           if (this.limits.intent) this.stats.leanSkipped++;
-          this.keep(u, hash, {
-            card: null,
-            at: now,
-            seenAt: now,
-            ...(this.limits.intent ? { leanSkipped: true } : {}),
-          });
+          this.keep(
+            u,
+            hash,
+            {
+              card: null,
+              at: now,
+              seenAt: now,
+              ...(this.limits.intent ? { leanSkipped: true } : {}),
+            },
+            item,
+          );
         }
         continue;
       }
@@ -1374,7 +1394,7 @@ export class CardEnricher {
       const made = twin !== undefined ? u.byHash.get(twin) : undefined;
       if (made) {
         this.stats.sentenceReused++;
-        this.keep(u, hash, reused(made, now, u.enlisted++));
+        this.keep(u, hash, reused(made, now, u.enlisted++), item);
         return;
       }
     }
@@ -1408,11 +1428,95 @@ export class CardEnricher {
     if (u.queue.length > 1) u.queue = orderQueue(u.queue, this.deps.now());
   }
 
-  private keep(u: UserCards, hash: string, s: Stored): void {
+  /** Whether the card's own kind says earlier state no longer stands, even without a `cardsState` clearance. */
+  private revisesPrior(card: Card): boolean {
+    return card.kind === "status-change";
+  }
+
+  /** Writes a kept card into temporal memory; explicit clearances retire the active constraints they name. */
+  private rememberCard(u: UserCards, hash: string, item: ContextItem): void {
+    const s = u.byHash.get(hash);
+    const card = s?.card;
+    if (!s || !card) return;
+    const at = item.updatedAt ?? s.at;
+    const supersedes: string[] = [];
+    const revising =
+      this.revisesPrior(card) || (this.limits.state && card.state !== undefined && CLEARED_STATES.has(card.state));
+    if (revising) {
+      const names = cardNames(card);
+      for (const priorId of u.constraintMemoryIds) {
+        const priorFact = u.memory.fact(priorId);
+        if (!priorFact || priorFact.status !== "active" || priorFact.source.itemId === item.id) continue;
+        if ((priorFact.source.at ?? 0) > at) continue; // A later constraint is a reinstatement, not what this clears.
+        // A correction is action-specific too: moving a Kestrel meeting must not retire a Kestrel deploy freeze.
+        if (
+          this.revisesPrior(card) &&
+          (!priorFact.action || !(card.actions as readonly string[]).includes(priorFact.action))
+        )
+          continue;
+        const prior = u.memoryCards.get(priorFact.id);
+        if (prior?.kind && prior.kind !== "none" && couldClear(names, prior)) supersedes.push(priorFact.id);
+      }
+    }
+    const inputs = cardMemoryInputs(card, item, s.at);
+    if (!inputs.length) return;
+    const written: string[] = [];
+    inputs.forEach((input, i) => {
+      // One explicit replacement is enough for the whole card: repeating it per action would only rewrite which
+      // successor the prior fact names, while the first write already retires it.
+      const fact = u.memory.ingest(i === 0 ? { ...input, supersedes } : input);
+      if (!s.memoryIds?.includes(fact.id)) (s.memoryIds ??= []).push(fact.id);
+      u.memoryCards.set(fact.id, card);
+      (card.kind === "none" ? u.clearanceMemoryIds : u.constraintMemoryIds).add(fact.id);
+      if (card.kind !== "none" && this.revisesPrior(card)) u.revisionMemoryIds.add(fact.id);
+      written.push(fact.id);
+    });
+    // The reverse ordering matters too: queues are read for cost and usefulness, not arrival time. When an active
+    // clearance was read before the constraint it clears, replaying it with the new target applies the same explicit
+    // replacement without weakening a newer reinstatement of the constraint.
+    if (card.kind === "none") return;
+    const targets = written.filter((id) => u.memory.fact(id)?.status === "active");
+    if (!targets.length) return;
+    for (const clearerId of [...u.clearanceMemoryIds, ...u.revisionMemoryIds]) {
+      const clearerFact = u.memory.fact(clearerId);
+      if (!clearerFact || clearerFact.status !== "active" || written.includes(clearerFact.id)) continue;
+      if (clearerFact.source.itemId === item.id) continue;
+      if ((clearerFact.source.at ?? 0) < at) continue;
+      const clearer = u.memoryCards.get(clearerFact.id);
+      if (!clearer) continue;
+      const clearance = clearer.kind === "none" && clearer.state !== undefined && CLEARED_STATES.has(clearer.state);
+      if (!clearance && !(clearer.kind !== "none" && this.revisesPrior(clearer))) continue;
+      if (!couldClear(clearer, card)) continue;
+      const targetsForClearer = clearance
+        ? targets
+        : targets.filter((id) => {
+            const action = u.memory.fact(id)?.action;
+            return action !== undefined && (clearer.actions as readonly string[]).includes(action);
+          });
+      if (!targetsForClearer.length) continue;
+      u.memory.ingest({
+        subject: clearerFact.writtenSubject,
+        predicate: clearerFact.predicate,
+        ...(clearerFact.object !== undefined ? { object: clearerFact.object } : {}),
+        ...(clearerFact.action ? { action: clearerFact.action } : {}),
+        ...(clearerFact.validFrom ? { validFrom: clearerFact.validFrom } : {}),
+        ...(clearerFact.validTo ? { validTo: clearerFact.validTo } : {}),
+        confidence: clearerFact.confidence,
+        multi: clearerFact.multi,
+        supersedes: targetsForClearer,
+        source: clearerFact.source,
+      });
+    }
+  }
+
+  private keep(u: UserCards, hash: string, s: Stored, item?: ContextItem): void {
     const old = u.byHash.get(hash);
     if (old?.skey !== undefined && s.skey === undefined) s.skey = old.skey;
+    // Re-keeping the same content is metadata maintenance, not a new statement: its provenance facts stay live.
+    if (old?.memoryIds?.length && !s.memoryIds?.length) s.memoryIds = [...old.memoryIds];
     u.byHash.delete(hash);
     u.byHash.set(hash, s);
+    if (item && s.card) this.rememberCard(u, hash, item);
     // The requests are indexed while their card is held, and go with it (`dropCard`).
     if (s.requests?.length) (u.intent ??= new IntentIndex()).set(hash, s.requests, s.seq);
     else u.intent?.delete(hash);
@@ -1483,7 +1587,7 @@ export class CardEnricher {
           const made = twin !== undefined ? u.byHash.get(twin) : undefined;
           if (made) {
             this.stats.sentenceReused++;
-            if (u.holders.has(q.hash)) this.keep(u, q.hash, reused(made, this.deps.now(), q.seq!));
+            if (u.holders.has(q.hash)) this.keep(u, q.hash, reused(made, this.deps.now(), q.seq!), q.item);
             continue;
           }
           // In this batch, or (`cardsLanes`) in another lane's batch in flight: wait for that card.
@@ -1596,14 +1700,19 @@ export class CardEnricher {
           if (!u.holders.has(b.hash)) return;
           if (!b.only) this.stats.carded++;
           if (asked?.length) this.stats.requested++;
-          this.keep(u, b.hash, {
-            // A none card is kept only when it says why (`cardsState`: a constraint lifted, met or superseded), and
-            // only when it is about its item: kept, it takes the item out of the push's pool (`pushStateFilter`).
-            card: card.kind === "none" && !(this.limits.state && clearedNone(card, b.item)) ? null : card,
-            at,
-            seenAt: at,
-            ...(asked?.length ? { requests: asked, seq: b.seq } : {}),
-          });
+          this.keep(
+            u,
+            b.hash,
+            {
+              // A none card is kept only when it says why (`cardsState`: a constraint lifted, met or superseded), and
+              // only when it is about its item: kept, it takes the item out of the push's pool (`pushStateFilter`).
+              card: card.kind === "none" && !(this.limits.state && clearedNone(card, b.item)) ? null : card,
+              at,
+              seenAt: at,
+              ...(asked?.length ? { requests: asked, seq: b.seq } : {}),
+            },
+            b.item,
+          );
           const kept = u.byHash.get(b.hash);
           if (b.skey !== undefined && kept !== undefined) {
             u.bySentence.set(b.skey, b.hash);
@@ -1622,7 +1731,7 @@ export class CardEnricher {
           const made = twin !== undefined ? u.byHash.get(twin) : undefined;
           if (made) {
             this.stats.sentenceReused++;
-            if (u.holders.has(f.hash)) this.keep(u, f.hash, reused(made, at, f.seq!));
+            if (u.holders.has(f.hash)) this.keep(u, f.hash, reused(made, at, f.seq!), f.item);
           } else {
             u.queued.add(f.hash);
             u.queue.push(f);
@@ -1876,9 +1985,11 @@ export class CardEnricher {
   /**
    * The cards of the user's items made before `before` (ms, the partner's clock): item id → card, for the ids given
    * (the items still cached). Constraints, and a `none` card only when it says a constraint cleared (`cardsState`,
-   * `clearedNone`); an item with no card or any other `none` card is not returned.
+   * `clearedNone`); an item with no card or any other `none` card is not returned. Canonical memory decides which
+   * constraints are still true: superseded or retracted actions are removed from the card, and a card with none left
+   * is omitted.
    */
-  cardsOf(scope: Scope, ids: Iterable<string>, before: number): Map<string, Card> {
+  cardsOf(scope: Scope, ids: Iterable<string>, before: number, includeInactive = false): Map<string, Card> {
     const out = new Map<string, Card>();
     const u = this.users.get(scopeKey(scope));
     if (!u) return out;
@@ -1891,7 +2002,9 @@ export class CardEnricher {
         dropCard(u, hash!); // Past its time to live: no item it could describe is held that long.
         continue;
       }
-      out.set(id, s.card);
+      const live = includeInactive ? s.card : memoryCard(u, s);
+      if (!live) continue;
+      out.set(id, live);
     }
     return out;
   }
@@ -1925,7 +2038,7 @@ export class CardEnricher {
       if (ids.length === 0) continue;
       // `carded`: the content holds a constraint card, for `intentByKind`. A `none` card held because it says a
       // constraint cleared (`cardsState`) is no constraint.
-      out.push({ ids, hit, carded: !!s.card && s.card.kind !== "none" });
+      out.push({ ids, hit, carded: !!s.card && s.card.kind !== "none" && memoryActive(u, s) });
       if (out.length >= k) break;
     }
     return out;
@@ -1952,10 +2065,12 @@ export class CardEnricher {
   forgetItems(scope: Scope, ids: Iterable<string>): void {
     const u = this.users.get(scopeKey(scope));
     if (!u) return;
-    for (const id of ids) unlink(u, id);
+    const forgotten = [...ids];
+    u.memory.forgetItems(forgotten);
+    for (const id of forgotten) unlink(u, id);
   }
 
-  /** The ids of the user's items with a constraint card, newest last (bounded by `maxCardsPerUser` twice). */
+  /** The ids of the user's items with a constraint card, newest last; `cardsOf` decides which state is live. */
   carded(scope: Scope): string[] {
     const u = this.users.get(scopeKey(scope));
     if (!u) return [];
@@ -2034,15 +2149,94 @@ function reused(made: Stored, seenAt: number, seq: number): Stored {
 const NONE_CARD: Card = { kind: "none", actions: [], entities: [], statement: "" };
 
 /**
- * Drops a content hash's card, its requests (`intent`) and the sentence key pointing to it (`sentenceReuse`): none
- * outlives the others.
+ * Drops a content hash's card, its canonical-memory facts, its requests (`intent`) and the sentence key pointing to
+ * it (`sentenceReuse`): none outlives the others.
  */
 function dropCard(u: UserCards, hash: string): void {
-  const k = u.byHash.get(hash)?.skey;
+  const old = u.byHash.get(hash);
+  retractMemory(u, old?.memoryIds);
+  const k = old?.skey;
   u.byHash.delete(hash);
   u.intent?.delete(hash);
   if (k === undefined) return;
   if (u.bySentence.get(k) === hash) u.bySentence.delete(k);
+}
+
+const MEMORY_DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+/** The temporal forms of one card, one for each action it constrains. Invalid model dates make no fact. */
+function cardMemoryInputs(card: Card, item: ContextItem, at: number): MemoryFactInput[] {
+  const validFrom = card.start && MEMORY_DAY.test(card.start) ? card.start : undefined;
+  const validTo = card.end && MEMORY_DAY.test(card.end) ? card.end : undefined;
+  if (validFrom && validTo && validFrom > validTo) return [];
+  const entities = card.entities
+    .map((entity) => sanitizeForStore(entity).slice(0, 120).trim())
+    .filter(Boolean)
+    .sort((a, b) => b.length - a.length || a.localeCompare(b));
+  const subject = (entities[0] || sanitizeForStore(item.title || item.ref || item.sourceId).slice(0, 120)).trim();
+  if (!subject) return [];
+  const object = sanitizeForStore(card.statement || item.title)
+    .slice(0, 240)
+    .trim();
+  const base = {
+    subject,
+    predicate: card.kind === "none" ? "clearance" : card.kind,
+    ...(object ? { object } : {}),
+    ...(validFrom ? { validFrom } : {}),
+    ...(validTo ? { validTo } : {}),
+    // A card is model extraction, not source truth: useful enough to order replacements, low enough for a writer's
+    // direct fact to beat it when they disagree.
+    confidence: 0.6,
+    // Preferences of one subject may coexist; operational constraints are functional state and replace in time.
+    multi: card.kind === "preference",
+    source: {
+      itemId: item.id,
+      sourceId: item.sourceId,
+      ...(item.ref ? { ref: item.ref } : {}),
+      at: item.updatedAt ?? at,
+    },
+  };
+  const actions = [...new Set(card.actions)].sort();
+  if (card.kind === "none" || actions.length === 0) return [base];
+  // One fact per action keeps temporal state action-specific: a deploy freeze's update must not erase the same
+  // item's independent travel constraint, and neither may the replacement of the travel constraint erase deploy's.
+  return actions.map((action) => ({ ...base, action }));
+}
+
+/** The live form of a memory-backed constraint: inactive actions are removed, and an inactive card is omitted. */
+function memoryCard(u: UserCards, s: Stored): Card | null {
+  const card = s.card;
+  if (!card) return null;
+  if (card.kind === "none" || !s.memoryIds?.length) return card;
+  const activeActions = new Set<string>();
+  let actionless = false;
+  for (const id of s.memoryIds) {
+    const fact = u.memory.fact(id);
+    if (fact?.status !== "active") continue;
+    if (fact.action) activeActions.add(fact.action);
+    else actionless = true;
+  }
+  if (card.actions.length === 0) return actionless || activeActions.size > 0 ? card : null;
+  const actions = card.actions.filter((action) => activeActions.has(action));
+  if (actions.length === 0) return null;
+  return actions.length === card.actions.length ? card : { ...card, actions };
+}
+
+/** Whether a memory-backed constraint still has at least one live provenance copy. */
+function memoryActive(u: UserCards, s: Stored): boolean {
+  return memoryCard(u, s) !== null;
+}
+
+/** Retracts the facts one content hash wrote, and drops their card lookup used for clearance resolution. */
+function retractMemory(u: UserCards, ids: readonly string[] | undefined): void {
+  if (!ids?.length) return;
+  u.memory.retractFacts(ids);
+  for (const id of ids) {
+    u.memoryCards.delete(id);
+    u.constraintMemoryIds.delete(id);
+    u.clearanceMemoryIds.delete(id);
+    u.revisionMemoryIds.delete(id);
+  }
 }
 
 // ---------------------------------------------------------------------------------------------------------------

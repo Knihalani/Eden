@@ -281,6 +281,15 @@ describe("CanonicalMemory", () => {
     expect(first.status).toBe("active");
   });
 
+  test("fact lookup sees retractFacts' inactive state", () => {
+    const m = new CanonicalMemory();
+    const f = m.ingest({ subject: "a", predicate: "p", object: "one", source: source("i", 1) });
+    expect(m.fact(f.id)?.status).toBe("active");
+    m.retractFacts([f.id]);
+    expect(m.fact(f.id)?.status).toBe("retracted");
+    expect(m.query({})).toEqual([]);
+  });
+
   test("rejects malformed dates and ranges", () => {
     const m = new CanonicalMemory();
     expect(() => m.ingest({ subject: "a", predicate: "p", validFrom: "tomorrow", source: source("i", 1) })).toThrow(

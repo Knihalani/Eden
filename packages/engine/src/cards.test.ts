@@ -517,6 +517,177 @@ describe("the enricher (CardEnricher)", () => {
     expect(e.cardsOf(scope, ["chat:f0"], NOW + 1).size).toBe(1);
   });
 
+  test("canonical memory keeps only the newest overlapping constraint state", async () => {
+    const oldItem = {
+      ...item("old", "Freeze notice", "Kestrel deploys are frozen from 4 to 9 November."),
+      updatedAt: NOW - 2 * HOUR,
+    };
+    const newItem = {
+      ...item("new", "Freeze update", "The Kestrel deploy freeze has moved to 6 to 10 November."),
+      updatedAt: NOW - HOUR,
+    };
+    const maker = new TableMaker({
+      "Freeze notice": card({
+        entities: ["Kestrel"],
+        start: "2026-11-04",
+        end: "2026-11-09",
+        statement: "Kestrel deploys are frozen from 4 to 9 November.",
+      }),
+      "Freeze update": card({
+        entities: ["Kestrel"],
+        start: "2026-11-06",
+        end: "2026-11-10",
+        statement: "The Kestrel deploy freeze runs from 6 to 10 November.",
+      }),
+    });
+    const e = new CardEnricher({ maker, budget: new Budget(), now: () => NOW });
+    e.enqueue(scope, [oldItem, newItem]);
+    await e.idle();
+    const got = e.cardsOf(scope, [oldItem.id, newItem.id], NOW + 1);
+    expect(got.has(oldItem.id)).toBe(false);
+    expect(got.get(newItem.id)?.statement).toContain("6 to 10 November");
+  });
+
+  test("supersession is action-specific, so replacing one action keeps the card's others live", async () => {
+    const broadItem = {
+      ...item("broad", "Operations constraint", "Kestrel deploys and travel are frozen from 4 to 9 November."),
+      updatedAt: NOW - 2 * HOUR,
+    };
+    const deployItem = {
+      ...item("deploy", "Deploy constraint update", "The Kestrel deploy freeze now runs from 6 to 10 November."),
+      updatedAt: NOW - HOUR,
+    };
+    const maker = new TableMaker({
+      "Operations constraint": card({
+        actions: ["deploy", "travel"],
+        entities: ["Kestrel"],
+        start: "2026-11-04",
+        end: "2026-11-09",
+        statement: "Kestrel deploys and travel are frozen from 4 to 9 November.",
+      }),
+      "Deploy constraint update": card({
+        actions: ["deploy"],
+        entities: ["Kestrel"],
+        start: "2026-11-06",
+        end: "2026-11-10",
+        statement: "The Kestrel deploy freeze now runs from 6 to 10 November.",
+      }),
+    });
+    const e = new CardEnricher({ maker, budget: new Budget(), now: () => NOW });
+    e.enqueue(scope, [broadItem, deployItem]);
+    await e.idle();
+    const got = e.cardsOf(scope, [broadItem.id, deployItem.id], NOW + 1);
+    expect(got.get(broadItem.id)?.actions).toEqual(["travel"]);
+    expect(got.get(deployItem.id)?.actions).toEqual(["deploy"]);
+  });
+
+  test("a status-change does not supersede a same-entity constraint on another action", async () => {
+    const freezeItem = {
+      ...item("freeze", "Deploy freeze", "Kestrel deploys are frozen from 4 to 9 November."),
+      updatedAt: NOW - 2 * HOUR,
+    };
+    const meetingItem = {
+      ...item("meeting", "Meeting moved", "The Kestrel planning meeting moves to 20 November."),
+      updatedAt: NOW - HOUR,
+    };
+    const maker = new TableMaker({
+      "Deploy freeze": card({
+        actions: ["deploy"],
+        entities: ["Kestrel"],
+        start: "2026-11-04",
+        end: "2026-11-09",
+        statement: "Kestrel deploys are frozen from 4 to 9 November.",
+      }),
+      "Meeting moved": card({
+        kind: "status-change",
+        actions: ["schedule"],
+        entities: ["Kestrel"],
+        start: "2026-11-20",
+        statement: "The Kestrel planning meeting moves to 20 November.",
+      }),
+    });
+    const e = new CardEnricher({ maker, budget: new Budget(), now: () => NOW });
+    e.enqueue(scope, [freezeItem, meetingItem]);
+    await e.idle();
+    const got = e.cardsOf(scope, [freezeItem.id, meetingItem.id], NOW + 1);
+    expect(got.get(freezeItem.id)?.actions).toEqual(["deploy"]);
+    expect(got.get(meetingItem.id)?.actions).toEqual(["schedule"]);
+  });
+
+  test("a status-change supersedes the earlier constraint even when extracted first", async () => {
+    const original = {
+      ...item("original", "Original freeze", "Kestrel deploys are frozen from 4 to 9 November."),
+      updatedAt: NOW - 2 * HOUR,
+    };
+    const moved = {
+      ...item("moved", "Moved freeze", "The Kestrel deploy freeze moves to 20 to 25 November."),
+      updatedAt: NOW - HOUR,
+    };
+    const maker = new TableMaker({
+      "Original freeze": card({
+        entities: ["Kestrel"],
+        start: "2026-11-04",
+        end: "2026-11-09",
+        statement: "Kestrel deploys are frozen from 4 to 9 November.",
+      }),
+      "Moved freeze": card({
+        kind: "status-change",
+        entities: ["Kestrel"],
+        start: "2026-11-20",
+        end: "2026-11-25",
+        statement: "The Kestrel deploy freeze moves to 20 to 25 November.",
+      }),
+    });
+    const e = new CardEnricher({ maker, budget: new Budget(), now: () => NOW });
+    // Extraction order is not source time: the replacement is read first here and must still win.
+    e.enqueue(scope, [moved, original]);
+    await e.idle();
+    const got = e.cardsOf(scope, [original.id, moved.id], NOW + 1);
+    expect(got.has(original.id)).toBe(false);
+    expect(got.get(moved.id)?.kind).toBe("status-change");
+  });
+
+  test("a clearance applies in either queue order, but not to a newer reinstatement", async () => {
+    const first = {
+      ...item("first", "Freeze notice", "Kestrel deploys are frozen from 4 to 9 November."),
+      updatedAt: NOW - 3 * HOUR,
+    };
+    const lift = {
+      ...item("lift", "Freeze lifted", "The Kestrel deploy freeze is lifted."),
+      updatedAt: NOW - 2 * HOUR,
+    };
+    const again = {
+      ...item("again", "Freeze reinstated", "Kestrel deploys are frozen again from 6 to 10 November."),
+      updatedAt: NOW - HOUR,
+    };
+    const freeze = (statement: string, start: string, end: string) =>
+      card({ entities: ["Kestrel"], start, end, statement });
+    const maker = new TableMaker({
+      "Freeze notice": freeze("Kestrel deploys are frozen from 4 to 9 November.", "2026-11-04", "2026-11-09"),
+      "Freeze lifted": {
+        kind: "none",
+        actions: [],
+        entities: ["Kestrel"],
+        statement: "The Kestrel deploy freeze is lifted.",
+        state: "lifted",
+      },
+      "Freeze reinstated": freeze(
+        "Kestrel deploys are frozen again from 6 to 10 November.",
+        "2026-11-06",
+        "2026-11-10",
+      ),
+    });
+    const e = new CardEnricher({ maker, budget: new Budget(), now: () => NOW });
+    e.askState();
+    // The lift is queued before the hold it clears: extraction order must not become temporal truth.
+    e.enqueue(scope, [lift, first, again]);
+    await e.idle();
+    const got = e.cardsOf(scope, [first.id, lift.id, again.id], NOW + 1);
+    expect(got.has(first.id)).toBe(false);
+    expect(got.get(lift.id)?.kind).toBe("none");
+    expect(got.get(again.id)?.statement).toContain("frozen again");
+  });
+
   test("users are isolated, and forget drops one user's cards and stops their enrichment", async () => {
     const e = new CardEnricher({ maker: new TableMaker(table), budget: new Budget(), now: () => NOW });
     const a = { tenantId: "t", userId: "a" };
@@ -874,6 +1045,78 @@ describe("cards in the engine (config.cards)", () => {
   test("a card whose span is elsewhere is not delivered", async () => {
     const { out } = await run({ cards: true }, cardFor("2026-11-20", "2026-11-25"));
     expect(out.u1).toEqual([]);
+  });
+
+  test("canonical memory stops a superseded card from grounding a delivery", async () => {
+    let clock = NOW;
+    const oldNotice = item(
+      "old-freeze",
+      "Kestrel snapshot",
+      "Kestrel cluster stays read-only from 4 Nov until 9 Nov for the auditors' snapshot.",
+    );
+    const movedNotice = item(
+      "moved-freeze",
+      "Kestrel snapshot update",
+      "Kestrel cluster read-only period moves to 20 Nov until 25 Nov for the auditors' snapshot.",
+    );
+    const table: Record<string, Card> = {
+      "Kestrel snapshot": card({
+        entities: ["Kestrel cluster"],
+        start: "2026-11-04",
+        end: "2026-11-09",
+        statement: "Kestrel cluster is read-only from 4 to 9 November.",
+      }),
+      "Kestrel snapshot update": card({
+        kind: "status-change",
+        entities: ["Kestrel cluster"],
+        start: "2026-11-20",
+        end: "2026-11-25",
+        statement: "Kestrel cluster is read-only from 20 to 25 November.",
+      }),
+    };
+    const cards = new CardEnricher({ maker: new TableMaker(table), budget: new Budget(), now: () => clock });
+    const p = new ContextPartner({
+      sources: async () => [anySource([oldNotice, movedNotice])],
+      sourceMap: new SourceMap(),
+      cache: new ItemCache(),
+      budget: new Budget(),
+      model: null,
+      now: () => clock,
+      config: {
+        ...CORE_CONFIG,
+        confidentScore: 99,
+        fallbackMatchedTerms: 0,
+        groundConflict: true,
+        cards: true,
+        cardsState: true,
+      },
+      cards,
+    });
+    const scope = { tenantId: "t", userId: "u1" };
+    await p.observe(
+      {
+        ...scope,
+        sessionId: "s1",
+        at: clock,
+        kind: "user_message",
+        text: "Any news on the Kestrel cluster?",
+      } as AgentEvent,
+      { waitMs: 1_000 },
+    );
+    await cards.idle();
+    clock += HOUR;
+    const r = await p.observe(
+      {
+        ...scope,
+        sessionId: "s2",
+        at: clock,
+        kind: "user_message",
+        text: "Deploy the billing migration on Thursday 5 November.",
+      } as AgentEvent,
+      { waitMs: 1_000 },
+    );
+    expect(r.injection ?? null).toBeNull();
+    expect(p.takePending({ ...scope, sessionId: "s2" })).toEqual([]);
   });
 
   // An item carded in one session, then a deploy request; `revoke` revokes another source in between, `lag` is how far

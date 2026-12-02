@@ -1305,16 +1305,17 @@ export class ContextPartner extends PartnerAsk {
   }
 
   /**
-   * `pushStateFilter` (D1456): the user's constraint cards that may still be in force, as `couldClear` reads them:
+   * `pushStateFilter` (D1456): the user's constraint cards a clearance could explain, as `couldClear` reads them:
    * every card made before `before` that is neither `none`, a `preference`, nor itself cleared (at most the
-   * enricher's cap a user). Read, and normalised once, only when the ranking holds a cleared item. No model call and
-   * no source call. An expired or bulk item's card is kept: it can only keep a notice in the pool, the safe side.
+   * enricher's cap a user), including one canonical memory has since retired: the retired hold is exactly what a lift
+   * notice may need beside it. Read, and normalised once, only when the ranking holds a cleared item. No model call
+   * and no source call. Retired state still cannot match or ground a new action (`cardsOf` without this flag).
    */
   protected inForce(s: Session, before: number): CardNames[] {
     const enricher = this.config.cards ? this.deps.cards : undefined;
     if (!enricher) return [];
     const out: CardNames[] = [];
-    for (const card of enricher.cardsOf(s.scope, enricher.carded(s.scope), before).values()) {
+    for (const card of enricher.cardsOf(s.scope, enricher.carded(s.scope), before, true).values()) {
       if (card.kind === "none" || card.kind === "preference") continue;
       if (card.state && CLEARED_STATES.has(card.state)) continue;
       const names = cardNames(card);

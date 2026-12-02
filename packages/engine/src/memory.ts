@@ -363,6 +363,16 @@ export class CanonicalMemory {
     return out.slice(0, q.limit ?? 32);
   }
 
+  /** One fact by id, whatever its state (callers filtering memory-backed records need the inactive states too). */
+  fact(id: string): MemoryFact | undefined {
+    return this.facts.get(id);
+  }
+
+  /** Retracts named facts when the record that wrote them is dropped before its source item itself is forgotten. */
+  retractFacts(ids: Iterable<string>): void {
+    for (const id of ids) this.retire(this.facts.get(id), "drop", "retracted");
+  }
+
   /** A read-only-ish snapshot for diagnostics and tests; callers must not mutate the facts. */
   all(): MemoryFact[] {
     return [...this.facts.values()];

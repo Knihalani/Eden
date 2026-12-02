@@ -1234,6 +1234,28 @@ text must before indexing or a model call; the memory does not silently persist 
 the safe foundation for a later extractor and utility ranker: a model may propose facts, but canonical memory —
 never prompt wording — owns temporal truth, conflict suppression and provenance deletion.
 
+## D2193 — Cards write canonical constraint state, and only live state may match
+
+D2189's memory primitive needed a writer whose output was already action-shaped and provenance-bound. Cards are that
+writer: the card model has already read the item once, the card is bounded and sanitized, and the item remains the
+only thing ever delivered. A kept constraint card now writes one canonical memory fact per constrained action, keyed
+by its most specific stable entity (or the item title when the model named none), with the card's validity span,
+source item and extraction confidence. A replacement of one action therefore supersedes only that action's fact; an
+unchanged action of the same card remains live. At request time `cardsOf` removes inactive actions and omits a card
+with none left, so an old freeze or limit cannot keep matching merely because the document that first stated it is
+still cached.
+
+State-bearing items use the same memory rather than a second lexical rule layer. A `status-change` card is revision
+knowledge by kind: it retires the earlier constraints it names on the same action even when their validity windows
+are disjoint, as a moved freeze's are. A lifted, met or superseded card explicitly retires the active constraints it can name; because
+extraction order is not temporal truth, the same retirement is also applied when the constraint is read after its
+clearance or correction. A constraint whose source time is later than the clearance is a reinstatement and stays
+live. Retirement stops the old constraint from matching or grounding an action, but `pushStateFilter` can still read
+it as history beside the notice that cleared it: the agent may need the pair to understand what changed. Facts are
+retracted when their card or provenance leaves the same bounded lifecycle as the cache. A malformed model date or
+unusable subject writes no fact and the card behaves as it did before: temporal memory is a correctness layer, never
+a new delivery surface, and model-written statements still never reach the agent.
+
 ## Trial switches
 
 A trial is decided in the branch or session that opened it, as soon as its evidence is in (D814): promoted into
