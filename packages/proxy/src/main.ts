@@ -194,8 +194,16 @@ export function runProxy(): void {
         edenUrl,
         // D2186: the compiled eden-local proxy serves one person's machine — a request naming no user is that
         // person's, and dropping its context for a missing header was the zero-code path's quietest failure.
-        // The dev proxy keeps the strict shape, so integrators test what they deploy.
-        ...(compiledEdenLocal() ? { defaultUser: "local" } : {}),
+        // The dev proxy keeps the strict shape, so integrators test what they deploy. Only the personal shape
+        // counts: a network listener can be shared — an unnamed chat is then a stranger's, and answering it with
+        // the machine owner's profile would hand them the owner's notes — and a foreign or remote Eden is never
+        // fed unnamed events it would not already be trusted with.
+        ...(compiledEdenLocal() &&
+        loopback &&
+        spawnedKey !== "foreign" &&
+        ["127.0.0.1", "localhost", "::1"].includes(host)
+          ? { defaultUser: "local" }
+          : {}),
         ...(edenKey ? { edenApiKey: edenKey } : {}),
         ...(proxyKey ? { proxyKey } : {}),
         ...(process.env.EDEN_PROXY_KEEP_PACKETS === "0" ? { keepPackets: false } : {}),
