@@ -40,6 +40,7 @@ interface UserSemantic {
   dim: number;
   working: Promise<void> | null;
   queued: Map<string, ContextItem>;
+  dead: boolean;
 }
 
 const clampInt16 = (x: number) => Math.max(-32767, Math.min(32767, Math.round(x)));
@@ -91,13 +92,21 @@ export class SemanticIndex {
     const key = scopeKey(scope);
     let u = this.users.get(key);
     if (!u) {
-      u = { entries: new Map(), dim: 0, working: null, queued: new Map() };
+      u = { entries: new Map(), dim: 0, working: null, queued: new Map(), dead: false };
       this.users.set(key, u);
     }
     // Most recently used last; one tenant's cold users cannot hold unbounded vector memory.
     this.users.delete(key);
     this.users.set(key, u);
-    while (this.users.size > this.maxUsers) this.users.delete(this.users.keys().next().value as string);
+    while (this.users.size > this.maxUsers) {
+      const key = this.users.keys().next().value as string;
+      const old = this.users.get(key);
+      if (old) {
+        old.dead = true;
+        old.queued.clear();
+      }
+      this.users.delete(key);
+    }
     return u;
   }
 
@@ -122,11 +131,12 @@ export class SemanticIndex {
   }
 
   private async drain(u: UserSemantic): Promise<void> {
-    while (u.queued.size > 0) {
+    while (u.queued.size > 0 && !u.dead) {
       const batch = [...u.queued.values()].slice(0, this.batchSize);
       for (const item of batch) u.queued.delete(item.id);
       try {
         const vectors = await this.embedder.embed(batch.map((item) => textOf(item, this.itemChars)));
+        if (u.dead) return;
         for (let i = 0; i < batch.length; i++) {
           const item = batch[i]!;
           const vector = quantize(vectors[i]!);
@@ -169,7 +179,11 @@ export class SemanticIndex {
     const u = this.user(scope);
     // Rebuild holes left by a thaw or by stores made before this process wired the index. This is bounded
     // cache-derived work, not another copy of the corpus.
-    const missing = liveItems.filter((item) => u.entries.get(item.id)?.hash !== hashOf(item));
+    // More live items than the vector cap would otherwise churn forever: embedding the oldest evicted item
+    // evicts another live one, which the next search then embeds again. Dense recall covers the newest cap-sized
+    // window and leaves the rest to lexical retrieval rather than making every request pay for the whole cache.
+    const covered = liveItems.slice(-this.maxItems);
+    const missing = covered.filter((item) => u.entries.get(item.id)?.hash !== hashOf(item));
     if (missing.length > 0) {
       for (const item of missing) u.queued.set(item.id, item);
       if (!u.working) this.kick(u);
@@ -196,6 +210,11 @@ export class SemanticIndex {
   forget(scope: Scope, ids?: Iterable<string>): void {
     const key = scopeKey(scope);
     if (!ids) {
+      const u = this.users.get(key);
+      if (u) {
+        u.dead = true;
+        u.queued.clear();
+      }
       this.users.delete(key);
       return;
     }

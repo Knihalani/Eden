@@ -56,4 +56,46 @@ describe("SemanticIndex", () => {
     expect(await index.search(scope, "query", [item("x", "x")], 1)).toEqual([]);
     expect(index.stats.failures).toBeGreaterThan(0);
   });
+
+  test("forget stops queued batches that have not reached the endpoint", async () => {
+    const sent: string[] = [];
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    let calls = 0;
+    const embedder: Embedder = {
+      id: "slow",
+      async embed(texts: string[]) {
+        calls++;
+        sent.push(...texts);
+        if (calls === 1) await gate;
+        return texts.map(() => [1, 0]);
+      },
+    };
+    const x = new SemanticIndex(embedder, { batchSize: 1 });
+    const items = Array.from({ length: 2 }, (_, i) => item(`i${i}`, `doc ${i}`));
+    x.prepare(scope, items);
+    await Promise.resolve();
+    x.forget(scope);
+    release();
+    await Promise.resolve();
+    await new Promise((r) => setTimeout(r, 5));
+    expect(sent).toHaveLength(1);
+  });
+
+  test("the vector cap covers one newest window instead of churning the whole cache", async () => {
+    const embedded: string[] = [];
+    const embedder: Embedder = {
+      id: "count",
+      async embed(texts: string[]) {
+        embedded.push(...texts);
+        return texts.map(() => [1, 0]);
+      },
+    };
+    const x = new SemanticIndex(embedder, { maxItemsPerUser: 1, batchSize: 1 });
+    const items = [item("old", "old text"), item("new", "new text")];
+    await x.search(scope, "new text", items, 1);
+    await x.search(scope, "new text", items, 1);
+    expect(embedded.filter((text) => text.includes("old text"))).toHaveLength(0);
+    expect(embedded.filter((text) => text === "new\nnew text")).toHaveLength(1);
+  });
 });
