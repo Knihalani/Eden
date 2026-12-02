@@ -29,6 +29,8 @@ describe("SemanticIndex", () => {
     });
     const index = new SemanticIndex(embedder, { batchSize: 2 });
     const live = [item("a", "travel rules"), item("b", "passport expires"), item("c", "lunch menu")];
+    index.prepare(scope, live);
+    await index.idle(scope);
     const hits = await index.search(scope, "query", live, 2);
     expect(hits.map((h) => h.id)).toEqual(["a", "b"]);
     expect(hits[0]!.score).toBeGreaterThan(hits[1]!.score);
@@ -43,11 +45,30 @@ describe("SemanticIndex", () => {
     const index = new SemanticIndex(embedder);
     const before = item("x", "x one");
     await index.search(scope, "query", [before], 1);
+    await index.idle(scope);
     const after = item("x", "x two");
     await index.search(scope, "query", [after], 1);
+    await index.idle(scope);
     expect(embedder.batches).toBe(4);
     index.forget(scope, ["x"]);
     expect(await index.search(scope, "query", [], 1)).toEqual([]);
+  });
+
+  test("cold search scores the vectors already landed instead of waiting for the corpus", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const embedder: Embedder = {
+      id: "partial",
+      async embed(texts) {
+        if (texts[0]?.includes("tail")) await gate; // the second item batch stays in flight
+        if (texts[0]?.includes("query")) await new Promise((r) => setTimeout(r, 0));
+        return texts.map((text) => (text.includes("fact") || text.includes("query") ? [1, 0] : [0, 1]));
+      },
+    };
+    const index = new SemanticIndex(embedder, { batchSize: 1 });
+    const hits = await index.search(scope, "query", [item("fact", "fact text"), item("tail", "tail text")], 1);
+    expect(hits.map((h) => h.id)).toEqual(["fact"]);
+    release();
   });
 
   test("idle waits for queued backfill without a search", async () => {
@@ -116,7 +137,9 @@ describe("SemanticIndex", () => {
     const x = new SemanticIndex(embedder, { maxItemsPerUser: 1, batchSize: 1 });
     const items = [item("old", "old text"), item("new", "new text")];
     await x.search(scope, "new text", items, 1);
+    await x.idle(scope);
     await x.search(scope, "new text", items, 1);
+    await x.idle(scope);
     expect(embedded.filter((text) => text.includes("old text"))).toHaveLength(0);
     expect(embedded.filter((text) => text === "new\nnew text")).toHaveLength(1);
   });
