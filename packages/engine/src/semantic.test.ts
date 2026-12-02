@@ -50,6 +50,28 @@ describe("SemanticIndex", () => {
     expect(await index.search(scope, "query", [], 1)).toEqual([]);
   });
 
+  test("idle waits for queued backfill without a search", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const embedder: Embedder = {
+      id: "slow",
+      async embed(texts) {
+        await gate;
+        return texts.map(() => [1, 0]);
+      },
+    };
+    const index = new SemanticIndex(embedder);
+    index.prepare(scope, [item("x", "x")]);
+    const done = index.idle(scope);
+    let finished = false;
+    void done.then(() => (finished = true));
+    await new Promise((r) => setTimeout(r, 5));
+    expect(finished).toBe(false);
+    release();
+    await done;
+    expect(finished).toBe(true);
+  });
+
   test("endpoint failure fails open with no hits", async () => {
     const down: Embedder = { id: "down", embed: async () => Promise.reject(new Error("down")) };
     const index = new SemanticIndex(down);

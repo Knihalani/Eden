@@ -206,6 +206,16 @@ export class SemanticIndex {
     }
   }
 
+  /** Waits for a user's queued embedding backfill (lab coordination; never on a request path). */
+  async idle(scope: Scope): Promise<void> {
+    const key = scopeKey(scope);
+    for (;;) {
+      const u = this.users.get(key);
+      if (!u || (!u.working && u.queued.size === 0)) return;
+      await u.working;
+    }
+  }
+
   /** Forget a user's derived vectors, or only the dropped item ids. */
   forget(scope: Scope, ids?: Iterable<string>): void {
     const key = scopeKey(scope);

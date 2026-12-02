@@ -173,6 +173,10 @@ Reports: `pi-ab-report.ts` (critical path, per-second profile, CPU; Hermes too),
 
 ### Context-flow autopsy
 
+`agent-ab` warms the same background state product idle time would have warmed before the first request: source
+backfill, card inference, and dense embeddings. Its protocol version changes when that warming changes what delivery
+measures.
+
 `agent-ab.ts --context-flow FILE.jsonl` emits content-free lifecycle rows for each task: whether the planted item was
 cached/synced before the request, the no-model candidate and push-pool ids it entered, every injection/ask citation, and
 the graded outcome. `packages/sim/lab/scripts/context-flow-report.py FILE.jsonl` turns those rows into a miss-autopsy
