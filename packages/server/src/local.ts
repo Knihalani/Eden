@@ -1,7 +1,7 @@
 /**
  * Hermes' private local sidecar: loopback-only access, launch-token authority, and state scoped to its owner's home.
  * Reads only EDEN_LOCAL, EDEN_LOCAL_TOKEN, EDEN_SOURCES_FILE, EDEN_USER_SOURCES_FILE and the EDEN_MODEL and
- * EDEN_EMBED names a local model endpoint's configuration arrives through (D2109, D2188); other Eden/model env is scrubbed.
+ * EDEN_EMBED names a local endpoint's configuration arrives through (D2109, D2188); other Eden/model env is scrubbed.
  */
 import { Console } from "node:console";
 import { randomBytes, timingSafeEqual } from "node:crypto";
