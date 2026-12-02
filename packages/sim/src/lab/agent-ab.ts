@@ -39,6 +39,7 @@ import {
   ContextPartner,
   ItemCache,
   ModelCardMaker,
+  OutcomeGate,
   PushChecker,
   SemanticIndex,
   type CandidateDump,
@@ -166,6 +167,9 @@ const CARDS_OUT = opt("cards-out", "");
 // Synthetic-lab diagnostics only: the reply text a card model produced, never the benchmark input items.
 const CARDS_DEBUG = opt("cards-debug", "");
 const CANDIDATE_DUMP = opt("candidate-dump", "");
+const OUTCOME_MODEL = opt("outcome-model", "");
+if (CONDITIONS.some((c) => c.split("+").includes("ogate")) && !OUTCOME_MODEL)
+  throw new Error("+ogate needs --outcome-model");
 const INJECTION_DUMP = opt("injection-dump", "");
 const CONTEXT_FLOW = opt("context-flow", "");
 let injectionDumpFailed = false;
@@ -361,6 +365,7 @@ const ROLE_VARIANTS: Record<
       lookupHydrateItems: 2,
     },
   },
+  ogate: {},
   oracleCand: {
     checker: true,
     oracle: true,
@@ -476,6 +481,14 @@ function usesLocalCards(condition: string): boolean {
 function usesHydrationOnlyCards(condition: string): boolean {
   return condition.split("+").includes("cardsHydrate");
 }
+
+function usesOutcomeGate(condition: string): boolean {
+  return condition.split("+").includes("ogate");
+}
+
+const outcomeGate = OUTCOME_MODEL
+  ? new OutcomeGate(JSON.parse(readFileSync(OUTCOME_MODEL, "utf8")) as ConstructorParameters<typeof OutcomeGate>[0])
+  : undefined;
 
 interface ParsedCondition {
   base: string;
@@ -610,6 +623,7 @@ async function runWorld(world: World, seed: number, tasks: Task[], condition: st
         ...(checker ? { checker } : {}),
         ...(cards ? { cards } : {}),
         ...(semantic ? { semantic } : {}),
+        ...(useEden && usesOutcomeGate(condition) && outcomeGate ? { outcomeGate } : {}),
         // Charged to the task whose session the trace is from: a slow-path verdict can land after it ended.
         onTrace: (t) => {
           const owner = bySession.get(t.sessionId);

@@ -51,6 +51,7 @@ import { cardHydrationRank, cardKey, cardVerdict, requestActions, type Card, typ
 import { glossOf } from "./gloss";
 import { intentCut, intentReach, intentTerms, keepIntents, stemWord } from "./intent";
 import type { SemanticIndex } from "./semantic";
+import type { OutcomeGate } from "./outcome-gate";
 import {
   READER_MAX_ITEMS,
   readerFocus,
@@ -250,6 +251,11 @@ export interface PartnerDeps {
    * entity, temporal, card and intent recall run exactly as before.
    */
   semantic?: SemanticIndex;
+  /**
+   * An opt-in outcome utility model (`outcome-gate.ts`) trained outside the engine. Present, its best high-utility
+   * candidates earn supplemental judge seats; absent, candidate choice is unchanged.
+   */
+  outcomeGate?: OutcomeGate;
 }
 
 /** One `pushCandidates` pass (`PartnerDeps.onPushPool`): no content, no model call. */
@@ -4880,11 +4886,14 @@ export abstract class PartnerVerdict extends PartnerCheck {
         }
       }
       const probedSet = new Set(probedIds ?? []);
-      const factsNow = () => this.factsOf(s, cue, scored, eventKind, { probed: probedSet, bridged, carded: carded });
+      const factRows =
+        this.deps.onCandidates || this.deps.outcomeGate
+          ? this.factsOf(s, cue, scored, eventKind, { probed: probedSet, bridged, carded: carded })
+          : [];
       // The rule paths decide when no model does.
       const noModelSay = !this.deps.model;
       const dumped = (path: CandidateDump["path"], items: readonly Scored[], how: string, say = noModelSay) => {
-        if (this.deps.onCandidates && say) this.dump(s, path, factsNow(), items, items.length > 0 ? how : "");
+        if (this.deps.onCandidates && say) this.dump(s, path, factRows, items, items.length > 0 ? how : "");
       };
       // `served`: the request was answered already (a follow-up behind a delivery, `afterPoll`). The live search adds
       // only what is sure, or with no model what the request's structure grounds: never the fallback's best guess or
@@ -4981,7 +4990,14 @@ export abstract class PartnerVerdict extends PartnerCheck {
             .sort((a, b) => intents.get(a.item.id)!.rank - intents.get(b.item.id)!.rank)
             .slice(0, this.config.intentSeats)
         : [];
-      const seats = [...cardSeat, ...intentSeats, ...probeSeats];
+      // `outcomeGate`: an explicitly fitted utility model may seat what no lexical or structural path tied. It adds
+      // seats only; it never suppresses a rule path, so a bad model cannot make Eden worse than its deterministic
+      // floor, and the judge/checker still makes the final relevance decision.
+      const structuralSeats = new Set([...top, ...probeSeats, ...cardSeat, ...intentSeats]);
+      const outcomeSeats = this.deps.outcomeGate
+        ? this.deps.outcomeGate.seats(factRows, new Set(eligible), structuralSeats, (x) => x.item.id)
+        : [];
+      const seats = [...cardSeat, ...intentSeats, ...probeSeats, ...outcomeSeats];
       const unsure = [...top, ...seats];
       // A probe that brought in what is seated for the judge did its part, whatever the judge then makes of it: the
       // judge rules on relevance, the probe only on finding (`probeYield`).
@@ -5061,6 +5077,7 @@ export abstract class PartnerVerdict extends PartnerCheck {
           bridged.has(x.item.id) ||
           carded.get(x.item.id)?.violated === true ||
           intents.has(x.item.id) ||
+          outcomeSeats.includes(x) ||
           onNamedDay(x) ||
           x.matched >= 2 ||
           this.holdsAny(s, x, rare);

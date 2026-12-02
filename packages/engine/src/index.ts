@@ -8,6 +8,7 @@ export {
   type ReaderSink,
 } from "./partner";
 export { FACT_NAMES, vectorOf, type Facts } from "./decide";
+export { OutcomeGate, type OutcomeGateModel, type OutcomeSeatRow } from "./outcome-gate";
 export { DEFAULT_CONFIG, type EngineConfig } from "./config";
 export { CORE_CONFIG, PARTS, withoutParts, type Part } from "./parts";
 export { checkEngineConfig, NEEDS_DEP, PARENTS, type ConfigCheckOptions, type ConfigDep } from "./config-check";
