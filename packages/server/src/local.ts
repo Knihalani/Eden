@@ -248,7 +248,10 @@ export function localBoundary(
   const expected = Buffer.from(token);
   return (req) => {
     const host = req.headers.get("host");
-    if (req.headers.has("origin") || (host !== `127.0.0.1:${port()}` && host !== `localhost:${port()}`)) {
+    // HTTP clients omit the default port from Host: binding 80 must not reject every request for it.
+    const hosts = [`127.0.0.1:${port()}`, `localhost:${port()}`];
+    if (port() === 80) hosts.push("127.0.0.1", "localhost");
+    if (req.headers.has("origin") || host === null || !hosts.includes(host)) {
       return Response.json({ error: "local mode serves only this machine's Host, with no Origin" }, { status: 403 });
     }
     if (new URL(req.url).pathname === "/metrics") {

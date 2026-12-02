@@ -119,6 +119,21 @@ test("all local console diagnostics leave stdout empty", async () => {
   }
 });
 
+test("local boundary accepts the default-port Host omission only when bound to 80", async () => {
+  const handle80 = localBoundary(
+    () => new Response("ok"),
+    () => 80,
+    token,
+  );
+  for (const host of ["127.0.0.1", "localhost", "127.0.0.1:80", "localhost:80"]) {
+    const res = await handle80(new Request("http://localhost/healthz", { headers: { host } }));
+    expect(res.status).not.toBe(403);
+  }
+  for (const host of ["evil", "localhost:81", "LOCALHOST"]) {
+    expect((await handle80(new Request("http://localhost/healthz", { headers: { host } }))).status).toBe(403);
+  }
+});
+
 test("local boundary protects all routes before ops and authenticates metrics", async () => {
   const handle = localBoundary(
     () => new Response("ok"),
