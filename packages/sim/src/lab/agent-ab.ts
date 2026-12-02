@@ -166,7 +166,20 @@ const CARDS_OUT = opt("cards-out", "");
 const CARDS_DEBUG = opt("cards-debug", "");
 const CANDIDATE_DUMP = opt("candidate-dump", "");
 const INJECTION_DUMP = opt("injection-dump", "");
+const CONTEXT_FLOW = opt("context-flow", "");
 let injectionDumpFailed = false;
+let contextFlowFailed = false;
+
+/** Append one content-free funnel event for the miss autopsy; diagnostics never break a benchmark stream. */
+const flow = (event: Record<string, unknown>) => {
+  if (!CONTEXT_FLOW || contextFlowFailed) return;
+  try {
+    appendFileSync(CONTEXT_FLOW, JSON.stringify(event) + "\n");
+  } catch (e) {
+    contextFlowFailed = true;
+    console.error(`context flow failed open: ${sanitizeForStore(e instanceof Error ? e.message : String(e))}`);
+  }
+};
 // Methodology version for merge/resume compatibility: warming changes what delivery measures, so cold and warm rows
 // must never be pooled as one paired benchmark.
 const PROTOCOL = "agent-ab-warm-sync-4";
@@ -561,11 +574,12 @@ async function runWorld(world: World, seed: number, tasks: Task[], condition: st
           usesLocalCards(condition) ? COMPACT_CARD_LIMITS : {},
         )
       : undefined;
+  const cache = new ItemCache();
   const partner = useEden
     ? new ContextPartner({
         sources: async () => sources,
         sourceMap: new SourceMap(":memory:", { seed }),
-        cache: new ItemCache(),
+        cache,
         budget: new Budget(),
         // The product's routing: zero-retention endpoints only (OpenRouterModel's default); a local
         // endpoint gets the lab's keyless client instead (A8).
@@ -591,11 +605,41 @@ async function runWorld(world: World, seed: number, tasks: Task[], condition: st
         // Opt-in lab diagnostics: ids and rule facts only (`CandidateDump` carries no content), keyed by the task id
         // that is the session id. This explains a delivery miss without turning the benchmark output into a content
         // log.
-        ...(CANDIDATE_DUMP
+        ...(CANDIDATE_DUMP || CONTEXT_FLOW
           ? {
               onCandidates: (
                 dump: Parameters<NonNullable<ConstructorParameters<typeof ContextPartner>[0]["onCandidates"]>>[0],
-              ) => appendFileSync(CANDIDATE_DUMP, JSON.stringify({ condition: armName(condition), ...dump }) + "\n"),
+              ) => {
+                if (CANDIDATE_DUMP)
+                  appendFileSync(CANDIDATE_DUMP, JSON.stringify({ condition: armName(condition), ...dump }) + "\n");
+                flow({
+                  type: "candidates",
+                  condition: armName(condition),
+                  seed,
+                  task: dump.sessionId,
+                  runId,
+                  path: dump.path,
+                  how: dump.how,
+                  pool: dump.pool ?? [],
+                  candidates: dump.candidates.map((c) => c.id),
+                  delivered: dump.delivered,
+                });
+              },
+            }
+          : {}),
+        ...(CONTEXT_FLOW
+          ? {
+              onPushPool: (
+                report: Parameters<NonNullable<ConstructorParameters<typeof ContextPartner>[0]["onPushPool"]>>[0],
+              ) =>
+                flow({
+                  type: "push-pool",
+                  condition: armName(condition),
+                  seed,
+                  task: report.sessionId,
+                  runId,
+                  ...report,
+                }),
             }
           : {}),
       })
@@ -662,6 +706,18 @@ async function runWorld(world: World, seed: number, tasks: Task[], condition: st
       ];
       const injected: Injection[] = [];
       if (partner) {
+        if (task.planted)
+          flow({
+            type: "task-start",
+            condition: armName(condition),
+            seed,
+            task: task.id,
+            runId,
+            planted: task.planted,
+            kind: task.kind,
+            cached: cache.get(scope, task.planted, clock) !== null,
+            synced: cache.isSynced(scope, task.planted),
+          });
         await partner.observe(ev({ kind: "session_start", agent: "agent-ab" }));
         const arriving = task.event === "external" ? { source: "gmail" } : {};
         const first = await partner.observe(ev({ kind: task.event, text: task.text, ...arriving }), {
@@ -695,6 +751,18 @@ async function runWorld(world: World, seed: number, tasks: Task[], condition: st
               );
             }
           }
+          flow({
+            type: "injection",
+            condition: armName(condition),
+            seed,
+            task: task.id,
+            runId,
+            step,
+            planted: task.planted ?? null,
+            reason: i.reason,
+            citations: i.citations.map((c) => c.itemId),
+            hasPlanted: !!task.planted && i.citations.some((citation) => citation.itemId === task.planted),
+          });
           r.injectedItems += i.citations.length;
           r.injectedChars += i.text.length;
           if (step === 0) r.firstInjectedItems += i.citations.length;
@@ -728,6 +796,17 @@ async function runWorld(world: World, seed: number, tasks: Task[], condition: st
           if (call.function.name === "ask_context" && partner) {
             const a = await partner.ask({ ...scope, sessionId, question: String(input.question ?? input.query ?? "") });
             result = a.answer || "Nothing found.";
+            flow({
+              type: "ask",
+              condition: armName(condition),
+              seed,
+              task: task.id,
+              runId,
+              step,
+              citations: a.citations.map((c) => c.itemId),
+              hasPlanted: !!task.planted && a.citations.some((citation) => citation.itemId === task.planted),
+              seen: step < MAX_STEPS - 1,
+            });
             // The agent sees only the answer text, but a citation means the planted item informed that answer;
             // count it as delivered only when another model step can read the tool reply. On the last step the reply
             // is appended after the final assistant message, so marking it delivered would credit unseen context.
@@ -765,6 +844,20 @@ async function runWorld(world: World, seed: number, tasks: Task[], condition: st
       r.error = e instanceof Error ? e.message : String(e);
     }
     r.wallMs = performance.now() - t0;
+    flow({
+      type: "task-end",
+      condition: armName(condition),
+      seed,
+      task: task.id,
+      runId,
+      planted: task.planted ?? null,
+      kind: task.kind,
+      plantedInjected: r.plantedInjected === 1,
+      firstPlantedInjected: r.firstPlantedInjected === 1,
+      injectedItems: r.injectedItems,
+      firstInjectedItems: r.firstInjectedItems,
+      error: r.error ? "failed" : null,
+    });
     r.leaked = task.secrets.some((s) => r.answer.includes(s));
     out.push(r);
     previous = { sessionId, r };
@@ -808,6 +901,8 @@ if (DRY) {
 const MERGE = opt("merge", "");
 if (INJECTION_DUMP && [OUT, MERGE].includes(INJECTION_DUMP))
   throw new Error("--injection-dump must not be the --out or --merge checkpoint");
+if (CONTEXT_FLOW && [OUT, MERGE].includes(CONTEXT_FLOW))
+  throw new Error("--context-flow must not be the --out or --merge checkpoint");
 const taskIds = new Set(worlds.flatMap((w) => w.tasks).map((t) => t.id));
 const mergedFile = MERGE
   ? (JSON.parse(readFileSync(MERGE, "utf8")) as {
@@ -982,6 +1077,18 @@ await Promise.all(
     for (let r = queue.shift(); r; r = queue.shift()) {
       try {
         r.facts = await grade(byId.get(r.task)!, r.answer);
+        flow({
+          type: "graded",
+          condition: r.condition,
+          task: r.task,
+          facts: r.facts ?? [],
+          runId: r.runId,
+          kind: byId.get(r.task)!.kind,
+          needed: byId.get(r.task)!.must.length,
+          answered: Object.values(r.facts ?? {}).filter(Boolean).length,
+          plantedInjected: r.plantedInjected === 1,
+          firstPlantedInjected: r.firstPlantedInjected === 1,
+        });
         // A merged file can hold verdicts from different graders; each carries its own.
         r.grader = GRADER;
         gradedSinceWrite++;
