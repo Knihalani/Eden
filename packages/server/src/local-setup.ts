@@ -7,7 +7,6 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { edenHome } from "@eden/protocol";
-import { redactUrls } from "@eden/client";
 import { runLocalInit } from "./local-init";
 
 const usage = "usage: eden-local setup [--home DIR] [file-or-directory-or-glob …]";
@@ -21,8 +20,9 @@ const UPSTREAM_CANDIDATES: { url: string; probe: string; name: string }[] = [
 async function probe(url: string): Promise<boolean> {
   try {
     const res = await fetch(url, { signal: AbortSignal.timeout(1_500) });
-    // Only a success answer identifies the service: a 404 means something else happens to hold the port.
-    return res.ok;
+    // A success answer identifies the service; so does an authentication challenge, because the proxy forwards
+    // the agent's own model credentials. A 404 means something else happens to hold the port.
+    return res.ok || res.status === 401 || res.status === 403;
   } catch {
     return false;
   }
@@ -99,7 +99,7 @@ export async function runLocalSetup(args: string[], env = process.env): Promise<
     const tmp = `${configPath}.${process.pid}.tmp`;
     writeFileSync(tmp, json, { mode: 0o600 });
     renameSync(tmp, configPath);
-    steps.push(`model endpoint: ${upstreamNote || "as exported"} (${redactUrls(upstream)})`);
+    steps.push(`model endpoint: ${upstreamNote || "as exported"} (${new URL(upstream).origin})`);
   } else {
     steps.push("model endpoint: none detected — set EDEN_PROXY_UPSTREAM or run Ollama/LM Studio and re-run setup");
   }

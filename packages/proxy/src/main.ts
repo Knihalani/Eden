@@ -52,7 +52,7 @@ async function ensureLocalEden(edenUrl: string, token: string): Promise<string |
   if (probe === "eden") return null;
   if (probe === "foreign") {
     console.error(
-      `eden proxy: something that is not Eden answers at ${redactUrls(edenUrl)}; not sending it credentials — ` +
+      `eden proxy: something that is not Eden answers at ${new URL(edenUrl).origin}; not sending it credentials — ` +
         "requests go upstream without context. Stop that service or move Eden with EDEN_URL.",
     );
     return "foreign";
@@ -179,7 +179,9 @@ export function runProxy(): void {
   const loopback = ["127.0.0.1", "localhost", "::1"].includes(new URL(edenUrl).hostname);
   void ensureLocalEden(edenUrl, explicitKey || localKey).then((spawnedKey) => {
     // A foreign squatter is never sent the persisted token; an explicit EDEN_API_KEY is the operator's own call.
-    const edenKey = explicitKey || spawnedKey || (loopback && spawnedKey !== "foreign" ? localKey : "");
+    // The "foreign" sentinel is a marker, never a credential.
+    const spawned = spawnedKey === "foreign" ? null : spawnedKey;
+    const edenKey = explicitKey || spawned || (loopback && spawnedKey !== "foreign" ? localKey : "");
     const server = Bun.serve({
       port: Number(process.env.PROXY_PORT || 8791),
       hostname: host,
