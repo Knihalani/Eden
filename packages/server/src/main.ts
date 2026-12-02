@@ -52,7 +52,7 @@ const paidRoles =
   (process.env.EDEN_EMBED_BASE_URL !== undefined &&
     serverEngine().semanticRecall !== false &&
     !loopbackModelBase(process.env.EDEN_EMBED_BASE_URL));
-if (config.dev && !config.child && paidRoles && process.env.EDEN_ALLOW_MODEL_ROLES !== "1") {
+if (config.dev && paidRoles && process.env.EDEN_ALLOW_MODEL_ROLES !== "1") {
   console.error(
     "eden: EDEN_DEV=1 with a paid model endpoint (OPENROUTER_API_KEY, or an EDEN_MODEL_BASE_URL/" +
       "EDEN_EMBED_BASE_URL off this machine) " +
