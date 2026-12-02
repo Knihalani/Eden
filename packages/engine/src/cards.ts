@@ -40,7 +40,7 @@ import type { Tracer } from "./spans";
  * The version of the enrichment prompt and card schema. A cache of cards made elsewhere (the lab's disk cache) is
  * keyed by it as well as by content: a card made by another prompt is not this one's.
  */
-export const CARD_VERSION = 2;
+export const CARD_VERSION = 3;
 
 /** What kind of constraint an item states. `none`: nothing that would change an action. */
 export const CARD_KINDS = [
@@ -431,7 +431,8 @@ const STATE_INSTRUCTIONS =
   "lifted, cancelled, reopened or cleared), met (a condition, approval or payment it needed has now happened), " +
   "superseded (it replaces or corrects an earlier constraint, which no longer holds), or leave it out when unclear. " +
   "One card per item at most, for the most important constraint. Leave out items whose kind is none, except an item " +
-  "saying a constraint was lifted, met or superseded: give it a card of kind none with that state.";
+  "saying a constraint was lifted, met or superseded: give it a card of kind none with that state and the actions whose " +
+  "constraint cleared.";
 
 /** How a maker is asked (`CardMaker.make`): the prompt's form, and a requests-only re-ask. */
 export interface CardMakeOptions {
@@ -1438,10 +1439,9 @@ export class CardEnricher {
     return card.kind === "status-change";
   }
 
-  /** The actions a correction or clearance demonstrably bears on; no action evidence means no supersession. */
-  private revisionActions(card: Card, item?: ContextItem): Set<Action> {
-    if (card.actions.length > 0) return new Set(card.actions);
-    return requestActions(`${card.statement} ${item?.title ?? ""}`);
+  /** The actions a correction or clearance demonstrably bears on; no model evidence means no supersession. */
+  private revisionActions(card: Card): Set<Action> {
+    return new Set(card.actions);
   }
 
   /** Writes every cached copy of a kept card into temporal memory, reusing the shared title/text. */
@@ -1483,7 +1483,7 @@ export class CardEnricher {
         if ((priorFact.source.at ?? 0) > at) continue; // A later constraint is a reinstatement, not what this clears.
         // A correction or clearance is action-specific too: lifting a Kestrel deploy freeze must not retire a
         // Kestrel travel restriction merely because both name Kestrel. No action evidence is no retirement.
-        const actions = this.revisionActions(card, item);
+        const actions = this.revisionActions(card);
         if (!priorFact.action || !actions.has(priorFact.action as Action)) continue;
         const prior = u.memoryCards.get(priorFact.id);
         if (prior?.kind && prior.kind !== "none" && couldClear(names, prior)) supersedes.push(priorFact.id);

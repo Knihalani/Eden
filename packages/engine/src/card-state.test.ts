@@ -59,6 +59,7 @@ describe("the card's state", () => {
     const stated = cardMessages(items, "2026-10-27", true, CARD_FORM_REQUESTS + CARD_FORM_STATE)[0]!.content;
     expect(shipped).not.toContain('"state"');
     expect(stated).toContain('"state"');
+    expect(stated).toContain("actions whose constraint cleared");
     // The requests list still shows in the example with the state flag on.
     expect(stated).toContain('Nov"}],"requests":[...]}');
     expect(cardMessages(items, "2026-10-27", true, CARD_FORM_STATE)[0]!.content).not.toContain('"requests":[...]');
