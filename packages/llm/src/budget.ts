@@ -114,27 +114,39 @@ export class Budget {
 
   /** Reserves one call of at most `estimateUsd`. Null means: do not call the model. */
   reserve(user: string, session: string, estimateUsd: number): Reservation | null {
+    return this.reserveTally(user, session, estimateUsd, true);
+  }
+
+  /**
+   * Reserves spend without consuming the session's ordinary call slots. Only supplemental rescue-style roles use
+   * this: cost and tenant/day caps still ration them, while a bad optional lane cannot starve the primary judge.
+   */
+  reserveCost(user: string, session: string, estimateUsd: number): Reservation | null {
+    return this.reserveTally(user, session, estimateUsd, false);
+  }
+
+  private reserveTally(user: string, session: string, estimateUsd: number, countCall: boolean): Reservation | null {
     this.prune();
     const dayKey = this.dayKey(user);
     const s = this.sessions.get(session) ?? { calls: 0, usd: 0 };
     const d = this.userDays.get(dayKey) ?? { calls: 0, usd: 0 };
-    if (s.calls + 1 > this.limits.callsPerSession) return null;
+    if (countCall && s.calls + 1 > this.limits.callsPerSession) return null;
     if (s.usd + estimateUsd > this.limits.usdPerSession) return null;
     if (d.usd + estimateUsd > this.limits.usdPerUserDay) return null;
     // Last, so a refusal here leaves the session and day tallies untouched.
     const t = this.tenants?.tally(user, estimateUsd);
     if (t === null) return null;
     // Tallies change in place: a reservation keeps a reference to the ones it was charged to.
-    s.calls++;
+    if (countCall) {
+      s.calls++;
+      d.calls++;
+      if (t) t.calls++;
+    }
     s.usd += estimateUsd;
-    d.calls++;
     d.usd += estimateUsd;
     this.sessions.set(session, s);
     this.userDays.set(dayKey, d);
-    if (t) {
-      t.calls++;
-      t.usd += estimateUsd;
-    }
+    if (t) t.usd += estimateUsd;
     return { estimateUsd, session: s, day: d, ...(t ? { tenantDay: t } : {}) };
   }
 

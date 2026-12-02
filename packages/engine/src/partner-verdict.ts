@@ -51,6 +51,7 @@ import { cardHydrationRank, cardKey, cardVerdict, requestActions, type Card, typ
 import { glossOf } from "./gloss";
 import { intentCut, intentReach, intentTerms, keepIntents, stemWord } from "./intent";
 import type { SemanticIndex } from "./semantic";
+import type { OutcomeGate } from "./outcome-gate";
 import {
   READER_MAX_ITEMS,
   readerFocus,
@@ -250,6 +251,11 @@ export interface PartnerDeps {
    * entity, temporal, card and intent recall run exactly as before.
    */
   semantic?: SemanticIndex;
+  /**
+   * An opt-in outcome utility model (`outcome-gate.ts`) trained outside the engine. Present, its best high-utility
+   * candidates earn supplemental judge seats; absent, candidate choice is unchanged.
+   */
+  outcomeGate?: OutcomeGate;
 }
 
 /** One `pushCandidates` pass (`PartnerDeps.onPushPool`): no content, no model call. */
@@ -4880,11 +4886,14 @@ export abstract class PartnerVerdict extends PartnerCheck {
         }
       }
       const probedSet = new Set(probedIds ?? []);
-      const factsNow = () => this.factsOf(s, cue, scored, eventKind, { probed: probedSet, bridged, carded: carded });
+      const factRows =
+        this.deps.onCandidates || this.deps.outcomeGate
+          ? this.factsOf(s, cue, scored, eventKind, { probed: probedSet, bridged, carded: carded })
+          : [];
       // The rule paths decide when no model does.
       const noModelSay = !this.deps.model;
       const dumped = (path: CandidateDump["path"], items: readonly Scored[], how: string, say = noModelSay) => {
-        if (this.deps.onCandidates && say) this.dump(s, path, factsNow(), items, items.length > 0 ? how : "");
+        if (this.deps.onCandidates && say) this.dump(s, path, factRows, items, items.length > 0 ? how : "");
       };
       // `served`: the request was answered already (a follow-up behind a delivery, `afterPoll`). The live search adds
       // only what is sure, or with no model what the request's structure grounds: never the fallback's best guess or
@@ -4981,8 +4990,18 @@ export abstract class PartnerVerdict extends PartnerCheck {
             .sort((a, b) => intents.get(a.item.id)!.rank - intents.get(b.item.id)!.rank)
             .slice(0, this.config.intentSeats)
         : [];
+      // `outcomeGate`: an explicitly fitted utility model may seat what no lexical or structural path tied. It adds
+      // seats only; it never suppresses a rule path, so a bad model cannot make Eden worse than its deterministic
+      // floor, and the judge/checker still makes the final relevance decision.
+      const structuralSeats = new Set([...top, ...probeSeats, ...cardSeat, ...intentSeats]);
+      const outcomeSeats = this.deps.outcomeGate
+        ? this.deps.outcomeGate.seats(factRows, new Set(eligible), structuralSeats, (x) => x.item.id)
+        : [];
+      // Outcome seats are a rescue lane, not part of the first judgement: a learned model must never change what
+      // the ordinary candidates would have done when they already produce an injection.
       const seats = [...cardSeat, ...intentSeats, ...probeSeats];
-      const unsure = [...top, ...seats];
+      let unsure = [...top, ...seats];
+      let outcomeFirst = false;
       // A probe that brought in what is seated for the judge did its part, whatever the judge then makes of it: the
       // judge rules on relevance, the probe only on finding (`probeYield`).
       if (this.config.probeYield && !s.closed) {
@@ -5061,6 +5080,7 @@ export abstract class PartnerVerdict extends PartnerCheck {
           bridged.has(x.item.id) ||
           carded.get(x.item.id)?.violated === true ||
           intents.has(x.item.id) ||
+          outcomeSeats.includes(x) ||
           onNamedDay(x) ||
           x.matched >= 2 ||
           this.holdsAny(s, x, rare);
@@ -5070,8 +5090,16 @@ export abstract class PartnerVerdict extends PartnerCheck {
         const any = unsure.some(tied);
         if (tying) spans!.close(tying, { tied: any });
         if (!any) {
-          done("silent", "judge: untied");
-          return null;
+          // The ordinary pool is silent before the model runs. Only then may outcome candidates form the first
+          // judgement themselves: there is no baseline verdict left for them to distort.
+          if (outcomeSeats.length === 0) {
+            done("silent", "judge: untied");
+            return null;
+          }
+          // Judge the rescue candidates alone: the untied ordinary pool was already judged not worth a call,
+          // so it must not ride the rescue lane into delivery.
+          unsure = [...outcomeSeats];
+          outcomeFirst = true;
         }
       }
       const reservation = this.deps.model ? this.charge(s) : null;
@@ -5118,6 +5146,60 @@ export abstract class PartnerVerdict extends PartnerCheck {
       // A verdict cut off at the token cap is no verdict: the no-model path decides, as for a failing call (D41,
       // D45), rather than reading the cut-off text as "none".
       if (picked.length === 0 && res.truncated) return noModel("model truncated", ":model-truncated");
+      if (picked.length === 0 && outcomeSeats.length > 0 && !outcomeFirst) {
+        // Rescue only a silent baseline. The first judgement ran without these seats, so their noise cannot crowd
+        // out or talk the judge out of what the deterministic/lexical pool would already have delivered.
+        const rescueReservation = this.chargeCost(s);
+        if (rescueReservation) {
+          const rescueCandidates = outcomeSeats.map((x) => x.item);
+          const rescueMessages = judgeMessages(
+            (cue.window ?? s.window).join("\n"),
+            rescueCandidates,
+            this.config.probes,
+            this.config.compactInjection ? focusOf(cue) : undefined,
+            { windowChars: this.config.judgeWindowChars, itemBytes: this.config.judgeItemBytes },
+          );
+          const rescuing = spans?.open("model", cue.span, { async: true, role: "judge-outcome" });
+          let rescue: Awaited<ReturnType<Model["chat"]>> | null = null;
+          try {
+            rescue = await this.deps.model.chat({
+              messages: rescueMessages,
+              cacheKey: userCacheKey(s.scope),
+              maxTokens: JUDGE_MAX_TOKENS,
+              reasoning: "low",
+              json: true,
+              signal: s.abort.signal,
+            });
+          } catch {
+            rescue = null;
+          }
+          if (rescuing) spans!.close(rescuing, rescue ? modelAttrs(rescue) : { error: true });
+          if (!rescue) {
+            this.settle(rescueReservation, 0);
+            return null;
+          }
+          modelCalls++;
+          costUsd += rescue.costUsd;
+          this.settle(rescueReservation, rescue.costUsd);
+          if (s.closed) return null;
+          const rescued = parseJudge(rescue.text, rescueCandidates.length)
+            .slice(0, this.config.maxItemsPerInjection)
+            .map((i) => outcomeSeats[i]!)
+            .filter((x) => x !== undefined);
+          if (rescued.length > 0) {
+            const was = new Map<string, LedgerEntry | undefined>();
+            const sent = await this.withCompanions(s, cue, rescued, scored, was, (n) => {
+              sourceCalls += n;
+            });
+            done(
+              "model",
+              `outcome-rescue:${cue.id}`,
+              sent.map((x) => x.item),
+            );
+            return await this.deliverChecked(s, sent, "proactive", `outcome-rescue:${cue.id}`, cue, was);
+          }
+        }
+      }
       if (picked.length === 0) {
         done("silent", "model: none");
         return null;
@@ -5250,6 +5332,11 @@ export abstract class PartnerVerdict extends PartnerCheck {
 
   private charge(s: Session, usd = this.config.estimatedCallUsd): Reservation | null {
     return this.deps.budget.reserve(scopeKey(s.scope), s.key, usd);
+  }
+
+  /** Supplemental rescue spend: cost-capped with everything else, but never consuming the primary judge's slots. */
+  private chargeCost(s: Session, usd = this.config.estimatedCallUsd): Reservation | null {
+    return this.deps.budget.reserveCost(scopeKey(s.scope), s.key, usd);
   }
 
   /**

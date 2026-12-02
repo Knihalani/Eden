@@ -31,7 +31,7 @@
  * re-runs the listed ones, and grades every result that has no grade yet.
  */
 import { appendFileSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
   CardEnricher,
   COMPACT_CARD_LIMITS,
@@ -39,6 +39,7 @@ import {
   ContextPartner,
   ItemCache,
   ModelCardMaker,
+  OutcomeGate,
   PushChecker,
   SemanticIndex,
   type CandidateDump,
@@ -166,6 +167,12 @@ const CARDS_OUT = opt("cards-out", "");
 // Synthetic-lab diagnostics only: the reply text a card model produced, never the benchmark input items.
 const CARDS_DEBUG = opt("cards-debug", "");
 const CANDIDATE_DUMP = opt("candidate-dump", "");
+const OUTCOME_MODEL = opt("outcome-model", "");
+const outcomeModelText = OUTCOME_MODEL ? readFileSync(OUTCOME_MODEL, "utf8") : "";
+// Results are comparable only within one fitted gate: identify the artifact, never its operator-chosen path.
+const OUTCOME_ID = outcomeModelText ? createHash("sha256").update(outcomeModelText).digest("hex").slice(0, 8) : "";
+if (CONDITIONS.some((c) => c.split("+").includes("ogate")) && !OUTCOME_MODEL)
+  throw new Error("+ogate needs --outcome-model");
 const INJECTION_DUMP = opt("injection-dump", "");
 const CONTEXT_FLOW = opt("context-flow", "");
 let injectionDumpFailed = false;
@@ -361,6 +368,7 @@ const ROLE_VARIANTS: Record<
       lookupHydrateItems: 2,
     },
   },
+  ogate: {},
   oracleCand: {
     checker: true,
     oracle: true,
@@ -477,6 +485,14 @@ function usesHydrationOnlyCards(condition: string): boolean {
   return condition.split("+").includes("cardsHydrate");
 }
 
+function usesOutcomeGate(condition: string): boolean {
+  return condition.split("+").includes("ogate");
+}
+
+const outcomeGate = OUTCOME_MODEL
+  ? new OutcomeGate(JSON.parse(outcomeModelText) as ConstructorParameters<typeof OutcomeGate>[0])
+  : undefined;
+
 interface ParsedCondition {
   base: string;
   config?: Record<string, unknown>;
@@ -529,7 +545,14 @@ function armName(condition: string): string {
     : usesCards(condition)
       ? `[cards=${CARD_MODEL}${cardFormat}]`
       : "";
-  const named = `${condition}${role}${cards}`;
+  // Keep the artifact fingerprint inside the `ogate` suffix: paired reports strip later experiment suffixes.
+  const gated = usesOutcomeGate(condition)
+    ? condition
+        .split("+")
+        .map((part) => (part === "ogate" ? `ogate-og${OUTCOME_ID}` : part))
+        .join("+")
+    : condition;
+  const named = `${gated}${role}${cards}`;
   const guided = guideText(condition) && !condition.endsWith("+edenGuide") ? `${named}+edenGuide` : named;
   if (WAIT_MS === 3_000) return guided;
   const suffix = `+w${WAIT_MS}`;
@@ -548,7 +571,8 @@ async function runWorld(world: World, seed: number, tasks: Task[], condition: st
   const base = parsed.base;
   const useEden = base !== "none" && base !== "tools";
   const useTools = base === "tools" || base.startsWith("both");
-  const judge = base.endsWith("-judge");
+  // Outcome seats are supplemental judge seats: without the judge they are computed but can never be heard.
+  const judge = base.endsWith("-judge") || usesOutcomeGate(condition);
   const scope = { tenantId: "ab", userId: `w${seed}` };
   let clock = world.now;
   const oracle = roles?.oracle ? new OracleCheckModel(1, 0, roles.explain === true, roles.raw === true) : undefined;
@@ -610,6 +634,7 @@ async function runWorld(world: World, seed: number, tasks: Task[], condition: st
         ...(checker ? { checker } : {}),
         ...(cards ? { cards } : {}),
         ...(semantic ? { semantic } : {}),
+        ...(useEden && usesOutcomeGate(condition) && outcomeGate ? { outcomeGate } : {}),
         // Charged to the task whose session the trace is from: a slow-path verdict can land after it ended.
         onTrace: (t) => {
           const owner = bySession.get(t.sessionId);
@@ -628,7 +653,10 @@ async function runWorld(world: World, seed: number, tasks: Task[], condition: st
                 dump: Parameters<NonNullable<ConstructorParameters<typeof ContextPartner>[0]["onCandidates"]>>[0],
               ) => {
                 if (CANDIDATE_DUMP)
-                  appendFileSync(CANDIDATE_DUMP, JSON.stringify({ condition: armName(condition), ...dump }) + "\n");
+                  appendFileSync(
+                    CANDIDATE_DUMP,
+                    JSON.stringify({ condition: armName(condition), runId, ...dump }) + "\n",
+                  );
                 flow({
                   type: "candidates",
                   condition: armName(condition),
@@ -918,6 +946,9 @@ if (DRY) {
 const MERGE = opt("merge", "");
 if (INJECTION_DUMP && [OUT, MERGE].includes(INJECTION_DUMP))
   throw new Error("--injection-dump must not be the --out or --merge checkpoint");
+// Create the observation file even when no packet is ever delivered: an absent file means the dump was not wired,
+// while an empty file is the legitimate zero-treatment observation `outcome-dataset` must distinguish.
+if (INJECTION_DUMP) appendFileSync(INJECTION_DUMP, "");
 if (CONTEXT_FLOW && [OUT, MERGE].includes(CONTEXT_FLOW))
   throw new Error("--context-flow must not be the --out or --merge checkpoint");
 const taskIds = new Set(worlds.flatMap((w) => w.tasks).map((t) => t.id));
