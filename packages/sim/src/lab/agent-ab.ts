@@ -545,8 +545,14 @@ function armName(condition: string): string {
     : usesCards(condition)
       ? `[cards=${CARD_MODEL}${cardFormat}]`
       : "";
-  const outcome = usesOutcomeGate(condition) ? `-og${OUTCOME_ID}` : "";
-  const named = `${condition}${outcome}${role}${cards}`;
+  // Keep the artifact fingerprint inside the `ogate` suffix: paired reports strip later experiment suffixes.
+  const gated = usesOutcomeGate(condition)
+    ? condition
+        .split("+")
+        .map((part) => (part === "ogate" ? `ogate-og${OUTCOME_ID}` : part))
+        .join("+")
+    : condition;
+  const named = `${gated}${role}${cards}`;
   const guided = guideText(condition) && !condition.endsWith("+edenGuide") ? `${named}+edenGuide` : named;
   if (WAIT_MS === 3_000) return guided;
   const suffix = `+w${WAIT_MS}`;
