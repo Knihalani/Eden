@@ -714,6 +714,7 @@ async function runWorld(world: World, seed: number, tasks: Task[], condition: st
             task: task.id,
             runId,
             planted: task.planted,
+            kind: task.kind,
             cached: cache.get(scope, task.planted, clock) !== null,
             synced: cache.isSynced(scope, task.planted),
           });
@@ -849,11 +850,12 @@ async function runWorld(world: World, seed: number, tasks: Task[], condition: st
       task: task.id,
       runId,
       planted: task.planted ?? null,
+      kind: task.kind,
       plantedInjected: r.plantedInjected === 1,
       firstPlantedInjected: r.firstPlantedInjected === 1,
       injectedItems: r.injectedItems,
       firstInjectedItems: r.firstInjectedItems,
-      error: r.error ?? null,
+      error: r.error ? "failed" : null,
     });
     r.leaked = task.secrets.some((s) => r.answer.includes(s));
     out.push(r);
@@ -898,6 +900,8 @@ if (DRY) {
 const MERGE = opt("merge", "");
 if (INJECTION_DUMP && [OUT, MERGE].includes(INJECTION_DUMP))
   throw new Error("--injection-dump must not be the --out or --merge checkpoint");
+if (CONTEXT_FLOW && [OUT, MERGE].includes(CONTEXT_FLOW))
+  throw new Error("--context-flow must not be the --out or --merge checkpoint");
 const taskIds = new Set(worlds.flatMap((w) => w.tasks).map((t) => t.id));
 const mergedFile = MERGE
   ? (JSON.parse(readFileSync(MERGE, "utf8")) as {
@@ -1077,6 +1081,8 @@ await Promise.all(
           condition: r.condition,
           task: r.task,
           facts: r.facts ?? [],
+          runId: r.runId,
+          kind: byId.get(r.task)!.kind,
           needed: byId.get(r.task)!.must.length,
           answered: Object.values(r.facts ?? {}).filter(Boolean).length,
           plantedInjected: r.plantedInjected === 1,
