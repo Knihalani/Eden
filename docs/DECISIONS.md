@@ -1101,8 +1101,9 @@ generated pages (`.gitattributes` merges them as a union so a merge never stops 
 
 `eden-local proxy` boots `eden-local serve` itself when nothing answers at its Eden URL (loopback only): the
 proxy holds the child's stdin pipe, so the EOF-ownership channel makes the runtime stop when the proxy stops.
-One command runs the whole zero-code stack. The token is EDEN_LOCAL_TOKEN or, falling back, EDEN_API_KEY — the
-manual recipe already wires the same credential to both. Only the compiled binary self-spawns (dev runs boot
+One command runs the whole zero-code stack. The spawn token is EDEN_API_KEY or, falling back, EDEN_LOCAL_TOKEN,
+and the proxy authenticates with the local token only for a runtime it spawned itself: the local secret never
+reaches a remote EDEN_URL or a keyless dev server. Only the compiled binary self-spawns (dev runs boot
 their own); EDEN_PROXY_SERVE=0 opts out; a runtime already answering is used as-is.
 
 ## Trial switches
