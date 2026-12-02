@@ -17,6 +17,81 @@ import { createProxy } from "./proxy";
 
 /** Boot the proxy from its environment settings. Shared by `bun run proxy` in the repo and the compiled
  * `eden-local proxy` subcommand, so a release user needs nothing installed but the one binary. */
+/** Whether this proxy runs inside the compiled `eden-local` binary: only it can spawn `serve` as a subcommand. */
+function compiledEdenLocal(): boolean {
+  return !/^(bun|node)(\.exe)?$/.test(process.execPath.split(/[\\/]/).pop() ?? "");
+}
+
+/** When no Eden answers at the proxy's target URL, boot one as a child whose lifetime is the proxy's own: the
+ * pipe the proxy holds open is the runtime's ownership channel, so the runtime shuts down when the proxy exits.
+ * One command — `eden-local proxy` — then runs the whole zero-code stack. Opt out with EDEN_PROXY_SERVE=0. */
+/** The credential the proxy may trust beyond EDEN_API_KEY: exactly the token it started its own child runtime
+ * with. Anything else — a keyless dev server, a remote EDEN_URL — must never be sent the local token. */
+async function ensureLocalEden(edenUrl: string, token: string): Promise<string | null> {
+  if ((process.env.EDEN_PROXY_SERVE ?? "1") === "0") return null;
+  if (!compiledEdenLocal()) return null;
+  const target = new URL(edenUrl);
+  if (!["127.0.0.1", "localhost", "::1"].includes(target.hostname)) return null;
+  const reachable = await fetch(`${edenUrl}/healthz`, { signal: AbortSignal.timeout(3_000) }).then(
+    (r) => r.ok,
+    () => false,
+  );
+  if (reachable) return null;
+  if (!/^[A-Za-z0-9_-]{32,256}$/.test(token)) {
+    console.error(
+      "eden proxy: no Eden at " +
+        redactUrls(edenUrl) +
+        " and no token to start one (set EDEN_LOCAL_TOKEN, 32+ URL-safe characters)",
+    );
+    return null;
+  }
+  const port = /^(\d+)$/.test(target.port) ? target.port : "8790";
+  const child = Bun.spawn([process.execPath, "serve"], {
+    stdin: "pipe",
+    stdout: "pipe",
+    stderr: "pipe",
+    env: {
+      ...process.env,
+      EDEN_LOCAL: "1",
+      EDEN_LOCAL_TOKEN: token,
+      EDEN_LOCAL_PORT: port,
+      // The child's lifetime is the proxy's pipe, whatever a wrapping environment asked for.
+      EDEN_LOCAL_DETACHED: "",
+    },
+  });
+  const errors = new Response(child.stderr as ReadableStream<Uint8Array>).text();
+  // Only the readiness line: the runtime's stdout stays open for its lifetime, so reading it whole never ends.
+  const reader = (child.stdout as ReadableStream<Uint8Array>).getReader();
+  const first = await Promise.race([
+    reader.read().then((r) => new TextDecoder().decode(r.value ?? new Uint8Array())),
+    child.exited.then(() => ""),
+    Bun.sleep(20000).then(() => ""),
+  ]);
+  // Keep draining with the same reader: a full pipe would block the runtime, and a locked stream cannot be re-wrapped.
+  void (async () => {
+    try {
+      for (;;) {
+        const chunk = await reader.read();
+        if (chunk.done) break;
+      }
+    } catch {
+      /* The runtime's output is diagnostic only. */
+    } finally {
+      reader.releaseLock();
+    }
+  })();
+  if (!first.startsWith("EDEN_LOCAL_READY")) {
+    // Kill before reading stderr: the dead child's end-of-file is what completes the read, never the live one's.
+    child.kill();
+    console.error(
+      `eden proxy: eden-local serve did not start (${(await errors).trim().split("\n")[0] ?? "unknown"}); requests go upstream without context`,
+    );
+    return null;
+  }
+  console.error(`eden proxy: started eden-local serve on ${redactUrls(edenUrl)}; it stops when this proxy exits`);
+  return token;
+}
+
 export function runProxy(): void {
   const upstream = process.env.EDEN_PROXY_UPSTREAM;
   if (!upstream || !/^https?:\/\//.test(upstream)) {
@@ -55,55 +130,62 @@ export function runProxy(): void {
     console.error(`eden proxy: PROXY_HOST=${host} needs EDEN_PROXY_KEY (16+ characters) sent as x-eden-proxy-key`);
     process.exit(2);
   }
-  const server = Bun.serve({
-    port: Number(process.env.PROXY_PORT || 8791),
-    hostname: host,
-    // Model calls take seconds to minutes; Bun's 10 s idle default would cut a slow stream.
-    idleTimeout: 255,
-    // A chat body can carry images, so the cap is wide, but explicit: Bun's 128 MB default parsed and hashed whole.
-    maxRequestBodySize: Number(process.env.EDEN_PROXY_MAX_BODY_BYTES || 64 * 1024 * 1024),
-    fetch: createProxy({
-      upstream,
-      edenUrl,
-      ...(process.env.EDEN_API_KEY ? { edenApiKey: process.env.EDEN_API_KEY } : {}),
-      ...(proxyKey ? { proxyKey } : {}),
-      ...(process.env.EDEN_PROXY_KEEP_PACKETS === "0" ? { keepPackets: false } : {}),
-      // Trial (D851): Eden's ask_context offered to the model and answered in the proxy.
-      ...(process.env.EDEN_PROXY_ASK === "1" ? { askTool: true } : {}),
-      // F10 (D1273, on by default; `EDEN_PROXY_SPECULATE=0`, `false` or `off` turns it off): send the turn upstream
-      // during Eden's wait and keep the answer when Eden adds nothing new.
-      ...(SPECULATE_OFF ? { speculate: false } : {}),
-      ...(process.env.EDEN_PROXY_SHADOW === "1"
-        ? { shadow: true, onShadow: (r) => console.log(JSON.stringify({ shadow: true, ...r })) }
-        : {}),
-      // One line per swallowed error: route and status, never a request, a key or message text.
-      onError: (e) => console.error(`eden proxy: ${e instanceof Error ? e.message : String(e)}`.slice(0, 300)),
-    }),
-  });
-  console.log(
-    `eden proxy on http://${server.hostname}:${server.port}/v1 -> ${redactUrls(upstream)} (Eden at ${shownEden})` +
-      (process.env.EDEN_PROXY_SHADOW === "1" ? " in shadow mode: nothing is injected" : ""),
-  );
-  // One probe of Eden at startup, so a server that is down or a key it refuses shows here once, not as a line
-  // per request (D365). The proxy runs either way: it fails open, and Eden may start later.
-  void new EdenClient({
-    baseUrl: edenUrl,
-    ...(process.env.EDEN_API_KEY ? { apiKey: process.env.EDEN_API_KEY } : {}),
-    userId: "proxy-startup",
-    sessionId: "probe",
-    // The probe's error is printed below with the proxy's own wording; the client's default would print it twice.
-    onError: null,
-  })
-    // Seconds, not the client's 800 ms: a server still warming up (its gate, a router's children) is not "unusable".
-    .health({ timeoutMs: 5_000 })
-    .then((h) =>
-      console.error(
-        h.ok
-          ? `eden proxy: Eden at ${shownEden} accepted ${process.env.EDEN_API_KEY ? "EDEN_API_KEY" : "a key-less request (dev)"}`
-          : `eden proxy: Eden not usable yet (${h.error}); requests go upstream without context until it is` +
-              (process.env.EDEN_API_KEY ? "" : " (set EDEN_API_KEY if the server has EDEN_API_KEYS)"),
-      ),
+  // EDEN_API_KEY is the only credential sent to an Eden the proxy did not start itself: EDEN_LOCAL_TOKEN is
+  // the local runtime's own secret and must never reach a remote endpoint or a keyless dev server it would fail
+  // against. The spawn token is the explicit key when present so the pair always matches.
+  const explicitKey = process.env.EDEN_API_KEY || "";
+  void ensureLocalEden(edenUrl, explicitKey || process.env.EDEN_LOCAL_TOKEN || "").then((spawnedKey) => {
+    const edenKey = explicitKey || spawnedKey || "";
+    const server = Bun.serve({
+      port: Number(process.env.PROXY_PORT || 8791),
+      hostname: host,
+      // Model calls take seconds to minutes; Bun's 10 s idle default would cut a slow stream.
+      idleTimeout: 255,
+      // A chat body can carry images, so the cap is wide, but explicit: Bun's 128 MB default parsed and hashed whole.
+      maxRequestBodySize: Number(process.env.EDEN_PROXY_MAX_BODY_BYTES || 64 * 1024 * 1024),
+      fetch: createProxy({
+        upstream,
+        edenUrl,
+        ...(edenKey ? { edenApiKey: edenKey } : {}),
+        ...(proxyKey ? { proxyKey } : {}),
+        ...(process.env.EDEN_PROXY_KEEP_PACKETS === "0" ? { keepPackets: false } : {}),
+        // Trial (D851): Eden's ask_context offered to the model and answered in the proxy.
+        ...(process.env.EDEN_PROXY_ASK === "1" ? { askTool: true } : {}),
+        // F10 (D1273, on by default; `EDEN_PROXY_SPECULATE=0`, `false` or `off` turns it off): send the turn upstream
+        // during Eden's wait and keep the answer when Eden adds nothing new.
+        ...(SPECULATE_OFF ? { speculate: false } : {}),
+        ...(process.env.EDEN_PROXY_SHADOW === "1"
+          ? { shadow: true, onShadow: (r) => console.log(JSON.stringify({ shadow: true, ...r })) }
+          : {}),
+        // One line per swallowed error: route and status, never a request, a key or message text.
+        onError: (e) => console.error(`eden proxy: ${e instanceof Error ? e.message : String(e)}`.slice(0, 300)),
+      }),
+    });
+    console.log(
+      `eden proxy on http://${server.hostname}:${server.port}/v1 -> ${redactUrls(upstream)} (Eden at ${shownEden})` +
+        (process.env.EDEN_PROXY_SHADOW === "1" ? " in shadow mode: nothing is injected" : ""),
     );
+    // One probe of Eden at startup, so a server that is down or a key it refuses shows here once, not as a line
+    // per request (D365). The proxy runs either way: it fails open, and Eden may start later.
+    void new EdenClient({
+      baseUrl: edenUrl,
+      ...(edenKey ? { apiKey: edenKey } : {}),
+      userId: "proxy-startup",
+      sessionId: "probe",
+      // The probe's error is printed below with the proxy's own wording; the client's default would print it twice.
+      onError: null,
+    })
+      // Seconds, not the client's 800 ms: a server still warming up (its gate, a router's children) is not "unusable".
+      .health({ timeoutMs: 5_000 })
+      .then((h) =>
+        console.error(
+          h.ok
+            ? `eden proxy: Eden at ${shownEden} accepted ${process.env.EDEN_API_KEY ? "EDEN_API_KEY" : "a key-less request (dev)"}`
+            : `eden proxy: Eden not usable yet (${h.error}); requests go upstream without context until it is` +
+                (process.env.EDEN_API_KEY ? "" : " (set EDEN_API_KEY if the server has EDEN_API_KEYS)"),
+        ),
+      );
+  });
 }
 
 if (import.meta.main) runProxy();

@@ -29,7 +29,14 @@ if (versionOut !== `eden-local ${version}`) throw new Error(`unexpected --versio
   const proxyChild = Bun.spawn([bin, "proxy"], {
     stdout: "pipe",
     stderr: "pipe",
-    env: { ...process.env, EDEN_PROXY_UPSTREAM: "http://127.0.0.1:1/v1", PROXY_PORT: String(proxyPort) },
+    env: {
+      ...process.env,
+      EDEN_PROXY_UPSTREAM: "http://127.0.0.1:1/v1",
+      PROXY_PORT: String(proxyPort),
+      // No token here: auto-serve must stay out of this smoke, whatever the operator's shell exports.
+      EDEN_API_KEY: "",
+      EDEN_LOCAL_TOKEN: "",
+    },
   });
   try {
     const reader = (proxyChild.stdout as ReadableStream<Uint8Array>).getReader();
@@ -44,6 +51,53 @@ if (versionOut !== `eden-local ${version}`) throw new Error(`unexpected --versio
     proxyChild.kill();
     await proxyChild.exited.catch(() => undefined);
   }
+
+  // Auto-serve: with a token but no runtime running, the proxy boots eden-local serve itself, on the EDEN_URL
+  // port, and the runtime dies with the proxy through the stdin ownership pipe.
+  const servePort = 20000 + Math.floor(Math.random() * 2000);
+  const proxyPort2 = proxyPort + 4000;
+  const serveHome = mkdtempSync(join(tmpdir(), "eden-proxy-autoserve-"));
+  const serveToken = `local_${randomBytes(24).toString("hex")}`;
+  const autoChild = Bun.spawn([bin, "proxy"], {
+    stdout: "pipe",
+    stderr: "pipe",
+    env: {
+      ...process.env,
+      EDEN_PROXY_UPSTREAM: "http://127.0.0.1:1/v1",
+      PROXY_PORT: String(proxyPort2),
+      EDEN_URL: `http://127.0.0.1:${servePort}`,
+      EDEN_API_KEY: serveToken,
+      EDEN_LOCAL_TOKEN: "",
+      EDEN_HOME: serveHome,
+      EDEN_LOCAL_STATE_DIR: serveHome,
+      HOME: serveHome,
+    },
+  });
+  try {
+    const reader = (autoChild.stdout as ReadableStream<Uint8Array>).getReader();
+    const first = await Promise.race([
+      reader.read().then((r) => new TextDecoder().decode(r.value)),
+      Bun.sleep(25000).then(() => {
+        throw new Error("auto-serve proxy ready timeout");
+      }),
+    ]);
+    if (!first.includes("eden proxy on http://")) throw new Error(`unexpected auto-serve proxy first line: ${first}`);
+    const health = await fetch(`http://127.0.0.1:${servePort}/healthz`).then(
+      (r) => r.status,
+      () => 0,
+    );
+    if (health !== 200) throw new Error(`auto-spawned runtime healthz: ${health}`);
+  } finally {
+    autoChild.kill();
+    await autoChild.exited.catch(() => undefined);
+  }
+  // The runtime's lifetime is the proxy's: once the proxy is gone, its port must be too.
+  await Bun.sleep(1500);
+  const gone = await fetch(`http://127.0.0.1:${servePort}/healthz`).then(
+    (r) => r.status,
+    () => 0,
+  );
+  if (gone !== 0) throw new Error(`auto-spawned runtime outlived its proxy: healthz ${gone}`);
 }
 
 // A random token: a fixed one would hand every process on the machine the daemon's credential.
