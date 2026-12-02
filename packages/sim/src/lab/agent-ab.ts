@@ -190,7 +190,7 @@ const flow = (event: Record<string, unknown>) => {
 };
 // Methodology version for merge/resume compatibility: warming changes what delivery measures, so cold and warm rows
 // must never be pooled as one paired benchmark.
-const PROTOCOL = "agent-ab-warm-sync-4";
+const PROTOCOL = "agent-ab-warm-sync-5";
 // `--limit`, as pi-ab.ts: a quick smoke over the first n tasks of each world; 0 runs the suite whole.
 const RAW_LIMIT = args.includes("--limit") ? opt("limit", "") : "0";
 if (!/^\d+$/.test(RAW_LIMIT)) throw new Error("--limit needs a non-negative integer");
@@ -703,9 +703,10 @@ async function runWorld(world: World, seed: number, tasks: Task[], condition: st
     }
     clock = start;
     if (!sync.warm(scope)) throw new Error(`sync never warmed for ${scope.userId}`);
-    // The hour-scale backfill has had idle time in product use. Card inference is background work, so wait for it
-    // before the first request rather than measuring an artifact of the benchmark's compressed clock.
+    // The hour-scale backfill has had idle time in product use. Card inference and embedding are background work,
+    // so wait for them before the first request rather than measuring artifacts of the benchmark's compressed clock.
     await cards?.idle();
+    await semantic?.idle(scope);
   }
   const tools = [...(useTools ? searchTools(sources) : []), ...(useEden && !useTools ? [ASK_TOOL] : [])];
   const out: RunResult[] = [];
@@ -723,6 +724,7 @@ async function runWorld(world: World, seed: number, tasks: Task[], condition: st
     clock += 3_600_000; // an hour between tasks: Eden's clock, for its caches and planner
     if (sync) await sync.tick();
     await cards?.idle();
+    await semantic?.idle(scope);
     // A card finished in that idle hour is known at the request; the strict "made before" cutoff otherwise hides
     // everything completed at the task's exact millisecond in the benchmark's compressed clock.
     if (cards) clock += 1;

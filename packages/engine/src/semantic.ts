@@ -187,12 +187,22 @@ export class SemanticIndex {
     if (missing.length > 0) {
       for (const item of missing) u.queued.set(item.id, item);
       if (!u.working) this.kick(u);
-      await u.working;
+      // Corpus backfill is not a request dependency. The query embedding overlaps it, and the scores below use
+      // whichever vectors have landed; the outer semantic deadline should measure retrieval, not unrelated items.
     }
-    if (u.entries.size === 0) return [];
+    let vectors: Promise<number[][]>;
     try {
-      const [raw] = await this.embedder.embed([query.slice(0, this.itemChars)], signal);
-      if (!raw) return [];
+      vectors = this.embedder.embed([query.slice(0, this.itemChars)], signal);
+    } catch {
+      this.stats.failures++;
+      return [];
+    }
+    const [raw] = await vectors.catch(() => {
+      this.stats.failures++;
+      return [];
+    });
+    if (!raw || u.entries.size === 0) return [];
+    {
       const q = quantize(raw);
       if (q.length !== u.dim) return [];
       const hits: SemanticHit[] = [];
@@ -200,9 +210,16 @@ export class SemanticIndex {
       hits.sort((a, b) => b.score - a.score);
       this.stats.searches++;
       return hits.slice(0, limit);
-    } catch {
-      this.stats.failures++;
-      return [];
+    }
+  }
+
+  /** Waits for a user's queued embedding backfill (lab coordination; never on a request path). */
+  async idle(scope: Scope): Promise<void> {
+    const key = scopeKey(scope);
+    for (;;) {
+      const u = this.users.get(key);
+      if (!u || (!u.working && u.queued.size === 0)) return;
+      await u.working;
     }
   }
 

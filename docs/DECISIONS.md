@@ -1216,7 +1216,11 @@ anything more than an opt-in retrieval aid. A first content-free diagnostic on t
 (mean rank 3.5), while also showing weak absolute discrimination: a 0.45 cosine floor kept 94.0% of fact hits but
 62.7% of neutral-item hits. That is why the floor is a weak-signal cutoff, not a relevance verdict, and why control
 delivery is the binding benchmark metric. The implementation is fail-open: endpoint errors, malformed vectors and
-dimension changes lose dense recall for that call or user, never the lexical path.
+dimension changes lose dense recall for that call or user, never the lexical path. Corpus backfill is likewise
+not a request dependency: a search embeds its query beside the backfill and scores whichever cached vectors have
+already landed, so a cold user's unrelated items cannot consume the request's semantic deadline. The benchmark warms
+that background work explicitly because compressed lab time would otherwise measure a cold-start artifact rather
+than product idle time.
 
 
 ## D2191 — Outcome learning separates relevance, treatment and uptake
