@@ -1196,7 +1196,7 @@ observe path first reads the message (the fast path's cue, the push's classifica
 ask path reads the question; the event is stored as written.
 
 
-## D2188 — Dense recall seats candidates but never proves exact-word relevance
+## D2190 — Dense recall seats candidates but never proves exact-word relevance
 
 The benchmark evidence kept pointing at candidate generation, not verdict wording, as the dominant miss: a fact that
 reached the pool was usually used, while an undelivered fact almost never was. Lexical recall alone cannot bridge
