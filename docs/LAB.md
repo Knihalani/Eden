@@ -171,6 +171,15 @@ Reports: `pi-ab-report.ts` (critical path, per-second profile, CPU; Hermes too),
 `--record <label>` into the ledger), `act-report.ts` (`--act` runs), `timeline-report.ts` (funnel timelines),
 `bench-compare.ts` (ledger entries).
 
+### Context-flow autopsy
+
+`agent-ab.ts --context-flow FILE.jsonl` emits content-free lifecycle rows for each task: whether the planted item was
+cached/synced before the request, the no-model candidate and push-pool ids it entered, every injection/ask citation, and
+the graded outcome. `packages/sim/lab/scripts/context-flow-report.py FILE.jsonl` turns those rows into a miss-autopsy
+table (`not-cached`, `not-in-candidates`, `candidate-not-delivered`, `delivered-late`, `delivered-first-not-enough`,
+successes). The file carries ids and booleans only, never item or answer text; use it to attribute a miss to sync, recall,
+ranking/delivery, lateness or uptake before changing the engine.
+
 ## Replay caches: make once, replay free
 
 | Cache                                                                             | Made by                                                                                                   | Replayed with                                                                                                                               | Checked in                                                                                                                                                                                                                                                                                                                                                                            |
