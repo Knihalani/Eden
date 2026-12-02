@@ -404,11 +404,11 @@ export abstract class PartnerCore {
           // returning event's `ready` waits on this, bounded by the source timeout).
           const checked = sync ? sync.reconcile(scope, this.config.sourceTimeoutMs) : Promise.resolve(0);
           return checked.then(() => {
-            if (items.length > 0) deps.semantic?.prepare(scope, items);
-            if (items.length > 0 && this.config.cards && this.deps.cards) {
-              const kept = items.filter((it) => this.deps.cache.get(scope, it.id, this.now()) !== null);
-              if (kept.length > 0) this.enqueueCards(scope, kept, this.cardDefer(scope, kept, mentionsOf(kept)));
-            }
+            // Reconcile may have revoked a source while the user was frozen; only survivors may be re-embedded.
+            const kept = items.filter((it) => this.deps.cache.get(scope, it.id, this.now()) !== null);
+            if (kept.length > 0) deps.semantic?.prepare(scope, kept);
+            if (kept.length > 0 && this.config.cards && this.deps.cards)
+              this.enqueueCards(scope, kept, this.cardDefer(scope, kept, mentionsOf(kept)));
           });
         },
       };
