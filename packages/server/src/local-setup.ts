@@ -12,19 +12,36 @@ import { runLocalInit } from "./local-init";
 const usage = "usage: eden-local setup [--home DIR] [file-or-directory-or-glob …]";
 
 /** Well-known local model endpoints, probed in order. */
-const UPSTREAM_CANDIDATES: { url: string; probe: string; name: string }[] = [
-  { url: "http://localhost:11434/v1", probe: "http://localhost:11434/api/tags", name: "Ollama" },
-  { url: "http://localhost:1234/v1", probe: "http://localhost:1234/v1/models", name: "LM Studio" },
+const UPSTREAM_CANDIDATES: { url: string; probe: string; name: string; shape: (body: unknown) => boolean }[] = [
+  {
+    url: "http://localhost:11434/v1",
+    probe: "http://localhost:11434/api/tags",
+    name: "Ollama",
+    shape: (body) => Array.isArray((body as { models?: unknown })?.models),
+  },
+  {
+    url: "http://localhost:1234/v1",
+    probe: "http://localhost:1234/v1/models",
+    name: "LM Studio",
+    shape: (body) => Array.isArray((body as { data?: unknown })?.data),
+  },
 ];
 
-async function probe(url: string): Promise<boolean> {
+/** "yes" is a shaped answer only this service gives; "maybe" an authentication challenge, because the proxy
+ * forwards the agent's own model credentials; anything else is another service holding the port. */
+async function probe(url: string, shape: (body: unknown) => boolean): Promise<"yes" | "maybe" | "no"> {
   try {
     const res = await fetch(url, { signal: AbortSignal.timeout(1_500) });
-    // A success answer identifies the service; so does an authentication challenge, because the proxy forwards
-    // the agent's own model credentials. A 404 means something else happens to hold the port.
-    return res.ok || res.status === 401 || res.status === 403;
+    if (res.ok) {
+      try {
+        return shape(await res.json()) ? "yes" : "no";
+      } catch {
+        return "no";
+      }
+    }
+    return res.status === 401 || res.status === 403 ? "maybe" : "no";
   } catch {
-    return false;
+    return "no";
   }
 }
 
@@ -86,12 +103,29 @@ export async function runLocalSetup(args: string[], env = process.env): Promise<
     }
   }
   if (!upstream) {
+    let maybe: (typeof UPSTREAM_CANDIDATES)[number] | null = null;
     for (const candidate of UPSTREAM_CANDIDATES) {
-      if (await probe(candidate.probe)) {
+      const answer = await probe(candidate.probe, candidate.shape);
+      if (answer === "yes") {
         upstream = candidate.url;
         upstreamNote = `detected ${candidate.name}`;
         break;
       }
+      if (answer === "maybe" && !maybe) maybe = candidate;
+    }
+    if (!upstream && maybe) {
+      upstream = maybe.url;
+      upstreamNote = `detected ${maybe.name} (authentication on: the agent's own model key is forwarded)`;
+    }
+  }
+  if (upstream) {
+    try {
+      new URL(upstream);
+    } catch {
+      steps.push(
+        "model endpoint: the configured upstream is not a URL — set EDEN_PROXY_UPSTREAM to one and re-run setup",
+      );
+      upstream = "";
     }
   }
   if (upstream) {
