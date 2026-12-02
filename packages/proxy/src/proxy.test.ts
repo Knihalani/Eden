@@ -173,6 +173,24 @@ describe("the proxy (D280)", () => {
     expect(seen.at(-1)!.body).toBe("{not json");
   });
 
+  test("defaultUser: an unnamed request is the default user's, with Eden's context (D2186)", async () => {
+    const proxy = createProxy({
+      upstream: `${upstream.url.href}v1`,
+      edenUrl: eden.url.href,
+      edenApiKey: KEY,
+      waitMs: 1_000,
+      defaultUser: "local",
+    });
+    const body = { model: "m", messages: [{ role: "user", content: "What time is lunch with Priya Raman?" }] };
+    // No user header, no body field: the turn is the default user's — reported to Eden and injected on first sight.
+    await chat(proxy, body, { "x-eden-session-id": "s-def" });
+    expect(JSON.stringify(seen.at(-1)!.body)).toContain("Dishoom");
+    expect((await explain("local", "s-def")).length).toBeGreaterThan(0);
+    // An explicit user still wins over the default: their events land under their own id, not "local".
+    await chat(proxy, body, { "x-eden-user-id": "u-other", "x-eden-session-id": "s-other" });
+    expect((await explain("u-other", "s-other")).length).toBeGreaterThan(0);
+  });
+
   test("shadow mode: Eden decides, the request goes upstream unchanged, onShadow gets ids only", async () => {
     const records: { packets: number; itemIds: string[] }[] = [];
     const proxy = createProxy({

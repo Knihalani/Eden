@@ -192,6 +192,10 @@ export function runProxy(): void {
       fetch: createProxy({
         upstream,
         edenUrl,
+        // D2186: the compiled eden-local proxy serves one person's machine — a request naming no user is that
+        // person's, and dropping its context for a missing header was the zero-code path's quietest failure.
+        // The dev proxy keeps the strict shape, so integrators test what they deploy.
+        ...(compiledEdenLocal() ? { defaultUser: "local" } : {}),
         ...(edenKey ? { edenApiKey: edenKey } : {}),
         ...(proxyKey ? { proxyKey } : {}),
         ...(process.env.EDEN_PROXY_KEEP_PACKETS === "0" ? { keepPackets: false } : {}),
