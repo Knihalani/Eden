@@ -108,6 +108,7 @@ import {
   type TimeWindow,
 } from "./grounding";
 import {
+  stripFormInstructions,
   absenceSpan,
   ASKS_OWN,
   ASKS_WHO,
@@ -551,9 +552,13 @@ export class ContextPartner extends PartnerAsk {
     // `pushCheck` its pool is checked as a listed request's (D823, D828).
     // `pushIndirect` (D820): an indirect lead-in ("I need to pay …", "Should I book …?") is read as its imperative,
     // and the push's lookup is given that imperative; the open shape then refuses log lines and chatter.
+    // D2185: form-of-reply instructions ("Answer in one sentence.") are stripped before any classification reads
+    // the message — they are directions about the answer's shape, and their verbs ("answer", "tell") read as
+    // acting imperatives neither the gate nor the rule should see. The event itself is stored as written.
+    const said = event.kind === "user_message" ? stripFormInstructions(event.text) : "";
     const ruled =
       event.kind === "user_message"
-        ? pushStart(event.text, {
+        ? pushStart(said, {
             open: this.config.pushOpen && this.config.pushCandidates > 0,
             indirect: this.config.pushIndirect,
           })
@@ -562,7 +567,6 @@ export class ContextPartner extends PartnerAsk {
     // none for, as an opened one, only where the open shape could start one (`pushOpen` with the candidates: the
     // reader's own push never pays for a gate-only start). The rule's request text (a lead-in's imperative) is kept.
     // No gate, or one that fails, and the rule decides alone (fail open).
-    const said = event.kind === "user_message" ? event.text : "";
     let verdict: { needs: boolean; kind?: string } | null = null;
     if (this.gate && event.kind === "user_message")
       try {
@@ -597,7 +601,10 @@ export class ContextPartner extends PartnerAsk {
     const opened = start?.how === "opened";
     // An indirect start (D820) is kept out of plan alerts as an opened one is: "We should get together sometime" can
     // read as listed, and D301 measured only listed-verb requests (the review of D820).
-    if (opened || start?.open === true || (start && event.kind === "user_message" && start.request !== event.text))
+    // The indirect check compares against the stripped text, not the raw event: cleaning a form instruction off a
+    // direct request must not read as the extraction an indirect lead-in produces, or every formatted request
+    // would be kept out of plan alerts (D2185 review).
+    if (opened || start?.open === true || (start && event.kind === "user_message" && start.request !== said))
       internal.open = true;
     const push =
       this.config.readerPush &&
@@ -740,7 +747,9 @@ export class ContextPartner extends PartnerAsk {
     }
     const prep = spans?.open("observe.prep", root!.id);
     if (s.vocab.size > this.config.maxSessionTerms) rebuildVocab(s, this.config.maxSessionTerms);
-    const text = sanitizeForStore(head(eventText(event), this.config.maxEventChars));
+    // D2185: form-of-reply instructions are stripped where retrieval reads the message too — the fast path's
+    // cue is built from this text, and "answer"/"sentence" dilute its terms as much as they did the slow path's.
+    const text = stripFormInstructions(sanitizeForStore(head(eventText(event), this.config.maxEventChars)));
     const terms = text ? distinctTermIds(text, s.vocab) : NO_TERMS;
     this.checkUsage(s, event, terms);
     this.remember(s, event, text, terms);

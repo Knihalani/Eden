@@ -323,6 +323,58 @@ export interface PushStart {
   open?: boolean;
 }
 
+/**
+ * `stripFormInstructions` (D2185): a sentence made only of reply-shape vocabulary — "Answer in one sentence.",
+ * "Tell me briefly.", "Be concise.", "keep it short" — directs the answer's form, never its content: nothing in it
+ * names anything a source could hold, yet its words enter the lookup's term scores and dilute the coverage a
+ * proactive delivery is barred on. A sentence counts only when every word of it is this vocabulary (a content noun
+ * — "tell me the details of the trip" — keeps the sentence), it carries a form or reply word, and it is no
+ * question. The question itself is never this vocabulary ("When is mum's birthday?" has "mum", "birthday").
+ */
+const FORM_FUNCTION = new Set(
+  (
+    "answer answers reply respond respond response tell say explain describe summarize summarise list show give write use " +
+    "keep make be limit provide provide me us it this these those please pls in on with as to of a an the one two three four " +
+    "few your you and or just only like do dont don't no not"
+  ).split(" "),
+);
+const FORM_SHAPE = new Set(
+  (
+    "sentence sentences briefly brief short shortly concise concisely bullet bullets point points paragraph paragraphs " +
+    "line lines word words step steps detail details detailed summary quick quickly simple simply plain plainly one-liner " +
+    "short answer short-answer terse tersely compact compactly succinct succinctly"
+  ).split(" "),
+);
+const bareFormWord = (w: string) => w.replace(/'s$/, "").replace(/['-]+$/, "");
+export function stripFormInstructions(text: string): string {
+  if (!/\S/.test(text)) return text;
+  // Split with the separators kept, so a kept sentence keeps its original spacing and line breaks: collapsing them
+  // would rewrite the structure everything downstream reads (a date line's break is meaningful to the grounding).
+  const parts = text.split(/((?<=[.!?])\s+|\n+)/u);
+  let out = "";
+  for (let i = 0; i < parts.length; i += 2) {
+    const part = parts[i] ?? "";
+    const sep = parts[i + 1] ?? "";
+    const sentence = part.trim();
+    if (sentence === "") {
+      out += part + sep;
+      continue;
+    }
+    // Tokens are alphanumeric: an identifier with digits ("BRIEF-123", "v2") is never reply-shape vocabulary, while a
+    // bare number ("Answer in 3 sentences.") carries no content either way and stays neutral.
+    const words = sentence.toLowerCase().match(/[\p{L}\p{N}][\p{L}\p{N}'-]*/gu) ?? [];
+    const allForm =
+      words.length > 0 &&
+      words.every((w) => /^\p{N}+$/u.test(w) || FORM_FUNCTION.has(bareFormWord(w)) || FORM_SHAPE.has(bareFormWord(w)));
+    const hasShape = words.some((w) => FORM_SHAPE.has(bareFormWord(w)));
+    // Only a wholly-form sentence with a shape word is stripped: "answer me" is thin but harmless to keep, and no
+    // question mark ever goes (a question is never wholly this vocabulary, but the guard is cheap).
+    if (allForm && hasShape && !sentence.includes("?")) continue;
+    out += part + sep;
+  }
+  return out.replace(/[ \t]+/g, " ").trim();
+}
+
 export function pushStart(raw: string, opts: { open: boolean; indirect: boolean }): PushStart | null {
   const first = pushStartOne(raw, opts);
   if (first || !opts.indirect) return first;

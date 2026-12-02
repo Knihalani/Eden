@@ -1132,6 +1132,17 @@ memory frontier is shrinking what local mode loads, not tuning caches.
 shrinks the binary ~5% (about 6 MB of the 120) at zero runtime cost. Full minification saves only a quarter
 megabyte more and renames the identifiers production stack traces are read from, so it stays off.
 
+## D2185 — Reply-form instructions are stripped before any classification or retrieval reads a request
+
+A sentence made only of reply-shape vocabulary — "Answer in one sentence.", "Tell me briefly.", "Be concise." —
+directs the answer's form, never its content. Left in the text, its verbs read as acting imperatives to the gate
+and the rule, and its words enter the lookup's term scores and dilute the coverage every delivery bar reads: a
+user appending a format instruction to a question (as common as chat gets) silently lost the answer. The strip
+(`stripFormInstructions` in probes.ts) is conservative — a sentence goes only when every word of it is this
+vocabulary and none of it is a question, so "tell me the details of the trip" stays whole. It runs where the
+observe path first reads the message (the fast path's cue, the push's classification, the gate) and where the
+ask path reads the question; the event is stored as written.
+
 ## Trial switches
 
 A trial is decided in the branch or session that opened it, as soon as its evidence is in (D814): promoted into

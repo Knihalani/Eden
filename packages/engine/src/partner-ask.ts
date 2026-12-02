@@ -68,6 +68,7 @@ import { ProbeEconomy, type ProbeKind } from "./economy";
 import { judgeMessages, parseJudge } from "./judge";
 import { namesParticipant, participantWords, startDay, startMs, timeWindow, titleNames } from "./grounding";
 import {
+  stripFormInstructions,
   absenceSpan,
   ASKS_OWN,
   ASKS_WHO,
@@ -289,7 +290,9 @@ export abstract class PartnerAsk extends PartnerVerdict {
     this.seen(s.scope);
     // An ask-only session (an MCP client) never runs observe, which keeps the session vocabulary bounded.
     if (s.vocab.size > this.config.maxSessionTerms) rebuildVocab(s, this.config.maxSessionTerms);
-    const question = sanitizeForStore(request.question);
+    // Form-of-reply instructions ("Answer in one sentence.") are stripped before anything reads the question:
+    // their words name nothing a source holds and dilute every term score below (D2185).
+    const question = stripFormInstructions(sanitizeForStore(request.question));
     // `itemId` (D2022, A2): an earlier citation's id asks for that item itself — the parts bearing on the question
     // in full, where an answer's items are cut at `askItemBytes`. The item comes from the cache — a cited item is
     // held — and a copy a sweep or signal doubted is re-read as an ordinary answer would check it. No search, no
