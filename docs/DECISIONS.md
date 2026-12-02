@@ -1116,6 +1116,15 @@ command is just `eden-local proxy` with no variables at all. The persisted token
 Eden — never a remote EDEN_URL. `skills/eden-local/SKILL.md` is the agent-facing recipe: a user saying "set up
 eden" is install, setup, proxy, base URL.
 
+## D2183 — Hosted-only serving machinery loads lazily, never in the local sidecar
+
+The serving bundle's cluster, edge, and multi-process router modules (cluster.ts, router.ts — roughly two thousand
+lines together) exist only for the hosted deployment. `main.ts` imported them statically, so the `eden-local`
+sidecar paid their module-evaluation cost on every start. They are dynamic imports at the branches that use them;
+the local path never touches them. Profiling context: the compiled sidecar idles near 58–60 MB RSS with a JS heap
+of only a few megabytes — the footprint is native and bytecode execution of the modules actually loaded, so the
+memory frontier is shrinking what local mode loads, not tuning caches.
+
 ## Trial switches
 
 A trial is decided in the branch or session that opened it, as soon as its evidence is in (D814): promoted into
