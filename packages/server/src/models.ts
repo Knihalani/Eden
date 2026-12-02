@@ -145,12 +145,9 @@ export function modelRolesFromEnv(
           timeoutMs: modelTimeout(env.EDEN_EMBED_TIMEOUT_MS ?? env.EDEN_MODEL_TIMEOUT_MS),
         })
       : null;
-  if ((baseUrl === undefined || baseUrl === "") && embedBase && embedModel) {
-    try {
-      new URL(embedBase);
-    } catch {
-      throw new Error("EDEN_EMBED_BASE_URL must be a URL");
-    }
+  if (env.EDEN_EMBED_BASE_URL !== undefined && env.EDEN_EMBED_BASE_URL !== "")
+    httpUrl(env.EDEN_EMBED_BASE_URL, "EDEN_EMBED_BASE_URL");
+  if ((baseUrl === undefined || baseUrl === "") && !env.OPENROUTER_API_KEY && embedBase && embedModel) {
     return allowRoles(
       {
         semantic: embedderFor(),
@@ -158,7 +155,7 @@ export function modelRolesFromEnv(
         cards: null,
         cardsRetry: null,
         usdPerTenantDay,
-        scrub: keyScrubber(env.EDEN_EMBED_API_KEY ?? ""),
+        scrub: scrubKeys(env.EDEN_EMBED_API_KEY),
       },
       env.EDEN_MODEL_ROLES,
     );
@@ -167,17 +164,7 @@ export function modelRolesFromEnv(
     if (env.OPENROUTER_API_KEY) {
       throw new Error("set EDEN_MODEL_BASE_URL or OPENROUTER_API_KEY, not both");
     }
-    let parsed: URL;
-    try {
-      parsed = new URL(baseUrl);
-    } catch {
-      // The value stays out of the error: a base URL can carry credentials (`…://user:key@host`) and
-      // startup errors go to the server log, where a key must never land (D2109).
-      throw new Error("EDEN_MODEL_BASE_URL must be a URL");
-    }
-    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-      throw new Error(`EDEN_MODEL_BASE_URL must be http or https, got ${parsed.protocol}`);
-    }
+    httpUrl(baseUrl, "EDEN_MODEL_BASE_URL");
     const model = env.EDEN_MODEL;
     if (!model) {
       throw new Error("EDEN_MODEL_BASE_URL needs EDEN_MODEL to name the model the endpoint serves");
@@ -204,18 +191,23 @@ export function modelRolesFromEnv(
         // $0 — D2109). A configured cap keeps binding: a loopback gateway can front a paid provider.
         usdPerTenantDay:
           free && env.EDEN_MODEL_USD_PER_TENANT_DAY === undefined ? Number.POSITIVE_INFINITY : usdPerTenantDay,
-        scrub: keyScrubber(env.EDEN_MODEL_API_KEY ?? ""),
+        scrub: scrubKeys(env.EDEN_MODEL_API_KEY, env.EDEN_EMBED_API_KEY),
       },
       env.EDEN_MODEL_ROLES,
     );
   }
   const apiKey = env.OPENROUTER_API_KEY;
-  if (env.EDEN_EMBED_MODEL || env.EDEN_EMBED_BASE_URL) {
-    throw new Error(
-      "EDEN_EMBED_MODEL needs EDEN_MODEL_BASE_URL or EDEN_EMBED_BASE_URL; OpenRouter embeddings are not wired",
-    );
+  if (!apiKey) {
+    if (env.EDEN_EMBED_MODEL || env.EDEN_EMBED_BASE_URL) {
+      throw new Error(
+        "EDEN_EMBED_MODEL needs EDEN_MODEL_BASE_URL or EDEN_EMBED_BASE_URL; OpenRouter embeddings are not wired",
+      );
+    }
+    return { ...NO_MODELS, usdPerTenantDay };
   }
-  if (!apiKey) return { ...NO_MODELS, usdPerTenantDay };
+  if (embedModel && !env.EDEN_EMBED_BASE_URL) {
+    throw new Error("EDEN_EMBED_MODEL needs EDEN_EMBED_BASE_URL when chat roles use OpenRouter");
+  }
   // One hold for every role (D2046, S1-P9): the account's rate limit is shared, so a 429 on one role holds them
   // all, and a call made while held fails fast without sending.
   const rateHold = new RateHold();
@@ -230,14 +222,39 @@ export function modelRolesFromEnv(
   };
   return allowRoles(
     {
+      semantic: embedderFor(),
       reader: make({ ...base, sort: "throughput" }),
       cards: make({ ...base, sort: "price" }),
       cardsRetry: make(base),
       usdPerTenantDay,
-      scrub: keyScrubber(apiKey),
+      scrub: scrubKeys(apiKey, env.EDEN_EMBED_API_KEY),
     },
     env.EDEN_MODEL_ROLES,
   );
+}
+
+/**
+ * Parses an endpoint URL strictly enough to configure a client. `new URL` accepts a bare `localhost:11434/v1` as
+ * the unknown scheme `localhost:`, which would only fail on the first model request, so non-http(s) schemes stop here.
+ * The value itself is never echoed: endpoint URLs can carry credentials and startup errors are logged (D2109).
+ */
+function httpUrl(raw: string, name: string): URL {
+  let parsed: URL;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    throw new Error(`${name} must be a URL`);
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw new Error(`${name} must be http or https, got ${parsed.protocol}`);
+  }
+  return parsed;
+}
+
+/** Scrubs every configured credential from provider error text, independently (concatenating keys would scrub neither). */
+function scrubKeys(...keys: (string | undefined)[]): (text: string) => string {
+  const scrubbers = keys.filter((key): key is string => !!key).map(keyScrubber);
+  return (text) => scrubbers.reduce((out, scrub) => scrub(out), text);
 }
 
 const ROLE_NAMES = ["reader", "cards", "cardsRetry"] as const;

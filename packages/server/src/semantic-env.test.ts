@@ -56,4 +56,37 @@ describe("embedding endpoint configuration", () => {
     expect(roles.reader).toBeNull();
     expect(only[0]?.baseUrl).toBe("http://embed.local/v1");
   });
+
+  test("OpenRouter chat roles survive a separate embedding endpoint", () => {
+    const seen: LocalEmbedderOptions[] = [];
+    const roles = modelRolesFromEnv(
+      {
+        OPENROUTER_API_KEY: "or-key",
+        EDEN_EMBED_BASE_URL: "http://embed.local/v1",
+        EDEN_EMBED_MODEL: "embed",
+        EDEN_EMBED_API_KEY: "embed-key",
+      },
+      undefined,
+      local,
+      embedder(seen),
+    );
+    expect(roles.reader).not.toBeNull();
+    expect(roles.cards).not.toBeNull();
+    expect(roles.semantic).not.toBeNull();
+    expect(seen[0]?.apiKey).toBe("embed-key");
+    expect(roles.scrub?.("or-key embed-key")).toBe("[key] [key]");
+  });
+
+  test("an embedding endpoint must be an http(s) URL", () => {
+    for (const env of [
+      { EDEN_EMBED_BASE_URL: "localhost:11434/v1", EDEN_EMBED_MODEL: "embed" },
+      {
+        OPENROUTER_API_KEY: "or-key",
+        EDEN_EMBED_BASE_URL: "localhost:11434/v1",
+        EDEN_EMBED_MODEL: "embed",
+      },
+    ]) {
+      expect(() => modelRolesFromEnv(env, undefined, local, embedder([]))).toThrow(/must be http or https/);
+    }
+  });
 });
