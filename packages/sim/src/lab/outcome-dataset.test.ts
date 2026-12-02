@@ -8,6 +8,7 @@ test("outcome-dataset joins candidate facts to graded agent outcomes without con
   try {
     const results = join(dir, "results.json");
     const candidates = join(dir, "candidates.jsonl");
+    const injections = join(dir, "injections.jsonl");
     const out = join(dir, "rows.jsonl");
     writeFileSync(
       results,
@@ -37,6 +38,13 @@ test("outcome-dataset joins candidate facts to graded agent outcomes without con
       }),
     );
     writeFileSync(
+      injections,
+      [
+        JSON.stringify({ condition: "eden", task: "t-hidden", runId: "r", citations: ["mail:h"] }),
+        JSON.stringify({ condition: "eden", task: "t-control", runId: "r", citations: ["mail:d"] }),
+      ].join("\n"),
+    );
+    writeFileSync(
       candidates,
       [
         { condition: "eden", sessionId: "t-hidden", turn: 0, path: "fast", candidates: [], delivered: [], how: "" },
@@ -45,6 +53,7 @@ test("outcome-dataset joins candidate facts to graded agent outcomes without con
           sessionId: "t-hidden",
           turn: 1,
           path: "lookup",
+          runId: "r",
           candidates: [
             { id: "mail:h", facts: { score: 2 } },
             { id: "mail:x", facts: { score: 1 } },
@@ -57,6 +66,7 @@ test("outcome-dataset joins candidate facts to graded agent outcomes without con
           sessionId: "t-control",
           turn: 1,
           path: "lookup",
+          runId: "r",
           candidates: [{ id: "mail:d", facts: { score: 3 } }],
           delivered: ["mail:d"],
           how: "sure",
@@ -65,7 +75,14 @@ test("outcome-dataset joins candidate facts to graded agent outcomes without con
         .map((x) => JSON.stringify(x))
         .join("\n"),
     );
-    const proc = Bun.spawnSync(["bun", join(import.meta.dir, "outcome-dataset.ts"), results, candidates, out]);
+    const proc = Bun.spawnSync([
+      "bun",
+      join(import.meta.dir, "outcome-dataset.ts"),
+      results,
+      candidates,
+      injections,
+      out,
+    ]);
     expect(proc.stderr.toString()).toContain("outcome rows 3");
     expect(proc.exitCode).toBe(0);
     const rows = readFileSync(out, "utf8")

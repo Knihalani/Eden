@@ -97,6 +97,26 @@ function fit(rows: Row[], y: (r: Row) => boolean, weight: (r: Row) => number): M
   };
 }
 
+const neutralModel = (): Model => ({
+  intercept: 0,
+  weights: new Array<number>(D).fill(0),
+  mean: new Array<number>(D).fill(0),
+  scale: new Array<number>(D).fill(1),
+  rows: 0,
+  positives: 0,
+});
+const fitUptake = (rows: Row[]): Model => {
+  const treated = rows.filter((r) => r.delivered && r.relevance);
+  // No treated relevant row is evidence missing by design, not a negative outcome; score uptake neutrally.
+  return treated.length
+    ? fit(
+        treated,
+        (r) => r.uptake,
+        () => 1,
+      )
+    : neutralModel();
+};
+
 const prob = (m: Model, row: Row) => {
   const xv = x(row);
   let s = m.intercept;
@@ -110,18 +130,14 @@ const fitted: Record<string, { relevance: Model; uptake: Model }> = {};
 for (const template of templates) {
   const train = rows.filter((r) => r.template !== template);
   const relevanceRows = train;
-  const uptakeRows = train.filter((r) => r.delivered);
+  const uptakeRows = train.filter((r) => r.delivered && r.relevance);
   const models = {
     relevance: fit(
       relevanceRows,
       (r) => r.relevance,
       (r) => (r.decoy ? DECOY_WEIGHT : 1),
     ),
-    uptake: fit(
-      uptakeRows.length ? uptakeRows : train,
-      (r) => r.uptake,
-      () => 1,
-    ),
+    uptake: fitUptake(train),
   };
   fitted[template] = models;
   for (const r of rows.filter((r) => r.template === template)) {
@@ -208,11 +224,7 @@ if (OUT) {
       (r) => r.relevance,
       (r) => (r.decoy ? DECOY_WEIGHT : 1),
     ),
-    uptake: fit(
-      rows.filter((r) => r.delivered),
-      (r) => r.uptake,
-      () => 1,
-    ),
+    uptake: fitUptake(rows),
   };
   writeFileSync(OUT, `${JSON.stringify(merged, null, 2)}\n`);
   console.error(`wrote ${OUT}`);

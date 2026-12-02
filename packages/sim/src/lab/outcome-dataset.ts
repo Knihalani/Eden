@@ -25,6 +25,7 @@ import type { Facts } from "@eden/engine";
 interface CandidateDumpLine {
   condition: string;
   sessionId: string;
+  runId?: string;
   turn: number;
   path: "fast" | "lookup" | "served" | "ask";
   candidates: { id: string; facts: Facts }[];
@@ -49,19 +50,28 @@ interface Task {
   planted?: string;
 }
 
-const [resultsFile, candidatesFile, outFile] = process.argv.slice(2);
-if (!resultsFile || !candidatesFile || !outFile)
-  throw new Error("usage: outcome-dataset.ts results.json candidates.jsonl rows.jsonl");
+const [resultsFile, candidatesFile, injectionsFile, outFile] = process.argv.slice(2);
+if (!resultsFile || !candidatesFile || !injectionsFile || !outFile)
+  throw new Error("usage: outcome-dataset.ts results.json candidates.jsonl injections.jsonl rows.jsonl");
 
 const benchmark = JSON.parse(readFileSync(resultsFile, "utf8")) as { results: Result[]; tasks: Task[] };
 const tasks = new Map(benchmark.tasks.map((t) => [t.id, t]));
 const results = benchmark.results.filter((r) => r.facts && tasks.has(r.task));
-const wanted = new Set(results.map((r) => `${r.condition}\0${r.task}`));
+const wanted = new Set(results.map((r) => `${r.condition}\0${r.task}\0${r.runId ?? ""}`));
+const seen = new Map<string, Set<string>>();
+for (const line of readFileSync(injectionsFile, "utf8").split("\n").filter(Boolean)) {
+  const i = JSON.parse(line) as { condition: string; task: string; runId?: string; citations?: string[] };
+  const key = `${i.condition}\0${i.task}\0${i.runId ?? ""}`;
+  if (!wanted.has(key)) continue;
+  let ids = seen.get(key);
+  if (!ids) seen.set(key, (ids = new Set()));
+  for (const id of i.citations ?? []) ids.add(id);
+}
 
 const dumps = new Map<string, CandidateDumpLine>();
 for (const line of readFileSync(candidatesFile, "utf8").split("\n").filter(Boolean)) {
   const d = JSON.parse(line) as CandidateDumpLine;
-  const key = `${d.condition}\0${d.sessionId}`;
+  const key = `${d.condition}\0${d.sessionId}\0${d.runId ?? ""}`;
   if (!wanted.has(key) || d.path === "ask") continue;
   const rank = (path: CandidateDumpLine["path"]) => (path === "lookup" || path === "served" ? 1 : 0);
   const old = dumps.get(key);
@@ -75,7 +85,8 @@ let missing = 0;
 for (const r of results) {
   const task = tasks.get(r.task)!;
   if (!task.planted || task.kind === "neutral") continue;
-  const dump = dumps.get(`${r.condition}\0${r.task}`);
+  const resultKey = `${r.condition}\0${r.task}\0${r.runId ?? ""}`;
+  const dump = dumps.get(resultKey);
   if (!dump) {
     missing++;
     continue;
@@ -84,7 +95,7 @@ for (const r of results) {
   dump.candidates.forEach((candidate, candidateIndex) => {
     const relevance = task.kind === "hidden" && candidate.id === task.planted;
     const decoy = task.kind === "control" && candidate.id === task.planted;
-    const delivered = dump.delivered.includes(candidate.id);
+    const delivered = seen.get(resultKey)?.has(candidate.id) === true;
     const row = {
       schema: "eden-context-outcome-v1",
       condition: r.condition,
@@ -101,6 +112,7 @@ for (const r of results) {
       relevance,
       decoy,
       delivered,
+      selected: dump.delivered.includes(candidate.id),
       answerUsed,
       uptake: relevance && delivered && answerUsed,
       plantedDelivered: r.plantedInjected === 1,

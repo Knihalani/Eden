@@ -183,7 +183,7 @@ ranking/delivery, lateness or uptake before changing the engine.
 For learned gating, run `agent-ab` with `--candidate-dump candidates.jsonl`, then:
 
 ```bash
-bun packages/sim/src/lab/outcome-dataset.ts results.json candidates.jsonl rows.jsonl
+bun packages/sim/src/lab/outcome-dataset.ts results.json candidates.jsonl injections.jsonl rows.jsonl
 bun packages/sim/src/lab/outcome-fit.ts rows.jsonl --out gate-model.json
 ```
 

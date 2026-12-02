@@ -628,7 +628,10 @@ async function runWorld(world: World, seed: number, tasks: Task[], condition: st
                 dump: Parameters<NonNullable<ConstructorParameters<typeof ContextPartner>[0]["onCandidates"]>>[0],
               ) => {
                 if (CANDIDATE_DUMP)
-                  appendFileSync(CANDIDATE_DUMP, JSON.stringify({ condition: armName(condition), ...dump }) + "\n");
+                  appendFileSync(
+                    CANDIDATE_DUMP,
+                    JSON.stringify({ condition: armName(condition), runId, ...dump }) + "\n",
+                  );
                 flow({
                   type: "candidates",
                   condition: armName(condition),
