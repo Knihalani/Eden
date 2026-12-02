@@ -84,7 +84,10 @@ function hash(parts: readonly string[]): string {
   return createHash("sha256").update(parts.join("\u0000")).digest("hex").slice(0, 24);
 }
 
-/** One user's canonical memory. Bounded neither by content nor time here: callers bind it to the item cache lifecycle. */
+/**
+ * One user's canonical memory. Bounded neither by content nor time here: callers bind it to the item cache
+ * lifecycle.
+ */
 export class CanonicalMemory {
   private readonly facts = new Map<string, MemoryFact>();
   private readonly byKey = new Map<string, Set<string>>();
