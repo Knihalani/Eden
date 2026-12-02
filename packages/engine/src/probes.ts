@@ -361,11 +361,25 @@ export function stripFormInstructions(text: string): string {
       continue;
     }
     // Tokens are alphanumeric: an identifier with digits ("BRIEF-123", "v2") is never reply-shape vocabulary, while a
-    // bare number ("Answer in 3 sentences.") carries no content either way and stays neutral.
+    // bare number or numeric range ("Answer in 3 sentences.", "in 2-3 sentences" — the range is not a pure number,
+    // and its instruction survived to dilute retrieval until the review of D2185 caught it) stays neutral.
     const words = sentence.toLowerCase().match(/[\p{L}\p{N}][\p{L}\p{N}'-]*/gu) ?? [];
+    // A numeric range is neutral only as the measure of a length unit — "in 2-3 sentences", where it precedes the
+    // unit. Anywhere else it is the content: "show me lines 10-20" is a request for those lines, and stripping it
+    // would erase the request itself (the review of the review).
+    const neutralNumber = (w: string, next: string | undefined) =>
+      /^\p{N}+$/u.test(w) ||
+      (/^\p{N}+(-\p{N}+)+$/u.test(w) &&
+        // …as the measure of a length unit ("in 2-3 sentences") or a parenthesised clarification of one —
+        // "in a few sentences (2-3)" — which is meta-commentary on the shape, never the content itself. A range
+        // that is the content ("show me lines 10-20") stands bare after its noun, not inside parentheses.
+        ((next !== undefined && FORM_SHAPE.has(bareFormWord(next))) || sentence.includes(`(${w})`)));
     const allForm =
       words.length > 0 &&
-      words.every((w) => /^\p{N}+$/u.test(w) || FORM_FUNCTION.has(bareFormWord(w)) || FORM_SHAPE.has(bareFormWord(w)));
+      words.every(
+        (w, j) =>
+          neutralNumber(w, words[j + 1]) || FORM_FUNCTION.has(bareFormWord(w)) || FORM_SHAPE.has(bareFormWord(w)),
+      );
     const hasShape = words.some((w) => FORM_SHAPE.has(bareFormWord(w)));
     // Only a wholly-form sentence with a shape word is stripped: "answer me" is thin but harmless to keep, and no
     // question mark ever goes (a question is never wholly this vocabulary, but the guard is cheap).
