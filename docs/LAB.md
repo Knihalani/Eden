@@ -180,6 +180,18 @@ table (`not-cached`, `not-in-candidates`, `candidate-not-delivered`, `delivered-
 successes). The file carries ids and booleans only, never item or answer text; use it to attribute a miss to sync, recall,
 ranking/delivery, lateness or uptake before changing the engine.
 
+### Hermes on a local model
+
+`hermes-ab` accepts the same local OpenAI-compatible endpoint variables as `agent-ab`. With Ollama serving
+`qwen3:4b-instruct` and `gemma3:12b`:
+
+```bash
+EDEN_MODEL_BASE_URL=http://127.0.0.1:11434/v1 EDEN_GRADER_BASE_URL=http://127.0.0.1:11434/v1 bun packages/sim/src/lab/hermes-ab.ts --hermes-src /path/to/hermes-agent --suite synth-sample --seeds 1   --conditions hermes,hermes+eden --model qwen3:4b-instruct --grader gemma3:12b   --card-model qwen3:4b-instruct --reader-model qwen3:4b-instruct --check-model qwen3:4b-instruct   --limit 4 --out .local/hermes-local.json
+```
+
+No OpenRouter key is used or needed for that run. Tokens, latency, uptake, source calls and hidden/control outcomes are
+still measured; model dollars are zero because a loopback endpoint bills nothing.
+
 ## Replay caches: make once, replay free
 
 | Cache                                                                             | Made by                                                                                                   | Replayed with                                                                                                                               | Checked in                                                                                                                                                                                                                                                                                                                                                                            |

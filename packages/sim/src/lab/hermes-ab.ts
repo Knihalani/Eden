@@ -41,7 +41,8 @@
  * where they cover the run, and the header prints `intent: replayed n of m items` or labels the run intent inert.
  *
  * `--hermes-src` is a hermes-agent checkout with its dependencies in `<src>/.venv` (`uv sync --frozen
- * --no-install-project`); the run records its commit.
+ * --no-install-project`); the run records its commit. EDEN_MODEL_BASE_URL points the agent, grader and Eden roles at
+ * a local OpenAI-compatible endpoint (EDEN_GRADER_BASE_URL may override the grader), at zero booked cost on loopback.
  *
  * `--days D` (B19, D1044): pi-ab's user days on Hermes. One user per seed over D days of `--day-size` requests mixing
  * hidden, control and neutral in `--mix` proportion (pi-user.ts), each day closed by an ungraded recap turn
@@ -79,7 +80,7 @@ const DEFAULT_FORM =
   (engineExports as { cardForm?: (c: typeof DEFAULT_CONFIG) => number }).cardForm?.(DEFAULT_CONFIG) ??
   (DEFAULT_CONFIG.cardsRequestsFix ? CARD_FORM_REQUESTS : 0);
 import { SourceMap } from "@eden/graph";
-import { Budget, priceFor, type Model } from "@eden/llm";
+import { Budget, LocalModel, priceFor, type Model } from "@eden/llm";
 import type { AgentEvent, ContextItem } from "@eden/protocol";
 import { sanitizeForStore } from "@eden/redact";
 import { QueryPlanner, type ListPage, type Source } from "@eden/sources";
@@ -124,6 +125,7 @@ import {
 } from "./run-journal";
 import { DiskCardMaker, harnessCoverage, harnessIntent, intentCoverage, intentLine, samePath } from "./cards-disk";
 import { isAnthropic, isCapError, keyFor, labAccess, labModel, providerPrefs } from "./free";
+import { loopbackModelBase } from "@eden/server";
 import { parseHermesConditions, type HermesCondition } from "./hermes-conditions";
 import { edenMcpServer, labRouter, type StreamHost, type TaskBinding } from "./hermes-host";
 import { modelProxy, type RequestRecord } from "./hermes-proxy";
@@ -142,8 +144,33 @@ const opt = (name: string, fallback: string) => {
   return i >= 0 && args[i + 1] ? args[i + 1]! : fallback;
 };
 const DRY = args.includes("--dry");
-// The OpenRouter key, needed only when some model of the run is not `claude-*` (checked once the models are known).
-const KEY = process.env.OPENROUTER_API_KEY;
+// A local OpenAI-compatible endpoint (EDEN_MODEL_BASE_URL) serves the agent, grader and Eden roles without
+// OpenRouter. Its key is EDEN_MODEL_API_KEY only; an OpenRouter key never falls through to another origin.
+const BASE_URL = process.env.EDEN_MODEL_BASE_URL;
+const KEY = BASE_URL ? process.env.EDEN_MODEL_API_KEY : process.env.OPENROUTER_API_KEY;
+const GRADER_BASE_URL = process.env.EDEN_GRADER_BASE_URL ?? BASE_URL;
+const isOpenRouter = (url: string | undefined) => {
+  if (!url) return true;
+  try {
+    const u = new URL(url);
+    return u.hostname === "openrouter.ai" && u.protocol === "https:";
+  } catch {
+    return false;
+  }
+};
+const GRADER_KEY =
+  process.env.EDEN_GRADER_API_KEY ??
+  (GRADER_BASE_URL === BASE_URL ? KEY : undefined) ??
+  (isOpenRouter(GRADER_BASE_URL) ? process.env.OPENROUTER_API_KEY : undefined);
+for (const url of [BASE_URL, GRADER_BASE_URL]) {
+  if (!url) continue;
+  try {
+    const u = new URL(url);
+    if (u.protocol !== "http:" && u.protocol !== "https:") throw new Error("scheme");
+  } catch {
+    throw new Error("EDEN_MODEL_BASE_URL/EDEN_GRADER_BASE_URL must be http(s) URLs");
+  }
+}
 const HERMES_SRC = resolve(opt("hermes-src", process.env.HERMES_SRC ?? ""));
 if (!existsSync(join(HERMES_SRC, "run_agent.py"))) throw new Error(`--hermes-src ${HERMES_SRC}: not a hermes checkout`);
 const HERMES_PY = opt("hermes-python", join(HERMES_SRC, ".venv/bin/python"));
@@ -222,7 +249,8 @@ const RUN_MODELS = [
 ];
 const ACCESS = labAccess(args, RUN_MODELS);
 // Every model on Anthropic (`claude-*`, D97): no OpenRouter key needed, and none is used.
-if (!KEY && !DRY && RUN_MODELS.some((m) => !isAnthropic(m))) throw new Error("needs OPENROUTER_API_KEY");
+if (!BASE_URL && !KEY && !DRY && RUN_MODELS.some((m) => !isAnthropic(m)))
+  throw new Error("needs EDEN_MODEL_BASE_URL or OPENROUTER_API_KEY");
 const PACER = ACCESS.pacer;
 /** A task starts only while the cap leaves room for all of it: its model requests (one spare) and its grading. */
 const TASK_REQUESTS = MAX_ITERATIONS + 2;
@@ -305,9 +333,26 @@ function settle(est: number, cost: number, who: keyof typeof spend): void {
   spend[who] += cost;
 }
 const worstCase = (model: string, inputChars: number, maxTokens: number) => {
+  // A plain OpenAI-compatible endpoint has no OpenRouter price list. Local measurements keep token and latency
+  // accounting exact and book cost 0 rather than inventing a price.
+  if (BASE_URL) return 0;
   const p = priceFor(model);
   return (Math.ceil(inputChars / 4) * p.input + maxTokens * p.output) / 1_000_000;
 };
+/**
+ * One Eden role model. The local endpoint uses LocalModel (cost 0 on loopback, no OpenRouter extensions); otherwise
+ * the lab's metered OpenRouter/Anthropic wiring is unchanged.
+ */
+const roleModel = (model: string, role: string, timeoutMs?: number): Model =>
+  BASE_URL
+    ? new LocalModel({
+        baseUrl: BASE_URL,
+        model,
+        apiKey: KEY,
+        timeoutMs,
+        freeCalls: loopbackModelBase(BASE_URL),
+      })
+    : labModel(ACCESS, { apiKey: KEY ?? "", model, timeoutMs }, role);
 const exhausted = () => spent + held >= BUDGET * 0.98;
 
 /** A source as Eden sees it, each call timed onto `onCall` (as pi-ab's `watched`). */
@@ -524,7 +569,7 @@ async function runWorld(
     bg[what] += typeof data.cost === "number" ? data.cost : 0;
   };
   const cardModel = () =>
-    meteredModel(labModel(ACCESS, { apiKey: KEY!, model: CARD_MODEL }, "eden.cards"), (start, end, data) => {
+    meteredModel(roleModel(CARD_MODEL, "eden.cards"), (start, end, data) => {
       onBg("cardsUsd", data);
       current?.span("eden.cards", "eden", "bg", start, end, data);
     });
@@ -551,10 +596,7 @@ async function runWorld(
       ? new AskReader({
           maker: new ModelReaderMaker(
             meteredModel(
-              ownedModel(
-                labModel(ACCESS, { apiKey: KEY ?? "", model: READER_MODEL, timeoutMs: 60_000 }, "eden.reader"),
-                () => readerTask,
-              ),
+              ownedModel(roleModel(READER_MODEL, "eden.reader", 60_000), () => readerTask),
               (start, end, data) => current?.span("eden.reader", "eden", "path", start, end, data),
             ),
           ),
@@ -568,10 +610,7 @@ async function runWorld(
     withPartner && effective(config).pushCheck
       ? new PushChecker({
           model: meteredModel(
-            ownedModel(
-              labModel(ACCESS, { apiKey: KEY ?? "", model: CHECK_MODEL, timeoutMs: 60_000 }, "eden.check"),
-              () => readerTask,
-            ),
+            ownedModel(roleModel(CHECK_MODEL, "eden.check", 60_000), () => readerTask),
             (start, end, data) => current?.span("eden.check", "eden", "path", start, end, data),
           ),
           budget: new Budget(),
@@ -1076,8 +1115,13 @@ async function gradeTask(t: Task, r: RunResult, tl: Timeline, unit: OpenUnit | n
     const meter: Meter = { before: () => {}, after: (c) => (cost += c) };
     r.facts = GRADER_MODEL
       ? await gradeWith(GRADER_MODEL, t, r.answer, (c) => (cost += c))
-      : (await grade(KEY!, meter, GRADER, t, r.answer, { fetch: ACCESS.fetch, allowLogging: ACCESS.allowLogging }))
-          .facts;
+      : (
+          await grade(GRADER_KEY ?? "", meter, GRADER, t, r.answer, {
+            fetch: ACCESS.fetch,
+            allowLogging: ACCESS.allowLogging,
+            baseUrl: GRADER_BASE_URL,
+          })
+        ).facts;
   } catch (e) {
     failure =
       e instanceof BillingStopped
@@ -1106,6 +1150,7 @@ const AGENT_METER = isAnthropic(MODEL) ? ACCESS.ledger!.meter("agent") : null;
 const proxy = modelProxy({
   key: KEY ?? "",
   fetch: ACCESS.fetch,
+  ...(BASE_URL ? { upstream: BASE_URL } : {}),
   model: MODEL,
   maxTokens: AGENT_MAX_TOKENS,
   extraBody: providerPrefs(ACCESS),
