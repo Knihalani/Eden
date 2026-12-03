@@ -48,6 +48,29 @@ describe("toolfilter evidence behavior", () => {
     expect(got.text).toContain("[item: calendar:two]");
   });
 
+  test("simple passive superseded statements are stale evidence", () => {
+    const line = `- [gmail] Bike service update: The proposed schedule for the bike service was superseded. The bike service runs from 07:00 to 09:00. ${filler}`;
+    const got = filter.filter("What is the current bike service schedule?", "ask_context", "{}", `${line}\n`);
+    expect(got.lines).toEqual([]);
+  });
+
+  test("schedule rescue does not bind an unrelated event sharing only a date", () => {
+    const boiler =
+      "The note begins with administrative boilerplate about the thread, sender, and unrelated coordination. ";
+    const output = [
+      `- [gmail] Sunday cover update: ${boiler}Shifts in the Sunday cover are paid at a revised premium rate of 1.25x base rate. ${boiler}`,
+      `- [calendar] Charity fundraiser: ${boiler}The charity fundraiser runs from 07:00 to 15:00 on Sunday. ${boiler}`,
+    ].join("\n");
+    const got = filter.filter(
+      "Should I accept the Sunday cover? I need the schedule and pay rate.",
+      "ask_context",
+      "{}",
+      output,
+    );
+    expect(got.text).toContain("1.25x");
+    expect(got.text).not.toContain("fundraiser runs");
+  });
+
   test("dense-line refinement keeps a requested contact rather than filler", () => {
     const line = `- [gmail] Bike service update: ${filler}Contact Nina Kumar about the bike service. ${filler}`;
     const got = filter.filter("Who should I contact about the bike service?", "search_gmail", "{}", `${line}\n`);

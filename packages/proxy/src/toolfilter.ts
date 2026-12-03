@@ -149,6 +149,11 @@ function tokenSet(text: string): Set<string> {
   return new Set(wordsOf(normText(text)).filter((x) => !FUNCTION_WORDS.has(x)));
 }
 
+/** Punctuation-insensitive tokens for lexical evidence binding; model ngrams keep path/version punctuation. */
+function overlapTokenSet(text: string): Set<string> {
+  return new Set((normText(text).match(/[a-z0-9]+/g) ?? []).filter((x) => !FUNCTION_WORDS.has(x)));
+}
+
 function numsOf(text: string): Set<string> {
   NUM.lastIndex = 0;
   return new Set(text.match(NUM) ?? []);
@@ -1081,12 +1086,16 @@ export class ToolFilter {
       if (wantsHistorical) return false;
       const low = normText(lines[i]!);
       const staleStatement =
-        /\b(this (?:was|is) the (?:previous|old) arrangement|has since been superseded|superseded by|no longer applies|no longer current)\b/.test(
+        /\b(this (?:was|is) the (?:previous|old) arrangement|(?:was|is|has been) superseded|has since been superseded|superseded by|no longer applies|no longer current)\b/.test(
           low,
         );
       const itemTitle = /^\s*-\s*\[[^\]]+\]\s*([^:]{0,160}):/.exec(lines[i]!.toLowerCase())?.[1] ?? "";
       const staleTitle = /\b(older|old|previous|alternative|archived)\b/.test(itemTitle);
-      if (!staleStatement && !staleTitle) return false;
+      const trimmed = lines[i]!.trim().toLowerCase();
+      const stalePath = /^(?:\.\/|~\/|(?:[a-z0-9_.-]+\/)*)(?:archive|archived|old|deprecated|backup)(?:\/|-)/.test(
+        trimmed,
+      );
+      if (!staleStatement && !staleTitle && !stalePath) return false;
       // A correction line can mention the superseded arrangement and the replacement in one item. Keep those; drop
       // lines whose only answer is explicitly stale.
       return !/\b(now|currently|instead|replacement|new arrangement)\b/.test(low);
@@ -1165,24 +1174,35 @@ export class ToolFilter {
       "evening",
     ]);
     const qtokens = new Set(
-      [...tokenSet(`${intent} ${args}`)].filter(
+      [...overlapTokenSet(`${intent} ${args}`)].filter(
         (x) => x.length > 3 && !genericRescueWords.has(x) && !temporalWords.has(x) && !/\d/.test(x),
       ),
     );
     const rescueTokens = new Set(
-      [...tokenSet(`${intent} ${args}`)].filter((x) => x.length > 3 && !genericRescueWords.has(x)),
+      [...overlapTokenSet(`${intent} ${args}`)].filter((x) => x.length > 3 && !genericRescueWords.has(x)),
     );
     const overlapCount = (line: string) => {
-      const lt = tokenSet(line);
+      const lt = overlapTokenSet(line);
       let n = 0;
       for (const q of qtokens) if (lt.has(q)) n++;
       return n;
     };
     const rescueOverlapCount = (line: string) => {
-      const lt = tokenSet(line);
+      const lt = overlapTokenSet(line);
       let n = 0;
       for (const q of rescueTokens) if (lt.has(q)) n++;
       return n;
+    };
+    const rescueTokenList = (normText(`${intent} ${args}`).match(/[a-z0-9]+/g) ?? []).filter(
+      (x) => x.length > 3 && !FUNCTION_WORDS.has(x) && !genericRescueWords.has(x),
+    );
+    const queryBigrams = new Set<string>();
+    for (let i = 1; i < rescueTokenList.length; i++)
+      queryBigrams.add(`${rescueTokenList[i - 1]} ${rescueTokenList[i]}`);
+    const hasQueryBigram = (line: string): boolean => {
+      const lt = normText(line).match(/[a-z0-9]+/g) ?? [];
+      for (let i = 1; i < lt.length; i++) if (queryBigrams.has(`${lt[i - 1]} ${lt[i]}`)) return true;
+      return false;
     };
     const bestUtility = evidenceOrder.length ? utility[evidenceOrder[0]!]! : -1e9;
     // Lexical dominance is comparative: once a high-coverage line answers the query, a partial-overlap twin is
@@ -1233,7 +1253,12 @@ export class ToolFilter {
       /\b(should|accept|commit|say yes|okay|plan|afford|financially|worth)\b/.test(normText(intent));
     if (decisionAboutCost) {
       for (const i of denseItems) {
-        if (chosen.has(i) || rescueOverlapCount(lines[i]!) < 2) continue;
+        if (
+          chosen.has(i) ||
+          rescueOverlapCount(lines[i]!) < 2 ||
+          (overlapCount(lines[i]!) < 2 && !hasQueryBigram(lines[i]!))
+        )
+          continue;
         const low = normText(lines[i]!);
         if (explicitStale(i)) continue;
         if (/\b\d{1,2}:\d{2}\b|\b(starts?|finish\w*|hours?|shift)\b/.test(low)) add(i);
