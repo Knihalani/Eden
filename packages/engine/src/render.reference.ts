@@ -504,13 +504,15 @@ export function messageParts(
       // same behaviour, and a sign-off's position — after content in its own message — is behaviour in both.
       // A bare sign-off ends the message only where a closing can be. Sentence-splitting divorces both
       // "Thank you. Your subscription…" (a mid-body courtesy) and "Thanks! Alex Chen" (a closing run into
-      // the name) into the same shape, so the tell is what follows on the line: a name-like fragment means
-      // signature, a sentence-like one means the body continues.
+      // the name) into the same shape, so the tell is what follows on the line: a name-like fragment (credentials after the
+      // comma included) means signature, a sentence-like one means the body continues.
       const next = lineParts
         .slice(pi + 1)
         .map((p) => p.trim())
         .find((p) => p.length >= 3);
-      const named = next !== undefined && /^[\p{Lu}][\p{L}'.-]*(\s[\p{Lu}][\p{L}'.-]*){0,2}\.?$/u.test(next);
+      const named =
+        next !== undefined &&
+        /^[\p{Lu}][\p{L}'.-]*(\s[\p{Lu}][\p{L}'.-]*){0,2}(,\s*[\p{Lu}][\p{L}'.-]*)*\.?$/u.test(next);
       if ((SIGNOFF.test(part) || SIGNED.test(part)) && !first && (SIGNED.test(part) || !next || named)) {
         if (quoted) signed = true;
         else own = false;

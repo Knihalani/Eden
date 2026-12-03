@@ -68,6 +68,9 @@ describe("compactText", () => {
       "Hi Robin,\n\nWe confirm receipt of your instruction. Thank you. Your subscription of £18,000.00 has been " +
       "processed for the 2026/27 tax year.";
     expect(compactText(inline, new Set(["isa"]), 800)).toContain("£18,000.00");
+    // Credentials after the name still read as a signature, not a body sentence.
+    const credentialed = "Hi Robin,\n\nThe meeting moved to Friday 3pm. Thanks! Alex Chen, CFA\nM: +44 7700 900123";
+    expect(compactText(credentialed, new Set(["meeting"]), 800)).not.toContain("900123");
   });
 });
 
