@@ -37,6 +37,7 @@ for (const file of files) {
   let hardHitRows = 0;
   let nullRows = 0;
   let nullCorrect = 0;
+  let exactRows = 0;
   let inputBytes = 0;
   let outputBytes = 0;
   let inputLines = 0;
@@ -87,6 +88,12 @@ for (const file of files) {
     fr.positiveTotal += row.positive.length;
     usefulSelected += got.lines.filter((i) => useful.has(i)).length;
     selectedTotal += got.lines.length;
+    const noUseless = got.lines.every((i) => useful.has(i));
+    if (
+      (row.positive.length && row.positive.every((i) => selected.has(i)) && noUseless) ||
+      (row.none && !got.lines.length)
+    )
+      exactRows++;
     if (row.positive.length) {
       positiveRows++;
       fr.positiveRows++;
@@ -124,6 +131,7 @@ for (const file of files) {
     rowHit: rowHit / Math.max(1, positiveRows),
     hardRowRate: hardHitRows / Math.max(1, hardRows),
     nullCorrect: nullCorrect / Math.max(1, nullRows),
+    exactRowRate: exactRows / Math.max(1, rows.length),
     byteRatio: outputBytes / Math.max(1, inputBytes),
     meanMs: mean,
     p50Ms: times[Math.floor(times.length / 2)] ?? 0,

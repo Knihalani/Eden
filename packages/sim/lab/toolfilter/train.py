@@ -238,7 +238,9 @@ def load_rows(path, limit=0):
 
 
 def cache_path(data, name, limit, bits, cap):
-    return Path(data).parent / f"cache15-{name}-{limit or 'all'}-b{bits}-c{cap}.pkl"
+    st = Path(data).stat()
+    stamp = f"{st.st_mtime_ns}-{st.st_size}"
+    return Path(data).parent / f"cache15-{name}-{limit or 'all'}-b{bits}-c{cap}-{stamp}.pkl"
 
 
 def prepare_file(data, name, limit=0, bits=16, cap=32, jobs=8, force=False):
@@ -297,7 +299,7 @@ class CBA(nn.Module):
     def __init__(self, bits=16, dim=32, hidden=64, attention=False):
         super().__init__()
         self.attention = attention
-        self.semn = 8 if attention else 5
+        self.semn = 10 if attention else 5
         self.emb = nn.Parameter(torch.randn(1 << bits, dim) * 0.08)
         self.qproj = nn.Sequential(nn.Linear(dim, hidden), nn.Tanh(), nn.Linear(hidden, dim))
         self.inter = nn.Linear(dim, dim, bias=False)
@@ -328,17 +330,13 @@ class CBA(nn.Module):
             # attention lets the trained comparator concentrate on the few ngrams that answer this query.
             xt = table[b["ids"].clamp_min(0)]
             qa = self.attn(q)
-            logits = (xt * qa[:, None, None, :]).sum(-1) * (4.0 / (xt.shape[-1] ** 0.5))
+            logits = (xt * qa[:, None, None, :]).sum(-1) / (xt.shape[-1] ** 0.5)
             logits = logits.masked_fill(~b["mask"], -1e4)
             weight = torch.softmax(logits, dim=-1)
             xa = (xt * weight.unsqueeze(-1)).sum(2)
-            valid = b["mask"].sum(-1).clamp_min(1).float()
-            entropy = -(weight * weight.clamp_min(1e-9).log()).sum(-1) / valid.log().clamp_min(1e-6)
-            maxp = weight.max(-1).values
-            # Focused CBA does not give the head a mean-pooled semantic escape hatch. If mean dot/cos are
-            # present the line-level loss can ignore attention entirely; keeping only mean norm preserves a
-            # useful magnitude/null channel while forcing semantic evidence through the sparse sieve.
-            sem = torch.stack(sem_for(xa) + [(xm * xm).sum(-1).add(1e-8).sqrt() / 8, maxp, entropy], -1)
+            # The shipped hybrid keeps mean-pooled semantic channels as a fallback. A focused ablation without
+            # them sharpened attention but lost too much exact-match evidence on entity/value questions.
+            sem = torch.stack(sem_for(xa) + sem_for(xm), -1)
         else:
             sem = torch.stack(sem_for(xm), -1)
         z = torch.cat([sem, b["feats"]], -1)
@@ -387,7 +385,7 @@ def loss_fn(model, b, hard_w=4.0, pos_w=30.0, null_w=0.35, margin_w=2.0):
 
 
 @torch.no_grad()
-def evaluate(model, rows, dev, bs=8, thr=0.0, support_thr=0.0, max_lines=8, max_bytes=1400, max_support=2):
+def evaluate(model, rows, dev, bs=8, thr=0.0, support_thr=0.0, max_lines=8, max_bytes=1400, max_support=2, margin=12.0):
     model.eval()
     agg = {"n": 0, "prec": [], "rec": [], "uprec": [], "bytes": [], "hardhit": 0, "hardany": 0, "none": 0, "nonecorrect": 0, "exact": 0, "posrows": 0, "selected": []}
     byfam = {}
@@ -403,8 +401,9 @@ def evaluate(model, rows, dev, bs=8, thr=0.0, support_thr=0.0, max_lines=8, max_
             order = torch.argsort(scores, descending=True)
             chosen, total = [], 0
             lines = row["output"].splitlines()
+            best = scores[order[0].item()].item() if len(order) else -1e9
             for j in order.tolist():
-                if scores[j].item() < thr or len(chosen) >= max_lines:
+                if scores[j].item() < thr or scores[j].item() < best - margin or len(chosen) >= max_lines:
                     continue
                 cost = len(lines[j].encode()) + 1
                 if chosen and total + cost > max_bytes:

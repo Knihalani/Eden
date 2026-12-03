@@ -20,6 +20,15 @@ LAST = "Patel Chen Garcia Smith Kumar Novak Rivera Kim Hassan Brooks Singh Price
 COMPANIES = "Acme Globex Northstar Umbrella Hooli Initech Vector Orionlab Bluefin Keystone".split()
 PROJECTS = "atlas beacon cedar delta ember falcon granite harbor ion juniper kestrel lattice mercury nova orion prism quasar".split()
 SERVICES = "billing auth search checkout sync-gateway ingestion notifications scheduler payments ledger email-worker".split()
+
+# Entity names in real tool output are open-ended. A small fixture vocabulary lets the hash sieve memorise
+# familiar names instead of learning the overlap/type/state channels, so most training rows use deterministic
+# combinatorial names. The handwritten unseen-vocabulary benchmark uses names outside even this expanded pool.
+_LEFT = "aer bri cal dor elu fal gly hal ire jor kal lum mor nel oph pal quin ras sel tor ulm ver wil xan yel zor".split()
+_RIGHT = "aine ara ax el emic ence ery ika ion ium ivar ora orme osis ox ular unar yne yth".split()
+PROJECTS += [a + b for a in _LEFT for b in _RIGHT]
+SERVICES += [a + b + "-worker" for a in _LEFT for b in _RIGHT]
+COMPANIES += [(a + b).capitalize() for a in _LEFT for b in _RIGHT]
 CITIES = "London Berlin Toronto Lisbon Nairobi Tokyo Austin Oslo Madrid Warsaw".split()
 ERROR_WORDS = "timeout deadlock permission-denied null-reference schema-mismatch certificate-expiry quota-exceeded connection-reset".split()
 VERSIONS = ["0.9.4", "1.2.0", "1.4.8", "2.0.1", "2.3.7", "3.1.0"]

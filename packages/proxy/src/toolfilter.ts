@@ -427,6 +427,7 @@ interface Header {
   attnTemp?: number;
   quant: "int8";
   threshold: number;
+  margin?: number;
   maxLines: number;
   maxBytes: number;
   arrays: { name: string; dtype: "int8" | "float32"; shape: number[]; offset: number }[];
@@ -893,7 +894,9 @@ export class ToolFilter {
       total += cost;
       return true;
     };
-    for (const i of order) if (utility[i]! >= this.h.threshold) add(i);
+    const bestUtility = order.length ? utility[order[0]!]! : -1e9;
+    for (const i of order)
+      if (utility[i]! >= this.h.threshold && utility[i]! >= bestUtility - (this.h.margin ?? 12.0)) add(i);
     // Mechanism evidence often has zero content-word overlap with the question ("what is the stage called?" versus
     // the component name), so its calibrated utility sits below exact-match evidence even when it is clearly dominant.
     // Use a narrow type-conditioned rescue: only a decisive numbered/bold line, only when nothing else survived the
