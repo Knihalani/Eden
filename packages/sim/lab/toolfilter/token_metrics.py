@@ -25,9 +25,9 @@ def main():
             lines = row["output"].split("\n")
             sel = set(row["selected"])
             pos = set(row["positive"])
-            use = pos | set(row["support"])
+            use = set() if row["none"] else pos | set(row["support"])
             hard = set(row["hard_negative"])
-            lt = [len(enc.encode(x)) + 1 for x in lines]
+            lt = [len(enc.encode(x)) for x in lines]
             inp += len(enc.encode(row["output"]))
             out += len(enc.encode(row["text"]))
             st = sum(lt[i] for i in sel if i < len(lt))
@@ -35,6 +35,8 @@ def main():
             poshit += sum(lt[i] for i in pos & sel if i < len(lt))
             seltok += st
             usefulhit += sum(lt[i] for i in sel & use if i < len(lt))
+            # Separators are rendered only between selected lines. Counting them in the exact rendered-output
+            # denominator but not in useful numerator keeps newline overhead out of useful precision.
             strictuseful += sum(lt[i] for i in sel & pos if i < len(lt))
             hardtok += sum(lt[i] for i in sel & hard if i < len(lt))
             if row["none"]:
@@ -49,9 +51,9 @@ def main():
             "tokenRatio": out / max(1, inp),
             "tokenReduction": inp / max(1, out),
             "positiveTokenRecall": poshit / max(1, posden),
-            "usefulTokenPrecision": usefulhit / max(1, seltok),
-            "strictPositiveTokenPrecision": strictuseful / max(1, seltok),
-            "uselessOutputTokens": seltok - usefulhit,
+            "usefulTokenPrecision": usefulhit / max(1, out),
+            "strictPositiveTokenPrecision": strictuseful / max(1, out),
+            "uselessOutputTokens": max(0, out - usefulhit),
             "hardOutputTokens": hardtok,
             "nullOutputTokens": nullout,
             "exactRows": exact,
