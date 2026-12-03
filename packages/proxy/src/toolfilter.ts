@@ -207,6 +207,13 @@ export function evidenceTypes(text: string): Set<string> {
   return evidenceTypesNormalized(normText(text));
 }
 
+function staleTextIgnoringAncillary(text: string): string {
+  return normText(text).replace(
+    /[^.!?]*\b(?:booking form|form|attachment|document|copy|file|photo|scan)\b[^.!?]*(?:superseded|archived)[.!?]?/g,
+    " ",
+  );
+}
+
 /** Whether a line carries a concrete value for a type, rather than merely naming the topic. */
 function concreteTypeValue(type: string, text: string): boolean {
   const low = normText(text);
@@ -996,11 +1003,16 @@ export class ToolFilter {
     const got = this.scoreInternal(intent, tool, args, spans.join("\n"));
     const order = [...got.utility.keys()].sort((a, b) => got.utility[b]! - got.utility[a]!);
     if (!order.length) return line;
-    const best = order[0]!;
-    const keep = new Set<number>([best]);
     const qtypes = evidenceTypes(intent);
+    const hasRequestedType = (i: number): boolean => {
+      const spanTypes = evidenceTypes(spans[i]!);
+      for (const type of spanTypes) if (qtypes.has(type) && concreteTypeValue(type, spans[i]!)) return true;
+      return false;
+    };
+    const best = order.find((i) => hasRequestedType(i)) ?? order[0]!;
+    const keep = new Set<number>([best]);
     const typedValueQuery = ["cost", "deadline", "reference", "version", "threshold"].some((x) => qtypes.has(x));
-    for (const i of order.slice(1)) {
+    for (const i of order.filter((x) => x !== best)) {
       // A decisive retrieval sentence often carries the number/date/rate even when the query overlap sits in the
       // first sentence. Once the parent item is relevant, typed values are evidence rather than filler.
       const spanTypes = evidenceTypes(spans[i]!);
@@ -1011,7 +1023,7 @@ export class ToolFilter {
       const typedValue = (typedValueQuery && /\d/.test(spans[i]!)) || requestedType;
       const polarity =
         /\b(superseded|previous|old arrangement|no longer|cancelled|not yet|missing|unsigned|expired)\b/i.test(
-          spans[i]!,
+          staleTextIgnoringAncillary(spans[i]!),
         );
       if (
         keep.size >= (typedValue || polarity ? 3 : 2) ||
@@ -1085,16 +1097,15 @@ export class ToolFilter {
     const explicitStale = (i: number): boolean => {
       if (wantsHistorical) return false;
       const low = normText(lines[i]!);
+      const ancillaryCleared = staleTextIgnoringAncillary(lines[i]!);
       const staleStatement =
         /\b(this (?:was|is) the (?:previous|old) arrangement|(?:was|is|has been) superseded|has since been superseded|superseded by|no longer applies|no longer current)\b/.test(
-          low,
+          ancillaryCleared,
         );
       const itemTitle = /^\s*-\s*\[[^\]]+\]\s*([^:]{0,160}):/.exec(lines[i]!.toLowerCase())?.[1] ?? "";
       const staleTitle = /\b(older|old|previous|alternative|archived)\b/.test(itemTitle);
       const trimmed = lines[i]!.trim().toLowerCase();
-      const stalePath = /^(?:\.\/|~\/|(?:[a-z0-9_.-]+\/)*)(?:archive|archived|old|deprecated|backup)(?:\/|-)/.test(
-        trimmed,
-      );
+      const stalePath = /^(?:\.\/|~\/|(?:[a-z0-9_.-]+\/)*)(?:archive|archived|old|deprecated)(?:\/|-)/.test(trimmed);
       if (!staleStatement && !staleTitle && !stalePath) return false;
       // A correction line can mention the superseded arrangement and the replacement in one item. Keep those; drop
       // lines whose only answer is explicitly stale.
@@ -1201,8 +1212,21 @@ export class ToolFilter {
       queryBigrams.add(`${rescueTokenList[i - 1]} ${rescueTokenList[i]}`);
     const hasQueryBigram = (line: string): boolean => {
       const lt = normText(line).match(/[a-z0-9]+/g) ?? [];
-      for (let i = 1; i < lt.length; i++) if (queryBigrams.has(`${lt[i - 1]} ${lt[i]}`)) return true;
+      for (let i = 0; i < lt.length; i++) {
+        for (let j = i + 1; j <= Math.min(lt.length - 1, i + 3); j++) {
+          if (queryBigrams.has(`${lt[i]} ${lt[j]}`) || queryBigrams.has(`${lt[j]} ${lt[i]}`)) return true;
+        }
+      }
       return false;
+    };
+    const hostRe = /\b[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+\b/g;
+    const queryHosts = new Set(`${intent} ${args}`.toLowerCase().match(hostRe) ?? []);
+    const hostMismatch = (line: string): boolean => {
+      if (!queryHosts.size) return false;
+      const lineHosts = new Set(line.toLowerCase().match(hostRe) ?? []);
+      if (!lineHosts.size) return false;
+      for (const host of lineHosts) if (queryHosts.has(host)) return false;
+      return true;
     };
     const bestUtility = evidenceOrder.length ? utility[evidenceOrder[0]!]! : -1e9;
     // Lexical dominance is comparative: once a high-coverage line answers the query, a partial-overlap twin is
@@ -1213,6 +1237,7 @@ export class ToolFilter {
       if (
         staleParent(i) ||
         explicitStale(i) ||
+        hostMismatch(lines[i]!) ||
         typedEvidenceMissing(i) ||
         utility[i]! < this.h.threshold ||
         utility[i]! < bestUtility - (this.h.margin ?? 12.0)
@@ -1246,7 +1271,7 @@ export class ToolFilter {
     const denseItems = evidenceOrder.filter((i) => /^\s*-\s*\[[^\]]+\]/.test(lines[i]!));
     if (!chosen.size && denseItems.length === 1) {
       const i = denseItems[0]!;
-      if (!explicitStale(i) && rescueOverlapCount(lines[i]!) >= 2) add(i);
+      if (!explicitStale(i) && !hostMismatch(lines[i]!) && rescueOverlapCount(lines[i]!) >= 2) add(i);
     }
     const decisionAboutCost =
       evidenceTypes(intent).has("cost") &&
@@ -1260,7 +1285,7 @@ export class ToolFilter {
         )
           continue;
         const low = normText(lines[i]!);
-        if (explicitStale(i)) continue;
+        if (explicitStale(i) || hostMismatch(lines[i]!)) continue;
         if (/\b\d{1,2}:\d{2}\b|\b(starts?|finish\w*|hours?|shift)\b/.test(low)) add(i);
       }
     }
@@ -1280,6 +1305,7 @@ export class ToolFilter {
           chosen.has(i) ||
           staleParent(i) ||
           explicitStale(i) ||
+          hostMismatch(lines[i]!) ||
           typedEvidenceMissing(i) ||
           utility[i]! < this.h.threshold ||
           rescueOverlapCount(lines[i]!) < 1 ||
@@ -1364,6 +1390,7 @@ export class ToolFilter {
           citationLine(i) ||
           staleParent(i) ||
           explicitStale(i) ||
+          hostMismatch(lines[i]!) ||
           typedEvidenceMissing(i) ||
           support[i]! < 0 ||
           addedSupport >= 2
@@ -1395,7 +1422,7 @@ export class ToolFilter {
     if (qtypes.size) {
       const neededOverlap = 1;
       for (let i = 0; i < lines.length && !plausibleTypedEvidence; i++) {
-        if (staleParent(i) || explicitStale(i)) continue;
+        if (staleParent(i) || explicitStale(i) || hostMismatch(lines[i]!)) continue;
         if (rescueOverlapCount(lines[i]!) < neededOverlap) continue;
         const ltypes = evidenceTypes(lines[i]!);
         for (const x of qtypes) {

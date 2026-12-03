@@ -71,6 +71,46 @@ describe("toolfilter evidence behavior", () => {
     expect(got.text).not.toContain("fundraiser runs");
   });
 
+  test("superseded ancillary forms do not erase a current answer", () => {
+    const denseFiller = filler.repeat(6);
+    const line = `- [gmail] Flat Inspection update: The booking form was superseded. The flat inspection starts at 10:30. ${denseFiller}`;
+    const got = filter.filter("What time does the flat inspection start?", "ask_context", "{}", `${line}\n`);
+    expect(got.text).toContain("10:30");
+    expect(got.text).not.toContain("booking form");
+  });
+
+  test("schedule rescue accepts reversed topic wording", () => {
+    const boiler =
+      "The note begins with administrative boilerplate about the thread, sender, and unrelated coordination. ";
+    const output = [
+      `- [gmail] Sunday cover update: ${boiler}Shifts in the Sunday cover are paid at a revised premium rate of 1.25x base rate. ${boiler}`,
+      `- [calendar] Cover appointment: ${boiler}The cover on Sunday runs from 07:00 to 15:00. ${boiler}`,
+    ].join("\n");
+    const got = filter.filter(
+      "Should I accept the Sunday cover? I need the schedule and pay rate.",
+      "ask_context",
+      "{}",
+      output,
+    );
+    expect(got.text).toContain("07:00");
+  });
+
+  test("active source files under backup directories are not archival evidence", () => {
+    const got = filter.filter(
+      "What retry count is configured for api.example.com?",
+      "search_code",
+      "{}",
+      "backup/retention.ts:10:retry count for api.example.com must be 30s",
+    );
+    expect(got.confidentNull).not.toBe(true);
+  });
+
+  test("hostname suffix overlap does not rescue a different host", () => {
+    const line = `- [gmail] Certificate update: ${filler}The certificate for other.example.com expires on Friday. ${filler}`;
+    const got = filter.filter("When does api.example.com expire?", "ask_context", "{}", `${line}\n`);
+    expect(got.text).not.toContain("other.example.com");
+  });
+
   test("dense-line refinement keeps a requested contact rather than filler", () => {
     const line = `- [gmail] Bike service update: ${filler}Contact Nina Kumar about the bike service. ${filler}`;
     const got = filter.filter("Who should I contact about the bike service?", "search_gmail", "{}", `${line}\n`);
