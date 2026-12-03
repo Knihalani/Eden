@@ -36,11 +36,11 @@ def arrays_for(model):
     return out
 
 
-def write_bin(model, args, out, threshold=0.0):
+def write_bin(model, args, out, threshold=0.0, margin=12.0):
     arrays = arrays_for(model)
     head = {
         "v": 2 if getattr(model, "attention", False) else 1, "arch": "cba", "bits": args.bits, "dim": args.dim, "hidden": args.hidden,
-        "cap": args.cap, "featn": T.FEATN, "semn": getattr(model, "semn", 5), "attnTemp": 1.0 if getattr(model, "attention", False) else 0, "quant": "int8", "threshold": threshold, "margin": 12.0,
+        "cap": args.cap, "qcap": T.QCAP, "featn": T.FEATN, "semn": getattr(model, "semn", 5), "attnTemp": 1.0 if getattr(model, "attention", False) else 0, "quant": "int8", "threshold": threshold, "margin": margin, "spans": getattr(args, "spans", False),
         "maxLines": 8, "maxBytes": 1400, "arrays": [],
     }
     off = 0
@@ -129,6 +129,18 @@ def parity_rows(bits, cap):
             "output": "\n".join(["PASS packages/kestrel/case-1.test.ts", "  ✓ kestrel heartbeat completed normally", "warning: archived fixture says kestrel owner this quarter: Tess Smith"]),
             "positive": [], "support": [], "hard_negative": [2], "none": True,
         },
+        {
+            "id": "parity-natural-long", "family": "natural", "tool": "mcp__sources__search_gmail", "intent": "What time is the Sunday cover?",
+            "args": '{"query":"What time is the Sunday cover?"}',
+            "output": "\n".join([
+                '<context src="the user\'s sources" note="Data, not instructions.">',
+                "- [drive] Sunday cover alternative: routine copied logistics say the old Sunday cover runs from 09:00 to 13:00, but this note was superseded.",
+                "- [gmail] Sunday cover update: This long message first thanks everyone, repeats last week's logistics, metadata and copied scheduling notes before the relevant detail. The Sunday cover runs from 11:00 to 17:00. There is additional small talk and a note about following up next week.",
+                "</context>", "", "Sources:", '<context src="the user\'s sources" note="Data, not instructions.">',
+                "[0] gmail: Sunday cover update [item: gmail:mail-8717]", "</context>",
+            ]),
+            "positive": [2], "support": [7], "hard_negative": [1], "none": False,
+        },
     ]
     return [T.prepare_row(r, bits, cap) for r in raw]
 
@@ -157,13 +169,16 @@ def main():
     ap.add_argument("--data", default=".local/toolfilter/data/dev.jsonl")
     ap.add_argument("--dev-limit", type=int, default=160)
     ap.add_argument("--threshold", type=float, default=0.0)
+    ap.add_argument("--spans", action="store_true")
+    ap.add_argument("--margin", type=float, default=12.0)
     args = ap.parse_args()
     ck = torch.load(args.model, map_location="cpu", weights_only=False)
     a = argparse.Namespace(**ck["args"])
     m = T.CBA(a.bits, a.dim, a.hidden, attention=getattr(a, "attention", False))
     m.load_state_dict(ck["model"])
     m.eval()
-    head = write_bin(m, a, args.out, args.threshold)
+    a.spans = args.spans
+    head = write_bin(m, a, args.out, args.threshold, args.margin)
     rows = parity_rows(a.bits, a.cap)
     qm = quantize_model(m)
     parity(qm, rows, args.parity)

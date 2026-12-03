@@ -118,8 +118,8 @@ for (const file of files) {
       }
       fr.nullRows++;
     }
-    inputBytes += row.output.length;
-    outputBytes += got.text.length;
+    inputBytes += Buffer.byteLength(row.output, "utf8");
+    outputBytes += Buffer.byteLength(got.text, "utf8");
     inputLines += row.output.split("\n").length;
   }
   times.sort((a, b) => a - b);

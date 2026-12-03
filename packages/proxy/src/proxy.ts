@@ -352,7 +352,7 @@ interface ToolOutputDecision {
 
 /** Names that read rather than act. Custom harnesses usually keep one of these words in the tool's name. */
 const READ_TOOL =
-  /(^|[^a-z])(read|cat|grep|search|find|ls|list|query|sql|fetch|show|tail|head|logs?|diff|tree|email|table|terminal|shell|bash)([^a-z]|$)/i;
+  /(^|[^a-z])(read|cat|grep|search|find|ls|list|query|sql|fetch|show|tail|head|logs?|diff|tree|email|table|terminal|shell|bash|context)([^a-z]|$)/i;
 
 /** Hermes and MCP adapters often wrap a rendered tool result in one JSON string field, escaping its newlines. Decode
  * that shape for line selection, then re-encode the filtered lines in the same envelope. Unknown shapes stay raw. */
@@ -419,10 +419,13 @@ export function toolOutputDecisions(
       const envelope = encodedResultEnvelope(text);
       const filterInput = envelope?.decoded ?? text;
       const got = filter.filter(intent, tool, call?.args ?? "", filterInput);
-      // An empty verdict is an abstention at the proxy boundary, not permission to erase the caller's only copy
-      // of the result. Broad review/editing intents often have no single decisive line; fail open to the original.
-      if (!got.lines.length) continue;
-      const filtered = envelope ? envelope.encode(got.text) : got.text;
+      // Most empty verdicts are abstentions at the proxy boundary, not permission to erase the caller's only copy
+      // of the result. A very low-scoring empty verdict is different: the selector was trained with explicit null
+      // rows, so replace bulk noise with a tiny sentinel while preserving the fact that the tool returned.
+      if (!got.lines.length && !got.confidentNull) continue;
+      const emptyText = "[toolfilter: no relevant lines found]";
+      const compressedText = got.lines.length ? got.text : emptyText;
+      const filtered = envelope ? envelope.encode(compressedText) : compressedText;
       const inputLines = filterInput === "" ? 0 : filterInput.split("\n").length;
       out.push({
         index,

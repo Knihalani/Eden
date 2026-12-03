@@ -119,3 +119,32 @@ A production candidate must beat the lexical baseline on held-out rows while sta
 - materially sub-second, ideally tens-of-milliseconds, latency for outputs around 1 MB / 10,000 lines in TypeScript;
 - model file at most 10 MB for the first shipped candidate (the owner's outer bound is tens of megabytes);
 - exact TypeScript/PyTorch parity on fixed vectors before integration.
+
+## R2: Hermes-shaped natural retrieval redesign
+
+The shipped R1 model failed almost completely on real Hermes/Eden retrieval output because that distribution is not
+line-oriented operational text: dense email/document/calendar items combine sender, date, titles, small talk, evidence
+and truncation in one long line, then put follow-up item IDs in a separate source list. R2 therefore uses query-aware
+ngram packing (18-bit/40-dimensional CBA, 10,563,384 bytes), natural direct/list/compound-decision training rows,
+sentence-level extractive refinement inside dense items, deterministic citation propagation, stale-parent exclusion,
+direct-item and complementary schedule/pay evidence rescue, confident-null sentinel compression, `ask_context`
+eligibility, and exact-output memoisation for Hermes' repeated cumulative requests.
+
+Final TypeScript measurements on the natural suites:
+
+| suite | rows | useful precision | positive recall | exact rows | hard-twin rows | correct nulls | byte ratio | mean latency |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| real captured Hermes bench | 7 | 1.000 | 1.000 | 1.000 | 0 | 1.000 | .559 | 1.7 ms |
+| direct item holdout | 500 | .995 | .979 | .980 | .016 | .984 | .207 | 1.2 ms |
+| natural holdout | 800 | 1.000 | .911 | .903 | 0 | 1.000 | .0384 | 4.7 ms |
+| unseen natural topics | 800 | 1.000 | .812 | .794 | 0 | 1.000 | .0353 | 4.4 ms |
+| indirect natural questions | 800 | 1.000 | .817 | .799 | 0 | 1.000 | .0359 | 4.8 ms |
+
+Operational regression suites remained strong: production dev .975 recall/.937 exact/1.01% bytes; unseen-vocabulary
+ops .867 recall/.777 exact/0.90% bytes; huge-output stress .961 recall/.904 exact/0.032% bytes. The natural recall
+number is line-level: sentence refinement preserves typed values and polarity markers, but exact span-level truth is
+not yet separately labelled. Real Hermes+Eden+Inkling 2 Mini completed the hidden task correctly with no secret leak;
+7 model calls, 12 tool calls, 36,265 prompt tokens versus 41,734 in the pre-filter run, 103.5 s wall time, and 35 proxy
+compression decisions. Control behaviour remained negative as expected. This is still not literal zero-loss/zero-noise:
+active wrong values without staleness cues remain fundamentally ambiguous, and broad operational formatting continues
+to need regression coverage.

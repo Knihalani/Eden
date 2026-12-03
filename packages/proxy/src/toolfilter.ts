@@ -85,27 +85,57 @@ function wordsOf(t: string): string[] {
   return t.match(WORD) ?? [];
 }
 
-/** train.py's ngram_ids: priority-packed unique word, bigram and within-word trigram hashes, capped. */
-export function toolNgrams(text: string, bits: number, cap = 32, cache?: Map<string, number>): number[] {
-  const t = normText(text).slice(0, 240);
-  const words = wordsOf(t).slice(0, 24);
-  const ids: number[] = [];
-  const add = (id: number): void => {
-    if (ids.length < cap && !ids.includes(id)) ids.push(id);
-  };
-  for (const w of words) add(htxt("w", w, bits, cache));
-  for (let i = 1; i < words.length; i++) add(htxt("b", `${words[i - 1]} ${words[i]}`, bits, cache));
-  for (const w of words) {
-    if (ids.length >= cap) break;
-    if (w.length > 4) {
-      for (let j = 0; j < Math.min(w.length - 2, 8); j++) {
-        add(htxt("c", w.slice(j, j + 3), bits, cache));
-        if (ids.length >= cap) break;
+/** train.py's ngram_ids: deterministic query-aware priority packing of unique word, bigram and trigram hashes. */
+export function toolNgrams(
+  text: string,
+  bits: number,
+  cap = 32,
+  cache?: Map<string, number>,
+  qtokens?: ReadonlySet<string>,
+  qtypes?: ReadonlySet<string>,
+): number[] {
+  const t = normText(text).slice(0, 600);
+  const words = wordsOf(t).slice(0, 72);
+  const entries: { id: number; score: number; order: number }[] = [];
+  const seen = new Set<number>();
+  const numericBoost = !!qtypes && ["cost", "deadline", "reference", "version", "threshold"].some((x) => qtypes.has(x));
+  const numericWord = /^(?:\$?\d[\d,]*(?:\.\d+)?|\d{1,2}(?::\d{2})?(?:am|pm)?|\d+x)$/i;
+  const boostWord = (w: string): number => {
+    let score = 0;
+    if (qtokens?.has(w)) score += 100;
+    if (numericBoost && (/\d/.test(w) || numericWord.test(w))) score += 60;
+    if (qtypes) {
+      for (const [kind, re] of TYPE_PATTERNS) {
+        if (qtypes.has(kind) && has(re, w)) {
+          score += 40;
+          break;
+        }
       }
     }
+    return score;
+  };
+  const add = (id: number, score: number): void => {
+    if (!seen.has(id)) {
+      seen.add(id);
+      entries.push({ id, score, order: entries.length });
+    }
+  };
+  for (const w of words) add(htxt("w", w, bits, cache), 100 + boostWord(w));
+  for (let i = 1; i < words.length; i++)
+    add(
+      htxt("b", `${words[i - 1]} ${words[i]}`, bits, cache),
+      50 + Math.max(boostWord(words[i - 1]!), boostWord(words[i]!)),
+    );
+  for (const w of words) {
+    if (w.length > 4) {
+      for (let j = 0; j < Math.min(w.length - 2, 8); j++)
+        add(htxt("c", w.slice(j, j + 3), bits, cache), 10 + boostWord(w));
+    }
   }
-  if (!ids.length) ids.push(1);
-  return ids;
+  if (!entries.length) return [1];
+  const picked =
+    entries.length > cap ? entries.sort((a, b) => b.score - a.score || a.order - b.order).slice(0, cap) : entries;
+  return picked.map((x) => x.id);
 }
 
 function uniqueStrings(xs: readonly string[]): string[] {
@@ -137,23 +167,27 @@ const TYPE_PATTERNS: [string, RegExp][] = [
     "blocked",
     /\b(blocked|blocking|hold|held|frozen|freeze|prevented|stopped|paused|pause|release condition|release decision|signoff|cannot proceed|can t proceed|waiting on|held up)\b/,
   ],
-  ["owner", /\b(owner|maintainer|contact|responsible person|point person|owns)\b/],
-  ["deadline", /\b(deadline|due date|due|expiry|expires|expire|cutoff|lapses)\b/],
-  ["cost", /\b(cost|price|fee|charge|amount|pay|monthly cost)\b/],
+  ["owner", /\b(owner|maintainer|contact|responsible person|point person|owns|organis\w*|organizer|sent by)\b/],
+  [
+    "deadline",
+    /\b(deadline|due date|due|expiry|expires|expire|cutoff|lapses|when|date|time|start\w*|begin\w*|appointment|booking|renewal)\b/,
+  ],
+  ["cost", /\b(cost|price|fee|charge|amount|pay|paid|payment|monthly cost|rate|premium|discount|per month)\b/],
   [
     "config",
     /\b(config|configured|setting|configuration|flag|option|timeout|retry count|memory limit|endpoint|port)\b/,
   ],
   ["version", /\b(version|release|build|revision|deployed build)\b/],
-  ["reference", /\b(reference|identifier|id|ticket number)\b/],
-  ["location", /\b(where|file|path|implements|wired|startup|located)\b/],
+  ["reference", /\b(reference|identifier|id|ticket number|booking ref\w*|confirmation)\b/],
+  ["location", /\b(where|file|path|implements|wired|startup|located|location|venue|place)\b/],
+  ["status", /\b(status|state|active|current|confirmed|cancelled|superseded|complete\w*|pending)\b/],
   ["command", /\b(command|script|verification gate|pre merge|check|run)\b/],
   ["threshold", /\b(lower bound|minimum|min|threshold|stops|limit)\b/],
   ["mechanism", /\b(stage|cascade|called|turn on|enable|trial|mechanism|component|part|step|how)\b/],
 ];
 
 const TYPE_PROBE =
-  /\b(error|fail\w*|fatal|exception|breakage|problem|fault|outage|quota exceeded|escalation|required|requires|blocked|blocking|hold|held|frozen|freeze|prevented|stopped|paused|pause|release|condition|decision|signoff|owner|maintainer|contact|responsible|point|owns|deadline|due|date|expiry|expires|expire|cutoff|lapses|cost|price|fee|charge|amount|pay|monthly|config|configured|setting|configuration|flag|option|timeout|retry|memory|endpoint|port|version|build|revision|deployed|reference|identifier|id|ticket|where|file|path|implements|wired|startup|located|command|script|verification|gate|pre|merge|check|run|lower|bound|minimum|min|threshold|stops|limit|stage|cascade|called|turn|on|enable|trial|mechanism|component|part|step|how|cannot|proceed|waiting|held)\b/;
+  /\b(error|fail\w*|fatal|exception|breakage|problem|fault|outage|quota exceeded|escalation|required|requires|blocked|blocking|hold|held|frozen|freeze|prevented|stopped|paused|pause|release|condition|decision|signoff|owner|maintainer|contact|responsible|point|owns|deadline|due|date|expiry|expires|expire|cutoff|lapses|cost|price|fee|charge|amount|pay|monthly|config|configured|setting|configuration|flag|option|timeout|retry|memory|endpoint|port|version|build|revision|deployed|reference|identifier|id|ticket|where|file|path|implements|wired|startup|located|command|script|verification|gate|pre|merge|check|run|lower|bound|minimum|min|threshold|stops|limit|stage|cascade|called|turn|on|enable|trial|mechanism|component|part|step|how|cannot|proceed|waiting|held|when|time|start\w*|begin\w*|appointment|booking|renewal|paid|payment|rate|premium|discount|confirmation|location|venue|place|status|state|active|current|confirmed|cancelled|superseded|complete\w*|pending|organis\w*|organizer)\b/;
 
 /** The coarse evidence types a query or line talks about; the comparator learns type agreement, not string overlap. */
 function evidenceTypesNormalized(low: string): Set<string> {
@@ -422,12 +456,14 @@ interface Header {
   dim: number;
   hidden: number;
   cap: number;
+  qcap?: number;
   featn: number;
   semn?: number;
   attnTemp?: number;
   quant: "int8";
   threshold: number;
   margin?: number;
+  spans?: boolean;
   maxLines: number;
   maxBytes: number;
   arrays: { name: string; dtype: "int8" | "float32"; shape: number[]; offset: number }[];
@@ -442,6 +478,8 @@ export interface ToolFilterVerdict {
   support: Float64Array;
   inputBytes: number;
   outputBytes: number;
+  /** True only when every line is far below the evidence threshold; used by the proxy for safe null compression. */
+  confidentNull?: boolean;
 }
 
 function sigmoid(x: number): number {
@@ -469,6 +507,7 @@ export class ToolFilter {
   private readonly h2: Float64Array;
   private readonly fmean: Float64Array;
   private readonly qfeat: Float64Array;
+  private readonly resultCache = new Map<string, Map<string, ToolFilterVerdict>>();
 
   constructor(bytes: Uint8Array) {
     const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -631,7 +670,8 @@ export class ToolFilter {
     sample?: ReadonlySet<number>,
   ): { utility: Float64Array; support: Float64Array } {
     const { bits, dim, hidden } = this.h;
-    const qids = toolNgrams(`${intent}\n${tool} ${args}`, bits, 48);
+    const qcap = this.h.qcap ?? 48;
+    const qids = toolNgrams(`${intent}\n${tool} ${args}`, bits, qcap);
     this.embedMean(qids, this.q0);
     this.linear(this.h1, this.arr.get("qproj.0.weight")!, this.arr.get("qproj.0.bias")!, this.q0, "tanh");
     this.linear(this.q, this.arr.get("qproj.2.weight")!, this.arr.get("qproj.2.bias")!, this.h1, "none");
@@ -644,7 +684,7 @@ export class ToolFilter {
     const qnums = numsOf(`${intent} ${args}`);
     const qtypes = evidenceTypes(intent);
     const hashCache = new Map<string, number>();
-    const qgrams = new Set(toolNgrams(`${intent}\n${tool} ${args}`, bits, 48, hashCache));
+    const qgrams = new Set(toolNgrams(`${intent}\n${tool} ${args}`, bits, qcap, hashCache));
     // Normalisation is lazy in cascade mode: only exact-comparator candidates, their three-line structural
     // neighbourhoods and the null-gate sample pay for it. The cheap scan has already read every line once, so
     // eagerly normalising all 10,000 lines here would duplicate most of the cascade's cost.
@@ -663,7 +703,7 @@ export class ToolFilter {
       const need = !candidates || candidates.has(i) || inMean;
       if (!need) continue;
       for (let j = Math.max(0, i - 3); j <= Math.min(lines.length - 1, i + 3); j++) normAt(j);
-      if (!linegrams[i]) linegrams[i] = toolNgrams(normAt(i), bits, this.h.cap, hashCache);
+      if (!linegrams[i]) linegrams[i] = toolNgrams(normAt(i), bits, this.h.cap, hashCache, qtokens, qtypes);
       allFeats[i] = toolLineFeatures(
         lines[i]!,
         qtokens,
@@ -752,13 +792,15 @@ export class ToolFilter {
     error: "error|fail|fatal|exception|breakage|problem|fault|outage|quota exceeded|escalation",
     blocked:
       "blocked|blocking|hold|held|frozen|freeze|prevented|stopped|paused|release condition|release decision|signoff|cannot proceed|waiting on",
-    owner: "owner|maintainer|contact|responsible|point person|owns",
-    deadline: "deadline|due date|due|expiry|expires|expire|cutoff|lapses",
-    cost: "cost|price|fee|charge|amount|pay",
+    owner: "owner|maintainer|contact|responsible|point person|owns|organis|organizer|sent by",
+    deadline:
+      "deadline|due date|due|expiry|expires|expire|cutoff|lapses|when|date|time|start|begin|appointment|booking|renewal",
+    cost: "cost|price|fee|charge|amount|pay|paid|payment|rate|premium|discount|per month",
     config: "config|setting|flag|option|timeout|retry|memory limit|endpoint|port",
     version: "version|release|build|revision",
-    reference: "reference|identifier|ticket",
-    location: "file|path|implements|wired|located",
+    reference: "reference|identifier|ticket|booking ref|confirmation",
+    location: "file|path|implements|wired|located|location|venue|place",
+    status: "status|state|active|current|confirmed|cancelled|superseded|complete|pending",
     command: "command|script|verification|gate|check|run",
     threshold: "lower bound|minimum|threshold|stops|limit",
     mechanism: "stage|cascade|called|enable|trial|mechanism|component|part|step",
@@ -866,6 +908,59 @@ export class ToolFilter {
     return { candidates, sample };
   }
 
+  /** Sentence-like spans inside one dense retrieval line. Segments are verbatim; tiny fragments merge forward. */
+  private evidenceSpans(line: string): string[] {
+    if (line.length < 220) return [];
+    // Retrieval items often begin with a source/title prefix on the same physical line. Keep that metadata out of
+    // span scoring: it repeats query terms and would otherwise make a filler first sentence beat the factual one.
+    const body = line.replace(/^(\s*-\s*\[[^\]]+\]\s*[^:]{3,120}:\s*)/, "");
+    const raw = body.split(/(?<=[.!?])\s+/).filter((x) => x.trim().length > 0);
+    if (raw.length < 2) return [];
+    const spans: string[] = [];
+    for (const part of raw) {
+      if (spans.length && part.length < 24) spans[spans.length - 1] += ` ${part}`;
+      else spans.push(part);
+    }
+    return spans.length > 1 ? spans : [];
+  }
+
+  /** Re-score spans of a selected dense line and keep decisive sentence(s), not surrounding small talk. */
+  private refineDenseLine(intent: string, tool: string, args: string, line: string, force = false): string {
+    if (!force && !/^\s*-\s*\[[^\]]+\]/.test(line)) return line;
+    const spans = this.evidenceSpans(line);
+    if (!spans.length) return line;
+    const got = this.scoreInternal(intent, tool, args, spans.join("\n"));
+    const order = [...got.utility.keys()].sort((a, b) => got.utility[b]! - got.utility[a]!);
+    if (!order.length) return line;
+    const best = order[0]!;
+    const keep = new Set<number>([best]);
+    const typedValueQuery = ["cost", "deadline", "reference", "version", "threshold"].some((x) =>
+      evidenceTypes(intent).has(x),
+    );
+    for (const i of order.slice(1)) {
+      // A decisive retrieval sentence often carries the number/date/rate even when the query overlap sits in the
+      // first sentence. Once the parent item is relevant, typed values are evidence rather than filler.
+      const typedValue = typedValueQuery && /\d/.test(spans[i]!);
+      const polarity =
+        /\b(superseded|previous|old arrangement|no longer|cancelled|not yet|missing|unsigned|expired)\b/i.test(
+          spans[i]!,
+        );
+      if (
+        keep.size >= (typedValue || polarity ? 3 : 2) ||
+        (!typedValue && !polarity && got.utility[i]! < got.utility[best]! - 3.5)
+      )
+        continue;
+      keep.add(i);
+    }
+    const body = [...keep]
+      .sort((a, b) => a - b)
+      .map((i) => spans[i]!)
+      .join(" ");
+    if (body.length < 24 || body.length > line.length * 0.78) return line;
+    const prefix = /^(\s*-\s*\[[^\]]+\]\s*[^:]{3,120}:\s*)/.exec(line)?.[1] ?? "";
+    return prefix && !body.startsWith(line.slice(0, Math.min(30, line.length))) ? prefix + body : body;
+  }
+
   /** Select useful lines under the exported budget and render them verbatim in source order. */
   filter(
     intent: string,
@@ -875,6 +970,17 @@ export class ToolFilter {
     maxLines = this.h.maxLines,
     maxBytes = this.h.maxBytes,
   ): ToolFilterVerdict {
+    // Hermes-style cumulative conversations repeat the same tool result on every later request. The exact selector
+    // is deterministic, so memoise a small bounded set keyed first by the output string itself (no large string copy)
+    // and then by the much smaller query/tool/args context.
+    const cacheKey = `${intent}\u0000${tool}\u0000${args}\u0000${maxLines}\u0000${maxBytes}`;
+    let byOutput = this.resultCache.get(output);
+    const cached = byOutput?.get(cacheKey);
+    if (cached) {
+      this.resultCache.delete(output);
+      this.resultCache.set(output, byOutput!);
+      return cached;
+    }
     const lines = output.split("\n");
     let utility: Float64Array;
     let support: Float64Array;
@@ -894,17 +1000,27 @@ export class ToolFilter {
       total += cost;
       return true;
     };
-    const bestUtility = order.length ? utility[order[0]!]! : -1e9;
-    for (const i of order)
-      if (utility[i]! >= this.h.threshold && utility[i]! >= bestUtility - (this.h.margin ?? 12.0)) add(i);
+    const citationLine = (i: number) => /^\[\d+\]\s*[^:\]]+:\s*.*?\s*\[item:\s*[^\]]+\]\s*$/.test(lines[i]!);
+    const evidenceOrder = order.filter((i) => !citationLine(i));
+    const staleParent = (i: number): boolean => {
+      if (/\b(old|older|previous|alternative|archived)\b/.test(normText(intent))) return false;
+      if (!/^\s+\S/.test(lines[i]!)) return false;
+      let j = i - 1;
+      while (j >= 0 && i - j <= 20 && /^\s+\S/.test(lines[j]!)) j--;
+      return j >= 0 && /^\s*-\s*\[[^\]]+\].*\b(older|old|alternative|previous|archived)\b/i.test(lines[j]!);
+    };
+    const bestUtility = evidenceOrder.length ? utility[evidenceOrder[0]!]! : -1e9;
+    for (const i of evidenceOrder)
+      if (!staleParent(i) && utility[i]! >= this.h.threshold && utility[i]! >= bestUtility - (this.h.margin ?? 12.0))
+        add(i);
     // Mechanism evidence often has zero content-word overlap with the question ("what is the stage called?" versus
     // the component name), so its calibrated utility sits below exact-match evidence even when it is clearly dominant.
     // Use a narrow type-conditioned rescue: only a decisive numbered/bold line, only when nothing else survived the
     // ordinary threshold, and only when it has a real margin over the next candidate. Stale archival twins remain
     // excluded by the much lower floor rather than being selected merely for being best-of-nothing.
-    if (!chosen.size && evidenceTypes(intent).has("mechanism") && order.length) {
-      const best = order[0]!;
-      const second = order.length > 1 ? utility[order[1]!]! : -1e9;
+    if (!chosen.size && evidenceTypes(intent).has("mechanism") && evidenceOrder.length) {
+      const best = evidenceOrder[0]!;
+      const second = evidenceOrder.length > 1 ? utility[evidenceOrder[1]!]! : -1e9;
       if (
         utility[best]! > this.h.threshold - 11 &&
         utility[best]! - second > 2 &&
@@ -912,17 +1028,153 @@ export class ToolFilter {
       )
         add(best);
     }
+    // Dense retrieval has two priors a pure line classifier cannot infer from one line alone. First, a direct item
+    // read normally contains exactly one item because the agent already chose it from a citation; moderate lexical
+    // overlap is therefore enough to preserve it. Second, acceptance/pay questions often require complementary
+    // schedule evidence even when the question's explicit type is cost. These rescues are deliberately structural
+    // and still bounded by a low utility floor/staleness cues rather than blindly matching keywords.
+    const denseItems = evidenceOrder.filter((i) => /^\s*-\s*\[[^\]]+\]/.test(lines[i]!));
+    const genericRescueWords = new Set([
+      "details",
+      "detail",
+      "message",
+      "useful",
+      "exactly",
+      "important",
+      "quote",
+      "item",
+      "read",
+      "extract",
+      "actionable",
+      "everything",
+      "dates",
+      "date",
+      "hours",
+      "hour",
+      "pay",
+      "rate",
+      "rates",
+      "where",
+      "requesting",
+      "what",
+      "does",
+      "say",
+      "says",
+      "cost",
+      "time",
+      "when",
+      "who",
+      "contact",
+      "changes",
+      "change",
+      "full",
+      "text",
+    ]);
+    const qtokens = new Set(
+      [...tokenSet(`${intent} ${args}`)].filter((x) => x.length > 3 && !genericRescueWords.has(x)),
+    );
+    const overlapCount = (line: string) => {
+      const lt = tokenSet(line);
+      let n = 0;
+      for (const q of qtokens) if (lt.has(q)) n++;
+      return n;
+    };
+    if (!chosen.size && denseItems.length === 1) {
+      const i = denseItems[0]!;
+      if (overlapCount(lines[i]!) >= 2) add(i);
+    }
+    const decisionAboutCost =
+      evidenceTypes(intent).has("cost") &&
+      /\b(should|accept|commit|say yes|okay|plan|afford|financially|worth)\b/.test(normText(intent));
+    if (decisionAboutCost) {
+      for (const i of denseItems) {
+        if (chosen.has(i) || overlapCount(lines[i]!) < 3) continue;
+        const low = normText(lines[i]!);
+        if (/\b(superseded|previous arrangement|old arrangement|no longer applies)\b/.test(low)) continue;
+        if (/\b\d{1,2}:\d{2}\b|\b(starts?|finish\w*|runs from|hours?|shift)\b/.test(low)) add(i);
+      }
+    }
+
+    const serpContinuation = new Set<number>();
     if (chosen.size) {
+      // Citation rescue is deterministic rather than learned: when a dense retrieval item survives, its source-list
+      // entry is part of the evidence contract because the agent needs the item id for follow-up reads. Dense context
+      // blocks enumerate retrieval items in the same order as their source-list citations, so propagate that ordinal;
+      // fall back to source/title matching for less regular renderers.
+      const citations: { index: number; num: number; source: string; title: string }[] = [];
+      const itemOrdinal = new Map<number, number>();
+      let ordinal = 0;
+      for (let i = 0; i < lines.length; i++) {
+        if (/^\s*-\s*\[[^\]]+\]/.test(lines[i]!)) itemOrdinal.set(i, ordinal++);
+        const m = /^\[(\d+)\]\s*([^:\]]+):\s*(.*?)\s*\[item:\s*[^\]]+\]\s*$/.exec(lines[i]!);
+        if (m) citations.push({ index: i, num: Number(m[1]), source: normText(m[2]!), title: normText(m[3]!) });
+      }
+      if (citations.length) {
+        for (const i of [...chosen]) {
+          const raw = lines[i]!.trimStart();
+          const low = normText(lines[i]!);
+          if (!raw.startsWith("- [")) continue;
+          const byOrdinal = citations.find((c) => c.num === itemOrdinal.get(i));
+          if (byOrdinal) {
+            add(byOrdinal.index);
+            continue;
+          }
+          for (const c of citations) {
+            if (c.title.length >= 8 && low.includes(`[${c.source}]`) && low.includes(c.title)) add(c.index);
+          }
+        }
+      }
+      // Search-result titles are only locators: their indented snippet/body is the evidence the title refers to.
+      // Bind that continuation structurally, just as nested config or JSON evidence is bound to its parent. These
+      // continuation lines do not carry a retrieval prefix, so remember them for forced sentence-level refinement.
+      for (const i of [...chosen]) {
+        if (!/^\s*-\s*\[[^\]]+\]/.test(lines[i]!)) continue;
+        for (let j = i + 1; j < lines.length && /^\s+\S/.test(lines[j]!); j++) {
+          if (!add(j)) break;
+          serpContinuation.add(j);
+        }
+      }
       const sorder = [...support.keys()].sort((a, b) => support[b]! - support[a]!);
       let addedSupport = 0;
       for (const i of sorder) {
-        if (chosen.has(i) || support[i]! < 0 || addedSupport >= 2) continue;
+        if (chosen.has(i) || citationLine(i) || support[i]! < 0 || addedSupport >= 2) continue;
         if (add(i)) addedSupport++;
       }
     }
     const selected = [...chosen].sort((a, b) => a - b);
-    const text = selected.map((i) => lines[i]!).join("\n");
-    return { lines: selected, text, utility, support, inputBytes: output.length, outputBytes: text.length };
+    const serpBody = (i: number): boolean => {
+      if (!/^\s+\S/.test(lines[i]!)) return false;
+      let j = i - 1;
+      while (j >= 0 && /^\s+\S/.test(lines[j]!)) j--;
+      return j >= 0 && /^\s*-\s*\[[^\]]+:[^\]]+\]/.test(lines[j]!);
+    };
+    const text = selected
+      .map((i) =>
+        this.h.spans
+          ? this.refineDenseLine(intent, tool, args, lines[i]!, serpContinuation.has(i) || serpBody(i))
+          : lines[i]!,
+      )
+      .join("\n");
+    const maxUtility = utility.length ? Math.max(...utility) : Number.NEGATIVE_INFINITY;
+    const verdict = {
+      lines: selected,
+      text,
+      utility,
+      support,
+      inputBytes: Buffer.byteLength(output, "utf8"),
+      outputBytes: Buffer.byteLength(text, "utf8"),
+      confidentNull: selected.length === 0 && maxUtility < this.h.threshold - 6,
+    };
+    if (!byOutput) {
+      byOutput = new Map();
+      this.resultCache.set(output, byOutput);
+    } else {
+      this.resultCache.delete(output);
+      this.resultCache.set(output, byOutput);
+    }
+    byOutput.set(cacheKey, verdict);
+    while (this.resultCache.size > 12) this.resultCache.delete(this.resultCache.keys().next().value!);
+    return verdict;
   }
 }
 

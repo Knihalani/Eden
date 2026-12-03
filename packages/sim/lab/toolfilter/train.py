@@ -27,6 +27,7 @@ torch.set_float32_matmul_precision("high")
 WORD = re.compile(r"[a-z0-9_./$:-]+", re.I)
 NUM = re.compile(r"\d")
 FEATN = 62
+QCAP = 56
 
 
 def norm_text(s):
@@ -37,38 +38,50 @@ def htxt(kind, text, bits):
     return zlib.crc32(kind + b" " + text.encode("utf-8", "ignore")) & ((1 << bits) - 1)
 
 
-def ngram_ids(text, bits=16, cap=32):
-    """Deterministic priority-packed unique ngram hashes, capped.
+def ngram_ids(text, bits=16, cap=32, qtokens=None, qtypes=None):
+    """Deterministic query-aware priority packing of unique ngram hashes, capped.
 
-    Whole words are the scarcest semantic signal and are packed first; bigrams follow, then within-word trigrams.
-    The bag is unordered downstream. This ordering matters on long evidence lines: early timestamps or path tokens
-    must not consume the whole bag before the decisive entity, value or status appears.
+    Dense retrieval lines often put sender, citation and date boilerplate before the answer. A fixed prefix cap loses
+    exactly the words that matter, so ngrams involving query content words or query-relevant values are promoted.
+    The bag itself remains unordered downstream; packing order only decides what survives the cap. Short lines keep
+    the original word/bigram/character priority order exactly.
     """
-    t = norm_text(text)[:240]
-    ids = []
+    t = norm_text(text)[:600]
+    words = WORD.findall(t)[:72]
+    entries = []
     seen = set()
-    words = WORD.findall(t)[:24]
+    qtokens = qtokens or set()
+    qtypes = qtypes or set()
+    numeric_boost = bool(qtypes & {"cost", "deadline", "reference", "version", "threshold"})
 
-    def add(x):
-        if len(ids) < cap and x not in seen:
+    def boost_word(w):
+        score = 0
+        if w in qtokens:
+            score += 100
+        if numeric_boost and (NUM.search(w) or re.fullmatch(r"(?:\$?\d[\d,]*(?:\.\d+)?|\d{1,2}(?::\d{2})?(?:am|pm)?|\d+x)", w)):
+            score += 60
+        if qtypes and any(re.search(TYPE_PATTERNS.get(k, r"a^"), w) for k in qtypes):
+            score += 40
+        return score
+
+    def add(x, score):
+        if x not in seen:
             seen.add(x)
-            ids.append(x)
+            entries.append((x, score, len(entries)))
 
     for w in words:
-        add(htxt(b"w", w, bits))
+        add(htxt(b"w", w, bits), 100 + boost_word(w))
     for i in range(1, len(words)):
-        add(htxt(b"b", words[i - 1] + " " + words[i], bits))
+        add(htxt(b"b", words[i - 1] + " " + words[i], bits), 50 + max(boost_word(words[i - 1]), boost_word(words[i])))
     for w in words:
-        if len(ids) >= cap:
-            break
         if len(w) > 4:
             for j in range(0, min(len(w) - 2, 8)):
-                add(htxt(b"c", w[j:j + 3], bits))
-                if len(ids) >= cap:
-                    break
-    if not ids:
-        ids.append(1)
-    return ids
+                add(htxt(b"c", w[j:j + 3], bits), 10 + boost_word(w))
+    if not entries:
+        return [1]
+    if len(entries) > cap:
+        entries = sorted(entries, key=lambda x: (-x[1], x[2]))[:cap]
+    return [x[0] for x in entries]
 
 
 FUNCTION_WORDS = {
@@ -92,13 +105,14 @@ def nums(text):
 TYPE_PATTERNS = {
     "error": r"\b(error|fail\w*|fatal|exception|breakage|problem|fault|outage|quota exceeded|escalation required|requires escalation)\b",
     "blocked": r"\b(blocked|blocking|hold|held|frozen|freeze|prevented|stopped|paused|pause|release condition|release decision|signoff|cannot proceed|can t proceed|waiting on|held up)\b",
-    "owner": r"\b(owner|maintainer|contact|responsible person|point person|owns)\b",
-    "deadline": r"\b(deadline|due date|due|expiry|expires|expire|cutoff|lapses)\b",
-    "cost": r"\b(cost|price|fee|charge|amount|pay|monthly cost)\b",
+    "owner": r"\b(owner|maintainer|contact|responsible person|point person|owns|organis\w*|organizer|sent by)\b",
+    "deadline": r"\b(deadline|due date|due|expiry|expires|expire|cutoff|lapses|when|date|time|start\w*|begin\w*|appointment|booking|renewal)\b",
+    "cost": r"\b(cost|price|fee|charge|amount|pay|paid|payment|monthly cost|rate|premium|discount|per month)\b",
     "config": r"\b(config|configured|setting|configuration|flag|option|timeout|retry count|memory limit|endpoint|port)\b",
     "version": r"\b(version|release|build|revision|deployed build)\b",
-    "reference": r"\b(reference|identifier|id|ticket number)\b",
-    "location": r"\b(where|file|path|implements|wired|startup|located)\b",
+    "reference": r"\b(reference|identifier|id|ticket number|booking ref\w*|confirmation)\b",
+    "location": r"\b(where|file|path|implements|wired|startup|located|location|venue|place)\b",
+    "status": r"\b(status|state|active|current|confirmed|cancelled|superseded|complete\w*|pending)\b",
     "command": r"\b(command|script|verification gate|pre merge|check|run)\b",
     "threshold": r"\b(lower bound|minimum|min|threshold|stops|limit)\b",
     "mechanism": r"\b(stage|cascade|called|turn on|enable|trial|mechanism|component|part|step|how)\b",
@@ -190,7 +204,7 @@ def line_features(line, qtokens, qnums, pos, count, lines=None, qtypes=None, qgr
 
 def prepare_row(row, bits=16, cap=32):
     qtext = row["intent"] + "\n" + row["tool"] + " " + row["args"]
-    qids = ngram_ids(qtext, bits, 48)
+    qids = ngram_ids(qtext, bits, QCAP)
     qtokens = token_set(row["intent"] + " " + row["args"])
     qnums = nums(row["intent"] + " " + row["args"])
     qtypes = evidence_types(row["intent"])
@@ -200,7 +214,7 @@ def prepare_row(row, bits=16, cap=32):
     mask = np.zeros((n, cap), dtype=np.bool_)
     feats = np.zeros((n, FEATN), dtype=np.float32)
     for i, line in enumerate(lines):
-        xs = ngram_ids(line, bits, cap)
+        xs = ngram_ids(line, bits, cap, qtokens, qtypes)
         ids[i, :len(xs)] = xs
         mask[i, :len(xs)] = True
         feats[i] = line_features(line, qtokens, qnums, i, n, lines, qtypes, qids, xs)
@@ -215,8 +229,8 @@ def prepare_row(row, bits=16, cap=32):
         if i < n: hard[i] = 1
     return {
         "id": row["id"], "family": row["family"], "tool": row["tool"], "intent": row["intent"], "args": row["args"], "none": bool(row["none"]),
-        "qids": np.array(qids + [0] * (48 - len(qids)), dtype=np.int32),
-        "qmask": np.array([1] * len(qids) + [0] * (48 - len(qids)), dtype=np.bool_),
+        "qids": np.array(qids + [0] * (QCAP - len(qids)), dtype=np.int32),
+        "qmask": np.array([1] * len(qids) + [0] * (QCAP - len(qids)), dtype=np.bool_),
         "ids": ids, "mask": mask, "feats": feats, "labels": labels, "supp": supp, "hard": hard,
         "positive": row["positive"], "support": row["support"], "hard_negative": row["hard_negative"],
         "bytes": len(row["output"].encode()), "output": row["output"],
@@ -356,12 +370,43 @@ def move(b, dev):
     return out
 
 
-def batcher(rows, bs, shuffle=True, seed=0):
+def subset_train_row(row, max_lines, rng):
+    """Keep all labelled evidence/negatives plus structural context, then sample ordinary filler.
+
+    Production rows often contain hundreds of lines, while inference's cascade exact-scores only a small candidate
+    set. Training every filler line wastes most GPU time and over-represents bulk noise; sampled negatives preserve
+    the null gate's distribution without changing the stored prepared cache.
+    """
+    n = row["ids"].shape[0]
+    if not max_lines or n <= max_lines:
+        return row
+    keep = set()
+    labelled = set(row["positive"]) | set(row["support"]) | set(row["hard_negative"])
+    for i in labelled:
+        keep.update(range(max(0, i - 2), min(n, i + 3)))
+    keep.update(range(min(2, n)))
+    keep.update(range(max(0, n - 2), n))
+    rest = [i for i in range(n) if i not in keep]
+    rng.shuffle(rest)
+    take = sorted(list(keep) + rest[: max(0, max_lines - len(keep))])
+    if len(take) < max_lines:
+        return row
+    out = dict(row)
+    for k in ["ids", "mask", "feats", "labels", "supp", "hard"]:
+        out[k] = row[k][take]
+    return out
+
+
+def batcher(rows, bs, shuffle=True, seed=0, max_lines=0):
     idx = list(range(len(rows)))
+    rng = random.Random(seed)
     if shuffle:
-        random.Random(seed).shuffle(idx)
+        rng.shuffle(idx)
     for i in range(0, len(idx), bs):
-        yield collate([rows[j] for j in idx[i:i + bs]])
+        picked = [rows[j] for j in idx[i:i + bs]]
+        if max_lines:
+            picked = [subset_train_row(x, max_lines, rng) for x in picked]
+        yield collate(picked)
 
 
 def loss_fn(model, b, hard_w=4.0, pos_w=30.0, null_w=0.35, margin_w=2.0):
@@ -522,7 +567,7 @@ def train(args):
     for epoch in range(args.epochs):
         model.train()
         t = time.time(); losses = []
-        for b0 in batcher(train_rows, args.batch, True, args.seed + epoch):
+        for b0 in batcher(train_rows, args.batch, True, args.seed + epoch, args.max_train_lines):
             b = move(b0, dev)
             opt.zero_grad(set_to_none=True)
             with torch.autocast(dev.type, enabled=dev.type == "cuda", dtype=torch.bfloat16):
@@ -550,6 +595,7 @@ def main():
     ap.add_argument("--eval-limit", type=int, default=0)
     ap.add_argument("--epochs", type=int, default=3)
     ap.add_argument("--batch", type=int, default=8)
+    ap.add_argument("--max-train-lines", type=int, default=0)
     ap.add_argument("--bits", type=int, default=16)
     ap.add_argument("--cap", type=int, default=32)
     ap.add_argument("--dim", type=int, default=32)
