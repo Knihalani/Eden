@@ -1349,6 +1349,21 @@ thorough benchmark's candidate dumps: semantic-flagged candidates appear in the 
 nosem arm seats noise, and the measured miss tasks (mot-leased-car, contents-cover-switched) are read again for
 whether the planted item reaches the pool.
 
+||||||| c40029403
+
+## D2197 — The dense window covers the whole item cache, not a smaller newest slice
+
+The live train1 instrumented benchmark (seed 41, `eden+sem`) showed dense recall working exactly as designed —
+eight hits a search, the leader at .40-.45 — and the candidate pool untouched by it. Half the cause was eviction:
+the corpus holds 1,541 items per user while `SemanticIndex.maxItemsPerUser` defaulted to 768, and eviction drops
+the oldest-embedded first. Planted items are pre-seeded with the corpus, so they were among the first embedded and
+the first evicted; by the time any turn searched, the dense index structurally could not contain them. The cap
+exists to bound per-user vector memory, but at int16 quantization a vector costs two bytes a dimension — 2,000
+items is about six megabytes at embeddinggemma's 768 dimensions, and the item cache itself holds 2,000 a user by
+default. A smaller dense window than the cache it derives from has no justification: every item lexical retrieval
+can see was one dense recall could not. The default is now the cache's own `maxItemsPerUser` (2,000), eviction
+still bounding memory past it; the newest-window churn test is unchanged. Measured against the paired thorough
+benchmark before any scoring change, so the effect of coverage alone is readable from the sem arm.
 ## Trial switches
 
 A trial is decided in the branch or session that opened it, as soon as its evidence is in (D814): promoted into

@@ -6,12 +6,13 @@ type Message = Parameters<typeof toolOutputDecisions>[0][number];
 
 const longOutput = Array.from({ length: 80 }, (_, i) => `line ${i} ${"x".repeat(30)}`).join("\n");
 
-function fakeFilter(capture: { intent?: string; tool?: string; args?: string }): ToolFilter {
+function fakeFilter(capture: { intent?: string; tool?: string; args?: string; output?: string }): ToolFilter {
   return {
-    filter(intent: string, tool: string, args: string) {
+    filter(intent: string, tool: string, args: string, output: string) {
       capture.intent = intent;
       capture.tool = tool;
       capture.args = args;
+      capture.output = output;
       return {
         lines: [1],
         text: "chosen line",
@@ -40,15 +41,54 @@ describe("read-tool output filtering", () => {
     ];
     const decisions = toolOutputDecisions(messages, fakeFilter(capture), 1_000);
     expect(decisions).toHaveLength(1);
-    expect(capture).toEqual({
-      intent: "Which deadline applies to billing?",
-      tool: "read_file",
-      args: '{"path":"ops.log"}',
-    });
+    expect(capture.intent).toBe("Which deadline applies to billing?");
+    expect(capture.tool).toBe("read_file");
+    expect(capture.args).toBe('{"path":"ops.log"}');
     const filtered = withFilteredToolOutputs(messages, decisions);
     expect(filtered[2]!.content).toBe("chosen line");
     expect(messages[2]!.content).toBe(longOutput);
     expect(filtered[0]).toEqual(messages[0]);
+  });
+
+  test("decodes and re-encodes Hermes-style JSON tool envelopes", () => {
+    const capture: { output?: string } = {};
+    const inner = `noise line\n${"useful line ".repeat(80)}\nmore noise`;
+    const wrapped =
+      '<untrusted_tool_result source="mcp__sources__search_gmail">\nsafety instructions\n\n' +
+      JSON.stringify({ result: inner }) +
+      "\n</untrusted_tool_result>";
+    const messages: Message[] = [
+      { role: "user", content: "u" },
+      {
+        role: "assistant",
+        content: null,
+        tool_calls: [
+          { id: "ask", type: "function", function: { name: "mcp__sources__search_gmail", arguments: '{"query":"q"}' } },
+        ],
+      },
+      { role: "tool", tool_call_id: "ask", content: wrapped },
+    ];
+    const decisions = toolOutputDecisions(messages, fakeFilter(capture), 1_000);
+    expect(decisions).toHaveLength(1);
+    expect(capture.output).toBe(inner);
+    expect(decisions[0]!.text).toContain('{"result":"chosen line"}');
+    expect(decisions[0]!.text).toContain("</untrusted_tool_result>");
+  });
+
+  test("the minimum size is measured in UTF-8 bytes", () => {
+    const cjk = Array.from({ length: 80 }, () => String.fromCharCode(0x4e2d, 0x6587).repeat(10)).join("\n");
+    const messages: Message[] = [
+      { role: "user", content: "u" },
+      {
+        role: "assistant",
+        content: null,
+        tool_calls: [{ id: "read", type: "function", function: { name: "read_file", arguments: "{}" } }],
+      },
+      { role: "tool", tool_call_id: "read", content: cjk },
+    ];
+    expect(cjk.length).toBeLessThan(Buffer.byteLength(cjk, "utf8"));
+    expect(toolOutputDecisions(messages, fakeFilter({}), Buffer.byteLength(cjk, "utf8") - 1)).toHaveLength(1);
+    expect(toolOutputDecisions(messages, fakeFilter({}), Buffer.byteLength(cjk, "utf8") + 1)).toHaveLength(0);
   });
 
   test("ignores small results and act-shaped tools", () => {

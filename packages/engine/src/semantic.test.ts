@@ -125,6 +125,23 @@ describe("SemanticIndex", () => {
     expect(sent).toHaveLength(1);
   });
 
+  test("the default cap covers the item cache's own window, so early items stay visible", async () => {
+    // Measured in the train1 hidden benchmark: a 1,541-item corpus against the old 768 cap evicted the
+    // pre-seeded items before the first search — dense recall structurally could not find them.
+    const embedder: Embedder = {
+      id: "count",
+      async embed(texts: string[]) {
+        return texts.map(() => [1, 0]);
+      },
+    };
+    const x = new SemanticIndex(embedder);
+    const live = Array.from({ length: 800 }, (_, i) => item(`i${i}`, `text ${i}`));
+    x.prepare(scope, live);
+    await x.idle(scope);
+    const hits = await x.search(scope, "text 0", live, 800);
+    expect(hits).toHaveLength(800);
+  });
+
   test("the vector cap covers one newest window instead of churning the whole cache", async () => {
     const embedded: string[] = [];
     const embedder: Embedder = {
