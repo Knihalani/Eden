@@ -90,12 +90,12 @@ line was selected and no non-useful line was selected, or a no-evidence row corr
 Token usage was measured with OpenAI `tiktoken` `o200k_base` as a stable proxy tokeniser. It is not a claim of exact
 Anthropic/OpenAI server-side tokenisation, but it is a consistent measurement of what the downstream model must read:
 
-| suite                      | input tokens | output tokens | reduction | positive-token recall | useful-token precision | useless output tokens | hard-twin tokens | null-row output tokens |
-| -------------------------- | -----------: | ------------: | --------: | --------------------: | ---------------------: | --------------------: | ---------------: | ---------------------: |
-| handwritten realbench      |       30,529 |           353 |       86× |                  .868 |                   .879 |                    45 |                0 |                      0 |
-| production held-out        |    4,330,759 |        37,269 |      116× |                  .971 |                   .986 |                   550 |              501 |                    115 |
-| unseen-vocabulary held-out |    4,633,790 |        38,285 |      121× |                  .955 |                   .982 |                   725 |              658 |                    115 |
-| huge-output stress         |   24,958,503 |         7,186 |    3,473× |                  .969 |                   .976 |                   178 |              149 |                     80 |
+| suite                      | input tokens | output tokens | reduction | positive-token recall | useful-token precision | non-useful output tokens (including separators) | hard-twin tokens | null-row output tokens |
+| -------------------------- | -----------: | ------------: | --------: | --------------------: | ---------------------: | ----------------------------------------------: | ---------------: | ---------------------: |
+| handwritten realbench      |       30,537 |           353 |       86× |                  .869 |                   .870 |                                              46 |                0 |                      0 |
+| production held-out        |    4,331,405 |        37,280 |      116× |                  .970 |                   .964 |                                            1342 |              484 |                    115 |
+| unseen-vocabulary held-out |    4,634,339 |        38,302 |      121× |                  .955 |                   .960 |                                            1518 |              645 |                    115 |
+| huge-output stress         |   24,961,699 |         7,190 |    3,472× |                  .969 |                   .961 |                                             284 |              145 |                     80 |
 
 The stress suite totals 1,618,459 input lines (mean 6,744 per row, up to 10,000); p95 latency was 61.3 ms. Lexical
 ranking on the handwritten benchmark reached only .429 recall while selecting hard twins in .538 of hard-bearing rows,
