@@ -410,7 +410,7 @@ export function toolOutputDecisions(
     }
     if (m.role !== "tool" && m.role !== "function") continue;
     const text = textOf(m.content);
-    if (!text || text.length < minBytes) continue;
+    if (!text || Buffer.byteLength(text, "utf8") < minBytes) continue;
     const id = typeof m.tool_call_id === "string" ? m.tool_call_id : "";
     const call = calls.get(id);
     const tool = call?.name ?? (typeof m.name === "string" ? m.name : "tool");
@@ -429,8 +429,8 @@ export function toolOutputDecisions(
         id,
         tool,
         text: filtered,
-        inputBytes: text.length,
-        outputBytes: filtered.length,
+        inputBytes: Buffer.byteLength(text, "utf8"),
+        outputBytes: Buffer.byteLength(filtered, "utf8"),
         inputLines,
         outputLines: got.lines.length,
       });
