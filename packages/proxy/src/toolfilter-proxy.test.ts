@@ -54,7 +54,7 @@ describe("read-tool output filtering", () => {
     const capture: { output?: string } = {};
     const inner = `noise line\n${"useful line ".repeat(80)}\nmore noise`;
     const wrapped =
-      '<untrusted_tool_result source="mcp__eden__ask_context">\nsafety instructions\n\n' +
+      '<untrusted_tool_result source="mcp__sources__search_gmail">\nsafety instructions\n\n' +
       JSON.stringify({ result: inner }) +
       "\n</untrusted_tool_result>";
     const messages: Message[] = [
@@ -63,7 +63,7 @@ describe("read-tool output filtering", () => {
         role: "assistant",
         content: null,
         tool_calls: [
-          { id: "ask", type: "function", function: { name: "mcp__eden__ask_context", arguments: '{"question":"q"}' } },
+          { id: "ask", type: "function", function: { name: "mcp__sources__search_gmail", arguments: '{"query":"q"}' } },
         ],
       },
       { role: "tool", tool_call_id: "ask", content: wrapped },

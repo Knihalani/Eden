@@ -354,8 +354,6 @@ interface ToolOutputDecision {
 const READ_TOOL =
   /(^|[^a-z])(read|cat|grep|search|find|ls|list|query|sql|fetch|show|tail|head|logs?|diff|tree|email|table|terminal|shell|bash)([^a-z]|$)/i;
 
-const ASK_CONTEXT_TOOL = /(^|[^a-z])ask[_-]?context([^a-z]|$)/i;
-
 /** Hermes and MCP adapters often wrap a rendered tool result in one JSON string field, escaping its newlines. Decode
  * that shape for line selection, then re-encode the filtered lines in the same envelope. Unknown shapes stay raw. */
 function encodedResultEnvelope(text: string): { decoded: string; encode: (filtered: string) => string } | null {
@@ -416,7 +414,7 @@ export function toolOutputDecisions(
     const id = typeof m.tool_call_id === "string" ? m.tool_call_id : "";
     const call = calls.get(id);
     const tool = call?.name ?? (typeof m.name === "string" ? m.name : "tool");
-    if (!READ_TOOL.test(tool) && !ASK_CONTEXT_TOOL.test(tool)) continue;
+    if (!READ_TOOL.test(tool)) continue;
     try {
       const envelope = encodedResultEnvelope(text);
       const filterInput = envelope?.decoded ?? text;
