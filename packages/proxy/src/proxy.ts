@@ -37,6 +37,7 @@ import {
   type AskRouteName,
 } from "./ask";
 import { withMessages } from "./with-messages";
+import type { ToolFilter } from "./toolfilter";
 
 export { withMessages };
 
@@ -102,6 +103,21 @@ export interface ProxyOptions {
   defaultUser?: string;
   /** In shadow mode, per request Eden would have changed: the user, session and the packets' item ids (no text). */
   onShadow?: (record: { userId: string; sessionId: string; packets: number; itemIds: string[] }) => void;
+  /**
+   * Experimental read-tool compression (R1): when present, large results of read-shaped tools are replaced by the
+   * model's selected verbatim lines before the request or the event goes anywhere. Off when null/absent.
+   */
+  toolFilter?: ToolFilter;
+  /** `toolFilter`: results smaller than this are already cheap enough to pass unchanged (default 1,200 bytes). */
+  toolFilterMinBytes?: number;
+  /** Per compressed result: sizes and line counts only, never tool text. */
+  onToolFilter?: (record: {
+    tool: string;
+    inputBytes: number;
+    outputBytes: number;
+    inputLines: number;
+    outputLines: number;
+  }) => void;
   fetch?: typeof fetch;
   onError?: (error: unknown) => void;
 }
@@ -312,6 +328,135 @@ export function eventsOf(m: Message, tools: Map<string, string>): EventInput[] {
   return [];
 }
 
+type ToolCallInfo = { name: string; args: string };
+
+interface ToolOutputDecision {
+  index: number;
+  id: string;
+  tool: string;
+  text: string;
+  inputBytes: number;
+  outputBytes: number;
+  inputLines: number;
+  outputLines: number;
+}
+
+/** Names that read rather than act. Custom harnesses usually keep one of these words in the tool's name. */
+const READ_TOOL =
+  /(^|[^a-z])(read|cat|grep|search|find|ls|list|query|sql|fetch|show|tail|head|logs?|diff|tree|email|table|terminal|shell|bash)([^a-z]|$)/i;
+
+function toolArgsOf(call: unknown): string {
+  const args = (call as { function?: { arguments?: unknown } })?.function?.arguments;
+  if (typeof args === "string") return args;
+  try {
+    return JSON.stringify(args ?? {}) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+/** Decide compression for every large read-tool result in a chat-shaped conversation. Pure and fail-open per result. */
+export function toolOutputDecisions(
+  messages: readonly Message[],
+  filter: ToolFilter,
+  minBytes: number,
+): ToolOutputDecision[] {
+  const calls = new Map<string, ToolCallInfo>();
+  let intent = "";
+  const out: ToolOutputDecision[] = [];
+  for (const [index, m] of messages.entries()) {
+    if (m.role === "user") {
+      const text = textOf(m.content);
+      if (text) intent = text;
+    }
+    if (m.role === "assistant") {
+      for (const call of Array.isArray(m.tool_calls) ? m.tool_calls : []) {
+        const fn = (call as { function?: { name?: unknown } })?.function;
+        const id = (call as { id?: unknown })?.id;
+        if (typeof fn?.name === "string" && typeof id === "string")
+          calls.set(id, { name: fn.name, args: toolArgsOf(call) });
+      }
+    }
+    if (m.role !== "tool" && m.role !== "function") continue;
+    const text = textOf(m.content);
+    if (!text || text.length < minBytes) continue;
+    const id = typeof m.tool_call_id === "string" ? m.tool_call_id : "";
+    const call = calls.get(id);
+    const tool = call?.name ?? (typeof m.name === "string" ? m.name : "tool");
+    if (!READ_TOOL.test(tool)) continue;
+    try {
+      const got = filter.filter(intent, tool, call?.args ?? "", text);
+      // An empty verdict is an abstention at the proxy boundary, not permission to erase the caller's only copy
+      // of the result. Broad review/editing intents often have no single decisive line; fail open to the original.
+      if (!got.lines.length) continue;
+      const inputLines = text === "" ? 0 : text.split("\n").length;
+      out.push({
+        index,
+        id,
+        tool,
+        text: got.text,
+        inputBytes: text.length,
+        outputBytes: got.text.length,
+        inputLines,
+        outputLines: got.lines.length,
+      });
+    } catch {
+      // One malformed result never changes the rest of the request.
+    }
+  }
+  return out;
+}
+
+/** Chat messages with the decided tool outputs replaced (the array and messages are copied; the caller's are not). */
+export function withFilteredToolOutputs(
+  messages: readonly Message[],
+  decisions: readonly ToolOutputDecision[],
+): Message[] {
+  const by = new Map(decisions.map((d) => [d.index, d]));
+  return messages.map((m, i) => {
+    const d = by.get(i);
+    return d ? { ...m, content: d.text } : { ...m };
+  });
+}
+
+function applyAnthropicToolFilters(original: readonly unknown[], decisions: readonly ToolOutputDecision[]): unknown[] {
+  const by = new Map(decisions.filter((d) => d.id).map((d) => [d.id, d.text]));
+  if (!by.size) return [...original];
+  return original.map((raw) => {
+    const m = (raw ?? {}) as { content?: unknown };
+    if (!Array.isArray(m.content)) return raw;
+    return {
+      ...(raw as object),
+      content: m.content.map((b) => {
+        const block = (b ?? {}) as { type?: unknown; tool_use_id?: unknown };
+        const text = typeof block.tool_use_id === "string" ? by.get(block.tool_use_id) : undefined;
+        if (block.type !== "tool_result" || text === undefined) return b;
+        // Mixed tool results can carry images or other typed blocks alongside text. The compressor only scores
+        // text, so replacing the whole block would silently discard those payloads; leave multimodal results whole.
+        if (
+          Array.isArray((block as { content?: unknown }).content) &&
+          (block as { content: unknown[] }).content.some((x) => (x as { type?: unknown })?.type !== "text")
+        )
+          return b;
+        return { ...(b as object), content: text };
+      }),
+    };
+  });
+}
+
+function applyResponsesToolFilters(input: unknown, decisions: readonly ToolOutputDecision[]): unknown {
+  if (!Array.isArray(input)) return input;
+  const by = new Map(decisions.filter((d) => d.id).map((d) => [d.id, d.text]));
+  if (!by.size) return [...input];
+  return input.map((raw) => {
+    const it = (raw ?? {}) as { type?: unknown; call_id?: unknown; output?: unknown };
+    const text = typeof it.call_id === "string" ? by.get(it.call_id) : undefined;
+    if ((it.type !== "function_call_output" && it.type !== "custom_tool_call_output") || text === undefined) return raw;
+    // Responses outputs may likewise be typed content arrays; only plain text outputs are safe to replace.
+    return typeof it.output === "string" ? { ...(raw as object), output: text } : raw;
+  });
+}
+
 export function createProxy(options: ProxyOptions): (req: Request) => Promise<Response> {
   type SpeculativeRequest = {
     placed: Message[] | null;
@@ -333,6 +478,32 @@ export function createProxy(options: ProxyOptions): (req: Request) => Promise<Re
     } catch {
       // A broken logger never breaks the agent's call.
     }
+  };
+
+  /** The request's read-tool compression decisions, with per-result measurements reported without text. */
+  const decideToolFilters = (messages: readonly Message[]): ToolOutputDecision[] => {
+    if (!options.toolFilter) return [];
+    let decisions: ToolOutputDecision[];
+    try {
+      decisions = toolOutputDecisions(messages, options.toolFilter, options.toolFilterMinBytes ?? 1_200);
+    } catch (e) {
+      report(e);
+      return [];
+    }
+    for (const d of decisions) {
+      try {
+        options.onToolFilter?.({
+          tool: d.tool,
+          inputBytes: d.inputBytes,
+          outputBytes: d.outputBytes,
+          inputLines: d.inputLines,
+          outputLines: d.outputLines,
+        });
+      } catch {
+        // A broken measurement sink never changes the agent's request.
+      }
+    }
+    return decisions;
   };
 
   const forward = (
@@ -682,6 +853,43 @@ export function createProxy(options: ProxyOptions): (req: Request) => Promise<Re
       body = JSON.parse(raw);
     } catch {
       // Not JSON: the upstream answers it as it would (never logged here: the error could quote the body).
+    }
+    // R1's tool-result filter runs before Eden's own event reporting and before any speculative request: the upstream
+    // and Eden both see exactly the compressed transcript the model will see. The rewrite keeps raw bytes elsewhere
+    // through withMessages where possible; any failure leaves the caller's result whole (D14).
+    if (body && typeof body === "object" && !Array.isArray(body) && options.toolFilter && !options.shadow) {
+      try {
+        const b = body as Record<string, unknown>;
+        if (anthropic && Array.isArray(b.messages)) {
+          const first = fromAnthropic(b.messages);
+          const decisions = decideToolFilters(first.messages);
+          if (decisions.length) {
+            const filtered = applyAnthropicToolFilters(b.messages, decisions);
+            body = { ...b, messages: filtered };
+            raw = withMessages(raw, filtered, "messages") ?? JSON.stringify(body);
+            sent = raw;
+          }
+        } else if (responses) {
+          const first = fromResponses(b.input);
+          const decisions = first ? decideToolFilters(first.messages) : [];
+          if (first && decisions.length) {
+            const filtered = applyResponsesToolFilters(b.input, decisions);
+            body = { ...b, input: filtered };
+            raw = withMessages(raw, filtered, "input") ?? JSON.stringify(body);
+            sent = raw;
+          }
+        } else if (Array.isArray(b.messages)) {
+          const decisions = decideToolFilters(b.messages as Message[]);
+          if (decisions.length) {
+            const filtered = withFilteredToolOutputs(b.messages as Message[], decisions);
+            body = { ...b, messages: filtered };
+            raw = withMessages(raw, filtered, "messages") ?? JSON.stringify(body);
+            sent = raw;
+          }
+        }
+      } catch (e) {
+        report(e);
+      }
     }
     try {
       if (body && typeof body === "object" && !Array.isArray(body)) {
