@@ -876,12 +876,23 @@ function allParts(
     if (thisYear && line.includes(yearText)) line = line.replace(thisYear, "$1");
     if (thisYear && line.includes(", ")) line = line.replace(WEEKDAY_COMMA, "$1 $2");
     const sentences = line.split(dense ? SENTENCE_DENSE : SENTENCE);
-    for (let part of split ? sentences.flatMap((x) => x.split(TABLE_ROW)) : sentences) {
+    const lineParts = split ? sentences.flatMap((x) => x.split(TABLE_ROW)) : sentences;
+    for (let pi = 0; pi < lineParts.length; pi++) {
+      let part = lineParts[pi];
       // A sign-off follows content in its own message: an opening courtesy ("Thank you. We've received your…")
       // is the first sentence of the body it introduces, and sentence-splitting must not divorce it into a sign-off
       // that ends the message before it starts — the confirmation mail that carries exactly the constraint a packet
       // exists for reads "Thank you. We've received your subscription of £18,000…" (D2196).
-      if ((SIGNOFF.test(part) || SIGNED.test(part)) && !first) {
+      // A bare sign-off ends the message only where a closing can be. Sentence-splitting divorces both
+      // "Thank you. Your subscription…" (a mid-body courtesy) and "Thanks! Alex Chen" (a closing run into
+      // the name) into the same shape, so the tell is what follows on the line: a name-like fragment means
+      // signature, a sentence-like one means the body continues.
+      const next = lineParts
+        .slice(pi + 1)
+        .map((p) => p.trim())
+        .find((p) => p.length >= 3);
+      const named = next !== undefined && /^[\p{Lu}][\p{L}'.-]*(\s[\p{Lu}][\p{L}'.-]*){0,2}\.?$/u.test(next);
+      if ((SIGNOFF.test(part) || SIGNED.test(part)) && !first && (SIGNED.test(part) || !next || named)) {
         if (quoted) signed = true;
         else own = false;
         break;

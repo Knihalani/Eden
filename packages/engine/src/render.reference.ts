@@ -497,10 +497,21 @@ export function messageParts(
     if (you) line = line.replace(you, selfFirst);
     if (thisYear) line = line.replace(thisYear, "$1").replace(WEEKDAY_COMMA, "$1 $2");
     const sentences = line.split(dense ? SENTENCE_DENSE : SENTENCE);
-    for (let part of split ? sentences.flatMap((x) => x.split(TABLE_ROW)) : sentences) {
+    const lineParts = split ? sentences.flatMap((x) => x.split(TABLE_ROW)) : sentences;
+    for (let pi = 0; pi < lineParts.length; pi++) {
+      let part = lineParts[pi];
       // The reference carries D2196's rule too: the oracle is old-and-fast versus new-and-slow readings of the
       // same behaviour, and a sign-off's position — after content in its own message — is behaviour in both.
-      if ((SIGNOFF.test(part) || SIGNED.test(part)) && !first) {
+      // A bare sign-off ends the message only where a closing can be. Sentence-splitting divorces both
+      // "Thank you. Your subscription…" (a mid-body courtesy) and "Thanks! Alex Chen" (a closing run into
+      // the name) into the same shape, so the tell is what follows on the line: a name-like fragment means
+      // signature, a sentence-like one means the body continues.
+      const next = lineParts
+        .slice(pi + 1)
+        .map((p) => p.trim())
+        .find((p) => p.length >= 3);
+      const named = next !== undefined && /^[\p{Lu}][\p{L}'.-]*(\s[\p{Lu}][\p{L}'.-]*){0,2}\.?$/u.test(next);
+      if ((SIGNOFF.test(part) || SIGNED.test(part)) && !first && (SIGNED.test(part) || !next || named)) {
         if (quoted) signed = true;
         else own = false;
         break;

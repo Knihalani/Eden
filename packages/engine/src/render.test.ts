@@ -62,6 +62,12 @@ describe("compactText", () => {
       "From: Robin Carter\n\nSure, see below.\n\nOn Wed, 16 Sep 2026 09:00, Halden Invest wrote:\n" +
       "> Thank you.\n>\n> We've received your subscription of £18,000.00 into your Halden ISA.";
     expect(compactText(threaded, new Set(["isa"]), 800)).toContain("£18,000.00");
+    // An inline "Thank you." between two sentences is a courtesy mid-body, not the closing: the sentences
+    // after it survive. Only a sign-off with nothing substantive behind it on its line ends the message.
+    const inline =
+      "Hi Robin,\n\nWe confirm receipt of your instruction. Thank you. Your subscription of £18,000.00 has been " +
+      "processed for the 2026/27 tax year.";
+    expect(compactText(inline, new Set(["isa"]), 800)).toContain("£18,000.00");
   });
 });
 

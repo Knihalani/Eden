@@ -96,9 +96,7 @@ describe("proxy context compilation (D2194)", () => {
       { role: "assistant", content: [{ type: "tool_use", id: "toolu_1", name: "shot", input: {} }] },
       {
         role: "user",
-        content: [
-          { type: "tool_result", tool_use_id: "toolu_1", content: [{ type: "text", text: long }, image] },
-        ],
+        content: [{ type: "tool_result", tool_use_id: "toolu_1", content: [{ type: "text", text: long }, image] }],
       },
       { role: "user", content: "what do you see?" },
     ];
