@@ -885,7 +885,8 @@ function allParts(
       // exists for reads "Thank you. We've received your subscription of £18,000…" (D2196).
       // A bare sign-off ends the message only where a closing can be. Sentence-splitting divorces both
       // "Thank you. Your subscription…" (a mid-body courtesy) and "Thanks! Alex Chen" (a closing run into
-      // the name) into the same shape, so the tell is what follows on the line: a name-like fragment (credentials after the
+      // the name) into the same shape, so the tell is what follows on the line: a name-like fragment
+      // (credentials after the comma included) means signature, a sentence-like one means the body continues.
       // comma included) means signature, a sentence-like one means the body continues.
       const next = lineParts
         .slice(pi + 1)
