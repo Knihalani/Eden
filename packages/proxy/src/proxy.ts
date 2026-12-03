@@ -1088,12 +1088,15 @@ function rewrittenResponsesItem(item: unknown, m: Message): unknown {
 }
 
 export function toResponses(
-  view: { at: Map<Message, number>; items: readonly unknown[] },
+  view: { messages: readonly Message[]; at: Map<Message, number>; items: readonly unknown[] },
   placed: readonly Message[],
 ): unknown[] {
   return placed.map((m) => {
     const compiledAt = compiledIndexOf(m);
-    const i = view.at.get(m) ?? compiledAt;
+    // A compiled copy stands for the view's message at the same chat position; resolve through that original so
+    // expansions whose chat index differs from their item index (none today for Responses) still find their item.
+    const original = compiledAt !== undefined ? view.messages[compiledAt] : undefined;
+    const i = view.at.get(m) ?? (original ? view.at.get(original) : undefined) ?? compiledAt;
     if (i === undefined) return { role: "system", content: m.content };
     const item = view.items[i];
     return compiledAt === undefined ? item : rewrittenResponsesItem(item, m);
@@ -1171,7 +1174,7 @@ export function fromAnthropic(messages: readonly unknown[]): { messages: Message
  */
 export function toAnthropic(
   original: readonly unknown[],
-  view: { at: Map<Message, number> },
+  view: { messages: readonly Message[]; at: Map<Message, number> },
   placed: readonly Message[],
 ): unknown[] | null {
   const out = [...original];
@@ -1226,7 +1229,11 @@ export function toAnthropic(
   let inserted = false;
   for (const m of placed) {
     const compiledAt = compiledIndexOf(m);
-    const i = view.at.get(m) ?? compiledAt;
+    // Anthropic expands each tool_result into its own chat message, so parallel results share one native index.
+    // The compiled copy's chat position is not that index: resolve it through the view's original message, or the
+    // second and later results of a parallel batch would rewrite the wrong Anthropic message and stay uncompiled.
+    const source = compiledAt !== undefined ? view.messages[compiledAt] : undefined;
+    const i = view.at.get(m) ?? (source ? view.at.get(source) : undefined) ?? compiledAt;
     if (i === undefined) {
       if (typeof m.content === "string" && m.content) waiting.push(m.content);
       continue;

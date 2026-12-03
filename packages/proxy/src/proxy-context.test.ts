@@ -88,6 +88,48 @@ describe("proxy context compilation (D2194)", () => {
     expect(String(block.content)).toContain("[Eden context compaction:");
   });
 
+  test("parallel Anthropic tool results in one message are each compacted in place", () => {
+    const longA = `A ${"noise-a\n".repeat(300)} END-A`;
+    const longB = `B ${"noise-b\n".repeat(300)} END-B`;
+    const original = [
+      { role: "user", content: "run both" },
+      {
+        role: "assistant",
+        content: [
+          { type: "tool_use", id: "toolu_a", name: "read", input: {} },
+          { type: "tool_use", id: "toolu_b", name: "read", input: {} },
+        ],
+      },
+      {
+        role: "user",
+        content: [
+          { type: "tool_result", tool_use_id: "toolu_a", content: longA },
+          { type: "tool_result", tool_use_id: "toolu_b", content: longB },
+        ],
+      },
+      { role: "user", content: "what now?" },
+    ];
+    const view = fromAnthropic(original);
+    const keyOf = (m: { role?: unknown; content?: unknown; tool_call_id?: unknown }) =>
+      `${String(m.role)}:${String(m.tool_call_id)}:${String(m.content)}`;
+    const compiled = compileContextMessages(
+      view.messages,
+      { budgetTokens: 50, toolChars: 400, protectMessages: 0 },
+      { rewrites: new Map() },
+      keyOf,
+    );
+    expect(compiled.compacted).toBe(2);
+    const out = toAnthropic(original, view, compiled.messages) as typeof original;
+    const results = (out[2]!.content as Record<string, unknown>[]).filter((b) => b.type === "tool_result");
+    expect(results).toHaveLength(2);
+    for (const r of results) {
+      expect(String(r.content)).toContain("Eden context compaction");
+      expect(String(r.content).length).toBeLessThan(600);
+    }
+    expect(results[0]).toMatchObject({ tool_use_id: "toolu_a" });
+    expect(results[1]).toMatchObject({ tool_use_id: "toolu_b" });
+  });
+
   test("tool compaction before Anthropic thinking leaves every signed thinking block untouched", () => {
     const long = `BEGIN ${"noise\n".repeat(300)} END`;
     const thinking1 = { type: "thinking", thinking: "first", signature: "sig-1" };
