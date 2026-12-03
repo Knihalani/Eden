@@ -202,6 +202,27 @@ export function evidenceTypes(text: string): Set<string> {
   return evidenceTypesNormalized(normText(text));
 }
 
+/** Whether a line carries a concrete value for a type, rather than merely naming the topic. */
+function concreteTypeValue(type: string, text: string): boolean {
+  const low = normText(text);
+  switch (type) {
+    case "deadline":
+      return /\b\d{1,2}:\d{2}\b|\b\d{4}-\d{2}-\d{2}\b|\b\d{1,2}(?:am|pm)\b|\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\w*\s+\d{1,2}\b|\b\d{1,2}\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\w*\b|\b(today|tomorrow|tonight)\b/.test(
+        low,
+      );
+    case "cost":
+      return /[$£€]|\b\d+(?:\.\d+)?x\b/.test(text);
+    case "reference":
+      return /\b[A-Z]{1,8}-[A-Z0-9-]{3,}\b|\b[A-Z0-9]{6,}\b/.test(text);
+    case "version":
+      return /\b\d+(?:\.\d+)+\b/.test(low);
+    case "threshold":
+      return /\d/.test(low);
+    default:
+      return true;
+  }
+}
+
 const FUNCTION_WORDS = new Set([
   "a",
   "an",
@@ -972,13 +993,17 @@ export class ToolFilter {
     if (!order.length) return line;
     const best = order[0]!;
     const keep = new Set<number>([best]);
-    const typedValueQuery = ["cost", "deadline", "reference", "version", "threshold"].some((x) =>
-      evidenceTypes(intent).has(x),
-    );
+    const qtypes = evidenceTypes(intent);
+    const typedValueQuery = ["cost", "deadline", "reference", "version", "threshold"].some((x) => qtypes.has(x));
     for (const i of order.slice(1)) {
       // A decisive retrieval sentence often carries the number/date/rate even when the query overlap sits in the
       // first sentence. Once the parent item is relevant, typed values are evidence rather than filler.
-      const typedValue = typedValueQuery && /\d/.test(spans[i]!);
+      const spanTypes = evidenceTypes(spans[i]!);
+      let requestedType = false;
+      for (const type of spanTypes) {
+        if (qtypes.has(type) && concreteTypeValue(type, spans[i]!)) requestedType = true;
+      }
+      const typedValue = (typedValueQuery && /\d/.test(spans[i]!)) || requestedType;
       const polarity =
         /\b(superseded|previous|old arrangement|no longer|cancelled|not yet|missing|unsigned|expired)\b/i.test(
           spans[i]!,
@@ -1055,18 +1080,20 @@ export class ToolFilter {
     const explicitStale = (i: number): boolean => {
       if (wantsHistorical) return false;
       const low = normText(lines[i]!);
-      if (
-        !/\b(superseded|alternative|archived|previous arrangement|old arrangement|no longer applies|no longer current)\b/.test(
+      const staleStatement =
+        /\b(this (?:was|is) the (?:previous|old) arrangement|has since been superseded|superseded by|no longer applies|no longer current)\b/.test(
           low,
-        )
-      )
-        return false;
+        );
+      const itemTitle = /^\s*-\s*\[[^\]]+\]\s*([^:]{0,160}):/.exec(lines[i]!.toLowerCase())?.[1] ?? "";
+      const staleTitle = /\b(older|old|previous|alternative|archived)\b/.test(itemTitle);
+      if (!staleStatement && !staleTitle) return false;
       // A correction line can mention the superseded arrangement and the replacement in one item. Keep those; drop
       // lines whose only answer is explicitly stale.
       return !/\b(now|currently|instead|replacement|new arrangement)\b/.test(low);
     };
     const qtypes = evidenceTypes(intent);
-    const numericTypeQuery = ["cost", "deadline", "reference", "version", "threshold"].some((x) => qtypes.has(x));
+    const numericTypes = new Set(["cost", "deadline", "reference", "version", "threshold"]);
+    const numericTypeQuery = [...numericTypes].some((x) => qtypes.has(x));
     const typedEvidenceMissing = (i: number): boolean => {
       if (!numericTypeQuery) return false;
       NUM.lastIndex = 0;
@@ -1142,10 +1169,19 @@ export class ToolFilter {
         (x) => x.length > 3 && !genericRescueWords.has(x) && !temporalWords.has(x) && !/\d/.test(x),
       ),
     );
+    const rescueTokens = new Set(
+      [...tokenSet(`${intent} ${args}`)].filter((x) => x.length > 3 && !genericRescueWords.has(x)),
+    );
     const overlapCount = (line: string) => {
       const lt = tokenSet(line);
       let n = 0;
       for (const q of qtokens) if (lt.has(q)) n++;
+      return n;
+    };
+    const rescueOverlapCount = (line: string) => {
+      const lt = tokenSet(line);
+      let n = 0;
+      for (const q of rescueTokens) if (lt.has(q)) n++;
       return n;
     };
     const bestUtility = evidenceOrder.length ? utility[evidenceOrder[0]!]! : -1e9;
@@ -1190,14 +1226,14 @@ export class ToolFilter {
     const denseItems = evidenceOrder.filter((i) => /^\s*-\s*\[[^\]]+\]/.test(lines[i]!));
     if (!chosen.size && denseItems.length === 1) {
       const i = denseItems[0]!;
-      if (!explicitStale(i) && overlapCount(lines[i]!) >= 2) add(i);
+      if (!explicitStale(i) && rescueOverlapCount(lines[i]!) >= 2) add(i);
     }
     const decisionAboutCost =
       evidenceTypes(intent).has("cost") &&
       /\b(should|accept|commit|say yes|okay|plan|afford|financially|worth)\b/.test(normText(intent));
     if (decisionAboutCost) {
       for (const i of denseItems) {
-        if (chosen.has(i) || overlapCount(lines[i]!) < 2) continue;
+        if (chosen.has(i) || rescueOverlapCount(lines[i]!) < 2) continue;
         const low = normText(lines[i]!);
         if (explicitStale(i)) continue;
         if (/\b\d{1,2}:\d{2}\b|\b(starts?|finish\w*|hours?|shift)\b/.test(low)) add(i);
@@ -1211,7 +1247,8 @@ export class ToolFilter {
     for (const type of coverableTypes) {
       if (!qtypes.has(type)) continue;
       let covered = false;
-      for (const i of chosen) if (evidenceTypes(lines[i]!).has(type)) covered = true;
+      for (const i of chosen)
+        if (evidenceTypes(lines[i]!).has(type) && concreteTypeValue(type, lines[i]!)) covered = true;
       if (covered) continue;
       for (const i of evidenceOrder) {
         if (
@@ -1220,8 +1257,9 @@ export class ToolFilter {
           explicitStale(i) ||
           typedEvidenceMissing(i) ||
           utility[i]! < this.h.threshold ||
-          overlapCount(lines[i]!) < 1 ||
-          !evidenceTypes(lines[i]!).has(type)
+          rescueOverlapCount(lines[i]!) < 1 ||
+          !evidenceTypes(lines[i]!).has(type) ||
+          !concreteTypeValue(type, lines[i]!)
         )
           continue;
         add(i);
@@ -1330,17 +1368,13 @@ export class ToolFilter {
     };
     let plausibleTypedEvidence = false;
     if (qtypes.size) {
-      const neededOverlap = qtokens.size > 1 ? 2 : 1;
+      const neededOverlap = 1;
       for (let i = 0; i < lines.length && !plausibleTypedEvidence; i++) {
-        if (overlapCount(lines[i]!) < neededOverlap) continue;
-        NUM.lastIndex = 0;
-        if (numericTypeQuery && NUM.test(lines[i]!)) {
-          plausibleTypedEvidence = true;
-          break;
-        }
+        if (staleParent(i) || explicitStale(i)) continue;
+        if (rescueOverlapCount(lines[i]!) < neededOverlap) continue;
         const ltypes = evidenceTypes(lines[i]!);
-        for (const x of ltypes) {
-          if (qtypes.has(x)) {
+        for (const x of qtypes) {
+          if (numericTypes.has(x) ? concreteTypeValue(x, lines[i]!) || ltypes.has(x) : ltypes.has(x)) {
             plausibleTypedEvidence = true;
             break;
           }
@@ -1363,7 +1397,7 @@ export class ToolFilter {
       inputBytes: Buffer.byteLength(output, "utf8"),
       outputBytes: Buffer.byteLength(text, "utf8"),
       confidentNull:
-        selected.length === 0 && (maxUtility < this.h.threshold - 6 || (qtypes.size > 0 && !plausibleTypedEvidence)),
+        selected.length === 0 && (qtypes.size > 0 ? !plausibleTypedEvidence : maxUtility < this.h.threshold - 6),
       nullPenalty,
     };
     if (!byOutput) {

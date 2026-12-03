@@ -1,0 +1,56 @@
+import { describe, expect, test } from "bun:test";
+import filterFile from "./toolfilter.bin" with { type: "file" };
+import { loadToolFilter } from "./toolfilter";
+
+const filler = "Filler sentence about ordinary coordination. ".repeat(8);
+
+describe("toolfilter evidence behavior", () => {
+  const filter = loadToolFilter(filterFile)!;
+
+  test("keeps concrete answers for paraphrased deadline questions", () => {
+    const line = `- [gmail] Bike service update: The deadline for the bike service is 18:30 on Friday. ${filler}`;
+    const got = filter.filter("Which cutoff applies to the bike service?", "search_gmail", "{}", `${line}\n`);
+    expect(got.text).toContain("18:30");
+    expect(got.confidentNull).not.toBe(true);
+  });
+
+  test("does not treat an unrelated archived attachment as a stale answer", () => {
+    const line = `- [gmail] Flat Inspection update: The flat inspection starts at 10:30. The archived attachment has the old floor plan. ${filler}`;
+    const got = filter.filter("What time does the flat inspection start?", "search_gmail", "{}", `${line}\n`);
+    expect(got.text).toContain("10:30");
+  });
+
+  test("explicitly stale alternatives do not count as current evidence", () => {
+    const line = `- [gmail] Charity Shift alternative: The charity shift runs from 07:00 to 09:45. ${filler}`;
+    const got = filter.filter("What time is the charity shift?", "search_gmail", "{}", `${line}\n`);
+    expect(got.lines).toEqual([]);
+    expect(got.confidentNull).toBe(true);
+  });
+
+  test("decision questions keep complementary schedule and pay evidence", () => {
+    const boiler =
+      "The note begins with administrative boilerplate about the thread, sender, and unrelated coordination. ";
+    const output = [
+      `- [gmail] Sunday cover update: ${boiler}Shifts in the Sunday cover are paid at a revised premium rate of 1.25x base rate. ${boiler}`,
+      `- [calendar] Sunday cover appointment: ${boiler}The Sunday cover runs from 07:00 to 15:00. ${boiler}`,
+      "[0] gmail: Sunday cover update [item: gmail:one]",
+      "[1] calendar: Sunday cover appointment [item: calendar:two]",
+    ].join("\n");
+    const got = filter.filter(
+      "Should I accept the Sunday cover? I need the schedule and pay rate.",
+      "ask_context",
+      "{}",
+      output,
+    );
+    expect(got.text).toContain("1.25x");
+    expect(got.text).toContain("07:00");
+    expect(got.text).toContain("[item: gmail:one]");
+    expect(got.text).toContain("[item: calendar:two]");
+  });
+
+  test("dense-line refinement keeps a requested contact rather than filler", () => {
+    const line = `- [gmail] Bike service update: ${filler}Contact Nina Kumar about the bike service. ${filler}`;
+    const got = filter.filter("Who should I contact about the bike service?", "search_gmail", "{}", `${line}\n`);
+    expect(got.text).toContain("Nina Kumar");
+  });
+});
