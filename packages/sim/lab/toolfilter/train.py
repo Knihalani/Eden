@@ -238,7 +238,9 @@ def load_rows(path, limit=0):
 
 
 def cache_path(data, name, limit, bits, cap):
-    return Path(data).parent / f"cache15-{name}-{limit or 'all'}-b{bits}-c{cap}.pkl"
+    st = Path(data).stat()
+    stamp = f"{st.st_mtime_ns}-{st.st_size}"
+    return Path(data).parent / f"cache15-{name}-{limit or 'all'}-b{bits}-c{cap}-{stamp}.pkl"
 
 
 def prepare_file(data, name, limit=0, bits=16, cap=32, jobs=8, force=False):
