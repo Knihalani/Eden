@@ -307,6 +307,7 @@ const RANGES: Partial<Record<Key, Range>> = {
   intentCardCoverage: SHARE,
   intentCardHits: COUNT,
   intentSeats: COUNT,
+  semanticSeats: COUNT,
   askReaderPool: COUNT,
   pushCandidates: { integer: true, max: 40 },
   pushLookup: { integer: true, max: 40 },
