@@ -51,9 +51,17 @@ describe("compactText", () => {
     const out = compactText(body, new Set(["isa", "allowance"]), 800);
     expect(out).toContain("£18,000.00");
     expect(out).toContain("£20,000 annual allowance");
-    // A closing sign-off still ends the message where it always did.
+    // A closing sign-off still ends the message where it always did — on its own line or sharing one.
     const signed = "Hi Robin,\n\nThe meeting moved to Friday 3pm.\n\nThanks,\nRobin";
     expect(compactText(signed, new Set(["meeting"]), 800)).not.toContain("Thanks");
+    const midline = "Hi Robin,\n\nThe meeting moved to Friday 3pm. Thanks! Alex Chen\nM: +44 7700 900123";
+    expect(compactText(midline, new Set(["meeting"]), 800)).not.toContain("900123");
+    // The position count is per message in the thread: a quoted confirmation's opening thank-you is no sign-off,
+    // however much the reply above it said.
+    const threaded =
+      "From: Robin Carter\n\nSure, see below.\n\nOn Wed, 16 Sep 2026 09:00, Halden Invest wrote:\n" +
+      "> Thank you.\n>\n> We've received your subscription of £18,000.00 into your Halden ISA.";
+    expect(compactText(threaded, new Set(["isa"]), 800)).toContain("£18,000.00");
   });
 });
 

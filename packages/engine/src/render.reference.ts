@@ -475,12 +475,16 @@ export function messageParts(
     // where the next quoted message starts: the signature of the one before ends there too.
     if (split && !quoted && WROTE.test(line)) signed = false;
     if (!quoted && !own) continue;
-    if (quoted && (WROTE.test(line) || /^from:/i.test(line))) signed = false;
+    if (quoted && (WROTE.test(line) || /^from:/i.test(line))) {
+      signed = false;
+      first = true;
+    }
     // `split`: the user's own sent message says who it went to only in its To (`Re: 2025/26 return` to Owen Price).
     const sentTo = split && sentBySelf && !quoted && /^to:/i.test(line);
     if (!line || (quoted && signed) || (RECIPIENTS.test(line) && !sentTo)) continue;
     if (WROTE.test(line)) {
       if (!quoted) own = false;
+      first = true;
       continue;
     }
     if (/^(from|to):/i.test(line)) line = line.replace(/ ?<[^<>\n]*>/g, "");
@@ -495,9 +499,8 @@ export function messageParts(
     const sentences = line.split(dense ? SENTENCE_DENSE : SENTENCE);
     for (let part of split ? sentences.flatMap((x) => x.split(TABLE_ROW)) : sentences) {
       // The reference carries D2196's rule too: the oracle is old-and-fast versus new-and-slow readings of the
-      // same behaviour, and a sign-off's position — its own line, after content — is behaviour in both.
-      const loneLine = sentences.length === 1;
-      if ((SIGNOFF.test(part) || SIGNED.test(part)) && loneLine && !first) {
+      // same behaviour, and a sign-off's position — after content in its own message — is behaviour in both.
+      if ((SIGNOFF.test(part) || SIGNED.test(part)) && !first) {
         if (quoted) signed = true;
         else own = false;
         break;

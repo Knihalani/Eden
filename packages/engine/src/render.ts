@@ -853,12 +853,16 @@ function allParts(
     // where the next quoted message starts: the signature of the one before ends there too.
     if (split && !quoted && WROTE.test(line)) signed = false;
     if (!quoted && !own) continue;
-    if (quoted && (WROTE.test(line) || /^from:/i.test(line))) signed = false;
+    if (quoted && (WROTE.test(line) || /^from:/i.test(line))) {
+      signed = false;
+      first = true;
+    }
     // `split`: the user's own sent message says who it went to only in its To (`Re: 2025/26 return` to Owen Price).
     const sentTo = split && sentBySelf && !quoted && /^to:/i.test(line);
     if (!line || (quoted && signed) || (RECIPIENTS.test(line) && !sentTo)) continue;
     if (WROTE.test(line)) {
       if (!quoted) own = false;
+      first = true;
       continue;
     }
     if (/^(from|to):/i.test(line)) line = line.replace(/ ?<[^<>\n]*>/g, "");
@@ -873,12 +877,11 @@ function allParts(
     if (thisYear && line.includes(", ")) line = line.replace(WEEKDAY_COMMA, "$1 $2");
     const sentences = line.split(dense ? SENTENCE_DENSE : SENTENCE);
     for (let part of split ? sentences.flatMap((x) => x.split(TABLE_ROW)) : sentences) {
-      // A sign-off is its own line, after content: an opening courtesy ("Thank you. We've received your…") is the
-      // first sentence of the body it introduces, and sentence-splitting must not divorce it into a sign-off that
-      // ends the message before it starts — the confirmation mail that carries exactly the constraint a packet
+      // A sign-off follows content in its own message: an opening courtesy ("Thank you. We've received your…")
+      // is the first sentence of the body it introduces, and sentence-splitting must not divorce it into a sign-off
+      // that ends the message before it starts — the confirmation mail that carries exactly the constraint a packet
       // exists for reads "Thank you. We've received your subscription of £18,000…" (D2196).
-      const loneLine = sentences.length === 1;
-      if ((SIGNOFF.test(part) || SIGNED.test(part)) && loneLine && !first) {
+      if ((SIGNOFF.test(part) || SIGNED.test(part)) && !first) {
         if (quoted) signed = true;
         else own = false;
         break;
