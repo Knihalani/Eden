@@ -92,6 +92,30 @@ describe("read-tool output filtering", () => {
     expect(capture.tool).toBe("mcp__eden__ask_context");
   });
 
+  test("direct item reads and broad summary intents are not compressed", () => {
+    const base: Message[] = [
+      { role: "user", content: "Summarize CONTRIBUTING.md" },
+      {
+        role: "assistant",
+        content: null,
+        tool_calls: [
+          { id: "sum", type: "function", function: { name: "read_file", arguments: '{"path":"CONTRIBUTING.md"}' } },
+          {
+            id: "item",
+            type: "function",
+            function: {
+              name: "mcp__eden__ask_context",
+              arguments: '{"item":"[item: gmail:1]","question":"exact figures"}',
+            },
+          },
+        ],
+      },
+      { role: "tool", tool_call_id: "sum", content: longOutput },
+      { role: "tool", tool_call_id: "item", content: longOutput },
+    ];
+    expect(toolOutputDecisions(base, fakeFilter({}), 1_000)).toHaveLength(0);
+  });
+
   test("confident nulls are compressed to a sentinel instead of erasing the tool result", () => {
     const nullFilter = {
       filter() {

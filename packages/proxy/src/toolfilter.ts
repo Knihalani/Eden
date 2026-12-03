@@ -7,6 +7,7 @@
  * strings; `toolfilter-parity.test.ts` compares exported PyTorch logits with this forward pass.
  */
 
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 
 const FEATN = 62;
@@ -971,14 +972,17 @@ export class ToolFilter {
     maxBytes = this.h.maxBytes,
   ): ToolFilterVerdict {
     // Hermes-style cumulative conversations repeat the same tool result on every later request. The exact selector
-    // is deterministic, so memoise a small bounded set keyed first by the output string itself (no large string copy)
-    // and then by the much smaller query/tool/args context.
-    const cacheKey = `${intent}\u0000${tool}\u0000${args}\u0000${maxLines}\u0000${maxBytes}`;
-    let byOutput = this.resultCache.get(output);
+    // is deterministic, so memoise a small bounded set keyed by hashes of the output and query context. Hashes avoid
+    // retaining raw tool text, prompts or arguments after the request ends.
+    const outputHash = createHash("sha256").update(output).digest("hex");
+    const cacheKey = createHash("sha256")
+      .update(`${intent}\u0000${tool}\u0000${args}\u0000${maxLines}\u0000${maxBytes}`)
+      .digest("hex");
+    let byOutput = this.resultCache.get(outputHash);
     const cached = byOutput?.get(cacheKey);
     if (cached) {
-      this.resultCache.delete(output);
-      this.resultCache.set(output, byOutput!);
+      this.resultCache.delete(outputHash);
+      this.resultCache.set(outputHash, byOutput!);
       return cached;
     }
     const lines = output.split("\n");
@@ -993,9 +997,9 @@ export class ToolFilter {
     const order = [...utility.keys()].sort((a, b) => utility[b]! - utility[a]!);
     const chosen = new Set<number>();
     let total = 0;
-    const add = (i: number): boolean => {
+    const add = (i: number, required = false): boolean => {
       const cost = lines[i]!.length + 1;
-      if (chosen.size >= maxLines || (chosen.size && total + cost > maxBytes)) return false;
+      if ((!required && chosen.size >= maxLines) || (!required && chosen.size && total + cost > maxBytes)) return false;
       chosen.add(i);
       total += cost;
       return true;
@@ -1116,11 +1120,11 @@ export class ToolFilter {
           if (!raw.startsWith("- [")) continue;
           const byOrdinal = citations.find((c) => c.num === itemOrdinal.get(i));
           if (byOrdinal) {
-            add(byOrdinal.index);
+            add(byOrdinal.index, true);
             continue;
           }
           for (const c of citations) {
-            if (c.title.length >= 8 && low.includes(`[${c.source}]`) && low.includes(c.title)) add(c.index);
+            if (c.title.length >= 8 && low.includes(`[${c.source}]`) && low.includes(c.title)) add(c.index, true);
           }
         }
       }
@@ -1167,12 +1171,14 @@ export class ToolFilter {
     };
     if (!byOutput) {
       byOutput = new Map();
-      this.resultCache.set(output, byOutput);
+      this.resultCache.set(outputHash, byOutput);
     } else {
-      this.resultCache.delete(output);
-      this.resultCache.set(output, byOutput);
+      this.resultCache.delete(outputHash);
+      this.resultCache.set(outputHash, byOutput);
     }
+    byOutput.delete(cacheKey);
     byOutput.set(cacheKey, verdict);
+    while (byOutput.size > 4) byOutput.delete(byOutput.keys().next().value!);
     while (this.resultCache.size > 12) this.resultCache.delete(this.resultCache.keys().next().value!);
     return verdict;
   }

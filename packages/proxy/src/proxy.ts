@@ -351,6 +351,15 @@ interface ToolOutputDecision {
 }
 
 /** Names that read rather than act. Custom harnesses usually keep one of these words in the tool's name. */
+function fullOutputRequested(intent: string, args: string): boolean {
+  // A direct item read is already the narrow object the agent chose, and broad summarisation needs complete input.
+  // Compression is for retrieval/list/log-shaped bulk output, not for erasing the very thing the caller requested.
+  if (/"item"\s*:/.test(args)) return true;
+  return /\b(summariz\w*|full body|full text|full email|entire|whole file|quote the full|read all|all of the file)\b/i.test(
+    intent,
+  );
+}
+
 const READ_TOOL =
   /(^|[^a-z])(read|cat|grep|search|find|ls|list|query|sql|fetch|show|tail|head|logs?|diff|tree|email|table|terminal|shell|bash|context)([^a-z]|$)/i;
 
@@ -414,7 +423,7 @@ export function toolOutputDecisions(
     const id = typeof m.tool_call_id === "string" ? m.tool_call_id : "";
     const call = calls.get(id);
     const tool = call?.name ?? (typeof m.name === "string" ? m.name : "tool");
-    if (!READ_TOOL.test(tool)) continue;
+    if (!READ_TOOL.test(tool) || fullOutputRequested(intent, call?.args ?? "")) continue;
     try {
       const envelope = encodedResultEnvelope(text);
       const filterInput = envelope?.decoded ?? text;

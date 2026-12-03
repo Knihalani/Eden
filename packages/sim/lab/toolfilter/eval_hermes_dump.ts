@@ -1,5 +1,6 @@
 /** Measure the exported filter against a captured real Hermes/OpenAI-chat request dump. */
 import { readFileSync } from "node:fs";
+import { sanitizeForStore } from "@eden/redact";
 import { loadToolFilter } from "../../../proxy/src/toolfilter";
 import { toolOutputDecisions } from "../../../proxy/src/proxy";
 
@@ -29,7 +30,7 @@ for (const [requestIndex, row] of rows.entries()) {
         outputBytes: d.outputBytes,
         inputLines: d.inputLines,
         outputLines: d.outputLines,
-        text: d.text,
+        text: sanitizeForStore(d.text),
       }),
     );
   }
