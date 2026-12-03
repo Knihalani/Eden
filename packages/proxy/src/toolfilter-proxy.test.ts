@@ -1,0 +1,216 @@
+import { describe, expect, test } from "bun:test";
+import { createProxy, toolOutputDecisions, withFilteredToolOutputs } from "./proxy";
+import type { ToolFilter } from "./toolfilter";
+
+type Message = Parameters<typeof toolOutputDecisions>[0][number];
+
+const longOutput = Array.from({ length: 80 }, (_, i) => `line ${i} ${"x".repeat(30)}`).join("\n");
+
+function fakeFilter(capture: { intent?: string; tool?: string; args?: string }): ToolFilter {
+  return {
+    filter(intent: string, tool: string, args: string) {
+      capture.intent = intent;
+      capture.tool = tool;
+      capture.args = args;
+      return {
+        lines: [1],
+        text: "chosen line",
+        utility: new Float64Array(80),
+        support: new Float64Array(80),
+        inputBytes: longOutput.length,
+        outputBytes: 11,
+      };
+    },
+  } as unknown as ToolFilter;
+}
+
+describe("read-tool output filtering", () => {
+  test("selects large outputs of read-shaped tools and preserves all other messages", () => {
+    const capture: { intent?: string; tool?: string; args?: string } = {};
+    const messages: Message[] = [
+      { role: "user", content: "Which deadline applies to billing?" },
+      {
+        role: "assistant",
+        content: null,
+        tool_calls: [
+          { id: "call-1", type: "function", function: { name: "read_file", arguments: '{"path":"ops.log"}' } },
+        ],
+      },
+      { role: "tool", tool_call_id: "call-1", content: longOutput },
+    ];
+    const decisions = toolOutputDecisions(messages, fakeFilter(capture), 1_000);
+    expect(decisions).toHaveLength(1);
+    expect(capture).toEqual({
+      intent: "Which deadline applies to billing?",
+      tool: "read_file",
+      args: '{"path":"ops.log"}',
+    });
+    const filtered = withFilteredToolOutputs(messages, decisions);
+    expect(filtered[2]!.content).toBe("chosen line");
+    expect(messages[2]!.content).toBe(longOutput);
+    expect(filtered[0]).toEqual(messages[0]);
+  });
+
+  test("ignores small results and act-shaped tools", () => {
+    const messages: Message[] = [
+      { role: "user", content: "u" },
+      {
+        role: "assistant",
+        content: null,
+        tool_calls: [
+          { id: "small", type: "function", function: { name: "read_file", arguments: "{}" } },
+          { id: "write", type: "function", function: { name: "write_file", arguments: "{}" } },
+        ],
+      },
+      { role: "tool", tool_call_id: "small", content: "small" },
+      { role: "tool", tool_call_id: "write", content: longOutput },
+    ];
+    expect(toolOutputDecisions(messages, fakeFilter({}), 1_000)).toHaveLength(0);
+  });
+
+  test("a failing result is skipped instead of breaking the request", () => {
+    const bad = {
+      filter() {
+        throw new Error("boom");
+      },
+    } as unknown as ToolFilter;
+    const messages: Message[] = [
+      { role: "user", content: "u" },
+      {
+        role: "assistant",
+        content: null,
+        tool_calls: [{ id: "x", type: "function", function: { name: "grep", arguments: "{}" } }],
+      },
+      { role: "tool", tool_call_id: "x", content: longOutput },
+    ];
+    expect(toolOutputDecisions(messages, bad, 1_000)).toHaveLength(0);
+  });
+
+  test("the forwarded OpenAI request contains the compressed tool result", async () => {
+    const seen: { content?: unknown }[] = [];
+    const upstream = Bun.serve({
+      port: 0,
+      async fetch(req) {
+        const body = (await req.json()) as { messages: { content?: unknown }[] };
+        seen.push(...body.messages);
+        return Response.json({ choices: [{ message: { role: "assistant", content: "ok" } }] });
+      },
+    });
+    try {
+      const proxy = createProxy({
+        upstream: `${upstream.url.href}v1`,
+        edenUrl: "http://127.0.0.1:9",
+        edenApiKey: "test",
+        toolFilter: fakeFilter({}),
+        waitMs: 1,
+      });
+      const res = await proxy(
+        new Request("http://proxy/v1/chat/completions", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            model: "m",
+            messages: [
+              { role: "user", content: "Which deadline applies?" },
+              {
+                role: "assistant",
+                content: null,
+                tool_calls: [{ id: "call-1", type: "function", function: { name: "read_file", arguments: "{}" } }],
+              },
+              { role: "tool", tool_call_id: "call-1", content: longOutput },
+            ],
+          }),
+        }),
+      );
+      expect(res.status).toBe(200);
+      expect(seen[2]?.content).toBe("chosen line");
+    } finally {
+      upstream.stop(true);
+    }
+  });
+
+  test("the forwarded Anthropic request contains the compressed tool result", async () => {
+    const seen: { messages?: { content?: unknown }[] }[] = [];
+    const upstream = Bun.serve({
+      port: 0,
+      async fetch(req) {
+        seen.push((await req.json()) as { messages?: { content?: unknown }[] });
+        return Response.json({ type: "message", role: "assistant", content: [] });
+      },
+    });
+    try {
+      const proxy = createProxy({
+        upstream: `${upstream.url.href}v1`,
+        edenUrl: "http://127.0.0.1:9",
+        edenApiKey: "test",
+        toolFilter: fakeFilter({}),
+        waitMs: 1,
+      });
+      const res = await proxy(
+        new Request("http://proxy/v1/messages", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            model: "m",
+            max_tokens: 8,
+            messages: [
+              { role: "user", content: "Which deadline applies?" },
+              {
+                role: "assistant",
+                content: [{ type: "tool_use", id: "toolu_1", name: "read_file", input: { path: "ops.log" } }],
+              },
+              {
+                role: "user",
+                content: [{ type: "tool_result", tool_use_id: "toolu_1", content: longOutput }],
+              },
+            ],
+          }),
+        }),
+      );
+      expect(res.status).toBe(200);
+      const result = seen[0]?.messages?.[2]?.content as { type?: string; content?: string }[];
+      expect(result[0]?.type).toBe("tool_result");
+      expect(result[0]?.content).toBe("chosen line");
+    } finally {
+      upstream.stop(true);
+    }
+  });
+
+  test("the forwarded Responses request contains the compressed tool result", async () => {
+    const seen: { input?: { output?: unknown }[] }[] = [];
+    const upstream = Bun.serve({
+      port: 0,
+      async fetch(req) {
+        seen.push((await req.json()) as { input?: { output?: unknown }[] });
+        return Response.json({ id: "resp_1" });
+      },
+    });
+    try {
+      const proxy = createProxy({
+        upstream: `${upstream.url.href}v1`,
+        edenUrl: "http://127.0.0.1:9",
+        edenApiKey: "test",
+        toolFilter: fakeFilter({}),
+        waitMs: 1,
+      });
+      const res = await proxy(
+        new Request("http://proxy/v1/responses", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            model: "m",
+            input: [
+              { type: "message", role: "user", content: [{ type: "input_text", text: "Which deadline applies?" }] },
+              { type: "function_call", call_id: "call-1", name: "read_file", arguments: "{}" },
+              { type: "function_call_output", call_id: "call-1", output: longOutput },
+            ],
+          }),
+        }),
+      );
+      expect(res.status).toBe(200);
+      expect(seen[0]?.input?.[2]?.output).toBe("chosen line");
+    } finally {
+      upstream.stop(true);
+    }
+  });
+});

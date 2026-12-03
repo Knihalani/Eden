@@ -1,0 +1,108 @@
+# R1: a tiny learned read-tool result filter
+
+Status: final candidate, 2026-12-03. The owner's target: a model at most tens of megabytes that sees a read tool's
+query and result and passes only the useful part to the agent — potentially three lines out of ten thousand — with
+CPU inference fast enough to sit in the model proxy's request path.
+
+## Problem
+
+A read tool call is rarely self-describing. `read_file({"path":"src/auth.ts"})` says where to read, not why. The
+filter therefore reads a composite query: the latest user/agent intent, the tool name, and the tool arguments. Its
+output is a structural decision, never generated prose: selected line/span ids and a confidence. A deterministic
+renderer cuts the tool result, so citations, exact values, redaction and fail-open behavior remain outside the model.
+
+## Architecture: Cascade Bloom Attention (CBA)
+
+The implemented architecture is a learned/neuro-symbolic cascade rather than a small transformer:
+
+1. **Streaming segmentation and structural indexing.** One linear pass splits lines and extracts typed evidence
+   channels: numbers, dates, identifiers, paths, literals, negation/status words, indentation, table/JSON/Markdown/
+   diff/email/log structure, position, evidence type, and current-versus-stale state.
+2. **Learned Bloom attention sieve.** Priority-packed Bloom bags CRC32-hash words, bigrams and within-word
+   character trigrams into a small embedding table. Packing is deliberately not raw generation order: whole-word
+   hashes enter first, then bigrams, then character trigrams until the cap fills. This fixes a decisive long-line
+   failure mode in which timestamps or path tokens consumed the cap before the actual entity, value or status. A
+   query-conditioned softmax competes the hashed ngrams against one another. Exact overlap count and both overlap ratios remain explicit sparse channels.
+3. **Evidence-state features.** The comparator sees content-word query/line overlap, typed evidence overlap, type
+   mismatch, structural current/stale state, and type×state interactions. Function words are excluded from the overlap
+   channels: otherwise a line with no actual answer overlap can evade the zero-overlap channel merely by containing
+   "the". These features are designed for hard twins: wrong entity, amount, date, version, status, negation, or
+   artifact type. Retrieval-shaped facts also expose numbered-list, emphasis, environment-conditional,
+   implementation-path and script-command channels.
+4. **Tiny comparator and support head.** The attention representation, mean-pooled representation and handcrafted feature vector enter a two-layer MLP with utility and structural-support heads.
+   Mean-pooled semantic channels are retained as a fallback in the shipped hybrid after a focused-ablation experiment:
+   removing them improved attention selectivity but lost too much exact-match evidence. A row-level null gate subtracts a learned penalty
+   when the whole output appears evidence-free. The composer is budgeted greedy packing in score order, followed by
+   at most two support lines, rendered verbatim in document order.
+5. **Adaptive cascade.** Large outputs first receive a deliberately cheap lexical/type/structure scan. Structural
+   priors are type-conditioned: implementation paths matter for location questions, numbered/bold mechanism lines for
+   mechanism questions, env/const assignments for enablement and threshold questions, script objects for command
+   questions, and all-caps ticket shapes for reference questions. The exact comparator runs on the top candidates, a
+   small amount of adjacent context for only the strongest candidates, structural lines, and a stratified exploration
+   sample. The exploration sample is important: a paraphrase-invisible decisive line still has a bounded chance to
+   reach the exact comparator instead of being invisible forever.
+6. **Portable quantized artifact.** The hash embedding is exported as per-column int8 with float scales; dense heads
+   remain float32. The `ETF1` artifact carries architecture dimensions and the calibrated selection threshold. The
+   TypeScript runtime implements exactly the same CRC32, normalization, ngram generation, features and forward pass,
+   with fixed-vector PyTorch parity tests.
+
+The point is not to approximate a cross-encoder everywhere. It is to spend almost nothing on most lines, then spend
+a little more only where uncertainty is concentrated. A cross-encoder over 10,000 lines is the wrong complexity
+class; a purely lexical sieve cannot cross the paraphrase gap. The cascade is the compromise.
+
+## Training data
+
+No user data. The lab generates multi-format examples from independent families and embeds evidence in real local
+repository code/docs as noise. Families include file reads, grep/search results, application logs, JSON API records,
+CSV/tables, source code, markdown/docs/mail, terminal/test output, config/YAML, diffs and directory listings. Each
+example carries line-level labels for direct evidence, supporting context and hard-negative twins. Facts cover errors,
+blocked/held state, ownership, deadlines, cost, configuration, versions, references, implementation locations,
+commands, thresholds and mechanisms, with varied natural phrasing. Subject names are combinatorial so the model cannot
+memorise a small fixture vocabulary. A polarity audit is essential: current-failing, currently-blocked and
+current-version questions must never label resolved/cleared/rolled-back lines as positive. Those states exist only as
+archival hard negatives or evidence-free null rows; otherwise the model learns the exact inverse of the production
+decision. Mechanism documentation is augmented with numbered/bold heads followed by varied explanatory tails, and
+contrastive archival twins keep the same tail while changing only the component name. Those pairs force the selector
+to attend to the decisive head rather than the explanatory prose. Structured state channels accept both `status` and
+`state` keys, since real JSON records use both.
+
+Two training regimes matter:
+
+- **family-disjoint transfer**: json, diff, email and table are held out of training, testing whether the typed
+  evidence representation crosses formats;
+- **production coverage**: all generated families are available, because these formats are common in real read-tool
+  use and a shipped filter need not pretend they are impossible to represent.
+
+## Results
+
+Final production candidate: exported hybrid CBA artifact `packages/proxy/src/toolfilter.bin`, 2,150,848 bytes,
+threshold 1.5, measured through the actual TypeScript cascade. `linePrecision` below counts direct positives plus
+intentional structural support.
+
+| suite                      |  rows | useful precision | positive recall | row hit | hard-twin rows selected | correct nulls | byte ratio | mean latency |
+| -------------------------- | ----: | ---------------: | --------------: | ------: | ----------------------: | ------------: | ---------: | -----------: |
+| handwritten realbench      |    15 |                — |            .929 |    .929 |                    .077 |         1.000 |      .0130 |       7.4 ms |
+| production held-out        | 1,200 |             .987 |            .987 |    .986 |                    .023 |          .982 |      .0099 |      11.0 ms |
+| unseen-vocabulary held-out | 1,200 |             .888 |            .909 |    .907 |                    .021 |          .937 |      .0094 |      10.9 ms |
+| huge-output stress         |   240 |             .984 |            .974 |    .972 |                    .021 |          .958 |    .000318 |      33.3 ms |
+
+The stress suite totals 1,618,459 input lines (mean 6,744 per row, up to 10,000); p95 latency was 69.7 ms and the
+mean output was about 0.032% of input bytes, a roughly 3,142× byte reduction. Lexical ranking on the handwritten
+benchmark reached only .429 recall while selecting hard twins in .538 of hard-bearing rows, never abstaining
+correctly, and emitting 13.7% of bytes.
+
+Remaining weaknesses are explicit: csv/markdown/tree are the weakest unseen-vocabulary families; one handwritten
+JSON historical twin is still selected beside the current line; and the focused-attention ablation was not shipped
+because it improved selectivity but cost too much exact-match recall. The shipped model is therefore a hybrid
+attention/mean comparator, not proof that attention sparsity is sufficient by itself.
+
+## Promotion bars
+
+A production candidate must beat the lexical baseline on held-out rows while staying small and fast:
+
+- direct-evidence recall and exact minimal-set row hit up materially over BM25/lexical ranking;
+- no large hard-twin selection rate;
+- correct empty output on no-useful-evidence examples;
+- materially sub-second, ideally tens-of-milliseconds, latency for outputs around 1 MB / 10,000 lines in TypeScript;
+- model file at most 10 MB for the first shipped candidate (the owner's outer bound is tens of megabytes);
+- exact TypeScript/PyTorch parity on fixed vectors before integration.

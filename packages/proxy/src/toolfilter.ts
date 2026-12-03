@@ -1,0 +1,933 @@
+/**
+ * R1's read-tool filter: a tiny learned selector that reads the agent's intent, tool name/arguments and a tool
+ * result, then chooses only the lines worth putting back into the model request. It never generates text: the output
+ * is a set of source line indexes, rendered verbatim in document order.
+ *
+ * The Python twin is packages/sim/lab/toolfilter/train.py. Feature hashing is CRC32 over exactly the same normalised
+ * strings; `toolfilter-parity.test.ts` compares exported PyTorch logits with this forward pass.
+ */
+
+import { readFileSync } from "node:fs";
+
+const FEATN = 62;
+const WORD = /[a-z0-9_./$:-]+/gi;
+const NUM = /(?<![\w])(?:\$?\d[\d,]*(?:\.\d+)?|\d{4}-\d{2}-\d{2}|[A-Z]{2,5}-[A-Z0-9]{4,10})(?![\w])/g;
+const encoder = new TextEncoder();
+
+const CRC = new Uint32Array(256);
+for (let i = 0; i < 256; i++) {
+  let c = i;
+  for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+  CRC[i] = c >>> 0;
+}
+const CRC4 = [CRC];
+for (let t = 1; t < 4; t++) {
+  const table = new Uint32Array(256);
+  for (let i = 0; i < 256; i++) table[i] = CRC[CRC4[t - 1]![i]! & 255]! ^ (CRC4[t - 1]![i]! >>> 8);
+  CRC4.push(table);
+}
+
+function crc32Bytes(bytes: Uint8Array): number {
+  let c = 0xffffffff;
+  let i = 0;
+  while (i + 4 <= bytes.length) {
+    c = (c ^ (bytes[i]! | (bytes[i + 1]! << 8) | (bytes[i + 2]! << 16) | (bytes[i + 3]! << 24))) >>> 0;
+    c = (CRC4[3]![c & 255]! ^ CRC4[2]![(c >>> 8) & 255]! ^ CRC4[1]![(c >>> 16) & 255]! ^ CRC4[0]![c >>> 24]!) >>> 0;
+    i += 4;
+  }
+  for (; i < bytes.length; i++) c = (CRC[(c ^ bytes[i]!) & 255]! ^ (c >>> 8)) >>> 0;
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+/** zlib.crc32(kind + b" " + utf8(text)), the training feature hash. */
+export function crc32Text(kind: string, text: string): number {
+  let ascii = true;
+  for (let i = 0; i < text.length; i++)
+    if (text.charCodeAt(i) > 127) {
+      ascii = false;
+      break;
+    }
+  if (!ascii || kind.charCodeAt(0) > 127) return crc32Bytes(encoder.encode(`${kind} ${text}`));
+  if (text.length < 24) {
+    let c = 0xffffffff;
+    c = (CRC[(c ^ kind.charCodeAt(0)) & 255]! ^ (c >>> 8)) >>> 0;
+    c = (CRC[(c ^ 32) & 255]! ^ (c >>> 8)) >>> 0;
+    for (let i = 0; i < text.length; i++) c = (CRC[(c ^ text.charCodeAt(i)) & 255]! ^ (c >>> 8)) >>> 0;
+    return (c ^ 0xffffffff) >>> 0;
+  }
+  const bytes = new Uint8Array(text.length + 2);
+  bytes[0] = kind.charCodeAt(0);
+  bytes[1] = 32;
+  for (let i = 0; i < text.length; i++) bytes[i + 2] = text.charCodeAt(i);
+  return crc32Bytes(bytes);
+}
+
+function normText(s: string): string {
+  return s
+    .toLowerCase()
+    .replace(/[_\s-]+/g, " ")
+    .trim();
+}
+
+function htxt(kind: string, text: string, bits: number, cache?: Map<string, number>): number {
+  if (!cache) return crc32Text(kind, text) & ((1 << bits) - 1);
+  const key = `${kind}\u0000${text}`;
+  let got = cache.get(key);
+  if (got === undefined) {
+    got = crc32Text(kind, text) & ((1 << bits) - 1);
+    cache.set(key, got);
+  }
+  return got;
+}
+
+function wordsOf(t: string): string[] {
+  WORD.lastIndex = 0;
+  return t.match(WORD) ?? [];
+}
+
+/** train.py's ngram_ids: priority-packed unique word, bigram and within-word trigram hashes, capped. */
+export function toolNgrams(text: string, bits: number, cap = 32, cache?: Map<string, number>): number[] {
+  const t = normText(text).slice(0, 240);
+  const words = wordsOf(t).slice(0, 24);
+  const ids: number[] = [];
+  const add = (id: number): void => {
+    if (ids.length < cap && !ids.includes(id)) ids.push(id);
+  };
+  for (const w of words) add(htxt("w", w, bits, cache));
+  for (let i = 1; i < words.length; i++) add(htxt("b", `${words[i - 1]} ${words[i]}`, bits, cache));
+  for (const w of words) {
+    if (ids.length >= cap) break;
+    if (w.length > 4) {
+      for (let j = 0; j < Math.min(w.length - 2, 8); j++) {
+        add(htxt("c", w.slice(j, j + 3), bits, cache));
+        if (ids.length >= cap) break;
+      }
+    }
+  }
+  if (!ids.length) ids.push(1);
+  return ids;
+}
+
+function uniqueStrings(xs: readonly string[]): string[] {
+  const out: string[] = [];
+  for (const x of xs) if (!out.includes(x)) out.push(x);
+  return out;
+}
+
+function tokenSet(text: string): Set<string> {
+  return new Set(wordsOf(normText(text)).filter((x) => !FUNCTION_WORDS.has(x)));
+}
+
+function numsOf(text: string): Set<string> {
+  NUM.lastIndex = 0;
+  return new Set(text.match(NUM) ?? []);
+}
+
+function has(re: RegExp, text: string): boolean {
+  re.lastIndex = 0;
+  return re.test(text);
+}
+
+const TYPE_PATTERNS: [string, RegExp][] = [
+  [
+    "error",
+    /\b(error|fail\w*|fatal|exception|breakage|problem|fault|outage|quota exceeded|escalation required|requires escalation)\b/,
+  ],
+  [
+    "blocked",
+    /\b(blocked|blocking|hold|held|frozen|freeze|prevented|stopped|paused|pause|release condition|release decision|signoff|cannot proceed|can t proceed|waiting on|held up)\b/,
+  ],
+  ["owner", /\b(owner|maintainer|contact|responsible person|point person|owns)\b/],
+  ["deadline", /\b(deadline|due date|due|expiry|expires|expire|cutoff|lapses)\b/],
+  ["cost", /\b(cost|price|fee|charge|amount|pay|monthly cost)\b/],
+  [
+    "config",
+    /\b(config|configured|setting|configuration|flag|option|timeout|retry count|memory limit|endpoint|port)\b/,
+  ],
+  ["version", /\b(version|release|build|revision|deployed build)\b/],
+  ["reference", /\b(reference|identifier|id|ticket number)\b/],
+  ["location", /\b(where|file|path|implements|wired|startup|located)\b/],
+  ["command", /\b(command|script|verification gate|pre merge|check|run)\b/],
+  ["threshold", /\b(lower bound|minimum|min|threshold|stops|limit)\b/],
+  ["mechanism", /\b(stage|cascade|called|turn on|enable|trial|mechanism|component|part|step|how)\b/],
+];
+
+const TYPE_PROBE =
+  /\b(error|fail\w*|fatal|exception|breakage|problem|fault|outage|quota exceeded|escalation|required|requires|blocked|blocking|hold|held|frozen|freeze|prevented|stopped|paused|pause|release|condition|decision|signoff|owner|maintainer|contact|responsible|point|owns|deadline|due|date|expiry|expires|expire|cutoff|lapses|cost|price|fee|charge|amount|pay|monthly|config|configured|setting|configuration|flag|option|timeout|retry|memory|endpoint|port|version|build|revision|deployed|reference|identifier|id|ticket|where|file|path|implements|wired|startup|located|command|script|verification|gate|pre|merge|check|run|lower|bound|minimum|min|threshold|stops|limit|stage|cascade|called|turn|on|enable|trial|mechanism|component|part|step|how|cannot|proceed|waiting|held)\b/;
+
+/** The coarse evidence types a query or line talks about; the comparator learns type agreement, not string overlap. */
+function evidenceTypesNormalized(low: string): Set<string> {
+  TYPE_PROBE.lastIndex = 0;
+  if (!TYPE_PROBE.test(low)) return new Set();
+  return new Set(TYPE_PATTERNS.filter(([, re]) => has(re, low)).map(([k]) => k));
+}
+
+export function evidenceTypes(text: string): Set<string> {
+  return evidenceTypesNormalized(normText(text));
+}
+
+const FUNCTION_WORDS = new Set([
+  "a",
+  "an",
+  "the",
+  "is",
+  "are",
+  "was",
+  "were",
+  "be",
+  "been",
+  "of",
+  "for",
+  "to",
+  "in",
+  "on",
+  "at",
+  "by",
+  "with",
+  "from",
+  "and",
+  "or",
+  "as",
+  "it",
+  "this",
+  "that",
+  "these",
+  "those",
+  "what",
+  "which",
+  "who",
+  "when",
+  "where",
+  "why",
+  "how",
+  "does",
+  "do",
+  "did",
+  "i",
+  "we",
+  "you",
+  "they",
+  "he",
+  "she",
+  "me",
+  "us",
+  "them",
+  "my",
+  "our",
+  "your",
+  "their",
+  "before",
+  "after",
+  "into",
+  "about",
+  "over",
+  "under",
+]);
+
+/** train.py's line_features, in exactly its order. */
+export function toolLineFeatures(
+  line: string,
+  qtokens: ReadonlySet<string>,
+  qnums: ReadonlySet<string>,
+  pos: number,
+  count: number,
+  lines: readonly string[] = [line],
+  qtypes: ReadonlySet<string> = new Set(),
+  normLines?: readonly string[],
+  qgrams: ReadonlySet<number> = new Set(),
+  linegrams: readonly number[] = [],
+): Float64Array {
+  const t = line.trim();
+  const low = normLines?.[pos] ?? normText(t);
+  const toks = uniqueStrings(wordsOf(low)).filter((x) => !FUNCTION_WORDS.has(x));
+  let inter = 0;
+  for (const x of toks) if (qtokens.has(x)) inter++;
+  const cover = inter / Math.max(1, qtokens.size);
+  NUM.lastIndex = 0;
+  const nnums = uniqueStrings(t.match(NUM) ?? []);
+  let nmatch = 0;
+  for (const x of nnums) if (qnums.has(x)) nmatch++;
+  const ltypes = evidenceTypesNormalized(low);
+  let typeOverlap = false;
+  for (const x of ltypes) if (qtypes.has(x)) typeOverlap = true;
+  let goverlap = 0;
+  for (const x of linegrams) if (qgrams.has(x)) goverlap++;
+  let indent = 0;
+  while (indent < line.length && line.charCodeAt(indent) === 32) indent++;
+  let punctCount = 0;
+  for (let ci = 0; ci < t.length; ci++) {
+    const cc = t.charCodeAt(ci);
+    if (
+      cc === 123 ||
+      cc === 125 ||
+      cc === 91 ||
+      cc === 93 ||
+      cc === 40 ||
+      cc === 41 ||
+      cc === 44 ||
+      cc === 58 ||
+      cc === 59
+    )
+      punctCount++;
+  }
+  const punct = punctCount / Math.max(1, t.length);
+  const tail = normLines
+    ? normLines.slice(pos + 1, pos + 4).join(" ")
+    : lines
+        .slice(pos + 1, pos + 4)
+        .map((x) => normText(x))
+        .join(" ");
+  const head = normLines
+    ? normLines.slice(Math.max(0, pos - 3), pos).join(" ")
+    : lines
+        .slice(Math.max(0, pos - 3), pos)
+        .map((x) => normText(x))
+        .join(" ");
+  const broadNegative = has(
+    /\b(not|no longer|resolved|cleared|cancelled|inactive|archiv|legacy|superseded|old)\b/,
+    low,
+  );
+  const activeCurrent = has(/\b(active|current)\b/, low);
+  const resolvedClosed = has(/\b(resolved|cleared|closed)\b/, low);
+  const stale = has(/\b(cancelled|inactive|historical|archiv\w*|legacy|superseded|old)\b|rolled back/, low);
+  const negated = has(/\b(not|no longer|never)\b/, low);
+  const required = has(/escalation required|must be|\brequired\b/, low);
+  const plus = t.startsWith("+") && !t.startsWith("+++");
+  const minus = t.startsWith("-") && !t.startsWith("---");
+  const quote = t.startsWith(">");
+  const statusKey = has(/['"]?(?:status|state)['"]?\s*[:=]/, low);
+  const tailHasStatus = tail.includes("status") || tail.includes("state");
+  const headHasStatus = head.includes("status") || head.includes("state");
+  const tailCurrent = tailHasStatus && has(/\b(?:status|state)\b.{0,48}\b(current|active)\b/, tail);
+  const tailStale = tailHasStatus && has(/\b(?:status|state)\b.{0,48}\b(historical|inactive|closed|resolved)\b/, tail);
+  const headCurrent = headHasStatus && has(/\b(?:status|state)\b.{0,48}\b(current|active)\b/, head);
+  const headStale = headHasStatus && has(/\b(?:status|state)\b.{0,48}\b(historical|inactive|closed|resolved)\b/, head);
+  const aroundCurrent = tailCurrent || headCurrent;
+  const aroundStale = tailStale || headStale;
+  const structuralCurrent = activeCurrent || aroundCurrent || plus;
+  const structuralStale = stale || aroundStale || minus || (quote && low.includes("superseded"));
+  const typeMismatch = ltypes.size > 0 && qtypes.size > 0 && !typeOverlap;
+  const flags = [
+    has(/\b(error|fail|fatal|exception|blocked|hold|deadline|owner|cost|version|reference)\b/, low),
+    broadNegative,
+    t.startsWith("#") ||
+      t.startsWith("##") ||
+      t.startsWith("diff ") ||
+      t.startsWith("@@") ||
+      t.startsWith("Subject:") ||
+      t.startsWith("From:") ||
+      t.startsWith("Date:"),
+    has(/^[A-Z][A-Z _-]{5,}\s*$/, t),
+    has(/^\s*[{}\[\]],?$/, t),
+    has(/^\s*['"][^'"]+['"]\s*:/, t),
+    t.includes("|") || (t.includes(",") && t.split(",").length >= 4),
+    has(/^\d{4}-\d{2}-\d{2}T/, t),
+    t.includes("/") && has(/\.\w{1,5}\b/, t),
+    t.startsWith(">") || t.startsWith("+") || t.startsWith("-"),
+    has(/\b(true|false|null|none)\b/, low),
+    has(/\b(active|current|production|required|must|escalation)\b/, low),
+    activeCurrent,
+    resolvedClosed,
+    stale,
+    negated,
+    required,
+    plus,
+    minus,
+    quote,
+    t.startsWith("diff ") || t.startsWith("@@") || t.startsWith("---") || t.startsWith("+++"),
+    statusKey,
+    tailCurrent,
+    tailStale,
+    headCurrent,
+    headStale,
+    has(/\b(blocking issue|deadline|owner|cost|version|reference|config|setting)\b/, low),
+    has(/\b(active|current)\b/, low) ||
+      has(/\b(?:status|state)\b.{0,48}\b(current|active)\b/, `${tail} ${head}`) ||
+      (t.startsWith("+") && !t.startsWith("+++")),
+    has(/\b(cancelled|inactive|historical|archiv\w*|legacy|superseded|old)\b|rolled back/, low) ||
+      has(/\b(?:status|state)\b.{0,48}\b(historical|inactive|closed|resolved)\b/, `${tail} ${head}`) ||
+      (t.startsWith("-") && !t.startsWith("---")) ||
+      (t.startsWith(">") && low.includes("superseded")),
+    typeOverlap,
+    typeMismatch,
+    ltypes.size > 0,
+    qtypes.size > 0,
+    typeOverlap && structuralCurrent,
+    typeOverlap && structuralStale,
+    typeMismatch && structuralCurrent,
+    typeMismatch && structuralStale,
+    has(/^\s*(\d+[.)]|[-*]\s+\*\*)/, t),
+    t.includes("**"),
+    t.includes("process.env") || t.startsWith("export const") || t.startsWith("const "),
+    has(/(?:packages|src|docs)\/[\w./-]+\.(?:ts|tsx|js|md|py|json)\b/, t),
+    has(/[\"']?[\w:.-]*(check|verify|test|lint|eval|proxy)[\w:.-]*[\"']?\s*[:=]\s*[\"']/, t) ||
+      t.includes("bun run") ||
+      t.includes(".sh"),
+  ];
+  const masks = [0, 0, 0, 0];
+  const seenChars: Record<number, 1> = {};
+  let unique = 0;
+  for (let ci = 0; ci < t.length; ci++) {
+    let cc = t.charCodeAt(ci);
+    if (cc >= 0xd800 && cc <= 0xdbff && ci + 1 < t.length) {
+      const lo = t.charCodeAt(ci + 1);
+      if (lo >= 0xdc00 && lo <= 0xdfff) {
+        cc = 0x10000 + ((cc - 0xd800) << 10) + lo - 0xdc00;
+        ci++;
+      }
+    }
+    if (cc < 128) {
+      const bit = 1 << (cc & 31);
+      const slot = cc >>> 5;
+      if (!(masks[slot]! & bit)) {
+        masks[slot] = masks[slot]! | bit;
+        unique++;
+      }
+    } else if (!seenChars[cc]) {
+      seenChars[cc] = 1;
+      unique++;
+    }
+  }
+  const vals = [
+    Math.min(1, t.length / 240),
+    pos / Math.max(1, count - 1),
+    Math.min(1, indent / 24),
+    Math.min(1, toks.length / 30),
+    Math.min(1, punct * 3),
+    inter / 8,
+    cover,
+    Math.min(1, nmatch / 2),
+    Math.min(1, nnums.length / 4),
+    /\d/.test(t) ? 1 : 0,
+    t.length < 8 ? 1 : 0,
+    t.length > 180 ? 1 : 0,
+    Math.min(1, unique / 60),
+    t === "" ? 1 : 0,
+    inter === 0 ? 1 : 0,
+    Math.min(1, qtokens.size / 30),
+    Math.min(1, goverlap / 8),
+    goverlap / Math.max(1, linegrams.length),
+    goverlap / Math.max(1, qgrams.size),
+  ];
+  const out = new Float64Array(FEATN);
+  for (let i = 0; i < vals.length; i++) out[i] = vals[i]!;
+  for (let i = 0; i < flags.length; i++) out[vals.length + i] = flags[i] ? 1 : 0;
+  return out;
+}
+
+interface Header {
+  v: number;
+  arch: "cba";
+  bits: number;
+  dim: number;
+  hidden: number;
+  cap: number;
+  featn: number;
+  semn?: number;
+  attnTemp?: number;
+  quant: "int8";
+  threshold: number;
+  maxLines: number;
+  maxBytes: number;
+  arrays: { name: string; dtype: "int8" | "float32"; shape: number[]; offset: number }[];
+}
+
+export interface ToolFilterVerdict {
+  /** Selected source line indexes, sorted in document order. */
+  lines: number[];
+  /** The selected lines verbatim, joined with newlines. */
+  text: string;
+  utility: Float64Array;
+  support: Float64Array;
+  inputBytes: number;
+  outputBytes: number;
+}
+
+function sigmoid(x: number): number {
+  return 1 / (1 + Math.exp(-x));
+}
+
+export class ToolFilter {
+  private readonly h: Header;
+  private readonly emb: Int8Array;
+  private readonly arr = new Map<string, Float32Array>();
+  private readonly scale: Float64Array;
+  private readonly q0: Float64Array;
+  private readonly q: Float64Array;
+  private readonly qw: Float64Array;
+  private readonly qa: Float64Array;
+  private readonly x: Float64Array;
+  private readonly xa: Float64Array;
+  private readonly att: Float64Array;
+  private readonly tok: Float64Array;
+  private attMax = 0;
+  private attEntropy = 0;
+  private readonly sem: Float64Array;
+  private readonly z: Float64Array;
+  private readonly h1: Float64Array;
+  private readonly h2: Float64Array;
+  private readonly fmean: Float64Array;
+  private readonly qfeat: Float64Array;
+
+  constructor(bytes: Uint8Array) {
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    if (new TextDecoder().decode(bytes.subarray(0, 4)) !== "ETF1") throw new Error("tool filter: bad magic");
+    const len = view.getUint32(4, true);
+    this.h = JSON.parse(new TextDecoder().decode(bytes.subarray(8, 8 + len)));
+    const base = bytes.byteOffset + 8 + len;
+    let emb: Int8Array | null = null;
+    for (const a of this.h.arrays) {
+      const n = a.shape.reduce((x, y) => x * y, 1);
+      const width = a.dtype === "int8" ? 1 : 4;
+      if (8 + len + a.offset + n * width > bytes.byteLength) throw new Error("tool filter: array past end");
+      if (a.dtype === "int8") emb = new Int8Array(bytes.buffer, base + a.offset, n);
+      else {
+        const copy = bytes.slice(8 + len + a.offset, 8 + len + a.offset + 4 * n);
+        this.arr.set(a.name, new Float32Array(copy.buffer));
+      }
+    }
+    if (!emb || this.h.arch !== "cba" || this.h.featn !== FEATN) throw new Error("tool filter: malformed weights");
+    this.emb = emb;
+    const scale = this.arr.get("scale");
+    if (!scale || scale.length !== this.h.dim) throw new Error("tool filter: no embedding scale");
+    this.scale = Float64Array.from(scale);
+    const { dim, hidden } = this.h;
+    const semn = this.h.semn ?? 5;
+    this.q0 = new Float64Array(dim);
+    this.q = new Float64Array(dim);
+    this.qw = new Float64Array(dim);
+    this.qa = new Float64Array(dim);
+    this.x = new Float64Array(dim);
+    this.xa = new Float64Array(dim);
+    this.att = new Float64Array(this.h.cap);
+    this.tok = new Float64Array(this.h.cap * dim);
+    this.sem = new Float64Array(semn);
+    this.z = new Float64Array(semn + FEATN);
+    this.h1 = new Float64Array(hidden);
+    this.h2 = new Float64Array(Math.max(1, hidden >> 1));
+    this.fmean = new Float64Array(FEATN);
+    this.qfeat = new Float64Array(dim + FEATN);
+    const need = (name: string, n: number) => {
+      if ((this.arr.get(name)?.length ?? -1) !== n) throw new Error(`tool filter: bad ${name}`);
+    };
+    need("qproj.0.weight", hidden * dim);
+    need("qproj.0.bias", hidden);
+    need("qproj.2.weight", dim * hidden);
+    need("qproj.2.bias", dim);
+    need("inter.weight", dim * dim);
+    if ((this.h.semn ?? 5) >= 8) need("attn.weight", dim * dim);
+    need("head.0.weight", hidden * (FEATN + (this.h.semn ?? 5)));
+    need("head.0.bias", hidden);
+    need("head.2.weight", (hidden >> 1) * hidden);
+    need("head.2.bias", hidden >> 1);
+    need("util.weight", hidden >> 1);
+    need("util.bias", 1);
+    need("supp.weight", hidden >> 1);
+    need("supp.bias", 1);
+    need("nullg.weight", dim + FEATN);
+    need("nullg.bias", 1);
+  }
+
+  private linear(
+    out: Float64Array,
+    w: Float32Array,
+    b: Float32Array,
+    x: Float64Array,
+    activation: "relu" | "tanh" | "none",
+  ): void {
+    const width = x.length;
+    for (let j = 0, r = 0; j < out.length; j++, r += width) {
+      let s = b[j]!;
+      for (let i = 0; i < width; i++) s += w[r + i]! * x[i]!;
+      out[j] = activation === "relu" ? Math.max(0, s) : activation === "tanh" ? Math.tanh(s) : s;
+    }
+  }
+
+  private embedMean(ids: readonly number[], out: Float64Array): void {
+    out.fill(0);
+    const dim = this.h.dim;
+    for (const id of ids) {
+      const row = id * dim;
+      for (let d = 0; d < dim; d++) out[d]! += this.emb[row + d]! * this.scale[d]!;
+    }
+    const n = Math.max(1, ids.length);
+    for (let d = 0; d < dim; d++) out[d]! /= n;
+  }
+
+  /** v2's query-conditioned Bloom attention, plus the ordinary mean in `x` as a fallback channel. */
+  private embedAttention(ids: readonly number[]): void {
+    const dim = this.h.dim;
+    const n = Math.max(1, ids.length);
+    this.x.fill(0);
+    this.xa.fill(0);
+    let max = -Infinity;
+    for (let j = 0; j < ids.length; j++) {
+      const row = ids[j]! * dim;
+      let score = 0;
+      const flat = j * dim;
+      for (let d = 0; d < dim; d++) {
+        const v = this.emb[row + d]! * this.scale[d]!;
+        this.tok[flat + d] = v;
+        score += v * this.qa[d]!;
+      }
+      score *= (this.h.attnTemp ?? ((this.h.semn ?? 5) === 10 ? 1 : 4)) / Math.sqrt(dim);
+      this.att[j] = score;
+      if (score > max) max = score;
+    }
+    let total = 0;
+    for (let j = 0; j < ids.length; j++) {
+      const w = Math.exp(this.att[j]! - max);
+      this.att[j] = w;
+      total += w;
+    }
+    total = Math.max(1e-12, total);
+    this.attMax = 0;
+    this.attEntropy = 0;
+    for (let j = 0; j < ids.length; j++) {
+      const w = this.att[j]! / total;
+      this.attMax = Math.max(this.attMax, w);
+      if (w > 1e-12) this.attEntropy -= w * Math.log(w);
+    }
+    this.attEntropy /= Math.max(1e-6, Math.log(Math.max(1, ids.length)));
+    for (let j = 0; j < ids.length; j++) {
+      const flat = j * dim;
+      const w = this.att[j]! / total;
+      for (let d = 0; d < dim; d++) {
+        const v = this.tok[flat + d]!;
+        this.x[d]! += v;
+        this.xa[d]! += v * w;
+      }
+    }
+    for (let d = 0; d < dim; d++) this.x[d]! /= n;
+  }
+
+  private writeSem(x: Float64Array, qnorm: number, offset: number): void {
+    const dim = this.h.dim;
+    let dot = 0;
+    let xnorm = 0;
+    let cos = 0;
+    for (let d = 0; d < dim; d++) {
+      dot += x[d]! * this.qw[d]!;
+      xnorm += x[d]! * x[d]!;
+      cos += x[d]! * this.q[d]!;
+    }
+    dot /= Math.sqrt(dim);
+    xnorm = Math.sqrt(xnorm + 1e-8);
+    cos /= xnorm * qnorm;
+    this.sem[offset] = dot;
+    this.sem[offset + 1] = cos;
+    this.sem[offset + 2] = dot * cos;
+    this.sem[offset + 3] = Math.abs(dot);
+    this.sem[offset + 4] = xnorm / 8;
+  }
+
+  private scoreInternal(
+    intent: string,
+    tool: string,
+    args: string,
+    output: string,
+    candidates?: ReadonlySet<number>,
+    sample?: ReadonlySet<number>,
+  ): { utility: Float64Array; support: Float64Array } {
+    const { bits, dim, hidden } = this.h;
+    const qids = toolNgrams(`${intent}\n${tool} ${args}`, bits, 48);
+    this.embedMean(qids, this.q0);
+    this.linear(this.h1, this.arr.get("qproj.0.weight")!, this.arr.get("qproj.0.bias")!, this.q0, "tanh");
+    this.linear(this.q, this.arr.get("qproj.2.weight")!, this.arr.get("qproj.2.bias")!, this.h1, "none");
+    this.linear(this.qw, this.arr.get("inter.weight")!, new Float32Array(dim), this.q, "none");
+    const semn = this.h.semn ?? 5;
+    if (semn >= 8) this.linear(this.qa, this.arr.get("attn.weight")!, new Float32Array(dim), this.q, "none");
+
+    const lines = output.split("\n");
+    const qtokens = tokenSet(`${intent} ${args}`);
+    const qnums = numsOf(`${intent} ${args}`);
+    const qtypes = evidenceTypes(intent);
+    const hashCache = new Map<string, number>();
+    const qgrams = new Set(toolNgrams(`${intent}\n${tool} ${args}`, bits, 48, hashCache));
+    // Normalisation is lazy in cascade mode: only exact-comparator candidates, their three-line structural
+    // neighbourhoods and the null-gate sample pay for it. The cheap scan has already read every line once, so
+    // eagerly normalising all 10,000 lines here would duplicate most of the cascade's cost.
+    const normLines: (string | undefined)[] = new Array(lines.length);
+    const normAt = (i: number): string => {
+      if (normLines[i] === undefined) normLines[i] = normText(lines[i]!);
+      return normLines[i]!;
+    };
+    const linegrams: (number[] | undefined)[] = new Array(lines.length);
+    if (!candidates) for (let i = 0; i < lines.length; i++) normAt(i);
+    const allFeats: (Float64Array | undefined)[] = new Array(lines.length);
+    this.fmean.fill(0);
+    let meanCount = 0;
+    for (let i = 0; i < lines.length; i++) {
+      const inMean = !candidates || sample?.has(i);
+      const need = !candidates || candidates.has(i) || inMean;
+      if (!need) continue;
+      for (let j = Math.max(0, i - 3); j <= Math.min(lines.length - 1, i + 3); j++) normAt(j);
+      if (!linegrams[i]) linegrams[i] = toolNgrams(normAt(i), bits, this.h.cap, hashCache);
+      allFeats[i] = toolLineFeatures(
+        lines[i]!,
+        qtokens,
+        qnums,
+        i,
+        lines.length,
+        lines,
+        qtypes,
+        normLines as readonly string[],
+        qgrams,
+        linegrams[i]!,
+      );
+      if (inMean) {
+        meanCount++;
+        for (let f = 0; f < FEATN; f++) this.fmean[f]! += allFeats[i]![f]!;
+      }
+    }
+    for (let f = 0; f < FEATN; f++) this.fmean[f]! /= Math.max(1, meanCount);
+    this.qfeat.set(this.q);
+    this.qfeat.set(this.fmean, dim);
+    const nw = this.arr.get("nullg.weight")!;
+    let ns = this.arr.get("nullg.bias")![0]!;
+    for (let i = 0; i < this.qfeat.length; i++) ns += nw[i]! * this.qfeat[i]!;
+    const nullPenalty = sigmoid(ns) * 2;
+
+    const utility = new Float64Array(lines.length).fill(-1e9);
+    const support = new Float64Array(lines.length).fill(-1e9);
+    const h2n = hidden >> 1;
+    let qnorm = 0;
+    for (let d = 0; d < dim; d++) qnorm += this.q[d]! * this.q[d]!;
+    qnorm = Math.sqrt(qnorm + 1e-8);
+    for (let li = 0; li < lines.length; li++) {
+      if (candidates && !candidates.has(li)) continue;
+      const ids = linegrams[li]!;
+      if (semn >= 8) {
+        this.embedAttention(ids);
+        this.writeSem(this.xa, qnorm, 0);
+        if (semn === 10) {
+          this.writeSem(this.x, qnorm, 5);
+        } else {
+          let meanNorm = 0;
+          for (let d = 0; d < dim; d++) meanNorm += this.x[d]! * this.x[d]!;
+          this.sem[5] = Math.sqrt(meanNorm + 1e-8) / 8;
+          this.sem[6] = this.attMax;
+          this.sem[7] = this.attEntropy;
+        }
+      } else {
+        this.embedMean(ids, this.x);
+        this.writeSem(this.x, qnorm, 0);
+      }
+      this.z.set(this.sem);
+      this.z.set(allFeats[li]!, semn);
+      this.linear(this.h1, this.arr.get("head.0.weight")!, this.arr.get("head.0.bias")!, this.z, "relu");
+      const h2 = this.h2.subarray(0, h2n);
+      this.linear(
+        h2,
+        this.arr.get("head.2.weight")!,
+        this.arr.get("head.2.bias")!,
+        this.h1.subarray(0, hidden),
+        "relu",
+      );
+      let u = this.arr.get("util.bias")![0]!;
+      let s = this.arr.get("supp.bias")![0]!;
+      const uw = this.arr.get("util.weight")!;
+      const sw = this.arr.get("supp.weight")!;
+      for (let i = 0; i < h2n; i++) {
+        u += uw[i]! * h2[i]!;
+        s += sw[i]! * h2[i]!;
+      }
+      utility[li] = u - nullPenalty;
+      support[li] = s;
+    }
+    return { utility, support };
+  }
+
+  /** Utility/support logits for every output line. Exported for parity and evaluation; most callers want `filter`. */
+  score(intent: string, tool: string, args: string, output: string): { utility: Float64Array; support: Float64Array } {
+    return this.scoreInternal(intent, tool, args, output);
+  }
+
+  /**
+   * Cheap first stage of the cascade: substring/type agreement proposes a small candidate set. The expensive exact
+   * comparator then runs only there; a stride sample approximates the noise-dominated null gate's feature mean.
+   */
+  private static readonly CHEAP_TYPE_PROBE: Record<string, string> = {
+    error: "error|fail|fatal|exception|breakage|problem|fault|outage|quota exceeded|escalation",
+    blocked:
+      "blocked|blocking|hold|held|frozen|freeze|prevented|stopped|paused|release condition|release decision|signoff|cannot proceed|waiting on",
+    owner: "owner|maintainer|contact|responsible|point person|owns",
+    deadline: "deadline|due date|due|expiry|expires|expire|cutoff|lapses",
+    cost: "cost|price|fee|charge|amount|pay",
+    config: "config|setting|flag|option|timeout|retry|memory limit|endpoint|port",
+    version: "version|release|build|revision",
+    reference: "reference|identifier|ticket",
+    location: "file|path|implements|wired|located",
+    command: "command|script|verification|gate|check|run",
+    threshold: "lower bound|minimum|threshold|stops|limit",
+    mechanism: "stage|cascade|called|enable|trial|mechanism|component|part|step",
+  };
+
+  /** Lowercase/hyphen-normalise for the first pass. Whitespace collapse is unnecessary: every probe is one word. */
+  private scanText(line: string): string {
+    const low = line.toLowerCase();
+    return low.includes("_") || low.includes("-") ? low.replace(/[_-]+/g, " ") : low;
+  }
+
+  private cascadeCandidates(
+    lines: readonly string[],
+    intent: string,
+    args: string,
+  ): { candidates: Set<number>; sample: Set<number> } {
+    const stop = new Set([
+      "what",
+      "which",
+      "current",
+      "check",
+      "find",
+      "look",
+      "applies",
+      "before",
+      "continue",
+      "need",
+      "does",
+      "operator",
+    ]);
+    const qwords = uniqueStrings(wordsOf(normText(intent)))
+      .filter((x) => x.length >= 4 && !stop.has(x))
+      .slice(0, 16);
+    const qnums = [...numsOf(`${intent} ${args}`)].map((x) => x.toLowerCase());
+    const qtypes = evidenceTypes(intent);
+    // Cascade-only query-type completion: these broad retrieval words are too noisy for the exact feature extractor,
+    // but they are useful when combined with structural line shapes here.
+    if (/\b(component|part|step|how)\b/.test(normText(intent))) qtypes.add("mechanism");
+    const cheapParts = [...qtypes].map((x) => ToolFilter.CHEAP_TYPE_PROBE[x]).filter(Boolean);
+    const cheapType = cheapParts.length ? new RegExp(`\\b(?:${cheapParts.join("|")})\\b`) : null;
+    const scores: [number, number][] = [];
+    const structuralLines = new Set<number>();
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i]!;
+      const low = this.scanText(line);
+      let score = 0;
+      for (const q of qwords) if (q && low.includes(q)) score += 1 + Math.min(1, q.length / 12);
+      for (const q of qnums) if (q && low.includes(q)) score += 5;
+      if (cheapType?.test(low)) score += 4;
+      const enumerated = qtypes.has("mechanism") && /^\s*(\d+[.)]|[-*]\s+\*\*)/.test(line);
+      const trimmed = line.trimStart();
+      const envOrConst =
+        line.includes("process.env") || trimmed.startsWith("export const") || trimmed.startsWith("const ");
+      const pathImpl =
+        qtypes.has("location") && /(?:packages|src|docs)\/[\w./-]+\.(?:ts|tsx|js|md|py|json)\b/.test(line);
+      const scriptCommand =
+        qtypes.has("command") &&
+        (/[\"']?[\w:.-]*(check|verify|test|lint|eval|proxy)[\w:.-]*[\"']?\s*[:=]\s*[\"']/.test(line) ||
+          line.includes("bun run") ||
+          line.includes(".sh"));
+      if (
+        qtypes.has("mechanism") &&
+        (enumerated || line.includes("**") || envOrConst || /\b(trial|component|selector)\b/.test(low))
+      )
+        score += 3;
+      if (qtypes.has("blocked") && /\b(cannot proceed|can t proceed|waiting on|held up)\b/.test(low)) score += 4;
+      if (qtypes.has("reference") && /\b[A-Z]{2,5}-[A-Z0-9]{4,10}\b/.test(line)) score += 3;
+      if (qtypes.has("location") && pathImpl) score += 3;
+      if (qtypes.has("command") && scriptCommand) score += 3;
+      if (qtypes.has("threshold") && envOrConst) score += 3;
+      if (
+        line.startsWith("#") ||
+        line.startsWith("diff ") ||
+        line.startsWith("@@") ||
+        line.startsWith("Subject:") ||
+        line.startsWith("From:") ||
+        line.startsWith("Date:")
+      ) {
+        score += 0.2;
+        structuralLines.add(i);
+      }
+      scores.push([score, i]);
+    }
+    scores.sort((a, b) => b[0] - a[0]);
+    const cap = Math.min(320, Math.max(128, Math.floor(lines.length * 0.03)));
+    const candidates = new Set<number>();
+    for (const i of structuralLines) if (candidates.size < 64) candidates.add(i);
+    for (const [rank, [score, i]] of scores.slice(0, cap).entries()) {
+      if (score <= 0) break;
+      candidates.add(i);
+      // Only the strongest candidates pay for adjacent structural context; otherwise the radius expansion triples
+      // exact-comparator work without improving direct-evidence recall.
+      if (rank < 64) {
+        if (i > 0) candidates.add(i - 1);
+        if (i + 1 < lines.length) candidates.add(i + 1);
+      }
+    }
+    const stride = Math.max(1, Math.ceil(lines.length / 192));
+    const sample = new Set<number>();
+    for (let i = 0; i < lines.length; i += stride) {
+      sample.add(i);
+      // Stratified exploration: even a paraphrase-invisible decisive line has a bounded chance to be scored exactly.
+      candidates.add(i);
+    }
+    return { candidates, sample };
+  }
+
+  /** Select useful lines under the exported budget and render them verbatim in source order. */
+  filter(
+    intent: string,
+    tool: string,
+    args: string,
+    output: string,
+    maxLines = this.h.maxLines,
+    maxBytes = this.h.maxBytes,
+  ): ToolFilterVerdict {
+    const lines = output.split("\n");
+    let utility: Float64Array;
+    let support: Float64Array;
+    if (lines.length > 768) {
+      const { candidates, sample } = this.cascadeCandidates(lines, intent, args);
+      ({ utility, support } = this.scoreInternal(intent, tool, args, output, candidates, sample));
+    } else {
+      ({ utility, support } = this.scoreInternal(intent, tool, args, output));
+    }
+    const order = [...utility.keys()].sort((a, b) => utility[b]! - utility[a]!);
+    const chosen = new Set<number>();
+    let total = 0;
+    const add = (i: number): boolean => {
+      const cost = lines[i]!.length + 1;
+      if (chosen.size >= maxLines || (chosen.size && total + cost > maxBytes)) return false;
+      chosen.add(i);
+      total += cost;
+      return true;
+    };
+    for (const i of order) if (utility[i]! >= this.h.threshold) add(i);
+    // Mechanism evidence often has zero content-word overlap with the question ("what is the stage called?" versus
+    // the component name), so its calibrated utility sits below exact-match evidence even when it is clearly dominant.
+    // Use a narrow type-conditioned rescue: only a decisive numbered/bold line, only when nothing else survived the
+    // ordinary threshold, and only when it has a real margin over the next candidate. Stale archival twins remain
+    // excluded by the much lower floor rather than being selected merely for being best-of-nothing.
+    if (!chosen.size && evidenceTypes(intent).has("mechanism") && order.length) {
+      const best = order[0]!;
+      const second = order.length > 1 ? utility[order[1]!]! : -1e9;
+      if (
+        utility[best]! > this.h.threshold - 11 &&
+        utility[best]! - second > 2 &&
+        /^\s*\d+\.\s*\*\*/.test(lines[best]!)
+      )
+        add(best);
+    }
+    if (chosen.size) {
+      const sorder = [...support.keys()].sort((a, b) => support[b]! - support[a]!);
+      let addedSupport = 0;
+      for (const i of sorder) {
+        if (chosen.has(i) || support[i]! < 0 || addedSupport >= 2) continue;
+        if (add(i)) addedSupport++;
+      }
+    }
+    const selected = [...chosen].sort((a, b) => a - b);
+    const text = selected.map((i) => lines[i]!).join("\n");
+    return { lines: selected, text, utility, support, inputBytes: output.length, outputBytes: text.length };
+  }
+}
+
+/** A filter read from a weights file, or null when the file cannot be parsed (the proxy must fail open). */
+export function loadToolFilter(file: URL | string): ToolFilter | null {
+  try {
+    return new ToolFilter(new Uint8Array(readFileSync(file)));
+  } catch {
+    return null;
+  }
+}
