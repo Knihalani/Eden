@@ -1306,6 +1306,18 @@ message or breaks a tool-call reference, and it is off unless configured. It is 
 and verbose tool output; semantic selection of what an old turn means remains the memory/retrieval layer's job.
 Measure answer quality, input tokens and cache behaviour before widening the default or making compaction semantic.
 
+## D2195 — Dense admission is rank-relative because cosine is not calibrated
+
+The train1 hidden benchmark measured why dense recall seated nothing: the paraphrased answer led its query's dense
+ranking at .37-.43 while noise clustered at .31-.33, so the fixed `semanticMinScore` .45 bar admitted no hit at all —
+yet the leader stood clear of its tail. Absolute cosine is a property of the query and the embedding model, not of
+relevance: a self-similar query embeds near everything, a rare one near nothing. Dense admission is therefore
+rank-relative: hits pass down to `min(semanticMinScore, top − semanticTopMargin)`, floored at `semanticFloorScore`,
+so a decisive leader is seated however low its absolute cosine while a flat noise cluster admits little. The seat is
+still only a candidacy (D2190): hybrid scoring, the structural paths and the checker decide delivery, and exact-term
+proofs stay lexical. The margin and floor are trials to be tuned or deleted on paired benchmark evidence, not new
+machinery: two numbers beside the threshold they replace.
+
 ## D2196 — A sign-off is its own line after content, never a sentence at the start of one
 
 The train1 autopsy showed planted facts "injected" yet absent from the packet: the citation line was the item's
