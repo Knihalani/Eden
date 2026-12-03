@@ -83,6 +83,8 @@ export const NEEDS_DEP: Partial<Record<Key, ConfigDep>> = {
   pushCheckSheet: "checker",
   semanticCandidates: "semantic",
   semanticMinScore: "semantic",
+  semanticTopMargin: "semantic",
+  semanticFloorScore: "semantic",
   semanticScoreWeight: "semantic",
   pushCheckSheetRefs: "checker",
 };
@@ -127,6 +129,8 @@ export const NUMBER_PARENTS: Partial<Record<Key, Key>> = {
 export const PARENTS: Partial<Record<Key, readonly Key[]>> = {
   semanticCandidates: ["semanticRecall"],
   semanticMinScore: ["semanticRecall"],
+  semanticTopMargin: ["semanticRecall"],
+  semanticFloorScore: ["semanticRecall"],
   semanticScoreWeight: ["semanticRecall"],
   semanticTimeoutMs: ["semanticRecall"],
   syncMaxItems: SYNC,

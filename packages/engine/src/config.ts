@@ -17,8 +17,18 @@ export interface EngineConfig {
   semanticRecall: boolean;
   /** Most dense hits seated beside lexical candidates. */
   semanticCandidates: number;
-  /** Least cosine similarity a dense hit needs. */
+  /**
+   * Most cosine similarity a dense hit needs — but cosine is not calibrated across queries or models: the measured
+   * best hit for a paraphrased fact can score .37 while noise sits at .32, and for another query noise leads at .33.
+   * The leader is therefore rank evidence in itself: hits are admitted down to `min(semanticMinScore, top −
+   * semanticTopMargin)`, never below the hard floor, so a decisive gap isolates the leader while a flat noise
+   * cluster admits little that hybrid scoring would seat. Dense hits still never prove delivery by themselves.
+   */
   semanticMinScore: number;
+  /** Gap below the leading dense score past which lesser hits are noise, whatever their absolute cosine. */
+  semanticTopMargin: number;
+  /** Absolute floor a dense hit never falls below, however far it leads. */
+  semanticFloorScore: number;
   /** Dense cosine's weight in hybrid candidate score before lexical evidence is added. */
   semanticScoreWeight: number;
   semanticTimeoutMs: number;
@@ -1015,6 +1025,8 @@ export const DEFAULT_CONFIG: EngineConfig = {
   semanticRecall: true,
   semanticCandidates: 8,
   semanticMinScore: 0.45,
+  semanticTopMargin: 0.05,
+  semanticFloorScore: 0.25,
   semanticScoreWeight: 0.85,
   semanticTimeoutMs: 1_000,
   entityBonus: 0.35,

@@ -1058,7 +1058,15 @@ export abstract class PartnerDelivery extends PartnerCore {
       this.config.semanticTimeoutMs,
     );
     const out = new Map<string, number>();
-    for (const hit of hits ?? []) if (hit.score >= this.config.semanticMinScore) out.set(hit.id, hit.score);
+    if (hits?.length) {
+      // Rank-relative admission: the leader sets the bar, since absolute cosine is query- and model-dependent.
+      const top = Math.max(...hits.map((h) => h.score));
+      const floor = Math.max(
+        this.config.semanticFloorScore,
+        Math.min(this.config.semanticMinScore, top - this.config.semanticTopMargin),
+      );
+      for (const hit of hits) if (hit.score >= floor) out.set(hit.id, hit.score);
+    }
     return out.size > 0 ? out : undefined;
   }
 
