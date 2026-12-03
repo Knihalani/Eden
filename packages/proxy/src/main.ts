@@ -11,13 +11,16 @@
  *   EDEN_PROXY_KEY       a secret callers send as x-eden-proxy-key; required unless PROXY_HOST is loopback
  *   EDEN_PROXY_KEEP_PACKETS=0  insert only the current turn's packets (D336's default keeps earlier ones in place)
  *   EDEN_PROXY_SHADOW=1  report to Eden but inject nothing; one JSON line per request Eden would have changed
- *   EDEN_PROXY_CONTEXT_TOKENS=n  compile bulky old assistant/tool text past an estimated n-token prompt (D2194)
+ *   EDEN_PROXY_CONTEXT_TOKENS=n  compile bulky old tool text past an estimated n-token prompt (D2194)
+ *   EDEN_PROXY_TOOLFILTER=0  disable the tiny compressor for large read-tool results (on by default)
  */
 import { EdenClient, redactUrls } from "@eden/client";
 import { edenHome } from "@eden/protocol";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createProxy } from "./proxy";
+import filterFile from "./toolfilter.bin" with { type: "file" };
+import { loadToolFilter } from "./toolfilter";
 
 /** Boot the proxy from its environment settings. Shared by `bun run proxy` in the repo and the compiled
  * `eden-local proxy` subcommand, so a release user needs nothing installed but the one binary. */
@@ -158,6 +161,11 @@ export function runProxy(): void {
   const shownEden = redactUrls(edenUrl);
   const host = process.env.PROXY_HOST || "127.0.0.1";
   const proxyKey = process.env.EDEN_PROXY_KEY || undefined;
+  const toolFilterEnv = (process.env.EDEN_PROXY_TOOLFILTER ?? "").trim().toLowerCase();
+  const wantsToolFilter = !["0", "false", "off"].includes(toolFilterEnv);
+  const toolFilter = wantsToolFilter ? loadToolFilter(filterFile) : undefined;
+  if (wantsToolFilter && !toolFilter)
+    console.error("eden proxy: toolfilter.bin could not be loaded; read results pass unchanged");
   // `speculate` (D1273) is on unless this says off; any other value is named, so a misspelt "off" is not silently on.
   const speculateEnv = (process.env.EDEN_PROXY_SPECULATE ?? "").trim().toLowerCase();
   const SPECULATE_OFF = ["0", "false", "off"].includes(speculateEnv);
@@ -224,6 +232,11 @@ export function runProxy(): void {
         ...(contextTokens > 0 ? { context: { budgetTokens: contextTokens } } : {}),
         // Trial (D851): Eden's ask_context offered to the model and answered in the proxy.
         ...(process.env.EDEN_PROXY_ASK === "1" ? { askTool: true } : {}),
+        // R1: compress large read-tool results with the tiny selector before the model sees them.
+        ...(toolFilter ? { toolFilter } : {}),
+        ...(process.env.EDEN_PROXY_TOOLFILTER_STATS === "1"
+          ? { onToolFilter: (r) => console.log(JSON.stringify({ toolFilter: true, ...r })) }
+          : {}),
         // F10 (D1273, on by default; `EDEN_PROXY_SPECULATE=0`, `false` or `off` turns it off): send the turn upstream
         // during Eden's wait and keep the answer when Eden adds nothing new.
         ...(SPECULATE_OFF ? { speculate: false } : {}),
