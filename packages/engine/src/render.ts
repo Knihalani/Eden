@@ -921,8 +921,20 @@ function allParts(
           /^[\p{Lu}][\p{L}.]{1,4}$/u.test(bare) && ((bare.match(/[\p{Lu}]/gu) ?? []).length >= 2 || bare.includes("."))
         );
       };
+      // A closing is final: the name-like fragment is the signature only when nothing substantive follows
+      // it on the line. "Thanks! Alex Chen, Jr. The invoice goes out." keeps the invoice sentence — the
+      // closer that shares a line with more body was never the closing.
+      const finalOnLine =
+        next !== undefined &&
+        !lineParts
+          .slice(pi + 1)
+          .map((p) => p.trim())
+          .filter((p) => p.length >= 3)
+          .slice(1)
+          .some((p) => p.length >= 3);
       const named =
         next !== undefined &&
+        finalOnLine &&
         !particle &&
         headWords.length >= 1 &&
         headWords.length <= 3 &&

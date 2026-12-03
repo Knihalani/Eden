@@ -94,6 +94,11 @@ describe("compactText", () => {
     expect(compactText(initials, new Set(["meeting"]), 800)).not.toContain("900123");
     const junior = "Hi Robin,\n\nThe meeting moved to Friday 3pm. Thanks! Alex Chen, Jr.\nM: +44 7700 900123";
     expect(compactText(junior, new Set(["meeting"]), 800)).not.toContain("900123");
+    // A closing is final: content after the name on the same line means the body continued.
+    const closingMidline = "Hi Robin,\n\nShall I send it? Thanks! Alex Chen, Jr. The invoice goes out net this month.";
+    expect(compactText(closingMidline, new Set(["invoice"]), 800)).toContain("goes out net");
+    const noPo = "Hi Robin,\n\nIs there a PO? Thanks! No PO. The invoice goes out net this month.";
+    expect(compactText(noPo, new Set(["invoice"]), 800)).toContain("goes out net");
   });
 });
 
