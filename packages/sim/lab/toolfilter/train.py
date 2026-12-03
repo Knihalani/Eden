@@ -105,14 +105,14 @@ def nums(text):
 TYPE_PATTERNS = {
     "error": r"\b(error|fail\w*|fatal|exception|breakage|problem|fault|outage|quota exceeded|escalation required|requires escalation)\b",
     "blocked": r"\b(blocked|blocking|hold|held|frozen|freeze|prevented|stopped|paused|pause|release condition|release decision|signoff|cannot proceed|can t proceed|waiting on|held up)\b",
-    "owner": r"\b(owner|maintainer|contact|responsible person|point person|owns|organis\w*|organizer|sent by)\b",
-    "deadline": r"\b(deadline|due date|due|expiry|expires|expire|cutoff|lapses|when|date|time|start\w*|begin\w*|appointment|booking|renewal)\b",
-    "cost": r"\b(cost|price|fee|charge|amount|pay|paid|payment|monthly cost|rate|premium|discount|per month)\b",
+    "owner": r"\b(owner|maintainer|contact|responsible person|point person|owns|organis\w*|organizer|sent by|reply|waiting on me)\b",
+    "deadline": r"\b(deadline|due date|due|expiry|expires|expire|cutoff|lapses|when|date|time|start\w*|begin\w*|appointment|booking|renewal|schedule|runs from|hours?)\b",
+    "cost": r"\b(cost|price|fee|charge|amount|pay|paid|payment|monthly cost|rate|premium|discount|per month|financially|total for)\b",
     "config": r"\b(config|configured|setting|configuration|flag|option|timeout|retry count|memory limit|endpoint|port)\b",
     "version": r"\b(version|release|build|revision|deployed build)\b",
-    "reference": r"\b(reference|identifier|id|ticket number|booking ref\w*|confirmation)\b",
-    "location": r"\b(where|file|path|implements|wired|startup|located|location|venue|place)\b",
-    "status": r"\b(status|state|active|current|confirmed|cancelled|superseded|complete\w*|pending)\b",
+    "reference": r"\b(reference|identifier|id|ticket number|booking ref\w*|confirmation|follow up)\b",
+    "location": r"\b(where|file|path|implements|wired|startup|located|location|venue|place|logistics|is at)\b",
+    "status": r"\b(status|state|active|current|confirmed|cancelled|superseded|complete\w*|pending|outstanding)\b",
     "command": r"\b(command|script|verification gate|pre merge|check|run)\b",
     "threshold": r"\b(lower bound|minimum|min|threshold|stops|limit)\b",
     "mechanism": r"\b(stage|cascade|called|turn on|enable|trial|mechanism|component|part|step|how)\b",
@@ -254,7 +254,7 @@ def load_rows(path, limit=0):
 def cache_path(data, name, limit, bits, cap):
     st = Path(data).stat()
     stamp = f"{st.st_mtime_ns}-{st.st_size}"
-    return Path(data).parent / f"cache16-{name}-{limit or 'all'}-b{bits}-c{cap}-q{QCAP}-{stamp}.pkl"
+    return Path(data).parent / f"cache17-{name}-{limit or 'all'}-b{bits}-c{cap}-q{QCAP}-{stamp}.pkl"
 
 
 def prepare_file(data, name, limit=0, bits=16, cap=32, jobs=8, force=False):

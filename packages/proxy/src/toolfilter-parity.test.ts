@@ -24,7 +24,7 @@ describe("toolfilter parity", () => {
 
   for (const row of rows) {
     test(row.id, () => {
-      const got = filter!.score(row.intent, row.tool, row.args, row.output);
+      const got = filter!.rawScore(row.intent, row.tool, row.args, row.output);
       expect(got.utility.length).toBe(row.utility.length);
       let maxU = 0;
       let maxS = 0;

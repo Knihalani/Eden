@@ -13,6 +13,7 @@ interface Row {
   support?: number[];
   hard_negative?: number[];
   none?: boolean;
+  required_spans?: Record<string, string[]>;
 }
 
 const [artifact, ...files] = process.argv.slice(2);
@@ -35,11 +36,17 @@ for (const file of files) {
   let rowHit = 0;
   let hardRows = 0;
   let hardHitRows = 0;
+  let knowableHardRows = 0;
+  let knowableHardHitRows = 0;
   let nullRows = 0;
   let nullCorrect = 0;
+  let confidentNulls = 0;
   let exactRows = 0;
+  let spanHit = 0;
+  let spanTotal = 0;
   let inputBytes = 0;
   let outputBytes = 0;
+  let proxyOutputBytes = 0;
   let inputLines = 0;
   const times: number[] = [];
   const fams = new Map<
@@ -104,11 +111,27 @@ for (const file of files) {
     }
     if ((row.hard_negative ?? []).length) {
       hardRows++;
-      if ((row.hard_negative ?? []).some((i) => selected.has(i))) {
+      const hardHit = (row.hard_negative ?? []).some((i) => selected.has(i));
+      if (hardHit) {
         hardHitRows++;
         fr.hardHitRows++;
       }
       fr.hardRows++;
+      const lines = row.output.split("\n");
+      const knowable = (row.hard_negative ?? []).some((i) => {
+        const line = lines[i] ?? "";
+        let parent = "";
+        if (/^\s+\S/.test(line)) {
+          let j = i - 1;
+          while (j >= 0 && i - j <= 20 && /^\s+\S/.test(lines[j]!)) j--;
+          parent = lines[j] ?? "";
+        }
+        return /\b(older|old|alternative|previous|archived|superseded|no longer)\b/i.test(`${line}\n${parent}`);
+      });
+      if (knowable) {
+        knowableHardRows++;
+        if (hardHit) knowableHardHitRows++;
+      }
     }
     if (row.none) {
       nullRows++;
@@ -116,10 +139,21 @@ for (const file of files) {
         nullCorrect++;
         fr.nullCorrect++;
       }
+      if (got.confidentNull) confidentNulls++;
       fr.nullRows++;
+    }
+    for (const spans of Object.values(row.required_spans ?? {})) {
+      for (const span of spans) {
+        spanTotal++;
+        if (got.text.includes(span)) spanHit++;
+      }
     }
     inputBytes += Buffer.byteLength(row.output, "utf8");
     outputBytes += Buffer.byteLength(got.text, "utf8");
+    proxyOutputBytes +=
+      got.lines.length || got.confidentNull
+        ? Buffer.byteLength(got.text, "utf8")
+        : Buffer.byteLength(row.output, "utf8");
     inputLines += row.output.split("\n").length;
   }
   times.sort((a, b) => a - b);
@@ -130,9 +164,13 @@ for (const file of files) {
     lineRecall: positiveHit / Math.max(1, positiveTotal),
     rowHit: rowHit / Math.max(1, positiveRows),
     hardRowRate: hardHitRows / Math.max(1, hardRows),
+    knowableHardRowRate: knowableHardHitRows / Math.max(1, knowableHardRows),
     nullCorrect: nullCorrect / Math.max(1, nullRows),
+    confidentNullRate: confidentNulls / Math.max(1, nullRows),
     exactRowRate: exactRows / Math.max(1, rows.length),
+    decisiveSpanRecall: spanTotal ? spanHit / spanTotal : null,
     byteRatio: outputBytes / Math.max(1, inputBytes),
+    proxyByteRatio: proxyOutputBytes / Math.max(1, inputBytes),
     meanMs: mean,
     p50Ms: times[Math.floor(times.length / 2)] ?? 0,
     p95Ms: times[Math.floor(times.length * 0.95)] ?? 0,

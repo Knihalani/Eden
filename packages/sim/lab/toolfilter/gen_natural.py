@@ -17,6 +17,32 @@ TOPICS = [
     "car service", "visa appointment", "team offsite", "mortgage completion", "phone upgrade", "warranty claim",
 ]
 PROJECTS = ["Maple Shield", "Harbourview Inn", "Northwind", "PureGym", "Rota Team", "Octopus Energy", "Delta Dental", "CityLet"]
+UNSEEN_TOPIC_SET = {
+    "laptop repair", "conference travel", "vet appointment", "storage renewal", "utility rebate", "childcare swap",
+    "flight check-in", "flat inspection", "bank transfer", "contract signature", "meal delivery", "museum tickets",
+    "bike service", "passport renewal", "office access", "charity shift", "invoice query", "winter tyres",
+}
+# Broad lexical coverage is the anti-overfit defence: the model must learn evidence shape and typed values rather
+# than memorise eighteen household phrases. The held-out suite remains disjoint through UNSEEN_TOPIC_SET.
+TOPIC_PREFIXES = (
+    "boiler passport apartment kitchen team client tax payroll vaccine car laptop gym choir football nursery mortgage visa insurance wedding "
+    "conference hotel dentist doctor pharmacy bank lease utility internet phone software pension audit subscription council parking storage cleaning "
+    "moving garden piano tutoring swim yoga therapy photography volunteer community board budget product security maintenance server contract equipment "
+    "airport pet parcel customs locker theatre cinema restaurant barber eye travel membership tuition scholarship grant permit identity investment grocery "
+    "laundry plumbing electrician broadband router smart water pest window door lock key mailbox fence gutter tree lawn snow radiator thermostat oven "
+    "dishwasher washing fridge freezer mattress sofa carpet curtain blind paint tiling plastering architect planning property snagging handover"
+).split()
+TOPIC_OBJECTS = (
+    "repair renewal appointment booking payment inspection delivery application review service registration collection fitting session invoice "
+    "reservation consultation installation upgrade refund"
+).split()
+_extra_topics = []
+for i, prefix in enumerate(TOPIC_PREFIXES):
+    for offset in (0, 7):
+        topic = f"{prefix} {TOPIC_OBJECTS[(i + offset) % len(TOPIC_OBJECTS)]}"
+        if topic not in UNSEEN_TOPIC_SET and topic not in _extra_topics:
+            _extra_topics.append(topic)
+TOPICS.extend(_extra_topics)
 
 def person(r):
     return r.choice(PEOPLE) if r.random() < .7 else r.choice(string.ascii_uppercase) + r.choice("aeiou") + " " + r.choice(string.ascii_uppercase) + r.choice("aeiou") + "son"
@@ -119,7 +145,18 @@ TOPIC_ALIASES = {
 
 def intent_topic(r, topic):
     aliases = TOPIC_ALIASES.get(topic, [])
-    return r.choice(aliases) if aliases and r.random() < .42 else topic
+    if aliases and r.random() < .42:
+        return r.choice(aliases)
+    if r.random() < .24:
+        alias = topic
+        alias = alias.replace("renewal", r.choice(["extension", "continuation"]))
+        alias = alias.replace("appointment", r.choice(["visit", "booking"]))
+        alias = alias.replace("repair", r.choice(["fix", "service"]))
+        alias = alias.replace("booking", r.choice(["reservation", "arrangement"]))
+        alias = alias.replace("payment", r.choice(["charge", "bill"]))
+        if alias != topic:
+            return alias
+    return topic
 
 def adapt_intent(r, intent, topic):
     return intent.replace(topic, intent_topic(r, topic), 1)
@@ -167,6 +204,20 @@ def make_item(r, source, title, body, shape):
     rid=refid(r,source)
     if shape == "serp":
         return {"rid":rid,"source":source,"title":title,"lines":[f"- [{rid}] {title}", f"  {body}"],"support_local":0,"positive_local":1}
+    # Renderer diversity is deliberate: the learned comparator must bind evidence by content and type, not memorise
+    # the exact MCP/Eden bullet envelope. Evaluation uses still-different numbered/JSON/table/digest renderers.
+    if shape == "heading":
+        lines=[f"## {title}", body]
+        return {"rid":rid,"source":source,"title":title,"lines":lines,"support_local":0,"positive_local":1}
+    if shape == "bulletplain":
+        lines=[f"* {title}", f"  {body}"]
+        return {"rid":rid,"source":source,"title":title,"lines":lines,"support_local":0,"positive_local":1}
+    if shape == "pipe":
+        dense=f"{title} | {body} | source={source} ref={rid}"
+        return {"rid":rid,"source":source,"title":title,"lines":[dense],"support_local":None,"positive_local":0}
+    if shape == "csv":
+        dense=",".join(json.dumps(x,ensure_ascii=False) for x in [title,body,source,rid])
+        return {"rid":rid,"source":source,"title":title,"lines":[dense],"support_local":None,"positive_local":0}
     # Eden/context shape: one dense retrieval line, with the citation only in the source list below.
     dense=f"- [{source}] {title}: {body}"
     if r.random()<.55:
@@ -180,20 +231,24 @@ def indirect_question(r, f):
             f"Is the {topic} still okay financially?",
             f"Should I worry about what the {topic} will cost me?",
             f"Can I say yes to the {topic} without losing money?",
+            f"What is the financial impact of the {topic}?",
+            f"How expensive is the {topic} looking?",
         ])
     if f["kind"] in {"date", "time"}:
         return r.choice([
             f"Can I plan around the {topic}?",
             f"Do I need to change my schedule for the {topic}?",
             f"What should I know before committing to the {topic}?",
+            f"What timing should I keep in mind for the {topic}?",
+            f"When am I committed for the {topic}?",
         ])
     if f["kind"] == "person":
-        return r.choice([f"Who do I need to reply to about the {topic}?", f"Who is waiting on me for the {topic}?"])
+        return r.choice([f"Who do I need to reply to about the {topic}?", f"Who is waiting on me for the {topic}?", f"Who is the right person to chase for the {topic}?"])
     if f["kind"] == "reference":
-        return r.choice([f"What detail should I quote if I follow up on the {topic}?", f"What confirmation do I need for the {topic}?"])
+        return r.choice([f"What detail should I quote if I follow up on the {topic}?", f"What confirmation do I need for the {topic}?", f"Which reference belongs to the {topic}?"])
     if f["kind"] == "location":
-        return r.choice([f"Where should I go for the {topic}?", f"What logistics do I need for the {topic}?"])
-    return r.choice([f"Do I need to act on the {topic}?", f"Is anything still outstanding for the {topic}?"])
+        return r.choice([f"Where should I go for the {topic}?", f"What logistics do I need for the {topic}?", f"What venue or place is the {topic} happening at?"])
+    return r.choice([f"Do I need to act on the {topic}?", f"Is anything still outstanding for the {topic}?", f"Is there an outstanding action on the {topic}?"])
 
 
 def build_row(r, ident, split, shape, pair=False):
@@ -249,6 +304,11 @@ def build_row(r, ident, split, shape, pair=False):
         positive=[i+1 if i>=close_index else i for i in positive]
         support=[i+1 if i>=close_index else i for i in support]
         hardneg=[i+1 if i>=close_index else i for i in hardneg]
+    required_spans={}
+    for pf in posfacts:
+        for idx in positive:
+            if idx < len(lines) and pf["text"] in lines[idx]:
+                required_spans.setdefault(str(idx),[]).append(pf["text"])
     f=posfacts[0]
     intent = (f["question"] if r.random() < .68 else indirect_question(r, f)) if not pair else r.choice([
         f"Should I act on the {f['topic']}, and will time or pay change?",
@@ -263,7 +323,7 @@ def build_row(r, ident, split, shape, pair=False):
         "id":f"{split}-natural-{ident}","split":split,"family":"natural","tool":tool,
         "intent":intent,"args":json.dumps({"query":intent}),
         "output":"\n".join(lines),"positive":sorted(positive),"support":sorted(set(support)),
-        "hard_negative":sorted(set(hardneg)) if (hardneg and r.random()<.9) else [],"none":null,
+        "hard_negative":sorted(set(hardneg)) if (hardneg and r.random()<.9) else [],"none":null,"required_spans":required_spans,
     }
 
 def main():
@@ -272,7 +332,7 @@ def main():
     if a.unseen:
         TOPICS[:] = ["laptop repair", "conference travel", "vet appointment", "storage renewal", "utility rebate", "childcare swap", "flight check-in", "flat inspection", "bank transfer", "contract signature", "meal delivery", "museum tickets", "bike service", "passport renewal", "office access", "charity shift", "invoice query", "winter tyres"]
         PROJECTS[:] = ["Brightline", "Cedar Grove", "OpenReach", "North Clinic", "Aster Bank", "Blue Lane", "Orbit Travel", "Greenway"]
-    shapes=["serp","context","context","serp"]
+    shapes=["serp","serp","context","context","heading","bulletplain","pipe","csv"]
     with open(a.out,"w") as f:
         for i in range(a.count):
             row=build_row(r,i,a.split,r.choice(shapes),pair=r.random()<a.pair_p)

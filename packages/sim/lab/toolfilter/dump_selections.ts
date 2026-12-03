@@ -24,8 +24,10 @@ for (const file of files) {
       support: row.support ?? [],
       hard_negative: row.hard_negative ?? [],
       none: !!row.none,
+      required_spans: row.required_spans ?? {},
       selected: got.lines,
       text: sanitizeForStore(got.text),
+      confidentNull: !!got.confidentNull,
     });
   }
 }

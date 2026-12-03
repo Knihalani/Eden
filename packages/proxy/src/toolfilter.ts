@@ -168,32 +168,33 @@ const TYPE_PATTERNS: [string, RegExp][] = [
     "blocked",
     /\b(blocked|blocking|hold|held|frozen|freeze|prevented|stopped|paused|pause|release condition|release decision|signoff|cannot proceed|can t proceed|waiting on|held up)\b/,
   ],
-  ["owner", /\b(owner|maintainer|contact|responsible person|point person|owns|organis\w*|organizer|sent by)\b/],
+  [
+    "owner",
+    /\b(owner|maintainer|contact|responsible person|point person|owns|organis\w*|organizer|sent by|reply|waiting on me)\b/,
+  ],
   [
     "deadline",
-    /\b(deadline|due date|due|expiry|expires|expire|cutoff|lapses|when|date|time|start\w*|begin\w*|appointment|booking|renewal)\b/,
+    /\b(deadline|due date|due|expiry|expires|expire|cutoff|lapses|when|date|time|start\w*|begin\w*|appointment|booking|renewal|schedule|runs from|hours?)\b/,
   ],
-  ["cost", /\b(cost|price|fee|charge|amount|pay|paid|payment|monthly cost|rate|premium|discount|per month)\b/],
+  [
+    "cost",
+    /\b(cost|price|fee|charge|amount|pay|paid|payment|monthly cost|rate|premium|discount|per month|financially|total for)\b/,
+  ],
   [
     "config",
     /\b(config|configured|setting|configuration|flag|option|timeout|retry count|memory limit|endpoint|port)\b/,
   ],
   ["version", /\b(version|release|build|revision|deployed build)\b/],
-  ["reference", /\b(reference|identifier|id|ticket number|booking ref\w*|confirmation)\b/],
-  ["location", /\b(where|file|path|implements|wired|startup|located|location|venue|place)\b/],
-  ["status", /\b(status|state|active|current|confirmed|cancelled|superseded|complete\w*|pending)\b/],
+  ["reference", /\b(reference|identifier|id|ticket number|booking ref\w*|confirmation|follow up)\b/],
+  ["location", /\b(where|file|path|implements|wired|startup|located|location|venue|place|logistics|is at)\b/],
+  ["status", /\b(status|state|active|current|confirmed|cancelled|superseded|complete\w*|pending|outstanding)\b/],
   ["command", /\b(command|script|verification gate|pre merge|check|run)\b/],
   ["threshold", /\b(lower bound|minimum|min|threshold|stops|limit)\b/],
   ["mechanism", /\b(stage|cascade|called|turn on|enable|trial|mechanism|component|part|step|how)\b/],
 ];
 
-const TYPE_PROBE =
-  /\b(error|fail\w*|fatal|exception|breakage|problem|fault|outage|quota exceeded|escalation|required|requires|blocked|blocking|hold|held|frozen|freeze|prevented|stopped|paused|pause|release|condition|decision|signoff|owner|maintainer|contact|responsible|point|owns|deadline|due|date|expiry|expires|expire|cutoff|lapses|cost|price|fee|charge|amount|pay|monthly|config|configured|setting|configuration|flag|option|timeout|retry|memory|endpoint|port|version|build|revision|deployed|reference|identifier|id|ticket|where|file|path|implements|wired|startup|located|command|script|verification|gate|pre|merge|check|run|lower|bound|minimum|min|threshold|stops|limit|stage|cascade|called|turn|on|enable|trial|mechanism|component|part|step|how|cannot|proceed|waiting|held|when|time|start\w*|begin\w*|appointment|booking|renewal|paid|payment|rate|premium|discount|confirmation|location|venue|place|status|state|active|current|confirmed|cancelled|superseded|complete\w*|pending|organis\w*|organizer)\b/;
-
 /** The coarse evidence types a query or line talks about; the comparator learns type agreement, not string overlap. */
 function evidenceTypesNormalized(low: string): Set<string> {
-  TYPE_PROBE.lastIndex = 0;
-  if (!TYPE_PROBE.test(low)) return new Set();
   return new Set(TYPE_PATTERNS.filter(([, re]) => has(re, low)).map(([k]) => k));
 }
 
@@ -481,6 +482,7 @@ export interface ToolFilterVerdict {
   outputBytes: number;
   /** True only when every line is far below the evidence threshold; used by the proxy for safe null compression. */
   confidentNull?: boolean;
+  nullPenalty?: number;
 }
 
 function sigmoid(x: number): number {
@@ -669,7 +671,9 @@ export class ToolFilter {
     output: string,
     candidates?: ReadonlySet<number>,
     sample?: ReadonlySet<number>,
-  ): { utility: Float64Array; support: Float64Array } {
+    depth = 0,
+    disableNullPenalty = false,
+  ): { utility: Float64Array; support: Float64Array; nullPenalty: number } {
     const { bits, dim, hidden } = this.h;
     const qcap = this.h.qcap ?? 48;
     const qids = toolNgrams(`${intent}\n${tool} ${args}`, bits, qcap);
@@ -774,15 +778,49 @@ export class ToolFilter {
         u += uw[i]! * h2[i]!;
         s += sw[i]! * h2[i]!;
       }
-      utility[li] = u - nullPenalty;
+      utility[li] = u - (disableNullPenalty ? 0 : nullPenalty);
       support[li] = s;
     }
-    return { utility, support };
+
+    if (!depth) {
+      // Hierarchical evidence reading: any long multi-sentence line is a miniature document, not one atomic bag of
+      // ngrams. Score its sentence-like spans as a second exact pass and promote the best decisive span to the parent.
+      // Filler can no longer dilute a short fact merely because a renderer concatenated them into one physical line.
+      const spanLines: string[] = [];
+      const spanParent: number[] = [];
+      for (let i = 0; i < lines.length; i++) {
+        if (candidates && !candidates.has(i)) continue;
+        for (const span of this.evidenceSpans(lines[i]!)) {
+          spanParent.push(i);
+          spanLines.push(span);
+        }
+      }
+      if (spanLines.length) {
+        const inner = this.scoreInternal(intent, tool, args, spanLines.join("\n"), undefined, undefined, 1, true);
+        const bestSpan = new Map<number, number>();
+        for (let i = 0; i < spanParent.length; i++) {
+          const parent = spanParent[i]!;
+          bestSpan.set(parent, Math.max(bestSpan.get(parent) ?? -1e9, inner.utility[i]!));
+        }
+        for (const [parent, best] of bestSpan) if (best >= 4) utility[parent] = Math.max(utility[parent]!, best);
+      }
+    }
+    return { utility, support, nullPenalty };
   }
 
-  /** Utility/support logits for every output line. Exported for parity and evaluation; most callers want `filter`. */
+  /** Utility/support logits for every output line, including hierarchical retrieval-item promotion. */
   score(intent: string, tool: string, args: string, output: string): { utility: Float64Array; support: Float64Array } {
     return this.scoreInternal(intent, tool, args, output);
+  }
+
+  /** Raw line-level logits without the runtime's hierarchical span pass; used to verify artifact parity. */
+  rawScore(
+    intent: string,
+    tool: string,
+    args: string,
+    output: string,
+  ): { utility: Float64Array; support: Float64Array } {
+    return this.scoreInternal(intent, tool, args, output, undefined, undefined, 1);
   }
 
   /**
@@ -927,7 +965,6 @@ export class ToolFilter {
 
   /** Re-score spans of a selected dense line and keep decisive sentence(s), not surrounding small talk. */
   private refineDenseLine(intent: string, tool: string, args: string, line: string, force = false): string {
-    if (!force && !/^\s*-\s*\[[^\]]+\]/.test(line)) return line;
     const spans = this.evidenceSpans(line);
     if (!spans.length) return line;
     const got = this.scoreInternal(intent, tool, args, spans.join("\n"));
@@ -988,11 +1025,12 @@ export class ToolFilter {
     const lines = output.split("\n");
     let utility: Float64Array;
     let support: Float64Array;
+    let nullPenalty: number;
     if (lines.length > 768) {
       const { candidates, sample } = this.cascadeCandidates(lines, intent, args);
-      ({ utility, support } = this.scoreInternal(intent, tool, args, output, candidates, sample));
+      ({ utility, support, nullPenalty } = this.scoreInternal(intent, tool, args, output, candidates, sample));
     } else {
-      ({ utility, support } = this.scoreInternal(intent, tool, args, output));
+      ({ utility, support, nullPenalty } = this.scoreInternal(intent, tool, args, output));
     }
     const order = [...utility.keys()].sort((a, b) => utility[b]! - utility[a]!);
     const chosen = new Set<number>();
@@ -1013,31 +1051,30 @@ export class ToolFilter {
       while (j >= 0 && i - j <= 20 && /^\s+\S/.test(lines[j]!)) j--;
       return j >= 0 && /^\s*-\s*\[[^\]]+\].*\b(older|old|alternative|previous|archived)\b/i.test(lines[j]!);
     };
-    const bestUtility = evidenceOrder.length ? utility[evidenceOrder[0]!]! : -1e9;
-    for (const i of evidenceOrder)
-      if (!staleParent(i) && utility[i]! >= this.h.threshold && utility[i]! >= bestUtility - (this.h.margin ?? 12.0))
-        add(i);
-    // Mechanism evidence often has zero content-word overlap with the question ("what is the stage called?" versus
-    // the component name), so its calibrated utility sits below exact-match evidence even when it is clearly dominant.
-    // Use a narrow type-conditioned rescue: only a decisive numbered/bold line, only when nothing else survived the
-    // ordinary threshold, and only when it has a real margin over the next candidate. Stale archival twins remain
-    // excluded by the much lower floor rather than being selected merely for being best-of-nothing.
-    if (!chosen.size && evidenceTypes(intent).has("mechanism") && evidenceOrder.length) {
-      const best = evidenceOrder[0]!;
-      const second = evidenceOrder.length > 1 ? utility[evidenceOrder[1]!]! : -1e9;
+    const wantsHistorical = /\b(old|older|previous|historical|alternative|archived)\b/.test(normText(intent));
+    const explicitStale = (i: number): boolean => {
+      if (wantsHistorical) return false;
+      const low = normText(lines[i]!);
       if (
-        utility[best]! > this.h.threshold - 11 &&
-        utility[best]! - second > 2 &&
-        /^\s*\d+\.\s*\*\*/.test(lines[best]!)
+        !/\b(superseded|alternative|archived|previous arrangement|old arrangement|no longer applies|no longer current)\b/.test(
+          low,
+        )
       )
-        add(best);
-    }
-    // Dense retrieval has two priors a pure line classifier cannot infer from one line alone. First, a direct item
-    // read normally contains exactly one item because the agent already chose it from a citation; moderate lexical
-    // overlap is therefore enough to preserve it. Second, acceptance/pay questions often require complementary
-    // schedule evidence even when the question's explicit type is cost. These rescues are deliberately structural
-    // and still bounded by a low utility floor/staleness cues rather than blindly matching keywords.
-    const denseItems = evidenceOrder.filter((i) => /^\s*-\s*\[[^\]]+\]/.test(lines[i]!));
+        return false;
+      // A correction line can mention the superseded arrangement and the replacement in one item. Keep those; drop
+      // lines whose only answer is explicitly stale.
+      return !/\b(now|currently|instead|replacement|new arrangement)\b/.test(low);
+    };
+    const qtypes = evidenceTypes(intent);
+    const numericTypeQuery = ["cost", "deadline", "reference", "version", "threshold"].some((x) => qtypes.has(x));
+    const typedEvidenceMissing = (i: number): boolean => {
+      if (!numericTypeQuery) return false;
+      NUM.lastIndex = 0;
+      if (NUM.test(lines[i]!)) return false;
+      const ltypes = evidenceTypes(lines[i]!);
+      for (const x of ltypes) if (qtypes.has(x)) return false;
+      return true;
+    };
     const genericRescueWords = new Set([
       "details",
       "detail",
@@ -1074,8 +1111,36 @@ export class ToolFilter {
       "full",
       "text",
     ]);
+    const temporalWords = new Set([
+      "monday",
+      "tuesday",
+      "wednesday",
+      "thursday",
+      "friday",
+      "saturday",
+      "sunday",
+      "january",
+      "february",
+      "march",
+      "april",
+      "may",
+      "june",
+      "july",
+      "august",
+      "september",
+      "october",
+      "november",
+      "december",
+      "today",
+      "tomorrow",
+      "morning",
+      "afternoon",
+      "evening",
+    ]);
     const qtokens = new Set(
-      [...tokenSet(`${intent} ${args}`)].filter((x) => x.length > 3 && !genericRescueWords.has(x)),
+      [...tokenSet(`${intent} ${args}`)].filter(
+        (x) => x.length > 3 && !genericRescueWords.has(x) && !temporalWords.has(x) && !/\d/.test(x),
+      ),
     );
     const overlapCount = (line: string) => {
       const lt = tokenSet(line);
@@ -1083,19 +1148,84 @@ export class ToolFilter {
       for (const q of qtokens) if (lt.has(q)) n++;
       return n;
     };
+    const bestUtility = evidenceOrder.length ? utility[evidenceOrder[0]!]! : -1e9;
+    // Lexical dominance is comparative: once a high-coverage line answers the query, a partial-overlap twin is
+    // usually an active wrong value rather than complementary evidence. Multi-part positives survive because they
+    // share the same topic/entity coverage; renderer noise and same-date wrong twins usually do not.
+    let overlapBest = 0;
+    for (const i of evidenceOrder) {
+      if (
+        staleParent(i) ||
+        explicitStale(i) ||
+        typedEvidenceMissing(i) ||
+        utility[i]! < this.h.threshold ||
+        utility[i]! < bestUtility - (this.h.margin ?? 12.0)
+      )
+        continue;
+      const overlap = overlapCount(lines[i]!);
+      if (overlapBest >= 3 && overlap * 2 <= overlapBest && bestUtility - utility[i]! > 1.5) continue;
+      if (!add(i)) continue;
+      overlapBest = Math.max(overlapBest, overlap);
+    }
+    // Mechanism evidence often has zero content-word overlap with the question ("what is the stage called?" versus
+    // the component name), so its calibrated utility sits below exact-match evidence even when it is clearly dominant.
+    // Use a narrow type-conditioned rescue: only a decisive numbered/bold line, only when nothing else survived the
+    // ordinary threshold, and only when it has a real margin over the next candidate. Stale archival twins remain
+    // excluded by the much lower floor rather than being selected merely for being best-of-nothing.
+    if (!chosen.size && evidenceTypes(intent).has("mechanism") && evidenceOrder.length) {
+      const best = evidenceOrder[0]!;
+      const second = evidenceOrder.length > 1 ? utility[evidenceOrder[1]!]! : -1e9;
+      if (
+        utility[best]! > this.h.threshold - 11 &&
+        utility[best]! - second > 2 &&
+        /^\s*\d+\.\s*\*\*/.test(lines[best]!)
+      )
+        add(best);
+    }
+    // Dense retrieval has two priors a pure line classifier cannot infer from one line alone. First, a direct item
+    // read normally contains exactly one item because the agent already chose it from a citation; moderate lexical
+    // overlap is therefore enough to preserve it. Second, acceptance/pay questions often require complementary
+    // schedule evidence even when the question's explicit type is cost. These rescues are deliberately structural
+    // and still bounded by a low utility floor/staleness cues rather than blindly matching keywords.
+    const denseItems = evidenceOrder.filter((i) => /^\s*-\s*\[[^\]]+\]/.test(lines[i]!));
     if (!chosen.size && denseItems.length === 1) {
       const i = denseItems[0]!;
-      if (overlapCount(lines[i]!) >= 2) add(i);
+      if (!explicitStale(i) && overlapCount(lines[i]!) >= 2) add(i);
     }
     const decisionAboutCost =
       evidenceTypes(intent).has("cost") &&
       /\b(should|accept|commit|say yes|okay|plan|afford|financially|worth)\b/.test(normText(intent));
     if (decisionAboutCost) {
       for (const i of denseItems) {
-        if (chosen.has(i) || overlapCount(lines[i]!) < 3) continue;
+        if (chosen.has(i) || overlapCount(lines[i]!) < 2) continue;
         const low = normText(lines[i]!);
-        if (/\b(superseded|previous arrangement|old arrangement|no longer applies)\b/.test(low)) continue;
-        if (/\b\d{1,2}:\d{2}\b|\b(starts?|finish\w*|runs from|hours?|shift)\b/.test(low)) add(i);
+        if (explicitStale(i)) continue;
+        if (/\b\d{1,2}:\d{2}\b|\b(starts?|finish\w*|hours?|shift)\b/.test(low)) add(i);
+      }
+    }
+
+    // Explicit multi-part questions need set cover, not just the top independent lines: a rate line can dominate a
+    // time line by more than the scalar margin even when the question asks for both. Add at most one same-topic line
+    // for each requested evidence type still missing from the selection, ordered by the learned utility.
+    const coverableTypes = ["deadline", "cost", "reference", "location", "owner", "version", "threshold", "config"];
+    for (const type of coverableTypes) {
+      if (!qtypes.has(type)) continue;
+      let covered = false;
+      for (const i of chosen) if (evidenceTypes(lines[i]!).has(type)) covered = true;
+      if (covered) continue;
+      for (const i of evidenceOrder) {
+        if (
+          chosen.has(i) ||
+          staleParent(i) ||
+          explicitStale(i) ||
+          typedEvidenceMissing(i) ||
+          utility[i]! < this.h.threshold ||
+          overlapCount(lines[i]!) < 1 ||
+          !evidenceTypes(lines[i]!).has(type)
+        )
+          continue;
+        add(i);
+        break;
       }
     }
 
@@ -1128,21 +1258,67 @@ export class ToolFilter {
           }
         }
       }
-      // Search-result titles are only locators: their indented snippet/body is the evidence the title refers to.
-      // Bind that continuation structurally, just as nested config or JSON evidence is bound to its parent. These
-      // continuation lines do not carry a retrieval prefix, so remember them for forced sentence-level refinement.
+      // Search-result headings are only locators: their indented snippet/body is the evidence the title refers to.
+      // Bind title and body structurally across renderer syntaxes, just as nested config or JSON evidence is bound to
+      // its parent. Continuation lines do not carry a retrieval prefix, so remember them for forced refinement.
+      const locatorTitle = (i: number): boolean => {
+        const t = lines[i]!.trim();
+        return (
+          t.length > 2 &&
+          t.length < 140 &&
+          !/[.!?](?:\s|$)/.test(t) &&
+          /^((?:[-*]\s+)|(?:#{1,3}\s+)|(?:\d+[.)]\s+)|(?:-\s*\[))/.test(t) &&
+          i + 1 < lines.length &&
+          /^\s+\S/.test(lines[i + 1]!)
+        );
+      };
       for (const i of [...chosen]) {
-        if (!/^\s*-\s*\[[^\]]+\]/.test(lines[i]!)) continue;
+        // A bare heading with zero query-content overlap is pagination chrome, not evidence. Its body may still be
+        // selected independently; keeping the heading itself only teaches the composer to prefer renderer noise.
+        if (locatorTitle(i) && overlapCount(lines[i]!) < 1) chosen.delete(i);
+      }
+      for (const i of [...chosen]) {
+        if (!locatorTitle(i)) continue;
         for (let j = i + 1; j < lines.length && /^\s+\S/.test(lines[j]!); j++) {
+          // Bind the immediate body of a result locator, not an entire indented section. Independent expanded
+          // evidence lines remain selectable on their own; filler continuations are usually far below threshold.
+          if (utility[j]! < this.h.threshold - 4 && support[j]! < 0) break;
           if (!add(j)) break;
           serpContinuation.add(j);
         }
       }
+      for (const i of [...chosen]) {
+        if (!/^\s+\S/.test(lines[i]!)) continue;
+        let j = i - 1;
+        while (j >= 0 && i - j <= 20 && /^\s+\S/.test(lines[j]!)) j--;
+        if (j >= 0 && locatorTitle(j)) add(j);
+      }
       const sorder = [...support.keys()].sort((a, b) => support[b]! - support[a]!);
       let addedSupport = 0;
       for (const i of sorder) {
-        if (chosen.has(i) || citationLine(i) || support[i]! < 0 || addedSupport >= 2) continue;
+        if (
+          chosen.has(i) ||
+          citationLine(i) ||
+          staleParent(i) ||
+          explicitStale(i) ||
+          typedEvidenceMissing(i) ||
+          support[i]! < 0 ||
+          addedSupport >= 2
+        )
+          continue;
+        if (locatorTitle(i) && overlapCount(lines[i]!) < 1) continue;
         if (add(i)) addedSupport++;
+      }
+      // A locator can be added by the support head rather than evidence scoring; still bind the body it locates.
+      for (const i of [...chosen]) {
+        if (!locatorTitle(i)) continue;
+        for (let j = i + 1; j < lines.length && /^\s+\S/.test(lines[j]!); j++) {
+          // Bind the immediate body of a result locator, not an entire indented section. Independent expanded
+          // evidence lines remain selectable on their own; filler continuations are usually far below threshold.
+          if (utility[j]! < this.h.threshold - 4 && support[j]! < 0) break;
+          if (!add(j)) break;
+          serpContinuation.add(j);
+        }
       }
     }
     const selected = [...chosen].sort((a, b) => a - b);
@@ -1152,6 +1328,25 @@ export class ToolFilter {
       while (j >= 0 && /^\s+\S/.test(lines[j]!)) j--;
       return j >= 0 && /^\s*-\s*\[[^\]]+:[^\]]+\]/.test(lines[j]!);
     };
+    let plausibleTypedEvidence = false;
+    if (qtypes.size) {
+      const neededOverlap = qtokens.size > 1 ? 2 : 1;
+      for (let i = 0; i < lines.length && !plausibleTypedEvidence; i++) {
+        if (overlapCount(lines[i]!) < neededOverlap) continue;
+        NUM.lastIndex = 0;
+        if (numericTypeQuery && NUM.test(lines[i]!)) {
+          plausibleTypedEvidence = true;
+          break;
+        }
+        const ltypes = evidenceTypes(lines[i]!);
+        for (const x of ltypes) {
+          if (qtypes.has(x)) {
+            plausibleTypedEvidence = true;
+            break;
+          }
+        }
+      }
+    }
     const text = selected
       .map((i) =>
         this.h.spans
@@ -1167,7 +1362,9 @@ export class ToolFilter {
       support,
       inputBytes: Buffer.byteLength(output, "utf8"),
       outputBytes: Buffer.byteLength(text, "utf8"),
-      confidentNull: selected.length === 0 && maxUtility < this.h.threshold - 6,
+      confidentNull:
+        selected.length === 0 && (maxUtility < this.h.threshold - 6 || (qtypes.size > 0 && !plausibleTypedEvidence)),
+      nullPenalty,
     };
     if (!byOutput) {
       byOutput = new Map();
