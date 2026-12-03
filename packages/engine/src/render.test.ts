@@ -103,6 +103,12 @@ describe("compactText", () => {
     // the sign-off read as one name, joined.
     const middleInitial = "Hi Robin,\n\nThe meeting moved to Friday 3pm. Thanks! Alex J. Chen,\nM: +44 7700 900123";
     expect(compactText(middleInitial, new Set(["meeting"]), 800)).not.toContain("900123");
+    // "Approved. Proceed." is no signature — a word that ends in a stop is an initial or nothing — and one
+    // capitalized word is an answer far more often than a person: both bodies survive.
+    const approved = "Hi Robin,\n\nCan we? Thanks! Approved. Proceed. The invoice goes out net this month.";
+    expect(compactText(approved, new Set(["invoice"]), 800)).toContain("goes out net");
+    const oneWord = "Hi Robin,\n\nWhich day? Thanks! Friday,\nthe invoice goes out net this month.";
+    expect(compactText(oneWord, new Set(["invoice"]), 800)).toContain("goes out net");
   });
 });
 

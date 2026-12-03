@@ -915,8 +915,13 @@ function allParts(
       const nameHead = chunks[0] ?? "";
       // Initials are the one all-caps shape a name carries: one or two letters, never the three-plus of a
       // shouted word or an abbreviation ("No VAT" is no one's name; "AJ Chen" is).
+      // A word that ends in a stop is an initial or nothing: "J." is a name's middle, "Approved." a sentence's
+      // word. And one capitalized word is an answer far more often than a signature — "Friday" is a day, not
+      // a person; a name reads as two or carries its credentials after the comma.
       const capsWord = (w: string) =>
-        /^[\p{Lu}][\p{L}'.-]*$/u.test(w) && (!/^[\p{Lu}]{2,}$/u.test(w) || /^[\p{Lu}]{1,2}$/u.test(w));
+        /^[\p{Lu}][\p{L}'.-]*$/u.test(w) &&
+        (!/^[\p{Lu}]{2,}$/u.test(w) || /^[\p{Lu}]{1,2}$/u.test(w)) &&
+        (!w.endsWith(".") || /^[\p{Lu}]\.$/u.test(w));
       const headWords = nameHead.split(/\s+/).filter(Boolean);
       const credOk = (c: string) => {
         const bare = c.replace(/\.$/, "");
@@ -930,7 +935,7 @@ function allParts(
       const named =
         next !== undefined &&
         !particle &&
-        headWords.length >= 1 &&
+        (headWords.length >= 2 || chunks.length > 1) &&
         headWords.length <= 3 &&
         headWords.every(capsWord) &&
         chunks.slice(1).every(credOk);
