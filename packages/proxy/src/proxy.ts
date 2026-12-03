@@ -386,6 +386,9 @@ export function toolOutputDecisions(
     if (!READ_TOOL.test(tool)) continue;
     try {
       const got = filter.filter(intent, tool, call?.args ?? "", text);
+      // An empty verdict is an abstention at the proxy boundary, not permission to erase the caller's only copy
+      // of the result. Broad review/editing intents often have no single decisive line; fail open to the original.
+      if (!got.lines.length) continue;
       const inputLines = text === "" ? 0 : text.split("\n").length;
       out.push({
         index,
@@ -427,7 +430,15 @@ function applyAnthropicToolFilters(original: readonly unknown[], decisions: read
       content: m.content.map((b) => {
         const block = (b ?? {}) as { type?: unknown; tool_use_id?: unknown };
         const text = typeof block.tool_use_id === "string" ? by.get(block.tool_use_id) : undefined;
-        return block.type === "tool_result" && text !== undefined ? { ...(b as object), content: text } : b;
+        if (block.type !== "tool_result" || text === undefined) return b;
+        // Mixed tool results can carry images or other typed blocks alongside text. The compressor only scores
+        // text, so replacing the whole block would silently discard those payloads; leave multimodal results whole.
+        if (
+          Array.isArray((block as { content?: unknown }).content) &&
+          (block as { content: unknown[] }).content.some((x) => (x as { type?: unknown })?.type !== "text")
+        )
+          return b;
+        return { ...(b as object), content: text };
       }),
     };
   });
@@ -438,11 +449,11 @@ function applyResponsesToolFilters(input: unknown, decisions: readonly ToolOutpu
   const by = new Map(decisions.filter((d) => d.id).map((d) => [d.id, d.text]));
   if (!by.size) return [...input];
   return input.map((raw) => {
-    const it = (raw ?? {}) as { type?: unknown; call_id?: unknown };
+    const it = (raw ?? {}) as { type?: unknown; call_id?: unknown; output?: unknown };
     const text = typeof it.call_id === "string" ? by.get(it.call_id) : undefined;
-    return (it.type === "function_call_output" || it.type === "custom_tool_call_output") && text !== undefined
-      ? { ...(raw as object), output: text }
-      : raw;
+    if ((it.type !== "function_call_output" && it.type !== "custom_tool_call_output") || text === undefined) return raw;
+    // Responses outputs may likewise be typed content arrays; only plain text outputs are safe to replace.
+    return typeof it.output === "string" ? { ...(raw as object), output: text } : raw;
   });
 }
 
@@ -846,7 +857,7 @@ export function createProxy(options: ProxyOptions): (req: Request) => Promise<Re
     // R1's tool-result filter runs before Eden's own event reporting and before any speculative request: the upstream
     // and Eden both see exactly the compressed transcript the model will see. The rewrite keeps raw bytes elsewhere
     // through withMessages where possible; any failure leaves the caller's result whole (D14).
-    if (body && typeof body === "object" && !Array.isArray(body) && options.toolFilter) {
+    if (body && typeof body === "object" && !Array.isArray(body) && options.toolFilter && !options.shadow) {
       try {
         const b = body as Record<string, unknown>;
         if (anthropic && Array.isArray(b.messages)) {
