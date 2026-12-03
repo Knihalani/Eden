@@ -494,7 +494,10 @@ export function messageParts(
     if (thisYear) line = line.replace(thisYear, "$1").replace(WEEKDAY_COMMA, "$1 $2");
     const sentences = line.split(dense ? SENTENCE_DENSE : SENTENCE);
     for (let part of split ? sentences.flatMap((x) => x.split(TABLE_ROW)) : sentences) {
-      if (SIGNOFF.test(part) || SIGNED.test(part)) {
+      // The reference carries D2196's rule too: the oracle is old-and-fast versus new-and-slow readings of the
+      // same behaviour, and a sign-off's position — its own line, after content — is behaviour in both.
+      const loneLine = sentences.length === 1;
+      if ((SIGNOFF.test(part) || SIGNED.test(part)) && loneLine && !first) {
         if (quoted) signed = true;
         else own = false;
         break;
