@@ -888,10 +888,16 @@ function allParts(
       // the name) into the same shape, so the tell is what follows on the line: a name-like fragment
       // (credentials after the comma included) means signature, a sentence-like one means the body continues.
       // comma included) means signature, a sentence-like one means the body continues.
-      const next = lineParts
-        .slice(pi + 1)
-        .map((p) => p.trim())
-        .find((p) => p.length >= 3);
+      // Everything after the sign-off on its line is one candidate: sentence-splitting divorces a middle
+      // initial ("Alex J. Chen") as surely as it divorces a closer from its name, and a closing is final —
+      // the fragments joined must read as one name, or the body continued.
+      const next =
+        lineParts
+          .slice(pi + 1)
+          .map((p) => p.trim())
+          .filter((p) => p.length >= 3)
+          .join(" ")
+          .replace(/[,.\s]+$/, "") || undefined;
       // A particle is a discourse marker only where punctuation marks it: "Yes, Friday" reads as an answer,
       // while "No Min-woo" — a particle's spelling, a name's grammar — is the name it is. Credentials are
       // short and initialism-shaped ("CFA", "PhD", "M.Sc"), never the length of a sentence's next word.
@@ -921,20 +927,8 @@ function allParts(
           /^[\p{Lu}][\p{L}.]{1,4}$/u.test(bare) && ((bare.match(/[\p{Lu}]/gu) ?? []).length >= 2 || bare.includes("."))
         );
       };
-      // A closing is final: the name-like fragment is the signature only when nothing substantive follows
-      // it on the line. "Thanks! Alex Chen, Jr. The invoice goes out." keeps the invoice sentence — the
-      // closer that shares a line with more body was never the closing.
-      const finalOnLine =
-        next !== undefined &&
-        !lineParts
-          .slice(pi + 1)
-          .map((p) => p.trim())
-          .filter((p) => p.length >= 3)
-          .slice(1)
-          .some((p) => p.length >= 3);
       const named =
         next !== undefined &&
-        finalOnLine &&
         !particle &&
         headWords.length >= 1 &&
         headWords.length <= 3 &&

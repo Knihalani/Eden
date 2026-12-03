@@ -99,6 +99,10 @@ describe("compactText", () => {
     expect(compactText(closingMidline, new Set(["invoice"]), 800)).toContain("goes out net");
     const noPo = "Hi Robin,\n\nIs there a PO? Thanks! No PO. The invoice goes out net this month.";
     expect(compactText(noPo, new Set(["invoice"]), 800)).toContain("goes out net");
+    // Sentence-splitting divorces a middle initial as surely as a closer from its name: the fragments after
+    // the sign-off read as one name, joined.
+    const middleInitial = "Hi Robin,\n\nThe meeting moved to Friday 3pm. Thanks! Alex J. Chen,\nM: +44 7700 900123";
+    expect(compactText(middleInitial, new Set(["meeting"]), 800)).not.toContain("900123");
   });
 });
 
