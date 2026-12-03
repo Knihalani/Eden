@@ -25,6 +25,7 @@ import torch.nn.functional as F
 torch.set_float32_matmul_precision("high")
 
 WORD = re.compile(r"[a-z0-9_./$:-]+", re.I)
+CONTENT_WORD = re.compile(r"[a-z0-9]+")
 NUM = re.compile(r"\d")
 FEATN = 62
 QCAP = 56
@@ -56,7 +57,8 @@ def ngram_ids(text, bits=16, cap=32, qtokens=None, qtypes=None):
 
     def boost_word(w):
         score = 0
-        if w in qtokens:
+        parts = CONTENT_WORD.findall(w)
+        if w in qtokens or any(part in qtokens for part in parts):
             score += 100
         if numeric_boost and (NUM.search(w) or re.fullmatch(r"(?:\$?\d[\d,]*(?:\.\d+)?|\d{1,2}(?::\d{2})?(?:am|pm)?|\d+x)", w)):
             score += 60
@@ -93,9 +95,9 @@ FUNCTION_WORDS = {
 
 
 def token_set(text):
-    # Evidence overlap must use content words. If "the" counts, an answer line with zero actual entity/type
-    # overlap can evade the zero-overlap channel merely because it ends in "the comparator".
-    return {x for x in WORD.findall(norm_text(text)) if x not in FUNCTION_WORDS}
+    # Evidence overlap must use punctuation-insensitive content words: paths, hostnames and colon-delimited
+    # operational lines still share their entity tokens with natural-language questions.
+    return {x for x in CONTENT_WORD.findall(norm_text(text)) if x not in FUNCTION_WORDS}
 
 
 def nums(text):
@@ -127,7 +129,7 @@ def evidence_types(text):
 def line_features(line, qtokens, qnums, pos, count, lines=None, qtypes=None, qgrams=None, linegrams=None):
     t = line.strip()
     low = norm_text(t)
-    toks = {x for x in WORD.findall(low) if x not in FUNCTION_WORDS}
+    toks = {x for x in CONTENT_WORD.findall(low) if x not in FUNCTION_WORDS}
     inter = len(toks & qtokens)
     cover = inter / max(1, len(qtokens))
     nnums = nums(t)
@@ -190,7 +192,7 @@ def line_features(line, qtokens, qnums, pos, count, lines=None, qtypes=None, qgr
         "**" in t,
         "process.env" in t or t.startswith("export const") or t.startswith("const "),
         bool(re.search(r"(?:packages|src|docs)/[\w./-]+\.(?:ts|tsx|js|md|py|json)\b", t)),
-        bool(re.search(r"[\"']?[\w:.-]*(check|verify|test|lint|eval|proxy)[\w:.-]*[\"']?\s*[:=]\s*[\"']", t) or "bun run" in t or ".sh" in t),
+        bool(re.search(r"\b(?:check|verify|test|lint|eval|proxy)[\w:.-]{0,60}\s*[:=]\s*[\"']", t) or "bun run" in t or ".sh" in t),
     ]
     vals = [
         min(1.0, len(t) / 240), pos / max(1, count - 1), min(1.0, indent / 24), min(1.0, len(toks) / 30),
@@ -254,7 +256,7 @@ def load_rows(path, limit=0):
 def cache_path(data, name, limit, bits, cap):
     st = Path(data).stat()
     stamp = f"{st.st_mtime_ns}-{st.st_size}"
-    return Path(data).parent / f"cache17-{name}-{limit or 'all'}-b{bits}-c{cap}-q{QCAP}-{stamp}.pkl"
+    return Path(data).parent / f"cache18-{name}-{limit or 'all'}-b{bits}-c{cap}-q{QCAP}-{stamp}.pkl"
 
 
 def prepare_file(data, name, limit=0, bits=16, cap=32, jobs=8, force=False):

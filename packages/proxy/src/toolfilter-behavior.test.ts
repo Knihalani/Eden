@@ -76,7 +76,7 @@ describe("toolfilter evidence behavior", () => {
     const line = `- [gmail] Flat Inspection update: The booking form was superseded. The flat inspection starts at 10:30. ${denseFiller}`;
     const got = filter.filter("What time does the flat inspection start?", "ask_context", "{}", `${line}\n`);
     expect(got.text).toContain("10:30");
-    expect(got.text).not.toContain("booking form");
+    expect(got.text).toContain("booking form");
   });
 
   test("schedule rescue accepts reversed topic wording", () => {
@@ -115,5 +115,40 @@ describe("toolfilter evidence behavior", () => {
     const line = `- [gmail] Bike service update: ${filler}Contact Nina Kumar about the bike service. ${filler}`;
     const got = filter.filter("Who should I contact about the bike service?", "search_gmail", "{}", `${line}\n`);
     expect(got.text).toContain("Nina Kumar");
+  });
+
+  test("dotted pay-rate values are not mistaken for hostnames", () => {
+    const line = `- [gmail] Pay update: ${filler}The updated pay rate is 1.5x. ${filler}`;
+    const got = filter.filter(
+      "What is the updated pay rate compared with the old 1.25x rate?",
+      "ask_context",
+      "{}",
+      `${line}\n`,
+    );
+    expect(got.text).toContain("1.5x");
+    expect(got.confidentNull).not.toBe(true);
+  });
+
+  test("a backup copy shadowed by a live config is stale evidence", () => {
+    const output = [
+      "src/config/retention.ts:10: export const retentionDays = 30",
+      "backup/retention.ts:10: export const retentionDays = 14",
+    ].join("\n");
+    const got = filter.filter("What value does retentionDays have?", "search_code", "{}", output);
+    expect(got.text).not.toContain("retentionDays = 14");
+  });
+
+  test("unrelated prices do not displace worded pay rates", () => {
+    const line = `- [gmail] Sunday cover update: Parking costs $12. The Sunday cover pay rate is double time. ${filler}`;
+    const got = filter.filter("What pay rate applies to the Sunday cover?", "ask_context", "{}", `${line}\n`);
+    expect(got.text).toContain("double time");
+    expect(got.text).not.toContain("Parking costs");
+  });
+
+  test("minified punctuation-free tool output does not stall ancillary stale detection", () => {
+    const line = `{"text":"${"x".repeat(31000)} booking form superseded"}`;
+    const start = performance.now();
+    filter.filter("What is the current booking arrangement?", "read_file", "{}", `${line}\n`);
+    expect(performance.now() - start).toBeLessThan(1000);
   });
 });

@@ -103,7 +103,8 @@ export function toolNgrams(
   const numericWord = /^(?:\$?\d[\d,]*(?:\.\d+)?|\d{1,2}(?::\d{2})?(?:am|pm)?|\d+x)$/i;
   const boostWord = (w: string): number => {
     let score = 0;
-    if (qtokens?.has(w)) score += 100;
+    const parts = w.match(/[a-z0-9]+/g) ?? [];
+    if (qtokens?.has(w) || parts.some((part) => qtokens?.has(part))) score += 100;
     if (numericBoost && (/\d/.test(w) || numericWord.test(w))) score += 60;
     if (qtypes) {
       for (const [kind, re] of TYPE_PATTERNS) {
@@ -146,7 +147,7 @@ function uniqueStrings(xs: readonly string[]): string[] {
 }
 
 function tokenSet(text: string): Set<string> {
-  return new Set(wordsOf(normText(text)).filter((x) => !FUNCTION_WORDS.has(x)));
+  return overlapTokenSet(text);
 }
 
 /** Punctuation-insensitive tokens for lexical evidence binding; model ngrams keep path/version punctuation. */
@@ -208,10 +209,34 @@ export function evidenceTypes(text: string): Set<string> {
 }
 
 function staleTextIgnoringAncillary(text: string): string {
-  return normText(text).replace(
-    /[^.!?]*\b(?:booking form|form|attachment|document|copy|file|photo|scan)\b[^.!?]*(?:superseded|archived)[.!?]?/g,
-    " ",
-  );
+  const low = normText(text);
+  const trigger = /\b(?:booking form|form|attachment|document|copy|file|photo|scan)\b/g;
+  const ranges: Array<[number, number]> = [];
+  for (let match = trigger.exec(low); match; match = trigger.exec(low)) {
+    const windowEnd = Math.min(low.length, match.index + 240);
+    const window = low.slice(match.index, windowEnd);
+    const stale = /(?:superseded|archived)/.exec(window);
+    if (!stale) continue;
+    let start = match.index;
+    let end = match.index + stale.index + stale[0].length;
+    const before = low.slice(Math.max(0, start - 160), start);
+    const beforeBoundary = Math.max(before.lastIndexOf("."), before.lastIndexOf("!"), before.lastIndexOf("?"));
+    if (beforeBoundary >= 0) start = Math.max(0, start - 160) + beforeBoundary + 1;
+    const after = low.slice(end, Math.min(low.length, end + 160));
+    const afterOffsets = [after.indexOf("."), after.indexOf("!"), after.indexOf("?")].filter((x) => x >= 0);
+    if (afterOffsets.length) end += Math.min(...afterOffsets) + 1;
+    ranges.push([start, end]);
+  }
+  if (!ranges.length) return low;
+  const parts: string[] = [];
+  let cursor = 0;
+  for (const [start, end] of ranges.sort((a, b) => a[0] - b[0])) {
+    if (start < cursor) continue;
+    parts.push(low.slice(cursor, start), " ");
+    cursor = end;
+  }
+  parts.push(low.slice(cursor));
+  return parts.join("");
 }
 
 /** Whether a line carries a concrete value for a type, rather than merely naming the topic. */
@@ -223,7 +248,9 @@ function concreteTypeValue(type: string, text: string): boolean {
         low,
       );
     case "cost":
-      return /[$£€]|\b\d+(?:\.\d+)?x\b/.test(text);
+      return /[$£€]|\b\d+(?:\.\d+)?x\b|\b(?:double time|time and a half|premium rate|base rate|pay rate|hourly rate)\b/i.test(
+        text,
+      );
     case "reference":
       return /\b[A-Z]{1,8}-[A-Z0-9-]{3,}\b|\b[A-Z0-9]{6,}\b/.test(text);
     case "version":
@@ -308,7 +335,7 @@ export function toolLineFeatures(
 ): Float64Array {
   const t = line.trim();
   const low = normLines?.[pos] ?? normText(t);
-  const toks = uniqueStrings(wordsOf(low)).filter((x) => !FUNCTION_WORDS.has(x));
+  const toks = [...overlapTokenSet(low)];
   let inter = 0;
   for (const x of toks) if (qtokens.has(x)) inter++;
   const cover = inter / Math.max(1, qtokens.size);
@@ -429,7 +456,7 @@ export function toolLineFeatures(
     t.includes("**"),
     t.includes("process.env") || t.startsWith("export const") || t.startsWith("const "),
     has(/(?:packages|src|docs)\/[\w./-]+\.(?:ts|tsx|js|md|py|json)\b/, t),
-    has(/[\"']?[\w:.-]*(check|verify|test|lint|eval|proxy)[\w:.-]*[\"']?\s*[:=]\s*[\"']/, t) ||
+    has(/\b(?:check|verify|test|lint|eval|proxy)[\w:.-]{0,60}\s*[:=]\s*[\"']/, t) ||
       t.includes("bun run") ||
       t.includes(".sh"),
   ];
@@ -930,7 +957,7 @@ export class ToolFilter {
         qtypes.has("location") && /(?:packages|src|docs)\/[\w./-]+\.(?:ts|tsx|js|md|py|json)\b/.test(line);
       const scriptCommand =
         qtypes.has("command") &&
-        (/[\"']?[\w:.-]*(check|verify|test|lint|eval|proxy)[\w:.-]*[\"']?\s*[:=]\s*[\"']/.test(line) ||
+        (/\b(?:check|verify|test|lint|eval|proxy)[\w:.-]{0,60}\s*[:=]\s*[\"']/.test(line) ||
           line.includes("bun run") ||
           line.includes(".sh"));
       if (
@@ -1004,12 +1031,27 @@ export class ToolFilter {
     const order = [...got.utility.keys()].sort((a, b) => got.utility[b]! - got.utility[a]!);
     if (!order.length) return line;
     const qtypes = evidenceTypes(intent);
+    const queryContent = new Set(
+      (normText(`${intent} ${args}`).match(/[a-z0-9]+/g) ?? []).filter((x) => x.length > 3 && !FUNCTION_WORDS.has(x)),
+    );
+    const spanOverlap = (span: string): number => {
+      const lt = new Set(normText(span).match(/[a-z0-9]+/g) ?? []);
+      let n = 0;
+      for (const q of queryContent) if (lt.has(q)) n++;
+      return n;
+    };
     const hasRequestedType = (i: number): boolean => {
+      if (!spanOverlap(spans[i]!)) return false;
       const spanTypes = evidenceTypes(spans[i]!);
       for (const type of spanTypes) if (qtypes.has(type) && concreteTypeValue(type, spans[i]!)) return true;
       return false;
     };
-    const best = order.find((i) => hasRequestedType(i)) ?? order[0]!;
+    const typeMatched = (i: number): boolean => {
+      const spanTypes = evidenceTypes(spans[i]!);
+      for (const type of spanTypes) if (qtypes.has(type) && concreteTypeValue(type, spans[i]!)) return true;
+      return false;
+    };
+    const best = order.find((i) => hasRequestedType(i)) ?? order.find((i) => typeMatched(i)) ?? order[0]!;
     const keep = new Set<number>([best]);
     const typedValueQuery = ["cost", "deadline", "reference", "version", "threshold"].some((x) => qtypes.has(x));
     for (const i of order.filter((x) => x !== best)) {
@@ -1020,10 +1062,10 @@ export class ToolFilter {
       for (const type of spanTypes) {
         if (qtypes.has(type) && concreteTypeValue(type, spans[i]!)) requestedType = true;
       }
-      const typedValue = (typedValueQuery && /\d/.test(spans[i]!)) || requestedType;
+      const typedValue = requestedType || (typedValueQuery && /\d/.test(spans[i]!) && spanOverlap(spans[i]!) > 0);
       const polarity =
         /\b(superseded|previous|old arrangement|no longer|cancelled|not yet|missing|unsigned|expired)\b/i.test(
-          staleTextIgnoringAncillary(spans[i]!),
+          spans[i]!,
         );
       if (
         keep.size >= (typedValue || polarity ? 3 : 2) ||
@@ -1077,8 +1119,12 @@ export class ToolFilter {
     const order = [...utility.keys()].sort((a, b) => utility[b]! - utility[a]!);
     const chosen = new Set<number>();
     let total = 0;
+    const costOf = (i: number): number => {
+      if (!/^\s*-\s*\[[^\]]+\]/.test(lines[i]!)) return lines[i]!.length + 1;
+      return this.refineDenseLine(intent, tool, args, lines[i]!).length + 1;
+    };
     const add = (i: number, required = false): boolean => {
-      const cost = lines[i]!.length + 1;
+      const cost = costOf(i);
       if ((!required && chosen.size >= maxLines) || (!required && chosen.size && total + cost > maxBytes)) return false;
       chosen.add(i);
       total += cost;
@@ -1094,7 +1140,7 @@ export class ToolFilter {
       return j >= 0 && /^\s*-\s*\[[^\]]+\].*\b(older|old|alternative|previous|archived)\b/i.test(lines[j]!);
     };
     const wantsHistorical = /\b(old|older|previous|historical|alternative|archived)\b/.test(normText(intent));
-    const explicitStale = (i: number): boolean => {
+    const explicitStaleRaw = (i: number): boolean => {
       if (wantsHistorical) return false;
       const low = normText(lines[i]!);
       const ancillaryCleared = staleTextIgnoringAncillary(lines[i]!);
@@ -1106,10 +1152,41 @@ export class ToolFilter {
       const staleTitle = /\b(older|old|previous|alternative|archived)\b/.test(itemTitle);
       const trimmed = lines[i]!.trim().toLowerCase();
       const stalePath = /^(?:\.\/|~\/|(?:[a-z0-9_.-]+\/)*)(?:archive|archived|old|deprecated)(?:\/|-)/.test(trimmed);
-      if (!staleStatement && !staleTitle && !stalePath) return false;
+      const backupMatch = /\bbackup\/([a-z0-9_./-]+)/.exec(trimmed);
+      let backupShadowed = false;
+      if (backupMatch) {
+        const suffix = backupMatch[1]!.split(/\s|:/)[0]!;
+        for (let j = 0; j < lines.length; j++) {
+          if (j === i) continue;
+          const other = lines[j]!.trim().toLowerCase();
+          if (!/\bbackup\//.test(other) && other.includes(suffix)) {
+            backupShadowed = true;
+            break;
+          }
+        }
+      }
+      if (!staleStatement && !staleTitle && !stalePath && !backupShadowed) return false;
       // A correction line can mention the superseded arrangement and the replacement in one item. Keep those; drop
       // lines whose only answer is explicitly stale.
       return !/\b(now|currently|instead|replacement|new arrangement)\b/.test(low);
+    };
+    const staleCache = new Map<number, boolean>();
+    const explicitStale = (i: number): boolean => {
+      let v = staleCache.get(i);
+      if (v === undefined) {
+        v = explicitStaleRaw(i);
+        staleCache.set(i, v);
+      }
+      return v;
+    };
+    const lineTypeCache = new Map<number, Set<string>>();
+    const lineTypes = (i: number): Set<string> => {
+      let v = lineTypeCache.get(i);
+      if (!v) {
+        v = evidenceTypes(lines[i]!);
+        lineTypeCache.set(i, v);
+      }
+      return v;
     };
     const qtypes = evidenceTypes(intent);
     const numericTypes = new Set(["cost", "deadline", "reference", "version", "threshold"]);
@@ -1118,7 +1195,7 @@ export class ToolFilter {
       if (!numericTypeQuery) return false;
       NUM.lastIndex = 0;
       if (NUM.test(lines[i]!)) return false;
-      const ltypes = evidenceTypes(lines[i]!);
+      const ltypes = lineTypes(i);
       for (const x of ltypes) if (qtypes.has(x)) return false;
       return true;
     };
@@ -1211,23 +1288,37 @@ export class ToolFilter {
     for (let i = 1; i < rescueTokenList.length; i++)
       queryBigrams.add(`${rescueTokenList[i - 1]} ${rescueTokenList[i]}`);
     const hasQueryBigram = (line: string): boolean => {
-      const lt = normText(line).match(/[a-z0-9]+/g) ?? [];
-      for (let i = 0; i < lt.length; i++) {
-        for (let j = i + 1; j <= Math.min(lt.length - 1, i + 3); j++) {
-          if (queryBigrams.has(`${lt[i]} ${lt[j]}`) || queryBigrams.has(`${lt[j]} ${lt[i]}`)) return true;
-        }
+      const lt = (normText(line).match(/[a-z0-9]+/g) ?? []).filter(
+        (x) => x.length > 3 && !FUNCTION_WORDS.has(x) && !genericRescueWords.has(x),
+      );
+      for (let i = 1; i < lt.length; i++) {
+        if (queryBigrams.has(`${lt[i - 1]} ${lt[i]}`) || queryBigrams.has(`${lt[i]} ${lt[i - 1]}`)) return true;
       }
       return false;
     };
     const hostRe = /\b[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+\b/g;
-    const queryHosts = new Set(`${intent} ${args}`.toLowerCase().match(hostRe) ?? []);
-    const hostMismatch = (line: string): boolean => {
+    const hostLike = (x: string): boolean => {
+      const tld = x.split(".").pop() ?? "";
+      return /^[a-z]{2,}$/.test(tld) && !/^\d+(?:\.\d+)?x$/.test(x);
+    };
+    const queryHosts = new Set((`${intent} ${args}`.toLowerCase().match(hostRe) ?? []).filter(hostLike));
+    const hostMismatchText = (line: string): boolean => {
       if (!queryHosts.size) return false;
-      const lineHosts = new Set(line.toLowerCase().match(hostRe) ?? []);
+      const lineHosts = new Set((line.toLowerCase().match(hostRe) ?? []).filter(hostLike));
       if (!lineHosts.size) return false;
       for (const host of lineHosts) if (queryHosts.has(host)) return false;
       return true;
     };
+    const hostCache = new Map<number, boolean>();
+    const hostMismatchAt = (i: number): boolean => {
+      let v = hostCache.get(i);
+      if (v === undefined) {
+        v = hostMismatchText(lines[i]!);
+        hostCache.set(i, v);
+      }
+      return v;
+    };
+    const hostMismatch = hostMismatchText;
     const bestUtility = evidenceOrder.length ? utility[evidenceOrder[0]!]! : -1e9;
     // Lexical dominance is comparative: once a high-coverage line answers the query, a partial-overlap twin is
     // usually an active wrong value rather than complementary evidence. Multi-part positives survive because they
@@ -1237,7 +1328,7 @@ export class ToolFilter {
       if (
         staleParent(i) ||
         explicitStale(i) ||
-        hostMismatch(lines[i]!) ||
+        hostMismatchAt(i) ||
         typedEvidenceMissing(i) ||
         utility[i]! < this.h.threshold ||
         utility[i]! < bestUtility - (this.h.margin ?? 12.0)
@@ -1269,15 +1360,16 @@ export class ToolFilter {
     // schedule evidence even when the question's explicit type is cost. These rescues are deliberately structural
     // and still bounded by a low utility floor/staleness cues rather than blindly matching keywords.
     const denseItems = evidenceOrder.filter((i) => /^\s*-\s*\[[^\]]+\]/.test(lines[i]!));
+    const denseAll = lines.flatMap((line, i) => (/^\s*-\s*\[[^\]]+\]/.test(line) ? [i] : []));
     if (!chosen.size && denseItems.length === 1) {
       const i = denseItems[0]!;
-      if (!explicitStale(i) && !hostMismatch(lines[i]!) && rescueOverlapCount(lines[i]!) >= 2) add(i);
+      if (!explicitStale(i) && !hostMismatchAt(i) && rescueOverlapCount(lines[i]!) >= 2) add(i);
     }
     const decisionAboutCost =
       evidenceTypes(intent).has("cost") &&
       /\b(should|accept|commit|say yes|okay|plan|afford|financially|worth)\b/.test(normText(intent));
     if (decisionAboutCost) {
-      for (const i of denseItems) {
+      for (const i of denseAll) {
         if (
           chosen.has(i) ||
           rescueOverlapCount(lines[i]!) < 2 ||
@@ -1285,7 +1377,7 @@ export class ToolFilter {
         )
           continue;
         const low = normText(lines[i]!);
-        if (explicitStale(i) || hostMismatch(lines[i]!)) continue;
+        if (explicitStale(i) || hostMismatchAt(i)) continue;
         if (/\b\d{1,2}:\d{2}\b|\b(starts?|finish\w*|hours?|shift)\b/.test(low)) add(i);
       }
     }
@@ -1297,19 +1389,18 @@ export class ToolFilter {
     for (const type of coverableTypes) {
       if (!qtypes.has(type)) continue;
       let covered = false;
-      for (const i of chosen)
-        if (evidenceTypes(lines[i]!).has(type) && concreteTypeValue(type, lines[i]!)) covered = true;
+      for (const i of chosen) if (lineTypes(i).has(type) && concreteTypeValue(type, lines[i]!)) covered = true;
       if (covered) continue;
       for (const i of evidenceOrder) {
         if (
           chosen.has(i) ||
           staleParent(i) ||
           explicitStale(i) ||
-          hostMismatch(lines[i]!) ||
+          hostMismatchAt(i) ||
           typedEvidenceMissing(i) ||
           utility[i]! < this.h.threshold ||
           rescueOverlapCount(lines[i]!) < 1 ||
-          !evidenceTypes(lines[i]!).has(type) ||
+          !lineTypes(i).has(type) ||
           !concreteTypeValue(type, lines[i]!)
         )
           continue;
@@ -1390,7 +1481,7 @@ export class ToolFilter {
           citationLine(i) ||
           staleParent(i) ||
           explicitStale(i) ||
-          hostMismatch(lines[i]!) ||
+          hostMismatchAt(i) ||
           typedEvidenceMissing(i) ||
           support[i]! < 0 ||
           addedSupport >= 2
@@ -1422,9 +1513,9 @@ export class ToolFilter {
     if (qtypes.size) {
       const neededOverlap = 1;
       for (let i = 0; i < lines.length && !plausibleTypedEvidence; i++) {
-        if (staleParent(i) || explicitStale(i) || hostMismatch(lines[i]!)) continue;
+        if (staleParent(i) || explicitStale(i) || hostMismatchAt(i)) continue;
         if (rescueOverlapCount(lines[i]!) < neededOverlap) continue;
-        const ltypes = evidenceTypes(lines[i]!);
+        const ltypes = lineTypes(i);
         for (const x of qtypes) {
           if (numericTypes.has(x) ? concreteTypeValue(x, lines[i]!) || ltypes.has(x) : ltypes.has(x)) {
             plausibleTypedEvidence = true;
