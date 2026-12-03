@@ -76,6 +76,12 @@ describe("compactText", () => {
     const answering =
       "Hi Robin,\n\nCan we move the meeting? Thanks! Yes, Friday. The MOT at Kwik Lane is booked for 9am.";
     expect(compactText(answering, new Set(["meeting"]), 800)).toContain("Kwik Lane");
+    // Mixed-case credentials ("PhD") and names sharing a particle's spelling ("No Min-woo") are still the
+    // signature they look like.
+    const doctorate = "Hi Robin,\n\nThe meeting moved to Friday 3pm. Thanks! Alex Chen, PhD\nM: +44 7700 900123";
+    expect(compactText(doctorate, new Set(["meeting"]), 800)).not.toContain("900123");
+    const particleName = "Hi Robin,\n\nThe meeting moved to Friday 3pm. Thanks! No Min-woo\nM: +44 7700 900123";
+    expect(compactText(particleName, new Set(["meeting"]), 800)).not.toContain("900123");
   });
 });
 

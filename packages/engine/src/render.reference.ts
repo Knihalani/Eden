@@ -510,12 +510,20 @@ export function messageParts(
         .slice(pi + 1)
         .map((p) => p.trim())
         .find((p) => p.length >= 3);
+      // A particle is a discourse marker only where punctuation marks it: "Yes, Friday" reads as an answer,
+      // while "No Min-woo" — a particle's spelling, a name's grammar — is the name it is. Credentials are
+      // short and initialism-shaped ("CFA", "PhD", "M.Sc"), never the length of a sentence's next word.
+      const particle =
+        /^(yes|no|sure|ok|okay|well|right|great|perfect|indeed|actually|absolutely|correct|exactly|certainly|definitely|unfortunately|however|please)\s*[,!.]/i.test(
+          next ?? "",
+        ) ||
+        /^(yes|no|sure|ok|okay|well|right|great|perfect|indeed|actually|absolutely|correct|exactly|certainly|definitely|unfortunately|however|please)\s*\.?$/i.test(
+          next ?? "",
+        );
       const named =
         next !== undefined &&
-        !/^(yes|no|sure|ok|okay|well|right|great|perfect|indeed|actually|absolutely|correct|exactly|certainly|definitely|unfortunately|however|please)\b/i.test(
-          next,
-        ) &&
-        /^[\p{Lu}][\p{L}'.-]*(\s[\p{Lu}][\p{L}'.-]*){0,2}(,\s*[A-Z][A-Z0-9.]{1,5})*\.?$/u.test(next);
+        !particle &&
+        /^[\p{Lu}][\p{L}'.-]*(\s[\p{Lu}][\p{L}'.-]*){0,2}(,\s*[A-Z][\p{L}.]{1,4})*\.?$/u.test(next);
       if ((SIGNOFF.test(part) || SIGNED.test(part)) && !first && (SIGNED.test(part) || !next || named)) {
         if (quoted) signed = true;
         else own = false;
