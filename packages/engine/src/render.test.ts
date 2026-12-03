@@ -82,6 +82,12 @@ describe("compactText", () => {
     expect(compactText(doctorate, new Set(["meeting"]), 800)).not.toContain("900123");
     const particleName = "Hi Robin,\n\nThe meeting moved to Friday 3pm. Thanks! No Min-woo\nM: +44 7700 900123";
     expect(compactText(particleName, new Set(["meeting"]), 800)).not.toContain("900123");
+    // "No VAT." is an answer, not a name — all-caps fragments are no one's name — and "Paris, Rome" is two
+    // places, not a name with credentials: both bodies survive.
+    const noVat = "Hi Robin,\n\nIs VAT due on the invoice? Thanks! No VAT. The invoice goes out net this month.";
+    expect(compactText(noVat, new Set(["invoice"]), 800)).toContain("goes out net");
+    const places = "Hi Robin,\n\nWhich cities? Thanks! Paris, Rome. Both site visits are confirmed for March.";
+    expect(compactText(places, new Set(["visits"]), 800)).toContain("confirmed for March");
   });
 });
 

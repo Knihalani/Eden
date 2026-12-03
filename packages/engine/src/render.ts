@@ -901,10 +901,26 @@ function allParts(
         /^(yes|no|sure|ok|okay|well|right|great|perfect|indeed|actually|absolutely|correct|exactly|certainly|definitely|unfortunately|however|please)\s*\.?$/i.test(
           next ?? "",
         );
+      // Names are capitalized words; all-caps fragments ("No VAT") are not. Credentials are initialism-shaped
+      // — interior capitals ("PhD") or abbreviation stops ("M.Sc") — never plain capitalized words: "Paris,
+      // Rome" is two places, not a name with letters after it.
+      const chunks = (next ?? "").replace(/\.$/, "").split(/,\s*/);
+      const nameHead = chunks[0] ?? "";
+      const capsWord = (w: string) => /^[\p{Lu}][\p{L}'.-]*$/u.test(w) && !/^[\p{Lu}]{2,}$/u.test(w);
+      const headWords = nameHead.split(/\s+/).filter(Boolean);
+      const credOk = (c: string) => {
+        const bare = c.replace(/\.$/, "");
+        return (
+          /^[\p{Lu}][\p{L}.]{1,4}$/u.test(bare) && ((bare.match(/[\p{Lu}]/gu) ?? []).length >= 2 || bare.includes("."))
+        );
+      };
       const named =
         next !== undefined &&
         !particle &&
-        /^[\p{Lu}][\p{L}'.-]*(\s[\p{Lu}][\p{L}'.-]*){0,2}(,\s*[A-Z][\p{L}.]{1,4})*\.?$/u.test(next);
+        headWords.length >= 1 &&
+        headWords.length <= 3 &&
+        headWords.every(capsWord) &&
+        chunks.slice(1).every(credOk);
       if ((SIGNOFF.test(part) || SIGNED.test(part)) && !first && (SIGNED.test(part) || !next || named)) {
         if (quoted) signed = true;
         else own = false;
