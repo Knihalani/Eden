@@ -4705,6 +4705,7 @@ export abstract class PartnerVerdict extends PartnerCheck {
     bridged: ReadonlySet<string>,
     carded: ReadonlyMap<string, CardFind> = new Map(),
     intents: ReadonlyMap<string, IntentFind> = new Map(),
+    dense: ReadonlySet<string> = new Set(),
   ): Scored[] {
     // An event on a day the request names is a candidate whatever it scores on words (D44) — and since D1978,
     // an item whose day lives in its text as well (`dayCls` covers/names).
@@ -4721,7 +4722,8 @@ export abstract class PartnerVerdict extends PartnerCheck {
         probed.has(x.item.id) ||
         bridged.has(x.item.id) ||
         carded.has(x.item.id) ||
-        intents.has(x.item.id),
+        intents.has(x.item.id) ||
+        dense.has(x.item.id),
     );
   }
 
@@ -4848,6 +4850,7 @@ export abstract class PartnerVerdict extends PartnerCheck {
         ...(semantic ? { semantic } : {}),
       });
       if (ranking) spans!.close(ranking, { candidates: scored.length, semantic: semantic?.size ?? 0 });
+      const denseIds = new Set(semantic?.keys() ?? []);
       // The day's own items sit beside the word-found ones (D1978), marked `dayCls` for `eligible`/`grounded`.
       this.seatDays(s, cue, scored);
       // Only anchored intent hits are eligible as such, take seats or tie the judge (`anchoredIntents`).
@@ -4909,7 +4912,7 @@ export abstract class PartnerVerdict extends PartnerCheck {
               : this.grounded(
                   s,
                   cue,
-                  this.eligible(scored, cue, new Set(probedIds ?? []), bridged, carded, intents),
+                  this.eligible(scored, cue, new Set(probedIds ?? []), bridged, carded, intents, denseIds),
                   eventKind,
                   bridged,
                   consequence?.cls,
@@ -4960,7 +4963,7 @@ export abstract class PartnerVerdict extends PartnerCheck {
       const onNamedDay = (x: Scored) =>
         cue.time?.days.has(startDay(x.item, cue.offset) ?? "") === true || x.dayCls !== undefined;
       const probed = new Set(probedIds ?? []);
-      const eligible = this.eligible(scored, cue, probed, bridged, carded, intents);
+      const eligible = this.eligible(scored, cue, probed, bridged, carded, intents, denseIds);
       // With probes on, up to three of the probes' finds join the judge's candidates beyond the best scored: found for
       // the request's people, organisations or day, they share few of its words and would otherwise never be seen.
       const top = judgeSure
@@ -4993,13 +4996,28 @@ export abstract class PartnerVerdict extends PartnerCheck {
       // `outcomeGate`: an explicitly fitted utility model may seat what no lexical or structural path tied. It adds
       // seats only; it never suppresses a rule path, so a bad model cannot make Eden worse than its deterministic
       // floor, and the judge/checker still makes the final relevance decision.
-      const structuralSeats = new Set([...top, ...probeSeats, ...cardSeat, ...intentSeats]);
+      // Dense recall's own seats: the admitted leader's words need share nothing with the request — that is what
+      // dense recall is for — so the lexical order alone would never bring it before the judge (D2195's candidacy).
+      const semanticSeats = this.deps.model
+        ? eligible
+            .filter(
+              (x) =>
+                denseIds.has(x.item.id) &&
+                !top.includes(x) &&
+                !probeSeats.includes(x) &&
+                !cardSeat.includes(x) &&
+                !intentSeats.includes(x),
+            )
+            .sort((a, b) => (b.semantic ?? 0) - (a.semantic ?? 0))
+            .slice(0, this.config.semanticSeats)
+        : [];
+      const structuralSeats = new Set([...top, ...probeSeats, ...cardSeat, ...intentSeats, ...semanticSeats]);
       const outcomeSeats = this.deps.outcomeGate
         ? this.deps.outcomeGate.seats(factRows, new Set(eligible), structuralSeats, (x) => x.item.id)
         : [];
       // Outcome seats are a rescue lane, not part of the first judgement: a learned model must never change what
       // the ordinary candidates would have done when they already produce an injection.
-      const seats = [...cardSeat, ...intentSeats, ...probeSeats];
+      const seats = [...cardSeat, ...intentSeats, ...probeSeats, ...semanticSeats];
       let unsure = [...top, ...seats];
       let outcomeFirst = false;
       // A probe that brought in what is seated for the judge did its part, whatever the judge then makes of it: the
@@ -5081,6 +5099,7 @@ export abstract class PartnerVerdict extends PartnerCheck {
           carded.get(x.item.id)?.violated === true ||
           intents.has(x.item.id) ||
           outcomeSeats.includes(x) ||
+          denseIds.has(x.item.id) ||
           onNamedDay(x) ||
           x.matched >= 2 ||
           this.holdsAny(s, x, rare);

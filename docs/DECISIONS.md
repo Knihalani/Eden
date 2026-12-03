@@ -1329,6 +1329,28 @@ mandate changes, payment confirmations) compacted to "From: … Date: …" while
 is positional, not lexical: it must constitute its own line and follow content. An opening courtesy is neither, so
 it and the body it introduces now survive compaction; a closing "Thanks," on its own line still ends the message.
 
+## D2198 — Dense hits take judge seats of their own, as probes, cards and intents do
+
+The first thorough seed (qwen3:4b, train1, seed 41, full candidate dumps) measured dense recall contributing
+nothing even after admission worked: the search returned its leader at .40-.45, yet no candidate in any pool
+carried a cosine. The pool arithmetic is why. A dense-only hit scores cos x semanticScoreWeight (about .34-.39 in
+the measured band) with no coverage beside it, while lexically loud noise holding a few of the request's words
+plus an entity bonus scores .85-1.15, and the judge's `top` is the best `judgeCandidates` of the eligible. The
+right item was being found and then never shown to the judge. This is the shape the seat lanes already exist for:
+probe seats because a probe's find "shares few of the request's words and would otherwise never be seen", card
+seats, intent seats, the outcome gate's rescue lane. Dense recall is the same kind of orthogonal evidence — the
+paraphrased answer shares no words with the request by construction — so the best admitted dense hits take up to
+`semanticSeats` (2) seats of their own, ordered by cosine, beside rather than instead of the lexical order. A
+funnel leak the lane required is fixed with it: `eligible` admits dense-lane members as it does probed, bridged,
+carded and intent items, since a hit scoring under `candidateScore` was filtered before any lane could read it.
+Dense hits still never prove delivery by themselves: the confident path's exact-term tests are unchanged, and
+with no model configured the lane seats nothing, since there is no judge to read it. Validation is the paired
+thorough benchmark's candidate dumps: semantic-flagged candidates appear in the sem arm's judge pools where the
+nosem arm seats noise, and the measured miss tasks (mot-leased-car, contents-cover-switched) are read again for
+whether the planted item reaches the pool.
+
+||||||| c40029403
+
 ## D2197 — The dense window covers the whole item cache, not a smaller newest slice
 
 The live train1 instrumented benchmark (seed 41, `eden+sem`) showed dense recall working exactly as designed —
@@ -1342,7 +1364,6 @@ default. A smaller dense window than the cache it derives from has no justificat
 can see was one dense recall could not. The default is now the cache's own `maxItemsPerUser` (2,000), eviction
 still bounding memory past it; the newest-window churn test is unchanged. Measured against the paired thorough
 benchmark before any scoring change, so the effect of coverage alone is readable from the sem arm.
-
 ## Trial switches
 
 A trial is decided in the branch or session that opened it, as soon as its evidence is in (D814): promoted into

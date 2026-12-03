@@ -86,6 +86,7 @@ export const NEEDS_DEP: Partial<Record<Key, ConfigDep>> = {
   semanticTopMargin: "semantic",
   semanticFloorScore: "semantic",
   semanticScoreWeight: "semantic",
+  semanticSeats: "semantic",
   pushCheckSheetRefs: "checker",
 };
 
@@ -132,6 +133,7 @@ export const PARENTS: Partial<Record<Key, readonly Key[]>> = {
   semanticTopMargin: ["semanticRecall"],
   semanticFloorScore: ["semanticRecall"],
   semanticScoreWeight: ["semanticRecall"],
+  semanticSeats: ["semanticRecall"],
   semanticTimeoutMs: ["semanticRecall"],
   syncMaxItems: SYNC,
   syncPageSize: SYNC,
@@ -305,6 +307,7 @@ const RANGES: Partial<Record<Key, Range>> = {
   intentCardCoverage: SHARE,
   intentCardHits: COUNT,
   intentSeats: COUNT,
+  semanticSeats: COUNT,
   askReaderPool: COUNT,
   pushCandidates: { integer: true, max: 40 },
   pushLookup: { integer: true, max: 40 },
