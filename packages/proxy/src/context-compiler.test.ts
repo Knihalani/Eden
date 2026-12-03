@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { compiledSourceOf, compileContextMessages, estimateTokens } from "./context-compiler";
+import { compiledIndexOf, compileContextMessages, estimateTokens } from "./context-compiler";
 
 const keyOf = (m: { role?: unknown; content?: unknown }) => `${String(m.role)}:${String(m.content)}`;
 
@@ -9,7 +9,7 @@ describe("context compiler (D2194)", () => {
     const messages = [
       { role: "system", content: "instructions" },
       { role: "user", content: "inspect this" },
-      { role: "assistant", content: "I will read it." },
+      { role: "assistant", content: `reasoning ${"r".repeat(5_000)}` },
       { role: "tool", content: long },
       { role: "assistant", content: "done" },
       { role: "user", content: "what mattered?" },
@@ -26,6 +26,7 @@ describe("context compiler (D2194)", () => {
     expect(state.rewrites.size).toBe(1);
     expect(out.messages[0]).toBe(messages[0]);
     expect(out.messages[1]).toBe(messages[1]);
+    expect(out.messages[2]).toBe(messages[2]);
     expect(String(out.messages[3]!.content)).toContain("[Eden context compaction:");
     expect(String(out.messages[3]!.content)).toContain("characters omitted");
     expect(String(out.messages[3]!.content).length).toBeLessThan(1_000);
@@ -93,8 +94,8 @@ describe("context compiler (D2194)", () => {
     compileContextMessages([first], options, state, keyOf);
     const out = compileContextMessages([first, second], options, state, keyOf);
     expect(out.messages[0]).not.toBe(out.messages[1]);
-    expect(compiledSourceOf(out.messages[0])).toBe(first);
-    expect(compiledSourceOf(out.messages[1])).toBe(second);
+    expect(compiledIndexOf(out.messages[0])).toBe(0);
+    expect(compiledIndexOf(out.messages[1])).toBe(1);
   });
 
   test("does nothing below budget", () => {

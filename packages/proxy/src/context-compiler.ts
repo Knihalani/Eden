@@ -1,17 +1,24 @@
 /**
  * The proxy's context compiler (D2194): bounded, deterministic bulk reduction for the conversation itself. Eden's
- * packets add what is missing; this rewrites only oversized assistant/tool text already in the prompt, so the model
+ * packets add what is missing; this rewrites only oversized tool text already in the prompt, so the model
  * is not made to pay for whole file reads and command logs after their useful head and tail. User, system and
- * developer messages are never rewritten: they carry instructions and the exact request. Rewrites are remembered by
+ * developer and assistant messages are never rewritten: assistant content can carry signed/provider-specific
+ * thinking blocks, and user/system/developer text carries instructions and the exact request. Rewrites are remembered by
  * the caller per conversation (`rewrites`), so once a message is compacted its replacement is stable on later turns.
  */
 
-const compiledFrom = new WeakMap<object, object>();
+const COMPILED_INDEX = Symbol("eden-compiled-index");
 
-/** The uncompiled message a rewritten object stands for in this request; conversion back to a provider's native
- * shape needs it because the rewrite is deliberately a copy (the original object is what events report). */
-export function compiledSourceOf(message: unknown): unknown {
-  return message && typeof message === "object" ? compiledFrom.get(message) : undefined;
+/** The rewritten message's index in this request's uncompiled history. A symbol never reaches the provider's JSON;
+ * storing the small position rather than the source object keeps the rewrite cache from retaining bulky originals. */
+export function compiledIndexOf(message: unknown): number | undefined {
+  return message && typeof message === "object"
+    ? ((message as Record<symbol, unknown>)[COMPILED_INDEX] as number | undefined)
+    : undefined;
+}
+
+function markCompiled(message: object, index: number): void {
+  Object.defineProperty(message, COMPILED_INDEX, { value: index });
 }
 
 export interface MessageLike {
@@ -25,8 +32,6 @@ export interface ContextCompileOptions {
   budgetTokens?: number;
   /** A tool/function message's text is compacted past this many characters (1,200 default). */
   toolChars?: number;
-  /** An assistant message's text is compacted past this many characters (4,000 default). */
-  assistantChars?: number;
   /** The newest messages never compacted, so the active turn's immediate tool output remains whole (8 default). */
   protectMessages?: number;
   /** Rewrite identities remembered per conversation (2,000 default); oldest forgotten. */
@@ -154,7 +159,6 @@ export function compileContextMessages<M extends MessageLike>(
     return { messages: [...messages], changed: false, compacted: 0, omittedChars: 0, estimatedTokens };
   }
   const toolChars = options.toolChars ?? 1_200;
-  const assistantChars = options.assistantChars ?? 4_000;
   const protect = Math.max(0, options.protectMessages ?? 8);
   const maxRewrites = Math.max(1, options.maxRewrites ?? 2_000);
   const rewrites = state ? (state.rewrites ??= new Map()) : undefined;
@@ -163,7 +167,7 @@ export function compileContextMessages<M extends MessageLike>(
   let omittedChars = 0;
   const out = messages.map((message, i) => {
     const role = typeof message.role === "string" ? message.role : "";
-    if (!["assistant", "tool", "function"].includes(role)) return message;
+    if (!["tool", "function"].includes(role)) return message;
     const key = keyOf(message);
     const remembered = rewrites?.get(key);
     if (remembered) {
@@ -171,15 +175,15 @@ export function compileContextMessages<M extends MessageLike>(
       compacted++;
       omittedChars += Math.max(0, textOf(message.content).length - textOf(remembered.content).length);
       const again = { ...remembered };
-      compiledFrom.set(again, message);
+      markCompiled(again, i);
       return again;
     }
     if (i >= messages.length - protect) return message;
-    const limit = role === "assistant" ? assistantChars : toolChars;
+    const limit = toolChars;
     const compact = compactContent(message.content, limit, role);
     if (!compact) return message;
     const rewritten = { ...message, content: compact.content };
-    compiledFrom.set(rewritten, message);
+    markCompiled(rewritten, i);
     if (rewrites) {
       rewrites.set(key, rewritten);
       while (rewrites.size > maxRewrites) rewrites.delete(rewrites.keys().next().value!);

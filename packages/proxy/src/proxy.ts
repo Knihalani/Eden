@@ -36,7 +36,7 @@ import {
   withAskTool,
   type AskRouteName,
 } from "./ask";
-import { compiledSourceOf, compileContextMessages, type ContextCompileOptions } from "./context-compiler";
+import { compiledIndexOf, compileContextMessages, type ContextCompileOptions } from "./context-compiler";
 import { withMessages } from "./with-messages";
 
 export { withMessages };
@@ -102,8 +102,8 @@ export interface ProxyOptions {
    */
   defaultUser?: string;
   /**
-   * Context compilation (D2194): past `budgetTokens`, deterministic bulk reduction of oversized assistant and tool
-   * text before the request goes upstream. User/system/developer messages are never rewritten, the active tail is
+   * Context compilation (D2194): past `budgetTokens`, deterministic bulk reduction of oversized tool text before
+   * the request goes upstream. User/system/developer/assistant messages are never rewritten, the active tail is
    * protected, and per-conversation rewrites are stable once made. Off when unset or 0; never in shadow mode.
    */
   context?: ContextCompileOptions;
@@ -884,12 +884,11 @@ export function toResponses(
   placed: readonly Message[],
 ): unknown[] {
   return placed.map((m) => {
-    const source = compiledSourceOf(m) as Message | undefined;
-    const original = view.at.has(m) ? m : source;
-    const i = original ? view.at.get(original) : undefined;
+    const compiledAt = compiledIndexOf(m);
+    const i = view.at.get(m) ?? compiledAt;
     if (i === undefined) return { role: "system", content: m.content };
     const item = view.items[i];
-    return original === m ? item : rewrittenResponsesItem(item, m);
+    return compiledAt === undefined ? item : rewrittenResponsesItem(item, m);
   });
 }
 
@@ -1018,14 +1017,13 @@ export function toAnthropic(
   let waiting: string[] = [];
   let inserted = false;
   for (const m of placed) {
-    const source = compiledSourceOf(m) as Message | undefined;
-    const sourceMessage = view.at.has(m) ? m : source;
-    const i = sourceMessage ? view.at.get(sourceMessage) : undefined;
+    const compiledAt = compiledIndexOf(m);
+    const i = view.at.get(m) ?? compiledAt;
     if (i === undefined) {
       if (typeof m.content === "string" && m.content) waiting.push(m.content);
       continue;
     }
-    if (sourceMessage !== m) rewrite(i, m);
+    if (compiledAt !== undefined) rewrite(i, m);
     if (waiting.length === 0 || m.role !== "user") continue;
     if (insert(i, waiting.join("\n\n"))) inserted = true;
     waiting = [];

@@ -715,7 +715,7 @@ answer is used when the request after the wait is byte for byte the same; otherw
 `store: true`, the Responses route, `askTool`, shadow mode or provider-run tools (`providerRunsTools`).
 
 With context compilation configured (D2194), the proxy also reduces the conversation it forwards: bulky older
-assistant/tool text becomes a deterministic head/salient-lines/tail form, while user and system text and the active tail stay
+tool text becomes a deterministic head/salient-lines/tail form, while user, system and assistant text and the active tail stay
 byte-identical. Per-conversation rewrite memory keeps a compacted message stable across later turns.
 
 ## What is deliberately missing (see ROADMAP.md)
