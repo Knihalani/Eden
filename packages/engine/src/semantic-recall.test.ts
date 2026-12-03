@@ -98,3 +98,89 @@ describe("semantic recall", () => {
     expect(hits.some((c) => c.id === noise.id)).toBe(false);
   });
 });
+
+describe("semantic push seats", () => {
+  test("a dense leader with no shared words reaches the push pool and the check can hand it", async () => {
+    // The train1 mot slice measured live: the roadworthiness target led the dense ranking while the push pool
+    // filled with lexical noise, because the pool's own order never reaches a no-shared-term item.
+    const NOW = Date.parse("2026-10-27T09:00:00Z");
+    const unit = (x: number, y: number): number[] => {
+      const len = Math.hypot(x, y);
+      return [x / len, y / len];
+    };
+    const mk = (id: string, title: string, text: string): ContextItem => ({
+      id: `mail:${id}`,
+      sourceId: "mail",
+      ref: id,
+      title,
+      text,
+      updatedAt: NOW - 30 * 3_600_000,
+    });
+    const target = mk(
+      "target",
+      "Roadworthiness result",
+      "The annual roadworthiness test is arranged through the approved network at no cost to you.",
+    );
+    // Lexically overlapping noise: it outranks the no-shared-term target in the pool's own order. "sale" keys the
+    // embedder first so the noise's cosine stays low though it shares the request's words.
+    const noise = [
+      mk("noise1", "Motorbike inspection sale", "A sale on motorbike inspection accessories must not be missed."),
+      mk("noise2", "Motorbike inspection news", "Your motorbike inspection reminder must not be shared externally."),
+      mk("noise3", "Motorbike inspection offer", "This motorbike inspection offer must not be combined with others."),
+    ];
+    const embedder = new MapEmbedder([
+      ["sale", unit(0.3, Math.sqrt(1 - 0.09))],
+      ["roadworthiness", unit(0.9, Math.sqrt(1 - 0.81))],
+      ["motorbike", [1, 0]],
+    ]);
+    const { PushChecker } = await import("./push-check");
+    const { FakeModel, Budget: LLMBudget } = await import("@eden/llm");
+    const numbers = (req: { messages: { content: string }[] }): Map<string, number> => {
+      const out = new Map<string, number>();
+      for (const m of req.messages.at(-1)!.content.matchAll(/<item n="(\d+)"[^>]*>([^:]*):/g))
+        out.set(m[2]!, Number(m[1]));
+      return out;
+    };
+    const model = new FakeModel((req: { messages: { content: string }[] }) => {
+      const n = numbers(req);
+      const entries = n.has("Roadworthiness result")
+        ? `{"i":${n.get("Roadworthiness result")},"on":"Roadworthiness result","hits":"the request","act":true}`
+        : "";
+      return `{"items":[${entries}]}`;
+    });
+    const cache = new ItemCache();
+    cache.put(scope, [target, ...noise], NOW);
+    const { SemanticIndex } = await import("./semantic");
+    const p = new ContextPartner({
+      sources: async () => [new StaticSource("mail", "Mail", [])],
+      sourceMap: new SourceMap(),
+      cache,
+      budget: new LLMBudget(),
+      model: null,
+      now: () => NOW,
+      semantic: new SemanticIndex(embedder),
+      checker: new PushChecker({ model, budget: new LLMBudget() }),
+      config: {
+        ...CORE_CONFIG,
+        semanticRecall: true,
+        askReader: true,
+        readerPush: true,
+        readerGate: true,
+        confidentScore: 99,
+        fallbackMatchedTerms: 99,
+        pushCandidates: 2,
+        pushCheck: true,
+        pushOpen: true,
+        pushIndirect: true,
+        pushGate: true,
+        pushAsk: true,
+      },
+    });
+    await p.observe(
+      { ...scope, at: NOW, kind: "user_message", text: "When is the motorbike inspection due?" } as never,
+      { waitMs: 2_000 },
+    );
+    const got = p.takePending(scope).find((x) => x.reason.startsWith("candidates:"));
+    expect(got?.citations.map((c) => c.itemId) ?? []).toContain(target.id);
+  });
+});

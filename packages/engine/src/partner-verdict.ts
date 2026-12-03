@@ -47,7 +47,18 @@ import {
 import { nearDuplicate, sanitizedId, type CacheHit, type ItemCache, type Sketch } from "./cache";
 import type { EngineConfig } from "./config";
 import { assess, frameOf, namesRef, unmeasuredLimit, type Frame, type Verdict } from "./conflict";
-import { cardHydrationRank, cardKey, cardVerdict, requestActions, type Card, type CardEnricher } from "./cards";
+import {
+  cardHydrationRank,
+  cardKey,
+  cardNames,
+  cardVerdict,
+  CLEARED_STATES,
+  couldClear,
+  requestActions,
+  type Card,
+  type CardEnricher,
+  type CardNames,
+} from "./cards";
 import { glossOf } from "./gloss";
 import { intentCut, intentReach, intentTerms, keepIntents, stemWord } from "./intent";
 import type { SemanticIndex } from "./semantic";
@@ -1147,6 +1158,32 @@ export abstract class PartnerVerdict extends PartnerCheck {
     // rather than being pushed past the cap by the others.
     const head = Math.min(pool.length, Math.max(0, this.config.pushCandidates));
     const seated = this.daySeats(s, cue, new Set(pool.slice(0, head).map((x) => x.item.id)));
+    // Dense recall's leaders sit beside the word-found pool (`semanticSeats`, D2198): their cosine admitted them
+    // rank-relative to their leader, and the check alone decides whether they change the action. The pool's own
+    // order is lexical, so the items dense recall exists for — the request's words nowhere in the text — never
+    // otherwise reach the head; the semdebugged train1 slice had the roadworthiness target lead the dense ranking
+    // while the pool filled with day clash noise. As the day's seats, ones the head already holds seat nowhere.
+    if (this.config.semanticRecall && this.config.semanticSeats > 0) {
+      const held = new Set([...pool.slice(0, head), ...seated].map((x) => x.item.id));
+      const dense: Scored[] = [];
+      let inForce: CardNames[] | undefined;
+      for (const x of [...ranked].sort((a, b) => (b.semantic ?? 0) - (a.semantic ?? 0))) {
+        if (dense.length >= this.config.semanticSeats) break;
+        if ((x.semantic ?? 0) <= 0 || held.has(x.item.id) || bulkMail(x.item)) continue;
+        // The pool's own clearance filter (D1456) reads a seat as it reads a pool member: a lift notice with no
+        // hold in force beside it would reach the check alone, the exact reading the filter exists to prevent.
+        // Only under `pushStateFilter`, as the pool's own: with the filter off the pool never drops the notice,
+        // so the lane must not either.
+        const card = this.config.pushStateFilter ? cards.get(x.item.id) : undefined;
+        if (card?.kind === "none" && card.state && CLEARED_STATES.has(card.state)) {
+          inForce ??= this.inForce(s, at);
+          if (!inForce.some((c) => couldClear(cardNames(card), c))) continue;
+        }
+        held.add(x.item.id);
+        dense.push(x);
+      }
+      seated.push(...dense);
+    }
     if (this.config.pushConstraintStemSeats && this.config.pushCheck && this.deps.checker && !byDay) {
       const have = new Set([...pool, ...seated].map((x) => x.item.id));
       const stemmed = this.rank(s, cue, { ignoreLedger: true, stemOnly: true }).filter(

@@ -1351,6 +1351,27 @@ whether the planted item reaches the pool.
 
 ||||||| c40029403
 
+## D2199 — Dense leaders take push-pool seats too: the judge lane never ran on the push path
+
+The validation benchmark for D2197/D2198 (train1, seed 41, `eden+sem`, full instrumented dumps) measured the
+dense channel working end to end for the first time — the window covers the cache, searches return their leaders,
+the roadworthiness target leads the mot slice's dense ranking at .35 against noise at .33 — and delivery unchanged:
+mot, contents and passport still never injected. The dumps say why. Delivery runs the push path (D236), whose pool
+is built from the lexical ranking alone: `pushPool` walks `ranked` in order to the reader cap, and the seats it
+knows are the day's, the constraint stems' and the party organisations'. The judge lane of D2198 sits on a path
+the default configuration does not take, so a no-shared-term dense leader — exactly the item dense recall exists
+for — was found, admitted, ordered second of forty candidates, and structurally invisible to the push check that
+decides hand-outs. The measured mot pool held fifteen constraint-worded noise items and not the target. Dense
+leaders now take up to `semanticSeats` seats in the push gate beside the day's, ordered by cosine, deduplicated
+against the head and one another. As with every seat, they are handed only when the push check names them, so the
+evidence bar for delivery is unchanged — what changes is that the check finally reads them. One more measurement
+the same validation run produced: six of eight dense searches timed out at `semanticTimeoutMs` 1000 even though a
+query embedding measures 35ms under load, because bulk backfill batches serialize on the embedding endpoint ahead
+of them; the timeout is a retrieval deadline, not a backfill budget, and validation harnesses should expect to
+raise it under contention. Validation: `semantic-recall.test.ts`'s push-pool test — a dense leader sharing no
+words with the request is handed when the check names it — and the paired thorough benchmark read for mot and
+contents reaching the pool.
+
 ## D2197 — The dense window covers the whole item cache, not a smaller newest slice
 
 The live train1 instrumented benchmark (seed 41, `eden+sem`) showed dense recall working exactly as designed —
