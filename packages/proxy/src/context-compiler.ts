@@ -1,10 +1,10 @@
 /**
  * The proxy's context compiler (D2194): bounded, deterministic bulk reduction for the conversation itself. Eden's
- * packets add what is missing; this rewrites only oversized tool text already in the prompt, so the model
- * is not made to pay for whole file reads and command logs after their useful head and tail. User, system and
- * developer and assistant messages are never rewritten: assistant content can carry signed/provider-specific
- * thinking blocks, and user/system/developer text carries instructions and the exact request. Rewrites are remembered by
- * the caller per conversation (`rewrites`), so once a message is compacted its replacement is stable on later turns.
+ * packets add what is missing; this rewrites only oversized tool text already in the prompt, so the model is not
+ * made to pay for whole file reads and command logs after their useful head and tail. User, system, developer and
+ * assistant messages are never rewritten: assistant content can carry signed/provider-specific thinking blocks, and
+ * user/system/developer text carries instructions and the exact request. Rewrites are remembered by the caller per
+ * conversation (`rewrites`), so once a message is compacted its replacement is stable on later turns.
  */
 
 const COMPILED_INDEX = Symbol("eden-compiled-index");
