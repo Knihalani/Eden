@@ -66,7 +66,9 @@ export function parseEngineConfig(value: unknown, where = "engine config"): Part
   return checkEngineConfig(value, {
     where,
     // Wired whenever a model key is set (build.ts, models.ts); without one they are inert by design (D112).
-    deps: { cards: true, reader: true, checker: true },
+    // Semantic recall joins them: an embedding endpoint wires it exactly as a model key wires the reader, and a
+    // config file is validated before the server knows which endpoints it will run with.
+    deps: { cards: true, reader: true, checker: true, semantic: true },
     parents: false,
   });
 }

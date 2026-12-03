@@ -19,6 +19,14 @@ const file = (name: string, body: string): string => {
 };
 
 describe("EDEN_ENGINE_CONFIG (D103)", () => {
+  test("semantic tuning keys parse: an embedding endpoint wires recall exactly as a model key wires the reader", () => {
+    expect(parseEngineConfig({ semanticTopMargin: 0.08, semanticFloorScore: 0.2 })).toEqual({
+      semanticTopMargin: 0.08,
+      semanticFloorScore: 0.2,
+    });
+    expect(() => parseEngineConfig({ semanticTopMargin: -1 })).toThrow(/semanticTopMargin/);
+  });
+
   test("checker provider order parses supported strings and null, rejecting invalid settings", () => {
     for (const sort of ["throughput", "latency", "price", null] as const) {
       expect(parseEngineConfig({ pushCheckProviderSort: sort })).toEqual({ pushCheckProviderSort: sort });
