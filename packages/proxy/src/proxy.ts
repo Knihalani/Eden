@@ -354,6 +354,30 @@ interface ToolOutputDecision {
 const READ_TOOL =
   /(^|[^a-z])(read|cat|grep|search|find|ls|list|query|sql|fetch|show|tail|head|logs?|diff|tree|email|table|terminal|shell|bash)([^a-z]|$)/i;
 
+const ASK_CONTEXT_TOOL = /(^|[^a-z])ask[_-]?context([^a-z]|$)/i;
+
+/** Hermes and MCP adapters often wrap a rendered tool result in one JSON string field, escaping its newlines. Decode
+ * that shape for line selection, then re-encode the filtered lines in the same envelope. Unknown shapes stay raw. */
+function encodedResultEnvelope(text: string): { decoded: string; encode: (filtered: string) => string } | null {
+  const open = text.indexOf("{");
+  const closeTag = text.lastIndexOf("</untrusted_tool_result>");
+  if (open < 0 || closeTag < 0) return null;
+  const close = text.lastIndexOf("}", closeTag);
+  if (close <= open) return null;
+  try {
+    const obj = JSON.parse(text.slice(open, close + 1)) as { result?: unknown };
+    if (!obj || typeof obj !== "object" || typeof obj.result !== "string") return null;
+    const prefix = text.slice(0, open);
+    const suffix = text.slice(close + 1);
+    return {
+      decoded: obj.result,
+      encode: (filtered) => prefix + JSON.stringify({ ...obj, result: filtered }) + suffix,
+    };
+  } catch {
+    return null;
+  }
+}
+
 function toolArgsOf(call: unknown): string {
   const args = (call as { function?: { arguments?: unknown } })?.function?.arguments;
   if (typeof args === "string") return args;
@@ -392,20 +416,23 @@ export function toolOutputDecisions(
     const id = typeof m.tool_call_id === "string" ? m.tool_call_id : "";
     const call = calls.get(id);
     const tool = call?.name ?? (typeof m.name === "string" ? m.name : "tool");
-    if (!READ_TOOL.test(tool)) continue;
+    if (!READ_TOOL.test(tool) && !ASK_CONTEXT_TOOL.test(tool)) continue;
     try {
-      const got = filter.filter(intent, tool, call?.args ?? "", text);
+      const envelope = encodedResultEnvelope(text);
+      const filterInput = envelope?.decoded ?? text;
+      const got = filter.filter(intent, tool, call?.args ?? "", filterInput);
       // An empty verdict is an abstention at the proxy boundary, not permission to erase the caller's only copy
       // of the result. Broad review/editing intents often have no single decisive line; fail open to the original.
       if (!got.lines.length) continue;
-      const inputLines = text === "" ? 0 : text.split("\n").length;
+      const filtered = envelope ? envelope.encode(got.text) : got.text;
+      const inputLines = filterInput === "" ? 0 : filterInput.split("\n").length;
       out.push({
         index,
         id,
         tool,
-        text: got.text,
+        text: filtered,
         inputBytes: text.length,
-        outputBytes: got.text.length,
+        outputBytes: filtered.length,
         inputLines,
         outputLines: got.lines.length,
       });
