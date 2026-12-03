@@ -1,0 +1,229 @@
+import { afterAll, describe, expect, test } from "bun:test";
+import { buildPartner, createHandler } from "@eden/server";
+import { StaticSource } from "@eden/sources";
+import { compileContextMessages } from "./context-compiler";
+import { createProxy, fromAnthropic, fromResponses, toAnthropic, toResponses } from "./proxy";
+
+// D2194: the proxy compacts bulky old tool output before upstream while keeping the active turn whole.
+
+const KEY = "k_proxy_context_0123456789";
+const partner = buildPartner({ sources: async () => [new StaticSource("empty", "Empty", [])], model: null });
+const eden = Bun.serve({ port: 0, fetch: createHandler(partner, { keys: new Map([[KEY, "acme"]]), dev: false }) });
+const seen: { body: any }[] = [];
+const upstream = Bun.serve({
+  port: 0,
+  async fetch(req) {
+    seen.push({ body: await req.json() });
+    return Response.json({ choices: [{ message: { role: "assistant", content: "ok" } }] });
+  },
+});
+afterAll(() => {
+  eden.stop(true);
+  upstream.stop(true);
+  partner.stopSync();
+});
+
+const post = async (proxy: (r: Request) => Promise<Response>, messages: unknown[]) => {
+  const res = await proxy(
+    new Request("http://proxy/v1/chat/completions", {
+      method: "POST",
+      headers: {
+        authorization: "Bearer sk-upstream",
+        "content-type": "application/json",
+        "x-eden-user-id": "compact-user",
+        "x-eden-session-id": "compact-session",
+      },
+      body: JSON.stringify({ model: "m", messages }),
+    }),
+  );
+  expect(res.status).toBe(200);
+};
+
+describe("proxy context compilation (D2194)", () => {
+  test("compacted Responses tool output keeps its native item and call id", () => {
+    const long = `BEGIN ${"noise\n".repeat(300)} END`;
+    const items = [
+      { type: "message", role: "user", content: "inspect" },
+      { type: "function_call_output", call_id: "call_1", output: long },
+      { type: "message", role: "user", content: "what now?" },
+    ];
+    const view = fromResponses(items)!;
+    const state = { rewrites: new Map() };
+    const keyOf = (m: { role?: unknown; content?: unknown; tool_call_id?: unknown }) =>
+      `${String(m.role)}:${String(m.tool_call_id)}:${String(m.content)}`;
+    const compiled = compileContextMessages(
+      view.messages,
+      { budgetTokens: 50, toolChars: 400, protectMessages: 0 },
+      state,
+      keyOf,
+    );
+    expect(compiled.changed).toBe(true);
+    const out = toResponses(view, compiled.messages) as Record<string, unknown>[];
+    expect(out[1]).toMatchObject({ type: "function_call_output", call_id: "call_1" });
+    expect(String(out[1]!.output)).toContain("[Eden context compaction:");
+  });
+
+  test("compacted Anthropic tool output stays in its tool_result block", () => {
+    const long = `BEGIN ${"noise\n".repeat(300)} END`;
+    const original = [
+      { role: "user", content: "inspect" },
+      { role: "user", content: [{ type: "tool_result", tool_use_id: "toolu_1", content: long }] },
+      { role: "user", content: "what now?" },
+    ];
+    const view = fromAnthropic(original);
+    const state = { rewrites: new Map() };
+    const keyOf = (m: { role?: unknown; content?: unknown; tool_call_id?: unknown }) =>
+      `${String(m.role)}:${String(m.tool_call_id)}:${String(m.content)}`;
+    const compiled = compileContextMessages(
+      view.messages,
+      { budgetTokens: 50, toolChars: 400, protectMessages: 0 },
+      state,
+      keyOf,
+    );
+    expect(compiled.changed).toBe(true);
+    const out = toAnthropic(original, view, compiled.messages) as { content: Record<string, unknown>[] }[];
+    expect(out).not.toBeNull();
+    const block = out[1]!.content[0]!;
+    expect(block).toMatchObject({ type: "tool_result", tool_use_id: "toolu_1" });
+    expect(String(block.content)).toContain("[Eden context compaction:");
+  });
+
+  test("compacting an Anthropic tool result keeps its image parts", () => {
+    const long = `SHOT ${"pixels\n".repeat(300)} END`;
+    const image = { type: "image", source: { type: "base64", media_type: "image/png", data: "iVBOR" } };
+    const original = [
+      { role: "user", content: "look" },
+      { role: "assistant", content: [{ type: "tool_use", id: "toolu_1", name: "shot", input: {} }] },
+      {
+        role: "user",
+        content: [
+          { type: "tool_result", tool_use_id: "toolu_1", content: [{ type: "text", text: long }, image] },
+        ],
+      },
+      { role: "user", content: "what do you see?" },
+    ];
+    const view = fromAnthropic(original);
+    const keyOf = (m: { role?: unknown; content?: unknown; tool_call_id?: unknown }) =>
+      `${String(m.role)}:${String(m.tool_call_id)}:${String(m.content)}`;
+    const compiled = compileContextMessages(
+      view.messages,
+      { budgetTokens: 50, toolChars: 400, protectMessages: 0 },
+      { rewrites: new Map() },
+      keyOf,
+    );
+    expect(compiled.compacted).toBe(1);
+    const out = toAnthropic(original, view, compiled.messages) as typeof original;
+    const inner = (out[2]!.content as Record<string, unknown>[])[0]!.content as Record<string, unknown>[];
+    expect(String(inner[0]!.text)).toContain("Eden context compaction");
+    expect(inner[1]).toEqual(image);
+  });
+
+  test("parallel Anthropic tool results in one message are each compacted in place", () => {
+    const longA = `A ${"noise-a\n".repeat(300)} END-A`;
+    const longB = `B ${"noise-b\n".repeat(300)} END-B`;
+    const original = [
+      { role: "user", content: "run both" },
+      {
+        role: "assistant",
+        content: [
+          { type: "tool_use", id: "toolu_a", name: "read", input: {} },
+          { type: "tool_use", id: "toolu_b", name: "read", input: {} },
+        ],
+      },
+      {
+        role: "user",
+        content: [
+          { type: "tool_result", tool_use_id: "toolu_a", content: longA },
+          { type: "tool_result", tool_use_id: "toolu_b", content: longB },
+        ],
+      },
+      { role: "user", content: "what now?" },
+    ];
+    const view = fromAnthropic(original);
+    const keyOf = (m: { role?: unknown; content?: unknown; tool_call_id?: unknown }) =>
+      `${String(m.role)}:${String(m.tool_call_id)}:${String(m.content)}`;
+    const compiled = compileContextMessages(
+      view.messages,
+      { budgetTokens: 50, toolChars: 400, protectMessages: 0 },
+      { rewrites: new Map() },
+      keyOf,
+    );
+    expect(compiled.compacted).toBe(2);
+    const out = toAnthropic(original, view, compiled.messages) as typeof original;
+    const results = (out[2]!.content as Record<string, unknown>[]).filter((b) => b.type === "tool_result");
+    expect(results).toHaveLength(2);
+    for (const r of results) {
+      expect(String(r.content)).toContain("Eden context compaction");
+      expect(String(r.content).length).toBeLessThan(600);
+    }
+    expect(results[0]).toMatchObject({ tool_use_id: "toolu_a" });
+    expect(results[1]).toMatchObject({ tool_use_id: "toolu_b" });
+  });
+
+  test("tool compaction before Anthropic thinking leaves every signed thinking block untouched", () => {
+    const long = `BEGIN ${"noise\n".repeat(300)} END`;
+    const thinking1 = { type: "thinking", thinking: "first", signature: "sig-1" };
+    const thinking2 = { type: "thinking", thinking: "second", signature: "sig-2" };
+    const original = [
+      { role: "user", content: "inspect" },
+      { role: "assistant", content: [thinking1, { type: "tool_use", id: "toolu_1", name: "read", input: {} }] },
+      { role: "user", content: [{ type: "tool_result", tool_use_id: "toolu_1", content: long }] },
+      { role: "assistant", content: [thinking2, { type: "text", text: "answer" }] },
+      { role: "user", content: "continue" },
+    ];
+    const view = fromAnthropic(original);
+    const state = { rewrites: new Map() };
+    const keyOf = (m: { role?: unknown; content?: unknown; tool_call_id?: unknown }) =>
+      `${String(m.role)}:${String(m.tool_call_id)}:${String(m.content)}`;
+    const compiled = compileContextMessages(
+      view.messages,
+      { budgetTokens: 50, toolChars: 400, protectMessages: 0 },
+      state,
+      keyOf,
+    );
+    expect(compiled.changed).toBe(true);
+    const out = toAnthropic(original, view, compiled.messages) as typeof original;
+    expect(out[1]!.content[0]).toEqual(thinking1);
+    expect(out[3]!.content[0]).toEqual(thinking2);
+    expect((out[2]!.content as Record<string, unknown>[])[0]).toMatchObject({
+      type: "tool_result",
+      tool_use_id: "toolu_1",
+    });
+  });
+
+  test("old tool bulk is compacted once, the tail is whole, and the compiled prefix stays stable", async () => {
+    const proxy = createProxy({
+      upstream: `${upstream.url.href}v1`,
+      edenUrl: eden.url.href,
+      edenApiKey: KEY,
+      waitMs: 10,
+      speculate: false,
+      context: { budgetTokens: 100, toolChars: 500, protectMessages: 2 },
+    });
+    const long = `BEGIN ${"log line\n".repeat(400)} END`;
+    const firstTurn = [
+      { role: "system", content: "instructions" },
+      { role: "user", content: "inspect the build" },
+      { role: "assistant", content: "I will inspect it." },
+      { role: "tool", content: long },
+      { role: "assistant", content: "The failure is near the end." },
+      { role: "user", content: "summarise it" },
+    ];
+    await post(proxy, firstTurn);
+    const first = seen.at(-1)!.body.messages;
+    expect(String(first[3].content)).toContain("[Eden context compaction:");
+    expect(String(first[3].content).length).toBeLessThan(1_000);
+    expect(first[0]).toEqual(firstTurn[0]);
+    expect(first.at(-1)).toEqual(firstTurn.at(-1));
+
+    const secondTurn = [
+      ...firstTurn,
+      { role: "assistant", content: "summary" },
+      { role: "user", content: "next step?" },
+    ];
+    await post(proxy, secondTurn);
+    const second = seen.at(-1)!.body.messages;
+    expect(second.slice(0, first.length)).toEqual(first);
+    expect(second.at(-1)).toEqual(secondTurn.at(-1));
+  });
+});

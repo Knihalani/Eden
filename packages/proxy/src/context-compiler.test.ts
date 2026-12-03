@@ -1,0 +1,108 @@
+import { describe, expect, test } from "bun:test";
+import { compiledIndexOf, compileContextMessages, estimateTokens } from "./context-compiler";
+
+const keyOf = (m: { role?: unknown; content?: unknown }) => `${String(m.role)}:${String(m.content)}`;
+
+describe("context compiler (D2194)", () => {
+  test("compacts old oversized tool output and never touches user or system text", () => {
+    const long = `${"x".repeat(2_000)}MIDDLE${"z".repeat(2_000)}`;
+    const messages = [
+      { role: "system", content: "instructions" },
+      { role: "user", content: "inspect this" },
+      { role: "assistant", content: `reasoning ${"r".repeat(5_000)}` },
+      { role: "tool", content: long },
+      { role: "assistant", content: "done" },
+      { role: "user", content: "what mattered?" },
+    ];
+    const state = { rewrites: new Map() };
+    const out = compileContextMessages(
+      messages,
+      { budgetTokens: 100, toolChars: 500, protectMessages: 2 },
+      state,
+      keyOf,
+    );
+    expect(out.changed).toBe(true);
+    expect(out.compacted).toBe(1);
+    expect(state.rewrites.size).toBe(1);
+    expect(out.messages[0]).toBe(messages[0]);
+    expect(out.messages[1]).toBe(messages[1]);
+    expect(out.messages[2]).toBe(messages[2]);
+    expect(String(out.messages[3]!.content)).toContain("[Eden context compaction:");
+    expect(String(out.messages[3]!.content)).toContain("characters omitted");
+    expect(String(out.messages[3]!.content).length).toBeLessThan(1_000);
+    expect(out.messages.at(-1)).toBe(messages.at(-1));
+  });
+
+  test("keeps deterministic salient lines from the omitted middle", () => {
+    const long = `${"noise line one\n".repeat(100)}ERROR deploy freeze blocks production on 2026-11-04\n${"noise line two\n".repeat(100)}`;
+    const state = { rewrites: new Map() };
+    const out = compileContextMessages(
+      [
+        { role: "tool", content: long },
+        { role: "user", content: "tail one" },
+        { role: "assistant", content: "tail two" },
+        { role: "user", content: "tail three" },
+      ],
+      { budgetTokens: 100, toolChars: 500, protectMessages: 2 },
+      state,
+      keyOf,
+    );
+    expect(String(out.messages[0]!.content)).toContain("ERROR deploy freeze blocks production on 2026-11-04");
+  });
+
+  test("protects the active tail, then reuses a rewrite stably once made", () => {
+    const long = `start${"x".repeat(3_000)}end`;
+    const base = [
+      { role: "user", content: "q" },
+      { role: "assistant", content: "calling" },
+      { role: "tool", content: long },
+    ];
+    const active = [...base, { role: "user", content: "active?" }];
+    const state = { rewrites: new Map() };
+    const protectedOut = compileContextMessages(
+      active,
+      { budgetTokens: 100, toolChars: 500, protectMessages: 2 },
+      state,
+      keyOf,
+    );
+    expect(protectedOut.changed).toBe(false);
+
+    const later = [...active, { role: "assistant", content: "answer" }, { role: "user", content: "next" }];
+    const first = compileContextMessages(
+      later,
+      { budgetTokens: 100, toolChars: 500, protectMessages: 2 },
+      state,
+      keyOf,
+    );
+    expect(first.changed).toBe(true);
+    const grown = [...later, { role: "assistant", content: "more" }, { role: "user", content: "again" }];
+    const second = compileContextMessages(
+      grown,
+      { budgetTokens: 100, toolChars: 500, protectMessages: 2 },
+      state,
+      keyOf,
+    );
+    expect(second.messages.slice(0, later.length)).toEqual(first.messages);
+  });
+
+  test("duplicate messages get distinct rewrite objects mapped to their own originals", () => {
+    const long = `start${"x".repeat(3_000)}end`;
+    const first = { role: "tool", content: long };
+    const second = { role: "tool", content: long };
+    const state = { rewrites: new Map() };
+    const options = { budgetTokens: 100, toolChars: 500, protectMessages: 0 };
+    compileContextMessages([first], options, state, keyOf);
+    const out = compileContextMessages([first, second], options, state, keyOf);
+    expect(out.messages[0]).not.toBe(out.messages[1]);
+    expect(compiledIndexOf(out.messages[0])).toBe(0);
+    expect(compiledIndexOf(out.messages[1])).toBe(1);
+  });
+
+  test("does nothing below budget", () => {
+    const messages = [{ role: "tool", content: "short" }];
+    expect(estimateTokens(messages)).toBeLessThan(100);
+    const out = compileContextMessages(messages, { budgetTokens: 100 }, undefined, keyOf);
+    expect(out.changed).toBe(false);
+    expect(out.messages).toEqual(messages);
+  });
+});

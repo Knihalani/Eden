@@ -36,6 +36,7 @@ import {
   withAskTool,
   type AskRouteName,
 } from "./ask";
+import { compiledIndexOf, compileContextMessages, type ContextCompileOptions } from "./context-compiler";
 import { withMessages } from "./with-messages";
 import type { ToolFilter } from "./toolfilter";
 
@@ -101,6 +102,12 @@ export interface ProxyOptions {
    * hosted or shared case — an unnamed request still goes without Eden's context, with the one warning.
    */
   defaultUser?: string;
+  /**
+   * Context compilation (D2194): past `budgetTokens`, deterministic bulk reduction of oversized tool text before
+   * the request goes upstream. User/system/developer/assistant messages are never rewritten, the active tail is
+   * protected, and per-conversation rewrites are stable once made. Off when unset or 0; never in shadow mode.
+   */
+  context?: ContextCompileOptions;
   /** In shadow mode, per request Eden would have changed: the user, session and the packets' item ids (no text). */
   onShadow?: (record: { userId: string; sessionId: string; packets: number; itemIds: string[] }) => void;
   /**
@@ -153,6 +160,8 @@ interface Conversation {
   placedEpoch?: number;
   /** With the history held by the provider: ids of the packets already sent upstream, each inserted once. */
   sent?: Set<string>;
+  /** D2194's stable per-message compaction rewrites. */
+  rewrites?: Map<string, Message>;
 }
 
 const MAX_KEPT_BYTES = 64_000;
@@ -626,6 +635,15 @@ export function createProxy(options: ProxyOptions): (req: Request) => Promise<Re
       fresh.push(end);
     }
     conv.last = all;
+    // Compile once, after the original history has been hashed and reported. The routed view differs only in bulky
+    // assistant/tool content, so packet placement's user-message anchors still line up; rewrites remembered on the
+    // conversation keep the compacted prefix stable on later turns. Provider-held input is only the turn's new items,
+    // not a whole conversation, and shadow mode must never change the request.
+    const compiled =
+      options.context && !options.shadow && held === undefined
+        ? compileContextMessages(messages as Message[], options.context, conv, hashOf)
+        : null;
+    const routed = (compiled?.changed ? compiled.messages : messages) as Message[];
     const lastUser = fresh.map((m) => m.role).lastIndexOf("user");
     if (lastUser >= 0) {
       conv.turn++;
@@ -668,17 +686,10 @@ export function createProxy(options: ProxyOptions): (req: Request) => Promise<Re
       // With no packet for this turn: earlier turns' packets in place (`keptInPlace` with none changes nothing).
       try {
         if (keepPackets && conv.placed?.size) {
-          const placed = keptInPlace(
-            conv,
-            messages as Message[],
-            hashes,
-            [],
-            turn,
-            options.maxKeptBytes ?? MAX_KEPT_BYTES,
-          );
+          const placed = keptInPlace(conv, routed, hashes, [], turn, options.maxKeptBytes ?? MAX_KEPT_BYTES);
           speculated = { placed, epoch: conv.placedEpoch ?? 0 };
           onSpeculate(placed);
-        } else onSpeculate(null);
+        } else onSpeculate(compiled?.changed ? routed : null);
       } catch (e) {
         report(e);
       }
@@ -691,7 +702,9 @@ export function createProxy(options: ProxyOptions): (req: Request) => Promise<Re
     // review: kept in place they would have been stored under this request's message for good).
     const packets = conv.turn === turn ? [...conv.packets] : [];
     // `keepPackets`: earlier turns' packets go back in place even when this turn has none.
-    if (packets.length === 0 && !(keepPackets && conv.placed?.size && !options.shadow)) return null;
+    if (packets.length === 0 && !(keepPackets && conv.placed?.size && !options.shadow)) {
+      return compiled?.changed ? routed : null;
+    }
     if (options.shadow) {
       const itemIds = packets.flatMap((p) => p.citations.map((c) => c.itemId));
       try {
@@ -709,15 +722,15 @@ export function createProxy(options: ProxyOptions): (req: Request) => Promise<Re
       if (fresh.length === 0) return null;
       for (const p of fresh) sent.add(p.id);
       while (sent.size > MAX_SEEN) sent.delete(sent.values().next().value!);
-      return withContext(messages as { role: string; content: unknown }[], fresh);
+      return withContext(routed as { role: string; content: unknown }[], fresh);
     }
     if (keepPackets) {
       if (packets.length === 0 && speculated && speculated.epoch === (conv.placedEpoch ?? 0)) {
         return speculated.placed;
       }
-      return keptInPlace(conv, messages as Message[], hashes, packets, turn, options.maxKeptBytes ?? MAX_KEPT_BYTES);
+      return keptInPlace(conv, routed, hashes, packets, turn, options.maxKeptBytes ?? MAX_KEPT_BYTES);
     }
-    return withContext(messages as { role: string; content: unknown }[], packets);
+    return withContext(routed as { role: string; content: unknown }[], packets);
   };
 
   /**
@@ -1066,13 +1079,27 @@ export function fromResponses(
  * chat route puts its system message (the API takes system items inside `input`); every other item is the caller's
  * own object, in order.
  */
+function rewrittenResponsesItem(item: unknown, m: Message): unknown {
+  const it = (item ?? {}) as Record<string, unknown>;
+  if (it.type === "function_call_output" || it.type === "custom_tool_call_output") return { ...it, output: m.content };
+  if ((it.type === undefined || it.type === "message") && typeof it.role === "string")
+    return { ...it, content: m.content };
+  return item;
+}
+
 export function toResponses(
-  view: { at: Map<Message, number>; items: readonly unknown[] },
+  view: { messages: readonly Message[]; at: Map<Message, number>; items: readonly unknown[] },
   placed: readonly Message[],
 ): unknown[] {
   return placed.map((m) => {
-    const i = view.at.get(m);
-    return i === undefined ? { role: "system", content: m.content } : view.items[i];
+    const compiledAt = compiledIndexOf(m);
+    // A compiled copy stands for the view's message at the same chat position; resolve through that original so
+    // expansions whose chat index differs from their item index (none today for Responses) still find their item.
+    const original = compiledAt !== undefined ? view.messages[compiledAt] : undefined;
+    const i = view.at.get(m) ?? (original ? view.at.get(original) : undefined) ?? compiledAt;
+    if (i === undefined) return { role: "system", content: m.content };
+    const item = view.items[i];
+    return compiledAt === undefined ? item : rewrittenResponsesItem(item, m);
   });
 }
 
@@ -1147,10 +1174,62 @@ export function fromAnthropic(messages: readonly unknown[]): { messages: Message
  */
 export function toAnthropic(
   original: readonly unknown[],
-  view: { at: Map<Message, number> },
+  view: { messages: readonly Message[]; at: Map<Message, number> },
   placed: readonly Message[],
 ): unknown[] | null {
   const out = [...original];
+  let rewritten = false;
+  const rewrite = (i: number, m: Message): void => {
+    const message = out[i] as { content?: unknown } | undefined;
+    if (!message) return;
+    if (m.role === "assistant") {
+      if (typeof message.content === "string") {
+        out[i] = { ...message, content: m.content };
+        rewritten = true;
+        return;
+      }
+      if (!Array.isArray(message.content)) return;
+      const text =
+        typeof m.content === "string" ? [{ type: "text", text: m.content }] : Array.isArray(m.content) ? m.content : [];
+      const rest = (message.content as { type?: unknown }[]).filter((b) => b?.type !== "text");
+      out[i] = { ...message, content: [...text, ...rest] };
+      rewritten = true;
+      return;
+    }
+    if ((m.role === "tool" || m.role === "function") && Array.isArray(message.content)) {
+      let changed = false;
+      const blocks = (message.content as Record<string, unknown>[]).map((block) => {
+        if (block?.type !== "tool_result" || block.tool_use_id !== m.tool_call_id) return block;
+        changed = true;
+        const inner = block.content;
+        if (Array.isArray(inner)) {
+          // A tool result can mix text with images or documents the compiler never saw (its view is text only):
+          // the compacted text takes the first text part's place and every non-text part survives in order.
+          const parts = inner as { type?: unknown }[];
+          if (parts.some((part) => part?.type !== "text")) {
+            const merged: unknown[] = [];
+            let placed = false;
+            for (const part of parts) {
+              if (part?.type === "text") {
+                if (!placed) {
+                  merged.push({ type: "text", text: m.content });
+                  placed = true;
+                }
+                continue;
+              }
+              merged.push(part);
+            }
+            return { ...block, content: merged };
+          }
+        }
+        return { ...block, content: m.content };
+      });
+      if (changed) {
+        out[i] = { ...message, content: blocks };
+        rewritten = true;
+      }
+    }
+  };
   const insert = (i: number, text: string): boolean => {
     const m = out[i] as { content?: unknown };
     const block = { type: "text", text };
@@ -1170,11 +1249,17 @@ export function toAnthropic(
   let waiting: string[] = [];
   let inserted = false;
   for (const m of placed) {
-    const i = view.at.get(m);
+    const compiledAt = compiledIndexOf(m);
+    // Anthropic expands each tool_result into its own chat message, so parallel results share one native index.
+    // The compiled copy's chat position is not that index: resolve it through the view's original message, or the
+    // second and later results of a parallel batch would rewrite the wrong Anthropic message and stay uncompiled.
+    const source = compiledAt !== undefined ? view.messages[compiledAt] : undefined;
+    const i = view.at.get(m) ?? (source ? view.at.get(source) : undefined) ?? compiledAt;
     if (i === undefined) {
       if (typeof m.content === "string" && m.content) waiting.push(m.content);
       continue;
     }
+    if (compiledAt !== undefined) rewrite(i, m);
     if (waiting.length === 0 || m.role !== "user") continue;
     if (insert(i, waiting.join("\n\n"))) inserted = true;
     waiting = [];
@@ -1184,7 +1269,7 @@ export function toAnthropic(
     if ((original[last] as { role?: unknown } | undefined)?.role !== "user") return inserted ? out : null;
     if (insert(last, waiting.join("\n\n"))) inserted = true;
   }
-  return inserted ? out : null;
+  return inserted || rewritten ? out : null;
 }
 
 /**
