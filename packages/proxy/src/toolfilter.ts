@@ -1119,9 +1119,19 @@ export class ToolFilter {
     const order = [...utility.keys()].sort((a, b) => utility[b]! - utility[a]!);
     const chosen = new Set<number>();
     let total = 0;
+    const refinedCache = new Map<string, string>();
+    const refinedLine = (i: number, force = false): string => {
+      const key = `${i}:${force ? 1 : 0}`;
+      let v = refinedCache.get(key);
+      if (v === undefined) {
+        v = this.refineDenseLine(intent, tool, args, lines[i]!, force);
+        refinedCache.set(key, v);
+      }
+      return v;
+    };
     const costOf = (i: number): number => {
       if (!/^\s*-\s*\[[^\]]+\]/.test(lines[i]!)) return lines[i]!.length + 1;
-      return this.refineDenseLine(intent, tool, args, lines[i]!).length + 1;
+      return refinedLine(i).length + 1;
     };
     const add = (i: number, required = false): boolean => {
       const cost = costOf(i);
@@ -1525,11 +1535,7 @@ export class ToolFilter {
       }
     }
     const text = selected
-      .map((i) =>
-        this.h.spans
-          ? this.refineDenseLine(intent, tool, args, lines[i]!, serpContinuation.has(i) || serpBody(i))
-          : lines[i]!,
-      )
+      .map((i) => (this.h.spans ? refinedLine(i, serpContinuation.has(i) || serpBody(i)) : lines[i]!))
       .join("\n");
     const maxUtility = utility.length ? Math.max(...utility) : Number.NEGATIVE_INFINITY;
     const verdict = {
