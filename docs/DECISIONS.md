@@ -1369,6 +1369,20 @@ raise it under contention. Validation: `semantic-recall.test.ts`'s push-pool tes
 words with the request is handed when the check names it — and the paired thorough benchmark read for mot and
 contents reaching the pool.
 
+## D2200 — The dense search deadline tolerates endpoint contention, not just retrieval time
+
+`semanticTimeoutMs` was one second, measuring the whole search against a deadline sized for the retrieval
+itself. The instrumented validation runs (train1, seed 41) timed out six of eight searches at it while the
+query embedding itself measured 35 ms: local-first means the embedding endpoint shares hardware with the
+agent's own inference, so the query queues behind bulk backfill batches and generation work it has no
+priority over. Under the heavier qwen3:14b wave seven of seventeen timed out — the failure scales with
+exactly the load a production local deployment always carries. The deadline's real purpose is narrower: a
+wedged endpoint must not starve the lexical paths. What a slow search costs the turn is already bounded by
+the verdict's own wait window, since a miss simply delivers on the next turn, so the default rises to three
+seconds — generous enough for ordinary contention, still a cap on a genuinely stuck endpoint. Measured in
+the same validation shape: at ten seconds every search completed, 18 of 18; three seconds is the product
+compromise, and the paired benchmark reads whether mot's target seats reliably at it.
+
 ## D2197 — The dense window covers the whole item cache, not a smaller newest slice
 
 The live train1 instrumented benchmark (seed 41, `eden+sem`) showed dense recall working exactly as designed —

@@ -35,6 +35,12 @@ export interface EngineConfig {
    * intent hits: a paraphrased answer shares no words with the request, so nothing else brings it before the
    * judge. */
   semanticSeats: number;
+  /** Deadline for one dense search. Local-first means the embedding endpoint shares hardware with the agent's
+   * own inference, so a query embedding measuring tens of milliseconds idle still queues behind bulk backfill
+   * batches and generation work: the instrumented train1 benchmark timed out six of eight searches at one
+   * second while the embed itself took 35 ms. The verdict's own wait window already bounds what a slow search
+   * costs the turn — a miss just delivers next turn — so the deadline exists only to keep a wedged endpoint
+   * from starving the lexical paths, not to police ordinary contention. */
   semanticTimeoutMs: number;
   /** Weight of an exact entity match in an item, on top of its query coverage (0..1). */
   entityBonus: number;
@@ -1033,7 +1039,7 @@ export const DEFAULT_CONFIG: EngineConfig = {
   semanticFloorScore: 0.25,
   semanticScoreWeight: 0.85,
   semanticSeats: 2,
-  semanticTimeoutMs: 1_000,
+  semanticTimeoutMs: 3_000,
   entityBonus: 0.35,
   minMatchedTerms: 2,
   fallbackMatchedTerms: 3,
