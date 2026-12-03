@@ -1292,6 +1292,20 @@ default decision policy only after paired real-agent data shows higher hidden de
 control-decoy delivery; until then it is an opt-in lab/product experiment and the deterministic rules remain the
 floor.
 
+## D2194 — The proxy compacts bulk context, not just adds missing context
+
+Eden's job is the whole context a model receives, not only the facts absent from it. The proxy therefore has an
+opt-in context compiler (`context`, `EDEN_PROXY_CONTEXT_TOKENS`): past an estimated prompt budget, oversized older
+assistant and tool text is replaced by a deterministic head/salient-lines/tail form that says how much of the middle was omitted.
+User, system and developer messages are never rewritten, and the newest tail is left whole so the active turn keeps
+its immediate tool output. A rewrite is remembered per conversation and reapplied by message identity; after the one
+turn that compacts a message, later requests keep the same compacted prefix instead of churning the provider cache.
+
+This first compiler is deliberately structural, not model-written: it cannot invent a summary, it never drops a tool
+message or breaks a tool-call reference, and it is off unless configured. It is for bulky command output, file reads
+and verbose assistant text; semantic selection of what an old turn means remains the memory/retrieval layer's job.
+Measure answer quality, input tokens and cache behaviour before widening the default or making compaction semantic.
+
 ## Trial switches
 
 A trial is decided in the branch or session that opened it, as soon as its evidence is in (D814): promoted into

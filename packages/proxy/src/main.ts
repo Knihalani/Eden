@@ -11,6 +11,7 @@
  *   EDEN_PROXY_KEY       a secret callers send as x-eden-proxy-key; required unless PROXY_HOST is loopback
  *   EDEN_PROXY_KEEP_PACKETS=0  insert only the current turn's packets (D336's default keeps earlier ones in place)
  *   EDEN_PROXY_SHADOW=1  report to Eden but inject nothing; one JSON line per request Eden would have changed
+ *   EDEN_PROXY_CONTEXT_TOKENS=n  compile bulky old assistant/tool text past an estimated n-token prompt (D2194)
  */
 import { EdenClient, redactUrls } from "@eden/client";
 import { edenHome } from "@eden/protocol";
@@ -163,6 +164,10 @@ export function runProxy(): void {
   if (speculateEnv && !SPECULATE_OFF && !["1", "true", "on"].includes(speculateEnv)) {
     console.error(`eden proxy: EDEN_PROXY_SPECULATE=${speculateEnv} is not 0/1 (or off/on): speculate stays on`);
   }
+  const contextTokens = Number(process.env.EDEN_PROXY_CONTEXT_TOKENS ?? "0");
+  if (process.env.EDEN_PROXY_CONTEXT_TOKENS && (!Number.isFinite(contextTokens) || contextTokens < 0)) {
+    console.error("eden proxy: EDEN_PROXY_CONTEXT_TOKENS is not a non-negative number; context compilation stays off");
+  }
   // The proxy holds the tenant's Eden key and serves whichever user a caller names: beyond this machine, only callers
   // with the proxy's own key may (D9).
   if (!["127.0.0.1", "localhost", "::1"].includes(host) && (proxyKey?.length ?? 0) < 16) {
@@ -216,6 +221,7 @@ export function runProxy(): void {
         ...(edenKey ? { edenApiKey: edenKey } : {}),
         ...(proxyKey ? { proxyKey } : {}),
         ...(process.env.EDEN_PROXY_KEEP_PACKETS === "0" ? { keepPackets: false } : {}),
+        ...(contextTokens > 0 ? { context: { budgetTokens: contextTokens } } : {}),
         // Trial (D851): Eden's ask_context offered to the model and answered in the proxy.
         ...(process.env.EDEN_PROXY_ASK === "1" ? { askTool: true } : {}),
         // F10 (D1273, on by default; `EDEN_PROXY_SPECULATE=0`, `false` or `off` turns it off): send the turn upstream

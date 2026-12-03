@@ -36,6 +36,7 @@ import {
   withAskTool,
   type AskRouteName,
 } from "./ask";
+import { compileContextMessages, type ContextCompileOptions } from "./context-compiler";
 import { withMessages } from "./with-messages";
 
 export { withMessages };
@@ -100,6 +101,12 @@ export interface ProxyOptions {
    * hosted or shared case — an unnamed request still goes without Eden's context, with the one warning.
    */
   defaultUser?: string;
+  /**
+   * Context compilation (D2194): past `budgetTokens`, deterministic bulk reduction of oversized assistant and tool
+   * text before the request goes upstream. User/system/developer messages are never rewritten, the active tail is
+   * protected, and per-conversation rewrites are stable once made. Off when unset or 0; never in shadow mode.
+   */
+  context?: ContextCompileOptions;
   /** In shadow mode, per request Eden would have changed: the user, session and the packets' item ids (no text). */
   onShadow?: (record: { userId: string; sessionId: string; packets: number; itemIds: string[] }) => void;
   fetch?: typeof fetch;
@@ -137,6 +144,8 @@ interface Conversation {
   placedEpoch?: number;
   /** With the history held by the provider: ids of the packets already sent upstream, each inserted once. */
   sent?: Set<string>;
+  /** D2194's stable per-message compaction rewrites. */
+  rewrites?: Map<string, Message>;
 }
 
 const MAX_KEPT_BYTES = 64_000;
@@ -455,6 +464,15 @@ export function createProxy(options: ProxyOptions): (req: Request) => Promise<Re
       fresh.push(end);
     }
     conv.last = all;
+    // Compile once, after the original history has been hashed and reported. The routed view differs only in bulky
+    // assistant/tool content, so packet placement's user-message anchors still line up; rewrites remembered on the
+    // conversation keep the compacted prefix stable on later turns. Provider-held input is only the turn's new items,
+    // not a whole conversation, and shadow mode must never change the request.
+    const compiled =
+      options.context && !options.shadow && held === undefined
+        ? compileContextMessages(messages as Message[], options.context, conv, hashOf)
+        : null;
+    const routed = (compiled?.changed ? compiled.messages : messages) as Message[];
     const lastUser = fresh.map((m) => m.role).lastIndexOf("user");
     if (lastUser >= 0) {
       conv.turn++;
@@ -497,17 +515,10 @@ export function createProxy(options: ProxyOptions): (req: Request) => Promise<Re
       // With no packet for this turn: earlier turns' packets in place (`keptInPlace` with none changes nothing).
       try {
         if (keepPackets && conv.placed?.size) {
-          const placed = keptInPlace(
-            conv,
-            messages as Message[],
-            hashes,
-            [],
-            turn,
-            options.maxKeptBytes ?? MAX_KEPT_BYTES,
-          );
+          const placed = keptInPlace(conv, routed, hashes, [], turn, options.maxKeptBytes ?? MAX_KEPT_BYTES);
           speculated = { placed, epoch: conv.placedEpoch ?? 0 };
           onSpeculate(placed);
-        } else onSpeculate(null);
+        } else onSpeculate(compiled?.changed ? routed : null);
       } catch (e) {
         report(e);
       }
@@ -520,7 +531,9 @@ export function createProxy(options: ProxyOptions): (req: Request) => Promise<Re
     // review: kept in place they would have been stored under this request's message for good).
     const packets = conv.turn === turn ? [...conv.packets] : [];
     // `keepPackets`: earlier turns' packets go back in place even when this turn has none.
-    if (packets.length === 0 && !(keepPackets && conv.placed?.size && !options.shadow)) return null;
+    if (packets.length === 0 && !(keepPackets && conv.placed?.size && !options.shadow)) {
+      return compiled?.changed ? routed : null;
+    }
     if (options.shadow) {
       const itemIds = packets.flatMap((p) => p.citations.map((c) => c.itemId));
       try {
@@ -538,15 +551,15 @@ export function createProxy(options: ProxyOptions): (req: Request) => Promise<Re
       if (fresh.length === 0) return null;
       for (const p of fresh) sent.add(p.id);
       while (sent.size > MAX_SEEN) sent.delete(sent.values().next().value!);
-      return withContext(messages as { role: string; content: unknown }[], fresh);
+      return withContext(routed as { role: string; content: unknown }[], fresh);
     }
     if (keepPackets) {
       if (packets.length === 0 && speculated && speculated.epoch === (conv.placedEpoch ?? 0)) {
         return speculated.placed;
       }
-      return keptInPlace(conv, messages as Message[], hashes, packets, turn, options.maxKeptBytes ?? MAX_KEPT_BYTES);
+      return keptInPlace(conv, routed, hashes, packets, turn, options.maxKeptBytes ?? MAX_KEPT_BYTES);
     }
-    return withContext(messages as { role: string; content: unknown }[], packets);
+    return withContext(routed as { role: string; content: unknown }[], packets);
   };
 
   /**

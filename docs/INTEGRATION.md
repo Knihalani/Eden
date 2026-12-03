@@ -641,6 +641,11 @@ not as a line per request.
   Never early with `store: true`, on the Responses route, with `EDEN_PROXY_ASK=1`, in shadow mode, or when the request
   asks the provider to run tools itself (`mcp_servers`, `web_search_options`, a code-execution `container`, or any
   non-client tool type), since those tools would run twice.
+- **Context compilation** (`EDEN_PROXY_CONTEXT_TOKENS=n`, D2194): past an estimated n-token prompt, bulky assistant
+  and tool text old enough to be outside the active tail is compacted to its beginning, end and an explicit omitted
+  count. User/system text is never rewritten; a compaction once made is reused on later turns, so the compacted prefix
+  stays stable. This is structural bulk reduction, not a model summary: measure answer quality and cache behaviour on
+  your agent before making it part of a default deployment.
 - **Off this machine, set `EDEN_PROXY_KEY`.** The proxy holds your tenant's Eden key and serves whichever user a
   caller names, so with `PROXY_HOST` beyond loopback it refuses to start without its own key, which callers send as
   `x-eden-proxy-key`.
