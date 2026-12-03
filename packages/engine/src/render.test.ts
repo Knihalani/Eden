@@ -39,6 +39,25 @@ const REPLY =
   "> > Cheers, > Sam > -- > Sam Ortiz Director of IT | Globex";
 
 describe("compactText", () => {
+  test("an opening thank-you is a courtesy, not the sign-off: the body it introduces survives", () => {
+    // Confirmation mail almost always opens "Thank you. We've received your…": sentence-splitting divorced the
+    // courtesy from its sentence and the sign-off test ended the message there, so exactly the items that carry
+    // constraints (subscriptions, mandate changes, payment confirmations) compacted to their bare headers.
+    const body =
+      "From: Halden Invest <service@haldeninvest.co.uk>\nDate: Wed 16 Sep 09:00\nHi Robin,\n\n" +
+      "Thank you. We've received your subscription of £18,000.00 into your Halden Stocks & Shares ISA for the " +
+      "2026/27 tax year.\n\nRemember that the £20,000 annual allowance is shared across all of your ISAs, " +
+      "wherever they are held.";
+    const out = compactText(body, new Set(["isa", "allowance"]), 800);
+    expect(out).toContain("£18,000.00");
+    expect(out).toContain("£20,000 annual allowance");
+    // A closing sign-off still ends the message where it always did.
+    const signed = "Hi Robin,\n\nThe meeting moved to Friday 3pm.\n\nThanks,\nRobin";
+    expect(compactText(signed, new Set(["meeting"]), 800)).not.toContain("Thanks");
+  });
+});
+
+describe("compactText", () => {
   test("drops recipients, greetings, pleasantries and signatures from a one-line snippet", () => {
     const out = compactText(REPLY, new Set(["globex", "pricing"]), 320);
     expect(out).toContain("From: Robin Carter");

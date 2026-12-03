@@ -873,7 +873,12 @@ function allParts(
     if (thisYear && line.includes(", ")) line = line.replace(WEEKDAY_COMMA, "$1 $2");
     const sentences = line.split(dense ? SENTENCE_DENSE : SENTENCE);
     for (let part of split ? sentences.flatMap((x) => x.split(TABLE_ROW)) : sentences) {
-      if (SIGNOFF.test(part) || SIGNED.test(part)) {
+      // A sign-off is its own line, after content: an opening courtesy ("Thank you. We've received your…") is the
+      // first sentence of the body it introduces, and sentence-splitting must not divorce it into a sign-off that
+      // ends the message before it starts — the confirmation mail that carries exactly the constraint a packet
+      // exists for reads "Thank you. We've received your subscription of £18,000…" (D2196).
+      const loneLine = sentences.length === 1;
+      if ((SIGNOFF.test(part) || SIGNED.test(part)) && loneLine && !first) {
         if (quoted) signed = true;
         else own = false;
         break;
