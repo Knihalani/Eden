@@ -19,7 +19,8 @@ export interface SemanticHit {
 }
 
 export interface SemanticIndexOptions {
-  /** Most embedded items retained per user; oldest embeddings are evicted past it. Default 768. */
+  /** Most embedded items retained per user; oldest embeddings are evicted past it. Default 2,000 — the
+   * item cache's own `maxItemsPerUser`, so the dense window covers everything lexical retrieval can see. */
   maxItemsPerUser?: number;
   /** Texts embedded per endpoint call. Default 16. */
   batchSize?: number;
@@ -82,7 +83,7 @@ export class SemanticIndex {
     private readonly embedder: Embedder,
     options: SemanticIndexOptions = {},
   ) {
-    this.maxItems = options.maxItemsPerUser ?? 768;
+    this.maxItems = options.maxItemsPerUser ?? 2_000;
     this.batchSize = options.batchSize ?? 16;
     this.itemChars = options.itemChars ?? 1600;
     this.maxUsers = options.maxUsers ?? 256;
