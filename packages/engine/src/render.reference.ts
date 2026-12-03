@@ -512,7 +512,10 @@ export function messageParts(
         .find((p) => p.length >= 3);
       const named =
         next !== undefined &&
-        /^[\p{Lu}][\p{L}'.-]*(\s[\p{Lu}][\p{L}'.-]*){0,2}(,\s*[\p{Lu}][\p{L}'.-]*)*\.?$/u.test(next);
+        !/^(yes|no|sure|ok|okay|well|right|great|perfect|indeed|actually|absolutely|correct|exactly|certainly|definitely|unfortunately|however|please)\b/i.test(
+          next,
+        ) &&
+        /^[\p{Lu}][\p{L}'.-]*(\s[\p{Lu}][\p{L}'.-]*){0,2}(,\s*[A-Z][A-Z0-9.]{1,5})*\.?$/u.test(next);
       if ((SIGNOFF.test(part) || SIGNED.test(part)) && !first && (SIGNED.test(part) || !next || named)) {
         if (quoted) signed = true;
         else own = false;

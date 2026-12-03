@@ -71,6 +71,11 @@ describe("compactText", () => {
     // Credentials after the name still read as a signature, not a body sentence.
     const credentialed = "Hi Robin,\n\nThe meeting moved to Friday 3pm. Thanks! Alex Chen, CFA\nM: +44 7700 900123";
     expect(compactText(credentialed, new Set(["meeting"]), 800)).not.toContain("900123");
+    // "Thanks! Yes, Friday." is an answer mid-body, not a signature: the words after the comma are no
+    // credential, and the body it belongs to survives.
+    const answering =
+      "Hi Robin,\n\nCan we move the meeting? Thanks! Yes, Friday. The MOT at Kwik Lane is booked for 9am.";
+    expect(compactText(answering, new Set(["meeting"]), 800)).toContain("Kwik Lane");
   });
 });
 
