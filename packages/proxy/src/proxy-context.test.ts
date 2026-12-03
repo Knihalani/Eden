@@ -88,6 +88,36 @@ describe("proxy context compilation (D2194)", () => {
     expect(String(block.content)).toContain("[Eden context compaction:");
   });
 
+  test("compacting an Anthropic tool result keeps its image parts", () => {
+    const long = `SHOT ${"pixels\n".repeat(300)} END`;
+    const image = { type: "image", source: { type: "base64", media_type: "image/png", data: "iVBOR" } };
+    const original = [
+      { role: "user", content: "look" },
+      { role: "assistant", content: [{ type: "tool_use", id: "toolu_1", name: "shot", input: {} }] },
+      {
+        role: "user",
+        content: [
+          { type: "tool_result", tool_use_id: "toolu_1", content: [{ type: "text", text: long }, image] },
+        ],
+      },
+      { role: "user", content: "what do you see?" },
+    ];
+    const view = fromAnthropic(original);
+    const keyOf = (m: { role?: unknown; content?: unknown; tool_call_id?: unknown }) =>
+      `${String(m.role)}:${String(m.tool_call_id)}:${String(m.content)}`;
+    const compiled = compileContextMessages(
+      view.messages,
+      { budgetTokens: 50, toolChars: 400, protectMessages: 0 },
+      { rewrites: new Map() },
+      keyOf,
+    );
+    expect(compiled.compacted).toBe(1);
+    const out = toAnthropic(original, view, compiled.messages) as typeof original;
+    const inner = (out[2]!.content as Record<string, unknown>[])[0]!.content as Record<string, unknown>[];
+    expect(String(inner[0]!.text)).toContain("Eden context compaction");
+    expect(inner[1]).toEqual(image);
+  });
+
   test("parallel Anthropic tool results in one message are each compacted in place", () => {
     const longA = `A ${"noise-a\n".repeat(300)} END-A`;
     const longB = `B ${"noise-b\n".repeat(300)} END-B`;

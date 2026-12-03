@@ -1201,6 +1201,27 @@ export function toAnthropic(
       const blocks = (message.content as Record<string, unknown>[]).map((block) => {
         if (block?.type !== "tool_result" || block.tool_use_id !== m.tool_call_id) return block;
         changed = true;
+        const inner = block.content;
+        if (Array.isArray(inner)) {
+          // A tool result can mix text with images or documents the compiler never saw (its view is text only):
+          // the compacted text takes the first text part's place and every non-text part survives in order.
+          const parts = inner as { type?: unknown }[];
+          if (parts.some((part) => part?.type !== "text")) {
+            const merged: unknown[] = [];
+            let placed = false;
+            for (const part of parts) {
+              if (part?.type === "text") {
+                if (!placed) {
+                  merged.push({ type: "text", text: m.content });
+                  placed = true;
+                }
+                continue;
+              }
+              merged.push(part);
+            }
+            return { ...block, content: merged };
+          }
+        }
         return { ...block, content: m.content };
       });
       if (changed) {
