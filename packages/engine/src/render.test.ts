@@ -101,8 +101,13 @@ describe("compactText", () => {
     expect(compactText(noPo, new Set(["invoice"]), 800)).toContain("goes out net");
     // Sentence-splitting divorces a middle initial as surely as a closer from its name: the fragments after
     // the sign-off read as one name, joined.
-    const middleInitial = "Hi Robin,\n\nThe meeting moved to Friday 3pm. Thanks! Alex J. Chen,\nM: +44 7700 900123";
+    const middleInitial = "Hi Robin,\n\nThe meeting moved to Friday 3pm. Thanks! Alex J. Chen\nM: +44 7700 900123";
     expect(compactText(middleInitial, new Set(["meeting"]), 800)).not.toContain("900123");
+    // A trailing comma is the vocative's punctuation, not the closing's: "Thanks! Dr. Lee," thanks the
+    // addressee, and the request that follows is the body. When the shape is ambiguous the body wins —
+    // signature bytes are cheap, truncated content is not.
+    const vocative = "Hi Dr. Lee,\n\nThanks! Dr. Lee,\nPlease send the invoice before Friday.";
+    expect(compactText(vocative, new Set(["invoice"]), 800)).toContain("before Friday");
     // "Approved. Proceed." is no signature — a word that ends in a stop is an initial or nothing — and one
     // capitalized word is an answer far more often than a person: both bodies survive.
     const approved = "Hi Robin,\n\nCan we? Thanks! Approved. Proceed. The invoice goes out net this month.";
