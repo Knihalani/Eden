@@ -526,10 +526,16 @@ export function messageParts(
       // Rome" is two places, not a name with letters after it.
       const chunks = (next ?? "").replace(/\.$/, "").split(/,\s*/);
       const nameHead = chunks[0] ?? "";
-      const capsWord = (w: string) => /^[\p{Lu}][\p{L}'.-]*$/u.test(w) && !/^[\p{Lu}]{2,}$/u.test(w);
+      // Initials are the one all-caps shape a name carries: one or two letters, never the three-plus of a
+      // shouted word or an abbreviation ("No VAT" is no one's name; "AJ Chen" is).
+      const capsWord = (w: string) =>
+        /^[\p{Lu}][\p{L}'.-]*$/u.test(w) && (!/^[\p{Lu}]{2,}$/u.test(w) || /^[\p{Lu}]{1,2}$/u.test(w));
       const headWords = nameHead.split(/\s+/).filter(Boolean);
       const credOk = (c: string) => {
         const bare = c.replace(/\.$/, "");
+        // Generational suffixes are the other closed class after a name's comma: no initialism's shape,
+        // a suffix's grammar.
+        if (/^(jr|sr|ii|iii|iv|v)$/i.test(bare)) return true;
         return (
           /^[\p{Lu}][\p{L}.]{1,4}$/u.test(bare) && ((bare.match(/[\p{Lu}]/gu) ?? []).length >= 2 || bare.includes("."))
         );

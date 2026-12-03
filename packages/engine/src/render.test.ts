@@ -88,6 +88,12 @@ describe("compactText", () => {
     expect(compactText(noVat, new Set(["invoice"]), 800)).toContain("goes out net");
     const places = "Hi Robin,\n\nWhich cities? Thanks! Paris, Rome. Both site visits are confirmed for March.";
     expect(compactText(places, new Set(["visits"]), 800)).toContain("confirmed for March");
+    // Initials and generational suffixes are signatures again: one-or-two-letter all-caps words are a name's
+    // initials, and "Jr." is the closed class of suffixes after the comma.
+    const initials = "Hi Robin,\n\nThe meeting moved to Friday 3pm. Thanks! AJ Chen\nM: +44 7700 900123";
+    expect(compactText(initials, new Set(["meeting"]), 800)).not.toContain("900123");
+    const junior = "Hi Robin,\n\nThe meeting moved to Friday 3pm. Thanks! Alex Chen, Jr.\nM: +44 7700 900123";
+    expect(compactText(junior, new Set(["meeting"]), 800)).not.toContain("900123");
   });
 });
 
