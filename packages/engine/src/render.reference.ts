@@ -510,13 +510,15 @@ export function messageParts(
       // Everything after the sign-off on its line is one candidate: sentence-splitting divorces a middle
       // initial ("Alex J. Chen") as surely as it divorces a closer from its name, and a closing is final —
       // the fragments joined must read as one name, or the body continued.
-      const next =
-        lineParts
-          .slice(pi + 1)
-          .map((p) => p.trim())
-          .filter((p) => p.length >= 3)
-          .join(" ")
-          .replace(/[,.\s]+$/, "") || undefined;
+      // A closing does not end in a comma: "Thanks! Dr. Lee," is the sender thanking the addressee — a
+      // vocative, whose request follows on the next line — not the sender signing their own name.
+      const rawNext = lineParts
+        .slice(pi + 1)
+        .map((p) => p.trim())
+        .filter((p) => p.length >= 3)
+        .join(" ");
+      const vocative = rawNext.endsWith(",");
+      const next = rawNext.replace(/[,.\s]+$/, "") || undefined;
       // A particle is a discourse marker only where punctuation marks it: "Yes, Friday" reads as an answer,
       // while "No Min-woo" — a particle's spelling, a name's grammar — is the name it is. Credentials are
       // short and initialism-shaped ("CFA", "PhD", "M.Sc"), never the length of a sentence's next word.
@@ -555,6 +557,7 @@ export function messageParts(
       };
       const named =
         next !== undefined &&
+        !vocative &&
         !particle &&
         (headWords.length >= 2 || chunks.length > 1) &&
         headWords.length <= 3 &&
