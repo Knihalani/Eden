@@ -1147,6 +1147,22 @@ export abstract class PartnerVerdict extends PartnerCheck {
     // rather than being pushed past the cap by the others.
     const head = Math.min(pool.length, Math.max(0, this.config.pushCandidates));
     const seated = this.daySeats(s, cue, new Set(pool.slice(0, head).map((x) => x.item.id)));
+    // Dense recall's leaders sit beside the word-found pool (`semanticSeats`, D2198): their cosine admitted them
+    // rank-relative to their leader, and the check alone decides whether they change the action. The pool's own
+    // order is lexical, so the items dense recall exists for — the request's words nowhere in the text — never
+    // otherwise reach the head; the semdebugged train1 slice had the roadworthiness target lead the dense ranking
+    // while the pool filled with day clash noise. As the day's seats, ones the head already holds seat nowhere.
+    if (this.config.semanticRecall && this.config.semanticSeats > 0) {
+      const held = new Set([...pool.slice(0, head), ...seated].map((x) => x.item.id));
+      const dense: Scored[] = [];
+      for (const x of [...ranked].sort((a, b) => (b.semantic ?? 0) - (a.semantic ?? 0))) {
+        if (dense.length >= this.config.semanticSeats) break;
+        if ((x.semantic ?? 0) <= 0 || held.has(x.item.id) || bulkMail(x.item)) continue;
+        held.add(x.item.id);
+        dense.push(x);
+      }
+      seated.push(...dense);
+    }
     if (this.config.pushConstraintStemSeats && this.config.pushCheck && this.deps.checker && !byDay) {
       const have = new Set([...pool, ...seated].map((x) => x.item.id));
       const stemmed = this.rank(s, cue, { ignoreLedger: true, stemOnly: true }).filter(
