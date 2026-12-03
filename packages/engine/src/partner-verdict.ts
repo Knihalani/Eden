@@ -1172,7 +1172,9 @@ export abstract class PartnerVerdict extends PartnerCheck {
         if ((x.semantic ?? 0) <= 0 || held.has(x.item.id) || bulkMail(x.item)) continue;
         // The pool's own clearance filter (D1456) reads a seat as it reads a pool member: a lift notice with no
         // hold in force beside it would reach the check alone, the exact reading the filter exists to prevent.
-        const card = cards.get(x.item.id);
+        // Only under `pushStateFilter`, as the pool's own: with the filter off the pool never drops the notice,
+        // so the lane must not either.
+        const card = this.config.pushStateFilter ? cards.get(x.item.id) : undefined;
         if (card?.kind === "none" && card.state && CLEARED_STATES.has(card.state)) {
           inForce ??= this.inForce(s, at);
           if (!inForce.some((c) => couldClear(cardNames(card), c))) continue;
