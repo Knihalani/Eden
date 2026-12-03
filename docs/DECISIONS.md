@@ -1094,7 +1094,6 @@ generated pages (`.gitattributes` merges them as a union so a merge never stops 
 | D2178 | 2026-12-01 | **Adopted: recursive local-file scans honor `.gitignore`.** D2176's dependency pruning covered only a fixed set of generated directory names; project-local build output and private working files named by the repository's own ignore rules still became context merely because their parent was watched. Recursive scans now apply the repository `.gitignore` chain and nested `.gitignore` files while traversing, never descending into an ignored directory. Explicit file paths and glob patterns remain deliberate escape hatches, and file-source specs can set `respectGitignore:false`; the matcher is implemented in the source package because Eden ships its servers with no production npm dependency (D1705). | `file-source.test.ts` proves repository-root rules apply when the scan root is nested, a nested negation re-includes one file, an explicit ignored file can still be watched, and `respectGitignore:false` disables filtering; `user-sources.test.ts` and `connectors.test.ts` prove file-loaded configuration validates and reaches the scan. |
 
 | D2179 | 2026-12-01 | **Adopted: the model proxy ships inside the `eden-local` binary.** `@eden/proxy` was a complete OpenAI/Anthropic-compatible endpoint in front of the agent's model, but it only ran as `bun run proxy` inside a repo checkout: a release user with nothing but the compiled binary could not use the one integration that needs no agent code change at all. `eden-local proxy` now dispatches to the same boot path inside the compiled artifact, so any OpenAI- or Anthropic-compatible agent in any language can gain Eden context by repointing its base URL at `http://127.0.0.1:8791/v1` with `EDEN_PROXY_UPSTREAM` naming the real model endpoint. The repo entry point and the subcommand share one `runProxy` boot, and `verify:local` proves the compiled binary both validates the missing-upstream configuration and reaches its listening line. | Agents that cannot embed either SDK — other languages, frameworks without an adapter, or off-the-shelf tools — get a supported zero-code local integration path in the same download, while the binary stays a single artifact and the served surface stays free of production npm dependencies. |
-||||||| f70f0d7db
 | D2180 | 2026-12-01 | **Adopted: the compiled binary activates local mode itself, and local mode honors PORT.** Running `eden-local serve` manually — the zero-code proxy path's other half — fell through to the hosted configuration and demanded `EDEN_API_KEYS`, because nothing set `EDEN_LOCAL=1` outside the SDK owners, and the runtime always bound a random port that the user then had to wire into the proxy's `EDEN_URL` by hand. The binary now defaults `EDEN_LOCAL=1` for its serve path (embedding owners pass it explicitly already), and local mode honors an explicit numeric `EDEN_LOCAL_PORT` while keeping the collision-safe random port otherwise — never ambient `PORT`, which platforms inject into every environment (the EOF-ownership test's hostile `PORT: "1"` input caught exactly this). | Validated end-to-end from the compiled artifact: `eden-local init` on a notes directory, `PORT=8790 eden-local serve`, and `eden-local proxy` in front of a local Ollama endpoint answered a question about moving lunch with Priya using her constraint from the notes — context that reached the model only through the proxy's injection, corroborated by `/v1/explain` naming the exact file. |
 
 ## D2181: `eden-local proxy` auto-serves the runtime
@@ -1125,7 +1124,6 @@ the local path never touches them. Profiling context: the compiled sidecar idles
 of only a few megabytes — the footprint is native and bytecode execution of the modules actually loaded, so the
 memory frontier is shrinking what local mode loads, not tuning caches.
 
-||||||| parent of 08cc8c01c (release: minify whitespace and syntax in compiled binaries)
 ## D2184 — Release binaries minify whitespace and syntax, never identifiers
 
 `bun build --compile --bytecode` embeds the bundle source for its bytecode cache; whitespace/syntax minification
@@ -1349,7 +1347,6 @@ thorough benchmark's candidate dumps: semantic-flagged candidates appear in the 
 nosem arm seats noise, and the measured miss tasks (mot-leased-car, contents-cover-switched) are read again for
 whether the planted item reaches the pool.
 
-||||||| c40029403
 
 ## D2199 — Dense leaders take push-pool seats too: the judge lane never ran on the push path
 
