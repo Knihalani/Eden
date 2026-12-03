@@ -5099,6 +5099,7 @@ export abstract class PartnerVerdict extends PartnerCheck {
           carded.get(x.item.id)?.violated === true ||
           intents.has(x.item.id) ||
           outcomeSeats.includes(x) ||
+          denseIds.has(x.item.id) ||
           onNamedDay(x) ||
           x.matched >= 2 ||
           this.holdsAny(s, x, rare);
