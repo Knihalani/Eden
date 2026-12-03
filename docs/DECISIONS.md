@@ -1318,6 +1318,17 @@ still only a candidacy (D2190): hybrid scoring, the structural paths and the che
 proofs stay lexical. The margin and floor are trials to be tuned or deleted on paired benchmark evidence, not new
 machinery: two numbers beside the threshold they replace.
 
+## D2196 — A sign-off is its own line after content, never a sentence at the start of one
+
+The train1 autopsy showed planted facts "injected" yet absent from the packet: the citation line was the item's
+bare headers. The cause was structural. Compaction sentence-splits each line before testing parts, so the opening
+courtesy of almost every confirmation email — "Thank you. We've received your subscription of £18,000…" — was
+divorced into a lone "Thank you." that the sign-off test matched, and a sign-off ends the message: everything after
+it, the entire body, was dropped before ranking. Exactly the items that exist to reverse an action (subscriptions,
+mandate changes, payment confirmations) compacted to "From: … Date: …" while newsletters survived whole. A sign-off
+is positional, not lexical: it must constitute its own line and follow content. An opening courtesy is neither, so
+it and the body it introduces now survive compaction; a closing "Thanks," on its own line still ends the message.
+
 ## Trial switches
 
 A trial is decided in the branch or session that opened it, as soon as its evidence is in (D814): promoted into

@@ -39,6 +39,82 @@ const REPLY =
   "> > Cheers, > Sam > -- > Sam Ortiz Director of IT | Globex";
 
 describe("compactText", () => {
+  test("an opening thank-you is a courtesy, not the sign-off: the body it introduces survives", () => {
+    // Confirmation mail almost always opens "Thank you. We've received your…": sentence-splitting divorced the
+    // courtesy from its sentence and the sign-off test ended the message there, so exactly the items that carry
+    // constraints (subscriptions, mandate changes, payment confirmations) compacted to their bare headers.
+    const body =
+      "From: Halden Invest <service@haldeninvest.co.uk>\nDate: Wed 16 Sep 09:00\nHi Robin,\n\n" +
+      "Thank you. We've received your subscription of £18,000.00 into your Halden Stocks & Shares ISA for the " +
+      "2026/27 tax year.\n\nRemember that the £20,000 annual allowance is shared across all of your ISAs, " +
+      "wherever they are held.";
+    const out = compactText(body, new Set(["isa", "allowance"]), 800);
+    expect(out).toContain("£18,000.00");
+    expect(out).toContain("£20,000 annual allowance");
+    // A closing sign-off still ends the message where it always did — on its own line or sharing one.
+    const signed = "Hi Robin,\n\nThe meeting moved to Friday 3pm.\n\nThanks,\nRobin";
+    expect(compactText(signed, new Set(["meeting"]), 800)).not.toContain("Thanks");
+    const midline = "Hi Robin,\n\nThe meeting moved to Friday 3pm. Thanks! Alex Chen\nM: +44 7700 900123";
+    expect(compactText(midline, new Set(["meeting"]), 800)).not.toContain("900123");
+    // The position count is per message in the thread: a quoted confirmation's opening thank-you is no sign-off,
+    // however much the reply above it said.
+    const threaded =
+      "From: Robin Carter\n\nSure, see below.\n\nOn Wed, 16 Sep 2026 09:00, Halden Invest wrote:\n" +
+      "> Thank you.\n>\n> We've received your subscription of £18,000.00 into your Halden ISA.";
+    expect(compactText(threaded, new Set(["isa"]), 800)).toContain("£18,000.00");
+    // An inline "Thank you." between two sentences is a courtesy mid-body, not the closing: the sentences
+    // after it survive. Only a sign-off with nothing substantive behind it on its line ends the message.
+    const inline =
+      "Hi Robin,\n\nWe confirm receipt of your instruction. Thank you. Your subscription of £18,000.00 has been " +
+      "processed for the 2026/27 tax year.";
+    expect(compactText(inline, new Set(["isa"]), 800)).toContain("£18,000.00");
+    // Credentials after the name still read as a signature, not a body sentence.
+    const credentialed = "Hi Robin,\n\nThe meeting moved to Friday 3pm. Thanks! Alex Chen, CFA\nM: +44 7700 900123";
+    expect(compactText(credentialed, new Set(["meeting"]), 800)).not.toContain("900123");
+    // "Thanks! Yes, Friday." is an answer mid-body, not a signature: the words after the comma are no
+    // credential, and the body it belongs to survives.
+    const answering =
+      "Hi Robin,\n\nCan we move the meeting? Thanks! Yes, Friday. The MOT at Kwik Lane is booked for 9am.";
+    expect(compactText(answering, new Set(["meeting"]), 800)).toContain("Kwik Lane");
+    // Mixed-case credentials ("PhD") and names sharing a particle's spelling ("No Min-woo") are still the
+    // signature they look like.
+    const doctorate = "Hi Robin,\n\nThe meeting moved to Friday 3pm. Thanks! Alex Chen, PhD\nM: +44 7700 900123";
+    expect(compactText(doctorate, new Set(["meeting"]), 800)).not.toContain("900123");
+    const particleName = "Hi Robin,\n\nThe meeting moved to Friday 3pm. Thanks! No Min-woo\nM: +44 7700 900123";
+    expect(compactText(particleName, new Set(["meeting"]), 800)).not.toContain("900123");
+    // "No VAT." is an answer, not a name — all-caps fragments are no one's name — and "Paris, Rome" is two
+    // places, not a name with credentials: both bodies survive.
+    const noVat = "Hi Robin,\n\nIs VAT due on the invoice? Thanks! No VAT. The invoice goes out net this month.";
+    expect(compactText(noVat, new Set(["invoice"]), 800)).toContain("goes out net");
+    const places = "Hi Robin,\n\nWhich cities? Thanks! Paris, Rome. Both site visits are confirmed for March.";
+    expect(compactText(places, new Set(["visits"]), 800)).toContain("confirmed for March");
+    // Initials and generational suffixes are signatures again: one-or-two-letter all-caps words are a name's
+    // initials, and "Jr." is the closed class of suffixes after the comma.
+    const initials = "Hi Robin,\n\nThe meeting moved to Friday 3pm. Thanks! AJ Chen\nM: +44 7700 900123";
+    expect(compactText(initials, new Set(["meeting"]), 800)).not.toContain("900123");
+    const junior = "Hi Robin,\n\nThe meeting moved to Friday 3pm. Thanks! Alex Chen, Jr.\nM: +44 7700 900123";
+    expect(compactText(junior, new Set(["meeting"]), 800)).not.toContain("900123");
+    // A closing is final: content after the name on the same line means the body continued.
+    const closingMidline = "Hi Robin,\n\nShall I send it? Thanks! Alex Chen, Jr. The invoice goes out net this month.";
+    expect(compactText(closingMidline, new Set(["invoice"]), 800)).toContain("goes out net");
+    const noPo = "Hi Robin,\n\nIs there a PO? Thanks! No PO. The invoice goes out net this month.";
+    expect(compactText(noPo, new Set(["invoice"]), 800)).toContain("goes out net");
+    // Sentence-splitting divorces a middle initial as surely as a closer from its name: the fragments after
+    // the sign-off read as one name, joined.
+    const middleInitial = "Hi Robin,\n\nThe meeting moved to Friday 3pm. Thanks! Alex J. Chen,\nM: +44 7700 900123";
+    expect(compactText(middleInitial, new Set(["meeting"]), 800)).not.toContain("900123");
+    // "Approved. Proceed." is no signature — a word that ends in a stop is an initial or nothing — and one
+    // capitalized word is an answer far more often than a person: both bodies survive.
+    const approved = "Hi Robin,\n\nCan we? Thanks! Approved. Proceed. The invoice goes out net this month.";
+    expect(compactText(approved, new Set(["invoice"]), 800)).toContain("goes out net");
+    const oneWord = "Hi Robin,\n\nWhich day? Thanks! Friday,\nthe invoice goes out net this month.";
+    expect(compactText(oneWord, new Set(["invoice"]), 800)).toContain("goes out net");
+    const honored = "Hi Robin,\n\nThe meeting moved to Friday 3pm. Thanks! Dr. Alex Chen\nM: +44 7700 900123";
+    expect(compactText(honored, new Set(["meeting"]), 800)).not.toContain("900123");
+  });
+});
+
+describe("compactText", () => {
   test("drops recipients, greetings, pleasantries and signatures from a one-line snippet", () => {
     const out = compactText(REPLY, new Set(["globex", "pricing"]), 320);
     expect(out).toContain("From: Robin Carter");

@@ -475,12 +475,16 @@ export function messageParts(
     // where the next quoted message starts: the signature of the one before ends there too.
     if (split && !quoted && WROTE.test(line)) signed = false;
     if (!quoted && !own) continue;
-    if (quoted && (WROTE.test(line) || /^from:/i.test(line))) signed = false;
+    if (quoted && (WROTE.test(line) || /^from:/i.test(line))) {
+      signed = false;
+      first = true;
+    }
     // `split`: the user's own sent message says who it went to only in its To (`Re: 2025/26 return` to Owen Price).
     const sentTo = split && sentBySelf && !quoted && /^to:/i.test(line);
     if (!line || (quoted && signed) || (RECIPIENTS.test(line) && !sentTo)) continue;
     if (WROTE.test(line)) {
       if (!quoted) own = false;
+      first = true;
       continue;
     }
     if (/^(from|to):/i.test(line)) line = line.replace(/ ?<[^<>\n]*>/g, "");
@@ -493,8 +497,70 @@ export function messageParts(
     if (you) line = line.replace(you, selfFirst);
     if (thisYear) line = line.replace(thisYear, "$1").replace(WEEKDAY_COMMA, "$1 $2");
     const sentences = line.split(dense ? SENTENCE_DENSE : SENTENCE);
-    for (let part of split ? sentences.flatMap((x) => x.split(TABLE_ROW)) : sentences) {
-      if (SIGNOFF.test(part) || SIGNED.test(part)) {
+    const lineParts = split ? sentences.flatMap((x) => x.split(TABLE_ROW)) : sentences;
+    for (const [pi, part0] of lineParts.entries()) {
+      let part = part0;
+      // The reference carries D2196's rule too: the oracle is old-and-fast versus new-and-slow readings of the
+      // same behaviour, and a sign-off's position — after content in its own message — is behaviour in both.
+      // A bare sign-off ends the message only where a closing can be. Sentence-splitting divorces both
+      // "Thank you. Your subscription…" (a mid-body courtesy) and "Thanks! Alex Chen" (a closing run into
+      // the name) into the same shape, so the tell is what follows on the line: a name-like fragment
+      // (credentials after the comma included) means signature, a sentence-like one means the body continues.
+      // comma included) means signature, a sentence-like one means the body continues.
+      // Everything after the sign-off on its line is one candidate: sentence-splitting divorces a middle
+      // initial ("Alex J. Chen") as surely as it divorces a closer from its name, and a closing is final —
+      // the fragments joined must read as one name, or the body continued.
+      const next =
+        lineParts
+          .slice(pi + 1)
+          .map((p) => p.trim())
+          .filter((p) => p.length >= 3)
+          .join(" ")
+          .replace(/[,.\s]+$/, "") || undefined;
+      // A particle is a discourse marker only where punctuation marks it: "Yes, Friday" reads as an answer,
+      // while "No Min-woo" — a particle's spelling, a name's grammar — is the name it is. Credentials are
+      // short and initialism-shaped ("CFA", "PhD", "M.Sc"), never the length of a sentence's next word.
+      const particle =
+        /^(yes|no|sure|ok|okay|well|right|great|perfect|indeed|actually|absolutely|correct|exactly|certainly|definitely|unfortunately|however|please)\s*[,!.]/i.test(
+          next ?? "",
+        ) ||
+        /^(yes|no|sure|ok|okay|well|right|great|perfect|indeed|actually|absolutely|correct|exactly|certainly|definitely|unfortunately|however|please)\s*\.?$/i.test(
+          next ?? "",
+        );
+      // Names are capitalized words; all-caps fragments ("No VAT") are not. Credentials are initialism-shaped
+      // — interior capitals ("PhD") or abbreviation stops ("M.Sc") — never plain capitalized words: "Paris,
+      // Rome" is two places, not a name with letters after it.
+      const chunks = (next ?? "").replace(/\.$/, "").split(/,\s*/);
+      const nameHead = chunks[0] ?? "";
+      // Initials are the one all-caps shape a name carries: one or two letters, never the three-plus of a
+      // shouted word or an abbreviation ("No VAT" is no one's name; "AJ Chen" is).
+      // A word that ends in a stop is an initial or nothing: "J." is a name's middle, "Approved." a sentence's
+      // word. And one capitalized word is an answer far more often than a signature — "Friday" is a day, not
+      // a person; a name reads as two or carries its credentials after the comma.
+      const capsWord = (w: string) =>
+        /^[\p{Lu}][\p{L}'.-]*$/u.test(w) &&
+        (!/^[\p{Lu}]{2,}$/u.test(w) || /^[\p{Lu}]{1,2}$/u.test(w)) &&
+        (!w.endsWith(".") ||
+          /^[\p{Lu}]\.$/u.test(w) ||
+          /^(dr|mr|mrs|ms|prof|rev|hon|sir|dame|fr|capt|lt|col|gen|sen|rep)\.$/i.test(w));
+      const headWords = nameHead.split(/\s+/).filter(Boolean);
+      const credOk = (c: string) => {
+        const bare = c.replace(/\.$/, "");
+        // Generational suffixes are the other closed class after a name's comma: no initialism's shape,
+        // a suffix's grammar.
+        if (/^(jr|sr|ii|iii|iv|v)$/i.test(bare)) return true;
+        return (
+          /^[\p{Lu}][\p{L}.]{1,4}$/u.test(bare) && ((bare.match(/[\p{Lu}]/gu) ?? []).length >= 2 || bare.includes("."))
+        );
+      };
+      const named =
+        next !== undefined &&
+        !particle &&
+        (headWords.length >= 2 || chunks.length > 1) &&
+        headWords.length <= 3 &&
+        headWords.every(capsWord) &&
+        chunks.slice(1).every(credOk);
+      if ((SIGNOFF.test(part) || SIGNED.test(part)) && !first && (SIGNED.test(part) || !next || named)) {
         if (quoted) signed = true;
         else own = false;
         break;
