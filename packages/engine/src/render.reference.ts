@@ -498,8 +498,8 @@ export function messageParts(
     if (thisYear) line = line.replace(thisYear, "$1").replace(WEEKDAY_COMMA, "$1 $2");
     const sentences = line.split(dense ? SENTENCE_DENSE : SENTENCE);
     const lineParts = split ? sentences.flatMap((x) => x.split(TABLE_ROW)) : sentences;
-    for (let pi = 0; pi < lineParts.length; pi++) {
-      let part = lineParts[pi];
+    for (const [pi, part0] of lineParts.entries()) {
+      let part = part0;
       // The reference carries D2196's rule too: the oracle is old-and-fast versus new-and-slow readings of the
       // same behaviour, and a sign-off's position — after content in its own message — is behaviour in both.
       // A bare sign-off ends the message only where a closing can be. Sentence-splitting divorces both
