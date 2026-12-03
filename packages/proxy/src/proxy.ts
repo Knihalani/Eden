@@ -355,7 +355,7 @@ function fullOutputRequested(intent: string, args: string): boolean {
   // A direct item read is already the narrow object the agent chose, and broad summarisation needs complete input.
   // Compression is for retrieval/list/log-shaped bulk output, not for erasing the very thing the caller requested.
   if (/"item"\s*:/.test(args)) return true;
-  return /\b(summariz\w*|full body|full text|full email|entire|whole file|quote the full|read all|all of the file)\b/i.test(
+  return /\b(summariz\w*|full body|full text|full email|entire file|entire document|whole file|whole document|quote the full|read all|all of the file)\b/i.test(
     intent,
   );
 }
