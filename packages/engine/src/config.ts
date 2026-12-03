@@ -31,6 +31,10 @@ export interface EngineConfig {
   semanticFloorScore: number;
   /** Dense cosine's weight in hybrid candidate score before lexical evidence is added. */
   semanticScoreWeight: number;
+  /** Judge seats kept for the best admitted dense hits the lexical ranking did not seat, as `intentSeats` keeps
+   * intent hits: a paraphrased answer shares no words with the request, so nothing else brings it before the
+   * judge. */
+  semanticSeats: number;
   semanticTimeoutMs: number;
   /** Weight of an exact entity match in an item, on top of its query coverage (0..1). */
   entityBonus: number;
@@ -1028,6 +1032,7 @@ export const DEFAULT_CONFIG: EngineConfig = {
   semanticTopMargin: 0.05,
   semanticFloorScore: 0.25,
   semanticScoreWeight: 0.85,
+  semanticSeats: 2,
   semanticTimeoutMs: 1_000,
   entityBonus: 0.35,
   minMatchedTerms: 2,
