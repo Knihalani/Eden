@@ -6,6 +6,14 @@
  * the caller per conversation (`rewrites`), so once a message is compacted its replacement is stable on later turns.
  */
 
+const compiledFrom = new WeakMap<object, object>();
+
+/** The uncompiled message a rewritten object stands for in this request; conversion back to a provider's native
+ * shape needs it because the rewrite is deliberately a copy (the original object is what events report). */
+export function compiledSourceOf(message: unknown): unknown {
+  return message && typeof message === "object" ? compiledFrom.get(message) : undefined;
+}
+
 export interface MessageLike {
   role?: unknown;
   content?: unknown;
@@ -162,13 +170,16 @@ export function compileContextMessages<M extends MessageLike>(
       changed = true;
       compacted++;
       omittedChars += Math.max(0, textOf(message.content).length - textOf(remembered.content).length);
-      return remembered;
+      const again = { ...remembered };
+      compiledFrom.set(again, message);
+      return again;
     }
     if (i >= messages.length - protect) return message;
     const limit = role === "assistant" ? assistantChars : toolChars;
     const compact = compactContent(message.content, limit, role);
     if (!compact) return message;
     const rewritten = { ...message, content: compact.content };
+    compiledFrom.set(rewritten, message);
     if (rewrites) {
       rewrites.set(key, rewritten);
       while (rewrites.size > maxRewrites) rewrites.delete(rewrites.keys().next().value!);

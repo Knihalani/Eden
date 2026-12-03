@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { compileContextMessages, estimateTokens } from "./context-compiler";
+import { compiledSourceOf, compileContextMessages, estimateTokens } from "./context-compiler";
 
 const keyOf = (m: { role?: unknown; content?: unknown }) => `${String(m.role)}:${String(m.content)}`;
 
@@ -82,6 +82,19 @@ describe("context compiler (D2194)", () => {
       keyOf,
     );
     expect(second.messages.slice(0, later.length)).toEqual(first.messages);
+  });
+
+  test("duplicate messages get distinct rewrite objects mapped to their own originals", () => {
+    const long = `start${"x".repeat(3_000)}end`;
+    const first = { role: "tool", content: long };
+    const second = { role: "tool", content: long };
+    const state = { rewrites: new Map() };
+    const options = { budgetTokens: 100, toolChars: 500, protectMessages: 0 };
+    compileContextMessages([first], options, state, keyOf);
+    const out = compileContextMessages([first, second], options, state, keyOf);
+    expect(out.messages[0]).not.toBe(out.messages[1]);
+    expect(compiledSourceOf(out.messages[0])).toBe(first);
+    expect(compiledSourceOf(out.messages[1])).toBe(second);
   });
 
   test("does nothing below budget", () => {

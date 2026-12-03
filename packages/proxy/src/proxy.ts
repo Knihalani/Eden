@@ -36,7 +36,7 @@ import {
   withAskTool,
   type AskRouteName,
 } from "./ask";
-import { compileContextMessages, type ContextCompileOptions } from "./context-compiler";
+import { compiledSourceOf, compileContextMessages, type ContextCompileOptions } from "./context-compiler";
 import { withMessages } from "./with-messages";
 
 export { withMessages };
@@ -871,13 +871,25 @@ export function fromResponses(
  * chat route puts its system message (the API takes system items inside `input`); every other item is the caller's
  * own object, in order.
  */
+function rewrittenResponsesItem(item: unknown, m: Message): unknown {
+  const it = (item ?? {}) as Record<string, unknown>;
+  if (it.type === "function_call_output" || it.type === "custom_tool_call_output") return { ...it, output: m.content };
+  if ((it.type === undefined || it.type === "message") && typeof it.role === "string")
+    return { ...it, content: m.content };
+  return item;
+}
+
 export function toResponses(
   view: { at: Map<Message, number>; items: readonly unknown[] },
   placed: readonly Message[],
 ): unknown[] {
   return placed.map((m) => {
-    const i = view.at.get(m);
-    return i === undefined ? { role: "system", content: m.content } : view.items[i];
+    const source = compiledSourceOf(m) as Message | undefined;
+    const original = view.at.has(m) ? m : source;
+    const i = original ? view.at.get(original) : undefined;
+    if (i === undefined) return { role: "system", content: m.content };
+    const item = view.items[i];
+    return original === m ? item : rewrittenResponsesItem(item, m);
   });
 }
 
@@ -956,6 +968,37 @@ export function toAnthropic(
   placed: readonly Message[],
 ): unknown[] | null {
   const out = [...original];
+  let rewritten = false;
+  const rewrite = (i: number, m: Message): void => {
+    const message = out[i] as { content?: unknown } | undefined;
+    if (!message) return;
+    if (m.role === "assistant") {
+      if (typeof message.content === "string") {
+        out[i] = { ...message, content: m.content };
+        rewritten = true;
+        return;
+      }
+      if (!Array.isArray(message.content)) return;
+      const text =
+        typeof m.content === "string" ? [{ type: "text", text: m.content }] : Array.isArray(m.content) ? m.content : [];
+      const rest = (message.content as { type?: unknown }[]).filter((b) => b?.type !== "text");
+      out[i] = { ...message, content: [...text, ...rest] };
+      rewritten = true;
+      return;
+    }
+    if ((m.role === "tool" || m.role === "function") && Array.isArray(message.content)) {
+      let changed = false;
+      const blocks = (message.content as Record<string, unknown>[]).map((block) => {
+        if (block?.type !== "tool_result" || block.tool_use_id !== m.tool_call_id) return block;
+        changed = true;
+        return { ...block, content: m.content };
+      });
+      if (changed) {
+        out[i] = { ...message, content: blocks };
+        rewritten = true;
+      }
+    }
+  };
   const insert = (i: number, text: string): boolean => {
     const m = out[i] as { content?: unknown };
     const block = { type: "text", text };
@@ -975,11 +1018,14 @@ export function toAnthropic(
   let waiting: string[] = [];
   let inserted = false;
   for (const m of placed) {
-    const i = view.at.get(m);
+    const source = compiledSourceOf(m) as Message | undefined;
+    const sourceMessage = view.at.has(m) ? m : source;
+    const i = sourceMessage ? view.at.get(sourceMessage) : undefined;
     if (i === undefined) {
       if (typeof m.content === "string" && m.content) waiting.push(m.content);
       continue;
     }
+    if (sourceMessage !== m) rewrite(i, m);
     if (waiting.length === 0 || m.role !== "user") continue;
     if (insert(i, waiting.join("\n\n"))) inserted = true;
     waiting = [];
@@ -989,7 +1035,7 @@ export function toAnthropic(
     if ((original[last] as { role?: unknown } | undefined)?.role !== "user") return inserted ? out : null;
     if (insert(last, waiting.join("\n\n"))) inserted = true;
   }
-  return inserted ? out : null;
+  return inserted || rewritten ? out : null;
 }
 
 /**
