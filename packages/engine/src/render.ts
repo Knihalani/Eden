@@ -921,7 +921,9 @@ function allParts(
       const capsWord = (w: string) =>
         /^[\p{Lu}][\p{L}'.-]*$/u.test(w) &&
         (!/^[\p{Lu}]{2,}$/u.test(w) || /^[\p{Lu}]{1,2}$/u.test(w)) &&
-        (!w.endsWith(".") || /^[\p{Lu}]\.$/u.test(w));
+        (!w.endsWith(".") ||
+          /^[\p{Lu}]\.$/u.test(w) ||
+          /^(dr|mr|mrs|ms|prof|rev|hon|sir|dame|fr|capt|lt|col|gen|sen|rep)\.$/i.test(w));
       const headWords = nameHead.split(/\s+/).filter(Boolean);
       const credOk = (c: string) => {
         const bare = c.replace(/\.$/, "");

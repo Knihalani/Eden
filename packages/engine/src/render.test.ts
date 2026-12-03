@@ -109,6 +109,8 @@ describe("compactText", () => {
     expect(compactText(approved, new Set(["invoice"]), 800)).toContain("goes out net");
     const oneWord = "Hi Robin,\n\nWhich day? Thanks! Friday,\nthe invoice goes out net this month.";
     expect(compactText(oneWord, new Set(["invoice"]), 800)).toContain("goes out net");
+    const honored = "Hi Robin,\n\nThe meeting moved to Friday 3pm. Thanks! Dr. Alex Chen\nM: +44 7700 900123";
+    expect(compactText(honored, new Set(["meeting"]), 800)).not.toContain("900123");
   });
 });
 
