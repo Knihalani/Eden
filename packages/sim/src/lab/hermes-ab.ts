@@ -229,17 +229,17 @@ const CONDITIONS: HermesCondition[] = parseHermesConditions(CONDITION_NAMES, {
   variants: CONFIG_VARIANTS,
   defaults: DEFAULT_CONFIG as unknown as Record<string, unknown>,
 });
-const usesCards = CONDITIONS.some((c) => c.withPartner && effective(c.config).cards);
+const usesCards = CONDITIONS.some((c) => c.withPartner && !c.noKey && effective(c.config).cards);
 /** `askReader` (D95): the ask-time reader's model, `--reader-model` (default Haiku 5.5, on the spend ledger). */
 const READER_MODEL = opt("reader-model", "claude-haiku-5-5");
-const USES_READER = CONDITIONS.some((c) => c.withPartner && effective(c.config).askReader);
+const USES_READER = CONDITIONS.some((c) => c.withPartner && !c.noKey && effective(c.config).askReader);
 /**
  * `pushCheck` (D500, in the default since D828): the push check, on the reader's model as the servers wire it
  * (`buildPartner`), `--check-model` (default Haiku 5.5). Before B19 (D1042) hermes-ab wired no checker, so every
  * Hermes run left the default's `check` part inert.
  */
 const CHECK_MODEL = opt("check-model", "claude-haiku-5-5");
-const USES_CHECK = CONDITIONS.some((c) => c.withPartner && effective(c.config).pushCheck);
+const USES_CHECK = CONDITIONS.some((c) => c.withPartner && !c.noKey && effective(c.config).pushCheck);
 const RUN_MODELS = [
   MODEL,
   GRADER,
@@ -548,7 +548,7 @@ async function runWorld(
     : baseTasks;
   const sources = simSources(world, CONNECTORS.profiles, TIME_SCALE, seed);
   const notify = pushNotifier(sources, CONNECTORS, seed, world.now);
-  const { name: condition, waitMs, withPartner, config, eden, useTools } = cond;
+  const { name: condition, waitMs, withPartner, noKey, config, eden, useTools } = cond;
   const scope = { tenantId: "ab", userId: `w${seed}` };
   let clock = world.now;
   let current: Timeline | null = null;
@@ -589,7 +589,7 @@ async function runWorld(
       ? new DiskCardMaker(CARDS_FILE, new ModelCardMaker(cardModel()), { out: CARDS_OUT, shared: diskCards })
       : new ModelCardMaker(cardModel());
   const cards =
-    withPartner && effective(config).cards
+    withPartner && !noKey && effective(config).cards
       ? new CardEnricher({ maker: cardMaker(), budget: new Budget(), now: () => clock })
       : undefined;
   if (cards) budgeted.cards.push(cards);
@@ -603,7 +603,7 @@ async function runWorld(
   // `askReader`: one budgeted call per ask about an action, on the running task's timeline and charged to it (D95).
   let readerTask: RunResult | null = null;
   const reader =
-    withPartner && effective(config).askReader
+    withPartner && !noKey && effective(config).askReader
       ? new AskReader({
           maker: new ModelReaderMaker(
             meteredModel(
@@ -618,7 +618,7 @@ async function runWorld(
   if (reader) budgeted.reader.push(reader);
   // `pushCheck` (D500, D828): one budgeted call per push whose pool is constraint-like, charged to the running task.
   const checker =
-    withPartner && effective(config).pushCheck
+    withPartner && !noKey && effective(config).pushCheck
       ? new PushChecker({
           model: meteredModel(
             ownedModel(roleModel(CHECK_MODEL, "eden.check", 60_000), () => readerTask),

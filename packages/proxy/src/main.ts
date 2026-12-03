@@ -164,6 +164,10 @@ export function runProxy(): void {
   const toolFilterEnv = (process.env.EDEN_PROXY_TOOLFILTER ?? "").trim().toLowerCase();
   const wantsToolFilter = !["0", "false", "off"].includes(toolFilterEnv);
   const toolFilter = wantsToolFilter ? loadToolFilter(filterFile) : undefined;
+  const toolFilterMinBytes = Number(process.env.EDEN_PROXY_TOOLFILTER_MIN_BYTES ?? "1200");
+  if (!Number.isFinite(toolFilterMinBytes) || toolFilterMinBytes < 0) {
+    console.error("eden proxy: EDEN_PROXY_TOOLFILTER_MIN_BYTES is not a non-negative number; using 1200");
+  }
   if (wantsToolFilter && !toolFilter)
     console.error("eden proxy: toolfilter.bin could not be loaded; read results pass unchanged");
   // `speculate` (D1273) is on unless this says off; any other value is named, so a misspelt "off" is not silently on.
@@ -234,6 +238,7 @@ export function runProxy(): void {
         ...(process.env.EDEN_PROXY_ASK === "1" ? { askTool: true } : {}),
         // R1: compress large read-tool results with the tiny selector before the model sees them.
         ...(toolFilter ? { toolFilter } : {}),
+        ...(Number.isFinite(toolFilterMinBytes) && toolFilterMinBytes >= 0 ? { toolFilterMinBytes } : {}),
         ...(process.env.EDEN_PROXY_TOOLFILTER_STATS === "1"
           ? { onToolFilter: (r) => console.log(JSON.stringify({ toolFilter: true, ...r })) }
           : {}),
