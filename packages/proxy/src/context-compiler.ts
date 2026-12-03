@@ -149,7 +149,7 @@ export function compileContextMessages<M extends MessageLike>(
   const assistantChars = options.assistantChars ?? 4_000;
   const protect = Math.max(0, options.protectMessages ?? 8);
   const maxRewrites = Math.max(1, options.maxRewrites ?? 2_000);
-  const rewrites = state?.rewrites;
+  const rewrites = state ? (state.rewrites ??= new Map()) : undefined;
   let changed = false;
   let compacted = 0;
   let omittedChars = 0;

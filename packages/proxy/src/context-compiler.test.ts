@@ -23,6 +23,7 @@ describe("context compiler (D2194)", () => {
     );
     expect(out.changed).toBe(true);
     expect(out.compacted).toBe(1);
+    expect(state.rewrites.size).toBe(1);
     expect(out.messages[0]).toBe(messages[0]);
     expect(out.messages[1]).toBe(messages[1]);
     expect(String(out.messages[3]!.content)).toContain("[Eden context compaction:");
