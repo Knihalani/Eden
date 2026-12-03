@@ -47,7 +47,18 @@ import {
 import { nearDuplicate, sanitizedId, type CacheHit, type ItemCache, type Sketch } from "./cache";
 import type { EngineConfig } from "./config";
 import { assess, frameOf, namesRef, unmeasuredLimit, type Frame, type Verdict } from "./conflict";
-import { cardHydrationRank, cardKey, cardVerdict, requestActions, type Card, type CardEnricher } from "./cards";
+import {
+  cardHydrationRank,
+  cardKey,
+  cardNames,
+  cardVerdict,
+  CLEARED_STATES,
+  couldClear,
+  requestActions,
+  type Card,
+  type CardEnricher,
+  type CardNames,
+} from "./cards";
 import { glossOf } from "./gloss";
 import { intentCut, intentReach, intentTerms, keepIntents, stemWord } from "./intent";
 import type { SemanticIndex } from "./semantic";
@@ -1155,9 +1166,17 @@ export abstract class PartnerVerdict extends PartnerCheck {
     if (this.config.semanticRecall && this.config.semanticSeats > 0) {
       const held = new Set([...pool.slice(0, head), ...seated].map((x) => x.item.id));
       const dense: Scored[] = [];
+      let inForce: CardNames[] | undefined;
       for (const x of [...ranked].sort((a, b) => (b.semantic ?? 0) - (a.semantic ?? 0))) {
         if (dense.length >= this.config.semanticSeats) break;
         if ((x.semantic ?? 0) <= 0 || held.has(x.item.id) || bulkMail(x.item)) continue;
+        // The pool's own clearance filter (D1456) reads a seat as it reads a pool member: a lift notice with no
+        // hold in force beside it would reach the check alone, the exact reading the filter exists to prevent.
+        const card = cards.get(x.item.id);
+        if (card?.kind === "none" && card.state && CLEARED_STATES.has(card.state)) {
+          inForce ??= this.inForce(s, at);
+          if (!inForce.some((c) => couldClear(cardNames(card), c))) continue;
+        }
         held.add(x.item.id);
         dense.push(x);
       }
