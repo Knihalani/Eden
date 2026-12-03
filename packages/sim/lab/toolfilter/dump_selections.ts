@@ -1,5 +1,6 @@
 /** Dump exact TypeScript filter selections for token-level analysis. */
 import { readFileSync, writeFileSync } from "node:fs";
+import { sanitizeForStore } from "@eden/redact";
 import { loadToolFilter } from "../../../proxy/src/toolfilter";
 
 const [artifact, out, ...files] = process.argv.slice(2);
@@ -16,15 +17,15 @@ for (const file of files) {
       source: file,
       id: row.id,
       family: row.family,
-      intent: row.intent,
-      args: row.args,
-      output: row.output,
+      intent: sanitizeForStore(row.intent),
+      args: sanitizeForStore(row.args),
+      output: sanitizeForStore(row.output),
       positive: row.positive ?? [],
       support: row.support ?? [],
       hard_negative: row.hard_negative ?? [],
       none: !!row.none,
       selected: got.lines,
-      text: got.text,
+      text: sanitizeForStore(got.text),
     });
   }
 }
