@@ -40,7 +40,7 @@ def write_bin(model, args, out, threshold=0.0):
     arrays = arrays_for(model)
     head = {
         "v": 2 if getattr(model, "attention", False) else 1, "arch": "cba", "bits": args.bits, "dim": args.dim, "hidden": args.hidden,
-        "cap": args.cap, "featn": T.FEATN, "semn": getattr(model, "semn", 5), "attnTemp": 4.0 if getattr(model, "attention", False) else 0, "quant": "int8", "threshold": threshold,
+        "cap": args.cap, "featn": T.FEATN, "semn": getattr(model, "semn", 5), "attnTemp": 1.0 if getattr(model, "attention", False) else 0, "quant": "int8", "threshold": threshold, "margin": 12.0,
         "maxLines": 8, "maxBytes": 1400, "arrays": [],
     }
     off = 0

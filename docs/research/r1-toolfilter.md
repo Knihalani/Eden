@@ -75,26 +75,39 @@ Two training regimes matter:
 
 ## Results
 
-Final production candidate: exported hybrid CBA artifact `packages/proxy/src/toolfilter.bin`, 2,150,848 bytes,
-threshold 1.5, measured through the actual TypeScript cascade. `linePrecision` below counts direct positives plus
-intentional structural support.
+Final production candidate: exported hybrid CBA artifact `packages/proxy/src/toolfilter.bin`, 2,151,372 bytes,
+threshold 2.0 with a utility-margin window of 12, measured through the actual TypeScript cascade. `linePrecision`
+counts direct positives plus intentional structural support. `exact rows` are rows in which every labelled positive
+line was selected and no non-useful line was selected, or a no-evidence row correctly produced an empty selection.
 
-| suite                      |  rows | useful precision | positive recall | row hit | hard-twin rows selected | correct nulls | byte ratio | mean latency |
-| -------------------------- | ----: | ---------------: | --------------: | ------: | ----------------------: | ------------: | ---------: | -----------: |
-| handwritten realbench      |    15 |                — |            .929 |    .929 |                    .077 |         1.000 |      .0130 |       7.4 ms |
-| production held-out        | 1,200 |             .987 |            .987 |    .986 |                    .023 |          .982 |      .0099 |      11.0 ms |
-| unseen-vocabulary held-out | 1,200 |             .888 |            .909 |    .907 |                    .021 |          .937 |      .0094 |      10.9 ms |
-| huge-output stress         |   240 |             .984 |            .974 |    .972 |                    .021 |          .958 |    .000318 |      33.3 ms |
+| suite                      |  rows | useful precision | positive recall | exact rows | hard-twin rows selected | correct nulls | byte ratio | mean latency |
+| -------------------------- | ----: | ---------------: | --------------: | ---------: | ----------------------: | ------------: | ---------: | -----------: |
+| handwritten realbench      |    15 |             .800 |            .857 |       .667 |                       0 |         1.000 |      .0098 |       6.2 ms |
+| production held-out        | 1,200 |             .991 |            .983 |       .964 |                    .014 |          .972 |      .0097 |      10.3 ms |
+| unseen-vocabulary held-out | 1,200 |             .989 |            .971 |       .948 |                    .015 |          .979 |      .0095 |       9.9 ms |
+| huge-output stress         |   240 |             .980 |            .974 |       .942 |                    .017 |          .917 |     .00032 |      29.6 ms |
 
-The stress suite totals 1,618,459 input lines (mean 6,744 per row, up to 10,000); p95 latency was 69.7 ms and the
-mean output was about 0.032% of input bytes, a roughly 3,142× byte reduction. Lexical ranking on the handwritten
-benchmark reached only .429 recall while selecting hard twins in .538 of hard-bearing rows, never abstaining
-correctly, and emitting 13.7% of bytes.
+Token usage was measured with OpenAI `tiktoken` `o200k_base` as a stable proxy tokeniser. It is not a claim of exact
+Anthropic/OpenAI server-side tokenisation, but it is a consistent measurement of what the downstream model must read:
 
-Remaining weaknesses are explicit: csv/markdown/tree are the weakest unseen-vocabulary families; one handwritten
-JSON historical twin is still selected beside the current line; and the focused-attention ablation was not shipped
-because it improved selectivity but cost too much exact-match recall. The shipped model is therefore a hybrid
-attention/mean comparator, not proof that attention sparsity is sufficient by itself.
+| suite                      | input tokens | output tokens | reduction | positive-token recall | useful-token precision | useless output tokens | hard-twin tokens | null-row output tokens |
+| -------------------------- | -----------: | ------------: | --------: | --------------------: | ---------------------: | --------------------: | ---------------: | ---------------------: |
+| handwritten realbench      |       30,529 |           353 |       86× |                  .868 |                   .879 |                    45 |                0 |                      0 |
+| production held-out        |    4,330,759 |        37,269 |      116× |                  .971 |                   .986 |                   550 |              501 |                    115 |
+| unseen-vocabulary held-out |    4,633,790 |        38,285 |      121× |                  .955 |                   .982 |                   725 |              658 |                    115 |
+| huge-output stress         |   24,958,503 |         7,186 |    3,473× |                  .969 |                   .976 |                   178 |              149 |                     80 |
+
+The stress suite totals 1,618,459 input lines (mean 6,744 per row, up to 10,000); p95 latency was 61.3 ms. Lexical
+ranking on the handwritten benchmark reached only .429 recall while selecting hard twins in .538 of hard-bearing rows,
+never abstaining correctly, and emitting 13.7% of bytes.
+
+The zero-loss/zero-noise target is not attained. The principal remaining recall failure is structural binding:
+config/YAML evidence often has the answer on an indented child line while the queried entity appears only in its
+parent heading, and the line-independent comparator under-scores that composition. The handwritten mechanism row is
+also still under-confident. Some hard-negative null rows are not merely difficult but information-theoretically
+indistinguishable in isolation: an active wrong value can have exactly the same type, entity and freshness shape as
+the missing correct value. The honest operating target is therefore maximal measured exactness with fail-open proxy
+behavior, not a proof of zero useful information dropped or zero useless information retained.
 
 ## Promotion bars
 

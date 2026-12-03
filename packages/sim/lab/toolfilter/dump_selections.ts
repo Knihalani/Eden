@@ -1,0 +1,31 @@
+/** Dump exact TypeScript filter selections for token-level analysis. */
+import { readFileSync, writeFileSync } from "node:fs";
+import { loadToolFilter } from "../../../proxy/src/toolfilter";
+
+const [artifact, out, ...files] = process.argv.slice(2);
+if (!artifact || !out || !files.length)
+  throw new Error("usage: bun dump_selections.ts toolfilter.bin out.jsonl rows.jsonl [...]");
+const filter = loadToolFilter(artifact);
+if (!filter) throw new Error(`could not load ${artifact}`);
+const rows = [];
+for (const file of files) {
+  for (const line of readFileSync(file, "utf8").trim().split("\n")) {
+    const row = JSON.parse(line);
+    const got = filter.filter(row.intent, row.tool, row.args, row.output);
+    rows.push({
+      source: file,
+      id: row.id,
+      family: row.family,
+      intent: row.intent,
+      args: row.args,
+      output: row.output,
+      positive: row.positive ?? [],
+      support: row.support ?? [],
+      hard_negative: row.hard_negative ?? [],
+      none: !!row.none,
+      selected: got.lines,
+      text: got.text,
+    });
+  }
+}
+writeFileSync(out, rows.map((x) => JSON.stringify(x)).join("\n") + "\n");
