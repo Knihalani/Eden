@@ -403,8 +403,8 @@ under, the source renews it itself; the three come together or not at all. Both 
 events — never a write), first-party quota rather than a billed connector plan, so the freshness floor treats them
 as cheap to poll. Gmail answers cues with the mailbox's own search and indexes the plain-text body when present,
 falling back to readable text from HTML-only mail rather than the generated snippet alone; the calendar lists what
-starts in the days a request names, so "what's on today" works even when no event word matches. What stays yours is
-the consent: minting
+starts in the days a request names, so "what's on today" works even when no event word matches. A calendar re-read
+treats Google's 410 as the deletion it is, rather than a transient failure. What stays yours is the consent: minting
 the tokens, choosing the scopes (`gmail.readonly`, `calendar.readonly` suffice), and refreshing or revoking them in
 your product — the user sees one product, not two.
 

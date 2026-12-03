@@ -204,6 +204,12 @@ test("a failed re-read of a message whose id contains 404 is not mistaken for de
   expect(await s.fetch!("really-missing", scope, signal)).toBeNull();
 });
 
+test("calendar fetch treats Google's 410 as a deletion", async () => {
+  const fetcher: GoogleFetch = async () => new Response("gone", { status: 410 });
+  const s = new CalendarSource("cal", "calendar", { tokens: { accessToken: "tok" }, fetcher });
+  expect(await s.fetch!("deleted-event", scope, signal)).toBeNull();
+});
+
 test("calendar items carry meta.start so the day index seats them", async () => {
   const { fetcher } = fakeGoogle({
     events: {
