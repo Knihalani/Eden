@@ -42,7 +42,6 @@ interface UserSemantic {
   working: Promise<void> | null;
   queued: Map<string, ContextItem>;
   dead: boolean;
-
 }
 
 const clampInt16 = (x: number) => Math.max(-32767, Math.min(32767, Math.round(x)));

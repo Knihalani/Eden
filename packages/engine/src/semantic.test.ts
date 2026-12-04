@@ -85,7 +85,6 @@ describe("SemanticIndex", () => {
     release();
   });
 
-
   test("a vector for an item the cache no longer holds is never scored", async () => {
     const embedder = new FakeEmbedder({ x: [1, 0], y: [0, 1], query: [1, 0] });
     const index = new SemanticIndex(embedder);
