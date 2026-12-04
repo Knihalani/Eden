@@ -1318,6 +1318,7 @@ export class ToolFilter {
       return refinedLine(i).length + 1;
     };
     const add = (i: number, required = false): boolean => {
+      if (chosen.has(i)) return true;
       const cost = costOf(i);
       if ((!required && chosen.size >= maxLines) || (!required && chosen.size && total + cost > maxBytes)) return false;
       chosen.add(i);
