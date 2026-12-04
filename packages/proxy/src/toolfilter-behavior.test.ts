@@ -687,6 +687,18 @@ describe("toolfilter evidence behavior", () => {
     expect(got.text).not.toContain("south car park");
   });
 
+  test("who-sent questions use owner conflict arbitration", () => {
+    const output = [
+      "* Bank Transfer note",
+      "  Maya Singh is the contact for the bank transfer.",
+      "* Bank Transfer update",
+      "  Ta Zason is the contact for the bank transfer.",
+    ].join("\n");
+    const got = filter.filter("Who sent the bank transfer details?", "search_drive", "{}", output);
+    expect(got.text).toContain("Ta Zason");
+    expect(got.text).not.toContain("Maya Singh");
+  });
+
   test("resolution statements answer whether an error is fixed", () => {
     const output = "payroll connection-reset is resolved and no longer affects customers";
     const got = filter.filter("Is the payroll error fixed?", "read_file", "{}", output);

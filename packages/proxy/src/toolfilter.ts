@@ -192,7 +192,7 @@ const TYPE_PATTERNS: [string, RegExp][] = [
   ],
   [
     "owner",
-    /\b(owner|maintainer|contact|responsible person|point person|owns|organis\w*|organizer|sent by|reply|waiting on me)\b/,
+    /\b(owner|maintainer|contact|responsible person|point person|owns|organis\w*|organizer|sent by|sender|who|reply|waiting on me)\b/,
   ],
   [
     "deadline",
