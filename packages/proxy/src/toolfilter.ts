@@ -101,7 +101,10 @@ export function toolNgrams(
   const seen = new Set<number>();
   const numericBoost = !!qtypes && ["cost", "deadline", "reference", "version", "threshold"].some((x) => qtypes.has(x));
   const numericWord = /^(?:\$?\d[\d,]*(?:\.\d+)?|\d{1,2}(?::\d{2})?(?:am|pm)?|\d+x)$/i;
+  const boostMemo = new Map<string, number>();
   const boostWord = (w: string): number => {
+    const memo = boostMemo.get(w);
+    if (memo !== undefined) return memo;
     let score = 0;
     const parts = w.match(/[a-z0-9]+/g) ?? [];
     if (qtokens?.has(w) || parts.some((part) => qtokens?.has(part))) score += 100;
@@ -114,6 +117,7 @@ export function toolNgrams(
         }
       }
     }
+    boostMemo.set(w, score);
     return score;
   };
   const add = (id: number, score: number): void => {
