@@ -212,6 +212,16 @@ describe("toolfilter evidence behavior", () => {
     expect(got.text).not.toContain("$1,284");
   });
 
+  test("unique ownership statements survive noisy operational logs", () => {
+    const output = [
+      "17.47.412.511 I slot launch_slot_: id 0 processing task",
+      "00.00.000.000 I Amina Rahman owns the pilot rollout.",
+      "17.51.471.538 I slot print_timing: eval time = 2685 ms",
+    ].join("\n");
+    const got = filter.filter("Who owns the pilot rollout?", "read_file", '{"path":"/tmp/server.log"}', output);
+    expect(got.text).toContain("Amina Rahman owns the pilot rollout");
+  });
+
   test("script filenames are not mistaken for competing hostnames", () => {
     const output = [
       "{",

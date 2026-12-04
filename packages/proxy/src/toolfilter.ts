@@ -1515,6 +1515,20 @@ export class ToolFilter {
         !temporalMismatchAt(best)
       )
         add(best);
+      if (!chosen.size && personQuery) {
+        const ownerRe = /\b(?:[A-Z][A-Za-z'-]+\s+){1,3}(?:owns|leads|manages|is responsible for)\b/;
+        const owners: number[] = [];
+        for (let i = 0; i < lines.length; i++) {
+          if (
+            ownerRe.test(lines[i]!) &&
+            (hasQueryBigram(lines[i]!) || rescueOverlapCount(lines[i]!) >= 2) &&
+            !staleParent(i) &&
+            !explicitStale(i)
+          )
+            owners.push(i);
+        }
+        if (owners.length === 1) add(owners[0]!);
+      }
     }
 
     // Dense retrieval has two priors a pure line classifier cannot infer from one line alone. First, a direct item
