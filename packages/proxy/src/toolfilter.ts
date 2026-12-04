@@ -2082,11 +2082,14 @@ export class ToolFilter {
         };
         const staleRecordStatus = (status: string): boolean => {
           const low = status.toLowerCase();
-          if (!/\b(?:historical|inactive|resolved|closed)\b/.test(low)) return false;
-          // Negated statuses are the opposite of stale: "not closed" or "never resolved" describe open records.
-          return !/\b(?:not|never|no longer|isn\u2019t|isn't|still)\s+(?:historical|inactive|resolved|closed)\b/.test(
-            low,
-          );
+          // A status is stale when any stale word appears non-negated: "not closed" is open, but "still closed"
+          // is closed, and in "not closed; inactive" the negation of one word must not mask the other.
+          for (const m of low.matchAll(/\b(?:historical|inactive|resolved|closed)\b/g)) {
+            const before = low.slice(Math.max(0, m.index - 24), m.index);
+            const negated = /\b(?:not|never|no longer|isn't|isn\u2019t)\s*$/.test(before);
+            if (!negated) return true;
+          }
+          return false;
         };
         const recordFieldsAt = (i: number, range: { start: number; end: number }) => {
           const fields = { status: "", subject: "", account: "" };
