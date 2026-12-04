@@ -706,7 +706,12 @@ describe("toolfilter evidence behavior", () => {
       "- [calendar:evt-2] Team sync at Northgate",
       "  Team sync is 3pm tomorrow.",
     ].join("\n");
-    const got = filter.filter("Where is the dentist appointment?", "search_calendar", "{\"query\":\"dentist Riverside\"}", output);
+    const got = filter.filter(
+      "Where is the dentist appointment?",
+      "search_calendar",
+      '{"query":"dentist Riverside"}',
+      output,
+    );
     expect(got.text).toContain("Riverside Clinic");
     expect(got.text).toContain("evt-1");
   });

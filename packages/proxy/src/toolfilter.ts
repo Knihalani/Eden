@@ -2355,7 +2355,8 @@ export class ToolFilter {
         if (/\b(?:complete|completed|incomplete)\b/.test(low)) keys.add("status:completion");
         if (/\b(?:expired|active|current|superseded)\b/.test(low)) keys.add("status:validity");
         if (/\b(?:resolved|open)\b/.test(low)) keys.add("status:resolution");
-        if (/\bmissing\b/.test(low)) keys.add(/\b(?:form|signature|document|access)\b/.test(low) ? "status:signature" : "status:missing");
+        if (/\bmissing\b/.test(low))
+          keys.add(/\b(?:form|signature|document|access)\b/.test(low) ? "status:signature" : "status:missing");
         return keys;
       };
       const entries: { i: number; kind: "update" | "note"; types: Set<string>; subjects: number }[] = [];
