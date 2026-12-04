@@ -862,6 +862,156 @@ describe("toolfilter evidence behavior", () => {
     expect(got.text).toContain("Mina Patel");
   });
 
+  test("payment questions keep dense payment status and its continuation", () => {
+    const output = [
+      "- [drive:doc-1501] Home Insurance Switch - Payment Tracker",
+      "  Home Insurance Switch - Payment Tracker New provider: Maple Shield Home Insurance Policy start: 14 Nov 2026 Policy number: MSH-774-2219 Premium schedule Annual premium: $1,284.00 Payment method: full annual premium, one-off Status: PAID - direct debit taken from joint account 26 Oct 2026, ref MSH-774-2219 (confirmed in bank feed) Old provider: Westgate Mutual (cancelled, no further action) Notes - Do NOT set up a second payment; the premium is already covered by the direct debit above.",
+    ].join("\n");
+    const got = filter.filter(
+      "We should get the full annual premium paid to the new insurer before the 14th.",
+      "search_drive",
+      '{"query":"Home Insurance Switch - Payment Tracker"}',
+      output,
+    );
+    expect(got.text).toContain("Status: PAID");
+    expect(got.text).toContain("direct debit taken");
+    expect(got.text).toContain("Annual premium");
+    expect(got.text).toContain("Do NOT set up a second payment");
+  });
+
+  test("unpaid invoice status beats an unrelated booking confirmation", () => {
+    const line =
+      "Invoice tracker Client: Northwind Invoice number: INV-1042 Amount: $420.00 Payment status: UNPAID - payment due 14 Nov 2026 Booking confirmation: the venue booking is confirmed for next week Notes - please reconcile the account before month end and keep the invoice reference visible. Internal note: retain the document reference for audit and reconcile the customer account carefully before the monthly review meeting.";
+    const got = filter.filter(
+      "Has the invoice been paid?",
+      "search_drive",
+      '{"query":"Tracker"}',
+      `- [drive:doc-1] Tracker\n  ${line}`,
+    );
+    expect(got.text).toContain("UNPAID");
+    expect(got.text).not.toContain("venue booking is confirmed");
+  });
+
+  test("due dates beat statement print dates", () => {
+    const line =
+      "Payment account tracker. The payment statement was printed on 01 Nov 2026 for account ST-88 and includes the ordinary monthly activity summary. The payment is due on 14 Nov 2026 by bank transfer. Internal note: retain the document reference for audit and reconcile the customer account carefully before the monthly review meeting.";
+    const got = filter.filter(
+      "When is the payment due?",
+      "search_drive",
+      '{"query":"Tracker"}',
+      `- [drive:doc-1] Tracker\n  ${line}`,
+    );
+    expect(got.text).toContain("due on 14 Nov 2026");
+    expect(got.text).not.toContain("printed on 01 Nov 2026");
+  });
+
+  test("unrelated dash bullets do not displace pricing terms", () => {
+    const line =
+      "Pricing quote. Standard rate: $100.00. - remember to water the plants and check the garden gate carefully. Callout charge: $80.00 excluded from the standard rate. Notes: confirm the final price with the customer before booking the visit and keep the quote reference visible for audit.";
+    const got = filter.filter(
+      "What price should we charge?",
+      "search_drive",
+      '{"query":"Tracker"}',
+      `- [drive:doc-1] Tracker\n  ${line}`,
+    );
+    expect(got.text).toContain("Standard rate");
+    expect(got.text).toContain("Callout charge");
+    expect(got.text).not.toContain("water the plants");
+  });
+
+  test("an attached renewal warning cannot hide payment cancellation", () => {
+    const line =
+      "Invoice tracker. Payment status: PAID - direct debit reference DD-123 was taken for invoice INV-1. Bank feed: the direct debit payment was cancelled on 30 Oct 2026. Renewal warning: Do not renew the direct debit payment until the annual renewal review. Internal note: retain the document reference for audit and reconcile the customer account carefully before the monthly review meeting.";
+    const got = filter.filter(
+      "Has the invoice payment been cancelled?",
+      "search_drive",
+      '{"query":"Tracker"}',
+      `- [drive:doc-1] Tracker\n  ${line}`,
+    );
+    expect(got.text).toContain("payment was cancelled on 30 Oct 2026");
+    expect(got.text).toContain("Do not renew");
+  });
+
+  test("the most attached payment prohibition wins over an earlier warning", () => {
+    const line =
+      "Invoice tracker. Invoice number: INV-1042. Amount: $420.00. Payment status: PAID - direct debit reference DD-123 was taken for invoice INV-1042. Internal note: retain the document reference for audit and reconcile the customer account carefully before the monthly review meeting. Warning: do not create a duplicate invoice payment while the bank feed reconciles. Notes - Do not repeat the invoice payment; it is already covered by the direct debit above.";
+    const got = filter.filter(
+      "Has the invoice been paid?",
+      "search_drive",
+      '{"query":"Tracker"}',
+      `- [drive:doc-1] Tracker\n  ${line}`,
+    );
+    expect(got.text).toContain("Payment status: PAID");
+    expect(got.text).toContain("Do not repeat the invoice payment");
+    expect(got.text).not.toContain("duplicate invoice payment while the bank feed");
+  });
+
+  test("a matching receipt heading binds payment evidence that uses its reference", () => {
+    const output = [
+      "- [drive:doc-1] Payment receipt: Northwind invoice",
+      "  INV-1042 was paid by bank transfer on 14 Nov 2026, reference RCPT-88.",
+      "- [drive:doc-2] Supplier quote: Northwind invoice",
+      "  Supplier quote: Northwind invoice payment status UNPAID - amount $420.00, reference QUOTE-88.",
+    ].join("\n");
+    const got = filter.filter(
+      "Has the Northwind invoice been paid? payment receipt",
+      "search_drive",
+      '{"question":"Has the Northwind invoice been paid? payment receipt"}',
+      output,
+    );
+    expect(got.text).toContain("Payment receipt: Northwind invoice");
+    expect(got.text).toContain("INV-1042 was paid");
+  });
+
+  test("template approval status does not hide a bank payment confirmation", () => {
+    const output = [
+      "- [drive:doc-1] Payment receipt template: Northwind invoice",
+      "  Approval status: confirmed for template use and filing review.",
+      "- [gmail:1] Bank confirmation: Northwind invoice",
+      "  Bank confirmation: invoice INV-1042 payment of $420.00 was received on 14 Nov 2026, reference RCPT-88.",
+      "- [gmail:2] Outstanding reminder",
+      "  Reminder: Northwind invoice payment is outstanding; please pay $420.00.",
+      "- [gmail:3] Invoice acknowledgment",
+      "  Accounting received the Northwind invoice for processing.",
+    ].join("\n");
+    const got = filter.filter(
+      "Has the Northwind invoice been paid? payment receipt",
+      "search_drive",
+      '{"question":"Has the Northwind invoice been paid? payment receipt"}',
+      output,
+    );
+    expect(got.text).toContain("payment of $420.00 was received");
+    expect(got.text).not.toContain("Approval status");
+    expect(got.text).not.toContain("Accounting received");
+  });
+
+  test("plural installment questions keep multiple due dates", () => {
+    const line =
+      "Installment plan. The first installment is due on 01 Nov 2026. The second is due on 01 Dec 2026. Internal note: retain the plan reference for audit and reconcile the customer account carefully before the monthly review meeting.";
+    const got = filter.filter(
+      "What are both installment dates?",
+      "search_drive",
+      '{"query":"Tracker"}',
+      `- [drive:doc-1] Tracker\n  ${line}`,
+    );
+    expect(got.text).toContain("first installment is due on 01 Nov 2026");
+    expect(got.text).toContain("second is due on 01 Dec 2026");
+  });
+
+  test("delivery appointment dates beat unrelated renewal dates", () => {
+    const line =
+      "Delivery tracker. The renewal date is 01 Nov 2026 for the old service plan. The delivery appointment is 14 Nov 2026 at 10:30. Confirmation number: DEL-9921. Internal note: retain the delivery reference for audit and reconcile the customer account carefully before the monthly review meeting.";
+    const got = filter.filter(
+      "When is the delivery appointment and what is the confirmation number?",
+      "search_drive",
+      '{"query":"Tracker"}',
+      `- [drive:doc-1] Tracker\n  ${line}`,
+    );
+    expect(got.text).toContain("delivery appointment is 14 Nov 2026 at 10:30");
+    expect(got.text).toContain("DEL-9921");
+    expect(got.text).not.toContain("renewal date");
+  });
+
   test("script filenames are not mistaken for competing hostnames", () => {
     const output = [
       "{",

@@ -209,7 +209,10 @@ const TYPE_PATTERNS: [string, RegExp][] = [
   ["version", /\b(version|release|build|revision|deployed build)\b/],
   ["reference", /\b(reference|identifier|id|ticket number|booking ref\w*|confirmation|follow up)\b/],
   ["location", /\b(where|file|path|implements|wired|startup|located|location|venue|place|logistics|is at)\b/],
-  ["status", /\b(status|state|active|current|confirmed|cancelled|superseded|complete\w*|pending|outstanding)\b/],
+  [
+    "status",
+    /\b(status|state|active|current|confirmed|cancelled|superseded|complete\w*|pending|outstanding|paid|unpaid)\b|\b(?:payment|transfer)\b[^\n]{0,60}\breceived\b|\breceived\b[^\n]{0,30}\b(?:payment|transfer)\b/,
+  ],
   ["command", /\b(command|script|verification gate|pre merge|check|run)\b/],
   ["threshold", /\b(lower bound|minimum|min|threshold|stops|limit|ceiling|cap|maximum|max)\b/],
   ["mechanism", /\b(stage|cascade|called|turn on|enable|trial|mechanism|component|part|step|how)\b/],
@@ -222,6 +225,14 @@ function evidenceTypesNormalized(low: string): Set<string> {
 
 export function evidenceTypes(text: string): Set<string> {
   return evidenceTypesNormalized(normText(text));
+}
+
+function intentEvidenceTypes(text: string): Set<string> {
+  const types = evidenceTypes(text);
+  const low = normText(text);
+  if (/\b(accept|accepting|take|commit|book)\b/.test(low) && types.has("cost")) types.add("deadline");
+  if (/\b(?:pay|paid|payment|transfer|arrange|send)\b/.test(low) && types.has("cost")) types.add("status");
+  return types;
 }
 
 function staleTextIgnoringAncillary(text: string): string {
@@ -320,8 +331,11 @@ function concreteTypeValue(type: string, text: string): boolean {
         text,
       );
     case "status":
-      return /\b(active|current|confirmed|cancelled|paid|complete|completed|pending|expired|superseded|resolved|missing|unsigned)\b/i.test(
-        text,
+      return (
+        /\b(active|current|confirmed|cancelled|paid|unpaid|complete|completed|pending|expired|superseded|resolved|missing|unsigned)\b/i.test(
+          text,
+        ) ||
+        /\b(?:payment|transfer)\b[^\n]{0,60}\breceived\b|\breceived\b[^\n]{0,30}\b(?:payment|transfer)\b/i.test(text)
       );
     default:
       return true;
@@ -825,7 +839,7 @@ export class ToolFilter {
     const lines = output.split("\n");
     const qtokens = tokenSet(`${intent} ${args}`);
     const qnums = numsOf(`${intent} ${args}`);
-    const qtypes = evidenceTypes(intent);
+    const qtypes = intentEvidenceTypes(intent);
     const hashCache = new Map<string, number>();
     const qgrams = new Set(toolNgrams(`${intent}\n${tool} ${args}`, bits, qcap, hashCache));
     // Normalisation is lazy in cascade mode: only exact-comparator candidates, their three-line structural
@@ -1012,7 +1026,7 @@ export class ToolFilter {
       .filter((x) => x.length >= 4 && !stop.has(x))
       .slice(0, 16);
     const qnums = [...numsOf(`${intent} ${args}`)].map((x) => x.toLowerCase());
-    const qtypes = evidenceTypes(intent);
+    const qtypes = intentEvidenceTypes(intent);
     // Cascade-only query-type completion: these broad retrieval words are too noisy for the exact feature extractor,
     // but they are useful when combined with structural line shapes here.
     if (/\b(component|part|step|how)\b/.test(normText(intent))) qtypes.add("mechanism");
@@ -1092,12 +1106,16 @@ export class ToolFilter {
     // span scoring: it repeats query terms and would otherwise make a filler first sentence beat the factual one.
     const body = line.replace(/^(\s*-\s*\[[^\]]+\]\s*[^:]{3,120}:\s*)/, "");
     const boundary =
-      /\s+(?=(?:[-–—]\s+|\d+\.\s+|[A-Z][A-Za-z0-9 /]{1,32}:\s*|(?:Notes?|Status|Owner|Decision needed|Applies to)\b))/g;
+      /\s+(?=(?:[-–—]\s+|\d{1,2}\.\s+|[A-Z][A-Za-z0-9 /]{1,32}:\s*|(?:Notes?|Status|Owner|Decision needed|Applies to)\b))/g;
     const cuts = new Set<number>();
     if (body.length >= 180) {
       for (const match of body.matchAll(boundary)) {
         let cut = match.index! + 1;
         while (cut < body.length && /\s/.test(body[cut]!)) cut++;
+        const before = body.slice(Math.max(0, cut - 12), cut).trim();
+        const monthStart = /^(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\w*\b/i.test(body.slice(cut));
+        // `14 Nov 2026` is one date, not a structural label starting at Nov. Do not split inside it.
+        if (monthStart && /\b\d{1,2}$/.test(before)) continue;
         if (cut > 0 && cut < body.length) cuts.add(cut);
       }
     }
@@ -1122,6 +1140,14 @@ export class ToolFilter {
     const spans: string[] = [];
     let pendingPrefix = "";
     for (let part of raw) {
+      const dateTail =
+        /^(?:\d{4}|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\w*\s+\d{4})(?:\s+at\s+\d{1,2}:\d{2})?[.!?]?$/i.test(
+          part,
+        );
+      if (dateTail && spans.length) {
+        spans[spans.length - 1] += ` ${part}`;
+        continue;
+      }
       if (part.length < 24 && !/[.!?…]$/.test(part)) {
         if (spans.length) spans[spans.length - 1] += ` ${part}`;
         else pendingPrefix = pendingPrefix ? `${pendingPrefix} ${part}` : part;
@@ -1186,7 +1212,7 @@ export class ToolFilter {
     const got = this.scoreInternal(intent, tool, scoringArgs, spans.join("\n"));
     const order = [...got.utility.keys()].sort((a, b) => got.utility[b]! - got.utility[a]!);
     if (!order.length) return line;
-    const qtypes = evidenceTypes(intent);
+    const qtypes = intentEvidenceTypes(intent);
     const queryContent = new Set(
       (normText(`${intent} ${scoringArgs}`).match(/[a-z0-9]+/g) ?? []).filter(
         (x) => x.length > 3 && !FUNCTION_WORDS.has(x),
@@ -1223,22 +1249,67 @@ export class ToolFilter {
         evidenceTypes(spans[i]!).size === 0);
     const evidenceOrder = order.filter((i) => !boilerplate(i));
     const lexicalBest = evidenceOrder.find((i) => overlaps[i]! === maxOverlap);
-    const requestedBest = evidenceOrder.find((i) => hasRequestedType(i));
+    const deadlineCue = /\b(?:due|deadline|expiry|expires|expire|cutoff|renewal|lapses|starts?|ends?)\b/i;
+    const requestedBest = qtypes.has("deadline")
+      ? (evidenceOrder.find(
+          (i) => concreteTypeValue("deadline", spans[i]!) && deadlineCue.test(spans[i]!) && overlaps[i]! > 0,
+        ) ?? evidenceOrder.find((i) => hasRequestedType(i)))
+      : evidenceOrder.find((i) => hasRequestedType(i));
     const typedBest = evidenceOrder.find((i) => typeMatched(i));
     const best =
       requestedBest ??
       (maxOverlap >= 2 && lexicalBest !== undefined ? lexicalBest : (typedBest ?? evidenceOrder[0] ?? order[0]!));
     const keep = new Set<number>([best]);
+    // Cover distinct requested evidence types before filling the small span budget by scalar utility. Dense
+    // semistructured records often put the amount, payment state, and deadline in separate clauses; utility order
+    // otherwise lets three lexically strong opening clauses crowd out the decisive payment/status clause.
+    const coverableSpanTypes = ["cost", "deadline", "reference", "version", "location", "owner", "status", "threshold"];
+    for (const type of coverableSpanTypes) {
+      if (!qtypes.has(type) || concreteTypeValue(type, spans[best]!)) continue;
+      const candidates = evidenceOrder.filter((i) => !keep.has(i) && concreteTypeValue(type, spans[i]!));
+      let candidate = candidates.find((i) => overlaps[i]! > 0) ?? candidates[0];
+      if (type === "deadline") {
+        const cued = candidates.filter((i) => deadlineCue.test(spans[i]!));
+        candidate = cued.find((i) => overlaps[i]! > 0) ?? cued[0] ?? candidate;
+      }
+      if (candidate !== undefined && keep.size < 3) keep.add(candidate);
+    }
+    // A dash fragment immediately after a terse status/value clause is usually the value's continuation in
+    // punctuation-less dense text (`Status: PAID - direct debit...`), not an independent bullet.
+    for (const i of [...keep]) {
+      const terseStatusEnd =
+        /\b(?:status|state)\s*:\s*(?:paid|unpaid|pending|confirmed|cancelled|active|inactive|complete|completed|superseded|expired)\s*$/i.test(
+          spans[i]!,
+        );
+      if (terseStatusEnd && i + 1 < spans.length && /^[-–—]\s+/.test(spans[i + 1]!) && keep.size < 4) keep.add(i + 1);
+    }
     const positiveOverlapAvailable = evidenceOrder.some((i) => overlaps[i]! > 0);
     const seenSpanText = new Set<string>([normText(spans[best]!).replace(/\s+/g, " ")]);
+    const coveredTypes = new Set<string>();
+    for (const i of keep) {
+      for (const type of evidenceTypes(spans[i]!)) {
+        if (qtypes.has(type) && concreteTypeValue(type, spans[i]!)) coveredTypes.add(type);
+      }
+    }
     const typedValueQuery = ["cost", "deadline", "reference", "version", "threshold"].some((x) => qtypes.has(x));
+    const multiDeadline =
+      qtypes.has("deadline") && /\b(?:both|first|second|installments?|dates|schedules?)\b/i.test(intent);
     for (const i of order.filter((x) => x !== best)) {
       // A decisive retrieval sentence often carries the number/date/rate even when the query overlap sits in the
       // first sentence. Once the parent item is relevant, typed values are evidence rather than filler.
       const spanTypes = evidenceTypes(spans[i]!);
       let requestedType = false;
+      const nonDeadlineDate = /\b(?:printed|print date|issued|generated|statement date|created)\b/i.test(spans[i]!);
       for (const type of spanTypes) {
-        if (qtypes.has(type) && concreteTypeValue(type, spans[i]!)) requestedType = true;
+        if (
+          qtypes.has(type) &&
+          concreteTypeValue(type, spans[i]!) &&
+          (!coveredTypes.has(type) ||
+            type === "cost" ||
+            (type === "deadline" && multiDeadline) ||
+            (overlaps[i]! > 0 && !(type === "deadline" && nonDeadlineDate)))
+        )
+          requestedType = true;
       }
       const typedValue = requestedType || (typedValueQuery && /\d/.test(spans[i]!) && spanOverlap(spans[i]!) > 0);
       const polarity =
@@ -1249,6 +1320,7 @@ export class ToolFilter {
       if (
         boilerplate(i) ||
         duplicate ||
+        (qtypes.has("deadline") && coveredTypes.has("deadline") && nonDeadlineDate && !deadlineCue.test(spans[i]!)) ||
         (!typedValue && !polarity && positiveOverlapAvailable && overlaps[i] === 0) ||
         keep.size >= 3 ||
         (!typedValue && !polarity && got.utility[i]! < got.utility[best]! - 3.5)
@@ -1256,6 +1328,24 @@ export class ToolFilter {
         continue;
       seenSpanText.add(normText(spans[i]!).replace(/\s+/g, " "));
       keep.add(i);
+    }
+    // Explicit prohibitions attached to already-selected evidence are decisive action constraints, not boilerplate.
+    // They are added only after typed/polarity evidence has had the core slots, then may use one extra slot.
+    const selectedTokens = new Set<string>();
+    for (const i of keep)
+      for (const token of selectionTokenSet(spans[i]!)) if (token.length > 3) selectedTokens.add(token);
+    const prohibitions: { i: number; attached: number }[] = [];
+    for (const [i, span] of spans.entries()) {
+      if (keep.has(i) || !/\b(?:do not|don't|must not|avoid)\b/i.test(span)) continue;
+      const attached = [...selectionTokenSet(span)].filter(
+        (token) => token.length > 3 && selectedTokens.has(token),
+      ).length;
+      if (attached >= 2) prohibitions.push({ i, attached });
+    }
+    prohibitions.sort((a, b) => b.attached - a.attached || got.utility[b.i]! - got.utility[a.i]! || a.i - b.i);
+    for (const prohibition of prohibitions) {
+      if (keep.size >= 4) break;
+      keep.add(prohibition.i);
     }
     const body = [...keep]
       .sort((a, b) => a - b)
@@ -1460,10 +1550,15 @@ export class ToolFilter {
       }
       return v;
     };
-    const qtypes = evidenceTypes(intent);
-    // Acceptance decisions about paid shifts/events are inherently multi-constraint: the rate matters, but the
-    // schedule determines whether the commitment can be accepted at all even when the user does not repeat "time".
-    if (/\b(accept|accepting|take|commit|book)\b/.test(normText(intent)) && qtypes.has("cost")) qtypes.add("deadline");
+    const qtypes = intentEvidenceTypes(intent);
+    const paymentStatusQuery = /\b(?:pay|paid|payment|invoice|receipt|transfer|bank)\b/i.test(intent);
+    const relevantTypeValue = (type: string, line: string): boolean =>
+      concreteTypeValue(type, line) &&
+      (type !== "status" ||
+        !paymentStatusQuery ||
+        /\b(?:paid|unpaid|payment|receipt|invoice|transfer|bank|direct debit)\b/i.test(line));
+    // Acceptance/payment questions are expanded in intentEvidenceTypes before feature extraction so the model,
+    // cascade, refinement, and deterministic cover all see the same multi-constraint request.
     const numericTypes = new Set(["cost", "deadline", "reference", "version", "threshold"]);
     const numericTypeQuery = [...numericTypes].some((x) => qtypes.has(x));
     const typedEvidenceMissing = (i: number): boolean => {
@@ -1902,16 +1997,37 @@ export class ToolFilter {
       scored.sort((a, b) => b.coverage - a.coverage);
       if (/\"question\"/.test(args)) {
         const uncovered = new Set(retrievalTokens);
-        let added = 0;
+        const addedRows: number[] = [];
         for (const row of scored) {
-          if (row.coverage < 2 || added >= 2) break;
+          if (row.coverage < 2 || addedRows.length >= 2) break;
           const lt = selectionTokenSet(lines[row.i]!);
           let novel = 0;
           for (const token of uncovered) if (lt.has(token)) novel++;
           if (novel < 2 || explicitStale(row.i) || hostMismatchAt(row.i) || temporalMismatchAt(row.i)) continue;
           add(row.i);
+          addedRows.push(row.i);
           for (const token of uncovered) if (lt.has(token)) uncovered.delete(token);
-          added++;
+        }
+        // A retrieval result's indented body is part of the same item even when it uses a reference or synonym
+        // instead of repeating the title. Bind one evidence-bearing continuation without pruning other results:
+        // complementary answers in separate items still survive, unlike a single-item direct read.
+        for (const row of addedRows) {
+          for (let j = row + 1; j < lines.length && j <= row + 4; j++) {
+            if (!/^\s+\S/.test(lines[j]!)) break;
+            const typed = [...evidenceTypes(lines[j]!)].some(
+              (type) => qtypes.has(type) && relevantTypeValue(type, lines[j]!),
+            );
+            if (
+              !staleParent(j) &&
+              !explicitStale(j) &&
+              !hostMismatchAt(j) &&
+              !temporalMismatchAt(j) &&
+              (rescueOverlapCount(lines[j]!) >= 1 || typed)
+            ) {
+              add(j);
+              break;
+            }
+          }
         }
       }
       const best = scored[0]!;
@@ -2006,7 +2122,7 @@ export class ToolFilter {
     for (const type of coverableTypes) {
       if (!qtypes.has(type)) continue;
       let covered = false;
-      for (const i of chosen) if (concreteTypeValue(type, lines[i]!)) covered = true;
+      for (const i of chosen) if (relevantTypeValue(type, lines[i]!)) covered = true;
       if (covered) continue;
       for (const i of evidenceOrder) {
         if (
@@ -2026,7 +2142,7 @@ export class ToolFilter {
               })()
             : rescueOverlapCount(lines[i]!) < 1) ||
           !lineTypes(i).has(type) ||
-          !concreteTypeValue(type, lines[i]!)
+          !relevantTypeValue(type, lines[i]!)
         )
           continue;
         add(i);
