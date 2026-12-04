@@ -42,6 +42,8 @@ interface UserSemantic {
   working: Promise<void> | null;
   queued: Map<string, ContextItem>;
   dead: boolean;
+  /** Bumped when ids are forgotten: an embed in flight since before then must not store what it carries. */
+  generation: number;
 }
 
 const clampInt16 = (x: number) => Math.max(-32767, Math.min(32767, Math.round(x)));
@@ -93,7 +95,7 @@ export class SemanticIndex {
     const key = scopeKey(scope);
     let u = this.users.get(key);
     if (!u) {
-      u = { entries: new Map(), dim: 0, working: null, queued: new Map(), dead: false };
+      u = { entries: new Map(), dim: 0, working: null, queued: new Map(), dead: false, generation: 0 };
       this.users.set(key, u);
     }
     // Most recently used last; one tenant's cold users cannot hold unbounded vector memory.
@@ -135,9 +137,11 @@ export class SemanticIndex {
     while (u.queued.size > 0 && !u.dead) {
       const batch = [...u.queued.values()].slice(0, this.batchSize);
       for (const item of batch) u.queued.delete(item.id);
+      const generation = u.generation;
       try {
         const vectors = await this.embedder.embed(batch.map((item) => textOf(item, this.itemChars)));
         if (u.dead) return;
+        if (u.generation !== generation) continue;
         for (let i = 0; i < batch.length; i++) {
           const item = batch[i]!;
           const vector = quantize(vectors[i]!);
@@ -189,7 +193,7 @@ export class SemanticIndex {
     // with the agent's inference, a background batch queues behind generations for minutes, so the first request
     // after an item lands would otherwise search a corpus the item is not in yet — exactly the request the item
     // answers. The batch is one round trip either way; what the inline cap leaves over still backfills behind it.
-    const inline = missing.slice(-this.batchSize);
+    const inline = missing.slice(-Math.max(0, this.batchSize - 1)); // the query takes one slot of the batch
     // Only the overflow backfills: an item the query's own batch carries must not also be pulled by the worker
     // or it embeds twice. If the search's embed fails, the inline items join the queue then.
     const overflow = missing.slice(0, missing.length - inline.length);
@@ -197,6 +201,7 @@ export class SemanticIndex {
       for (const item of overflow) u.queued.set(item.id, item);
       if (!u.working) this.kick(u);
     }
+    const generation = u.generation;
     let vectors: Promise<number[][]>;
     try {
       vectors = this.embedder.embed(
@@ -221,6 +226,8 @@ export class SemanticIndex {
     for (let i = 0; i < inline.length; i++) {
       const vector = fresh[i];
       if (!vector) break;
+      // A forget since the embed left cannot be answered by re-adding what it removed.
+      if (u.generation !== generation) break;
       const item = inline[i]!;
       const qv = quantize(vector);
       if (u.dim === 0) u.dim = qv.length;
@@ -281,5 +288,6 @@ export class SemanticIndex {
       u.entries.delete(id);
       u.queued.delete(id);
     }
+    u.generation++;
   }
 }
