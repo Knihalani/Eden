@@ -1132,7 +1132,7 @@ export class ToolFilter {
     if (!spans.length) return line;
     let scoringArgs = args;
     try {
-      const parsed = JSON.parse(args) as { query?: unknown; q?: unknown };
+      const parsed = JSON.parse(args) as { query?: unknown; q?: unknown; question?: unknown };
       const retrieval = typeof parsed.query === "string" ? parsed.query : typeof parsed.q === "string" ? parsed.q : "";
       if (/\bsearch\b|search_/.test(tool) && retrieval) {
         // Search arguments mix two kinds of information: title locators ("Family library loans tracker") and
@@ -1787,9 +1787,10 @@ export class ToolFilter {
     // that title to its first evidence-bearing continuation across multi-item search results.
     let retrievalQuery = "";
     try {
-      const parsed = JSON.parse(args) as { query?: unknown; q?: unknown };
+      const parsed = JSON.parse(args) as { query?: unknown; q?: unknown; question?: unknown };
       if (typeof parsed.query === "string") retrievalQuery = parsed.query;
       else if (typeof parsed.q === "string") retrievalQuery = parsed.q;
+      else if (typeof parsed.question === "string") retrievalQuery = parsed.question;
     } catch {}
     const retrievalTokens = new Set(
       [...selectionTokenSet(retrievalQuery)].filter((x) => x.length > 3 && !genericRescueWords.has(x)),
@@ -1803,13 +1804,27 @@ export class ToolFilter {
         scored.push({ i, coverage });
       }
       scored.sort((a, b) => b.coverage - a.coverage);
+      if (/\"question\"/.test(args)) {
+        const uncovered = new Set(retrievalTokens);
+        let added = 0;
+        for (const row of scored) {
+          if (row.coverage < 2 || added >= 2) break;
+          const lt = selectionTokenSet(lines[row.i]!);
+          let novel = 0;
+          for (const token of uncovered) if (lt.has(token)) novel++;
+          if (novel < 2 || explicitStale(row.i) || hostMismatchAt(row.i)) continue;
+          add(row.i);
+          for (const token of uncovered) if (lt.has(token)) uncovered.delete(token);
+          added++;
+        }
+      }
       const best = scored[0]!;
       const second = scored[1]?.coverage ?? 0;
       const uniquelyAddressed =
         best.coverage >= 2 &&
         best.coverage > second &&
         (best.coverage >= second + 2 || best.coverage >= retrievalTokens.size - 1);
-      if (uniquelyAddressed && !explicitStale(best.i) && !hostMismatchAt(best.i)) {
+      if (!/\"question\"/.test(args) && uniquelyAddressed && !explicitStale(best.i) && !hostMismatchAt(best.i)) {
         const ownerOf = (lineIndex: number): number => {
           for (let j = lineIndex; j >= 0; j--) if (denseAll.includes(j)) return j;
           return -1;
