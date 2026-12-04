@@ -1659,6 +1659,27 @@ export class ToolFilter {
       }
     }
 
+    // Ownership statements are structural evidence even when unrelated filler has already survived the learned
+    // threshold. Add a unique role-bearing answer independently of the zero-selection calibrated rescue.
+    {
+      const personQuery = /\b(who|contact|owner|organis\w*|reply to|chase)\b/.test(normText(intent));
+      const ownerRe =
+        /\b(?:[A-Z][A-Za-z'-]+\s+){1,3}(?:owns|leads|manages|is responsible for)\b|\b(?:owner|contact|maintainer)\s+(?:is|:)\s+(?:[A-Z][A-Za-z'-]+\s+){1,3}\b/;
+      if (personQuery && ![...chosen].some((i) => ownerRe.test(lines[i]!))) {
+        const owners: number[] = [];
+        for (let i = 0; i < lines.length; i++) {
+          if (
+            ownerRe.test(lines[i]!) &&
+            (hasQueryBigram(lines[i]!) || rescueOverlapCount(lines[i]!) >= 2) &&
+            !staleParent(i) &&
+            !explicitStale(i)
+          )
+            owners.push(i);
+        }
+        if (owners.length === 1) add(owners[0]!);
+      }
+    }
+
     // Structured rows often carry a value once as metadata and again inside the answer-bearing prose. Repetition is
     // a self-consistency signal: active wrong-value twins usually contradict their own metadata, while the correct
     // row echoes the same reference/date/amount. Use it only as a unique, zero-selection rescue so repetition can
