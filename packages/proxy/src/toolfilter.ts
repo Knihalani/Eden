@@ -1385,6 +1385,9 @@ export class ToolFilter {
         (qtypes.has("deadline") && coveredTypes.has("deadline") && nonDeadlineDate && !deadlineCue.test(spans[i]!)) ||
         (!typedValue && !polarity && positiveOverlapAvailable && overlaps[i] === 0) ||
         keep.size >= 3 ||
+        // Zero lexical and zero type signal means scalar utility is ordering noise: extra spans are filler riding
+        // a flat distribution, and a casual yes/no question is answered by its single decisive clause.
+        (maxOverlap === 0 && qtypes.size === 0 && !polarity) ||
         (!typedValue && !polarity && got.utility[i]! < got.utility[best]! - 3.5)
       )
         continue;
@@ -3244,6 +3247,16 @@ export class ToolFilter {
     const rendered = selected.map((i) =>
       this.h.spans ? refinedLine(i, serpContinuation.has(i) || serpBody(i)) : lines[i]!,
     );
+    // Logs repeat identical lines verbatim; the second copy carries no information unless the query is about
+    // multiplicity itself. Exact-duplicate rendered lines collapse to their first occurrence for every other query.
+    if (!/\b(?:how many|how often|count|number of times|occurrences?|frequency|repeatedly)\b/i.test(intent)) {
+      const seenRendered = new Set<string>();
+      for (let k = rendered.length - 1; k >= 0; k--) {
+        const key = rendered[k]!;
+        if (seenRendered.has(key)) rendered.splice(k, 1);
+        else seenRendered.add(key);
+      }
+    }
     // Source-list citations repeat the item title even when the selected evidence line already carries that exact
     // title. Keep the ordinal, source and item id but drop only the proven duplicate title bytes; if the title is not
     // present elsewhere (for example when a body continuation was selected), retain the full citation unchanged.
