@@ -888,6 +888,16 @@ export class ToolFilter {
     if (semn >= 8) this.linear(this.qa, this.arr.get("attn.weight")!, new Float32Array(dim), this.q, "none");
 
     const lines = output.split("\n");
+    // Normalized/lowercased forms are needed by many independent passes; memoize them once per line.
+    const normMemo: (string | null)[] = new Array(lines.length).fill(null);
+    const normOf = (i: number): string => {
+      let v = normMemo[i];
+      if (v === null || v === undefined) {
+        v = normText(lines[i]!);
+        normMemo[i] = v;
+      }
+      return v;
+    };
     const qtokens = tokenSet(`${intent} ${args}`);
     const qnums = numsOf(`${intent} ${args}`);
     const qtypes = intentEvidenceTypes(intent);
@@ -898,7 +908,7 @@ export class ToolFilter {
     // eagerly normalising all 10,000 lines here would duplicate most of the cascade's cost.
     const normLines: (string | undefined)[] = new Array(lines.length);
     const normAt = (i: number): string => {
-      if (normLines[i] === undefined) normLines[i] = normText(lines[i]!);
+      if (normLines[i] === undefined) normLines[i] = normOf(i);
       return normLines[i]!;
     };
     const linegrams: (number[] | undefined)[] = new Array(lines.length);
@@ -1473,6 +1483,16 @@ export class ToolFilter {
       return cached;
     }
     const lines = output.split("\n");
+    // Normalized/lowercased forms are needed by many independent passes; memoize them once per line.
+    const normMemo: (string | null)[] = new Array(lines.length).fill(null);
+    const normOf = (i: number): string => {
+      let v = normMemo[i];
+      if (v === null || v === undefined) {
+        v = normText(lines[i]!);
+        normMemo[i] = v;
+      }
+      return v;
+    };
     let utility: Float64Array;
     let support: Float64Array;
     let nullPenalty: number;
@@ -1591,7 +1611,7 @@ export class ToolFilter {
         !/(old|previous|alternative|archiv|superseded|no[ _-]+longer|deprecated|backup\/)/.test(quickLow)
       )
         return false;
-      const low = normText(lines[i]!);
+      const low = normOf(i);
       const ancillaryCleared = staleTextIgnoringAncillary(lines[i]!);
       const staleStatement =
         /\b(this (?:was|is) the (?:previous|old) arrangement|(?:was|is|has been) superseded|has since been superseded|superseded by|no longer applies|no longer current)\b|\(?:superseded\)|\barchived fixture\b/.test(
@@ -1793,7 +1813,7 @@ export class ToolFilter {
       if (!queryTemporal.size || !numericTypeQuery) return false;
       let v = temporalCache.get(i);
       if (v === undefined) {
-        const cadenceless = normText(lines[i]!).replace(
+        const cadenceless = normOf(i).replace(
           /\b(?:paid|payment|payable|billing|billed|direct debit)\s+(monthly|weekly|annual|annually|yearly)\b/g,
           (whole, period) => (queryTemporal.has(canonicalTemporal(period)) ? whole : " "),
         );
@@ -2332,7 +2352,7 @@ export class ToolFilter {
       for (let i = 0; i < lines.length; i++) {
         if (
           rescueOverlapCount(lines[i]!) >= 1 &&
-          /\b(resolved|fixed|cleared)\b|no longer affects/.test(normText(lines[i]!)) &&
+          /\b(resolved|fixed|cleared)\b|no longer affects/.test(normOf(i)) &&
           !staleParent(i) &&
           !explicitStale(i) &&
           !hostMismatchAt(i)
@@ -2398,7 +2418,7 @@ export class ToolFilter {
         !chosen.size || (statusTypes.length >= 2 && statusTypes.some((type) => !chosenTypeCover.has(type)));
       for (let i = 0; i < lines.length; i++) {
         if (!compoundActive) break;
-        const low = normText(lines[i]!);
+        const low = normOf(i);
         const range = jsonRecordRange(i);
         const recordText = range?.text ?? "";
         const evidenceText = recordText || lines[i]!;
@@ -2543,7 +2563,7 @@ export class ToolFilter {
       // this query. It only survives typechecking because cue types look alike in isolation, so veto it here.
       if (compoundActive) {
         for (const x of [...chosen]) {
-          const xlow = normText(lines[x]!);
+          const xlow = normOf(x);
           if (
             statusTypes.some((type) => responsiveType(x, type, xlow)) &&
             !statusTypes.some((type) => validCover(x, type))
@@ -2715,7 +2735,7 @@ export class ToolFilter {
           (overlapCount(lines[i]!) < 2 && !hasQueryBigram(lines[i]!))
         )
           continue;
-        const low = normText(lines[i]!);
+        const low = normOf(i);
         if (explicitStale(i) || hostMismatchAt(i)) continue;
         if (/\b\d{1,2}:\d{2}\b|\b(starts?|finish\w*|hours?|shift)\b/.test(low)) add(i);
       }
@@ -2750,7 +2770,7 @@ export class ToolFilter {
       const requestedFailureEvidence = (i: number): boolean => {
         if (!lineTypes(i).has(type)) return false;
         if (type !== "error" && type !== "blocked") return true;
-        const low = normText(lines[i]!);
+        const low = normOf(i);
         if (type === "error" && negatedFailureText(low)) return false;
         return wantsResolution || !/\b(inactive|resolved|closed)\b|no longer affects/.test(low);
       };
@@ -2763,7 +2783,7 @@ export class ToolFilter {
       for (const i of evidenceOrder) {
         const actionCriticalFailure =
           (type === "error" || type === "blocked") &&
-          /\brequires escalation\b/.test(normText(lines[i]!)) &&
+          /\brequires escalation\b/.test(normOf(i)) &&
           rescueOverlapCount(lines[i]!) >= 2;
         if (
           chosen.has(i) ||
@@ -2925,7 +2945,7 @@ export class ToolFilter {
         // This rescue intentionally scans the physical output, not only cascade-scored candidates: plural/stemmed
         // subject agreement can be invisible to the cheap exact-word first stage even when it is decisive here.
         for (let i = 0; i < lines.length; i++) {
-          const low = normText(lines[i]!);
+          const low = normOf(i);
           if (
             citationLine(i) ||
             !aliases.some((x) => new RegExp(`\\b${x}\\b`).test(low)) ||
@@ -2999,7 +3019,7 @@ export class ToolFilter {
       if (citations.length) {
         for (const i of [...chosen]) {
           const raw = lines[i]!.trimStart();
-          const low = normText(lines[i]!);
+          const low = normOf(i);
           if (!raw.startsWith("- [")) continue;
           const byOrdinal = citations.find((c) => c.num === itemOrdinal.get(i));
           if (byOrdinal) {
@@ -3274,7 +3294,7 @@ export class ToolFilter {
       const compoundSubjects = intent.toLowerCase().match(/\b[a-z0-9]+(?:-[a-z0-9]+)+\b/g) ?? [];
       let uncoveredActionableFailure = false;
       for (let i = 0; i < lines.length; i++) {
-        const low = normText(lines[i]!);
+        const low = normOf(i);
         const parent = parentIndex[i]!;
         const mixedCurrentArchiveParent =
           parent >= 0 &&
@@ -3345,7 +3365,7 @@ export class ToolFilter {
     // survived, but never leave the output empty because of them.
     const scaffold = (i: number): boolean =>
       /^\s*```\w*\s*$/.test(lines[i]!) ||
-      /^\s*\|?[\s:|-]+\|?\s*$/.test(lines[i]!) ||
+      /^[\s:|\-]+$/.test(lines[i]!) ||
       /^\s*[*\-_=]{2,}\s*$/.test(lines[i]!) ||
       /^\s*[}\]),;]+\s*$/.test(lines[i]!);
     const scaffolded = [...chosen].filter((i) => scaffold(i));
@@ -3381,7 +3401,7 @@ export class ToolFilter {
             // Unresolved failure/blocking evidence is action-critical even when the renderer makes the
             // comparator under-confident, so it vetoes low-utility empty-output compression.
             const resolvedEvidence =
-              !wantsResolution && /\b(inactive|resolved|closed)\b|no longer affects/.test(normText(lines[i]!));
+              !wantsResolution && /\b(inactive|resolved|closed)\b|no longer affects/.test(normOf(i));
             if ((x === "error" || x === "blocked") && !resolvedEvidence) protectiveTypedEvidence = true;
             break;
           }
@@ -3467,7 +3487,7 @@ export class ToolFilter {
       // null gate erase it. Only bare echoes and valueless pass lines are excluded.
       if (/^\s*\$\s/.test(lines[i]!)) continue;
       if (/^\s*(?:PASS\b|✓\s)/.test(lines[i]!)) {
-        const types = evidenceTypesNormalized(normText(lines[i]!));
+        const types = evidenceTypesNormalized(normOf(i));
         let carriesRequestedValue = false;
         for (const type of types) {
           // Success vocabulary is intrinsic to pass lines, so a status-type match proves nothing; only
