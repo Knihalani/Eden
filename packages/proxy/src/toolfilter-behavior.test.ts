@@ -222,6 +222,15 @@ describe("toolfilter evidence behavior", () => {
     expect(got.text).toContain("Amina Rahman owns the pilot rollout");
   });
 
+  test("time answers without a repeated weekday are not temporal mismatches", () => {
+    const output = [
+      "note: Friday team lunch at noon",
+      "cover update: The cover shift starts at 07:00 and finishes at 15:00.",
+    ].join("\n");
+    const got = filter.filter("What time does the Sunday cover start?", "read_file", "{}", output);
+    expect(got.text).toContain("07:00");
+  });
+
   test("script filenames are not mistaken for competing hostnames", () => {
     const output = [
       "{",

@@ -1323,6 +1323,12 @@ export class ToolFilter {
       "morning",
       "afternoon",
       "evening",
+      "daily",
+      "weekly",
+      "monthly",
+      "annual",
+      "annually",
+      "yearly",
     ]);
     const queryTemporal = new Set(
       (normText(`${intent} ${args}`).match(/[a-z0-9]+/g) ?? []).filter((x) => temporalWords.has(x)),
@@ -1333,7 +1339,8 @@ export class ToolFilter {
       let v = temporalCache.get(i);
       if (v === undefined) {
         const lt = overlapTokenSet(lines[i]!);
-        v = ![...queryTemporal].some((x) => lt.has(x));
+        const lineTemporal = [...temporalWords].filter((x) => lt.has(x));
+        v = lineTemporal.length > 0 && ![...queryTemporal].some((x) => lt.has(x));
         temporalCache.set(i, v);
       }
       return v;
