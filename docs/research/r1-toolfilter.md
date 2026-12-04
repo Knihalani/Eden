@@ -132,13 +132,13 @@ eligibility, and exact-output memoisation for Hermes' repeated cumulative reques
 
 Final TypeScript measurements on the natural suites:
 
-| suite | rows | useful precision | positive recall | exact rows | hard-twin rows | correct nulls | byte ratio | mean latency |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| real captured Hermes bench | 7 | 1.000 | 1.000 | 1.000 | 0 | 1.000 | .559 | 1.7 ms |
-| direct item holdout | 500 | .995 | .979 | .980 | .016 | .984 | .207 | 1.2 ms |
-| natural holdout | 800 | 1.000 | .911 | .903 | 0 | 1.000 | .0384 | 4.7 ms |
-| unseen natural topics | 800 | 1.000 | .812 | .794 | 0 | 1.000 | .0353 | 4.4 ms |
-| indirect natural questions | 800 | 1.000 | .817 | .799 | 0 | 1.000 | .0359 | 4.8 ms |
+| suite                      | rows | useful precision | positive recall | exact rows | hard-twin rows | correct nulls | byte ratio | mean latency |
+| -------------------------- | ---: | ---------------: | --------------: | ---------: | -------------: | ------------: | ---------: | -----------: |
+| real captured Hermes bench |    7 |            1.000 |           1.000 |      1.000 |              0 |         1.000 |       .559 |       1.7 ms |
+| direct item holdout        |  500 |             .995 |            .979 |       .980 |           .016 |          .984 |       .207 |       1.2 ms |
+| natural holdout            |  800 |            1.000 |            .911 |       .903 |              0 |         1.000 |      .0384 |       4.7 ms |
+| unseen natural topics      |  800 |            1.000 |            .812 |       .794 |              0 |         1.000 |      .0353 |       4.4 ms |
+| indirect natural questions |  800 |            1.000 |            .817 |       .799 |              0 |         1.000 |      .0359 |       4.8 ms |
 
 Operational regression suites remained strong: production dev .975 recall/.937 exact/1.01% bytes; unseen-vocabulary
 ops .867 recall/.777 exact/0.90% bytes; huge-output stress .961 recall/.904 exact/0.032% bytes. The natural recall
@@ -151,58 +151,58 @@ to need regression coverage.
 
 ## R3: compositional evidence selection and honest held-out validation
 
-The current candidate remains the 18-bit/40-dimensional CBA artifact, now exported at threshold 1 with margin 12
-(`packages/proxy/src/toolfilter.bin`, 10,563,384 bytes). The gain over R2 is not a larger model. It is a better
+The final candidate is the 18-bit/40-dimensional CBA artifact exported with int4 embeddings at threshold 1 and
+margin 12 (`packages/proxy/src/toolfilter.bin`, **5,320,488 bytes**). The gain over R2 is not a larger model. It is a
 composition layer around the same tiny comparator:
 
-- hierarchical reading: long multi-sentence retrieval items are miniature documents, and sentence-like spans are
-  rescored by the same comparator before promoting a decisive span to the parent line;
-- provenance-preserving structure: citations, result locators, nested continuation lines and direct-item rescues are
-  deterministic rather than learned, so the agent keeps source IDs needed for follow-up reads;
-- comparative lexical dominance: once a high-coverage line answers the query, a partial-overlap same-date twin is
+- hierarchical reading: long retrieval items are miniature documents, and sentence/semistructured spans are rescored
+  before promoting decisive evidence to the parent line;
+- provenance-preserving structure: citations, result locators, nested continuations and direct-item rescues are
+  deterministic rather than learned, so source IDs needed for follow-up reads survive;
+- entity-aware lexical composition: plural-normalised topic coverage, exact query bigrams, temporal scope and unique
+  ownership statements can rescue or reject evidence when renderer shift makes raw utility poorly calibrated;
+- comparative lexical dominance: once high-coverage evidence answers the query, partial-overlap same-date twins are
   treated as redundant/wrong rather than complementary;
 - typed staleness and absence guards: explicitly alternative/archived/superseded evidence is rejected unless the
-  query asks for history, and empty verdicts become the `[toolfilter: no relevant lines found]` sentinel only when
-  the output lacks plausible typed evidence or the best line is far below threshold;
-- set-cover rescue: explicit multi-part questions can select one complementary same-topic line for a requested type
-  that the dominant line did not cover, instead of relying on a broad scalar margin;
-- bounded locator binding: a result title binds only its immediate evidence-like body, not an entire indented section.
-
-The raw learned model is not the whole system. On unseen natural topics, raw scoring reaches .988 recall but only
-.851 exact rows and selects hard twins in .183 of hard-bearing rows; the full compositional runtime reaches .996
-recall, .991 exact rows and .002 hard-twin rows. On the seven real captured Hermes rows the raw model recalls only
-.416 of positives, hierarchical promotion .750, and the full runtime 1.000 with zero hard selections.
+  query asks for history, and empty verdicts become `[toolfilter: no relevant lines found]` only when compression is
+  safe; uncertain empty verdicts fail open;
+- set-cover rescue: explicit multi-part questions can select complementary same-topic evidence for a requested type;
+- bounded locator binding: a result title binds only its immediate evidence-like body, not an entire section.
 
 Final TypeScript measurements use disjoint natural topics, indirect and paraphrase-held-out questions, unseen
-renderer families, span-level required evidence, operational held-out rows and huge-output stress rows. `proxy byte`
-is the honest production ratio: uncertain empty verdicts fail open instead of claiming compression. `decisive span`
-checks exact required evidence substrings after refinement.
+renderer families, span-level required evidence, real captured Hermes rows, operational held-out rows and huge-output
+stress rows. `proxy byte` is the honest production ratio: uncertain empty verdicts fail open instead of claiming
+compression. `decisive span` checks exact required evidence substrings after refinement. `knowable hard` counts hard
+twins with a detectable stale/alternative cue; active wrong values without such a cue are often indistinguishable in
+a single output and are reported separately rather than hidden.
 
-| suite | rows | decisive span recall | exact rows | hard-twin rows | knowable-cue hard rows | correct nulls | useful precision | proxy byte ratio |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| natural holdout | 800 | .994 | .994 | 0 | 0 | 1.000 | 1.000 | .055 |
-| unseen natural topics | 800 | .997 | .991 | 0 | 0 | 1.000 | .997 | .061 |
-| indirect natural questions | 800 | .999 | .990 | .002 | .002 | 1.000 | .993 | .056 |
-| paraphrase-held-out questions | 643 | .997 | .994 | 0 | 0 | 1.000 | .998 | .061 |
-| renderer-held-out anti-overfit | 800 | .958–.974 | .686 | .360–.370 | .006–.009 | .790 | .752–.761 | .073–.079 |
-| real captured Hermes bench | 7 | 1.000 | 1.000 | 0 | 0 | 1.000 | 1.000 | .559 |
-| fine-grained expanded spans | 500 | unannotated | .680 | .292 | 0 | n/m | .905 | .114 |
-| operational unseen vocabulary | 1,200 | unannotated | .870 | .024 | 0 | .916 | .922 | .053 |
-| huge-output stress | 240 | unannotated | .938 | .013 | 0 | .958 | .962 | .019 |
+| suite                            |  rows | recall / decisive span | exact rows | hard-twin rows | knowable-cue hard | correct nulls | proxy byte ratio |
+| -------------------------------- | ----: | ---------------------: | ---------: | -------------: | ----------------: | ------------: | ---------------: |
+| natural holdout                  |   800 |                   .996 |       .996 |              0 |                 0 |         1.000 |             .075 |
+| unseen natural topics            |   800 |                  1.000 |       .993 |           .004 |              .004 |          .991 |             .083 |
+| paraphrase-held-out questions    |   800 |                  1.000 |       .995 |           .002 |              .002 |          .991 |             .083 |
+| compound decision questions      |   800 |                   .999 |       .975 |           .006 |              .006 |         1.000 |             .072 |
+| real-world probe contexts        |    80 |                  1.000 |       .988 |              0 |                 0 |         1.000 |             .022 |
+| real captured Hermes bench       |     7 |                  1.000 |      1.000 |              0 |                 0 |         1.000 |             .608 |
+| semistructured dense retrieval   |   300 |                   .967 |       .930 |           .051 |              .027 |          .936 |             .068 |
+| renderer-held-out anti-overfit   |   800 |                   .953 |       .684 |           .341 |                 0 |          .723 |             .084 |
+| operational unseen vocabulary    | 1,200 |                   .947 |       .897 |           .034 |              .002 |          .842 |             .124 |
+| informal operational paraphrases | 1,200 |                   .991 |       .940 |           .046 |                 0 |          .872 |             .070 |
+| zero-shot operational topics     | 1,200 |                   .995 |       .982 |           .013 |              .003 |          .813 |             .074 |
+| huge-output stress               |   240 |                   .979 |       .917 |           .029 |                 0 |          .833 |             .085 |
 
-The renderer-held-out suite is the honest hard case. Strict exactness is .686, but this is dominated by active wrong
-values that carry no staleness cue and are information-theoretically indistinguishable from a correct value in a
-single retrieval output. Detectable alternative/archived/superseded hard lines are nearly eliminated (.006–.009).
-Only 18 of 800 rows have independent non-hard noise not propagated from a hard selection; excluding hard negatives
-entirely, exactness is about .846. This is still not literal zero-noise and must not be represented as such.
+The renderer-held-out suite remains the honest hard case. Strict exactness is .684 because active wrong values often
+carry the same entity, type and temporal tokens as correct values. The model cannot know which active value is true
+without staleness or contradiction cues. Detectable stale/archived/alternative hard selections are zero on this
+final run. This is not literal zero-loss or zero-noise, and the proxy's fail-open behaviour is therefore essential.
 
-Token measurements use `o200k_base` only as a stable proxy tokeniser. Selection-only compression is 20.5× on unseen
-natural retrieval with .998 decisive-span token recall and .982 useful-token precision, 15.6× on renderer-held-out
-retrieval with .969 span-token recall, and 3,659× on huge operational stress rows with .976 positive-token recall.
-Production compression is lower where uncertain empty results fail open; the byte ratios above are the safer measure.
+Smaller artifacts were trained and rejected rather than hidden. A 1.10 MB bits16/dim32 int4 artifact was perfect on
+the real-world probe but fell to .875 exact rows and .050 hard rows on huge-output stress versus .917/.029 for the
+final artifact. A 2.15 MB bits17/dim32 semi-augmented artifact reached .888 exact rows on the same stress subset but
+lost real captured Hermes evidence (.857 recall versus 1.000) and unseen-topic recall (.980 versus 1.000). The final
+5.32 MB artifact is therefore the quality choice while remaining far below the tens-of-megabytes constraint.
 
-A smaller 4.78 MB bits17/dim36 artifact was trained as a size candidate. It preserved the real Hermes bench but lost
-material recall on unseen natural and renderer-held-out rows (.972/.839 versus .997/.974 for the 10.56 MB artifact),
-so the larger artifact is the honest quality choice while still meeting the tens-of-megabytes constraint. Mean latency
-is roughly 2–10 ms for normal retrieval rows and about 70–90 ms for 10k-line stress rows in the un-cached worst case;
-Hermes repeated outputs are memoised across cumulative requests.
+Mean latency is roughly 5–10 ms for ordinary retrieval rows and about 110–125 ms for uncached 10k-line stress rows.
+Hermes repeats the same tool result through cumulative conversation history; bounded cross-request memoisation makes
+those repeated scorings cheap. End-to-end token savings depend on agent behaviour because compression can change how
+many follow-up tools the agent calls, so the real Hermes ablation is reported separately from offline byte ratios.
