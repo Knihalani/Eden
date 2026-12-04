@@ -932,6 +932,20 @@ describe("toolfilter evidence behavior", () => {
     expect(got.text).toContain("Do not renew");
   });
 
+  test("the most attached payment prohibition wins over an earlier warning", () => {
+    const line =
+      "Invoice tracker. Invoice number: INV-1042. Amount: $420.00. Payment status: PAID - direct debit reference DD-123 was taken for invoice INV-1042. Internal note: retain the document reference for audit and reconcile the customer account carefully before the monthly review meeting. Warning: do not create a duplicate invoice payment while the bank feed reconciles. Notes - Do not repeat the invoice payment; it is already covered by the direct debit above.";
+    const got = filter.filter(
+      "Has the invoice been paid?",
+      "search_drive",
+      '{"query":"Tracker"}',
+      `- [drive:doc-1] Tracker\n  ${line}`,
+    );
+    expect(got.text).toContain("Payment status: PAID");
+    expect(got.text).toContain("Do not repeat the invoice payment");
+    expect(got.text).not.toContain("duplicate invoice payment while the bank feed");
+  });
+
   test("plural installment questions keep multiple due dates", () => {
     const line =
       "Installment plan. The first installment is due on 01 Nov 2026. The second is due on 01 Dec 2026. Internal note: retain the plan reference for audit and reconcile the customer account carefully before the monthly review meeting.";

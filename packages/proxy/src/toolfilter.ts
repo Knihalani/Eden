@@ -1331,12 +1331,18 @@ export class ToolFilter {
     const selectedTokens = new Set<string>();
     for (const i of keep)
       for (const token of selectionTokenSet(spans[i]!)) if (token.length > 3) selectedTokens.add(token);
+    const prohibitions: { i: number; attached: number }[] = [];
     for (const [i, span] of spans.entries()) {
       if (keep.has(i) || !/\b(?:do not|don't|must not|avoid)\b/i.test(span)) continue;
       const attached = [...selectionTokenSet(span)].filter(
         (token) => token.length > 3 && selectedTokens.has(token),
       ).length;
-      if (attached >= 2 && keep.size < 4) keep.add(i);
+      if (attached >= 2) prohibitions.push({ i, attached });
+    }
+    prohibitions.sort((a, b) => b.attached - a.attached || got.utility[b.i]! - got.utility[a.i]! || a.i - b.i);
+    for (const prohibition of prohibitions) {
+      if (keep.size >= 4) break;
+      keep.add(prohibition.i);
     }
     const body = [...keep]
       .sort((a, b) => a - b)
