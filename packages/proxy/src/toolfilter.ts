@@ -1342,9 +1342,12 @@ export class ToolFilter {
       if (!/^\s*(?:-\s*\[[^\]]+\]|[-*]\s+|#{1,3}\s+|\d+[.)]\s+)/.test(lines[i]!)) continue;
       const title = lines[i]!.toLowerCase();
       const ageWording = /\b\d+\s+(?:years?|months?|weeks?|days?)\s+old\b/.test(title);
-      staleRetrievalTitle[i] = ageWording
-        ? /\b(older|alternative|previous|archived)\b/.test(title)
-        : /\b(older|old|alternative|previous|archived)\b/.test(title);
+      const correctionWording = /\b(?:now|new|updated|current|latest)\b/.test(title);
+      staleRetrievalTitle[i] = correctionWording
+        ? false
+        : ageWording
+          ? /\b(older|alternative|previous|archived)\b/.test(title)
+          : /\b(older|old|alternative|previous|archived)\b/.test(title);
     }
     const staleParent = (i: number): boolean => {
       if (wantsHistorical) return false;
@@ -2014,7 +2017,7 @@ export class ToolFilter {
           typedEvidenceMissing(i) ||
           temporalMismatchAt(i) ||
           utility[i]! < (type === "owner" || type === "status" ? this.h.threshold - 8 : this.h.threshold) ||
-          rescueOverlapCount(lines[i]!) < 1 ||
+          rescueOverlapCount(lines[i]!) < (type === "status" ? Math.min(2, rescueTokens.size) : 1) ||
           !lineTypes(i).has(type) ||
           !concreteTypeValue(type, lines[i]!)
         )

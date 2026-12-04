@@ -707,6 +707,12 @@ describe("toolfilter evidence behavior", () => {
     expect(got.text).not.toContain("cancelled");
   });
 
+  test("correction wording with a previous value is not stale", () => {
+    const output = ["* Team lunch update: previously 12:30, now 13:00", "  The team lunch starts at 13:00."].join("\n");
+    const got = filter.filter("When is the team lunch?", "search_calendar", '{"query":"team lunch time"}', output);
+    expect(got.text).toContain("13:00");
+  });
+
   test("has-now-been phrasing is a current confirmation", () => {
     const output = [
       "* Booking note",
