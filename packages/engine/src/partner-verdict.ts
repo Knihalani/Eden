@@ -1191,8 +1191,14 @@ export abstract class PartnerVerdict extends PartnerCheck {
     }
     scored.sort((a, b) => b.score - a.score);
     const out: Scored[] = [];
+    // Provenance copies write one fact apiece for the same statement, so the read dedupes: two seats
+    // spent on one constraint said twice are a seat stolen from the constraint that differed.
+    const seated = new Set<string>();
     for (const { fact, score } of scored) {
       if (out.length >= this.config.memorySeats) break;
+      const statementKey = `${fact.subject}|${fact.object ?? ""}`;
+      if (seated.has(statementKey)) continue;
+      seated.add(statementKey);
       if (held.has(fact.source.itemId)) continue;
       const live = byId.get(fact.source.itemId);
       if (live) {
