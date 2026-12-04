@@ -1304,6 +1304,527 @@ describe("toolfilter evidence behavior", () => {
     expect(got.text).not.toContain("9.9.9");
   });
 
+  test("json record rescue is not masked by nested object status", () => {
+    const output = [
+      '{ "records": [',
+      "  {",
+      '    "subject": "pyralis",',
+      '    "account": "Havocrest",',
+      '    "owner": "pyralis owner for escalations: Ruby Kumar",',
+      '    "status": "current"',
+      "  },",
+      "  {",
+      '    "subject": "pyralis",',
+      '    "account": "Jorvik",',
+      '    "owner": "Tess Brooks",',
+      '    "status": "ok",',
+      '    "notes": "kyntrix processed 266 routine records"',
+      "  },",
+      "  {",
+      '    "subject": "pyralis",',
+      '    "account": "Havocrest",',
+      '    "metadata": {',
+      '      "status": "ok",',
+      '      "tags": "migration"',
+      "    },",
+      '    "owner": "pyralis owner for escalations: Leia Brooks",',
+      '    "status": "historical"',
+      "  }",
+      "] }",
+    ].join("\n");
+    const got = filter.filter(
+      "Who should I contact about pyralis?",
+      "query_db",
+      '{"sql":"select * from pyralis_records where account=\'Havocrest\' limit 200"}',
+      output,
+    );
+    expect(got.text).toContain("Ruby Kumar");
+    expect(got.text).not.toContain("Tess Brooks");
+    expect(got.text).not.toContain("Leia Brooks");
+  });
+
+  test("json record rescue emits every type of a compound answer", () => {
+    const output = [
+      "[",
+      "  {",
+      '    "subject": "pyralis",',
+      '    "owner": "pyralis owner for escalations: Ruby Kumar",',
+      '    "note": "complete by 15 Apr 2026",',
+      '    "status": "current"',
+      "  }",
+      "]",
+    ].join("\n");
+    const got = filter.filter(
+      "Who should I contact about pyralis and when is the renewal due?",
+      "query_db",
+      '{"sql":"select * from pyralis_records limit 200"}',
+      output,
+    );
+    expect(got.text).toContain("Ruby Kumar");
+    expect(got.text).toContain("15 Apr 2026");
+  });
+
+  test("json record rescue binds nested contacts to the enclosing record", () => {
+    const output = [
+      "[",
+      "  {",
+      '    "subject": "pyralis",',
+      '    "account": "Havocrest",',
+      '    "status": "historical",',
+      '    "metadata": {',
+      '      "owner": "pyralis owner for escalations: Leia Brooks"',
+      "    }",
+      "  },",
+      "  {",
+      '    "subject": "pyralis",',
+      '    "account": "Havocrest",',
+      '    "status": "current",',
+      '    "metadata": {',
+      '      "owner": "pyralis owner for escalations: Ruby Kumar"',
+      "    }",
+      "  }",
+      "]",
+    ].join("\n");
+    const got = filter.filter(
+      "Who should I contact about pyralis?",
+      "query_db",
+      '{"sql":"select * from pyralis_records where account=\'Havocrest\' limit 200"}',
+      output,
+    );
+    expect(got.text).toContain("Ruby Kumar");
+    expect(got.text).not.toContain("Leia Brooks");
+  });
+
+  test("json record rescue reads fields whatever the layout", () => {
+    const output = [
+      "[",
+      "{",
+      '"subject": "pyralis",',
+      '"account": "Havocrest",',
+      '"owner": "pyralis owner for escalations: Leia Brooks",',
+      '"status": "historical" }',
+      "]",
+    ].join("\n");
+    const got = filter.filter(
+      "Who should I contact about pyralis?",
+      "query_db",
+      '{"sql":"select * from pyralis_records where account=\'Havocrest\' limit 200"}',
+      output,
+    );
+    expect(got.text).not.toContain("Leia Brooks");
+  });
+
+  test("json compound completion skips rejected deadline evidence", () => {
+    const output = [
+      "[",
+      "  {",
+      '    "subject": "pyralis",',
+      '    "owner": "pyralis owner for escalations: Ruby Kumar",',
+      '    "note": "closed renewal was complete by 15 Apr 2026",',
+      '    "status": "current"',
+      "  }",
+      "]",
+    ].join("\n");
+    const got = filter.filter(
+      "Who should I contact about pyralis and when is the renewal due?",
+      "query_db",
+      '{"sql":"select * from pyralis_records limit 200"}',
+      output,
+    );
+    expect(got.text).not.toContain("Ruby Kumar");
+  });
+
+  test("json compound answer spans nested contact and record deadline", () => {
+    const output = [
+      "[",
+      "  {",
+      '    "subject": "pyralis",',
+      '    "note": "complete by 15 Apr 2026",',
+      '    "status": "current",',
+      '    "metadata": {',
+      '      "owner": "pyralis owner for escalations: Ruby Kumar"',
+      "    }",
+      "  }",
+      "]",
+    ].join("\n");
+    const got = filter.filter(
+      "Who should I contact about pyralis and when is the renewal due?",
+      "query_db",
+      '{"sql":"select * from pyralis_records limit 200"}',
+      output,
+    );
+    expect(got.text).toContain("Ruby Kumar");
+    expect(got.text).toContain("15 Apr 2026");
+  });
+
+  test("json wrapper status does not merge sibling records", () => {
+    const output = [
+      "{",
+      '  "status": "ok",',
+      '  "records": [',
+      "    {",
+      '      "subject": "pyralis",',
+      '      "owner": "pyralis owner for escalations: Ruby Kumar",',
+      '      "status": "current"',
+      "    },",
+      "    {",
+      '      "subject": "pyralis",',
+      '      "note": "complete by 15 Apr 2026",',
+      '      "status": "historical"',
+      "    }",
+      "  ]",
+      "}",
+    ].join("\n");
+    const got = filter.filter(
+      "Who should I contact about pyralis and when is the renewal due?",
+      "query_db",
+      '{"sql":"select * from pyralis_records limit 200"}',
+      output,
+    );
+    expect(got.text).not.toContain("Ruby Kumar");
+  });
+
+  test("json compound rescue accepts negated closed status", () => {
+    const output = [
+      "[",
+      "  {",
+      '    "subject": "pyralis",',
+      '    "status": "current",',
+      '    "contact_info": {',
+      '      "owner": "pyralis owner for escalations: Ruby Kumar"',
+      "    },",
+      '    "dates": {',
+      '      "status": "Not Closed",',
+      '      "note": "complete by 15 Apr 2026"',
+      "    }",
+      "  }",
+      "]",
+    ].join("\n");
+    const got = filter.filter(
+      "Who should I contact about pyralis and when is the renewal due?",
+      "query_db",
+      '{"sql":"select * from pyralis_records limit 200"}',
+      output,
+    );
+    expect(got.text).toContain("Ruby Kumar");
+    expect(got.text).toContain("15 Apr 2026");
+  });
+
+  test("json compound rescue treats still closed as closed", () => {
+    const output = [
+      "[",
+      "  {",
+      '    "subject": "pyralis",',
+      '    "status": "current",',
+      '    "contact_info": {',
+      '      "owner": "pyralis owner for escalations: Ruby Kumar"',
+      "    },",
+      '    "dates": {',
+      '      "status": "Still Closed",',
+      '      "note": "complete by 15 Apr 2026"',
+      "    }",
+      "  }",
+      "]",
+    ].join("\n");
+    const got = filter.filter(
+      "Who should I contact about pyralis and when is the renewal due?",
+      "query_db",
+      '{"sql":"select * from pyralis_records limit 200"}',
+      output,
+    );
+    expect(got.text).not.toContain("15 Apr 2026");
+  });
+
+  test("json compound rescue does not let negation mask a second stale status", () => {
+    const output = [
+      "[",
+      "  {",
+      '    "subject": "pyralis",',
+      '    "status": "current",',
+      '    "contact_info": {',
+      '      "owner": "pyralis owner for escalations: Ruby Kumar"',
+      "    },",
+      '    "dates": {',
+      '      "status": "Not closed; inactive",',
+      '      "note": "complete by 15 Apr 2026"',
+      "    }",
+      "  }",
+      "]",
+    ].join("\n");
+    const got = filter.filter(
+      "Who should I contact about pyralis and when is the renewal due?",
+      "query_db",
+      '{"sql":"select * from pyralis_records limit 200"}',
+      output,
+    );
+    expect(got.text).not.toContain("15 Apr 2026");
+  });
+
+  test("json compound rescue honors negation distributed over compound statuses", () => {
+    const output = [
+      "[",
+      "  {",
+      '    "subject": "pyralis",',
+      '    "status": "current",',
+      '    "contact_info": {',
+      '      "owner": "pyralis owner for escalations: Ruby Kumar"',
+      "    },",
+      '    "dates": {',
+      '      "status": "Not closed or inactive",',
+      '      "note": "complete by 15 Apr 2026"',
+      "    }",
+      "  }",
+      "]",
+    ].join("\n");
+    const got = filter.filter(
+      "Who should I contact about pyralis and when is the renewal due?",
+      "query_db",
+      '{"sql":"select * from pyralis_records limit 200"}',
+      output,
+    );
+    expect(got.text).toContain("15 Apr 2026");
+  });
+
+  test("json compound rescue honors negation in a later conjunct", () => {
+    const output = [
+      "[",
+      "  {",
+      '    "subject": "pyralis",',
+      '    "status": "current",',
+      '    "contact_info": {',
+      '      "owner": "pyralis owner for escalations: Ruby Kumar"',
+      "    },",
+      '    "dates": {',
+      '      "status": "Not renewed and isn\u2019t closed",',
+      '      "note": "complete by 15 Apr 2026"',
+      "    }",
+      "  }",
+      "]",
+    ].join("\n");
+    const got = filter.filter(
+      "Who should I contact about pyralis and when is the renewal due?",
+      "query_db",
+      '{"sql":"select * from pyralis_records limit 200"}',
+      output,
+    );
+    expect(got.text).toContain("15 Apr 2026");
+  });
+
+  test("json compound rescue does not distribute negation across and", () => {
+    const output = [
+      "[",
+      "  {",
+      '    "subject": "pyralis",',
+      '    "status": "current",',
+      '    "contact_info": {',
+      '      "owner": "pyralis owner for escalations: Ruby Kumar"',
+      "    },",
+      '    "dates": {',
+      '      "status": "Not renewed and now closed",',
+      '      "note": "complete by 15 Apr 2026"',
+      "    }",
+      "  }",
+      "]",
+    ].join("\n");
+    const got = filter.filter(
+      "Who should I contact about pyralis and when is the renewal due?",
+      "query_db",
+      '{"sql":"select * from pyralis_records limit 200"}',
+      output,
+    );
+    expect(got.text).not.toContain("15 Apr 2026");
+  });
+
+  test("json compound rescue does not borrow deadlines across array boundaries", () => {
+    const output = [
+      "[",
+      "  {",
+      '    "subject": "pyralis",',
+      '    "status": "current",',
+      '    "contact_info": {',
+      '      "owner": "pyralis owner for escalations: Ruby Kumar"',
+      "    },",
+      '    "renewals": [',
+      "      {",
+      '        "subject": "other-service",',
+      '        "note": "complete by 15 Apr 2026"',
+      "      }",
+      "    ]",
+      "  }",
+      "]",
+    ].join("\n");
+    const got = filter.filter(
+      "Who should I contact about pyralis and when is the renewal due?",
+      "query_db",
+      '{"sql":"select * from pyralis_records limit 200"}',
+      output,
+    );
+    expect(got.text).not.toContain("15 Apr 2026");
+  });
+
+  test("json compound rescue rejects capitalized historical status", () => {
+    const output = [
+      "[",
+      "  {",
+      '    "subject": "pyralis",',
+      '    "account": "Havocrest",',
+      '    "contact_info": {',
+      '      "owner": "pyralis owner for escalations: Ruby Kumar"',
+      "    },",
+      '    "dates": {',
+      '      "status": "Historical",',
+      '      "note": "complete by 15 Apr 2026"',
+      "    }",
+      "  }",
+      "]",
+    ].join("\n");
+    const got = filter.filter(
+      "Who should I contact about pyralis and when is the renewal due?",
+      "query_db",
+      '{"sql":"select * from pyralis_records where account = \'havocrest\'"}',
+      output,
+    );
+    expect(got.text).not.toContain("15 Apr 2026");
+  });
+
+  test("json compound rescue matches accounts case-insensitively", () => {
+    const output = [
+      "[",
+      "  {",
+      '    "subject": "pyralis",',
+      '    "account": "Havocrest",',
+      '    "status": "current",',
+      '    "contact_info": {',
+      '      "owner": "pyralis owner for escalations: Ruby Kumar"',
+      "    },",
+      '    "dates": {',
+      '      "note": "complete by 15 Apr 2026"',
+      "    }",
+      "  }",
+      "]",
+    ].join("\n");
+    const got = filter.filter(
+      "Who should I contact about pyralis and when is the renewal due?",
+      "query_db",
+      '{"sql":"select * from pyralis_records where account = \'havocrest\'"}',
+      output,
+    );
+    expect(got.text).toContain("Ruby Kumar");
+    expect(got.text).toContain("15 Apr 2026");
+  });
+
+  test("json compound rescue keeps deadlines in string arrays", () => {
+    const output = [
+      "[",
+      "  {",
+      '    "subject": "pyralis",',
+      '    "status": "current",',
+      '    "contact_info": {',
+      '      "owner": "pyralis owner for escalations: Ruby Kumar"',
+      "    },",
+      '    "deadlines": [',
+      '      "complete by 15 Apr 2026"',
+      "    ]",
+      "  }",
+      "]",
+    ].join("\n");
+    const got = filter.filter(
+      "Who should I contact about pyralis and when is the renewal due?",
+      "query_db",
+      '{"sql":"select * from pyralis_records limit 200"}',
+      output,
+    );
+    expect(got.text).toContain("Ruby Kumar");
+    expect(got.text).toContain("15 Apr 2026");
+  });
+
+  test("json compound rescue honors record constraints during coverage scan", () => {
+    const output = [
+      "[",
+      "  {",
+      '    "subject": "pyralis",',
+      '    "status": "current",',
+      '    "contact_info": {',
+      '      "owner": "pyralis owner for escalations: Ruby Kumar"',
+      "    },",
+      '    "renewals": [',
+      "      {",
+      '        "status": "historical",',
+      '        "note": "complete by 15 Apr 2026"',
+      "      }",
+      "    ]",
+      "  }",
+      "]",
+    ].join("\n");
+    const got = filter.filter(
+      "Who should I contact about pyralis and when is the renewal due?",
+      "query_db",
+      '{"sql":"select * from pyralis_records limit 200"}',
+      output,
+    );
+    expect(got.text).not.toContain("15 Apr 2026");
+    expect(got.text).not.toContain("Ruby Kumar");
+  });
+
+  test("json compound answer spans separate nested objects of one record", () => {
+    const output = [
+      "[",
+      "  {",
+      '    "subject": "pyralis",',
+      '    "status": "current",',
+      '    "contact_info": {',
+      '      "owner": "pyralis owner for escalations: Ruby Kumar"',
+      "    },",
+      '    "dates": {',
+      '      "note": "complete by 15 Apr 2026"',
+      "    }",
+      "  }",
+      "]",
+    ].join("\n");
+    const got = filter.filter(
+      "Who should I contact about pyralis and when is the renewal due?",
+      "query_db",
+      '{"sql":"select * from pyralis_records limit 200"}',
+      output,
+    );
+    expect(got.text).toContain("Ruby Kumar");
+    expect(got.text).toContain("15 Apr 2026");
+  });
+
+  test("json record rescue honors account constraints and record status", () => {
+    const output = [
+      '{ "records": [',
+      "  {",
+      '    "subject": "pyralis",',
+      '    "account": "Havocrest",',
+      '    "owner": "Ruby Kumar",',
+      '    "status": "current"',
+      "  },",
+      "  {",
+      '    "subject": "pyralis",',
+      '    "account": "Jorvik",',
+      '    "owner": "Tess Brooks",',
+      '    "status": "ok"',
+      "  },",
+      "  {",
+      '    "subject": "pyralis",',
+      '    "account": "Havocrest",',
+      '    "owner": "Leia Brooks",',
+      '    "status": "historical"',
+      "  }",
+      "] }",
+    ].join("\n");
+    const got = filter.filter(
+      "Who should I contact about pyralis?",
+      "query_db",
+      '{"sql":"select * from pyralis_records where account=\'Havocrest\' limit 200"}',
+      output,
+    );
+    expect(got.text).toContain("Ruby Kumar");
+    expect(got.text).not.toContain("Tess Brooks");
+    expect(got.text).not.toContain("Leia Brooks");
+  });
+
   test("structured records rescue active cost evidence", () => {
     const output = [
       "SERVICE        STATUS     OWNER             UPDATED      NOTES",
