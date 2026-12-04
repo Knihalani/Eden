@@ -2624,11 +2624,18 @@ export class ToolFilter {
       while (j >= 0 && /^\s+\S/.test(lines[j]!)) j--;
       return j >= 0 && /^\s*-\s*\[[^\]]+:[^\]]+\]/.test(lines[j]!);
     };
+    let maxUtility = utility.length ? -1e9 : Number.NEGATIVE_INFINITY;
+    for (let i = 0; i < utility.length; i++) if (utility[i]! > maxUtility) maxUtility = utility[i]!;
+    const lowUtilityPossible = maxUtility < this.h.threshold - 16;
     let plausibleTypedEvidence = false;
     let protectiveTypedEvidence = false;
     if (qtypes.size) {
       const neededOverlap = 1;
-      for (let i = 0; i < lines.length && !protectiveTypedEvidence; i++) {
+      for (
+        let i = 0;
+        i < lines.length && !(plausibleTypedEvidence && (!lowUtilityPossible || protectiveTypedEvidence));
+        i++
+      ) {
         if (staleParent(i) || explicitStale(i) || hostMismatchAt(i)) continue;
         const overlap = rescueOverlapCount(lines[i]!);
         if (overlap < neededOverlap) continue;
@@ -2649,7 +2656,6 @@ export class ToolFilter {
     const text = selected
       .map((i) => (this.h.spans ? refinedLine(i, serpContinuation.has(i) || serpBody(i)) : lines[i]!))
       .join("\n");
-    const maxUtility = utility.length ? Math.max(...utility) : Number.NEGATIVE_INFINITY;
     const indirectPathQuery = /\b(implement\w*|location|where|wiring|path|file)\b/.test(normText(`${intent} ${args}`));
     let treeLikeOutput = false;
     if (indirectPathQuery && lines.length > 100) {
