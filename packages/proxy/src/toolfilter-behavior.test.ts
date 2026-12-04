@@ -1216,7 +1216,7 @@ describe("toolfilter evidence behavior", () => {
       "-------------  ---------  ----------------  -----------  ------------------------------",
       ...alignedNoiseBefore,
       "search-api     closed    Theo Brooks       2026-06-27  failure timeout was closed after mitigation",
-      "search-api     active    Luca Kumar        2026-06-28  version not applicable; failure null-reference requires escalation",
+      "search-api     active    Luca Kumar        2026-06-28  version not applicable; failure null-reference requires escalation; worker health check no failure detected",
       "search-api     current   Maya Brooks       2026-06-29  running build 2.3.7 deployment completed with no failure detected",
       ...alignedNoiseAfter,
     ].join("\n");

@@ -228,6 +228,12 @@ export function evidenceTypes(text: string): Set<string> {
 }
 
 function negatedFailureText(low: string): boolean {
+  if (
+    /\b(?:requires escalation|active\s+(?:failure|error|incident|outage)|(?:failure|error|exception|problem)\s*[:;-]\s*\S)/.test(
+      low,
+    )
+  )
+    return false;
   return (
     /\b(?:no|zero|without)\s+(?:failure|error|issue|incident|outage|problem|exception)s?\b/.test(low) ||
     /\b(?:failure|error|issue|incident|outage|problem|exception)s?\s+(?:classification\s+)?(?:was\s+|is\s+|were\s+|are\s+)?(?:not applicable|not detected|absent|none)\b/.test(
@@ -2184,6 +2190,10 @@ export class ToolFilter {
       }
       if (covered) continue;
       for (const i of evidenceOrder) {
+        const actionCriticalFailure =
+          (type === "error" || type === "blocked") &&
+          /\brequires escalation\b/.test(normText(lines[i]!)) &&
+          rescueOverlapCount(lines[i]!) >= 2;
         if (
           chosen.has(i) ||
           staleParent(i) ||
@@ -2195,7 +2205,7 @@ export class ToolFilter {
             (type === "owner" || type === "status"
               ? this.h.threshold - 8
               : (type === "error" || type === "blocked") && rescueOverlapCount(lines[i]!) >= 2
-                ? this.h.threshold - 16
+                ? this.h.threshold - (actionCriticalFailure ? 20 : 16)
                 : this.h.threshold) ||
           (type === "status"
             ? (() => {
