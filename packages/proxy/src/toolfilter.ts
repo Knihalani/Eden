@@ -3303,6 +3303,27 @@ export class ToolFilter {
       if (uncoveredActionableFailure) for (const i of [...chosen]) remove(i);
     }
 
+    // Multi-environment questions are compound over environments: an answer covering only production when the
+    // user asked for production and staging is a partial answer, and partial answers are worse than failing open.
+    // Lines naming no environment cannot be attributed either way, so they neither satisfy coverage nor get dropped.
+    if (queryEnvs.size >= 2 && chosen.size) {
+      const coveredEnvs = new Set<string>();
+      const envLines: number[] = [];
+      for (const x of chosen) {
+        const le = envOf(lines[x]!);
+        if (!le) continue;
+        envLines.push(x);
+        if (queryEnvs.has(le)) coveredEnvs.add(le);
+      }
+      const incomplete = [...queryEnvs].some((env) => !coveredEnvs.has(env));
+      if (incomplete) {
+        for (const x of envLines) {
+          remove(x);
+          suppressed.add(x);
+        }
+      }
+    }
+
     const selected = [...chosen].sort((a, b) => a - b);
     const serpBody = (i: number): boolean => {
       if (!/^\s+\S/.test(lines[i]!)) return false;
@@ -3339,27 +3360,6 @@ export class ToolFilter {
         }
       }
     }
-    // Multi-environment questions are compound over environments: an answer covering only production when the
-    // user asked for production and staging is a partial answer, and partial answers are worse than failing open.
-    // Lines naming no environment cannot be attributed either way, so they neither satisfy coverage nor get dropped.
-    if (queryEnvs.size >= 2 && chosen.size) {
-      const coveredEnvs = new Set<string>();
-      const envLines: number[] = [];
-      for (const x of chosen) {
-        const le = envOf(lines[x]!);
-        if (!le) continue;
-        envLines.push(x);
-        if (queryEnvs.has(le)) coveredEnvs.add(le);
-      }
-      const incomplete = [...queryEnvs].some((env) => !coveredEnvs.has(env));
-      if (incomplete) {
-        for (const x of envLines) {
-          remove(x);
-          suppressed.add(x);
-        }
-      }
-    }
-
     const rendered = selected.map((i) =>
       this.h.spans ? refinedLine(i, serpContinuation.has(i) || serpBody(i)) : lines[i]!,
     );
