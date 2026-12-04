@@ -155,6 +155,8 @@ export interface PlantedRow {
    */
   poolPlanted: number;
   handedPlanted: number;
+  /** The planted item's embedding presence at the request's moment (D2205's probe), null without the lane. */
+  vec?: boolean | null;
   /** Handed by the push; handed at all (the ask included, with `--ask`); handed earlier the same day. */
   pushed: boolean;
   got: boolean;
@@ -527,6 +529,12 @@ export async function daysCalls(seed: number, o: DaysCallsOptions): Promise<Days
             source: src,
             lag: lagOf.get(task.id) ?? "backfill",
             held: cache.get(scope, task.planted, clock) !== null,
+            // Probe: does the planted item hold a vector at its request's moment — the split between
+            // embedding-coverage absence and a genuinely negative learned score (D2205).
+            vec: (() => {
+              const it = cache.get(scope, task.planted, clock);
+              return it && semantic ? semantic.vectorsOf(scope, [it]).has(task.planted) : null;
+            })(),
           });
         }
       }
