@@ -420,6 +420,33 @@ describe("toolfilter evidence behavior", () => {
     expect(got.text).not.toContain("Hiring tracker");
   });
 
+  test("answer-opening snippets keep their own approval status", () => {
+    const output = [
+      "- [drive] Equipment request: Approved: the equipment request is approved by operations",
+      "- [drive] Travel request: Pending: the travel request is still pending approval",
+    ].join("\n");
+    const got = filter.filter("Is the request approved?", "search_drive", '{"query":"request approved"}', output);
+    expect(got.text).toContain("equipment request is approved");
+    expect(got.text).not.toContain("travel request is still pending");
+  });
+
+  test("payment cadence does not contradict an annual premium", () => {
+    const output = ["- [drive] Insurance policy", "  Annual premium is £420, paid monthly by direct debit."].join("\n");
+    const got = filter.filter("What is the annual insurance premium?", "search_drive", "{}", output);
+    expect(got.text).toContain("£420");
+  });
+
+  test("stale snippets do not hide later current continuations", () => {
+    const output = [
+      "- [drive] Owner roster",
+      "  superseded: Mina Patel was the owner",
+      "  Priya Shah is the current owner",
+    ].join("\n");
+    const got = filter.filter("Who is the current owner?", "search_drive", "{}", output);
+    expect(got.text).toContain("Priya Shah");
+    expect(got.text).not.toContain("Mina Patel");
+  });
+
   test("resolution statements answer whether an error is fixed", () => {
     const output = "payroll connection-reset is resolved and no longer affects customers";
     const got = filter.filter("Is the payroll error fixed?", "read_file", "{}", output);

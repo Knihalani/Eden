@@ -1138,7 +1138,12 @@ export class ToolFilter {
         // Search arguments mix two kinds of information: title locators ("Family library loans tracker") and
         // inferred evidence terms ("Mount Pleasant"). Locator tokens repeat in the item title and crowd out the
         // answer-bearing clauses; retain only query terms not already explained by the dense item's title prefix.
-        const titleTokens = selectionTokenSet(line.slice(0, 140));
+        const prefixedTitle = /^\s*-\s*\[[^\]]+\]\s*([^:]{3,120}):\s*/.exec(line)?.[1];
+        const repeatedTitle =
+          /^\s*([A-Z][A-Za-z0-9' -]{3,100}?)(?=\s+(?:Account|Limit|Status|Notes?|Owner|Current|Due|Decision|Applies)\b)/.exec(
+            line,
+          )?.[1];
+        const titleTokens = selectionTokenSet(prefixedTitle ?? repeatedTitle ?? "");
         const kept = (retrieval.match(/[A-Za-z0-9]+/g) ?? []).filter((word) => {
           const stems = selectionTokenSet(word);
           return ![...stems].some((stem) => titleTokens.has(stem));
@@ -1286,6 +1291,9 @@ export class ToolFilter {
       chosen.add(i);
       total += cost;
       return true;
+    };
+    const remove = (i: number): void => {
+      if (chosen.delete(i)) total -= costOf(i);
     };
     const citationLine = (i: number) => /^\[\d+\]\s*[^:\]]+:\s*.*?\s*\[item:\s*[^\]]+\]\s*$/.test(lines[i]!);
     const evidenceOrder = order.filter((i) => !citationLine(i));
@@ -1483,7 +1491,11 @@ export class ToolFilter {
       if (!queryTemporal.size || !numericTypeQuery) return false;
       let v = temporalCache.get(i);
       if (v === undefined) {
-        const lt = overlapTokenSet(lines[i]!);
+        const cadenceless = normText(lines[i]!).replace(
+          /\b(?:paid|payment|payable|billing|billed|direct debit)\s+(monthly|weekly|annual|annually|yearly)\b/g,
+          " ",
+        );
+        const lt = overlapTokenSet(cadenceless);
         const lineTemporal = new Set([...temporalWords].filter((x) => lt.has(x)).map(canonicalTemporal));
         v = lineTemporal.size > 0 && ![...queryTemporal].some((x) => lineTemporal.has(x));
         temporalCache.set(i, v);
@@ -1831,7 +1843,7 @@ export class ToolFilter {
         };
         for (const i of [...chosen]) {
           const owner = ownerOf(i);
-          if (owner >= 0 && owner !== best.i) chosen.delete(i);
+          if (owner >= 0 && owner !== best.i) remove(i);
         }
         add(best.i);
         for (let j = best.i + 1; j < lines.length && j <= best.i + 4; j++) {
@@ -1993,7 +2005,7 @@ export class ToolFilter {
           (lines[i]!.match(/,/g)?.length ?? 0) >= 4 || (lines[i]!.match(/\|/g)?.length ?? 0) >= 3;
         if (!structuredRecord) continue;
         const values = typeValues(type, lines[i]!);
-        if (values.length && !values.includes(truth)) chosen.delete(i);
+        if (values.length && !values.includes(truth)) remove(i);
       }
     }
 
@@ -2043,14 +2055,14 @@ export class ToolFilter {
       for (const i of [...chosen]) {
         // A bare heading with zero query-content overlap is pagination chrome, not evidence. Its body may still be
         // selected independently; keeping the heading itself only teaches the composer to prefer renderer noise.
-        if (locatorTitle(i) && overlapCount(lines[i]!) < 1) chosen.delete(i);
+        if (locatorTitle(i) && overlapCount(lines[i]!) < 1) remove(i);
       }
       for (const i of [...chosen]) {
         if (!locatorTitle(i)) continue;
         for (let j = i + 1; j < lines.length && /^\s+\S/.test(lines[j]!); j++) {
           // Bind the immediate body of a result locator, not an entire indented section. Independent expanded
           // evidence lines remain selectable on their own; filler continuations are usually far below threshold.
-          if (explicitStale(j)) break;
+          if (explicitStale(j)) continue;
           if (utility[j]! < this.h.threshold - 4 && support[j]! < 0 && rescueOverlapCount(lines[j]!) < 2) break;
           if (!add(j)) break;
           serpContinuation.add(j);
@@ -2086,7 +2098,7 @@ export class ToolFilter {
         for (let j = i + 1; j < lines.length && /^\s+\S/.test(lines[j]!); j++) {
           // Bind the immediate body of a result locator, not an entire indented section. Independent expanded
           // evidence lines remain selectable on their own; filler continuations are usually far below threshold.
-          if (explicitStale(j)) break;
+          if (explicitStale(j)) continue;
           if (utility[j]! < this.h.threshold - 4 && support[j]! < 0 && rescueOverlapCount(lines[j]!) < 2) break;
           if (!add(j)) break;
           serpContinuation.add(j);
