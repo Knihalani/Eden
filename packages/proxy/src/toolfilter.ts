@@ -163,8 +163,12 @@ function stemSelectionToken(x: string): string {
   return x.length > 4 && x.endsWith("s") && !x.endsWith("ss") ? x.slice(0, -1) : x;
 }
 
-function selectionTokenSet(text: string): Set<string> {
+function selectionTokenSetUncached(text: string): Set<string> {
   return new Set([...overlapTokenSet(text)].map(stemSelectionToken));
+}
+
+function selectionTokenSet(text: string): Set<string> {
+  return selectionTokenSetUncached(text);
 }
 
 function numsOf(text: string): Set<string> {
@@ -1316,14 +1320,22 @@ export class ToolFilter {
     };
     const citationLine = (i: number) => /^\[\d+\]\s*[^:\]]+:\s*.*?\s*\[item:\s*[^\]]+\]\s*$/.test(lines[i]!);
     const evidenceOrder = order.filter((i) => !citationLine(i));
-    const staleParent = (i: number): boolean => {
-      if (/\b(old|older|previous|alternative|archived)\b/.test(normText(intent))) return false;
-      if (!/^\s+\S/.test(lines[i]!)) return false;
-      let j = i - 1;
-      while (j >= 0 && i - j <= 20 && /^\s+\S/.test(lines[j]!)) j--;
-      return j >= 0 && /^\s*-\s*\[[^\]]+\].*\b(older|old|alternative|previous|archived)\b/i.test(lines[j]!);
-    };
     const wantsHistorical = /\b(old|older|previous|historical|alternative|archived)\b/.test(normText(intent));
+    const parentIndex = new Array<number>(lines.length).fill(-1);
+    let lastUnindented = -1;
+    for (let i = 0; i < lines.length; i++) {
+      if (/^\s+\S/.test(lines[i]!))
+        parentIndex[i] = lastUnindented >= 0 && i - lastUnindented <= 20 ? lastUnindented : -1;
+      else lastUnindented = i;
+    }
+    const staleRetrievalTitle = new Array<boolean>(lines.length).fill(false);
+    for (let i = 0; i < lines.length; i++)
+      staleRetrievalTitle[i] = /^\s*-\s*\[[^\]]+\].*\b(older|old|alternative|previous|archived)\b/i.test(lines[i]!);
+    const staleParent = (i: number): boolean => {
+      if (wantsHistorical) return false;
+      const j = parentIndex[i]!;
+      return j >= 0 && staleRetrievalTitle[j]!;
+    };
     const wantsResolution = /\b(fixed|resolved|resolution|cleared|no longer|still affected)\b/.test(normText(intent));
     const diffRemovedLines = new Set<number>();
     let diffOldLeft = 0;
@@ -1364,6 +1376,12 @@ export class ToolFilter {
     }
     const explicitStaleRaw = (i: number): boolean => {
       if (wantsHistorical) return false;
+      const quickLow = lines[i]!.toLowerCase();
+      if (
+        !diffRemovedLines.has(i) &&
+        !/(old|previous|alternative|archiv|superseded|no longer|deprecated|backup\/)/.test(quickLow)
+      )
+        return false;
       const low = normText(lines[i]!);
       const ancillaryCleared = staleTextIgnoringAncillary(lines[i]!);
       const staleStatement =
@@ -1518,6 +1536,15 @@ export class ToolFilter {
         const lineTemporal = new Set([...temporalWords].filter((x) => lt.has(x)).map(canonicalTemporal));
         v = lineTemporal.size > 0 && ![...queryTemporal].some((x) => lineTemporal.has(x));
         temporalCache.set(i, v);
+      }
+      return v;
+    };
+    const selectionTokenCache = new Map<string, Set<string>>();
+    const selectionTokenSet = (text: string): Set<string> => {
+      let v = selectionTokenCache.get(text);
+      if (!v) {
+        v = selectionTokenSetUncached(text);
+        selectionTokenCache.set(text, v);
       }
       return v;
     };
