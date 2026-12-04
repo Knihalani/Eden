@@ -1062,4 +1062,17 @@ describe("toolfilter evidence behavior", () => {
     expect(got.lines).toEqual([]);
     expect(got.confidentNull).not.toBe(true);
   });
+
+  test("three-column CSV records fail open instead of trusting a low-utility null", () => {
+    const rows = ["service,status,notes"];
+    for (let i = 0; i < 12; i++)
+      rows.push(
+        `${i === 0 ? "search-api" : `other-${i}`},active,${
+          i === 0 ? "failure classification was not applicable" : "routine task completed normally"
+        }`,
+      );
+    const got = filter.filter("Why is search-api failing?", "query_db", "{}", rows.join("\n"));
+    expect(got.lines).toEqual([]);
+    expect(got.confidentNull).not.toBe(true);
+  });
 });

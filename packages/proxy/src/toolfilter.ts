@@ -2661,7 +2661,7 @@ export class ToolFilter {
       let pipeRows = 0;
       for (let i = 0; i < limit; i++) {
         const line = lines[i]!;
-        if ((line.match(/,/g) ?? []).length >= 3) commaRows++;
+        if ((line.match(/,/g) ?? []).length >= 2) commaRows++;
         if (/\S\s{2,}\S/.test(line)) alignedRows++;
         if ((line.match(/\|/g) ?? []).length >= 2) pipeRows++;
       }
