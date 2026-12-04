@@ -1052,16 +1052,36 @@ export abstract class PartnerDelivery extends PartnerCore {
     const query = `${cue.text} ${expanded.join(" ")}`;
     // Dense recall is additive: an endpoint or a cold backfill must never spend the ask's deadline before the
     // lexical answer can rank. The search continues behind the timeout and warms later turns.
-    const hits = await within(
-      semantic.search(
-        s.scope,
-        query,
-        this.deps.cache.liveItems(s.scope, this.now()),
-        this.config.semanticCandidates,
-        s.abort.signal,
-      ),
+    // Fact statements ride the same deadline in the same wait, never serially past it (`memorySeats`):
+    // the dense deadline measures all of dense retrieval, and the ask path pays nothing extra beyond it.
+    const facts =
+      this.config.memorySeats > 0 && this.config.cards && this.deps.cards
+        ? // Generous bound, not a silent drop: memory facts are extraction-filtered constraints, tens per
+          // user in practice, and the lane exists precisely for the oldest buried ones.
+          this.deps.cards.memoryFacts(s.scope).slice(0, 128)
+        : [];
+    const dense = await within(
+      Promise.all([
+        semantic.search(
+          s.scope,
+          query,
+          this.deps.cache.liveItems(s.scope, this.now()),
+          this.config.semanticCandidates,
+          s.abort.signal,
+        ),
+        facts.length > 0
+          ? semantic.scoreTexts(
+              query,
+              facts.map((f) => `${f.subject} ${f.object ?? ""}`),
+              s.abort.signal,
+            )
+          : Promise.resolve(null),
+      ] as const),
       this.config.semanticTimeoutMs,
     );
+    // A timed-out wait is null for both: the search's hits and the facts' cosines degrade together.
+    const hits = dense?.[0] ?? null;
+    const factCosines = dense?.[1] ?? null;
     const out = new Map<string, number>();
     if (hits?.length) {
       // Rank-relative admission: the leader sets the bar, since absolute cosine is query- and model-dependent.
@@ -1072,19 +1092,9 @@ export abstract class PartnerDelivery extends PartnerCore {
       );
       for (const hit of hits) if (hit.score >= floor) out.set(hit.id, hit.score);
     }
-    if (this.config.memorySeats > 0 && this.config.cards && this.deps.cards) {
-      const facts = this.deps.cards.memoryFacts(s.scope).slice(0, 32);
-      if (facts.length > 0) {
-        const cosines = await semantic.scoreTexts(
-          query,
-          facts.map((f) => `${f.subject} ${f.object ?? ""}`),
-          s.abort.signal,
-        );
-        if (cosines) {
-          s.memoryDense = new Map();
-          facts.forEach((f, i) => s.memoryDense!.set(f.id, cosines[i] ?? 0));
-        }
-      }
+    if (factCosines) {
+      s.memoryDense = new Map();
+      facts.forEach((f, i) => s.memoryDense!.set(f.id, factCosines[i] ?? 0));
     }
     return out.size > 0 ? out : undefined;
   }

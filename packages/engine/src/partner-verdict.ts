@@ -1161,7 +1161,9 @@ export abstract class PartnerVerdict extends PartnerCheck {
     const facts = this.deps.cards?.memoryFacts(s.scope);
     if (!facts?.length) return [];
     const words = new Set(contentWords(cue.text).filter((w) => w.length >= 4));
-    if (words.size === 0) return [];
+    // Lexical matching is only one of the lane's three signals: a request whose content words are all
+    // short ("Can I fly to LA?") still scores by entity hit and dense cosine, which need no words at all.
+    if (words.size === 0 && cueNames(cue).names.length === 0 && !s.memoryDense?.size) return [];
     const day = new Date(at).toISOString().slice(0, 10);
     const names = cueNames(cue).names.map((n) => n.toLowerCase());
     const byId = new Map(ranked.map((x) => [x.item.id, x] as const));
