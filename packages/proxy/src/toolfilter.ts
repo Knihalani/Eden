@@ -1445,15 +1445,27 @@ export class ToolFilter {
       );
       const attached =
         tokens.filter((token) => stemHit(token, selectedTokens) || stemHit(token, queryTokens)).length;
-      if (attached >= 1) prohibitions.push({ i, attached });
+      // Inclusion is unconditional: with the permission-cap protection below, warnings can no longer displace
+      // answer evidence, so a context-only restriction is safe to keep — losing it is strictly worse than the
+      // few bytes an irrelevant one costs. Token overlap only orders priority when several compete.
+      prohibitions.push({ i, attached });
     }
     prohibitions.sort((a, b) => b.attached - a.attached || got.utility[b.i]! - got.utility[a.i]! || a.i - b.i);
+    const prohibitionSpans = new Set<number>();
     for (const prohibition of prohibitions) {
       if (keep.size >= 4) break;
+      if (!keep.has(prohibition.i)) prohibitionSpans.add(prohibition.i);
       keep.add(prohibition.i);
     }
     if (casualPermission && keep.size > 2) {
-      const ranked = [...keep].sort((a, b) => casualRank(b) - casualRank(a) || got.utility[b]! - got.utility[a]!);
+      // Warnings constrain but never answer: on a capped permission question the answer-bearing spans outrank
+      // prohibition-pass additions, which otherwise displace the answer with marginally related cautions.
+      const ranked = [...keep].sort(
+        (a, b) =>
+          casualRank(b) - casualRank(a) ||
+          Number(prohibitionSpans.has(a)) - Number(prohibitionSpans.has(b)) ||
+          got.utility[b]! - got.utility[a]!,
+      );
       keep.clear();
       for (const x of ranked.slice(0, 2)) keep.add(x);
     }
