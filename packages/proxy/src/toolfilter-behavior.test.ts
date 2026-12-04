@@ -207,6 +207,15 @@ describe("toolfilter evidence behavior", () => {
     expect(got.text.length).toBeLessThan(350);
   });
 
+  test("archived retrieval titles do not resurrect their indented bodies", () => {
+    const output = [
+      "- [drive] Archived staffing rota policy",
+      "  Staffing rota policy: absences require a fit note after two consecutive days.",
+    ].join("\n");
+    const got = filter.filter("What does the staffing rota policy say about sick leave?", "search_drive", "{}", output);
+    expect(got.text).not.toContain("fit note");
+  });
+
   test("policy scope sentences answer who a policy covers", () => {
     const line =
       "- [drive] Staffing Rota Policy: Absence and Sick Leave Applies to all rostered care staff. 1. Reporting absence All staff must log any absence in the staffing portal before the start of the affected shift, or as soon as practicable if sickness starts during a shift. 2. Fit notes Absences of more than two consecutive days require a fit note from the GP, uploaded to the staffing portal within three working days of the first day of absence.";

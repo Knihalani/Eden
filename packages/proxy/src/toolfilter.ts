@@ -1270,7 +1270,7 @@ export class ToolFilter {
         /\b(this (?:was|is) the (?:previous|old) arrangement|(?:was|is|has been) superseded|has since been superseded|superseded by|no longer applies|no longer current|no longer affects)\b|\(?:superseded\)|\barchived fixture\b/.test(
           ancillaryCleared,
         );
-      const itemTitle = /^\s*-\s*\[[^\]]+\]\s*([^:]{0,160}):/.exec(lines[i]!.toLowerCase())?.[1] ?? "";
+      const itemTitle = /^\s*-\s*\[[^\]]+\]\s*(.{0,160})/.exec(lines[i]!.toLowerCase())?.[1] ?? "";
       const staleTitle = /\b(older|old|previous|alternative|archived)\b/.test(itemTitle);
       const trimmed = lines[i]!.trim().toLowerCase();
       const stalePath = /^(?:\.\/|~\/|(?:[a-z0-9_.-]+\/)*)(?:archive|archived|old|deprecated)(?:\/|-)/.test(trimmed);
@@ -1676,10 +1676,11 @@ export class ToolFilter {
       // A retrieval title is only a locator. When it is the sole item and clearly matches the request, its immediate
       // indented body is hierarchical evidence rather than an independent low-overlap line; bind at least the first
       // evidence-bearing continuation so the answer is not reduced to the title alone.
-      if (rescueOverlapCount(lines[i]!) >= 2 || hasQueryBigram(lines[i]!)) {
+      if (!explicitStale(i) && (rescueOverlapCount(lines[i]!) >= 2 || hasQueryBigram(lines[i]!))) {
         for (let j = i + 1; j < lines.length && j <= i + 4; j++) {
           if (!/^\s+\S/.test(lines[j]!)) break;
           if (
+            !staleParent(j) &&
             !explicitStale(j) &&
             !hostMismatchAt(j) &&
             (rescueOverlapCount(lines[j]!) >= 1 || evidenceTypes(lines[j]!).size > 0 || /\d/.test(lines[j]!))
