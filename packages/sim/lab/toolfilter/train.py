@@ -48,11 +48,23 @@ def ngram_ids(text, bits=16, cap=32, qtokens=None, qtypes=None):
     the original word/bigram/character priority order exactly.
     """
     t = norm_text(text)[:600]
-    words = WORD.findall(t)[:72]
-    entries = []
-    seen = set()
     qtokens = qtokens or set()
     qtypes = qtypes or set()
+    # Subject-invariant masking: a query token without evidence-type semantics (a name, project or place) is
+    # canonicalized to a per-query placeholder before hashing, in both the query and line streams. Attention and
+    # overlap channels still match it exactly, but the embedding table can never memorise or suppress specific
+    # subjects — the only thing the model can learn is how a matched subject behaves.
+    qsorted = sorted(qtokens)
+
+    def canon(w):
+        if w in qtokens and not evidence_types(w):
+            return f"qxw{qsorted.index(w)}"
+        return w
+
+    raw_words = WORD.findall(t)[:72]
+    words = [canon(w) for w in raw_words]
+    entries = []
+    seen = set()
     numeric_boost = bool(qtypes & {"cost", "deadline", "reference", "version", "threshold"})
 
     def boost_word(w):
@@ -71,14 +83,17 @@ def ngram_ids(text, bits=16, cap=32, qtokens=None, qtypes=None):
             seen.add(x)
             entries.append((x, score, len(entries)))
 
-    for w in words:
-        add(htxt(b"w", w, bits), 100 + boost_word(w))
+    for wi, w in enumerate(words):
+        add(htxt(b"w", w, bits), 100 + boost_word(raw_words[wi]))
     for i in range(1, len(words)):
-        add(htxt(b"b", words[i - 1] + " " + words[i], bits), 50 + max(boost_word(words[i - 1]), boost_word(words[i])))
-    for w in words:
+        add(
+            htxt(b"b", words[i - 1] + " " + words[i], bits),
+            50 + max(boost_word(raw_words[i - 1]), boost_word(raw_words[i])),
+        )
+    for wi, w in enumerate(words):
         if len(w) > 4:
             for j in range(0, min(len(w) - 2, 8)):
-                add(htxt(b"c", w[j:j + 3], bits), 10 + boost_word(w))
+                add(htxt(b"c", w[j:j + 3], bits), 10 + boost_word(raw_words[wi]))
     if not entries:
         return [1]
     if len(entries) > cap:
@@ -216,10 +231,10 @@ def line_features(line, qtokens, qnums, pos, count, lines=None, qtypes=None, qgr
 
 def prepare_row(row, bits=16, cap=32):
     qtext = row["intent"] + "\n" + row["tool"] + " " + row["args"]
-    qids = ngram_ids(qtext, bits, QCAP)
     qtokens = token_set(row["intent"] + " " + row["args"])
-    qnums = nums(row["intent"] + " " + row["args"])
     qtypes = intent_evidence_types(row["intent"])
+    qids = ngram_ids(qtext, bits, QCAP, qtokens, qtypes)
+    qnums = nums(row["intent"] + " " + row["args"])
     lines = row["output"].splitlines()
     n = len(lines)
     ids = np.zeros((n, cap), dtype=np.int32)
@@ -266,7 +281,7 @@ def load_rows(path, limit=0):
 def cache_path(data, name, limit, bits, cap):
     st = Path(data).stat()
     stamp = f"{st.st_mtime_ns}-{st.st_size}"
-    return Path(data).parent / f"cache20-{name}-{limit or 'all'}-b{bits}-c{cap}-q{QCAP}-{stamp}.pkl"
+    return Path(data).parent / f"cache21-{name}-{limit or 'all'}-b{bits}-c{cap}-q{QCAP}-{stamp}.pkl"
 
 
 def prepare_file(data, name, limit=0, bits=16, cap=32, jobs=8, force=False):

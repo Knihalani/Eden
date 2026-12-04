@@ -15,6 +15,18 @@ import string
 from dataclasses import dataclass
 from pathlib import Path
 
+# Entity names in real deployments are effectively infinite. A few hundred combinatorial fixtures still recur often
+# enough for the hash sieve to learn their exact ngrams, so most rows instead use per-row syllable names: any given
+# shape is rare, collision noise carries no consistent gradient, and the model must use overlap/type/state channels.
+_SYL = [c + v for c in "bdfghjklmnprstvxz" for v in "aeiou"] + [c + v + x for c in "bklmnprst" for v in "ae" for x in "lrx"]
+_NAME_TAIL = ["", "", "", "is", "ix", "ax", "os", "en", "ine", "or", "ar", "on"]
+
+
+def randname(r):
+    n = r.choice([2, 2, 3])
+    return "".join(r.choice(_SYL) for _ in range(n)) + r.choice(_NAME_TAIL)
+
+
 FIRST = "Avery Kai Mira Luca Noah Priya Zara Owen Elena Felix Nina Theo Ruby Ishan Maya Jude Leia Omar Tess Arun Vera".split()
 LAST = "Patel Chen Garcia Smith Kumar Novak Rivera Kim Hassan Brooks Singh Price Moreau Ali Stone Park".split()
 COMPANIES = "Acme Globex Northstar Umbrella Hooli Initech Vector Orionlab Bluefin Keystone".split()
@@ -89,11 +101,14 @@ class Fact:
 
 def make_fact(r):
     kind = r.choice(["error", "blocked", "owner", "deadline", "cost", "config", "version", "reference", "location", "command", "threshold", "mechanism"])
-    if r.random() < 0.45:
+    draw = r.random()
+    if draw < 0.5:
+        subject = randname(r)
+    elif draw < 0.72:
         # Combinatorial/unseen service names prevent the tiny model from memorising the fixture vocabulary:
         # real read-tool questions are usually about entities no training row ever named.
         subject = f"{r.choice(['invoice','payroll','cache','search','deploy','billing','auth','sync','ingest','export','audit','notify'])}-{r.choice(['worker','service','api','daemon','job','runner'])}"
-    elif r.random() < 0.25:
+    elif draw < 0.85:
         subject = f"{r.choice(['axon','boreal','cinder','drift','ember','flux','glacier','helix','iris','juniper','kestrel','lumen'])}-{r.choice(['core','edge','hub','mesh','plane','stack'])}"
     else:
         subject = r.choice(PROJECTS + SERVICES)
@@ -442,7 +457,7 @@ def shift_after(pos, labels):
 
 
 def noise_sentence(r):
-    svc = r.choice(SERVICES + PROJECTS)
+    svc = randname(r) if r.random() < 0.5 else r.choice(SERVICES + PROJECTS)
     return r.choice([
         f"{svc} heartbeat completed normally",
         f"{svc} cache warm-up finished",
@@ -523,7 +538,7 @@ def gen_csv(r, fact, nlines):
     rows = [header]
     for _ in range(nlines - 1):
         rows.append(",".join([
-            r.choice(COMPANIES), r.choice(PROJECTS + SERVICES), r.choice(["ok", "watch", "closed"]),
+            r.choice(COMPANIES), randname(r) if r.random() < 0.5 else r.choice(PROJECTS + SERVICES), r.choice(["ok", "watch", "closed"]),
             person(r), iso_date(r), money(r), ref(r, "REF-"), noise_sentence(r).replace(",", ";")
         ]))
     pos = r.randint(4, len(rows) - 3)
@@ -598,7 +613,7 @@ def gen_json(r, fact, nlines):
     def noise_obj(last):
         return [
             "    {",
-            f'      "subject": "{r.choice(PROJECTS + SERVICES)}",',
+            f'      "subject": "{randname(r) if r.random() < 0.5 else r.choice(PROJECTS + SERVICES)}",',
             f'      "account": "{r.choice(COMPANIES)}",',
             f'      "owner": "{person(r)}",',
             f'      "status": "{r.choice(["ok", "closed", "watch"])}",',
