@@ -1327,8 +1327,11 @@ export class ToolFilter {
       "annually",
       "yearly",
     ]);
+    const canonicalTemporal = (x: string): string => (x === "yearly" || x === "annually" ? "annual" : x);
     const queryTemporal = new Set(
-      (normText(`${intent} ${args}`).match(/[a-z0-9]+/g) ?? []).filter((x) => temporalWords.has(x)),
+      (normText(`${intent} ${args}`).match(/[a-z0-9]+/g) ?? [])
+        .filter((x) => temporalWords.has(x))
+        .map(canonicalTemporal),
     );
     const temporalCache = new Map<number, boolean>();
     const temporalMismatchAt = (i: number): boolean => {
@@ -1336,8 +1339,8 @@ export class ToolFilter {
       let v = temporalCache.get(i);
       if (v === undefined) {
         const lt = overlapTokenSet(lines[i]!);
-        const lineTemporal = [...temporalWords].filter((x) => lt.has(x));
-        v = lineTemporal.length > 0 && ![...queryTemporal].some((x) => lt.has(x));
+        const lineTemporal = new Set([...temporalWords].filter((x) => lt.has(x)).map(canonicalTemporal));
+        v = lineTemporal.size > 0 && ![...queryTemporal].some((x) => lineTemporal.has(x));
         temporalCache.set(i, v);
       }
       return v;

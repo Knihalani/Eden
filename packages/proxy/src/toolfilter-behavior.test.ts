@@ -250,6 +250,13 @@ describe("toolfilter evidence behavior", () => {
     expect(got.text).toContain("Due: 5pm Friday");
   });
 
+  test("annual queries accept equivalent yearly and annually phrasing", () => {
+    for (const line of ["insurance: yearly premium is $1,284", "insurance: premium is $1,284 annually"]) {
+      const got = filter.filter("What is the annual insurance premium?", "read_file", "{}", `noise line\n${line}`);
+      expect(got.text).toContain("$1,284");
+    }
+  });
+
   test("script filenames are not mistaken for competing hostnames", () => {
     const output = [
       "{",
