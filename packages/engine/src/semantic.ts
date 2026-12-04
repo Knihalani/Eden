@@ -42,8 +42,8 @@ interface UserSemantic {
   working: Promise<void> | null;
   queued: Map<string, ContextItem>;
   dead: boolean;
-  /** Bumped when ids are forgotten: an embed in flight since before then must not store what it carries. */
-  generation: number;
+  /** Ids forgotten with their embed possibly in flight; consumed when an in-flight store skips them. */
+  forgotten: Set<string>;
 }
 
 const clampInt16 = (x: number) => Math.max(-32767, Math.min(32767, Math.round(x)));
@@ -95,7 +95,7 @@ export class SemanticIndex {
     const key = scopeKey(scope);
     let u = this.users.get(key);
     if (!u) {
-      u = { entries: new Map(), dim: 0, working: null, queued: new Map(), dead: false, generation: 0 };
+      u = { entries: new Map(), dim: 0, working: null, queued: new Map(), dead: false, forgotten: new Set() };
       this.users.set(key, u);
     }
     // Most recently used last; one tenant's cold users cannot hold unbounded vector memory.
@@ -137,13 +137,13 @@ export class SemanticIndex {
     while (u.queued.size > 0 && !u.dead) {
       const batch = [...u.queued.values()].slice(0, this.batchSize);
       for (const item of batch) u.queued.delete(item.id);
-      const generation = u.generation;
       try {
         const vectors = await this.embedder.embed(batch.map((item) => textOf(item, this.itemChars)));
         if (u.dead) return;
-        if (u.generation !== generation) continue;
         for (let i = 0; i < batch.length; i++) {
           const item = batch[i]!;
+          // Forgotten while the embed was in flight: storing it would resurrect what the forget removed.
+          if (u.forgotten.delete(item.id)) continue;
           const vector = quantize(vectors[i]!);
           if (u.dim === 0) u.dim = vector.length;
           if (vector.length !== u.dim) {
@@ -201,7 +201,6 @@ export class SemanticIndex {
       for (const item of overflow) u.queued.set(item.id, item);
       if (!u.working) this.kick(u);
     }
-    const generation = u.generation;
     let vectors: Promise<number[][]>;
     try {
       vectors = this.embedder.embed(
@@ -226,9 +225,10 @@ export class SemanticIndex {
     for (let i = 0; i < inline.length; i++) {
       const vector = fresh[i];
       if (!vector) break;
-      // A forget since the embed left cannot be answered by re-adding what it removed.
-      if (u.generation !== generation) break;
       const item = inline[i]!;
+      // A forget since the embed left cannot be answered by re-adding what it removed; the item beside it
+      // in the batch is unaffected.
+      if (u.forgotten.delete(item.id)) continue;
       const qv = quantize(vector);
       if (u.dim === 0) u.dim = qv.length;
       if (qv.length !== u.dim) {
@@ -287,7 +287,11 @@ export class SemanticIndex {
     for (const id of ids) {
       u.entries.delete(id);
       u.queued.delete(id);
+      // An embed that left before this forget must not store the id back over it. The mark is one-shot: the
+      // id re-embeds freely once it is synced again. Bounded — a mark is meaningless once nothing carrying
+      // the id can still be in flight, and the set is cleared rather than grown past the batch scale.
+      u.forgotten.add(id);
+      if (u.forgotten.size > 512) u.forgotten.clear();
     }
-    u.generation++;
   }
 }
