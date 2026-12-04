@@ -1701,10 +1701,43 @@ export class ToolFilter {
       "text",
     ]);
     const TYPE_WORDS = new Set([
-      "deadline", "renewal", "renewals", "due", "expiry", "expires", "expiring", "cutoff", "version", "release",
-      "owner", "owns", "contact", "maintainer", "status", "state", "error", "failure", "outage", "memory",
-      "retry", "limit", "setting", "config", "configuration", "reference", "amount", "price", "threshold",
-      "escalation", "payment", "schedule", "installment", "installments", "reason", "blocked", "paused",
+      "deadline",
+      "renewal",
+      "renewals",
+      "due",
+      "expiry",
+      "expires",
+      "expiring",
+      "cutoff",
+      "version",
+      "release",
+      "owner",
+      "owns",
+      "contact",
+      "maintainer",
+      "status",
+      "state",
+      "error",
+      "failure",
+      "outage",
+      "memory",
+      "retry",
+      "limit",
+      "setting",
+      "config",
+      "configuration",
+      "reference",
+      "amount",
+      "price",
+      "threshold",
+      "escalation",
+      "payment",
+      "schedule",
+      "installment",
+      "installments",
+      "reason",
+      "blocked",
+      "paused",
     ]);
     const temporalWords = new Set([
       "monday",
@@ -1802,6 +1835,205 @@ export class ToolFilter {
       for (const q of rescueTokens) if (lt.has(q)) n++;
       return n;
     };
+    // Subject binding is measured on subject tokens alone: every deadline line contains the word "deadline", so
+    // type vocabulary inflates ordinary overlap counts and would let any record's answer cover any subject.
+    const strictOverlapCount = (line: string) => {
+      const lt = selectionTokenSet(line);
+      let n = 0;
+      for (const q of rescueTokens) if (!TYPE_WORDS.has(q) && lt.has(q)) n++;
+      return n;
+    };
+    const deadlineEvidence = (line: string): boolean => {
+      const explicitDate =
+        /\b\d{4}-\d{2}-\d{2}\b/.test(line) ||
+        /\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\w*\s+\d{1,2}\b|\b\d{1,2}\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\w*\b/i.test(
+          line,
+        );
+      return (
+        explicitDate &&
+        /\b(?:deadline|due|expiry|expires|expire|cutoff|renewal|lapses?|complete by|finish by|starts?|ends?)\b/i.test(
+          line,
+        )
+      );
+    };
+    // Object extents come from one linear pass over the output with string literals stripped, so braces are
+    // counted depth-aware and the shared record text is joined once per object rather than once per property.
+    // Rescanning naively would be quadratic on large JSON results and a forward scan that stops at the first
+    // closing brace truncates records whose nested objects close before the outer status line.
+    let jsonRanges: {
+      inner: Int32Array;
+      endByStart: Map<number, number>;
+      arrayDepth: Map<number, number>;
+      textByStart: Map<number, string>;
+    } | null = null;
+    const computeJsonRanges = () => {
+      const inner = new Int32Array(lines.length).fill(-1);
+      const endByStart = new Map<number, number>();
+      const arrayDepth = new Map<number, number>();
+      const stack: number[] = [];
+      let brackets = 0;
+      for (let li = 0; li < lines.length; li++) {
+        inner[li] = stack.length ? stack[stack.length - 1]! : -1;
+        const bare = lines[li]!.replace(/"(?:[^"\\]|\\.)*"/g, '""');
+        for (const ch of bare) {
+          if (ch === "{") {
+            stack.push(li);
+            arrayDepth.set(li, brackets);
+          } else if (ch === "}" && stack.length) {
+            const opened = stack.pop()!;
+            if (!endByStart.has(opened)) endByStart.set(opened, li);
+          } else if (ch === "[") brackets++;
+          else if (ch === "]") brackets = Math.max(0, brackets - 1);
+        }
+      }
+      return { inner, endByStart, arrayDepth, textByStart: new Map<number, string>() };
+    };
+    const jsonRecordRange = (i: number): { text: string; start: number; end: number } | null => {
+      // Property lines and bare string entries of arrays are record members; structural lines (braces,
+      // brackets) are not, even when the depth pass would place them inside an enclosing object.
+      if (!/^\s*"[^"]+"\s*:/.test(lines[i]!) && !/^\s*"[^"]*"\s*,?\s*$/.test(lines[i]!)) return null;
+      if (!jsonRanges) jsonRanges = computeJsonRanges();
+      const start = jsonRanges.inner[i]!;
+      if (start < 0) return null;
+      const end = jsonRanges.endByStart.get(start);
+      if (end === undefined || end <= start) return null;
+      let text = jsonRanges.textByStart.get(start);
+      if (text === undefined) {
+        text = lines.slice(start, end + 1).join("\n");
+        jsonRanges.textByStart.set(start, text);
+      }
+      return { text, start, end };
+    };
+    // Record fields bind structurally, not by indentation: direct children of an object are exactly the lines
+    // whose innermost object is that object, so layout variations and values sharing a closing-brace line cannot
+    // hide them. A candidate nested inside metadata walks the ancestor chain outward, because the enclosing
+    // record's status, account and subject still govern its eligibility. Extraction is one memoised scan per
+    // object, keeping large records linear overall.
+    const objectFieldMemo = new Map<number, { status: string; subject: string; account: string }>();
+    const directFields = (start: number, end: number) => {
+      const memo = objectFieldMemo.get(start);
+      if (memo) return memo;
+      const fields = { status: "", subject: "", account: "" };
+      const re = /^\s*"(status|subject|account)"\s*:\s*"([^"]+)"/;
+      const inner = jsonRanges!.inner;
+      // The closing line is inclusive: compact layouts put a final property on the same line as the brace.
+      for (let li = start + 1; li <= end; li++) {
+        if (inner[li] !== start) continue;
+        const match = re.exec(lines[li]!);
+        if (match && !fields[match[1] as keyof typeof fields]) fields[match[1] as keyof typeof fields] = match[2]!;
+      }
+      objectFieldMemo.set(start, fields);
+      return fields;
+    };
+    const staleRecordStatus = (status: string): boolean => {
+      const low = status.toLowerCase();
+      // A status is stale when any stale word appears non-negated: "not closed" is open, but "still closed"
+      // is closed, and in "not closed; inactive" the negation of one word must not mask the other.
+      for (const m of low.matchAll(/\b(?:historical|inactive|resolved|closed)\b/g)) {
+        // Negation distributes inside a clause ("not closed or inactive" negates both) but never across a
+        // clause boundary ("not closed; inactive" leaves inactive asserted).
+        const before = low.slice(0, m.index);
+        const boundary = Math.max(
+          before.lastIndexOf(";"),
+          before.lastIndexOf("."),
+          before.lastIndexOf(","),
+          before.lastIndexOf(" but "),
+        );
+        const clause = boundary < 0 ? before : before.slice(boundary + 1);
+        const neg = /(?:\bnot\b|\bnever\b|\bisn't\b|\bisn\u2019t\b|\bno\s+longer\b)(?!.*\b(?:not|never)\b)/.exec(
+          clause,
+        );
+        // Negation applies within its own conjunct and distributes across or/nor, but never across
+        // and/but: "not closed or inactive" negates both, "not renewed and isn't closed" negates closed
+        // through the second conjunct's own negation, "not renewed and now closed" leaves closed asserted.
+        let negated = false;
+        if (neg !== null) {
+          const afterNeg = clause.slice(neg.index + neg[0].length);
+          const coord = /\b(?:and|but)\b/.exec(afterNeg);
+          negated = !coord || coord.index + coord[0].length >= afterNeg.length - 1;
+        }
+        // A conjunct after and/but stands on its own: it negates its stale word only when it carries
+        // its own negation.
+        const conjunctSplit = /\b(?:and|but)\b/.exec(clause);
+        if (conjunctSplit) {
+          const own = clause.slice(conjunctSplit.index + conjunctSplit[0].length);
+          if (/\b(?:not|never|isn't|isn\u2019t)\b/.test(own) || /\bno\s+longer\b/.test(own)) negated = true;
+          else if (conjunctSplit.index < clause.length) negated = false;
+        }
+        if (!negated) return true;
+      }
+      return false;
+    };
+    const recordFieldsAt = (i: number, range: { start: number; end: number }) => {
+      const fields = { status: "", subject: "", account: "" };
+      const inner = jsonRanges!.inner;
+      let obj = range.start;
+      for (let depth = 0; obj >= 0 && depth < 8; depth++) {
+        const end = jsonRanges!.endByStart.get(obj);
+        if (end !== undefined) {
+          const direct = directFields(obj, end);
+          if (!fields.status) fields.status = direct.status;
+          if (!fields.subject) fields.subject = direct.subject;
+          if (!fields.account) fields.account = direct.account;
+        }
+        obj = inner[obj] ?? -1;
+      }
+      return fields;
+    };
+    const responsiveType = (i: number, type: string, low: string, text = lines[i]!): boolean => {
+      const types = evidenceTypes(text);
+      if (type === "error" || type === "blocked" || type === "config") return types.has(type);
+      if (type === "owner") {
+        const ownerWord = "(?:owner|maintainer|contact|responsible|point person|organis\\w*|organizer|sent by)";
+        const person = "[A-Z][a-z]+\\s+[A-Z][a-z]+";
+        return (
+          new RegExp(`\\b${ownerWord}\\b[^\\n]{0,60}\\b${person}\\b`, "i").test(text) ||
+          new RegExp(`\\b${person}\\b[^\\n]{0,40}\\b${ownerWord}\\b`, "i").test(text) ||
+          (/\b(?:owner|maintainer|contact|responsible|point person|organis\w*|organizer|sent by)\b/i.test(text) &&
+            /[\w.+-]+@[\w-]+\.[\w.-]+/.test(text))
+        );
+      }
+      if (type === "deadline") return deadlineEvidence(text);
+      if (type === "cost" || type === "reference") return concreteTypeValue(type, text);
+      if (type === "version") return /\b\d+\.\d+\.\d+\b/.test(low);
+      return false;
+    };
+
+    const negatedVersion = (line: string, low: string): boolean => {
+      const cells = line.split(/[,|]/);
+      if (cells.some((cell) => /^(?:not applicable|n\/a)$/.test(cell.trim().toLowerCase()))) return true;
+      if (/\s{2,}not applicable(?:\s{2,}|$)/.test(line.toLowerCase())) return true;
+      return (
+        /\b(?:version|release|build|candidate|deployment|rollout)\b[^.;]{0,40}\bnot applicable\b/.test(low) ||
+        /\bnot applicable\b[^.;]{0,40}\b(?:version|release|build|candidate|deployment|rollout)\b/.test(low)
+      );
+    };
+    const requiredAccount = /\baccount\s*=\s*['\"]([^'\"]+)['\"]/i.exec(args)?.[1]?.toLowerCase() ?? "";
+    const lineEligible = (i: number, low: string): boolean =>
+      !staleParent(i) &&
+      !explicitStale(i) &&
+      !hostMismatchAt(i) &&
+      !temporalMismatchAt(i) &&
+      !(qtypes.has("error") && negatedFailureText(low)) &&
+      !(qtypes.has("version") && !qtypes.has("error") && negatedVersion(lines[i]!, low)) &&
+      !(!wantsResolution && /\b(inactive|resolved|closed)\b|no longer affects/.test(low));
+    // Coverage means a valid answer, not just a responsive string: a closed or historical deadline is rejected
+    // evidence, so it cannot satisfy a compound question whether the model or the scan surfaced it.
+    const validCover = (li: number, type: string): boolean => {
+      const low = normText(lines[li]!);
+      if (!responsiveType(li, type, low) || !lineEligible(li, low)) return false;
+      const range = jsonRecordRange(li);
+      if (!range) return true;
+      const fields = recordFieldsAt(li, range);
+      // A record that explicitly names another subject cannot cover this query even when it sits inside the
+      // same response envelope: the renewals array of a pyralis record holds other-service deadlines, and the
+      // ancestor-chain subject is the binding evidence, not the envelope's.
+      if (fields.subject && strictOverlapCount(lines[li]!) < 1 && strictOverlapCount(fields.subject) < 1) return false;
+      if (!wantsResolution && staleRecordStatus(fields.status)) return false;
+      if (requiredAccount && fields.account && fields.account.toLowerCase() !== requiredAccount) return false;
+      return true;
+    };
+
     const rescueTokenList = (normText(`${intent} ${args}`).match(/[a-z0-9]+/g) ?? []).filter(
       (x) => x.length > 3 && !FUNCTION_WORDS.has(x),
     );
@@ -2142,205 +2374,6 @@ export class ToolFilter {
         }
         return false;
       };
-      const deadlineEvidence = (line: string): boolean => {
-        const explicitDate =
-          /\b\d{4}-\d{2}-\d{2}\b/.test(line) ||
-          /\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\w*\s+\d{1,2}\b|\b\d{1,2}\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\w*\b/i.test(
-            line,
-          );
-        return (
-          explicitDate &&
-          /\b(?:deadline|due|expiry|expires|expire|cutoff|renewal|lapses?|complete by|finish by|starts?|ends?)\b/i.test(
-            line,
-          )
-        );
-      };
-      // Object extents come from one linear pass over the output with string literals stripped, so braces are
-      // counted depth-aware and the shared record text is joined once per object rather than once per property.
-      // Rescanning naively would be quadratic on large JSON results and a forward scan that stops at the first
-      // closing brace truncates records whose nested objects close before the outer status line.
-      let jsonRanges: {
-        inner: Int32Array;
-        endByStart: Map<number, number>;
-        arrayDepth: Map<number, number>;
-        textByStart: Map<number, string>;
-      } | null = null;
-      const computeJsonRanges = () => {
-        const inner = new Int32Array(lines.length).fill(-1);
-        const endByStart = new Map<number, number>();
-        const arrayDepth = new Map<number, number>();
-        const stack: number[] = [];
-        let brackets = 0;
-        for (let li = 0; li < lines.length; li++) {
-          inner[li] = stack.length ? stack[stack.length - 1]! : -1;
-          const bare = lines[li]!.replace(/"(?:[^"\\]|\\.)*"/g, '""');
-          for (const ch of bare) {
-            if (ch === "{") {
-              stack.push(li);
-              arrayDepth.set(li, brackets);
-            } else if (ch === "}" && stack.length) {
-              const opened = stack.pop()!;
-              if (!endByStart.has(opened)) endByStart.set(opened, li);
-            } else if (ch === "[") brackets++;
-            else if (ch === "]") brackets = Math.max(0, brackets - 1);
-          }
-        }
-        return { inner, endByStart, arrayDepth, textByStart: new Map<number, string>() };
-      };
-      const jsonRecordRange = (i: number): { text: string; start: number; end: number } | null => {
-        // Property lines and bare string entries of arrays are record members; structural lines (braces,
-        // brackets) are not, even when the depth pass would place them inside an enclosing object.
-        if (!/^\s*"[^"]+"\s*:/.test(lines[i]!) && !/^\s*"[^"]*"\s*,?\s*$/.test(lines[i]!)) return null;
-        if (!jsonRanges) jsonRanges = computeJsonRanges();
-        const start = jsonRanges.inner[i]!;
-        if (start < 0) return null;
-        const end = jsonRanges.endByStart.get(start);
-        if (end === undefined || end <= start) return null;
-        let text = jsonRanges.textByStart.get(start);
-        if (text === undefined) {
-          text = lines.slice(start, end + 1).join("\n");
-          jsonRanges.textByStart.set(start, text);
-        }
-        return { text, start, end };
-      };
-      // Record fields bind structurally, not by indentation: direct children of an object are exactly the lines
-      // whose innermost object is that object, so layout variations and values sharing a closing-brace line cannot
-      // hide them. A candidate nested inside metadata walks the ancestor chain outward, because the enclosing
-      // record's status, account and subject still govern its eligibility. Extraction is one memoised scan per
-      // object, keeping large records linear overall.
-      const objectFieldMemo = new Map<number, { status: string; subject: string; account: string }>();
-      const directFields = (start: number, end: number) => {
-        const memo = objectFieldMemo.get(start);
-        if (memo) return memo;
-        const fields = { status: "", subject: "", account: "" };
-        const re = /^\s*"(status|subject|account)"\s*:\s*"([^"]+)"/;
-        const inner = jsonRanges!.inner;
-        // The closing line is inclusive: compact layouts put a final property on the same line as the brace.
-        for (let li = start + 1; li <= end; li++) {
-          if (inner[li] !== start) continue;
-          const match = re.exec(lines[li]!);
-          if (match && !fields[match[1] as keyof typeof fields]) fields[match[1] as keyof typeof fields] = match[2]!;
-        }
-        objectFieldMemo.set(start, fields);
-        return fields;
-      };
-      const staleRecordStatus = (status: string): boolean => {
-        const low = status.toLowerCase();
-        // A status is stale when any stale word appears non-negated: "not closed" is open, but "still closed"
-        // is closed, and in "not closed; inactive" the negation of one word must not mask the other.
-        for (const m of low.matchAll(/\b(?:historical|inactive|resolved|closed)\b/g)) {
-          // Negation distributes inside a clause ("not closed or inactive" negates both) but never across a
-          // clause boundary ("not closed; inactive" leaves inactive asserted).
-          const before = low.slice(0, m.index);
-          const boundary = Math.max(
-            before.lastIndexOf(";"),
-            before.lastIndexOf("."),
-            before.lastIndexOf(","),
-            before.lastIndexOf(" but "),
-          );
-          const clause = boundary < 0 ? before : before.slice(boundary + 1);
-          const neg = /(?:\bnot\b|\bnever\b|\bisn't\b|\bisn\u2019t\b|\bno\s+longer\b)(?!.*\b(?:not|never)\b)/.exec(
-            clause,
-          );
-          // Negation applies within its own conjunct and distributes across or/nor, but never across
-          // and/but: "not closed or inactive" negates both, "not renewed and isn't closed" negates closed
-          // through the second conjunct's own negation, "not renewed and now closed" leaves closed asserted.
-          let negated = false;
-          if (neg !== null) {
-            const afterNeg = clause.slice(neg.index + neg[0].length);
-            const coord = /\b(?:and|but)\b/.exec(afterNeg);
-            negated = !coord || coord.index + coord[0].length >= afterNeg.length - 1;
-          }
-          // A conjunct after and/but stands on its own: it negates its stale word only when it carries
-          // its own negation.
-          const conjunctSplit = /\b(?:and|but)\b/.exec(clause);
-          if (conjunctSplit) {
-            const own = clause.slice(conjunctSplit.index + conjunctSplit[0].length);
-            if (/\b(?:not|never|isn't|isn\u2019t)\b/.test(own) || /\bno\s+longer\b/.test(own)) negated = true;
-            else if (conjunctSplit.index < clause.length) negated = false;
-          }
-          if (!negated) return true;
-        }
-        return false;
-      };
-      const recordFieldsAt = (i: number, range: { start: number; end: number }) => {
-        const fields = { status: "", subject: "", account: "" };
-        const inner = jsonRanges!.inner;
-        let obj = range.start;
-        for (let depth = 0; obj >= 0 && depth < 8; depth++) {
-          const end = jsonRanges!.endByStart.get(obj);
-          if (end !== undefined) {
-            const direct = directFields(obj, end);
-            if (!fields.status) fields.status = direct.status;
-            if (!fields.subject) fields.subject = direct.subject;
-            if (!fields.account) fields.account = direct.account;
-          }
-          obj = inner[obj] ?? -1;
-        }
-        return fields;
-      };
-      const responsiveType = (i: number, type: string, low: string, text = lines[i]!): boolean => {
-        const types = evidenceTypes(text);
-        if (type === "error" || type === "blocked" || type === "config") return types.has(type);
-        if (type === "owner") {
-          const ownerWord = "(?:owner|maintainer|contact|responsible|point person|organis\\w*|organizer|sent by)";
-          const person = "[A-Z][a-z]+\\s+[A-Z][a-z]+";
-          return (
-            new RegExp(`\\b${ownerWord}\\b[^\\n]{0,60}\\b${person}\\b`, "i").test(text) ||
-            new RegExp(`\\b${person}\\b[^\\n]{0,40}\\b${ownerWord}\\b`, "i").test(text) ||
-            (/\b(?:owner|maintainer|contact|responsible|point person|organis\w*|organizer|sent by)\b/i.test(text) &&
-              /[\w.+-]+@[\w-]+\.[\w.-]+/.test(text))
-          );
-        }
-        if (type === "deadline") return deadlineEvidence(text);
-        if (type === "cost" || type === "reference") return concreteTypeValue(type, text);
-        if (type === "version") return /\b\d+\.\d+\.\d+\b/.test(low);
-        return false;
-      };
-
-      const negatedVersion = (line: string, low: string): boolean => {
-        const cells = line.split(/[,|]/);
-        if (cells.some((cell) => /^(?:not applicable|n\/a)$/.test(cell.trim().toLowerCase()))) return true;
-        if (/\s{2,}not applicable(?:\s{2,}|$)/.test(line.toLowerCase())) return true;
-        return (
-          /\b(?:version|release|build|candidate|deployment|rollout)\b[^.;]{0,40}\bnot applicable\b/.test(low) ||
-          /\bnot applicable\b[^.;]{0,40}\b(?:version|release|build|candidate|deployment|rollout)\b/.test(low)
-        );
-      };
-      const requiredAccount = /\baccount\s*=\s*['\"]([^'\"]+)['\"]/i.exec(args)?.[1]?.toLowerCase() ?? "";
-      const lineEligible = (i: number, low: string): boolean =>
-        !staleParent(i) &&
-        !explicitStale(i) &&
-        !hostMismatchAt(i) &&
-        !temporalMismatchAt(i) &&
-        !(qtypes.has("error") && negatedFailureText(low)) &&
-        !(qtypes.has("version") && !qtypes.has("error") && negatedVersion(lines[i]!, low)) &&
-        !(!wantsResolution && /\b(inactive|resolved|closed)\b|no longer affects/.test(low));
-      // Coverage means a valid answer, not just a responsive string: a closed or historical deadline is rejected
-      // evidence, so it cannot satisfy a compound question whether the model or the scan surfaced it.
-      const validCover = (li: number, type: string): boolean => {
-        const low = normText(lines[li]!);
-        if (!responsiveType(li, type, low) || !lineEligible(li, low)) return false;
-        const range = jsonRecordRange(li);
-        if (!range) return true;
-        const fields = recordFieldsAt(li, range);
-        // A record that explicitly names another subject cannot cover this query even when it sits inside the
-        // same response envelope: the renewals array of a pyralis record holds other-service deadlines, and the
-        // ancestor-chain subject is the binding evidence, not the envelope's.
-        // Subject binding must be measured on subject tokens alone: every deadline line contains the word
-        // "deadline", so type vocabulary inflates ordinary overlap counts and would let any record's answer
-        // cover any subject's question.
-        const strictOverlap = (text: string): number => {
-          const lt = selectionTokenSet(text);
-          let n = 0;
-          for (const q of rescueTokens) if (!TYPE_WORDS.has(q) && lt.has(q)) n++;
-          return n;
-        };
-        if (fields.subject && strictOverlap(lines[li]!) < 1 && strictOverlap(fields.subject) < 1) return false;
-        if (!wantsResolution && staleRecordStatus(fields.status)) return false;
-        if (requiredAccount && fields.account && fields.account.toLowerCase() !== requiredAccount) return false;
-        return true;
-      };
       // Type coverage counts only valid answers: a stale or rejected line the model trusted does not satisfy
       // its part of a compound question, so the completion machinery still engages.
       const chosenTypeCover = new Set<string>();
@@ -2511,6 +2544,22 @@ export class ToolFilter {
     // deliberately, so the veto only applies to single-environment queries.
     if (queryEnv && !/\b(compare|comparison|versus|vs\.?|both|each|difference|differs)\b/.test(normText(intent))) {
       for (const x of [...chosen]) if (envMismatchText(lines[x]!)) remove(x);
+    }
+
+    // A line inside a JSON record that explicitly names a different subject is not this query's evidence however
+    // strongly its type vocabulary matches: answering with another record's deadline is strictly worse than
+    // failing open. Queries without identifiable subject tokens cannot bind, so they do not veto.
+    const queryHasSubjectTokens = [...rescueTokens].some((q) => !TYPE_WORDS.has(q) && !genericRescueWords.has(q));
+    if (queryHasSubjectTokens) {
+      for (const x of [...chosen]) {
+        const range = jsonRecordRange(x);
+        if (!range) continue;
+        const fields = recordFieldsAt(x, range);
+        if (fields.subject && strictOverlapCount(lines[x]!) < 1 && strictOverlapCount(fields.subject) < 1) {
+          remove(x);
+          suppressed.add(x);
+        }
+      }
     }
 
     // Dense retrieval has two priors a pure line classifier cannot infer from one line alone. First, a direct item
@@ -3283,7 +3332,11 @@ export class ToolFilter {
     // multiplicity or ordering. Non-consecutive duplicates are never collapsed: a state sequence like A-B-A is
     // exactly the evidence for rollout, rollback and transition questions, and even for neutral queries the
     // interleaving is what the output actually contained.
-    if (!/\b(?:how many|how often|count|number of times|occurrences?|frequency|repeatedly|when did|history|timeline|transitions?|rollouts?|rollbacks?|sequence|order|before|after|first|then|again|flapping)\b/i.test(intent)) {
+    if (
+      !/\b(?:how many|how often|count|number of times|occurrences?|frequency|repeatedly|when did|history|timeline|transitions?|rollouts?|rollbacks?|sequence|order|before|after|first|then|again|flapping)\b/i.test(
+        intent,
+      )
+    ) {
       for (let k = rendered.length - 1; k > 0; k--) {
         if (rendered[k] === rendered[k - 1]) rendered.splice(k, 1);
       }
