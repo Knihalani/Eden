@@ -276,6 +276,13 @@ export interface PartnerDeps {
    * before.
    */
   reranker?: RerankerWeights;
+  /**
+   * The ingest-time noise prior (`tiny-reranker.ts`'s `priorScore`): an item-only MLP logit of a stored item
+   * being meaningful at all, trained filler-noise against meaningful. Present beside the reranker, its logit
+   * adds into the relevance logit — independent evidence fused in log-odds, so connector-scale filler mass
+   * (measured 68% of what ranking must reject) sinks before any query-shaped judgment runs.
+   */
+  prior?: RerankerWeights;
 }
 
 /** One `pushCandidates` pass (`PartnerDeps.onPushPool`): no content, no model call. */

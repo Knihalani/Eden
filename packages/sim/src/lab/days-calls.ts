@@ -293,6 +293,8 @@ export async function daysCalls(seed: number, o: DaysCallsOptions): Promise<Days
   if (embedModel && !embedBase) throw new Error("EDEN_EMBED_MODEL needs a local EDEN_MODEL_BASE_URL endpoint");
   const rerankerFile = process.env.EDEN_RERANKER;
   const reranker = rerankerFile ? (JSON.parse(readFileSync(rerankerFile, "utf8")) as RerankerWeights) : undefined;
+  const priorFile = process.env.EDEN_PRIOR;
+  const prior = priorFile ? (JSON.parse(readFileSync(priorFile, "utf8")) as RerankerWeights) : undefined;
   const partner = new ContextPartner({
     sources: async () => eden,
     sourceMap: new SourceMap(":memory:", { seed }),
@@ -305,6 +307,7 @@ export async function daysCalls(seed: number, o: DaysCallsOptions): Promise<Days
     ...(cards ? { cards } : {}),
     ...(semantic ? { semantic } : {}),
     ...(reranker ? { reranker } : {}),
+    ...(prior ? { prior } : {}),
     ...(o.onPlanted ? { onPushPool: (r: PushPoolReport) => void (pooled = r) } : {}),
   });
   const scope = { tenantId: "ab", userId: `w${seed}` };
