@@ -2292,7 +2292,7 @@ export class ToolFilter {
     // repeat the same topic in a note while the current update carries the superseding value. Arbitrate only when
     // the update is about the same query subject and covers the same evidence types; otherwise unrelated updates or
     // partial updates can erase complementary evidence such as an unchanged venue.
-    if (!wantsHistorical) {
+    if (!wantsHistorical && chosen.size && /\b(?:update|updated|latest|current|note|notes)\b/i.test(output)) {
       const arbitrationTypes = ["reference", "deadline", "cost", "version", "location"];
       if (qtypes.has("owner")) arbitrationTypes.push("owner");
       arbitrationTypes.push("status");
@@ -2367,6 +2367,28 @@ export class ToolFilter {
         const uncovered = [...note.types].filter((type) => !rivalTypes.has(type));
         if (!uncovered.length) remove(note.i);
       }
+    }
+
+    // A retrieval heading is a locator, not evidence. If arbitration or budget removal leaves none of its indented
+    // body selected, the orphan heading only adds renderer noise and can look like a competing answer.
+    for (const i of [...chosen]) {
+      const title = lines[i]!.trim();
+      const locator =
+        title.length > 2 &&
+        title.length < 140 &&
+        !/[.!?](?:\s|$)/.test(title) &&
+        /^((?:[-*]\s+)|(?:#{1,3}\s+)|(?:\d+[.)]\s+)|(?:-\s*\[))/.test(title) &&
+        i + 1 < lines.length &&
+        /^\s+\S/.test(lines[i + 1]!);
+      if (!locator) continue;
+      let bodyChosen = false;
+      for (let j = i + 1; j < lines.length && /^\s+\S/.test(lines[j]!); j++) {
+        if (chosen.has(j)) {
+          bodyChosen = true;
+          break;
+        }
+      }
+      if (!bodyChosen) remove(i);
     }
 
     if (pathEvidence.length >= 6) {

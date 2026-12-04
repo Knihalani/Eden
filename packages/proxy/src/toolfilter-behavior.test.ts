@@ -595,6 +595,7 @@ describe("toolfilter evidence behavior", () => {
     const got = filter.filter("Where is the utility rebate?", "search_gmail", "{}", output);
     expect(got.text).toContain("Stanley Park");
     expect(got.text).not.toContain("Riverside Hotel");
+    expect(got.text).not.toContain("Utility Rebate note");
   });
 
   test("updates supersede conflicting note bodies outside the explicit query type", () => {
