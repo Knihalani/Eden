@@ -242,7 +242,11 @@ function negatedFailureText(low: string): boolean {
       clause,
     );
   let negatedList = false;
-  for (const clause of low.split(/[.,;]\s*/)) {
+  const parts = low.split(/([.,;])\s*/);
+  for (let partIndex = 0; partIndex < parts.length; partIndex += 2) {
+    const clause = parts[partIndex]!;
+    const separator = partIndex > 0 ? parts[partIndex - 1] : "";
+    if (separator === "." || separator === ";") negatedList = false;
     const continuation = /^(?:or\s+)?(?:failure|error|issue|incident|outage|problem|exception)s?\b$/.test(clause);
     if (negatedClause(clause)) {
       negatedList = true;

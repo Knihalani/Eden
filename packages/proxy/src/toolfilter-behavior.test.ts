@@ -1265,6 +1265,19 @@ describe("toolfilter evidence behavior", () => {
     expect(got.lines).toEqual([]);
   });
 
+  test("outage after a negated health clause remains failure evidence", () => {
+    const output = [
+      "SERVICE        STATUS     OWNER             UPDATED      NOTES",
+      "-------------  ---------  ----------------  -----------  ------------------------------",
+      ...alignedNoiseBefore,
+      "search-api     active    Luca Kumar        2026-06-28  version not applicable; no failure detected; outage",
+      "search-api     current   Maya Brooks       2026-06-29  running build 2.3.7 deployment completed",
+      ...alignedNoiseAfter,
+    ].join("\n");
+    const got = filter.filter("Which version is search-api running and why is it failing?", "query_db", "{}", output);
+    expect(got.lines).toEqual([]);
+  });
+
   test("failure-shaped lexical evidence vetoes a low-utility null", () => {
     const output = [
       "$ npm run verify:search-api",
