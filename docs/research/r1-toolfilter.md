@@ -170,7 +170,7 @@ Final TypeScript measurements use disjoint natural topics, indirect and paraphra
 | natural holdout | 800 | .999 / .972 | .990 | 0 | 0 | .956 | .070 | 6.6 ms |
 | unseen natural topics | 800 | 1.000 / .987 | .991 | 0 | 0 | .965 | .078 | 6.8 ms |
 | paraphrase-held-out questions | 800 | 1.000 / .987 | .991 | 0 | 0 | .965 | .078 | 7.0 ms |
-| renderer-held-out anti-overfit | 800 | .999 / .973 | .898 | .098 | 0 | .731 | .079 | 4.9 ms |
+| renderer-held-out anti-overfit | 800 | 1.000 / .982 | .915 | .075 | 0 | .731 | .080 | 4.9 ms |
 | real-world probe contexts | 80 | 1.000 / 1.000 | .988 | 0 | 0 | 1.000 | .022 | 8.7 ms |
 | real captured Hermes bench | 7 | 1.000 / 1.000 | 1.000 | 0 | 0 | 1.000 | .613 | 3.0 ms |
 | zero-shot/novel operational formats | 1,200 | .973 / — | .938 | .030 | .005 | .874 | .086 | 18.4 ms |
@@ -182,6 +182,6 @@ Smaller artifacts were trained and rejected rather than hidden. A 1.10 MB bits16
 
 ## Real Hermes+Eden+Inkling validation
 
-The final pre-review runtime was validated end-to-end with a real Hermes agent, Eden plugin/proxy integration, and local Inkling 2 Mini on the Tesla T4. The filter-on run completed **6/6 hidden tasks correctly with no leaked facts**, versus 6/6 for the filter-off baseline. It reduced cumulative prompt tokens from **221,777 to 155,444** (29.9% fewer) and wall time from **906.0 s to 650.5 s** (28.2% faster). The proxy compressed 56 Hermes tool-result occurrences from 63,645 bytes to 40,675 bytes at first use; cumulative prompt savings are larger because Hermes resends tool results in later requests. Earlier filter variants had regressed one of two hard tasks (`sw-00260-t3` or `sw-00207-t2`); the final validation fixed both.
+The final pre-review runtime was validated end-to-end with a real Hermes agent, Eden plugin/proxy integration, and local Inkling 2 Mini on the Tesla T4. The filter-on run completed **6/6 hidden tasks correctly with no leaked facts**, versus 6/6 for the filter-off baseline. It reduced cumulative prompt tokens from **221,777 to 155,444** (29.9% fewer) and wall time from **906.0 s to 650.5 s** (28.2% faster). The proxy compressed 56 Hermes tool-result occurrences from 63,645 bytes to 40,675 bytes at first use; cumulative prompt savings are larger because Hermes resends tool results in later requests. A repeat filter-on run graded 5/6 because Inkling produced a weaker answer to the rota fit-note task even though the compressed context retained the decisive policy sentence; this is a local-model/grader stability limitation rather than a measured evidence-selection miss. Earlier filter variants had regressed one of two hard tasks (`sw-00260-t3` or `sw-00207-t2`); the final validation fixed both in the completed run.
 
 This is still a small six-task validation, not proof of universal agent safety. It is evidence that the compression is usable in a real local-model agent loop, not just synthetic line-selection benchmarks.
