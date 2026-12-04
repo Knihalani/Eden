@@ -699,6 +699,18 @@ describe("toolfilter evidence behavior", () => {
     expect(got.text).not.toContain("Maya Singh");
   });
 
+  test("calendar titles carrying requested venues are evidence", () => {
+    const output = [
+      "- [calendar:evt-1] Dentist appointment at Riverside Clinic",
+      "  copied calendar context and scheduling boilerplate",
+      "- [calendar:evt-2] Team sync at Northgate",
+      "  Team sync is 3pm tomorrow.",
+    ].join("\n");
+    const got = filter.filter("Where is the dentist appointment?", "search_calendar", "{\"query\":\"dentist Riverside\"}", output);
+    expect(got.text).toContain("Riverside Clinic");
+    expect(got.text).toContain("evt-1");
+  });
+
   test("standard-rate notes yield to same-subject rate updates", () => {
     const output = [
       "* Office Access note",

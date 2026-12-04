@@ -2388,7 +2388,8 @@ export class ToolFilter {
           break;
         }
       }
-      if (!bodyChosen) remove(i);
+      const titleEvidence = [...qtypes].some((type) => concreteTypeValue(type, title));
+      if (!bodyChosen && !titleEvidence) remove(i);
     }
 
     if (pathEvidence.length >= 6) {
