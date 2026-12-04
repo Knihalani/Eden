@@ -876,6 +876,7 @@ describe("toolfilter evidence behavior", () => {
     expect(got.text).toContain("Status: PAID");
     expect(got.text).toContain("direct debit taken");
     expect(got.text).toContain("Annual premium");
+    expect(got.text).toContain("Do NOT set up a second payment");
   });
 
   test("unpaid invoice status beats an unrelated booking confirmation", () => {

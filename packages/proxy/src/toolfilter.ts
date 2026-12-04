@@ -1267,6 +1267,18 @@ export class ToolFilter {
         );
       if (terseStatusEnd && i + 1 < spans.length && /^[-–—]\s+/.test(spans[i + 1]!) && keep.size < 4) keep.add(i + 1);
     }
+    // Explicit prohibitions attached to already-selected evidence are decisive action constraints, not boilerplate:
+    // once the paid/direct-debit fact survives, a note saying not to make a second payment is part of the answer.
+    const selectedTokens = new Set<string>();
+    for (const i of keep)
+      for (const token of selectionTokenSet(spans[i]!)) if (token.length > 3) selectedTokens.add(token);
+    for (const [i, span] of spans.entries()) {
+      if (keep.has(i) || !/\b(?:do not|don't|must not|avoid)\b/i.test(span)) continue;
+      const attached = [...selectionTokenSet(span)].filter(
+        (token) => token.length > 3 && selectedTokens.has(token),
+      ).length;
+      if (attached >= 2 && keep.size < 4) keep.add(i);
+    }
     const positiveOverlapAvailable = evidenceOrder.some((i) => overlaps[i]! > 0);
     const seenSpanText = new Set<string>([normText(spans[best]!).replace(/\s+/g, " ")]);
     const coveredTypes = new Set<string>();
