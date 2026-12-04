@@ -2098,9 +2098,23 @@ export class ToolFilter {
             const neg = /(?:\bnot\b|\bnever\b|\bisn't\b|\bisn\u2019t\b|\bno\s+longer\b)(?!.*\b(?:not|never)\b)/.exec(
               clause,
             );
-            // Negation distributes forward only across or/nor coordination; "and" starts a new conjoined
-            // clause, so "not renewed and now closed" leaves closed asserted.
-            const negated = neg !== null && !/\b(?:and|but)\b/.test(clause.slice((neg.index ?? 0) + neg[0].length));
+            // Negation applies within its own conjunct and distributes across or/nor, but never across
+            // and/but: "not closed or inactive" negates both, "not renewed and isn't closed" negates closed
+            // through the second conjunct's own negation, "not renewed and now closed" leaves closed asserted.
+            let negated = false;
+            if (neg !== null) {
+              const afterNeg = clause.slice(neg.index + neg[0].length);
+              const coord = /\b(?:and|but)\b/.exec(afterNeg);
+              negated = !coord || coord.index + coord[0].length >= afterNeg.length - 1;
+            }
+            // A conjunct after and/but stands on its own: it negates its stale word only when it carries
+            // its own negation.
+            const conjunctSplit = /\b(?:and|but)\b/.exec(clause);
+            if (conjunctSplit) {
+              const own = clause.slice(conjunctSplit.index + conjunctSplit[0].length);
+              if (/\b(?:not|never|isn't|isn\u2019t)\b/.test(own) || /\bno\s+longer\b/.test(own)) negated = true;
+              else if (conjunctSplit.index < clause.length) negated = false;
+            }
             if (!negated) return true;
           }
           return false;

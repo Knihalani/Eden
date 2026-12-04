@@ -1585,6 +1585,31 @@ describe("toolfilter evidence behavior", () => {
     expect(got.text).toContain("15 Apr 2026");
   });
 
+  test("json compound rescue honors negation in a later conjunct", () => {
+    const output = [
+      "[",
+      "  {",
+      '    "subject": "pyralis",',
+      '    "status": "current",',
+      '    "contact_info": {',
+      '      "owner": "pyralis owner for escalations: Ruby Kumar"',
+      "    },",
+      '    "dates": {',
+      '      "status": "Not renewed and isn\u2019t closed",',
+      '      "note": "complete by 15 Apr 2026"',
+      "    }",
+      "  }",
+      "]",
+    ].join("\n");
+    const got = filter.filter(
+      "Who should I contact about pyralis and when is the renewal due?",
+      "query_db",
+      '{"sql":"select * from pyralis_records limit 200"}',
+      output,
+    );
+    expect(got.text).toContain("15 Apr 2026");
+  });
+
   test("json compound rescue does not distribute negation across and", () => {
     const output = [
       "[",
