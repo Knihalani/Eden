@@ -3337,6 +3337,18 @@ export class ToolFilter {
       }
     }
 
+    // Scaffolding lines — code fences, markdown table separators, bare punctuation, closing braces — are never
+    // evidence themselves; they ride along only through structural grouping. Drop them whenever real content
+    // survived, but never leave the output empty because of them.
+    const scaffold = (i: number): boolean =>
+      /^\s*```\w*\s*$/.test(lines[i]!) ||
+      /^\s*\|?[\s:|-]+\|?\s*$/.test(lines[i]!) ||
+      /^\s*[*\-_=]{2,}\s*$/.test(lines[i]!) ||
+      /^\s*[}\]),;]+\s*$/.test(lines[i]!);
+    const scaffolded = [...chosen].filter((i) => scaffold(i));
+    if (scaffolded.length && scaffolded.length < chosen.size) {
+      for (const i of scaffolded) chosen.delete(i);
+    }
     const selected = [...chosen].sort((a, b) => a - b);
     const serpBody = (i: number): boolean => {
       if (!/^\s+\S/.test(lines[i]!)) return false;
