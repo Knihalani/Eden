@@ -114,7 +114,7 @@ TYPE_PATTERNS = {
     "version": r"\b(version|release|build|revision|deployed build)\b",
     "reference": r"\b(reference|identifier|id|ticket number|booking ref\w*|confirmation|follow up)\b",
     "location": r"\b(where|file|path|implements|wired|startup|located|location|venue|place|logistics|is at)\b",
-    "status": r"\b(status|state|active|current|confirmed|cancelled|superseded|complete\w*|pending|outstanding)\b",
+    "status": r"\b(status|state|active|current|confirmed|cancelled|superseded|complete\w*|pending|outstanding|paid|unpaid)\b",
     "command": r"\b(command|script|verification gate|pre merge|check|run)\b",
     "threshold": r"\b(lower bound|minimum|min|threshold|stops|limit|ceiling|cap|maximum|max)\b",
     "mechanism": r"\b(stage|cascade|called|turn on|enable|trial|mechanism|component|part|step|how)\b",
@@ -124,6 +124,16 @@ TYPE_PATTERNS = {
 def evidence_types(text):
     low = norm_text(text)
     return {k for k, pat in TYPE_PATTERNS.items() if re.search(pat, low)}
+
+
+def intent_evidence_types(text):
+    types = evidence_types(text)
+    low = norm_text(text)
+    if re.search(r"\b(accept|accepting|take|commit|book)\b", low) and "cost" in types:
+        types.add("deadline")
+    if re.search(r"\b(?:pay|paid|payment|transfer|arrange|send)\b", low) and "cost" in types:
+        types.add("status")
+    return types
 
 
 def line_features(line, qtokens, qnums, pos, count, lines=None, qtypes=None, qgrams=None, linegrams=None):
@@ -209,7 +219,7 @@ def prepare_row(row, bits=16, cap=32):
     qids = ngram_ids(qtext, bits, QCAP)
     qtokens = token_set(row["intent"] + " " + row["args"])
     qnums = nums(row["intent"] + " " + row["args"])
-    qtypes = evidence_types(row["intent"])
+    qtypes = intent_evidence_types(row["intent"])
     lines = row["output"].splitlines()
     n = len(lines)
     ids = np.zeros((n, cap), dtype=np.int32)
@@ -256,7 +266,7 @@ def load_rows(path, limit=0):
 def cache_path(data, name, limit, bits, cap):
     st = Path(data).stat()
     stamp = f"{st.st_mtime_ns}-{st.st_size}"
-    return Path(data).parent / f"cache18-{name}-{limit or 'all'}-b{bits}-c{cap}-q{QCAP}-{stamp}.pkl"
+    return Path(data).parent / f"cache20-{name}-{limit or 'all'}-b{bits}-c{cap}-q{QCAP}-{stamp}.pkl"
 
 
 def prepare_file(data, name, limit=0, bits=16, cap=32, jobs=8, force=False):
