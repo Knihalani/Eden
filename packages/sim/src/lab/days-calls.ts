@@ -30,9 +30,9 @@
  * the no-key path. `--night-h 20` with the default day sizes puts about 24 hours of Eden's clock in a day (pi-ab's
  * 2 h nights compress eight days into about 36 hours, so a daily sweep runs about once a user).
  */
-import { appendFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { SourceMap } from "@eden/graph";
-import { Budget } from "@eden/llm";
+import { Budget, LocalEmbedder, LocalModel } from "@eden/llm";
 import type { AgentEvent } from "@eden/protocol";
 import {
   CardEnricher,
@@ -40,8 +40,10 @@ import {
   ItemCache,
   ModelCardMaker,
   sanitizeItem,
+  SemanticIndex,
   type EngineConfig,
   type PushPoolReport,
+  type RerankerWeights,
 } from "@eden/engine";
 import { QueryPlanner, type ListPage, type Source } from "@eden/sources";
 import { RARE_SOURCE_IDS } from "../rare-sources";
@@ -153,6 +155,8 @@ export interface PlantedRow {
    */
   poolPlanted: number;
   handedPlanted: number;
+  /** The planted item's embedding presence at the request's moment (D2205's probe), null without the lane. */
+  vec?: boolean | null;
   /** Handed by the push; handed at all (the ask included, with `--ask`); handed earlier the same day. */
   pushed: boolean;
   got: boolean;
@@ -274,6 +278,25 @@ export async function daysCalls(seed: number, o: DaysCallsOptions): Promise<Days
   let pooled: PushPoolReport | null = null;
   const cards = o.cards ? new CardEnricher({ maker: o.cards, budget: new Budget(), now: () => clock }) : undefined;
   const cache = new ItemCache();
+  // EDEN_EMBED_MODEL + EDEN_MODEL_BASE_URL wire the dense lane as agent-ab does (A8); EDEN_RERANKER weights
+  // order the push pool by the learned score — the lab exercises what a deployment with both would ship.
+  const embedModel = process.env.EDEN_EMBED_MODEL;
+  const embedBase = process.env.EDEN_MODEL_BASE_URL;
+  const semantic =
+    embedModel && embedBase
+      ? new SemanticIndex(
+          new LocalEmbedder({
+            baseUrl: process.env.EDEN_EMBED_BASE_URL ?? embedBase,
+            model: embedModel,
+            apiKey: process.env.EDEN_EMBED_API_KEY ?? "",
+          }),
+        )
+      : undefined;
+  if (embedModel && !embedBase) throw new Error("EDEN_EMBED_MODEL needs a local EDEN_MODEL_BASE_URL endpoint");
+  const rerankerFile = process.env.EDEN_RERANKER;
+  const reranker = rerankerFile ? (JSON.parse(readFileSync(rerankerFile, "utf8")) as RerankerWeights) : undefined;
+  const priorFile = process.env.EDEN_PRIOR;
+  const prior = priorFile ? (JSON.parse(readFileSync(priorFile, "utf8")) as RerankerWeights) : undefined;
   const partner = new ContextPartner({
     sources: async () => eden,
     sourceMap: new SourceMap(":memory:", { seed }),
@@ -284,6 +307,9 @@ export async function daysCalls(seed: number, o: DaysCallsOptions): Promise<Days
     now: () => clock,
     config: o.config ?? {},
     ...(cards ? { cards } : {}),
+    ...(semantic ? { semantic } : {}),
+    ...(reranker ? { reranker } : {}),
+    ...(prior ? { prior } : {}),
     ...(o.onPlanted ? { onPushPool: (r: PushPoolReport) => void (pooled = r) } : {}),
   });
   const scope = { tenantId: "ab", userId: `w${seed}` };
@@ -503,6 +529,12 @@ export async function daysCalls(seed: number, o: DaysCallsOptions): Promise<Days
             source: src,
             lag: lagOf.get(task.id) ?? "backfill",
             held: cache.get(scope, task.planted, clock) !== null,
+            // Probe: does the planted item hold a vector at its request's moment — the split between
+            // embedding-coverage absence and a genuinely negative learned score (D2205).
+            vec: (() => {
+              const it = cache.get(scope, task.planted, clock);
+              return it && semantic ? semantic.vectorsOf(scope, [it]).has(task.planted) : null;
+            })(),
           });
         }
       }
@@ -688,9 +720,19 @@ export async function main(
   const cardsLive = opt("cards-live", "");
   const cardsOut = opt("cards-out", "");
   if (cardsLive && !cardsOut) throw new Error("--cards-live needs --cards-out FILE");
+  // A local endpoint serves the cards too (A8): EDEN_MODEL_BASE_URL routes every non-Anthropic model to it
+  // keyless, instead of spending OpenRouter on the sim's bulk carding.
+  const localBase = process.env.EDEN_MODEL_BASE_URL;
   const liveMaker = cardsLive
     ? new ModelCardMaker(
-        labModel(labAccess(argv, [cardsLive]), { apiKey: keyFor(cardsLive), model: cardsLive }, "eden.cards"),
+        localBase && !cardsLive.startsWith("claude-")
+          ? new LocalModel({
+              baseUrl: localBase,
+              model: cardsLive,
+              apiKey: process.env.EDEN_MODEL_API_KEY ?? "",
+              freeCalls: true,
+            })
+          : labModel(labAccess(argv, [cardsLive]), { apiKey: keyFor(cardsLive), model: cardsLive }, "eden.cards"),
       )
     : undefined;
   const o: DaysCallsOptions = {

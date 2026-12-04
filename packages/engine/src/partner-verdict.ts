@@ -276,6 +276,13 @@ export interface PartnerDeps {
    * before.
    */
   reranker?: RerankerWeights;
+  /**
+   * The ingest-time noise prior (`tiny-reranker.ts`'s `priorScore`): an item-only MLP logit of a stored item
+   * being meaningful at all, trained filler-noise against meaningful. Present beside the reranker, its logit
+   * adds into the relevance logit — independent evidence fused in log-odds, so connector-scale filler mass
+   * (measured 68% of what ranking must reject) sinks before any query-shaped judgment runs.
+   */
+  prior?: RerankerWeights;
 }
 
 /** One `pushCandidates` pass (`PartnerDeps.onPushPool`): no content, no model call. */
@@ -1771,13 +1778,28 @@ export abstract class PartnerVerdict extends PartnerCheck {
     // The rule applies per request entity, not across the whole request: a request naming two subjects never
     // lets one's newer record date the other's, and when the check ruled on the pool only items it approved
     // date anything — a newer record it rejected must not suppress the older one it handed.
+    // Learned pre-clearance (D2203): when the reranker scored this pass, its squashed logit is a calibrated
+    // relevance verdict the tiny model makes in microseconds — measured offline at a separation the check's
+    // own 4b judgment never approaches (positives mean +2.5, noise mean −6.1), and the in-pool-but-not-handed
+    // failures trace to the check declining items it can see. A strongly positive score therefore counts as
+    // named: the check's residual work is what the logit cannot read — currency, conflict — not a second,
+    // weaker pass over the same question. The sigmoid's .88 is the logit's own strong-evidence point (+2).
+    const precleared = (x: Scored): boolean => this.deps.reranker !== undefined && (x.semantic ?? 0) >= 0.88;
     const approved =
-      yes === null ? () => true : (x: Scored) => yes.has(x.item.id) || ruled.some((r) => r.item.id === x.item.id);
+      yes === null
+        ? () => true
+        : (x: Scored) => yes.has(x.item.id) || precleared(x) || ruled.some((r) => r.item.id === x.item.id);
     const staleOf = this.staleSibling(s, cue, cue.entities, open, (x) => x.entity === true && approved(x));
     const staleSibling = (x: Scored) => this.staleSelf(x.item, cue) || (x.entity === true && staleOf(x.item));
     const current = open.filter((x) => !staleSibling(x));
-    const gated = gate.unchecked ?? like.some(Boolean);
-    const named = [...current.filter((x) => yes?.has(x.item.id)), ...ruled];
+    // Relevance-triggered delivery (D2204): the constraint-like gate is the alert system's holdover — a push
+    // exists to hand what changes the action, so non-constraint facts never deliver no matter their rank
+    // (measured: pool-rank-1 hidden facts unhanded in every checker-less row without a pooled constraint).
+    // When the reranker scored this pass, a strongly positive score IS the tie the gate always asked for:
+    // the item is evidence the request's answer exists, which is what a proactive push is for.
+    const strong = (x: Scored): boolean => this.deps.reranker !== undefined && (x.semantic ?? 0) >= 0.88;
+    const gated = (gate.unchecked ?? like.some(Boolean)) || current.some(strong);
+    const named = [...current.filter((x) => yes?.has(x.item.id) || precleared(x)), ...ruled];
     if (this.config.pushCheckedWhy && check?.changes) {
       const order = new Map([...check.changes.keys()].map((id, i) => [id, i]));
       named.sort((a, b) => (order.get(a.item.id) ?? Infinity) - (order.get(b.item.id) ?? Infinity));
@@ -1788,7 +1810,9 @@ export abstract class PartnerVerdict extends PartnerCheck {
         ? current
             // A gated push still hands only what is actually tied: one shared word ("Thursday") is filler that
             // ranked high on a common term, never an answer (D1970).
-            .filter((x) => x.matched >= 2 || x.entity === true || namesRef(this.frame(cue), x.item))
+            // `strong` beside the lexical ties: the dense lane's whole point is retrieval past zero shared
+            // words ("home cover" for "contents insurance"), which matched>=2 would filter back out (D2204).
+            .filter((x) => x.matched >= 2 || x.entity === true || strong(x) || namesRef(this.frame(cue), x.item))
             .slice(0, this.config.pushCandidates)
         : [];
     // `pushLookup` (D1252): the check answered and named nothing (a non-null empty answer: this pass's call, a reused
@@ -5011,10 +5035,26 @@ export abstract class PartnerVerdict extends PartnerCheck {
       const extra = [...consIds, ...carded.keys(), ...intentFound.keys()];
       const semantic = await this.semanticHits(s, cue);
       const ranking = spans?.open("rank", cue.span);
-      const scored = this.rank(s, cue, {
+      let scored = this.rank(s, cue, {
         probed: extra.length > 0 ? [...(probedIds ?? []), ...extra] : probedIds,
         ...(semantic ? { semantic } : {}),
       });
+      if (this.deps.reranker && semantic?.size) {
+        // With the reranker wired its squashed logit is the ordering, not a weight inside the lexical algebra:
+        // pool membership — rank's first cap items — is what decides what can ever hand (measured: buried items
+        // rank −1 while the pool fills with cross-task noise), and a 0..1 score beside lexical point counts
+        // leaves the lexical order in charge. Positive scores are the model's own even-odds admission, so the
+        // pool becomes the learned top of the whole corpus; everything without a positive score keeps the
+        // lexical order among itself behind them, the fallback the pool always was.
+        const order = new Map(scored.map((x, i) => [x.item.id, i] as const));
+        scored = [...scored].sort((a, b) => {
+          const sa = a.semantic ?? 0;
+          const sb = b.semantic ?? 0;
+          if (sa > 0 !== sb > 0) return sa > 0 ? -1 : 1;
+          if (sa !== sb) return sb - sa;
+          return (order.get(a.item.id) ?? 0) - (order.get(b.item.id) ?? 0);
+        });
+      }
       if (ranking) spans!.close(ranking, { candidates: scored.length, semantic: semantic?.size ?? 0 });
       const denseIds = new Set(semantic?.keys() ?? []);
       // The day's own items sit beside the word-found ones (D1978), marked `dayCls` for `eligible`/`grounded`.

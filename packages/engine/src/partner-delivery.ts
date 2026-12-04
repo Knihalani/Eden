@@ -20,7 +20,7 @@ import type { FrozenRecorded, FrozenSession, FrozenUnverifiable } from "./partne
 import { MAX_FROZEN_SESSIONS, MAX_RECORDED, freezeSession } from "./partner-freeze";
 import { citationsOf, PLAN_LEAD } from "./render";
 import { contentWords } from "./partner-verdict";
-import { rerankerScore } from "./tiny-reranker";
+import { priorScore, rerankerScore } from "./tiny-reranker";
 import { MAX_PACKET_PARTIES, partiesIn, partyKey } from "./parties";
 import { safeLine } from "./line";
 import { aliasExpand, anchored } from "./settle";
@@ -1111,7 +1111,11 @@ export abstract class PartnerDelivery extends PartnerCore {
                 let shared = 0;
                 for (const w of qWords) if (iWords.has(w)) shared++;
                 const ageDays = item.updatedAt ? Math.max(0, (nowMs - item.updatedAt) / 86_400_000) : 0;
-                return { hit: h, logit: rerankerScore(this.deps.reranker!, qvec, vec, shared, ageDays) };
+                const logit = rerankerScore(this.deps.reranker!, qvec, vec, shared, ageDays);
+                // Log-odds fusion: the item-only meaningfulness prior is evidence independent of the
+                // query-shaped judgment, so the logits add — filler mass sinks before it can compete.
+                const fused = this.deps.prior ? logit + priorScore(this.deps.prior, vec) : logit;
+                return { hit: h, logit: fused };
               })
               .filter((x): x is { hit: { id: string; score: number }; logit: number } => x !== null);
             scored.sort((a, b) => b.logit - a.logit);
