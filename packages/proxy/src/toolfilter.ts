@@ -1952,6 +1952,88 @@ export class ToolFilter {
       }
     }
 
+    // File-tree evidence is often encoded in metadata rather than prose: the decisive answer may be the fact that
+    // `ops/acme-cost-64.md` exists at all. Decode basename type markers independently of line utility, requiring an
+    // entity from the question so ordinary filenames cannot win merely by containing a type word.
+    const pathEvidence = lines
+      .map((line, i) => ({ line, i }))
+      .filter(({ line }) => /^\s*(?:[\w.-]+\/)+[\w.-]+\.(?:md|txt|json|ya?ml|ts|tsx|js|log|csv)\s*$/i.test(line));
+    const filenameTypePatterns: Record<string, RegExp> = {
+      blocked: /(?:^|[-_.])(blocked|hold|held|stopped|paused|freeze)(?:[-_.]|$)/i,
+      deadline: /(?:^|[-_.])(deadline|due|expiry|expires|date)(?:[-_.]|$)|\b\d{4}[-_.]\d{2}[-_.]\d{2}\b/i,
+      cost: /(?:^|[-_.])(cost|fee|price|rate|premium)(?:[-_.]|$)/i,
+      version: /(?:^|[-_.])(version|revision|release|build|v\d+)(?:[-_.]|$)/i,
+      owner: /(?:^|[-_.])(owner|contact|maintainer)(?:[-_.]|$)/i,
+      error: /(?:^|[-_.])(error|bug|issue|incident)(?:[-_.]|$)/i,
+      config: /(?:^|[-_.])(config|setting|configuration)(?:[-_.]|$)/i,
+      reference: /(?:^|[-_.])(reference|identifier|ticket|ref)(?:[-_.]|$)/i,
+    };
+    if (pathEvidence.length >= 6) {
+      const typeVocabulary = new Set([
+        "blocked",
+        "block",
+        "hold",
+        "held",
+        "stopped",
+        "paused",
+        "deadline",
+        "due",
+        "expiry",
+        "expires",
+        "cost",
+        "fee",
+        "price",
+        "rate",
+        "premium",
+        "version",
+        "revision",
+        "release",
+        "build",
+        "owner",
+        "contact",
+        "error",
+        "bug",
+        "issue",
+        "config",
+        "setting",
+        "current",
+        "applies",
+        "apply",
+        "find",
+        "check",
+        "which",
+        "what",
+      ]);
+      const subjectTokens = new Set([...rescueTokens].filter((x) => !typeVocabulary.has(x) && !/^\d+$/.test(x)));
+      for (const [type, re] of Object.entries(filenameTypePatterns)) {
+        if (!qtypes.has(type)) continue;
+        const matches: { i: number; subjects: number }[] = [];
+        for (const { line, i } of pathEvidence) {
+          if (
+            !re.test(line) ||
+            /(?:^|\/)(?:archive|archived|old|deprecated)(?:\/|-)/.test(line.trim().toLowerCase()) ||
+            explicitStale(i) ||
+            hostMismatchAt(i) ||
+            temporalMismatchAt(i)
+          )
+            continue;
+          const lt = selectionTokenSet(line);
+          let subjects = 0;
+          for (const token of subjectTokens) if (lt.has(token)) subjects++;
+          if (subjects) matches.push({ i, subjects });
+        }
+        if (matches.length) {
+          matches.sort((a, b) => b.subjects - a.subjects || utility[b.i]! - utility[a.i]!);
+          const best = matches[0]!;
+          if (best.subjects > (matches[1]?.subjects ?? 0) || matches.length === 1) {
+            const pathIndexes = new Set(pathEvidence.map((x) => x.i));
+            for (const i of [...chosen]) if (i !== best.i && pathIndexes.has(i)) remove(i);
+            add(best.i);
+          }
+        }
+      }
+    }
+
     const coherentTypes = ["reference", "deadline", "cost", "version", "owner"].filter((x) => qtypes.has(x));
     const comparativeQuery = /\b(compare|comparison|versus|vs\.?|both|each|difference|differs)\b/.test(
       normText(intent),
@@ -2124,6 +2206,16 @@ export class ToolFilter {
         }
       }
     }
+    if (pathEvidence.length >= 6) {
+      const requestedFileTypes = Object.entries(filenameTypePatterns).filter(([type]) => qtypes.has(type));
+      if (requestedFileTypes.length) {
+        const treeLine = (line: string): boolean => /^\s*\/?(?:[\w.-]+\/)+[\w.-]+\/?\s*$/.test(line);
+        for (const i of [...chosen]) {
+          if (treeLine(lines[i]!) && !requestedFileTypes.some(([, re]) => re.test(lines[i]!))) remove(i);
+        }
+      }
+    }
+
     const selected = [...chosen].sort((a, b) => a - b);
     const serpBody = (i: number): boolean => {
       if (!/^\s+\S/.test(lines[i]!)) return false;
