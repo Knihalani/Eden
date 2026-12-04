@@ -210,3 +210,7 @@ Empty verdicts also use learned comparator confidence rather than only lexical a
 | huge-output stress | .059 | .048 |
 
 This is calibration on measured distributions, not a proof that every future empty output is safe. Structured-output recall misses remain the main reason fail-open behavior must stay conservative.
+
+## R6: aligned structured records
+
+Aligned whitespace tables now receive the same status-aware structured-record treatment as CSV and pipe tables. A unique active error/version row can be rescued when renderer shift makes the comparator under-confident, while inactive/closed/resolved/`not applicable` rows remain ineligible. This closes real zero-selection misses in wide operational tables without lowering the learned threshold globally. On the zero-shot/novel operational suite, row hit improved from .9729 to .9747 and exact rows from .9367 to .9383 with no increase in hard-row selection; natural unseen, renderer-held-out and huge-output stress metrics were unchanged.

@@ -1955,11 +1955,13 @@ export class ToolFilter {
             explicitStale(i) ||
             hostMismatchAt(i) ||
             temporalMismatchAt(i) ||
-            (!wantsResolution && /\b(inactive|resolved|closed)\b|no longer affects/.test(low))
+            (!wantsResolution && /\b(inactive|resolved|closed|not applicable)\b|no longer affects/.test(low))
           )
             continue;
           const structuredRecord =
-            (lines[i]!.match(/,/g)?.length ?? 0) >= 4 || (lines[i]!.match(/\|/g)?.length ?? 0) >= 3;
+            (lines[i]!.match(/,/g)?.length ?? 0) >= 4 ||
+            (lines[i]!.match(/\|/g)?.length ?? 0) >= 3 ||
+            (lines[i]!.match(/\S\s{2,}\S/g)?.length ?? 0) >= 3;
           const responsive =
             structuredRecord &&
             ((qtypes.has("error") && lineTypes(i).has("error")) ||

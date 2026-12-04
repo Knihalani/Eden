@@ -1063,6 +1063,36 @@ describe("toolfilter evidence behavior", () => {
     expect(got.confidentNull).not.toBe(true);
   });
 
+  test("aligned table records rescue active failure evidence over resolved rows", () => {
+    const rows = [
+      "SERVICE        STATUS     OWNER             UPDATED      NOTES",
+      "-------------  ---------  ----------------  -----------  ------------------------------",
+    ];
+    for (let i = 0; i < 20; i++)
+      rows.push(
+        `other-api-${i}    watch     Owner ${i}         2026-01-${String((i % 28) + 1).padStart(
+          2,
+          "0",
+        )}  routine task completed normally`,
+      );
+    rows.push(
+      "search-api     active    Luca Kumar        2026-06-28  null-reference in production requires escalation for Aldervain",
+    );
+    for (let i = 0; i < 20; i++)
+      rows.push(
+        `other-api-x${i}   ok        Owner ${i}         2026-02-${String((i % 28) + 1).padStart(
+          2,
+          "0",
+        )}  metrics flush completed normally`,
+      );
+    rows.push(
+      "search-api     resolved  Maya Brooks       2026-03-09  the search-api quota-exceeded has been resolved; no production impact remains",
+    );
+    const got = filter.filter("Why is search-api failing?", "query_db", "{}", rows.join("\n"));
+    expect(got.text).toContain("null-reference in production requires escalation");
+    expect(got.text).not.toContain("quota-exceeded");
+  });
+
   test("failure-shaped lexical evidence vetoes a low-utility null", () => {
     const output = [
       "$ npm run verify:search-api",
