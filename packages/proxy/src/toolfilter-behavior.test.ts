@@ -1063,6 +1063,21 @@ describe("toolfilter evidence behavior", () => {
     expect(got.confidentNull).not.toBe(true);
   });
 
+  test("failure-shaped lexical evidence vetoes a low-utility null", () => {
+    const output = [
+      "$ npm run verify:search-api",
+      "",
+      ...Array.from(
+        { length: 5 },
+        (_, i) => `PASS packages/service/case-${i}.test.ts\n  ✓ routine task completed normally (${i} ms)`,
+      ),
+      "search-api failure classification was not applicable",
+    ].join("\n");
+    const got = filter.filter("Why is search-api failing?", "bash_output", "{}", output);
+    expect(got.lines).toEqual([]);
+    expect(got.confidentNull).not.toBe(true);
+  });
+
   test("three-column CSV records fail open instead of trusting a low-utility null", () => {
     const rows = ["service,status,notes"];
     for (let i = 0; i < 12; i++)

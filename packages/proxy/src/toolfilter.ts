@@ -2625,15 +2625,22 @@ export class ToolFilter {
       return j >= 0 && /^\s*-\s*\[[^\]]+:[^\]]+\]/.test(lines[j]!);
     };
     let plausibleTypedEvidence = false;
+    let protectiveTypedEvidence = false;
     if (qtypes.size) {
       const neededOverlap = 1;
-      for (let i = 0; i < lines.length && !plausibleTypedEvidence; i++) {
+      for (let i = 0; i < lines.length && !protectiveTypedEvidence; i++) {
         if (staleParent(i) || explicitStale(i) || hostMismatchAt(i)) continue;
-        if (rescueOverlapCount(lines[i]!) < neededOverlap) continue;
+        const overlap = rescueOverlapCount(lines[i]!);
+        if (overlap < neededOverlap) continue;
         const ltypes = lineTypes(i);
         for (const x of qtypes) {
           if (numericTypes.has(x) ? concreteTypeValue(x, lines[i]!) || ltypes.has(x) : ltypes.has(x)) {
             plausibleTypedEvidence = true;
+            // Unresolved failure/blocking evidence is action-critical even when the renderer makes the
+            // comparator under-confident, so it vetoes low-utility empty-output compression.
+            const resolvedEvidence =
+              !wantsResolution && /\b(inactive|resolved|closed)\b|no longer affects/.test(normText(lines[i]!));
+            if ((x === "error" || x === "blocked") && !resolvedEvidence) protectiveTypedEvidence = true;
             break;
           }
         }
@@ -2672,7 +2679,7 @@ export class ToolFilter {
     // rows. A very low best score can therefore certify a null even when the conservative lexical scan cannot.
     // Dense CSV/table/grid records are exempt: their evidence is fragmented across columns and is exactly where a
     // missed positive must continue to fail open.
-    const lowUtilityNull = maxUtility < this.h.threshold - 16 && !denseTabularOutput;
+    const lowUtilityNull = maxUtility < this.h.threshold - 16 && !denseTabularOutput && !protectiveTypedEvidence;
     const verdict = {
       lines: selected,
       text,
