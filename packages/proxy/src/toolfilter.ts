@@ -1434,11 +1434,18 @@ export class ToolFilter {
     const prohibitions: { i: number; attached: number }[] = [];
     for (const [i, span] of spans.entries()) {
       if (keep.has(i) || !/\b(?:do not|don't|must not|avoid)\b/i.test(span)) continue;
-      // The dense item is already subject-matched evidence, so any prohibition inside it constrains what the
-      // agent is about to do — it is never filler. Token overlap only orders priority when several compete.
+      // A prohibition constrains the agent only when it is about the asked-about action: require a stem-level
+      // content token shared with the selected evidence or the query itself, so inflection mismatches
+      // ("tenant"/"tenants") cannot strand real constraints but unrelated warnings cannot displace the answer.
       const tokens = [...selectionTokenSet(span)].filter((token) => token.length > 3);
-      const attached = tokens.filter((token) => selectedTokens.has(token)).length;
-      prohibitions.push({ i, attached });
+      const stemHit = (token: string, pool: Set<string>): boolean =>
+        [...pool].some((sel) => sel.startsWith(token.slice(0, 5)) || token.startsWith(sel.slice(0, 5)));
+      const queryTokens = new Set(
+        (normText(intent).match(/[a-z0-9]+/g) ?? []).filter((x) => x.length > 3 && !FUNCTION_WORDS.has(x)),
+      );
+      const attached =
+        tokens.filter((token) => stemHit(token, selectedTokens) || stemHit(token, queryTokens)).length;
+      if (attached >= 1) prohibitions.push({ i, attached });
     }
     prohibitions.sort((a, b) => b.attached - a.attached || got.utility[b.i]! - got.utility[a.i]! || a.i - b.i);
     for (const prohibition of prohibitions) {
