@@ -2051,23 +2051,41 @@ export class ToolFilter {
           }
           return { text, start, end };
         };
-        // Record fields bind at the candidate's own indentation: sibling properties share it, while nested object
-        // properties sit deeper and must not mask the enclosing record's status, account or subject. Extraction is
-        // one memoised scan per object-and-indent rather than per property, so large records stay linear overall.
-        const siblingMemo = new Map<string, { status: string; subject: string; account: string }>();
-        const siblingFields = (i: number, range: { start: number; end: number }) => {
-          const indent = /^\s*/.exec(lines[i]!)![0].length;
-          const key = `${range.start}:${indent}`;
-          const memo = siblingMemo.get(key);
+        // Record fields bind structurally, not by indentation: direct children of an object are exactly the lines
+        // whose innermost object is that object, so layout variations and values sharing a closing-brace line cannot
+        // hide them. A candidate nested inside metadata walks the ancestor chain outward, because the enclosing
+        // record's status, account and subject still govern its eligibility. Extraction is one memoised scan per
+        // object, keeping large records linear overall.
+        const objectFieldMemo = new Map<number, { status: string; subject: string; account: string }>();
+        const directFields = (start: number, end: number) => {
+          const memo = objectFieldMemo.get(start);
           if (memo) return memo;
           const fields = { status: "", subject: "", account: "" };
           const re = /^\s*"(status|subject|account)"\s*:\s*"([^"]+)"/;
-          for (let li = range.start + 1; li < range.end; li++) {
-            if (/^\s*/.exec(lines[li]!)![0].length !== indent) continue;
+          const inner = jsonRanges!.inner;
+          // The closing line is inclusive: compact layouts put a final property on the same line as the brace.
+          for (let li = start + 1; li <= end; li++) {
+            if (inner[li] !== start) continue;
             const match = re.exec(lines[li]!);
             if (match && !fields[match[1] as keyof typeof fields]) fields[match[1] as keyof typeof fields] = match[2]!;
           }
-          siblingMemo.set(key, fields);
+          objectFieldMemo.set(start, fields);
+          return fields;
+        };
+        const recordFieldsAt = (i: number, range: { start: number; end: number }) => {
+          const fields = { status: "", subject: "", account: "" };
+          const inner = jsonRanges!.inner;
+          let obj = range.start;
+          for (let depth = 0; obj >= 0 && depth < 8; depth++) {
+            const end = jsonRanges!.endByStart.get(obj);
+            if (end !== undefined) {
+              const direct = directFields(obj, end);
+              if (!fields.status) fields.status = direct.status;
+              if (!fields.subject) fields.subject = direct.subject;
+              if (!fields.account) fields.account = direct.account;
+            }
+            obj = inner[obj] ?? -1;
+          }
           return fields;
         };
         const responsiveType = (i: number, type: string, low: string, text = lines[i]!): boolean => {
@@ -2098,12 +2116,20 @@ export class ToolFilter {
           );
         };
         const requiredAccount = /\baccount\s*=\s*['\"]([^'\"]+)['\"]/i.exec(args)?.[1]?.toLowerCase() ?? "";
+        const lineEligible = (i: number, low: string): boolean =>
+          !staleParent(i) &&
+          !explicitStale(i) &&
+          !hostMismatchAt(i) &&
+          !temporalMismatchAt(i) &&
+          !(qtypes.has("error") && negatedFailureText(low)) &&
+          !(qtypes.has("version") && !qtypes.has("error") && negatedVersion(lines[i]!, low)) &&
+          !(!wantsResolution && /\b(inactive|resolved|closed)\b|no longer affects/.test(low));
         for (let i = 0; i < lines.length; i++) {
           const low = normText(lines[i]!);
           const range = jsonRecordRange(i);
           const recordText = range?.text ?? "";
           const evidenceText = recordText || lines[i]!;
-          const recordFields = range ? siblingFields(i, range) : { status: "", subject: "", account: "" };
+          const recordFields = range ? recordFieldsAt(i, range) : { status: "", subject: "", account: "" };
           const recordStatus = recordFields.status.toLowerCase();
           const recordSubject = recordFields.subject;
           const recordAccount = recordFields.account.toLowerCase();
@@ -2114,13 +2140,7 @@ export class ToolFilter {
           if (
             !subjectMatched ||
             !matchesCompoundSubject(evidenceText) ||
-            staleParent(i) ||
-            explicitStale(i) ||
-            hostMismatchAt(i) ||
-            temporalMismatchAt(i) ||
-            (qtypes.has("error") && negatedFailureText(low)) ||
-            (qtypes.has("version") && !qtypes.has("error") && negatedVersion(lines[i]!, low)) ||
-            (!wantsResolution && /\b(inactive|resolved|closed)\b|no longer affects/.test(low)) ||
+            !lineEligible(i, low) ||
             (!wantsResolution && /\b(?:historical|inactive|resolved|closed)\b/.test(recordStatus))
           )
             continue;
@@ -2156,7 +2176,8 @@ export class ToolFilter {
             let cover = -1;
             if (range) {
               for (let li = range.start + 1; li < range.end; li++) {
-                if (responsiveType(li, type, normText(lines[li]!))) {
+                const coverLow = normText(lines[li]!);
+                if (responsiveType(li, type, coverLow) && lineEligible(li, coverLow)) {
                   cover = li;
                   break;
                 }

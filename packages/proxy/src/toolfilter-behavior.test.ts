@@ -1364,6 +1364,76 @@ describe("toolfilter evidence behavior", () => {
     expect(got.text).toContain("15 Apr 2026");
   });
 
+  test("json record rescue binds nested contacts to the enclosing record", () => {
+    const output = [
+      "[",
+      "  {",
+      '    "subject": "pyralis",',
+      '    "account": "Havocrest",',
+      '    "status": "historical",',
+      '    "metadata": {',
+      '      "owner": "pyralis owner for escalations: Leia Brooks"',
+      "    }",
+      "  },",
+      "  {",
+      '    "subject": "pyralis",',
+      '    "account": "Havocrest",',
+      '    "status": "current",',
+      '    "metadata": {',
+      '      "owner": "pyralis owner for escalations: Ruby Kumar"',
+      "    }",
+      "  }",
+      "]",
+    ].join("\n");
+    const got = filter.filter(
+      "Who should I contact about pyralis?",
+      "query_db",
+      '{"sql":"select * from pyralis_records where account=\'Havocrest\' limit 200"}',
+      output,
+    );
+    expect(got.text).toContain("Ruby Kumar");
+    expect(got.text).not.toContain("Leia Brooks");
+  });
+
+  test("json record rescue reads fields whatever the layout", () => {
+    const output = [
+      "[",
+      "{",
+      '"subject": "pyralis",',
+      '"account": "Havocrest",',
+      '"owner": "pyralis owner for escalations: Leia Brooks",',
+      '"status": "historical" }',
+      "]",
+    ].join("\n");
+    const got = filter.filter(
+      "Who should I contact about pyralis?",
+      "query_db",
+      '{"sql":"select * from pyralis_records where account=\'Havocrest\' limit 200"}',
+      output,
+    );
+    expect(got.text).not.toContain("Leia Brooks");
+  });
+
+  test("json compound completion skips rejected deadline evidence", () => {
+    const output = [
+      "[",
+      "  {",
+      '    "subject": "pyralis",',
+      '    "owner": "pyralis owner for escalations: Ruby Kumar",',
+      '    "note": "closed renewal was complete by 15 Apr 2026",',
+      '    "status": "current"',
+      "  }",
+      "]",
+    ].join("\n");
+    const got = filter.filter(
+      "Who should I contact about pyralis and when is the renewal due?",
+      "query_db",
+      '{"sql":"select * from pyralis_records limit 200"}',
+      output,
+    );
+    expect(got.text).not.toContain("Ruby Kumar");
+  });
+
   test("json record rescue honors account constraints and record status", () => {
     const output = [
       '{ "records": [',
