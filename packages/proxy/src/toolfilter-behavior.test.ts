@@ -1224,6 +1224,33 @@ describe("toolfilter evidence behavior", () => {
     expect(got.lines).toEqual([]);
   });
 
+  test("compound-service failure fallback requires exact boundaries", () => {
+    const output = [
+      "SERVICE        STATUS     OWNER             UPDATED      NOTES",
+      "-------------  ---------  ----------------  -----------  ------------------------------",
+      ...alignedNoiseBefore,
+      "search-api-worker active    Luca Kumar        2026-06-28  startup failure requires escalation",
+      "search-api     current   Maya Brooks       2026-06-29  running build 2.3.7 deployment completed",
+      ...alignedNoiseAfter,
+    ].join("\n");
+    const got = filter.filter("Which version is search-api running and why is it failing?", "query_db", "{}", output);
+    expect(got.lines.length).toBeGreaterThan(0);
+  });
+
+  test("archived failure details do not disable compression", () => {
+    const output = [
+      "SERVICE        STATUS     OWNER             UPDATED      NOTES",
+      "-------------  ---------  ----------------  -----------  ------------------------------",
+      ...alignedNoiseBefore,
+      "# Archived incidents",
+      "  search-api     active    Luca Kumar        2026-06-28  startup failure requires escalation",
+      "search-api     current   Maya Brooks       2026-06-29  running build 2.3.7 deployment completed",
+      ...alignedNoiseAfter,
+    ].join("\n");
+    const got = filter.filter("Which version is search-api running and why is it failing?", "query_db", "{}", output);
+    expect(got.lines.length).toBeGreaterThan(0);
+  });
+
   test("failure-shaped lexical evidence vetoes a low-utility null", () => {
     const output = [
       "$ npm run verify:search-api",

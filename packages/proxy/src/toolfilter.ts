@@ -227,6 +227,11 @@ export function evidenceTypes(text: string): Set<string> {
   return evidenceTypesNormalized(normText(text));
 }
 
+function compoundTermMatches(text: string, term: string): boolean {
+  const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`(?<![a-z0-9-])${escaped}(?![a-z0-9-])`, "i").test(text);
+}
+
 function negatedFailureText(low: string): boolean {
   const failureWord =
     /\b(?:error|fail\w*|fatal|exception|breakage|problem|fault|outage|quota exceeded|escalation required|requires escalation)\b/;
@@ -1970,7 +1975,8 @@ export class ToolFilter {
           const rawLow = line.toLowerCase();
           const normalized = normText(line);
           for (const subject of compoundSubjects) {
-            if (rawLow.includes(subject) || normalized.includes(subject.replaceAll("-", " "))) return true;
+            if (compoundTermMatches(rawLow, subject) || compoundTermMatches(normalized, subject.replaceAll("-", " ")))
+              return true;
           }
           return false;
         };
@@ -2702,14 +2708,15 @@ export class ToolFilter {
         const low = normText(lines[i]!);
         const typeMatch =
           (qtypes.has("error") && lineTypes(i).has("error")) || (qtypes.has("blocked") && lineTypes(i).has("blocked"));
-        if (!typeMatch || explicitStale(i) || hostMismatchAt(i) || temporalMismatchAt(i)) continue;
+        if (!typeMatch || staleParent(i) || explicitStale(i) || hostMismatchAt(i) || temporalMismatchAt(i)) continue;
         if (
           (qtypes.has("error") && negatedFailureText(low)) ||
           (!wantsResolution && /\b(inactive|resolved|closed)\b|no longer affects/.test(low))
         )
           continue;
         const exactCompound = compoundSubjects.some(
-          (subject) => lines[i]!.toLowerCase().includes(subject) || low.includes(subject.replaceAll("-", " ")),
+          (subject) =>
+            compoundTermMatches(lines[i]!, subject) || compoundTermMatches(low, subject.replaceAll("-", " ")),
         );
         const subjectMatched = exactCompound;
         if (!subjectMatched) continue;
