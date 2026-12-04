@@ -59,6 +59,7 @@ import {
   type CardEnricher,
   type CardNames,
 } from "./cards";
+import type { MemoryFact } from "./memory";
 import { glossOf } from "./gloss";
 import { intentCut, intentReach, intentTerms, keepIntents, stemWord } from "./intent";
 import type { SemanticIndex } from "./semantic";
@@ -1148,6 +1149,68 @@ export abstract class PartnerVerdict extends PartnerCheck {
    * included. A pool with no constraint-like item gives no candidates, as `readerGate` would read none. `byDay`: the
    * push was started by the request's day alone (`pushDaySeats`).
    */
+  /**
+   * `memorySeats` (D2202): the canonical memory's active facts scored against the request's content words,
+   * seated beside the pool as the dense lane is. A fact whose item is still ranked seats that copy; one whose
+   * item is buried past the lexical cap — or gone from the cache entirely — rides a synthesized item carrying
+   * the fact itself, so a constraint read once keeps surfacing after its document stops ranking (the dormancy
+   * inversion the long-horizon benchmark measures: backfill-era items surface 3/13 against 4/6 for fresher
+   * ones). Facts are extraction-filtered constraints only, so the lane is precise by construction.
+   */
+  private memorySeatLane(s: Session, cue: Cue, ranked: readonly Scored[], held: Set<string>, at: number): Scored[] {
+    const facts = this.deps.cards?.memoryFacts(s.scope);
+    if (!facts?.length) return [];
+    const words = new Set(contentWords(cue.text).filter((w) => w.length >= 4));
+    if (words.size === 0) return [];
+    const day = new Date(at).toISOString().slice(0, 10);
+    const names = cueNames(cue).names.map((n) => n.toLowerCase());
+    const byId = new Map(ranked.map((x) => [x.item.id, x] as const));
+    const scored: { fact: MemoryFact; score: number }[] = [];
+    for (const fact of facts) {
+      if (fact.validFrom && fact.validFrom > day) continue;
+      if (fact.validTo && fact.validTo < day) continue;
+      const text = `${fact.subject} ${fact.object ?? ""}`;
+      const factWords = new Set(contentWords(text));
+      let matched = 0;
+      for (const w of words) if (factWords.has(w)) matched++;
+      const entityHit = names.some((n) => n.length >= 4 && fact.subject.includes(n));
+      const score = matched + (entityHit ? 2 : 0) + fact.confidence;
+      if (matched >= 1 || entityHit) scored.push({ fact, score });
+    }
+    scored.sort((a, b) => b.score - a.score);
+    const out: Scored[] = [];
+    for (const { fact, score } of scored) {
+      if (out.length >= this.config.memorySeats) break;
+      if (held.has(fact.source.itemId)) continue;
+      const live = byId.get(fact.source.itemId);
+      if (live) {
+        held.add(fact.source.itemId);
+        out.push(live);
+        continue;
+      }
+      const id = `memory:${fact.id}`;
+      if (held.has(id)) continue;
+      held.add(id);
+      const statement = fact.object ?? `${fact.subject} ${fact.predicate}`;
+      const validity =
+        fact.validFrom || fact.validTo ? ` (valid ${fact.validFrom ?? "…"} to ${fact.validTo ?? "…"})` : "";
+      out.push({
+        item: {
+          id,
+          sourceId: fact.source.sourceId,
+          ref: fact.source.ref ?? fact.source.itemId,
+          title: statement.slice(0, 120),
+          text: `${statement}${validity} — remembered from ${fact.source.itemId}`,
+          ...(fact.source.at ? { updatedAt: fact.source.at } : {}),
+        },
+        score,
+        matched: 0,
+        sketch: null,
+      });
+    }
+    return out;
+  }
+
   protected pushGate(s: Session, cue: Cue, ranked: readonly Scored[], byDay = false): PushGate {
     const at = cue.arrived ?? this.now();
     const { pool, cards } = this.pushPool(s, ranked, at);
@@ -1183,6 +1246,10 @@ export abstract class PartnerVerdict extends PartnerCheck {
         dense.push(x);
       }
       seated.push(...dense);
+    }
+    if (this.config.memorySeats > 0 && this.config.cards && this.deps.cards && !byDay) {
+      const held = new Set([...pool.slice(0, head), ...seated].map((x) => x.item.id));
+      seated.push(...this.memorySeatLane(s, cue, ranked, held, at));
     }
     if (this.config.pushConstraintStemSeats && this.config.pushCheck && this.deps.checker && !byDay) {
       const have = new Set([...pool, ...seated].map((x) => x.item.id));

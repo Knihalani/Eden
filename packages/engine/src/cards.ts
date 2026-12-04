@@ -2105,6 +2105,11 @@ export class CardEnricher {
     for (const id of forgotten) unlink(u, id);
   }
 
+  /** The user's active memory facts, newest first; the push's memory lane scores them against the request. */
+  memoryFacts(scope: Scope): MemoryFact[] {
+    return this.users.get(scopeKey(scope))?.memory.activeFacts() ?? [];
+  }
+
   /** The ids of the user's items with a constraint card, newest last; `cardsOf` decides which state is live. */
   carded(scope: Scope): string[] {
     const u = this.users.get(scopeKey(scope));
