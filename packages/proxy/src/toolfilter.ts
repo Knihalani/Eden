@@ -2318,8 +2318,6 @@ export class ToolFilter {
       for (const c of chosen) for (const type of statusTypes) if (validCover(c, type)) chosenTypeCover.add(type);
       const compoundActive =
         !chosen.size || (statusTypes.length >= 2 && statusTypes.some((type) => !chosenTypeCover.has(type)));
-      if (process.env.TFDBG)
-        console.error("gate", { chosen: [...chosen], cover: [...chosenTypeCover], statusTypes, compoundActive });
       for (let i = 0; i < lines.length; i++) {
         if (!compoundActive) break;
         const low = normText(lines[i]!);
@@ -2348,7 +2346,6 @@ export class ToolFilter {
           (lines[i]!.match(/\S\s{2,}\S/g)?.length ?? 0) >= 3;
         const responsive = structuredRecord && statusTypes.some((type) => responsiveType(i, type, low));
         if (responsive) matches.push(i);
-        if (process.env.TFDBG) console.error("scan", i, { responsive, structuredRecord, types: [...statusTypes], low });
       }
       // Uniqueness binds at record granularity, not line granularity: a compound JSON answer naturally matches
       // both its contact and its deadline line, and those are one answer, not competing evidence. Competing
@@ -2450,25 +2447,9 @@ export class ToolFilter {
           }
           emit.add(cover);
         }
-        if (process.env.TFDBG)
-          console.error("compound", {
-            groups: groups.size,
-            complete,
-            emit: [...emit],
-            groupMatches,
-            chosen: [...chosen],
-            compoundActive,
-          });
         if (complete) {
           for (const x of emit) add(x);
         } else if (chosen.size && compoundActive && groupKey >= 0) {
-          if (process.env.TFDBG)
-            console.error(
-              "dropping",
-              groupMatches.filter((x) => chosen.has(x)),
-              "key",
-              groupKey,
-            );
           // An incompletable record-anchored compound must not answer half the question: drop the partial
           // lines the model selected from this record and let the fail-open/null machinery decide.
           for (const x of [...chosen]) {
