@@ -64,3 +64,25 @@ export function rerankerScore(
   for (let h = 0; h < weights.hidden; h++) out += hidden[h]! * weights.W2[h]!;
   return out;
 }
+
+/**
+ * The ingest-time noise prior: a smaller MLP over the item embedding alone, scoring P(the item is
+ * meaningful connector content) rather than filler noise. Sim worlds label this for free — filler
+ * noise versus planted/decoy items — and in the measured pools filler dominates the negative mass,
+ * so even a soft prior shrinks the effective noise before ranking begins. It multiplies into scores,
+ * never hard-filters: a miscalibrated prior can only reweight, not lose an item.
+ */
+export function priorScore(weights: RerankerWeights, candVec: ArrayLike<number>): number {
+  const c = norm(candVec);
+  const d = Math.min(c.length, weights.dim);
+  const hidden = new Float64Array(weights.hidden);
+  for (let h = 0; h < weights.hidden; h++) {
+    let acc = weights.b1[h]!;
+    const col = weights.W1;
+    for (let i = 0; i < d; i++) acc += c[i]! * col[i]![h]!;
+    hidden[h] = Math.max(0, acc);
+  }
+  let out = weights.b2;
+  for (let h = 0; h < weights.hidden; h++) out += hidden[h]! * weights.W2[h]!;
+  return out;
+}
