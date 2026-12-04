@@ -2095,7 +2095,12 @@ export class ToolFilter {
               before.lastIndexOf(" but "),
             );
             const clause = boundary < 0 ? before : before.slice(boundary + 1);
-            const negated = /\b(?:not|never|isn't|isn\u2019t)\b/.test(clause) || /\bno\s+longer\b/.test(clause);
+            const neg = /(?:\bnot\b|\bnever\b|\bisn't\b|\bisn\u2019t\b|\bno\s+longer\b)(?!.*\b(?:not|never)\b)/.exec(
+              clause,
+            );
+            // Negation distributes forward only across or/nor coordination; "and" starts a new conjoined
+            // clause, so "not renewed and now closed" leaves closed asserted.
+            const negated = neg !== null && !/\b(?:and|but)\b/.test(clause.slice((neg.index ?? 0) + neg[0].length));
             if (!negated) return true;
           }
           return false;
