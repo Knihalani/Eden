@@ -1457,7 +1457,7 @@ export class ToolFilter {
       if (!keep.has(prohibition.i)) prohibitionSpans.add(prohibition.i);
       keep.add(prohibition.i);
     }
-    if (casualPermission && keep.size > 2) {
+    if (casualPermission && keep.size > 3) {
       // The decisive answer span is untouchable on a capped permission question: cue-based ranking cannot
       // distinguish answer-requirements from warning-requirements, so no syntactic class may displace the span
       // the evidence logic actually chose. The remaining slot goes to the best-ranked survivor.
@@ -1466,7 +1466,9 @@ export class ToolFilter {
         .sort((a, b) => casualRank(b) - casualRank(a) || got.utility[b]! - got.utility[a]!);
       keep.clear();
       keep.add(best);
-      if (ranked.length) keep.add(ranked[0]!);
+      // Permission answers genuinely need three spans when the rules disagree: the grant, the requirement and
+      // the denial are each decisive, and a two-slot cap forces one of them out whichever ordering is chosen.
+      for (const x of ranked.slice(0, 2)) keep.add(x);
     }
     const body = [...keep]
       .sort((a, b) => a - b)
