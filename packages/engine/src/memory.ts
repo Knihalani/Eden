@@ -319,6 +319,13 @@ export class CanonicalMemory {
     else this.stats.retracted++;
   }
 
+  /** Every active fact, newest provenance first: retrieval lanes read the whole set (hundreds a user at most). */
+  activeFacts(): MemoryFact[] {
+    return [...this.facts.values()]
+      .filter((f) => f.status === "active")
+      .sort((a, b) => (b.source.at ?? 0) - (a.source.at ?? 0));
+  }
+
   /** Marks every fact whose provenance is one of `itemIds` retracted (or every fact when omitted). */
   forgetItems(itemIds?: readonly string[]): void {
     const ids = itemIds ? new Set(itemIds) : undefined;

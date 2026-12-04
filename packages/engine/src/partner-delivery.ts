@@ -528,6 +528,11 @@ export abstract class PartnerDelivery extends PartnerCore {
    */
   protected constraintLike(x: Scored, cards: ReadonlyMap<string, Card>): boolean {
     if (bulkMail(x.item)) return false;
+    // A memory-lane seat is constraint-like by construction: facts are written only from
+    // constraint-bearing cards, their statement is the constraint, and it need not carry the deontic
+    // wording `gateOf` reads for — without this the check never runs when the seat stands alone. The
+    // flag, not the id: a source legitimately named "memory" would collide with the prefix.
+    if (x.memoryFact) return true;
     const card = cards.get(x.item.id);
     if (card && (STANDING_KINDS.has(card.kind) || card.kind === "status-change" || card.kind === "already-done")) {
       return true;
@@ -1047,16 +1052,39 @@ export abstract class PartnerDelivery extends PartnerCore {
     const query = `${cue.text} ${expanded.join(" ")}`;
     // Dense recall is additive: an endpoint or a cold backfill must never spend the ask's deadline before the
     // lexical answer can rank. The search continues behind the timeout and warms later turns.
-    const hits = await within(
-      semantic.search(
-        s.scope,
-        query,
-        this.deps.cache.liveItems(s.scope, this.now()),
-        this.config.semanticCandidates,
-        s.abort.signal,
-      ),
+    // Fact statements ride the same deadline in the same wait, never serially past it (`memorySeats`):
+    // the dense deadline measures all of dense retrieval, and the ask path pays nothing extra beyond it.
+    const facts =
+      this.config.memorySeats > 0 && this.config.cards && this.deps.cards
+        ? // Generous bound, not a silent drop: memory facts are extraction-filtered constraints, tens per
+          // user in practice, and the lane exists precisely for the oldest buried ones.
+          this.deps.cards.memoryFacts(s.scope).slice(0, 128)
+        : [];
+    const dense = await within(
+      Promise.all([
+        semantic.search(
+          s.scope,
+          query,
+          this.deps.cache.liveItems(s.scope, this.now()),
+          this.config.semanticCandidates,
+          s.abort.signal,
+        ),
+        facts.length > 0
+          ? semantic.scoreTexts(
+              query,
+              facts.map((f) => `${f.subject} ${f.object ?? ""}`),
+              s.abort.signal,
+            )
+          : Promise.resolve(null),
+      ] as const),
       this.config.semanticTimeoutMs,
     );
+    // Scores are this cue's, never a previous request's: cleared before the wait, so a timeout or an
+    // endpoint down leaves nothing behind for a later request to admit unrelated facts with.
+    s.memoryDense = undefined;
+    // A timed-out wait is null for both: the search's hits and the facts' cosines degrade together.
+    const hits = dense?.[0] ?? null;
+    const factCosines = dense?.[1] ?? null;
     const out = new Map<string, number>();
     if (hits?.length) {
       // Rank-relative admission: the leader sets the bar, since absolute cosine is query- and model-dependent.
@@ -1066,6 +1094,10 @@ export abstract class PartnerDelivery extends PartnerCore {
         Math.min(this.config.semanticMinScore, top - this.config.semanticTopMargin),
       );
       for (const hit of hits) if (hit.score >= floor) out.set(hit.id, hit.score);
+    }
+    if (factCosines) {
+      s.memoryDense = new Map();
+      facts.forEach((f, i) => s.memoryDense!.set(f.id, factCosines[i] ?? 0));
     }
     return out.size > 0 ? out : undefined;
   }

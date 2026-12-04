@@ -264,6 +264,9 @@ export interface Session {
   turn: number;
   /** `sourceYield` (D505): the sources a live read was booked against in turn `turn` (once a source a turn). */
   liveReads?: { turn: number; ids: Set<string> };
+  /** Dense cosines of the user's memory facts against this turn's cue, embedded with the search's
+   * query (`memorySeats`): read by the push's memory lane, written by `semanticHits`. */
+  memoryDense?: Map<string, number>;
   /**
    * The user messages (not drafts) observed so far. A `readerPush` reading is queued only while its request is still
    * the latest: the agent's own events move `turn` within one request, a new user message moves this.
@@ -462,6 +465,9 @@ export interface Scored {
   entity?: true;
   /** Dense cosine similarity that seated or boosted the item (`semanticRecall`), when ranked through it. */
   semantic?: number;
+  /** Seated by the memory lane (`memorySeats`): constraint-like by construction, and the check reads
+   * its card's statement — the fact is why the seat exists. */
+  memoryFact?: true;
   /**
    * How the item sits on a day the request names (`rank`'s `timed`/`dated` seats): 0 starts that day, 1 covers it
    * (a span or a recurring weekday), 2 names it in text. Undefined for a word-found item off the day.

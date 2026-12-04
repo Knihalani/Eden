@@ -41,6 +41,10 @@ export interface EngineConfig {
    * second while the embed itself took 35 ms. The verdict's own wait window already bounds what a slow search
    * costs the turn — a miss just delivers next turn — so the deadline exists only to keep a wedged endpoint
    * from starving the lexical paths, not to police ordinary contention. */
+  /** Seats in the push pool for canonical-memory facts whose constraint bears on the request, even when the
+   * item they were read from is buried past the pool's lexical cap (the memory lane, D2202). The fact rides a
+   * synthesized item when the original is no longer cached. */
+  memorySeats: number;
   semanticTimeoutMs: number;
   /** Weight of an exact entity match in an item, on top of its query coverage (0..1). */
   entityBonus: number;
@@ -1039,6 +1043,7 @@ export const DEFAULT_CONFIG: EngineConfig = {
   semanticFloorScore: 0.25,
   semanticScoreWeight: 0.85,
   semanticSeats: 2,
+  memorySeats: 2,
   semanticTimeoutMs: 3_000,
   entityBonus: 0.35,
   minMatchedTerms: 2,

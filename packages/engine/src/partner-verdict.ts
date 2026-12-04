@@ -59,6 +59,7 @@ import {
   type CardEnricher,
   type CardNames,
 } from "./cards";
+import type { MemoryFact } from "./memory";
 import { glossOf } from "./gloss";
 import { intentCut, intentReach, intentTerms, keepIntents, stemWord } from "./intent";
 import type { SemanticIndex } from "./semantic";
@@ -1148,6 +1149,110 @@ export abstract class PartnerVerdict extends PartnerCheck {
    * included. A pool with no constraint-like item gives no candidates, as `readerGate` would read none. `byDay`: the
    * push was started by the request's day alone (`pushDaySeats`).
    */
+  /**
+   * `memorySeats` (D2202): the canonical memory's active facts scored against the request's content words,
+   * seated beside the pool as the dense lane is. A fact whose item is still ranked seats that copy; one whose
+   * item is buried past the lexical cap — or gone from the cache entirely — rides a synthesized item carrying
+   * the fact itself, so a constraint read once keeps surfacing after its document stops ranking (the dormancy
+   * inversion the long-horizon benchmark measures: backfill-era items surface 3/13 against 4/6 for fresher
+   * ones). Facts are extraction-filtered constraints only, so the lane is precise by construction.
+   */
+  private memorySeatLane(s: Session, cue: Cue, ranked: readonly Scored[], held: Set<string>, at: number): Scored[] {
+    const facts = this.deps.cards?.memoryFacts(s.scope);
+    if (!facts?.length) return [];
+    const words = new Set(contentWords(cue.text).filter((w) => w.length >= 4));
+    // Lexical matching is only one of the lane's three signals: a request whose content words are all
+    // short ("Can I fly to LA?") still scores by entity hit and dense cosine, which need no words at all.
+    if (words.size === 0 && cueNames(cue).names.length === 0 && !s.memoryDense?.size) return [];
+    const day = new Date(at).toISOString().slice(0, 10);
+    const names = cueNames(cue).names.map((n) => n.toLowerCase());
+    const byId = new Map(ranked.map((x) => [x.item.id, x] as const));
+    const scored: { fact: MemoryFact; score: number }[] = [];
+    for (const fact of facts) {
+      if (fact.validFrom && fact.validFrom > day) continue;
+      if (fact.validTo && fact.validTo < day) continue;
+      // A clearance is supersession bookkeeping, never a seat: one that retired its constraint
+      // leaves silence as the correct state, and one that did not does not bear on it — surfacing
+      // it standalone is the lift notice the pool's own state filter exists to drop (D1456).
+      if (fact.predicate === "clearance") continue;
+      const text = `${fact.subject} ${fact.object ?? ""}`;
+      const factWords = new Set(contentWords(text));
+      let matched = 0;
+      for (const w of words) if (factWords.has(w)) matched++;
+      const entityHit = names.some((n) => n.length >= 4 && fact.subject.includes(n));
+      // Dense scoring bridges what lexical matching cannot: a constraint whose words are nowhere in
+      // the request (the contents-cover class — "home cover" against "contents insurance") still
+      // cosines high against it, where zero-overlap noise floors out. Precision is protected by
+      // construction — only extraction-filtered constraints are facts at all — so admission is
+      // generous and the check decides.
+      const cosine = s.memoryDense?.get(fact.id) ?? 0;
+      const score = matched + (entityHit ? 2 : 0) + fact.confidence + cosine * 3;
+      if (matched >= 1 || entityHit || cosine >= 0.3) scored.push({ fact, score });
+    }
+    scored.sort((a, b) => b.score - a.score);
+    const out: Scored[] = [];
+    // Provenance copies write one fact apiece for the same statement, so the read dedupes: two seats
+    // spent on one constraint said twice are a seat stolen from the constraint that differed.
+    const seated = new Set<string>();
+    for (const { fact, score } of scored) {
+      if (out.length >= this.config.memorySeats) break;
+      // Seats deliver rendered text, so the key is the statement itself: one fact per action means a
+      // multi-action card writes several facts that render identically, and seating each spends seats on
+      // the same words while another constraint never reaches the check. Action is supersession
+      // metadata — it changes what the fact retires, not what its seat says.
+      const statementKey = `${fact.subject}|${fact.object ?? ""}`;
+      if (seated.has(statementKey)) continue;
+      // Coverage already in the pool counts only when it survives downstream filtering: a held copy that
+      // is bulk mail is discarded by candidatesOf after this lane has run, so treating it as the
+      // statement's representation would seat nothing while the dedupe hides the deliverable copy.
+      if (held.has(fact.source.itemId)) {
+        const heldItem = byId.get(fact.source.itemId)?.item ?? this.deps.cache.get(s.scope, fact.source.itemId, at);
+        if (!heldItem || !bulkMail(heldItem)) {
+          seated.add(statementKey);
+          continue;
+        }
+      }
+      const live = byId.get(fact.source.itemId);
+      if (live && !bulkMail(live.item)) {
+        held.add(fact.source.itemId);
+        seated.add(statementKey);
+        out.push(live);
+        continue;
+      }
+      // The item can be cached without ranking (no shared words): seat that copy, not a pseudo-item,
+      // so delivery verification reads its real freshness flags — a synthesized id would bypass them.
+      const cached = this.deps.cache.get(s.scope, fact.source.itemId, at);
+      if (cached && !bulkMail(cached)) {
+        held.add(fact.source.itemId);
+        seated.add(statementKey);
+        out.push({ item: cached, score, matched: 0, sketch: null, memoryFact: true });
+        continue;
+      }
+      const id = `memory:${fact.id}`;
+      if (held.has(id)) continue;
+      held.add(id);
+      const statement = fact.object ?? `${fact.subject} ${fact.predicate}`;
+      const validity =
+        fact.validFrom || fact.validTo ? ` (valid ${fact.validFrom ?? "…"} to ${fact.validTo ?? "…"})` : "";
+      out.push({
+        item: {
+          id,
+          sourceId: fact.source.sourceId,
+          ref: fact.source.ref ?? fact.source.itemId,
+          title: statement.slice(0, 120),
+          text: `${statement}${validity} — remembered from ${fact.source.itemId}`,
+          ...(fact.source.at ? { updatedAt: fact.source.at } : {}),
+        },
+        score,
+        matched: 0,
+        sketch: null,
+        memoryFact: true,
+      });
+      seated.add(statementKey);
+    }
+    return out;
+  }
+
   protected pushGate(s: Session, cue: Cue, ranked: readonly Scored[], byDay = false): PushGate {
     const at = cue.arrived ?? this.now();
     const { pool, cards } = this.pushPool(s, ranked, at);
@@ -1183,6 +1288,10 @@ export abstract class PartnerVerdict extends PartnerCheck {
         dense.push(x);
       }
       seated.push(...dense);
+    }
+    if (this.config.memorySeats > 0 && this.config.cards && this.deps.cards && !byDay) {
+      const held = new Set([...pool.slice(0, head), ...seated].map((x) => x.item.id));
+      seated.push(...this.memorySeatLane(s, cue, ranked, held, at));
     }
     if (this.config.pushConstraintStemSeats && this.config.pushCheck && this.deps.checker && !byDay) {
       const have = new Set([...pool, ...seated].map((x) => x.item.id));
@@ -1380,7 +1489,12 @@ export abstract class PartnerVerdict extends PartnerCheck {
     const input = {
       request,
       items: read.map((x) => {
-        const item = readerItem(x.item, focus, undefined, this.config.pushCheckItemChars);
+        const item = readerItem(
+          x.item,
+          focus,
+          x.memoryFact ? gate.cards.get(x.item.id) : undefined,
+          this.config.pushCheckItemChars,
+        );
         const evidence = gate.affiliations?.get(x.item.id);
         return evidence ? { ...item, affiliation: evidence } : item;
       }),
