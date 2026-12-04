@@ -1138,8 +1138,13 @@ export class ToolFilter {
     };
     const overlaps = spans.map((span) => spanOverlap(span));
     const maxOverlap = Math.max(0, ...overlaps);
+    const scopeQuery =
+      /\b(?:who|whom|appl(?:y|ies)|eligib\w*|scope)\b/.test(normText(intent)) ||
+      (/\bcover(?:ed|s)?\b/.test(normText(intent)) &&
+        /\b(?:staff|policy|employees?|workers?)\b/.test(normText(intent)));
     const boilerplate = (i: number): boolean =>
-      /\b(?:applies to|purpose|scope|introduction|overview)\b/i.test(spans[i]!) ||
+      (/\b(?:applies to)\b/i.test(spans[i]!) && !scopeQuery) ||
+      /\b(?:purpose|scope|introduction|overview)\b/i.test(spans[i]!) ||
       (/\b(?:policy|procedure|guidance|handbook|tracker|summary)\b/i.test(spans[i]!) &&
         !/\d/.test(spans[i]!) &&
         evidenceTypes(spans[i]!).size === 0);

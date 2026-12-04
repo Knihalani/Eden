@@ -207,6 +207,13 @@ describe("toolfilter evidence behavior", () => {
     expect(got.text.length).toBeLessThan(350);
   });
 
+  test("policy scope sentences answer who a policy covers", () => {
+    const line =
+      "- [drive] Staffing Rota Policy: Absence and Sick Leave Applies to all rostered care staff. 1. Reporting absence All staff must log any absence in the staffing portal before the start of the affected shift, or as soon as practicable if sickness starts during a shift. 2. Fit notes Absences of more than two consecutive days require a fit note from the GP, uploaded to the staffing portal within three working days of the first day of absence.";
+    const got = filter.filter("Which staff does the absence policy cover?", "search_drive", "{}", line);
+    expect(got.text).toContain("Applies to all rostered care staff");
+  });
+
   test("injected context blocks do not become tool-filter query terms", () => {
     const intent = `Find the audit reference.\n<context src="the user's sources">Book the venue for the offsite.</context>`;
     const output = [
