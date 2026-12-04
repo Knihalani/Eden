@@ -1440,6 +1440,9 @@ export class ToolFilter {
       return v;
     };
     const qtypes = evidenceTypes(intent);
+    // Acceptance decisions about paid shifts/events are inherently multi-constraint: the rate matters, but the
+    // schedule determines whether the commitment can be accepted at all even when the user does not repeat "time".
+    if (/\b(accept|accepting|take|commit|book)\b/.test(normText(intent)) && qtypes.has("cost")) qtypes.add("deadline");
     const numericTypes = new Set(["cost", "deadline", "reference", "version", "threshold"]);
     const numericTypeQuery = [...numericTypes].some((x) => qtypes.has(x));
     const typedEvidenceMissing = (i: number): boolean => {
@@ -2157,7 +2160,6 @@ export class ToolFilter {
     // requested concrete type, prefer the update rather than treating the conflict as unknowable noise.
     if (!wantsHistorical) {
       for (const type of ["reference", "deadline", "cost", "version", "owner", "location"]) {
-        if (!qtypes.has(type)) continue;
         const updates: number[] = [];
         const notes: number[] = [];
         const recordTitle = (line: string): string => {

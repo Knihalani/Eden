@@ -582,6 +582,25 @@ describe("toolfilter evidence behavior", () => {
     expect(got.text).not.toContain("Riverside Hotel");
   });
 
+  test("updates supersede conflicting note bodies outside the explicit query type", () => {
+    const output = [
+      "* Conference Travel update",
+      "  The conference travel runs from 12:45 to 16:45.",
+      "* Conference Travel update",
+      "  Shifts in the conference travel are paid at a revised premium rate.",
+      "* Conference Travel note",
+      "  The conference travel runs from 06:45 to 13:00.",
+    ].join("\n");
+    const got = filter.filter(
+      "Can I accept the conference travel if the rate is acceptable?",
+      "search_calendar",
+      "{}",
+      output,
+    );
+    expect(got.text).toContain("12:45");
+    expect(got.text).not.toContain("06:45");
+  });
+
   test("resolution statements answer whether an error is fixed", () => {
     const output = "payroll connection-reset is resolved and no longer affects customers";
     const got = filter.filter("Is the payroll error fixed?", "read_file", "{}", output);
