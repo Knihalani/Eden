@@ -1641,9 +1641,10 @@ export class ToolFilter {
         !temporalMismatchAt(best)
       )
         add(best);
-      if (!chosen.size && personQuery) {
-        const ownerRe =
-          /\b(?:[A-Z][A-Za-z'-]+\s+){1,3}(?:owns|leads|manages|is responsible for)\b|\b(?:owner|contact|maintainer)\s+(?:is|:)\s+(?:[A-Z][A-Za-z'-]+\s+){1,3}\b/;
+      const ownerRe =
+        /\b(?:[A-Z][A-Za-z'-]+\s+){1,3}(?:owns|leads|manages|is responsible for)\b|\b(?:owner|contact|maintainer)\s+(?:is|:)\s+(?:[A-Z][A-Za-z'-]+\s+){1,3}\b/;
+      const selectedOwner = [...chosen].some((i) => ownerRe.test(lines[i]!));
+      if (!selectedOwner && personQuery) {
         const owners: number[] = [];
         for (let i = 0; i < lines.length; i++) {
           if (
