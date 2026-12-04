@@ -233,12 +233,18 @@ describe("toolfilter evidence behavior", () => {
 
   test("a backup file named by the query is not stale evidence", () => {
     const output = ["live/retention.ts: retentionDays = 30", "backup/retention.ts: retentionDays = 90"].join("\n");
-    const got = filter.filter("What value does retentionDays have in backup/retention.ts?", "search_code", "{}", output);
+    const got = filter.filter(
+      "What value does retentionDays have in backup/retention.ts?",
+      "search_code",
+      "{}",
+      output,
+    );
     expect(got.text).toContain("retentionDays = 90");
   });
 
   test("dense refinement prioritizes a requested low-overlap value over topic filler", () => {
-    const fillerText = "The locker cleanup schedule and locker arrangements were reviewed for the storage project. ".repeat(4);
+    const fillerText =
+      "The locker cleanup schedule and locker arrangements were reviewed for the storage project. ".repeat(4);
     const line = `- [drive] Locker update: ${fillerText}Notes - final assignment posted. Due: 5pm Friday. Status: active`;
     const got = filter.filter("When is the locker cleanup due?", "search_drive", "{}", line);
     expect(got.text).toContain("Due: 5pm Friday");
