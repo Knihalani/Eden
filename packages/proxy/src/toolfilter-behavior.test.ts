@@ -462,6 +462,21 @@ describe("toolfilter evidence behavior", () => {
     expect(got.text).not.toContain("oberonix-cost-10.md");
   });
 
+  test("archived filename requests keep archive paths rather than current replacements", () => {
+    const output = [
+      "/workspace/zynthera",
+      "  scripts/zynthera.json",
+      "  scripts/zynthera.md",
+      "  scripts/oberonix.ts",
+      "  ops/zynthera-cost-10.md",
+      "  archive/ops/zynthera-cost-09.md",
+      "  docs/zynthera.log",
+    ].join("\n");
+    const got = filter.filter("Find the archived cost for zynthera.", "exec", "{}", output);
+    expect(got.text).toContain("archive/ops/zynthera-cost-09.md");
+    expect(got.text).not.toContain("ops/zynthera-cost-10.md");
+  });
+
   test("paid annually confirms annual amount despite renewal month", () => {
     const output = ["- [drive] Insurance policy", "  Annual cost is £420 paid annually; renewal in November."].join(
       "\n",

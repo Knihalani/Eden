@@ -2032,13 +2032,16 @@ export class ToolFilter {
         "what",
       ]);
       const subjectTokens = new Set([...rescueTokens].filter((x) => !typeVocabulary.has(x) && !/^\d+$/.test(x)));
+      const wantsArchived = /\b(?:archive|archived)\b/.test(normText(`${intent} ${args}`));
+      const archivedPath = (line: string): boolean =>
+        /(?:^|\/)(?:archive|archived|old|deprecated)(?:\/|-)/.test(line.trim().toLowerCase());
       for (const [type, re] of Object.entries(filenameTypePatterns)) {
         if (!qtypes.has(type)) continue;
         const matches: { i: number; subjects: number }[] = [];
         for (const { line, i } of pathEvidence) {
           if (
             !re.test(line) ||
-            /(?:^|\/)(?:archive|archived|old|deprecated)(?:\/|-)/.test(line.trim().toLowerCase()) ||
+            (wantsArchived ? !archivedPath(line) : !wantsHistorical && archivedPath(line)) ||
             explicitStale(i) ||
             hostMismatchAt(i) ||
             temporalMismatchAt(i)
