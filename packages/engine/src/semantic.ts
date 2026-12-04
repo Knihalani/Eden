@@ -317,7 +317,10 @@ export class SemanticIndex {
     for (const item of items) {
       const e = u.entries.get(item.id);
       if (!e || e.hash !== hashOf(item)) continue;
-      out.set(item.id, Array.from(e.vector, (x) => x / 32767));
+      out.set(
+        item.id,
+        Array.from(e.vector, (x) => x / 32767),
+      );
     }
     return out;
   }
