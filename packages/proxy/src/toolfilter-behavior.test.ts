@@ -963,6 +963,25 @@ describe("toolfilter evidence behavior", () => {
     expect(got.text).toContain("INV-1042 was paid");
   });
 
+  test("template approval status does not hide a bank payment confirmation", () => {
+    const output = [
+      "- [drive:doc-1] Payment receipt template: Northwind invoice",
+      "  Approval status: confirmed for template use and filing review.",
+      "- [gmail:1] Bank confirmation: Northwind invoice",
+      "  Bank confirmation: invoice INV-1042 payment of $420.00 was received on 14 Nov 2026, reference RCPT-88.",
+      "- [gmail:2] Outstanding reminder",
+      "  Reminder: Northwind invoice payment is outstanding; please pay $420.00.",
+    ].join("\n");
+    const got = filter.filter(
+      "Has the Northwind invoice been paid? payment receipt",
+      "search_drive",
+      '{"question":"Has the Northwind invoice been paid? payment receipt"}',
+      output,
+    );
+    expect(got.text).toContain("payment of $420.00 was received");
+    expect(got.text).not.toContain("Approval status");
+  });
+
   test("plural installment questions keep multiple due dates", () => {
     const line =
       "Installment plan. The first installment is due on 01 Nov 2026. The second is due on 01 Dec 2026. Internal note: retain the plan reference for audit and reconcile the customer account carefully before the monthly review meeting.";

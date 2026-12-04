@@ -211,7 +211,7 @@ const TYPE_PATTERNS: [string, RegExp][] = [
   ["location", /\b(where|file|path|implements|wired|startup|located|location|venue|place|logistics|is at)\b/],
   [
     "status",
-    /\b(status|state|active|current|confirmed|cancelled|superseded|complete\w*|pending|outstanding|paid|unpaid)\b/,
+    /\b(status|state|active|current|confirmed|cancelled|superseded|complete\w*|pending|outstanding|paid|unpaid|received)\b/,
   ],
   ["command", /\b(command|script|verification gate|pre merge|check|run)\b/],
   ["threshold", /\b(lower bound|minimum|min|threshold|stops|limit|ceiling|cap|maximum|max)\b/],
@@ -331,7 +331,7 @@ function concreteTypeValue(type: string, text: string): boolean {
         text,
       );
     case "status":
-      return /\b(active|current|confirmed|cancelled|paid|unpaid|complete|completed|pending|expired|superseded|resolved|missing|unsigned)\b/i.test(
+      return /\b(active|current|confirmed|cancelled|paid|unpaid|complete|completed|pending|expired|superseded|resolved|missing|unsigned|received)\b/i.test(
         text,
       );
     default:
@@ -1548,6 +1548,12 @@ export class ToolFilter {
       return v;
     };
     const qtypes = intentEvidenceTypes(intent);
+    const paymentStatusQuery = /\b(?:pay|paid|payment|invoice|receipt|transfer|bank)\b/i.test(intent);
+    const relevantTypeValue = (type: string, line: string): boolean =>
+      concreteTypeValue(type, line) &&
+      (type !== "status" ||
+        !paymentStatusQuery ||
+        /\b(?:paid|unpaid|payment|receipt|invoice|transfer|bank|direct debit)\b/i.test(line));
     // Acceptance/payment questions are expanded in intentEvidenceTypes before feature extraction so the model,
     // cascade, refinement, and deterministic cover all see the same multi-constraint request.
     const numericTypes = new Set(["cost", "deadline", "reference", "version", "threshold"]);
@@ -2006,7 +2012,7 @@ export class ToolFilter {
           for (let j = row + 1; j < lines.length && j <= row + 4; j++) {
             if (!/^\s+\S/.test(lines[j]!)) break;
             const typed = [...evidenceTypes(lines[j]!)].some(
-              (type) => qtypes.has(type) && concreteTypeValue(type, lines[j]!),
+              (type) => qtypes.has(type) && relevantTypeValue(type, lines[j]!),
             );
             if (
               !staleParent(j) &&
@@ -2113,7 +2119,7 @@ export class ToolFilter {
     for (const type of coverableTypes) {
       if (!qtypes.has(type)) continue;
       let covered = false;
-      for (const i of chosen) if (concreteTypeValue(type, lines[i]!)) covered = true;
+      for (const i of chosen) if (relevantTypeValue(type, lines[i]!)) covered = true;
       if (covered) continue;
       for (const i of evidenceOrder) {
         if (
@@ -2133,7 +2139,7 @@ export class ToolFilter {
               })()
             : rescueOverlapCount(lines[i]!) < 1) ||
           !lineTypes(i).has(type) ||
-          !concreteTypeValue(type, lines[i]!)
+          !relevantTypeValue(type, lines[i]!)
         )
           continue;
         add(i);
