@@ -274,17 +274,52 @@ export class SemanticIndex {
    */
   async scoreTexts(query: string, texts: readonly string[], signal?: AbortSignal): Promise<number[] | null> {
     if (!query.trim() || texts.length === 0) return texts.map(() => 0);
+    const embedded = await this.embedTexts(query, texts, signal);
+    if (!embedded) return texts.length ? null : [];
+    if (!query.trim() || texts.length === 0) return texts.map(() => 0);
+    const q = quantize(embedded.query);
+    return embedded.vectors.map((v) => dot(q, quantize(v)));
+  }
+
+  /**
+   * The raw vectors of a query and short free-standing texts, embedded in one batch: the reranker's
+   * input. Same failure contract as `scoreTexts` — null on any endpoint failure, never a request-path
+   * error — and the same empty-input cheap answers.
+   */
+  async embedTexts(
+    query: string,
+    texts: readonly string[],
+    signal?: AbortSignal,
+  ): Promise<{ query: number[]; vectors: number[][] } | null> {
+    if (!query.trim()) return { query: [], vectors: texts.map(() => []) };
     try {
       const vectors = await this.embedder.embed(
         [query, ...texts].map((t) => t.slice(0, this.itemChars)),
         signal,
       );
       if (!vectors[0] || vectors.length < texts.length + 1) return null;
-      const q = quantize(vectors[0]);
-      return vectors.slice(1).map((v) => dot(q, quantize(v)));
+      return { query: vectors[0], vectors: vectors.slice(1) };
     } catch {
       return null;
     }
+  }
+
+  /**
+   * The stored vectors of live items, dequantized (unit-scale: callers renormalize, so the int16 error
+   * is noise under the decimal the reranker reads, never a bias). Ids with no entry — never embedded,
+   * or hash-mismatched against what the cache holds now — are absent from the map: same read-time
+   * validation as the search itself.
+   */
+  vectorsOf(scope: Scope, items: readonly ContextItem[]): Map<string, number[]> {
+    const u = this.users.get(scopeKey(scope));
+    const out = new Map<string, number[]>();
+    if (!u) return out;
+    for (const item of items) {
+      const e = u.entries.get(item.id);
+      if (!e || e.hash !== hashOf(item)) continue;
+      out.set(item.id, Array.from(e.vector, (x) => x / 32767));
+    }
+    return out;
   }
 
   /** Waits for a user's queued embedding backfill (lab coordination; never on a request path). */

@@ -267,6 +267,10 @@ export interface Session {
   /** Dense cosines of the user's memory facts against this turn's cue, embedded with the search's
    * query (`memorySeats`): read by the push's memory lane, written by `semanticHits`. */
   memoryDense?: Map<string, number>;
+  /** The reranker's logits over the same facts (`reranker` dep): when written, the lane admits and
+   * orders by these instead of the cosine — the learned interaction reads which semantic directions
+   * separate bearing-on from merely-nearby, where the raw cosine floors noise and fact together. */
+  memoryRerank?: Map<string, number>;
   /**
    * The user messages (not drafts) observed so far. A `readerPush` reading is queued only while its request is still
    * the latest: the agent's own events move `turn` within one request, a new user message moves this.

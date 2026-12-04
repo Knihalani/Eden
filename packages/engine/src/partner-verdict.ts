@@ -85,6 +85,7 @@ import {
   type PushChecker,
   type SheetCard,
 } from "./push-check";
+import { rerankerScore, type RerankerWeights } from "./tiny-reranker";
 import { actionClass, classTies, matchesClass, type ActionClass } from "./consequence";
 import { sourcePriors } from "./source-prior";
 import type { Evidence } from "./source-yield";
@@ -268,6 +269,13 @@ export interface PartnerDeps {
    * candidates earn supplemental judge seats; absent, candidate choice is unchanged.
    */
   outcomeGate?: OutcomeGate;
+  /**
+   * The tiny relevance reranker (`tiny-reranker.ts`), trained on sim-world pairs. Present, memory facts
+   * are admitted and ordered by its learned score over the query-statement embedding interaction rather
+   * than the raw cosine, whose noise floor swallows real constraints; absent, cosine fallback exactly as
+   * before.
+   */
+  reranker?: RerankerWeights;
 }
 
 /** One `pushCandidates` pass (`PartnerDeps.onPushPool`): no content, no model call. */
@@ -1186,8 +1194,15 @@ export abstract class PartnerVerdict extends PartnerCheck {
       // construction — only extraction-filtered constraints are facts at all — so admission is
       // generous and the check decides.
       const cosine = s.memoryDense?.get(fact.id) ?? 0;
-      const score = matched + (entityHit ? 2 : 0) + fact.confidence + cosine * 3;
-      if (matched >= 1 || entityHit || cosine >= 0.3) scored.push({ fact, score });
+      // The reranker's logit, when its weights are configured, is the admission and the ordering: it
+      // reads the query-statement interaction the cosine compresses away, so a constraint merely near
+      // the noise floor in cosine can still clearly separate — and noise stays out even when its
+      // cosine is high. Calibration lives in the weights' provenance, not this constant: logits at or
+      // past zero are the model's own even odds.
+      const logit = s.memoryRerank?.get(fact.id);
+      const score =
+        logit !== undefined ? logit + fact.confidence : matched + (entityHit ? 2 : 0) + fact.confidence + cosine * 3;
+      if (logit !== undefined ? logit >= 0 : matched >= 1 || entityHit || cosine >= 0.3) scored.push({ fact, score });
     }
     scored.sort((a, b) => b.score - a.score);
     const out: Scored[] = [];

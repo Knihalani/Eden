@@ -299,4 +299,5 @@ describe("memory seat lane", () => {
     const ids = got?.citations.map((c) => c.itemId) ?? [];
     expect(ids.some((id) => id === target.id || id.startsWith("memory:"))).toBe(true);
   });
+
 });
