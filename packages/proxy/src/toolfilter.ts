@@ -1270,7 +1270,7 @@ export class ToolFilter {
         /\b(this (?:was|is) the (?:previous|old) arrangement|(?:was|is|has been) superseded|has since been superseded|superseded by|no longer applies|no longer current|no longer affects)\b|\(?:superseded\)|\barchived fixture\b/.test(
           ancillaryCleared,
         );
-      const itemTitle = /^\s*-\s*\[[^\]]+\]\s*(.{0,160})/.exec(lines[i]!.toLowerCase())?.[1] ?? "";
+      const itemTitle = /^\s*-\s*\[[^\]]+\]\s*(.{0,160})/.exec(lines[i]!.toLowerCase())?.[1]?.split(":", 1)[0] ?? "";
       const staleTitle = /\b(older|old|previous|alternative|archived)\b/.test(itemTitle);
       const trimmed = lines[i]!.trim().toLowerCase();
       const stalePath = /^(?:\.\/|~\/|(?:[a-z0-9_.-]+\/)*)(?:archive|archived|old|deprecated)(?:\/|-)/.test(trimmed);
