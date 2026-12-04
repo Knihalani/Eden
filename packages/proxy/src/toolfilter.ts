@@ -1137,7 +1137,7 @@ export class ToolFilter {
 
   /** Sentence-like spans inside one dense retrieval line. Segments are verbatim; tiny fragments merge forward. */
   private evidenceSpans(line: string): string[] {
-    if (line.length < 220) return [];
+    if (line.length < 120) return [];
     // Retrieval items often begin with a source/title prefix on the same physical line. Keep that metadata out of
     // span scoring: it repeats query terms and would otherwise make a filler first sentence beat the factual one.
     const body = line.replace(/^(\s*-\s*\[[^\]]+\]\s*[^:]{3,120}:\s*)/, "");
@@ -2818,9 +2818,27 @@ export class ToolFilter {
         }
       }
     }
-    const text = selected
-      .map((i) => (this.h.spans ? refinedLine(i, serpContinuation.has(i) || serpBody(i)) : lines[i]!))
-      .join("\n");
+    const rendered = selected.map((i) =>
+      this.h.spans ? refinedLine(i, serpContinuation.has(i) || serpBody(i)) : lines[i]!,
+    );
+    // Source-list citations repeat the item title even when the selected evidence line already carries that exact
+    // title. Keep the ordinal, source and item id but drop only the proven duplicate title bytes; if the title is not
+    // present elsewhere (for example when a body continuation was selected), retain the full citation unchanged.
+    const renderedCompact = rendered.map((renderedLine, position) => {
+      const citation = /^\[(\d+)\]\s*([^:\]]+):\s*(.*?)\s*(\[item:\s*[^\]]+\])\s*$/.exec(renderedLine);
+      if (!citation) return renderedLine;
+      const title = citation[3]!.trim();
+      const duplicated =
+        title.length >= 8 &&
+        rendered.some(
+          (other, otherPosition) =>
+            otherPosition !== position &&
+            !/^\[\d+\]\s*[^:\]]+:\s*.*?\s*\[item:\s*[^\]]+\]\s*$/.test(other) &&
+            other.includes(title),
+        );
+      return duplicated ? `[${citation[1]}] ${citation[2]} ${citation[4]}` : renderedLine;
+    });
+    const text = renderedCompact.join("\n");
     const indirectPathQuery = /\b(implement\w*|location|where|wiring|path|file)\b/.test(normText(`${intent} ${args}`));
     let treeLikeOutput = false;
     if (indirectPathQuery && lines.length > 100) {
