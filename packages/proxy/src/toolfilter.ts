@@ -2080,6 +2080,14 @@ export class ToolFilter {
           objectFieldMemo.set(start, fields);
           return fields;
         };
+        const staleRecordStatus = (status: string): boolean => {
+          const low = status.toLowerCase();
+          if (!/\b(?:historical|inactive|resolved|closed)\b/.test(low)) return false;
+          // Negated statuses are the opposite of stale: "not closed" or "never resolved" describe open records.
+          return !/\b(?:not|never|no longer|isn\u2019t|isn't|still)\s+(?:historical|inactive|resolved|closed)\b/.test(
+            low,
+          );
+        };
         const recordFieldsAt = (i: number, range: { start: number; end: number }) => {
           const fields = { status: "", subject: "", account: "" };
           const inner = jsonRanges!.inner;
@@ -2149,7 +2157,7 @@ export class ToolFilter {
             !subjectMatched ||
             !matchesCompoundSubject(evidenceText) ||
             !lineEligible(i, low) ||
-            (!wantsResolution && /\b(?:historical|inactive|resolved|closed)\b/.test(recordStatus))
+            (!wantsResolution && staleRecordStatus(recordStatus))
           )
             continue;
           const structuredRecord =
@@ -2240,8 +2248,7 @@ export class ToolFilter {
                 // to that sub-record, not to the group record — apply the same array-boundary rule as grouping.
                 if (groupKey >= 0 && mergeKey(coverRange.start, groupKey) < 0) continue;
                 const coverFields = recordFieldsAt(li, coverRange);
-                if (!wantsResolution && /\b(?:historical|inactive|resolved|closed)\b/i.test(coverFields.status))
-                  continue;
+                if (!wantsResolution && staleRecordStatus(coverFields.status)) continue;
                 if (requiredAccount && coverFields.account && coverFields.account.toLowerCase() !== requiredAccount)
                   continue;
                 cover = li;

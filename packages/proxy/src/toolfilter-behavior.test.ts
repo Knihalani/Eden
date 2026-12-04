@@ -1484,6 +1484,32 @@ describe("toolfilter evidence behavior", () => {
     expect(got.text).not.toContain("Ruby Kumar");
   });
 
+  test("json compound rescue accepts negated closed status", () => {
+    const output = [
+      "[",
+      "  {",
+      '    "subject": "pyralis",',
+      '    "status": "current",',
+      '    "contact_info": {',
+      '      "owner": "pyralis owner for escalations: Ruby Kumar"',
+      "    },",
+      '    "dates": {',
+      '      "status": "Not Closed",',
+      '      "note": "complete by 15 Apr 2026"',
+      "    }",
+      "  }",
+      "]",
+    ].join("\n");
+    const got = filter.filter(
+      "Who should I contact about pyralis and when is the renewal due?",
+      "query_db",
+      '{"sql":"select * from pyralis_records limit 200"}',
+      output,
+    );
+    expect(got.text).toContain("Ruby Kumar");
+    expect(got.text).toContain("15 Apr 2026");
+  });
+
   test("json compound rescue does not borrow deadlines across array boundaries", () => {
     const output = [
       "[",
