@@ -522,13 +522,13 @@ interface Header {
   featn: number;
   semn?: number;
   attnTemp?: number;
-  quant: "int8";
+  quant: "int8" | "int4";
   threshold: number;
   margin?: number;
   spans?: boolean;
   maxLines: number;
   maxBytes: number;
-  arrays: { name: string; dtype: "int8" | "float32"; shape: number[]; offset: number }[];
+  arrays: { name: string; dtype: "int8" | "int4" | "float32"; shape: number[]; offset: number }[];
 }
 
 export interface ToolFilterVerdict {
@@ -551,7 +551,8 @@ function sigmoid(x: number): number {
 
 export class ToolFilter {
   private readonly h: Header;
-  private readonly emb: Int8Array;
+  private readonly emb: Int8Array | Uint8Array;
+  private readonly emb4: boolean;
   private readonly arr = new Map<string, Float32Array>();
   private readonly scale: Float64Array;
   private readonly q0: Float64Array;
@@ -578,12 +579,15 @@ export class ToolFilter {
     const len = view.getUint32(4, true);
     this.h = JSON.parse(new TextDecoder().decode(bytes.subarray(8, 8 + len)));
     const base = bytes.byteOffset + 8 + len;
-    let emb: Int8Array | null = null;
+    let emb: Int8Array | Uint8Array | null = null;
     for (const a of this.h.arrays) {
       const n = a.shape.reduce((x, y) => x * y, 1);
-      const width = a.dtype === "int8" ? 1 : 4;
-      if (8 + len + a.offset + n * width > bytes.byteLength) throw new Error("tool filter: array past end");
+      const width = a.dtype === "int8" || a.dtype === "int4" ? 1 : 4;
+      // int4 arrays are exported with their already-packed byte shape, so shape product is the byte count.
+      const stored = n;
+      if (8 + len + a.offset + stored * width > bytes.byteLength) throw new Error("tool filter: array past end");
       if (a.dtype === "int8") emb = new Int8Array(bytes.buffer, base + a.offset, n);
+      else if (a.dtype === "int4") emb = new Uint8Array(bytes.buffer, base + a.offset, stored);
       else {
         const copy = bytes.slice(8 + len + a.offset, 8 + len + a.offset + 4 * n);
         this.arr.set(a.name, new Float32Array(copy.buffer));
@@ -591,6 +595,7 @@ export class ToolFilter {
     }
     if (!emb || this.h.arch !== "cba" || this.h.featn !== FEATN) throw new Error("tool filter: malformed weights");
     this.emb = emb;
+    this.emb4 = this.h.quant === "int4";
     const scale = this.arr.get("scale");
     if (!scale || scale.length !== this.h.dim) throw new Error("tool filter: no embedding scale");
     this.scale = Float64Array.from(scale);
@@ -646,12 +651,18 @@ export class ToolFilter {
     }
   }
 
+  private embValue(flat: number): number {
+    if (!this.emb4) return this.emb[flat]!;
+    const packed = this.emb[flat >> 1]!;
+    return (flat & 1 ? packed >> 4 : packed & 15) - 8;
+  }
+
   private embedMean(ids: readonly number[], out: Float64Array): void {
     out.fill(0);
     const dim = this.h.dim;
     for (const id of ids) {
       const row = id * dim;
-      for (let d = 0; d < dim; d++) out[d]! += this.emb[row + d]! * this.scale[d]!;
+      for (let d = 0; d < dim; d++) out[d]! += this.embValue(row + d) * this.scale[d]!;
     }
     const n = Math.max(1, ids.length);
     for (let d = 0; d < dim; d++) out[d]! /= n;
@@ -669,7 +680,7 @@ export class ToolFilter {
       let score = 0;
       const flat = j * dim;
       for (let d = 0; d < dim; d++) {
-        const v = this.emb[row + d]! * this.scale[d]!;
+        const v = this.embValue(row + d) * this.scale[d]!;
         this.tok[flat + d] = v;
         score += v * this.qa[d]!;
       }

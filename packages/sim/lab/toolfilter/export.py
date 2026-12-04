@@ -18,12 +18,20 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import train as T  # noqa: E402
 
 
-def arrays_for(model):
+def arrays_for(model, quant="int8"):
     st = {k: v.detach().cpu().numpy() for k, v in model.state_dict().items()}
     emb = st["emb"]
-    scale = (np.abs(emb).max(axis=0).clip(1e-8) / 127).astype(np.float32)
-    qemb = np.clip(np.round(emb / scale), -127, 127).astype(np.int8)
-    out = [("emb", qemb), ("scale", scale)]
+    if quant == "int4":
+        scale = (np.abs(emb).max(axis=0).clip(1e-8) / 7).astype(np.float32)
+        q = np.clip(np.round(emb / scale), -7, 7).astype(np.int8) + 8
+        lo = q[:, 0::2]
+        hi = q[:, 1::2]
+        qemb = (lo | (hi << 4)).astype(np.uint8)
+        out = [("emb", qemb, "int4"), ("scale", scale, None)]
+    else:
+        scale = (np.abs(emb).max(axis=0).clip(1e-8) / 127).astype(np.float32)
+        qemb = np.clip(np.round(emb / scale), -127, 127).astype(np.int8)
+        out = [("emb", qemb, None), ("scale", scale, None)]
     names = []
     if getattr(model, "attention", False):
         names.append("attn.weight")
@@ -32,22 +40,22 @@ def arrays_for(model):
         "head.0.weight", "head.0.bias", "head.2.weight", "head.2.bias",
         "util.weight", "util.bias", "supp.weight", "supp.bias", "nullg.weight", "nullg.bias",
     ]
-    out += [(n, st[n].astype(np.float32)) for n in names]
+    out += [(n, st[n].astype(np.float32), None) for n in names]
     return out
 
 
-def write_bin(model, args, out, threshold=0.0, margin=12.0):
-    arrays = arrays_for(model)
+def write_bin(model, args, out, threshold=0.0, margin=12.0, quant="int8"):
+    arrays = arrays_for(model, quant)
     head = {
         "v": 2 if getattr(model, "attention", False) else 1, "arch": "cba", "bits": args.bits, "dim": args.dim, "hidden": args.hidden,
-        "cap": args.cap, "qcap": T.QCAP, "featn": T.FEATN, "semn": getattr(model, "semn", 5), "attnTemp": 1.0 if getattr(model, "attention", False) else 0, "quant": "int8", "threshold": threshold, "margin": margin, "spans": getattr(args, "spans", False),
+        "cap": args.cap, "qcap": T.QCAP, "featn": T.FEATN, "semn": getattr(model, "semn", 5), "attnTemp": 1.0 if getattr(model, "attention", False) else 0, "quant": quant, "threshold": threshold, "margin": margin, "spans": getattr(args, "spans", False),
         "maxLines": 8, "maxBytes": 1400, "arrays": [],
     }
     off = 0
     blobs = []
-    for name, arr in arrays:
+    for name, arr, dtype in arrays:
         arr = np.ascontiguousarray(arr)
-        head["arrays"].append({"name": name, "dtype": str(arr.dtype), "shape": list(arr.shape), "offset": off})
+        head["arrays"].append({"name": name, "dtype": dtype or str(arr.dtype), "shape": list(arr.shape), "offset": off})
         b = arr.tobytes()
         b += b"\0" * (-len(b) % 4)
         blobs.append(b)
@@ -59,15 +67,16 @@ def write_bin(model, args, out, threshold=0.0, margin=12.0):
     return head
 
 
-def quantize_model(model):
+def quantize_model(model, quant="int8"):
     q = CBA = None
     # int8 dequantisation is exact enough to evaluate as its own model; copy the trained module and replace emb.
     hidden = model.head[0].weight.shape[0]
     m = T.CBA(model.emb.shape[0].bit_length() - 1, model.emb.shape[1], hidden, attention=getattr(model, "attention", False))
     m.load_state_dict(model.state_dict())
     emb = model.emb.detach().cpu().numpy()
-    scale = (np.abs(emb).max(axis=0).clip(1e-8) / 127).astype(np.float32)
-    deq = np.clip(np.round(emb / scale), -127, 127).astype(np.int8).astype(np.float32) * scale
+    levels = 7 if quant == "int4" else 127
+    scale = (np.abs(emb).max(axis=0).clip(1e-8) / levels).astype(np.float32)
+    deq = np.clip(np.round(emb / scale), -levels, levels).astype(np.int8).astype(np.float32) * scale
     m.emb.data = torch.tensor(deq)
     return m
 
@@ -170,6 +179,7 @@ def main():
     ap.add_argument("--dev-limit", type=int, default=160)
     ap.add_argument("--threshold", type=float, default=0.0)
     ap.add_argument("--spans", action="store_true")
+    ap.add_argument("--quant", choices=["int8", "int4"], default="int8")
     ap.add_argument("--margin", type=float, default=12.0)
     args = ap.parse_args()
     ck = torch.load(args.model, map_location="cpu", weights_only=False)
@@ -178,9 +188,9 @@ def main():
     m.load_state_dict(ck["model"])
     m.eval()
     a.spans = args.spans
-    head = write_bin(m, a, args.out, args.threshold, args.margin)
+    head = write_bin(m, a, args.out, args.threshold, args.margin, args.quant)
     rows = parity_rows(a.bits, a.cap)
-    qm = quantize_model(m)
+    qm = quantize_model(m, args.quant)
     parity(qm, rows, args.parity)
     print(args.out, os.path.getsize(args.out), "bytes;", len(json.load(open(args.parity))), "parity rows")
 
