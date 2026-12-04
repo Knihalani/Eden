@@ -723,6 +723,17 @@ describe("toolfilter evidence behavior", () => {
     expect(got.text).not.toContain("standard rate");
   });
 
+  test("appointment confirmation does not erase an unsigned form", () => {
+    const output = [
+      "* Appointment note",
+      "  The appointment is confirmed. The access form is unsigned.",
+      "* Appointment update",
+      "  The appointment is confirmed.",
+    ].join("\n");
+    const got = filter.filter("Do I need to act on the appointment?", "search_gmail", "{}", output);
+    expect(got.text).toContain("unsigned");
+  });
+
   test("resolution statements answer whether an error is fixed", () => {
     const output = "payroll connection-reset is resolved and no longer affects customers";
     const got = filter.filter("Is the payroll error fixed?", "read_file", "{}", output);

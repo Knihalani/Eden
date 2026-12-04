@@ -2346,13 +2346,29 @@ export class ToolFilter {
         if (/\b(?:note|notes)\b/.test(title)) return "note";
         return null;
       };
+      const statusCoverageKeys = (text: string): Set<string> => {
+        const low = normText(text);
+        const keys = new Set<string>();
+        if (/\b(?:confirm\w*|cancelled|canceled|pending|rescheduled)\b/.test(low)) keys.add("status:confirmation");
+        if (/\b(?:unsigned|signed|signature)\b/.test(low)) keys.add("status:signature");
+        if (/\b(?:paid|unpaid|payment)\b/.test(low)) keys.add("status:confirmation");
+        if (/\b(?:complete|completed|incomplete)\b/.test(low)) keys.add("status:completion");
+        if (/\b(?:expired|active|current|superseded)\b/.test(low)) keys.add("status:validity");
+        if (/\b(?:resolved|open)\b/.test(low)) keys.add("status:resolution");
+        if (/\bmissing\b/.test(low)) keys.add(/\b(?:form|signature|document|access)\b/.test(low) ? "status:signature" : "status:missing");
+        return keys;
+      };
       const entries: { i: number; kind: "update" | "note"; types: Set<string>; subjects: number }[] = [];
       for (let i = 0; i < lines.length; i++) {
         if (rescueOverlapCount(lines[i]!) < 1 || explicitStale(i) || hostMismatchAt(i) || temporalMismatchAt(i))
           continue;
         const kind = recencyKind(i);
         if (!kind) continue;
-        const types = new Set(arbitrationTypes.filter((type) => concreteTypeValue(type, lines[i]!)));
+        const types = new Set<string>();
+        for (const type of arbitrationTypes) {
+          if (type === "status") for (const key of statusCoverageKeys(lines[i]!)) types.add(key);
+          else if (concreteTypeValue(type, lines[i]!)) types.add(type);
+        }
         if (types.size) entries.push({ i, kind, types, subjects: subjectOverlap(i) });
       }
       const updates = entries.filter((x) => x.kind === "update");
