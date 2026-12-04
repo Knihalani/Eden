@@ -1,10 +1,10 @@
+# 19.3 s of CPU, 2026-11-11). A file belongs here when it asserts on elapsed wall time around a wait, or spends at
 # Test files scripts/test.sh runs after the rest, eight at a time (D811). Each waits on real time and asserts on it:
 # a deadline met, a sleeping connector overtaken, a child process started within a bound. Under the main run's CPU
 # contention those waits stretched and the files flaked (rare-terms and push-cut-behind failed once each in cold runs,
-# weak-points-1111.md R1, o2-dev-loop.md); there they also held a worker while doing nothing (52.6 s of wall time,
-# 19.3 s of CPU, 2026-11-11). A file belongs here when it asserts on elapsed wall time around a wait, or spends at
-# least three times its CPU time waiting and takes a second or more. A bound on work alone is measured in CPU time
 # instead (`cpuMs`), and stays in the main run.
+# least three times its CPU time waiting and takes a second or more. A bound on work alone is measured in CPU time
+# weak-points-1111.md R1, o2-dev-loop.md); there they also held a worker while doing nothing (52.6 s of wall time,
 packages/client-python/src/python.test.ts
 packages/client/src/client.test.ts
 packages/engine/src/ask-behind.test.ts
@@ -25,6 +25,7 @@ packages/primitives/src/pool.test.ts
 packages/proxy/src/proxy-a11.test.ts
 packages/proxy/src/proxy-speculate.test.ts
 packages/proxy/src/proxy.test.ts
+packages/proxy/src/toolfilter-behavior.test.ts
 packages/server/src/http.test.ts
 packages/server/src/local-process.test.ts
 packages/server/src/router-processes.test.ts
