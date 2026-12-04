@@ -1196,21 +1196,33 @@ export abstract class PartnerVerdict extends PartnerCheck {
     const seated = new Set<string>();
     for (const { fact, score } of scored) {
       if (out.length >= this.config.memorySeats) break;
-      const statementKey = `${fact.subject}|${fact.object ?? ""}`;
+      // One fact per action means distinct constraints can share a statement; the key keeps them apart,
+      // while provenance copies of the same action's same statement still collapse to one seat.
+      const statementKey = `${fact.subject}|${fact.object ?? ""}|${fact.action ?? ""}`;
       if (seated.has(statementKey)) continue;
-      seated.add(statementKey);
-      if (held.has(fact.source.itemId)) continue;
+      // Coverage already in the pool counts only when it survives downstream filtering: a held copy that
+      // is bulk mail is discarded by candidatesOf after this lane has run, so treating it as the
+      // statement's representation would seat nothing while the dedupe hides the deliverable copy.
+      if (held.has(fact.source.itemId)) {
+        const heldItem = byId.get(fact.source.itemId)?.item ?? this.deps.cache.get(s.scope, fact.source.itemId, at);
+        if (!heldItem || !bulkMail(heldItem)) {
+          seated.add(statementKey);
+          continue;
+        }
+      }
       const live = byId.get(fact.source.itemId);
-      if (live) {
+      if (live && !bulkMail(live.item)) {
         held.add(fact.source.itemId);
+        seated.add(statementKey);
         out.push(live);
         continue;
       }
       // The item can be cached without ranking (no shared words): seat that copy, not a pseudo-item,
       // so delivery verification reads its real freshness flags — a synthesized id would bypass them.
       const cached = this.deps.cache.get(s.scope, fact.source.itemId, at);
-      if (cached) {
+      if (cached && !bulkMail(cached)) {
         held.add(fact.source.itemId);
+        seated.add(statementKey);
         out.push({ item: cached, score, matched: 0, sketch: null, memoryFact: true });
         continue;
       }
@@ -1234,6 +1246,7 @@ export abstract class PartnerVerdict extends PartnerCheck {
         sketch: null,
         memoryFact: true,
       });
+      seated.add(statementKey);
     }
     return out;
   }
