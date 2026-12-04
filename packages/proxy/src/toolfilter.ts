@@ -3446,7 +3446,33 @@ export class ToolFilter {
         );
       return duplicated ? `[${citation[1]}] ${citation[2]} ${citation[4]}` : renderedLine;
     });
-    const text = renderedCompact.join("\n");
+    // Long natural-retrieval lines carry most of the remaining output bytes, and usually only one or two of their
+    // sentences bear on the question. Refine them to evidence-bearing sentences, always keeping qualification
+    // clauses (conditions, prohibitions, warnings) and citation markers so meaning and the fetch contract survive.
+    // A line that would barely shrink stays whole: fragmentation is only worth its risk when it saves real bytes.
+    const QUALIFICATION_SPAN =
+      /\b(?:provided|unless|within|up to|subject to|but only|except|however|as long as|so long as|only if|must|required|note that|important|warning|caution|do not|don't|never|always)\b/i;
+    const refinedSpans = renderedCompact.map((renderedLine) => {
+      if (renderedLine.length < 240) return renderedLine;
+      const sentences = renderedLine.split(/(?<=[.!?])\s+(?=[A-Z0-9"'\[(])/);
+      if (sentences.length < 2) return renderedLine;
+      const keep: string[] = [];
+      let evidenceSentences = 0;
+      for (const sentence of sentences) {
+        const citation = /\[item:\s*[^\]]+\]|^\[\d+\]/.test(sentence);
+        const overlap = rescueOverlapCount(sentence);
+        const typed = [...qtypes].some((type) => concreteTypeValue(type, sentence));
+        const strongEvidence = overlap >= 2 || (overlap >= 1 && typed);
+        if (citation || strongEvidence || QUALIFICATION_SPAN.test(sentence)) {
+          keep.push(sentence);
+          if (strongEvidence) evidenceSentences++;
+        }
+      }
+      if (!evidenceSentences) return renderedLine;
+      const joined = keep.join(" ");
+      return joined.length < renderedLine.length * 0.8 ? joined : renderedLine;
+    });
+    const text = refinedSpans.join("\n");
     const indirectPathQuery = /\b(implement\w*|location|where|wiring|path|file)\b/.test(normText(`${intent} ${args}`));
     let treeLikeOutput = false;
     if (indirectPathQuery && lines.length > 100) {
