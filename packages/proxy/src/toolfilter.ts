@@ -2377,7 +2377,10 @@ export class ToolFilter {
             .slice(-4);
           while (objectWords.length && /^(?:the|a|an|and|but|also)$/.test(objectWords[0]!)) objectWords.shift();
           const object = objectWords.join(" ");
-          if (object) keys.add(`${facet(match[2]!)}:${object}`);
+          if (object) {
+            keys.add(`${facet(match[2]!)}:${object}`);
+            if (/^(?:paid|complete|completed)$/.test(match[2]!)) keys.add(`lifecycle:${object}`);
+          }
         }
         if (!keys.size) {
           const bareRe = new RegExp(`\\b(${statusWord})\\b`, "g");

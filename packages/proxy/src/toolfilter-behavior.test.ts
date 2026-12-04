@@ -680,6 +680,21 @@ describe("toolfilter evidence behavior", () => {
     expect(got.text).not.toContain("cancelled");
   });
 
+  test("paid resolution supersedes cancellation for the same subject", () => {
+    const output = [
+      "2. Office Access note — The office access is cancelled.",
+      "5. Office Access update — The office access is paid.",
+    ].join("\n");
+    const got = filter.filter(
+      "Do I need to act on the office access?",
+      "search_gmail",
+      '{"query":"office access paid status"}',
+      output,
+    );
+    expect(got.text).toContain("paid");
+    expect(got.text).not.toContain("cancelled");
+  });
+
   test("location updates supersede lowercase venue notes", () => {
     const output = [
       "* Conference Travel note",
