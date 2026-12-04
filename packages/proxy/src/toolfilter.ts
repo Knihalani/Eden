@@ -1642,7 +1642,8 @@ export class ToolFilter {
       )
         add(best);
       if (!chosen.size && personQuery) {
-        const ownerRe = /\b(?:[A-Z][A-Za-z'-]+\s+){1,3}(?:owns|leads|manages|is responsible for)\b/;
+        const ownerRe =
+          /\b(?:[A-Z][A-Za-z'-]+\s+){1,3}(?:owns|leads|manages|is responsible for)\b|\b(?:owner|contact|maintainer)\s+(?:is|:)\s+(?:[A-Z][A-Za-z'-]+\s+){1,3}\b/;
         const owners: number[] = [];
         for (let i = 0; i < lines.length; i++) {
           if (
