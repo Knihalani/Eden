@@ -1115,7 +1115,9 @@ export abstract class PartnerDelivery extends PartnerCore {
               })
               .filter((x): x is { hit: { id: string; score: number }; logit: number } => x !== null);
             scored.sort((a, b) => b.logit - a.logit);
-            return scored;
+            // The candidacy budget is the config's, as it was for the dense hits: the whole corpus is
+            // scored so the top of it is the true top, and what seats downstream is bounded the same.
+            return scored.slice(0, Math.max(1, this.config.semanticCandidates));
           })()
         : null;
     if (reranked) {
