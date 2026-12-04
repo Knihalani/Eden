@@ -1144,9 +1144,28 @@ export class ToolFilter {
             line,
           )?.[1];
         const titleTokens = selectionTokenSet(prefixedTitle ?? repeatedTitle ?? "");
+        const leadingTokens = selectionTokenSet(line.slice(0, 100));
+        const answerStatusTokens = new Set([
+          "approved",
+          "approval",
+          "pending",
+          "rejected",
+          "active",
+          "current",
+          "blocked",
+          "resolved",
+          "fixed",
+          "cancelled",
+          "expired",
+          "superseded",
+          "archived",
+        ]);
         const kept = (retrieval.match(/[A-Za-z0-9]+/g) ?? []).filter((word) => {
           const stems = selectionTokenSet(word);
-          return ![...stems].some((stem) => titleTokens.has(stem));
+          return ![...stems].some(
+            (stem) =>
+              titleTokens.has(stem) || (leadingTokens.has(stem) && !answerStatusTokens.has(stem) && !/\d/.test(stem)),
+          );
         });
         scoringArgs = JSON.stringify({ query: kept.join(" ") });
       }
@@ -1493,7 +1512,7 @@ export class ToolFilter {
       if (v === undefined) {
         const cadenceless = normText(lines[i]!).replace(
           /\b(?:paid|payment|payable|billing|billed|direct debit)\s+(monthly|weekly|annual|annually|yearly)\b/g,
-          " ",
+          (whole, period) => (queryTemporal.has(canonicalTemporal(period)) ? whole : " "),
         );
         const lt = overlapTokenSet(cadenceless);
         const lineTemporal = new Set([...temporalWords].filter((x) => lt.has(x)).map(canonicalTemporal));
@@ -1824,7 +1843,7 @@ export class ToolFilter {
           const lt = selectionTokenSet(lines[row.i]!);
           let novel = 0;
           for (const token of uncovered) if (lt.has(token)) novel++;
-          if (novel < 2 || explicitStale(row.i) || hostMismatchAt(row.i)) continue;
+          if (novel < 2 || explicitStale(row.i) || hostMismatchAt(row.i) || temporalMismatchAt(row.i)) continue;
           add(row.i);
           for (const token of uncovered) if (lt.has(token)) uncovered.delete(token);
           added++;

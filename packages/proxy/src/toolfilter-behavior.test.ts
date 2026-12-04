@@ -447,6 +447,38 @@ describe("toolfilter evidence behavior", () => {
     expect(got.text).not.toContain("Mina Patel");
   });
 
+  test("tree filenames expose typed answers encoded in metadata", () => {
+    const output = [
+      "/workspace/zynthera",
+      "  scripts/zynthera.json",
+      "  scripts/zynthera.md",
+      "  scripts/oberonix.ts",
+      "  ops/zynthera-blocked-security-signoff.md",
+      "  ops/oberonix-cost-10.md",
+      "  docs/zynthera.log",
+    ].join("\n");
+    const got = filter.filter("Find the on hold for zynthera until further notice.", "exec", "{}", output);
+    expect(got.text).toContain("zynthera-blocked-security-signoff.md");
+    expect(got.text).not.toContain("oberonix-cost-10.md");
+  });
+
+  test("paid annually confirms annual amount despite renewal month", () => {
+    const output = ["- [drive] Insurance policy", "  Annual cost is £420 paid annually; renewal in November."].join(
+      "\n",
+    );
+    const got = filter.filter("How much do I pay annually for insurance?", "search_drive", "{}", output);
+    expect(got.text).toContain("£420");
+  });
+
+  test("colon-bearing retrieval titles do not crowd out price answers", () => {
+    const output = [
+      "- [drive] Insurance: Pricing: Pricing overview applies to all policies. Annual premium is £420.",
+      "- [drive] Other note: Pricing boilerplate without an amount",
+    ].join("\n");
+    const got = filter.filter("What is the insurance price?", "search_drive", '{"query":"Insurance Pricing"}', output);
+    expect(got.text).toContain("£420");
+  });
+
   test("resolution statements answer whether an error is fixed", () => {
     const output = "payroll connection-reset is resolved and no longer affects customers";
     const got = filter.filter("Is the payroll error fixed?", "read_file", "{}", output);
