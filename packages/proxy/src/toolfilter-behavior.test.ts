@@ -971,6 +971,8 @@ describe("toolfilter evidence behavior", () => {
       "  Bank confirmation: invoice INV-1042 payment of $420.00 was received on 14 Nov 2026, reference RCPT-88.",
       "- [gmail:2] Outstanding reminder",
       "  Reminder: Northwind invoice payment is outstanding; please pay $420.00.",
+      "- [gmail:3] Invoice acknowledgment",
+      "  Accounting received the Northwind invoice for processing.",
     ].join("\n");
     const got = filter.filter(
       "Has the Northwind invoice been paid? payment receipt",
@@ -980,6 +982,7 @@ describe("toolfilter evidence behavior", () => {
     );
     expect(got.text).toContain("payment of $420.00 was received");
     expect(got.text).not.toContain("Approval status");
+    expect(got.text).not.toContain("Accounting received");
   });
 
   test("plural installment questions keep multiple due dates", () => {

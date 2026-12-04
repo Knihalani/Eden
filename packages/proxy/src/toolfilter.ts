@@ -211,7 +211,7 @@ const TYPE_PATTERNS: [string, RegExp][] = [
   ["location", /\b(where|file|path|implements|wired|startup|located|location|venue|place|logistics|is at)\b/],
   [
     "status",
-    /\b(status|state|active|current|confirmed|cancelled|superseded|complete\w*|pending|outstanding|paid|unpaid|received)\b/,
+    /\b(status|state|active|current|confirmed|cancelled|superseded|complete\w*|pending|outstanding|paid|unpaid)\b|\b(?:payment|transfer)\b[^\n]{0,60}\breceived\b|\breceived\b[^\n]{0,30}\b(?:payment|transfer)\b/,
   ],
   ["command", /\b(command|script|verification gate|pre merge|check|run)\b/],
   ["threshold", /\b(lower bound|minimum|min|threshold|stops|limit|ceiling|cap|maximum|max)\b/],
@@ -331,8 +331,11 @@ function concreteTypeValue(type: string, text: string): boolean {
         text,
       );
     case "status":
-      return /\b(active|current|confirmed|cancelled|paid|unpaid|complete|completed|pending|expired|superseded|resolved|missing|unsigned|received)\b/i.test(
-        text,
+      return (
+        /\b(active|current|confirmed|cancelled|paid|unpaid|complete|completed|pending|expired|superseded|resolved|missing|unsigned)\b/i.test(
+          text,
+        ) ||
+        /\b(?:payment|transfer)\b[^\n]{0,60}\breceived\b|\breceived\b[^\n]{0,30}\b(?:payment|transfer)\b/i.test(text)
       );
     default:
       return true;
