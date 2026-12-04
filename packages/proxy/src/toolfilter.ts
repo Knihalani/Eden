@@ -241,8 +241,16 @@ function negatedFailureText(low: string): boolean {
     /\b(?:failure|error|issue|incident|outage|problem|exception)s?\s+(?:classification\s+)?(?:was\s+|is\s+|were\s+|are\s+)?(?:not applicable|not detected|absent|none)\b/.test(
       clause,
     );
+  let negatedList = false;
   for (const clause of low.split(/[.,;]\s*/)) {
-    if (failureWord.test(clause) && !negatedClause(clause)) return false;
+    const continuation = /^(?:or\s+)?(?:failure|error|issue|incident|outage|problem|exception)s?\b$/.test(clause);
+    if (negatedClause(clause)) {
+      negatedList = true;
+      continue;
+    }
+    if (negatedList && continuation) continue;
+    negatedList = false;
+    if (failureWord.test(clause)) return false;
   }
   return true;
 }
