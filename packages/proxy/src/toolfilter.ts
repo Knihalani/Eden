@@ -1269,6 +1269,7 @@ export class ToolFilter {
       return j >= 0 && /^\s*-\s*\[[^\]]+\].*\b(older|old|alternative|previous|archived)\b/i.test(lines[j]!);
     };
     const wantsHistorical = /\b(old|older|previous|historical|alternative|archived)\b/.test(normText(intent));
+    const wantsResolution = /\b(fixed|resolved|resolution|cleared|no longer|still affected)\b/.test(normText(intent));
     const diffRemovedLines = new Set<number>();
     let diffOldLeft = 0;
     let diffNewLeft = 0;
@@ -1311,9 +1312,10 @@ export class ToolFilter {
       const low = normText(lines[i]!);
       const ancillaryCleared = staleTextIgnoringAncillary(lines[i]!);
       const staleStatement =
-        /\b(this (?:was|is) the (?:previous|old) arrangement|(?:was|is|has been) superseded|has since been superseded|superseded by|no longer applies|no longer current|no longer affects)\b|\(?:superseded\)|\barchived fixture\b/.test(
+        /\b(this (?:was|is) the (?:previous|old) arrangement|(?:was|is|has been) superseded|has since been superseded|superseded by|no longer applies|no longer current)\b|\(?:superseded\)|\barchived fixture\b/.test(
           ancillaryCleared,
-        );
+        ) ||
+        (!wantsResolution && /\bno longer affects\b/.test(ancillaryCleared));
       const itemTitle = /^\s*-\s*\[[^\]]+\]\s*(.{0,160})/.exec(lines[i]!.toLowerCase())?.[1]?.split(":", 1)[0] ?? "";
       const staleTitle = /\b(older|old|previous|alternative|archived)\b/.test(itemTitle);
       const trimmed = lines[i]!.trim().toLowerCase();
@@ -1680,6 +1682,20 @@ export class ToolFilter {
       }
     }
 
+    if (!chosen.size && wantsResolution && qtypes.has("error")) {
+      const matches: number[] = [];
+      for (let i = 0; i < lines.length; i++) {
+        if (
+          rescueOverlapCount(lines[i]!) >= 1 &&
+          /\b(resolved|fixed|cleared)\b|no longer affects/.test(normText(lines[i]!)) &&
+          !staleParent(i) &&
+          !hostMismatchAt(i)
+        )
+          matches.push(i);
+      }
+      if (matches.length === 1) add(matches[0]!);
+    }
+
     // Structured rows often carry a value once as metadata and again inside the answer-bearing prose. Repetition is
     // a self-consistency signal: active wrong-value twins usually contradict their own metadata, while the correct
     // row echoes the same reference/date/amount. Use it only as a unique, zero-selection rescue so repetition can
@@ -1715,7 +1731,7 @@ export class ToolFilter {
             explicitStale(i) ||
             hostMismatchAt(i) ||
             temporalMismatchAt(i) ||
-            /\b(inactive|resolved|closed)\b|no longer affects/.test(low)
+            (!wantsResolution && /\b(inactive|resolved|closed)\b|no longer affects/.test(low))
           )
             continue;
           const structuredRecord =

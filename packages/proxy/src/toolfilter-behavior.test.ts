@@ -375,6 +375,12 @@ describe("toolfilter evidence behavior", () => {
     expect(got.text).not.toContain("3.1.0");
   });
 
+  test("resolution statements answer whether an error is fixed", () => {
+    const output = "payroll connection-reset is resolved and no longer affects customers";
+    const got = filter.filter("Is the payroll error fixed?", "read_file", "{}", output);
+    expect(got.text).toContain("no longer affects");
+  });
+
   test("hyphen bullets after an embedded diff are not diff removals", () => {
     const output = [
       "@@ -1,1 +1,1 @@",
