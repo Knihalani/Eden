@@ -1983,7 +1983,7 @@ export class ToolFilter {
             hostMismatchAt(i) ||
             temporalMismatchAt(i) ||
             (qtypes.has("error") && negatedFailure(low)) ||
-            (qtypes.has("version") && negatedVersion(lines[i]!, low)) ||
+            (qtypes.has("version") && !qtypes.has("error") && negatedVersion(lines[i]!, low)) ||
             (!wantsResolution && /\b(inactive|resolved|closed)\b|no longer affects/.test(low))
           )
             continue;
@@ -2144,6 +2144,8 @@ export class ToolFilter {
     // time line by more than the scalar margin even when the question asks for both. Add at most one same-topic line
     // for each requested evidence type still missing from the selection, ordered by the learned utility.
     const coverableTypes = [
+      "error",
+      "blocked",
       "deadline",
       "cost",
       "reference",
@@ -2156,8 +2158,19 @@ export class ToolFilter {
     ];
     for (const type of coverableTypes) {
       if (!qtypes.has(type)) continue;
+      if (
+        (type === "error" || type === "blocked") &&
+        !["deadline", "cost", "reference", "location", "owner", "version", "threshold", "config", "status"].some(
+          (other) => other !== type && qtypes.has(other),
+        )
+      )
+        continue;
       let covered = false;
-      for (const i of chosen) if (relevantTypeValue(type, lines[i]!)) covered = true;
+      for (const i of chosen) {
+        const typeCovered =
+          type === "error" || type === "blocked" ? lineTypes(i).has(type) : relevantTypeValue(type, lines[i]!);
+        if (typeCovered) covered = true;
+      }
       if (covered) continue;
       for (const i of evidenceOrder) {
         if (
@@ -2167,7 +2180,12 @@ export class ToolFilter {
           hostMismatchAt(i) ||
           typedEvidenceMissing(i) ||
           temporalMismatchAt(i) ||
-          utility[i]! < (type === "owner" || type === "status" ? this.h.threshold - 8 : this.h.threshold) ||
+          utility[i]! <
+            (type === "owner" || type === "status"
+              ? this.h.threshold - 8
+              : (type === "error" || type === "blocked") && rescueOverlapCount(lines[i]!) >= 2
+                ? this.h.threshold - 16
+                : this.h.threshold) ||
           (type === "status"
             ? (() => {
                 const overlapTokens = [...rescueTokens].filter((x) => selectionTokenSet(lines[i]!).has(x));
