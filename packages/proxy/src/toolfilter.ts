@@ -1852,6 +1852,7 @@ export class ToolFilter {
             !staleParent(j) &&
             !explicitStale(j) &&
             !hostMismatchAt(j) &&
+            !temporalMismatchAt(j) &&
             (rescueOverlapCount(lines[j]!) >= 1 || evidenceTypes(lines[j]!).size > 0 || /\d/.test(lines[j]!))
           ) {
             add(j);
@@ -2034,6 +2035,7 @@ export class ToolFilter {
         for (let j = i + 1; j < lines.length && /^\s+\S/.test(lines[j]!); j++) {
           // Bind the immediate body of a result locator, not an entire indented section. Independent expanded
           // evidence lines remain selectable on their own; filler continuations are usually far below threshold.
+          if (explicitStale(j)) break;
           if (utility[j]! < this.h.threshold - 4 && support[j]! < 0 && rescueOverlapCount(lines[j]!) < 2) break;
           if (!add(j)) break;
           serpContinuation.add(j);
@@ -2069,6 +2071,7 @@ export class ToolFilter {
         for (let j = i + 1; j < lines.length && /^\s+\S/.test(lines[j]!); j++) {
           // Bind the immediate body of a result locator, not an entire indented section. Independent expanded
           // evidence lines remain selectable on their own; filler continuations are usually far below threshold.
+          if (explicitStale(j)) break;
           if (utility[j]! < this.h.threshold - 4 && support[j]! < 0 && rescueOverlapCount(lines[j]!) < 2) break;
           if (!add(j)) break;
           serpContinuation.add(j);
