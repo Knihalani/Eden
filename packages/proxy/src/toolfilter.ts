@@ -1038,7 +1038,8 @@ export class ToolFilter {
     const sentenceParts = body.split(/(?<=[.!?])\s+/).filter((x) => x.trim().length > 0);
     const splitStructural = (part: string): string[] => {
       if (part.length < 180) return [part];
-      const boundary = /\s+(?=(?:[-–—]\s+|\d+\.\s+|[A-Z][A-Za-z0-9 /]{1,32}:\s*|(?:Notes?|Status|Owner|Decision needed|Applies to)\b))/g;
+      const boundary =
+        /\s+(?=(?:[-–—]\s+|\d+\.\s+|[A-Z][A-Za-z0-9 /]{1,32}:\s*|(?:Notes?|Status|Owner|Decision needed|Applies to)\b))/g;
       const cuts: number[] = [];
       for (const match of part.matchAll(boundary)) cuts.push(match.index! + 1);
       if (!cuts.length) return [part];
@@ -1337,8 +1338,10 @@ export class ToolFilter {
       }
       return v;
     };
-    const stemSelectionToken = (x: string): string => (x.length > 4 && x.endsWith("s") && !x.endsWith("ss") ? x.slice(0, -1) : x);
-    const selectionTokenSet = (text: string): Set<string> => new Set([...overlapTokenSet(text)].map(stemSelectionToken));
+    const stemSelectionToken = (x: string): string =>
+      x.length > 4 && x.endsWith("s") && !x.endsWith("ss") ? x.slice(0, -1) : x;
+    const selectionTokenSet = (text: string): Set<string> =>
+      new Set([...overlapTokenSet(text)].map(stemSelectionToken));
     const qtokens = new Set(
       [...selectionTokenSet(`${intent} ${args}`)].filter(
         (x) => x.length > 3 && !genericRescueWords.has(x) && !/\d/.test(x),
@@ -1366,9 +1369,7 @@ export class ToolFilter {
     for (let i = 1; i < rescueTokenList.length; i++)
       queryBigrams.add(`${rescueTokenList[i - 1]} ${rescueTokenList[i]}`);
     const hasQueryBigram = (line: string): boolean => {
-      const lt = (normText(line).match(/[a-z0-9]+/g) ?? []).filter(
-        (x) => x.length > 3 && !FUNCTION_WORDS.has(x),
-      );
+      const lt = (normText(line).match(/[a-z0-9]+/g) ?? []).filter((x) => x.length > 3 && !FUNCTION_WORDS.has(x));
       for (let i = 1; i < lt.length; i++) {
         if (queryBigrams.has(`${lt[i - 1]} ${lt[i]}`) || queryBigrams.has(`${lt[i]} ${lt[i - 1]}`)) return true;
       }
@@ -1499,12 +1500,17 @@ export class ToolFilter {
       NUM.lastIndex = 0;
       const typedAnswer = numericTypeQuery && NUM.test(lines[best]!);
       let typeAnswer = false;
-      for (const type of lineTypes(best)) if (qtypes.has(type) && concreteTypeValue(type, lines[best]!)) typeAnswer = true;
+      for (const type of lineTypes(best)) {
+        if (qtypes.has(type) && concreteTypeValue(type, lines[best]!)) typeAnswer = true;
+      }
       const personAnswer = personQuery && /\b[A-Z][a-z]+\s+[A-Z][a-z]+\b/.test(lines[best]!);
       const responsiveAnswer = typedAnswer || typeAnswer || personAnswer;
       const calibratedShift = utility[best]! > this.h.threshold - 8 && utility[best]! - second > 4;
       const rendererShift =
-        responsiveAnswer && hasQueryBigram(lines[best]!) && utility[best]! > this.h.threshold - 16 && utility[best]! - second > 0.5;
+        responsiveAnswer &&
+        hasQueryBigram(lines[best]!) &&
+        utility[best]! > this.h.threshold - 16 &&
+        utility[best]! - second > 0.5;
       if (
         (calibratedShift || rendererShift) &&
         (hasQueryBigram(lines[best]!) || rescueOverlapCount(lines[best]!) >= 2) &&
