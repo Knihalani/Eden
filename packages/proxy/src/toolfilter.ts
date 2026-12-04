@@ -1955,6 +1955,43 @@ export class ToolFilter {
         !temporalMismatchAt(best)
       )
         add(best);
+      // Renderer shift can invert the utility ranking itself: a line carrying the query's exact content bigram or
+      // multiple content terms is the answer however the scalar scores order, provided the lexical dominance is
+      // unique — ties and competing overlap mean the output genuinely does not resolve the query.
+      // Hyphenated compound subjects bind whole: a line matching only one part of "search-api" is about a
+      // different service, however many other query terms it repeats.
+      const lexicalCompounds = new Set(
+        (`${intent} ${args}`.toLowerCase().match(new RegExp("[a-z0-9]+(?:-[a-z0-9]+)+", "g")) ?? []).filter(
+          (x) => x.length > 4,
+        ),
+      );
+      const lexicalSubjectOk = (line: string): boolean => {
+        if (!lexicalCompounds.size) return true;
+        const rawLow = line.toLowerCase();
+        const normalized = normText(line);
+        for (const subject of lexicalCompounds) {
+          if (compoundTermMatches(rawLow, subject) || compoundTermMatches(normalized, subject.replaceAll("-", " ")))
+            return true;
+        }
+        return false;
+      };
+      const lexicalCandidates = evidenceOrder.filter(
+        (i) =>
+          (hasQueryBigram(lines[i]!) || rescueOverlapCount(lines[i]!) >= 2) &&
+          lexicalSubjectOk(lines[i]!) &&
+          !staleParent(i) &&
+          !explicitStale(i) &&
+          !hostMismatchAt(i) &&
+          !typedEvidenceMissing(i) &&
+          !temporalMismatchAt(i) &&
+          utility[i]! > this.h.threshold - 16,
+      );
+      if (lexicalCandidates.length === 1) {
+        const lex = lexicalCandidates[0]!;
+        const lexOverlap = rescueOverlapCount(lines[lex]!);
+        const dominated = evidenceOrder.every((i) => i === lex || rescueOverlapCount(lines[i]!) * 2 <= lexOverlap);
+        if (dominated && !chosen.size) add(lex);
+      }
       const ownerRe =
         /\b(?:[A-Z][A-Za-z'-]+\s+){1,3}(?:owns|leads|manages|is responsible for)\b|\b(?:owner|contact|maintainer)\s+(?:is|:)\s+(?:[A-Z][A-Za-z'-]+\s+){1,3}\b/;
       const selectedOwner = [...chosen].some((i) => ownerRe.test(lines[i]!));
@@ -1966,7 +2003,8 @@ export class ToolFilter {
             (hasQueryBigram(lines[i]!) || rescueOverlapCount(lines[i]!) >= 2) &&
             !staleParent(i) &&
             !explicitStale(i) &&
-            !hostMismatchAt(i) && !envMismatchText(lines[i]!)
+            !hostMismatchAt(i) &&
+            !envMismatchText(lines[i]!)
           )
             owners.push(i);
         }
@@ -2243,7 +2281,8 @@ export class ToolFilter {
         // A record that explicitly names another subject cannot cover this query even when it sits inside the
         // same response envelope: the renewals array of a pyralis record holds other-service deadlines, and the
         // ancestor-chain subject is the binding evidence, not the envelope's.
-        if (fields.subject && rescueOverlapCount(lines[li]!) < 1 && rescueOverlapCount(fields.subject) < 1) return false;
+        if (fields.subject && rescueOverlapCount(lines[li]!) < 1 && rescueOverlapCount(fields.subject) < 1)
+          return false;
         if (!wantsResolution && staleRecordStatus(fields.status)) return false;
         if (requiredAccount && fields.account && fields.account.toLowerCase() !== requiredAccount) return false;
         return true;
@@ -2398,7 +2437,13 @@ export class ToolFilter {
         if (complete) {
           for (const x of emit) add(x);
         } else if (chosen.size && compoundActive && groupKey >= 0) {
-          if (process.env.TFDBG) console.error("dropping", groupMatches.filter((x) => chosen.has(x)), "key", groupKey);
+          if (process.env.TFDBG)
+            console.error(
+              "dropping",
+              groupMatches.filter((x) => chosen.has(x)),
+              "key",
+              groupKey,
+            );
           // An incompletable record-anchored compound must not answer half the question: drop the partial
           // lines the model selected from this record and let the fail-open/null machinery decide.
           for (const x of [...chosen]) {
@@ -3251,7 +3296,19 @@ export class ToolFilter {
     // rows. A very low best score can therefore certify a null even when the conservative lexical scan cannot.
     // Dense CSV/table/grid records are exempt: their evidence is fragmented across columns and is exactly where a
     // missed positive must continue to fail open.
-    const lowUtilityNull = maxUtility < this.h.threshold - 16 && !denseTabularOutput && !protectiveTypedEvidence;
+    // Command echoes and test-pass boilerplate repeat the query's subject tautologically — the user ran the
+    // command about that subject — so their residual utility must not veto an otherwise empty output's confident
+    // null. Evidence never takes the shape of a shell prompt or a routine green checkmark.
+    let evidenceMaxUtility = -1e9;
+    for (let i = 0; i < lines.length; i++) {
+      if (utility[i]! <= -1e8) continue;
+      if (/^\s*\$\s/.test(lines[i]!) || /^\s*(?:PASS\b|✓\s)/.test(lines[i]!)) continue;
+      if (utility[i]! > evidenceMaxUtility) evidenceMaxUtility = utility[i]!;
+    }
+    const lowUtilityNull =
+      (maxUtility < this.h.threshold - 16 || evidenceMaxUtility < this.h.threshold - 16) &&
+      !denseTabularOutput &&
+      !protectiveTypedEvidence;
     const verdict = {
       lines: selected,
       text,
