@@ -1265,6 +1265,44 @@ describe("toolfilter evidence behavior", () => {
     expect(got.lines).toEqual([]);
   });
 
+  test("structured rescue ignores update-column dates for deadline questions", () => {
+    const output = [
+      "SERVICE        STATUS     OWNER             UPDATED      NOTES",
+      "zephyr         current   Alice Smith       2026-01-15  routine maintenance completed",
+    ].join("\n");
+    const got = filter.filter("When is the zephyr renewal deadline?", "query_db", "{}", output);
+    expect(got.lines).toEqual([]);
+    expect(got.confidentNull).not.toBe(true);
+  });
+
+  test("partial structured rescues fail open instead of answering incompletely", () => {
+    const output = [
+      "SERVICE        STATUS     OWNER             UPDATED      NOTES",
+      "pyralis        current   Priya Moreau      2026-02-25  the monthly charge for pyralis is $85,500.54",
+    ].join("\n");
+    const got = filter.filter(
+      "What do we pay for pyralis and what reference should I quote?",
+      "query_db",
+      "{}",
+      output,
+    );
+    expect(got.lines).toEqual([]);
+    expect(got.confidentNull).not.toBe(true);
+  });
+
+  test("environment comparisons ignore citation titles", () => {
+    const output = [
+      "account,subject,environment,status,owner,updated,amount,reference,notes",
+      "A,payroll,prod,active,B,2026-01-01,$5.00,REF-X,version 1.2.3 is deployed",
+      "A,payroll,staging,active,B,2026-01-01,$5.00,REF-Y,staging is running version 4.5.6",
+      "[0] ops: payroll release prod rollout version 9.9.9 [item: ops:plan]",
+    ].join("\n");
+    const got = filter.filter("Compare the payroll release in prod and staging.", "read_file", "{}", output);
+    expect(got.text).toContain("1.2.3");
+    expect(got.text).toContain("4.5.6");
+    expect(got.text).not.toContain("9.9.9");
+  });
+
   test("structured records rescue active cost evidence", () => {
     const output = [
       "SERVICE        STATUS     OWNER             UPDATED      NOTES",

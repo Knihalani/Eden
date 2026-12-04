@@ -1997,6 +1997,26 @@ export class ToolFilter {
           }
           return false;
         };
+        const deadlineEvidence = (line: string): boolean => {
+          const explicitDate =
+            /\b\d{4}-\d{2}-\d{2}\b/.test(line) ||
+            /\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\w*\s+\d{1,2}\b|\b\d{1,2}\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\w*\b/i.test(
+              line,
+            );
+          return (
+            explicitDate &&
+            /\b(?:deadline|due|expiry|expires|expire|cutoff|renewal|lapses?|complete by|finish by|starts?|ends?)\b/i.test(
+              line,
+            )
+          );
+        };
+        const responsiveType = (i: number, type: string, low: string): boolean => {
+          if (type === "error" || type === "blocked" || type === "config") return lineTypes(i).has(type);
+          if (type === "deadline") return deadlineEvidence(lines[i]!);
+          if (type === "cost" || type === "reference") return concreteTypeValue(type, lines[i]!);
+          if (type === "version") return /\b\d+\.\d+\.\d+\b/.test(low);
+          return false;
+        };
         const negatedVersion = (line: string, low: string): boolean => {
           const cells = line.split(/[,|]/);
           if (cells.some((cell) => /^(?:not applicable|n\/a)$/.test(cell.trim().toLowerCase()))) return true;
@@ -2024,22 +2044,14 @@ export class ToolFilter {
             (lines[i]!.match(/,/g)?.length ?? 0) >= 4 ||
             (lines[i]!.match(/\|/g)?.length ?? 0) >= 3 ||
             (lines[i]!.match(/\S\s{2,}\S/g)?.length ?? 0) >= 3;
-          const responsive =
-            structuredRecord &&
-            ((qtypes.has("error") && lineTypes(i).has("error")) ||
-              (qtypes.has("blocked") && lineTypes(i).has("blocked")) ||
-              (qtypes.has("config") && lineTypes(i).has("config")) ||
-              (qtypes.has("deadline") &&
-                (/\b\d{4}-\d{2}-\d{2}\b/.test(lines[i]!) ||
-                  /\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\w*\s+\d{1,2}\b|\b\d{1,2}\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\w*\b/i.test(
-                    lines[i]!,
-                  ))) ||
-              (qtypes.has("cost") && concreteTypeValue("cost", lines[i]!)) ||
-              (qtypes.has("reference") && concreteTypeValue("reference", lines[i]!)) ||
-              (qtypes.has("version") && /\b\d+\.\d+\.\d+\b/.test(low)));
+          const responsive = structuredRecord && statusTypes.some((type) => responsiveType(i, type, low));
           if (responsive) matches.push(i);
         }
-        if (matches.length === 1) add(matches[0]!);
+        if (matches.length === 1) {
+          const rescued = matches[0]!;
+          const low = normText(lines[rescued]!);
+          if (statusTypes.every((type) => responsiveType(rescued, type, low))) add(rescued);
+        }
       }
     }
 
@@ -2387,6 +2399,7 @@ export class ToolFilter {
         for (let i = 0; i < lines.length; i++) {
           const low = normText(lines[i]!);
           if (
+            citationLine(i) ||
             !aliases.some((x) => new RegExp(`\\b${x}\\b`).test(low)) ||
             rescueOverlapCount(lines[i]!) < 2 ||
             staleParent(i) ||
