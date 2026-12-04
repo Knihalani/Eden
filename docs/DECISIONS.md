@@ -1383,6 +1383,19 @@ seconds — generous enough for ordinary contention, still a cap on a genuinely 
 the same validation shape: at ten seconds every search completed, 18 of 18; three seconds is the product
 compromise, and the paired benchmark reads whether mot's target seats reliably at it.
 
+## D2201 — Fresh items ride the query's own embed batch
+
+The first request after an item lands is exactly the request the item answers, and it is the search dense
+recall is for. Measured in the train1 matrix waves: planted items embedded by background backfill were not
+in the vector store when their first searches ran, because the embedder shares its endpoint with the
+agent's own inference and a background batch queues behind minutes of generation work. The Brightcover
+probe settled the representation question first — title plus body cosines .471 against the contents-cover
+request against a noise floor of .35, so the item would have led dense ranking had it been in the store at
+all. The newest few missing items (one batch's worth) therefore embed in the same round trip as the query
+inside `SemanticIndex.search`; what the cap leaves over still backfills in the background, and a failed
+search embed hands its items back to the queue. The cost is bounded by the batch the endpoint would have
+served anyway; the win is that first-turn recall stops depending on the backfill's timing luck.
+
 ## D2197 — The dense window covers the whole item cache, not a smaller newest slice
 
 The live train1 instrumented benchmark (seed 41, `eden+sem`) showed dense recall working exactly as designed —

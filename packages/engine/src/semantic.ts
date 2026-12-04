@@ -185,23 +185,62 @@ export class SemanticIndex {
     // window and leaves the rest to lexical retrieval rather than making every request pay for the whole cache.
     const covered = liveItems.slice(-this.maxItems);
     const missing = covered.filter((item) => u.entries.get(item.id)?.hash !== hashOf(item));
-    if (missing.length > 0) {
-      for (const item of missing) u.queued.set(item.id, item);
+    // The newest few missing items ride in the query's own embed call (D2201): on hardware the embedder shares
+    // with the agent's inference, a background batch queues behind generations for minutes, so the first request
+    // after an item lands would otherwise search a corpus the item is not in yet — exactly the request the item
+    // answers. The batch is one round trip either way; what the inline cap leaves over still backfills behind it.
+    const inline = missing.slice(-this.batchSize);
+    // Only the overflow backfills: an item the query's own batch carries must not also be pulled by the worker
+    // or it embeds twice. If the search's embed fails, the inline items join the queue then.
+    const overflow = missing.slice(0, missing.length - inline.length);
+    if (overflow.length > 0) {
+      for (const item of overflow) u.queued.set(item.id, item);
       if (!u.working) this.kick(u);
-      // Corpus backfill is not a request dependency. The query embedding overlaps it, and the scores below use
-      // whichever vectors have landed; the outer semantic deadline should measure retrieval, not unrelated items.
     }
     let vectors: Promise<number[][]>;
     try {
-      vectors = this.embedder.embed([query.slice(0, this.itemChars)], signal);
+      vectors = this.embedder.embed(
+        [query.slice(0, this.itemChars), ...inline.map((item) => textOf(item, this.itemChars))],
+        signal,
+      );
     } catch {
       this.stats.failures++;
+      for (const item of inline) u.queued.set(item.id, item);
+      if (inline.length > 0 && !u.working) this.kick(u);
       return [];
     }
-    const [raw] = await vectors.catch(() => {
+    const embedded = await vectors.catch(() => {
       this.stats.failures++;
       return [];
     });
+    if (embedded.length === 0 && inline.length > 0) {
+      for (const item of inline) u.queued.set(item.id, item);
+      if (!u.working) this.kick(u);
+    }
+    const [raw, ...fresh] = embedded;
+    for (let i = 0; i < inline.length; i++) {
+      const vector = fresh[i];
+      if (!vector) break;
+      const item = inline[i]!;
+      const qv = quantize(vector);
+      if (u.dim === 0) u.dim = qv.length;
+      if (qv.length !== u.dim) {
+        // A changed endpoint/model cannot be mixed with old vectors; drop the old space rather than
+        // score incompatible indexes against each other.
+        u.entries.clear();
+        u.dim = qv.length;
+      }
+      u.entries.delete(item.id);
+      u.entries.set(item.id, { hash: hashOf(item), vector: qv, at: item.updatedAt ?? 0 });
+      u.queued.delete(item.id);
+      this.stats.embedded++;
+    }
+    if (inline.length > 0) {
+      while (u.entries.size > this.maxItems) {
+        u.entries.delete(u.entries.keys().next().value as string);
+        this.stats.evicted++;
+      }
+    }
     if (!raw || u.entries.size === 0) return [];
     {
       const q = quantize(raw);
