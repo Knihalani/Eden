@@ -85,6 +85,18 @@ describe("SemanticIndex", () => {
     release();
   });
 
+
+  test("a vector for an item the cache no longer holds is never scored", async () => {
+    const embedder = new FakeEmbedder({ x: [1, 0], y: [0, 1], query: [1, 0] });
+    const index = new SemanticIndex(embedder);
+    const live = [item("x", "x text"), item("y", "y text")];
+    await index.search(scope, "query", live, 2);
+    await index.idle(scope);
+    // x leaves the cache; an embed carrying it that lands late must not put it in the hits.
+    const hits = await index.search(scope, "query", [item("y", "y text")], 2);
+    expect(hits.map((h) => h.id)).toEqual(["y"]);
+  });
+
   test("idle waits for queued backfill without a search", async () => {
     let release!: () => void;
     const gate = new Promise<void>((r) => (release = r));

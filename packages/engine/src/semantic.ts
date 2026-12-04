@@ -42,8 +42,7 @@ interface UserSemantic {
   working: Promise<void> | null;
   queued: Map<string, ContextItem>;
   dead: boolean;
-  /** Ids forgotten with their embed possibly in flight; consumed when an in-flight store skips them. */
-  forgotten: Set<string>;
+
 }
 
 const clampInt16 = (x: number) => Math.max(-32767, Math.min(32767, Math.round(x)));
@@ -95,7 +94,7 @@ export class SemanticIndex {
     const key = scopeKey(scope);
     let u = this.users.get(key);
     if (!u) {
-      u = { entries: new Map(), dim: 0, working: null, queued: new Map(), dead: false, forgotten: new Set() };
+      u = { entries: new Map(), dim: 0, working: null, queued: new Map(), dead: false };
       this.users.set(key, u);
     }
     // Most recently used last; one tenant's cold users cannot hold unbounded vector memory.
@@ -142,8 +141,6 @@ export class SemanticIndex {
         if (u.dead) return;
         for (let i = 0; i < batch.length; i++) {
           const item = batch[i]!;
-          // Forgotten while the embed was in flight: storing it would resurrect what the forget removed.
-          if (u.forgotten.delete(item.id)) continue;
           const vector = quantize(vectors[i]!);
           if (u.dim === 0) u.dim = vector.length;
           if (vector.length !== u.dim) {
@@ -188,7 +185,9 @@ export class SemanticIndex {
     // evicts another live one, which the next search then embeds again. Dense recall covers the newest cap-sized
     // window and leaves the rest to lexical retrieval rather than making every request pay for the whole cache.
     const covered = liveItems.slice(-this.maxItems);
-    const missing = covered.filter((item) => u.entries.get(item.id)?.hash !== hashOf(item));
+    // Hashes are read once here and reused twice: the missing check, and the scoring filter below.
+    const liveHash = new Map(covered.map((item) => [item.id, hashOf(item)] as const));
+    const missing = covered.filter((item) => u.entries.get(item.id)?.hash !== liveHash.get(item.id));
     // The newest few missing items ride in the query's own embed call (D2201): on hardware the embedder shares
     // with the agent's inference, a background batch queues behind generations for minutes, so the first request
     // after an item lands would otherwise search a corpus the item is not in yet — exactly the request the item
@@ -226,9 +225,6 @@ export class SemanticIndex {
       const vector = fresh[i];
       if (!vector) break;
       const item = inline[i]!;
-      // A forget since the embed left cannot be answered by re-adding what it removed; the item beside it
-      // in the batch is unaffected.
-      if (u.forgotten.delete(item.id)) continue;
       const qv = quantize(vector);
       if (u.dim === 0) u.dim = qv.length;
       if (qv.length !== u.dim) {
@@ -252,8 +248,14 @@ export class SemanticIndex {
     {
       const q = quantize(raw);
       if (q.length !== u.dim) return [];
+      // Score against the live corpus, not the store: a vector stored for a since-deleted or since-edited
+      // item — an embed racing its forget can always land after it — is noise in memory but never a hit,
+      // because only an entry whose hash matches the item the cache holds now is read (D2201).
       const hits: SemanticHit[] = [];
-      for (const [id, e] of u.entries) hits.push({ id, score: dot(q, e.vector) });
+      for (const [id, e] of u.entries) {
+        if (e.hash !== liveHash.get(id)) continue;
+        hits.push({ id, score: dot(q, e.vector) });
+      }
       hits.sort((a, b) => b.score - a.score);
       this.stats.searches++;
       return hits.slice(0, limit);
@@ -285,13 +287,10 @@ export class SemanticIndex {
     const u = this.users.get(key);
     if (!u) return;
     for (const id of ids) {
+      // Memory hygiene only: a stale vector resurrected by an embed racing this forget is never scored,
+      // because hits are filtered against the live corpus at read time.
       u.entries.delete(id);
       u.queued.delete(id);
-      // An embed that left before this forget must not store the id back over it. The mark is one-shot: the
-      // id re-embeds freely once it is synced again. Bounded — a mark is meaningless once nothing carrying
-      // the id can still be in flight, and the set is cleared rather than grown past the batch scale.
-      u.forgotten.add(id);
-      if (u.forgotten.size > 512) u.forgotten.clear();
     }
   }
 }
