@@ -556,6 +556,18 @@ describe("toolfilter evidence behavior", () => {
     expect(got.text).not.toContain("Riverside Hotel");
   });
 
+  test("search qualifiers survive opening prose during dense refinement", () => {
+    const groups = ["guest", "contractor", "visitor", "student", "zorblax", "senior", "member"];
+    const spans = groups.map((group, i) => `The ${group} price is £${80 - i * 5} per person.`).join(" ");
+    const line = `- [gmail] Group pricing update: Zorblax members should check the pricing sheet before booking because rates vary by group. ${spans} Filler sentence about ordinary coordination.`;
+    const refined = (
+      filter as unknown as {
+        refineDenseLine: (intent: string, tool: string, args: string, line: string) => string;
+      }
+    ).refineDenseLine("How much does it cost?", "search_gmail", '{"query":"zorblax price"}', line);
+    expect(refined).toContain("zorblax price");
+  });
+
   test("resolution statements answer whether an error is fixed", () => {
     const output = "payroll connection-reset is resolved and no longer affects customers";
     const got = filter.filter("Is the payroll error fixed?", "read_file", "{}", output);

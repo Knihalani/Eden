@@ -1143,12 +1143,17 @@ export class ToolFilter {
         // inferred evidence terms ("Mount Pleasant"). Locator tokens repeat in the item title and crowd out the
         // answer-bearing clauses; retain only query terms not already explained by the dense item's title prefix.
         const prefixedTitle = /^\s*-\s*\[[^\]]+\]\s*([^:]{3,120}):\s*/.exec(line)?.[1];
+        const jsonTitle = /"title"\s*:\s*"([^"]{3,120})"/.exec(line)?.[1];
+        const pipeCells = line.split("|").map((x) => x.trim());
+        const pipeTitle = pipeCells.length > 2 ? pipeCells[1] : undefined;
+        const markerTitle = /^\s*(?:\d+[.)]|[-*])\s*([^—:|]{3,120})/.exec(line)?.[1];
         const repeatedTitle =
           /^\s*([A-Z][A-Za-z0-9' -]{3,100}?)(?=\s+(?:Account|Limit|Status|Notes?|Owner|Current|Due|Decision|Applies)\b)/.exec(
             line,
           )?.[1];
-        const titleTokens = selectionTokenSet(prefixedTitle ?? repeatedTitle ?? "");
-        const leadingTokens = selectionTokenSet(line.slice(0, 100));
+        const titleTokens = selectionTokenSet(
+          prefixedTitle ?? jsonTitle ?? pipeTitle ?? markerTitle ?? repeatedTitle ?? "",
+        );
         const answerStatusTokens = new Set([
           "approved",
           "approval",
@@ -1168,7 +1173,7 @@ export class ToolFilter {
           const stems = selectionTokenSet(word);
           return ![...stems].some(
             (stem) =>
-              titleTokens.has(stem) || (leadingTokens.has(stem) && !answerStatusTokens.has(stem) && !/\d/.test(stem)),
+              titleTokens.has(stem),
           );
         });
         scoringArgs = JSON.stringify({ query: kept.join(" ") });
