@@ -523,6 +523,21 @@ describe("toolfilter evidence behavior", () => {
     expect(got.text).toContain("14 November");
   });
 
+  test("mixed current and archived filename questions scope archive requirements by type", () => {
+    const output = [
+      "/workspace/zynthera",
+      "  scripts/zynthera.json",
+      "  ops/zynthera-cost-10.md",
+      "  archive/ops/zynthera-cost-09.md",
+      "  ops/zynthera-deadline-2026-02-01.md",
+      "  archive/ops/zynthera-deadline-2025-12-01.md",
+      "  docs/zynthera.log",
+    ].join("\n");
+    const got = filter.filter("Find the current cost and archived deadline for zynthera.", "exec", "{}", output);
+    expect(got.text).toContain("ops/zynthera-cost-10.md");
+    expect(got.text).toContain("archive/ops/zynthera-deadline-2025-12-01.md");
+  });
+
   test("paid annually confirms annual amount despite renewal month", () => {
     const output = ["- [drive] Insurance policy", "  Annual cost is £420 paid annually; renewal in November."].join(
       "\n",

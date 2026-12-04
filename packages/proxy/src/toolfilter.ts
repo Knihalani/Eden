@@ -2054,9 +2054,27 @@ export class ToolFilter {
         "what",
       ]);
       const subjectTokens = new Set([...rescueTokens].filter((x) => !typeVocabulary.has(x) && !/^\d+$/.test(x)));
-      const wantsArchived = /\b(?:archive|archived)\b/.test(normText(`${intent} ${args}`));
+      const queryLow = normText(`${intent} ${args}`);
+      const wantsArchived = /\b(?:archive|archived)\b/.test(queryLow);
       const archivedPath = (line: string): boolean =>
         /(?:^|\/)(?:archive|archived|old|deprecated)(?:\/|-)/.test(line.trim().toLowerCase());
+      const archivedTypeTerms: Record<string, string> = {
+        blocked: "blocked|hold|held|stopped|paused|freeze",
+        deadline: "deadline|due|expiry|expires|date",
+        cost: "cost|fee|price|rate|premium",
+        version: "version|revision|release|build",
+        owner: "owner|contact|maintainer",
+        error: "error|bug|issue|incident",
+        config: "config|setting|configuration",
+        reference: "reference|identifier|ticket|ref",
+      };
+      const archivedTypes = new Set<string>();
+      for (const [type, terms] of Object.entries(archivedTypeTerms)) {
+        const re = new RegExp(`\\b(?:archive|archived)\\b[^.\\n]{0,45}\\b(?:${terms})\\b`);
+        if (re.test(queryLow)) archivedTypes.add(type);
+      }
+      const archiveRequirement = (type: string): boolean =>
+        wantsArchived && (archivedTypes.has(type) || archivedTypes.size === 0);
       const filenameWinners = new Set<number>();
       for (const [type, re] of Object.entries(filenameTypePatterns)) {
         if (!qtypes.has(type)) continue;
@@ -2064,7 +2082,9 @@ export class ToolFilter {
         for (const { line, i } of pathEvidence) {
           if (
             !re.test(line) ||
-            (wantsArchived ? !archivedPath(line) : !wantsHistorical && archivedPath(line)) ||
+            (archiveRequirement(type)
+              ? !archivedPath(line)
+              : (wantsArchived || !wantsHistorical) && archivedPath(line)) ||
             explicitStale(i) ||
             hostMismatchAt(i) ||
             temporalMismatchAt(i)
