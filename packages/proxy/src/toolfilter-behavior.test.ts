@@ -1304,6 +1304,40 @@ describe("toolfilter evidence behavior", () => {
     expect(got.text).not.toContain("9.9.9");
   });
 
+  test("json record rescue honors account constraints and record status", () => {
+    const output = [
+      '{ "records": [',
+      "  {",
+      '    "subject": "pyralis",',
+      '    "account": "Havocrest",',
+      '    "owner": "Ruby Kumar",',
+      '    "status": "current"',
+      "  },",
+      "  {",
+      '    "subject": "pyralis",',
+      '    "account": "Jorvik",',
+      '    "owner": "Tess Brooks",',
+      '    "status": "ok"',
+      "  },",
+      "  {",
+      '    "subject": "pyralis",',
+      '    "account": "Havocrest",',
+      '    "owner": "Leia Brooks",',
+      '    "status": "historical"',
+      "  }",
+      "] }",
+    ].join("\n");
+    const got = filter.filter(
+      "Who should I contact about pyralis?",
+      "query_db",
+      '{"sql":"select * from pyralis_records where account=\'Havocrest\' limit 200"}',
+      output,
+    );
+    expect(got.text).toContain("Ruby Kumar");
+    expect(got.text).not.toContain("Tess Brooks");
+    expect(got.text).not.toContain("Leia Brooks");
+  });
+
   test("structured records rescue active cost evidence", () => {
     const output = [
       "SERVICE        STATUS     OWNER             UPDATED      NOTES",

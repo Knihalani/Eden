@@ -1980,8 +1980,8 @@ export class ToolFilter {
       // Operational status is part of meaning, not just wording: a resolved incident is not the current error and an
       // inactive row is not the deployed build. Apply that only to unique zero-selection rescues, with historical
       // queries exempted by the ordinary stale-evidence rules above.
-      const statusTypes = ["error", "version", "blocked", "config", "deadline", "cost", "reference"].filter((x) =>
-        qtypes.has(x),
+      const statusTypes = ["error", "version", "blocked", "config", "deadline", "cost", "reference", "owner"].filter(
+        (x) => qtypes.has(x),
       );
       if (!chosen.size && statusTypes.length) {
         const matches: number[] = [];
@@ -2011,10 +2011,34 @@ export class ToolFilter {
             )
           );
         };
-        const responsiveType = (i: number, type: string, low: string): boolean => {
-          if (type === "error" || type === "blocked" || type === "config") return lineTypes(i).has(type);
-          if (type === "deadline") return deadlineEvidence(lines[i]!);
-          if (type === "cost" || type === "reference") return concreteTypeValue(type, lines[i]!);
+        const jsonRecordText = (i: number): string => {
+          if (!/^\s*"[^"]+"\s*:/.test(lines[i]!)) return "";
+          let start = i;
+          while (start > 0 && !/^\s*\{/.test(lines[start]!)) {
+            start--;
+            if (/^\s*\}/.test(lines[start]!)) return "";
+          }
+          if (!/^\s*\{/.test(lines[start]!)) return "";
+          let end = i;
+          while (end + 1 < lines.length && !/^\s*\}/.test(lines[end]!)) end++;
+          if (!/^\s*\}/.test(lines[end]!) || end <= start) return "";
+          return lines.slice(start, end + 1).join("\n");
+        };
+        const responsiveType = (i: number, type: string, low: string, text = lines[i]!): boolean => {
+          const types = evidenceTypes(text);
+          if (type === "error" || type === "blocked" || type === "config") return types.has(type);
+          if (type === "owner") {
+            const ownerWord = "(?:owner|maintainer|contact|responsible|point person|organis\\w*|organizer|sent by)";
+            const person = "[A-Z][a-z]+\\s+[A-Z][a-z]+";
+            return (
+              new RegExp(`\\b${ownerWord}\\b[^\\n]{0,60}\\b${person}\\b`, "i").test(text) ||
+              new RegExp(`\\b${person}\\b[^\\n]{0,40}\\b${ownerWord}\\b`, "i").test(text) ||
+              (/\b(?:owner|maintainer|contact|responsible|point person|organis\w*|organizer|sent by)\b/i.test(text) &&
+                /[\w.+-]+@[\w-]+\.[\w.-]+/.test(text))
+            );
+          }
+          if (type === "deadline") return deadlineEvidence(text);
+          if (type === "cost" || type === "reference") return concreteTypeValue(type, text);
           if (type === "version") return /\b\d+\.\d+\.\d+\b/.test(low);
           return false;
         };
@@ -2027,21 +2051,33 @@ export class ToolFilter {
             /\bnot applicable\b[^.;]{0,40}\b(?:version|release|build|candidate|deployment|rollout)\b/.test(low)
           );
         };
+        const requiredAccount = /\baccount\s*=\s*['\"]([^'\"]+)['\"]/i.exec(args)?.[1]?.toLowerCase() ?? "";
         for (let i = 0; i < lines.length; i++) {
           const low = normText(lines[i]!);
+          const recordText = jsonRecordText(i);
+          const evidenceText = recordText || lines[i]!;
+          const recordStatus = /"status"\s*:\s*"([^"]+)"/.exec(recordText)?.[1]?.toLowerCase() ?? "";
+          const recordSubject = /"subject"\s*:\s*"([^"]+)"/.exec(recordText)?.[1] ?? "";
+          const recordAccount = /"account"\s*:\s*"([^"]+)"/.exec(recordText)?.[1]?.toLowerCase() ?? "";
+          if (requiredAccount && recordAccount && recordAccount !== requiredAccount) continue;
+          const subjectMatched = recordText
+            ? rescueOverlapCount(lines[i]!) >= 1 || rescueOverlapCount(recordSubject) >= 1
+            : rescueOverlapCount(lines[i]!) >= 1;
           if (
-            rescueOverlapCount(lines[i]!) < 1 ||
-            !matchesCompoundSubject(lines[i]!) ||
+            !subjectMatched ||
+            !matchesCompoundSubject(evidenceText) ||
             staleParent(i) ||
             explicitStale(i) ||
             hostMismatchAt(i) ||
             temporalMismatchAt(i) ||
             (qtypes.has("error") && negatedFailureText(low)) ||
             (qtypes.has("version") && !qtypes.has("error") && negatedVersion(lines[i]!, low)) ||
-            (!wantsResolution && /\b(inactive|resolved|closed)\b|no longer affects/.test(low))
+            (!wantsResolution && /\b(inactive|resolved|closed)\b|no longer affects/.test(low)) ||
+            (!wantsResolution && /\b(?:historical|inactive|resolved|closed)\b/.test(recordStatus))
           )
             continue;
           const structuredRecord =
+            recordText.length > 0 ||
             (lines[i]!.match(/,/g)?.length ?? 0) >= 4 ||
             (lines[i]!.match(/\|/g)?.length ?? 0) >= 3 ||
             (lines[i]!.match(/\S\s{2,}\S/g)?.length ?? 0) >= 3;
@@ -2051,7 +2087,10 @@ export class ToolFilter {
         if (matches.length === 1) {
           const rescued = matches[0]!;
           const low = normText(lines[rescued]!);
-          if (statusTypes.every((type) => responsiveType(rescued, type, low))) add(rescued);
+          if (
+            statusTypes.every((type) => responsiveType(rescued, type, low, jsonRecordText(rescued) || lines[rescued]!))
+          )
+            add(rescued);
         }
       }
     }
