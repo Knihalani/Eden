@@ -878,6 +878,46 @@ describe("toolfilter evidence behavior", () => {
     expect(got.text).toContain("Annual premium");
   });
 
+  test("unpaid invoice status beats an unrelated booking confirmation", () => {
+    const line =
+      "Invoice tracker Client: Northwind Invoice number: INV-1042 Amount: $420.00 Payment status: UNPAID - payment due 14 Nov 2026 Booking confirmation: the venue booking is confirmed for next week Notes - please reconcile the account before month end and keep the invoice reference visible. Internal note: retain the document reference for audit and reconcile the customer account carefully before the monthly review meeting.";
+    const got = filter.filter(
+      "Has the invoice been paid?",
+      "search_drive",
+      '{"query":"Tracker"}',
+      `- [drive:doc-1] Tracker\n  ${line}`,
+    );
+    expect(got.text).toContain("UNPAID");
+    expect(got.text).not.toContain("venue booking is confirmed");
+  });
+
+  test("due dates beat statement print dates", () => {
+    const line =
+      "Payment account tracker. The payment statement was printed on 01 Nov 2026 for account ST-88 and includes the ordinary monthly activity summary. The payment is due on 14 Nov 2026 by bank transfer. Internal note: retain the document reference for audit and reconcile the customer account carefully before the monthly review meeting.";
+    const got = filter.filter(
+      "When is the payment due?",
+      "search_drive",
+      '{"query":"Tracker"}',
+      `- [drive:doc-1] Tracker\n  ${line}`,
+    );
+    expect(got.text).toContain("due on 14 Nov 2026");
+    expect(got.text).not.toContain("printed on 01 Nov 2026");
+  });
+
+  test("unrelated dash bullets do not displace pricing terms", () => {
+    const line =
+      "Pricing quote. Standard rate: $100.00. - remember to water the plants and check the garden gate carefully. Callout charge: $80.00 excluded from the standard rate. Notes: confirm the final price with the customer before booking the visit and keep the quote reference visible for audit.";
+    const got = filter.filter(
+      "What price should we charge?",
+      "search_drive",
+      '{"query":"Tracker"}',
+      `- [drive:doc-1] Tracker\n  ${line}`,
+    );
+    expect(got.text).toContain("Standard rate");
+    expect(got.text).toContain("Callout charge");
+    expect(got.text).not.toContain("water the plants");
+  });
+
   test("script filenames are not mistaken for competing hostnames", () => {
     const output = [
       "{",

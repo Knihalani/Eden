@@ -331,7 +331,7 @@ function concreteTypeValue(type: string, text: string): boolean {
         text,
       );
     case "status":
-      return /\b(active|current|confirmed|cancelled|paid|complete|completed|pending|expired|superseded|resolved|missing|unsigned)\b/i.test(
+      return /\b(active|current|confirmed|cancelled|paid|unpaid|complete|completed|pending|expired|superseded|resolved|missing|unsigned)\b/i.test(
         text,
       );
     default:
@@ -1234,7 +1234,11 @@ export class ToolFilter {
         evidenceTypes(spans[i]!).size === 0);
     const evidenceOrder = order.filter((i) => !boilerplate(i));
     const lexicalBest = evidenceOrder.find((i) => overlaps[i]! === maxOverlap);
-    const requestedBest = evidenceOrder.find((i) => hasRequestedType(i));
+    const deadlineCue = /\b(?:due|deadline|expiry|expires|expire|cutoff|renewal|lapses|starts?|ends?)\b/i;
+    const requestedBest = qtypes.has("deadline")
+      ? (evidenceOrder.find((i) => concreteTypeValue("deadline", spans[i]!) && deadlineCue.test(spans[i]!)) ??
+        evidenceOrder.find((i) => hasRequestedType(i)))
+      : evidenceOrder.find((i) => hasRequestedType(i));
     const typedBest = evidenceOrder.find((i) => typeMatched(i));
     const best =
       requestedBest ??
@@ -1247,24 +1251,46 @@ export class ToolFilter {
     for (const type of coverableSpanTypes) {
       if (!qtypes.has(type) || concreteTypeValue(type, spans[best]!)) continue;
       const candidates = evidenceOrder.filter((i) => !keep.has(i) && concreteTypeValue(type, spans[i]!));
-      const candidate = candidates.find((i) => overlaps[i]! > 0) ?? candidates[0];
+      let candidate = candidates.find((i) => overlaps[i]! > 0) ?? candidates[0];
+      if (type === "deadline") {
+        const cued = candidates.filter((i) => deadlineCue.test(spans[i]!));
+        candidate = cued.find((i) => overlaps[i]! > 0) ?? cued[0] ?? candidate;
+      }
       if (candidate !== undefined && keep.size < 3) keep.add(candidate);
     }
     // A dash fragment immediately after a terse status/value clause is usually the value's continuation in
     // punctuation-less dense text (`Status: PAID - direct debit...`), not an independent bullet.
     for (const i of [...keep]) {
-      if (i + 1 < spans.length && /^[-–—]\s+/.test(spans[i + 1]!) && keep.size < 4) keep.add(i + 1);
+      const terseStatusEnd =
+        /\b(?:status|state)\s*:\s*(?:paid|unpaid|pending|confirmed|cancelled|active|inactive|complete|completed|superseded|expired)\s*$/i.test(
+          spans[i]!,
+        );
+      if (terseStatusEnd && i + 1 < spans.length && /^[-–—]\s+/.test(spans[i + 1]!) && keep.size < 4) keep.add(i + 1);
     }
     const positiveOverlapAvailable = evidenceOrder.some((i) => overlaps[i]! > 0);
     const seenSpanText = new Set<string>([normText(spans[best]!).replace(/\s+/g, " ")]);
+    const coveredTypes = new Set<string>();
+    for (const i of keep) {
+      for (const type of evidenceTypes(spans[i]!)) {
+        if (qtypes.has(type) && concreteTypeValue(type, spans[i]!)) coveredTypes.add(type);
+      }
+    }
     const typedValueQuery = ["cost", "deadline", "reference", "version", "threshold"].some((x) => qtypes.has(x));
     for (const i of order.filter((x) => x !== best)) {
       // A decisive retrieval sentence often carries the number/date/rate even when the query overlap sits in the
       // first sentence. Once the parent item is relevant, typed values are evidence rather than filler.
       const spanTypes = evidenceTypes(spans[i]!);
       let requestedType = false;
+      const nonDeadlineDate = /\b(?:printed|print date|issued|generated|statement date|created)\b/i.test(spans[i]!);
       for (const type of spanTypes) {
-        if (qtypes.has(type) && concreteTypeValue(type, spans[i]!)) requestedType = true;
+        if (
+          qtypes.has(type) &&
+          concreteTypeValue(type, spans[i]!) &&
+          (!coveredTypes.has(type) ||
+            type === "cost" ||
+            (overlaps[i]! > 0 && !(type === "deadline" && nonDeadlineDate)))
+        )
+          requestedType = true;
       }
       const typedValue = requestedType || (typedValueQuery && /\d/.test(spans[i]!) && spanOverlap(spans[i]!) > 0);
       const polarity =
@@ -1275,6 +1301,7 @@ export class ToolFilter {
       if (
         boilerplate(i) ||
         duplicate ||
+        (qtypes.has("deadline") && coveredTypes.has("deadline") && nonDeadlineDate && !deadlineCue.test(spans[i]!)) ||
         (!typedValue && !polarity && positiveOverlapAvailable && overlaps[i] === 0) ||
         keep.size >= 3 ||
         (!typedValue && !polarity && got.utility[i]! < got.utility[best]! - 3.5)
