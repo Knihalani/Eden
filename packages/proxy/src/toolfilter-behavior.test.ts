@@ -231,6 +231,12 @@ describe("toolfilter evidence behavior", () => {
     expect(got.text).toContain("07:00");
   });
 
+  test("a backup file named by the query is not stale evidence", () => {
+    const output = ["live/retention.ts: retentionDays = 30", "backup/retention.ts: retentionDays = 90"].join("\n");
+    const got = filter.filter("What value does retentionDays have in backup/retention.ts?", "search_code", "{}", output);
+    expect(got.text).toContain("retentionDays = 90");
+  });
+
   test("script filenames are not mistaken for competing hostnames", () => {
     const output = [
       "{",

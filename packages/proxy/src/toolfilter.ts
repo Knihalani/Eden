@@ -1216,8 +1216,9 @@ export class ToolFilter {
         /\b(?:old|previous)(?: premium)? (?:rate|price|cost|date|time|deadline)\b/.test(ancillaryCleared) ||
         /\bOLD-\d/.test(lines[i]!);
       const backupMatch = /\bbackup\/([a-z0-9_./-]+)/.exec(trimmed);
+      const wantsBackup = /\bbackup\b/.test(normText(`${intent} ${args}`));
       let backupShadowed = false;
-      if (backupMatch) {
+      if (backupMatch && !wantsBackup) {
         const suffix = backupMatch[1]!.split(/\s|:/)[0]!;
         for (let j = 0; j < lines.length; j++) {
           if (j === i) continue;
