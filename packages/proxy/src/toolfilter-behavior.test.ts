@@ -192,6 +192,21 @@ describe("toolfilter evidence behavior", () => {
     expect(got.text.length).toBeLessThan(300);
   });
 
+  test("a relevant retrieval title binds its indented policy body", () => {
+    const output = [
+      "- [drive:doc-1492] Staffing Rota Policy - Absence and Sick Leave (v4)",
+      "  Staffing Rota Policy: Absence and Sick Leave Applies to all rostered care staff. 1. Reporting absence All staff must log any absence in the staffing portal before the start of the affected shift, or as soon as practicable if sickness starts during a shift. 2. Fit notes Absences of more than two consecutive days require a fit note from the GP, uploaded to the staffing portal within three working days of the first day of absence. Absences of two consecutive days or fewer do not require a fit note,…",
+    ].join("\n");
+    const got = filter.filter(
+      "Can you check whether I can just mark Wednesday to Friday as sick on the rota?",
+      "search_drive",
+      '{"query":"rota"}',
+      output,
+    );
+    expect(got.text).toContain("more than two consecutive days require a fit note");
+    expect(got.text.length).toBeLessThan(350);
+  });
+
   test("injected context blocks do not become tool-filter query terms", () => {
     const intent = `Find the audit reference.\n<context src="the user's sources">Book the venue for the offsite.</context>`;
     const output = [
@@ -261,6 +276,58 @@ describe("toolfilter evidence behavior", () => {
     const output = Array.from({ length: 130 }, (_, i) => `  packages/engine/src/file-${i}.ts`).join("\n");
     const got = filter.filter("Find the implementation for proxy wiring.", "read_file", '{"recursive":true}', output);
     expect(got.confidentNull).not.toBe(true);
+  });
+
+  test("process.env is not mistaken for a competing hostname", () => {
+    const got = filter.filter(
+      "What is the key component in the read filter?",
+      "read_file",
+      '{"url":"https://internal.example/read-filter/status"}',
+      'const askTool = process.env.EDEN_TRIAL === "1";',
+    );
+    expect(got.text).toContain("process.env.EDEN_TRIAL");
+  });
+
+  test("cascade lexical evidence is not crowded out by type-only filler", () => {
+    const lines = Array.from({ length: 800 }, (_, i) => `filler deadline expires on Oct ${(i % 28) + 1} 2026`);
+    lines[420] = "flux-stack must be complete by May 16 2026 for cancellation.";
+    const got = filter.filter("When does flux-stack expire?", "read_file", "{}", lines.join("\n"));
+    expect(got.text).toContain("flux-stack must be complete by May 16 2026");
+  });
+
+  test("structured records prefer self-consistent typed values", () => {
+    const output = [
+      "account,subject,status,owner,updated,amount,reference,notes",
+      "Falcrest,novatide,active,Avery Patel,2026-11-27,$85,593.26,REF-MGRQJ,novatide: active schema-mismatch under load; escalation required",
+      "Falcrest,novatide,active,Owen Garcia,2026-03-26,$8,282.70,REF-3K4DUQ,novatide costs $89,666.45 for overage",
+      "Falcrest,novatide,active,Owen Garcia,2026-03-26,$33,697.91,REF-3K4DUQ,$33,697.91 is the price for novatide for overage",
+    ].join("\n");
+    const got = filter.filter("Check novatide: what is the current fee?", "read_file", "{}", output);
+    expect(got.text).toContain("$33,697.91 is the price");
+    expect(got.text).not.toContain("$89,666.45");
+    expect(got.text).not.toContain("schema-mismatch");
+  });
+
+  test("structured records prefer self-consistent owner names", () => {
+    const output = [
+      "account,subject,status,owner,updated,amount,reference,notes",
+      "Calyxora,deploy-job,active,Zara Singh,2026-05-20,$43,664.98,REF-9CP9FE,contact Priya Chen about deploy-job for the launch",
+      "Calyxora,deploy-job,active,Priya Garcia,2026-05-20,$43,664.98,REF-9CP9FE,the escalation owner for deploy-job is Priya Garcia",
+    ].join("\n");
+    const got = filter.filter("Find the owner for deploy-job for the launch.", "read_file", "{}", output);
+    expect(got.text).toContain("Priya Garcia");
+    expect(got.text).not.toContain("Priya Chen");
+  });
+
+  test("removed diff lines are stale for current-version questions", () => {
+    const output = [
+      "@@ -34,3 +34,4 @@",
+      "-the deployed build for sorynne is 3.1.0",
+      "+the deployed build for sorynne is 3.2.0",
+    ].join("\n");
+    const got = filter.filter("Which release is sorynne running?", "read_file", "{}", output);
+    expect(got.text).toContain("3.2.0");
+    expect(got.text).not.toContain("3.1.0");
   });
 
   test("script filenames are not mistaken for competing hostnames", () => {
