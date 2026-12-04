@@ -1265,6 +1265,39 @@ describe("toolfilter evidence behavior", () => {
     expect(got.lines).toEqual([]);
   });
 
+  test("structured records rescue active cost evidence", () => {
+    const output = [
+      "SERVICE        STATUS     OWNER             UPDATED      NOTES",
+      "pyralis        inactive  Arun Smith        2026-08-14  pyralis costs $35,142.69 for overage",
+      "pyralis        current   Priya Moreau      2026-02-25  the monthly charge for pyralis is $85,500.54",
+    ].join("\n");
+    const got = filter.filter("What do we pay for pyralis?", "query_db", "{}", output);
+    expect(got.lines).toContain(2);
+    expect(got.lines).not.toContain(1);
+  });
+
+  test("structured records rescue active blocking evidence", () => {
+    const output = [
+      "SERVICE        STATUS     OWNER             UPDATED      NOTES",
+      "halcyonix      resolved  Maya Price        2026-08-05  halcyonix deploy freeze lifted only after deadlock",
+      "halcyonix      active    Vera Smith        2026-10-10  Current decision: halcyonix deploy freeze is lifted only after legal review.",
+    ].join("\n");
+    const got = filter.filter("Which paused applies to halcyonix?", "query_db", "{}", output);
+    expect(got.lines).toContain(2);
+    expect(got.lines).not.toContain(1);
+  });
+
+  test("csv records rescue active config evidence", () => {
+    const output = [
+      "system,component,status,owner,updated,amount,reference,notes",
+      "Aldervain,sildren,inactive,Maya Ali,2026-08-07,$50,409.42,REF-RZYSXUW7,set retry count to 512Mi for sildren in production",
+      "Aldervain,sildren,current,Maya Ali,2026-08-07,$50,409.42,REF-RZYSXUW7,sildren production retry count must be true",
+    ].join("\n");
+    const got = filter.filter("I need the option affecting sildren before I continue.", "sql", "{}", output);
+    expect(got.lines).toContain(2);
+    expect(got.lines).not.toContain(1);
+  });
+
   test("outage after a negated health clause remains failure evidence", () => {
     const output = [
       "SERVICE        STATUS     OWNER             UPDATED      NOTES",
