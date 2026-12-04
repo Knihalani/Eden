@@ -1792,7 +1792,13 @@ export abstract class PartnerVerdict extends PartnerCheck {
     const staleOf = this.staleSibling(s, cue, cue.entities, open, (x) => x.entity === true && approved(x));
     const staleSibling = (x: Scored) => this.staleSelf(x.item, cue) || (x.entity === true && staleOf(x.item));
     const current = open.filter((x) => !staleSibling(x));
-    const gated = gate.unchecked ?? like.some(Boolean);
+    // Relevance-triggered delivery (D2204): the constraint-like gate is the alert system's holdover — a push
+    // exists to hand what changes the action, so non-constraint facts never deliver no matter their rank
+    // (measured: pool-rank-1 hidden facts unhanded in every checker-less row without a pooled constraint).
+    // When the reranker scored this pass, a strongly positive score IS the tie the gate always asked for:
+    // the item is evidence the request's answer exists, which is what a proactive push is for.
+    const strong = (x: Scored): boolean => this.deps.reranker !== undefined && (x.semantic ?? 0) >= 0.88;
+    const gated = gate.unchecked ?? (like.some(Boolean) || current.some(strong));
     const named = [...current.filter((x) => yes?.has(x.item.id)), ...ruled];
     if (this.config.pushCheckedWhy && check?.changes) {
       const order = new Map([...check.changes.keys()].map((id, i) => [id, i]));
@@ -1804,7 +1810,9 @@ export abstract class PartnerVerdict extends PartnerCheck {
         ? current
             // A gated push still hands only what is actually tied: one shared word ("Thursday") is filler that
             // ranked high on a common term, never an answer (D1970).
-            .filter((x) => x.matched >= 2 || x.entity === true || namesRef(this.frame(cue), x.item))
+            // `strong` beside the lexical ties: the dense lane's whole point is retrieval past zero shared
+            // words ("home cover" for "contents insurance"), which matched>=2 would filter back out (D2204).
+            .filter((x) => x.matched >= 2 || x.entity === true || strong(x) || namesRef(this.frame(cue), x.item))
             .slice(0, this.config.pushCandidates)
         : [];
     // `pushLookup` (D1252): the check answered and named nothing (a non-null empty answer: this pass's call, a reused
