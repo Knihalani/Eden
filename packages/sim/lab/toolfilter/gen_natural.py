@@ -218,6 +218,13 @@ def make_item(r, source, title, body, shape):
     if shape == "csv":
         dense=",".join(json.dumps(x,ensure_ascii=False) for x in [title,body,source,rid])
         return {"rid":rid,"source":source,"title":title,"lines":[dense],"support_local":None,"positive_local":0}
+    if shape == "semi":
+        owner=person(r)
+        semi=(
+            f"{title} Account: {r.choice(PROJECTS)} household Owner: {owner} Status: active Current details - "
+            f"{noise_sentence(r)} Key evidence: {body} Notes - follow up later"
+        )
+        return {"rid":rid,"source":source,"title":title,"lines":[f"- [{rid}] {title}", f"  {semi}"],"support_local":0,"positive_local":1}
     # Eden/context shape: one dense retrieval line, with the citation only in the source list below.
     dense=f"- [{source}] {title}: {body}"
     if r.random()<.55:
@@ -332,7 +339,7 @@ def main():
     if a.unseen:
         TOPICS[:] = ["laptop repair", "conference travel", "vet appointment", "storage renewal", "utility rebate", "childcare swap", "flight check-in", "flat inspection", "bank transfer", "contract signature", "meal delivery", "museum tickets", "bike service", "passport renewal", "office access", "charity shift", "invoice query", "winter tyres"]
         PROJECTS[:] = ["Brightline", "Cedar Grove", "OpenReach", "North Clinic", "Aster Bank", "Blue Lane", "Orbit Travel", "Greenway"]
-    shapes=["serp","serp","context","context","heading","bulletplain","pipe","csv"]
+    shapes=["serp","serp","context","context","heading","bulletplain","pipe","csv","semi","semi"]
     with open(a.out,"w") as f:
         for i in range(a.count):
             row=build_row(r,i,a.split,r.choice(shapes),pair=r.random()<a.pair_p)

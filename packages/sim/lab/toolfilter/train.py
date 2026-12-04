@@ -116,7 +116,7 @@ TYPE_PATTERNS = {
     "location": r"\b(where|file|path|implements|wired|startup|located|location|venue|place|logistics|is at)\b",
     "status": r"\b(status|state|active|current|confirmed|cancelled|superseded|complete\w*|pending|outstanding)\b",
     "command": r"\b(command|script|verification gate|pre merge|check|run)\b",
-    "threshold": r"\b(lower bound|minimum|min|threshold|stops|limit)\b",
+    "threshold": r"\b(lower bound|minimum|min|threshold|stops|limit|ceiling|cap|maximum|max)\b",
     "mechanism": r"\b(stage|cascade|called|turn on|enable|trial|mechanism|component|part|step|how)\b",
 }
 

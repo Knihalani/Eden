@@ -199,7 +199,7 @@ const TYPE_PATTERNS: [string, RegExp][] = [
   ["location", /\b(where|file|path|implements|wired|startup|located|location|venue|place|logistics|is at)\b/],
   ["status", /\b(status|state|active|current|confirmed|cancelled|superseded|complete\w*|pending|outstanding)\b/],
   ["command", /\b(command|script|verification gate|pre merge|check|run)\b/],
-  ["threshold", /\b(lower bound|minimum|min|threshold|stops|limit)\b/],
+  ["threshold", /\b(lower bound|minimum|min|threshold|stops|limit|ceiling|cap|maximum|max)\b/],
   ["mechanism", /\b(stage|cascade|called|turn on|enable|trial|mechanism|component|part|step|how)\b/],
 ];
 
@@ -1089,7 +1089,17 @@ export class ToolFilter {
       for (const type of spanTypes) if (qtypes.has(type) && concreteTypeValue(type, spans[i]!)) return true;
       return false;
     };
-    const best = order.find((i) => hasRequestedType(i)) ?? order.find((i) => typeMatched(i)) ?? order[0]!;
+    const overlaps = spans.map((span) => spanOverlap(span));
+    const maxOverlap = Math.max(0, ...overlaps);
+    const lexicalBest = order.find((i) => overlaps[i]! === maxOverlap);
+    const requestedBest = order.find((i) => hasRequestedType(i));
+    const typedBest = order.find((i) => typeMatched(i));
+    const best =
+      requestedBest !== undefined && overlaps[requestedBest]! >= Math.max(1, maxOverlap - 1)
+        ? requestedBest
+        : maxOverlap >= 2 && lexicalBest !== undefined
+          ? lexicalBest
+          : (requestedBest ?? typedBest ?? order[0]!);
     const keep = new Set<number>([best]);
     const typedValueQuery = ["cost", "deadline", "reference", "version", "threshold"].some((x) => qtypes.has(x));
     for (const i of order.filter((x) => x !== best)) {
@@ -1327,35 +1337,37 @@ export class ToolFilter {
       }
       return v;
     };
+    const stemSelectionToken = (x: string): string => (x.length > 4 && x.endsWith("s") && !x.endsWith("ss") ? x.slice(0, -1) : x);
+    const selectionTokenSet = (text: string): Set<string> => new Set([...overlapTokenSet(text)].map(stemSelectionToken));
     const qtokens = new Set(
-      [...overlapTokenSet(`${intent} ${args}`)].filter(
-        (x) => x.length > 3 && !genericRescueWords.has(x) && !temporalWords.has(x) && !/\d/.test(x),
+      [...selectionTokenSet(`${intent} ${args}`)].filter(
+        (x) => x.length > 3 && !genericRescueWords.has(x) && !/\d/.test(x),
       ),
     );
     const rescueTokens = new Set(
-      [...overlapTokenSet(`${intent} ${args}`)].filter((x) => x.length > 3 && !genericRescueWords.has(x)),
+      [...selectionTokenSet(`${intent} ${args}`)].filter((x) => x.length > 3 && !genericRescueWords.has(x)),
     );
     const overlapCount = (line: string) => {
-      const lt = overlapTokenSet(line);
+      const lt = selectionTokenSet(line);
       let n = 0;
       for (const q of qtokens) if (lt.has(q)) n++;
       return n;
     };
     const rescueOverlapCount = (line: string) => {
-      const lt = overlapTokenSet(line);
+      const lt = selectionTokenSet(line);
       let n = 0;
       for (const q of rescueTokens) if (lt.has(q)) n++;
       return n;
     };
     const rescueTokenList = (normText(`${intent} ${args}`).match(/[a-z0-9]+/g) ?? []).filter(
-      (x) => x.length > 3 && !FUNCTION_WORDS.has(x) && !genericRescueWords.has(x),
+      (x) => x.length > 3 && !FUNCTION_WORDS.has(x),
     );
     const queryBigrams = new Set<string>();
     for (let i = 1; i < rescueTokenList.length; i++)
       queryBigrams.add(`${rescueTokenList[i - 1]} ${rescueTokenList[i]}`);
     const hasQueryBigram = (line: string): boolean => {
       const lt = (normText(line).match(/[a-z0-9]+/g) ?? []).filter(
-        (x) => x.length > 3 && !FUNCTION_WORDS.has(x) && !genericRescueWords.has(x),
+        (x) => x.length > 3 && !FUNCTION_WORDS.has(x),
       );
       for (let i = 1; i < lt.length; i++) {
         if (queryBigrams.has(`${lt[i - 1]} ${lt[i]}`) || queryBigrams.has(`${lt[i]} ${lt[i - 1]}`)) return true;
@@ -1456,7 +1468,7 @@ export class ToolFilter {
       )
         continue;
       const overlap = overlapCount(lines[i]!);
-      if (overlapBest >= 3 && overlap * 2 <= overlapBest && bestUtility - utility[i]! > 0.5 && !structuralComplement(i))
+      if (overlapBest >= 2 && overlap * 2 <= overlapBest && bestUtility - utility[i]! > 0.5 && !structuralComplement(i))
         continue;
       if (!add(i)) continue;
       overlapBest = Math.max(overlapBest, overlap);
@@ -1482,14 +1494,25 @@ export class ToolFilter {
     if (!chosen.size && evidenceOrder.length) {
       const best = evidenceOrder[0]!;
       const second = evidenceOrder.length > 1 ? utility[evidenceOrder[1]!]! : -1e9;
+      const lowIntent = normText(intent);
+      const personQuery = /\b(who|contact|owner|organis\w*|reply to|chase)\b/.test(lowIntent);
+      NUM.lastIndex = 0;
+      const typedAnswer = numericTypeQuery && NUM.test(lines[best]!);
+      let typeAnswer = false;
+      for (const type of lineTypes(best)) if (qtypes.has(type) && concreteTypeValue(type, lines[best]!)) typeAnswer = true;
+      const personAnswer = personQuery && /\b[A-Z][a-z]+\s+[A-Z][a-z]+\b/.test(lines[best]!);
+      const responsiveAnswer = typedAnswer || typeAnswer || personAnswer;
+      const calibratedShift = utility[best]! > this.h.threshold - 8 && utility[best]! - second > 4;
+      const rendererShift =
+        responsiveAnswer && hasQueryBigram(lines[best]!) && utility[best]! > this.h.threshold - 16 && utility[best]! - second > 0.5;
       if (
-        utility[best]! > this.h.threshold - 8 &&
-        utility[best]! - second > 4 &&
+        (calibratedShift || rendererShift) &&
         (hasQueryBigram(lines[best]!) || rescueOverlapCount(lines[best]!) >= 2) &&
         !staleParent(best) &&
         !explicitStale(best) &&
         !hostMismatchAt(best) &&
-        !typedEvidenceMissing(best)
+        !typedEvidenceMissing(best) &&
+        !temporalMismatchAt(best)
       )
         add(best);
     }
