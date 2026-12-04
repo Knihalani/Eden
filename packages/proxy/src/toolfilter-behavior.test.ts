@@ -44,8 +44,9 @@ describe("toolfilter evidence behavior", () => {
     );
     expect(got.text).toContain("1.25x");
     expect(got.text).toContain("07:00");
-    expect(got.text).toContain("[item: gmail:one]");
-    expect(got.text).toContain("[item: calendar:two]");
+    expect(got.text).toContain("[0] gmail [item: gmail:one]");
+    expect(got.text).toContain("[1] calendar [item: calendar:two]");
+    expect(got.text).not.toContain("[0] gmail: Sunday cover update");
   });
 
   test("simple passive superseded statements are stale evidence", () => {

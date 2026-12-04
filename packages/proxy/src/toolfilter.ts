@@ -1433,7 +1433,9 @@ export class ToolFilter {
     const chosen = new Set<number>();
     let total = 0;
     const refinedCache = new Map<string, string>();
+    const citationLine = (i: number) => /^\[\d+\]\s*[^:\]]+:\s*.*?\s*\[item:\s*[^\]]+\]\s*$/.test(lines[i]!);
     const refinedLine = (i: number, force = false): string => {
+      if (citationLine(i)) return lines[i]!;
       const key = `${i}:${force ? 1 : 0}`;
       let v = refinedCache.get(key);
       if (v === undefined) {
@@ -1457,7 +1459,6 @@ export class ToolFilter {
     const remove = (i: number): void => {
       if (chosen.delete(i)) total -= costOf(i);
     };
-    const citationLine = (i: number) => /^\[\d+\]\s*[^:\]]+:\s*.*?\s*\[item:\s*[^\]]+\]\s*$/.test(lines[i]!);
     const evidenceOrder = order.filter((i) => !citationLine(i));
     const wantsHistorical = /\b(old|older|previous|historical|alternative|archived)\b/.test(normText(intent));
     const parentIndex = new Array<number>(lines.length).fill(-1);
@@ -2818,9 +2819,32 @@ export class ToolFilter {
         }
       }
     }
-    const text = selected
-      .map((i) => (this.h.spans ? refinedLine(i, serpContinuation.has(i) || serpBody(i)) : lines[i]!))
-      .join("\n");
+    const rendered = selected.map((i) =>
+      this.h.spans ? refinedLine(i, serpContinuation.has(i) || serpBody(i)) : lines[i]!,
+    );
+    // Source-list citations repeat the item title even when the selected evidence line already carries that exact
+    // title. Keep the ordinal, source and item id but drop only the proven duplicate title bytes; if the title is not
+    // present elsewhere (for example when a body continuation was selected), retain the full citation unchanged.
+    const denseOrdinal = new Map<number, number>();
+    let denseCount = 0;
+    for (let i = 0; i < lines.length; i++) {
+      if (/^\s*-\s*\[[^\]]+\]/.test(lines[i]!)) denseOrdinal.set(i, denseCount++);
+    }
+    const renderedCompact = rendered.map((renderedLine, position) => {
+      const citation = /^\[(\d+)\]\s*([^:\]]+):\s*(.*?)\s*(\[item:\s*[^\]]+\])\s*$/.exec(renderedLine);
+      if (!citation) return renderedLine;
+      const title = citation[3]!.trim();
+      const duplicated =
+        title.length >= 8 &&
+        rendered.some(
+          (other, otherPosition) =>
+            otherPosition !== position &&
+            denseOrdinal.get(selected[otherPosition]!) === Number(citation[1]) &&
+            other.includes(title),
+        );
+      return duplicated ? `[${citation[1]}] ${citation[2]} ${citation[4]}` : renderedLine;
+    });
+    const text = renderedCompact.join("\n");
     const indirectPathQuery = /\b(implement\w*|location|where|wiring|path|file)\b/.test(normText(`${intent} ${args}`));
     let treeLikeOutput = false;
     if (indirectPathQuery && lines.length > 100) {
