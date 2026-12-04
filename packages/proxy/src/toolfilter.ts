@@ -3472,9 +3472,11 @@ export class ToolFilter {
     // clauses (conditions, prohibitions, warnings) and citation markers so meaning and the fetch contract survive.
     // A line that would barely shrink stays whole: fragmentation is only worth its risk when it saves real bytes.
     const QUALIFICATION_SPAN =
-      /\b(?:provided|unless|within|up to|subject to|but only|except|however|as long as|so long as|only if|must|required|note that|important|warning|caution|do not|don't|never|always|avoid|avoiding|refrain|must not|should not|shouldn't|be sure|remember to|make sure|ensure)\b/i;
+      /\b(?:provided|unless|within|up to|subject to|but only|except|however|as long as|so long as|only if|must|required|note that|important|warning|caution|do not|don't|never|always|avoid|avoiding|refrain|must not|should not|shouldn't|be sure|remember to|make sure|ensure|forbidden|not permitted|prohibited\w*)\b/i;
     const refinedSpans = renderedCompact.map((renderedLine) => {
-      if (renderedLine.length < 240) return renderedLine;
+      // Dense retrieval items already went through refineDenseLine's richer span semantics; a second generic
+      // pass can only re-fragment what that pass deliberately kept, so it skips them entirely.
+      if (renderedLine.length < 240 || /^\s*-\s*\[[^\]]+\]/.test(renderedLine)) return renderedLine;
       const citationMasks: string[] = [];
       const maskedLine = renderedLine.replace(/\[item:\s*[^\]]+\]|^\[\d+\]\s*[^:\]]*:/g, (m) => {
         citationMasks.push(m);
