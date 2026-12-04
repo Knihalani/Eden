@@ -693,6 +693,7 @@ export class ToolFilter {
       for (let d = 0; d < dim; d++) {
         const v = this.embValue(row + d) * this.scale[d]!;
         this.tok[flat + d] = v;
+        this.x[d]! += v;
         score += v * this.qa[d]!;
       }
       score *= (this.h.attnTemp ?? ((this.h.semn ?? 5) === 10 ? 1 : 4)) / Math.sqrt(dim);
@@ -709,20 +710,13 @@ export class ToolFilter {
     this.attMax = 0;
     this.attEntropy = 0;
     for (let j = 0; j < ids.length; j++) {
+      const flat = j * dim;
       const w = this.att[j]! / total;
       this.attMax = Math.max(this.attMax, w);
       if (w > 1e-12) this.attEntropy -= w * Math.log(w);
+      for (let d = 0; d < dim; d++) this.xa[d]! += this.tok[flat + d]! * w;
     }
     this.attEntropy /= Math.max(1e-6, Math.log(Math.max(1, ids.length)));
-    for (let j = 0; j < ids.length; j++) {
-      const flat = j * dim;
-      const w = this.att[j]! / total;
-      for (let d = 0; d < dim; d++) {
-        const v = this.tok[flat + d]!;
-        this.x[d]! += v;
-        this.xa[d]! += v * w;
-      }
-    }
     for (let d = 0; d < dim; d++) this.x[d]! /= n;
   }
 
@@ -1720,6 +1714,16 @@ export class ToolFilter {
       .map((i) => (this.h.spans ? refinedLine(i, serpContinuation.has(i) || serpBody(i)) : lines[i]!))
       .join("\n");
     const maxUtility = utility.length ? Math.max(...utility) : Number.NEGATIVE_INFINITY;
+    const indirectPathQuery = /\b(implement\w*|location|where|wiring|path|file)\b/.test(normText(`${intent} ${args}`));
+    let treeLikeOutput = false;
+    if (indirectPathQuery && lines.length > 100) {
+      let pathLines = 0;
+      const limit = Math.min(lines.length, 240);
+      for (let i = 0; i < limit; i++) {
+        if (/^\s+(?:[a-z0-9_.-]+\/)+[a-z0-9_.-]+\.[a-z0-9]+\s*$/i.test(lines[i]!)) pathLines++;
+      }
+      treeLikeOutput = pathLines >= 12;
+    }
     const verdict = {
       lines: selected,
       text,
@@ -1728,7 +1732,9 @@ export class ToolFilter {
       inputBytes: Buffer.byteLength(output, "utf8"),
       outputBytes: Buffer.byteLength(text, "utf8"),
       confidentNull:
-        selected.length === 0 && (qtypes.size > 0 ? !plausibleTypedEvidence : maxUtility < this.h.threshold - 6),
+        selected.length === 0 &&
+        !treeLikeOutput &&
+        (qtypes.size > 0 ? !plausibleTypedEvidence : maxUtility < this.h.threshold - 6),
       nullPenalty,
     };
     if (!byOutput) {

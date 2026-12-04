@@ -257,6 +257,12 @@ describe("toolfilter evidence behavior", () => {
     }
   });
 
+  test("indirect file-tree evidence is not confidently erased", () => {
+    const output = Array.from({ length: 130 }, (_, i) => `  packages/engine/src/file-${i}.ts`).join("\n");
+    const got = filter.filter("Find the implementation for proxy wiring.", "read_file", '{"recursive":true}', output);
+    expect(got.confidentNull).not.toBe(true);
+  });
+
   test("script filenames are not mistaken for competing hostnames", () => {
     const output = [
       "{",
