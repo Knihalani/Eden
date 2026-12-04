@@ -1798,8 +1798,8 @@ export abstract class PartnerVerdict extends PartnerCheck {
     // When the reranker scored this pass, a strongly positive score IS the tie the gate always asked for:
     // the item is evidence the request's answer exists, which is what a proactive push is for.
     const strong = (x: Scored): boolean => this.deps.reranker !== undefined && (x.semantic ?? 0) >= 0.88;
-    const gated = gate.unchecked ?? (like.some(Boolean) || current.some(strong));
-    const named = [...current.filter((x) => yes?.has(x.item.id)), ...ruled];
+    const gated = (gate.unchecked ?? like.some(Boolean)) || current.some(strong);
+    const named = [...current.filter((x) => yes?.has(x.item.id) || precleared(x)), ...ruled];
     if (this.config.pushCheckedWhy && check?.changes) {
       const order = new Map([...check.changes.keys()].map((id, i) => [id, i]));
       named.sort((a, b) => (order.get(a.item.id) ?? Infinity) - (order.get(b.item.id) ?? Infinity));
