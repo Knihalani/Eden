@@ -30,9 +30,9 @@
  * the no-key path. `--night-h 20` with the default day sizes puts about 24 hours of Eden's clock in a day (pi-ab's
  * 2 h nights compress eight days into about 36 hours, so a daily sweep runs about once a user).
  */
-import { appendFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { SourceMap } from "@eden/graph";
-import { Budget } from "@eden/llm";
+import { Budget, LocalEmbedder } from "@eden/llm";
 import type { AgentEvent } from "@eden/protocol";
 import {
   CardEnricher,
@@ -40,8 +40,10 @@ import {
   ItemCache,
   ModelCardMaker,
   sanitizeItem,
+  SemanticIndex,
   type EngineConfig,
   type PushPoolReport,
+  type RerankerWeights,
 } from "@eden/engine";
 import { QueryPlanner, type ListPage, type Source } from "@eden/sources";
 import { RARE_SOURCE_IDS } from "../rare-sources";
@@ -274,6 +276,23 @@ export async function daysCalls(seed: number, o: DaysCallsOptions): Promise<Days
   let pooled: PushPoolReport | null = null;
   const cards = o.cards ? new CardEnricher({ maker: o.cards, budget: new Budget(), now: () => clock }) : undefined;
   const cache = new ItemCache();
+  // EDEN_EMBED_MODEL + EDEN_MODEL_BASE_URL wire the dense lane as agent-ab does (A8); EDEN_RERANKER weights
+  // order the push pool by the learned score — the lab exercises what a deployment with both would ship.
+  const embedModel = process.env.EDEN_EMBED_MODEL;
+  const embedBase = process.env.EDEN_MODEL_BASE_URL;
+  const semantic =
+    embedModel && embedBase
+      ? new SemanticIndex(
+          new LocalEmbedder({
+            baseUrl: process.env.EDEN_EMBED_BASE_URL ?? embedBase,
+            model: embedModel,
+            apiKey: process.env.EDEN_EMBED_API_KEY ?? "",
+          }),
+        )
+      : undefined;
+  if (embedModel && !embedBase) throw new Error("EDEN_EMBED_MODEL needs a local EDEN_MODEL_BASE_URL endpoint");
+  const rerankerFile = process.env.EDEN_RERANKER;
+  const reranker = rerankerFile ? (JSON.parse(readFileSync(rerankerFile, "utf8")) as RerankerWeights) : undefined;
   const partner = new ContextPartner({
     sources: async () => eden,
     sourceMap: new SourceMap(":memory:", { seed }),
@@ -284,6 +303,8 @@ export async function daysCalls(seed: number, o: DaysCallsOptions): Promise<Days
     now: () => clock,
     config: o.config ?? {},
     ...(cards ? { cards } : {}),
+    ...(semantic ? { semantic } : {}),
+    ...(reranker ? { reranker } : {}),
     ...(o.onPlanted ? { onPushPool: (r: PushPoolReport) => void (pooled = r) } : {}),
   });
   const scope = { tenantId: "ab", userId: `w${seed}` };
