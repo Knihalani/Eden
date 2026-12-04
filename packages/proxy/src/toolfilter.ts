@@ -1964,6 +1964,15 @@ export class ToolFilter {
           /\b(?:failure|error|issue|incident|outage|problem|exception)s?\s+(?:classification\s+)?(?:was\s+|is\s+|were\s+|are\s+)?(?:not applicable|not detected|absent|none)\b/.test(
             low,
           );
+        const negatedVersion = (line: string, low: string): boolean => {
+          const cells = line.split(/[,|]/);
+          if (cells.some((cell) => /^(?:not applicable|n\/a)$/.test(cell.trim().toLowerCase()))) return true;
+          if (/\s{2,}not applicable(?:\s{2,}|$)/.test(line.toLowerCase())) return true;
+          return (
+            /\b(?:version|release|build|candidate|deployment|rollout)\b[^.;]{0,40}\bnot applicable\b/.test(low) ||
+            /\bnot applicable\b[^.;]{0,40}\b(?:version|release|build|candidate|deployment|rollout)\b/.test(low)
+          );
+        };
         for (let i = 0; i < lines.length; i++) {
           const low = normText(lines[i]!);
           if (
@@ -1974,6 +1983,7 @@ export class ToolFilter {
             hostMismatchAt(i) ||
             temporalMismatchAt(i) ||
             (qtypes.has("error") && negatedFailure(low)) ||
+            (qtypes.has("version") && negatedVersion(lines[i]!, low)) ||
             (!wantsResolution && /\b(inactive|resolved|closed)\b|no longer affects/.test(low))
           )
             continue;

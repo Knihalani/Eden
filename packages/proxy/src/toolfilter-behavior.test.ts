@@ -1204,6 +1204,12 @@ describe("toolfilter evidence behavior", () => {
     expect(got.lines).toContain(incidentIndex);
   });
 
+  test("structured version rescue rejects not-applicable build candidates", () => {
+    const output = "search-api,not applicable,Luca Kumar,2026-06-28,2.3.7,deployment candidate";
+    const got = filter.filter("Which version is search-api running?", "query_db", "{}", output);
+    expect(got.lines).toEqual([]);
+  });
+
   test("failure-shaped lexical evidence vetoes a low-utility null", () => {
     const output = [
       "$ npm run verify:search-api",
