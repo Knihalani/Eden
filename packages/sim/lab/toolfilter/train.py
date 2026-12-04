@@ -147,7 +147,7 @@ def line_features(line, qtokens, qnums, pos, count, lines=None, qtypes=None, qgr
     around = lines or [line]
     tail = " ".join(norm_text(x) for x in around[pos + 1:pos + 4])
     head = " ".join(norm_text(x) for x in around[max(0, pos - 3):pos])
-    stale_re = r"\b(cancelled|inactive|historical|archiv\w*|legacy|superseded|old)\b|rolled back"
+    stale_re = r"\b(historical|archiv\w*|legacy|superseded|old)\b|rolled back"
     structural_current = bool(re.search(r"\b(active|current)\b", low) or re.search(r"\b(?:status|state)\b.{0,48}\b(current|active)\b", tail + " " + head) or (t.startswith("+") and not t.startswith("+++")))
     structural_stale = bool(re.search(stale_re, low) or re.search(r"\b(?:status|state)\b.{0,48}\b(historical|inactive|closed|resolved)\b", tail + " " + head) or (t.startswith("-") and not t.startswith("---")) or (t.startswith(">") and "superseded" in low))
     flags = [

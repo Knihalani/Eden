@@ -389,7 +389,7 @@ export function toolLineFeatures(
   );
   const activeCurrent = has(/\b(active|current)\b/, low);
   const resolvedClosed = has(/\b(resolved|cleared|closed)\b/, low);
-  const stale = has(/\b(cancelled|inactive|historical|archiv\w*|legacy|superseded|old)\b|rolled back/, low);
+  const stale = has(/\b(historical|archiv\w*|legacy|superseded|old)\b|rolled back/, low);
   const negated = has(/\b(not|no longer|never)\b/, low);
   const required = has(/escalation required|must be|\brequired\b/, low);
   const plus = t.startsWith("+") && !t.startsWith("+++");
@@ -444,7 +444,7 @@ export function toolLineFeatures(
     has(/\b(active|current)\b/, low) ||
       has(/\b(?:status|state)\b.{0,48}\b(current|active)\b/, `${tail} ${head}`) ||
       (t.startsWith("+") && !t.startsWith("+++")),
-    has(/\b(cancelled|inactive|historical|archiv\w*|legacy|superseded|old)\b|rolled back/, low) ||
+    has(/\b(historical|archiv\w*|legacy|superseded|old)\b|rolled back/, low) ||
       has(/\b(?:status|state)\b.{0,48}\b(historical|inactive|closed|resolved)\b/, `${tail} ${head}`) ||
       (t.startsWith("-") && !t.startsWith("---")) ||
       (t.startsWith(">") && low.includes("superseded")),
