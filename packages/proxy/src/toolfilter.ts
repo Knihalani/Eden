@@ -359,7 +359,9 @@ function concreteTypeValue(type: string, text: string): boolean {
     case "version":
       return /\b\d+(?:\.\d+)+\b/.test(low.replace(/[$£€]\d[\d,]*(?:\.\d+)?/g, " "));
     case "threshold":
-      return /\d/.test(low);
+      // Parenthesized elapsed timings ("(0 ms)", "(1.2s)") are test-runner decoration, not configured limits;
+      // strip them before looking for quantity evidence.
+      return /\d/.test(low.replace(/\(\d+(?:\.\d+)?\s*(?:ms|s|m)\)/g, " "));
     case "owner":
       return (
         /\b[A-Z][a-z]+\s+[A-Z][a-z]+\b/.test(text) || (text.includes("@") && /[\w.+-]+@[\w-]+\.[\w.-]+/.test(text))
