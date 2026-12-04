@@ -264,7 +264,7 @@ function typeValues(type: string, text: string): string[] {
         /[$£€]\d[\d,]*(?:\.\d+)?|\b\d+(?:\.\d+)?x\b|\b(?:double time|time and a half|premium rate|base rate|pay rate|hourly rate)\b/gi,
       ) ?? [];
   else if (type === "reference") values = text.match(/\b[A-Z]{1,8}-[A-Z0-9-]{3,}\b|\b[A-Z0-9]{6,}\b/g) ?? [];
-  else if (type === "version") values = text.match(/\b\d+\.\d+\.\d+\b/g) ?? [];
+  else if (type === "version") values = text.replace(/[$£€]\d[\d,]*(?:\.\d+)?/g, " ").match(/\b\d+\.\d+\.\d+\b/g) ?? [];
   else if (type === "deadline")
     values =
       text.match(
@@ -306,7 +306,7 @@ function concreteTypeValue(type: string, text: string): boolean {
     case "reference":
       return /\b[A-Z]{1,8}-[A-Z0-9-]{3,}\b|\b[A-Z0-9]{6,}\b/.test(text);
     case "version":
-      return /\b\d+(?:\.\d+)+\b/.test(low);
+      return /\b\d+(?:\.\d+)+\b/.test(low.replace(/[$£€]\d[\d,]*(?:\.\d+)?/g, " "));
     case "threshold":
       return /\d/.test(low);
     case "owner":
