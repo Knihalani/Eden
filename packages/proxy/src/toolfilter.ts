@@ -2155,17 +2155,48 @@ export class ToolFilter {
         // Uniqueness binds at record granularity, not line granularity: a compound JSON answer naturally matches
         // both its contact and its deadline line, and those are one answer, not competing evidence. Competing
         // records still cancel the rescue exactly as competing rows do for CSV and aligned tables.
+        // The record key is the outermost ancestor carrying record fields, not the innermost object: a contact
+        // nested in metadata and a deadline on the enclosing record are still one answer, while distinct records
+        // remain distinct because their own subject/status sit further out than any shared document root.
+        const recordKeyOf = (i: number): number => {
+          const range = jsonRecordRange(i);
+          if (!range) return -(i + 1);
+          const inner = jsonRanges!.inner;
+          let key = range.start;
+          let obj = range.start;
+          for (let depth = 0; obj >= 0 && depth < 8; depth++) {
+            const end = jsonRanges!.endByStart.get(obj);
+            if (end !== undefined) {
+              const direct = directFields(obj, end);
+              if (direct.subject || direct.status || direct.account) key = obj;
+            }
+            obj = inner[obj] ?? -1;
+          }
+          return key;
+        };
+        const recordRangeOf = (key: number): { text: string; start: number; end: number } | null => {
+          if (key < 0 || !jsonRanges) return null;
+          const end = jsonRanges.endByStart.get(key);
+          if (end === undefined || end <= key) return null;
+          let text = jsonRanges.textByStart.get(key);
+          if (text === undefined) {
+            text = lines.slice(key, end + 1).join("\n");
+            jsonRanges.textByStart.set(key, text);
+          }
+          return { text, start: key, end };
+        };
         const groups = new Map<number, number[]>();
         for (const m of matches) {
-          const key = jsonRecordRange(m)?.start ?? -(m + 1);
+          const key = recordKeyOf(m);
           const group = groups.get(key);
           if (group) group.push(m);
           else groups.set(key, [m]);
         }
         if (groups.size === 1) {
+          const groupKey = groups.keys().next().value!;
           const groupMatches = groups.values().next().value!;
           const rescued = groupMatches[0]!;
-          const range = jsonRecordRange(rescued);
+          const range = groupKey >= 0 ? recordRangeOf(groupKey) : jsonRecordRange(rescued);
           // Compound questions need every requested type in the output, not just somewhere in the record: a contact
           // line whose record also holds the deadline elsewhere must emit that deadline line or fail open rather
           // than answer half the question.
