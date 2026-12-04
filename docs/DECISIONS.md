@@ -1396,6 +1396,12 @@ inside `SemanticIndex.search`; what the cap leaves over still backfills in the b
 search embed hands its items back to the queue. The cost is bounded by the batch the endpoint would have
 served anyway; the win is that first-turn recall stops depending on the backfill's timing luck.
 
+Inline is for the steady state only: a cold or restoring corpus shows hundreds missing at once, and
+batching them into every search blows the deadline each time — measured in the first validation wave as
+31 timeouts against 6 completions. When more items are missing than one batch holds, the search embeds
+the query alone and leaves the recovery to the background worker entirely; production steady state,
+where inline exists, is a handful of fresh items per search, not a corpus.
+
 ## D2197 — The dense window covers the whole item cache, not a smaller newest slice
 
 The live train1 instrumented benchmark (seed 41, `eden+sem`) showed dense recall working exactly as designed —

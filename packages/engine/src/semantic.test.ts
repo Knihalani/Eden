@@ -79,7 +79,7 @@ describe("SemanticIndex", () => {
         return texts.map((text) => (text.includes("fact") || text.includes("query") ? [1, 0] : [0, 1]));
       },
     };
-    const index = new SemanticIndex(embedder, { batchSize: 1 });
+    const index = new SemanticIndex(embedder, { batchSize: 2 });
     const hits = await index.search(scope, "query", [item("older", "older text"), item("fact", "fact text")], 1);
     expect(hits.map((h) => h.id)).toEqual(["fact"]);
     release();

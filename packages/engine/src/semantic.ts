@@ -191,7 +191,12 @@ export class SemanticIndex {
     // with the agent's inference, a background batch queues behind generations for minutes, so the first request
     // after an item lands would otherwise search a corpus the item is not in yet — exactly the request the item
     // answers. The batch is one round trip either way; what the inline cap leaves over still backfills behind it.
-    const inline = missing.slice(-Math.max(0, this.batchSize - 1)); // the query takes one slot of the batch
+    // Inline is for the steady state, where a few fresh items have not been picked up yet. A cold or
+    // restoring corpus shows hundreds missing at once: batching them into every search would blow the
+    // deadline each time (measured in the v736 validation wave: 31 timeouts against 6 completions), and
+    // bulk recovery is the background worker's job either way.
+    const inlineCap = this.batchSize - 1; // the query takes one slot of the batch
+    const inline = inlineCap > 0 && missing.length <= this.batchSize ? missing.slice(-inlineCap) : [];
     // Only the overflow backfills: an item the query's own batch carries must not also be pulled by the worker
     // or it embeds twice. If the search's embed fails, the inline items join the queue then.
     const overflow = missing.slice(0, missing.length - inline.length);
