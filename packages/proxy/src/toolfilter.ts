@@ -1434,10 +1434,11 @@ export class ToolFilter {
     const prohibitions: { i: number; attached: number }[] = [];
     for (const [i, span] of spans.entries()) {
       if (keep.has(i) || !/\b(?:do not|don't|must not|avoid)\b/i.test(span)) continue;
-      const attached = [...selectionTokenSet(span)].filter(
-        (token) => token.length > 3 && selectedTokens.has(token),
-      ).length;
-      if (attached >= 2) prohibitions.push({ i, attached });
+      // The dense item is already subject-matched evidence, so any prohibition inside it constrains what the
+      // agent is about to do — it is never filler. Token overlap only orders priority when several compete.
+      const tokens = [...selectionTokenSet(span)].filter((token) => token.length > 3);
+      const attached = tokens.filter((token) => selectedTokens.has(token)).length;
+      prohibitions.push({ i, attached });
     }
     prohibitions.sort((a, b) => b.attached - a.attached || got.utility[b.i]! - got.utility[a.i]! || a.i - b.i);
     for (const prohibition of prohibitions) {
@@ -3451,15 +3452,22 @@ export class ToolFilter {
     // clauses (conditions, prohibitions, warnings) and citation markers so meaning and the fetch contract survive.
     // A line that would barely shrink stays whole: fragmentation is only worth its risk when it saves real bytes.
     const QUALIFICATION_SPAN =
-      /\b(?:provided|unless|within|up to|subject to|but only|except|however|as long as|so long as|only if|must|required|note that|important|warning|caution|do not|don't|never|always)\b/i;
+      /\b(?:provided|unless|within|up to|subject to|but only|except|however|as long as|so long as|only if|must|required|note that|important|warning|caution|do not|don't|never|always|avoid|avoiding|refrain|must not|should not|shouldn't|be sure|remember to|make sure|ensure)\b/i;
     const refinedSpans = renderedCompact.map((renderedLine) => {
       if (renderedLine.length < 240) return renderedLine;
-      const sentences = renderedLine.split(/(?<=[.!?])\s+(?=[A-Z0-9"'\[(])/);
+      const citationMasks: string[] = [];
+      const maskedLine = renderedLine.replace(/\[item:\s*[^\]]+\]|^\[\d+\]\s*[^:\]]*:/g, (m) => {
+        citationMasks.push(m);
+        return `\uE000${citationMasks.length - 1}\uE001`;
+      });
+      const sentences = maskedLine.split(/(?<=[.!?])\s+(?=[A-Z0-9"'\[(])/);
       if (sentences.length < 2) return renderedLine;
+      const unmask = (x: string): string => x.replace(/\uE000(\d+)\uE001/g, (_w, i) => citationMasks[Number(i)]!);
       const keep: string[] = [];
       let evidenceSentences = 0;
-      for (const sentence of sentences) {
-        const citation = /\[item:\s*[^\]]+\]|^\[\d+\]/.test(sentence);
+      for (const maskedSentence of sentences) {
+        const sentence = unmask(maskedSentence);
+        const citation = /\uE000\d+\uE001/.test(maskedSentence) || /\[item:\s*[^\]]+\]|^\[\d+\]/.test(sentence);
         const overlap = rescueOverlapCount(sentence);
         const typed = [...qtypes].some((type) => concreteTypeValue(type, sentence));
         const strongEvidence = overlap >= 2 || (overlap >= 1 && typed);
