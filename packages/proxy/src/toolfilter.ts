@@ -3318,7 +3318,24 @@ export class ToolFilter {
     let evidenceMaxUtility = -1e9;
     for (let i = 0; i < lines.length; i++) {
       if (utility[i]! <= -1e8) continue;
-      if (/^\s*\$\s/.test(lines[i]!) || /^\s*(?:PASS\b|✓\s)/.test(lines[i]!)) continue;
+      // A shell echo or green checkmark that itself carries the requested typed value — a deadline, a version, an
+      // amount — is evidence in an unusual wrapper, not boilerplate: a renderer-shifted score must not let the
+      // null gate erase it. Only bare echoes and valueless pass lines are excluded.
+      if (/^\s*\$\s/.test(lines[i]!)) continue;
+      if (/^\s*(?:PASS\b|✓\s)/.test(lines[i]!)) {
+        const types = evidenceTypesNormalized(normText(lines[i]!));
+        let carriesRequestedValue = false;
+        for (const type of types) {
+          // Success vocabulary is intrinsic to pass lines, so a status-type match proves nothing; only
+          // value-carrying types (dates, amounts, versions, references) make the wrapper evidence.
+          if (type === "status") continue;
+          if (qtypes.has(type) && concreteTypeValue(type, lines[i]!)) {
+            carriesRequestedValue = true;
+            break;
+          }
+        }
+        if (!carriesRequestedValue) continue;
+      }
       if (utility[i]! > evidenceMaxUtility) evidenceMaxUtility = utility[i]!;
     }
     const lowUtilityNull =
