@@ -5018,10 +5018,26 @@ export abstract class PartnerVerdict extends PartnerCheck {
       const extra = [...consIds, ...carded.keys(), ...intentFound.keys()];
       const semantic = await this.semanticHits(s, cue);
       const ranking = spans?.open("rank", cue.span);
-      const scored = this.rank(s, cue, {
+      let scored = this.rank(s, cue, {
         probed: extra.length > 0 ? [...(probedIds ?? []), ...extra] : probedIds,
         ...(semantic ? { semantic } : {}),
       });
+      if (this.deps.reranker && semantic?.size) {
+        // With the reranker wired its squashed logit is the ordering, not a weight inside the lexical algebra:
+        // pool membership — rank's first cap items — is what decides what can ever hand (measured: buried items
+        // rank −1 while the pool fills with cross-task noise), and a 0..1 score beside lexical point counts
+        // leaves the lexical order in charge. Positive scores are the model's own even-odds admission, so the
+        // pool becomes the learned top of the whole corpus; everything without a positive score keeps the
+        // lexical order among itself behind them, the fallback the pool always was.
+        const order = new Map(scored.map((x, i) => [x.item.id, i] as const));
+        scored = [...scored].sort((a, b) => {
+          const sa = a.semantic ?? 0;
+          const sb = b.semantic ?? 0;
+          if ((sa > 0) !== (sb > 0)) return sa > 0 ? -1 : 1;
+          if (sa !== sb) return sb - sa;
+          return (order.get(a.item.id) ?? 0) - (order.get(b.item.id) ?? 0);
+        });
+      }
       if (ranking) spans!.close(ranking, { candidates: scored.length, semantic: semantic?.size ?? 0 });
       const denseIds = new Set(semantic?.keys() ?? []);
       // The day's own items sit beside the word-found ones (D1978), marked `dayCls` for `eligible`/`grounded`.
