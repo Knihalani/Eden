@@ -1310,6 +1310,23 @@ export class ToolFilter {
       }
       return pick ?? candidates[0];
     };
+    // Casual permission questions ("can I just mark Wed-Fri as sick?") are answered by quantified conditional
+    // rules ("more than two days require X"), not procedural instructions ("log absences in the portal") — even
+    // though both carry requirement modals. Rank quantified-condition spans first, then bare requirement/prohibition
+    // spans, then procedural filler; scalar utility only breaks ties inside each class.
+    const casualPermission =
+      qtypes.size <= 1 &&
+      /\b(?:can i|i can|am i allowed|is it (?:fine|ok|okay)|do i need|may i|is it possible)\b/i.test(intent);
+    const quantifiedCue = /\b(?:more than|fewer than|or fewer|or less|at least|no more than|exceeding|longer than)\b/i;
+    const prohibitionCue = /\b(?:requir\w*|do not|don't|prohibit\w*|not permitted|forbidden)\b/i;
+    const casualRank = (i: number): number => {
+      if (quantifiedCue.test(spans[i]!)) return 2;
+      if (prohibitionCue.test(spans[i]!)) return 1;
+      return 0;
+    };
+    if (casualPermission) {
+      evidenceOrder.sort((a, b) => casualRank(b) - casualRank(a) || got.utility[b]! - got.utility[a]!);
+    }
     const requestedBest = qtypes.has("deadline")
       ? (bestOverlapTyped(
           evidenceOrder.filter(
@@ -1411,6 +1428,11 @@ export class ToolFilter {
     for (const prohibition of prohibitions) {
       if (keep.size >= 4) break;
       keep.add(prohibition.i);
+    }
+    if (casualPermission && keep.size > 2) {
+      const ranked = [...keep].sort((a, b) => casualRank(b) - casualRank(a) || got.utility[b]! - got.utility[a]!);
+      keep.clear();
+      for (const x of ranked.slice(0, 2)) keep.add(x);
     }
     const body = [...keep]
       .sort((a, b) => a - b)
