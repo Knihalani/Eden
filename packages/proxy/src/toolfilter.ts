@@ -2349,14 +2349,40 @@ export class ToolFilter {
       const statusCoverageKeys = (text: string): Set<string> => {
         const low = normText(text);
         const keys = new Set<string>();
-        if (/\b(?:confirm\w*|cancelled|canceled|pending|rescheduled)\b/.test(low)) keys.add("status:confirmation");
-        if (/\b(?:unsigned|signed|signature)\b/.test(low)) keys.add("status:signature");
-        if (/\b(?:paid|unpaid|payment)\b/.test(low)) keys.add("status:confirmation");
-        if (/\b(?:complete|completed|incomplete)\b/.test(low)) keys.add("status:completion");
-        if (/\b(?:expired|active|current|superseded)\b/.test(low)) keys.add("status:validity");
-        if (/\b(?:resolved|open)\b/.test(low)) keys.add("status:resolution");
-        if (/\bmissing\b/.test(low))
-          keys.add(/\b(?:form|signature|document|access)\b/.test(low) ? "status:signature" : "status:missing");
+        const facet = (word: string): string => {
+          if (
+            /^(?:confirmed|cancelled|canceled|pending|rescheduled|active|inactive|expired|superseded|current)$/.test(
+              word,
+            )
+          )
+            return "lifecycle";
+          if (/^(?:paid|unpaid)$/.test(word)) return "payment";
+          if (/^(?:complete|completed|incomplete)$/.test(word)) return "completion";
+          if (/^(?:unsigned|signed|missing)$/.test(word)) return "signature";
+          if (/^(?:resolved|open)$/.test(word)) return "resolution";
+          return "state";
+        };
+        const statusWord =
+          "confirmed|cancelled|canceled|pending|rescheduled|active|inactive|expired|superseded|current|paid|unpaid|complete|completed|incomplete|unsigned|signed|resolved|open|missing";
+        const factRe = new RegExp(
+          `([a-z][a-z0-9 ]{1,70}?)\\s+(?:has been|have been|is|are|was|were|remains?|still)(?:\\s+now)?\\s+(${statusWord})\\b`,
+          "g",
+        );
+        let match: RegExpExecArray | null;
+        while ((match = factRe.exec(low))) {
+          const objectWords = match[1]!
+            .trim()
+            .split(/\s+/)
+            .filter((x) => x.length > 1)
+            .slice(-4);
+          while (objectWords.length && /^(?:the|a|an|and|but|also)$/.test(objectWords[0]!)) objectWords.shift();
+          const object = objectWords.join(" ");
+          if (object) keys.add(`${facet(match[2]!)}:${object}`);
+        }
+        if (!keys.size) {
+          const bareRe = new RegExp(`\\b(${statusWord})\\b`, "g");
+          while ((match = bareRe.exec(low))) keys.add(facet(match[1]!));
+        }
         return keys;
       };
       const entries: { i: number; kind: "update" | "note"; types: Set<string>; subjects: number }[] = [];
@@ -2376,8 +2402,20 @@ export class ToolFilter {
       const notes = entries.filter((x) => x.kind === "note");
       for (const note of notes) {
         if (!chosen.has(note.i) || note.subjects < 1) continue;
+        for (const update of updates) {
+          if (
+            !chosen.has(update.i) &&
+            update.subjects >= note.subjects &&
+            utility[update.i]! > this.h.threshold - 8 &&
+            [...note.types].some((type) => update.types.has(type))
+          )
+            add(update.i);
+        }
         const rivals = updates.filter(
-          (update) => update.subjects >= note.subjects && [...note.types].some((type) => update.types.has(type)),
+          (update) =>
+            chosen.has(update.i) &&
+            update.subjects >= note.subjects &&
+            [...note.types].some((type) => update.types.has(type)),
         );
         if (!rivals.length) continue;
         const rivalTypes = new Set(rivals.flatMap((update) => [...update.types]));

@@ -668,10 +668,15 @@ describe("toolfilter evidence behavior", () => {
   test("status updates supersede conflicting same-subject notes", () => {
     const output = [
       "2. Office Access note — The office access is cancelled.",
-      "5. Office Access update — The office access is paid.",
+      "5. Office Access update — The office access is now active.",
     ].join("\n");
-    const got = filter.filter("Do I need to act on the office access?", "search_gmail", "{}", output);
-    expect(got.text).toContain("paid");
+    const got = filter.filter(
+      "Do I need to act on the office access?",
+      "search_gmail",
+      '{"query":"office access active status"}',
+      output,
+    );
+    expect(got.text).toContain("active");
     expect(got.text).not.toContain("cancelled");
   });
 
@@ -737,6 +742,45 @@ describe("toolfilter evidence behavior", () => {
     ].join("\n");
     const got = filter.filter("Do I need to act on the appointment?", "search_gmail", "{}", output);
     expect(got.text).toContain("unsigned");
+  });
+
+  test("booking confirmation does not erase an unpaid balance", () => {
+    const output = [
+      "* Booking note",
+      "  The booking is unpaid.",
+      "* Booking update",
+      "  The booking is confirmed.",
+    ].join("\n");
+    const got = filter.filter("Do I need to pay for the booking?", "search_gmail", "{}", output);
+    expect(got.text).toContain("unpaid");
+  });
+
+  test("reactivation supersedes cancellation for the same subject", () => {
+    const output = [
+      "* Membership note",
+      "  The membership is cancelled.",
+      "* Membership update",
+      "  The membership is now active.",
+    ].join("\n");
+    const got = filter.filter("Is the membership active?", "search_gmail", "{}", output);
+    expect(got.text).toContain("active");
+    expect(got.text).not.toContain("cancelled");
+  });
+
+  test("a promised confirmation email is not a confirmation status", () => {
+    const output = [
+      "* Access note",
+      "  The access is pending.",
+      "* Access update",
+      "  We will send a confirmation email shortly.",
+    ].join("\n");
+    const got = filter.filter(
+      "Is the access confirmed?",
+      "search_gmail",
+      '{"query":"access pending confirmed status"}',
+      output,
+    );
+    expect(got.text).toContain("pending");
   });
 
   test("resolution statements answer whether an error is fixed", () => {
