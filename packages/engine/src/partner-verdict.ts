@@ -1786,7 +1786,9 @@ export abstract class PartnerVerdict extends PartnerCheck {
     // weaker pass over the same question. The sigmoid's .88 is the logit's own strong-evidence point (+2).
     const precleared = (x: Scored): boolean => this.deps.reranker !== undefined && (x.semantic ?? 0) >= 0.88;
     const approved =
-      yes === null ? () => true : (x: Scored) => yes.has(x.item.id) || precleared(x) || ruled.some((r) => r.item.id === x.item.id);
+      yes === null
+        ? () => true
+        : (x: Scored) => yes.has(x.item.id) || precleared(x) || ruled.some((r) => r.item.id === x.item.id);
     const staleOf = this.staleSibling(s, cue, cue.entities, open, (x) => x.entity === true && approved(x));
     const staleSibling = (x: Scored) => this.staleSelf(x.item, cue) || (x.entity === true && staleOf(x.item));
     const current = open.filter((x) => !staleSibling(x));
@@ -5040,7 +5042,7 @@ export abstract class PartnerVerdict extends PartnerCheck {
         scored = [...scored].sort((a, b) => {
           const sa = a.semantic ?? 0;
           const sb = b.semantic ?? 0;
-          if ((sa > 0) !== (sb > 0)) return sa > 0 ? -1 : 1;
+          if (sa > 0 !== sb > 0) return sa > 0 ? -1 : 1;
           if (sa !== sb) return sb - sa;
           return (order.get(a.item.id) ?? 0) - (order.get(b.item.id) ?? 0);
         });

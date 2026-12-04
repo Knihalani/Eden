@@ -1112,10 +1112,10 @@ export abstract class PartnerDelivery extends PartnerCore {
                 for (const w of qWords) if (iWords.has(w)) shared++;
                 const ageDays = item.updatedAt ? Math.max(0, (nowMs - item.updatedAt) / 86_400_000) : 0;
                 const logit = rerankerScore(this.deps.reranker!, qvec, vec, shared, ageDays);
-            // Log-odds fusion: the item-only meaningfulness prior is evidence independent of the
-            // query-shaped judgment, so the logits add — filler mass sinks before it can compete.
-            const fused = this.deps.prior ? logit + priorScore(this.deps.prior, vec) : logit;
-            return { hit: h, logit: fused };
+                // Log-odds fusion: the item-only meaningfulness prior is evidence independent of the
+                // query-shaped judgment, so the logits add — filler mass sinks before it can compete.
+                const fused = this.deps.prior ? logit + priorScore(this.deps.prior, vec) : logit;
+                return { hit: h, logit: fused };
               })
               .filter((x): x is { hit: { id: string; score: number }; logit: number } => x !== null);
             scored.sort((a, b) => b.logit - a.logit);
