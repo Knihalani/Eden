@@ -294,6 +294,14 @@ function concreteTypeValue(type: string, text: string): boolean {
       return /\b\d+(?:\.\d+)+\b/.test(low);
     case "threshold":
       return /\d/.test(low);
+    case "owner":
+      return /\b[A-Z][a-z]+\s+[A-Z][a-z]+\b|[\w.+-]+@[\w-]+\.[\w.-]+/.test(text);
+    case "location":
+      return /(?:\b[\w.-]+\/)+[\w.-]+|\b(?:at|in|venue|location)\s+[A-Z][A-Za-z0-9'-]+/.test(text);
+    case "config":
+      return /process\.env\.|\bexport const\b|\b[A-Z][A-Z0-9_]{2,}\s*[=:]\s*\S+|\b[a-z][\w.-]*\.(?:ts|tsx|js|json|yaml|yml|toml)\b/.test(
+        text,
+      );
     default:
       return true;
   }
@@ -1725,7 +1733,7 @@ export class ToolFilter {
           hostMismatchAt(i) ||
           typedEvidenceMissing(i) ||
           temporalMismatchAt(i) ||
-          utility[i]! < this.h.threshold ||
+          utility[i]! < (type === "owner" ? this.h.threshold - 8 : this.h.threshold) ||
           rescueOverlapCount(lines[i]!) < 1 ||
           !lineTypes(i).has(type) ||
           !concreteTypeValue(type, lines[i]!)

@@ -207,6 +207,17 @@ describe("toolfilter evidence behavior", () => {
     expect(got.text.length).toBeLessThan(350);
   });
 
+  test("multi-part questions do not count a config path as owner evidence", () => {
+    const output = [
+      "noise filler line",
+      "The read filter config path is packages/proxy/src/toolfilter.ts and enables EDEN_TRIAL=1",
+      "Mina Patel owns the read filter rollout",
+    ].join("\n");
+    const got = filter.filter("Find the config path and owner for the read filter.", "read_file", "{}", output);
+    expect(got.text).toContain("toolfilter.ts");
+    expect(got.text).toContain("Mina Patel");
+  });
+
   test("archived retrieval titles do not resurrect their indented bodies", () => {
     const output = [
       "- [drive] Archived staffing rota policy",
