@@ -2236,8 +2236,11 @@ export class ToolFilter {
                 if (!responsiveType(li, type, coverLow) || !lineEligible(li, coverLow)) continue;
                 const coverRange = jsonRecordRange(li);
                 if (!coverRange) continue;
+                // The scan range spans nested arrays too, but a deadline inside an arrayed sub-record belongs
+                // to that sub-record, not to the group record — apply the same array-boundary rule as grouping.
+                if (groupKey >= 0 && mergeKey(coverRange.start, groupKey) < 0) continue;
                 const coverFields = recordFieldsAt(li, coverRange);
-                if (!wantsResolution && /\b(?:historical|inactive|resolved|closed)\b/.test(coverFields.status))
+                if (!wantsResolution && /\b(?:historical|inactive|resolved|closed)\b/i.test(coverFields.status))
                   continue;
                 if (requiredAccount && coverFields.account && coverFields.account.toLowerCase() !== requiredAccount)
                   continue;
