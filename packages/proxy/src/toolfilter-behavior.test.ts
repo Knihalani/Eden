@@ -152,6 +152,28 @@ describe("toolfilter evidence behavior", () => {
     expect(performance.now() - start).toBeLessThan(1000);
   });
 
+  test("cancellation is current status evidence rather than archival noise", () => {
+    const line = `- [gmail] Flight check-in update: ${filler}The flight check-in is cancelled. ${filler}`;
+    const got = filter.filter("Has the flight check-in been confirmed?", "ask_context", "{}", `${line}\n`);
+    expect(got.text).toContain("cancelled");
+  });
+
+  test("dominant lexical evidence survives renderer distribution shift", () => {
+    const output = [
+      "00.00.000.000 I slot launch_slot_: id 0 | task 18 | processing task",
+      "00.00.000.000 I The cache ceiling is 18,432 entries.",
+      "00.00.000.000 I slot release: id 0 | task 18 | stop processing",
+    ].join("\n");
+    const got = filter.filter("What is the cache ceiling?", "read_file", "{}", output);
+    expect(got.text).toContain("18,432");
+  });
+
+  test("explicitly old typed values do not survive a current-value query", () => {
+    const line = `- [drive] Office access note: ${filler}The office access is paid at the old premium rate. ${filler}`;
+    const got = filter.filter("Will pay change for the office access?", "ask_context", "{}", `${line}\n`);
+    expect(got.text).not.toContain("old premium rate");
+  });
+
   test("script filenames are not mistaken for competing hostnames", () => {
     const output = [
       "{",

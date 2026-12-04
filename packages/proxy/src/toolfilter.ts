@@ -1177,6 +1177,9 @@ export class ToolFilter {
       const staleTitle = /\b(older|old|previous|alternative|archived)\b/.test(itemTitle);
       const trimmed = lines[i]!.trim().toLowerCase();
       const stalePath = /^(?:\.\/|~\/|(?:[a-z0-9_.-]+\/)*)(?:archive|archived|old|deprecated)(?:\/|-)/.test(trimmed);
+      const staleTypedValue =
+        /\b(?:old|previous)(?: premium)? (?:rate|price|cost|date|time|deadline)\b/.test(ancillaryCleared) ||
+        /\bOLD-\d/.test(lines[i]!);
       const backupMatch = /\bbackup\/([a-z0-9_./-]+)/.exec(trimmed);
       let backupShadowed = false;
       if (backupMatch) {
@@ -1190,7 +1193,7 @@ export class ToolFilter {
           }
         }
       }
-      if (!staleStatement && !staleTitle && !stalePath && !backupShadowed) return false;
+      if (!staleStatement && !staleTitle && !stalePath && !backupShadowed && !staleTypedValue) return false;
       // A correction line can mention the superseded arrangement and the replacement in one item. Keep those; drop
       // lines whose only answer is explicitly stale.
       return !/\b(now|currently|instead|replacement|new arrangement)\b/.test(low);
@@ -1434,6 +1437,24 @@ export class ToolFilter {
       )
         add(best);
     }
+    // Absolute utility calibration can shift on renderer families far from training even when the relative ranking is
+    // decisive. Rescue only a strongly dominant line that carries exact lexical evidence; null outputs may have a
+    // best-of-nothing margin, but they do not share the query's content bigram or multiple content terms.
+    if (!chosen.size && evidenceOrder.length) {
+      const best = evidenceOrder[0]!;
+      const second = evidenceOrder.length > 1 ? utility[evidenceOrder[1]!]! : -1e9;
+      if (
+        utility[best]! > this.h.threshold - 8 &&
+        utility[best]! - second > 4 &&
+        (hasQueryBigram(lines[best]!) || rescueOverlapCount(lines[best]!) >= 2) &&
+        !staleParent(best) &&
+        !explicitStale(best) &&
+        !hostMismatchAt(best) &&
+        !typedEvidenceMissing(best)
+      )
+        add(best);
+    }
+
     // Dense retrieval has two priors a pure line classifier cannot infer from one line alone. First, a direct item
     // read normally contains exactly one item because the agent already chose it from a citation; moderate lexical
     // overlap is therefore enough to preserve it. Second, acceptance/pay questions often require complementary
