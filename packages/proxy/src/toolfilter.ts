@@ -229,7 +229,7 @@ export function evidenceTypes(text: string): Set<string> {
 
 function negatedFailureText(low: string): boolean {
   if (
-    /\b(?:requires escalation|active\s+(?:failure|error|incident|outage)|(?:failure|error|exception|problem)\s*[:;-]\s*\S)/.test(
+    /\b(?:requires escalation|active\s+(?:failure|error|incident|outage)|(?:failure|error|exception|problem)\s*[:-]\s*\S)/.test(
       low,
     )
   )
