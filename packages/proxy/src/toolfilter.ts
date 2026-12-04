@@ -1988,16 +1988,37 @@ export class ToolFilter {
       scored.sort((a, b) => b.coverage - a.coverage);
       if (/\"question\"/.test(args)) {
         const uncovered = new Set(retrievalTokens);
-        let added = 0;
+        const addedRows: number[] = [];
         for (const row of scored) {
-          if (row.coverage < 2 || added >= 2) break;
+          if (row.coverage < 2 || addedRows.length >= 2) break;
           const lt = selectionTokenSet(lines[row.i]!);
           let novel = 0;
           for (const token of uncovered) if (lt.has(token)) novel++;
           if (novel < 2 || explicitStale(row.i) || hostMismatchAt(row.i) || temporalMismatchAt(row.i)) continue;
           add(row.i);
+          addedRows.push(row.i);
           for (const token of uncovered) if (lt.has(token)) uncovered.delete(token);
-          added++;
+        }
+        // A retrieval result's indented body is part of the same item even when it uses a reference or synonym
+        // instead of repeating the title. Bind one evidence-bearing continuation without pruning other results:
+        // complementary answers in separate items still survive, unlike a single-item direct read.
+        for (const row of addedRows) {
+          for (let j = row + 1; j < lines.length && j <= row + 4; j++) {
+            if (!/^\s+\S/.test(lines[j]!)) break;
+            const typed = [...evidenceTypes(lines[j]!)].some(
+              (type) => qtypes.has(type) && concreteTypeValue(type, lines[j]!),
+            );
+            if (
+              !staleParent(j) &&
+              !explicitStale(j) &&
+              !hostMismatchAt(j) &&
+              !temporalMismatchAt(j) &&
+              (rescueOverlapCount(lines[j]!) >= 1 || typed)
+            ) {
+              add(j);
+              break;
+            }
+          }
         }
       }
       const best = scored[0]!;

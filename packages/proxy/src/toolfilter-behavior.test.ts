@@ -946,6 +946,23 @@ describe("toolfilter evidence behavior", () => {
     expect(got.text).not.toContain("duplicate invoice payment while the bank feed");
   });
 
+  test("a matching receipt heading binds payment evidence that uses its reference", () => {
+    const output = [
+      "- [drive:doc-1] Payment receipt: Northwind invoice",
+      "  INV-1042 was paid by bank transfer on 14 Nov 2026, reference RCPT-88.",
+      "- [drive:doc-2] Supplier quote: Northwind invoice",
+      "  Supplier quote: Northwind invoice payment status UNPAID - amount $420.00, reference QUOTE-88.",
+    ].join("\n");
+    const got = filter.filter(
+      "Has the Northwind invoice been paid? payment receipt",
+      "search_drive",
+      '{"question":"Has the Northwind invoice been paid? payment receipt"}',
+      output,
+    );
+    expect(got.text).toContain("Payment receipt: Northwind invoice");
+    expect(got.text).toContain("INV-1042 was paid");
+  });
+
   test("plural installment questions keep multiple due dates", () => {
     const line =
       "Installment plan. The first installment is due on 01 Nov 2026. The second is due on 01 Dec 2026. Internal note: retain the plan reference for audit and reconcile the customer account carefully before the monthly review meeting.";
