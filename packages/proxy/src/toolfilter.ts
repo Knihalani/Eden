@@ -3265,14 +3265,13 @@ export class ToolFilter {
     const rendered = selected.map((i) =>
       this.h.spans ? refinedLine(i, serpContinuation.has(i) || serpBody(i)) : lines[i]!,
     );
-    // Logs repeat identical lines verbatim; the second copy carries no information unless the query is about
-    // multiplicity itself. Exact-duplicate rendered lines collapse to their first occurrence for every other query.
-    if (!/\b(?:how many|how often|count|number of times|occurrences?|frequency|repeatedly)\b/i.test(intent)) {
-      const seenRendered = new Set<string>();
-      for (let k = rendered.length - 1; k >= 0; k--) {
-        const key = rendered[k]!;
-        if (seenRendered.has(key)) rendered.splice(k, 1);
-        else seenRendered.add(key);
+    // Logs repeat identical lines verbatim; consecutive copies carry no information unless the query is about
+    // multiplicity or ordering. Non-consecutive duplicates are never collapsed: a state sequence like A-B-A is
+    // exactly the evidence for rollout, rollback and transition questions, and even for neutral queries the
+    // interleaving is what the output actually contained.
+    if (!/\b(?:how many|how often|count|number of times|occurrences?|frequency|repeatedly|when did|history|timeline|transitions?|rollouts?|rollbacks?|sequence|order|before|after|first|then|again|flapping)\b/i.test(intent)) {
+      for (let k = rendered.length - 1; k > 0; k--) {
+        if (rendered[k] === rendered[k - 1]) rendered.splice(k, 1);
       }
     }
     // Source-list citations repeat the item title even when the selected evidence line already carries that exact
