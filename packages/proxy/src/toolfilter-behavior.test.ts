@@ -1029,4 +1029,65 @@ describe("toolfilter evidence behavior", () => {
     );
     expect(got.text).toContain("check.sh");
   });
+
+  test("very low-utility noisy output is compressed as a confident null", () => {
+    const output = [
+      "$ npm run verify:sync-job",
+      "",
+      ...Array.from(
+        { length: 5 },
+        (_, i) => `PASS packages/service/case-${i}.test.ts\n  ✓ routine task completed normally (${i} ms)`,
+      ),
+    ].join("\n");
+    const got = filter.filter("Check sync-job: what is the current stopped?", "bash_output", "{}", output);
+    expect(got.lines).toEqual([]);
+    expect(got.confidentNull).toBe(true);
+  });
+
+  test("dense structured records fail open instead of trusting a low-utility null", () => {
+    const rows = [
+      "SERVICE        STATUS     OWNER             UPDATED      NOTES",
+      "-------------  ---------  ----------------  -----------  ------------------------------",
+    ];
+    for (let i = 0; i < 10; i++)
+      rows.push(
+        `${i === 0 ? "search-api" : `other-api-${i}`}    active    Owner ${i}         2026-01-${String(
+          (i % 28) + 1,
+        ).padStart(
+          2,
+          "0",
+        )}  ${i === 0 ? "failure classification was not applicable" : "routine task completed normally"}`,
+      );
+    const got = filter.filter("Why is search-api failing?", "query_db", "{}", rows.join("\n"));
+    expect(got.lines).toEqual([]);
+    expect(got.confidentNull).not.toBe(true);
+  });
+
+  test("failure-shaped lexical evidence vetoes a low-utility null", () => {
+    const output = [
+      "$ npm run verify:search-api",
+      "",
+      ...Array.from(
+        { length: 5 },
+        (_, i) => `PASS packages/service/case-${i}.test.ts\n  ✓ routine task completed normally (${i} ms)`,
+      ),
+      "search-api failure classification was not applicable",
+    ].join("\n");
+    const got = filter.filter("Why is search-api failing?", "bash_output", "{}", output);
+    expect(got.lines).toEqual([]);
+    expect(got.confidentNull).not.toBe(true);
+  });
+
+  test("three-column CSV records fail open instead of trusting a low-utility null", () => {
+    const rows = ["service,status,notes"];
+    for (let i = 0; i < 12; i++)
+      rows.push(
+        `${i === 0 ? "search-api" : `other-${i}`},active,${
+          i === 0 ? "failure classification was not applicable" : "routine task completed normally"
+        }`,
+      );
+    const got = filter.filter("Why is search-api failing?", "query_db", "{}", rows.join("\n"));
+    expect(got.lines).toEqual([]);
+    expect(got.confidentNull).not.toBe(true);
+  });
 });

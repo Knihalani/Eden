@@ -2624,16 +2624,30 @@ export class ToolFilter {
       while (j >= 0 && /^\s+\S/.test(lines[j]!)) j--;
       return j >= 0 && /^\s*-\s*\[[^\]]+:[^\]]+\]/.test(lines[j]!);
     };
+    let maxUtility = utility.length ? -1e9 : Number.NEGATIVE_INFINITY;
+    for (let i = 0; i < utility.length; i++) if (utility[i]! > maxUtility) maxUtility = utility[i]!;
+    const lowUtilityPossible = maxUtility < this.h.threshold - 16;
     let plausibleTypedEvidence = false;
+    let protectiveTypedEvidence = false;
     if (qtypes.size) {
       const neededOverlap = 1;
-      for (let i = 0; i < lines.length && !plausibleTypedEvidence; i++) {
+      for (
+        let i = 0;
+        i < lines.length && !(plausibleTypedEvidence && (!lowUtilityPossible || protectiveTypedEvidence));
+        i++
+      ) {
         if (staleParent(i) || explicitStale(i) || hostMismatchAt(i)) continue;
-        if (rescueOverlapCount(lines[i]!) < neededOverlap) continue;
+        const overlap = rescueOverlapCount(lines[i]!);
+        if (overlap < neededOverlap) continue;
         const ltypes = lineTypes(i);
         for (const x of qtypes) {
           if (numericTypes.has(x) ? concreteTypeValue(x, lines[i]!) || ltypes.has(x) : ltypes.has(x)) {
             plausibleTypedEvidence = true;
+            // Unresolved failure/blocking evidence is action-critical even when the renderer makes the
+            // comparator under-confident, so it vetoes low-utility empty-output compression.
+            const resolvedEvidence =
+              !wantsResolution && /\b(inactive|resolved|closed)\b|no longer affects/.test(normText(lines[i]!));
+            if ((x === "error" || x === "blocked") && !resolvedEvidence) protectiveTypedEvidence = true;
             break;
           }
         }
@@ -2642,7 +2656,6 @@ export class ToolFilter {
     const text = selected
       .map((i) => (this.h.spans ? refinedLine(i, serpContinuation.has(i) || serpBody(i)) : lines[i]!))
       .join("\n");
-    const maxUtility = utility.length ? Math.max(...utility) : Number.NEGATIVE_INFINITY;
     const indirectPathQuery = /\b(implement\w*|location|where|wiring|path|file)\b/.test(normText(`${intent} ${args}`));
     let treeLikeOutput = false;
     if (indirectPathQuery && lines.length > 100) {
@@ -2653,6 +2666,26 @@ export class ToolFilter {
       }
       treeLikeOutput = pathLines >= 12;
     }
+    let denseTabularOutput = false;
+    if (!selected.length && lines.length >= 8) {
+      const limit = Math.min(lines.length, 200);
+      let commaRows = 0;
+      let alignedRows = 0;
+      let pipeRows = 0;
+      for (let i = 0; i < limit; i++) {
+        const line = lines[i]!;
+        if ((line.match(/,/g) ?? []).length >= 2) commaRows++;
+        if (/\S\s{2,}\S/.test(line)) alignedRows++;
+        if ((line.match(/\|/g) ?? []).length >= 2) pipeRows++;
+      }
+      denseTabularOutput = Math.max(commaRows, alignedRows, pipeRows) >= Math.min(10, Math.ceil(limit / 3));
+    }
+    const lexicalNull = qtypes.size > 0 ? !plausibleTypedEvidence : maxUtility < this.h.threshold - 6;
+    // Comparator utility is strongly bimodal on empty outputs, while typed lexical tokens often appear in unrelated
+    // rows. A very low best score can therefore certify a null even when the conservative lexical scan cannot.
+    // Dense CSV/table/grid records are exempt: their evidence is fragmented across columns and is exactly where a
+    // missed positive must continue to fail open.
+    const lowUtilityNull = maxUtility < this.h.threshold - 16 && !denseTabularOutput && !protectiveTypedEvidence;
     const verdict = {
       lines: selected,
       text,
@@ -2660,10 +2693,7 @@ export class ToolFilter {
       support,
       inputBytes: Buffer.byteLength(output, "utf8"),
       outputBytes: Buffer.byteLength(text, "utf8"),
-      confidentNull:
-        selected.length === 0 &&
-        !treeLikeOutput &&
-        (qtypes.size > 0 ? !plausibleTypedEvidence : maxUtility < this.h.threshold - 6),
+      confidentNull: selected.length === 0 && !treeLikeOutput && (lexicalNull || lowUtilityNull),
       nullPenalty,
     };
     if (!byOutput) {
