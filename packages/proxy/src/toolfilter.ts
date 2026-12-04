@@ -2124,10 +2124,17 @@ export class ToolFilter {
       const low = ` ${normText(`${intent} ${args}`)} `;
       for (const [canon, aliases] of envAliases) {
         for (const a of aliases) {
-          if (new RegExp(`\\b${a}\\b`).test(low)) {
-            queryEnvs.add(canon);
-            break;
+          // Bare "test" after another environment word is a test OF that environment ("the production test"),
+          // not the test environment itself; suite vocabulary makes the collision constant.
+          if (a === "test") {
+            const direct = new RegExp(`\\btest\\b`).test(low);
+            const envish = /\b(?:in|to|on|from|deploy\w*|environment|env|cluster)\s+(?:the\s+)?test\b|\btest\s+(?:environment|env|cluster)\b/.test(low);
+            if (!direct || !envish) continue;
+          } else if (!new RegExp(`\\b${a}\\b`).test(low)) {
+            continue;
           }
+          queryEnvs.add(canon);
+          break;
         }
       }
     }
@@ -2545,7 +2552,12 @@ export class ToolFilter {
     // different environment than the query cannot be its answer. Comparative questions name several environments
     // deliberately, so the veto only applies to single-environment queries.
     if (queryEnv && !/\b(compare|comparison|versus|vs\.?|both|each|difference|differs)\b/.test(normText(intent))) {
-      for (const x of [...chosen]) if (envMismatchText(lines[x]!)) remove(x);
+      for (const x of [...chosen]) {
+        if (envMismatchText(lines[x]!)) {
+          remove(x);
+          suppressed.add(x);
+        }
+      }
     }
 
     // A line inside a JSON record that explicitly names a different subject is not this query's evidence however
@@ -3327,6 +3339,27 @@ export class ToolFilter {
         }
       }
     }
+    // Multi-environment questions are compound over environments: an answer covering only production when the
+    // user asked for production and staging is a partial answer, and partial answers are worse than failing open.
+    // Lines naming no environment cannot be attributed either way, so they neither satisfy coverage nor get dropped.
+    if (queryEnvs.size >= 2 && chosen.size) {
+      const coveredEnvs = new Set<string>();
+      const envLines: number[] = [];
+      for (const x of chosen) {
+        const le = envOf(lines[x]!);
+        if (!le) continue;
+        envLines.push(x);
+        if (queryEnvs.has(le)) coveredEnvs.add(le);
+      }
+      const incomplete = [...queryEnvs].some((env) => !coveredEnvs.has(env));
+      if (incomplete) {
+        for (const x of envLines) {
+          remove(x);
+          suppressed.add(x);
+        }
+      }
+    }
+
     const rendered = selected.map((i) =>
       this.h.spans ? refinedLine(i, serpContinuation.has(i) || serpBody(i)) : lines[i]!,
     );
