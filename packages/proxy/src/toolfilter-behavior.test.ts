@@ -1457,6 +1457,33 @@ describe("toolfilter evidence behavior", () => {
     expect(got.text).toContain("15 Apr 2026");
   });
 
+  test("json wrapper status does not merge sibling records", () => {
+    const output = [
+      "{",
+      '  "status": "ok",',
+      '  "records": [',
+      "    {",
+      '      "subject": "pyralis",',
+      '      "owner": "pyralis owner for escalations: Ruby Kumar",',
+      '      "status": "current"',
+      "    },",
+      "    {",
+      '      "subject": "pyralis",',
+      '      "note": "complete by 15 Apr 2026",',
+      '      "status": "historical"',
+      "    }",
+      "  ]",
+      "}",
+    ].join("\n");
+    const got = filter.filter(
+      "Who should I contact about pyralis and when is the renewal due?",
+      "query_db",
+      '{"sql":"select * from pyralis_records limit 200"}',
+      output,
+    );
+    expect(got.text).not.toContain("Ruby Kumar");
+  });
+
   test("json record rescue honors account constraints and record status", () => {
     const output = [
       '{ "records": [',

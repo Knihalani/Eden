@@ -2155,24 +2155,17 @@ export class ToolFilter {
         // Uniqueness binds at record granularity, not line granularity: a compound JSON answer naturally matches
         // both its contact and its deadline line, and those are one answer, not competing evidence. Competing
         // records still cancel the rescue exactly as competing rows do for CSV and aligned tables.
-        // The record key is the outermost ancestor carrying record fields, not the innermost object: a contact
-        // nested in metadata and a deadline on the enclosing record are still one answer, while distinct records
-        // remain distinct because their own subject/status sit further out than any shared document root.
-        const recordKeyOf = (i: number): number => {
-          const range = jsonRecordRange(i);
-          if (!range) return -(i + 1);
-          const inner = jsonRanges!.inner;
-          let key = range.start;
-          let obj = range.start;
+        // Matches merge into one answer only when their objects are ancestor-related: a contact nested in metadata
+        // and a deadline on the enclosing record belong together because metadata is inside the record, while
+        // sibling records never contain each other — even when a response wrapper carries its own status field.
+        const containsObject = (outer: number, innerObj: number): boolean => {
+          if (outer < 0 || innerObj < 0 || !jsonRanges) return false;
+          let obj = jsonRanges.inner[innerObj] ?? -1;
           for (let depth = 0; obj >= 0 && depth < 8; depth++) {
-            const end = jsonRanges!.endByStart.get(obj);
-            if (end !== undefined) {
-              const direct = directFields(obj, end);
-              if (direct.subject || direct.status || direct.account) key = obj;
-            }
-            obj = inner[obj] ?? -1;
+            if (obj === outer) return true;
+            obj = jsonRanges.inner[obj] ?? -1;
           }
-          return key;
+          return false;
         };
         const recordRangeOf = (key: number): { text: string; start: number; end: number } | null => {
           if (key < 0 || !jsonRanges) return null;
@@ -2187,7 +2180,21 @@ export class ToolFilter {
         };
         const groups = new Map<number, number[]>();
         for (const m of matches) {
-          const key = recordKeyOf(m);
+          let key = jsonRecordRange(m)?.start ?? -(m + 1);
+          if (key >= 0) {
+            for (const existing of groups.keys()) {
+              if (existing >= 0 && containsObject(existing, key)) {
+                key = existing;
+                break;
+              }
+              if (existing >= 0 && containsObject(key, existing)) {
+                const merged = groups.get(existing)!;
+                groups.delete(existing);
+                groups.set(key, merged);
+                break;
+              }
+            }
+          }
           const group = groups.get(key);
           if (group) group.push(m);
           else groups.set(key, [m]);
