@@ -647,6 +647,23 @@ describe("toolfilter evidence behavior", () => {
     expect(got.text).toContain("£180");
   });
 
+  test("annual renewal questions reject monthly price quotes", () => {
+    const output = [
+      "- [drive] Insurance pricing",
+      "  Monthly price is £40.",
+      "- [drive] Insurance renewal",
+      "  Renewal date is 14 November.",
+    ].join("\n");
+    const got = filter.filter(
+      "What is the annual price and renewal date for insurance?",
+      "ask_context",
+      '{"question":"annual price renewal date insurance"}',
+      output,
+    );
+    expect(got.text).not.toContain("£40");
+    expect(got.text).toContain("14 November");
+  });
+
   test("resolution statements answer whether an error is fixed", () => {
     const output = "payroll connection-reset is resolved and no longer affects customers";
     const got = filter.filter("Is the payroll error fixed?", "read_file", "{}", output);

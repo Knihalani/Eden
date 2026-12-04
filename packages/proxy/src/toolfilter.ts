@@ -1553,10 +1553,14 @@ export class ToolFilter {
         );
         const lt = overlapTokenSet(cadenceless);
         const lineTemporal = new Set([...temporalWords].filter((x) => lt.has(x)).map(canonicalTemporal));
+        const temporalOverlap = [...queryTemporal].some((x) => lineTemporal.has(x));
+        const cadenceMismatch =
+          [...lineTemporal].some((x) => cadenceTemporal.has(x)) &&
+          ![...cadenceTemporal].some((x) => queryTemporal.has(x) && lineTemporal.has(x));
         v =
           lineTemporal.size > 0 &&
-          ![...queryTemporal].some((x) => lineTemporal.has(x)) &&
-          !(openTemporalAnswer && qtypes.has("deadline"));
+          !temporalOverlap &&
+          (cadenceMismatch || !(openTemporalAnswer && qtypes.has("deadline")));
         temporalCache.set(i, v);
       }
       return v;
