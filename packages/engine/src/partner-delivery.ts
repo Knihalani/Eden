@@ -19,6 +19,8 @@ import { Ledger, type LedgerEntry } from "./ledger";
 import type { FrozenRecorded, FrozenSession, FrozenUnverifiable } from "./partner-freeze";
 import { MAX_FROZEN_SESSIONS, MAX_RECORDED, freezeSession } from "./partner-freeze";
 import { citationsOf, PLAN_LEAD } from "./render";
+import { contentWords } from "./partner-verdict";
+import { rerankerScore } from "./tiny-reranker";
 import { MAX_PACKET_PARTIES, partiesIn, partyKey } from "./parties";
 import { safeLine } from "./line";
 import { aliasExpand, anchored } from "./settle";
@@ -1069,8 +1071,8 @@ export abstract class PartnerDelivery extends PartnerCore {
           this.config.semanticCandidates,
           s.abort.signal,
         ),
-        facts.length > 0
-          ? semantic.scoreTexts(
+        facts.length > 0 || this.deps.reranker
+          ? semantic.embedTexts(
               query,
               facts.map((f) => `${f.subject} ${f.object ?? ""}`),
               s.abort.signal,
@@ -1082,11 +1084,49 @@ export abstract class PartnerDelivery extends PartnerCore {
     // Scores are this cue's, never a previous request's: cleared before the wait, so a timeout or an
     // endpoint down leaves nothing behind for a later request to admit unrelated facts with.
     s.memoryDense = undefined;
-    // A timed-out wait is null for both: the search's hits and the facts' cosines degrade together.
+    s.memoryRerank = undefined;
+    // A timed-out wait is null for both: the search's hits and the facts' vectors degrade together.
     const hits = dense?.[0] ?? null;
-    const factCosines = dense?.[1] ?? null;
+    const factEmbedded = dense?.[1] ?? null;
     const out = new Map<string, number>();
-    if (hits?.length) {
+    const qvec = factEmbedded?.query;
+    const reranked =
+      this.deps.reranker && qvec?.length
+        ? (() => {
+            // The reranker is the retriever, not a rescorer of the dense hits: scoring is microseconds
+            // a pair and the cache's vectors already exist, so every live item is scored against the
+            // request and no lexical prefilter or dense-hit admission decides what even competes —
+            // the measured e2e nulls (rrval, rrdays) traced to exactly that post-hoc leverage. Items
+            // without a vector yet — never embedded — simply sit the round out and backfill as before.
+            const live = this.deps.cache.liveItems(s.scope, this.now());
+            const vecs = semantic.vectorsOf(s.scope, live);
+            const qWords = new Set(contentWords(query).filter((w) => w.length >= 4));
+            const nowMs = this.now();
+            const scored = live
+              .map((item) => {
+                const h = { id: item.id, score: 0 };
+                const vec = vecs.get(item.id);
+                if (!vec) return null;
+                const iWords = new Set(contentWords(`${item.title} ${item.text}`));
+                let shared = 0;
+                for (const w of qWords) if (iWords.has(w)) shared++;
+                const ageDays = item.updatedAt ? Math.max(0, (nowMs - item.updatedAt) / 86_400_000) : 0;
+                return { hit: h, logit: rerankerScore(this.deps.reranker!, qvec, vec, shared, ageDays) };
+              })
+              .filter((x): x is { hit: { id: string; score: number }; logit: number } => x !== null);
+            scored.sort((a, b) => b.logit - a.logit);
+            // The candidacy budget is the config's, as it was for the dense hits: the whole corpus is
+            // scored so the top of it is the true top, and what seats downstream is bounded the same.
+            return scored.slice(0, Math.max(1, this.config.semanticCandidates));
+          })()
+        : null;
+    if (reranked) {
+      // Squashed to the cosine's own scale before the pool's scoring algebra reads it: the logit's
+      // magnitude is the model's confidence, not a similarity, and mixing units would hand the dense
+      // channel a weight the lexical calibration never priced in. Order is untouched; admission is the
+      // even-odds point either way.
+      for (const { hit, logit } of reranked) if (logit >= 0) out.set(hit.id, 1 / (1 + Math.exp(-logit)));
+    } else if (hits?.length) {
       // Rank-relative admission: the leader sets the bar, since absolute cosine is query- and model-dependent.
       const top = Math.max(...hits.map((h) => h.score));
       const floor = Math.max(
@@ -1095,9 +1135,35 @@ export abstract class PartnerDelivery extends PartnerCore {
       );
       for (const hit of hits) if (hit.score >= floor) out.set(hit.id, hit.score);
     }
-    if (factCosines) {
+    if (factEmbedded?.vectors.length) {
       s.memoryDense = new Map();
-      facts.forEach((f, i) => s.memoryDense!.set(f.id, factCosines[i] ?? 0));
+      const rerank = this.deps.reranker ? new Map<string, number>() : undefined;
+      const qvec = factEmbedded.query;
+      const qWords = new Set(contentWords(query).filter((w) => w.length >= 4));
+      const nowMs = this.now();
+      facts.forEach((f, i) => {
+        const vec = factEmbedded.vectors[i];
+        if (!vec?.length || !qvec?.length) return;
+        let cos = 0;
+        let qn = 0;
+        let cn = 0;
+        for (let d = 0; d < Math.min(qvec.length, vec.length); d++) {
+          cos += qvec[d]! * vec[d]!;
+          qn += qvec[d]! * qvec[d]!;
+          cn += vec[d]! * vec[d]!;
+        }
+        const cosine = cos / (Math.sqrt(qn) * Math.sqrt(cn) + 1e-9);
+        s.memoryDense!.set(f.id, cosine);
+        if (rerank) {
+          const statement = `${f.subject} ${f.object ?? ""}`;
+          const fWords = new Set(contentWords(statement));
+          let shared = 0;
+          for (const w of qWords) if (fWords.has(w)) shared++;
+          const ageDays = f.source.at ? Math.max(0, (nowMs - f.source.at) / 86_400_000) : 0;
+          rerank.set(f.id, rerankerScore(this.deps.reranker!, qvec, vec, shared, ageDays));
+        }
+      });
+      if (rerank?.size) s.memoryRerank = rerank;
     }
     return out.size > 0 ? out : undefined;
   }
