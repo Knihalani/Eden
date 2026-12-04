@@ -1876,7 +1876,22 @@ export class ToolFilter {
       }
       return null;
     };
-    const queryEnv = envOf(`${intent} ${args}`);
+    // A question naming two environments ("what are the production and staging memory limits?") wants evidence
+    // from both even without comparison keywords; vetoing one side would answer half the question. Only a single
+    // named environment constrains binding.
+    const queryEnvs = new Set<string>();
+    {
+      const low = ` ${normText(`${intent} ${args}`)} `;
+      for (const [canon, aliases] of envAliases) {
+        for (const a of aliases) {
+          if (new RegExp(`\\b${a}\\b`).test(low)) {
+            queryEnvs.add(canon);
+            break;
+          }
+        }
+      }
+    }
+    const queryEnv = queryEnvs.size === 1 ? [...queryEnvs][0]! : null;
     const envMismatchText = (line: string): boolean => {
       if (!queryEnv) return false;
       const le = envOf(line);
