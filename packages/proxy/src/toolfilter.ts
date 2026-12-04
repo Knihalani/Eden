@@ -1103,12 +1103,16 @@ export class ToolFilter {
     // span scoring: it repeats query terms and would otherwise make a filler first sentence beat the factual one.
     const body = line.replace(/^(\s*-\s*\[[^\]]+\]\s*[^:]{3,120}:\s*)/, "");
     const boundary =
-      /\s+(?=(?:[-–—]\s+|\d+\.\s+|[A-Z][A-Za-z0-9 /]{1,32}:\s*|(?:Notes?|Status|Owner|Decision needed|Applies to)\b))/g;
+      /\s+(?=(?:[-–—]\s+|\d{1,2}\.\s+|[A-Z][A-Za-z0-9 /]{1,32}:\s*|(?:Notes?|Status|Owner|Decision needed|Applies to)\b))/g;
     const cuts = new Set<number>();
     if (body.length >= 180) {
       for (const match of body.matchAll(boundary)) {
         let cut = match.index! + 1;
         while (cut < body.length && /\s/.test(body[cut]!)) cut++;
+        const before = body.slice(Math.max(0, cut - 12), cut).trim();
+        const monthStart = /^(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\w*\b/i.test(body.slice(cut));
+        // `14 Nov 2026` is one date, not a structural label starting at Nov. Do not split inside it.
+        if (monthStart && /\b\d{1,2}$/.test(before)) continue;
         if (cut > 0 && cut < body.length) cuts.add(cut);
       }
     }
@@ -1133,6 +1137,14 @@ export class ToolFilter {
     const spans: string[] = [];
     let pendingPrefix = "";
     for (let part of raw) {
+      const dateTail =
+        /^(?:\d{4}|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\w*\s+\d{4})(?:\s+at\s+\d{1,2}:\d{2})?[.!?]?$/i.test(
+          part,
+        );
+      if (dateTail && spans.length) {
+        spans[spans.length - 1] += ` ${part}`;
+        continue;
+      }
       if (part.length < 24 && !/[.!?…]$/.test(part)) {
         if (spans.length) spans[spans.length - 1] += ` ${part}`;
         else pendingPrefix = pendingPrefix ? `${pendingPrefix} ${part}` : part;
@@ -1236,8 +1248,9 @@ export class ToolFilter {
     const lexicalBest = evidenceOrder.find((i) => overlaps[i]! === maxOverlap);
     const deadlineCue = /\b(?:due|deadline|expiry|expires|expire|cutoff|renewal|lapses|starts?|ends?)\b/i;
     const requestedBest = qtypes.has("deadline")
-      ? (evidenceOrder.find((i) => concreteTypeValue("deadline", spans[i]!) && deadlineCue.test(spans[i]!)) ??
-        evidenceOrder.find((i) => hasRequestedType(i)))
+      ? (evidenceOrder.find(
+          (i) => concreteTypeValue("deadline", spans[i]!) && deadlineCue.test(spans[i]!) && overlaps[i]! > 0,
+        ) ?? evidenceOrder.find((i) => hasRequestedType(i)))
       : evidenceOrder.find((i) => hasRequestedType(i));
     const typedBest = evidenceOrder.find((i) => typeMatched(i));
     const best =
@@ -1267,18 +1280,6 @@ export class ToolFilter {
         );
       if (terseStatusEnd && i + 1 < spans.length && /^[-–—]\s+/.test(spans[i + 1]!) && keep.size < 4) keep.add(i + 1);
     }
-    // Explicit prohibitions attached to already-selected evidence are decisive action constraints, not boilerplate:
-    // once the paid/direct-debit fact survives, a note saying not to make a second payment is part of the answer.
-    const selectedTokens = new Set<string>();
-    for (const i of keep)
-      for (const token of selectionTokenSet(spans[i]!)) if (token.length > 3) selectedTokens.add(token);
-    for (const [i, span] of spans.entries()) {
-      if (keep.has(i) || !/\b(?:do not|don't|must not|avoid)\b/i.test(span)) continue;
-      const attached = [...selectionTokenSet(span)].filter(
-        (token) => token.length > 3 && selectedTokens.has(token),
-      ).length;
-      if (attached >= 2 && keep.size < 4) keep.add(i);
-    }
     const positiveOverlapAvailable = evidenceOrder.some((i) => overlaps[i]! > 0);
     const seenSpanText = new Set<string>([normText(spans[best]!).replace(/\s+/g, " ")]);
     const coveredTypes = new Set<string>();
@@ -1288,6 +1289,8 @@ export class ToolFilter {
       }
     }
     const typedValueQuery = ["cost", "deadline", "reference", "version", "threshold"].some((x) => qtypes.has(x));
+    const multiDeadline =
+      qtypes.has("deadline") && /\b(?:both|first|second|installments?|dates|schedules?)\b/i.test(intent);
     for (const i of order.filter((x) => x !== best)) {
       // A decisive retrieval sentence often carries the number/date/rate even when the query overlap sits in the
       // first sentence. Once the parent item is relevant, typed values are evidence rather than filler.
@@ -1300,6 +1303,7 @@ export class ToolFilter {
           concreteTypeValue(type, spans[i]!) &&
           (!coveredTypes.has(type) ||
             type === "cost" ||
+            (type === "deadline" && multiDeadline) ||
             (overlaps[i]! > 0 && !(type === "deadline" && nonDeadlineDate)))
         )
           requestedType = true;
@@ -1321,6 +1325,18 @@ export class ToolFilter {
         continue;
       seenSpanText.add(normText(spans[i]!).replace(/\s+/g, " "));
       keep.add(i);
+    }
+    // Explicit prohibitions attached to already-selected evidence are decisive action constraints, not boilerplate.
+    // They are added only after typed/polarity evidence has had the core slots, then may use one extra slot.
+    const selectedTokens = new Set<string>();
+    for (const i of keep)
+      for (const token of selectionTokenSet(spans[i]!)) if (token.length > 3) selectedTokens.add(token);
+    for (const [i, span] of spans.entries()) {
+      if (keep.has(i) || !/\b(?:do not|don't|must not|avoid)\b/i.test(span)) continue;
+      const attached = [...selectionTokenSet(span)].filter(
+        (token) => token.length > 3 && selectedTokens.has(token),
+      ).length;
+      if (attached >= 2 && keep.size < 4) keep.add(i);
     }
     const body = [...keep]
       .sort((a, b) => a - b)

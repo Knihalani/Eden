@@ -919,6 +919,46 @@ describe("toolfilter evidence behavior", () => {
     expect(got.text).not.toContain("water the plants");
   });
 
+  test("an attached renewal warning cannot hide payment cancellation", () => {
+    const line =
+      "Invoice tracker. Payment status: PAID - direct debit reference DD-123 was taken for invoice INV-1. Bank feed: the direct debit payment was cancelled on 30 Oct 2026. Renewal warning: Do not renew the direct debit payment until the annual renewal review. Internal note: retain the document reference for audit and reconcile the customer account carefully before the monthly review meeting.";
+    const got = filter.filter(
+      "Has the invoice payment been cancelled?",
+      "search_drive",
+      '{"query":"Tracker"}',
+      `- [drive:doc-1] Tracker\n  ${line}`,
+    );
+    expect(got.text).toContain("payment was cancelled on 30 Oct 2026");
+    expect(got.text).toContain("Do not renew");
+  });
+
+  test("plural installment questions keep multiple due dates", () => {
+    const line =
+      "Installment plan. The first installment is due on 01 Nov 2026. The second is due on 01 Dec 2026. Internal note: retain the plan reference for audit and reconcile the customer account carefully before the monthly review meeting.";
+    const got = filter.filter(
+      "What are both installment dates?",
+      "search_drive",
+      '{"query":"Tracker"}',
+      `- [drive:doc-1] Tracker\n  ${line}`,
+    );
+    expect(got.text).toContain("first installment is due on 01 Nov 2026");
+    expect(got.text).toContain("second is due on 01 Dec 2026");
+  });
+
+  test("delivery appointment dates beat unrelated renewal dates", () => {
+    const line =
+      "Delivery tracker. The renewal date is 01 Nov 2026 for the old service plan. The delivery appointment is 14 Nov 2026 at 10:30. Confirmation number: DEL-9921. Internal note: retain the delivery reference for audit and reconcile the customer account carefully before the monthly review meeting.";
+    const got = filter.filter(
+      "When is the delivery appointment and what is the confirmation number?",
+      "search_drive",
+      '{"query":"Tracker"}',
+      `- [drive:doc-1] Tracker\n  ${line}`,
+    );
+    expect(got.text).toContain("delivery appointment is 14 Nov 2026 at 10:30");
+    expect(got.text).toContain("DEL-9921");
+    expect(got.text).not.toContain("renewal date");
+  });
+
   test("script filenames are not mistaken for competing hostnames", () => {
     const output = [
       "{",
