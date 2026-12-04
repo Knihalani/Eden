@@ -1458,16 +1458,15 @@ export class ToolFilter {
       keep.add(prohibition.i);
     }
     if (casualPermission && keep.size > 2) {
-      // Warnings constrain but never answer: on a capped permission question the answer-bearing spans outrank
-      // prohibition-pass additions, which otherwise displace the answer with marginally related cautions.
-      const ranked = [...keep].sort(
-        (a, b) =>
-          casualRank(b) - casualRank(a) ||
-          Number(prohibitionSpans.has(a)) - Number(prohibitionSpans.has(b)) ||
-          got.utility[b]! - got.utility[a]!,
-      );
+      // The decisive answer span is untouchable on a capped permission question: cue-based ranking cannot
+      // distinguish answer-requirements from warning-requirements, so no syntactic class may displace the span
+      // the evidence logic actually chose. The remaining slot goes to the best-ranked survivor.
+      const ranked = [...keep]
+        .filter((x) => x !== best)
+        .sort((a, b) => casualRank(b) - casualRank(a) || got.utility[b]! - got.utility[a]!);
       keep.clear();
-      for (const x of ranked.slice(0, 2)) keep.add(x);
+      keep.add(best);
+      if (ranked.length) keep.add(ranked[0]!);
     }
     const body = [...keep]
       .sort((a, b) => a - b)
