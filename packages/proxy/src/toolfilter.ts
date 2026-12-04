@@ -2085,8 +2085,17 @@ export class ToolFilter {
           // A status is stale when any stale word appears non-negated: "not closed" is open, but "still closed"
           // is closed, and in "not closed; inactive" the negation of one word must not mask the other.
           for (const m of low.matchAll(/\b(?:historical|inactive|resolved|closed)\b/g)) {
-            const before = low.slice(Math.max(0, m.index - 24), m.index);
-            const negated = /\b(?:not|never|no longer|isn't|isn\u2019t)\s*$/.test(before);
+            // Negation distributes inside a clause ("not closed or inactive" negates both) but never across a
+            // clause boundary ("not closed; inactive" leaves inactive asserted).
+            const before = low.slice(0, m.index);
+            const boundary = Math.max(
+              before.lastIndexOf(";"),
+              before.lastIndexOf("."),
+              before.lastIndexOf(","),
+              before.lastIndexOf(" but "),
+            );
+            const clause = boundary < 0 ? before : before.slice(boundary + 1);
+            const negated = /\b(?:not|never|isn't|isn\u2019t)\b/.test(clause) || /\bno\s+longer\b/.test(clause);
             if (!negated) return true;
           }
           return false;
