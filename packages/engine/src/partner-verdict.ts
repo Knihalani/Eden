@@ -1771,8 +1771,15 @@ export abstract class PartnerVerdict extends PartnerCheck {
     // The rule applies per request entity, not across the whole request: a request naming two subjects never
     // lets one's newer record date the other's, and when the check ruled on the pool only items it approved
     // date anything — a newer record it rejected must not suppress the older one it handed.
+    // Learned pre-clearance (D2203): when the reranker scored this pass, its squashed logit is a calibrated
+    // relevance verdict the tiny model makes in microseconds — measured offline at a separation the check's
+    // own 4b judgment never approaches (positives mean +2.5, noise mean −6.1), and the in-pool-but-not-handed
+    // failures trace to the check declining items it can see. A strongly positive score therefore counts as
+    // named: the check's residual work is what the logit cannot read — currency, conflict — not a second,
+    // weaker pass over the same question. The sigmoid's .88 is the logit's own strong-evidence point (+2).
+    const precleared = (x: Scored): boolean => this.deps.reranker !== undefined && (x.semantic ?? 0) >= 0.88;
     const approved =
-      yes === null ? () => true : (x: Scored) => yes.has(x.item.id) || ruled.some((r) => r.item.id === x.item.id);
+      yes === null ? () => true : (x: Scored) => yes.has(x.item.id) || precleared(x) || ruled.some((r) => r.item.id === x.item.id);
     const staleOf = this.staleSibling(s, cue, cue.entities, open, (x) => x.entity === true && approved(x));
     const staleSibling = (x: Scored) => this.staleSelf(x.item, cue) || (x.entity === true && staleOf(x.item));
     const current = open.filter((x) => !staleSibling(x));
