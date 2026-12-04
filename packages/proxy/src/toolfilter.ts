@@ -2011,18 +2011,64 @@ export class ToolFilter {
             )
           );
         };
-        const jsonRecordText = (i: number): string => {
-          if (!/^\s*"[^"]+"\s*:/.test(lines[i]!)) return "";
-          let start = i;
-          while (start > 0 && !/^\s*\{/.test(lines[start]!)) {
-            start--;
-            if (/^\s*\}/.test(lines[start]!)) return "";
+        // Object extents come from one linear pass over the output with string literals stripped, so braces are
+        // counted depth-aware and the shared record text is joined once per object rather than once per property.
+        // Rescanning naively would be quadratic on large JSON results and a forward scan that stops at the first
+        // closing brace truncates records whose nested objects close before the outer status line.
+        let jsonRanges: {
+          inner: Int32Array;
+          endByStart: Map<number, number>;
+          textByStart: Map<number, string>;
+        } | null = null;
+        const computeJsonRanges = () => {
+          const inner = new Int32Array(lines.length).fill(-1);
+          const endByStart = new Map<number, number>();
+          const stack: number[] = [];
+          for (let li = 0; li < lines.length; li++) {
+            inner[li] = stack.length ? stack[stack.length - 1]! : -1;
+            const bare = lines[li]!.replace(/"(?:[^"\\]|\\.)*"/g, '""');
+            for (const ch of bare) {
+              if (ch === "{") stack.push(li);
+              else if (ch === "}" && stack.length) {
+                const opened = stack.pop()!;
+                if (!endByStart.has(opened)) endByStart.set(opened, li);
+              }
+            }
           }
-          if (!/^\s*\{/.test(lines[start]!)) return "";
-          let end = i;
-          while (end + 1 < lines.length && !/^\s*\}/.test(lines[end]!)) end++;
-          if (!/^\s*\}/.test(lines[end]!) || end <= start) return "";
-          return lines.slice(start, end + 1).join("\n");
+          return { inner, endByStart, textByStart: new Map<number, string>() };
+        };
+        const jsonRecordRange = (i: number): { text: string; start: number; end: number } | null => {
+          if (!/^\s*"[^"]+"\s*:/.test(lines[i]!)) return null;
+          if (!jsonRanges) jsonRanges = computeJsonRanges();
+          const start = jsonRanges.inner[i]!;
+          if (start < 0) return null;
+          const end = jsonRanges.endByStart.get(start);
+          if (end === undefined || end <= start) return null;
+          let text = jsonRanges.textByStart.get(start);
+          if (text === undefined) {
+            text = lines.slice(start, end + 1).join("\n");
+            jsonRanges.textByStart.set(start, text);
+          }
+          return { text, start, end };
+        };
+        // Record fields bind at the candidate's own indentation: sibling properties share it, while nested object
+        // properties sit deeper and must not mask the enclosing record's status, account or subject. Extraction is
+        // one memoised scan per object-and-indent rather than per property, so large records stay linear overall.
+        const siblingMemo = new Map<string, { status: string; subject: string; account: string }>();
+        const siblingFields = (i: number, range: { start: number; end: number }) => {
+          const indent = /^\s*/.exec(lines[i]!)![0].length;
+          const key = `${range.start}:${indent}`;
+          const memo = siblingMemo.get(key);
+          if (memo) return memo;
+          const fields = { status: "", subject: "", account: "" };
+          const re = /^\s*"(status|subject|account)"\s*:\s*"([^"]+)"/;
+          for (let li = range.start + 1; li < range.end; li++) {
+            if (/^\s*/.exec(lines[li]!)![0].length !== indent) continue;
+            const match = re.exec(lines[li]!);
+            if (match && !fields[match[1] as keyof typeof fields]) fields[match[1] as keyof typeof fields] = match[2]!;
+          }
+          siblingMemo.set(key, fields);
+          return fields;
         };
         const responsiveType = (i: number, type: string, low: string, text = lines[i]!): boolean => {
           const types = evidenceTypes(text);
@@ -2054,11 +2100,13 @@ export class ToolFilter {
         const requiredAccount = /\baccount\s*=\s*['\"]([^'\"]+)['\"]/i.exec(args)?.[1]?.toLowerCase() ?? "";
         for (let i = 0; i < lines.length; i++) {
           const low = normText(lines[i]!);
-          const recordText = jsonRecordText(i);
+          const range = jsonRecordRange(i);
+          const recordText = range?.text ?? "";
           const evidenceText = recordText || lines[i]!;
-          const recordStatus = /"status"\s*:\s*"([^"]+)"/.exec(recordText)?.[1]?.toLowerCase() ?? "";
-          const recordSubject = /"subject"\s*:\s*"([^"]+)"/.exec(recordText)?.[1] ?? "";
-          const recordAccount = /"account"\s*:\s*"([^"]+)"/.exec(recordText)?.[1]?.toLowerCase() ?? "";
+          const recordFields = range ? siblingFields(i, range) : { status: "", subject: "", account: "" };
+          const recordStatus = recordFields.status.toLowerCase();
+          const recordSubject = recordFields.subject;
+          const recordAccount = recordFields.account.toLowerCase();
           if (requiredAccount && recordAccount && recordAccount !== requiredAccount) continue;
           const subjectMatched = recordText
             ? rescueOverlapCount(lines[i]!) >= 1 || rescueOverlapCount(recordSubject) >= 1
@@ -2084,13 +2132,43 @@ export class ToolFilter {
           const responsive = structuredRecord && statusTypes.some((type) => responsiveType(i, type, low));
           if (responsive) matches.push(i);
         }
-        if (matches.length === 1) {
-          const rescued = matches[0]!;
-          const low = normText(lines[rescued]!);
-          if (
-            statusTypes.every((type) => responsiveType(rescued, type, low, jsonRecordText(rescued) || lines[rescued]!))
-          )
-            add(rescued);
+        // Uniqueness binds at record granularity, not line granularity: a compound JSON answer naturally matches
+        // both its contact and its deadline line, and those are one answer, not competing evidence. Competing
+        // records still cancel the rescue exactly as competing rows do for CSV and aligned tables.
+        const groups = new Map<number, number[]>();
+        for (const m of matches) {
+          const key = jsonRecordRange(m)?.start ?? -(m + 1);
+          const group = groups.get(key);
+          if (group) group.push(m);
+          else groups.set(key, [m]);
+        }
+        if (groups.size === 1) {
+          const groupMatches = groups.values().next().value!;
+          const rescued = groupMatches[0]!;
+          const range = jsonRecordRange(rescued);
+          // Compound questions need every requested type in the output, not just somewhere in the record: a contact
+          // line whose record also holds the deadline elsewhere must emit that deadline line or fail open rather
+          // than answer half the question.
+          const emit = new Set(groupMatches);
+          let complete = true;
+          for (const type of statusTypes) {
+            if ([...emit].some((li) => responsiveType(li, type, normText(lines[li]!)))) continue;
+            let cover = -1;
+            if (range) {
+              for (let li = range.start + 1; li < range.end; li++) {
+                if (responsiveType(li, type, normText(lines[li]!))) {
+                  cover = li;
+                  break;
+                }
+              }
+            }
+            if (cover < 0) {
+              complete = false;
+              break;
+            }
+            emit.add(cover);
+          }
+          if (complete) for (const x of emit) add(x);
         }
       }
     }

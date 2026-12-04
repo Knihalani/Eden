@@ -1304,6 +1304,66 @@ describe("toolfilter evidence behavior", () => {
     expect(got.text).not.toContain("9.9.9");
   });
 
+  test("json record rescue is not masked by nested object status", () => {
+    const output = [
+      '{ "records": [',
+      "  {",
+      '    "subject": "pyralis",',
+      '    "account": "Havocrest",',
+      '    "owner": "pyralis owner for escalations: Ruby Kumar",',
+      '    "status": "current"',
+      "  },",
+      "  {",
+      '    "subject": "pyralis",',
+      '    "account": "Jorvik",',
+      '    "owner": "Tess Brooks",',
+      '    "status": "ok",',
+      '    "notes": "kyntrix processed 266 routine records"',
+      "  },",
+      "  {",
+      '    "subject": "pyralis",',
+      '    "account": "Havocrest",',
+      '    "metadata": {',
+      '      "status": "ok",',
+      '      "tags": "migration"',
+      "    },",
+      '    "owner": "pyralis owner for escalations: Leia Brooks",',
+      '    "status": "historical"',
+      "  }",
+      "] }",
+    ].join("\n");
+    const got = filter.filter(
+      "Who should I contact about pyralis?",
+      "query_db",
+      '{"sql":"select * from pyralis_records where account=\'Havocrest\' limit 200"}',
+      output,
+    );
+    expect(got.text).toContain("Ruby Kumar");
+    expect(got.text).not.toContain("Tess Brooks");
+    expect(got.text).not.toContain("Leia Brooks");
+  });
+
+  test("json record rescue emits every type of a compound answer", () => {
+    const output = [
+      "[",
+      "  {",
+      '    "subject": "pyralis",',
+      '    "owner": "pyralis owner for escalations: Ruby Kumar",',
+      '    "note": "complete by 15 Apr 2026",',
+      '    "status": "current"',
+      "  }",
+      "]",
+    ].join("\n");
+    const got = filter.filter(
+      "Who should I contact about pyralis and when is the renewal due?",
+      "query_db",
+      '{"sql":"select * from pyralis_records limit 200"}',
+      output,
+    );
+    expect(got.text).toContain("Ruby Kumar");
+    expect(got.text).toContain("15 Apr 2026");
+  });
+
   test("json record rescue honors account constraints and record status", () => {
     const output = [
       '{ "records": [',
