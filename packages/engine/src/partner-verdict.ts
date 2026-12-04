@@ -1197,7 +1197,7 @@ export abstract class PartnerVerdict extends PartnerCheck {
       const cached = this.deps.cache.get(s.scope, fact.source.itemId, at);
       if (cached) {
         held.add(fact.source.itemId);
-        out.push({ item: cached, score, matched: 0, sketch: null });
+        out.push({ item: cached, score, matched: 0, sketch: null, memoryFact: true });
         continue;
       }
       const id = `memory:${fact.id}`;
@@ -1218,6 +1218,7 @@ export abstract class PartnerVerdict extends PartnerCheck {
         score,
         matched: 0,
         sketch: null,
+        memoryFact: true,
       });
     }
     return out;
@@ -1459,7 +1460,12 @@ export abstract class PartnerVerdict extends PartnerCheck {
     const input = {
       request,
       items: read.map((x) => {
-        const item = readerItem(x.item, focus, undefined, this.config.pushCheckItemChars);
+        const item = readerItem(
+          x.item,
+          focus,
+          x.memoryFact ? gate.cards.get(x.item.id) : undefined,
+          this.config.pushCheckItemChars,
+        );
         const evidence = gate.affiliations?.get(x.item.id);
         return evidence ? { ...item, affiliation: evidence } : item;
       }),

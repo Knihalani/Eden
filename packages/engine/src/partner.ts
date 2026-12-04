@@ -462,6 +462,9 @@ export interface Scored {
   entity?: true;
   /** Dense cosine similarity that seated or boosted the item (`semanticRecall`), when ranked through it. */
   semantic?: number;
+  /** Seated by the memory lane (`memorySeats`): constraint-like by construction, and the check reads
+   * its card's statement — the fact is why the seat exists. */
+  memoryFact?: true;
   /**
    * How the item sits on a day the request names (`rank`'s `timed`/`dated` seats): 0 starts that day, 1 covers it
    * (a span or a recurring weekday), 2 names it in text. Undefined for a word-found item off the day.

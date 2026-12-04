@@ -530,8 +530,9 @@ export abstract class PartnerDelivery extends PartnerCore {
     if (bulkMail(x.item)) return false;
     // A memory-lane seat is constraint-like by construction: facts are written only from
     // constraint-bearing cards, their statement is the constraint, and it need not carry the deontic
-    // wording `gateOf` reads for — without this the check never runs when the seat stands alone.
-    if (x.item.id.startsWith("memory:")) return true;
+    // wording `gateOf` reads for — without this the check never runs when the seat stands alone. The
+    // flag, not the id: a source legitimately named "memory" would collide with the prefix.
+    if (x.memoryFact) return true;
     const card = cards.get(x.item.id);
     if (card && (STANDING_KINDS.has(card.kind) || card.kind === "status-change" || card.kind === "already-done")) {
       return true;
