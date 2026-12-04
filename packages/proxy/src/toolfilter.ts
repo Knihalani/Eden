@@ -2006,13 +2006,7 @@ export class ToolFilter {
         best.coverage >= 2 &&
         best.coverage > second &&
         (best.coverage >= second + 2 || best.coverage >= retrievalTokens.size - 1);
-      const directQuestion = uniquelyAddressed && best.coverage >= Math.max(3, retrievalTokens.size - 1);
-      if (
-        (!/\"question\"/.test(args) || directQuestion) &&
-        uniquelyAddressed &&
-        !explicitStale(best.i) &&
-        !hostMismatchAt(best.i)
-      ) {
+      if (!/\"question\"/.test(args) && uniquelyAddressed && !explicitStale(best.i) && !hostMismatchAt(best.i)) {
         const ownerOf = (lineIndex: number): number => {
           for (let j = lineIndex; j >= 0; j--) if (denseAll.includes(j)) return j;
           return -1;
