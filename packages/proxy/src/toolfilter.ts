@@ -1379,7 +1379,7 @@ export class ToolFilter {
       const quickLow = lines[i]!.toLowerCase();
       if (
         !diffRemovedLines.has(i) &&
-        !/(old|previous|alternative|archiv|superseded|no longer|deprecated|backup\/)/.test(quickLow)
+        !/(old|previous|alternative|archiv|superseded|no[ _-]+longer|deprecated|backup\/)/.test(quickLow)
       )
         return false;
       const low = normText(lines[i]!);

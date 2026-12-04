@@ -479,6 +479,16 @@ describe("toolfilter evidence behavior", () => {
     expect(got.text).toContain("£420");
   });
 
+  test("separator-normalized no-longer-current markers are stale", () => {
+    const output = [
+      `- [gmail] Insurance update: The old premium was £420 no_longer_current.`,
+      `- [gmail] Insurance update: The renewal premium is £510.`,
+    ].join("\n");
+    const got = filter.filter("What is the current insurance premium?", "search_gmail", "{}", `${output}\n`);
+    expect(got.text).toContain("£510");
+    expect(got.text).not.toContain("£420");
+  });
+
   test("resolution statements answer whether an error is fixed", () => {
     const output = "payroll connection-reset is resolved and no longer affects customers";
     const got = filter.filter("Is the payroll error fixed?", "read_file", "{}", output);
