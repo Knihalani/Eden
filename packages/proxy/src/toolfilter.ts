@@ -227,6 +227,38 @@ export function evidenceTypes(text: string): Set<string> {
   return evidenceTypesNormalized(normText(text));
 }
 
+function compoundTermMatches(text: string, term: string): boolean {
+  const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`(?<![a-z0-9-])${escaped}(?![a-z0-9-])`, "i").test(text);
+}
+
+function negatedFailureText(low: string): boolean {
+  const failureWord =
+    /\b(?:error|fail\w*|fatal|exception|breakage|problem|fault|outage|quota exceeded|escalation required|requires escalation)\b/;
+  if (!failureWord.test(low)) return false;
+  const negatedClause = (clause: string): boolean =>
+    /\b(?:no|zero|without)\s+(?:failure|error|issue|incident|outage|problem|exception)s?\b/.test(clause) ||
+    /\b(?:failure|error|issue|incident|outage|problem|exception)s?\s+(?:classification\s+)?(?:was\s+|is\s+|were\s+|are\s+)?(?:not applicable|not detected|absent|none)\b/.test(
+      clause,
+    );
+  let negatedList = false;
+  const parts = low.split(/([.,;])\s*/);
+  for (let partIndex = 0; partIndex < parts.length; partIndex += 2) {
+    const clause = parts[partIndex]!;
+    const separator = partIndex > 0 ? parts[partIndex - 1] : "";
+    if (separator === "." || separator === ";") negatedList = false;
+    const continuation = /^(?:or\s+)?(?:failure|error|issue|incident|outage|problem|exception)s?\b$/.test(clause);
+    if (negatedClause(clause)) {
+      negatedList = true;
+      continue;
+    }
+    if (negatedList && continuation) continue;
+    negatedList = false;
+    if (failureWord.test(clause)) return false;
+  }
+  return true;
+}
+
 function intentEvidenceTypes(text: string): Set<string> {
   const types = evidenceTypes(text);
   const low = normText(text);
@@ -1947,19 +1979,46 @@ export class ToolFilter {
       const statusTypes = ["error", "version"].filter((x) => qtypes.has(x));
       if (!chosen.size && statusTypes.length) {
         const matches: number[] = [];
+        const compoundSubjects = new Set(
+          (intent.toLowerCase().match(/\b[a-z0-9]+(?:-[a-z0-9]+)+\b/g) ?? []).filter((x) => x.length > 4),
+        );
+        const matchesCompoundSubject = (line: string): boolean => {
+          if (!compoundSubjects.size) return true;
+          const rawLow = line.toLowerCase();
+          const normalized = normText(line);
+          for (const subject of compoundSubjects) {
+            if (compoundTermMatches(rawLow, subject) || compoundTermMatches(normalized, subject.replaceAll("-", " ")))
+              return true;
+          }
+          return false;
+        };
+        const negatedVersion = (line: string, low: string): boolean => {
+          const cells = line.split(/[,|]/);
+          if (cells.some((cell) => /^(?:not applicable|n\/a)$/.test(cell.trim().toLowerCase()))) return true;
+          if (/\s{2,}not applicable(?:\s{2,}|$)/.test(line.toLowerCase())) return true;
+          return (
+            /\b(?:version|release|build|candidate|deployment|rollout)\b[^.;]{0,40}\bnot applicable\b/.test(low) ||
+            /\bnot applicable\b[^.;]{0,40}\b(?:version|release|build|candidate|deployment|rollout)\b/.test(low)
+          );
+        };
         for (let i = 0; i < lines.length; i++) {
           const low = normText(lines[i]!);
           if (
             rescueOverlapCount(lines[i]!) < 1 ||
+            !matchesCompoundSubject(lines[i]!) ||
             staleParent(i) ||
             explicitStale(i) ||
             hostMismatchAt(i) ||
             temporalMismatchAt(i) ||
+            (qtypes.has("error") && negatedFailureText(low)) ||
+            (qtypes.has("version") && !qtypes.has("error") && negatedVersion(lines[i]!, low)) ||
             (!wantsResolution && /\b(inactive|resolved|closed)\b|no longer affects/.test(low))
           )
             continue;
           const structuredRecord =
-            (lines[i]!.match(/,/g)?.length ?? 0) >= 4 || (lines[i]!.match(/\|/g)?.length ?? 0) >= 3;
+            (lines[i]!.match(/,/g)?.length ?? 0) >= 4 ||
+            (lines[i]!.match(/\|/g)?.length ?? 0) >= 3 ||
+            (lines[i]!.match(/\S\s{2,}\S/g)?.length ?? 0) >= 3;
           const responsive =
             structuredRecord &&
             ((qtypes.has("error") && lineTypes(i).has("error")) ||
@@ -2113,6 +2172,8 @@ export class ToolFilter {
     // time line by more than the scalar margin even when the question asks for both. Add at most one same-topic line
     // for each requested evidence type still missing from the selection, ordered by the learned utility.
     const coverableTypes = [
+      "error",
+      "blocked",
       "deadline",
       "cost",
       "reference",
@@ -2125,10 +2186,32 @@ export class ToolFilter {
     ];
     for (const type of coverableTypes) {
       if (!qtypes.has(type)) continue;
+      if (
+        (type === "error" || type === "blocked") &&
+        !["deadline", "cost", "reference", "location", "owner", "version", "threshold", "config", "status"].some(
+          (other) => other !== type && qtypes.has(other),
+        )
+      )
+        continue;
       let covered = false;
-      for (const i of chosen) if (relevantTypeValue(type, lines[i]!)) covered = true;
+      const requestedFailureEvidence = (i: number): boolean => {
+        if (!lineTypes(i).has(type)) return false;
+        if (type !== "error" && type !== "blocked") return true;
+        const low = normText(lines[i]!);
+        if (type === "error" && negatedFailureText(low)) return false;
+        return wantsResolution || !/\b(inactive|resolved|closed)\b|no longer affects/.test(low);
+      };
+      for (const i of chosen) {
+        const typeCovered =
+          type === "error" || type === "blocked" ? requestedFailureEvidence(i) : relevantTypeValue(type, lines[i]!);
+        if (typeCovered) covered = true;
+      }
       if (covered) continue;
       for (const i of evidenceOrder) {
+        const actionCriticalFailure =
+          (type === "error" || type === "blocked") &&
+          /\brequires escalation\b/.test(normText(lines[i]!)) &&
+          rescueOverlapCount(lines[i]!) >= 2;
         if (
           chosen.has(i) ||
           staleParent(i) ||
@@ -2136,7 +2219,12 @@ export class ToolFilter {
           hostMismatchAt(i) ||
           typedEvidenceMissing(i) ||
           temporalMismatchAt(i) ||
-          utility[i]! < (type === "owner" || type === "status" ? this.h.threshold - 8 : this.h.threshold) ||
+          utility[i]! <
+            (type === "owner" || type === "status"
+              ? this.h.threshold - 8
+              : (type === "error" || type === "blocked") && rescueOverlapCount(lines[i]!) >= 2
+                ? this.h.threshold - (actionCriticalFailure ? 20 : 16)
+                : this.h.threshold) ||
           (type === "status"
             ? (() => {
                 const overlapTokens = [...rescueTokens].filter((x) => selectionTokenSet(lines[i]!).has(x));
@@ -2145,7 +2233,7 @@ export class ToolFilter {
                 );
               })()
             : rescueOverlapCount(lines[i]!) < 1) ||
-          !lineTypes(i).has(type) ||
+          !(type === "error" || type === "blocked" ? requestedFailureEvidence(i) : lineTypes(i).has(type)) ||
           !relevantTypeValue(type, lines[i]!)
         )
           continue;
@@ -2615,6 +2703,54 @@ export class ToolFilter {
           if (!typed && !configSubject) remove(i);
         }
       }
+    }
+
+    // In multi-part failure questions, an uncovered active failure is worse than no compression at all: keeping only
+    // the version/build half would silently erase the cause. Fail open when a subject-matched actionable failure row
+    // exists but none survived selection.
+    const multipartFailureQuery =
+      (qtypes.has("error") || qtypes.has("blocked")) &&
+      ["deadline", "cost", "reference", "location", "owner", "version", "threshold", "config", "status"].some((x) =>
+        qtypes.has(x),
+      );
+    if (chosen.size && multipartFailureQuery) {
+      const compoundSubjects = intent.toLowerCase().match(/\b[a-z0-9]+(?:-[a-z0-9]+)+\b/g) ?? [];
+      let uncoveredActionableFailure = false;
+      for (let i = 0; i < lines.length; i++) {
+        const low = normText(lines[i]!);
+        const parent = parentIndex[i]!;
+        const mixedCurrentArchiveParent =
+          parent >= 0 &&
+          /\bcurrent\b/.test(lines[parent]!.toLowerCase()) &&
+          /\barchived\b/.test(lines[parent]!.toLowerCase());
+        const typeMatch =
+          (qtypes.has("error") && lineTypes(i).has("error")) || (qtypes.has("blocked") && lineTypes(i).has("blocked"));
+        if (
+          !typeMatch ||
+          (staleParent(i) && !mixedCurrentArchiveParent) ||
+          explicitStale(i) ||
+          hostMismatchAt(i) ||
+          temporalMismatchAt(i)
+        )
+          continue;
+        if (
+          (qtypes.has("error") && negatedFailureText(low)) ||
+          (!wantsResolution && /\b(inactive|resolved|closed)\b|no longer affects/.test(low))
+        )
+          continue;
+        const exactCompound = compoundSubjects.some(
+          (subject) =>
+            compoundTermMatches(lines[i]!, subject) || compoundTermMatches(low, subject.replaceAll("-", " ")),
+        );
+        const subjectMatched = exactCompound;
+        if (!subjectMatched) continue;
+        if (chosen.has(i)) {
+          uncoveredActionableFailure = false;
+          break;
+        }
+        uncoveredActionableFailure = true;
+      }
+      if (uncoveredActionableFailure) for (const i of [...chosen]) remove(i);
     }
 
     const selected = [...chosen].sort((a, b) => a - b);

@@ -1063,6 +1063,221 @@ describe("toolfilter evidence behavior", () => {
     expect(got.confidentNull).not.toBe(true);
   });
 
+  test("aligned table records rescue active failure evidence over resolved rows", () => {
+    const rows = [
+      "SERVICE        STATUS     OWNER             UPDATED      NOTES",
+      "-------------  ---------  ----------------  -----------  ------------------------------",
+    ];
+    for (let i = 0; i < 20; i++)
+      rows.push(
+        `other-api-${i}    watch     Owner ${i}         2026-01-${String((i % 28) + 1).padStart(
+          2,
+          "0",
+        )}  routine task completed normally`,
+      );
+    rows.push(
+      "search-api     active    Luca Kumar        2026-06-28  null-reference in production requires escalation for Aldervain",
+    );
+    for (let i = 0; i < 20; i++)
+      rows.push(
+        `other-api-x${i}   ok        Owner ${i}         2026-02-${String((i % 28) + 1).padStart(
+          2,
+          "0",
+        )}  metrics flush completed normally`,
+      );
+    rows.push(
+      "search-api     resolved  Maya Brooks       2026-03-09  the search-api quota-exceeded has been resolved; no production impact remains",
+    );
+    const got = filter.filter("Why is search-api failing?", "query_db", "{}", rows.join("\n"));
+    expect(got.text).toContain("null-reference in production requires escalation");
+    expect(got.text).not.toContain("quota-exceeded");
+  });
+
+  const alignedNoiseBefore = [
+    "tessarax       closed    Theo Brooks       2026-02-17  halcyonix heartbeat completed ",
+    "tessarax       closed    Jude Hassan       2026-01-07  no action needed for umbrielle",
+    "fluxwing       watch     Felix Patel       2026-03-23  mirellic cache warm-up finishe",
+    "sildren        ok        Ishan Stone       2026-07-24  kyntrix processed 469 routine ",
+    "pyralis        ok        Mira Singh        2026-03-25  routine metrics flush for luma",
+    "tessarax       watch     Owen Kumar        2026-12-06  novatide processed 725 routine",
+    "novatide       closed    Nina Singh        2026-04-21  routine metrics flush for umbr",
+    "umbrielle      closed    Jude Price        2026-03-24  zynthera heartbeat completed n",
+    "mirellic       watch     Kai Garcia        2026-01-21  routine metrics flush for mire",
+    "halcyonix      closed    Priya Moreau      2026-09-20  novatide cache warm-up finishe",
+    "quorvex        closed    Avery Rivera      2026-12-28  halcyonix processed 135 routin",
+    "umbrielle      ok        Leia Patel        2026-02-16  mirellic cache warm-up finishe",
+    "mirellic       closed    Jude Park         2026-03-28  lumaire processed 37 routine r",
+    "pyralis        closed    Jude Patel        2026-11-07  velmora queue depth nominal at",
+    "pyralis        ok        Jude Rivera       2026-07-21  no action needed for fluxwing",
+    "zephyrine      closed    Ishan Chen        2026-07-20  sildren processed 445 routine ",
+    "halcyonix      watch     Ruby Hassan       2026-08-04  lumaire heartbeat completed no",
+    "novatide       watch     Leia Smith        2026-08-02  routine metrics flush for tess",
+    "novatide       ok        Priya Moreau      2026-02-13  novatide cache warm-up finishe",
+    "mirellic       watch     Jude Kim          2026-06-09  no action needed for quillox",
+    "halcyonix      closed    Owen Kumar        2026-03-04  quorvex queue depth nominal at",
+    "zephyrine      closed    Jude Garcia       2026-04-24  routine metrics flush for narv",
+    "umbrielle      watch     Felix Kumar       2026-12-11  kyntrix processed 291 routine ",
+    "fluxwing       ok        Jude Patel        2026-09-01  velmora heartbeat completed no",
+    "zephyrine      watch     Theo Brooks       2026-08-10  sorynne processed 762 routine ",
+    "halcyonix      ok        Luca Ali          2026-04-18  draxel heartbeat completed nor",
+    "fluxwing       ok        Arun Novak        2026-07-21  pyralis processed 394 routine ",
+    "tessarax       closed    Avery Kim         2026-07-15  fluxwing processed 756 routine",
+    "tessarax       closed    Vera Singh        2026-09-15  novatide queue depth nominal a",
+    "zephyrine      watch     Maya Hassan       2026-04-24  umbrielle heartbeat completed ",
+    "mirellic       watch     Priya Garcia      2026-05-09  draxel cache warm-up finished",
+    "zephyrine      watch     Arun Brooks       2026-11-01  routine metrics flush for tess",
+    "sildren        watch     Nina Rivera       2026-05-01  lumaire processed 290 routine ",
+    "fluxwing       ok        Owen Rivera       2026-12-08  zynthera processed 172 routine",
+    "zephyrine      ok        Theo Stone        2026-07-23  lumaire cache warm-up finished",
+    "zephyrine      watch     Theo Singh        2026-01-20  lumaire queue depth nominal at",
+    "fluxwing       watch     Theo Smith        2026-03-02  quillox heartbeat completed no",
+    "mirellic       closed    Jude Patel        2026-07-16  vexara queue depth nominal at ",
+    "umbrielle      closed    Omar Moreau       2026-01-17  no action needed for narvika",
+    "pyralis        ok        Maya Garcia       2026-04-06  quillox queue depth nominal at",
+    "pyralis        closed    Nina Patel        2026-08-12  routine metrics flush for narv",
+    "quorvex        ok        Nina Park         2026-12-26  narvika queue depth nominal at",
+    "mirellic       ok        Priya Park        2026-07-18  quorvex cache warm-up finished",
+    "novatide       watch     Nina Ali          2026-11-02  routine metrics flush for zynt",
+    "sildren        watch     Elena Novak       2026-04-09  routine metrics flush for mire",
+    "tessarax       ok        Avery Singh       2026-06-01  lumaire processed 861 routine ",
+    "fluxwing       closed    Kai Price         2026-12-20  routine metrics flush for pyra",
+    "sildren        watch     Ruby Kim          2026-06-25  quorvex cache warm-up finished",
+  ];
+  const alignedNoiseAfter = [
+    "halcyonix      closed    Maya Price        2026-06-26  routine metrics flush for vexa",
+    "sildren        closed    Avery Kumar       2026-03-18  draxel heartbeat completed nor",
+    "sildren        watch     Felix Smith       2026-10-10  no action needed for oberonix",
+    "sildren        closed    Zara Stone        2026-01-21  umbrielle queue depth nominal ",
+    "sildren        closed    Maya Novak        2026-07-18  no action needed for quorvex",
+    "pyralis        closed    Arun Novak        2026-02-12  lumaire queue depth nominal at",
+    "novatide       ok        Arun Rivera       2026-06-03  no action needed for halcyonix",
+    "sildren        ok        Ishan Stone       2026-06-04  routine metrics flush for drax",
+    "sildren        ok        Ruby Moreau       2026-12-25  fluxwing heartbeat completed n",
+  ];
+  const alignedIncidentRows = (incident: string): { output: string; incidentIndex: number } => {
+    const rows = [
+      "SERVICE        STATUS     OWNER             UPDATED      NOTES",
+      "-------------  ---------  ----------------  -----------  ------------------------------",
+      ...alignedNoiseBefore,
+      incident,
+      ...alignedNoiseAfter,
+    ];
+    return { output: rows.join("\n"), incidentIndex: 50 };
+  };
+
+  test("aligned table rescue does not confuse compound service names", () => {
+    const { output } = alignedIncidentRows(
+      "image-search   active    Luca Kumar        2026-06-28  null-reference in production requires escalation for Aldervain",
+    );
+    const got = filter.filter(
+      "Why is search-api failing?",
+      "query_db",
+      '{"sql": "select * from search-api_records where account=\'Aldervain\' limit 200"}',
+      output,
+    );
+    expect(got.lines).toEqual([]);
+  });
+
+  test("aligned table rescue does not treat an explicit no-failure check as failure evidence", () => {
+    const { output } = alignedIncidentRows(
+      "search-api     active    Luca Kumar        2026-06-28  health check passed; no failure detected",
+    );
+    const got = filter.filter(
+      "Why is search-api failing?",
+      "query_db",
+      '{"sql": "select * from search-api_records where account=\'Aldervain\' limit 200"}',
+      output,
+    );
+    expect(got.lines).toEqual([]);
+  });
+
+  test("aligned table rescue allows unrelated not-applicable fields on active incidents", () => {
+    const { output, incidentIndex } = alignedIncidentRows(
+      "search-api     active    Luca Kumar        2026-06-28  workaround: not applicable; null-reference in production requires escalation for Aldervain",
+    );
+    const got = filter.filter(
+      "Why is search-api failing?",
+      "query_db",
+      '{"sql": "select * from search-api_records where account=\'Aldervain\' limit 200"}',
+      output,
+    );
+    expect(got.lines).toContain(incidentIndex);
+  });
+
+  test("structured version rescue rejects not-applicable build candidates", () => {
+    const output = "search-api,not applicable,Luca Kumar,2026-06-28,2.3.7,deployment candidate";
+    const got = filter.filter("Which version is search-api running?", "query_db", "{}", output);
+    expect(got.lines).toEqual([]);
+  });
+
+  test("combined version and failure queries do not drop failure evidence", () => {
+    const output = [
+      "SERVICE        STATUS     OWNER             UPDATED      NOTES",
+      "-------------  ---------  ----------------  -----------  ------------------------------",
+      ...alignedNoiseBefore,
+      "search-api     closed    Theo Brooks       2026-06-27  failure timeout was closed after mitigation",
+      "search-api     active    Luca Kumar        2026-06-28  version not applicable; startup failure, worker health check no failure detected",
+      "search-api     current   Maya Brooks       2026-06-29  running build 2.3.7 deployment completed; no failure, error, or outage; all checks passed",
+      ...alignedNoiseAfter,
+    ].join("\n");
+    const got = filter.filter("Which version is search-api running and why is it failing?", "query_db", "{}", output);
+    expect(got.lines).toEqual([]);
+  });
+
+  test("compound-service failure fallback requires exact boundaries", () => {
+    const output = [
+      "SERVICE        STATUS     OWNER             UPDATED      NOTES",
+      "-------------  ---------  ----------------  -----------  ------------------------------",
+      ...alignedNoiseBefore,
+      "search-api-worker active    Luca Kumar        2026-06-28  startup failure requires escalation",
+      "search-api     current   Maya Brooks       2026-06-29  running build 2.3.7 deployment completed",
+      ...alignedNoiseAfter,
+    ].join("\n");
+    const got = filter.filter("Which version is search-api running and why is it failing?", "query_db", "{}", output);
+    expect(got.lines.length).toBeGreaterThan(0);
+  });
+
+  test("archived failure details do not disable compression", () => {
+    const output = [
+      "SERVICE        STATUS     OWNER             UPDATED      NOTES",
+      "-------------  ---------  ----------------  -----------  ------------------------------",
+      ...alignedNoiseBefore,
+      "# Archived incidents",
+      "  search-api     active    Luca Kumar        2026-06-28  startup failure requires escalation",
+      "search-api     current   Maya Brooks       2026-06-29  running build 2.3.7 deployment completed",
+      ...alignedNoiseAfter,
+    ].join("\n");
+    const got = filter.filter("Which version is search-api running and why is it failing?", "query_db", "{}", output);
+    expect(got.lines.length).toBeGreaterThan(0);
+  });
+
+  test("mixed current and archived headings do not hide active failures", () => {
+    const output = [
+      "SERVICE        STATUS     OWNER             UPDATED      NOTES",
+      "-------------  ---------  ----------------  -----------  ------------------------------",
+      ...alignedNoiseBefore,
+      "# Current and archived incidents",
+      "  search-api     active    Luca Kumar        2026-06-28  startup failure requires escalation",
+      "search-api     current   Maya Brooks       2026-06-29  running build 2.3.7 deployment completed",
+      ...alignedNoiseAfter,
+    ].join("\n");
+    const got = filter.filter("Which version is search-api running and why is it failing?", "query_db", "{}", output);
+    expect(got.lines).toEqual([]);
+  });
+
+  test("outage after a negated health clause remains failure evidence", () => {
+    const output = [
+      "SERVICE        STATUS     OWNER             UPDATED      NOTES",
+      "-------------  ---------  ----------------  -----------  ------------------------------",
+      ...alignedNoiseBefore,
+      "search-api     active    Luca Kumar        2026-06-28  version not applicable; no failure detected; outage",
+      "search-api     current   Maya Brooks       2026-06-29  running build 2.3.7 deployment completed",
+      ...alignedNoiseAfter,
+    ].join("\n");
+    const got = filter.filter("Which version is search-api running and why is it failing?", "query_db", "{}", output);
+    expect(got.lines).toEqual([]);
+  });
+
   test("failure-shaped lexical evidence vetoes a low-utility null", () => {
     const output = [
       "$ npm run verify:search-api",
