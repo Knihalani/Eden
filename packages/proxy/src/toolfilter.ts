@@ -227,6 +227,15 @@ export function evidenceTypes(text: string): Set<string> {
   return evidenceTypesNormalized(normText(text));
 }
 
+function negatedFailureText(low: string): boolean {
+  return (
+    /\b(?:no|zero|without)\s+(?:failure|error|issue|incident|outage|problem|exception)s?\b/.test(low) ||
+    /\b(?:failure|error|issue|incident|outage|problem|exception)s?\s+(?:classification\s+)?(?:was\s+|is\s+|were\s+|are\s+)?(?:not applicable|not detected|absent|none)\b/.test(
+      low,
+    )
+  );
+}
+
 function intentEvidenceTypes(text: string): Set<string> {
   const types = evidenceTypes(text);
   const low = normText(text);
@@ -1959,11 +1968,6 @@ export class ToolFilter {
           }
           return false;
         };
-        const negatedFailure = (low: string): boolean =>
-          /\b(?:no|zero|without)\s+(?:failure|error|issue|incident|outage|problem|exception)s?\b/.test(low) ||
-          /\b(?:failure|error|issue|incident|outage|problem|exception)s?\s+(?:classification\s+)?(?:was\s+|is\s+|were\s+|are\s+)?(?:not applicable|not detected|absent|none)\b/.test(
-            low,
-          );
         const negatedVersion = (line: string, low: string): boolean => {
           const cells = line.split(/[,|]/);
           if (cells.some((cell) => /^(?:not applicable|n\/a)$/.test(cell.trim().toLowerCase()))) return true;
@@ -1982,7 +1986,7 @@ export class ToolFilter {
             explicitStale(i) ||
             hostMismatchAt(i) ||
             temporalMismatchAt(i) ||
-            (qtypes.has("error") && negatedFailure(low)) ||
+            (qtypes.has("error") && negatedFailureText(low)) ||
             (qtypes.has("version") && !qtypes.has("error") && negatedVersion(lines[i]!, low)) ||
             (!wantsResolution && /\b(inactive|resolved|closed)\b|no longer affects/.test(low))
           )
@@ -2166,9 +2170,16 @@ export class ToolFilter {
       )
         continue;
       let covered = false;
+      const requestedFailureEvidence = (i: number): boolean => {
+        if (!lineTypes(i).has(type)) return false;
+        if (type !== "error" && type !== "blocked") return true;
+        const low = normText(lines[i]!);
+        if (type === "error" && negatedFailureText(low)) return false;
+        return wantsResolution || !/\b(inactive|resolved|closed)\b|no longer affects/.test(low);
+      };
       for (const i of chosen) {
         const typeCovered =
-          type === "error" || type === "blocked" ? lineTypes(i).has(type) : relevantTypeValue(type, lines[i]!);
+          type === "error" || type === "blocked" ? requestedFailureEvidence(i) : relevantTypeValue(type, lines[i]!);
         if (typeCovered) covered = true;
       }
       if (covered) continue;
@@ -2194,7 +2205,7 @@ export class ToolFilter {
                 );
               })()
             : rescueOverlapCount(lines[i]!) < 1) ||
-          !lineTypes(i).has(type) ||
+          !(type === "error" || type === "blocked" ? requestedFailureEvidence(i) : lineTypes(i).has(type)) ||
           !relevantTypeValue(type, lines[i]!)
         )
           continue;

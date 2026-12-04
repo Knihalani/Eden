@@ -1215,12 +1215,13 @@ describe("toolfilter evidence behavior", () => {
       "SERVICE        STATUS     OWNER             UPDATED      NOTES",
       "-------------  ---------  ----------------  -----------  ------------------------------",
       ...alignedNoiseBefore,
+      "search-api     closed    Theo Brooks       2026-06-27  failure timeout was closed after mitigation",
       "search-api     active    Luca Kumar        2026-06-28  version not applicable; failure null-reference requires escalation",
-      "search-api     current   Maya Brooks       2026-06-29  running build 2.3.7 deployment completed",
+      "search-api     current   Maya Brooks       2026-06-29  running build 2.3.7 deployment completed with no failure detected",
       ...alignedNoiseAfter,
     ].join("\n");
     const got = filter.filter("Which version is search-api running and why is it failing?", "query_db", "{}", output);
-    expect(got.lines).toEqual([50, 51]);
+    expect(got.lines).toEqual([51, 52]);
   });
 
   test("failure-shaped lexical evidence vetoes a low-utility null", () => {
