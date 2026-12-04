@@ -358,10 +358,13 @@ function concreteTypeValue(type: string, text: string): boolean {
       return /\b[A-Z]{1,8}-[A-Z0-9-]{3,}\b|\b[A-Z0-9]{6,}\b/.test(text);
     case "version":
       return /\b\d+(?:\.\d+)+\b/.test(low.replace(/[$£€]\d[\d,]*(?:\.\d+)?/g, " "));
-    case "threshold":
-      // Parenthesized elapsed timings ("(0 ms)", "(1.2s)") are test-runner decoration, not configured limits;
-      // strip them before looking for quantity evidence.
-      return /\d/.test(low.replace(/\(\d+(?:\.\d+)?\s*(?:ms|s|m)\)/g, " "));
+    case "threshold": {
+      // Parenthesized elapsed timings ("(0 ms)") are test-runner decoration, not configured limits — but only in
+      // the pass/completion lines that produce them; "Default: (500 ms)" is a configured value in parentheses.
+      const passLike = /^\s*(?:pass\b|✓)|\b(?:completed|passed|finished)\b/.test(low);
+      const stripped = passLike ? low.replace(/\(\d+(?:\.\d+)?\s*(?:ms|s|m)\)/g, " ") : low;
+      return /\d/.test(stripped);
+    }
     case "owner":
       return (
         /\b[A-Z][a-z]+\s+[A-Z][a-z]+\b/.test(text) || (text.includes("@") && /[\w.+-]+@[\w-]+\.[\w.-]+/.test(text))
@@ -2110,7 +2113,8 @@ export class ToolFilter {
       ["qa", ["qa", "test"]],
     ];
     const envOf = (text: string): string | null => {
-      const low = ` ${normText(text)} `;
+      // Test filenames (proxy.test.ts, foo_test.go) are not the qa/test environment; strip them before scanning.
+      const low = ` ${normText(text.replace(/[\w.-]*[._]test\.[a-z0-9]+/gi, " "))} `;
       for (const [canon, aliases] of envAliases) {
         for (const a of aliases) if (new RegExp(`\\b${a}\\b`).test(low)) return canon;
       }
@@ -3310,10 +3314,19 @@ export class ToolFilter {
       const coveredEnvs = new Set<string>();
       const envLines: number[] = [];
       for (const x of chosen) {
-        const le = envOf(lines[x]!);
-        if (!le) continue;
+        const lineEnvs = new Set<string>();
+        const xlow = ` ${normText(lines[x]!.replace(/[\w.-]*[._]test\.[a-z0-9]+/gi, " "))} `;
+        for (const [canon, aliases] of envAliases) {
+          for (const a of aliases) {
+            if (new RegExp(`\\b${a}\\b`).test(xlow)) {
+              lineEnvs.add(canon);
+              break;
+            }
+          }
+        }
+        if (!lineEnvs.size) continue;
         envLines.push(x);
-        if (queryEnvs.has(le)) coveredEnvs.add(le);
+        for (const le of lineEnvs) if (queryEnvs.has(le)) coveredEnvs.add(le);
       }
       const incomplete = [...queryEnvs].some((env) => !coveredEnvs.has(env));
       if (incomplete) {
