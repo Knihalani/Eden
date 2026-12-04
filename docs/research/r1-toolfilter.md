@@ -151,7 +151,7 @@ to need regression coverage.
 
 ## R3: compositional evidence selection and honest held-out validation
 
-The final candidate is the 18-bit/40-dimensional CBA artifact exported with int4 embeddings (`packages/proxy/src/toolfilter.bin`, **5,320,488 bytes**). The main gain is not a larger model. It is a compositional evidence layer around the tiny comparator:
+The final candidate is the 18-bit/40-dimensional CBA artifact exported with int4 embeddings (`packages/proxy/src/toolfilter.bin`, **5,320,488 bytes** of decompressed ETF1 weights, stored as a **1,510,181-byte** zstd frame). The main gain is not a larger model. It is a compositional evidence layer around the tiny comparator:
 
 - hierarchical reading: long retrieval items are miniature documents, and sentence/semistructured spans are rescored before decisive evidence is promoted to the parent line;
 - provenance-preserving structure: citations, result locators, nested continuations and direct-item rescues are deterministic rather than learned, so source IDs needed for follow-up reads survive;
@@ -195,3 +195,18 @@ Post-merge real-agent failure analysis exposed a different class of failure: dec
 The real captured insurance-payment output now compresses from 1,651 to 329 bytes while preserving the annual premium, `Status: PAID`, the direct-debit date/reference, and the explicit instruction not to create a second payment. A targeted live Hermes+Eden+Inkling rerun of the previously failing hidden insurance task graded correct with no leak. Span-level held-out quality improved rather than merely shifting noise: unseen natural topics reached **1.000 decisive-span recall** with .991 exact rows and zero hard rows; renderer-held-out rows reached **.996 decisive-span recall** with .9125 exact rows and zero knowable stale hard selections. Real captured Hermes rows remain perfect.
 
 A longer 12-task Hermes validation showed why live agent outcomes must not be overclaimed. The original merged filter-on run graded 10/12 and the compression-disabled comparison graded 11/12; both failed the hotel-accessibility task because the decisive townhouse/stairs evidence never entered even the uncompressed context, so that is not a compression failure. The insurance failure was compression-shaped and is fixed by the dense-payment evidence selection above. Controlled fixed-conversation replay of the uncompressed long run is the cleaner compression measurement: repeated tool-output bytes fell **142,175 → 70,080** (50.7% less), and total fixed-request tokens fell **182,617 → 163,646** under the stable `o200k_base` estimator (10.3% less; fixed system/user overhead dominates). Live prompt totals remain path-dependent because compression changes how many tools and turns the agent uses.
+
+## R5: empty-output compression and artifact transport
+
+The checked-in artifact is now a zstd frame: **1,510,181 bytes at rest**, decompressing once at load to the identical 5,320,488-byte ETF1 payload. This is lossless transport compression, not a model-quality change; measured decompression is about 11 ms once per process and there is no per-request inference cost.
+
+Empty verdicts also use learned comparator confidence rather than only lexical absence. When no line is selected, a very low best-utility score (`threshold - 16`) can certify `[toolfilter: no relevant lines found]` even if unrelated rows contain typed lexical tokens. Dense CSV/table/grid outputs are exempt because their evidence is fragmented across columns and a missed positive must continue to fail open. Across the unseen-natural, renderer-held-out, novel-operational and stress suites this increased confident-empty compression to **100/114, 63/119, 53/95 and 10/24** empty rows respectively with **zero observed positive rows falsely certified as empty**. Honest production byte ratios improved as follows while line selection metrics were unchanged:
+
+| suite | proxy byte ratio before | after |
+| --- | ---: | ---: |
+| unseen natural topics | .079 | .050 |
+| renderer-held-out anti-overfit | .079 | .074 |
+| zero-shot/novel operational formats | .086 | .068 |
+| huge-output stress | .059 | .044 |
+
+This is calibration on measured distributions, not a proof that every future empty output is safe. Structured-output recall misses remain the main reason fail-open behavior must stay conservative.
