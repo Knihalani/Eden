@@ -228,18 +228,18 @@ export function evidenceTypes(text: string): Set<string> {
 }
 
 function negatedFailureText(low: string): boolean {
-  if (
-    /\b(?:requires escalation|active\s+(?:failure|error|incident|outage)|(?:failure|error|exception|problem)\s*[:-]\s*\S)/.test(
-      low,
-    )
-  )
-    return false;
-  return (
-    /\b(?:no|zero|without)\s+(?:failure|error|issue|incident|outage|problem|exception)s?\b/.test(low) ||
+  const failureWord =
+    /\b(?:error|fail\w*|fatal|exception|breakage|problem|fault|outage|quota exceeded|escalation required|requires escalation)\b/;
+  if (!failureWord.test(low)) return false;
+  const negatedClause = (clause: string): boolean =>
+    /\b(?:no|zero|without)\s+(?:failure|error|issue|incident|outage|problem|exception)s?\b/.test(clause) ||
     /\b(?:failure|error|issue|incident|outage|problem|exception)s?\s+(?:classification\s+)?(?:was\s+|is\s+|were\s+|are\s+)?(?:not applicable|not detected|absent|none)\b/.test(
-      low,
-    )
-  );
+      clause,
+    );
+  for (const clause of low.split(/[.;]\s*/)) {
+    if (failureWord.test(clause) && !negatedClause(clause)) return false;
+  }
+  return true;
 }
 
 function intentEvidenceTypes(text: string): Set<string> {
@@ -2685,6 +2685,41 @@ export class ToolFilter {
           if (!typed && !configSubject) remove(i);
         }
       }
+    }
+
+    // In multi-part failure questions, an uncovered active failure is worse than no compression at all: keeping only
+    // the version/build half would silently erase the cause. Fail open when a subject-matched actionable failure row
+    // exists but none survived selection.
+    const multipartFailureQuery =
+      (qtypes.has("error") || qtypes.has("blocked")) &&
+      ["deadline", "cost", "reference", "location", "owner", "version", "threshold", "config", "status"].some((x) =>
+        qtypes.has(x),
+      );
+    if (chosen.size && multipartFailureQuery) {
+      const compoundSubjects = intent.toLowerCase().match(/\b[a-z0-9]+(?:-[a-z0-9]+)+\b/g) ?? [];
+      let uncoveredActionableFailure = false;
+      for (let i = 0; i < lines.length; i++) {
+        const low = normText(lines[i]!);
+        const typeMatch =
+          (qtypes.has("error") && lineTypes(i).has("error")) || (qtypes.has("blocked") && lineTypes(i).has("blocked"));
+        if (!typeMatch || explicitStale(i) || hostMismatchAt(i) || temporalMismatchAt(i)) continue;
+        if (
+          (qtypes.has("error") && negatedFailureText(low)) ||
+          (!wantsResolution && /\b(inactive|resolved|closed)\b|no longer affects/.test(low))
+        )
+          continue;
+        const exactCompound = compoundSubjects.some(
+          (subject) => lines[i]!.toLowerCase().includes(subject) || low.includes(subject.replaceAll("-", " ")),
+        );
+        const subjectMatched = exactCompound;
+        if (!subjectMatched) continue;
+        if (chosen.has(i)) {
+          uncoveredActionableFailure = false;
+          break;
+        }
+        uncoveredActionableFailure = true;
+      }
+      if (uncoveredActionableFailure) for (const i of [...chosen]) remove(i);
     }
 
     const selected = [...chosen].sort((a, b) => a - b);
