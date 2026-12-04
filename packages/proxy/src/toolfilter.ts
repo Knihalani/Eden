@@ -1269,7 +1269,43 @@ export class ToolFilter {
       return j >= 0 && /^\s*-\s*\[[^\]]+\].*\b(older|old|alternative|previous|archived)\b/i.test(lines[j]!);
     };
     const wantsHistorical = /\b(old|older|previous|historical|alternative|archived)\b/.test(normText(intent));
-    const diffOutput = lines.some((line) => /^diff --git\b|^@@\b/.test(line));
+    const diffRemovedLines = new Set<number>();
+    let diffOldLeft = 0;
+    let diffNewLeft = 0;
+    let inDiffHunk = false;
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i]!;
+      if (/^diff --git\b/.test(line)) {
+        inDiffHunk = false;
+        diffOldLeft = 0;
+        diffNewLeft = 0;
+        continue;
+      }
+      const hunk = /^@@\s+-(\d+)(?:,(\d+))?\s+\+(\d+)(?:,(\d+))?\s+@@/.exec(line);
+      if (hunk) {
+        diffOldLeft = Number(hunk[2] ?? 1);
+        diffNewLeft = Number(hunk[4] ?? 1);
+        inDiffHunk = true;
+        continue;
+      }
+      if (!inDiffHunk) continue;
+      if (line.trim() === "") {
+        inDiffHunk = false;
+        continue;
+      }
+      if (line.startsWith("-") && !line.startsWith("---")) {
+        if (diffOldLeft > 0) {
+          diffRemovedLines.add(i);
+          diffOldLeft--;
+        } else inDiffHunk = false;
+      } else if (line.startsWith("+") && !line.startsWith("+++")) {
+        if (diffNewLeft > 0) diffNewLeft--;
+        else inDiffHunk = false;
+      } else if (line.startsWith(" ")) {
+        if (diffOldLeft > 0) diffOldLeft--;
+        if (diffNewLeft > 0) diffNewLeft--;
+      } else if (!line.startsWith("\\")) inDiffHunk = false;
+    }
     const explicitStaleRaw = (i: number): boolean => {
       if (wantsHistorical) return false;
       const low = normText(lines[i]!);
@@ -1299,7 +1335,7 @@ export class ToolFilter {
           }
         }
       }
-      const diffRemoved = diffOutput && lines[i]!.startsWith("-") && !lines[i]!.startsWith("---");
+      const diffRemoved = diffRemovedLines.has(i);
       if (!staleStatement && !staleTitle && !stalePath && !backupShadowed && !staleTypedValue && !diffRemoved)
         return false;
       // A correction line can mention the superseded arrangement and the replacement in one item. Keep those; drop

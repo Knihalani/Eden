@@ -375,6 +375,18 @@ describe("toolfilter evidence behavior", () => {
     expect(got.text).not.toContain("3.1.0");
   });
 
+  test("hyphen bullets after an embedded diff are not diff removals", () => {
+    const output = [
+      "@@ -1,1 +1,1 @@",
+      "-the deployed build for sorynne is 3.1.0",
+      "+the deployed build for sorynne is 3.2.0",
+      "",
+      "- the onboarding owner is Mina Patel",
+    ].join("\n");
+    const got = filter.filter("Who is the onboarding owner?", "read_file", "{}", output);
+    expect(got.text).toContain("Mina Patel");
+  });
+
   test("script filenames are not mistaken for competing hostnames", () => {
     const output = [
       "{",
