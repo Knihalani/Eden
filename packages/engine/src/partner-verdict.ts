@@ -1169,6 +1169,10 @@ export abstract class PartnerVerdict extends PartnerCheck {
     for (const fact of facts) {
       if (fact.validFrom && fact.validFrom > day) continue;
       if (fact.validTo && fact.validTo < day) continue;
+      // A clearance is supersession bookkeeping, never a seat: one that retired its constraint
+      // leaves silence as the correct state, and one that did not does not bear on it — surfacing
+      // it standalone is the lift notice the pool's own state filter exists to drop (D1456).
+      if (fact.predicate === "clearance") continue;
       const text = `${fact.subject} ${fact.object ?? ""}`;
       const factWords = new Set(contentWords(text));
       let matched = 0;
@@ -1186,6 +1190,14 @@ export abstract class PartnerVerdict extends PartnerCheck {
       if (live) {
         held.add(fact.source.itemId);
         out.push(live);
+        continue;
+      }
+      // The item can be cached without ranking (no shared words): seat that copy, not a pseudo-item,
+      // so delivery verification reads its real freshness flags — a synthesized id would bypass them.
+      const cached = this.deps.cache.get(s.scope, fact.source.itemId, at);
+      if (cached) {
+        held.add(fact.source.itemId);
+        out.push({ item: cached, score, matched: 0, sketch: null });
         continue;
       }
       const id = `memory:${fact.id}`;
