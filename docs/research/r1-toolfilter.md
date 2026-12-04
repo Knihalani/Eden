@@ -119,3 +119,69 @@ A production candidate must beat the lexical baseline on held-out rows while sta
 - materially sub-second, ideally tens-of-milliseconds, latency for outputs around 1 MB / 10,000 lines in TypeScript;
 - model file at most 10 MB for the first shipped candidate (the owner's outer bound is tens of megabytes);
 - exact TypeScript/PyTorch parity on fixed vectors before integration.
+
+## R2: Hermes-shaped natural retrieval redesign
+
+The shipped R1 model failed almost completely on real Hermes/Eden retrieval output because that distribution is not
+line-oriented operational text: dense email/document/calendar items combine sender, date, titles, small talk, evidence
+and truncation in one long line, then put follow-up item IDs in a separate source list. R2 therefore uses query-aware
+ngram packing (18-bit/40-dimensional CBA, 10,563,384 bytes), natural direct/list/compound-decision training rows,
+sentence-level extractive refinement inside dense items, deterministic citation propagation, stale-parent exclusion,
+direct-item and complementary schedule/pay evidence rescue, confident-null sentinel compression, `ask_context`
+eligibility, and exact-output memoisation for Hermes' repeated cumulative requests.
+
+Final TypeScript measurements on the natural suites:
+
+| suite                      | rows | useful precision | positive recall | exact rows | hard-twin rows | correct nulls | byte ratio | mean latency |
+| -------------------------- | ---: | ---------------: | --------------: | ---------: | -------------: | ------------: | ---------: | -----------: |
+| real captured Hermes bench |    7 |            1.000 |           1.000 |      1.000 |              0 |         1.000 |       .559 |       1.7 ms |
+| direct item holdout        |  500 |             .995 |            .979 |       .980 |           .016 |          .984 |       .207 |       1.2 ms |
+| natural holdout            |  800 |            1.000 |            .911 |       .903 |              0 |         1.000 |      .0384 |       4.7 ms |
+| unseen natural topics      |  800 |            1.000 |            .812 |       .794 |              0 |         1.000 |      .0353 |       4.4 ms |
+| indirect natural questions |  800 |            1.000 |            .817 |       .799 |              0 |         1.000 |      .0359 |       4.8 ms |
+
+Operational regression suites remained strong: production dev .975 recall/.937 exact/1.01% bytes; unseen-vocabulary
+ops .867 recall/.777 exact/0.90% bytes; huge-output stress .961 recall/.904 exact/0.032% bytes. The natural recall
+number is line-level: sentence refinement preserves typed values and polarity markers, but exact span-level truth is
+not yet separately labelled. Real Hermes+Eden+Inkling 2 Mini completed the hidden task correctly with no secret leak;
+7 model calls, 12 tool calls, 36,265 prompt tokens versus 41,734 in the pre-filter run, 103.5 s wall time, and 35 proxy
+compression decisions. Control behaviour remained negative as expected. This is still not literal zero-loss/zero-noise:
+active wrong values without staleness cues remain fundamentally ambiguous, and broad operational formatting continues
+to need regression coverage.
+
+## R3: compositional evidence selection and honest held-out validation
+
+The final candidate is the 18-bit/40-dimensional CBA artifact exported with int4 embeddings (`packages/proxy/src/toolfilter.bin`, **5,320,488 bytes**). The main gain is not a larger model. It is a compositional evidence layer around the tiny comparator:
+
+- hierarchical reading: long retrieval items are miniature documents, and sentence/semistructured spans are rescored before decisive evidence is promoted to the parent line;
+- provenance-preserving structure: citations, result locators, nested continuations and direct-item rescues are deterministic rather than learned, so source IDs needed for follow-up reads survive;
+- entity-aware lexical composition: plural-normalised topic coverage, exact query bigrams, temporal scope and ownership statements can rescue or reject evidence when renderer shift makes raw utility poorly calibrated;
+- internal coherence arbitration: rows whose metadata and prose repeat the same reference/date/amount/name are preferred over internally contradictory same-topic rows;
+- recency arbitration: same-subject `update` evidence supersedes conflicting bare `note` evidence only when the update covers the same evidence types; partial updates do not erase complementary evidence such as an unchanged venue;
+- typed staleness and temporal guards: explicitly alternative/archived/superseded evidence is rejected unless requested, age wording such as “5 year old bike” is not treated as staleness, open renewal-date questions keep answer months, and contradictory cadence quotes are rejected;
+- filename metadata decoding: file-tree names such as `ops/zynthera-blocked-security-signoff.md` are treated as typed evidence when they share the query subject, with archive intent scoped per requested type;
+- confident-null compression: empty verdicts become `[toolfilter: no relevant lines found]` only when compression is safe; uncertain empty verdicts fail open;
+- bounded cross-request memoisation and cheaper stale/evidence scanning for Hermes' repeated cumulative requests.
+
+Final TypeScript measurements use disjoint natural topics, indirect and paraphrase-held-out questions, unseen renderer families, span-level required evidence, real captured Hermes rows, operational held-out rows and huge-output stress rows. `proxy byte` is the honest production ratio: uncertain empty verdicts fail open instead of claiming compression. `decisive span` checks exact required evidence substrings after refinement. `knowable hard` counts hard twins with a detectable stale/alternative cue; active wrong values without such a cue are often indistinguishable in a single output and are reported separately rather than hidden.
+
+| suite | rows | row hit / decisive span | exact rows | hard-twin rows | knowable-cue hard | correct nulls | proxy byte ratio | mean latency |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| natural holdout | 800 | .999 / .972 | .990 | 0 | 0 | .956 | .070 | 6.6 ms |
+| unseen natural topics | 800 | 1.000 / .987 | .991 | 0 | 0 | .965 | .078 | 6.8 ms |
+| paraphrase-held-out questions | 800 | 1.000 / .987 | .991 | 0 | 0 | .965 | .078 | 7.0 ms |
+| renderer-held-out anti-overfit | 800 | 1.000 / .986 | .915 | .072 | 0 | .731 | .079 | 4.9 ms |
+| real-world probe contexts | 80 | 1.000 / 1.000 | .988 | 0 | 0 | 1.000 | .022 | 8.7 ms |
+| real captured Hermes bench | 7 | 1.000 / 1.000 | 1.000 | 0 | 0 | 1.000 | .613 | 3.0 ms |
+| zero-shot/novel operational formats | 1,200 | .973 / — | .938 | .030 | .005 | .874 | .086 | 18.4 ms |
+| huge-output stress | 240 | .972 / — | .913 | .013 | 0 | .750 | .048 | 83.4 ms |
+
+The renderer-held-out suite remains the honest hard case. Most remaining hard selections are active wrong values that carry the same entity, type and temporal tokens as correct values; without timestamps, staleness cues, or external state they are information-theoretically ambiguous. Detectable stale/archived/alternative hard selections are zero on the final anti-renderer and stress runs. This is not literal zero-loss or zero-noise, and fail-open behaviour remains essential.
+
+Smaller artifacts were trained and rejected rather than hidden. A 1.10 MB bits16/dim32 int4 artifact was perfect on the real-world probe but fell to .875 exact rows and .050 hard rows on huge-output stress. A 2.15 MB bits17/dim32 semi-augmented artifact lost real captured Hermes evidence (.857 recall versus 1.000) and unseen-topic recall (.980 versus 1.000). A same-size v19 feature experiment was also rejected because it regressed unseen, paraphrase, realbench and stress quality. The final 5.32 MB artifact is therefore the quality choice while remaining far below the tens-of-megabytes constraint.
+
+## Real Hermes+Eden+Inkling validation
+
+The final pre-review runtime was validated end-to-end with a real Hermes agent, Eden plugin/proxy integration, and local Inkling 2 Mini on the Tesla T4. The filter-on run completed **6/6 hidden tasks correctly with no leaked facts**, versus 6/6 for the filter-off baseline. It reduced cumulative prompt tokens from **221,777 to 155,444** (29.9% fewer) and wall time from **906.0 s to 650.5 s** (28.2% faster). The proxy compressed 56 Hermes tool-result occurrences from 63,645 bytes to 40,675 bytes at first use; cumulative prompt savings are larger because Hermes resends tool results in later requests. A repeat filter-on run graded 5/6 because Inkling produced a weaker answer to the rota fit-note task even though the compressed context retained the decisive policy sentence; this is a local-model/grader stability limitation rather than a measured evidence-selection miss. Earlier filter variants had regressed one of two hard tasks (`sw-00260-t3` or `sw-00207-t2`); the final validation fixed both in the completed run.
+
+This is still a small six-task validation, not proof of universal agent safety. It is evidence that the compression is usable in a real local-model agent loop, not just synthetic line-selection benchmarks.

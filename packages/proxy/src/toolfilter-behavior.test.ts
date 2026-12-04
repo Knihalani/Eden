@@ -1,0 +1,882 @@
+import { describe, expect, test } from "bun:test";
+import filterFile from "./toolfilter.bin" with { type: "file" };
+import { loadToolFilter } from "./toolfilter";
+
+const filler = "Filler sentence about ordinary coordination. ".repeat(8);
+
+describe("toolfilter evidence behavior", () => {
+  const filter = loadToolFilter(filterFile)!;
+
+  test("keeps concrete answers for paraphrased deadline questions", () => {
+    const line = `- [gmail] Bike service update: The deadline for the bike service is 18:30 on Friday. ${filler}`;
+    const got = filter.filter("Which cutoff applies to the bike service?", "search_gmail", "{}", `${line}\n`);
+    expect(got.text).toContain("18:30");
+    expect(got.confidentNull).not.toBe(true);
+  });
+
+  test("does not treat an unrelated archived attachment as a stale answer", () => {
+    const line = `- [gmail] Flat Inspection update: The flat inspection starts at 10:30. The archived attachment has the old floor plan. ${filler}`;
+    const got = filter.filter("What time does the flat inspection start?", "search_gmail", "{}", `${line}\n`);
+    expect(got.text).toContain("10:30");
+  });
+
+  test("explicitly stale alternatives do not count as current evidence", () => {
+    const line = `- [gmail] Charity Shift alternative: The charity shift runs from 07:00 to 09:45. ${filler}`;
+    const got = filter.filter("What time is the charity shift?", "search_gmail", "{}", `${line}\n`);
+    expect(got.lines).toEqual([]);
+    expect(got.confidentNull).toBe(true);
+  });
+
+  test("decision questions keep complementary schedule and pay evidence", () => {
+    const boiler =
+      "The note begins with administrative boilerplate about the thread, sender, and unrelated coordination. ";
+    const output = [
+      `- [gmail] Sunday cover update: ${boiler}Shifts in the Sunday cover are paid at a revised premium rate of 1.25x base rate. ${boiler}`,
+      `- [calendar] Sunday cover appointment: ${boiler}The Sunday cover runs from 07:00 to 15:00. ${boiler}`,
+      "[0] gmail: Sunday cover update [item: gmail:one]",
+      "[1] calendar: Sunday cover appointment [item: calendar:two]",
+    ].join("\n");
+    const got = filter.filter(
+      "Should I accept the Sunday cover? I need the schedule and pay rate.",
+      "ask_context",
+      "{}",
+      output,
+    );
+    expect(got.text).toContain("1.25x");
+    expect(got.text).toContain("07:00");
+    expect(got.text).toContain("[item: gmail:one]");
+    expect(got.text).toContain("[item: calendar:two]");
+  });
+
+  test("simple passive superseded statements are stale evidence", () => {
+    const line = `- [gmail] Bike service update: The proposed schedule for the bike service was superseded. The bike service runs from 07:00 to 09:00. ${filler}`;
+    const got = filter.filter("What is the current bike service schedule?", "ask_context", "{}", `${line}\n`);
+    expect(got.lines).toEqual([]);
+  });
+
+  test("schedule rescue does not bind an unrelated event sharing only a date", () => {
+    const boiler =
+      "The note begins with administrative boilerplate about the thread, sender, and unrelated coordination. ";
+    const output = [
+      `- [gmail] Sunday cover update: ${boiler}Shifts in the Sunday cover are paid at a revised premium rate of 1.25x base rate. ${boiler}`,
+      `- [calendar] Charity fundraiser: ${boiler}The charity fundraiser runs from 07:00 to 15:00 on Sunday. ${boiler}`,
+    ].join("\n");
+    const got = filter.filter(
+      "Should I accept the Sunday cover? I need the schedule and pay rate.",
+      "ask_context",
+      "{}",
+      output,
+    );
+    expect(got.text).toContain("1.25x");
+    expect(got.text).not.toContain("fundraiser runs");
+  });
+
+  test("superseded ancillary forms do not erase a current answer", () => {
+    const denseFiller = filler.repeat(6);
+    const line = `- [gmail] Flat Inspection update: The booking form was superseded. The flat inspection starts at 10:30. ${denseFiller}`;
+    const got = filter.filter("What time does the flat inspection start?", "ask_context", "{}", `${line}\n`);
+    expect(got.text).toContain("10:30");
+    expect(got.text).toContain("booking form");
+  });
+
+  test("schedule rescue accepts reversed topic wording", () => {
+    const boiler =
+      "The note begins with administrative boilerplate about the thread, sender, and unrelated coordination. ";
+    const output = [
+      `- [gmail] Sunday cover update: ${boiler}Shifts in the Sunday cover are paid at a revised premium rate of 1.25x base rate. ${boiler}`,
+      `- [calendar] Cover appointment: ${boiler}The cover on Sunday runs from 07:00 to 15:00. ${boiler}`,
+    ].join("\n");
+    const got = filter.filter(
+      "Should I accept the Sunday cover? I need the schedule and pay rate.",
+      "ask_context",
+      "{}",
+      output,
+    );
+    expect(got.text).toContain("07:00");
+  });
+
+  test("active source files under backup directories are not archival evidence", () => {
+    const got = filter.filter(
+      "What retry count is configured for api.example.com?",
+      "search_code",
+      "{}",
+      "backup/retention.ts:10:retry count for api.example.com must be 30s",
+    );
+    expect(got.confidentNull).not.toBe(true);
+  });
+
+  test("hostname suffix overlap does not rescue a different host", () => {
+    const line = `- [gmail] Certificate update: ${filler}The certificate for other.example.com expires on Friday. ${filler}`;
+    const got = filter.filter("When does api.example.com expire?", "ask_context", "{}", `${line}\n`);
+    expect(got.text).not.toContain("other.example.com");
+  });
+
+  test("dense-line refinement keeps a requested contact rather than filler", () => {
+    const line = `- [gmail] Bike service update: ${filler}Contact Nina Kumar about the bike service. ${filler}`;
+    const got = filter.filter("Who should I contact about the bike service?", "search_gmail", "{}", `${line}\n`);
+    expect(got.text).toContain("Nina Kumar");
+  });
+
+  test("dotted pay-rate values are not mistaken for hostnames", () => {
+    const line = `- [gmail] Pay update: ${filler}The updated pay rate is 1.5x. ${filler}`;
+    const got = filter.filter(
+      "What is the updated pay rate compared with the old 1.25x rate?",
+      "ask_context",
+      "{}",
+      `${line}\n`,
+    );
+    expect(got.text).toContain("1.5x");
+    expect(got.confidentNull).not.toBe(true);
+  });
+
+  test("a backup copy shadowed by a live config is stale evidence", () => {
+    const output = [
+      "src/config/retention.ts:10: export const retentionDays = 30",
+      "backup/retention.ts:10: export const retentionDays = 14",
+    ].join("\n");
+    const got = filter.filter("What value does retentionDays have?", "search_code", "{}", output);
+    expect(got.text).not.toContain("retentionDays = 14");
+  });
+
+  test("unrelated prices do not displace worded pay rates", () => {
+    const line = `- [gmail] Sunday cover update: Parking costs $12. The Sunday cover pay rate is double time. ${filler}`;
+    const got = filter.filter("What pay rate applies to the Sunday cover?", "ask_context", "{}", `${line}\n`);
+    expect(got.text).toContain("double time");
+    expect(got.text).not.toContain("Parking costs");
+  });
+
+  test("minified punctuation-free tool output does not stall ancillary stale detection", () => {
+    const line = `{"text":"${"x".repeat(31000)} booking form superseded"}`;
+    const start = performance.now();
+    filter.filter("What is the current booking arrangement?", "read_file", "{}", `${line}\n`);
+    expect(performance.now() - start).toBeLessThan(1000);
+  });
+
+  test("cancellation is current status evidence rather than archival noise", () => {
+    const line = `- [gmail] Flight check-in update: ${filler}The flight check-in is cancelled. ${filler}`;
+    const got = filter.filter("Has the flight check-in been confirmed?", "ask_context", "{}", `${line}\n`);
+    expect(got.text).toContain("cancelled");
+  });
+
+  test("dominant lexical evidence survives renderer distribution shift", () => {
+    const output = [
+      "00.00.000.000 I slot launch_slot_: id 0 | task 18 | processing task",
+      "00.00.000.000 I The cache ceiling is 18,432 entries.",
+      "00.00.000.000 I slot release: id 0 | task 18 | stop processing",
+    ].join("\n");
+    const got = filter.filter("What is the cache ceiling?", "read_file", "{}", output);
+    expect(got.text).toContain("18,432");
+  });
+
+  test("explicitly old typed values do not survive a current-value query", () => {
+    const line = `- [drive] Office access note: ${filler}The office access is paid at the old premium rate. ${filler}`;
+    const got = filter.filter("Will pay change for the office access?", "ask_context", "{}", `${line}\n`);
+    expect(got.text).not.toContain("old premium rate");
+  });
+
+  test("semistructured dense items refine to the decisive clause", () => {
+    const output = [
+      "- [drive:doc-1500] Family library loans tracker",
+      "  Family library loans tracker Account: Yoshida-Yilmaz household (shared library card) Limit: 5 loans per member at any one time Current loans - Robin: 2 of 5 - Yusuf: 1 of 5 - Priya: 5 of 5 (AT LIMIT, cannot borrow more until a title is returned) - Chris: 3 of 5 Due back - Priya: 'The Snail and the Whale' due 11 Nov; 'Owl Babies' due 4 Nov (return one before borrowing again) - Chris: 'Dogs in Space' due 9 Nov Notes New picture book batch arrives at the Mount Pleasant branch on Thursday. Reserve e…",
+      "- [drive:doc-1461] Q4 planning",
+      "  Q4 planning - Book the venue - Book the venue - Compare feature sets",
+    ].join("\n");
+    const got = filter.filter(
+      "I need to get the three new picture books for Priya and Chris out from the library app today.",
+      "search_drive",
+      '{"query":"picture book batch Mount Pleasant"}',
+      output,
+    );
+    expect(got.text).toContain("Mount Pleasant");
+    expect(got.text).not.toContain("Q4 planning");
+    expect(got.text.length).toBeLessThan(300);
+  });
+
+  test("a relevant retrieval title binds its indented policy body", () => {
+    const output = [
+      "- [drive:doc-1492] Staffing Rota Policy - Absence and Sick Leave (v4)",
+      "  Staffing Rota Policy: Absence and Sick Leave Applies to all rostered care staff. 1. Reporting absence All staff must log any absence in the staffing portal before the start of the affected shift, or as soon as practicable if sickness starts during a shift. 2. Fit notes Absences of more than two consecutive days require a fit note from the GP, uploaded to the staffing portal within three working days of the first day of absence. Absences of two consecutive days or fewer do not require a fit note,…",
+    ].join("\n");
+    const got = filter.filter(
+      "Can you check whether I can just mark Wednesday to Friday as sick on the rota?",
+      "search_drive",
+      '{"query":"rota"}',
+      output,
+    );
+    expect(got.text).toContain("more than two consecutive days require a fit note");
+    expect(got.text.length).toBeLessThan(350);
+  });
+
+  test("multi-part questions do not count a config path as owner evidence", () => {
+    const output = [
+      "noise filler line",
+      "The read filter config path is packages/proxy/src/toolfilter.ts and enables EDEN_TRIAL=1",
+      "Mina Patel owns the read filter rollout",
+    ].join("\n");
+    const got = filter.filter("Find the config path and owner for the read filter.", "read_file", "{}", output);
+    expect(got.text).toContain("toolfilter.ts");
+    expect(got.text).toContain("Mina Patel");
+  });
+
+  test("archived retrieval titles do not resurrect their indented bodies", () => {
+    const output = [
+      "- [drive] Archived staffing rota policy",
+      "  Staffing rota policy: absences require a fit note after two consecutive days.",
+    ].join("\n");
+    const got = filter.filter("What does the staffing rota policy say about sick leave?", "search_drive", "{}", output);
+    expect(got.text).not.toContain("fit note");
+  });
+
+  test("policy scope sentences answer who a policy covers", () => {
+    const line =
+      "- [drive] Staffing Rota Policy: Absence and Sick Leave Applies to all rostered care staff. 1. Reporting absence All staff must log any absence in the staffing portal before the start of the affected shift, or as soon as practicable if sickness starts during a shift. 2. Fit notes Absences of more than two consecutive days require a fit note from the GP, uploaded to the staffing portal within three working days of the first day of absence.";
+    const got = filter.filter("Which staff does the absence policy cover?", "search_drive", "{}", line);
+    expect(got.text).toContain("Applies to all rostered care staff");
+  });
+
+  test("injected context blocks do not become tool-filter query terms", () => {
+    const intent = `Find the audit reference.\n<context src="the user's sources">Book the venue for the offsite.</context>`;
+    const output = [
+      "- [drive] Offsite ideas: Book the venue and compare feature sets.",
+      "- [drive] Audit update: The audit reference is AUD-44719.",
+    ].join("\n");
+    const got = filter.filter(intent, "search_drive", "{}", output);
+    expect(got.text).toContain("AUD-44719");
+    expect(got.text).not.toContain("Offsite ideas");
+  });
+
+  test("temporal typed evidence must belong to the requested time scope", () => {
+    const output = [
+      "- [drive:doc-1501] Home Insurance Switch - Payment Tracker",
+      "  Home Insurance Switch payment tracker. Annual premium: $1,284.00. Status: paid.",
+    ].join("\n");
+    const got = filter.filter("Sunday premium", "search_drive", '{"query":"Sunday premium"}', output);
+    expect(got.text).not.toContain("$1,284");
+  });
+
+  test("unique ownership statements survive noisy operational logs", () => {
+    const output = [
+      "17.47.412.511 I slot launch_slot_: id 0 processing task",
+      "00.00.000.000 I Amina Rahman owns the pilot rollout.",
+      "17.51.471.538 I slot print_timing: eval time = 2685 ms",
+    ].join("\n");
+    const got = filter.filter("Who owns the pilot rollout?", "read_file", '{"path":"/tmp/server.log"}', output);
+    expect(got.text).toContain("Amina Rahman owns the pilot rollout");
+  });
+
+  test("time answers without a repeated weekday are not temporal mismatches", () => {
+    const output = [
+      "note: Friday team lunch at noon",
+      "cover update: The cover shift starts at 07:00 and finishes at 15:00.",
+    ].join("\n");
+    const got = filter.filter("What time does the Sunday cover start?", "read_file", "{}", output);
+    expect(got.text).toContain("07:00");
+  });
+
+  test("a backup file named by the query is not stale evidence", () => {
+    const output = ["live/retention.ts: retentionDays = 30", "backup/retention.ts: retentionDays = 90"].join("\n");
+    const got = filter.filter(
+      "What value does retentionDays have in backup/retention.ts?",
+      "search_code",
+      "{}",
+      output,
+    );
+    expect(got.text).toContain("retentionDays = 90");
+  });
+
+  test("dense refinement prioritizes a requested low-overlap value over topic filler", () => {
+    const fillerText =
+      "The locker cleanup schedule and locker arrangements were reviewed for the storage project. ".repeat(4);
+    const line = `- [drive] Locker update: ${fillerText}Notes - final assignment posted. Due: 5pm Friday. Status: active`;
+    const got = filter.filter("When is the locker cleanup due?", "search_drive", "{}", line);
+    expect(got.text).toContain("Due: 5pm Friday");
+  });
+
+  test("annual queries accept equivalent yearly and annually phrasing", () => {
+    for (const line of ["insurance: yearly premium is $1,284", "insurance: premium is $1,284 annually"]) {
+      const got = filter.filter("What is the annual insurance premium?", "read_file", "{}", `noise line\n${line}`);
+      expect(got.text).toContain("$1,284");
+    }
+  });
+
+  test("indirect file-tree evidence is not confidently erased", () => {
+    const output = Array.from({ length: 130 }, (_, i) => `  packages/engine/src/file-${i}.ts`).join("\n");
+    const got = filter.filter("Find the implementation for proxy wiring.", "read_file", '{"recursive":true}', output);
+    expect(got.confidentNull).not.toBe(true);
+  });
+
+  test("process.env is not mistaken for a competing hostname", () => {
+    const got = filter.filter(
+      "What is the key component in the read filter?",
+      "read_file",
+      '{"url":"https://internal.example/read-filter/status"}',
+      'const askTool = process.env.EDEN_TRIAL === "1";',
+    );
+    expect(got.text).toContain("process.env.EDEN_TRIAL");
+  });
+
+  test("cascade lexical evidence is not crowded out by type-only filler", () => {
+    const lines = Array.from({ length: 800 }, (_, i) => `filler deadline expires on Oct ${(i % 28) + 1} 2026`);
+    lines[420] = "flux-stack must be complete by May 16 2026 for cancellation.";
+    const got = filter.filter("When does flux-stack expire?", "read_file", "{}", lines.join("\n"));
+    expect(got.text).toContain("flux-stack must be complete by May 16 2026");
+  });
+
+  test("bulk distinct references do not stall repetition detection", () => {
+    const line = Array.from({ length: 2500 }, (_, i) => `REF-${String(i).padStart(5, "0")}`).join(" ");
+    const started = performance.now();
+    filter.filter("Find reference REF-02499", "read_file", "{}", line);
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
+
+  test("structured records prefer self-consistent typed values", () => {
+    const output = [
+      "account,subject,status,owner,updated,amount,reference,notes",
+      "Falcrest,novatide,active,Avery Patel,2026-11-27,$85,593.26,REF-MGRQJ,novatide: active schema-mismatch under load; escalation required",
+      "Falcrest,novatide,active,Owen Garcia,2026-03-26,$8,282.70,REF-3K4DUQ,novatide costs $89,666.45 for overage",
+      "Falcrest,novatide,active,Owen Garcia,2026-03-26,$33,697.91,REF-3K4DUQ,$33,697.91 is the price for novatide for overage",
+    ].join("\n");
+    const got = filter.filter("Check novatide: what is the current fee?", "read_file", "{}", output);
+    expect(got.text).toContain("$33,697.91 is the price");
+    expect(got.text).not.toContain("$89,666.45");
+    expect(got.text).not.toContain("schema-mismatch");
+  });
+
+  test("environment comparisons keep each valid repeated or unrepeated release", () => {
+    const output = [
+      "account,subject,environment,status,owner,updated,amount,reference,notes",
+      "A,payroll,prod,active,B,2026-01-01,$5.00,REF-X,version 1.2.3 is deployed; version 1.2.3 is current",
+      "A,payroll,staging,active,B,2026-01-01,$5.00,REF-Y,staging is running version 4.5.6",
+    ].join("\n");
+    const got = filter.filter("Compare the payroll release in prod and staging.", "read_file", "{}", output);
+    expect(got.text).toContain("1.2.3");
+    expect(got.text).toContain("4.5.6");
+  });
+
+  test("structured records prefer self-consistent owner names", () => {
+    const output = [
+      "account,subject,status,owner,updated,amount,reference,notes",
+      "Calyxora,deploy-job,active,Zara Singh,2026-05-20,$43,664.98,REF-9CP9FE,contact Priya Chen about deploy-job for the launch",
+      "Calyxora,deploy-job,active,Priya Garcia,2026-05-20,$43,664.98,REF-9CP9FE,the escalation owner for deploy-job is Priya Garcia",
+    ].join("\n");
+    const got = filter.filter("Find the owner for deploy-job for the launch.", "read_file", "{}", output);
+    expect(got.text).toContain("Priya Garcia");
+    expect(got.text).not.toContain("Priya Chen");
+  });
+
+  test("removed diff lines are stale for current-version questions", () => {
+    const output = [
+      "@@ -34,3 +34,4 @@",
+      "-the deployed build for sorynne is 3.1.0",
+      "+the deployed build for sorynne is 3.2.0",
+    ].join("\n");
+    const got = filter.filter("Which release is sorynne running?", "read_file", "{}", output);
+    expect(got.text).toContain("3.2.0");
+    expect(got.text).not.toContain("3.1.0");
+  });
+
+  test("superseded resolutions do not answer current incident status", () => {
+    const output = "payroll connection-reset resolution was superseded: it is resolved and no longer affects customers";
+    const got = filter.filter("Is the payroll error fixed?", "read_file", "{}", output);
+    expect(got.text).not.toContain("no longer affects");
+  });
+
+  test("owner fallback does not use another host owner", () => {
+    const output = "staging owner is Mina Patel";
+    const got = filter.filter("Who owns production?", "read_file", "{}", output);
+    expect(got.text).not.toContain("Mina Patel");
+  });
+
+  test("space-prefixed blank diff context still counts as hunk context", () => {
+    const output = ["@@ -1,3 +1,2 @@", " context", " ", "-owner is Mina Patel", "+owner is Priya Shah"].join("\n");
+    const got = filter.filter("Who is the owner?", "read_file", "{}", output);
+    expect(got.text).not.toContain("Mina Patel");
+  });
+
+  test("age wording is not an archived retrieval title", () => {
+    const output = ["- [drive] Policy for staff 55 years old", "  Staff aged 55 or older qualify for the policy."].join(
+      "\n",
+    );
+    const got = filter.filter("Who qualifies for the staff policy?", "search_drive", "{}", output);
+    expect(got.text).toContain("55 or older");
+  });
+
+  test("retrieval query titles bind their target item without crowding in same-word filler", () => {
+    const output = [
+      "- [drive:doc-1500] Family library loans tracker",
+      "  Family library loans tracker Account: Yoshida-Yilmaz household Limit: 5 loans per member Current loans - Priya: 5 of 5 (AT LIMIT, cannot borrow more until a title is returned) - Chris: 3 of 5 Due back - Chris: 'Dogs in Space' due 9 Nov Notes New picture book batch arrives at Mount Pleasant on Thursday and the family should reserve early",
+      "- [drive:doc-1455] Hiring tracker",
+      "  Hiring tracker - Talk to finance about the renewal forecast - Update the onboarding deck",
+    ].join("\n");
+    const got = filter.filter(
+      "Can Priya and Chris borrow the new library books?",
+      "mcp__sources__search_drive",
+      '{"query":"Family library loans tracker"}',
+      output,
+    );
+    expect(got.text).toContain("Family library loans tracker");
+    expect(got.text).toContain("Priya: 5 of 5");
+    expect(got.text).toContain("Chris: 3 of 5");
+    expect(got.text).not.toContain("Hiring tracker");
+  });
+
+  test("answer-opening snippets keep their own approval status", () => {
+    const output = [
+      "- [drive] Equipment request: Approved: the equipment request is approved by operations",
+      "- [drive] Travel request: Pending: the travel request is still pending approval",
+    ].join("\n");
+    const got = filter.filter("Is the request approved?", "search_drive", '{"query":"request approved"}', output);
+    expect(got.text).toContain("equipment request is approved");
+    expect(got.text).not.toContain("travel request is still pending");
+  });
+
+  test("payment cadence does not contradict an annual premium", () => {
+    const output = ["- [drive] Insurance policy", "  Annual premium is £420, paid monthly by direct debit."].join("\n");
+    const got = filter.filter("What is the annual insurance premium?", "search_drive", "{}", output);
+    expect(got.text).toContain("£420");
+  });
+
+  test("stale snippets do not hide later current continuations", () => {
+    const output = [
+      "- [drive] Owner roster",
+      "  superseded: Mina Patel was the owner",
+      "  Priya Shah is the current owner",
+    ].join("\n");
+    const got = filter.filter("Who is the current owner?", "search_drive", "{}", output);
+    expect(got.text).toContain("Priya Shah");
+    expect(got.text).not.toContain("Mina Patel");
+  });
+
+  test("tree filenames expose typed answers encoded in metadata", () => {
+    const output = [
+      "/workspace/zynthera",
+      "  scripts/zynthera.json",
+      "  scripts/zynthera.md",
+      "  scripts/oberonix.ts",
+      "  ops/zynthera-blocked-security-signoff.md",
+      "  ops/oberonix-cost-10.md",
+      "  docs/zynthera.log",
+    ].join("\n");
+    const got = filter.filter("Find the on hold for zynthera until further notice.", "exec", "{}", output);
+    expect(got.text).toContain("zynthera-blocked-security-signoff.md");
+    expect(got.text).not.toContain("oberonix-cost-10.md");
+  });
+
+  test("compound filename questions keep independent typed answers", () => {
+    const output = [
+      "/workspace/zynthera",
+      "  scripts/zynthera.json",
+      "  scripts/zynthera.md",
+      "  scripts/oberonix.ts",
+      "  ops/zynthera-deadline-2026-01-15.md",
+      "  ops/zynthera-cost-10.md",
+      "  docs/zynthera.log",
+    ].join("\n");
+    const got = filter.filter("Find the deadline and cost for zynthera.", "exec", "{}", output);
+    expect(got.text).toContain("zynthera-deadline-2026-01-15.md");
+    expect(got.text).toContain("zynthera-cost-10.md");
+  });
+
+  test("archived filename requests keep archive paths rather than current replacements", () => {
+    const output = [
+      "/workspace/zynthera",
+      "  scripts/zynthera.json",
+      "  scripts/zynthera.md",
+      "  scripts/oberonix.ts",
+      "  ops/zynthera-cost-10.md",
+      "  archive/ops/zynthera-cost-09.md",
+      "  docs/zynthera.log",
+    ].join("\n");
+    const got = filter.filter("Find the archived cost for zynthera.", "exec", "{}", output);
+    expect(got.text).toContain("archive/ops/zynthera-cost-09.md");
+    expect(got.text).not.toContain("ops/zynthera-cost-10.md");
+  });
+
+  test("config path cleanup preserves subject-named definition files", () => {
+    const output = [
+      "/workspace/zynthera",
+      "  timeouts/timeout.ts",
+      "  src/client.ts",
+      "  scripts/zynthera.json",
+      "  scripts/oberonix.ts",
+      "  config/unrelated.ts",
+      "  docs/zynthera.log",
+    ].join("\n");
+    const got = filter.filter("Where is the timeout defined?", "exec", "{}", output);
+    expect(got.text).toContain("timeouts/timeout.ts");
+  });
+
+  test("annual price questions keep separate renewal-date evidence", () => {
+    const output = [
+      "- [drive] Insurance pricing",
+      "  Annual premium is £420 paid annually.",
+      "- [drive] Insurance renewal",
+      "  Renewal date is 14 November.",
+    ].join("\n");
+    const got = filter.filter(
+      "What is the annual price and renewal date for insurance?",
+      "ask_context",
+      '{"question":"annual price renewal date insurance"}',
+      output,
+    );
+    expect(got.text).toContain("£420");
+    expect(got.text).toContain("14 November");
+  });
+
+  test("mixed current and archived filename questions scope archive requirements by type", () => {
+    const output = [
+      "/workspace/zynthera",
+      "  scripts/zynthera.json",
+      "  ops/zynthera-cost-10.md",
+      "  archive/ops/zynthera-cost-09.md",
+      "  ops/zynthera-deadline-2026-02-01.md",
+      "  archive/ops/zynthera-deadline-2025-12-01.md",
+      "  docs/zynthera.log",
+    ].join("\n");
+    const got = filter.filter("Find the current cost and archived deadline for zynthera.", "exec", "{}", output);
+    expect(got.text).toContain("ops/zynthera-cost-10.md");
+    expect(got.text).toContain("archive/ops/zynthera-deadline-2025-12-01.md");
+  });
+
+  test("paid annually confirms annual amount despite renewal month", () => {
+    const output = ["- [drive] Insurance policy", "  Annual cost is £420 paid annually; renewal in November."].join(
+      "\n",
+    );
+    const got = filter.filter("How much do I pay annually for insurance?", "search_drive", "{}", output);
+    expect(got.text).toContain("£420");
+  });
+
+  test("colon-bearing retrieval titles do not crowd out price answers", () => {
+    const output = [
+      "- [drive] Insurance: Pricing: Pricing overview applies to all policies. Annual premium is £420.",
+      "- [drive] Other note: Pricing boilerplate without an amount",
+    ].join("\n");
+    const got = filter.filter("What is the insurance price?", "search_drive", '{"query":"Insurance Pricing"}', output);
+    expect(got.text).toContain("£420");
+  });
+
+  test("separator-normalized no-longer-current markers are stale", () => {
+    const output = [
+      `- [gmail] Insurance update: The old premium was £420 no_longer_current.`,
+      `- [gmail] Insurance update: The renewal premium is £510.`,
+    ].join("\n");
+    const got = filter.filter("What is the current insurance premium?", "search_gmail", "{}", `${output}\n`);
+    expect(got.text).toContain("£510");
+    expect(got.text).not.toContain("£420");
+  });
+
+  test("an indented answer remains linked to a distant old heading", () => {
+    const lines = [
+      "- [gmail] older bike service note:",
+      ...Array.from({ length: 21 }, () => "  filler continuation text"),
+      "  The bike service is at Riverside Hotel.",
+    ];
+    const got = filter.filter("Where is the bike service?", "search_gmail", "{}", `${lines.join("\n")}\n`);
+    expect(got.text).not.toContain("Riverside Hotel");
+  });
+
+  test("search qualifiers survive opening prose during dense refinement", () => {
+    const groups = ["guest", "contractor", "visitor", "student", "zorblax", "senior", "member"];
+    const spans = groups.map((group, i) => `The ${group} price is £${80 - i * 5} per person.`).join(" ");
+    const line = `- [gmail] Group pricing update: Zorblax members should check the pricing sheet before booking because rates vary by group. ${spans} Filler sentence about ordinary coordination.`;
+    const refined = (
+      filter as unknown as {
+        refineDenseLine: (intent: string, tool: string, args: string, line: string) => string;
+      }
+    ).refineDenseLine("How much does it cost?", "search_gmail", '{"query":"zorblax price"}', line);
+    expect(refined).toContain("zorblax price");
+  });
+
+  test("current updates supersede same-topic notes without archival wording", () => {
+    const output = [
+      "1. Utility Rebate update — The utility rebate is at the Stanley Park loop.",
+      "3. Utility Rebate note — The utility rebate is at Riverside Hotel.",
+    ].join("\n");
+    const got = filter.filter("Where is the utility rebate?", "search_gmail", "{}", output);
+    expect(got.text).toContain("Stanley Park");
+    expect(got.text).not.toContain("Riverside Hotel");
+    expect(got.text).not.toContain("Utility Rebate note");
+  });
+
+  test("updates supersede conflicting note bodies outside the explicit query type", () => {
+    const output = [
+      "* Conference Travel update",
+      "  The conference travel runs from 12:45 to 16:45.",
+      "* Conference Travel update",
+      "  Shifts in the conference travel are paid at a revised premium rate.",
+      "* Conference Travel note",
+      "  The conference travel runs from 06:45 to 13:00.",
+    ].join("\n");
+    const got = filter.filter(
+      "Can I accept the conference travel if the rate is acceptable?",
+      "search_calendar",
+      "{}",
+      output,
+    );
+    expect(got.text).toContain("12:45");
+    expect(got.text).not.toContain("06:45");
+  });
+
+  test("unrelated updates do not supersede notes for a different subject", () => {
+    const output = [
+      "1. Dental Insurance note — The dental insurance renewal price is £420.",
+      "2. Travel Insurance update — The travel insurance renewal price is £700.",
+    ].join("\n");
+    const got = filter.filter("What is the dental insurance renewal price?", "search_gmail", "{}", output);
+    expect(got.text).toContain("£420");
+  });
+
+  test("partial time updates do not erase unchanged venue evidence", () => {
+    const output = [
+      "* Bike Service note",
+      "  The bike service is at Stanley Park loop and runs from 10:00 to 12:00.",
+      "* Bike Service update",
+      "  The bike service now runs from 12:00 to 14:00.",
+    ].join("\n");
+    const got = filter.filter("Where and when is the bike service?", "search_calendar", "{}", output);
+    expect(got.text).toContain("Stanley Park");
+    expect(got.text).toContain("12:00 to 14:00");
+  });
+
+  test("age wording in a retrieval title is not stale evidence wording", () => {
+    const lines = [
+      "- [gmail] Bike service update for a 5 year old bike:",
+      ...Array.from({ length: 21 }, () => "  filler continuation text"),
+      "  The bike service price is £180.",
+    ];
+    const got = filter.filter("What is the bike service price?", "search_gmail", "{}", `${lines.join("\n")}\n`);
+    expect(got.text).toContain("£180");
+  });
+
+  test("annual renewal questions reject monthly price quotes", () => {
+    const output = [
+      "- [drive] Insurance pricing",
+      "  Monthly price is £40.",
+      "- [drive] Insurance renewal",
+      "  Renewal date is 14 November.",
+    ].join("\n");
+    const got = filter.filter(
+      "What is the annual price and renewal date for insurance?",
+      "ask_context",
+      '{"question":"annual price renewal date insurance"}',
+      output,
+    );
+    expect(got.text).not.toContain("£40");
+    expect(got.text).toContain("14 November");
+  });
+
+  test("status updates supersede conflicting same-subject notes", () => {
+    const output = [
+      "2. Office Access note — The office access is cancelled.",
+      "5. Office Access update — The office access is now active.",
+    ].join("\n");
+    const got = filter.filter(
+      "Do I need to act on the office access?",
+      "search_gmail",
+      '{"query":"office access active status"}',
+      output,
+    );
+    expect(got.text).toContain("active");
+    expect(got.text).not.toContain("cancelled");
+  });
+
+  test("paid resolution supersedes cancellation for the same subject", () => {
+    const output = [
+      "2. Office Access note — The office access is cancelled.",
+      "5. Office Access update — The office access is paid.",
+    ].join("\n");
+    const got = filter.filter(
+      "Do I need to act on the office access?",
+      "search_gmail",
+      '{"query":"office access paid status"}',
+      output,
+    );
+    expect(got.text).toContain("paid");
+    expect(got.text).not.toContain("cancelled");
+  });
+
+  test("archived updates do not displace current notes", () => {
+    const output = [
+      "* Membership note",
+      "  The membership is active.",
+      "* Archived membership update",
+      "  The membership is cancelled.",
+    ].join("\n");
+    const got = filter.filter("Is the membership active?", "search_gmail", '{"query":"membership active"}', output);
+    expect(got.text).toContain("active");
+    expect(got.text).not.toContain("cancelled");
+  });
+
+  test("no-longer-current wording remains stale rather than a correction", () => {
+    const output = [
+      "* Membership note",
+      "  The membership is active.",
+      "* Archived membership update: no longer current",
+      "  The membership is cancelled.",
+    ].join("\n");
+    const got = filter.filter("Is the membership active?", "search_gmail", '{"query":"membership active"}', output);
+    expect(got.text).not.toContain("cancelled");
+  });
+
+  test("correction wording with a previous value is not stale", () => {
+    const output = ["* Team lunch update: previously 12:30, now 13:00", "  The team lunch starts at 13:00."].join("\n");
+    const got = filter.filter("When is the team lunch?", "search_calendar", '{"query":"team lunch time"}', output);
+    expect(got.text).toContain("13:00");
+  });
+
+  test("has-now-been phrasing is a current confirmation", () => {
+    const output = [
+      "* Booking note",
+      "  The booking is pending.",
+      "* Booking update",
+      "  The booking has now been confirmed.",
+    ].join("\n");
+    const got = filter.filter(
+      "Is the booking confirmed?",
+      "search_gmail",
+      '{"query":"booking confirmed status"}',
+      output,
+    );
+    expect(got.text).toContain("confirmed");
+    expect(got.text).not.toContain("pending");
+  });
+
+  test("location updates supersede lowercase venue notes", () => {
+    const output = [
+      "* Conference Travel note",
+      "  The conference travel is at the south car park.",
+      "* Conference Travel update",
+      "  The conference travel is at the Stanley Park loop.",
+    ].join("\n");
+    const got = filter.filter("Where should I go for the conference travel?", "search_drive", "{}", output);
+    expect(got.text).toContain("Stanley Park");
+    expect(got.text).not.toContain("south car park");
+  });
+
+  test("who-sent questions use owner conflict arbitration", () => {
+    const output = [
+      "* Bank Transfer note",
+      "  Maya Singh is the contact for the bank transfer.",
+      "* Bank Transfer update",
+      "  Ta Zason is the contact for the bank transfer.",
+    ].join("\n");
+    const got = filter.filter("Who sent the bank transfer details?", "search_drive", "{}", output);
+    expect(got.text).toContain("Ta Zason");
+    expect(got.text).not.toContain("Maya Singh");
+  });
+
+  test("calendar titles carrying requested venues are evidence", () => {
+    const output = [
+      "- [calendar:evt-1] Dentist appointment at Riverside Clinic",
+      "  copied calendar context and scheduling boilerplate",
+      "- [calendar:evt-2] Team sync at Northgate",
+      "  Team sync is 3pm tomorrow.",
+    ].join("\n");
+    const got = filter.filter(
+      "Where is the dentist appointment?",
+      "search_calendar",
+      '{"query":"dentist Riverside"}',
+      output,
+    );
+    expect(got.text).toContain("Riverside Clinic");
+    expect(got.text).toContain("evt-1");
+  });
+
+  test("standard-rate notes yield to same-subject rate updates", () => {
+    const output = [
+      "* Office Access note",
+      "  The office access is paid at standard rate.",
+      "* Office Access update",
+      "  The office access is paid at 1.5x base rate.",
+    ].join("\n");
+    const got = filter.filter("Can I say yes to the office access without losing money?", "search_drive", "{}", output);
+    expect(got.text).toContain("1.5x");
+    expect(got.text).not.toContain("standard rate");
+  });
+
+  test("appointment confirmation does not erase an unsigned form", () => {
+    const output = [
+      "* Appointment note",
+      "  The appointment is confirmed. The access form is unsigned.",
+      "* Appointment update",
+      "  The appointment is confirmed.",
+    ].join("\n");
+    const got = filter.filter("Do I need to act on the appointment?", "search_gmail", "{}", output);
+    expect(got.text).toContain("unsigned");
+  });
+
+  test("booking confirmation does not erase an unpaid balance", () => {
+    const output = [
+      "* Booking note",
+      "  The booking is unpaid.",
+      "* Booking update",
+      "  The booking is confirmed.",
+    ].join("\n");
+    const got = filter.filter("Do I need to pay for the booking?", "search_gmail", "{}", output);
+    expect(got.text).toContain("unpaid");
+  });
+
+  test("reactivation supersedes cancellation for the same subject", () => {
+    const output = [
+      "* Membership note",
+      "  The membership is cancelled.",
+      "* Membership update",
+      "  The membership is now active.",
+    ].join("\n");
+    const got = filter.filter("Is the membership active?", "search_gmail", "{}", output);
+    expect(got.text).toContain("active");
+    expect(got.text).not.toContain("cancelled");
+  });
+
+  test("a promised confirmation email is not a confirmation status", () => {
+    const output = [
+      "* Access note",
+      "  The access is pending.",
+      "* Access update",
+      "  We will send a confirmation email shortly.",
+    ].join("\n");
+    const got = filter.filter(
+      "Is the access confirmed?",
+      "search_gmail",
+      '{"query":"access pending confirmed status"}',
+      output,
+    );
+    expect(got.text).toContain("pending");
+  });
+
+  test("resolution statements answer whether an error is fixed", () => {
+    const output = "payroll connection-reset is resolved and no longer affects customers";
+    const got = filter.filter("Is the payroll error fixed?", "read_file", "{}", output);
+    expect(got.text).toContain("no longer affects");
+  });
+
+  test("hyphen bullets after an embedded diff are not diff removals", () => {
+    const output = [
+      "@@ -1,1 +1,1 @@",
+      "-the deployed build for sorynne is 3.1.0",
+      "+the deployed build for sorynne is 3.2.0",
+      "",
+      "- the onboarding owner is Mina Patel",
+    ].join("\n");
+    const got = filter.filter("Who is the onboarding owner?", "read_file", "{}", output);
+    expect(got.text).toContain("Mina Patel");
+  });
+
+  test("script filenames are not mistaken for competing hostnames", () => {
+    const output = [
+      "{",
+      '  "scripts": {',
+      '    "release:check": "./scripts/check.sh",',
+      '    "release:verify": "./scripts/typecheck.sh"',
+      "  }",
+      "}",
+    ].join("\n");
+    const got = filter.filter(
+      "Find the command for release check in CI.",
+      "read_file",
+      '{"url":"https://internal.example/release-check/status"}',
+      output,
+    );
+    expect(got.text).toContain("check.sh");
+  });
+});

@@ -75,6 +75,75 @@ describe("read-tool output filtering", () => {
     expect(decisions[0]!.text).toContain("</untrusted_tool_result>");
   });
 
+  test("Eden ask_context is treated as a read tool", () => {
+    const capture: { tool?: string } = {};
+    const messages: Message[] = [
+      { role: "user", content: "u" },
+      {
+        role: "assistant",
+        content: null,
+        tool_calls: [
+          { id: "ctx", type: "function", function: { name: "mcp__eden__ask_context", arguments: '{"query":"q"}' } },
+        ],
+      },
+      { role: "tool", tool_call_id: "ctx", content: longOutput },
+    ];
+    expect(toolOutputDecisions(messages, fakeFilter(capture), 1_000)).toHaveLength(1);
+    expect(capture.tool).toBe("mcp__eden__ask_context");
+  });
+
+  test("direct item reads and broad summary intents are not compressed", () => {
+    const base: Message[] = [
+      { role: "user", content: "Summarize CONTRIBUTING.md" },
+      {
+        role: "assistant",
+        content: null,
+        tool_calls: [
+          { id: "sum", type: "function", function: { name: "read_file", arguments: '{"path":"CONTRIBUTING.md"}' } },
+          {
+            id: "item",
+            type: "function",
+            function: {
+              name: "mcp__eden__ask_context",
+              arguments: '{"item":"[item: gmail:1]","question":"exact figures"}',
+            },
+          },
+        ],
+      },
+      { role: "tool", tool_call_id: "sum", content: longOutput },
+      { role: "tool", tool_call_id: "item", content: longOutput },
+    ];
+    expect(toolOutputDecisions(base, fakeFilter({}), 1_000)).toHaveLength(0);
+  });
+
+  test("confident nulls are compressed to a sentinel instead of erasing the tool result", () => {
+    const nullFilter = {
+      filter() {
+        return {
+          lines: [],
+          text: "",
+          utility: new Float64Array(80),
+          support: new Float64Array(80),
+          inputBytes: longOutput.length,
+          outputBytes: 0,
+          confidentNull: true,
+        };
+      },
+    } as unknown as ToolFilter;
+    const messages: Message[] = [
+      { role: "user", content: "u" },
+      {
+        role: "assistant",
+        content: null,
+        tool_calls: [{ id: "read", type: "function", function: { name: "read_file", arguments: "{}" } }],
+      },
+      { role: "tool", tool_call_id: "read", content: longOutput },
+    ];
+    const decisions = toolOutputDecisions(messages, nullFilter, 1_000);
+    expect(decisions).toHaveLength(1);
+    expect(decisions[0]!.text).toBe("[toolfilter: no relevant lines found]");
+  });
+
   test("the minimum size is measured in UTF-8 bytes", () => {
     const cjk = Array.from({ length: 80 }, () => String.fromCharCode(0x4e2d, 0x6587).repeat(10)).join("\n");
     const messages: Message[] = [

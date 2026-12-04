@@ -7,6 +7,7 @@
  * strings; `toolfilter-parity.test.ts` compares exported PyTorch logits with this forward pass.
  */
 
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 
 const FEATN = 62;
@@ -85,27 +86,62 @@ function wordsOf(t: string): string[] {
   return t.match(WORD) ?? [];
 }
 
-/** train.py's ngram_ids: priority-packed unique word, bigram and within-word trigram hashes, capped. */
-export function toolNgrams(text: string, bits: number, cap = 32, cache?: Map<string, number>): number[] {
-  const t = normText(text).slice(0, 240);
-  const words = wordsOf(t).slice(0, 24);
-  const ids: number[] = [];
-  const add = (id: number): void => {
-    if (ids.length < cap && !ids.includes(id)) ids.push(id);
-  };
-  for (const w of words) add(htxt("w", w, bits, cache));
-  for (let i = 1; i < words.length; i++) add(htxt("b", `${words[i - 1]} ${words[i]}`, bits, cache));
-  for (const w of words) {
-    if (ids.length >= cap) break;
-    if (w.length > 4) {
-      for (let j = 0; j < Math.min(w.length - 2, 8); j++) {
-        add(htxt("c", w.slice(j, j + 3), bits, cache));
-        if (ids.length >= cap) break;
+/** train.py's ngram_ids: deterministic query-aware priority packing of unique word, bigram and trigram hashes. */
+export function toolNgrams(
+  text: string,
+  bits: number,
+  cap = 32,
+  cache?: Map<string, number>,
+  qtokens?: ReadonlySet<string>,
+  qtypes?: ReadonlySet<string>,
+): number[] {
+  const t = normText(text).slice(0, 600);
+  const words = wordsOf(t).slice(0, 72);
+  const entries: { id: number; score: number; order: number }[] = [];
+  const seen = new Set<number>();
+  const numericBoost = !!qtypes && ["cost", "deadline", "reference", "version", "threshold"].some((x) => qtypes.has(x));
+  const numericWord = /^(?:\$?\d[\d,]*(?:\.\d+)?|\d{1,2}(?::\d{2})?(?:am|pm)?|\d+x)$/i;
+  const boostMemo = new Map<string, number>();
+  const boostWord = (w: string): number => {
+    const memo = boostMemo.get(w);
+    if (memo !== undefined) return memo;
+    let score = 0;
+    const parts = w.match(/[a-z0-9]+/g) ?? [];
+    if (qtokens?.has(w) || parts.some((part) => qtokens?.has(part))) score += 100;
+    if (numericBoost && (/\d/.test(w) || numericWord.test(w))) score += 60;
+    if (qtypes) {
+      for (const [kind, re] of TYPE_PATTERNS) {
+        if (qtypes.has(kind) && has(re, w)) {
+          score += 40;
+          break;
+        }
       }
     }
+    boostMemo.set(w, score);
+    return score;
+  };
+  const add = (id: number, score: number): void => {
+    if (!seen.has(id)) {
+      seen.add(id);
+      entries.push({ id, score, order: entries.length });
+    }
+  };
+  for (const w of words) add(htxt("w", w, bits, cache), 100 + boostWord(w));
+  for (let i = 1; i < words.length; i++)
+    add(
+      htxt("b", `${words[i - 1]} ${words[i]}`, bits, cache),
+      50 + Math.max(boostWord(words[i - 1]!), boostWord(words[i]!)),
+    );
+  for (const w of words) {
+    if (w.length > 4) {
+      for (let j = 0; j < Math.min(w.length - 2, 8); j++)
+        add(htxt("c", w.slice(j, j + 3), bits, cache), 10 + boostWord(w));
+    }
   }
-  if (!ids.length) ids.push(1);
-  return ids;
+  if (!entries.length) return [1];
+  const picked =
+    entries.length > cap ? entries.sort((a, b) => b.score - a.score || a.order - b.order).slice(0, cap) : entries;
+  return picked.map((x) => x.id);
 }
 
 function uniqueStrings(xs: readonly string[]): string[] {
@@ -115,7 +151,24 @@ function uniqueStrings(xs: readonly string[]): string[] {
 }
 
 function tokenSet(text: string): Set<string> {
-  return new Set(wordsOf(normText(text)).filter((x) => !FUNCTION_WORDS.has(x)));
+  return overlapTokenSet(text);
+}
+
+/** Punctuation-insensitive tokens for lexical evidence binding; model ngrams keep path/version punctuation. */
+function overlapTokenSet(text: string): Set<string> {
+  return new Set((normText(text).match(/[a-z0-9]+/g) ?? []).filter((x) => !FUNCTION_WORDS.has(x)));
+}
+
+function stemSelectionToken(x: string): string {
+  return x.length > 4 && x.endsWith("s") && !x.endsWith("ss") ? x.slice(0, -1) : x;
+}
+
+function selectionTokenSetUncached(text: string): Set<string> {
+  return new Set([...overlapTokenSet(text)].map(stemSelectionToken));
+}
+
+function selectionTokenSet(text: string): Set<string> {
+  return selectionTokenSetUncached(text);
 }
 
 function numsOf(text: string): Set<string> {
@@ -137,33 +190,142 @@ const TYPE_PATTERNS: [string, RegExp][] = [
     "blocked",
     /\b(blocked|blocking|hold|held|frozen|freeze|prevented|stopped|paused|pause|release condition|release decision|signoff|cannot proceed|can t proceed|waiting on|held up)\b/,
   ],
-  ["owner", /\b(owner|maintainer|contact|responsible person|point person|owns)\b/],
-  ["deadline", /\b(deadline|due date|due|expiry|expires|expire|cutoff|lapses)\b/],
-  ["cost", /\b(cost|price|fee|charge|amount|pay|monthly cost)\b/],
+  [
+    "owner",
+    /\b(owner|maintainer|contact|responsible person|point person|owns|organis\w*|organizer|sent by|sender|who|reply|waiting on me)\b/,
+  ],
+  [
+    "deadline",
+    /\b(deadline|due date|due|expiry|expires|expire|cutoff|lapses|when|date|time|start\w*|begin\w*|appointment|booking|renewal|schedule|runs from|hours?)\b/,
+  ],
+  [
+    "cost",
+    /\b(cost|price|fee|charge|amount|pay|paid|payment|monthly cost|rate|premium|discount|per month|financially|total for)\b/,
+  ],
   [
     "config",
     /\b(config|configured|setting|configuration|flag|option|timeout|retry count|memory limit|endpoint|port)\b/,
   ],
   ["version", /\b(version|release|build|revision|deployed build)\b/],
-  ["reference", /\b(reference|identifier|id|ticket number)\b/],
-  ["location", /\b(where|file|path|implements|wired|startup|located)\b/],
+  ["reference", /\b(reference|identifier|id|ticket number|booking ref\w*|confirmation|follow up)\b/],
+  ["location", /\b(where|file|path|implements|wired|startup|located|location|venue|place|logistics|is at)\b/],
+  ["status", /\b(status|state|active|current|confirmed|cancelled|superseded|complete\w*|pending|outstanding)\b/],
   ["command", /\b(command|script|verification gate|pre merge|check|run)\b/],
-  ["threshold", /\b(lower bound|minimum|min|threshold|stops|limit)\b/],
+  ["threshold", /\b(lower bound|minimum|min|threshold|stops|limit|ceiling|cap|maximum|max)\b/],
   ["mechanism", /\b(stage|cascade|called|turn on|enable|trial|mechanism|component|part|step|how)\b/],
 ];
 
-const TYPE_PROBE =
-  /\b(error|fail\w*|fatal|exception|breakage|problem|fault|outage|quota exceeded|escalation|required|requires|blocked|blocking|hold|held|frozen|freeze|prevented|stopped|paused|pause|release|condition|decision|signoff|owner|maintainer|contact|responsible|point|owns|deadline|due|date|expiry|expires|expire|cutoff|lapses|cost|price|fee|charge|amount|pay|monthly|config|configured|setting|configuration|flag|option|timeout|retry|memory|endpoint|port|version|build|revision|deployed|reference|identifier|id|ticket|where|file|path|implements|wired|startup|located|command|script|verification|gate|pre|merge|check|run|lower|bound|minimum|min|threshold|stops|limit|stage|cascade|called|turn|on|enable|trial|mechanism|component|part|step|how|cannot|proceed|waiting|held)\b/;
-
 /** The coarse evidence types a query or line talks about; the comparator learns type agreement, not string overlap. */
 function evidenceTypesNormalized(low: string): Set<string> {
-  TYPE_PROBE.lastIndex = 0;
-  if (!TYPE_PROBE.test(low)) return new Set();
   return new Set(TYPE_PATTERNS.filter(([, re]) => has(re, low)).map(([k]) => k));
 }
 
 export function evidenceTypes(text: string): Set<string> {
   return evidenceTypesNormalized(normText(text));
+}
+
+function staleTextIgnoringAncillary(text: string): string {
+  const low = normText(text);
+  const trigger = /\b(?:booking form|form|attachment|document|copy|file|photo|scan)\b/g;
+  const ranges: Array<[number, number]> = [];
+  for (let match = trigger.exec(low); match; match = trigger.exec(low)) {
+    const windowEnd = Math.min(low.length, match.index + 240);
+    const window = low.slice(match.index, windowEnd);
+    const stale = /(?:superseded|archived)/.exec(window);
+    if (!stale) continue;
+    let start = match.index;
+    let end = match.index + stale.index + stale[0].length;
+    const before = low.slice(Math.max(0, start - 160), start);
+    const beforeBoundary = Math.max(before.lastIndexOf("."), before.lastIndexOf("!"), before.lastIndexOf("?"));
+    if (beforeBoundary >= 0) start = Math.max(0, start - 160) + beforeBoundary + 1;
+    const after = low.slice(end, Math.min(low.length, end + 160));
+    const afterOffsets = [after.indexOf("."), after.indexOf("!"), after.indexOf("?")].filter((x) => x >= 0);
+    if (afterOffsets.length) end += Math.min(...afterOffsets) + 1;
+    ranges.push([start, end]);
+  }
+  if (!ranges.length) return low;
+  const parts: string[] = [];
+  let cursor = 0;
+  for (const [start, end] of ranges.sort((a, b) => a[0] - b[0])) {
+    if (start < cursor) continue;
+    parts.push(low.slice(cursor, start), " ");
+    cursor = end;
+  }
+  parts.push(low.slice(cursor));
+  return parts.join("");
+}
+
+/** Whether a line carries a concrete value for a type, rather than merely naming the topic. */
+function typeValues(type: string, text: string): string[] {
+  let values: string[] = [];
+  if (type === "cost")
+    values =
+      text.match(
+        /[$£€]\d[\d,]*(?:\.\d+)?|\b\d+(?:\.\d+)?x\b|\b(?:double time|time and a half|premium rate|base rate|standard rate|pay rate|hourly rate)\b/gi,
+      ) ?? [];
+  else if (type === "reference") values = text.match(/\b[A-Z]{1,8}-[A-Z0-9-]{3,}\b|\b[A-Z0-9]{6,}\b/g) ?? [];
+  else if (type === "version") values = text.replace(/[$£€]\d[\d,]*(?:\.\d+)?/g, " ").match(/\b\d+\.\d+\.\d+\b/g) ?? [];
+  else if (type === "deadline")
+    values =
+      text.match(
+        /\b\d{4}-\d{2}-\d{2}\b|\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\w*\s+\d{1,2}(?:\s+\d{4})?\b|\b\d{1,2}\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\w*(?:\s+\d{4})?\b/gi,
+      ) ?? [];
+  else if (type === "owner") values = text.match(/\b[A-Z][a-z]+\s+[A-Z][a-z]+\b/g) ?? [];
+  return values.map((x) => x.toLowerCase());
+}
+
+function repeatedTypeValues(type: string, text: string): Set<string> {
+  const values = typeValues(type, text);
+  const seen = new Set<string>();
+  const repeated = new Set<string>();
+  for (const value of values) {
+    if (seen.has(value)) repeated.add(value);
+    else seen.add(value);
+  }
+  return repeated;
+}
+
+function repeatedTypeValue(type: string, text: string): boolean {
+  return repeatedTypeValues(type, text).size > 0;
+}
+
+function concreteTypeValue(type: string, text: string): boolean {
+  const low = normText(text);
+  switch (type) {
+    case "deadline":
+      return (
+        /\b\d{4}-\d{2}-\d{2}\b/.test(text) ||
+        /\b\d{1,2}:\d{2}\b|\b\d{1,2}(?:am|pm)\b|\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\w*\s+\d{1,2}\b|\b\d{1,2}\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\w*\b|\b(today|tomorrow|tonight)\b/.test(
+          low,
+        )
+      );
+    case "cost":
+      return /[$£€]|\b\d+(?:\.\d+)?x\b|\b(?:double time|time and a half|premium rate|base rate|standard rate|pay rate|hourly rate)\b/i.test(
+        text,
+      );
+    case "reference":
+      return /\b[A-Z]{1,8}-[A-Z0-9-]{3,}\b|\b[A-Z0-9]{6,}\b/.test(text);
+    case "version":
+      return /\b\d+(?:\.\d+)+\b/.test(low.replace(/[$£€]\d[\d,]*(?:\.\d+)?/g, " "));
+    case "threshold":
+      return /\d/.test(low);
+    case "owner":
+      return (
+        /\b[A-Z][a-z]+\s+[A-Z][a-z]+\b/.test(text) || (text.includes("@") && /[\w.+-]+@[\w-]+\.[\w.-]+/.test(text))
+      );
+    case "location":
+      return /(?:\b[\w.-]+\/)+[\w.-]+|\b(?:at|in|venue|location)\s+(?:the\s+)?[A-Za-z][A-Za-z0-9'-]+/.test(text);
+    case "config":
+      return /process\.env\.|\bexport const\b|\b[A-Z][A-Z0-9_]{2,}\s*[=:]\s*\S+|\b[a-z][\w.-]*\.(?:ts|tsx|js|json|yaml|yml|toml)\b/.test(
+        text,
+      );
+    case "status":
+      return /\b(active|current|confirmed|cancelled|paid|complete|completed|pending|expired|superseded|resolved|missing|unsigned)\b/i.test(
+        text,
+      );
+    default:
+      return true;
+  }
 }
 
 const FUNCTION_WORDS = new Set([
@@ -239,7 +401,7 @@ export function toolLineFeatures(
 ): Float64Array {
   const t = line.trim();
   const low = normLines?.[pos] ?? normText(t);
-  const toks = uniqueStrings(wordsOf(low)).filter((x) => !FUNCTION_WORDS.has(x));
+  const toks = [...overlapTokenSet(low)];
   let inter = 0;
   for (const x of toks) if (qtokens.has(x)) inter++;
   const cover = inter / Math.max(1, qtokens.size);
@@ -289,7 +451,7 @@ export function toolLineFeatures(
   );
   const activeCurrent = has(/\b(active|current)\b/, low);
   const resolvedClosed = has(/\b(resolved|cleared|closed)\b/, low);
-  const stale = has(/\b(cancelled|inactive|historical|archiv\w*|legacy|superseded|old)\b|rolled back/, low);
+  const stale = has(/\b(historical|archiv\w*|legacy|superseded|old)\b|rolled back/, low);
   const negated = has(/\b(not|no longer|never)\b/, low);
   const required = has(/escalation required|must be|\brequired\b/, low);
   const plus = t.startsWith("+") && !t.startsWith("+++");
@@ -344,7 +506,7 @@ export function toolLineFeatures(
     has(/\b(active|current)\b/, low) ||
       has(/\b(?:status|state)\b.{0,48}\b(current|active)\b/, `${tail} ${head}`) ||
       (t.startsWith("+") && !t.startsWith("+++")),
-    has(/\b(cancelled|inactive|historical|archiv\w*|legacy|superseded|old)\b|rolled back/, low) ||
+    has(/\b(historical|archiv\w*|legacy|superseded|old)\b|rolled back/, low) ||
       has(/\b(?:status|state)\b.{0,48}\b(historical|inactive|closed|resolved)\b/, `${tail} ${head}`) ||
       (t.startsWith("-") && !t.startsWith("---")) ||
       (t.startsWith(">") && low.includes("superseded")),
@@ -360,7 +522,7 @@ export function toolLineFeatures(
     t.includes("**"),
     t.includes("process.env") || t.startsWith("export const") || t.startsWith("const "),
     has(/(?:packages|src|docs)\/[\w./-]+\.(?:ts|tsx|js|md|py|json)\b/, t),
-    has(/[\"']?[\w:.-]*(check|verify|test|lint|eval|proxy)[\w:.-]*[\"']?\s*[:=]\s*[\"']/, t) ||
+    has(/\b(?:check|verify|test|lint|eval|proxy)[\w:.-]{0,60}\s*[:=]\s*[\"']/, t) ||
       t.includes("bun run") ||
       t.includes(".sh"),
   ];
@@ -422,15 +584,17 @@ interface Header {
   dim: number;
   hidden: number;
   cap: number;
+  qcap?: number;
   featn: number;
   semn?: number;
   attnTemp?: number;
-  quant: "int8";
+  quant: "int8" | "int4";
   threshold: number;
   margin?: number;
+  spans?: boolean;
   maxLines: number;
   maxBytes: number;
-  arrays: { name: string; dtype: "int8" | "float32"; shape: number[]; offset: number }[];
+  arrays: { name: string; dtype: "int8" | "int4" | "float32"; shape: number[]; offset: number }[];
 }
 
 export interface ToolFilterVerdict {
@@ -442,15 +606,26 @@ export interface ToolFilterVerdict {
   support: Float64Array;
   inputBytes: number;
   outputBytes: number;
+  /** True only when every line is far below the evidence threshold; used by the proxy for safe null compression. */
+  confidentNull?: boolean;
+  nullPenalty?: number;
 }
 
 function sigmoid(x: number): number {
   return 1 / (1 + Math.exp(-x));
 }
 
+function intentWithoutContextBlocks(intent: string): string {
+  return intent
+    .replace(/<context\b[^>]*>[\s\S]*?<\/context>/gi, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 export class ToolFilter {
   private readonly h: Header;
-  private readonly emb: Int8Array;
+  private readonly emb: Int8Array | Uint8Array;
+  private readonly emb4: boolean;
   private readonly arr = new Map<string, Float32Array>();
   private readonly scale: Float64Array;
   private readonly q0: Float64Array;
@@ -469,6 +644,7 @@ export class ToolFilter {
   private readonly h2: Float64Array;
   private readonly fmean: Float64Array;
   private readonly qfeat: Float64Array;
+  private readonly resultCache = new Map<string, Map<string, ToolFilterVerdict>>();
 
   constructor(bytes: Uint8Array) {
     const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -476,12 +652,15 @@ export class ToolFilter {
     const len = view.getUint32(4, true);
     this.h = JSON.parse(new TextDecoder().decode(bytes.subarray(8, 8 + len)));
     const base = bytes.byteOffset + 8 + len;
-    let emb: Int8Array | null = null;
+    let emb: Int8Array | Uint8Array | null = null;
     for (const a of this.h.arrays) {
       const n = a.shape.reduce((x, y) => x * y, 1);
-      const width = a.dtype === "int8" ? 1 : 4;
-      if (8 + len + a.offset + n * width > bytes.byteLength) throw new Error("tool filter: array past end");
+      const width = a.dtype === "int8" || a.dtype === "int4" ? 1 : 4;
+      // int4 arrays are exported with their already-packed byte shape, so shape product is the byte count.
+      const stored = n;
+      if (8 + len + a.offset + stored * width > bytes.byteLength) throw new Error("tool filter: array past end");
       if (a.dtype === "int8") emb = new Int8Array(bytes.buffer, base + a.offset, n);
+      else if (a.dtype === "int4") emb = new Uint8Array(bytes.buffer, base + a.offset, stored);
       else {
         const copy = bytes.slice(8 + len + a.offset, 8 + len + a.offset + 4 * n);
         this.arr.set(a.name, new Float32Array(copy.buffer));
@@ -489,6 +668,7 @@ export class ToolFilter {
     }
     if (!emb || this.h.arch !== "cba" || this.h.featn !== FEATN) throw new Error("tool filter: malformed weights");
     this.emb = emb;
+    this.emb4 = this.h.quant === "int4";
     const scale = this.arr.get("scale");
     if (!scale || scale.length !== this.h.dim) throw new Error("tool filter: no embedding scale");
     this.scale = Float64Array.from(scale);
@@ -544,12 +724,18 @@ export class ToolFilter {
     }
   }
 
+  private embValue(flat: number): number {
+    if (!this.emb4) return this.emb[flat]!;
+    const packed = this.emb[flat >> 1]!;
+    return (flat & 1 ? packed >> 4 : packed & 15) - 8;
+  }
+
   private embedMean(ids: readonly number[], out: Float64Array): void {
     out.fill(0);
     const dim = this.h.dim;
     for (const id of ids) {
       const row = id * dim;
-      for (let d = 0; d < dim; d++) out[d]! += this.emb[row + d]! * this.scale[d]!;
+      for (let d = 0; d < dim; d++) out[d]! += this.embValue(row + d) * this.scale[d]!;
     }
     const n = Math.max(1, ids.length);
     for (let d = 0; d < dim; d++) out[d]! /= n;
@@ -567,8 +753,9 @@ export class ToolFilter {
       let score = 0;
       const flat = j * dim;
       for (let d = 0; d < dim; d++) {
-        const v = this.emb[row + d]! * this.scale[d]!;
+        const v = this.embValue(row + d) * this.scale[d]!;
         this.tok[flat + d] = v;
+        this.x[d]! += v;
         score += v * this.qa[d]!;
       }
       score *= (this.h.attnTemp ?? ((this.h.semn ?? 5) === 10 ? 1 : 4)) / Math.sqrt(dim);
@@ -585,20 +772,13 @@ export class ToolFilter {
     this.attMax = 0;
     this.attEntropy = 0;
     for (let j = 0; j < ids.length; j++) {
+      const flat = j * dim;
       const w = this.att[j]! / total;
       this.attMax = Math.max(this.attMax, w);
       if (w > 1e-12) this.attEntropy -= w * Math.log(w);
+      for (let d = 0; d < dim; d++) this.xa[d]! += this.tok[flat + d]! * w;
     }
     this.attEntropy /= Math.max(1e-6, Math.log(Math.max(1, ids.length)));
-    for (let j = 0; j < ids.length; j++) {
-      const flat = j * dim;
-      const w = this.att[j]! / total;
-      for (let d = 0; d < dim; d++) {
-        const v = this.tok[flat + d]!;
-        this.x[d]! += v;
-        this.xa[d]! += v * w;
-      }
-    }
     for (let d = 0; d < dim; d++) this.x[d]! /= n;
   }
 
@@ -629,9 +809,12 @@ export class ToolFilter {
     output: string,
     candidates?: ReadonlySet<number>,
     sample?: ReadonlySet<number>,
-  ): { utility: Float64Array; support: Float64Array } {
+    depth = 0,
+    disableNullPenalty = false,
+  ): { utility: Float64Array; support: Float64Array; nullPenalty: number } {
     const { bits, dim, hidden } = this.h;
-    const qids = toolNgrams(`${intent}\n${tool} ${args}`, bits, 48);
+    const qcap = this.h.qcap ?? 48;
+    const qids = toolNgrams(`${intent}\n${tool} ${args}`, bits, qcap);
     this.embedMean(qids, this.q0);
     this.linear(this.h1, this.arr.get("qproj.0.weight")!, this.arr.get("qproj.0.bias")!, this.q0, "tanh");
     this.linear(this.q, this.arr.get("qproj.2.weight")!, this.arr.get("qproj.2.bias")!, this.h1, "none");
@@ -644,7 +827,7 @@ export class ToolFilter {
     const qnums = numsOf(`${intent} ${args}`);
     const qtypes = evidenceTypes(intent);
     const hashCache = new Map<string, number>();
-    const qgrams = new Set(toolNgrams(`${intent}\n${tool} ${args}`, bits, 48, hashCache));
+    const qgrams = new Set(toolNgrams(`${intent}\n${tool} ${args}`, bits, qcap, hashCache));
     // Normalisation is lazy in cascade mode: only exact-comparator candidates, their three-line structural
     // neighbourhoods and the null-gate sample pay for it. The cheap scan has already read every line once, so
     // eagerly normalising all 10,000 lines here would duplicate most of the cascade's cost.
@@ -663,7 +846,7 @@ export class ToolFilter {
       const need = !candidates || candidates.has(i) || inMean;
       if (!need) continue;
       for (let j = Math.max(0, i - 3); j <= Math.min(lines.length - 1, i + 3); j++) normAt(j);
-      if (!linegrams[i]) linegrams[i] = toolNgrams(normAt(i), bits, this.h.cap, hashCache);
+      if (!linegrams[i]) linegrams[i] = toolNgrams(normAt(i), bits, this.h.cap, hashCache, qtokens, qtypes);
       allFeats[i] = toolLineFeatures(
         lines[i]!,
         qtokens,
@@ -733,15 +916,49 @@ export class ToolFilter {
         u += uw[i]! * h2[i]!;
         s += sw[i]! * h2[i]!;
       }
-      utility[li] = u - nullPenalty;
+      utility[li] = u - (disableNullPenalty ? 0 : nullPenalty);
       support[li] = s;
     }
-    return { utility, support };
+
+    if (!depth) {
+      // Hierarchical evidence reading: any long multi-sentence line is a miniature document, not one atomic bag of
+      // ngrams. Score its sentence-like spans as a second exact pass and promote the best decisive span to the parent.
+      // Filler can no longer dilute a short fact merely because a renderer concatenated them into one physical line.
+      const spanLines: string[] = [];
+      const spanParent: number[] = [];
+      for (let i = 0; i < lines.length; i++) {
+        if (candidates && !candidates.has(i)) continue;
+        for (const span of this.evidenceSpans(lines[i]!)) {
+          spanParent.push(i);
+          spanLines.push(span);
+        }
+      }
+      if (spanLines.length) {
+        const inner = this.scoreInternal(intent, tool, args, spanLines.join("\n"), undefined, undefined, 1, true);
+        const bestSpan = new Map<number, number>();
+        for (let i = 0; i < spanParent.length; i++) {
+          const parent = spanParent[i]!;
+          bestSpan.set(parent, Math.max(bestSpan.get(parent) ?? -1e9, inner.utility[i]!));
+        }
+        for (const [parent, best] of bestSpan) if (best >= 4) utility[parent] = Math.max(utility[parent]!, best);
+      }
+    }
+    return { utility, support, nullPenalty };
   }
 
-  /** Utility/support logits for every output line. Exported for parity and evaluation; most callers want `filter`. */
+  /** Utility/support logits for every output line, including hierarchical retrieval-item promotion. */
   score(intent: string, tool: string, args: string, output: string): { utility: Float64Array; support: Float64Array } {
     return this.scoreInternal(intent, tool, args, output);
+  }
+
+  /** Raw line-level logits without the runtime's hierarchical span pass; used to verify artifact parity. */
+  rawScore(
+    intent: string,
+    tool: string,
+    args: string,
+    output: string,
+  ): { utility: Float64Array; support: Float64Array } {
+    return this.scoreInternal(intent, tool, args, output, undefined, undefined, 1);
   }
 
   /**
@@ -752,13 +969,15 @@ export class ToolFilter {
     error: "error|fail|fatal|exception|breakage|problem|fault|outage|quota exceeded|escalation",
     blocked:
       "blocked|blocking|hold|held|frozen|freeze|prevented|stopped|paused|release condition|release decision|signoff|cannot proceed|waiting on",
-    owner: "owner|maintainer|contact|responsible|point person|owns",
-    deadline: "deadline|due date|due|expiry|expires|expire|cutoff|lapses",
-    cost: "cost|price|fee|charge|amount|pay",
+    owner: "owner|maintainer|contact|responsible|point person|owns|organis|organizer|sent by",
+    deadline:
+      "deadline|due date|due|expiry|expires|expire|cutoff|lapses|when|date|time|start|begin|appointment|booking|renewal",
+    cost: "cost|price|fee|charge|amount|pay|paid|payment|rate|premium|discount|per month",
     config: "config|setting|flag|option|timeout|retry|memory limit|endpoint|port",
     version: "version|release|build|revision",
-    reference: "reference|identifier|ticket",
-    location: "file|path|implements|wired|located",
+    reference: "reference|identifier|ticket|booking ref|confirmation",
+    location: "file|path|implements|wired|located|location|venue|place",
+    status: "status|state|active|current|confirmed|cancelled|superseded|complete|pending",
     command: "command|script|verification|gate|check|run",
     threshold: "lower bound|minimum|threshold|stops|limit",
     mechanism: "stage|cascade|called|enable|trial|mechanism|component|part|step",
@@ -805,7 +1024,7 @@ export class ToolFilter {
       const line = lines[i]!;
       const low = this.scanText(line);
       let score = 0;
-      for (const q of qwords) if (q && low.includes(q)) score += 1 + Math.min(1, q.length / 12);
+      for (const q of qwords) if (q && low.includes(q)) score += 2 + Math.min(1, q.length / 8);
       for (const q of qnums) if (q && low.includes(q)) score += 5;
       if (cheapType?.test(low)) score += 4;
       const enumerated = qtypes.has("mechanism") && /^\s*(\d+[.)]|[-*]\s+\*\*)/.test(line);
@@ -816,7 +1035,7 @@ export class ToolFilter {
         qtypes.has("location") && /(?:packages|src|docs)\/[\w./-]+\.(?:ts|tsx|js|md|py|json)\b/.test(line);
       const scriptCommand =
         qtypes.has("command") &&
-        (/[\"']?[\w:.-]*(check|verify|test|lint|eval|proxy)[\w:.-]*[\"']?\s*[:=]\s*[\"']/.test(line) ||
+        (/\b(?:check|verify|test|lint|eval|proxy)[\w:.-]{0,60}\s*[:=]\s*[\"']/.test(line) ||
           line.includes("bun run") ||
           line.includes(".sh"));
       if (
@@ -866,6 +1085,187 @@ export class ToolFilter {
     return { candidates, sample };
   }
 
+  /** Sentence-like spans inside one dense retrieval line. Segments are verbatim; tiny fragments merge forward. */
+  private evidenceSpans(line: string): string[] {
+    if (line.length < 220) return [];
+    // Retrieval items often begin with a source/title prefix on the same physical line. Keep that metadata out of
+    // span scoring: it repeats query terms and would otherwise make a filler first sentence beat the factual one.
+    const body = line.replace(/^(\s*-\s*\[[^\]]+\]\s*[^:]{3,120}:\s*)/, "");
+    const boundary =
+      /\s+(?=(?:[-–—]\s+|\d+\.\s+|[A-Z][A-Za-z0-9 /]{1,32}:\s*|(?:Notes?|Status|Owner|Decision needed|Applies to)\b))/g;
+    const cuts = new Set<number>();
+    if (body.length >= 180) {
+      for (const match of body.matchAll(boundary)) {
+        let cut = match.index! + 1;
+        while (cut < body.length && /\s/.test(body[cut]!)) cut++;
+        if (cut > 0 && cut < body.length) cuts.add(cut);
+      }
+    }
+    for (let i = 0; i < body.length - 1; i++) {
+      if (!/[.!?]/.test(body[i]!) || !/\s/.test(body[i + 1]!)) continue;
+      const before = body.slice(Math.max(0, i - 12), i + 1);
+      // Numbered-list markers are structural starts, not sentence ends: "1. Reporting" is one evidence span.
+      if (/(?:^|\s)\d+\.$/.test(before)) continue;
+      let cut = i + 1;
+      while (cut < body.length && /\s/.test(body[cut]!)) cut++;
+      if (cut < body.length) cuts.add(cut);
+    }
+    const raw: string[] = [];
+    let cursor = 0;
+    for (const cut of [...cuts].sort((a, b) => a - b)) {
+      if (cut - cursor >= 2) raw.push(body.slice(cursor, cut).trim());
+      cursor = cut;
+    }
+    if (body.length - cursor >= 2) raw.push(body.slice(cursor).trim());
+
+    if (raw.length < 2) return [];
+    const spans: string[] = [];
+    let pendingPrefix = "";
+    for (let part of raw) {
+      if (part.length < 24 && !/[.!?…]$/.test(part)) {
+        if (spans.length) spans[spans.length - 1] += ` ${part}`;
+        else pendingPrefix = pendingPrefix ? `${pendingPrefix} ${part}` : part;
+        continue;
+      }
+      if (pendingPrefix) {
+        part = `${pendingPrefix} ${part}`;
+        pendingPrefix = "";
+      }
+      spans.push(part);
+    }
+    if (pendingPrefix && spans.length) spans[spans.length - 1] += ` ${pendingPrefix}`;
+    return spans.length > 1 ? spans : [];
+  }
+
+  /** Re-score spans of a selected dense line and keep decisive sentence(s), not surrounding small talk. */
+  private refineDenseLine(intent: string, tool: string, args: string, line: string, force = false): string {
+    const spans = this.evidenceSpans(line);
+    if (!spans.length) return line;
+    let scoringArgs = args;
+    try {
+      const parsed = JSON.parse(args) as { query?: unknown; q?: unknown; question?: unknown };
+      const retrieval = typeof parsed.query === "string" ? parsed.query : typeof parsed.q === "string" ? parsed.q : "";
+      if (/\bsearch\b|search_/.test(tool) && retrieval) {
+        // Search arguments mix two kinds of information: title locators ("Family library loans tracker") and
+        // inferred evidence terms ("Mount Pleasant"). Locator tokens repeat in the item title and crowd out the
+        // answer-bearing clauses; retain only query terms not already explained by the dense item's title prefix.
+        const prefixedTitle = /^\s*-\s*\[[^\]]+\]\s*([^:]{3,120}):\s*/.exec(line)?.[1];
+        const jsonTitle = /"title"\s*:\s*"([^"]{3,120})"/.exec(line)?.[1];
+        const pipeCells = line.split("|").map((x) => x.trim());
+        const pipeTitle = pipeCells.length > 2 ? pipeCells[1] : undefined;
+        const markerTitle = /^\s*(?:\d+[.)]|[-*])\s*([^—:|]{3,120})/.exec(line)?.[1];
+        const repeatedTitle =
+          /^\s*([A-Z][A-Za-z0-9' -]{3,100}?)(?=\s+(?:Account|Limit|Status|Notes?|Owner|Current|Due|Decision|Applies)\b)/.exec(
+            line,
+          )?.[1];
+        const titleTokens = selectionTokenSet(
+          prefixedTitle ?? jsonTitle ?? pipeTitle ?? markerTitle ?? repeatedTitle ?? "",
+        );
+        const answerStatusTokens = new Set([
+          "approved",
+          "approval",
+          "pending",
+          "rejected",
+          "active",
+          "current",
+          "blocked",
+          "resolved",
+          "fixed",
+          "cancelled",
+          "expired",
+          "superseded",
+          "archived",
+        ]);
+        const kept = (retrieval.match(/[A-Za-z0-9]+/g) ?? []).filter((word) => {
+          const stems = selectionTokenSet(word);
+          return ![...stems].some((stem) => titleTokens.has(stem));
+        });
+        scoringArgs = JSON.stringify({ query: kept.join(" ") });
+      }
+    } catch {}
+    const got = this.scoreInternal(intent, tool, scoringArgs, spans.join("\n"));
+    const order = [...got.utility.keys()].sort((a, b) => got.utility[b]! - got.utility[a]!);
+    if (!order.length) return line;
+    const qtypes = evidenceTypes(intent);
+    const queryContent = new Set(
+      (normText(`${intent} ${scoringArgs}`).match(/[a-z0-9]+/g) ?? []).filter(
+        (x) => x.length > 3 && !FUNCTION_WORDS.has(x),
+      ),
+    );
+    const spanOverlap = (span: string): number => {
+      const lt = new Set(normText(span).match(/[a-z0-9]+/g) ?? []);
+      let n = 0;
+      for (const q of queryContent) if (lt.has(q)) n++;
+      return n;
+    };
+    const hasRequestedType = (i: number): boolean => {
+      if (!spanOverlap(spans[i]!)) return false;
+      const spanTypes = evidenceTypes(spans[i]!);
+      for (const type of spanTypes) if (qtypes.has(type) && concreteTypeValue(type, spans[i]!)) return true;
+      return false;
+    };
+    const typeMatched = (i: number): boolean => {
+      const spanTypes = evidenceTypes(spans[i]!);
+      for (const type of spanTypes) if (qtypes.has(type) && concreteTypeValue(type, spans[i]!)) return true;
+      return false;
+    };
+    const overlaps = spans.map((span) => spanOverlap(span));
+    const maxOverlap = Math.max(0, ...overlaps);
+    const scopeQuery =
+      /\b(?:who|whom|appl(?:y|ies)|eligib\w*|scope)\b/.test(normText(intent)) ||
+      (/\bcover(?:ed|s)?\b/.test(normText(intent)) &&
+        /\b(?:staff|policy|employees?|workers?)\b/.test(normText(intent)));
+    const boilerplate = (i: number): boolean =>
+      (/\b(?:applies to)\b/i.test(spans[i]!) && !scopeQuery) ||
+      /\b(?:purpose|scope|introduction|overview)\b/i.test(spans[i]!) ||
+      (/\b(?:policy|procedure|guidance|handbook|tracker|summary)\b/i.test(spans[i]!) &&
+        !/\d/.test(spans[i]!) &&
+        evidenceTypes(spans[i]!).size === 0);
+    const evidenceOrder = order.filter((i) => !boilerplate(i));
+    const lexicalBest = evidenceOrder.find((i) => overlaps[i]! === maxOverlap);
+    const requestedBest = evidenceOrder.find((i) => hasRequestedType(i));
+    const typedBest = evidenceOrder.find((i) => typeMatched(i));
+    const best =
+      requestedBest ??
+      (maxOverlap >= 2 && lexicalBest !== undefined ? lexicalBest : (typedBest ?? evidenceOrder[0] ?? order[0]!));
+    const keep = new Set<number>([best]);
+    const positiveOverlapAvailable = evidenceOrder.some((i) => overlaps[i]! > 0);
+    const seenSpanText = new Set<string>([normText(spans[best]!).replace(/\s+/g, " ")]);
+    const typedValueQuery = ["cost", "deadline", "reference", "version", "threshold"].some((x) => qtypes.has(x));
+    for (const i of order.filter((x) => x !== best)) {
+      // A decisive retrieval sentence often carries the number/date/rate even when the query overlap sits in the
+      // first sentence. Once the parent item is relevant, typed values are evidence rather than filler.
+      const spanTypes = evidenceTypes(spans[i]!);
+      let requestedType = false;
+      for (const type of spanTypes) {
+        if (qtypes.has(type) && concreteTypeValue(type, spans[i]!)) requestedType = true;
+      }
+      const typedValue = requestedType || (typedValueQuery && /\d/.test(spans[i]!) && spanOverlap(spans[i]!) > 0);
+      const polarity =
+        /\b(superseded|previous|old arrangement|no longer|cancelled|not yet|missing|unsigned|expired)\b/i.test(
+          spans[i]!,
+        );
+      const duplicate = seenSpanText.has(normText(spans[i]!).replace(/\s+/g, " "));
+      if (
+        boilerplate(i) ||
+        duplicate ||
+        (!typedValue && !polarity && positiveOverlapAvailable && overlaps[i] === 0) ||
+        keep.size >= 3 ||
+        (!typedValue && !polarity && got.utility[i]! < got.utility[best]! - 3.5)
+      )
+        continue;
+      seenSpanText.add(normText(spans[i]!).replace(/\s+/g, " "));
+      keep.add(i);
+    }
+    const body = [...keep]
+      .sort((a, b) => a - b)
+      .map((i) => spans[i]!)
+      .join(" ");
+    if (body.length < 24 || body.length > line.length * 0.78) return line;
+    const prefix = /^(\s*-\s*\[[^\]]+\]\s*[^:]{3,120}:\s*)/.exec(line)?.[1] ?? "";
+    return prefix && !body.startsWith(line.slice(0, Math.min(30, line.length))) ? prefix + body : body;
+  }
+
   /** Select useful lines under the exported budget and render them verbatim in source order. */
   filter(
     intent: string,
@@ -875,36 +1275,458 @@ export class ToolFilter {
     maxLines = this.h.maxLines,
     maxBytes = this.h.maxBytes,
   ): ToolFilterVerdict {
+    intent = intentWithoutContextBlocks(intent);
+    // Hermes-style cumulative conversations repeat the same tool result on every later request. The exact selector
+    // is deterministic, so memoise a small bounded set keyed by hashes of the output and query context. Hashes avoid
+    // retaining raw tool text, prompts or arguments after the request ends.
+    const outputHash = createHash("sha256").update(output).digest("hex");
+    const cacheKey = createHash("sha256")
+      .update(`${intent}\u0000${tool}\u0000${args}\u0000${maxLines}\u0000${maxBytes}`)
+      .digest("hex");
+    let byOutput = this.resultCache.get(outputHash);
+    const cached = byOutput?.get(cacheKey);
+    if (cached) {
+      this.resultCache.delete(outputHash);
+      this.resultCache.set(outputHash, byOutput!);
+      return cached;
+    }
     const lines = output.split("\n");
     let utility: Float64Array;
     let support: Float64Array;
+    let nullPenalty: number;
     if (lines.length > 768) {
       const { candidates, sample } = this.cascadeCandidates(lines, intent, args);
-      ({ utility, support } = this.scoreInternal(intent, tool, args, output, candidates, sample));
+      ({ utility, support, nullPenalty } = this.scoreInternal(intent, tool, args, output, candidates, sample));
     } else {
-      ({ utility, support } = this.scoreInternal(intent, tool, args, output));
+      ({ utility, support, nullPenalty } = this.scoreInternal(intent, tool, args, output));
     }
     const order = [...utility.keys()].sort((a, b) => utility[b]! - utility[a]!);
     const chosen = new Set<number>();
     let total = 0;
-    const add = (i: number): boolean => {
-      const cost = lines[i]!.length + 1;
-      if (chosen.size >= maxLines || (chosen.size && total + cost > maxBytes)) return false;
+    const refinedCache = new Map<string, string>();
+    const refinedLine = (i: number, force = false): string => {
+      const key = `${i}:${force ? 1 : 0}`;
+      let v = refinedCache.get(key);
+      if (v === undefined) {
+        v = this.refineDenseLine(intent, tool, args, lines[i]!, force);
+        refinedCache.set(key, v);
+      }
+      return v;
+    };
+    const costOf = (i: number): number => {
+      if (!/^\s*-\s*\[[^\]]+\]/.test(lines[i]!)) return lines[i]!.length + 1;
+      return refinedLine(i).length + 1;
+    };
+    const add = (i: number, required = false): boolean => {
+      if (chosen.has(i)) return true;
+      const cost = costOf(i);
+      if ((!required && chosen.size >= maxLines) || (!required && chosen.size && total + cost > maxBytes)) return false;
       chosen.add(i);
       total += cost;
       return true;
     };
-    const bestUtility = order.length ? utility[order[0]!]! : -1e9;
-    for (const i of order)
-      if (utility[i]! >= this.h.threshold && utility[i]! >= bestUtility - (this.h.margin ?? 12.0)) add(i);
+    const remove = (i: number): void => {
+      if (chosen.delete(i)) total -= costOf(i);
+    };
+    const citationLine = (i: number) => /^\[\d+\]\s*[^:\]]+:\s*.*?\s*\[item:\s*[^\]]+\]\s*$/.test(lines[i]!);
+    const evidenceOrder = order.filter((i) => !citationLine(i));
+    const wantsHistorical = /\b(old|older|previous|historical|alternative|archived)\b/.test(normText(intent));
+    const parentIndex = new Array<number>(lines.length).fill(-1);
+    let lastUnindented = -1;
+    for (let i = 0; i < lines.length; i++) {
+      if (/^\s+\S/.test(lines[i]!)) parentIndex[i] = lastUnindented;
+      else lastUnindented = i;
+    }
+    const staleRetrievalTitle = new Array<boolean>(lines.length).fill(false);
+    for (let i = 0; i < lines.length; i++) {
+      if (!/^\s*(?:-\s*\[[^\]]+\]|[-*]\s+|#{1,3}\s+|\d+[.)]\s+)/.test(lines[i]!)) continue;
+      const title = lines[i]!.toLowerCase();
+      const ageWording = /\b\d+\s+(?:years?|months?|weeks?|days?)\s+old\b/.test(title);
+      const correctionWording = /\b(?:now|new|updated|latest)\b/.test(title);
+      staleRetrievalTitle[i] = correctionWording
+        ? false
+        : ageWording
+          ? /\b(older|alternative|previous|archived)\b/.test(title)
+          : /\b(older|old|alternative|previous|archived)\b/.test(title);
+    }
+    const staleParent = (i: number): boolean => {
+      if (wantsHistorical) return false;
+      if (staleRetrievalTitle[i]) return true;
+      const j = parentIndex[i]!;
+      return j >= 0 && staleRetrievalTitle[j]!;
+    };
+    const wantsResolution = /\b(fixed|resolved|resolution|cleared|no longer|still affected)\b/.test(normText(intent));
+    const diffRemovedLines = new Set<number>();
+    let diffOldLeft = 0;
+    let diffNewLeft = 0;
+    let inDiffHunk = false;
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i]!;
+      if (/^diff --git\b/.test(line)) {
+        inDiffHunk = false;
+        diffOldLeft = 0;
+        diffNewLeft = 0;
+        continue;
+      }
+      const hunk = /^@@\s+-(\d+)(?:,(\d+))?\s+\+(\d+)(?:,(\d+))?\s+@@/.exec(line);
+      if (hunk) {
+        diffOldLeft = Number(hunk[2] ?? 1);
+        diffNewLeft = Number(hunk[4] ?? 1);
+        inDiffHunk = true;
+        continue;
+      }
+      if (!inDiffHunk) continue;
+      if (line === "") {
+        inDiffHunk = false;
+        continue;
+      }
+      if (line.startsWith("-") && !line.startsWith("---")) {
+        if (diffOldLeft > 0) {
+          diffRemovedLines.add(i);
+          diffOldLeft--;
+        } else inDiffHunk = false;
+      } else if (line.startsWith("+") && !line.startsWith("+++")) {
+        if (diffNewLeft > 0) diffNewLeft--;
+        else inDiffHunk = false;
+      } else if (line.startsWith(" ")) {
+        if (diffOldLeft > 0) diffOldLeft--;
+        if (diffNewLeft > 0) diffNewLeft--;
+      } else if (!line.startsWith("\\")) inDiffHunk = false;
+    }
+    const explicitStaleRaw = (i: number): boolean => {
+      if (wantsHistorical) return false;
+      const quickLow = lines[i]!.toLowerCase();
+      if (
+        !diffRemovedLines.has(i) &&
+        !/(old|previous|alternative|archiv|superseded|no[ _-]+longer|deprecated|backup\/)/.test(quickLow)
+      )
+        return false;
+      const low = normText(lines[i]!);
+      const ancillaryCleared = staleTextIgnoringAncillary(lines[i]!);
+      const staleStatement =
+        /\b(this (?:was|is) the (?:previous|old) arrangement|(?:was|is|has been) superseded|has since been superseded|superseded by|no longer applies|no longer current)\b|\(?:superseded\)|\barchived fixture\b/.test(
+          ancillaryCleared,
+        ) ||
+        (!wantsResolution && /\bno longer affects\b/.test(ancillaryCleared));
+      const itemTitle =
+        /^\s*-\s*\[[^\]]+\]\s*(.{0,160})/.exec(lines[i]!.toLowerCase())?.[1]?.split(":", 1)[0] ??
+        /^\s*(?:[-*]\s+|#{1,3}\s+|\d+[.)]\s+)\s*(.{0,160})/.exec(lines[i]!.toLowerCase())?.[1]?.split(":", 1)[0] ??
+        "";
+      const ageWording = /\b\d+\s+(?:years?|months?|weeks?|days?)\s+old\b/.test(itemTitle);
+      const staleTitle = ageWording
+        ? /\b(older|previous|alternative|archived)\b/.test(itemTitle)
+        : /\b(older|old|previous|alternative|archived)\b/.test(itemTitle);
+      const trimmed = lines[i]!.trim().toLowerCase();
+      const stalePath = /^(?:\.\/|~\/|(?:[a-z0-9_.-]+\/)*)(?:archive|archived|old|deprecated)(?:\/|-)/.test(trimmed);
+      const staleTypedValue =
+        /\b(?:old|previous)(?: premium)? (?:rate|price|cost|date|time|deadline)\b/.test(ancillaryCleared) ||
+        /\bOLD-\d/.test(lines[i]!);
+      const backupMatch = /\bbackup\/([a-z0-9_./-]+)/.exec(trimmed);
+      const wantsBackup = /\bbackup\b/.test(normText(`${intent} ${args}`));
+      let backupShadowed = false;
+      if (backupMatch && !wantsBackup) {
+        const suffix = backupMatch[1]!.split(/\s|:/)[0]!;
+        for (let j = 0; j < lines.length; j++) {
+          if (j === i) continue;
+          const other = lines[j]!.trim().toLowerCase();
+          if (!/\bbackup\//.test(other) && other.includes(suffix)) {
+            backupShadowed = true;
+            break;
+          }
+        }
+      }
+      const diffRemoved = diffRemovedLines.has(i);
+      if (!staleStatement && !staleTitle && !stalePath && !backupShadowed && !staleTypedValue && !diffRemoved)
+        return false;
+      // A correction line can mention the superseded arrangement and the replacement in one item. Keep those; drop
+      // lines whose only answer is explicitly stale.
+      return !/\b(now|currently|instead|replacement|new arrangement)\b/.test(low);
+    };
+    const staleCache = new Map<number, boolean>();
+    const explicitStale = (i: number): boolean => {
+      let v = staleCache.get(i);
+      if (v === undefined) {
+        v = explicitStaleRaw(i);
+        staleCache.set(i, v);
+      }
+      return v;
+    };
+    const lineTypeCache = new Map<number, Set<string>>();
+    const lineTypes = (i: number): Set<string> => {
+      let v = lineTypeCache.get(i);
+      if (!v) {
+        v = evidenceTypes(lines[i]!);
+        lineTypeCache.set(i, v);
+      }
+      return v;
+    };
+    const qtypes = evidenceTypes(intent);
+    // Acceptance decisions about paid shifts/events are inherently multi-constraint: the rate matters, but the
+    // schedule determines whether the commitment can be accepted at all even when the user does not repeat "time".
+    if (/\b(accept|accepting|take|commit|book)\b/.test(normText(intent)) && qtypes.has("cost")) qtypes.add("deadline");
+    const numericTypes = new Set(["cost", "deadline", "reference", "version", "threshold"]);
+    const numericTypeQuery = [...numericTypes].some((x) => qtypes.has(x));
+    const typedEvidenceMissing = (i: number): boolean => {
+      if (!numericTypeQuery) return false;
+      NUM.lastIndex = 0;
+      if (NUM.test(lines[i]!)) return false;
+      const ltypes = lineTypes(i);
+      for (const x of ltypes) if (qtypes.has(x)) return false;
+      return true;
+    };
+    const genericRescueWords = new Set([
+      "details",
+      "detail",
+      "message",
+      "useful",
+      "exactly",
+      "important",
+      "quote",
+      "item",
+      "read",
+      "extract",
+      "actionable",
+      "everything",
+      "dates",
+      "date",
+      "hours",
+      "hour",
+      "pay",
+      "rate",
+      "rates",
+      "where",
+      "requesting",
+      "what",
+      "does",
+      "say",
+      "says",
+      "cost",
+      "time",
+      "when",
+      "who",
+      "contact",
+      "changes",
+      "change",
+      "full",
+      "text",
+    ]);
+    const temporalWords = new Set([
+      "monday",
+      "tuesday",
+      "wednesday",
+      "thursday",
+      "friday",
+      "saturday",
+      "sunday",
+      "january",
+      "february",
+      "march",
+      "april",
+      "may",
+      "june",
+      "july",
+      "august",
+      "september",
+      "october",
+      "november",
+      "december",
+      "today",
+      "tomorrow",
+      "morning",
+      "afternoon",
+      "evening",
+      "daily",
+      "weekly",
+      "monthly",
+      "annual",
+      "annually",
+      "yearly",
+    ]);
+    const canonicalTemporal = (x: string): string => (x === "yearly" || x === "annually" ? "annual" : x);
+    const queryTemporal = new Set(
+      (normText(`${intent} ${args}`).match(/[a-z0-9]+/g) ?? [])
+        .filter((x) => temporalWords.has(x))
+        .map(canonicalTemporal),
+    );
+    const cadenceTemporal = new Set(["daily", "weekly", "monthly", "annual"]);
+    const querySpecificTemporal = new Set([...queryTemporal].filter((x) => !cadenceTemporal.has(x)));
+    const openTemporalAnswer =
+      /\b(when|what date|which date|renewal|renew|deadline|due date|expiry|expires)\b/.test(
+        normText(`${intent} ${args}`),
+      ) && querySpecificTemporal.size === 0;
+    const temporalCache = new Map<number, boolean>();
+    const temporalMismatchAt = (i: number): boolean => {
+      if (!queryTemporal.size || !numericTypeQuery) return false;
+      let v = temporalCache.get(i);
+      if (v === undefined) {
+        const cadenceless = normText(lines[i]!).replace(
+          /\b(?:paid|payment|payable|billing|billed|direct debit)\s+(monthly|weekly|annual|annually|yearly)\b/g,
+          (whole, period) => (queryTemporal.has(canonicalTemporal(period)) ? whole : " "),
+        );
+        const lt = overlapTokenSet(cadenceless);
+        const lineTemporal = new Set([...temporalWords].filter((x) => lt.has(x)).map(canonicalTemporal));
+        const temporalOverlap = [...queryTemporal].some((x) => lineTemporal.has(x));
+        const cadenceMismatch =
+          [...lineTemporal].some((x) => cadenceTemporal.has(x)) &&
+          ![...cadenceTemporal].some((x) => queryTemporal.has(x) && lineTemporal.has(x));
+        v =
+          lineTemporal.size > 0 &&
+          !temporalOverlap &&
+          (cadenceMismatch || !(openTemporalAnswer && qtypes.has("deadline")));
+        temporalCache.set(i, v);
+      }
+      return v;
+    };
+    const selectionTokenCache = new Map<string, Set<string>>();
+    const selectionTokenSet = (text: string): Set<string> => {
+      let v = selectionTokenCache.get(text);
+      if (!v) {
+        v = selectionTokenSetUncached(text);
+        selectionTokenCache.set(text, v);
+      }
+      return v;
+    };
+    const qtokens = new Set(
+      [...selectionTokenSet(`${intent} ${args}`)].filter(
+        (x) => x.length > 3 && !genericRescueWords.has(x) && !/\d/.test(x),
+      ),
+    );
+    const rescueTokens = new Set(
+      [...selectionTokenSet(`${intent} ${args}`)].filter((x) => x.length > 3 && !genericRescueWords.has(x)),
+    );
+    const overlapCount = (line: string) => {
+      const lt = selectionTokenSet(line);
+      let n = 0;
+      for (const q of qtokens) if (lt.has(q)) n++;
+      return n;
+    };
+    const rescueOverlapCount = (line: string) => {
+      const lt = selectionTokenSet(line);
+      let n = 0;
+      for (const q of rescueTokens) if (lt.has(q)) n++;
+      return n;
+    };
+    const rescueTokenList = (normText(`${intent} ${args}`).match(/[a-z0-9]+/g) ?? []).filter(
+      (x) => x.length > 3 && !FUNCTION_WORDS.has(x),
+    );
+    const queryBigrams = new Set<string>();
+    for (let i = 1; i < rescueTokenList.length; i++)
+      queryBigrams.add(`${rescueTokenList[i - 1]} ${rescueTokenList[i]}`);
+    const hasQueryBigram = (line: string): boolean => {
+      const lt = (normText(line).match(/[a-z0-9]+/g) ?? []).filter((x) => x.length > 3 && !FUNCTION_WORDS.has(x));
+      for (let i = 1; i < lt.length; i++) {
+        if (queryBigrams.has(`${lt[i - 1]} ${lt[i]}`) || queryBigrams.has(`${lt[i]} ${lt[i - 1]}`)) return true;
+      }
+      return false;
+    };
+    const hostRe = /\b[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+\b/g;
+    const fileTlds = new Set([
+      "sh",
+      "ts",
+      "tsx",
+      "js",
+      "jsx",
+      "json",
+      "md",
+      "py",
+      "yaml",
+      "yml",
+      "toml",
+      "txt",
+      "csv",
+      "log",
+      "xml",
+      "html",
+      "css",
+      "sql",
+      "go",
+      "rs",
+      "java",
+      "c",
+      "h",
+      "cpp",
+    ]);
+    const hostLike = (x: string): boolean => {
+      const tld = x.split(".").pop() ?? "";
+      return /^[a-z]{2,}$/.test(tld) && !fileTlds.has(tld) && !/^\d+(?:\.\d+)?x$/.test(x);
+    };
+    const extractHosts = (text: string): Set<string> => {
+      const low = text.toLowerCase();
+      const out = new Set<string>();
+      for (const match of low.matchAll(/(?:https?:\/\/|www\.)[a-z0-9.-]+/g)) {
+        const host = match[0]
+          .replace(/^https?:\/\//, "")
+          .replace(/^www\./, "")
+          .split(/[/?#\s]/)[0]!;
+        if (hostLike(host)) out.add(host);
+      }
+      for (const host of low.match(hostRe) ?? []) {
+        // Bare one-dot names are usually filenames or code identifiers in operational output. Accept them only when
+        // their suffix is not a file extension; multi-dot names are host-shaped on their own.
+        if (host === "process.env") continue;
+        if (hostLike(host) && (host.split(".").length > 2 || !fileTlds.has(host.split(".").pop()!))) out.add(host);
+      }
+      return out;
+    };
+    const queryHosts = extractHosts(`${intent} ${args}`);
+    const hostMismatchText = (line: string): boolean => {
+      if (!queryHosts.size) return false;
+      const lineHosts = extractHosts(line);
+      if (!lineHosts.size) return false;
+      for (const host of lineHosts) if (queryHosts.has(host)) return false;
+      return true;
+    };
+    const hostCache = new Map<number, boolean>();
+    const hostMismatchAt = (i: number): boolean => {
+      let v = hostCache.get(i);
+      if (v === undefined) {
+        v = hostMismatchText(lines[i]!);
+        hostCache.set(i, v);
+      }
+      return v;
+    };
+    const hostMismatch = hostMismatchText;
+    const bestUtility = evidenceOrder.length ? utility[evidenceOrder[0]!]! : -1e9;
+    // Lexical dominance is comparative: once a high-coverage line answers the query, a partial-overlap twin is
+    // usually an active wrong value rather than complementary evidence. Multi-part positives survive because they
+    // share the same topic/entity coverage; renderer noise and same-date wrong twins usually do not.
+    const indentOf = (line: string): number => line.length - line.trimStart().length;
+    const structuralComplement = (i: number): boolean => {
+      if (!/^\s*["']?[A-Za-z0-9_.-]+["']?\s*[:=]/.test(lines[i]!)) return false;
+      const indent = indentOf(lines[i]!);
+      for (const d of [-2, -1, 1, 2]) {
+        const j = i + d;
+        if (j < 0 || j >= lines.length) continue;
+        if (Math.abs(indentOf(lines[j]!) - indent) <= 2 && overlapCount(lines[j]!) >= 2) return true;
+      }
+      return false;
+    };
+    let overlapBest = 0;
+    for (const i of evidenceOrder) {
+      if (
+        staleParent(i) ||
+        explicitStale(i) ||
+        hostMismatchAt(i) ||
+        typedEvidenceMissing(i) ||
+        temporalMismatchAt(i) ||
+        utility[i]! < this.h.threshold ||
+        utility[i]! < bestUtility - (this.h.margin ?? 12.0)
+      )
+        continue;
+      const overlap = overlapCount(lines[i]!);
+      if (overlapBest >= 2 && overlap * 2 <= overlapBest && bestUtility - utility[i]! > 0.5 && !structuralComplement(i))
+        continue;
+      if (!add(i)) continue;
+      overlapBest = Math.max(overlapBest, overlap);
+    }
     // Mechanism evidence often has zero content-word overlap with the question ("what is the stage called?" versus
     // the component name), so its calibrated utility sits below exact-match evidence even when it is clearly dominant.
     // Use a narrow type-conditioned rescue: only a decisive numbered/bold line, only when nothing else survived the
     // ordinary threshold, and only when it has a real margin over the next candidate. Stale archival twins remain
     // excluded by the much lower floor rather than being selected merely for being best-of-nothing.
-    if (!chosen.size && evidenceTypes(intent).has("mechanism") && order.length) {
-      const best = order[0]!;
-      const second = order.length > 1 ? utility[order[1]!]! : -1e9;
+    if (!chosen.size && evidenceTypes(intent).has("mechanism") && evidenceOrder.length) {
+      const best = evidenceOrder[0]!;
+      const second = evidenceOrder.length > 1 ? utility[evidenceOrder[1]!]! : -1e9;
       if (
         utility[best]! > this.h.threshold - 11 &&
         utility[best]! - second > 2 &&
@@ -912,17 +1734,830 @@ export class ToolFilter {
       )
         add(best);
     }
+    // Absolute utility calibration can shift on renderer families far from training even when the relative ranking is
+    // decisive. Rescue only a strongly dominant line that carries exact lexical evidence; null outputs may have a
+    // best-of-nothing margin, but they do not share the query's content bigram or multiple content terms.
+    if (!chosen.size && evidenceOrder.length) {
+      const best = evidenceOrder[0]!;
+      const second = evidenceOrder.length > 1 ? utility[evidenceOrder[1]!]! : -1e9;
+      const lowIntent = normText(intent);
+      const personQuery = /\b(who|contact|owner|organis\w*|reply to|chase)\b/.test(lowIntent);
+      NUM.lastIndex = 0;
+      const typedAnswer = numericTypeQuery && NUM.test(lines[best]!);
+      let typeAnswer = false;
+      for (const type of lineTypes(best)) {
+        if (qtypes.has(type) && concreteTypeValue(type, lines[best]!)) typeAnswer = true;
+      }
+      const personAnswer = personQuery && /\b[A-Z][a-z]+\s+[A-Z][a-z]+\b/.test(lines[best]!);
+      const responsiveAnswer = typedAnswer || typeAnswer || personAnswer;
+      const calibratedShift = utility[best]! > this.h.threshold - 8 && utility[best]! - second > 4;
+      const rendererShift =
+        responsiveAnswer &&
+        hasQueryBigram(lines[best]!) &&
+        utility[best]! > this.h.threshold - 16 &&
+        utility[best]! - second > 0.5;
+      if (
+        (calibratedShift || rendererShift) &&
+        (hasQueryBigram(lines[best]!) || rescueOverlapCount(lines[best]!) >= 2) &&
+        !staleParent(best) &&
+        !explicitStale(best) &&
+        !hostMismatchAt(best) &&
+        !typedEvidenceMissing(best) &&
+        !temporalMismatchAt(best)
+      )
+        add(best);
+      const ownerRe =
+        /\b(?:[A-Z][A-Za-z'-]+\s+){1,3}(?:owns|leads|manages|is responsible for)\b|\b(?:owner|contact|maintainer)\s+(?:is|:)\s+(?:[A-Z][A-Za-z'-]+\s+){1,3}\b/;
+      const selectedOwner = [...chosen].some((i) => ownerRe.test(lines[i]!));
+      if (!selectedOwner && personQuery) {
+        const owners: number[] = [];
+        for (let i = 0; i < lines.length; i++) {
+          if (
+            ownerRe.test(lines[i]!) &&
+            (hasQueryBigram(lines[i]!) || rescueOverlapCount(lines[i]!) >= 2) &&
+            !staleParent(i) &&
+            !explicitStale(i) &&
+            !hostMismatchAt(i)
+          )
+            owners.push(i);
+        }
+        if (owners.length === 1) add(owners[0]!);
+      }
+    }
+
+    // Ownership statements are structural evidence even when unrelated filler has already survived the learned
+    // threshold. Add a unique role-bearing answer independently of the zero-selection calibrated rescue.
+    {
+      const personQuery = /\b(who|contact|owner|organis\w*|reply to|chase)\b/.test(normText(intent));
+      const ownerRe =
+        /\b(?:[A-Z][A-Za-z'-]+\s+){1,3}(?:owns|leads|manages|is responsible for)\b|\b(?:owner|contact|maintainer)\s+(?:is|:)\s+(?:[A-Z][A-Za-z'-]+\s+){1,3}\b/;
+      if (personQuery && ![...chosen].some((i) => ownerRe.test(lines[i]!))) {
+        const owners: number[] = [];
+        for (let i = 0; i < lines.length; i++) {
+          if (
+            ownerRe.test(lines[i]!) &&
+            (hasQueryBigram(lines[i]!) || rescueOverlapCount(lines[i]!) >= 2) &&
+            !staleParent(i) &&
+            !explicitStale(i)
+          )
+            owners.push(i);
+        }
+        if (owners.length === 1) add(owners[0]!);
+      }
+    }
+
+    if (!chosen.size && wantsResolution && qtypes.has("error")) {
+      const matches: number[] = [];
+      for (let i = 0; i < lines.length; i++) {
+        if (
+          rescueOverlapCount(lines[i]!) >= 1 &&
+          /\b(resolved|fixed|cleared)\b|no longer affects/.test(normText(lines[i]!)) &&
+          !staleParent(i) &&
+          !explicitStale(i) &&
+          !hostMismatchAt(i)
+        )
+          matches.push(i);
+      }
+      if (matches.length === 1) add(matches[0]!);
+    }
+
+    // Structured rows often carry a value once as metadata and again inside the answer-bearing prose. Repetition is
+    // a self-consistency signal: active wrong-value twins usually contradict their own metadata, while the correct
+    // row echoes the same reference/date/amount. Use it only as a unique, zero-selection rescue so repetition can
+    // never crowd out evidence the learned comparator already trusted.
+    if (!chosen.size) {
+      const answerTypes = ["reference", "deadline", "cost", "version", "owner"].filter((x) => qtypes.has(x));
+      if (answerTypes.length) {
+        const matches: number[] = [];
+        for (let i = 0; i < lines.length; i++) {
+          if (
+            rescueOverlapCount(lines[i]!) < 1 ||
+            staleParent(i) ||
+            explicitStale(i) ||
+            hostMismatchAt(i) ||
+            temporalMismatchAt(i)
+          )
+            continue;
+          if (answerTypes.some((type) => repeatedTypeValue(type, lines[i]!))) matches.push(i);
+        }
+        if (matches.length === 1) add(matches[0]!);
+      }
+      // Operational status is part of meaning, not just wording: a resolved incident is not the current error and an
+      // inactive row is not the deployed build. Apply that only to unique zero-selection rescues, with historical
+      // queries exempted by the ordinary stale-evidence rules above.
+      const statusTypes = ["error", "version"].filter((x) => qtypes.has(x));
+      if (!chosen.size && statusTypes.length) {
+        const matches: number[] = [];
+        for (let i = 0; i < lines.length; i++) {
+          const low = normText(lines[i]!);
+          if (
+            rescueOverlapCount(lines[i]!) < 1 ||
+            staleParent(i) ||
+            explicitStale(i) ||
+            hostMismatchAt(i) ||
+            temporalMismatchAt(i) ||
+            (!wantsResolution && /\b(inactive|resolved|closed)\b|no longer affects/.test(low))
+          )
+            continue;
+          const structuredRecord =
+            (lines[i]!.match(/,/g)?.length ?? 0) >= 4 || (lines[i]!.match(/\|/g)?.length ?? 0) >= 3;
+          const responsive =
+            structuredRecord &&
+            ((qtypes.has("error") && lineTypes(i).has("error")) ||
+              (qtypes.has("version") && /\b\d+\.\d+\.\d+\b/.test(low)));
+          if (responsive) matches.push(i);
+        }
+        if (matches.length === 1) add(matches[0]!);
+      }
+    }
+
+    // Dense retrieval has two priors a pure line classifier cannot infer from one line alone. First, a direct item
+    // read normally contains exactly one item because the agent already chose it from a citation; moderate lexical
+    // overlap is therefore enough to preserve it. Second, acceptance/pay questions often require complementary
+    // schedule evidence even when the question's explicit type is cost. These rescues are deliberately structural
+    // and still bounded by a low utility floor/staleness cues rather than blindly matching keywords.
+    const denseItems = [...new Set([...evidenceOrder, ...chosen])].filter((i) => /^\s*-\s*\[[^\]]+\]/.test(lines[i]!));
+    const denseAll = lines.flatMap((line, i) => (/^\s*-\s*\[[^\]]+\]/.test(line) ? [i] : []));
+    // A retrieval argument is a direct address, not just more query text. When the agent searched for a document
+    // title, exact title coverage identifies the intended result even if another item has more repeated filler. Bind
+    // that title to its first evidence-bearing continuation across multi-item search results.
+    let retrievalQuery = "";
+    try {
+      const parsed = JSON.parse(args) as { query?: unknown; q?: unknown; question?: unknown };
+      if (typeof parsed.query === "string") retrievalQuery = parsed.query;
+      else if (typeof parsed.q === "string") retrievalQuery = parsed.q;
+      else if (typeof parsed.question === "string") retrievalQuery = parsed.question;
+    } catch {}
+    const retrievalTokens = new Set(
+      [...selectionTokenSet(retrievalQuery)].filter((x) => x.length > 3 && !genericRescueWords.has(x)),
+    );
+    if (retrievalTokens.size && denseAll.length > 1) {
+      const scored: { i: number; coverage: number }[] = [];
+      for (const i of denseAll) {
+        const lt = selectionTokenSet(lines[i]!);
+        let coverage = 0;
+        for (const token of retrievalTokens) if (lt.has(token)) coverage++;
+        scored.push({ i, coverage });
+      }
+      scored.sort((a, b) => b.coverage - a.coverage);
+      if (/\"question\"/.test(args)) {
+        const uncovered = new Set(retrievalTokens);
+        let added = 0;
+        for (const row of scored) {
+          if (row.coverage < 2 || added >= 2) break;
+          const lt = selectionTokenSet(lines[row.i]!);
+          let novel = 0;
+          for (const token of uncovered) if (lt.has(token)) novel++;
+          if (novel < 2 || explicitStale(row.i) || hostMismatchAt(row.i) || temporalMismatchAt(row.i)) continue;
+          add(row.i);
+          for (const token of uncovered) if (lt.has(token)) uncovered.delete(token);
+          added++;
+        }
+      }
+      const best = scored[0]!;
+      const second = scored[1]?.coverage ?? 0;
+      const uniquelyAddressed =
+        best.coverage >= 2 &&
+        best.coverage > second &&
+        (best.coverage >= second + 2 || best.coverage >= retrievalTokens.size - 1);
+      if (!/\"question\"/.test(args) && uniquelyAddressed && !explicitStale(best.i) && !hostMismatchAt(best.i)) {
+        const ownerOf = (lineIndex: number): number => {
+          for (let j = lineIndex; j >= 0; j--) if (denseAll.includes(j)) return j;
+          return -1;
+        };
+        for (const i of [...chosen]) {
+          const owner = ownerOf(i);
+          if (owner >= 0 && owner !== best.i) remove(i);
+        }
+        add(best.i);
+        for (let j = best.i + 1; j < lines.length && j <= best.i + 4; j++) {
+          if (!/^\s+\S/.test(lines[j]!)) break;
+          if (
+            !staleParent(j) &&
+            !explicitStale(j) &&
+            !hostMismatchAt(j) &&
+            (rescueOverlapCount(lines[j]!) >= 1 || retrievalTokens.size > 0)
+          ) {
+            add(j);
+            break;
+          }
+        }
+      }
+    }
+
+    if (denseItems.length === 1) {
+      const i = denseItems[0]!;
+      if (!chosen.size && !explicitStale(i) && !hostMismatchAt(i) && rescueOverlapCount(lines[i]!) >= 2) add(i);
+      // A retrieval title is only a locator. When it is the sole item and clearly matches the request, its immediate
+      // indented body is hierarchical evidence rather than an independent low-overlap line; bind at least the first
+      // evidence-bearing continuation so the answer is not reduced to the title alone.
+      const firstBodyOverlap =
+        i + 1 < lines.length && /^\s+\S/.test(lines[i + 1]!) ? rescueOverlapCount(lines[i + 1]!) : 0;
+      if (
+        !explicitStale(i) &&
+        (rescueOverlapCount(lines[i]!) >= 2 || hasQueryBigram(lines[i]!) || firstBodyOverlap >= 2)
+      ) {
+        for (let j = i + 1; j < lines.length && j <= i + 4; j++) {
+          if (!/^\s+\S/.test(lines[j]!)) break;
+          if (
+            !staleParent(j) &&
+            !explicitStale(j) &&
+            !hostMismatchAt(j) &&
+            !temporalMismatchAt(j) &&
+            (rescueOverlapCount(lines[j]!) >= 1 || evidenceTypes(lines[j]!).size > 0 || /\d/.test(lines[j]!))
+          ) {
+            add(j);
+            break;
+          }
+        }
+      }
+    }
+    const decisionAboutCost =
+      evidenceTypes(intent).has("cost") &&
+      /\b(should|accept|commit|say yes|okay|plan|afford|financially|worth)\b/.test(normText(intent));
+    if (decisionAboutCost) {
+      for (const i of denseAll) {
+        if (
+          chosen.has(i) ||
+          rescueOverlapCount(lines[i]!) < 2 ||
+          (overlapCount(lines[i]!) < 2 && !hasQueryBigram(lines[i]!))
+        )
+          continue;
+        const low = normText(lines[i]!);
+        if (explicitStale(i) || hostMismatchAt(i)) continue;
+        if (/\b\d{1,2}:\d{2}\b|\b(starts?|finish\w*|hours?|shift)\b/.test(low)) add(i);
+      }
+    }
+
+    // Explicit multi-part questions need set cover, not just the top independent lines: a rate line can dominate a
+    // time line by more than the scalar margin even when the question asks for both. Add at most one same-topic line
+    // for each requested evidence type still missing from the selection, ordered by the learned utility.
+    const coverableTypes = [
+      "deadline",
+      "cost",
+      "reference",
+      "location",
+      "owner",
+      "version",
+      "threshold",
+      "config",
+      "status",
+    ];
+    for (const type of coverableTypes) {
+      if (!qtypes.has(type)) continue;
+      let covered = false;
+      for (const i of chosen) if (concreteTypeValue(type, lines[i]!)) covered = true;
+      if (covered) continue;
+      for (const i of evidenceOrder) {
+        if (
+          chosen.has(i) ||
+          staleParent(i) ||
+          explicitStale(i) ||
+          hostMismatchAt(i) ||
+          typedEvidenceMissing(i) ||
+          temporalMismatchAt(i) ||
+          utility[i]! < (type === "owner" || type === "status" ? this.h.threshold - 8 : this.h.threshold) ||
+          (type === "status"
+            ? (() => {
+                const overlapTokens = [...rescueTokens].filter((x) => selectionTokenSet(lines[i]!).has(x));
+                return (
+                  !hasQueryBigram(lines[i]!) && overlapTokens.length < 2 && !overlapTokens.some((x) => x.length >= 7)
+                );
+              })()
+            : rescueOverlapCount(lines[i]!) < 1) ||
+          !lineTypes(i).has(type) ||
+          !concreteTypeValue(type, lines[i]!)
+        )
+          continue;
+        add(i);
+        break;
+      }
+    }
+
+    // File-tree evidence is often encoded in metadata rather than prose: the decisive answer may be the fact that
+    // `ops/acme-cost-64.md` exists at all. Decode basename type markers independently of line utility, requiring an
+    // entity from the question so ordinary filenames cannot win merely by containing a type word.
+    const pathEvidence = lines
+      .map((line, i) => ({ line, i }))
+      .filter(({ line }) => /^\s*(?:[\w.-]+\/)+[\w.-]+\.(?:md|txt|json|ya?ml|ts|tsx|js|log|csv)\s*$/i.test(line));
+    const filenameTypePatterns: Record<string, RegExp> = {
+      blocked: /(?:^|[-_.])(blocked|hold|held|stopped|paused|freeze)(?:[-_.]|$)/i,
+      deadline: /(?:^|[-_.])(deadline|due|expiry|expires|date)(?:[-_.]|$)|\b\d{4}[-_.]\d{2}[-_.]\d{2}\b/i,
+      cost: /(?:^|[-_.])(cost|fee|price|rate|premium)(?:[-_.]|$)/i,
+      version: /(?:^|[-_.])(version|revision|release|build|v\d+)(?:[-_.]|$)/i,
+      owner: /(?:^|[-_.])(owner|contact|maintainer)(?:[-_.]|$)/i,
+      error: /(?:^|[-_.])(error|bug|issue|incident)(?:[-_.]|$)/i,
+      config: /(?:^|[-_.])(config|setting|configuration)(?:[-_.]|$)/i,
+      reference: /(?:^|[-_.])(reference|identifier|ticket|ref)(?:[-_.]|$)/i,
+    };
+    if (pathEvidence.length >= 6) {
+      const typeVocabulary = new Set([
+        "blocked",
+        "block",
+        "hold",
+        "held",
+        "stopped",
+        "paused",
+        "deadline",
+        "due",
+        "expiry",
+        "expires",
+        "cost",
+        "fee",
+        "price",
+        "rate",
+        "premium",
+        "version",
+        "revision",
+        "release",
+        "build",
+        "owner",
+        "contact",
+        "error",
+        "bug",
+        "issue",
+        "config",
+        "setting",
+        "current",
+        "applies",
+        "apply",
+        "find",
+        "check",
+        "which",
+        "what",
+      ]);
+      const subjectTokens = new Set([...rescueTokens].filter((x) => !typeVocabulary.has(x) && !/^\d+$/.test(x)));
+      const queryLow = normText(`${intent} ${args}`);
+      const wantsArchived = /\b(?:archive|archived)\b/.test(queryLow);
+      const archivedPath = (line: string): boolean =>
+        /(?:^|\/)(?:archive|archived|old|deprecated)(?:\/|-)/.test(line.trim().toLowerCase());
+      const archivedTypeTerms: Record<string, string> = {
+        blocked: "blocked|hold|held|stopped|paused|freeze",
+        deadline: "deadline|due|expiry|expires|date",
+        cost: "cost|fee|price|rate|premium",
+        version: "version|revision|release|build",
+        owner: "owner|contact|maintainer",
+        error: "error|bug|issue|incident",
+        config: "config|setting|configuration",
+        reference: "reference|identifier|ticket|ref",
+      };
+      const archivedTypes = new Set<string>();
+      for (const [type, terms] of Object.entries(archivedTypeTerms)) {
+        const re = new RegExp(`\\b(?:archive|archived)\\b[^.\\n]{0,45}\\b(?:${terms})\\b`);
+        if (re.test(queryLow)) archivedTypes.add(type);
+      }
+      const archiveRequirement = (type: string): boolean =>
+        wantsArchived && (archivedTypes.has(type) || archivedTypes.size === 0);
+      const filenameWinners = new Set<number>();
+      for (const [type, re] of Object.entries(filenameTypePatterns)) {
+        if (!qtypes.has(type)) continue;
+        const matches: { i: number; subjects: number }[] = [];
+        for (const { line, i } of pathEvidence) {
+          if (
+            !re.test(line) ||
+            (archiveRequirement(type)
+              ? !archivedPath(line)
+              : (wantsArchived || !wantsHistorical) && archivedPath(line)) ||
+            explicitStale(i) ||
+            hostMismatchAt(i) ||
+            temporalMismatchAt(i)
+          )
+            continue;
+          const lt = selectionTokenSet(line);
+          let subjects = 0;
+          for (const token of subjectTokens) if (lt.has(token)) subjects++;
+          if (subjects) matches.push({ i, subjects });
+        }
+        if (matches.length) {
+          matches.sort((a, b) => b.subjects - a.subjects || utility[b.i]! - utility[a.i]!);
+          const best = matches[0]!;
+          if (best.subjects > (matches[1]?.subjects ?? 0) || matches.length === 1) {
+            const pathIndexes = new Set(pathEvidence.map((x) => x.i));
+            for (const i of [...chosen]) if (i !== best.i && pathIndexes.has(i) && !filenameWinners.has(i)) remove(i);
+            add(best.i);
+            filenameWinners.add(best.i);
+          }
+        }
+      }
+    }
+
+    const coherentTypes = ["reference", "deadline", "cost", "version", "owner"].filter((x) => qtypes.has(x));
+    const comparativeQuery = /\b(compare|comparison|versus|vs\.?|both|each|difference|differs)\b/.test(
+      normText(intent),
+    );
+
+    // Comparative questions are set-cover problems across environments. A valid staging row can score below the
+    // production row even though the question explicitly asks for both; bind the best responsive row for each named
+    // environment instead of treating the environments as competing answers.
+    if (comparativeQuery) {
+      const queryLow = normText(intent);
+      const environments = [
+        ["prod", ["prod", "production"]],
+        ["staging", ["staging", "stage"]],
+        ["dev", ["dev", "development"]],
+        ["test", ["test", "qa"]],
+        ["canary", ["canary"]],
+      ] as const;
+      for (const [, aliases] of environments) {
+        if (!aliases.some((x) => new RegExp(`\\b${x}\\b`).test(queryLow))) continue;
+        let best: number | undefined;
+        for (const i of evidenceOrder) {
+          const low = normText(lines[i]!);
+          if (
+            !aliases.some((x) => new RegExp(`\\b${x}\\b`).test(low)) ||
+            rescueOverlapCount(lines[i]!) < 2 ||
+            staleParent(i) ||
+            explicitStale(i) ||
+            hostMismatchAt(i) ||
+            temporalMismatchAt(i) ||
+            !coherentTypes.some((type) => concreteTypeValue(type, lines[i]!))
+          )
+            continue;
+          if (best === undefined || utility[i]! > utility[best]!) best = i;
+        }
+        if (best !== undefined) add(best);
+      }
+    }
+
+    // Cross-field coherence is a second-pass comparator for structured records. A correct CSV/table row normally
+    // echoes the same amount/reference/name/date in its metadata and answer prose; wrong twins often contradict
+    // themselves. When exactly one repeated value emerges for the requested type, prefer rows carrying it and drop
+    // same-topic rows whose typed values conflict with it. This is extractive evidence arbitration, not generation.
+    for (const type of coherentTypes) {
+      const repeated = new Map<string, number[]>();
+      for (let i = 0; i < lines.length; i++) {
+        const structuredRecord =
+          (lines[i]!.match(/,/g)?.length ?? 0) >= 4 || (lines[i]!.match(/\|/g)?.length ?? 0) >= 3;
+        if (
+          !structuredRecord ||
+          rescueOverlapCount(lines[i]!) < 1 ||
+          staleParent(i) ||
+          explicitStale(i) ||
+          hostMismatchAt(i) ||
+          temporalMismatchAt(i)
+        )
+          continue;
+        for (const value of repeatedTypeValues(type, lines[i]!)) {
+          const bucket = repeated.get(value) ?? [];
+          bucket.push(i);
+          repeated.set(value, bucket);
+        }
+      }
+      if (repeated.size !== 1) continue;
+      const [truth, coherent] = [...repeated.entries()][0]!;
+      const bestCoherent = coherent.sort((a, b) => utility[b]! - utility[a]!)[0]!;
+      if (!chosen.has(bestCoherent)) add(bestCoherent);
+      for (const i of comparativeQuery ? [] : [...chosen]) {
+        if (coherent.includes(i) || rescueOverlapCount(lines[i]!) < 1) continue;
+        const structuredRecord =
+          (lines[i]!.match(/,/g)?.length ?? 0) >= 4 || (lines[i]!.match(/\|/g)?.length ?? 0) >= 3;
+        if (!structuredRecord) continue;
+        const values = typeValues(type, lines[i]!);
+        if (values.length && !values.includes(truth)) remove(i);
+      }
+    }
+
+    const serpContinuation = new Set<number>();
+    const propagateCitations = (): void => {
+      if (!chosen.size) return;
+      // Citation rescue is deterministic rather than learned: when a dense retrieval item survives, its source-list
+      // entry is part of the evidence contract because the agent needs the item id for follow-up reads. Dense context
+      // blocks enumerate retrieval items in the same order as their source-list citations, so propagate that ordinal;
+      // fall back to source/title matching for less regular renderers.
+      const citations: { index: number; num: number; source: string; title: string }[] = [];
+      const itemOrdinal = new Map<number, number>();
+      let ordinal = 0;
+      for (let i = 0; i < lines.length; i++) {
+        if (/^\s*-\s*\[[^\]]+\]/.test(lines[i]!)) itemOrdinal.set(i, ordinal++);
+        const m = /^\[(\d+)\]\s*([^:\]]+):\s*(.*?)\s*\[item:\s*[^\]]+\]\s*$/.exec(lines[i]!);
+        if (m) citations.push({ index: i, num: Number(m[1]), source: normText(m[2]!), title: normText(m[3]!) });
+      }
+      if (citations.length) {
+        for (const i of [...chosen]) {
+          const raw = lines[i]!.trimStart();
+          const low = normText(lines[i]!);
+          if (!raw.startsWith("- [")) continue;
+          const byOrdinal = citations.find((c) => c.num === itemOrdinal.get(i));
+          if (byOrdinal) {
+            add(byOrdinal.index, true);
+            continue;
+          }
+          for (const c of citations) {
+            if (c.title.length >= 8 && low.includes(`[${c.source}]`) && low.includes(c.title)) add(c.index, true);
+          }
+        }
+      }
+    };
+
     if (chosen.size) {
+      // Search-result headings are only locators: their indented snippet/body is the evidence the title refers to.
+      // Bind title and body structurally across renderer syntaxes, just as nested config or JSON evidence is bound to
+      // its parent. Continuation lines do not carry a retrieval prefix, so remember them for forced refinement.
+      const locatorTitle = (i: number): boolean => {
+        const t = lines[i]!.trim();
+        return (
+          t.length > 2 &&
+          t.length < 140 &&
+          !/[.!?](?:\s|$)/.test(t) &&
+          /^((?:[-*]\s+)|(?:#{1,3}\s+)|(?:\d+[.)]\s+)|(?:-\s*\[))/.test(t) &&
+          i + 1 < lines.length &&
+          /^\s+\S/.test(lines[i + 1]!)
+        );
+      };
+      for (const i of [...chosen]) {
+        // A bare heading with zero query-content overlap is pagination chrome, not evidence. Its body may still be
+        // selected independently; keeping the heading itself only teaches the composer to prefer renderer noise.
+        if (locatorTitle(i) && overlapCount(lines[i]!) < 1) remove(i);
+      }
+      for (const i of [...chosen]) {
+        if (!locatorTitle(i)) continue;
+        for (let j = i + 1; j < lines.length && /^\s+\S/.test(lines[j]!); j++) {
+          // Bind the immediate body of a result locator, not an entire indented section. Independent expanded
+          // evidence lines remain selectable on their own; filler continuations are usually far below threshold.
+          if (explicitStale(j)) continue;
+          if (utility[j]! < this.h.threshold - 4 && support[j]! < 0 && rescueOverlapCount(lines[j]!) < 2) break;
+          if (!add(j)) break;
+          serpContinuation.add(j);
+        }
+      }
+      for (const i of [...chosen]) {
+        if (!/^\s+\S/.test(lines[i]!)) continue;
+        let j = i - 1;
+        while (j >= 0 && i - j <= 20 && /^\s+\S/.test(lines[j]!)) j--;
+        if (j >= 0 && locatorTitle(j)) add(j);
+      }
       const sorder = [...support.keys()].sort((a, b) => support[b]! - support[a]!);
       let addedSupport = 0;
       for (const i of sorder) {
-        if (chosen.has(i) || support[i]! < 0 || addedSupport >= 2) continue;
+        if (
+          chosen.has(i) ||
+          citationLine(i) ||
+          staleParent(i) ||
+          explicitStale(i) ||
+          hostMismatchAt(i) ||
+          typedEvidenceMissing(i) ||
+          temporalMismatchAt(i) ||
+          support[i]! < 0 ||
+          addedSupport >= 2
+        )
+          continue;
+        if (locatorTitle(i) && overlapCount(lines[i]!) < 1) continue;
         if (add(i)) addedSupport++;
       }
+      // A locator can be added by the support head rather than evidence scoring; still bind the body it locates.
+      for (const i of [...chosen]) {
+        if (!locatorTitle(i)) continue;
+        for (let j = i + 1; j < lines.length && /^\s+\S/.test(lines[j]!); j++) {
+          // Bind the immediate body of a result locator, not an entire indented section. Independent expanded
+          // evidence lines remain selectable on their own; filler continuations are usually far below threshold.
+          if (explicitStale(j)) continue;
+          if (utility[j]! < this.h.threshold - 4 && support[j]! < 0 && rescueOverlapCount(lines[j]!) < 2) break;
+          if (!add(j)) break;
+          serpContinuation.add(j);
+        }
+      }
     }
+    // Updates are recency evidence relative to bare notes about the same entity. Active wrong-value twins often
+    // repeat the same topic in a note while the current update carries the superseding value. Arbitrate only when
+    // the update is about the same query subject and covers the same evidence types; otherwise unrelated updates or
+    // partial updates can erase complementary evidence such as an unchanged venue.
+    if (!wantsHistorical && chosen.size && /\b(?:update|updated|latest|current|note|notes)\b/i.test(output)) {
+      const arbitrationTypes = ["reference", "deadline", "cost", "version", "location"];
+      if (qtypes.has("owner")) arbitrationTypes.push("owner");
+      arbitrationTypes.push("status");
+      const arbitrationTypeWords = new Set([
+        "reference",
+        "identifier",
+        "ticket",
+        "deadline",
+        "date",
+        "time",
+        "renewal",
+        "cost",
+        "price",
+        "fee",
+        "rate",
+        "premium",
+        "version",
+        "release",
+        "owner",
+        "contact",
+        "location",
+        "venue",
+        "place",
+      ]);
+      const querySubjects = new Set([...rescueTokens].filter((x) => !arbitrationTypeWords.has(x) && !/^\d+$/.test(x)));
+      const contextFor = (i: number): string =>
+        parentIndex[i]! >= 0 ? `${lines[parentIndex[i]!]!}\n${lines[i]!}` : lines[i]!;
+      const subjectOverlap = (i: number): number => {
+        const lt = selectionTokenSet(contextFor(i));
+        let n = 0;
+        for (const token of querySubjects) if (lt.has(token)) n++;
+        return n;
+      };
+      const recordTitle = (line: string): string => {
+        const jsonTitle = /"title"\s*:\s*"([^"]{3,120})"/.exec(line)?.[1];
+        if (jsonTitle) return jsonTitle;
+        const pipeCells = line.split("|").map((x) => x.trim());
+        if (pipeCells.length > 2 && pipeCells[1]) return pipeCells[1];
+        return (
+          /^\s*(?:\d+[.)]|[-*])\s*([^—:|]{3,120})/.exec(line)?.[1] ??
+          /^\s*([A-Z][A-Za-z0-9' -]{3,100}?)(?=\s+(?:Account|Limit|Status|Notes?|Owner|Current|Due|Decision|Applies)\b)/.exec(
+            line,
+          )?.[1] ??
+          line.slice(0, 40)
+        );
+      };
+      const recencyKind = (i: number): "update" | "note" | null => {
+        const source = parentIndex[i]! >= 0 ? lines[parentIndex[i]!]! : lines[i]!;
+        const title = normText(recordTitle(source));
+        if (/\b(?:archived|archive|old|older|previous)\b/.test(title)) return null;
+        if (/\b(?:update|updated|latest|current)\b/.test(title)) return "update";
+        if (/\b(?:note|notes)\b/.test(title)) return "note";
+        return null;
+      };
+      const statusCoverageKeys = (text: string): Set<string> => {
+        const low = normText(text);
+        const keys = new Set<string>();
+        const facet = (word: string): string => {
+          if (
+            /^(?:confirmed|cancelled|canceled|pending|rescheduled|active|inactive|expired|superseded|current)$/.test(
+              word,
+            )
+          )
+            return "lifecycle";
+          if (/^(?:paid|unpaid)$/.test(word)) return "payment";
+          if (/^(?:complete|completed|incomplete)$/.test(word)) return "completion";
+          if (/^(?:unsigned|signed|missing)$/.test(word)) return "signature";
+          if (/^(?:resolved|open)$/.test(word)) return "resolution";
+          return "state";
+        };
+        const statusWord =
+          "confirmed|cancelled|canceled|pending|rescheduled|active|inactive|expired|superseded|current|paid|unpaid|complete|completed|incomplete|unsigned|signed|resolved|open|missing";
+        const factRe = new RegExp(
+          `([a-z][a-z0-9 ]{1,70}?)\\s+(?:has(?:\\s+now)?\\s+been|have(?:\\s+now)?\\s+been|is|are|was|were|remains?|still)(?:\\s+now)?\\s+(${statusWord})\\b`,
+          "g",
+        );
+        let match: RegExpExecArray | null;
+        while ((match = factRe.exec(low))) {
+          const objectWords = match[1]!
+            .trim()
+            .split(/\s+/)
+            .filter((x) => x.length > 1)
+            .slice(-4);
+          while (objectWords.length && /^(?:the|a|an|and|but|also)$/.test(objectWords[0]!)) objectWords.shift();
+          const object = objectWords.join(" ");
+          if (object) {
+            keys.add(`${facet(match[2]!)}:${object}`);
+            if (/^(?:paid|complete|completed)$/.test(match[2]!)) keys.add(`lifecycle:${object}`);
+          }
+        }
+        if (!keys.size) {
+          const bareRe = new RegExp(`\\b(${statusWord})\\b`, "g");
+          while ((match = bareRe.exec(low))) keys.add(facet(match[1]!));
+        }
+        return keys;
+      };
+      const entries: { i: number; kind: "update" | "note"; types: Set<string>; subjects: number }[] = [];
+      for (let i = 0; i < lines.length; i++) {
+        if (rescueOverlapCount(lines[i]!) < 1 || explicitStale(i) || hostMismatchAt(i) || temporalMismatchAt(i))
+          continue;
+        const kind = recencyKind(i);
+        if (!kind) continue;
+        const types = new Set<string>();
+        for (const type of arbitrationTypes) {
+          if (type === "status") for (const key of statusCoverageKeys(lines[i]!)) types.add(key);
+          else if (concreteTypeValue(type, lines[i]!)) types.add(type);
+        }
+        if (types.size) entries.push({ i, kind, types, subjects: subjectOverlap(i) });
+      }
+      const updates = entries.filter((x) => x.kind === "update");
+      const notes = entries.filter((x) => x.kind === "note");
+      for (const note of notes) {
+        if (!chosen.has(note.i) || note.subjects < 1) continue;
+        for (const update of updates) {
+          if (
+            !chosen.has(update.i) &&
+            update.subjects >= note.subjects &&
+            utility[update.i]! > this.h.threshold - 8 &&
+            [...note.types].some((type) => update.types.has(type))
+          )
+            add(update.i);
+        }
+        const rivals = updates.filter(
+          (update) =>
+            chosen.has(update.i) &&
+            update.subjects >= note.subjects &&
+            [...note.types].some((type) => update.types.has(type)),
+        );
+        if (!rivals.length) continue;
+        const rivalTypes = new Set(rivals.flatMap((update) => [...update.types]));
+        const uncovered = [...note.types].filter((type) => !rivalTypes.has(type));
+        if (!uncovered.length) remove(note.i);
+      }
+    }
+
+    // A retrieval heading is a locator, not evidence. If arbitration or budget removal leaves none of its indented
+    // body selected, the orphan heading only adds renderer noise and can look like a competing answer.
+    for (const i of [...chosen]) {
+      const title = lines[i]!.trim();
+      const locator =
+        title.length > 2 &&
+        title.length < 140 &&
+        !/[.!?](?:\s|$)/.test(title) &&
+        /^((?:[-*]\s+)|(?:#{1,3}\s+)|(?:\d+[.)]\s+)|(?:-\s*\[))/.test(title) &&
+        i + 1 < lines.length &&
+        /^\s+\S/.test(lines[i + 1]!);
+      if (!locator) continue;
+      let bodyChosen = false;
+      for (let j = i + 1; j < lines.length && /^\s+\S/.test(lines[j]!); j++) {
+        if (chosen.has(j)) {
+          bodyChosen = true;
+          break;
+        }
+      }
+      const titleEvidence = [...qtypes].some((type) => concreteTypeValue(type, title));
+      if (!bodyChosen && !titleEvidence) remove(i);
+    }
+
+    propagateCitations();
+
+    if (pathEvidence.length >= 6) {
+      const requestedFileTypes = Object.entries(filenameTypePatterns).filter(([type]) => qtypes.has(type));
+      if (requestedFileTypes.length) {
+        const treeLine = (line: string): boolean => /^\s*\/?(?:[\w.-]+\/)+[\w.-]+\/?\s*$/.test(line);
+        const configSubjectRequest = requestedFileTypes.length === 1 && requestedFileTypes[0]![0] === "config";
+        for (const i of [...chosen]) {
+          if (!treeLine(lines[i]!)) continue;
+          const typed = requestedFileTypes.some(([, re]) => re.test(lines[i]!));
+          const configSubject =
+            configSubjectRequest && /\.[a-z0-9]+\s*$/i.test(lines[i]!.trim()) && rescueOverlapCount(lines[i]!) >= 1;
+          if (!typed && !configSubject) remove(i);
+        }
+      }
+    }
+
     const selected = [...chosen].sort((a, b) => a - b);
-    const text = selected.map((i) => lines[i]!).join("\n");
-    return { lines: selected, text, utility, support, inputBytes: output.length, outputBytes: text.length };
+    const serpBody = (i: number): boolean => {
+      if (!/^\s+\S/.test(lines[i]!)) return false;
+      let j = i - 1;
+      while (j >= 0 && /^\s+\S/.test(lines[j]!)) j--;
+      return j >= 0 && /^\s*-\s*\[[^\]]+:[^\]]+\]/.test(lines[j]!);
+    };
+    let plausibleTypedEvidence = false;
+    if (qtypes.size) {
+      const neededOverlap = 1;
+      for (let i = 0; i < lines.length && !plausibleTypedEvidence; i++) {
+        if (staleParent(i) || explicitStale(i) || hostMismatchAt(i)) continue;
+        if (rescueOverlapCount(lines[i]!) < neededOverlap) continue;
+        const ltypes = lineTypes(i);
+        for (const x of qtypes) {
+          if (numericTypes.has(x) ? concreteTypeValue(x, lines[i]!) || ltypes.has(x) : ltypes.has(x)) {
+            plausibleTypedEvidence = true;
+            break;
+          }
+        }
+      }
+    }
+    const text = selected
+      .map((i) => (this.h.spans ? refinedLine(i, serpContinuation.has(i) || serpBody(i)) : lines[i]!))
+      .join("\n");
+    const maxUtility = utility.length ? Math.max(...utility) : Number.NEGATIVE_INFINITY;
+    const indirectPathQuery = /\b(implement\w*|location|where|wiring|path|file)\b/.test(normText(`${intent} ${args}`));
+    let treeLikeOutput = false;
+    if (indirectPathQuery && lines.length > 100) {
+      let pathLines = 0;
+      const limit = Math.min(lines.length, 240);
+      for (let i = 0; i < limit; i++) {
+        if (/^\s+(?:[a-z0-9_.-]+\/)+[a-z0-9_.-]+\.[a-z0-9]+\s*$/i.test(lines[i]!)) pathLines++;
+      }
+      treeLikeOutput = pathLines >= 12;
+    }
+    const verdict = {
+      lines: selected,
+      text,
+      utility,
+      support,
+      inputBytes: Buffer.byteLength(output, "utf8"),
+      outputBytes: Buffer.byteLength(text, "utf8"),
+      confidentNull:
+        selected.length === 0 &&
+        !treeLikeOutput &&
+        (qtypes.size > 0 ? !plausibleTypedEvidence : maxUtility < this.h.threshold - 6),
+      nullPenalty,
+    };
+    if (!byOutput) {
+      byOutput = new Map();
+      this.resultCache.set(outputHash, byOutput);
+    } else {
+      this.resultCache.delete(outputHash);
+      this.resultCache.set(outputHash, byOutput);
+    }
+    byOutput.delete(cacheKey);
+    byOutput.set(cacheKey, verdict);
+    while (byOutput.size > 4) byOutput.delete(byOutput.keys().next().value!);
+    while (this.resultCache.size > 12) this.resultCache.delete(this.resultCache.keys().next().value!);
+    return verdict;
   }
 }
 

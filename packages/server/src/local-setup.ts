@@ -92,7 +92,7 @@ export async function runLocalSetup(args: string[], env = process.env): Promise<
 
   // The model endpoint: detect a local server unless one is already configured or exported.
   const configPath = join(dir, "config.json");
-  let upstream = process.env.EDEN_PROXY_UPSTREAM ?? "";
+  let upstream = env.EDEN_PROXY_UPSTREAM ?? "";
   let upstreamNote = "";
   if (!upstream && existsSync(configPath)) {
     try {
