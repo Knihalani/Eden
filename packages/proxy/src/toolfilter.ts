@@ -295,7 +295,9 @@ function concreteTypeValue(type: string, text: string): boolean {
     case "threshold":
       return /\d/.test(low);
     case "owner":
-      return /\b[A-Z][a-z]+\s+[A-Z][a-z]+\b|[\w.+-]+@[\w-]+\.[\w.-]+/.test(text);
+      return (
+        /\b[A-Z][a-z]+\s+[A-Z][a-z]+\b/.test(text) || (text.includes("@") && /[\w.+-]+@[\w-]+\.[\w.-]+/.test(text))
+      );
     case "location":
       return /(?:\b[\w.-]+\/)+[\w.-]+|\b(?:at|in|venue|location)\s+[A-Z][A-Za-z0-9'-]+/.test(text);
     case "config":
@@ -1290,7 +1292,7 @@ export class ToolFilter {
         continue;
       }
       if (!inDiffHunk) continue;
-      if (line.trim() === "") {
+      if (line === "") {
         inDiffHunk = false;
         continue;
       }
@@ -1317,7 +1319,10 @@ export class ToolFilter {
         ) ||
         (!wantsResolution && /\bno longer affects\b/.test(ancillaryCleared));
       const itemTitle = /^\s*-\s*\[[^\]]+\]\s*(.{0,160})/.exec(lines[i]!.toLowerCase())?.[1]?.split(":", 1)[0] ?? "";
-      const staleTitle = /\b(older|old|previous|alternative|archived)\b/.test(itemTitle);
+      const ageWording = /\b\d+\s+(?:years?|months?|weeks?|days?)\s+old\b/.test(itemTitle);
+      const staleTitle = ageWording
+        ? /\b(older|previous|alternative|archived)\b/.test(itemTitle)
+        : /\b(older|old|previous|alternative|archived)\b/.test(itemTitle);
       const trimmed = lines[i]!.trim().toLowerCase();
       const stalePath = /^(?:\.\/|~\/|(?:[a-z0-9_.-]+\/)*)(?:archive|archived|old|deprecated)(?:\/|-)/.test(trimmed);
       const staleTypedValue =
@@ -1653,7 +1658,8 @@ export class ToolFilter {
             ownerRe.test(lines[i]!) &&
             (hasQueryBigram(lines[i]!) || rescueOverlapCount(lines[i]!) >= 2) &&
             !staleParent(i) &&
-            !explicitStale(i)
+            !explicitStale(i) &&
+            !hostMismatchAt(i)
           )
             owners.push(i);
         }
@@ -1689,6 +1695,7 @@ export class ToolFilter {
           rescueOverlapCount(lines[i]!) >= 1 &&
           /\b(resolved|fixed|cleared)\b|no longer affects/.test(normText(lines[i]!)) &&
           !staleParent(i) &&
+          !explicitStale(i) &&
           !hostMismatchAt(i)
         )
           matches.push(i);
@@ -1751,7 +1758,7 @@ export class ToolFilter {
     // overlap is therefore enough to preserve it. Second, acceptance/pay questions often require complementary
     // schedule evidence even when the question's explicit type is cost. These rescues are deliberately structural
     // and still bounded by a low utility floor/staleness cues rather than blindly matching keywords.
-    const denseItems = evidenceOrder.filter((i) => /^\s*-\s*\[[^\]]+\]/.test(lines[i]!));
+    const denseItems = [...new Set([...evidenceOrder, ...chosen])].filter((i) => /^\s*-\s*\[[^\]]+\]/.test(lines[i]!));
     const denseAll = lines.flatMap((line, i) => (/^\s*-\s*\[[^\]]+\]/.test(line) ? [i] : []));
     if (denseItems.length === 1) {
       const i = denseItems[0]!;
@@ -1759,7 +1766,12 @@ export class ToolFilter {
       // A retrieval title is only a locator. When it is the sole item and clearly matches the request, its immediate
       // indented body is hierarchical evidence rather than an independent low-overlap line; bind at least the first
       // evidence-bearing continuation so the answer is not reduced to the title alone.
-      if (!explicitStale(i) && (rescueOverlapCount(lines[i]!) >= 2 || hasQueryBigram(lines[i]!))) {
+      const firstBodyOverlap =
+        i + 1 < lines.length && /^\s+\S/.test(lines[i + 1]!) ? rescueOverlapCount(lines[i + 1]!) : 0;
+      if (
+        !explicitStale(i) &&
+        (rescueOverlapCount(lines[i]!) >= 2 || hasQueryBigram(lines[i]!) || firstBodyOverlap >= 2)
+      ) {
         for (let j = i + 1; j < lines.length && j <= i + 4; j++) {
           if (!/^\s+\S/.test(lines[j]!)) break;
           if (
@@ -1948,7 +1960,7 @@ export class ToolFilter {
         for (let j = i + 1; j < lines.length && /^\s+\S/.test(lines[j]!); j++) {
           // Bind the immediate body of a result locator, not an entire indented section. Independent expanded
           // evidence lines remain selectable on their own; filler continuations are usually far below threshold.
-          if (utility[j]! < this.h.threshold - 4 && support[j]! < 0) break;
+          if (utility[j]! < this.h.threshold - 4 && support[j]! < 0 && rescueOverlapCount(lines[j]!) < 2) break;
           if (!add(j)) break;
           serpContinuation.add(j);
         }
@@ -1983,7 +1995,7 @@ export class ToolFilter {
         for (let j = i + 1; j < lines.length && /^\s+\S/.test(lines[j]!); j++) {
           // Bind the immediate body of a result locator, not an entire indented section. Independent expanded
           // evidence lines remain selectable on their own; filler continuations are usually far below threshold.
-          if (utility[j]! < this.h.threshold - 4 && support[j]! < 0) break;
+          if (utility[j]! < this.h.threshold - 4 && support[j]! < 0 && rescueOverlapCount(lines[j]!) < 2) break;
           if (!add(j)) break;
           serpContinuation.add(j);
         }

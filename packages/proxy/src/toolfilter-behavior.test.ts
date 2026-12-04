@@ -375,6 +375,32 @@ describe("toolfilter evidence behavior", () => {
     expect(got.text).not.toContain("3.1.0");
   });
 
+  test("superseded resolutions do not answer current incident status", () => {
+    const output = "payroll connection-reset resolution was superseded: it is resolved and no longer affects customers";
+    const got = filter.filter("Is the payroll error fixed?", "read_file", "{}", output);
+    expect(got.text).not.toContain("no longer affects");
+  });
+
+  test("owner fallback does not use another host owner", () => {
+    const output = "staging owner is Mina Patel";
+    const got = filter.filter("Who owns production?", "read_file", "{}", output);
+    expect(got.text).not.toContain("Mina Patel");
+  });
+
+  test("space-prefixed blank diff context still counts as hunk context", () => {
+    const output = ["@@ -1,3 +1,2 @@", " context", " ", "-owner is Mina Patel", "+owner is Priya Shah"].join("\n");
+    const got = filter.filter("Who is the owner?", "read_file", "{}", output);
+    expect(got.text).not.toContain("Mina Patel");
+  });
+
+  test("age wording is not an archived retrieval title", () => {
+    const output = ["- [drive] Policy for staff 55 years old", "  Staff aged 55 or older qualify for the policy."].join(
+      "\n",
+    );
+    const got = filter.filter("Who qualifies for the staff policy?", "search_drive", "{}", output);
+    expect(got.text).toContain("55 or older");
+  });
+
   test("resolution statements answer whether an error is fixed", () => {
     const output = "payroll connection-reset is resolved and no longer affects customers";
     const got = filter.filter("Is the payroll error fixed?", "read_file", "{}", output);
