@@ -174,6 +174,44 @@ describe("toolfilter evidence behavior", () => {
     expect(got.text).not.toContain("old premium rate");
   });
 
+  test("semistructured dense items refine to the decisive clause", () => {
+    const output = [
+      "- [drive:doc-1500] Family library loans tracker",
+      "  Family library loans tracker Account: Yoshida-Yilmaz household (shared library card) Limit: 5 loans per member at any one time Current loans - Robin: 2 of 5 - Yusuf: 1 of 5 - Priya: 5 of 5 (AT LIMIT, cannot borrow more until a title is returned) - Chris: 3 of 5 Due back - Priya: 'The Snail and the Whale' due 11 Nov; 'Owl Babies' due 4 Nov (return one before borrowing again) - Chris: 'Dogs in Space' due 9 Nov Notes New picture book batch arrives at the Mount Pleasant branch on Thursday. Reserve e…",
+      "- [drive:doc-1461] Q4 planning",
+      "  Q4 planning - Book the venue - Book the venue - Compare feature sets",
+    ].join("\n");
+    const got = filter.filter(
+      "I need to get the three new picture books for Priya and Chris out from the library app today.",
+      "search_drive",
+      '{"query":"picture book batch Mount Pleasant"}',
+      output,
+    );
+    expect(got.text).toContain("Mount Pleasant");
+    expect(got.text).not.toContain("Q4 planning");
+    expect(got.text.length).toBeLessThan(300);
+  });
+
+  test("injected context blocks do not become tool-filter query terms", () => {
+    const intent = `Find the audit reference.\n<context src="the user's sources">Book the venue for the offsite.</context>`;
+    const output = [
+      "- [drive] Offsite ideas: Book the venue and compare feature sets.",
+      "- [drive] Audit update: The audit reference is AUD-44719.",
+    ].join("\n");
+    const got = filter.filter(intent, "search_drive", "{}", output);
+    expect(got.text).toContain("AUD-44719");
+    expect(got.text).not.toContain("Offsite ideas");
+  });
+
+  test("temporal typed evidence must belong to the requested time scope", () => {
+    const output = [
+      "- [drive:doc-1501] Home Insurance Switch - Payment Tracker",
+      "  Home Insurance Switch payment tracker. Annual premium: $1,284.00. Status: paid.",
+    ].join("\n");
+    const got = filter.filter("Sunday premium", "search_drive", '{"query":"Sunday premium"}', output);
+    expect(got.text).not.toContain("$1,284");
+  });
+
   test("script filenames are not mistaken for competing hostnames", () => {
     const output = [
       "{",

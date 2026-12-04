@@ -553,6 +553,13 @@ function sigmoid(x: number): number {
   return 1 / (1 + Math.exp(-x));
 }
 
+function intentWithoutContextBlocks(intent: string): string {
+  return intent
+    .replace(/<context\b[^>]*>[\s\S]*?<\/context>/gi, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 export class ToolFilter {
   private readonly h: Header;
   private readonly emb: Int8Array | Uint8Array;
@@ -1028,7 +1035,23 @@ export class ToolFilter {
     // Retrieval items often begin with a source/title prefix on the same physical line. Keep that metadata out of
     // span scoring: it repeats query terms and would otherwise make a filler first sentence beat the factual one.
     const body = line.replace(/^(\s*-\s*\[[^\]]+\]\s*[^:]{3,120}:\s*)/, "");
-    const raw = body.split(/(?<=[.!?])\s+/).filter((x) => x.trim().length > 0);
+    const sentenceParts = body.split(/(?<=[.!?])\s+/).filter((x) => x.trim().length > 0);
+    const splitStructural = (part: string): string[] => {
+      if (part.length < 180) return [part];
+      const boundary = /\s+(?=(?:[-–—]\s+|\d+\.\s+|[A-Z][A-Za-z0-9 /]{1,32}:\s*|(?:Notes?|Status|Owner|Decision needed|Applies to)\b))/g;
+      const cuts: number[] = [];
+      for (const match of part.matchAll(boundary)) cuts.push(match.index! + 1);
+      if (!cuts.length) return [part];
+      const out: string[] = [];
+      let cursor = 0;
+      for (const cut of cuts) {
+        if (cut - cursor >= 12) out.push(part.slice(cursor, cut).trim());
+        cursor = cut;
+      }
+      if (part.length - cursor) out.push(part.slice(cursor).trim());
+      return out.filter((x) => x.length > 0);
+    };
+    const raw = sentenceParts.flatMap(splitStructural);
     if (raw.length < 2) return [];
     const spans: string[] = [];
     for (const part of raw) {
@@ -1107,6 +1130,7 @@ export class ToolFilter {
     maxLines = this.h.maxLines,
     maxBytes = this.h.maxBytes,
   ): ToolFilterVerdict {
+    intent = intentWithoutContextBlocks(intent);
     // Hermes-style cumulative conversations repeat the same tool result on every later request. The exact selector
     // is deterministic, so memoise a small bounded set keyed by hashes of the output and query context. Hashes avoid
     // retaining raw tool text, prompts or arguments after the request ends.
@@ -1289,6 +1313,20 @@ export class ToolFilter {
       "afternoon",
       "evening",
     ]);
+    const queryTemporal = new Set(
+      (normText(`${intent} ${args}`).match(/[a-z0-9]+/g) ?? []).filter((x) => temporalWords.has(x)),
+    );
+    const temporalCache = new Map<number, boolean>();
+    const temporalMismatchAt = (i: number): boolean => {
+      if (!queryTemporal.size || !numericTypeQuery) return false;
+      let v = temporalCache.get(i);
+      if (v === undefined) {
+        const lt = overlapTokenSet(lines[i]!);
+        v = ![...queryTemporal].some((x) => lt.has(x));
+        temporalCache.set(i, v);
+      }
+      return v;
+    };
     const qtokens = new Set(
       [...overlapTokenSet(`${intent} ${args}`)].filter(
         (x) => x.length > 3 && !genericRescueWords.has(x) && !temporalWords.has(x) && !/\d/.test(x),
@@ -1412,12 +1450,13 @@ export class ToolFilter {
         explicitStale(i) ||
         hostMismatchAt(i) ||
         typedEvidenceMissing(i) ||
+        temporalMismatchAt(i) ||
         utility[i]! < this.h.threshold ||
         utility[i]! < bestUtility - (this.h.margin ?? 12.0)
       )
         continue;
       const overlap = overlapCount(lines[i]!);
-      if (overlapBest >= 3 && overlap * 2 <= overlapBest && bestUtility - utility[i]! > 1.5 && !structuralComplement(i))
+      if (overlapBest >= 3 && overlap * 2 <= overlapBest && bestUtility - utility[i]! > 0.5 && !structuralComplement(i))
         continue;
       if (!add(i)) continue;
       overlapBest = Math.max(overlapBest, overlap);
@@ -1499,6 +1538,7 @@ export class ToolFilter {
           explicitStale(i) ||
           hostMismatchAt(i) ||
           typedEvidenceMissing(i) ||
+          temporalMismatchAt(i) ||
           utility[i]! < this.h.threshold ||
           rescueOverlapCount(lines[i]!) < 1 ||
           !lineTypes(i).has(type) ||
@@ -1584,6 +1624,7 @@ export class ToolFilter {
           explicitStale(i) ||
           hostMismatchAt(i) ||
           typedEvidenceMissing(i) ||
+          temporalMismatchAt(i) ||
           support[i]! < 0 ||
           addedSupport >= 2
         )
