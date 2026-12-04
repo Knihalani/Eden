@@ -170,11 +170,11 @@ Final TypeScript measurements use disjoint natural topics, indirect and paraphra
 | natural holdout | 800 | .999 / .972 | .990 | 0 | 0 | .956 | .070 | 6.6 ms |
 | unseen natural topics | 800 | 1.000 / .987 | .991 | 0 | 0 | .965 | .078 | 6.8 ms |
 | paraphrase-held-out questions | 800 | 1.000 / .987 | .991 | 0 | 0 | .965 | .078 | 7.0 ms |
-| renderer-held-out anti-overfit | 800 | 1.000 / .982 | .915 | .075 | 0 | .731 | .080 | 4.9 ms |
+| renderer-held-out anti-overfit | 800 | 1.000 / .986 | .915 | .072 | 0 | .731 | .079 | 4.9 ms |
 | real-world probe contexts | 80 | 1.000 / 1.000 | .988 | 0 | 0 | 1.000 | .022 | 8.7 ms |
 | real captured Hermes bench | 7 | 1.000 / 1.000 | 1.000 | 0 | 0 | 1.000 | .613 | 3.0 ms |
 | zero-shot/novel operational formats | 1,200 | .973 / — | .938 | .030 | .005 | .874 | .086 | 18.4 ms |
-| huge-output stress | 240 | .972 / — | .925 | .013 | 0 | .875 | .073 | 90.5 ms |
+| huge-output stress | 240 | .972 / — | .913 | .013 | 0 | .750 | .048 | 83.4 ms |
 
 The renderer-held-out suite remains the honest hard case. Most remaining hard selections are active wrong values that carry the same entity, type and temporal tokens as correct values; without timestamps, staleness cues, or external state they are information-theoretically ambiguous. Detectable stale/archived/alternative hard selections are zero on the final anti-renderer and stress runs. This is not literal zero-loss or zero-noise, and fail-open behaviour remains essential.
 
