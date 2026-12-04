@@ -151,4 +151,22 @@ describe("toolfilter evidence behavior", () => {
     filter.filter("What is the current booking arrangement?", "read_file", "{}", `${line}\n`);
     expect(performance.now() - start).toBeLessThan(1000);
   });
+
+  test("script filenames are not mistaken for competing hostnames", () => {
+    const output = [
+      "{",
+      '  "scripts": {',
+      '    "release:check": "./scripts/check.sh",',
+      '    "release:verify": "./scripts/typecheck.sh"',
+      "  }",
+      "}",
+    ].join("\n");
+    const got = filter.filter(
+      "Find the command for release check in CI.",
+      "read_file",
+      '{"url":"https://internal.example/release-check/status"}',
+      output,
+    );
+    expect(got.text).toContain("check.sh");
+  });
 });

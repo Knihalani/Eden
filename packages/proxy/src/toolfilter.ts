@@ -1307,14 +1307,57 @@ export class ToolFilter {
       return false;
     };
     const hostRe = /\b[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+\b/g;
+    const fileTlds = new Set([
+      "sh",
+      "ts",
+      "tsx",
+      "js",
+      "jsx",
+      "json",
+      "md",
+      "py",
+      "yaml",
+      "yml",
+      "toml",
+      "txt",
+      "csv",
+      "log",
+      "xml",
+      "html",
+      "css",
+      "sql",
+      "go",
+      "rs",
+      "java",
+      "c",
+      "h",
+      "cpp",
+    ]);
     const hostLike = (x: string): boolean => {
       const tld = x.split(".").pop() ?? "";
-      return /^[a-z]{2,}$/.test(tld) && !/^\d+(?:\.\d+)?x$/.test(x);
+      return /^[a-z]{2,}$/.test(tld) && !fileTlds.has(tld) && !/^\d+(?:\.\d+)?x$/.test(x);
     };
-    const queryHosts = new Set((`${intent} ${args}`.toLowerCase().match(hostRe) ?? []).filter(hostLike));
+    const extractHosts = (text: string): Set<string> => {
+      const low = text.toLowerCase();
+      const out = new Set<string>();
+      for (const match of low.matchAll(/(?:https?:\/\/|www\.)[a-z0-9.-]+/g)) {
+        const host = match[0]
+          .replace(/^https?:\/\//, "")
+          .replace(/^www\./, "")
+          .split(/[/?#\s]/)[0]!;
+        if (hostLike(host)) out.add(host);
+      }
+      for (const host of low.match(hostRe) ?? []) {
+        // Bare one-dot names are usually filenames in operational output. Accept them only when their suffix is not a
+        // file extension; multi-dot names are host-shaped on their own.
+        if (hostLike(host) && (host.split(".").length > 2 || !fileTlds.has(host.split(".").pop()!))) out.add(host);
+      }
+      return out;
+    };
+    const queryHosts = extractHosts(`${intent} ${args}`);
     const hostMismatchText = (line: string): boolean => {
       if (!queryHosts.size) return false;
-      const lineHosts = new Set((line.toLowerCase().match(hostRe) ?? []).filter(hostLike));
+      const lineHosts = extractHosts(line);
       if (!lineHosts.size) return false;
       for (const host of lineHosts) if (queryHosts.has(host)) return false;
       return true;
