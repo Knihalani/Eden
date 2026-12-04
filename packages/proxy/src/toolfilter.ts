@@ -2231,10 +2231,15 @@ export class ToolFilter {
             if (range) {
               for (let li = range.start + 1; li < range.end; li++) {
                 const coverLow = normText(lines[li]!);
-                if (responsiveType(li, type, coverLow) && lineEligible(li, coverLow)) {
-                  cover = li;
-                  break;
-                }
+                if (!responsiveType(li, type, coverLow) || !lineEligible(li, coverLow)) continue;
+                const coverRange = jsonRecordRange(li);
+                if (!coverRange) continue;
+                const coverFields = recordFieldsAt(li, coverRange);
+                if (!wantsResolution && /\b(?:historical|inactive|resolved|closed)\b/.test(coverFields.status))
+                  continue;
+                if (requiredAccount && coverFields.account && coverFields.account !== requiredAccount) continue;
+                cover = li;
+                break;
               }
             }
             if (cover < 0) {

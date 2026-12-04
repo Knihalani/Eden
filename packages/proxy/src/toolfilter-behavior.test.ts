@@ -1484,6 +1484,34 @@ describe("toolfilter evidence behavior", () => {
     expect(got.text).not.toContain("Ruby Kumar");
   });
 
+  test("json compound rescue honors record constraints during coverage scan", () => {
+    const output = [
+      "[",
+      "  {",
+      '    "subject": "pyralis",',
+      '    "status": "current",',
+      '    "contact_info": {',
+      '      "owner": "pyralis owner for escalations: Ruby Kumar"',
+      "    },",
+      '    "renewals": [',
+      "      {",
+      '        "status": "historical",',
+      '        "note": "complete by 15 Apr 2026"',
+      "      }",
+      "    ]",
+      "  }",
+      "]",
+    ].join("\n");
+    const got = filter.filter(
+      "Who should I contact about pyralis and when is the renewal due?",
+      "query_db",
+      '{"sql":"select * from pyralis_records limit 200"}',
+      output,
+    );
+    expect(got.text).not.toContain("15 Apr 2026");
+    expect(got.text).not.toContain("Ruby Kumar");
+  });
+
   test("json compound answer spans separate nested objects of one record", () => {
     const output = [
       "[",
