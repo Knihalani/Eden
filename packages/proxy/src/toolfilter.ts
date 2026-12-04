@@ -661,6 +661,10 @@ export class ToolFilter {
   private readonly resultCache = new Map<string, Map<string, ToolFilterVerdict>>();
 
   constructor(bytes: Uint8Array) {
+    // The embedding table is deliberately high-capacity but extremely low-entropy after int4 quantisation. Keep the
+    // checked-in artifact as a zstd frame and decompress once at load; inference then uses the same flat ETF1 arrays.
+    if (bytes.length > 4 && bytes[0] === 0x28 && bytes[1] === 0xb5 && bytes[2] === 0x2f && bytes[3] === 0xfd)
+      bytes = new Uint8Array(Bun.zstdDecompressSync(bytes));
     const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
     if (new TextDecoder().decode(bytes.subarray(0, 4)) !== "ETF1") throw new Error("tool filter: bad magic");
     const len = view.getUint32(4, true);
