@@ -2606,6 +2606,7 @@ export class ToolFilter {
       };
       const recencyKind = (i: number): "update" | "note" | null => {
         const source = parentIndex[i]! >= 0 ? lines[parentIndex[i]!]! : lines[i]!;
+        if (!/update|latest|current|note/i.test(source)) return null;
         const title = normText(recordTitle(source));
         if (/\b(?:archived|archive|old|older|previous)\b/.test(title)) return null;
         if (/\b(?:update|updated|latest|current)\b/.test(title)) return "update";
