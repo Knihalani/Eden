@@ -295,6 +295,13 @@ describe("toolfilter evidence behavior", () => {
     expect(got.text).toContain("flux-stack must be complete by May 16 2026");
   });
 
+  test("bulk distinct references do not stall repetition detection", () => {
+    const line = Array.from({ length: 2500 }, (_, i) => `REF-${String(i).padStart(5, "0")}`).join(" ");
+    const started = performance.now();
+    filter.filter("Find reference REF-02499", "read_file", "{}", line);
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
+
   test("structured records prefer self-consistent typed values", () => {
     const output = [
       "account,subject,status,owner,updated,amount,reference,notes",

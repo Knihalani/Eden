@@ -264,7 +264,13 @@ function typeValues(type: string, text: string): string[] {
 
 function repeatedTypeValues(type: string, text: string): Set<string> {
   const values = typeValues(type, text);
-  return new Set(values.filter((x, i) => values.indexOf(x) !== i));
+  const seen = new Set<string>();
+  const repeated = new Set<string>();
+  for (const value of values) {
+    if (seen.has(value)) repeated.add(value);
+    else seen.add(value);
+  }
+  return repeated;
 }
 
 function repeatedTypeValue(type: string, text: string): boolean {
