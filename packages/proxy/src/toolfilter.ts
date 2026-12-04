@@ -2255,45 +2255,82 @@ export class ToolFilter {
       }
     }
     // Updates are recency evidence relative to bare notes about the same entity. Active wrong-value twins often
-    // repeat the same topic in a note while the current update carries the superseding value; when both carry the
-    // requested concrete type, prefer the update rather than treating the conflict as unknowable noise.
+    // repeat the same topic in a note while the current update carries the superseding value. Arbitrate only when
+    // the update is about the same query subject and covers the same evidence types; otherwise unrelated updates or
+    // partial updates can erase complementary evidence such as an unchanged venue.
     if (!wantsHistorical) {
-      for (const type of ["reference", "deadline", "cost", "version", "owner", "location"]) {
-        const updates: number[] = [];
-        const notes: number[] = [];
-        const recordTitle = (line: string): string => {
-          const jsonTitle = /"title"\s*:\s*"([^"]{3,120})"/.exec(line)?.[1];
-          if (jsonTitle) return jsonTitle;
-          const pipeCells = line.split("|").map((x) => x.trim());
-          if (pipeCells.length > 2 && pipeCells[1]) return pipeCells[1];
-          return (
-            /^\s*(?:\d+[.)]|[-*])\s*([^—:|]{3,120})/.exec(line)?.[1] ??
-            /^\s*([A-Z][A-Za-z0-9' -]{3,100}?)(?=\s+(?:Account|Limit|Status|Notes?|Owner|Current|Due|Decision|Applies)\b)/.exec(
-              line,
-            )?.[1] ??
-            line.slice(0, 40)
-          );
-        };
-        const recencyKind = (i: number): "update" | "note" | null => {
-          const source = parentIndex[i]! >= 0 ? lines[parentIndex[i]!]! : lines[i]!;
-          const title = normText(recordTitle(source));
-          if (/\b(?:update|updated|latest|current)\b/.test(title)) return "update";
-          if (/\b(?:note|notes)\b/.test(title)) return "note";
-          return null;
-        };
-        for (let i = 0; i < lines.length; i++) {
-          if (rescueOverlapCount(lines[i]!) < 1 || explicitStale(i) || hostMismatchAt(i) || temporalMismatchAt(i))
-            continue;
-          if (!concreteTypeValue(type, lines[i]!)) continue;
-          const kind = recencyKind(i);
-          if (kind === "update") updates.push(i);
-          else if (kind === "note") notes.push(i);
-        }
-        if (!updates.length || !notes.length) continue;
-        const updateOverlap = Math.max(...updates.map((i) => rescueOverlapCount(lines[i]!)));
-        for (const i of notes) {
-          if (chosen.has(i) && rescueOverlapCount(lines[i]!) <= updateOverlap + 1) remove(i);
-        }
+      const arbitrationTypes = ["reference", "deadline", "cost", "version", "location"];
+      if (qtypes.has("owner")) arbitrationTypes.push("owner");
+      const arbitrationTypeWords = new Set([
+        "reference",
+        "identifier",
+        "ticket",
+        "deadline",
+        "date",
+        "time",
+        "renewal",
+        "cost",
+        "price",
+        "fee",
+        "rate",
+        "premium",
+        "version",
+        "release",
+        "owner",
+        "contact",
+        "location",
+        "venue",
+        "place",
+      ]);
+      const querySubjects = new Set([...rescueTokens].filter((x) => !arbitrationTypeWords.has(x) && !/^\d+$/.test(x)));
+      const contextFor = (i: number): string =>
+        parentIndex[i]! >= 0 ? `${lines[parentIndex[i]!]!}\n${lines[i]!}` : lines[i]!;
+      const subjectOverlap = (i: number): number => {
+        const lt = selectionTokenSet(contextFor(i));
+        let n = 0;
+        for (const token of querySubjects) if (lt.has(token)) n++;
+        return n;
+      };
+      const recordTitle = (line: string): string => {
+        const jsonTitle = /"title"\s*:\s*"([^"]{3,120})"/.exec(line)?.[1];
+        if (jsonTitle) return jsonTitle;
+        const pipeCells = line.split("|").map((x) => x.trim());
+        if (pipeCells.length > 2 && pipeCells[1]) return pipeCells[1];
+        return (
+          /^\s*(?:\d+[.)]|[-*])\s*([^—:|]{3,120})/.exec(line)?.[1] ??
+          /^\s*([A-Z][A-Za-z0-9' -]{3,100}?)(?=\s+(?:Account|Limit|Status|Notes?|Owner|Current|Due|Decision|Applies)\b)/.exec(
+            line,
+          )?.[1] ??
+          line.slice(0, 40)
+        );
+      };
+      const recencyKind = (i: number): "update" | "note" | null => {
+        const source = parentIndex[i]! >= 0 ? lines[parentIndex[i]!]! : lines[i]!;
+        const title = normText(recordTitle(source));
+        if (/\b(?:update|updated|latest|current)\b/.test(title)) return "update";
+        if (/\b(?:note|notes)\b/.test(title)) return "note";
+        return null;
+      };
+      const entries: { i: number; kind: "update" | "note"; types: Set<string>; subjects: number }[] = [];
+      for (let i = 0; i < lines.length; i++) {
+        if (rescueOverlapCount(lines[i]!) < 1 || explicitStale(i) || hostMismatchAt(i) || temporalMismatchAt(i))
+          continue;
+        const kind = recencyKind(i);
+        if (!kind) continue;
+        const types = new Set(arbitrationTypes.filter((type) => concreteTypeValue(type, lines[i]!)));
+        if (types.size) entries.push({ i, kind, types, subjects: subjectOverlap(i) });
+      }
+      const updates = entries.filter((x) => x.kind === "update");
+      const notes = entries.filter((x) => x.kind === "note");
+      for (const note of notes) {
+        if (!chosen.has(note.i) || note.subjects < 1) continue;
+        const rivals = updates.filter(
+          (update) => update.subjects >= note.subjects && [...note.types].some((type) => update.types.has(type)),
+        );
+        if (!rivals.length) continue;
+        const rivalTypes = new Set(rivals.flatMap((update) => [...update.types]));
+        const uncovered = [...note.types].filter((type) => !rivalTypes.has(type));
+        if (!uncovered.length) remove(note.i);
       }
     }
 

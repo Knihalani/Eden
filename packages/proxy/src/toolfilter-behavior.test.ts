@@ -601,6 +601,27 @@ describe("toolfilter evidence behavior", () => {
     expect(got.text).not.toContain("06:45");
   });
 
+  test("unrelated updates do not supersede notes for a different subject", () => {
+    const output = [
+      "1. Dental Insurance note — The dental insurance renewal price is £420.",
+      "2. Travel Insurance update — The travel insurance renewal price is £700.",
+    ].join("\n");
+    const got = filter.filter("What is the dental insurance renewal price?", "search_gmail", "{}", output);
+    expect(got.text).toContain("£420");
+  });
+
+  test("partial time updates do not erase unchanged venue evidence", () => {
+    const output = [
+      "* Bike Service note",
+      "  The bike service is at Stanley Park loop and runs from 10:00 to 12:00.",
+      "* Bike Service update",
+      "  The bike service now runs from 12:00 to 14:00.",
+    ].join("\n");
+    const got = filter.filter("Where and when is the bike service?", "search_calendar", "{}", output);
+    expect(got.text).toContain("Stanley Park");
+    expect(got.text).toContain("12:00 to 14:00");
+  });
+
   test("resolution statements answer whether an error is fixed", () => {
     const output = "payroll connection-reset is resolved and no longer affects customers";
     const got = filter.filter("Is the payroll error fixed?", "read_file", "{}", output);
