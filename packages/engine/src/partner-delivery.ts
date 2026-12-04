@@ -1091,28 +1091,29 @@ export abstract class PartnerDelivery extends PartnerCore {
     const out = new Map<string, number>();
     const qvec = factEmbedded?.query;
     const reranked =
-      hits?.length && this.deps.reranker && qvec?.length
+      this.deps.reranker && qvec?.length
         ? (() => {
-            // Pool-level noise reduction: cosine orders noise past constraints by register, not by
-            // bearing (measured: noise .33-.53 where constraint facts land .15-.23). The reranker reads
-            // the interaction instead; admission is its own even-odds point, no calibrated margin.
+            // The reranker is the retriever, not a rescorer of the dense hits: scoring is microseconds
+            // a pair and the cache's vectors already exist, so every live item is scored against the
+            // request and no lexical prefilter or dense-hit admission decides what even competes —
+            // the measured e2e nulls (rrval, rrdays) traced to exactly that post-hoc leverage. Items
+            // without a vector yet — never embedded — simply sit the round out and backfill as before.
             const live = this.deps.cache.liveItems(s.scope, this.now());
-            const byId = new Map(live.map((it) => [it.id, it] as const));
             const vecs = semantic.vectorsOf(s.scope, live);
             const qWords = new Set(contentWords(query).filter((w) => w.length >= 4));
             const nowMs = this.now();
-            const scored = hits
-              .map((h) => {
-                const vec = vecs.get(h.id);
-                const item = byId.get(h.id);
-                if (!vec || !item) return null;
+            const scored = live
+              .map((item) => {
+                const h = { id: item.id, score: 0 };
+                const vec = vecs.get(item.id);
+                if (!vec) return null;
                 const iWords = new Set(contentWords(`${item.title} ${item.text}`));
                 let shared = 0;
                 for (const w of qWords) if (iWords.has(w)) shared++;
                 const ageDays = item.updatedAt ? Math.max(0, (nowMs - item.updatedAt) / 86_400_000) : 0;
                 return { hit: h, logit: rerankerScore(this.deps.reranker!, qvec, vec, shared, ageDays) };
               })
-              .filter((x): x is { hit: (typeof hits)[number]; logit: number } => x !== null);
+              .filter((x): x is { hit: { id: string; score: number }; logit: number } => x !== null);
             scored.sort((a, b) => b.logit - a.logit);
             return scored;
           })()
