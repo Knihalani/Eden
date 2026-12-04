@@ -551,7 +551,11 @@ describe("toolfilter evidence behavior", () => {
   });
 
   test("an indented answer remains linked to a distant old heading", () => {
-    const lines = ["- [gmail] older bike service note:", ...Array.from({ length: 21 }, () => "  filler continuation text"), "  The bike service is at Riverside Hotel."];
+    const lines = [
+      "- [gmail] older bike service note:",
+      ...Array.from({ length: 21 }, () => "  filler continuation text"),
+      "  The bike service is at Riverside Hotel.",
+    ];
     const got = filter.filter("Where is the bike service?", "search_gmail", "{}", `${lines.join("\n")}\n`);
     expect(got.text).not.toContain("Riverside Hotel");
   });
@@ -566,6 +570,16 @@ describe("toolfilter evidence behavior", () => {
       }
     ).refineDenseLine("How much does it cost?", "search_gmail", '{"query":"zorblax price"}', line);
     expect(refined).toContain("zorblax price");
+  });
+
+  test("current updates supersede same-topic notes without archival wording", () => {
+    const output = [
+      "1. Utility Rebate update — The utility rebate is at the Stanley Park loop.",
+      "3. Utility Rebate note — The utility rebate is at Riverside Hotel.",
+    ].join("\n");
+    const got = filter.filter("Where is the utility rebate?", "search_gmail", "{}", output);
+    expect(got.text).toContain("Stanley Park");
+    expect(got.text).not.toContain("Riverside Hotel");
   });
 
   test("resolution statements answer whether an error is fixed", () => {

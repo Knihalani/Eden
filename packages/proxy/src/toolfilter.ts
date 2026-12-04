@@ -311,7 +311,7 @@ function concreteTypeValue(type: string, text: string): boolean {
         /\b[A-Z][a-z]+\s+[A-Z][a-z]+\b/.test(text) || (text.includes("@") && /[\w.+-]+@[\w-]+\.[\w.-]+/.test(text))
       );
     case "location":
-      return /(?:\b[\w.-]+\/)+[\w.-]+|\b(?:at|in|venue|location)\s+[A-Z][A-Za-z0-9'-]+/.test(text);
+      return /(?:\b[\w.-]+\/)+[\w.-]+|\b(?:at|in|venue|location)\s+(?:the\s+)?[A-Z][A-Za-z0-9'-]+/.test(text);
     case "config":
       return /process\.env\.|\bexport const\b|\b[A-Z][A-Z0-9_]{2,}\s*[=:]\s*\S+|\b[a-z][\w.-]*\.(?:ts|tsx|js|json|yaml|yml|toml)\b/.test(
         text,
@@ -1171,10 +1171,7 @@ export class ToolFilter {
         ]);
         const kept = (retrieval.match(/[A-Za-z0-9]+/g) ?? []).filter((word) => {
           const stems = selectionTokenSet(word);
-          return ![...stems].some(
-            (stem) =>
-              titleTokens.has(stem),
-          );
+          return ![...stems].some((stem) => titleTokens.has(stem));
         });
         scoringArgs = JSON.stringify({ query: kept.join(" ") });
       }
@@ -1329,8 +1326,7 @@ export class ToolFilter {
     const parentIndex = new Array<number>(lines.length).fill(-1);
     let lastUnindented = -1;
     for (let i = 0; i < lines.length; i++) {
-      if (/^\s+\S/.test(lines[i]!))
-        parentIndex[i] = lastUnindented;
+      if (/^\s+\S/.test(lines[i]!)) parentIndex[i] = lastUnindented;
       else lastUnindented = i;
     }
     const staleRetrievalTitle = new Array<boolean>(lines.length).fill(false);
@@ -2153,6 +2149,50 @@ export class ToolFilter {
         if (!structuredRecord) continue;
         const values = typeValues(type, lines[i]!);
         if (values.length && !values.includes(truth)) remove(i);
+      }
+    }
+
+    // Updates are recency evidence relative to bare notes about the same entity. Active wrong-value twins often
+    // repeat the same topic in a note while the current update carries the superseding value; when both carry the
+    // requested concrete type, prefer the update rather than treating the conflict as unknowable noise.
+    if (!wantsHistorical) {
+      for (const type of ["reference", "deadline", "cost", "version", "owner", "location"]) {
+        if (!qtypes.has(type)) continue;
+        const updates: number[] = [];
+        const notes: number[] = [];
+        const recordTitle = (line: string): string => {
+          const jsonTitle = /"title"\s*:\s*"([^"]{3,120})"/.exec(line)?.[1];
+          if (jsonTitle) return jsonTitle;
+          const pipeCells = line.split("|").map((x) => x.trim());
+          if (pipeCells.length > 2 && pipeCells[1]) return pipeCells[1];
+          return (
+            /^\s*(?:\d+[.)]|[-*])\s*([^—:|]{3,120})/.exec(line)?.[1] ??
+            /^\s*([A-Z][A-Za-z0-9' -]{3,100}?)(?=\s+(?:Account|Limit|Status|Notes?|Owner|Current|Due|Decision|Applies)\b)/.exec(
+              line,
+            )?.[1] ??
+            line.slice(0, 40)
+          );
+        };
+        const recencyKind = (i: number): "update" | "note" | null => {
+          const source = parentIndex[i]! >= 0 ? lines[parentIndex[i]!]! : lines[i]!;
+          const title = normText(recordTitle(source));
+          if (/\b(?:update|updated|latest|current)\b/.test(title)) return "update";
+          if (/\b(?:note|notes)\b/.test(title)) return "note";
+          return null;
+        };
+        for (let i = 0; i < lines.length; i++) {
+          if (rescueOverlapCount(lines[i]!) < 1 || explicitStale(i) || hostMismatchAt(i) || temporalMismatchAt(i))
+            continue;
+          if (!concreteTypeValue(type, lines[i]!)) continue;
+          const kind = recencyKind(i);
+          if (kind === "update") updates.push(i);
+          else if (kind === "note") notes.push(i);
+        }
+        if (!updates.length || !notes.length) continue;
+        const updateOverlap = Math.max(...updates.map((i) => rescueOverlapCount(lines[i]!)));
+        for (const i of notes) {
+          if (chosen.has(i) && rescueOverlapCount(lines[i]!) <= updateOverlap + 1) remove(i);
+        }
       }
     }
 
