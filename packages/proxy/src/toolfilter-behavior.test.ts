@@ -506,6 +506,23 @@ describe("toolfilter evidence behavior", () => {
     expect(got.text).toContain("timeouts/timeout.ts");
   });
 
+  test("annual price questions keep separate renewal-date evidence", () => {
+    const output = [
+      "- [drive] Insurance pricing",
+      "  Annual premium is £420 paid annually.",
+      "- [drive] Insurance renewal",
+      "  Renewal date is 14 November.",
+    ].join("\n");
+    const got = filter.filter(
+      "What is the annual price and renewal date for insurance?",
+      "ask_context",
+      '{"question":"annual price renewal date insurance"}',
+      output,
+    );
+    expect(got.text).toContain("£420");
+    expect(got.text).toContain("14 November");
+  });
+
   test("paid annually confirms annual amount despite renewal month", () => {
     const output = ["- [drive] Insurance policy", "  Annual cost is £420 paid annually; renewal in November."].join(
       "\n",

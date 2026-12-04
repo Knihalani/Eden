@@ -1523,6 +1523,12 @@ export class ToolFilter {
         .filter((x) => temporalWords.has(x))
         .map(canonicalTemporal),
     );
+    const cadenceTemporal = new Set(["daily", "weekly", "monthly", "annual"]);
+    const querySpecificTemporal = new Set([...queryTemporal].filter((x) => !cadenceTemporal.has(x)));
+    const openTemporalAnswer =
+      /\b(when|what date|which date|renewal|renew|deadline|due date|expiry|expires)\b/.test(
+        normText(`${intent} ${args}`),
+      ) && querySpecificTemporal.size === 0;
     const temporalCache = new Map<number, boolean>();
     const temporalMismatchAt = (i: number): boolean => {
       if (!queryTemporal.size || !numericTypeQuery) return false;
@@ -1534,7 +1540,10 @@ export class ToolFilter {
         );
         const lt = overlapTokenSet(cadenceless);
         const lineTemporal = new Set([...temporalWords].filter((x) => lt.has(x)).map(canonicalTemporal));
-        v = lineTemporal.size > 0 && ![...queryTemporal].some((x) => lineTemporal.has(x));
+        v =
+          lineTemporal.size > 0 &&
+          ![...queryTemporal].some((x) => lineTemporal.has(x)) &&
+          !(openTemporalAnswer && qtypes.has("deadline"));
         temporalCache.set(i, v);
       }
       return v;
