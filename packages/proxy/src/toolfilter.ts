@@ -241,7 +241,7 @@ function negatedFailureText(low: string): boolean {
     /\b(?:failure|error|issue|incident|outage|problem|exception)s?\s+(?:classification\s+)?(?:was\s+|is\s+|were\s+|are\s+)?(?:not applicable|not detected|absent|none)\b/.test(
       clause,
     );
-  for (const clause of low.split(/[.;]\s*/)) {
+  for (const clause of low.split(/[.,;]\s*/)) {
     if (failureWord.test(clause) && !negatedClause(clause)) return false;
   }
   return true;
@@ -2706,9 +2706,21 @@ export class ToolFilter {
       let uncoveredActionableFailure = false;
       for (let i = 0; i < lines.length; i++) {
         const low = normText(lines[i]!);
+        const parent = parentIndex[i]!;
+        const mixedCurrentArchiveParent =
+          parent >= 0 &&
+          /\bcurrent\b/.test(lines[parent]!.toLowerCase()) &&
+          /\barchived\b/.test(lines[parent]!.toLowerCase());
         const typeMatch =
           (qtypes.has("error") && lineTypes(i).has("error")) || (qtypes.has("blocked") && lineTypes(i).has("blocked"));
-        if (!typeMatch || staleParent(i) || explicitStale(i) || hostMismatchAt(i) || temporalMismatchAt(i)) continue;
+        if (
+          !typeMatch ||
+          (staleParent(i) && !mixedCurrentArchiveParent) ||
+          explicitStale(i) ||
+          hostMismatchAt(i) ||
+          temporalMismatchAt(i)
+        )
+          continue;
         if (
           (qtypes.has("error") && negatedFailureText(low)) ||
           (!wantsResolution && /\b(inactive|resolved|closed)\b|no longer affects/.test(low))
