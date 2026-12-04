@@ -3485,19 +3485,23 @@ export class ToolFilter {
       const sentences = maskedLine.split(/(?<=[.!?])\s+(?=[A-Z0-9"'\[(])/);
       if (sentences.length < 2) return renderedLine;
       const unmask = (x: string): string => x.replace(/\uE000(\d+)\uE001/g, (_w, i) => citationMasks[Number(i)]!);
-      const keep: string[] = [];
+      const keepIdx = new Set<number>();
       let evidenceSentences = 0;
-      for (const maskedSentence of sentences) {
+      for (const [si, maskedSentence] of sentences.entries()) {
         const sentence = unmask(maskedSentence);
         const citation = /\uE000\d+\uE001/.test(maskedSentence) || /\[item:\s*[^\]]+\]|^\[\d+\]/.test(sentence);
         const overlap = rescueOverlapCount(sentence);
         const typed = [...qtypes].some((type) => concreteTypeValue(type, sentence));
         const strongEvidence = overlap >= 2 || (overlap >= 1 && typed);
         if (citation || strongEvidence || QUALIFICATION_SPAN.test(sentence)) {
-          keep.push(sentence);
+          keepIdx.add(si);
           if (strongEvidence) evidenceSentences++;
+          // A qualification pronoun refers to the action in the sentence before it; keeping the restriction
+          // while dropping its antecedent re-attaches it to whatever fact survives instead.
+          if (QUALIFICATION_SPAN.test(sentence) && si > 0) keepIdx.add(si - 1);
         }
       }
+      const keep = sentences.map((x, si) => unmask(x)).filter((_x, si) => keepIdx.has(si));
       if (!evidenceSentences) return renderedLine;
       const joined = keep.join(" ");
       return joined.length < renderedLine.length * 0.8 ? joined : renderedLine;
