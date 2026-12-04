@@ -695,6 +695,35 @@ describe("toolfilter evidence behavior", () => {
     expect(got.text).not.toContain("cancelled");
   });
 
+  test("archived updates do not displace current notes", () => {
+    const output = [
+      "* Membership note",
+      "  The membership is active.",
+      "* Archived membership update",
+      "  The membership is cancelled.",
+    ].join("\n");
+    const got = filter.filter("Is the membership active?", "search_gmail", '{"query":"membership active"}', output);
+    expect(got.text).toContain("active");
+    expect(got.text).not.toContain("cancelled");
+  });
+
+  test("has-now-been phrasing is a current confirmation", () => {
+    const output = [
+      "* Booking note",
+      "  The booking is pending.",
+      "* Booking update",
+      "  The booking has now been confirmed.",
+    ].join("\n");
+    const got = filter.filter(
+      "Is the booking confirmed?",
+      "search_gmail",
+      '{"query":"booking confirmed status"}',
+      output,
+    );
+    expect(got.text).toContain("confirmed");
+    expect(got.text).not.toContain("pending");
+  });
+
   test("location updates supersede lowercase venue notes", () => {
     const output = [
       "* Conference Travel note",

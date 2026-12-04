@@ -1338,7 +1338,7 @@ export class ToolFilter {
     }
     const staleRetrievalTitle = new Array<boolean>(lines.length).fill(false);
     for (let i = 0; i < lines.length; i++) {
-      if (!/^\s*-\s*\[[^\]]+\]/.test(lines[i]!)) continue;
+      if (!/^\s*(?:-\s*\[[^\]]+\]|[-*]\s+|#{1,3}\s+|\d+[.)]\s+)/.test(lines[i]!)) continue;
       const title = lines[i]!.toLowerCase();
       const ageWording = /\b\d+\s+(?:years?|months?|weeks?|days?)\s+old\b/.test(title);
       staleRetrievalTitle[i] = ageWording
@@ -1347,6 +1347,7 @@ export class ToolFilter {
     }
     const staleParent = (i: number): boolean => {
       if (wantsHistorical) return false;
+      if (staleRetrievalTitle[i]) return true;
       const j = parentIndex[i]!;
       return j >= 0 && staleRetrievalTitle[j]!;
     };
@@ -1403,7 +1404,10 @@ export class ToolFilter {
           ancillaryCleared,
         ) ||
         (!wantsResolution && /\bno longer affects\b/.test(ancillaryCleared));
-      const itemTitle = /^\s*-\s*\[[^\]]+\]\s*(.{0,160})/.exec(lines[i]!.toLowerCase())?.[1]?.split(":", 1)[0] ?? "";
+      const itemTitle =
+        /^\s*-\s*\[[^\]]+\]\s*(.{0,160})/.exec(lines[i]!.toLowerCase())?.[1]?.split(":", 1)[0] ??
+        /^\s*(?:[-*]\s+|#{1,3}\s+|\d+[.)]\s+)\s*(.{0,160})/.exec(lines[i]!.toLowerCase())?.[1]?.split(":", 1)[0] ??
+        "";
       const ageWording = /\b\d+\s+(?:years?|months?|weeks?|days?)\s+old\b/.test(itemTitle);
       const staleTitle = ageWording
         ? /\b(older|previous|alternative|archived)\b/.test(itemTitle)
@@ -1984,7 +1988,17 @@ export class ToolFilter {
     // Explicit multi-part questions need set cover, not just the top independent lines: a rate line can dominate a
     // time line by more than the scalar margin even when the question asks for both. Add at most one same-topic line
     // for each requested evidence type still missing from the selection, ordered by the learned utility.
-    const coverableTypes = ["deadline", "cost", "reference", "location", "owner", "version", "threshold", "config"];
+    const coverableTypes = [
+      "deadline",
+      "cost",
+      "reference",
+      "location",
+      "owner",
+      "version",
+      "threshold",
+      "config",
+      "status",
+    ];
     for (const type of coverableTypes) {
       if (!qtypes.has(type)) continue;
       let covered = false;
@@ -1998,7 +2012,7 @@ export class ToolFilter {
           hostMismatchAt(i) ||
           typedEvidenceMissing(i) ||
           temporalMismatchAt(i) ||
-          utility[i]! < (type === "owner" ? this.h.threshold - 8 : this.h.threshold) ||
+          utility[i]! < (type === "owner" || type === "status" ? this.h.threshold - 8 : this.h.threshold) ||
           rescueOverlapCount(lines[i]!) < 1 ||
           !lineTypes(i).has(type) ||
           !concreteTypeValue(type, lines[i]!)
@@ -2193,7 +2207,8 @@ export class ToolFilter {
     }
 
     const serpContinuation = new Set<number>();
-    if (chosen.size) {
+    const propagateCitations = (): void => {
+      if (!chosen.size) return;
       // Citation rescue is deterministic rather than learned: when a dense retrieval item survives, its source-list
       // entry is part of the evidence contract because the agent needs the item id for follow-up reads. Dense context
       // blocks enumerate retrieval items in the same order as their source-list citations, so propagate that ordinal;
@@ -2221,6 +2236,9 @@ export class ToolFilter {
           }
         }
       }
+    };
+
+    if (chosen.size) {
       // Search-result headings are only locators: their indented snippet/body is the evidence the title refers to.
       // Bind title and body structurally across renderer syntaxes, just as nested config or JSON evidence is bound to
       // its parent. Continuation lines do not carry a retrieval prefix, so remember them for forced refinement.
@@ -2342,6 +2360,7 @@ export class ToolFilter {
       const recencyKind = (i: number): "update" | "note" | null => {
         const source = parentIndex[i]! >= 0 ? lines[parentIndex[i]!]! : lines[i]!;
         const title = normText(recordTitle(source));
+        if (/\b(?:archived|archive|old|older|previous)\b/.test(title)) return null;
         if (/\b(?:update|updated|latest|current)\b/.test(title)) return "update";
         if (/\b(?:note|notes)\b/.test(title)) return "note";
         return null;
@@ -2365,7 +2384,7 @@ export class ToolFilter {
         const statusWord =
           "confirmed|cancelled|canceled|pending|rescheduled|active|inactive|expired|superseded|current|paid|unpaid|complete|completed|incomplete|unsigned|signed|resolved|open|missing";
         const factRe = new RegExp(
-          `([a-z][a-z0-9 ]{1,70}?)\\s+(?:has been|have been|is|are|was|were|remains?|still)(?:\\s+now)?\\s+(${statusWord})\\b`,
+          `([a-z][a-z0-9 ]{1,70}?)\\s+(?:has(?:\\s+now)?\\s+been|have(?:\\s+now)?\\s+been|is|are|was|were|remains?|still)(?:\\s+now)?\\s+(${statusWord})\\b`,
           "g",
         );
         let match: RegExpExecArray | null;
@@ -2449,6 +2468,8 @@ export class ToolFilter {
       const titleEvidence = [...qtypes].some((type) => concreteTypeValue(type, title));
       if (!bodyChosen && !titleEvidence) remove(i);
     }
+
+    propagateCitations();
 
     if (pathEvidence.length >= 6) {
       const requestedFileTypes = Object.entries(filenameTypePatterns).filter(([type]) => qtypes.has(type));
