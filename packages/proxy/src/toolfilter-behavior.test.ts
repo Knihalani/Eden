@@ -622,6 +622,16 @@ describe("toolfilter evidence behavior", () => {
     expect(got.text).toContain("12:00 to 14:00");
   });
 
+  test("age wording in a retrieval title is not stale evidence wording", () => {
+    const lines = [
+      "- [gmail] Bike service update for a 5 year old bike:",
+      ...Array.from({ length: 21 }, () => "  filler continuation text"),
+      "  The bike service price is £180.",
+    ];
+    const got = filter.filter("What is the bike service price?", "search_gmail", "{}", `${lines.join("\n")}\n`);
+    expect(got.text).toContain("£180");
+  });
+
   test("resolution statements answer whether an error is fixed", () => {
     const output = "payroll connection-reset is resolved and no longer affects customers";
     const got = filter.filter("Is the payroll error fixed?", "read_file", "{}", output);

@@ -1333,8 +1333,14 @@ export class ToolFilter {
       else lastUnindented = i;
     }
     const staleRetrievalTitle = new Array<boolean>(lines.length).fill(false);
-    for (let i = 0; i < lines.length; i++)
-      staleRetrievalTitle[i] = /^\s*-\s*\[[^\]]+\].*\b(older|old|alternative|previous|archived)\b/i.test(lines[i]!);
+    for (let i = 0; i < lines.length; i++) {
+      if (!/^\s*-\s*\[[^\]]+\]/.test(lines[i]!)) continue;
+      const title = lines[i]!.toLowerCase();
+      const ageWording = /\b\d+\s+(?:years?|months?|weeks?|days?)\s+old\b/.test(title);
+      staleRetrievalTitle[i] = ageWording
+        ? /\b(older|alternative|previous|archived)\b/.test(title)
+        : /\b(older|old|alternative|previous|archived)\b/.test(title);
+    }
     const staleParent = (i: number): boolean => {
       if (wantsHistorical) return false;
       const j = parentIndex[i]!;
