@@ -1096,11 +1096,7 @@ export class ToolFilter {
     const requestedBest = order.find((i) => hasRequestedType(i));
     const typedBest = order.find((i) => typeMatched(i));
     const best =
-      requestedBest !== undefined && overlaps[requestedBest]! >= Math.max(1, maxOverlap - 1)
-        ? requestedBest
-        : maxOverlap >= 2 && lexicalBest !== undefined
-          ? lexicalBest
-          : (requestedBest ?? typedBest ?? order[0]!);
+      requestedBest ?? (maxOverlap >= 2 && lexicalBest !== undefined ? lexicalBest : (typedBest ?? order[0]!));
     const keep = new Set<number>([best]);
     const typedValueQuery = ["cost", "deadline", "reference", "version", "threshold"].some((x) => qtypes.has(x));
     for (const i of order.filter((x) => x !== best)) {

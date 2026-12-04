@@ -237,6 +237,13 @@ describe("toolfilter evidence behavior", () => {
     expect(got.text).toContain("retentionDays = 90");
   });
 
+  test("dense refinement prioritizes a requested low-overlap value over topic filler", () => {
+    const fillerText = "The locker cleanup schedule and locker arrangements were reviewed for the storage project. ".repeat(4);
+    const line = `- [drive] Locker update: ${fillerText}Notes - final assignment posted. Due: 5pm Friday. Status: active`;
+    const got = filter.filter("When is the locker cleanup due?", "search_drive", "{}", line);
+    expect(got.text).toContain("Due: 5pm Friday");
+  });
+
   test("script filenames are not mistaken for competing hostnames", () => {
     const output = [
       "{",
