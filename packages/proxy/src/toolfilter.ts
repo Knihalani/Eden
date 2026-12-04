@@ -314,9 +314,13 @@ function concreteTypeValue(type: string, text: string): boolean {
         /\b[A-Z][a-z]+\s+[A-Z][a-z]+\b/.test(text) || (text.includes("@") && /[\w.+-]+@[\w-]+\.[\w.-]+/.test(text))
       );
     case "location":
-      return /(?:\b[\w.-]+\/)+[\w.-]+|\b(?:at|in|venue|location)\s+(?:the\s+)?[A-Z][A-Za-z0-9'-]+/.test(text);
+      return /(?:\b[\w.-]+\/)+[\w.-]+|\b(?:at|in|venue|location)\s+(?:the\s+)?[A-Za-z][A-Za-z0-9'-]+/.test(text);
     case "config":
       return /process\.env\.|\bexport const\b|\b[A-Z][A-Z0-9_]{2,}\s*[=:]\s*\S+|\b[a-z][\w.-]*\.(?:ts|tsx|js|json|yaml|yml|toml)\b/.test(
+        text,
+      );
+    case "status":
+      return /\b(active|current|confirmed|cancelled|paid|complete|completed|pending|expired|superseded|resolved)\b/i.test(
         text,
       );
     default:
@@ -2291,6 +2295,7 @@ export class ToolFilter {
     if (!wantsHistorical) {
       const arbitrationTypes = ["reference", "deadline", "cost", "version", "location"];
       if (qtypes.has("owner")) arbitrationTypes.push("owner");
+      arbitrationTypes.push("status");
       const arbitrationTypeWords = new Set([
         "reference",
         "identifier",

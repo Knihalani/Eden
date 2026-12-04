@@ -664,6 +664,28 @@ describe("toolfilter evidence behavior", () => {
     expect(got.text).toContain("14 November");
   });
 
+  test("status updates supersede conflicting same-subject notes", () => {
+    const output = [
+      "2. Office Access note — The office access is cancelled.",
+      "5. Office Access update — The office access is paid.",
+    ].join("\n");
+    const got = filter.filter("Do I need to act on the office access?", "search_gmail", "{}", output);
+    expect(got.text).toContain("paid");
+    expect(got.text).not.toContain("cancelled");
+  });
+
+  test("location updates supersede lowercase venue notes", () => {
+    const output = [
+      "* Conference Travel note",
+      "  The conference travel is at the south car park.",
+      "* Conference Travel update",
+      "  The conference travel is at the Stanley Park loop.",
+    ].join("\n");
+    const got = filter.filter("Where should I go for the conference travel?", "search_drive", "{}", output);
+    expect(got.text).toContain("Stanley Park");
+    expect(got.text).not.toContain("south car park");
+  });
+
   test("resolution statements answer whether an error is fixed", () => {
     const output = "payroll connection-reset is resolved and no longer affects customers";
     const got = filter.filter("Is the payroll error fixed?", "read_file", "{}", output);
