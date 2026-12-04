@@ -209,7 +209,10 @@ const TYPE_PATTERNS: [string, RegExp][] = [
   ["version", /\b(version|release|build|revision|deployed build)\b/],
   ["reference", /\b(reference|identifier|id|ticket number|booking ref\w*|confirmation|follow up)\b/],
   ["location", /\b(where|file|path|implements|wired|startup|located|location|venue|place|logistics|is at)\b/],
-  ["status", /\b(status|state|active|current|confirmed|cancelled|superseded|complete\w*|pending|outstanding)\b/],
+  [
+    "status",
+    /\b(status|state|active|current|confirmed|cancelled|superseded|complete\w*|pending|outstanding|paid|unpaid)\b/,
+  ],
   ["command", /\b(command|script|verification gate|pre merge|check|run)\b/],
   ["threshold", /\b(lower bound|minimum|min|threshold|stops|limit|ceiling|cap|maximum|max)\b/],
   ["mechanism", /\b(stage|cascade|called|turn on|enable|trial|mechanism|component|part|step|how)\b/],
@@ -222,6 +225,14 @@ function evidenceTypesNormalized(low: string): Set<string> {
 
 export function evidenceTypes(text: string): Set<string> {
   return evidenceTypesNormalized(normText(text));
+}
+
+function intentEvidenceTypes(text: string): Set<string> {
+  const types = evidenceTypes(text);
+  const low = normText(text);
+  if (/\b(accept|accepting|take|commit|book)\b/.test(low) && types.has("cost")) types.add("deadline");
+  if (/\b(?:pay|paid|payment|transfer|arrange|send)\b/.test(low) && types.has("cost")) types.add("status");
+  return types;
 }
 
 function staleTextIgnoringAncillary(text: string): string {
@@ -825,7 +836,7 @@ export class ToolFilter {
     const lines = output.split("\n");
     const qtokens = tokenSet(`${intent} ${args}`);
     const qnums = numsOf(`${intent} ${args}`);
-    const qtypes = evidenceTypes(intent);
+    const qtypes = intentEvidenceTypes(intent);
     const hashCache = new Map<string, number>();
     const qgrams = new Set(toolNgrams(`${intent}\n${tool} ${args}`, bits, qcap, hashCache));
     // Normalisation is lazy in cascade mode: only exact-comparator candidates, their three-line structural
@@ -1012,7 +1023,7 @@ export class ToolFilter {
       .filter((x) => x.length >= 4 && !stop.has(x))
       .slice(0, 16);
     const qnums = [...numsOf(`${intent} ${args}`)].map((x) => x.toLowerCase());
-    const qtypes = evidenceTypes(intent);
+    const qtypes = intentEvidenceTypes(intent);
     // Cascade-only query-type completion: these broad retrieval words are too noisy for the exact feature extractor,
     // but they are useful when combined with structural line shapes here.
     if (/\b(component|part|step|how)\b/.test(normText(intent))) qtypes.add("mechanism");
@@ -1186,7 +1197,7 @@ export class ToolFilter {
     const got = this.scoreInternal(intent, tool, scoringArgs, spans.join("\n"));
     const order = [...got.utility.keys()].sort((a, b) => got.utility[b]! - got.utility[a]!);
     if (!order.length) return line;
-    const qtypes = evidenceTypes(intent);
+    const qtypes = intentEvidenceTypes(intent);
     const queryContent = new Set(
       (normText(`${intent} ${scoringArgs}`).match(/[a-z0-9]+/g) ?? []).filter(
         (x) => x.length > 3 && !FUNCTION_WORDS.has(x),
@@ -1229,6 +1240,21 @@ export class ToolFilter {
       requestedBest ??
       (maxOverlap >= 2 && lexicalBest !== undefined ? lexicalBest : (typedBest ?? evidenceOrder[0] ?? order[0]!));
     const keep = new Set<number>([best]);
+    // Cover distinct requested evidence types before filling the small span budget by scalar utility. Dense
+    // semistructured records often put the amount, payment state, and deadline in separate clauses; utility order
+    // otherwise lets three lexically strong opening clauses crowd out the decisive payment/status clause.
+    const coverableSpanTypes = ["cost", "deadline", "reference", "version", "location", "owner", "status", "threshold"];
+    for (const type of coverableSpanTypes) {
+      if (!qtypes.has(type) || concreteTypeValue(type, spans[best]!)) continue;
+      const candidates = evidenceOrder.filter((i) => !keep.has(i) && concreteTypeValue(type, spans[i]!));
+      const candidate = candidates.find((i) => overlaps[i]! > 0) ?? candidates[0];
+      if (candidate !== undefined && keep.size < 3) keep.add(candidate);
+    }
+    // A dash fragment immediately after a terse status/value clause is usually the value's continuation in
+    // punctuation-less dense text (`Status: PAID - direct debit...`), not an independent bullet.
+    for (const i of [...keep]) {
+      if (i + 1 < spans.length && /^[-–—]\s+/.test(spans[i + 1]!) && keep.size < 4) keep.add(i + 1);
+    }
     const positiveOverlapAvailable = evidenceOrder.some((i) => overlaps[i]! > 0);
     const seenSpanText = new Set<string>([normText(spans[best]!).replace(/\s+/g, " ")]);
     const typedValueQuery = ["cost", "deadline", "reference", "version", "threshold"].some((x) => qtypes.has(x));
@@ -1460,10 +1486,9 @@ export class ToolFilter {
       }
       return v;
     };
-    const qtypes = evidenceTypes(intent);
-    // Acceptance decisions about paid shifts/events are inherently multi-constraint: the rate matters, but the
-    // schedule determines whether the commitment can be accepted at all even when the user does not repeat "time".
-    if (/\b(accept|accepting|take|commit|book)\b/.test(normText(intent)) && qtypes.has("cost")) qtypes.add("deadline");
+    const qtypes = intentEvidenceTypes(intent);
+    // Acceptance/payment questions are expanded in intentEvidenceTypes before feature extraction so the model,
+    // cascade, refinement, and deterministic cover all see the same multi-constraint request.
     const numericTypes = new Set(["cost", "deadline", "reference", "version", "threshold"]);
     const numericTypeQuery = [...numericTypes].some((x) => qtypes.has(x));
     const typedEvidenceMissing = (i: number): boolean => {

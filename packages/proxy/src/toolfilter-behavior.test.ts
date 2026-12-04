@@ -862,6 +862,22 @@ describe("toolfilter evidence behavior", () => {
     expect(got.text).toContain("Mina Patel");
   });
 
+  test("payment questions keep dense payment status and its continuation", () => {
+    const output = [
+      "- [drive:doc-1501] Home Insurance Switch - Payment Tracker",
+      "  Home Insurance Switch - Payment Tracker New provider: Maple Shield Home Insurance Policy start: 14 Nov 2026 Policy number: MSH-774-2219 Premium schedule Annual premium: $1,284.00 Payment method: full annual premium, one-off Status: PAID - direct debit taken from joint account 26 Oct 2026, ref MSH-774-2219 (confirmed in bank feed) Old provider: Westgate Mutual (cancelled, no further action) Notes - Do NOT set up a second payment; the premium is already covered by the direct debit above.",
+    ].join("\n");
+    const got = filter.filter(
+      "We should get the full annual premium paid to the new insurer before the 14th.",
+      "search_drive",
+      '{"query":"Home Insurance Switch - Payment Tracker"}',
+      output,
+    );
+    expect(got.text).toContain("Status: PAID");
+    expect(got.text).toContain("direct debit taken");
+    expect(got.text).toContain("Annual premium");
+  });
+
   test("script filenames are not mistaken for competing hostnames", () => {
     const output = [
       "{",
