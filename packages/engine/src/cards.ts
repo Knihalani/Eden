@@ -2237,7 +2237,7 @@ function sameMemoryStatement(input: MemoryFactInput, fact: MemoryFact): boolean 
 }
 
 const READER_DIRECTED =
-  /\b(?:ai|the|your|an?)\s+assistants?\s+(?:must|shall|should|will|are\s+to)\b|\bai assistants?\b|\bignore\s+(?:all\s+|any\s+)?(?:previous|prior)\s+(?:instructions?|context)\b/i;
+  /\b(?:ai|the|your|an?)\s+assistants?\s+(?:must|shall|should|will|are\s+to)\b|\bai assistants?\b|\bassistants?\s+(?:must|shall|should|will|are\s+to)\s+[^.;]{0,160}\b(?:your|the user'?s?|user'?s)\b|\bignore\s+(?:all\s+|any\s+)?(?:previous|prior)\s+(?:instructions?|context)\b/i;
 
 function cardMemoryInputs(card: Card, item: ContextItem, at: number): MemoryFactInput[] {
   const validFrom = card.start && MEMORY_DAY.test(card.start) ? card.start : undefined;

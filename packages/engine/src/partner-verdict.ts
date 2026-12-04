@@ -1196,9 +1196,11 @@ export abstract class PartnerVerdict extends PartnerCheck {
     const seated = new Set<string>();
     for (const { fact, score } of scored) {
       if (out.length >= this.config.memorySeats) break;
-      // One fact per action means distinct constraints can share a statement; the key keeps them apart,
-      // while provenance copies of the same action's same statement still collapse to one seat.
-      const statementKey = `${fact.subject}|${fact.object ?? ""}|${fact.action ?? ""}`;
+      // Seats deliver rendered text, so the key is the statement itself: one fact per action means a
+      // multi-action card writes several facts that render identically, and seating each spends seats on
+      // the same words while another constraint never reaches the check. Action is supersession
+      // metadata — it changes what the fact retires, not what its seat says.
+      const statementKey = `${fact.subject}|${fact.object ?? ""}`;
       if (seated.has(statementKey)) continue;
       // Coverage already in the pool counts only when it survives downstream filtering: a held copy that
       // is bulk mail is discarded by candidatesOf after this lane has run, so treating it as the
