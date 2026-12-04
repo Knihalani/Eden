@@ -2653,6 +2653,26 @@ export class ToolFilter {
       }
       treeLikeOutput = pathLines >= 12;
     }
+    let denseTabularOutput = false;
+    if (!selected.length && lines.length >= 8) {
+      const limit = Math.min(lines.length, 200);
+      let commaRows = 0;
+      let alignedRows = 0;
+      let pipeRows = 0;
+      for (let i = 0; i < limit; i++) {
+        const line = lines[i]!;
+        if ((line.match(/,/g) ?? []).length >= 3) commaRows++;
+        if (/\S\s{2,}\S/.test(line)) alignedRows++;
+        if ((line.match(/\|/g) ?? []).length >= 2) pipeRows++;
+      }
+      denseTabularOutput = Math.max(commaRows, alignedRows, pipeRows) >= Math.min(10, Math.ceil(limit / 3));
+    }
+    const lexicalNull = qtypes.size > 0 ? !plausibleTypedEvidence : maxUtility < this.h.threshold - 6;
+    // Comparator utility is strongly bimodal on empty outputs, while typed lexical tokens often appear in unrelated
+    // rows. A very low best score can therefore certify a null even when the conservative lexical scan cannot.
+    // Dense CSV/table/grid records are exempt: their evidence is fragmented across columns and is exactly where a
+    // missed positive must continue to fail open.
+    const lowUtilityNull = maxUtility < this.h.threshold - 16 && !denseTabularOutput;
     const verdict = {
       lines: selected,
       text,
@@ -2660,10 +2680,7 @@ export class ToolFilter {
       support,
       inputBytes: Buffer.byteLength(output, "utf8"),
       outputBytes: Buffer.byteLength(text, "utf8"),
-      confidentNull:
-        selected.length === 0 &&
-        !treeLikeOutput &&
-        (qtypes.size > 0 ? !plausibleTypedEvidence : maxUtility < this.h.threshold - 6),
+      confidentNull: selected.length === 0 && !treeLikeOutput && (lexicalNull || lowUtilityNull),
       nullPenalty,
     };
     if (!byOutput) {
