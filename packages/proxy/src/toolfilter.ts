@@ -1342,7 +1342,7 @@ export class ToolFilter {
       if (!/^\s*(?:-\s*\[[^\]]+\]|[-*]\s+|#{1,3}\s+|\d+[.)]\s+)/.test(lines[i]!)) continue;
       const title = lines[i]!.toLowerCase();
       const ageWording = /\b\d+\s+(?:years?|months?|weeks?|days?)\s+old\b/.test(title);
-      const correctionWording = /\b(?:now|new|updated|current|latest)\b/.test(title);
+      const correctionWording = /\b(?:now|new|updated|latest)\b/.test(title);
       staleRetrievalTitle[i] = correctionWording
         ? false
         : ageWording
@@ -2017,7 +2017,14 @@ export class ToolFilter {
           typedEvidenceMissing(i) ||
           temporalMismatchAt(i) ||
           utility[i]! < (type === "owner" || type === "status" ? this.h.threshold - 8 : this.h.threshold) ||
-          rescueOverlapCount(lines[i]!) < (type === "status" ? Math.min(2, rescueTokens.size) : 1) ||
+          (type === "status"
+            ? (() => {
+                const overlapTokens = [...rescueTokens].filter((x) => selectionTokenSet(lines[i]!).has(x));
+                return (
+                  !hasQueryBigram(lines[i]!) && overlapTokens.length < 2 && !overlapTokens.some((x) => x.length >= 7)
+                );
+              })()
+            : rescueOverlapCount(lines[i]!) < 1) ||
           !lineTypes(i).has(type) ||
           !concreteTypeValue(type, lines[i]!)
         )

@@ -707,6 +707,17 @@ describe("toolfilter evidence behavior", () => {
     expect(got.text).not.toContain("cancelled");
   });
 
+  test("no-longer-current wording remains stale rather than a correction", () => {
+    const output = [
+      "* Membership note",
+      "  The membership is active.",
+      "* Archived membership update: no longer current",
+      "  The membership is cancelled.",
+    ].join("\n");
+    const got = filter.filter("Is the membership active?", "search_gmail", '{"query":"membership active"}', output);
+    expect(got.text).not.toContain("cancelled");
+  });
+
   test("correction wording with a previous value is not stale", () => {
     const output = ["* Team lunch update: previously 12:30, now 13:00", "  The team lunch starts at 13:00."].join("\n");
     const got = filter.filter("When is the team lunch?", "search_calendar", '{"query":"team lunch time"}', output);
