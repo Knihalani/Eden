@@ -1700,6 +1700,12 @@ export class ToolFilter {
       "full",
       "text",
     ]);
+    const TYPE_WORDS = new Set([
+      "deadline", "renewal", "renewals", "due", "expiry", "expires", "expiring", "cutoff", "version", "release",
+      "owner", "owns", "contact", "maintainer", "status", "state", "error", "failure", "outage", "memory",
+      "retry", "limit", "setting", "config", "configuration", "reference", "amount", "price", "threshold",
+      "escalation", "payment", "schedule", "installment", "installments", "reason", "blocked", "paused",
+    ]);
     const temporalWords = new Set([
       "monday",
       "tuesday",
@@ -2321,8 +2327,16 @@ export class ToolFilter {
         // A record that explicitly names another subject cannot cover this query even when it sits inside the
         // same response envelope: the renewals array of a pyralis record holds other-service deadlines, and the
         // ancestor-chain subject is the binding evidence, not the envelope's.
-        if (fields.subject && rescueOverlapCount(lines[li]!) < 1 && rescueOverlapCount(fields.subject) < 1)
-          return false;
+        // Subject binding must be measured on subject tokens alone: every deadline line contains the word
+        // "deadline", so type vocabulary inflates ordinary overlap counts and would let any record's answer
+        // cover any subject's question.
+        const strictOverlap = (text: string): number => {
+          const lt = selectionTokenSet(text);
+          let n = 0;
+          for (const q of rescueTokens) if (!TYPE_WORDS.has(q) && lt.has(q)) n++;
+          return n;
+        };
+        if (fields.subject && strictOverlap(lines[li]!) < 1 && strictOverlap(fields.subject) < 1) return false;
         if (!wantsResolution && staleRecordStatus(fields.status)) return false;
         if (requiredAccount && fields.account && fields.account.toLowerCase() !== requiredAccount) return false;
         return true;
