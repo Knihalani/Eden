@@ -1325,7 +1325,7 @@ export class ToolFilter {
     let lastUnindented = -1;
     for (let i = 0; i < lines.length; i++) {
       if (/^\s+\S/.test(lines[i]!))
-        parentIndex[i] = lastUnindented >= 0 && i - lastUnindented <= 20 ? lastUnindented : -1;
+        parentIndex[i] = lastUnindented;
       else lastUnindented = i;
     }
     const staleRetrievalTitle = new Array<boolean>(lines.length).fill(false);

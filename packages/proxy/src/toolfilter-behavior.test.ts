@@ -489,6 +489,12 @@ describe("toolfilter evidence behavior", () => {
     expect(got.text).not.toContain("£420");
   });
 
+  test("an indented answer remains linked to a distant old heading", () => {
+    const lines = ["- [gmail] older bike service note:", ...Array.from({ length: 21 }, () => "  filler continuation text"), "  The bike service is at Riverside Hotel."];
+    const got = filter.filter("Where is the bike service?", "search_gmail", "{}", `${lines.join("\n")}\n`);
+    expect(got.text).not.toContain("Riverside Hotel");
+  });
+
   test("resolution statements answer whether an error is fixed", () => {
     const output = "payroll connection-reset is resolved and no longer affects customers";
     const got = filter.filter("Is the payroll error fixed?", "read_file", "{}", output);
