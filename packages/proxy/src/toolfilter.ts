@@ -1137,7 +1137,7 @@ export class ToolFilter {
 
   /** Sentence-like spans inside one dense retrieval line. Segments are verbatim; tiny fragments merge forward. */
   private evidenceSpans(line: string): string[] {
-    if (line.length < 120) return [];
+    if (line.length < 220) return [];
     // Retrieval items often begin with a source/title prefix on the same physical line. Keep that metadata out of
     // span scoring: it repeats query terms and would otherwise make a filler first sentence beat the factual one.
     const body = line.replace(/^(\s*-\s*\[[^\]]+\]\s*[^:]{3,120}:\s*)/, "");
@@ -1433,7 +1433,9 @@ export class ToolFilter {
     const chosen = new Set<number>();
     let total = 0;
     const refinedCache = new Map<string, string>();
+    const citationLine = (i: number) => /^\[\d+\]\s*[^:\]]+:\s*.*?\s*\[item:\s*[^\]]+\]\s*$/.test(lines[i]!);
     const refinedLine = (i: number, force = false): string => {
+      if (citationLine(i)) return lines[i]!;
       const key = `${i}:${force ? 1 : 0}`;
       let v = refinedCache.get(key);
       if (v === undefined) {
@@ -1457,7 +1459,6 @@ export class ToolFilter {
     const remove = (i: number): void => {
       if (chosen.delete(i)) total -= costOf(i);
     };
-    const citationLine = (i: number) => /^\[\d+\]\s*[^:\]]+:\s*.*?\s*\[item:\s*[^\]]+\]\s*$/.test(lines[i]!);
     const evidenceOrder = order.filter((i) => !citationLine(i));
     const wantsHistorical = /\b(old|older|previous|historical|alternative|archived)\b/.test(normText(intent));
     const parentIndex = new Array<number>(lines.length).fill(-1);
@@ -2824,6 +2825,11 @@ export class ToolFilter {
     // Source-list citations repeat the item title even when the selected evidence line already carries that exact
     // title. Keep the ordinal, source and item id but drop only the proven duplicate title bytes; if the title is not
     // present elsewhere (for example when a body continuation was selected), retain the full citation unchanged.
+    const denseOrdinal = new Map<number, number>();
+    let denseCount = 0;
+    for (let i = 0; i < lines.length; i++) {
+      if (/^\s*-\s*\[[^\]]+\]/.test(lines[i]!)) denseOrdinal.set(i, denseCount++);
+    }
     const renderedCompact = rendered.map((renderedLine, position) => {
       const citation = /^\[(\d+)\]\s*([^:\]]+):\s*(.*?)\s*(\[item:\s*[^\]]+\])\s*$/.exec(renderedLine);
       if (!citation) return renderedLine;
@@ -2833,7 +2839,7 @@ export class ToolFilter {
         rendered.some(
           (other, otherPosition) =>
             otherPosition !== position &&
-            !/^\[\d+\]\s*[^:\]]+:\s*.*?\s*\[item:\s*[^\]]+\]\s*$/.test(other) &&
+            denseOrdinal.get(selected[otherPosition]!) === Number(citation[1]) &&
             other.includes(title),
         );
       return duplicated ? `[${citation[1]}] ${citation[2]} ${citation[4]}` : renderedLine;
