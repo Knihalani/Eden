@@ -49,26 +49,51 @@ describe("SemanticIndex", () => {
     const after = item("x", "x two");
     await index.search(scope, "query", [after], 1);
     await index.idle(scope);
-    expect(embedder.batches).toBe(4);
+    expect(embedder.batches).toBe(2); // query and fresh items ride one batch now
     index.forget(scope, ["x"]);
     expect(await index.search(scope, "query", [], 1)).toEqual([]);
   });
 
-  test("cold search scores the vectors already landed instead of waiting for the corpus", async () => {
+  test("the first search after an item lands embeds it inline and scores it", async () => {
+    const embedder = new FakeEmbedder({
+      fact: [1, 0],
+      noise: [0, 1],
+      query: [1, 0],
+    });
+    const index = new SemanticIndex(embedder, { batchSize: 4 });
+    const live = [item("noise", "noise text"), item("fact", "fact text")];
+    // No prepare, no idle: nothing has backfilled when the request arrives, as when an item lands moments
+    // before its question on hardware where background batches queue behind the agent's own inference.
+    const hits = await index.search(scope, "query", live, 2);
+    expect(hits.map((h) => h.id)).toEqual(["fact", "noise"]);
+    await index.idle(scope);
+  });
+
+  test("corpus overflow past the inline cap backfills instead of blocking the search", async () => {
     let release!: () => void;
     const gate = new Promise<void>((r) => (release = r));
     const embedder: Embedder = {
       id: "partial",
       async embed(texts) {
-        if (texts[0]?.includes("tail")) await gate; // the second item batch stays in flight
-        if (texts[0]?.includes("query")) await new Promise((r) => setTimeout(r, 0));
+        if (texts.length === 1 && texts[0]?.includes("older")) await gate; // the overflow batch stays in flight
         return texts.map((text) => (text.includes("fact") || text.includes("query") ? [1, 0] : [0, 1]));
       },
     };
-    const index = new SemanticIndex(embedder, { batchSize: 1 });
-    const hits = await index.search(scope, "query", [item("fact", "fact text"), item("tail", "tail text")], 1);
+    const index = new SemanticIndex(embedder, { batchSize: 2 });
+    const hits = await index.search(scope, "query", [item("older", "older text"), item("fact", "fact text")], 1);
     expect(hits.map((h) => h.id)).toEqual(["fact"]);
     release();
+  });
+
+  test("a vector for an item the cache no longer holds is never scored", async () => {
+    const embedder = new FakeEmbedder({ x: [1, 0], y: [0, 1], query: [1, 0] });
+    const index = new SemanticIndex(embedder);
+    const live = [item("x", "x text"), item("y", "y text")];
+    await index.search(scope, "query", live, 2);
+    await index.idle(scope);
+    // x leaves the cache; an embed carrying it that lands late must not put it in the hits.
+    const hits = await index.search(scope, "query", [item("y", "y text")], 2);
+    expect(hits.map((h) => h.id)).toEqual(["y"]);
   });
 
   test("idle waits for queued backfill without a search", async () => {

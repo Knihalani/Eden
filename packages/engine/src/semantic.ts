@@ -184,30 +184,82 @@ export class SemanticIndex {
     // evicts another live one, which the next search then embeds again. Dense recall covers the newest cap-sized
     // window and leaves the rest to lexical retrieval rather than making every request pay for the whole cache.
     const covered = liveItems.slice(-this.maxItems);
-    const missing = covered.filter((item) => u.entries.get(item.id)?.hash !== hashOf(item));
-    if (missing.length > 0) {
-      for (const item of missing) u.queued.set(item.id, item);
+    // Hashes are read once here and reused twice: the missing check, and the scoring filter below.
+    const liveHash = new Map(covered.map((item) => [item.id, hashOf(item)] as const));
+    const missing = covered.filter((item) => u.entries.get(item.id)?.hash !== liveHash.get(item.id));
+    // The newest few missing items ride in the query's own embed call (D2201): on hardware the embedder shares
+    // with the agent's inference, a background batch queues behind generations for minutes, so the first request
+    // after an item lands would otherwise search a corpus the item is not in yet — exactly the request the item
+    // answers. The batch is one round trip either way; what the inline cap leaves over still backfills behind it.
+    // Inline is for the steady state, where a few fresh items have not been picked up yet. A cold or
+    // restoring corpus shows hundreds missing at once: batching them into every search would blow the
+    // deadline each time (measured in the v736 validation wave: 31 timeouts against 6 completions), and
+    // bulk recovery is the background worker's job either way.
+    const inlineCap = this.batchSize - 1; // the query takes one slot of the batch
+    const inline = inlineCap > 0 && missing.length <= this.batchSize ? missing.slice(-inlineCap) : [];
+    // Only the overflow backfills: an item the query's own batch carries must not also be pulled by the worker
+    // or it embeds twice. If the search's embed fails, the inline items join the queue then.
+    const overflow = missing.slice(0, missing.length - inline.length);
+    if (overflow.length > 0) {
+      for (const item of overflow) u.queued.set(item.id, item);
       if (!u.working) this.kick(u);
-      // Corpus backfill is not a request dependency. The query embedding overlaps it, and the scores below use
-      // whichever vectors have landed; the outer semantic deadline should measure retrieval, not unrelated items.
     }
     let vectors: Promise<number[][]>;
     try {
-      vectors = this.embedder.embed([query.slice(0, this.itemChars)], signal);
+      vectors = this.embedder.embed(
+        [query.slice(0, this.itemChars), ...inline.map((item) => textOf(item, this.itemChars))],
+        signal,
+      );
     } catch {
       this.stats.failures++;
+      for (const item of inline) u.queued.set(item.id, item);
+      if (inline.length > 0 && !u.working) this.kick(u);
       return [];
     }
-    const [raw] = await vectors.catch(() => {
+    const embedded = await vectors.catch(() => {
       this.stats.failures++;
       return [];
     });
+    if (embedded.length === 0 && inline.length > 0) {
+      for (const item of inline) u.queued.set(item.id, item);
+      if (!u.working) this.kick(u);
+    }
+    const [raw, ...fresh] = embedded;
+    for (let i = 0; i < inline.length; i++) {
+      const vector = fresh[i];
+      if (!vector) break;
+      const item = inline[i]!;
+      const qv = quantize(vector);
+      if (u.dim === 0) u.dim = qv.length;
+      if (qv.length !== u.dim) {
+        // A changed endpoint/model cannot be mixed with old vectors; drop the old space rather than
+        // score incompatible indexes against each other.
+        u.entries.clear();
+        u.dim = qv.length;
+      }
+      u.entries.delete(item.id);
+      u.entries.set(item.id, { hash: hashOf(item), vector: qv, at: item.updatedAt ?? 0 });
+      u.queued.delete(item.id);
+      this.stats.embedded++;
+    }
+    if (inline.length > 0) {
+      while (u.entries.size > this.maxItems) {
+        u.entries.delete(u.entries.keys().next().value as string);
+        this.stats.evicted++;
+      }
+    }
     if (!raw || u.entries.size === 0) return [];
     {
       const q = quantize(raw);
       if (q.length !== u.dim) return [];
+      // Score against the live corpus, not the store: a vector stored for a since-deleted or since-edited
+      // item — an embed racing its forget can always land after it — is noise in memory but never a hit,
+      // because only an entry whose hash matches the item the cache holds now is read (D2201).
       const hits: SemanticHit[] = [];
-      for (const [id, e] of u.entries) hits.push({ id, score: dot(q, e.vector) });
+      for (const [id, e] of u.entries) {
+        if (e.hash !== liveHash.get(id)) continue;
+        hits.push({ id, score: dot(q, e.vector) });
+      }
       hits.sort((a, b) => b.score - a.score);
       this.stats.searches++;
       return hits.slice(0, limit);
@@ -239,6 +291,8 @@ export class SemanticIndex {
     const u = this.users.get(key);
     if (!u) return;
     for (const id of ids) {
+      // Memory hygiene only: a stale vector resurrected by an embed racing this forget is never scored,
+      // because hits are filtered against the live corpus at read time.
       u.entries.delete(id);
       u.queued.delete(id);
     }
