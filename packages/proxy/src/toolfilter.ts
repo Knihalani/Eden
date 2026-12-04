@@ -1735,6 +1735,9 @@ export class ToolFilter {
     // themselves. When exactly one repeated value emerges for the requested type, prefer rows carrying it and drop
     // same-topic rows whose typed values conflict with it. This is extractive evidence arbitration, not generation.
     const coherentTypes = ["reference", "deadline", "cost", "version", "owner"].filter((x) => qtypes.has(x));
+    const comparativeQuery = /\b(compare|comparison|versus|vs\.?|both|each|difference|differs)\b/.test(
+      normText(intent),
+    );
     for (const type of coherentTypes) {
       const repeated = new Map<string, number[]>();
       for (let i = 0; i < lines.length; i++) {
@@ -1759,7 +1762,7 @@ export class ToolFilter {
       const [truth, coherent] = [...repeated.entries()][0]!;
       const bestCoherent = coherent.sort((a, b) => utility[b]! - utility[a]!)[0]!;
       if (!chosen.has(bestCoherent)) add(bestCoherent);
-      for (const i of [...chosen]) {
+      for (const i of comparativeQuery ? [] : [...chosen]) {
         if (coherent.includes(i) || rescueOverlapCount(lines[i]!) < 1) continue;
         const structuredRecord =
           (lines[i]!.match(/,/g)?.length ?? 0) >= 4 || (lines[i]!.match(/\|/g)?.length ?? 0) >= 3;

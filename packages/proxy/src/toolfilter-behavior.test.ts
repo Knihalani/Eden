@@ -315,6 +315,17 @@ describe("toolfilter evidence behavior", () => {
     expect(got.text).not.toContain("schema-mismatch");
   });
 
+  test("environment comparisons keep each valid repeated or unrepeated release", () => {
+    const output = [
+      "account,subject,environment,status,owner,updated,amount,reference,notes",
+      "A,payroll,prod,active,B,2026-01-01,$5.00,REF-X,version 1.2.3 is deployed; version 1.2.3 is current",
+      "A,payroll,staging,active,B,2026-01-01,$5.00,REF-Y,staging is running version 4.5.6",
+    ].join("\n");
+    const got = filter.filter("Compare the payroll release in prod and staging.", "read_file", "{}", output);
+    expect(got.text).toContain("1.2.3");
+    expect(got.text).toContain("4.5.6");
+  });
+
   test("structured records prefer self-consistent owner names", () => {
     const output = [
       "account,subject,status,owner,updated,amount,reference,notes",
