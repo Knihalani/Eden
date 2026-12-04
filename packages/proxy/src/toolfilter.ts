@@ -2044,7 +2044,9 @@ export class ToolFilter {
           return { inner, endByStart, arrayDepth, textByStart: new Map<number, string>() };
         };
         const jsonRecordRange = (i: number): { text: string; start: number; end: number } | null => {
-          if (!/^\s*"[^"]+"\s*:/.test(lines[i]!)) return null;
+          // Property lines and bare string entries of arrays are record members; structural lines (braces,
+          // brackets) are not, even when the depth pass would place them inside an enclosing object.
+          if (!/^\s*"[^"]+"\s*:/.test(lines[i]!) && !/^\s*"[^"]*"\s*,?\s*$/.test(lines[i]!)) return null;
           if (!jsonRanges) jsonRanges = computeJsonRanges();
           const start = jsonRanges.inner[i]!;
           if (start < 0) return null;
@@ -2139,7 +2141,7 @@ export class ToolFilter {
           const recordStatus = recordFields.status.toLowerCase();
           const recordSubject = recordFields.subject;
           const recordAccount = recordFields.account.toLowerCase();
-          if (requiredAccount && recordAccount && recordAccount !== requiredAccount) continue;
+          if (requiredAccount && recordAccount && recordAccount.toLowerCase() !== requiredAccount) continue;
           const subjectMatched = recordText
             ? rescueOverlapCount(lines[i]!) >= 1 || rescueOverlapCount(recordSubject) >= 1
             : rescueOverlapCount(lines[i]!) >= 1;
@@ -2237,7 +2239,8 @@ export class ToolFilter {
                 const coverFields = recordFieldsAt(li, coverRange);
                 if (!wantsResolution && /\b(?:historical|inactive|resolved|closed)\b/.test(coverFields.status))
                   continue;
-                if (requiredAccount && coverFields.account && coverFields.account !== requiredAccount) continue;
+                if (requiredAccount && coverFields.account && coverFields.account.toLowerCase() !== requiredAccount)
+                  continue;
                 cover = li;
                 break;
               }
