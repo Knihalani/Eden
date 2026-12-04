@@ -1730,14 +1730,48 @@ export class ToolFilter {
       }
     }
 
-    // Cross-field coherence is a second-pass comparator for structured records. A correct CSV/table row normally
-    // echoes the same amount/reference/name/date in its metadata and answer prose; wrong twins often contradict
-    // themselves. When exactly one repeated value emerges for the requested type, prefer rows carrying it and drop
-    // same-topic rows whose typed values conflict with it. This is extractive evidence arbitration, not generation.
     const coherentTypes = ["reference", "deadline", "cost", "version", "owner"].filter((x) => qtypes.has(x));
     const comparativeQuery = /\b(compare|comparison|versus|vs\.?|both|each|difference|differs)\b/.test(
       normText(intent),
     );
+
+    // Comparative questions are set-cover problems across environments. A valid staging row can score below the
+    // production row even though the question explicitly asks for both; bind the best responsive row for each named
+    // environment instead of treating the environments as competing answers.
+    if (comparativeQuery) {
+      const queryLow = normText(intent);
+      const environments = [
+        ["prod", ["prod", "production"]],
+        ["staging", ["staging", "stage"]],
+        ["dev", ["dev", "development"]],
+        ["test", ["test", "qa"]],
+        ["canary", ["canary"]],
+      ] as const;
+      for (const [, aliases] of environments) {
+        if (!aliases.some((x) => new RegExp(`\\b${x}\\b`).test(queryLow))) continue;
+        let best: number | undefined;
+        for (const i of evidenceOrder) {
+          const low = normText(lines[i]!);
+          if (
+            !aliases.some((x) => new RegExp(`\\b${x}\\b`).test(low)) ||
+            rescueOverlapCount(lines[i]!) < 2 ||
+            staleParent(i) ||
+            explicitStale(i) ||
+            hostMismatchAt(i) ||
+            temporalMismatchAt(i) ||
+            !coherentTypes.some((type) => concreteTypeValue(type, lines[i]!))
+          )
+            continue;
+          if (best === undefined || utility[i]! > utility[best]!) best = i;
+        }
+        if (best !== undefined) add(best);
+      }
+    }
+
+    // Cross-field coherence is a second-pass comparator for structured records. A correct CSV/table row normally
+    // echoes the same amount/reference/name/date in its metadata and answer prose; wrong twins often contradict
+    // themselves. When exactly one repeated value emerges for the requested type, prefer rows carrying it and drop
+    // same-topic rows whose typed values conflict with it. This is extractive evidence arbitration, not generation.
     for (const type of coherentTypes) {
       const repeated = new Map<string, number[]>();
       for (let i = 0; i < lines.length; i++) {
