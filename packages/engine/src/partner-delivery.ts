@@ -1079,6 +1079,9 @@ export abstract class PartnerDelivery extends PartnerCore {
       ] as const),
       this.config.semanticTimeoutMs,
     );
+    // Scores are this cue's, never a previous request's: cleared before the wait, so a timeout or an
+    // endpoint down leaves nothing behind for a later request to admit unrelated facts with.
+    s.memoryDense = undefined;
     // A timed-out wait is null for both: the search's hits and the facts' cosines degrade together.
     const hits = dense?.[0] ?? null;
     const factCosines = dense?.[1] ?? null;
