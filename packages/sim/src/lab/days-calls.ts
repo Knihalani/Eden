@@ -32,7 +32,7 @@
  */
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { SourceMap } from "@eden/graph";
-import { Budget, LocalEmbedder } from "@eden/llm";
+import { Budget, LocalEmbedder, LocalModel } from "@eden/llm";
 import type { AgentEvent } from "@eden/protocol";
 import {
   CardEnricher,
@@ -712,9 +712,19 @@ export async function main(
   const cardsLive = opt("cards-live", "");
   const cardsOut = opt("cards-out", "");
   if (cardsLive && !cardsOut) throw new Error("--cards-live needs --cards-out FILE");
+  // A local endpoint serves the cards too (A8): EDEN_MODEL_BASE_URL routes every non-Anthropic model to it
+  // keyless, instead of spending OpenRouter on the sim's bulk carding.
+  const localBase = process.env.EDEN_MODEL_BASE_URL;
   const liveMaker = cardsLive
     ? new ModelCardMaker(
-        labModel(labAccess(argv, [cardsLive]), { apiKey: keyFor(cardsLive), model: cardsLive }, "eden.cards"),
+        localBase && !cardsLive.startsWith("claude-")
+          ? new LocalModel({
+              baseUrl: localBase,
+              model: cardsLive,
+              apiKey: process.env.EDEN_MODEL_API_KEY ?? "",
+              freeCalls: true,
+            })
+          : labModel(labAccess(argv, [cardsLive]), { apiKey: keyFor(cardsLive), model: cardsLive }, "eden.cards"),
       )
     : undefined;
   const o: DaysCallsOptions = {
