@@ -2035,6 +2035,7 @@ export class ToolFilter {
       const wantsArchived = /\b(?:archive|archived)\b/.test(normText(`${intent} ${args}`));
       const archivedPath = (line: string): boolean =>
         /(?:^|\/)(?:archive|archived|old|deprecated)(?:\/|-)/.test(line.trim().toLowerCase());
+      const filenameWinners = new Set<number>();
       for (const [type, re] of Object.entries(filenameTypePatterns)) {
         if (!qtypes.has(type)) continue;
         const matches: { i: number; subjects: number }[] = [];
@@ -2057,8 +2058,9 @@ export class ToolFilter {
           const best = matches[0]!;
           if (best.subjects > (matches[1]?.subjects ?? 0) || matches.length === 1) {
             const pathIndexes = new Set(pathEvidence.map((x) => x.i));
-            for (const i of [...chosen]) if (i !== best.i && pathIndexes.has(i)) remove(i);
+            for (const i of [...chosen]) if (i !== best.i && pathIndexes.has(i) && !filenameWinners.has(i)) remove(i);
             add(best.i);
+            filenameWinners.add(best.i);
           }
         }
       }

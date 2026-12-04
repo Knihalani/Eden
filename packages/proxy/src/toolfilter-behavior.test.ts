@@ -462,6 +462,21 @@ describe("toolfilter evidence behavior", () => {
     expect(got.text).not.toContain("oberonix-cost-10.md");
   });
 
+  test("compound filename questions keep independent typed answers", () => {
+    const output = [
+      "/workspace/zynthera",
+      "  scripts/zynthera.json",
+      "  scripts/zynthera.md",
+      "  scripts/oberonix.ts",
+      "  ops/zynthera-deadline-2026-01-15.md",
+      "  ops/zynthera-cost-10.md",
+      "  docs/zynthera.log",
+    ].join("\n");
+    const got = filter.filter("Find the deadline and cost for zynthera.", "exec", "{}", output);
+    expect(got.text).toContain("zynthera-deadline-2026-01-15.md");
+    expect(got.text).toContain("zynthera-cost-10.md");
+  });
+
   test("archived filename requests keep archive paths rather than current replacements", () => {
     const output = [
       "/workspace/zynthera",
