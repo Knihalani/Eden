@@ -293,8 +293,11 @@ function concreteTypeValue(type: string, text: string): boolean {
   const low = normText(text);
   switch (type) {
     case "deadline":
-      return /\b\d{1,2}:\d{2}\b|\b\d{4}-\d{2}-\d{2}\b|\b\d{1,2}(?:am|pm)\b|\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\w*\s+\d{1,2}\b|\b\d{1,2}\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\w*\b|\b(today|tomorrow|tonight)\b/.test(
-        low,
+      return (
+        /\b\d{4}-\d{2}-\d{2}\b/.test(text) ||
+        /\b\d{1,2}:\d{2}\b|\b\d{1,2}(?:am|pm)\b|\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\w*\s+\d{1,2}\b|\b\d{1,2}\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\w*\b|\b(today|tomorrow|tonight)\b/.test(
+          low,
+        )
       );
     case "cost":
       return /[$£€]|\b\d+(?:\.\d+)?x\b|\b(?:double time|time and a half|premium rate|base rate|pay rate|hourly rate)\b/i.test(
@@ -2155,49 +2158,6 @@ export class ToolFilter {
       }
     }
 
-    // Updates are recency evidence relative to bare notes about the same entity. Active wrong-value twins often
-    // repeat the same topic in a note while the current update carries the superseding value; when both carry the
-    // requested concrete type, prefer the update rather than treating the conflict as unknowable noise.
-    if (!wantsHistorical) {
-      for (const type of ["reference", "deadline", "cost", "version", "owner", "location"]) {
-        const updates: number[] = [];
-        const notes: number[] = [];
-        const recordTitle = (line: string): string => {
-          const jsonTitle = /"title"\s*:\s*"([^"]{3,120})"/.exec(line)?.[1];
-          if (jsonTitle) return jsonTitle;
-          const pipeCells = line.split("|").map((x) => x.trim());
-          if (pipeCells.length > 2 && pipeCells[1]) return pipeCells[1];
-          return (
-            /^\s*(?:\d+[.)]|[-*])\s*([^—:|]{3,120})/.exec(line)?.[1] ??
-            /^\s*([A-Z][A-Za-z0-9' -]{3,100}?)(?=\s+(?:Account|Limit|Status|Notes?|Owner|Current|Due|Decision|Applies)\b)/.exec(
-              line,
-            )?.[1] ??
-            line.slice(0, 40)
-          );
-        };
-        const recencyKind = (i: number): "update" | "note" | null => {
-          const source = parentIndex[i]! >= 0 ? lines[parentIndex[i]!]! : lines[i]!;
-          const title = normText(recordTitle(source));
-          if (/\b(?:update|updated|latest|current)\b/.test(title)) return "update";
-          if (/\b(?:note|notes)\b/.test(title)) return "note";
-          return null;
-        };
-        for (let i = 0; i < lines.length; i++) {
-          if (rescueOverlapCount(lines[i]!) < 1 || explicitStale(i) || hostMismatchAt(i) || temporalMismatchAt(i))
-            continue;
-          if (!concreteTypeValue(type, lines[i]!)) continue;
-          const kind = recencyKind(i);
-          if (kind === "update") updates.push(i);
-          else if (kind === "note") notes.push(i);
-        }
-        if (!updates.length || !notes.length) continue;
-        const updateOverlap = Math.max(...updates.map((i) => rescueOverlapCount(lines[i]!)));
-        for (const i of notes) {
-          if (chosen.has(i) && rescueOverlapCount(lines[i]!) <= updateOverlap + 1) remove(i);
-        }
-      }
-    }
-
     const serpContinuation = new Set<number>();
     if (chosen.size) {
       // Citation rescue is deterministic rather than learned: when a dense retrieval item survives, its source-list
@@ -2294,6 +2254,49 @@ export class ToolFilter {
         }
       }
     }
+    // Updates are recency evidence relative to bare notes about the same entity. Active wrong-value twins often
+    // repeat the same topic in a note while the current update carries the superseding value; when both carry the
+    // requested concrete type, prefer the update rather than treating the conflict as unknowable noise.
+    if (!wantsHistorical) {
+      for (const type of ["reference", "deadline", "cost", "version", "owner", "location"]) {
+        const updates: number[] = [];
+        const notes: number[] = [];
+        const recordTitle = (line: string): string => {
+          const jsonTitle = /"title"\s*:\s*"([^"]{3,120})"/.exec(line)?.[1];
+          if (jsonTitle) return jsonTitle;
+          const pipeCells = line.split("|").map((x) => x.trim());
+          if (pipeCells.length > 2 && pipeCells[1]) return pipeCells[1];
+          return (
+            /^\s*(?:\d+[.)]|[-*])\s*([^—:|]{3,120})/.exec(line)?.[1] ??
+            /^\s*([A-Z][A-Za-z0-9' -]{3,100}?)(?=\s+(?:Account|Limit|Status|Notes?|Owner|Current|Due|Decision|Applies)\b)/.exec(
+              line,
+            )?.[1] ??
+            line.slice(0, 40)
+          );
+        };
+        const recencyKind = (i: number): "update" | "note" | null => {
+          const source = parentIndex[i]! >= 0 ? lines[parentIndex[i]!]! : lines[i]!;
+          const title = normText(recordTitle(source));
+          if (/\b(?:update|updated|latest|current)\b/.test(title)) return "update";
+          if (/\b(?:note|notes)\b/.test(title)) return "note";
+          return null;
+        };
+        for (let i = 0; i < lines.length; i++) {
+          if (rescueOverlapCount(lines[i]!) < 1 || explicitStale(i) || hostMismatchAt(i) || temporalMismatchAt(i))
+            continue;
+          if (!concreteTypeValue(type, lines[i]!)) continue;
+          const kind = recencyKind(i);
+          if (kind === "update") updates.push(i);
+          else if (kind === "note") notes.push(i);
+        }
+        if (!updates.length || !notes.length) continue;
+        const updateOverlap = Math.max(...updates.map((i) => rescueOverlapCount(lines[i]!)));
+        for (const i of notes) {
+          if (chosen.has(i) && rescueOverlapCount(lines[i]!) <= updateOverlap + 1) remove(i);
+        }
+      }
+    }
+
     if (pathEvidence.length >= 6) {
       const requestedFileTypes = Object.entries(filenameTypePatterns).filter(([type]) => qtypes.has(type));
       if (requestedFileTypes.length) {
