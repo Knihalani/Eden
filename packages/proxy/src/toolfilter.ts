@@ -159,6 +159,14 @@ function overlapTokenSet(text: string): Set<string> {
   return new Set((normText(text).match(/[a-z0-9]+/g) ?? []).filter((x) => !FUNCTION_WORDS.has(x)));
 }
 
+function stemSelectionToken(x: string): string {
+  return x.length > 4 && x.endsWith("s") && !x.endsWith("ss") ? x.slice(0, -1) : x;
+}
+
+function selectionTokenSet(text: string): Set<string> {
+  return new Set([...overlapTokenSet(text)].map(stemSelectionToken));
+}
+
 function numsOf(text: string): Set<string> {
   NUM.lastIndex = 0;
   return new Set(text.match(NUM) ?? []);
@@ -1122,12 +1130,30 @@ export class ToolFilter {
   private refineDenseLine(intent: string, tool: string, args: string, line: string, force = false): string {
     const spans = this.evidenceSpans(line);
     if (!spans.length) return line;
-    const got = this.scoreInternal(intent, tool, args, spans.join("\n"));
+    let scoringArgs = args;
+    try {
+      const parsed = JSON.parse(args) as { query?: unknown; q?: unknown };
+      const retrieval = typeof parsed.query === "string" ? parsed.query : typeof parsed.q === "string" ? parsed.q : "";
+      if (/\bsearch\b|search_/.test(tool) && retrieval) {
+        // Search arguments mix two kinds of information: title locators ("Family library loans tracker") and
+        // inferred evidence terms ("Mount Pleasant"). Locator tokens repeat in the item title and crowd out the
+        // answer-bearing clauses; retain only query terms not already explained by the dense item's title prefix.
+        const titleTokens = selectionTokenSet(line.slice(0, 140));
+        const kept = (retrieval.match(/[A-Za-z0-9]+/g) ?? []).filter((word) => {
+          const stems = selectionTokenSet(word);
+          return ![...stems].some((stem) => titleTokens.has(stem));
+        });
+        scoringArgs = JSON.stringify({ query: kept.join(" ") });
+      }
+    } catch {}
+    const got = this.scoreInternal(intent, tool, scoringArgs, spans.join("\n"));
     const order = [...got.utility.keys()].sort((a, b) => got.utility[b]! - got.utility[a]!);
     if (!order.length) return line;
     const qtypes = evidenceTypes(intent);
     const queryContent = new Set(
-      (normText(`${intent} ${args}`).match(/[a-z0-9]+/g) ?? []).filter((x) => x.length > 3 && !FUNCTION_WORDS.has(x)),
+      (normText(`${intent} ${scoringArgs}`).match(/[a-z0-9]+/g) ?? []).filter(
+        (x) => x.length > 3 && !FUNCTION_WORDS.has(x),
+      ),
     );
     const spanOverlap = (span: string): number => {
       const lt = new Set(normText(span).match(/[a-z0-9]+/g) ?? []);
@@ -1464,10 +1490,6 @@ export class ToolFilter {
       }
       return v;
     };
-    const stemSelectionToken = (x: string): string =>
-      x.length > 4 && x.endsWith("s") && !x.endsWith("ss") ? x.slice(0, -1) : x;
-    const selectionTokenSet = (text: string): Set<string> =>
-      new Set([...overlapTokenSet(text)].map(stemSelectionToken));
     const qtokens = new Set(
       [...selectionTokenSet(`${intent} ${args}`)].filter(
         (x) => x.length > 3 && !genericRescueWords.has(x) && !/\d/.test(x),
@@ -1760,6 +1782,58 @@ export class ToolFilter {
     // and still bounded by a low utility floor/staleness cues rather than blindly matching keywords.
     const denseItems = [...new Set([...evidenceOrder, ...chosen])].filter((i) => /^\s*-\s*\[[^\]]+\]/.test(lines[i]!));
     const denseAll = lines.flatMap((line, i) => (/^\s*-\s*\[[^\]]+\]/.test(line) ? [i] : []));
+    // A retrieval argument is a direct address, not just more query text. When the agent searched for a document
+    // title, exact title coverage identifies the intended result even if another item has more repeated filler. Bind
+    // that title to its first evidence-bearing continuation across multi-item search results.
+    let retrievalQuery = "";
+    try {
+      const parsed = JSON.parse(args) as { query?: unknown; q?: unknown };
+      if (typeof parsed.query === "string") retrievalQuery = parsed.query;
+      else if (typeof parsed.q === "string") retrievalQuery = parsed.q;
+    } catch {}
+    const retrievalTokens = new Set(
+      [...selectionTokenSet(retrievalQuery)].filter((x) => x.length > 3 && !genericRescueWords.has(x)),
+    );
+    if (retrievalTokens.size && denseAll.length > 1) {
+      const scored: { i: number; coverage: number }[] = [];
+      for (const i of denseAll) {
+        const lt = selectionTokenSet(lines[i]!);
+        let coverage = 0;
+        for (const token of retrievalTokens) if (lt.has(token)) coverage++;
+        scored.push({ i, coverage });
+      }
+      scored.sort((a, b) => b.coverage - a.coverage);
+      const best = scored[0]!;
+      const second = scored[1]?.coverage ?? 0;
+      const uniquelyAddressed =
+        best.coverage >= 2 &&
+        best.coverage > second &&
+        (best.coverage >= second + 2 || best.coverage >= retrievalTokens.size - 1);
+      if (uniquelyAddressed && !explicitStale(best.i) && !hostMismatchAt(best.i)) {
+        const ownerOf = (lineIndex: number): number => {
+          for (let j = lineIndex; j >= 0; j--) if (denseAll.includes(j)) return j;
+          return -1;
+        };
+        for (const i of [...chosen]) {
+          const owner = ownerOf(i);
+          if (owner >= 0 && owner !== best.i) chosen.delete(i);
+        }
+        add(best.i);
+        for (let j = best.i + 1; j < lines.length && j <= best.i + 4; j++) {
+          if (!/^\s+\S/.test(lines[j]!)) break;
+          if (
+            !staleParent(j) &&
+            !explicitStale(j) &&
+            !hostMismatchAt(j) &&
+            (rescueOverlapCount(lines[j]!) >= 1 || retrievalTokens.size > 0)
+          ) {
+            add(j);
+            break;
+          }
+        }
+      }
+    }
+
     if (denseItems.length === 1) {
       const i = denseItems[0]!;
       if (!chosen.size && !explicitStale(i) && !hostMismatchAt(i) && rescueOverlapCount(lines[i]!) >= 2) add(i);

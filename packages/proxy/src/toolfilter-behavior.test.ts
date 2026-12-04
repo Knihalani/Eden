@@ -401,6 +401,25 @@ describe("toolfilter evidence behavior", () => {
     expect(got.text).toContain("55 or older");
   });
 
+  test("retrieval query titles bind their target item without crowding in same-word filler", () => {
+    const output = [
+      "- [drive:doc-1500] Family library loans tracker",
+      "  Family library loans tracker Account: Yoshida-Yilmaz household Limit: 5 loans per member Current loans - Priya: 5 of 5 (AT LIMIT, cannot borrow more until a title is returned) - Chris: 3 of 5 Due back - Chris: 'Dogs in Space' due 9 Nov Notes New picture book batch arrives at Mount Pleasant on Thursday and the family should reserve early",
+      "- [drive:doc-1455] Hiring tracker",
+      "  Hiring tracker - Talk to finance about the renewal forecast - Update the onboarding deck",
+    ].join("\n");
+    const got = filter.filter(
+      "Can Priya and Chris borrow the new library books?",
+      "mcp__sources__search_drive",
+      '{"query":"Family library loans tracker"}',
+      output,
+    );
+    expect(got.text).toContain("Family library loans tracker");
+    expect(got.text).toContain("Priya: 5 of 5");
+    expect(got.text).toContain("Chris: 3 of 5");
+    expect(got.text).not.toContain("Hiring tracker");
+  });
+
   test("resolution statements answer whether an error is fixed", () => {
     const output = "payroll connection-reset is resolved and no longer affects customers";
     const got = filter.filter("Is the payroll error fixed?", "read_file", "{}", output);
