@@ -1426,7 +1426,10 @@ export class ToolFilter {
     } else {
       ({ utility, support, nullPenalty } = this.scoreInternal(intent, tool, args, output));
     }
-    const order = [...utility.keys()].sort((a, b) => utility[b]! - utility[a]!);
+    // Unscored cascade lines are sentinel-valued filler. Keeping them out of every downstream evidence-order scan
+    // makes deterministic post-processing proportional to the candidate set rather than the original output size;
+    // direct whole-output scans still see every line when a structural fallback needs them.
+    const order = [...utility.keys()].filter((i) => utility[i]! > -1e8).sort((a, b) => utility[b]! - utility[a]!);
     const chosen = new Set<number>();
     let total = 0;
     const refinedCache = new Map<string, string>();
@@ -1976,7 +1979,9 @@ export class ToolFilter {
       // Operational status is part of meaning, not just wording: a resolved incident is not the current error and an
       // inactive row is not the deployed build. Apply that only to unique zero-selection rescues, with historical
       // queries exempted by the ordinary stale-evidence rules above.
-      const statusTypes = ["error", "version"].filter((x) => qtypes.has(x));
+      const statusTypes = ["error", "version", "blocked", "config", "deadline", "cost", "reference"].filter((x) =>
+        qtypes.has(x),
+      );
       if (!chosen.size && statusTypes.length) {
         const matches: number[] = [];
         const compoundSubjects = new Set(
@@ -1990,6 +1995,26 @@ export class ToolFilter {
             if (compoundTermMatches(rawLow, subject) || compoundTermMatches(normalized, subject.replaceAll("-", " ")))
               return true;
           }
+          return false;
+        };
+        const deadlineEvidence = (line: string): boolean => {
+          const explicitDate =
+            /\b\d{4}-\d{2}-\d{2}\b/.test(line) ||
+            /\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\w*\s+\d{1,2}\b|\b\d{1,2}\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\w*\b/i.test(
+              line,
+            );
+          return (
+            explicitDate &&
+            /\b(?:deadline|due|expiry|expires|expire|cutoff|renewal|lapses?|complete by|finish by|starts?|ends?)\b/i.test(
+              line,
+            )
+          );
+        };
+        const responsiveType = (i: number, type: string, low: string): boolean => {
+          if (type === "error" || type === "blocked" || type === "config") return lineTypes(i).has(type);
+          if (type === "deadline") return deadlineEvidence(lines[i]!);
+          if (type === "cost" || type === "reference") return concreteTypeValue(type, lines[i]!);
+          if (type === "version") return /\b\d+\.\d+\.\d+\b/.test(low);
           return false;
         };
         const negatedVersion = (line: string, low: string): boolean => {
@@ -2019,13 +2044,14 @@ export class ToolFilter {
             (lines[i]!.match(/,/g)?.length ?? 0) >= 4 ||
             (lines[i]!.match(/\|/g)?.length ?? 0) >= 3 ||
             (lines[i]!.match(/\S\s{2,}\S/g)?.length ?? 0) >= 3;
-          const responsive =
-            structuredRecord &&
-            ((qtypes.has("error") && lineTypes(i).has("error")) ||
-              (qtypes.has("version") && /\b\d+\.\d+\.\d+\b/.test(low)));
+          const responsive = structuredRecord && statusTypes.some((type) => responsiveType(i, type, low));
           if (responsive) matches.push(i);
         }
-        if (matches.length === 1) add(matches[0]!);
+        if (matches.length === 1) {
+          const rescued = matches[0]!;
+          const low = normText(lines[rescued]!);
+          if (statusTypes.every((type) => responsiveType(rescued, type, low))) add(rescued);
+        }
       }
     }
 
@@ -2034,7 +2060,6 @@ export class ToolFilter {
     // overlap is therefore enough to preserve it. Second, acceptance/pay questions often require complementary
     // schedule evidence even when the question's explicit type is cost. These rescues are deliberately structural
     // and still bounded by a low utility floor/staleness cues rather than blindly matching keywords.
-    const denseItems = [...new Set([...evidenceOrder, ...chosen])].filter((i) => /^\s*-\s*\[[^\]]+\]/.test(lines[i]!));
     const denseAll = lines.flatMap((line, i) => (/^\s*-\s*\[[^\]]+\]/.test(line) ? [i] : []));
     // A retrieval argument is a direct address, not just more query text. When the agent searched for a document
     // title, exact title coverage identifies the intended result even if another item has more repeated filler. Bind
@@ -2124,8 +2149,8 @@ export class ToolFilter {
       }
     }
 
-    if (denseItems.length === 1) {
-      const i = denseItems[0]!;
+    if (denseAll.length === 1) {
+      const i = denseAll[0]!;
       if (!chosen.size && !explicitStale(i) && !hostMismatchAt(i) && rescueOverlapCount(lines[i]!) >= 2) add(i);
       // A retrieval title is only a locator. When it is the sole item and clearly matches the request, its immediate
       // indented body is hierarchical evidence rather than an independent low-overlap line; bind at least the first
@@ -2369,9 +2394,12 @@ export class ToolFilter {
       for (const [, aliases] of environments) {
         if (!aliases.some((x) => new RegExp(`\\b${x}\\b`).test(queryLow))) continue;
         let best: number | undefined;
-        for (const i of evidenceOrder) {
+        // This rescue intentionally scans the physical output, not only cascade-scored candidates: plural/stemmed
+        // subject agreement can be invisible to the cheap exact-word first stage even when it is decisive here.
+        for (let i = 0; i < lines.length; i++) {
           const low = normText(lines[i]!);
           if (
+            citationLine(i) ||
             !aliases.some((x) => new RegExp(`\\b${x}\\b`).test(low)) ||
             rescueOverlapCount(lines[i]!) < 2 ||
             staleParent(i) ||
@@ -2578,6 +2606,7 @@ export class ToolFilter {
       };
       const recencyKind = (i: number): "update" | "note" | null => {
         const source = parentIndex[i]! >= 0 ? lines[parentIndex[i]!]! : lines[i]!;
+        if (!/update|latest|current|note/i.test(source)) return null;
         const title = normText(recordTitle(source));
         if (/\b(?:archived|archive|old|older|previous)\b/.test(title)) return null;
         if (/\b(?:update|updated|latest|current)\b/.test(title)) return "update";
@@ -2628,10 +2657,10 @@ export class ToolFilter {
       };
       const entries: { i: number; kind: "update" | "note"; types: Set<string>; subjects: number }[] = [];
       for (let i = 0; i < lines.length; i++) {
-        if (rescueOverlapCount(lines[i]!) < 1 || explicitStale(i) || hostMismatchAt(i) || temporalMismatchAt(i))
-          continue;
         const kind = recencyKind(i);
         if (!kind) continue;
+        if (rescueOverlapCount(lines[i]!) < 1 || explicitStale(i) || hostMismatchAt(i) || temporalMismatchAt(i))
+          continue;
         const types = new Set<string>();
         for (const type of arbitrationTypes) {
           if (type === "status") for (const key of statusCoverageKeys(lines[i]!)) types.add(key);
