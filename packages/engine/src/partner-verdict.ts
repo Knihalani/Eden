@@ -1178,8 +1178,14 @@ export abstract class PartnerVerdict extends PartnerCheck {
       let matched = 0;
       for (const w of words) if (factWords.has(w)) matched++;
       const entityHit = names.some((n) => n.length >= 4 && fact.subject.includes(n));
-      const score = matched + (entityHit ? 2 : 0) + fact.confidence;
-      if (matched >= 1 || entityHit) scored.push({ fact, score });
+      // Dense scoring bridges what lexical matching cannot: a constraint whose words are nowhere in
+      // the request (the contents-cover class — "home cover" against "contents insurance") still
+      // cosines high against it, where zero-overlap noise floors out. Precision is protected by
+      // construction — only extraction-filtered constraints are facts at all — so admission is
+      // generous and the check decides.
+      const cosine = s.memoryDense?.get(fact.id) ?? 0;
+      const score = matched + (entityHit ? 2 : 0) + fact.confidence + cosine * 3;
+      if (matched >= 1 || entityHit || cosine >= 0.3) scored.push({ fact, score });
     }
     scored.sort((a, b) => b.score - a.score);
     const out: Scored[] = [];

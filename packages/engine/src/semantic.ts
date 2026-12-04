@@ -214,6 +214,27 @@ export class SemanticIndex {
     }
   }
 
+  /**
+   * Cosines of short free-standing texts against a query, all embedded in one batch (`memorySeats`):
+   * a constraint fact's statement is denser signal than its document — the fact is the constraint
+   * undiluted — and its words need not be the request's, which lexical matching cannot bridge.
+   * Null on any endpoint failure: dense scoring is additive, never a request-path error.
+   */
+  async scoreTexts(query: string, texts: readonly string[], signal?: AbortSignal): Promise<number[] | null> {
+    if (!query.trim() || texts.length === 0) return texts.map(() => 0);
+    try {
+      const vectors = await this.embedder.embed(
+        [query, ...texts].map((t) => t.slice(0, this.itemChars)),
+        signal,
+      );
+      if (!vectors[0] || vectors.length < texts.length + 1) return null;
+      const q = quantize(vectors[0]);
+      return vectors.slice(1).map((v) => dot(q, quantize(v)));
+    } catch {
+      return null;
+    }
+  }
+
   /** Waits for a user's queued embedding backfill (lab coordination; never on a request path). */
   async idle(scope: Scope): Promise<void> {
     const key = scopeKey(scope);

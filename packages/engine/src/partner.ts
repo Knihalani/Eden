@@ -264,6 +264,9 @@ export interface Session {
   turn: number;
   /** `sourceYield` (D505): the sources a live read was booked against in turn `turn` (once a source a turn). */
   liveReads?: { turn: number; ids: Set<string> };
+  /** Dense cosines of the user's memory facts against this turn's cue, embedded with the search's
+   * query (`memorySeats`): read by the push's memory lane, written by `semanticHits`. */
+  memoryDense?: Map<string, number>;
   /**
    * The user messages (not drafts) observed so far. A `readerPush` reading is queued only while its request is still
    * the latest: the agent's own events move `turn` within one request, a new user message moves this.

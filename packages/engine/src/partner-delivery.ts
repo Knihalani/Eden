@@ -1072,6 +1072,20 @@ export abstract class PartnerDelivery extends PartnerCore {
       );
       for (const hit of hits) if (hit.score >= floor) out.set(hit.id, hit.score);
     }
+    if (this.config.memorySeats > 0 && this.config.cards && this.deps.cards) {
+      const facts = this.deps.cards.memoryFacts(s.scope).slice(0, 32);
+      if (facts.length > 0) {
+        const cosines = await semantic.scoreTexts(
+          query,
+          facts.map((f) => `${f.subject} ${f.object ?? ""}`),
+          s.abort.signal,
+        );
+        if (cosines) {
+          s.memoryDense = new Map();
+          facts.forEach((f, i) => s.memoryDense!.set(f.id, cosines[i] ?? 0));
+        }
+      }
+    }
     return out.size > 0 ? out : undefined;
   }
 
