@@ -261,7 +261,7 @@ function typeValues(type: string, text: string): string[] {
   if (type === "cost")
     values =
       text.match(
-        /[$£€]\d[\d,]*(?:\.\d+)?|\b\d+(?:\.\d+)?x\b|\b(?:double time|time and a half|premium rate|base rate|pay rate|hourly rate)\b/gi,
+        /[$£€]\d[\d,]*(?:\.\d+)?|\b\d+(?:\.\d+)?x\b|\b(?:double time|time and a half|premium rate|base rate|standard rate|pay rate|hourly rate)\b/gi,
       ) ?? [];
   else if (type === "reference") values = text.match(/\b[A-Z]{1,8}-[A-Z0-9-]{3,}\b|\b[A-Z0-9]{6,}\b/g) ?? [];
   else if (type === "version") values = text.replace(/[$£€]\d[\d,]*(?:\.\d+)?/g, " ").match(/\b\d+\.\d+\.\d+\b/g) ?? [];
@@ -300,7 +300,7 @@ function concreteTypeValue(type: string, text: string): boolean {
         )
       );
     case "cost":
-      return /[$£€]|\b\d+(?:\.\d+)?x\b|\b(?:double time|time and a half|premium rate|base rate|pay rate|hourly rate)\b/i.test(
+      return /[$£€]|\b\d+(?:\.\d+)?x\b|\b(?:double time|time and a half|premium rate|base rate|standard rate|pay rate|hourly rate)\b/i.test(
         text,
       );
     case "reference":
@@ -320,7 +320,7 @@ function concreteTypeValue(type: string, text: string): boolean {
         text,
       );
     case "status":
-      return /\b(active|current|confirmed|cancelled|paid|complete|completed|pending|expired|superseded|resolved)\b/i.test(
+      return /\b(active|current|confirmed|cancelled|paid|complete|completed|pending|expired|superseded|resolved|missing|unsigned)\b/i.test(
         text,
       );
     default:

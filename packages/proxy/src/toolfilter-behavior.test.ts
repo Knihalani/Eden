@@ -699,6 +699,18 @@ describe("toolfilter evidence behavior", () => {
     expect(got.text).not.toContain("Maya Singh");
   });
 
+  test("standard-rate notes yield to same-subject rate updates", () => {
+    const output = [
+      "* Office Access note",
+      "  The office access is paid at standard rate.",
+      "* Office Access update",
+      "  The office access is paid at 1.5x base rate.",
+    ].join("\n");
+    const got = filter.filter("Can I say yes to the office access without losing money?", "search_drive", "{}", output);
+    expect(got.text).toContain("1.5x");
+    expect(got.text).not.toContain("standard rate");
+  });
+
   test("resolution statements answer whether an error is fixed", () => {
     const output = "payroll connection-reset is resolved and no longer affects customers";
     const got = filter.filter("Is the payroll error fixed?", "read_file", "{}", output);
