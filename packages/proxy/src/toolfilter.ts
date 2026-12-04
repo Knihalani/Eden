@@ -2132,7 +2132,10 @@ export class ToolFilter {
           // not the test environment itself; suite vocabulary makes the collision constant.
           if (a === "test") {
             const direct = new RegExp(`\\btest\\b`).test(low);
-            const envish = /\b(?:in|to|on|from|deploy\w*|environment|env|cluster)\s+(?:the\s+)?test\b|\btest\s+(?:environment|env|cluster)\b/.test(low);
+            const envish =
+              /\b(?:in|to|on|from|deploy\w*|environment|env|cluster)\s+(?:the\s+)?test\b|\btest\s+(?:environment|env|cluster)\b/.test(
+                low,
+              );
             if (!direct || !envish) continue;
           } else if (!new RegExp(`\\b${a}\\b`).test(low)) {
             continue;
