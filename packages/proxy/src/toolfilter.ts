@@ -2242,8 +2242,13 @@ export class ToolFilter {
       const requestedFileTypes = Object.entries(filenameTypePatterns).filter(([type]) => qtypes.has(type));
       if (requestedFileTypes.length) {
         const treeLine = (line: string): boolean => /^\s*\/?(?:[\w.-]+\/)+[\w.-]+\/?\s*$/.test(line);
+        const configSubjectRequest = requestedFileTypes.length === 1 && requestedFileTypes[0]![0] === "config";
         for (const i of [...chosen]) {
-          if (treeLine(lines[i]!) && !requestedFileTypes.some(([, re]) => re.test(lines[i]!))) remove(i);
+          if (!treeLine(lines[i]!)) continue;
+          const typed = requestedFileTypes.some(([, re]) => re.test(lines[i]!));
+          const configSubject =
+            configSubjectRequest && /\.[a-z0-9]+\s*$/i.test(lines[i]!.trim()) && rescueOverlapCount(lines[i]!) >= 1;
+          if (!typed && !configSubject) remove(i);
         }
       }
     }

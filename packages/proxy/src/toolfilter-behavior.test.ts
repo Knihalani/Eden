@@ -492,6 +492,20 @@ describe("toolfilter evidence behavior", () => {
     expect(got.text).not.toContain("ops/zynthera-cost-10.md");
   });
 
+  test("config path cleanup preserves subject-named definition files", () => {
+    const output = [
+      "/workspace/zynthera",
+      "  timeouts/timeout.ts",
+      "  src/client.ts",
+      "  scripts/zynthera.json",
+      "  scripts/oberonix.ts",
+      "  config/unrelated.ts",
+      "  docs/zynthera.log",
+    ].join("\n");
+    const got = filter.filter("Where is the timeout defined?", "exec", "{}", output);
+    expect(got.text).toContain("timeouts/timeout.ts");
+  });
+
   test("paid annually confirms annual amount despite renewal month", () => {
     const output = ["- [drive] Insurance policy", "  Annual cost is £420 paid annually; renewal in November."].join(
       "\n",
