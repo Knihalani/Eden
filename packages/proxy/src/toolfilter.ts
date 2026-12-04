@@ -1947,15 +1947,34 @@ export class ToolFilter {
       const statusTypes = ["error", "version"].filter((x) => qtypes.has(x));
       if (!chosen.size && statusTypes.length) {
         const matches: number[] = [];
+        const compoundSubjects = new Set(
+          (intent.toLowerCase().match(/\b[a-z0-9]+(?:-[a-z0-9]+)+\b/g) ?? []).filter((x) => x.length > 4),
+        );
+        const matchesCompoundSubject = (line: string): boolean => {
+          if (!compoundSubjects.size) return true;
+          const rawLow = line.toLowerCase();
+          const normalized = normText(line);
+          for (const subject of compoundSubjects) {
+            if (rawLow.includes(subject) || normalized.includes(subject.replaceAll("-", " "))) return true;
+          }
+          return false;
+        };
+        const negatedFailure = (low: string): boolean =>
+          /\b(?:no|zero|without)\s+(?:failure|error|issue|incident|outage|problem|exception)s?\b/.test(low) ||
+          /\b(?:failure|error|issue|incident|outage|problem|exception)s?\s+(?:classification\s+)?(?:was\s+|is\s+|were\s+|are\s+)?(?:not applicable|not detected|absent|none)\b/.test(
+            low,
+          );
         for (let i = 0; i < lines.length; i++) {
           const low = normText(lines[i]!);
           if (
             rescueOverlapCount(lines[i]!) < 1 ||
+            !matchesCompoundSubject(lines[i]!) ||
             staleParent(i) ||
             explicitStale(i) ||
             hostMismatchAt(i) ||
             temporalMismatchAt(i) ||
-            (!wantsResolution && /\b(inactive|resolved|closed|not applicable)\b|no longer affects/.test(low))
+            (qtypes.has("error") && negatedFailure(low)) ||
+            (!wantsResolution && /\b(inactive|resolved|closed)\b|no longer affects/.test(low))
           )
             continue;
           const structuredRecord =
