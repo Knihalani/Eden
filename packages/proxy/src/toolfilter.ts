@@ -1376,6 +1376,17 @@ export class ToolFilter {
     // Lexical dominance is comparative: once a high-coverage line answers the query, a partial-overlap twin is
     // usually an active wrong value rather than complementary evidence. Multi-part positives survive because they
     // share the same topic/entity coverage; renderer noise and same-date wrong twins usually do not.
+    const indentOf = (line: string): number => line.length - line.trimStart().length;
+    const structuralComplement = (i: number): boolean => {
+      if (!/^\s*["']?[A-Za-z0-9_.-]+["']?\s*[:=]/.test(lines[i]!)) return false;
+      const indent = indentOf(lines[i]!);
+      for (const d of [-2, -1, 1, 2]) {
+        const j = i + d;
+        if (j < 0 || j >= lines.length) continue;
+        if (Math.abs(indentOf(lines[j]!) - indent) <= 2 && overlapCount(lines[j]!) >= 2) return true;
+      }
+      return false;
+    };
     let overlapBest = 0;
     for (const i of evidenceOrder) {
       if (
@@ -1388,7 +1399,8 @@ export class ToolFilter {
       )
         continue;
       const overlap = overlapCount(lines[i]!);
-      if (overlapBest >= 3 && overlap * 2 <= overlapBest && bestUtility - utility[i]! > 1.5) continue;
+      if (overlapBest >= 3 && overlap * 2 <= overlapBest && bestUtility - utility[i]! > 1.5 && !structuralComplement(i))
+        continue;
       if (!add(i)) continue;
       overlapBest = Math.max(overlapBest, overlap);
     }
