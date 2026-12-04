@@ -200,13 +200,13 @@ A longer 12-task Hermes validation showed why live agent outcomes must not be ov
 
 The checked-in artifact is now a zstd frame: **1,510,181 bytes at rest**, decompressing once at load to the identical 5,320,488-byte ETF1 payload. This is lossless transport compression, not a model-quality change; measured decompression is about 11 ms once per process and there is no per-request inference cost.
 
-Empty verdicts also use learned comparator confidence rather than only lexical absence. When no line is selected, a very low best-utility score (`threshold - 16`) can certify `[toolfilter: no relevant lines found]` even if unrelated rows contain typed lexical tokens. Dense CSV/table/grid outputs are exempt because their evidence is fragmented across columns and a missed positive must continue to fail open. Across the unseen-natural, renderer-held-out, novel-operational and stress suites this increased confident-empty compression to **100/114, 63/119, 53/95 and 10/24** empty rows respectively with **zero observed positive rows falsely certified as empty**. Honest production byte ratios improved as follows while line selection metrics were unchanged:
+Empty verdicts also use learned comparator confidence rather than only lexical absence. When no line is selected, a very low best-utility score (`threshold - 16`) can certify `[toolfilter: no relevant lines found]` even if unrelated rows contain typed lexical tokens. Dense CSV/table/grid outputs are exempt because their evidence is fragmented across columns and a missed positive must continue to fail open. Unresolved error/blocking lexical evidence also vetoes this compression because failure causes are action-critical even when renderer shift makes the comparator under-confident. Across the unseen-natural, renderer-held-out, novel-operational and stress suites this increased confident-empty compression to **99/114, 62/119, 40/95 and 8/24** empty rows respectively with **zero observed positive rows falsely certified as empty**. Honest production byte ratios improved as follows while line selection metrics were unchanged:
 
 | suite | proxy byte ratio before | after |
 | --- | ---: | ---: |
-| unseen natural topics | .079 | .050 |
-| renderer-held-out anti-overfit | .079 | .074 |
-| zero-shot/novel operational formats | .086 | .068 |
-| huge-output stress | .059 | .044 |
+| unseen natural topics | .079 | .052 |
+| renderer-held-out anti-overfit | .079 | .075 |
+| zero-shot/novel operational formats | .086 | .074 |
+| huge-output stress | .059 | .048 |
 
 This is calibration on measured distributions, not a proof that every future empty output is safe. Structured-output recall misses remain the main reason fail-open behavior must stay conservative.
