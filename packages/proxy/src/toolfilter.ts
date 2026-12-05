@@ -4624,7 +4624,14 @@ export class ToolFilter {
                   a: mm.index ?? 0,
                   b: (mm.index ?? 0) + mm[0].length,
                 }));
-                const target = hdrToks.filter((ht) => colRe.test(ht.t));
+                // The same ratio preference the index scan applies: df prints Use% beside Used, and
+                // the normalized percent column is the answer to a relative extremum whichever way the
+                // row is parsed.
+                let target = hdrToks.filter((ht) => colRe.test(ht.t));
+                if (target.length > 1) {
+                  const ratio = target.filter((ht) => /%|util|capacity/i.test(ht.t));
+                  if (ratio.length >= 1) target = ratio.slice(0, 1);
+                }
                 if (target.length >= 1) {
                   const span = target[0]!;
                   for (let i = headerIdx + 1; i < lines.length; i++) {
@@ -5309,7 +5316,7 @@ export class ToolFilter {
       let curNamed = false;
       for (let i = 0; i < lines.length; i++) {
         const l = lines[i] ?? "";
-        const hm = l.match(/^\d+:\s+([A-Za-z0-9._-]+):\s+</);
+        const hm = l.match(/^\d+:\s+([A-Za-z0-9._-]+(?:@if\d+)?):\s+</);
         if (hm) {
           curHeader = i;
           curNamed = normQ3.includes(hm[1]!.toLowerCase());
@@ -5341,8 +5348,52 @@ export class ToolFilter {
             exitHits.push(i);
           }
         }
-        if (exitHits.length >= 1 && exitHits.length <= 20) {
-          for (const ri of exitHits) {
+        // A question that names its subject — "did the backup fail" — is not answered by another
+        // job's nonzero exit: unscoped rows would certify a failure the evidence does not support
+        // while the subject's own outcome stays invisible. Rows must mention a content word or the
+        // pass stays silent and the question falls through to the model.
+        const failStop = new Set([
+          "did",
+          "do",
+          "does",
+          "any",
+          "the",
+          "fail",
+          "failed",
+          "fails",
+          "failure",
+          "failures",
+          "error",
+          "errors",
+          "crash",
+          "crashed",
+          "job",
+          "jobs",
+          "task",
+          "tasks",
+          "there",
+          "have",
+          "has",
+          "with",
+          "what",
+          "which",
+          "were",
+          "was",
+          "are",
+          "is",
+          "exit",
+          "exits",
+          "exited",
+        ]);
+        const scopeWords = normQ4.split(/[^a-z0-9]+/).filter((w) => w.length >= 4 && !failStop.has(w));
+        const scopedHits = scopeWords.length
+          ? exitHits.filter((i) => {
+              const low = (lines[i] ?? "").toLowerCase();
+              return scopeWords.some((w) => low.includes(w));
+            })
+          : exitHits;
+        if (scopedHits.length >= 1 && scopedHits.length <= 20) {
+          for (const ri of scopedHits) {
             chosen.add(ri);
             structurallyAdded.add(ri);
           }
