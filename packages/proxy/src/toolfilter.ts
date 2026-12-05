@@ -3698,7 +3698,9 @@ export class ToolFilter {
             }
             // python underlines its source line with a marker row of carets and tildes: it belongs to the
             // frame and must neither end the scan nor consume the source line's slot.
-            if (/^\s*[~^\s]+\s*$/.test(t) && t.trim()) {
+            // Marker rows are carets and tildes only — tested on the trimmed line so overlapping whitespace
+            // quantifiers never backtrack against caller-supplied tool text.
+            if (/^[~^]+$/.test(t.trim())) {
               add(j, true);
               continue;
             }
@@ -3766,10 +3768,11 @@ export class ToolFilter {
       // The factoid bypass yields to causal phrasing itself: "what caused the error rate to spike" names a
       // value column but asks for an explanation, and rows matching the symptom subject are context that must
       // not compress away the rows explaining them.
+      // Quoted spans are titles the question names, not the question itself: a lookup for the "Why Search
+      // Failed" video is a factoid however diagnostic the title sounds.
+      const intentUnquoted = normText(intent).replace(/"[^"]*"|'[^']*'/g, " ");
       const causalPhrasing =
-        /\b(why|what caused|what causes|what triggers|what triggered|what happened|what broke)\b/.test(
-          normText(intent),
-        );
+        /\b(why|what caused|what causes|what triggers|what triggered|what happened|what broke)\b/.test(intentUnquoted);
       const causalQuestion =
         !(factoidValue && !causalPhrasing) &&
         /\b(why|cause|caused|causes|reason|failing|failed|failure|broken|wrong|problem|issue|trigger|triggered|outage|incident|down|unavailable|degraded|crash|crashed|alert|timeout|slow)\b/.test(

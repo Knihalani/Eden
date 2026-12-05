@@ -2347,6 +2347,25 @@ test("causal phrasing overrides the factoid bypass on value-flavored columns", (
   expect(v2.text).toContain("search-api,47");
 });
 
+test("crash marker rows match in linear time and quoted titles never read as diagnostic intent", () => {
+  const localFilter = loadToolFilter(filterFile)!;
+  // security finding: overlapping whitespace quantifiers in the marker regex backtracked against
+  // caller-supplied tool text. The trimmed-line test is linear regardless of input shape.
+  const evil =
+    "FATAL worker crashed: java.lang.OutOfMemoryError\n    at com.app.X.run(X.java:1)\n" +
+    " ".repeat(2000) +
+    "~".repeat(1000);
+  const t0 = Date.now();
+  localFilter.filter("what caused the crash?", "read_file", "{}", evil);
+  expect(Date.now() - t0).toBeLessThan(2000);
+  // review finding: a lookup naming the "Why Search Failed" video is a factoid — the title inside quotes
+  // is not the question's intent.
+  const csv = "video,views,subscribers\nWhy Search Failed,1200,44\nother-1,300,2\nother-2,310,3\nother-3,320,5";
+  const v = localFilter.filter('what are the view counts for the "Why Search Failed" video?', "query_db", "{}", csv);
+  expect(v.text).toContain("Why Search Failed,1200");
+  expect(v.text).toContain("video,views,subscribers");
+});
+
 test("pretty-printed JSON fragments are completed to their record and filtered by subject", () => {
   const localFilter = loadToolFilter(filterFile)!;
   const out = JSON.stringify(
