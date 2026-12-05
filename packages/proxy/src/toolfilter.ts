@@ -4688,7 +4688,9 @@ export class ToolFilter {
         // `systemctl status` can print several unit blocks; the question names the one it asks about.
         // A named service extracts only its own block — the first block's Active line is never evidence
         // for a different unit — and an unnamed question extracts every block.
-        const dots = lines.map((l, i) => (/^\s*●\s+(\S+)/.test(l ?? "") ? i : -1)).filter((i) => i >= 0);
+        const dots = lines
+          .map((l, i) => (/^\s*\S\s+\S+\.(service|timer|socket|target|mount|path|slice)\b/.test(l ?? "") ? i : -1))
+          .filter((i) => i >= 0);
         if (dots.length) {
           const qnames = new Set(
             ((intent + " " + args).toLowerCase().match(/\b[a-z][\w-]*(?:\.service)?\b/g) ?? []).map((w) =>
@@ -4701,7 +4703,15 @@ export class ToolFilter {
           const use = named.length ? named : dots;
           for (const dot of use) {
             for (let i = dot; i < Math.min(lines.length, dot + 8); i++) {
-              if (/^\s*(●|\s*Active:|\s*Main PID:|\s*Loaded:)/.test(lines[i] ?? "")) {
+              // A short block must not bleed into the next unit: any fresh unit header — active ● or
+              // inactive ○ — ends the scan, or the next unit's Active line would arrive orphaned under
+              // this service's name with its own header dropped.
+              if (i > dot && /^\s*\S\s+\S+\.(service|timer|socket|target|mount|path|slice)\b/.test(lines[i] ?? ""))
+                break;
+              if (
+                /^\s*\S\s+\S+\.(service|timer|socket|target|mount|path|slice)\b/.test(lines[i] ?? "") ||
+                /^\s+(Active:|Main PID:|Loaded:)/.test(lines[i] ?? "")
+              ) {
                 if (add(i, true)) structurallyAdded.add(i);
               }
             }
