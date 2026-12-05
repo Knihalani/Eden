@@ -37,7 +37,11 @@ const config = configOrExit();
 // Lazily parsed once: the dev paid-call guard needs `semanticRecall`, and serve() builds the partner
 // from the same object.
 let engineOverrides: ReturnType<typeof engineConfig> | null = null;
-const serverEngine = () => (engineOverrides ??= local ? {} : engineConfig());
+// Local mode is zero-config by default, but an explicitly set EDEN_ENGINE_CONFIG is the owner's own
+// tuning and must apply exactly as in server mode — passing it through the launch scrub (the clients'
+// _MODEL_ENV) would otherwise be a no-op, measured live as tuned settings silently ignored.
+const serverEngine = () =>
+  (engineOverrides ??= local && process.env.EDEN_ENGINE_CONFIG === undefined ? {} : engineConfig());
 // Dev mode takes requests with no key as tenant "dev": say so loudly when anything but this machine can reach it (a
 // container listens on 0.0.0.0; publish its port on 127.0.0.1 for local use).
 if (config.dev && !config.child && !["127.0.0.1", "localhost", "::1"].includes(config.host)) {
