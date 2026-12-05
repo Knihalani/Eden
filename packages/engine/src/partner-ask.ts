@@ -199,20 +199,27 @@ export abstract class PartnerAsk extends PartnerVerdict {
       try {
         const { autoTrainAdapter, syntheticQueryPrompt } = await import("./adapter-autotrain");
         const session = `adapter-train:${userKey}`;
-        const adapter = await autoTrainAdapter(items, semantic.embedder, async (text) => {
-          // Training generations spend the user's model budget like any other background extraction:
-          // over the cap, the item drops out rather than billing what the cap forbids.
-          const reservation = this.deps.budget.reserve(userKey, session, 0.001);
-          if (!reservation) return null;
-          const res = await model.chat({
-            messages: [{ role: "user", content: syntheticQueryPrompt(text) }],
-            maxTokens: 60,
-          });
-          // The generation derives from item content but is itself new text leaving the process at the
-          // embedding endpoint — it passes the same secret gate as everything stored or sent.
-          return res.text ? sanitizeForStore(res.text) : null;
-        });
-        this.deps.budget.endSession(session);
+        // The session tally closes however training ends — an embedding failure midway otherwise
+        // leaves it open, and the next attempt inherits its call and spend counts.
+        const adapter = await (async () => {
+          try {
+            return await autoTrainAdapter(items, semantic.embedder, async (text) => {
+              // Training generations spend the user's model budget like any other background extraction:
+              // over the cap, the item drops out rather than billing what the cap forbids.
+              const reservation = this.deps.budget.reserve(userKey, session, 0.001);
+              if (!reservation) return null;
+              const res = await model.chat({
+                messages: [{ role: "user", content: syntheticQueryPrompt(text) }],
+                maxTokens: 60,
+              });
+              // The generation derives from item content but is itself new text leaving the process at the
+              // embedding endpoint — it passes the same secret gate as everything stored or sent.
+              return res.text ? sanitizeForStore(res.text) : null;
+            });
+          } finally {
+            this.deps.budget.endSession(session);
+          }
+        })();
         if (!adapter) {
           t.state = "untried";
           return;
