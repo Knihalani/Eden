@@ -400,10 +400,10 @@ class LocalEden:
         """[name, hash] pairs over the resolved model env — the share record must not carry the key."""
         out = []
         for name, value in self._model_env().items():
-            # Weight files are edited in place while their owner iterates: the path alone cannot
+            # Weight and engine-config files are edited in place while their owner iterates: the path alone cannot
             # fingerprint them, so the file's mtime and size ride in the hash as the sources' do.
             material = value
-            if name == "EDEN_ADAPTER":
+            if name in ("EDEN_ADAPTER", "EDEN_ENGINE_CONFIG"):
                 try:
                     st = Path(value).expanduser().resolve().stat()
                     material = f"{value}:{st.st_mtime_ns}:{st.st_size}"
