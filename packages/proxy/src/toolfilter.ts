@@ -4998,13 +4998,22 @@ export class ToolFilter {
         };
         // "Latest commit" scopes to one block; "last three commits" scopes to three — the number is part
         // of the question, and dropping the other requested commits loses exactly what was asked.
+        // Compound questions carry background scope and question scope: "of the last three commits, which
+        // files changed in the latest commit" asks about one — the LAST scope expression in the question is
+        // the operative one, earlier ones are framing.
         const numWords: Record<string, number> = { two: 2, three: 3, four: 4, five: 5, six: 6 };
-        const countM = normText(intent).match(/\b(?:last|latest|recent)\s+(\d+|two|three|four|five|six)\s+commits?\b/);
-        const latestN = countM
-          ? parseInt(countM[1]!) || numWords[countM[1]!] || 1
-          : /\b(latest|last|most recent|newest)\b/.test(normText(intent))
-            ? 1
-            : 0;
+        const qt = normText(intent);
+        const scopeMatches = [
+          ...qt.matchAll(
+            /\b(?:last|latest|recent)\s+(\d+|two|three|four|five|six)\s+commits?\b|\b(latest|last|most recent|newest)\s+commit\b|\b(latest|last|most recent|newest)\b/g,
+          ),
+        ];
+        let latestN = 0;
+        if (scopeMatches.length) {
+          const lastM = scopeMatches[scopeMatches.length - 1]!;
+          if (lastM[1]) latestN = parseInt(lastM[1]) || numWords[lastM[1]] || 1;
+          else latestN = 1;
+        }
         const stats: number[] = [];
         lines.forEach((l, i) => {
           if (/^\s+\S[^|]*\S\s*\|\s*\d+/.test(l ?? "")) stats.push(i);
@@ -5015,9 +5024,29 @@ export class ToolFilter {
           if (!blocks.has(h)) blocks.set(h, []);
           blocks.get(h)!.push(i);
         }
+        // Recency reads dates, not position: `git log --reverse` lists oldest first, and the first blocks
+        // are then the wrong ones for a recent-commits question. Date lines inside each block decide when
+        // they parse; document order is the fallback for undated output.
+        const blockDate = (h: number): number => {
+          if (h < 0) return 0;
+          for (let i = h + 1; i < Math.min(lines.length, h + 6); i++) {
+            const m = (lines[i] ?? "").match(/^Date:\s+(.+)$/);
+            if (m) {
+              const t = Date.parse(m[1]!);
+              if (!isNaN(t)) return t;
+            }
+            if (/^commit\s/.test(lines[i] ?? "")) break;
+          }
+          return 0;
+        };
+        let orderedHeads = commitHeads;
+        const dates = commitHeads.map((h) => blockDate(h));
+        if (dates.some((d) => d > 0) && new Set(dates).size > 1) {
+          orderedHeads = [...commitHeads].sort((a, b) => blockDate(b) - blockDate(a));
+        }
         let useBlocks = [...blocks.entries()];
         if (latestN && commitHeads.length) {
-          const allowed = new Set(commitHeads.slice(0, latestN));
+          const allowed = new Set(orderedHeads.slice(0, latestN));
           useBlocks = useBlocks.filter(([h]) => allowed.has(h) || h === -1);
         }
         let anyStat = false;
@@ -5031,8 +5060,11 @@ export class ToolFilter {
           }
         }
         if (anyStat) {
+          // A summary total belongs to its own commit block exactly like the rows do — keeping an excluded
+          // commit's total under a retained commit's files states a count that commit never had.
+          const keptHeads = new Set(useBlocks.map(([h]) => h));
           lines.forEach((l, i) => {
-            if (/^\s*\d+ files? changed\b/.test(l ?? "")) {
+            if (/^\s*\d+ files? changed\b/.test(l ?? "") && keptHeads.has(ownerOf(i))) {
               if (add(i, true)) structurallyAdded.add(i);
             }
           });
