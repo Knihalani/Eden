@@ -38,8 +38,6 @@ export const PARTS = {
   compaction: {
     compactInjection: false,
     densePacket: false,
-    compactAsk: false,
-    askDedup: false,
     compactParts: false,
   },
   /** Background sync (D57) and its request-path switches (D65, D101). */
