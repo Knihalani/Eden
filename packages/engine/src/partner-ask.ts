@@ -206,12 +206,17 @@ export abstract class PartnerAsk extends PartnerVerdict {
             return await autoTrainAdapter(items, semantic.embedder, async (text) => {
               // Training generations spend the user's model budget like any other background extraction:
               // over the cap, the item drops out rather than billing what the cap forbids.
-              const reservation = this.deps.budget.reserve(userKey, session, 0.001);
+              // Cost-only reservations: training is supplemental maintenance, so it must not consume the
+              // session's ordinary call slots — measured live, twenty generations in the call cap cut the
+              // positive set short. Settling the real cost matters as much: a free endpoint settles to zero,
+              // so the cost cap never bites on local models, while a billing one stays honestly rationed.
+              const reservation = this.deps.budget.reserveCost(userKey, session, 0.001);
               if (!reservation) return null;
               const res = await model.chat({
                 messages: [{ role: "user", content: syntheticQueryPrompt(text) }],
                 maxTokens: 60,
               });
+              this.deps.budget.settle(reservation, res.costUsd ?? 0);
               // The generation derives from item content but is itself new text leaving the process at the
               // embedding endpoint — it passes the same secret gate as everything stored or sent.
               return res.text ? sanitizeForStore(res.text) : null;
