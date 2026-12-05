@@ -3417,8 +3417,7 @@ export class ToolFilter {
         const cut = t.replace(/(?:ing|ed|ly|es|s)$/, "");
         return /(.)\1$/.test(cut) && cut.length > 3 ? cut.slice(0, -1) : cut;
       };
-      const stemmedOverlapCount = (line: string) => {
-        const lt = selectionTokenSet(line);
+      const stemmedOverlapTokens = (lt: Set<string>) => {
         const stems = new Set<string>();
         for (const tok of lt) stems.add(stem(tok));
         let n = 0;
@@ -3432,8 +3431,10 @@ export class ToolFilter {
         // Cheap lexical gates run before the expensive freshness checks: the stale/host tests scan the output
         // per call, so applying them to every line of a large log is quadratic, while overlap filtering first
         // means they only run on the rare lines that could possibly matter.
-        const stemmed = stemmedOverlapCount(lines[i]!);
-        const overlap = rescueOverlapCount(lines[i]!);
+        const tokenSet = selectionTokenSet(lines[i]!);
+        const stemmed = stemmedOverlapTokens(tokenSet);
+        let overlap = 0;
+        for (const q of rescueTokens) if (tokenSet.has(q)) overlap++;
         if (stemmed < 2 && overlap < neededOverlap) continue;
         if (staleParent(i) || explicitStale(i) || hostMismatchAt(i)) continue;
         if (stemmed >= 2) {
