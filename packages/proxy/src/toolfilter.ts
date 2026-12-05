@@ -5009,7 +5009,13 @@ export class ToolFilter {
           // itself can contain pipes (backtracking binds the delimiter at the LAST pipe that introduces a
           // count), while markdown table rows inside commit messages never qualify: they open with a pipe
           // and their `Bin` is a column word, not the `Bin N -> M` transfer shape git writes.
-          if (/^\s+(?!\|)\S.*?\|\s*(?:\d+\s*(?:[+-]\s*)*$|Bin\s+\d+\s*->)/.test(l ?? "")) {
+          const raw = l ?? "";
+          // Colors interleave escape sequences through the count and diffchars, so the shape match reads
+          // the ansi-stripped text while the original line extracts. Table rows still never qualify: they
+          // end in a pipe, while diffstat rows end in digits or diffchars — and a pipe-leading filename
+          // keeps its evidence because git does not quote ascii pipes.
+          const plain = raw.replace(/\x1b\[[0-9;]*m/g, "");
+          if (/^\s+\S.*?\|\s*(?:\d+\s*(?:[+-]\s*)*$|Bin\s+\d+\s*->)/.test(plain) && !/\|\s*$/.test(plain)) {
             if (add(i, true)) structurallyAdded.add(i);
             anyStat = true;
             const h = ownerOf(i);
