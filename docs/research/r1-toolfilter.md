@@ -165,16 +165,16 @@ The final candidate is the 18-bit/40-dimensional CBA artifact exported with int4
 
 Final TypeScript measurements use disjoint natural topics, indirect and paraphrase-held-out questions, unseen renderer families, span-level required evidence, real captured Hermes rows, operational held-out rows and huge-output stress rows. `proxy byte` is the honest production ratio: uncertain empty verdicts fail open instead of claiming compression. `decisive span` checks exact required evidence substrings after refinement. `knowable hard` counts hard twins with a detectable stale/alternative cue; active wrong values without such a cue are often indistinguishable in a single output and are reported separately rather than hidden.
 
-| suite | rows | row hit / decisive span | exact rows | hard-twin rows | knowable-cue hard | correct nulls | proxy byte ratio | mean latency |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| natural holdout | 800 | .999 / .972 | .990 | 0 | 0 | .956 | .070 | 6.6 ms |
-| unseen natural topics | 800 | 1.000 / 1.000 | .991 | 0 | 0 | .965 | .079 | 8.8 ms |
-| paraphrase-held-out questions | 800 | 1.000 / .987 | .991 | 0 | 0 | .965 | .078 | 7.0 ms |
-| renderer-held-out anti-overfit | 800 | 1.000 / .996 | .912 | .075 | 0 | .723 | .079 | 6.4 ms |
-| real-world probe contexts | 80 | 1.000 / 1.000 | .988 | 0 | 0 | 1.000 | .022 | 8.7 ms |
-| real captured Hermes bench | 7 | 1.000 / 1.000 | 1.000 | 0 | 0 | 1.000 | .623 | 6.3 ms |
-| zero-shot/novel operational formats | 1,200 | .973 / — | .938 | .030 | .005 | .874 | .086 | 18.4 ms |
-| huge-output stress | 240 | .981 / — | .925 | .029 | 0 | .792 | .059 | 97.9 ms |
+| suite                               |  rows | row hit / decisive span | exact rows | hard-twin rows | knowable-cue hard | correct nulls | proxy byte ratio | mean latency |
+| ----------------------------------- | ----: | ----------------------: | ---------: | -------------: | ----------------: | ------------: | ---------------: | -----------: |
+| natural holdout                     |   800 |             .999 / .972 |       .990 |              0 |                 0 |          .956 |             .070 |       6.6 ms |
+| unseen natural topics               |   800 |           1.000 / 1.000 |       .991 |              0 |                 0 |          .965 |             .079 |       8.8 ms |
+| paraphrase-held-out questions       |   800 |            1.000 / .987 |       .991 |              0 |                 0 |          .965 |             .078 |       7.0 ms |
+| renderer-held-out anti-overfit      |   800 |            1.000 / .996 |       .912 |           .075 |                 0 |          .723 |             .079 |       6.4 ms |
+| real-world probe contexts           |    80 |           1.000 / 1.000 |       .988 |              0 |                 0 |         1.000 |             .022 |       8.7 ms |
+| real captured Hermes bench          |     7 |           1.000 / 1.000 |      1.000 |              0 |                 0 |         1.000 |             .623 |       6.3 ms |
+| zero-shot/novel operational formats | 1,200 |                .973 / — |       .938 |           .030 |              .005 |          .874 |             .086 |      18.4 ms |
+| huge-output stress                  |   240 |                .981 / — |       .925 |           .029 |                 0 |          .792 |             .059 |      97.9 ms |
 
 The renderer-held-out suite remains the honest hard case. Most remaining hard selections are active wrong values that carry the same entity, type and temporal tokens as correct values; without timestamps, staleness cues, or external state they are information-theoretically ambiguous. Detectable stale/archived/alternative hard selections are zero on the final anti-renderer and stress runs. This is not literal zero-loss or zero-noise, and fail-open behaviour remains essential.
 
@@ -202,12 +202,12 @@ The checked-in artifact is now a zstd frame: **1,510,181 bytes at rest**, decomp
 
 Empty verdicts also use learned comparator confidence rather than only lexical absence. When no line is selected, a very low best-utility score (`threshold - 16`) can certify `[toolfilter: no relevant lines found]` even if unrelated rows contain typed lexical tokens. Dense CSV/table/grid outputs are exempt because their evidence is fragmented across columns and a missed positive must continue to fail open. Unresolved error/blocking lexical evidence also vetoes this compression because failure causes are action-critical even when renderer shift makes the comparator under-confident. Across the unseen-natural, renderer-held-out, novel-operational and stress suites this increased confident-empty compression to **99/114, 62/119, 40/95 and 8/24** empty rows respectively with **zero observed positive rows falsely certified as empty**. Honest production byte ratios improved as follows while line selection metrics were unchanged:
 
-| suite | proxy byte ratio before | after |
-| --- | ---: | ---: |
-| unseen natural topics | .079 | .052 |
-| renderer-held-out anti-overfit | .079 | .075 |
-| zero-shot/novel operational formats | .086 | .074 |
-| huge-output stress | .059 | .048 |
+| suite                               | proxy byte ratio before | after |
+| ----------------------------------- | ----------------------: | ----: |
+| unseen natural topics               |                    .079 |  .052 |
+| renderer-held-out anti-overfit      |                    .079 |  .075 |
+| zero-shot/novel operational formats |                    .086 |  .074 |
+| huge-output stress                  |                    .059 |  .048 |
 
 This is calibration on measured distributions, not a proof that every future empty output is safe. Structured-output recall misses remain the main reason fail-open behavior must stay conservative.
 
@@ -220,7 +220,6 @@ Aligned whitespace tables now receive the same status-aware structured-record tr
 The structured zero-selection rescue now covers active `blocked`, `config`, explicit-date `deadline`, `cost` and `reference` evidence in addition to error/version evidence. The deadline form is deliberately strict: explicit ISO or month-name dates must also carry a deadline cue such as renewal, due, expiry, cutoff or complete-by; update-column dates and relative words such as `today`/`tomorrow` do not qualify. Multi-part structured rescues are added only when the rescued row covers every requested structured type, otherwise the proxy fails open rather than emitting a partial answer. On the zero-shot/novel operational suite this raised row hit from **.9729 to .9765** and exact rows from **.9367 to .9400**, with hard rows unchanged at **.030**, correct nulls unchanged at **.874**, and honest proxy bytes improving from **.074 to .067** because fewer positive structured rows fall back to full-output pass-through. Natural unseen, renderer-held-out, real captured Hermes and huge-output stress quality remained unchanged.
 
 Deterministic post-processing no longer sorts/scans sentinel-valued lines that the cascade never scored. Dense-item structural decisions still scan the physical output rather than the pruned candidate order, as do rare comparative rescues whose stemming can be invisible to the cheap exact-word first stage. This preserved stress quality exactly while reducing serial huge-output stress latency from **92.0 ms mean / 224.9 ms p95 to 80.6 ms mean / 195.2 ms p95** in the direct comparison; after preserving those edge scans the final stress measurement remained **74.8 ms mean / 182.2 ms p95** with identical row-hit, exact-row, hard-row, null and byte metrics.
-
 
 ## R8: redundant citation byte precision
 
@@ -238,16 +237,15 @@ Masking exposed secondary defects that pure data iteration then fixed across nin
 
 Behavior-suite progression across the iteration: 118 → 119 → 121 → 123 → 125 → 127 → 129 of 130 pinned adversarial behaviors. Suite metrics for the adopted artifact:
 
-| suite | row hit | exact rows | knowable hard rows | correct nulls | proxy bytes | latency |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| natural retrieval dev | .992 | .932 | .027 | .856 | .051 | 9.3 ms |
-| zero-shot operational | .991 | .975 | .006 | .895 | .064 | 18.6 ms |
-| novel operational | .976 | .918 | .012 | .811 | .063 | 24.0 ms |
-| huge-output stress | .940 | .854 | .000 | .739 | .064 | 80.7 ms |
-| real captured Hermes | .929 | .733 | .077 | 1.000 | .086 | 17.5 ms |
+| suite                 | row hit | exact rows | knowable hard rows | correct nulls | proxy bytes | latency |
+| --------------------- | ------: | ---------: | -----------------: | ------------: | ----------: | ------: |
+| natural retrieval dev |    .992 |       .932 |               .027 |          .856 |        .051 |  9.3 ms |
+| zero-shot operational |    .991 |       .975 |               .006 |          .895 |        .064 | 18.6 ms |
+| novel operational     |    .976 |       .918 |               .012 |          .811 |        .063 | 24.0 ms |
+| huge-output stress    |    .940 |       .854 |               .000 |          .739 |        .064 | 80.7 ms |
+| real captured Hermes  |    .929 |       .733 |               .077 |         1.000 |        .086 | 17.5 ms |
 
 Deterministic additions in the same round: hyphenated compound subjects bind whole (`search-api` never matches `image-search`); environment names bind like hosts (`staging` evidence never answers `production` questions); compound multi-type questions are enforced complete-or-nothing however the answer arises, with stale/closed/cross-subject evidence ineligible as coverage; renderer-shift rescue follows unique lexical dominance rather than scalar utility order; command echoes and test-pass boilerplate no longer veto confident nulls; exact-duplicate rendered lines collapse unless the query asks about multiplicity.
-
 
 ## R11: adversarial-review hardening and decisive-span extraction
 
@@ -268,3 +266,7 @@ Per-output compression reached the line-level floor, so the next levers were tra
 **Cross-request memoisation (#751).** Every request re-filtered every historical tool output, so proxy latency grew linearly with session length — measured past one second per request by turn twenty on two-thousand-line outputs. Selection is a pure function of intent, tool, arguments and content, and the intent at a transcript position is stable as the session grows, so a content-keyed memo hits on everything but each output's first sight: turn twenty is flat at ~52ms. Review hardening: every field length joins the key so embedded separator bytes can never alias two input tuples onto one verdict, large verdicts never enter the cache, and total cached bytes are bounded (4MB, FIFO eviction) so retention stays small.
 
 Measured on the merged state over the captured real session: whole-request bytes .886 of raw (tool outputs are ~22% of this session's request bytes — system and conversation overhead dominates — so per-output ratios bound the end-to-end factor), 17 dedup collapses, zero dangerous substitutions across validation.
+
+## R13: envelope instruction references (opt-in)
+
+Byte decomposition of compressed outputs on the captured real sessions showed the floor is structural, not model slack: about half of all remaining compressed bytes are the retrieval envelope's own scaffolding — the `<untrusted_tool_result>` tags plus the verbatim untrusted-data handling instructions repeated on every result. The tags are the security boundary and are untouchable, but the instruction paragraph is a constant the model has already read, so an opt-in pass (`toolFilterEnvelopeRefs`) replaces it with a one-line reference after its first full appearance in each request's transcript. Scoping is per-request because each upstream call is a fresh model invocation — the full instructions must exist in the same context the reference appears in. Only the exact canonical instruction shape is eligible; unknown preambles stay whole. Measured across all sixteen captured sessions the remaining compressed tool bytes drop a further **14.8%** (81,340 bytes). It is opt-in because per-result warning salience is a security posture decision, not a compression decision.
