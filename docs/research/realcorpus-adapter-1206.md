@@ -60,3 +60,23 @@ the final open wave-2 task converts.
   here, but multi-connector noise shapes (calendar, chat) are untested.
 - Open: superseded records (y03) outrank current truth (y04) in raw cosine — retrieval's job is
   to surface both; ordering them is the temporal layer's job.
+
+## Multi-shape noise training — the generalization answer (v5)
+
+Single-shape training (Enron email noise only) separates trained-shape noise massively but leaks
+on unseen shapes: synthetic calendar/slack/ticket noise scored positive for 60/70 items (mean +.18
+vs Enron noise −.40). Retraining with mixed-shape negatives (email + calendar + slack) collapses
+the cross-shape tail to 0/70 positive, mean −.61 — without hurting in-shape margins (y04 .868 vs
+best Enron noise .580).
+
+**The held-out proof**: an adapter trained with ticket-shaped noise entirely excluded still scores
+never-seen ticket noise at max −.28 (0/20 positive), while Enron margins improve to +.38
+(y04 .895 vs best noise .515). The rank-32 adapter is learning a general fact-vs-noise direction —
+personal, specific, actionable content versus mass-distribution, procedural, corporate broadcast —
+not shape-specific surface features. Shape diversity in training negatives is what forces the
+general solution.
+
+Negative result: widening negative mining within one shape (top-15 per query + globally hard,
+v4) *hurt* — best noise amplified to .78. Diversity of shape helps; quantity within a shape hurts,
+presumably because harder same-shape negatives are topically dense documents whose structure the
+structure-preservation term then protects.
