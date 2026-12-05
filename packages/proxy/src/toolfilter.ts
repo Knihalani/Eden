@@ -3987,7 +3987,7 @@ export class ToolFilter {
         // Structured log vocabulary binds by shape, not prose: a `"level":"error"` jsonl row or `level=fatal`
         // pair is a failure row however the message reads, and the casing lottery never gets a vote.
         const strongFail =
-          /\b(CrashLoopBackOff|ImagePullBackOff|ErrImagePull|OOMKilled|Evicted|BackOff|Failed\w*|FAILED|FAILURE|Error|ERROR|ERR|FAIL|Exited\s*\([1-9]\d*|exited\s*\([1-9]\d*|unhealthy|dead|fatal|FATAL)\b|\[(?:emerg|crit|alert)\]|\btimed out\b|\bConnection refused\b|"level"\s*:\s*"(?:error|fatal|critical|panic)"|\blevel=(?:error|fatal|critical|panic)\b|^\s*[✕✗×]\s|^\s*●\s/;
+          /\b(CrashLoopBackOff|ImagePullBackOff|ErrImagePull|OOMKilled|Evicted|BackOff|Failed\w*|FAILED|FAILURE|Error|ERROR|ERR|FAIL|Exited\s*\([1-9]\d*|exited\s*\([1-9]\d*|unhealthy|dead|fatal|FATAL)\b|\[(?:emerg|crit|alert)\]|\b[Pp]ermission denied\b|\btimed out\b|\bConnection refused\b|"level"\s*:\s*"(?:error|fatal|critical|panic)"|\blevel=(?:error|fatal|critical|panic)\b|^\s*[✕✗×]\s|^\s*●\s/;
         const negated =
           /\b(no|zero|without|resolved|fixed|cleared)\s+(errors?|failures?|crashes?)\b|^\s*0\s+(errors?|failures?)\b/i;
         // Lines the backtrace pass owns — an error line that actually carries a stack beneath it — are not
@@ -4594,7 +4594,9 @@ export class ToolFilter {
               for (let i = headerIdx + 1; i < lines.length; i++) {
                 const raw = lines[i] ?? "";
                 const parts = raw.trim().split(/\s{1,}/);
-                if (!raw.trim() || parts.length < cols.length - 1 || !/^\S/.test(raw)) {
+                // Indentation carries no meaning in columnar tables — top space-pads every row — so only
+                // the column count and cell shape decide membership, never the leading whitespace.
+                if (!raw.trim() || parts.length < cols.length - 1) {
                   if (rows.length) break;
                   continue;
                 }
@@ -4713,7 +4715,26 @@ export class ToolFilter {
             ((lines[i] ?? "").match(/^\s*\S\s+(\S+)/)?.[1] ?? "")
               .toLowerCase()
               .replace(/\.(service|timer|socket|target|mount|path|slice|scope|device|swap|automount)$/, "");
-          const named = dots.filter((i) => qnames.has(blockName(i)));
+          // Instance units — getty@tty1.service — answer to their base name, and a bare question word can
+          // collide across unit types: "getty" matches both getty@tty1.service and getty.target. Match on
+          // the base, then prefer the type the question named; a still-ambiguous question keeps every
+          // matching block rather than dropping the asked one.
+          const blockBase = (i: number): string => blockName(i).replace(/@.*$/, "");
+          const blockType = (i: number): string =>
+            (lines[i] ?? "").match(
+              /\.((service|timer|socket|target|mount|path|slice|scope|device|swap|automount))\b/,
+            )?.[1] ?? "";
+          let named = dots.filter((i) => qnames.has(blockName(i)) || qnames.has(blockBase(i)));
+          if (named.length > 1) {
+            const qtype =
+              (intent + " " + args)
+                .toLowerCase()
+                .match(/\b(service|timer|socket|target|mount|path|slice|scope|device|swap|automount)s?\b/)?.[1] ?? "";
+            if (qtype) {
+              const typed = named.filter((i) => blockType(i) === qtype);
+              if (typed.length) named = typed;
+            }
+          }
           const use = named.length ? named : dots;
           for (const dot of use) {
             for (let i = dot; i < Math.min(lines.length, dot + 8); i++) {
@@ -4775,7 +4796,8 @@ export class ToolFilter {
         const wantMax = /\b(slowest|longest)\b/.test(norm);
         const allRows: Array<[number, number]> = [];
         lines.forEach((l, i) => {
-          const m = (l ?? "").match(/\bduration:\s*([\d.]+)\s*ms\b/i);
+          const m =
+            (l ?? "").match(/\bduration:\s*([\d.]+)\s*ms\b/i) ?? (l ?? "").match(/"durationMillis"\s*:\s*([\d.]+)/);
           if (m) allRows.push([parseFloat(m[1]!), i]);
         });
         // "Slowest query against orders" ranks within the rows that mention orders — the overall winner
@@ -4823,6 +4845,69 @@ export class ToolFilter {
             }
           }
         }
+      }
+    }
+
+    // Certificate expiry questions answer in the `Not After` line — the validity window's end is the
+    // expiry whatever the subject or issuer. Rows declaring their own end-of-validity extract.
+    {
+      if (/\b(expire|expires|expiring|expiry|expiration|valid|validity|renew)\b/.test(normText(intent))) {
+        lines.forEach((l, i) => {
+          if (/\bNot After\s*:/.test(l ?? "") || /\b(valid until|expires?|expiration)\s*[:=]\s*\S/i.test(l ?? "")) {
+            if (add(i, true)) structurallyAdded.add(i);
+          }
+        });
+      }
+    }
+
+    // dns resolution questions answer in the ANSWER SECTION — the question section echoes the query, the
+    // answer section carries the records. Resolution intent extracts the answer rows and their header.
+    {
+      if (/\b(resolve|resolves|resolving|resolution|ip|address|lookup|dns|point)\b/.test(normText(intent))) {
+        const ans = lines.findIndex((l) => /^\s*;;\s*ANSWER SECTION/.test(l ?? ""));
+        if (ans >= 0) {
+          if (add(ans, true)) structurallyAdded.add(ans);
+          for (let i = ans + 1; i < Math.min(lines.length, ans + 12); i++) {
+            const l = lines[i] ?? "";
+            if (!l.trim() || /^\s*;;/.test(l)) break;
+            if (/\bIN\s+(A|AAAA|CNAME|MX|TXT|NS|SOA|PTR|SRV)\b/.test(l)) {
+              if (add(i, true)) structurallyAdded.add(i);
+            }
+          }
+        }
+      }
+    }
+
+    // Severity questions read severity words as the answer — "what critical events happened" binds rows
+    // declaring emergency/critical/fatal severity, however the surrounding log line is phrased.
+    {
+      const sevQ = normText(intent).match(/\b(critical|crit|emergency|emerg|fatal|panic|severe|severity)\b/);
+      if (sevQ) {
+        const word = sevQ[1]!;
+        // Criticality is a family, not a literal: a question about critical events binds rows declaring
+        // any high-severity level — emergency, fatal, panic — since the word "critical" itself rarely
+        // appears in the rows that are its answer.
+        const sevRe = /\b(emerg|emergency|crit|critical|fatal|panic|alert)\b/i;
+        lines.forEach((l, i) => {
+          if (sevRe.test(l ?? "")) {
+            if (add(i, true)) structurallyAdded.add(i);
+          }
+        });
+      }
+    }
+
+    // Slow-query logs tag their rows — `"msg":"Slow query"` in jsonl, `slow query` markers in text — and a
+    // question about slow queries or operations binds exactly the tagged rows.
+    {
+      if (
+        /\bslow\w*\s+(quer\w*|operations?|requests?|statements?)\b|\bslow\b/.test(normText(intent)) &&
+        /\b(quer|operation|request|slow)\b/.test(normText(intent))
+      ) {
+        lines.forEach((l, i) => {
+          if (/"msg"\s*:\s*"Slow query"/i.test(l ?? "") || /\bslow query\b/i.test(l ?? "")) {
+            if (add(i, true)) structurallyAdded.add(i);
+          }
+        });
       }
     }
 
