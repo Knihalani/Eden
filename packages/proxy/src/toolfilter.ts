@@ -4689,7 +4689,13 @@ export class ToolFilter {
         // A named service extracts only its own block — the first block's Active line is never evidence
         // for a different unit — and an unnamed question extracts every block.
         const dots = lines
-          .map((l, i) => (/^\s*\S\s+\S+\.(service|timer|socket|target|mount|path|slice)\b/.test(l ?? "") ? i : -1))
+          .map((l, i) =>
+            /^\s*[^\w\s*+\->#•·]\s+\S+\.(service|timer|socket|target|mount|path|slice|scope|device|swap|automount)\b/.test(
+              l ?? "",
+            )
+              ? i
+              : -1,
+          )
           .filter((i) => i >= 0);
         if (dots.length) {
           const qnames = new Set(
@@ -4706,13 +4712,44 @@ export class ToolFilter {
               // A short block must not bleed into the next unit: any fresh unit header — active ● or
               // inactive ○ — ends the scan, or the next unit's Active line would arrive orphaned under
               // this service's name with its own header dropped.
-              if (i > dot && /^\s*\S\s+\S+\.(service|timer|socket|target|mount|path|slice)\b/.test(lines[i] ?? ""))
+              if (
+                i > dot &&
+                /^\s*[^\w\s*+\->#•·]\s+\S+\.(service|timer|socket|target|mount|path|slice|scope|device|swap|automount)\b/.test(
+                  lines[i] ?? "",
+                )
+              )
                 break;
               if (
-                /^\s*\S\s+\S+\.(service|timer|socket|target|mount|path|slice)\b/.test(lines[i] ?? "") ||
+                /^\s*[^\w\s*+\->#•·]\s+\S+\.(service|timer|socket|target|mount|path|slice|scope|device|swap|automount)\b/.test(
+                  lines[i] ?? "",
+                ) ||
                 /^\s+(Active:|Main PID:|Loaded:)/.test(lines[i] ?? "")
               ) {
                 if (add(i, true)) structurallyAdded.add(i);
+              }
+            }
+          }
+          // When the question names its unit, status lines inside OTHER units' blocks are contradiction-
+          // risk noise however they were selected: an `Active: active` line belonging to a neighbor reads
+          // as the answer under the asked unit's name. Strip them; the named block's own lines stay.
+          if (named.length) {
+            const unitRe =
+              /^\s*[^\w\s*+\->#•·]\s+\S+\.(service|timer|socket|target|mount|path|slice|scope|device|swap|automount)\b/;
+            const foreign = new Set<number>();
+            for (const d of dots) {
+              if (use.includes(d)) continue;
+              for (let i = d; i < Math.min(lines.length, d + 8); i++) {
+                if (i > d && unitRe.test(lines[i] ?? "")) break;
+                foreign.add(i);
+              }
+            }
+            for (const i of [...chosen]) {
+              if (
+                foreign.has(i) &&
+                /^\s+(Active:|Main PID:|Loaded:)/.test(lines[i] ?? "") &&
+                !structurallyAdded.has(i)
+              ) {
+                chosen.delete(i);
               }
             }
           }
