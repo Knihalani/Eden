@@ -5004,7 +5004,9 @@ export class ToolFilter {
         // of complete evidence, never the filter's guess.
         let anyStat = false;
         lines.forEach((l, i) => {
-          if (/^\s+\S[^|]*\S\s*\|\s*\d+/.test(l ?? "")) {
+          // Binary rows carry `Bin` instead of a line count, and one-character paths have no second
+          // non-pipe character — both are real file changes the totals alone cannot name.
+          if (/^\s+\S[^|]*\|\s*(?:\d+|Bin\b)/.test(l ?? "")) {
             if (add(i, true)) structurallyAdded.add(i);
             anyStat = true;
             const h = ownerOf(i);
