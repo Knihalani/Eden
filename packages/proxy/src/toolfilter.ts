@@ -3961,12 +3961,23 @@ export class ToolFilter {
         // Shape-certified rows — a jsonl level field, a unicode failure mark, a bracketed severity — are
         // failure rows whatever their message text says: `level:error` with a message quoting "no errors"
         // from another operation is still an error row, and message-level negation can never void the level.
-        const shapeCertified =
-          /"level"\s*:\s*"(?:error|fatal|critical|panic)"|\blevel=(?:error|fatal|critical|panic)\b|^\s*[✕✗×]\s|^\s*●\s|\[(?:emerg|crit|alert)\]/;
+        // The FIRST severity field in a row is the row's own level: an info row quoting an error-level
+        // payload inside its message keeps its own severity, because the embedded field is never first.
+        // Level-flavored vocabulary therefore certifies only through the first field, never any later one.
+        const firstLevelIsError = (l: string): boolean => {
+          const m = /"level"\s*:\s*"(\w+)"|\blevel=(\w+)\b/.exec(l);
+          return /^(?:error|fatal|critical|panic)$/.test((m?.[1] ?? m?.[2] ?? "").toLowerCase());
+        };
+        const shapeCertified = (l: string): boolean =>
+          firstLevelIsError(l) || /^\s*[✕✗×]\s|^\s*●\s|\[(?:emerg|crit|alert)\]/.test(l);
         const backtraceOwned = lines.map((l, i) => errorLine(l ?? "") && frameAhead(i));
         const failRows = lines.map(
           (l, i) =>
-            strongFail.test(l ?? "") && !(negated.test(l ?? "") && !shapeCertified.test(l ?? "")) && !backtraceOwned[i],
+            (firstLevelIsError(lines[i] ?? "") ||
+              (strongFail.test(l ?? "") &&
+                (!/"level"\s*:\s*"\w+"|\blevel=\w+\b/.test(l ?? "") || firstLevelIsError(l ?? "")))) &&
+            !(negated.test(l ?? "") && !shapeCertified(l ?? "")) &&
+            !backtraceOwned[i],
         );
         const count = failRows.filter(Boolean).length;
         // Sparse failure rows in a larger output are exactly the needle a failure question asks for; dense
@@ -4336,15 +4347,23 @@ export class ToolFilter {
               q,
             ),
         );
+        const intentText = normText(intent);
         for (let h = 0; h < heads.length; h++) {
           const start = heads[h]!;
           const end = h + 1 < heads.length ? heads[h + 1]! : lines.length;
           const m = diffRe.exec(lines[start] ?? "");
-          const basename = m ? ((m[2] ?? "").split("/").pop() ?? "") : "";
-          const basenameToks = selectionTokenSet(basename);
-          const named = fileTerms.some(
-            (q) => basenameToks.has(q) || (TOKEN_ALIASES[q] && basenameToks.has(TOKEN_ALIASES[q]!)),
-          );
+          // A rename binds both sides: the question names the file it knew, whichever side of the arrow that
+          // name is on. A literal basename-with-extension mention beats every token exclusion — src/main.ts
+          // really is a file named main — while a bare git-ref word never matches one.
+          const basenames = m ? [m[1] ?? "", m[2] ?? ""].map((x) => x.split("/").pop() ?? "") : [""];
+          const named =
+            basenames.some((b) => b.length > 4 && intentText.includes(b.toLowerCase())) ||
+            basenames.some((b) => {
+              const basenameToks = selectionTokenSet(b);
+              return fileTerms.some(
+                (q) => basenameToks.has(q) || (TOKEN_ALIASES[q] && basenameToks.has(TOKEN_ALIASES[q]!)),
+              );
+            });
           if (!named) continue;
           // The block extracts whole, blank context lines included: a hunk's blank lines are its structure,
           // and a deletion of a horizontal rule is exactly the evidence the question asks for.

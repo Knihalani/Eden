@@ -2816,6 +2816,27 @@ test("diff extraction keeps horizontal-rule deletions and blank context, exclude
   expect(v2.text).not.toContain("billing");
 });
 
+test("diff extraction binds literal basenames and both sides of renames", () => {
+  const localFilter = loadToolFilter(filterFile)!;
+  const pad = Array.from({ length: 6 }, (_, i) => `noise filler line ${i} with mundane text`).join("\n");
+  const t = `${pad}\ndiff --git a/src/main.ts b/src/main.ts\n--- a/src/main.ts\n+++ b/src/main.ts\n@@ -1,2 +1,2 @@\n-old\n+new\ndiff --git a/src/billing.ts b/src/billing.ts\n--- a/src/billing.ts\n+++ b/src/billing.ts\n@@ -1,2 +1,2 @@\n-x\n+y`;
+  const v = localFilter.filter("what changed in src/main.ts?", "bash_output", "{}", t);
+  expect(v.text).toContain("main.ts");
+  expect(v.text).not.toContain("billing");
+  const r = `${pad}\ndiff --git a/src/auth.ts b/src/session.ts\n--- a/src/auth.ts\n+++ b/src/session.ts\n@@ -1,2 +1,2 @@\n-old\n+new`;
+  const v2 = localFilter.filter("what happened to src/auth.ts?", "bash_output", "{}", r);
+  expect(v2.text).toContain("session.ts");
+});
+
+test("an info row quoting an error-level payload is not a failure row", () => {
+  const localFilter = loadToolFilter(filterFile)!;
+  const pad = Array.from({ length: 6 }, (_, i) => `noise filler line ${i} with mundane text`).join("\n");
+  const t = `${pad}\n{"level":"info","msg":"recovered; prior row was {\\"level\\":\\"error\\"} but no errors now"}\n{"level":"error","msg":"upstream 502"}\n{"level":"info","msg":"ok"}`;
+  const v = localFilter.filter("what errors occurred?", "bash_output", "{}", t);
+  expect(v.text).toContain("upstream 502");
+  expect(v.text).not.toContain("recovered");
+});
+
 test("shape-certified error rows survive no-errors phrasing in their message", () => {
   const localFilter = loadToolFilter(filterFile)!;
   const pad = Array.from({ length: 6 }, (_, i) => `noise filler line ${i} with mundane text`).join("\n");
