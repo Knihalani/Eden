@@ -4532,9 +4532,11 @@ export class ToolFilter {
     // resource noun names exactly one numeric column unambiguously, the extreme row plus the header extract.
     {
       const norm = normText(intent);
-      const m = norm.match(/\b(most|highest|largest|biggest|fullest|least|lowest|smallest|fewest|running out)\b/);
+      const m = norm.match(
+        /\b(most|highest|largest|biggest|fullest|least|lowest|smallest|fewest|running out|eating|hogging|heaviest)\b/,
+      );
       if (m) {
-        const wantMax = /^(most|highest|largest|biggest|fullest|running out)$/.test(m[1]!);
+        const wantMax = /^(most|highest|largest|biggest|fullest|running out|eating|hogging|heaviest)$/.test(m[1]!);
         const colVocab: Array<[RegExp, RegExp]> = [
           [/\b(memory|mem|ram)\b/, /^(%mem|rss|vsz|mem|memory)$/i],
           [/\bcpu\b/, /^(%cpu|cpu)$/i],
@@ -5874,6 +5876,24 @@ export class ToolFilter {
         }
         if (cHits.length >= 1 && cHits.length <= 30) {
           for (const ri of cHits) {
+            chosen.add(ri);
+            structurallyAdded.add(ri);
+          }
+        }
+      }
+    }
+
+    // Warning rows answer warning questions — operational logs print WARN/WARNING in the level
+    // column and the asked severity word comes from the question, exactly like the error passes.
+    {
+      const normQ14 = normText(intent);
+      if (/\b(warn|warns|warning|warnings)\b/.test(normQ14)) {
+        const wHits: number[] = [];
+        for (let i = 0; i < lines.length; i++) {
+          if (/\bWARN(?:ING)?\b/.test(lines[i] ?? "") || /"level":\s*"warn/.test(lines[i] ?? "")) wHits.push(i);
+        }
+        if (wHits.length >= 1 && wHits.length <= 25) {
+          for (const ri of wHits) {
             chosen.add(ri);
             structurallyAdded.add(ri);
           }
