@@ -3771,6 +3771,27 @@ export class ToolFilter {
       }
     }
 
+    // Access logs answer error questions through status codes: a `500` row is evidence by its code alone,
+    // and the model scores the uniform request rows as interchangeable noise. In output shaped like an access
+    // log — quoted requests trailed by status codes — the server-error rows extract for failure questions.
+    {
+      const failIntent2 =
+        /\b(fail|failing|failed|failure|error|errors|5xx|500|502|503|504|broke|broken|down|timeout)\b/.test(
+          normText(intent),
+        );
+      if (failIntent2) {
+        const stripA = (l: string): string => l.replace(/\x1b\[[0-9;]*m/g, "");
+        const accessRow = (l: string): boolean => /"\s*\d{3}\s+\d+/.test(stripA(l ?? ""));
+        const serverErr = (l: string): boolean => /"\s*5\d{2}\s+\d+/.test(stripA(l ?? ""));
+        const accessCount = lines.filter((l) => accessRow(l ?? "")).length;
+        if (accessCount >= 3) {
+          for (let i = 0; i < lines.length; i++) {
+            if (serverErr(lines[i] ?? "") && add(i, true)) structurallyAdded.add(i);
+          }
+        }
+      }
+    }
+
     // Terraform plan output is diff structure the model reads as noise: the action comments (`# x will be
     // destroyed`) and the resource blocks beneath them are the answer to plan questions, and a heading alone
     // reads as an answer while carrying nothing. The asked action scopes which comments extract; each carries
@@ -3857,7 +3878,7 @@ export class ToolFilter {
         );
       if (failIntent) {
         const strongFail =
-          /\b(CrashLoopBackOff|ImagePullBackOff|ErrImagePull|OOMKilled|Evicted|BackOff|Failed|Error|ERROR|ERR|Exited\s*\([1-9]\d*|unhealthy|dead|fatal|FATAL)\b/;
+          /\b(CrashLoopBackOff|ImagePullBackOff|ErrImagePull|OOMKilled|Evicted|BackOff|Failed|Error|ERROR|ERR|FAIL|Exited\s*\([1-9]\d*|unhealthy|dead|fatal|FATAL)\b/;
         const negated =
           /\b(no|zero|without|resolved|fixed|cleared)\s+(errors?|failures?|crashes?)\b|^\s*0\s+(errors?|failures?)\b/i;
         // Lines the backtrace pass owns — an error line that actually carries a stack beneath it — are not

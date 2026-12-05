@@ -2694,3 +2694,31 @@ test("terraform extraction strips ansi, counts replacements as destruction, and 
   expect(v2.text).toContain("Invalid provider configuration");
   expect(v2.text).toContain("invalid credentials");
 });
+
+test("access-log server errors and go test failures extract as failure rows", () => {
+  const localFilter = loadToolFilter(filterFile)!;
+  // access-log rows are uniform noise to the model; the 5xx rows are the answer to an error question.
+  const nginx = [
+    ...Array.from({ length: 16 }, (_, i) => `filler noise row number ${i}`),
+    '10.0.0.1 - - [01/Jan] "GET /api/pay HTTP/1.1" 500 812',
+    '10.0.0.2 - - [01/Jan] "GET /api/ok HTTP/1.1" 200 120',
+    '10.0.0.3 - - [01/Jan] "POST /api/pay HTTP/1.1" 500 900',
+    '10.0.0.2 - - [01/Jan] "GET /health HTTP/1.1" 200 12',
+  ].join("\n");
+  const v = localFilter.filter("which requests returned 500 errors?", "bash_output", "{}", nginx);
+  expect(v.text).toContain("10.0.0.1");
+  expect(v.text).toContain("10.0.0.3");
+  expect(v.text).not.toContain("/health");
+  // go test failure rows are failure vocabulary however the runner prints them.
+  const gotest = [
+    ...Array.from({ length: 12 }, (_, i) => `noise ${i}`),
+    "--- FAIL: TestAuth (0.02s)",
+    "    auth_test.go:42: expected true got false",
+    "--- FAIL: TestCache (0.01s)",
+    "FAIL",
+    "ok  \tgithub.com/app/util\t0.3s",
+  ].join("\n");
+  const v2 = localFilter.filter("which tests failed?", "bash_output", "{}", gotest);
+  expect(v2.text).toContain("TestAuth");
+  expect(v2.text).toContain("TestCache");
+});
