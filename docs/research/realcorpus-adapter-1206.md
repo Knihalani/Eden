@@ -80,3 +80,22 @@ Negative result: widening negative mining within one shape (top-15 per query + g
 v4) *hurt* — best noise amplified to .78. Diversity of shape helps; quantity within a shape hurts,
 presumably because harder same-shape negatives are topically dense documents whose structure the
 structure-preservation term then protects.
+
+## Self-supervised training: the production path (v6)
+
+The decisive production question: can the adapter train without benchmark labels or query-relative
+mining? v6 answers yes. Negatives chosen purely by mass-distribution signatures — no-reply senders,
+unsubscribe footers, confidentiality/distribution boilerplate, automated-notification phrasing (the
+detection class already present in the engine's conflict.ts) — plus shape-diverse augmentation.
+Positives are the user's own personal items. No benchmark knowledge anywhere in the pipeline.
+
+Result (office query, full 1,223-item corpus): **v6 beats the query-mined adapter** — y04 .87 vs
+best Enron noise .27 (margin +.60, vs v5ho's +.37), cross-shape noise max −.42. Query-mined hard
+negatives are topically dense noise that partially overlaps fact content, so training hard against
+them suppresses legitimate signal; signature negatives are the pure noise class, yielding a cleaner
+fact-vs-broadcast direction.
+
+Production shape: when a user connects sources, the engine already embeds the corpus; the marginal
+cost is minutes of CPU for training. Mass-distribution detection needs no labels and no user input.
+The adapter is per-user, trained on their own noise distribution — which is exactly what "works at
+scale with many connectors" requires, since each user's noise is shaped by their connectors.
