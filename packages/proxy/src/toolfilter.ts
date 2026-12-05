@@ -3955,8 +3955,16 @@ export class ToolFilter {
           }
           return false;
         };
+        // Shape-certified rows — a jsonl level field, a unicode failure mark, a bracketed severity — are
+        // failure rows whatever their message text says: `level:error` with a message quoting "no errors"
+        // from another operation is still an error row, and message-level negation can never void the level.
+        const shapeCertified =
+          /"level"\s*:\s*"(?:error|fatal|critical|panic)"|\blevel=(?:error|fatal|critical|panic)\b|^\s*[✕✗×]\s|^\s*●\s|\[(?:emerg|crit|alert)\]/;
         const backtraceOwned = lines.map((l, i) => errorLine(l ?? "") && frameAhead(i));
-        const failRows = lines.map((l, i) => strongFail.test(l ?? "") && !negated.test(l ?? "") && !backtraceOwned[i]);
+        const failRows = lines.map(
+          (l, i) =>
+            strongFail.test(l ?? "") && !(negated.test(l ?? "") && !shapeCertified.test(l ?? "")) && !backtraceOwned[i],
+        );
         const count = failRows.filter(Boolean).length;
         // Sparse failure rows in a larger output are exactly the needle a failure question asks for; dense
         // failure output is already uniform evidence the other passes or the model cover.
@@ -4314,22 +4322,30 @@ export class ToolFilter {
       const diffRe = /^diff --git a\/(\S+) b\/(\S+)/;
       const heads = lines.map((l, i) => (diffRe.test(l ?? "") ? i : -1)).filter((i) => i >= 0);
       if (heads.length >= 1) {
+        // Binding is by basename token, never directory: naming src/auth.ts is a question about auth.ts, and
+        // every sibling in src/ sharing the directory token is noise. Extensions and git-ref words carry no
+        // distinguishing force — a file literally named main.ts is not what "git diff main" asks about.
         const fileTerms = [...rescueTokens].filter(
           (q) =>
             !TYPE_WORDS.has(q) &&
             q.length > 2 &&
-            !/^(change|changes|changed|diff|diffs|file|files|code|what|whats|the|line|lines)$/.test(q),
+            !/^(change|changes|changed|diff|diffs|file|files|code|what|whats|the|line|lines|ts|tsx|js|jsx|py|json|md|go|rs|java|rb|yaml|yml|toml|css|html|src|lib|app|test|tests|main|master|head|develop|trunk|origin|upstream)$/.test(
+              q,
+            ),
         );
         for (let h = 0; h < heads.length; h++) {
           const start = heads[h]!;
           const end = h + 1 < heads.length ? heads[h + 1]! : lines.length;
-          const headerToks = selectionTokenSet(lines[start] ?? "");
+          const m = diffRe.exec(lines[start] ?? "");
+          const basename = m ? ((m[2] ?? "").split("/").pop() ?? "") : "";
+          const basenameToks = selectionTokenSet(basename);
           const named = fileTerms.some(
-            (q) => headerToks.has(q) || (TOKEN_ALIASES[q] && headerToks.has(TOKEN_ALIASES[q]!)),
+            (q) => basenameToks.has(q) || (TOKEN_ALIASES[q] && basenameToks.has(TOKEN_ALIASES[q]!)),
           );
           if (!named) continue;
+          // The block extracts whole, blank context lines included: a hunk's blank lines are its structure,
+          // and a deletion of a horizontal rule is exactly the evidence the question asks for.
           for (let i = start; i < end; i++) {
-            if (!(lines[i] ?? "").trim()) continue;
             if (add(i, true)) structurallyAdded.add(i);
           }
         }
@@ -4365,7 +4381,9 @@ export class ToolFilter {
       /^[\s:|\-]+$/.test(lines[i]!) ||
       /^\s*[*\-_=]{2,}\s*$/.test(lines[i]!) ||
       /^\s*[}\]),;]+\s*$/.test(lines[i]!);
-    const scaffolded = [...chosen].filter((i) => scaffold(i));
+    // Structurally certified evidence is immune: a diff block's deleted horizontal rule reads as a row of
+    // dashes, but inside the extraction it is exactly the change the question asked about.
+    const scaffolded = [...chosen].filter((i) => scaffold(i) && !structurallyAdded.has(i));
     if (scaffolded.length && scaffolded.length < chosen.size) {
       for (const i of scaffolded) chosen.delete(i);
     }

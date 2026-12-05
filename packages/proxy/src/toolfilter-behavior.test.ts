@@ -2803,6 +2803,28 @@ test("diff extraction binds hunks to the named file and drops other files", () =
   expect(v.text).not.toContain("other.ts");
 });
 
+test("diff extraction keeps horizontal-rule deletions and blank context, excludes siblings", () => {
+  const localFilter = loadToolFilter(filterFile)!;
+  const pad = Array.from({ length: 6 }, (_, i) => `noise filler line ${i} with mundane text`).join("\n");
+  const t = `${pad}\ndiff --git a/docs/guide.md b/docs/guide.md\n--- a/docs/guide.md\n+++ b/docs/guide.md\n@@ -5,7 +5,6 @@\n intro text\n-----\n more text\ndiff --git a/docs/other.md b/docs/other.md\n--- a/docs/other.md\n+++ b/docs/other.md\n@@ -1,2 +1,2 @@\n-x\n+y`;
+  const v = localFilter.filter("what changed in guide.md?", "bash_output", "{}", t);
+  expect(v.text).toContain("-----");
+  expect(v.text).not.toContain("other.md");
+  const sib = `${pad}\ndiff --git a/src/auth.ts b/src/auth.ts\n--- a/src/auth.ts\n+++ b/src/auth.ts\n@@ -1,2 +1,2 @@\n-old\n+new\ndiff --git a/src/billing.ts b/src/billing.ts\n--- a/src/billing.ts\n+++ b/src/billing.ts\n@@ -1,2 +1,2 @@\n-x\n+y`;
+  const v2 = localFilter.filter("what changed in src/auth.ts?", "bash_output", "{}", sib);
+  expect(v2.text).toContain("auth.ts");
+  expect(v2.text).not.toContain("billing");
+});
+
+test("shape-certified error rows survive no-errors phrasing in their message", () => {
+  const localFilter = loadToolFilter(filterFile)!;
+  const pad = Array.from({ length: 6 }, (_, i) => `noise filler line ${i} with mundane text`).join("\n");
+  const t = `${pad}\n{"level":"info","msg":"ok"}\n{"level":"error","msg":"sync failed; cache reported no errors from upstream","err":"timeout"}\n{"level":"error","msg":"upstream 502"}`;
+  const v = localFilter.filter("what errors occurred?", "bash_output", "{}", t);
+  expect(v.text).toContain("sync failed");
+  expect(v.text).toContain("upstream 502");
+});
+
 test("failure extraction covers gradle, compose, ssh and systemd failure vocabulary", () => {
   const localFilter = loadToolFilter(filterFile)!;
   const pad = Array.from({ length: 6 }, (_, i) => `noise filler line ${i} with mundane text`).join("\n");
