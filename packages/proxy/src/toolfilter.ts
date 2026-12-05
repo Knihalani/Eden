@@ -3450,6 +3450,34 @@ export class ToolFilter {
       }
     }
 
+    // SQL result tables are pure structure the model has never learned: the column header carries the query's
+    // semantics (expired_count for "how many expired ...") while the answer is a bare number with zero lexical
+    // overlap, so the whole table scores as a confident null even with no noise present. When a dash-separated
+    // header names the question's tokens, the rows beneath it are the answer — extract them deterministically.
+    {
+      for (let i = 1; i < lines.length - 1; i++) {
+        if (!/^\s*-{2,}[-\s|+]*$/.test(lines[i]!)) continue;
+        const header = lines[i - 1]!;
+        if (!/\S/.test(header) || /^\s*-/.test(header)) continue;
+        const ht = selectionTokenSet(header);
+        let overlap = 0;
+        for (const q of rescueTokens) {
+          if (TYPE_WORDS.has(q)) continue;
+          if (ht.has(q) || (TOKEN_ALIASES[q] && ht.has(TOKEN_ALIASES[q]!))) overlap++;
+        }
+        if (!overlap) continue;
+        add(i - 1, true);
+        add(i, true);
+        for (let j = i + 1; j < lines.length && j <= i + 25; j++) {
+          if (!/\S/.test(lines[j]!) || /^\s*\(\d+ rows?\)/.test(lines[j]!)) {
+            if (/^\s*\(\d+ rows?\)/.test(lines[j]!)) add(j, true);
+            break;
+          }
+          add(j, true);
+        }
+      }
+    }
+
     // Pretty-printed JSON records answer through their fields, but the model scores the identity fields
     // (vendor, id, name) as hash noise while the requested value field scores on type — so a selected renewal
     // or amount arrives disembodied among identical decoys and the model cannot tell which record it belongs

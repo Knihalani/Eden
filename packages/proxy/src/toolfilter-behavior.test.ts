@@ -1979,11 +1979,15 @@ test("pretty-printed JSON fragments are completed to their record and filtered b
   const localFilter = loadToolFilter(filterFile)!;
   const out = JSON.stringify(
     {
-      contracts: Array.from({ length: 6 }, (_, i) => ({
-        id: `c${i}`,
-        vendor: `vendor${i}`,
-        renewal: `2026-0${(i % 9) + 1}-15`,
-      })).concat([{ id: "c441", vendor: "acme", renewal: "2026-04-30", value: 182000 }]),
+      contracts: Array.from(
+        { length: 6 },
+        (_, i) =>
+          ({
+            id: `c${i}`,
+            vendor: `vendor${i}`,
+            renewal: `2026-0${(i % 9) + 1}-15`,
+          }) as object,
+      ).concat([{ id: "c441", vendor: "acme", renewal: "2026-04-30", value: 182000 }]),
     },
     null,
     2,
@@ -1994,4 +1998,22 @@ test("pretty-printed JSON fragments are completed to their record and filtered b
   expect(v.text).toContain("acme");
   expect(v.text).toContain("2026-04-30");
   expect(v.text).not.toContain("vendor0");
+});
+
+test("SQL result tables are extracted past confident-null on alien structure", () => {
+  const localFilter = loadToolFilter(filterFile)!;
+  const noise = Array.from(
+    { length: 60 },
+    (_, i) => `row ${i + 1}: id=${1000 + i} status=active region=us-east updated_at=2026-02-1${i % 9}`,
+  ).join("\n");
+  // live failure: the answer is a bare number with zero lexical overlap beneath a header that carries the
+  // question's semantics — the whole table scored as a confident null even with no noise present at all.
+  const v = localFilter.filter(
+    "how many expired accounts are there?",
+    "run_sql",
+    "{}",
+    `${noise}\n expired_count\n--------------\n     1432\n(1 row)`,
+  );
+  expect(v.confidentNull).toBe(false);
+  expect(v.text).toContain("1432");
 });
