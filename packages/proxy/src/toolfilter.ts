@@ -3987,7 +3987,7 @@ export class ToolFilter {
         // Structured log vocabulary binds by shape, not prose: a `"level":"error"` jsonl row or `level=fatal`
         // pair is a failure row however the message reads, and the casing lottery never gets a vote.
         const strongFail =
-          /\b(CrashLoopBackOff|ImagePullBackOff|ErrImagePull|OOMKilled|Evicted|BackOff|Failed\w*|FAILED|FAILURE|Error|ERROR|ERR|FAIL|Exited\s*\([1-9]\d*|exited\s*\([1-9]\d*|unhealthy|dead|fatal|FATAL)\b|\[(?:emerg|crit|alert)\]|\btimed out\b|\bConnection refused\b|"level"\s*:\s*"(?:error|fatal|critical|panic)"|\blevel=(?:error|fatal|critical|panic)\b|^\s*[✕✗×]\s|^\s*●\s/;
+          /\b(CrashLoopBackOff|ImagePullBackOff|ErrImagePull|OOMKilled|Evicted|BackOff|Failed\w*|FAILED|FAILURE|Error|ERROR|ERR|FAIL|Exited\s*\([1-9]\d*|exited\s*\([1-9]\d*|unhealthy|dead|fatal|FATAL)\b|\[(?:emerg|crit|alert)\]|\b[Pp]ermission denied\b|\btimed out\b|\bConnection refused\b|"level"\s*:\s*"(?:error|fatal|critical|panic)"|\blevel=(?:error|fatal|critical|panic)\b|^\s*[✕✗×]\s|^\s*●\s/;
         const negated =
           /\b(no|zero|without|resolved|fixed|cleared)\s+(errors?|failures?|crashes?)\b|^\s*0\s+(errors?|failures?)\b/i;
         // Lines the backtrace pass owns — an error line that actually carries a stack beneath it — are not
@@ -4467,6 +4467,465 @@ export class ToolFilter {
           const h = headerOf[i]!;
           if (h >= 0 && h !== i && add(h, true)) structurallyAdded.add(h);
         }
+      }
+    }
+
+    // Build output announces errors as `ERROR in <path>` blocks whose decisive detail is the continuation
+    // lines beneath the header — the model keeps the headers but drops `TS2304: ...` detail lines, delivering
+    // an incomplete error list as if complete. Extract each block whole, plus the compiler's own summary.
+    {
+      const errIntent =
+        /\b(error|errors|fail|failing|failed|failure|broke|broken|wrong|problem|problems|issue|issues)\b/.test(
+          normText(intent),
+        );
+      const heads: number[] = [];
+      lines.forEach((l, i) => {
+        if (/^ERROR in\s+\S/.test(l ?? "") || /^\s*(FAIL|Failed)\s+\S.*\s-\s/.test(l ?? "")) heads.push(i);
+      });
+      if (errIntent && heads.length >= 1 && heads.length <= 30) {
+        for (const h of heads) {
+          if (add(h, true)) structurallyAdded.add(h);
+          for (let j = h + 1; j < lines.length && j < h + 7; j++) {
+            const l = lines[j] ?? "";
+            if (!l.trim() || /^ERROR in\s/.test(l) || /^\s*(FAIL|Failed)\s+\S.*\s-\s/.test(l)) break;
+            if (l.trim().length > 2) {
+              if (add(j, true)) structurallyAdded.add(j);
+            }
+          }
+        }
+        lines.forEach((l, i) => {
+          if (
+            /\bcompiled with\s+\d+\s+errors?\b|\bBUILD FAILED\b|\b\d+\s+errors?\s+and\s+\d+\s+warnings?\b/i.test(
+              l ?? "",
+            )
+          ) {
+            if (add(i, true)) structurallyAdded.add(i);
+          }
+        });
+      }
+    }
+
+    // Curl verbose output reports the response status as `< HTTP/2 429` — shape vocabulary, not prose. For
+    // failure questions the 4xx/5xx status line is the decisive evidence, with rate-limit headers its cause.
+    {
+      const failIntent3 =
+        /\b(fail|failing|failed|failure|error|errors|erroring|broke|broken|down|wrong|problem|refused|timeout|denied|rejecting|limited|throttled)\b/.test(
+          normText(intent),
+        );
+      if (failIntent3) {
+        lines.forEach((l, i) => {
+          if (/^<\s+HTTP\/[\d.]+\s+[45]\d\d\b/.test(l ?? "")) {
+            if (add(i, true)) structurallyAdded.add(i);
+          } else if (
+            /^<\s+(retry-after|x-ratelimit-remaining|x-ratelimit-limit|www-authenticate):/i.test(l ?? "") &&
+            [...chosen].some((j) => j < i)
+          ) {
+            if (add(i, true)) structurallyAdded.add(i);
+          }
+        });
+      }
+    }
+
+    // Extremum questions over columnar tables — "which process uses the most memory", "which filesystem is
+    // fullest" — are computations, not matches: the model cannot rank rows, so every row scores as uniform
+    // noise and the output fails open at exactly the sizes where compression matters most. When the question's
+    // resource noun names exactly one numeric column unambiguously, the extreme row plus the header extract.
+    {
+      const norm = normText(intent);
+      const m = norm.match(/\b(most|highest|largest|biggest|fullest|least|lowest|smallest|fewest)\b/);
+      if (m) {
+        const wantMax = /^(most|highest|largest|biggest|fullest)$/.test(m[1]!);
+        const colVocab: Array<[RegExp, RegExp]> = [
+          [/\b(memory|mem|ram)\b/, /^(%mem|rss|vsz|mem|memory)$/i],
+          [/\bcpu\b/, /^(%cpu|cpu)$/i],
+          [/\b(full|fullest|space|disk|usage|capacity|storage)\b/, /^(use%|used|capacity|usage|util%?)$/i],
+          [/\b(write|writing|writes)\b/, /^(kb_wrtn\/s|wrtn\/s|w\/s|write\/s|writes)$/i],
+          [/\b(read|reading|reads)\b/, /^(kb_read\/s|read\/s|r\/s|reads)$/i],
+          [/\b(throughput|io|iops|tps|transactions|busy|busiest|active)\b/, /^(tps|iops|%util|util)$/i],
+        ];
+        // The extremum's target is the resource the question ranks by — the noun nearest after the
+        // extremum word. "Which process uses the most CPU and how much memory" ranks by cpu; memory is
+        // only additional information, however the vocabulary array happens to be ordered.
+        const extPos = norm.indexOf(m[1]!);
+        let hit: [RegExp, RegExp] | undefined;
+        let hitPos = Infinity;
+        for (const entry of colVocab) {
+          const qm = norm.match(entry[0]);
+          if (qm && qm.index !== undefined) {
+            const pos = qm.index >= extPos ? qm.index - extPos : qm.index + 1000;
+            if (pos < hitPos) {
+              hitPos = pos;
+              hit = entry;
+            }
+          }
+        }
+        if (hit) {
+          const colRe = hit[1];
+          let headerIdx = -1;
+          let cols: string[] = [];
+          for (let i = 0; i < Math.min(lines.length, 12); i++) {
+            const l = lines[i] ?? "";
+            const parts = l.trim().split(/\s{1,}/);
+            if (parts.length >= 4 && !/^\s*\d/.test(l) && parts.some((c) => colRe.test(c))) {
+              headerIdx = i;
+              cols = parts;
+              break;
+            }
+          }
+          if (headerIdx >= 0) {
+            let targetCols = cols.map((c, ci) => (colRe.test(c) ? ci : -1)).filter((ci) => ci >= 0);
+            // Several columns can carry the resource — ps prints %MEM beside RSS and VSZ, df prints Used
+            // beside Use%. The normalized column (a percent or utilization ratio) is the canonical answer
+            // to a relative extremum question; absolute raw columns only answer when no ratio exists.
+            if (targetCols.length > 1) {
+              const ratio = targetCols.filter((ci) => /%|util|capacity/i.test(cols[ci] ?? ""));
+              if (ratio.length === 1) targetCols = ratio;
+              else {
+                const exact = targetCols.filter((ci) => /^%(mem|cpu)$/i.test(cols[ci] ?? ""));
+                if (exact.length === 1) targetCols = exact;
+              }
+            }
+            if (targetCols.length === 1) {
+              const tc = targetCols[0]!;
+              // Tables are contiguous blocks: the first line that diverges from the column shape after the
+              // rows have started ends the table — otherwise trailing prose noise sharing the column count
+              // poisons the parse-ratio guard and the extraction never fires.
+              const rows: Array<[number, number]> = [];
+              for (let i = headerIdx + 1; i < lines.length; i++) {
+                const raw = lines[i] ?? "";
+                const parts = raw.trim().split(/\s{1,}/);
+                // Indentation carries no meaning in columnar tables — top space-pads every row — so only
+                // the column count and cell shape decide membership, never the leading whitespace.
+                if (!raw.trim() || parts.length < cols.length - 1) {
+                  if (rows.length) break;
+                  continue;
+                }
+                const cell = (parts[tc] ?? "").trim();
+                // df prints `-` for pseudo filesystems — the row carries no utilization but the table
+                // continues beneath it, so skipping must not end the scan or a later winner disappears.
+                if (cell === "-") continue;
+                const v = parseFloat(cell.replace(/[%$,]/g, ""));
+                if (isNaN(v) || !/^[\d.,%]+$/.test(cell)) {
+                  if (rows.length) break;
+                  continue;
+                }
+                rows.push([v, i]);
+              }
+              if (rows.length >= 3) {
+                const vals = rows.map(([v]) => v);
+                const target = wantMax ? Math.max(...vals) : Math.min(...vals);
+                const winners = rows.filter(([v]) => v === target).map(([, i]) => i);
+                if (winners.length <= 3) {
+                  if (add(headerIdx, true)) structurallyAdded.add(headerIdx);
+                  for (const i of winners) {
+                    if (add(i, true)) structurallyAdded.add(i);
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+
+    // Permission questions name a file whose answer is its `ls -l` row — mode bits, owner and group in one
+    // line. The uniform rows score as noise; bind the named file's row like git-diff blocks bind basenames.
+    {
+      const permRows = lines
+        .map((l, i) => (/^[drwxlst-]{10}\s+\d/.test((l ?? "").trim()) || /^[drwxlst-]{10}\s/.test(l ?? "") ? i : -1))
+        .filter((i) => i >= 0);
+      if (permRows.length >= 1) {
+        // Names match the raw question text — normalizing splits underscored names like api_token.env —
+        // and a row qualifies only when the name is its whole final token or ends at a token boundary:
+        // secrets.env.bak is never evidence about secrets.env.
+        const qfiles = (intent + " " + args)
+          .toLowerCase()
+          .match(/\b[\w.-]+\.(?:env|sh|yaml|yml|json|pem|key|conf|cfg|ini|txt|log|ts|js|py)\b/g);
+        for (const f of new Set(qfiles ?? [])) {
+          const boundary = new RegExp(` ${f.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(\\s|$)`);
+          const hits = permRows.filter((i) => {
+            const toks = (lines[i] ?? "").trim().split(/\s+/);
+            return (toks[toks.length - 1] ?? "").toLowerCase() === f || boundary.test((lines[i] ?? "").toLowerCase());
+          });
+          if (hits.length >= 1 && hits.length <= 3) {
+            for (const i of hits) {
+              if (add(i, true)) structurallyAdded.add(i);
+            }
+          }
+        }
+      }
+    }
+
+    // Ansible reports failures twice — `failed: [host]` task rows and the recap's `failed=N` counts — and
+    // healthy rows carry `failed=0`, so the count digits cannot certify by themselves. Failure questions
+    // extract the failing task rows plus exactly the recap rows whose failed count is nonzero.
+    {
+      const failIntent4 = /\b(fail|failing|failed|failure|error|errors|broke|broken|wrong)\b/.test(normText(intent));
+      if (failIntent4) {
+        let anyFail = false;
+        lines.forEach((l, i) => {
+          if (/\bfailed\s*:\s*\[\S+\]/.test(l ?? "")) {
+            if (add(i, true)) structurallyAdded.add(i);
+            anyFail = true;
+          } else if (/\bfailed=[1-9]/.test(l ?? "") && /\bok=\d+/.test(l ?? "")) {
+            if (add(i, true)) structurallyAdded.add(i);
+            anyFail = true;
+          }
+        });
+        if (anyFail) {
+          lines.forEach((l, i) => {
+            if (/^\s*PLAY RECAP/.test(l ?? "")) {
+              if (add(i, true)) structurallyAdded.add(i);
+            }
+          });
+        }
+      }
+    }
+
+    // systemctl status answers running questions in the `Active:` line — `failed (Result: exit-code)` is the
+    // decisive evidence whatever the unit's name. The dot-header and Main PID rows carry the identity.
+    {
+      const statusish = /\b(running|up|down|status|state|active|alive|healthy)\b/.test(normText(intent));
+      if (statusish) {
+        // `systemctl status` can print several unit blocks; the question names the one it asks about.
+        // A named service extracts only its own block — the first block's Active line is never evidence
+        // for a different unit — and an unnamed question extracts every block.
+        const dots = lines
+          // Under LC_ALL=C systemctl prints `*` for the unit mark, colliding with markdown bullets; the
+          // certificate is structural instead — a real unit header is followed within a few lines by the
+          // indented Loaded:/Active: status lines no bullet list carries.
+          .map((l, i) => {
+            const unitHead =
+              /^\s*\S\s+\S+\.(service|timer|socket|target|mount|path|slice|scope|device|swap|automount)\b/;
+            if (!unitHead.test(l ?? "")) return -1;
+            for (let j = i + 1; j < Math.min(lines.length, i + 6); j++) {
+              if (/^\s{2,}(Active:|Loaded:|Main PID:)/.test(lines[j] ?? "")) return i;
+              if (unitHead.test(lines[j] ?? "")) break;
+            }
+            return -1;
+          })
+          .filter((i) => i >= 0);
+        if (dots.length) {
+          const qnames = new Set(
+            ((intent + " " + args).toLowerCase().match(/\b[a-z][\w-]*(?:\.service)?\b/g) ?? []).map((w) =>
+              w.replace(/\.service$/, ""),
+            ),
+          );
+          const blockName = (i: number): string =>
+            ((lines[i] ?? "").match(/^\s*\S\s+(\S+)/)?.[1] ?? "")
+              .toLowerCase()
+              .replace(/\.(service|timer|socket|target|mount|path|slice|scope|device|swap|automount)$/, "");
+          // Instance units — getty@tty1.service — answer to their base name, and a bare question word can
+          // collide across unit types: "getty" matches both getty@tty1.service and getty.target. Match on
+          // the base, then prefer the type the question named; a still-ambiguous question keeps every
+          // matching block rather than dropping the asked one.
+          const blockBase = (i: number): string => blockName(i).replace(/@.*$/, "");
+          const blockType = (i: number): string =>
+            (lines[i] ?? "").match(
+              /\.((service|timer|socket|target|mount|path|slice|scope|device|swap|automount))\b/,
+            )?.[1] ?? "";
+          let named = dots.filter((i) => qnames.has(blockName(i)) || qnames.has(blockBase(i)));
+          if (named.length > 1) {
+            const qtype =
+              (intent + " " + args)
+                .toLowerCase()
+                .match(/\b(service|timer|socket|target|mount|path|slice|scope|device|swap|automount)s?\b/)?.[1] ?? "";
+            if (qtype) {
+              const typed = named.filter((i) => blockType(i) === qtype);
+              if (typed.length) named = typed;
+            }
+          }
+          const use = named.length ? named : dots;
+          for (const dot of use) {
+            for (let i = dot; i < Math.min(lines.length, dot + 8); i++) {
+              // A short block must not bleed into the next unit: any fresh unit header — active ● or
+              // inactive ○ — ends the scan, or the next unit's Active line would arrive orphaned under
+              // this service's name with its own header dropped.
+              if (
+                i > dot &&
+                /^\s*\S\s+\S+\.(service|timer|socket|target|mount|path|slice|scope|device|swap|automount)\b/.test(
+                  lines[i] ?? "",
+                )
+              )
+                break;
+              if (
+                /^\s*\S\s+\S+\.(service|timer|socket|target|mount|path|slice|scope|device|swap|automount)\b/.test(
+                  lines[i] ?? "",
+                ) ||
+                /^\s+(Active:|Main PID:|Loaded:)/.test(lines[i] ?? "")
+              ) {
+                if (add(i, true)) structurallyAdded.add(i);
+              }
+            }
+          }
+          // When the question names its unit, status lines inside OTHER units' blocks are contradiction-
+          // risk noise however they were selected: an `Active: active` line belonging to a neighbor reads
+          // as the answer under the asked unit's name. Strip them; the named block's own lines stay.
+          if (named.length) {
+            const unitRe = /^\s*\S\s+\S+\.(service|timer|socket|target|mount|path|slice|scope|device|swap|automount)\b/;
+            const foreign = new Set<number>();
+            for (const d of dots) {
+              if (use.includes(d)) continue;
+              for (let i = d; i < Math.min(lines.length, d + 8); i++) {
+                if (i > d && unitRe.test(lines[i] ?? "")) break;
+                foreign.add(i);
+              }
+            }
+            for (const i of [...chosen]) {
+              if (
+                foreign.has(i) &&
+                /^\s+(Active:|Main PID:|Loaded:)/.test(lines[i] ?? "") &&
+                !structurallyAdded.has(i)
+              ) {
+                chosen.delete(i);
+              }
+            }
+          }
+        }
+      }
+    }
+
+    // Duration questions over timed log rows — "what was the slowest query" — are extrema over an inline
+    // numeric field rather than a table column. Rows sharing a `duration: N ms` shape rank deterministically.
+    {
+      const norm = normText(intent);
+      if (
+        /\b(slowest|fastest|longest|shortest)\b/.test(norm) &&
+        /(quer\w*|duration|latency|requests?|operations?|took|time)/.test(norm)
+      ) {
+        const wantMax = /\b(slowest|longest)\b/.test(norm);
+        const allRows: Array<[number, number]> = [];
+        lines.forEach((l, i) => {
+          const m =
+            (l ?? "").match(/\bduration:\s*([\d.]+)\s*ms\b/i) ?? (l ?? "").match(/"durationMillis"\s*:\s*([\d.]+)/);
+          if (m) allRows.push([parseFloat(m[1]!), i]);
+        });
+        // "Slowest query against orders" ranks within the rows that mention orders — the overall winner
+        // from another table is not the answer, and certifying it omits the real one.
+        const scopeStop = new Set([
+          "what",
+          "which",
+          "was",
+          "were",
+          "the",
+          "slowest",
+          "fastest",
+          "longest",
+          "shortest",
+          "query",
+          "queries",
+          "duration",
+          "latency",
+          "against",
+          "took",
+          "time",
+          "for",
+          "ms",
+          "did",
+          "take",
+          "long",
+          "how",
+        ]);
+        const scopeWords = norm.split(/[^a-z]+/).filter((w) => w.length >= 4 && !scopeStop.has(w));
+        let rows = allRows;
+        if (scopeWords.length) {
+          const scoped = allRows.filter(([, i]) => {
+            const low = (lines[i] ?? "").toLowerCase();
+            return scopeWords.some((w) => low.includes(w));
+          });
+          if (scoped.length) rows = scoped;
+        }
+        if (rows.length >= 2 && allRows.length >= 3) {
+          const vals = rows.map(([v]) => v);
+          const target = wantMax ? Math.max(...vals) : Math.min(...vals);
+          const winners = rows.filter(([v]) => v === target).map(([, i]) => i);
+          if (winners.length <= 2) {
+            for (const i of winners) {
+              if (add(i, true)) structurallyAdded.add(i);
+            }
+          }
+        }
+      }
+    }
+
+    // Certificate expiry questions answer in the `Not After` line — the validity window's end is the
+    // expiry whatever the subject or issuer. Rows declaring their own end-of-validity extract.
+    {
+      // Validity has a direction: expiry questions answer in `Not After`, inception questions in
+      // `Not Before` — sending the end date when the start was asked is the wrong fact, not compression.
+      if (/\b(expire|expires|expiring|expiry|expiration|valid|validity|renew)\b/.test(normText(intent))) {
+        const startish =
+          /\b(become|becomes|became|start|starts|started|begin|begins|began|from|issued|effective|since)\b/.test(
+            normText(intent),
+          );
+        const endish = /\b(expire|expires|expiring|expiry|expiration|renew|end|ends|until)\b/.test(normText(intent));
+        lines.forEach((l, i) => {
+          const isEnd =
+            /\bNot After\s*:/.test(l ?? "") || /\b(valid until|expires?|expiration)\s*[:=]\s*\S/i.test(l ?? "");
+          const isStart =
+            /\bNot Before\s*:/.test(l ?? "") || /\b(valid from|issued on|effective)\s*[:=]\s*\S/i.test(l ?? "");
+          const want = (isEnd && (endish || !startish)) || (isStart && (startish || !endish));
+          if ((isEnd || isStart) && want) {
+            if (add(i, true)) structurallyAdded.add(i);
+          }
+        });
+      }
+    }
+
+    // dns resolution questions answer in the ANSWER SECTION — the question section echoes the query, the
+    // answer section carries the records. Resolution intent extracts the answer rows and their header.
+    {
+      if (/\b(resolve|resolves|resolving|resolution|ip|address|lookup|dns|point)\b/.test(normText(intent))) {
+        const ans = lines.findIndex((l) => /^\s*;;\s*ANSWER SECTION/.test(l ?? ""));
+        if (ans >= 0) {
+          if (add(ans, true)) structurallyAdded.add(ans);
+          for (let i = ans + 1; i < Math.min(lines.length, ans + 12); i++) {
+            const l = lines[i] ?? "";
+            if (!l.trim() || /^\s*;;/.test(l)) break;
+            if (/\bIN\s+(A|AAAA|CNAME|MX|TXT|NS|SOA|PTR|SRV)\b/.test(l)) {
+              if (add(i, true)) structurallyAdded.add(i);
+            }
+          }
+        }
+      }
+    }
+
+    // Severity questions read severity words as the answer — "what critical events happened" binds rows
+    // declaring emergency/critical/fatal severity, however the surrounding log line is phrased.
+    {
+      const sevQ = normText(intent).match(/\b(critical|crit|emergency|emerg|fatal|panic|severe|severity)\b/);
+      if (sevQ) {
+        const word = sevQ[1]!;
+        // Criticality is a family, not a literal: a question about critical events binds rows declaring
+        // any high-severity level — emergency, fatal, panic — since the word "critical" itself rarely
+        // appears in the rows that are its answer.
+        const sevRe = /\b(emerg|emergency|crit|critical|fatal|panic|alert)\b/i;
+        lines.forEach((l, i) => {
+          if (sevRe.test(l ?? "")) {
+            if (add(i, true)) structurallyAdded.add(i);
+          }
+        });
+      }
+    }
+
+    // Slow-query logs tag their rows — `"msg":"Slow query"` in jsonl, `slow query` markers in text — and a
+    // question about slow queries or operations binds exactly the tagged rows.
+    {
+      // The question must actually be about slow queries or operations — "why is the API slow" names no
+      // query family and must not bind these rows, but word order carries nothing: "why is the invoices
+      // query slow" is exactly the question these rows answer. And the mention must not be exculpatory:
+      // "queries are fine" clears the queries of suspicion, so the slow rows stop being the answer.
+      const qi = normText(intent);
+      const exculpatory =
+        /(quer\w*|operations?|statements?)\s+(\w+\s+){0,2}(are|were|look|seem|is)?\s*(fine|healthy|ok|okay|normal|fast|good|performant)\b/.test(
+          qi,
+        );
+      if (!exculpatory && /\bslow\w*\b/.test(qi) && /\bquer\w*|\boperations?\b|\bstatements?\b/.test(qi)) {
+        lines.forEach((l, i) => {
+          if (/"msg"\s*:\s*"Slow query"/i.test(l ?? "") || /\bslow query\b/i.test(l ?? "")) {
+            if (add(i, true)) structurallyAdded.add(i);
+          }
+        });
       }
     }
 

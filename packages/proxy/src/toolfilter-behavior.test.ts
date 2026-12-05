@@ -2926,3 +2926,76 @@ test("access-log extraction honors negated status classes", () => {
   expect(v.text).toContain("404");
   expect(v.text).not.toContain("500 300");
 });
+
+describe("operational build, curl, extremum and permission extraction", () => {
+  const filter = loadToolFilter(filterFile)!;
+  test("webpack error blocks extract with their detail lines", () => {
+    const out = [
+      "Hash: a1b2c3",
+      "Time: 4200ms",
+      "",
+      "ERROR in ./src/pages/checkout.tsx",
+      "Module not found: Error: Can't resolve '@stripe/react' in '/app/src/pages'",
+      "",
+      "ERROR in ./src/utils/api.ts:45:12",
+      "TS2304: Cannot find name 'fetchConfig'.",
+      "",
+      "webpack compiled with 2 errors",
+    ].join("\n");
+    const r = filter!.filter("what errors did the build produce?", "bash_output", "{}", out);
+    const kept = (r.lines as number[]).map((i) => out.split("\n")[i] ?? "");
+    expect(kept.some((l) => l.includes("TS2304"))).toBe(true);
+    expect(kept.some((l) => l.includes("stripe"))).toBe(true);
+  });
+
+  test("curl verbose 429 status line extracts for failure questions", () => {
+    const out = [
+      "* Connected to api.example.com port 443",
+      "> GET /v1/users HTTP/2",
+      "< HTTP/2 429",
+      "< retry-after: 120",
+      "< content-type: application/json",
+      '{"error":"rate limit exceeded"}',
+    ].join("\n");
+    const r = filter!.filter("why is the api failing?", "bash_output", "{}", out);
+    const kept = (r.lines as number[]).map((i) => out.split("\n")[i] ?? "");
+    expect(kept.some((l) => l.includes("429"))).toBe(true);
+  });
+
+  test("the highest-memory row extracts from ps output with its header", () => {
+    const rows = ["USER PID %CPU %MEM VSZ RSS TTY STAT START TIME COMMAND"];
+    for (let i = 0; i < 10; i++)
+      rows.push(`user ${1000 + i} 1.0 2.${i} 100000 20000 ? Ssl Dec01 0:0${i} /usr/bin/svc${i}`);
+    rows.push("user 9999 3.0 24.7 500000 300000 ? Ssl Dec01 9:09 /usr/bin/java");
+    const out = rows.join("\n");
+    const r = filter!.filter("which process is using the most memory?", "bash_output", "{}", out);
+    const kept = (r.lines as number[]).map((i) => out.split("\n")[i] ?? "");
+    expect(kept.some((l) => l.includes("java"))).toBe(true);
+    expect(kept.some((l) => l.includes("svc3"))).toBe(false);
+    expect(kept.some((l) => l.startsWith("USER"))).toBe(true);
+  });
+
+  test("the fullest filesystem extracts from df output", () => {
+    const out = [
+      "Filesystem     1K-blocks     Used Available Use% Mounted on",
+      "/dev/sda1 51200000 48000000 2000000 96% /",
+      "/dev/sdb1 204800000 100000000 104800000 49% /var",
+      "tmpfs 8192000 100000 8092000 2% /tmp",
+    ].join("\n");
+    const r = filter!.filter("which filesystem is fullest?", "bash_output", "{}", out);
+    const kept = (r.lines as number[]).map((i) => out.split("\n")[i] ?? "");
+    expect(kept.some((l) => l.includes("sda1"))).toBe(true);
+    expect(kept.some((l) => l.includes("sdb1"))).toBe(false);
+  });
+
+  test("the named file's ls row extracts for permission questions", () => {
+    const out = [
+      "-rw-r--r-- 1 alice dev 2048 Dec 1 config.yaml",
+      "-rwxr-xr-x 1 bob   dev 8192 Dec 2 deploy.sh",
+      "-rw------- 1 root  root 512 Dec 3 secrets.env",
+    ].join("\n");
+    const r = filter!.filter("is the secrets.env file readable by others?", "bash_output", "{}", out);
+    const kept = (r.lines as number[]).map((i) => out.split("\n")[i] ?? "");
+    expect(kept.some((l) => l.includes("secrets.env"))).toBe(true);
+  });
+});
