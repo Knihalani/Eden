@@ -3428,9 +3428,14 @@ export class ToolFilter {
       // The scan never exits early: the gate it feeds excludes shell echoes while the exit condition did not, so
       // a dated prompt could end the scan before the protective line, and inflected-only matches must reach the
       // stemmed test rather than the exact-overlap gate. It is linear and cheap next to scoring itself.
-      for (let i = 0; i < lines.length; i++) {
-        if (staleParent(i) || explicitStale(i) || hostMismatchAt(i)) continue;
+      for (let i = 0; i < lines.length && !(plausibleTypedEvidence && protectiveTypedEvidence); i++) {
+        // Cheap lexical gates run before the expensive freshness checks: the stale/host tests scan the output
+        // per call, so applying them to every line of a large log is quadratic, while overlap filtering first
+        // means they only run on the rare lines that could possibly matter.
         const stemmed = stemmedOverlapCount(lines[i]!);
+        const overlap = rescueOverlapCount(lines[i]!);
+        if (stemmed < 2 && overlap < neededOverlap) continue;
+        if (staleParent(i) || explicitStale(i) || hostMismatchAt(i)) continue;
         if (stemmed >= 2) {
           for (const x of qtypes) {
             if (concreteTypeValue(x, lines[i]!)) {
@@ -3439,7 +3444,6 @@ export class ToolFilter {
             }
           }
         }
-        const overlap = rescueOverlapCount(lines[i]!);
         if (overlap < neededOverlap) continue;
         const ltypes = lineTypes(i);
         for (const x of qtypes) {
