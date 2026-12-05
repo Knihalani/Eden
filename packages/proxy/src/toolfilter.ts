@@ -3781,9 +3781,16 @@ export class ToolFilter {
         /\b(fail|failing|failed|failure|error|errors|crash|crashing|crashed|broke|broken|down|exited|stopped|unhealthy|restart|restarting)\b/.test(
           normText(intent),
         );
-      if (failIntent) {
+      // Causal phrasing abstains wholesale: "why is x failing" asks for the cause, and a status row is only
+      // ever the symptom — extracting it would deliver the symptom compressed while the explanation stays
+      // behind. The backtrace pass owns causation; this pass answers which/how-many questions.
+      const causalPhrasing =
+        /\b(why|what caused|what causes|what triggers|what triggered|what happened|what broke)\b/.test(
+          normText(intent),
+        );
+      if (failIntent && !causalPhrasing) {
         const strongFail =
-          /\b(CrashLoopBackOff|ImagePullBackOff|ErrImagePull|OOMKilled|Evicted|BackOff|Failed|Error|ERROR|ERR!|Exited\s*\([1-9]|unhealthy|dead|fatal|FATAL)\b/;
+          /\b(CrashLoopBackOff|ImagePullBackOff|ErrImagePull|OOMKilled|Evicted|BackOff|Failed|Error|ERROR|ERR|Exited\s*\([1-9]\d*|unhealthy|dead|fatal|FATAL)\b/;
         const negated =
           /\b(no|zero|without|resolved|fixed|cleared)\s+(errors?|failures?|crashes?)\b|^\s*0\s+(errors?|failures?)\b/i;
         const failRows = lines.map((l) => strongFail.test(l ?? "") && !negated.test(l ?? ""));
@@ -3791,8 +3798,26 @@ export class ToolFilter {
         // Sparse failure rows in a larger output are exactly the needle a failure question asks for; dense
         // failure output is already uniform evidence the other passes or the model cover.
         if (count >= 1 && count <= Math.max(4, lines.length / 3)) {
+          // A subject-scoped question ("is search-api failing?") is answered by the subject's own row whatever
+          // its status — Running included. Other services' failures beside it are noise at best, and without
+          // the subject row the delivery inverts the answer. The subject rows join the extraction unconditionally.
+          const subjectTerms = [...rescueTokens].filter(
+            (q) =>
+              !TYPE_WORDS.has(q) &&
+              q.length > 2 &&
+              !/^(fail|failing|failed|failure|error|errors|crash|crashing|crashed|broke|broken|down|exited|stopped|unhealthy|restart|restarting|pod|pods|container|containers|service|services|test|tests|build|job|jobs|task|tasks)$/.test(
+                q,
+              ),
+          );
+          const rowTokens = lines.map((l) => selectionTokenSet(l ?? ""));
+          const subjectHit = (i: number): boolean =>
+            subjectTerms.some(
+              (q) => rowTokens[i]!.has(q) || (TOKEN_ALIASES[q] && rowTokens[i]!.has(TOKEN_ALIASES[q]!)),
+            );
+          const anySubjectRow = subjectTerms.length > 0 && lines.some((_, i) => subjectHit(i));
           for (let i = 0; i < lines.length; i++) {
-            if (failRows[i] && add(i, true)) structurallyAdded.add(i);
+            const wanted = failRows[i] || (anySubjectRow && subjectHit(i));
+            if (wanted && add(i, true)) structurallyAdded.add(i);
           }
         }
       }
