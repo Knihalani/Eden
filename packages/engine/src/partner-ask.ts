@@ -443,7 +443,7 @@ export abstract class PartnerAsk extends PartnerVerdict {
       const byId = new Map(scored.map((x) => [x.item.id, x] as const));
       const denseHits = [...semantic.entries()]
         .map(([id, cosine]) => ({ x: byId.get(id), cosine }))
-        .filter((h): h is { x: Scored; cosine: number } => h.x !== undefined && !stale(h.x) && !this.contradicts(h.x, cue))
+        .filter((h): h is { x: Scored; cosine: number } => h.x !== undefined && !this.contradicts(h.x, cue))
         .sort((a, b) => b.cosine - a.cosine);
       const leader = denseHits[0]?.cosine ?? 0;
       if (leader > 0) {
