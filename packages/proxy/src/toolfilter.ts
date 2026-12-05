@@ -3784,10 +3784,11 @@ export class ToolFilter {
       // Causal phrasing abstains wholesale: "why is x failing" asks for the cause, and a status row is only
       // ever the symptom — extracting it would deliver the symptom compressed while the explanation stays
       // behind. The backtrace pass owns causation; this pass answers which/how-many questions.
-      const causalPhrasing =
-        /\b(why|what caused|what causes|what triggers|what triggered|what happened|what broke)\b/.test(
-          normText(intent),
-        );
+      // "What broke" is identification, not causation — the broken thing itself is the answer, exactly what
+      // the failure rows carry. Only phrasing that demands the cause abstains.
+      const causalPhrasing = /\b(why|what caused|what causes|what triggers|what triggered|what happened)\b/.test(
+        normText(intent),
+      );
       if (failIntent && !causalPhrasing) {
         const strongFail =
           /\b(CrashLoopBackOff|ImagePullBackOff|ErrImagePull|OOMKilled|Evicted|BackOff|Failed|Error|ERROR|ERR|Exited\s*\([1-9]\d*|unhealthy|dead|fatal|FATAL)\b/;

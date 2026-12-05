@@ -2614,3 +2614,21 @@ test("failure-status rows extract for failure questions whatever the table shape
   expect(v3.text).not.toContain("no errors found");
   expect(v3.text).toContain("CrashLoopBackOff");
 });
+
+test("what broke is identification and extracts failure rows", () => {
+  const localFilter = loadToolFilter(filterFile)!;
+  // "what broke?" asks WHICH thing broke — the failure rows themselves are the answer, and treating the
+  // phrasing as causal skips extraction toward a confident-null on exactly the outputs that carry the answer.
+  const t = [
+    ...Array.from({ length: 12 }, (_, i) => `noise filler ${i}`),
+    "c3d4  api:v2  Exited (1) 2h ago   api",
+    "e5f6  db:15   Up 3 days           db",
+  ].join("\n");
+  const v = localFilter.filter("what broke?", "bash_output", "{}", t);
+  expect(v.text).toContain("Exited (1)");
+  expect(v.text).not.toContain("db:15");
+  // multi-digit exit codes and npm ERR rows are failure rows too.
+  const t2 = [...Array.from({ length: 10 }, (_, i) => `noise ${i}`), "c3d4  api  Exited (137) 2h ago  api"].join("\n");
+  const v2 = localFilter.filter("which containers exited?", "bash_output", "{}", t2);
+  expect(v2.text).toContain("Exited (137)");
+});
