@@ -1974,3 +1974,24 @@ test("key=value config answers are extracted deterministically past the hash-noi
   const v2 = localFilter.filter("what is the cache expiry?", "read_file", "{}", env);
   expect(v2.text).not.toContain("DB_HOST");
 });
+
+test("pretty-printed JSON fragments are completed to their record and filtered by subject", () => {
+  const localFilter = loadToolFilter(filterFile)!;
+  const out = JSON.stringify(
+    {
+      contracts: Array.from({ length: 6 }, (_, i) => ({
+        id: `c${i}`,
+        vendor: `vendor${i}`,
+        renewal: `2026-0${(i % 9) + 1}-15`,
+      })).concat([{ id: "c441", vendor: "acme", renewal: "2026-04-30", value: 182000 }]),
+    },
+    null,
+    2,
+  );
+  // live failure: renewal value lines were kept with every vendor/id binding stripped — the answer appeared
+  // unbound among identical decoys, because the model scores identity fields as hash noise.
+  const v = localFilter.filter("what is the renewal date for the acme contract?", "curl_api", "{}", out);
+  expect(v.text).toContain("acme");
+  expect(v.text).toContain("2026-04-30");
+  expect(v.text).not.toContain("vendor0");
+});

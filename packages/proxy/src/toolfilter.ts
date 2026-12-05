@@ -3450,6 +3450,96 @@ export class ToolFilter {
       }
     }
 
+    // Pretty-printed JSON records answer through their fields, but the model scores the identity fields
+    // (vendor, id, name) as hash noise while the requested value field scores on type — so a selected renewal
+    // or amount arrives disembodied among identical decoys and the model cannot tell which record it belongs
+    // to. Records are deterministic structure: complete any record a selected fragment lives in. Records are
+    // small, the completion is additive, and an answer the model can attribute is never wrong-evidence.
+    {
+      const isField = lines.map((l) => /^\s*"[^"]+"\s*:/.test(l ?? ""));
+      if (isField.some(Boolean)) {
+        const indentOf2 = (l: string) => /^ */.exec(l)![0].length;
+        for (const i of [...chosen]) {
+          if (!isField[i]) continue;
+          const ind = indentOf2(lines[i]!);
+          let open = -1;
+          for (let j = i - 1; j >= 0 && j >= i - 16; j--) {
+            if (/^\s*\{/.test(lines[j]!) && indentOf2(lines[j]!) < ind) {
+              open = j;
+              break;
+            }
+          }
+          if (open < 0) continue;
+          const openInd = indentOf2(lines[open]!);
+          let close = -1;
+          for (let j = i + 1; j < lines.length && j <= open + 24; j++) {
+            if (/^\s*\}/.test(lines[j]!) && indentOf2(lines[j]!) <= openInd) {
+              close = j;
+              break;
+            }
+          }
+          if (close < 0 || close - open > 20) continue;
+          for (let j = open + 1; j < close; j++) if (isField[j]) add(j, true);
+        }
+        // Completion bound every selected fragment to its record — including decoy records the lottery
+        // selected beside the answer. Now that attribution exists, the cross-subject discipline can apply:
+        // when at least one completed record carries the question's subject, records that carry none of it
+        // are noise the model never needed. Removal is strictly conditional on a positive match surviving.
+        const subjectTokens = [...rescueTokens].filter((q) => !TYPE_WORDS.has(q) && q.length > 3);
+        if (subjectTokens.length) {
+          const recordOf = new Map<number, number>();
+          const members = new Map<number, number[]>();
+          for (const i of [...chosen]) {
+            if (!isField[i]) continue;
+            const ind = indentOf2(lines[i]!);
+            let open = -1;
+            for (let j = i - 1; j >= 0 && j >= i - 16; j--) {
+              if (/^\s*\{/.test(lines[j]!) && indentOf2(lines[j]!) < ind) {
+                open = j;
+                break;
+              }
+            }
+            if (open < 0) continue;
+            recordOf.set(i, open);
+            if (!members.has(open)) members.set(open, []);
+            members.get(open)!.push(i);
+          }
+          const recordMatches = new Map<number, boolean>();
+          for (const [open, idxs] of members) {
+            let match = false;
+            for (const i of idxs) {
+              const lt = selectionTokenSet(lines[i]!);
+              for (const q of subjectTokens) {
+                if (lt.has(q) || (TOKEN_ALIASES[q] && lt.has(TOKEN_ALIASES[q]!))) {
+                  match = true;
+                  break;
+                }
+              }
+              if (match) break;
+            }
+            recordMatches.set(open, match);
+          }
+          const freshMatch = [...recordMatches.entries()].some(
+            ([open, match]) =>
+              match && !members.get(open)!.some((i) => /\b(historical|archived|superseded)\b/i.test(lines[i]!)),
+          );
+          if ([...recordMatches.values()].some(Boolean)) {
+            for (const [open, match] of recordMatches) {
+              const staleRecord = members
+                .get(open)!
+                .some((i) => /\b(historical|archived|superseded)\b/i.test(lines[i]!));
+              // Non-matching records are noise beside a positive match, and stale records must not ride back in
+              // through completion when a current record answers — the twin-evidence contracts the completion
+              // pass would otherwise void.
+              if (!match || (staleRecord && freshMatch)) {
+                for (const i of members.get(open)!) remove(i);
+              }
+            }
+          }
+        }
+      }
+    }
+
     // Scaffolding lines — code fences, markdown table separators, bare punctuation, closing braces — are never
     // evidence themselves; they ride along only through structural grouping. Drop them whenever real content
     // survived, but never leave the output empty because of them.
