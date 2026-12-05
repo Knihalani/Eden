@@ -6223,7 +6223,7 @@ export class ToolFilter {
     // never mention the question's words.
     {
       const normQ25 = normText(intent);
-      if (/\b(what|how much|how many)\b/.test(normQ25)) {
+      if (/\b(what|how much|how many)\b/.test(normQ25) && !/\bused\b|\bcalled\b|\breferenced\b/.test(normQ25)) {
         const stem2 = (w: string) => w.replace(/(ies|ing|es|s)$/, "").replace(/y$/, "");
         const qWords = new Set(
           normQ25
@@ -6420,7 +6420,7 @@ export class ToolFilter {
     // why the login failed, whatever the handshake noise above it says.
     {
       const normQ29 = normText(intent);
-      if (/\b(ssh|login|log in|auth|connect|permission|denied|cant|cannot|access)\b/.test(normQ29)) {
+      if (/\b(why|fail|failed|failure|cant|cannot|can't|denied|refused|error|problem|issue|unable)\b/.test(normQ29)) {
         const aHits: number[] = [];
         for (let i = 0; i < lines.length; i++) {
           if (
