@@ -48,6 +48,7 @@ const ALLOWED = new Set([
   "EDEN_EMBED_TIMEOUT_MS",
   // The role allowlist rides along too: an embedder that cut a role at the owner means it cut.
   "EDEN_MODEL_ROLES",
+  "EDEN_ENGINE_CONFIG",
   // The dense-geometry adapter weights file: a path, not a credential, and part of the same model configuration.
   "EDEN_ADAPTER",
 ]);
