@@ -4685,11 +4685,25 @@ export class ToolFilter {
     {
       const statusish = /\b(running|up|down|status|state|active|alive|healthy)\b/.test(normText(intent));
       if (statusish) {
-        const dot = lines.findIndex((l) => /^\s*●\s+\S/.test(l ?? ""));
-        if (dot >= 0) {
-          for (let i = dot; i < Math.min(lines.length, dot + 8); i++) {
-            if (/^\s*(●|\s*Active:|\s*Main PID:|\s*Loaded:)/.test(lines[i] ?? "")) {
-              if (add(i, true)) structurallyAdded.add(i);
+        // `systemctl status` can print several unit blocks; the question names the one it asks about.
+        // A named service extracts only its own block — the first block's Active line is never evidence
+        // for a different unit — and an unnamed question extracts every block.
+        const dots = lines.map((l, i) => (/^\s*●\s+(\S+)/.test(l ?? "") ? i : -1)).filter((i) => i >= 0);
+        if (dots.length) {
+          const qnames = new Set(
+            ((intent + " " + args).toLowerCase().match(/\b[a-z][\w-]*(?:\.service)?\b/g) ?? []).map((w) =>
+              w.replace(/\.service$/, ""),
+            ),
+          );
+          const blockName = (i: number): string =>
+            ((lines[i] ?? "").match(/^\s*●\s+(\S+)/)?.[1] ?? "").toLowerCase().replace(/\.service$/, "");
+          const named = dots.filter((i) => qnames.has(blockName(i)));
+          const use = named.length ? named : dots;
+          for (const dot of use) {
+            for (let i = dot; i < Math.min(lines.length, dot + 8); i++) {
+              if (/^\s*(●|\s*Active:|\s*Main PID:|\s*Loaded:)/.test(lines[i] ?? "")) {
+                if (add(i, true)) structurallyAdded.add(i);
+              }
             }
           }
         }
@@ -4705,12 +4719,47 @@ export class ToolFilter {
         /(quer\w*|duration|latency|requests?|operations?|took|time)/.test(norm)
       ) {
         const wantMax = /\b(slowest|longest)\b/.test(norm);
-        const rows: Array<[number, number]> = [];
+        const allRows: Array<[number, number]> = [];
         lines.forEach((l, i) => {
           const m = (l ?? "").match(/\bduration:\s*([\d.]+)\s*ms\b/i);
-          if (m) rows.push([parseFloat(m[1]!), i]);
+          if (m) allRows.push([parseFloat(m[1]!), i]);
         });
-        if (rows.length >= 3) {
+        // "Slowest query against orders" ranks within the rows that mention orders — the overall winner
+        // from another table is not the answer, and certifying it omits the real one.
+        const scopeStop = new Set([
+          "what",
+          "which",
+          "was",
+          "were",
+          "the",
+          "slowest",
+          "fastest",
+          "longest",
+          "shortest",
+          "query",
+          "queries",
+          "duration",
+          "latency",
+          "against",
+          "took",
+          "time",
+          "for",
+          "ms",
+          "did",
+          "take",
+          "long",
+          "how",
+        ]);
+        const scopeWords = norm.split(/[^a-z]+/).filter((w) => w.length >= 4 && !scopeStop.has(w));
+        let rows = allRows;
+        if (scopeWords.length) {
+          const scoped = allRows.filter(([, i]) => {
+            const low = (lines[i] ?? "").toLowerCase();
+            return scopeWords.some((w) => low.includes(w));
+          });
+          if (scoped.length) rows = scoped;
+        }
+        if (rows.length >= 2 && allRows.length >= 3) {
           const vals = rows.map(([v]) => v);
           const target = wantMax ? Math.max(...vals) : Math.min(...vals);
           const winners = rows.filter(([v]) => v === target).map(([, i]) => i);
