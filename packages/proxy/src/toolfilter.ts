@@ -5797,11 +5797,17 @@ export class ToolFilter {
             const parts = (lines[i] ?? "").trim().split(/\s+/);
             // Every asked type binds, and negated types subtract — "services and timers" keeps both,
             // "units, excluding services" keeps everything but.
-            const typeInc = new Set(
-              [...normQ12.matchAll(/\b(services?|sockets?|timers?|mounts?)\b/g)]
-                .filter((tm) => !new RegExp("(?:not|except|excluding|without)\\s+" + tm[1]).test(normQ12))
-                .map((tm) => "." + tm[1]!.replace(/s$/, "")),
-            );
+            const typeInc = new Set<string>();
+            for (const wm of normQ12.matchAll(
+              /\b(?:which|what)\s+((?:services?|sockets?|timers?|mounts?)(?:\s+(?:and|or)?\s*(?:services?|sockets?|timers?|mounts?))*)/g,
+            )) {
+              for (const t of wm[1]!.match(/services?|sockets?|timers?|mounts?/g) ?? [])
+                typeInc.add("." + t.replace(/s$/, ""));
+            }
+            for (const tm of [...typeInc]) {
+              if (new RegExp("(?:not|except|excluding|without)\\s+" + tm.slice(1) + "s?").test(normQ12))
+                typeInc.delete(tm);
+            }
             const typeExc = new Set(
               [...normQ12.matchAll(/(?:not|except|excluding|without)\s+(services?|sockets?|timers?|mounts?)\b/g)].map(
                 (tm) => "." + tm[1]!.replace(/s$/, ""),
@@ -5848,9 +5854,9 @@ export class ToolFilter {
       // strongly the word matches. Absence checks are not exclusions: "are no sockets listening"
       // asks FOR the listeners that would disprove it, so only exclusion connectives subtract.
       for (const nm of normQ13.matchAll(
-        /\b(?:not|except|excluding|without)\s+(established|listen|listening|time_wait|close_wait|syn_sent)\b/g,
+        /\b(?:not|except|excluding|without)\s+(established|listen|listening|time_wait|close_wait|syn_sent)\b|\bno\s+(?:rows?|lines?\s+)?(established|listen|listening|time_wait|close_wait|syn_sent)\b/g,
       )) {
-        const ex = nm[1]!.replace("listening", "listen").toUpperCase();
+        const ex = (nm[1] ?? nm[2])!.replace("listening", "listen").toUpperCase();
         const ix = statesAsked.indexOf(ex);
         if (ix >= 0) statesAsked.splice(ix, 1);
       }
