@@ -4532,13 +4532,14 @@ export class ToolFilter {
     // resource noun names exactly one numeric column unambiguously, the extreme row plus the header extract.
     {
       const norm = normText(intent);
-      const m = norm.match(/\b(most|highest|largest|biggest|fullest|least|lowest|smallest|fewest)\b/);
+      const m = norm.match(/\b(most|highest|largest|biggest|fullest|least|lowest|smallest|fewest|running out)\b/);
       if (m) {
-        const wantMax = /^(most|highest|largest|biggest|fullest)$/.test(m[1]!);
+        const wantMax = /^(most|highest|largest|biggest|fullest|running out)$/.test(m[1]!);
         const colVocab: Array<[RegExp, RegExp]> = [
           [/\b(memory|mem|ram)\b/, /^(%mem|rss|vsz|mem|memory)$/i],
           [/\bcpu\b/, /^(%cpu|cpu)$/i],
           [/\b(full|fullest|space|disk|usage|capacity|storage)\b/, /^(use%|used|capacity|usage|util%?)$/i],
+          [/\binode/, /^(iuse%|iused|inodes)$/i],
           [/\b(write|writing|writes)\b/, /^(kb_wrtn\/s|wrtn\/s|w\/s|write\/s|writes)$/i],
           [/\b(read|reading|reads)\b/, /^(kb_read\/s|read\/s|r\/s|reads)$/i],
           [/\b(throughput|io|iops|tps|transactions|busy|busiest|active)\b/, /^(tps|iops|%util|util)$/i],
@@ -4711,7 +4712,10 @@ export class ToolFilter {
                 });
                 if (scoped.length) ((rows.length = 0), rows.push(...scoped));
               }
-              if (rows.length >= 3) {
+              // Small tables still rank: a two-filesystem df answers "fullest" as well as a twenty-row
+              // one, and falling through to the model there delivers the bare header as if it were the
+              // answer. The header certification above already establishes the table is real.
+              if (rows.length >= 2) {
                 const vals = rows.map(([v]) => v);
                 const target = wantMax ? Math.max(...vals) : Math.min(...vals);
                 const winners = rows.filter(([v]) => v === target).map(([, i]) => i);
@@ -5319,7 +5323,9 @@ export class ToolFilter {
         const hm = l.match(/^\d+:\s+([A-Za-z0-9._-]+(?:@if\d+)?):\s+</);
         if (hm) {
           curHeader = i;
-          curNamed = normQ3.includes(hm[1]!.toLowerCase());
+          // Peer-linked interfaces print the link index in the header — eth0@if17 — but the question
+          // names the interface alone, so the base name is what binds.
+          curNamed = normQ3.includes(hm[1]!.toLowerCase().split("@")[0]!);
           if (curNamed) ifHits.push(i);
           continue;
         }
@@ -5384,6 +5390,26 @@ export class ToolFilter {
           "exit",
           "exits",
           "exited",
+          // Generic category nouns are never subjects — "which commands failed" asks about every row,
+          // and scoping to the word "commands" would reject them all exactly when failures exist.
+          "command",
+          "commands",
+          "process",
+          "processes",
+          "service",
+          "services",
+          "script",
+          "scripts",
+          "program",
+          "programs",
+          "container",
+          "containers",
+          "pod",
+          "pods",
+          "host",
+          "hosts",
+          "run",
+          "runs",
         ]);
         const scopeWords = normQ4.split(/[^a-z0-9]+/).filter((w) => w.length >= 4 && !failStop.has(w));
         const scopedHits = scopeWords.length
