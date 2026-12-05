@@ -2265,6 +2265,36 @@ test("pytest failures, crash backtraces and factoid csv lookups extract determin
   expect(v3.text).not.toContain("region7");
 });
 
+test("crash traces keep python source lines and java caused-by chains, csv counts quotes as data", () => {
+  const localFilter = loadToolFilter(filterFile)!;
+  // review finding: python source lines between frames ended frame collection, dropping the final exception;
+  // java `Caused by` lines never matched at all — either way the model saw a crash trace without the cause.
+  const py =
+    Array.from({ length: 20 }, (_, i) => `INFO step ${i} ok`).join("\n") +
+    '\nTraceback (most recent call last):\n  File "worker.py", line 41, in run\n    process_batch(batch)\n  File "batch.py", line 12, in process_batch\n    validate(item)\nValueError: batch checksum mismatch';
+  const v = localFilter.filter("what caused the worker crash?", "read_file", "{}", py);
+  expect(v.text).toContain("ValueError: batch checksum mismatch");
+  expect(v.text).toContain("process_batch(batch)");
+  const jv =
+    Array.from({ length: 20 }, (_, i) => `INFO step ${i} ok`).join("\n") +
+    "\n2026-03-14 FATAL worker crashed: org.springframework.DataAccessException\n    at com.app.Dao.connect(Dao.java:88)\nCaused by: java.net.ConnectException: Connection refused\n    at java.net.Socket.connect(Socket.java:516)";
+  const v2 = localFilter.filter("what caused the crash?", "read_file", "{}", jv);
+  expect(v2.text).toContain("Caused by: java.net.ConnectException");
+  // review finding: commas inside quoted csv fields are data, not delimiters — quoted rows must not inflate
+  // the detected width or lose the header.
+  const csvq =
+    'region,q3,notes\n"northern, inc",521,"hit target, expanded"\nregion2,300,plain\nregion3,301,plain\nregion4,302,plain\nregion5,303,x';
+  const v3 = localFilter.filter("what was the q3 revenue for the northern region?", "read_file", "{}", csvq);
+  expect(v3.text).toContain('"northern, inc",521');
+  expect(v3.text).toContain("region,q3,notes");
+  // the causal gate: outage/diagnostic questions on csv keep the fail-open contract — rows a subject names
+  // are context, and a compressed view must not pass them off as the answer.
+  const csv2 =
+    "service,status,notes\nsearch-api,degraded,deploy 2.14 saturated the queue\nother-1,active,ok\nother-2,active,ok\nother-3,active,ok";
+  const v4 = localFilter.filter("what triggered the search-api outage?", "query_db", "{}", csv2);
+  expect(v4.confidentNull).not.toBe(true);
+});
+
 test("pretty-printed JSON fragments are completed to their record and filtered by subject", () => {
   const localFilter = loadToolFilter(filterFile)!;
   const out = JSON.stringify(

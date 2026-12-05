@@ -3675,10 +3675,19 @@ export class ToolFilter {
           )
             continue;
           add(i, true);
-          // the stack belongs to its error line: indented frames immediately beneath travel with it
-          for (let j = i + 1; j < lines.length && j <= i + 12; j++) {
+          // The stack belongs to its error line — and the cause is usually at the stack's far end: Python
+          // prints source lines between its frames and the final `ValueError: msg` at column zero, Java nests
+          // `Caused by:` chains. Frames continue while lines stay indented beneath the error, and unindented
+          // exception lines (`Caused by`, `During handling`, a bare `\w+Error:`) continue the chain rather
+          // than end it — a trace without its cause is precisely the wrong answer compressed.
+          for (let j = i + 1; j < lines.length && j <= i + 30; j++) {
             const t = lines[j] ?? "";
-            if (/^\s+(at |File "|\S+Error)/.test(t) || /^\s*\.\.\./.test(t)) add(j, true);
+            if (!t.trim()) break;
+            const indented = /^\s+\S/.test(t);
+            const chainLine =
+              /^\s*(at |File "|\.\.\.|Caused by|During handling|Traceback)/.test(t) ||
+              /^\s*[\w.$]*?(Error|Exception|panic)\b/.test(t);
+            if ((indented && !/^\S/.test(t)) || chainLine) add(j, true);
             else break;
           }
         }
@@ -3690,7 +3699,23 @@ export class ToolFilter {
     // header are the answer — without the header the values are unattributable, so the two travel together.
     {
       const nonEmpty = lines.filter((l) => (l ?? "").trim()).length;
-      const commaCount = (l: string) => (l.match(/,/g) ?? []).length;
+      // Commas inside quoted fields are data, not delimiters: a row of quoted text otherwise inflates its
+      // width past the header's and can replace the header in detection or match as a spurious extra column.
+      const commaCount = (l: string) => {
+        let n = 0;
+        let quoted = false;
+        for (let k = 0; k < l.length; k++) {
+          const ch = l[k];
+          if (quoted) {
+            if (ch === '"') {
+              if (l[k + 1] === '"') k++;
+              else quoted = false;
+            }
+          } else if (ch === '"') quoted = true;
+          else if (ch === ",") n++;
+        }
+        return n;
+      };
       const consistent = (() => {
         let best = 0;
         let bestCount = 0;
@@ -3711,7 +3736,10 @@ export class ToolFilter {
       // Factoid lookups only: a causal or diagnostic question ("why is search-api failing?") is not answered
       // by the row it names — the row is context a compressed view must not pass off as the answer, so those
       // questions keep the fail-open contract while "what was the q3 revenue" style lookups extract.
-      const causalQuestion = /\b(why|cause|caused|reason|failing|broken|wrong|problem|issue)\b/.test(normText(intent));
+      const causalQuestion =
+        /\b(why|cause|caused|causes|reason|failing|failed|failure|broken|wrong|problem|issue|trigger|triggered|outage|incident|down|unavailable|degraded|crash|crashed|alert|timeout|slow)\b/.test(
+          normText(intent),
+        );
       if (nonEmpty >= 4 && consistent.width >= 2 && consistent.count / nonEmpty >= 0.7 && !causalQuestion) {
         // the header is the first max-width line; rows matching the question's non-type tokens bind through it
         let headerIdx = -1;
