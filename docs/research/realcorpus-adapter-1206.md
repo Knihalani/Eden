@@ -99,3 +99,20 @@ Production shape: when a user connects sources, the engine already embeds the co
 cost is minutes of CPU for training. Mass-distribution detection needs no labels and no user input.
 The adapter is per-user, trained on their own noise distribution — which is exactly what "works at
 scale with many connectors" requires, since each user's noise is shaped by their connectors.
+
+## End-to-end regression sweep: wave-1 16/16 with the adapter (v3)
+
+Full wave-1 sweep with the adapter live, inkling agent, real Enron corpus: **16/16 PASS, zero
+regressions** against the pre-adapter best. Mean retrieval calls per task 0.88; six tasks answered
+with zero retrieval calls purely from proactive injection. Every prior noise-flooding failure
+(broadband-contract 1 call) converts. Wave-2 hard tasks in progress at this writing; office-location
+already confirmed PASS (9 calls) in the earlier spot run.
+
+## Cross-fact contrastive negative result (v8)
+
+Adding other positives to the InfoNCE negative set — intended to sharpen cross-fact discrimination —
+hurt both ordering and noise suppression. Synthetic queries are item-centric, so a different fact
+answering a similar question (the Bristol-move announcement for "why was the move cancelled") becomes
+a false negative and the adapter learns to suppress topically-adjacent truth. The within-fact
+compression of item-centric training is acceptable instead: facts dominate noise by wide margins and
+downstream layers own ordering.
