@@ -5004,8 +5004,10 @@ export class ToolFilter {
         const numWords: Record<string, number> = { two: 2, three: 3, four: 4, five: 5, six: 6 };
         const qt = normText(intent);
         const scopeMatches = [
+          // "Latest" only scopes commits when it modifies the word commit — "the latest release branch"
+          // is a branch description, and treating it as a one-commit scope shrinks counted questions.
           ...qt.matchAll(
-            /\b(?:last|latest|recent)\s+(\d+|two|three|four|five|six)\s+commits?\b|\b(latest|last|most recent|newest)\s+commit\b|\b(latest|last|most recent|newest)\b/g,
+            /\b(?:last|latest|recent)\s+(\d+|two|three|four|five|six)\s+commits?\b|\b(?:latest|last|most recent|newest)\s+commit\b/g,
           ),
         ];
         let latestN = 0;
@@ -5024,26 +5026,9 @@ export class ToolFilter {
           if (!blocks.has(h)) blocks.set(h, []);
           blocks.get(h)!.push(i);
         }
-        // Recency reads dates, not position: `git log --reverse` lists oldest first, and the first blocks
-        // are then the wrong ones for a recent-commits question. Date lines inside each block decide when
-        // they parse; document order is the fallback for undated output.
-        const blockDate = (h: number): number => {
-          if (h < 0) return 0;
-          for (let i = h + 1; i < Math.min(lines.length, h + 6); i++) {
-            const m = (lines[i] ?? "").match(/^Date:\s+(.+)$/);
-            if (m) {
-              const t = Date.parse(m[1]!);
-              if (!isNaN(t)) return t;
-            }
-            if (/^commit\s/.test(lines[i] ?? "")) break;
-          }
-          return 0;
-        };
-        let orderedHeads = commitHeads;
-        const dates = commitHeads.map((h) => blockDate(h));
-        if (dates.some((d) => d > 0) && new Set(dates).size > 1) {
-          orderedHeads = [...commitHeads].sort((a, b) => blockDate(b) - blockDate(a));
-        }
+        // Document order is git's own presentation order in both directions — authoritative in a way author
+        // dates are not: cherry-picking preserves them, so a reordered reading can invert true topology.
+        const orderedHeads = commitHeads;
         let useBlocks = [...blocks.entries()];
         if (latestN && commitHeads.length) {
           const allowed = new Set(orderedHeads.slice(0, latestN));
@@ -5062,9 +5047,13 @@ export class ToolFilter {
         if (anyStat) {
           // A summary total belongs to its own commit block exactly like the rows do — keeping an excluded
           // commit's total under a retained commit's files states a count that commit never had.
-          const keptHeads = new Set(useBlocks.map(([h]) => h));
+          // In-scope commits are positional, not row-derived: a binary-only commit inside the requested
+          // range has no diffstat rows yet its totals are still its own evidence. Summaries extract for
+          // every commit the scope includes; unscoped questions keep them all.
+          const inScope =
+            latestN && commitHeads.length ? new Set(orderedHeads.slice(0, latestN)) : new Set(commitHeads);
           lines.forEach((l, i) => {
-            if (/^\s*\d+ files? changed\b/.test(l ?? "") && keptHeads.has(ownerOf(i))) {
+            if (/^\s*\d+ files? changed\b/.test(l ?? "") && (!commitHeads.length || inScope.has(ownerOf(i)))) {
               if (add(i, true)) structurallyAdded.add(i);
             }
           });
