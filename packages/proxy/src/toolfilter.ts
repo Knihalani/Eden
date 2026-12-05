@@ -1443,8 +1443,7 @@ export class ToolFilter {
       const queryTokens = new Set(
         (normText(intent).match(/[a-z0-9]+/g) ?? []).filter((x) => x.length > 3 && !FUNCTION_WORDS.has(x)),
       );
-      const attached =
-        tokens.filter((token) => stemHit(token, selectedTokens) || stemHit(token, queryTokens)).length;
+      const attached = tokens.filter((token) => stemHit(token, selectedTokens) || stemHit(token, queryTokens)).length;
       // Inclusion is unconditional: with the permission-cap protection below, warnings can no longer displace
       // answer evidence, so a context-only restriction is safe to keep — losing it is strictly worse than the
       // few bytes an irrelevant one costs. Token overlap only orders priority when several compete.
