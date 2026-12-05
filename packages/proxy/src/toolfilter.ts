@@ -6055,6 +6055,66 @@ export class ToolFilter {
       }
     }
 
+    // Mount rows carry their flags in parentheses — read-only questions bind rows whose flags
+    // include ro, exactly the inverse of the rw noise around them.
+    {
+      const normQ18 = normText(intent);
+      if (/\b(read.only|readonly|ro\b)/.test(normQ18) || /\bread.only\b/.test(normQ18)) {
+        const mHits: number[] = [];
+        for (let i = 0; i < lines.length; i++) {
+          const l = lines[i] ?? "";
+          if (/^\S+ on \S+ type \S+/.test(l.trim()) && /\(ro[,)]/.test(l)) mHits.push(i);
+        }
+        if (mHits.length >= 1 && mHits.length <= 20) {
+          for (const ri of mHits) {
+            chosen.add(ri);
+            structurallyAdded.add(ri);
+          }
+        }
+      }
+    }
+
+    // Route questions name their row — the default gateway is the default row's via address, and
+    // subnet questions bind the rows naming their prefix.
+    {
+      const normQ19 = normText(intent);
+      if (/\b(gateway|default route|gw)\b/.test(normQ19)) {
+        const rHits: number[] = [];
+        for (let i = 0; i < lines.length; i++) {
+          if (/^default (via|dev)/.test((lines[i] ?? "").trim())) rHits.push(i);
+        }
+        if (rHits.length >= 1 && rHits.length <= 4) {
+          for (const ri of rHits) {
+            chosen.add(ri);
+            structurallyAdded.add(ri);
+          }
+        }
+      }
+    }
+
+    // TLS negotiation answers live in the session block — version questions bind the Protocol line,
+    // cipher questions the Cipher line.
+    {
+      const normQ20 = normText(intent);
+      if (/\b(tls|ssl|protocol version|cipher)\b/.test(normQ20)) {
+        const tHits: number[] = [];
+        for (let i = 0; i < lines.length; i++) {
+          const lt = (lines[i] ?? "").trim();
+          if (
+            (/^Protocol\s*:/.test(lt) && /\b(tls|ssl|protocol)\b/.test(normQ20)) ||
+            (/^Cipher\s*:/.test(lt) && /\bcipher\b/.test(normQ20))
+          )
+            tHits.push(i);
+        }
+        if (tHits.length >= 1 && tHits.length <= 4) {
+          for (const ri of tHits) {
+            chosen.add(ri);
+            structurallyAdded.add(ri);
+          }
+        }
+      }
+    }
+
     const selected = [...chosen].sort((a, b) => a - b);
     const serpBody = (i: number): boolean => {
       if (!/^\s+\S/.test(lines[i]!)) return false;
