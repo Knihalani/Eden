@@ -4987,8 +4987,9 @@ export class ToolFilter {
         // `git log --stat` carries several commits: a diffstat row without its commit header is evidence
         // with no attribution — which commit touched the file is exactly the question. Rows extract inside
         // their owning commit's block with the header attached; latest-commit questions scope to the first.
+        // Git colors commit headers too, so ownership reads the ansi-stripped text like the row shapes do.
         const commitHeads = lines
-          .map((l, i) => (/^commit\s+[0-9a-f]{7,40}\b/.test(l ?? "") ? i : -1))
+          .map((l, i) => (/^commit\s+[0-9a-f]{7,40}\b/.test((l ?? "").replace(/\x1b\[[0-9;]*m/g, "")) ? i : -1))
           .filter((i) => i >= 0);
         const ownerOf = (i: number): number => {
           for (let h = commitHeads.length - 1; h >= 0; h--) {
