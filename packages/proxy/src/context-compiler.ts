@@ -104,6 +104,10 @@ function salientLines(text: string, budget: number): string[] {
 function compactText(text: string, limit: number, role: string): string | null {
   const marker = "[Eden context compaction:";
   if (text.startsWith(marker) || text.length <= limit + 400) return null;
+  // Never compact a toolfilter rewrite surface: a `[toolfilter-ref:` anchor is the target other compressed copies
+  // point at, and compacting inside an untrusted envelope could sever the instruction/reference pair. Both are
+  // small already, so the skip costs nothing; uncompressed bulk — the win compaction exists for — carries neither.
+  if (text.includes("[toolfilter-ref:") || text.includes("<untrusted_tool_result")) return null;
   // Head and tail are the parts shell output, diffs and documents most often make actionable; the middle is the bulk.
   const overhead = 180;
   const budget = Math.max(240, limit - overhead);
