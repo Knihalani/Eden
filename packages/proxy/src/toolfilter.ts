@@ -3964,21 +3964,42 @@ export class ToolFilter {
         // The FIRST severity field in a row is the row's own level: an info row quoting an error-level
         // payload inside its message keeps its own severity, because the embedded field is never first.
         // Level-flavored vocabulary therefore certifies only through the first field, never any later one.
-        const firstLevelIsError = (l: string): boolean => {
-          const m = /"level"\s*:\s*"(\w+)"|\blevel=(\w+)\b/.exec(l);
-          return /^(?:error|fatal|critical|panic)$/.test((m?.[1] ?? m?.[2] ?? "").toLowerCase());
+        // A row's own severity is its SHALLOWEST unescaped level field: payload quoted inside a message is
+        // backslash-escaped (`\"level\"`), which never certifies, and metadata nested deeper than the row's
+        // own field loses to the shallower one. First-wins among equals.
+        const ownLevel = (l: string): string => {
+          let best = "";
+          let bestDepth = Infinity;
+          for (const m of l.matchAll(/(?<!\\)"level"\s*:\s*"(\w+)"|\blevel=(\w+)\b/g)) {
+            const before = l.slice(0, m.index ?? 0);
+            const depth = (before.match(/[{[]/g) ?? []).length - (before.match(/[}\]]/g) ?? []).length;
+            if (depth < bestDepth) {
+              bestDepth = depth;
+              best = (m[1] ?? m[2] ?? "").toLowerCase();
+            }
+          }
+          return best;
         };
+        const firstLevelIsError = (l: string): boolean => /^(?:error|fatal|critical|panic)$/.test(ownLevel(l));
         const shapeCertified = (l: string): boolean =>
           firstLevelIsError(l) || /^\s*[✕✗×]\s|^\s*●\s|\[(?:emerg|crit|alert)\]/.test(l);
         const backtraceOwned = lines.map((l, i) => errorLine(l ?? "") && frameAhead(i));
-        const failRows = lines.map(
-          (l, i) =>
-            (firstLevelIsError(lines[i] ?? "") ||
-              (strongFail.test(l ?? "") &&
-                (!/"level"\s*:\s*"\w+"|\blevel=\w+\b/.test(l ?? "") || firstLevelIsError(l ?? "")))) &&
-            !(negated.test(l ?? "") && !shapeCertified(l ?? "")) &&
-            !backtraceOwned[i],
-        );
+        // When a row declares any level of its own, the level is decisive both ways: an error level certifies
+        // however the message reads, and a non-error level suppresses keyword vocabulary in the message — the
+        // row's own structure outranks its prose. Rows without level structure match keywords as before.
+        // Negated-status questions ask for non-running rows whatever their failure flavor: a Pending or
+        // ContainerCreating pod is exactly what "which pods are not running" asks about, though neither is
+        // a failure. The lifecycle states join the row vocabulary only under that phrasing.
+        const nonRunning = /\bnot\s+(running|up)\b/.test(normText(intent))
+          ? /\b(Pending|ContainerCreating|Terminating|ImagePullBackOff|CrashLoopBackOff|ErrImagePull)\b/
+          : null;
+        const failRows = lines.map((l, i) => {
+          const level = ownLevel(l ?? "");
+          const failureRow =
+            (level ? firstLevelIsError(l ?? "") : strongFail.test(l ?? "") || /^\s*[✕✗×]\s|^\s*●\s/.test(l ?? "")) ||
+            (nonRunning?.test(l ?? "") ?? false);
+          return failureRow && !(negated.test(l ?? "") && !shapeCertified(l ?? "")) && !backtraceOwned[i];
+        });
         const count = failRows.filter(Boolean).length;
         // Sparse failure rows in a larger output are exactly the needle a failure question asks for; dense
         // failure output is already uniform evidence the other passes or the model cover.
@@ -4357,7 +4378,11 @@ export class ToolFilter {
           // really is a file named main — while a bare git-ref word never matches one.
           const basenames = m ? [m[1] ?? "", m[2] ?? ""].map((x) => x.split("/").pop() ?? "") : [""];
           const named =
-            basenames.some((b) => b.length > 4 && intentText.includes(b.toLowerCase())) ||
+            basenames.some(
+              (b) =>
+                b.length > 4 &&
+                new RegExp(`${b.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w.])`).test(intentText),
+            ) ||
             basenames.some((b) => {
               const basenameToks = selectionTokenSet(b);
               return fileTerms.some(

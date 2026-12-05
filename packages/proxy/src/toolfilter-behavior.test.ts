@@ -2828,6 +2828,27 @@ test("diff extraction binds literal basenames and both sides of renames", () => 
   expect(v2.text).toContain("session.ts");
 });
 
+test("not-running questions extract pending lifecycle states, and basenames respect extension boundaries", () => {
+  const localFilter = loadToolFilter(filterFile)!;
+  const pad = Array.from({ length: 6 }, (_, i) => `noise filler line ${i} with mundane text`).join("\n");
+  const pods = `${pad}\nweb-x    1/1   Running            0  3d\napi-y    0/1   Pending            0  5m\ncache-z  0/1   ContainerCreating  0  2m`;
+  const v = localFilter.filter("which pods are not running?", "bash_output", "{}", pods);
+  expect(v.text).toContain("api-y");
+  expect(v.text).toContain("cache-z");
+  const tsOnly = `${pad}\ndiff --git a/src/main.ts b/src/main.ts\n--- a/src/main.ts\n+++ b/src/main.ts\n@@ -1,2 +1,2 @@\n-old\n+new`;
+  const v2 = localFilter.filter("what changed in main.tsx?", "bash_output", "{}", tsOnly);
+  expect(v2.text).not.toContain("+new");
+});
+
+test("an error row with nested informational metadata still certifies through its own level", () => {
+  const localFilter = loadToolFilter(filterFile)!;
+  const pad = Array.from({ length: 6 }, (_, i) => `noise filler line ${i} with mundane text`).join("\n");
+  const t = `${pad}\n{"level":"info","msg":"ok"}\n{"meta":{"level":"info","trace":"abc"},"level":"error","msg":"db failed"}\n{"level":"error","msg":"upstream 502"}`;
+  const v = localFilter.filter("what errors occurred?", "bash_output", "{}", t);
+  expect(v.text).toContain("db failed");
+  expect(v.text).toContain("upstream 502");
+});
+
 test("an info row quoting an error-level payload is not a failure row", () => {
   const localFilter = loadToolFilter(filterFile)!;
   const pad = Array.from({ length: 6 }, (_, i) => `noise filler line ${i} with mundane text`).join("\n");
