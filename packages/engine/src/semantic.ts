@@ -310,7 +310,10 @@ export class SemanticIndex {
       // The items this query embedded inline count now: coverage sampled before the embed would warn about
       // a window this very search covered in full.
       const still = covered.filter((item) => u.entries.get(item.id)?.hash !== liveHash.get(item.id));
-      this.coverage.set(`${scope.tenantId}\0${scope.userId}`, covered.length === 0 ? 1 : (covered.length - still.length) / covered.length);
+      this.coverage.set(
+        `${scope.tenantId}\0${scope.userId}`,
+        covered.length === 0 ? 1 : (covered.length - still.length) / covered.length,
+      );
     }
     if (!raw || u.entries.size === 0) return [];
     {
