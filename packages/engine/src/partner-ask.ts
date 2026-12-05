@@ -332,6 +332,7 @@ export abstract class PartnerAsk extends PartnerVerdict {
         focus,
         itemBytes: ASK_ITEM_BYTES,
         self: this.deps.cache.selfOf(s.scope),
+        ...(this.config.dateAnchor ? { today: this.dateAnchorWords(s.scope) } : {}),
         ...(this.config.compactParts ? { split: true } : {}),
       });
       return { answer, citations: this.cited([fresh]), usedModel: false, costUsd: 0, latencyMs };
@@ -742,15 +743,23 @@ export abstract class PartnerAsk extends PartnerVerdict {
     const packet = items.length ? renderPacket(items, answering) : "";
     // D127: "nothing" is said only when the sources the ask chose answered; one that failed is named, in the text
     // (an MCP caller sees only the text) and in `sources`.
-    const answer = honestAnswer(
-      packet,
-      searched.sources,
-      searched.unresolved === true,
-      // The session closing during the re-reads leaves nothing checked either (D127): not an all-clear.
-      searched.closed === true || s.closed,
-      unconfirmed,
-      unswept,
-    );
+    // An absence answer is still read against the moment it was given ("no renewal" is only meaningful as of
+    // today): the anchor leads it exactly as it leads a packet.
+    const answer = (() => {
+      const told = honestAnswer(
+        packet,
+        searched.sources,
+        searched.unresolved === true,
+        // The session closing during the re-reads leaves nothing checked either (D127): not an all-clear.
+        searched.closed === true || s.closed,
+        unconfirmed,
+        unswept,
+      );
+      return this.config.dateAnchor && items.length === 0
+        ? `Eden: Today is ${this.dateAnchorWords(s.scope)}.
+${told}`
+        : told;
+    })();
     if (rendering) spans!.close(rendering, { items: items.length });
     if (this.deps.onCandidates) {
       this.dump(

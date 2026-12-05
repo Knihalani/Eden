@@ -5599,6 +5599,11 @@ export abstract class PartnerVerdict extends PartnerCheck {
    * bears on the question as a packet's are, and `askDedup` says an item this session already showed by what is new
    * in it, or by its title alone.
    */
+  /** Today's date in the user's words at their own offset, for packets that carry the anchor. */
+  protected dateAnchorWords(scope: Scope): string {
+    return dateWords(this.now() + this.deps.cache.offsetOf(scope) * 60_000);
+  }
+
   protected answering(s: Session, cue: Cue): Parameters<typeof renderPacket>[1] {
     const shown = this.config.askDedup ? s.shown : undefined;
     const compact = this.config.compactAsk;
@@ -5606,7 +5611,9 @@ export abstract class PartnerVerdict extends PartnerCheck {
     return {
       maxBytes: 4_000,
       packetCoversLine: this.config.packetCoversLine,
-      ...(this.config.dateAnchor ? { today: dateWords(this.now()) } : {}),
+      // The user's day, not UTC's: an evening lookup west of UTC is still today for them, and the
+      // anchor must name the day their temporal facts are read against (`localDay`, D1088).
+      ...(this.config.dateAnchor ? { today: this.dateAnchorWords(s.scope) } : {}),
       ...(compact
         ? {
             focus: focusOf(cue),
