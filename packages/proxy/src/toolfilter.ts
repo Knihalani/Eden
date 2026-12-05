@@ -4612,6 +4612,53 @@ export class ToolFilter {
                 }
                 rows.push([v, i]);
               }
+              // Namespace- and scope-specific questions rank within the rows that mention their scope —
+              // "which pod in production restarts the most" over kubectl -A is not answered by another
+              // namespace's winner however high its count.
+              const extStop = new Set([
+                "which",
+                "what",
+                "the",
+                "most",
+                "highest",
+                "largest",
+                "biggest",
+                "fullest",
+                "least",
+                "lowest",
+                "smallest",
+                "fewest",
+                "uses",
+                "using",
+                "use",
+                "has",
+                "have",
+                "memory",
+                "cpu",
+                "disk",
+                "space",
+                "pod",
+                "pods",
+                "process",
+                "container",
+                "filesystem",
+                "device",
+                "is",
+                "are",
+                "in",
+                "of",
+                "a",
+                "restarts",
+                "restart",
+              ]);
+              const extScope = norm.split(/[^a-z0-9]+/).filter((w) => w.length >= 4 && !extStop.has(w));
+              if (extScope.length) {
+                const scoped = rows.filter(([, i]) => {
+                  const low = (lines[i] ?? "").toLowerCase();
+                  return extScope.some((w) => low.includes(w));
+                });
+                if (scoped.length) ((rows.length = 0), rows.push(...scoped));
+              }
               if (rows.length >= 3) {
                 const vals = rows.map(([v]) => v);
                 const target = wantMax ? Math.max(...vals) : Math.min(...vals);
@@ -4935,15 +4982,45 @@ export class ToolFilter {
     {
       if (
         /\b(files?|changed|changes|modified|touched|edited)\b/.test(normText(intent)) &&
-        /\b(commit|change|pr|patch|diff)\b/.test(normText(intent))
+        /\b(commits?|changes?|pr|patch|diff)\b/.test(normText(intent))
       ) {
-        let anyStat = false;
+        // `git log --stat` carries several commits: a diffstat row without its commit header is evidence
+        // with no attribution — which commit touched the file is exactly the question. Rows extract inside
+        // their owning commit's block with the header attached; latest-commit questions scope to the first.
+        const commitHeads = lines
+          .map((l, i) => (/^commit\s+[0-9a-f]{7,40}\b/.test(l ?? "") ? i : -1))
+          .filter((i) => i >= 0);
+        const ownerOf = (i: number): number => {
+          for (let h = commitHeads.length - 1; h >= 0; h--) {
+            if (commitHeads[h]! < i) return commitHeads[h]!;
+          }
+          return -1;
+        };
+        const latestOnly = /\b(latest|last|most recent|newest)\b/.test(normText(intent));
+        const stats: number[] = [];
         lines.forEach((l, i) => {
-          if (/^\s+\S[^|]*\S\s*\|\s*\d+/.test(l ?? "")) {
+          if (/^\s+\S[^|]*\S\s*\|\s*\d+/.test(l ?? "")) stats.push(i);
+        });
+        const blocks = new Map<number, number[]>();
+        for (const i of stats) {
+          const h = ownerOf(i);
+          if (!blocks.has(h)) blocks.set(h, []);
+          blocks.get(h)!.push(i);
+        }
+        let useBlocks = [...blocks.entries()];
+        if (latestOnly && commitHeads.length) {
+          useBlocks = useBlocks.filter(([h]) => h === commitHeads[0] || h === -1);
+        }
+        let anyStat = false;
+        for (const [h, idxs] of useBlocks) {
+          for (const i of idxs) {
             if (add(i, true)) structurallyAdded.add(i);
             anyStat = true;
           }
-        });
+          if (h >= 0) {
+            if (add(h, true)) structurallyAdded.add(h);
+          }
+        }
         if (anyStat) {
           lines.forEach((l, i) => {
             if (/^\s*\d+ files? changed\b/.test(l ?? "")) {
@@ -4996,7 +5073,10 @@ export class ToolFilter {
               break;
             }
           }
-          if (name && new RegExp(`\\b${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`).test(normText(intent))) {
+          // Names match the raw question — normalizing strips hyphens, turning worker-1 into worker and
+          // binding the wrong sibling container. Hyphenated words carry their own boundaries here.
+          const rawQ = (intent + " " + args).toLowerCase();
+          if (name && new RegExp(`(^|[^\\w-])${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}([^\\w-]|$)`).test(rawQ)) {
             named.push([st, en]);
           }
         }
