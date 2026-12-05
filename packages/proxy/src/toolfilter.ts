@@ -1568,6 +1568,11 @@ export class ToolFilter {
     // Lines dropped as dangerous partial compound answers stay dropped: later set-cover or coherence rescues
     // must not resurrect them, or the fail-open guarantee is void.
     const suppressed = new Set<number>();
+    // Lines a deterministic structural extraction pass certifies as the answer by shape alone: their presence
+    // in the selection is itself the subject binding, because structure — not lexical overlap — is what makes
+    // them evidence. The final attribution check reads this so a question whose only non-type vocabulary is a
+    // tool or manner word ("lint", "scan") cannot void rows that are the answer by construction.
+    const structurallyAdded = new Set<number>();
     const add = (i: number, required = false): boolean => {
       if (suppressed.has(i)) return false;
       if (chosen.has(i)) return true;
@@ -3662,19 +3667,21 @@ export class ToolFilter {
     // the answer when the question asks about errors or warnings — rows for a named file bind by path token,
     // and a general "what errors" question keeps them all.
     {
-      const diagRe = /^[\w.@/\\-]+\.(ts|tsx|js|jsx|mjs|py|go|rs|java|scala|c|cc|cpp|h|hpp|cs|rb|php|swift|kt)\(\d+,\d+\):\s*(error|warning)\b|^\s*[\w.@/\\-]+\.(ts|tsx|js|jsx|mjs|py|go|rs|java|c|cc|cpp|h|hpp|cs|rb|php|swift|kt):\d+:\d+:?\s+(error|warning)\b/i;
+      const diagRe =
+        /^[\w.@/\\-]+\.(ts|tsx|js|jsx|mjs|py|go|rs|java|scala|c|cc|cpp|h|hpp|cs|rb|php|swift|kt)\(\d+,\d+\):\s*(error|warning)\b|^\s*[\w.@/\\-]+\.(ts|tsx|js|jsx|mjs|py|go|rs|java|c|cc|cpp|h|hpp|cs|rb|php|swift|kt):\d+:\d+:?\s+(error|warning)\b/i;
       const isDiag = lines.map((l) => diagRe.test(l ?? ""));
       const diagCount = isDiag.filter(Boolean).length;
-      const diagWords = /\b(error|errors|warning|warnings|fail|failing|failed|failure|broke|broken|compile|compiling|typecheck|lint|diagnostic)\b/.test(
-        normText(intent),
-      );
+      const diagWords =
+        /\b(error|errors|warning|warnings|fail|failing|failed|failure|broke|broken|compile|compiling|typecheck|lint|diagnostic|problem|problems|issue|issues)\b/.test(
+          normText(intent),
+        );
       if (diagCount >= 3 && diagWords) {
         // Diagnostics output is uniform evidence: every row is an error or warning the question asks about,
         // so extraction keeps them all. File-specific narrowing is deliberately absent — a pathological token
         // collision ("ts" matches every ".ts" path) makes per-file binding unreliable, and the full diagnostic
         // list is always a correct answer to an error question about the run.
         for (let i = 0; i < lines.length; i++) {
-          if (isDiag[i]) add(i, true);
+          if (isDiag[i] && add(i, true)) structurallyAdded.add(i);
         }
       }
     }
@@ -4219,7 +4226,11 @@ export class ToolFilter {
           !hostMismatchAt(li),
       );
       const selectionHasSubject = selected.some((i) => carries(lines[i]!));
-      unboundSubject = outputHasSubject && !selectionHasSubject;
+      // A structurally certified answer row in the selection is the binding itself: the question's manner
+      // vocabulary never had to appear in it for the row to be the answer, and voiding the delivery strictly
+      // loses information the extraction already certified.
+      const selectionHasStructure = selected.some((i) => structurallyAdded.has(i));
+      unboundSubject = outputHasSubject && !selectionHasSubject && !selectionHasStructure;
     } else if (subjectTermsFinal.length && !selected.length) {
       // The same discipline certifies nulls: "nothing relevant" can only be confident when nothing in the
       // output even mentions the question's subject. Typeless natural questions — "what caused the crash" —
