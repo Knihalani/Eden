@@ -3917,8 +3917,11 @@ export class ToolFilter {
     // carrying strong failure vocabulary are extracted for failure-flavored questions; negated or resolved
     // mentions are not failures, and the density gate keeps extraction meaningful.
     {
+      // "Not running"/"not starting" is how ops questions phrase failure without failure vocabulary: "which
+      // pods are not running" asks exactly for the failure rows. Inert infrastructure words stay out — the
+      // density gate and subject scoping absorb the rare non-failure use.
       const failIntent =
-        /\b(fail|failing|failed|failure|error|errors|crash|crashing|crashed|broke|broken|down|exited|stopped|unhealthy|restart|restarting)\b/.test(
+        /\b(fail|failing|failed|failure|error|errors|crash|crashing|crashed|broke|broken|down|exited|stopped|unhealthy|restart|restarting)\b|\bnot\s+(running|starting|up|healthy|responding)\b/.test(
           normText(intent),
         );
       // Causal phrasing does not abstain — abstention is strictly worse than partial delivery: the model
