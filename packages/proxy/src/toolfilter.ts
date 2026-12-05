@@ -1434,19 +1434,39 @@ export class ToolFilter {
     const prohibitions: { i: number; attached: number }[] = [];
     for (const [i, span] of spans.entries()) {
       if (keep.has(i) || !/\b(?:do not|don't|must not|avoid)\b/i.test(span)) continue;
-      const attached = [...selectionTokenSet(span)].filter(
-        (token) => token.length > 3 && selectedTokens.has(token),
-      ).length;
-      if (attached >= 2) prohibitions.push({ i, attached });
+      // A prohibition constrains the agent only when it is about the asked-about action: require a stem-level
+      // content token shared with the selected evidence or the query itself, so inflection mismatches
+      // ("tenant"/"tenants") cannot strand real constraints but unrelated warnings cannot displace the answer.
+      const tokens = [...selectionTokenSet(span)].filter((token) => token.length > 3);
+      const stemHit = (token: string, pool: Set<string>): boolean =>
+        [...pool].some((sel) => sel.startsWith(token.slice(0, 5)) || token.startsWith(sel.slice(0, 5)));
+      const queryTokens = new Set(
+        (normText(intent).match(/[a-z0-9]+/g) ?? []).filter((x) => x.length > 3 && !FUNCTION_WORDS.has(x)),
+      );
+      const attached = tokens.filter((token) => stemHit(token, selectedTokens) || stemHit(token, queryTokens)).length;
+      // Inclusion is unconditional: with the permission-cap protection below, warnings can no longer displace
+      // answer evidence, so a context-only restriction is safe to keep — losing it is strictly worse than the
+      // few bytes an irrelevant one costs. Token overlap only orders priority when several compete.
+      prohibitions.push({ i, attached });
     }
     prohibitions.sort((a, b) => b.attached - a.attached || got.utility[b.i]! - got.utility[a.i]! || a.i - b.i);
+    const prohibitionSpans = new Set<number>();
     for (const prohibition of prohibitions) {
       if (keep.size >= 4) break;
+      if (!keep.has(prohibition.i)) prohibitionSpans.add(prohibition.i);
       keep.add(prohibition.i);
     }
-    if (casualPermission && keep.size > 2) {
-      const ranked = [...keep].sort((a, b) => casualRank(b) - casualRank(a) || got.utility[b]! - got.utility[a]!);
+    if (casualPermission && keep.size > 3) {
+      // The decisive answer span is untouchable on a capped permission question: cue-based ranking cannot
+      // distinguish answer-requirements from warning-requirements, so no syntactic class may displace the span
+      // the evidence logic actually chose. The remaining slot goes to the best-ranked survivor.
+      const ranked = [...keep]
+        .filter((x) => x !== best)
+        .sort((a, b) => casualRank(b) - casualRank(a) || got.utility[b]! - got.utility[a]!);
       keep.clear();
+      keep.add(best);
+      // Permission answers genuinely need three spans when the rules disagree: the grant, the requirement and
+      // the denial are each decisive, and a two-slot cap forces one of them out whichever ordering is chosen.
       for (const x of ranked.slice(0, 2)) keep.add(x);
     }
     const body = [...keep]
@@ -3446,7 +3466,46 @@ export class ToolFilter {
         );
       return duplicated ? `[${citation[1]}] ${citation[2]} ${citation[4]}` : renderedLine;
     });
-    const text = renderedCompact.join("\n");
+    // Long natural-retrieval lines carry most of the remaining output bytes, and usually only one or two of their
+    // sentences bear on the question. Refine them to evidence-bearing sentences, always keeping qualification
+    // clauses (conditions, prohibitions, warnings) and citation markers so meaning and the fetch contract survive.
+    // A line that would barely shrink stays whole: fragmentation is only worth its risk when it saves real bytes.
+    const QUALIFICATION_SPAN =
+      /\b(?:provided|unless|within|up to|subject to|but only|except|however|as long as|so long as|only if|must|required|note that|important|warning|caution|do not|don't|never|always|avoid|avoiding|refrain|must not|should not|shouldn't|be sure|remember to|make sure|ensure|forbidden|not permitted|prohibited\w*)\b/i;
+    const refinedSpans = renderedCompact.map((renderedLine) => {
+      // Dense retrieval items already went through refineDenseLine's richer span semantics; a second generic
+      // pass can only re-fragment what that pass deliberately kept, so it skips them entirely.
+      if (renderedLine.length < 240 || /^\s*-\s*\[[^\]]+\]/.test(renderedLine)) return renderedLine;
+      const citationMasks: string[] = [];
+      const maskedLine = renderedLine.replace(/\[item:\s*[^\]]+\]|^\[\d+\]\s*[^:\]]*:/g, (m) => {
+        citationMasks.push(m);
+        return `\uE000${citationMasks.length - 1}\uE001`;
+      });
+      const sentences = maskedLine.split(/(?<=[.!?])\s+(?=[A-Z0-9"'\[(])/);
+      if (sentences.length < 2) return renderedLine;
+      const unmask = (x: string): string => x.replace(/\uE000(\d+)\uE001/g, (_w, i) => citationMasks[Number(i)]!);
+      const keepIdx = new Set<number>();
+      let evidenceSentences = 0;
+      for (const [si, maskedSentence] of sentences.entries()) {
+        const sentence = unmask(maskedSentence);
+        const citation = /\uE000\d+\uE001/.test(maskedSentence) || /\[item:\s*[^\]]+\]|^\[\d+\]/.test(sentence);
+        const overlap = rescueOverlapCount(sentence);
+        const typed = [...qtypes].some((type) => concreteTypeValue(type, sentence));
+        const strongEvidence = overlap >= 2 || (overlap >= 1 && typed);
+        if (citation || strongEvidence || QUALIFICATION_SPAN.test(sentence)) {
+          keepIdx.add(si);
+          if (strongEvidence) evidenceSentences++;
+          // A qualification pronoun refers to the action in the sentence before it; keeping the restriction
+          // while dropping its antecedent re-attaches it to whatever fact survives instead.
+          if (QUALIFICATION_SPAN.test(sentence) && si > 0) keepIdx.add(si - 1);
+        }
+      }
+      const keep = sentences.map((x, si) => unmask(x)).filter((_x, si) => keepIdx.has(si));
+      if (!evidenceSentences) return renderedLine;
+      const joined = keep.join(" ");
+      return joined.length < renderedLine.length * 0.8 ? joined : renderedLine;
+    });
+    const text = refinedSpans.join("\n");
     const indirectPathQuery = /\b(implement\w*|location|where|wiring|path|file)\b/.test(normText(`${intent} ${args}`));
     let treeLikeOutput = false;
     if (indirectPathQuery && lines.length > 100) {
