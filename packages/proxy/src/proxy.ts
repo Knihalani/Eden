@@ -343,6 +343,7 @@ interface ToolOutputDecision {
   index: number;
   id: string;
   tool: string;
+  args: string;
   text: string;
   inputBytes: number;
   outputBytes: number;
@@ -440,6 +441,7 @@ export function toolOutputDecisions(
         index,
         id,
         tool,
+        args: call?.args ?? "",
         text: filtered,
         inputBytes: Buffer.byteLength(text, "utf8"),
         outputBytes: Buffer.byteLength(filtered, "utf8"),
@@ -451,13 +453,13 @@ export function toolOutputDecisions(
     }
   }
   // Agents re-read the same file or re-run the same command constantly, so long transcripts carry the same
-  // compressed result once per turn. Compression is deterministic per (intent, tool, content), which makes exact
-  // collapse lossless: the first occurrence keeps the full compressed text and each identical later occurrence
-  // becomes a pointer to it. The key includes the intent, so a re-read answering a different question is never
-  // collapsed into evidence selected for another.
+  // compressed result once per turn. The collapse keys on tool, arguments and compressed text: a re-read of the
+  // same target whose selected evidence is unchanged carries zero new information, so the later occurrence is
+  // losslessly replaced by a pointer to the first copy. Different arguments or different selected evidence never
+  // collapse, and a changed intent changes the selection, so evidence chosen for another question is never reused.
   const firstByKey = new Map<string, number>();
   for (const d of out) {
-    const key = `${d.tool}\0${d.inputBytes}\0${d.text}`;
+    const key = `${d.tool}\0${d.args}\0${d.text}`;
     const first = firstByKey.get(key);
     if (first === undefined) {
       firstByKey.set(key, d.index);

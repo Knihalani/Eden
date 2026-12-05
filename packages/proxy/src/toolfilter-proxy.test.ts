@@ -74,7 +74,27 @@ describe("read-tool output filtering", () => {
     expect(filtered[5]!.content).not.toBe("chosen line");
   });
 
-  test("differing outputs are never collapsed into one another", () => {
+  test("calls with different arguments never collapse into one another", () => {
+    const capture: { intent?: string } = {};
+    const mk = (turn: number, path: string): Message[] => [
+      { role: "user", content: "Which deadline applies to billing?" },
+      {
+        role: "assistant",
+        content: null,
+        tool_calls: [
+          { id: `call-${turn}`, type: "function", function: { name: "read_file", arguments: `{"path":"${path}"}` } },
+        ],
+      },
+      { role: "tool", tool_call_id: `call-${turn}`, content: longOutput },
+    ];
+    const messages: Message[] = [...mk(1, "ops.log"), ...mk(2, "other.log")];
+    const decisions = toolOutputDecisions(messages, fakeFilter(capture), 1_000);
+    expect(decisions).toHaveLength(2);
+    expect(decisions[0]!.text).toBe("chosen line");
+    expect(decisions[1]!.text).toBe("chosen line");
+  });
+
+  test("re-reads of the same file collapse even when unchanged evidence comes from drifted output", () => {
     const capture: { intent?: string } = {};
     const mk = (turn: number, content: string): Message[] => [
       { role: "user", content: "Which deadline applies to billing?" },
@@ -87,11 +107,11 @@ describe("read-tool output filtering", () => {
       },
       { role: "tool", tool_call_id: `call-${turn}`, content },
     ];
-    const messages: Message[] = [...mk(1, longOutput), ...mk(2, longOutput + "\nextra line")];
+    const messages: Message[] = [...mk(1, longOutput), ...mk(2, longOutput + "\nextra noise line")];
     const decisions = toolOutputDecisions(messages, fakeFilter(capture), 1_000);
     expect(decisions).toHaveLength(2);
     expect(decisions[0]!.text).toBe("chosen line");
-    expect(decisions[1]!.text).toBe("chosen line");
+    expect(decisions[1]!.text).toContain("identical to the compressed result");
   });
 
   test("decodes and re-encodes Hermes-style JSON tool envelopes", () => {
