@@ -2238,6 +2238,33 @@ test("brackets inside quoted yaml values never count as flow structure", () => {
   expect(v.text).not.toContain("cache:");
 });
 
+test("pytest failures, crash backtraces and factoid csv lookups extract deterministically", () => {
+  const localFilter = loadToolFilter(filterFile)!;
+  const pytest =
+    Array.from({ length: 25 }, (_, i) => `tests/test_mod${i}.py::test_a PASSED`).join("\n") +
+    "\ntests/test_payments.py::test_refund FAILED\ntests/test_payments.py::test_charge FAILED\ntests/test_auth.py::test_login PASSED\n===== 2 failed, 26 passed in 3.4s =====";
+  const v = localFilter.filter("which tests failed?", "bash_output", "{}", pytest);
+  expect(v.text).toContain("test_refund FAILED");
+  expect(v.text).toContain("test_charge FAILED");
+  expect(v.text).toContain("2 failed");
+  expect(v.text).not.toContain("test_mod3");
+  const log =
+    Array.from({ length: 40 }, (_, i) => `2026-03-1${i % 9} INFO worker processed batch ${i}`).join("\n") +
+    "\n2026-03-14T10:00:01 FATAL worker-2 crashed: java.lang.OutOfMemoryError: Java heap space\n    at com.app.BatchProcessor.run(BatchProcessor.java:412)\n    at com.app.Main.main(Main.java:10)";
+  const v2 = localFilter.filter("what caused the worker crash?", "read_file", "{}", log);
+  expect(v2.text).toContain("OutOfMemoryError");
+  expect(v2.text).toContain("BatchProcessor");
+  expect(v2.text).not.toContain("batch 17");
+  const csv =
+    "region,q1,q2,q3,q4\n" +
+    Array.from({ length: 20 }, (_, i) => `region${i},${100 + i},${200 + i},${300 + i},${400 + i}`).join("\n") +
+    "\nnorthern,412,389,521,470";
+  const v3 = localFilter.filter("what was the q3 revenue for the northern region?", "read_file", "{}", csv);
+  expect(v3.text).toContain("region,q1,q2,q3,q4");
+  expect(v3.text).toContain("northern,412,389,521,470");
+  expect(v3.text).not.toContain("region7");
+});
+
 test("pretty-printed JSON fragments are completed to their record and filtered by subject", () => {
   const localFilter = loadToolFilter(filterFile)!;
   const out = JSON.stringify(

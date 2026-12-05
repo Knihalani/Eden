@@ -3638,6 +3638,111 @@ export class ToolFilter {
       }
     }
 
+    // Test-run output is read through the same lottery: PASSED lines are boilerplate the model suppresses
+    // wholesale, and the FAILED lines drown in the uniform negative mass even when they discriminate at all.
+    // Failure lines are deterministic structure: in a predominantly test-result output, when the question asks
+    // about failures, the failing cases and the run summary are the answer.
+    {
+      const isResult = lines.map((l) => /::.+\b(PASSED|FAILED|ERROR|XFAIL|XPASS)\b|^\s*(FAILED|ERROR)\s/.test(l ?? ""));
+      const resultCount = isResult.filter(Boolean).length;
+      const failWords = /\b(fail|failing|failed|failure|error|broke|broken)\b/.test(normText(intent));
+      if (resultCount >= 3 && failWords) {
+        for (let i = 0; i < lines.length; i++) {
+          if (!isResult[i]) continue;
+          if (/\b(FAILED|ERROR)\b/.test(lines[i]!) && !/\b(PASSED|XFAIL|XPASS)\b/.test(lines[i]!)) add(i, true);
+        }
+        for (let i = 0; i < lines.length; i++) {
+          if (/^=+.*\b\d+ failed\b.*=+\s*$/.test(lines[i]!)) add(i, true);
+        }
+      }
+    }
+
+    // Crash and error backtraces answer causation questions through the error line and its stack: the noise
+    // around them (heartbeat INFO lines) is exactly what the model over-selects or the null gate drowns in.
+    // The error line plus its indented `at`-frames is deterministic structure — extract it when the question
+    // asks what happened or why.
+    {
+      const causal =
+        /\b(crash|crashed|cause|caused|error|fail|failed|failure|why|fatal|exception|panic|wrong|problem|issue|incident|outage)\b/.test(
+          normText(intent),
+        );
+      if (causal) {
+        for (let i = 0; i < lines.length; i++) {
+          const l = lines[i] ?? "";
+          if (
+            !/\b(FATAL|CRITICAL|panic:|panic\b|Exception|Traceback|crashed)\b/.test(l) &&
+            !/\bERROR\b.*\b(exception|failed|fatal|crash)/i.test(l)
+          )
+            continue;
+          add(i, true);
+          // the stack belongs to its error line: indented frames immediately beneath travel with it
+          for (let j = i + 1; j < lines.length && j <= i + 12; j++) {
+            const t = lines[j] ?? "";
+            if (/^\s+(at |File "|\S+Error)/.test(t) || /^\s*\.\.\./.test(t)) add(j, true);
+            else break;
+          }
+        }
+      }
+    }
+
+    // CSV tables are the SQL-table shape with commas: a header naming the columns, rows of values the model
+    // reads as noise. When the header's columns or the question bind a row's cells, the matching rows plus the
+    // header are the answer — without the header the values are unattributable, so the two travel together.
+    {
+      const nonEmpty = lines.filter((l) => (l ?? "").trim()).length;
+      const commaCount = (l: string) => (l.match(/,/g) ?? []).length;
+      const consistent = (() => {
+        let best = 0;
+        let bestCount = 0;
+        for (const l of lines) {
+          const c = commaCount(l ?? "");
+          if (c >= 2) {
+            if (c === best) bestCount++;
+            else if (c > best || bestCount === 0) {
+              if (c !== best) {
+                best = c;
+                bestCount = 1;
+              }
+            }
+          }
+        }
+        return { width: best, count: bestCount };
+      })();
+      // Factoid lookups only: a causal or diagnostic question ("why is search-api failing?") is not answered
+      // by the row it names — the row is context a compressed view must not pass off as the answer, so those
+      // questions keep the fail-open contract while "what was the q3 revenue" style lookups extract.
+      const causalQuestion = /\b(why|cause|caused|reason|failing|broken|wrong|problem|issue)\b/.test(normText(intent));
+      if (nonEmpty >= 4 && consistent.width >= 2 && consistent.count / nonEmpty >= 0.7 && !causalQuestion) {
+        // the header is the first max-width line; rows matching the question's non-type tokens bind through it
+        let headerIdx = -1;
+        for (let i = 0; i < lines.length; i++) {
+          if (commaCount(lines[i] ?? "") === consistent.width) {
+            headerIdx = i;
+            break;
+          }
+        }
+        if (headerIdx >= 0) {
+          const matched: number[] = [];
+          for (let i = headerIdx + 1; i < lines.length; i++) {
+            if (commaCount(lines[i] ?? "") !== consistent.width) continue;
+            const lt = selectionTokenSet(lines[i]!);
+            let overlap = 0;
+            for (const q of rescueTokens) {
+              if (TYPE_WORDS.has(q)) continue;
+              if (lt.has(q) || (TOKEN_ALIASES[q] && lt.has(TOKEN_ALIASES[q]!))) overlap++;
+            }
+            if (overlap >= 1) matched.push(i);
+          }
+          // all-or-nothing like the SQL pass: a row count past the cap is left for fail-open rather than
+          // delivered partial-as-if-whole, and no match at all means the structure is not the answer here.
+          if (matched.length > 0 && matched.length <= 50) {
+            add(headerIdx, true);
+            for (const i of matched) add(i, true);
+          }
+        }
+      }
+    }
+
     // SQL result tables are pure structure the model has never learned: the column header carries the query's
     // semantics (expired_count for "how many expired ...") while the answer is a bare number with zero lexical
     // overlap, so the whole table scores as a confident null even with no noise present. When a dash-separated
