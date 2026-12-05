@@ -404,7 +404,12 @@ type FilterVerdict = { lines: number[]; text: string; confidentNull?: boolean };
  * second per request by turn twenty on two-thousand-line outputs. Keys hash the full input tuple, values are the
  * slim verdict shape `toolOutputDecisions` actually reads; the large per-line utility arrays never enter the cache. */
 const filterMemo = new Map<string, FilterVerdict>();
-const FILTER_MEMO_MAX = 2_000;
+const FILTER_MEMO_MAX = 500;
+// Bytes, not just entries: a pathological selection can carry one very long line, and entry count alone would
+// let the cache retain hundreds of megabytes. Large verdicts never enter the cache at all.
+const FILTER_MEMO_BYTES = 4_000_000;
+const FILTER_MEMO_ENTRY_MAX = 8_000;
+let filterMemoBytes = 0;
 
 function memoKey(intent: string, tool: string, args: string, input: string): string {
   let h1 = 0x811c9dc5 >>> 0;
@@ -415,7 +420,9 @@ function memoKey(intent: string, tool: string, args: string, input: string): str
     h1 = Math.imul(h1 ^ c, 0x01000193) >>> 0;
     h2 = (Math.imul(h2 + c, 0x85ebca6b) + (i & 7)) >>> 0;
   }
-  return `${src.length}:${h1.toString(16)}:${h2.toString(16)}`;
+  // Every field length joins the key: separator bytes embedded in the fields themselves can never alias two
+  // different input tuples onto one verdict.
+  return `${src.length}:${intent.length}:${tool.length}:${args.length}:${h1.toString(16)}:${h2.toString(16)}`;
 }
 
 function filterMemoized(
@@ -434,8 +441,15 @@ function filterMemoized(
   }
   const got = filter.filter(intent, tool, args, input);
   const slim: FilterVerdict = { lines: got.lines, text: got.text, confidentNull: got.confidentNull };
-  filterMemo.set(key, slim);
-  while (filterMemo.size > FILTER_MEMO_MAX) filterMemo.delete(filterMemo.keys().next().value!);
+  if (slim.text.length <= FILTER_MEMO_ENTRY_MAX) {
+    filterMemo.set(key, slim);
+    filterMemoBytes += slim.text.length;
+    while (filterMemo.size > FILTER_MEMO_MAX || filterMemoBytes > FILTER_MEMO_BYTES) {
+      const oldest = filterMemo.keys().next().value!;
+      filterMemoBytes -= filterMemo.get(oldest)?.text.length ?? 0;
+      filterMemo.delete(oldest);
+    }
+  }
   return slim;
 }
 
