@@ -14,9 +14,20 @@ class HashEmbedder implements Embedder {
       const v = new Array<number>(16).fill(0.01);
       const words = text.toLowerCase();
       const dims: [string, number][] = [
-        ["router", 0], ["broadband", 1], ["office", 2], ["bath", 3], ["bristol", 3],
-        ["insurance", 4], ["dental", 5], ["isa", 6], ["savings", 6], ["vet", 7],
-        ["unsubscribe", 10], ["confidentiality", 11], ["do not reply", 12], ["agenda", 13],
+        ["router", 0],
+        ["broadband", 1],
+        ["office", 2],
+        ["bath", 3],
+        ["bristol", 3],
+        ["insurance", 4],
+        ["dental", 5],
+        ["isa", 6],
+        ["savings", 6],
+        ["vet", 7],
+        ["unsubscribe", 10],
+        ["confidentiality", 11],
+        ["do not reply", 12],
+        ["agenda", 13],
       ];
       for (const [w, d] of dims) if (words.includes(w)) v[d] = 1;
       return v;
@@ -34,7 +45,11 @@ function corpus(): ContextItem[] {
     item("p6", "home insurance excess is 250 on the new policy"),
   ];
   const noise = Array.from({ length: 12 }, (_, k) =>
-    item(`n${k}`, `agenda item ${k}: quarterly review. Please do not reply to this email. click to unsubscribe. confidentiality notice.`));
+    item(
+      `n${k}`,
+      `agenda item ${k}: quarterly review. Please do not reply to this email. click to unsubscribe. confidentiality notice.`,
+    ),
+  );
   return [...personal, ...noise];
 }
 

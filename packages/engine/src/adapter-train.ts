@@ -288,10 +288,7 @@ export async function trainAdapter(
     const dLdn_negs = dNegCos.map((c) => qn.map((v) => c * v));
 
     // Structure preservation within each class: adapted pairwise cosines track base ones.
-    const structurePass = (
-      items: { x: readonly number[]; y: number[]; n: number[] }[],
-      acc: number[][],
-    ) => {
+    const structurePass = (items: { x: readonly number[]; y: number[]; n: number[] }[], acc: number[][]) => {
       const k = items.length;
       if (k < 2) return;
       const baseN = items.map((it) => normalize(it.x));
@@ -312,16 +309,19 @@ export async function trainAdapter(
     structurePass(posClass, dLdn_posclass);
 
     // Backprop item side.
-    const backItem = (
-      it: { x: readonly number[]; y: number[]; n: number[] },
-      dLdn: readonly number[],
-    ) => {
+    const backItem = (it: { x: readonly number[]; y: number[]; n: number[] }, dLdn: readonly number[]) => {
       const dLdy = backwardNorm(it.y, it.n, dLdn);
       backwardAdapter(it.x, dLdy, Ui.value, Vi.value, Ui.grad, Vi.grad);
     };
-    backItem(pos, dLdn_pos.map((v, i) => v + dLdn_posclass[0]![i]!));
+    backItem(
+      pos,
+      dLdn_pos.map((v, i) => v + dLdn_posclass[0]![i]!),
+    );
     negItems.forEach((it, k) =>
-      backItem(it, dLdn_negs[k]!.map((v, i) => v + dLdn_negs_struct[k]![i]!)),
+      backItem(
+        it,
+        dLdn_negs[k]!.map((v, i) => v + dLdn_negs_struct[k]![i]!),
+      ),
     );
     anchors.forEach((it, k) => backItem(it, dLdn_posclass[k + 1]!));
 

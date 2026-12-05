@@ -66,11 +66,7 @@ function seededShuffle<T>(arr: T[], seed: number): T[] {
   return out;
 }
 
-function embedInBatches(
-  embedder: Embedder,
-  texts: readonly string[],
-  batchSize = 16,
-): Promise<number[][]> {
+function embedInBatches(embedder: Embedder, texts: readonly string[], batchSize = 16): Promise<number[][]> {
   const out: number[][] = [];
   return (async () => {
     for (let i = 0; i < texts.length; i += batchSize) {
