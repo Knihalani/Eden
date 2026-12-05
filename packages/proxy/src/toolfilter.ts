@@ -3667,8 +3667,11 @@ export class ToolFilter {
     // the answer when the question asks about errors or warnings — rows for a named file bind by path token,
     // and a general "what errors" question keeps them all.
     {
+      // Three real diagnostic shapes: tsc `file(line,col): error`, the `file:line:col: error` family, and
+      // eslint's stylish report — indented `line:col  error` rows grouped under a bare file-path line (the
+      // path itself travels as the run's label through the scan-back below).
       const diagRe =
-        /^[\w.@/\\-]+\.(ts|tsx|js|jsx|mjs|py|go|rs|java|scala|c|cc|cpp|h|hpp|cs|rb|php|swift|kt)\(\d+,\d+\):\s*(error|warning)\b|^\s*[\w.@/\\-]+\.(ts|tsx|js|jsx|mjs|py|go|rs|java|c|cc|cpp|h|hpp|cs|rb|php|swift|kt):\d+:\d+:?\s+(error|warning)\b/i;
+        /^[\w.@/\\-]+\.(ts|tsx|js|jsx|mjs|py|go|rs|java|scala|c|cc|cpp|h|hpp|cs|rb|php|swift|kt)\(\d+,\d+\):\s*(error|warning)\b|^\s*[\w.@/\\-]+\.(ts|tsx|js|jsx|mjs|py|go|rs|java|c|cc|cpp|h|hpp|cs|rb|php|swift|kt):\d+:\d+:?\s+(error|warning)\b|^\s+\d+:\d+\s+(error|warning)\b/i;
       const isDiag = lines.map((l) => diagRe.test(l ?? ""));
       const intentNorm = normText(intent);
       const diagWords =
@@ -3685,7 +3688,7 @@ export class ToolFilter {
       // filename, so only the severity keyword captured at the diagnostic's own location suffix counts.
       const severityOf = (l: string): "error" | "warning" | null => {
         const m = diagRe.exec(l ?? "");
-        const sev = m ? (m[2] ?? m[4]) : undefined;
+        const sev = m ? (m[2] ?? m[4] ?? m[5]) : undefined;
         return sev ? (sev.toLowerCase() as "error" | "warning") : null;
       };
       const severityMatch = (i: number): boolean => {

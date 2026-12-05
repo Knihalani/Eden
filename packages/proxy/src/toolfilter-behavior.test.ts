@@ -2558,3 +2558,21 @@ test("diagnostic extraction: positional severity, severity-independent shape, al
   const v5 = localFilter.filter("what errors are there?", "bash_output", "{}", single);
   expect(v5.text).toContain("incompatible property");
 });
+
+test("eslint stylish report rows extract with their file path labels", () => {
+  const localFilter = loadToolFilter(filterFile)!;
+  // eslint's default report is indented line:col rows under a bare file path — not path:line:col on one line.
+  const stylish = [
+    "src/a.ts(1,1): error TS2322: type error one",
+    "src/b.ts(2,2): error TS2304: type error two",
+    "/home/app/src/utils.ts",
+    "  10:5  error  'foo' is not defined  no-undef",
+    "  22:1  error  Missing semicolon  semi",
+    "  31:9  warning  Unexpected console  no-console",
+    ...Array.from({ length: 15 }, (_, i) => `build noise ${i}`),
+  ].join("\n");
+  const v = localFilter.filter("what lint errors are in utils?", "bash_output", "{}", stylish);
+  expect(v.text).toContain("no-undef");
+  expect(v.text).toContain("utils.ts");
+  expect(v.text).not.toContain("build noise 5");
+});
