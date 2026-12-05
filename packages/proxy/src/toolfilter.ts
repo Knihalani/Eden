@@ -6376,6 +6376,69 @@ export class ToolFilter {
       }
     }
 
+    // Kubectl describe and friends print flat key-value rows — the pod's address is the IP row,
+    // and the key binds by content word exactly like a config setting does.
+    {
+      const normQ28 = normText(intent);
+      const kvWords = normQ28.split(/[^a-z0-9]+/).filter((w) => w.length >= 2);
+      const kvStop = new Set([
+        "what",
+        "the",
+        "pod",
+        "pods",
+        "address",
+        "value",
+        "does",
+        "kubectl",
+        "describe",
+        "show",
+        "get",
+        "service",
+      ]);
+      const kvHits: number[] = [];
+      for (let i = 0; i < lines.length; i++) {
+        const m = /^([A-Za-z][A-Za-z ]{1,18}):\s+(\S.*)$/.exec((lines[i] ?? "").trim());
+        if (!m) continue;
+        const key = (m[1] ?? "").toLowerCase().replace(/\s+/g, "");
+        for (const w of kvWords) {
+          if (kvStop.has(w)) continue;
+          if (key === w || (key.length > 2 && w.length > 2 && (key.startsWith(w) || w.startsWith(key)))) {
+            kvHits.push(i);
+            break;
+          }
+        }
+      }
+      if (kvHits.length >= 1 && kvHits.length <= 5) {
+        for (const ri of kvHits) {
+          chosen.add(ri);
+          structurallyAdded.add(ri);
+        }
+      }
+    }
+
+    // Authentication failures end in their own verdict rows — permission denied is the answer to
+    // why the login failed, whatever the handshake noise above it says.
+    {
+      const normQ29 = normText(intent);
+      if (/\b(ssh|login|log in|auth|connect|permission|denied|cant|cannot|access)\b/.test(normQ29)) {
+        const aHits: number[] = [];
+        for (let i = 0; i < lines.length; i++) {
+          if (
+            /Permission denied|Authentication failed|authentication failure|Access denied|Connection refused/i.test(
+              lines[i] ?? "",
+            )
+          )
+            aHits.push(i);
+        }
+        if (aHits.length >= 1 && aHits.length <= 6) {
+          for (const ri of aHits) {
+            chosen.add(ri);
+            structurallyAdded.add(ri);
+          }
+        }
+      }
+    }
+
     const selected = [...chosen].sort((a, b) => a - b);
     const serpBody = (i: number): boolean => {
       if (!/^\s+\S/.test(lines[i]!)) return false;
