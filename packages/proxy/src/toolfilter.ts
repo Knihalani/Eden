@@ -3711,14 +3711,14 @@ export class ToolFilter {
         // lines — both are lines in between two diagnostics, so a bounded run span carries the labels and the
         // details with the rows and never strands a disembodied fragment.
         const diagIdx = lines.map((l, i) => (wantedDiag[i] ? i : -1)).filter((i) => i >= 0);
-        let runStart = diagIdx[0]!;
-        let prev = diagIdx[0]!;
-        // Runs are all-or-nothing like the sql pass: a diagnostic beyond a length cutoff silently dropped is
-        // an error the build printed that the model never sees, so oversized output abstains wholesale to the
-        // fail-open path. The bound is generous — when extraction would carry most of the output anyway, the
-        // compression it could offer is moot.
+        // Group nearby rows into runs, then extract each run's full span directly. There is no length cutoff:
+        // every diagnostic row is an answer the build printed, and dropping one past any cap is information
+        // loss — the cost of a large run is bytes only, and extraction is still smaller than the noise around
+        // it. Abstaining wholesale would be worse than either: an empty verdict can read as confident-empty
+        // and replace every diagnostic with "no relevant lines found".
         const spans: [number, number][] = [];
-        let scanStart = runStart;
+        let scanStart = diagIdx[0]!;
+        let prev = diagIdx[0]!;
         for (let d = 1; d <= diagIdx.length; d++) {
           const cur = d < diagIdx.length ? diagIdx[d]! : -1;
           if (cur >= 0 && cur - prev <= 8) {
@@ -3731,38 +3731,30 @@ export class ToolFilter {
             prev = cur;
           }
         }
-        const totalSpan = spans.reduce((n, [a, b]) => n + (b - a + 1), 0);
-        if (totalSpan > 400) {
-          // too large to extract faithfully — leave the whole output to the fail-open path
-        } else {
-          const flush = (end: number): void => {
-            // A short label-like line right before the run — no sentence punctuation, no severity keyword of its
-            // own — is the project header the group belongs to; error output shaped like this carries its labels
-            // or the rows inside it are fragments. Longer noise above the run stays out.
-            let start = runStart;
-            for (let k = runStart - 1; k >= 0 && k >= runStart - 3; k--) {
-              const t = (lines[k] ?? "").trim();
-              if (!t || isDiag[k] || /[.!?;]$/.test(t) || t.length > 90) break;
-              start = k;
-            }
-            for (let k = start; k <= end; k++) {
-              // Inside the span, an opposite-severity diagnostic is never a label or a continuation: it is a row
-              // the question did not ask about, and run inclusion must not smuggle it past the severity gate.
-              if (isDiag[k] && !wantedDiag[k]) continue;
-              if (add(k, true)) structurallyAdded.add(k);
-            }
-          };
-          for (let d = 1; d <= diagIdx.length; d++) {
-            const cur = d < diagIdx.length ? diagIdx[d]! : -1;
-            if (cur >= 0 && cur - prev <= 8) {
-              prev = cur;
-              continue;
-            }
-            flush(prev);
-            if (cur >= 0) {
-              runStart = cur;
-              prev = cur;
-            }
+        for (const [rowStart, rowEnd] of spans) {
+          // A short label-like line right before the run — no sentence punctuation, no diagnostic of its own —
+          // is the project header the group belongs to; rows extracted without it answer "which package" with
+          // nothing. The scan is bounded so longer noise above the run stays out.
+          let start = rowStart;
+          for (let k = rowStart - 1; k >= 0 && k >= rowStart - 3; k--) {
+            const t = (lines[k] ?? "").trim();
+            if (!t || isDiag[k] || /[.!?;]$/.test(t) || t.length > 90) break;
+            start = k;
+          }
+          // Indented lines beneath the run's last row are the compiler's own explanation of that error — one
+          // error explained across three lines answers nothing when only its header survives. Bounded, and a
+          // line that itself looks like a new diagnostic or a fresh margin record ends the continuation.
+          let end = rowEnd;
+          for (let k = rowEnd + 1; k < lines.length && k <= rowEnd + 6; k++) {
+            const t = lines[k] ?? "";
+            if (!t.trim() || isDiag[k] || !/^\s+\S/.test(t)) break;
+            end = k;
+          }
+          for (let k = start; k <= end; k++) {
+            // Inside the span, an opposite-severity diagnostic is never a label or a continuation: it is a row
+            // the question did not ask about, and run inclusion must not smuggle it past the severity gate.
+            if (isDiag[k] && !wantedDiag[k]) continue;
+            if (add(k, true)) structurallyAdded.add(k);
           }
         }
       }

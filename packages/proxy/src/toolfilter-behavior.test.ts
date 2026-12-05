@@ -2531,8 +2531,30 @@ test("diagnostic extraction: positional severity, severity-independent shape, al
   ].join("\n");
   const v2 = localFilter.filter("what errors are there?", "bash_output", "{}", mixed2);
   expect(v2.text).toContain("TS2322");
-  // runs are all-or-nothing: an oversized diagnostic output never silently truncates past a cutoff.
+  // extraction is uncapped and exact: every diagnostic row the build printed survives, however many there are —
+  // a cutoff would silently drop errors, and abstaining wholesale can read as confident-empty instead.
   const big = Array.from({ length: 450 }, (_, i) => `src/f${i}.ts(${i},1): error TS2: err${i}`).join("\n");
   const v3 = localFilter.filter("what errors are there?", "bash_output", "{}", big);
-  expect(v3.lines.length).toBe(0);
+  expect(v3.text).toContain("err0");
+  expect(v3.text).toContain("err449");
+  // distant runs never merge: build noise between two groups of diagnostics is not evidence.
+  const distant = [
+    "src/a.ts(1,1): error TS1: e1",
+    ...Array.from({ length: 15 }, (_, i) => `interleaving build noise ${i}`),
+    "src/b.ts(2,2): error TS2: e2",
+    "src/c.ts(3,3): error TS3: e3",
+  ].join("\n");
+  const v4 = localFilter.filter("what errors are there?", "bash_output", "{}", distant);
+  expect(v4.text).not.toContain("interleaving build noise 5");
+  expect(v4.text).toContain("TS3");
+  // an isolated error keeps its indented explanation even when it is the only matching row.
+  const single = [
+    "src/w.ts(1,1): error TS2322: the error",
+    "  detail: incompatible property 'timeout' expected number here",
+    "src/x.ts(2,2): warning TS6: w1",
+    "src/y.ts(3,3): warning TS6: w2",
+    ...Array.from({ length: 12 }, (_, i) => `noise row ${i}`),
+  ].join("\n");
+  const v5 = localFilter.filter("what errors are there?", "bash_output", "{}", single);
+  expect(v5.text).toContain("incompatible property");
 });
