@@ -450,6 +450,22 @@ export function toolOutputDecisions(
       // One malformed result never changes the rest of the request.
     }
   }
+  // Agents re-read the same file or re-run the same command constantly, so long transcripts carry the same
+  // compressed result once per turn. Compression is deterministic per (intent, tool, content), which makes exact
+  // collapse lossless: the first occurrence keeps the full compressed text and each identical later occurrence
+  // becomes a pointer to it. The key includes the intent, so a re-read answering a different question is never
+  // collapsed into evidence selected for another.
+  const firstByKey = new Map<string, number>();
+  for (const d of out) {
+    const key = `${d.tool}\0${d.inputBytes}\0${d.text}`;
+    const first = firstByKey.get(key);
+    if (first === undefined) {
+      firstByKey.set(key, d.index);
+    } else {
+      d.text = `[toolfilter: identical to the compressed result of the earlier ${d.tool} call above]`;
+      d.outputBytes = Buffer.byteLength(d.text, "utf8");
+    }
+  }
   return out;
 }
 

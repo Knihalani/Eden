@@ -50,6 +50,50 @@ describe("read-tool output filtering", () => {
     expect(filtered[0]).toEqual(messages[0]);
   });
 
+  test("identical repeated outputs collapse to a pointer after the first compressed copy", () => {
+    const capture: { intent?: string } = {};
+    const mk = (turn: number): Message[] => [
+      { role: "user", content: "Which deadline applies to billing?" },
+      {
+        role: "assistant",
+        content: null,
+        tool_calls: [
+          { id: `call-${turn}`, type: "function", function: { name: "read_file", arguments: '{"path":"ops.log"}' } },
+        ],
+      },
+      { role: "tool", tool_call_id: `call-${turn}`, content: longOutput },
+    ];
+    const messages: Message[] = [...mk(1), ...mk(2), ...mk(3)];
+    const decisions = toolOutputDecisions(messages, fakeFilter(capture), 1_000);
+    expect(decisions).toHaveLength(3);
+    expect(decisions[0]!.text).toBe("chosen line");
+    expect(decisions[1]!.text).toContain("identical to the compressed result");
+    expect(decisions[2]!.text).toContain("identical to the compressed result");
+    const filtered = withFilteredToolOutputs(messages, decisions);
+    expect(filtered[2]!.content).toBe("chosen line");
+    expect(filtered[5]!.content).not.toBe("chosen line");
+  });
+
+  test("differing outputs are never collapsed into one another", () => {
+    const capture: { intent?: string } = {};
+    const mk = (turn: number, content: string): Message[] => [
+      { role: "user", content: "Which deadline applies to billing?" },
+      {
+        role: "assistant",
+        content: null,
+        tool_calls: [
+          { id: `call-${turn}`, type: "function", function: { name: "read_file", arguments: '{"path":"ops.log"}' } },
+        ],
+      },
+      { role: "tool", tool_call_id: `call-${turn}`, content },
+    ];
+    const messages: Message[] = [...mk(1, longOutput), ...mk(2, longOutput + "\nextra line")];
+    const decisions = toolOutputDecisions(messages, fakeFilter(capture), 1_000);
+    expect(decisions).toHaveLength(2);
+    expect(decisions[0]!.text).toBe("chosen line");
+    expect(decisions[1]!.text).toBe("chosen line");
+  });
+
   test("decodes and re-encodes Hermes-style JSON tool envelopes", () => {
     const capture: { output?: string } = {};
     const inner = `noise line\n${"useful line ".repeat(80)}\nmore noise`;
