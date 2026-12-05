@@ -28,6 +28,38 @@ export interface SemanticIndexOptions {
   itemChars?: number;
   /** Most users with live embedding state. Default 256. */
   maxUsers?: number;
+  /** A learned low-rank geometry transform applied to every embedding before it is stored or searched.
+   * Queries transform by `Uq`/`Vq`, items by `Ui`/`Vi`; both sides stay in the one adapted space. */
+  adapter?: EmbeddingAdapter;
+}
+
+/** A tiny residual adapter over the embedding space: `x + x @ (U @ V)` with U dim×rank and V rank×dim. */
+export interface EmbeddingAdapter {
+  Uq: number[][];
+  Vq: number[][];
+  Ui: number[][];
+  Vi: number[][];
+}
+
+/** `x + x @ (U @ V)` without materialising the square matrix: dim×rank + rank×dim multiply-adds. */
+export function adaptVector(vector: readonly number[], U: number[][], V: number[][]): number[] {
+  const rank = V.length;
+  const dim = vector.length;
+  const hidden = new Array<number>(rank).fill(0);
+  for (let d = 0; d < dim; d++) {
+    const x = vector[d]!;
+    if (x === 0) continue;
+    const row = U[d];
+    if (!row) continue;
+    for (let r = 0; r < rank; r++) hidden[r]! += x * row[r]!;
+  }
+  const out = new Array<number>(dim);
+  for (let i = 0; i < dim; i++) {
+    let delta = 0;
+    for (let r = 0; r < rank; r++) delta += hidden[r]! * V[r]![i]!;
+    out[i] = vector[i]! + delta;
+  }
+  return out;
 }
 
 interface Entry {
@@ -79,6 +111,8 @@ export class SemanticIndex {
   private readonly maxUsers: number;
   readonly stats = { embedded: 0, searches: 0, failures: 0, evicted: 0 };
 
+  private readonly adapter?: EmbeddingAdapter;
+
   constructor(
     private readonly embedder: Embedder,
     options: SemanticIndexOptions = {},
@@ -87,6 +121,15 @@ export class SemanticIndex {
     this.batchSize = options.batchSize ?? 16;
     this.itemChars = options.itemChars ?? 1600;
     this.maxUsers = options.maxUsers ?? 256;
+    this.adapter = options.adapter;
+  }
+
+  private itemVector(vector: readonly number[]): Int16Array {
+    return quantize(this.adapter ? adaptVector(vector, this.adapter.Ui, this.adapter.Vi) : vector);
+  }
+
+  private queryVector(vector: readonly number[]): Int16Array {
+    return quantize(this.adapter ? adaptVector(vector, this.adapter.Uq, this.adapter.Vq) : vector);
   }
 
   private user(scope: Scope): UserSemantic {
@@ -140,7 +183,7 @@ export class SemanticIndex {
         if (u.dead) return;
         for (let i = 0; i < batch.length; i++) {
           const item = batch[i]!;
-          const vector = quantize(vectors[i]!);
+          const vector = this.itemVector(vectors[i]!);
           if (u.dim === 0) u.dim = vector.length;
           if (vector.length !== u.dim) {
             // A changed endpoint/model cannot be mixed with old vectors; drop the old space rather than
@@ -229,7 +272,7 @@ export class SemanticIndex {
       const vector = fresh[i];
       if (!vector) break;
       const item = inline[i]!;
-      const qv = quantize(vector);
+      const qv = this.itemVector(vector);
       if (u.dim === 0) u.dim = qv.length;
       if (qv.length !== u.dim) {
         // A changed endpoint/model cannot be mixed with old vectors; drop the old space rather than
@@ -250,7 +293,7 @@ export class SemanticIndex {
     }
     if (!raw || u.entries.size === 0) return [];
     {
-      const q = quantize(raw);
+      const q = this.queryVector(raw);
       if (q.length !== u.dim) return [];
       // Score against the live corpus, not the store: a vector stored for a since-deleted or since-edited
       // item — an embed racing its forget can always land after it — is noise in memory but never a hit,
