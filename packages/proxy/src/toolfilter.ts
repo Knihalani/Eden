@@ -5795,7 +5795,13 @@ export class ToolFilter {
           const uHits: number[] = [];
           for (let i = hdr + 1; i < lines.length; i++) {
             const parts = (lines[i] ?? "").trim().split(/\s+/);
-            if (parts.length >= 4 && parts[2] === "failed") uHits.push(i);
+            if (
+              parts.length >= 4 &&
+              ((parts[2] === "failed" && /\b(fail|failed|failure|error|broken)\b/.test(normQ12)) ||
+                (parts[2] === "inactive" && /\b(inactive|dead|stopped)\b/.test(normQ12)) ||
+                (parts[3] === "dead" && /\b(dead|inactive)\b/.test(normQ12)))
+            )
+              uHits.push(i);
           }
           if (uHits.length >= 1 && uHits.length <= 25) {
             chosen.add(hdr);
@@ -5814,13 +5820,21 @@ export class ToolFilter {
     // by their address:port columns so prose never fires.
     {
       const normQ13 = normText(intent);
-      const stM = normQ13.match(/\b(established|listen|listening|time_wait|close_wait|syn_sent)\b/);
-      if (stM) {
-        const st = stM[1]!.replace("listening", "listen").toUpperCase();
+      const statesAsked = [
+        ...new Set(
+          (normQ13.match(/\b(established|listen|listening|time_wait|close_wait|syn_sent)\b/g) ?? []).map((w) =>
+            w.replace("listening", "listen").toUpperCase(),
+          ),
+        ),
+      ];
+      if (statesAsked.length) {
         const cHits: number[] = [];
         for (let i = 0; i < lines.length; i++) {
           const l = lines[i] ?? "";
-          if (/\d+\.\d+\.\d+\.\d+[:.]|\[|::/.test(l) && new RegExp("\\b" + st + "\\b").test(l)) cHits.push(i);
+          // Socket rows certify by their numeric address:port columns — a bracket alone is
+          // log-level decoration, not evidence of a connection.
+          const socketish = /\d+\.\d+\.\d+\.\d+:\d|\*:\d|::1[:\s]|\[[0-9a-f:]+\]:\d/i.test(l);
+          if (socketish && statesAsked.some((st) => new RegExp("\\b" + st + "\\b").test(l))) cHits.push(i);
         }
         if (cHits.length >= 1 && cHits.length <= 30) {
           for (const ri of cHits) {
