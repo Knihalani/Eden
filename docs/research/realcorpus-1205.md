@@ -53,6 +53,21 @@ an adapter trained with real-shaped hard negatives — is the correct next layer
 - Sim-trained learned components do not transfer to real corpora without real-shaped hard negatives; pre-register
   margin measurements, not rank measurements, before building on them.
 
+## Rendering validation results (added after the sweep)
+
+The wave-1 autopsy exposed a layer past retrieval: answers were retrieved and ranked correctly, then fragmented
+at presentation — content truncated inside the first citation, the fact's key sentence reachable only through a
+cross-turn "(shown above)" dedup reference. Small models cannot follow those references, so they re-asked until
+their step cap. With `compactAsk` and `askDedup` off, wave-1 went from 6/9 to a perfect 16/16 and retrieval calls
+per task fell from 4.6 to 0.44 — 9 of 16 tasks answered purely from proactive injection, no retrieval call at
+all. Verbose context with fewer round trips is net cheaper than compact context with spirals, because every
+re-ask resends the conversation. The default flip ships in PR #779.
+
+A benchmark-validity lesson fell out of the same sweep: seven of the sixteen facts were missing from the reduced
+corpus, and the agent hallucinated answers for three of them while correctly reporting absence for four — the
+misgrading underreported hallucination as failure. Benchmarks that grade fact-surfacing must audit planted-fact
+presence, and absence tasks double as a hallucination detector.
+
 ## Open
 
 - The temporal-semantics design cluster on PR #764 (4 review findings): how supersession interacts with dense
