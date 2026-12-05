@@ -425,13 +425,7 @@ function memoKey(intent: string, tool: string, args: string, input: string): str
   return `${src.length}:${intent.length}:${tool.length}:${args.length}:${h1.toString(16)}:${h2.toString(16)}`;
 }
 
-function filterMemoized(
-  filter: ToolFilter,
-  intent: string,
-  tool: string,
-  args: string,
-  input: string,
-): FilterVerdict {
+function filterMemoized(filter: ToolFilter, intent: string, tool: string, args: string, input: string): FilterVerdict {
   const key = memoKey(intent, tool, args, input);
   const hit = filterMemo.get(key);
   if (hit) {
