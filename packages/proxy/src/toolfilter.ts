@@ -3802,10 +3802,18 @@ export class ToolFilter {
             const before = normText(intent).slice(Math.max(0, (m.index ?? 0) - 30), m.index ?? 0);
             // Negation must bind tightly to the class: "no more than ten 4xx errors" requests them, where
             // "4xx errors, not 5xx" excludes. Only an immediately preceding negator excludes.
-            // "no" negates only on direct adjacency — "no 5xx errors" excludes while "no more than ten 4xx"
-            // requests; the other negators tolerate a the/any/all gap.
-            if (!/\b(?:not|without|excluding|except|hide|skip)(?:\s+(?:the|any|all))?\s*$|\bno\s*$/.test(before))
-              askedClasses.add(parseInt(m[1]!, 10));
+            // "no" is ambiguous between exclusion and absence-checking: "show 4xx errors, no 5xx" excludes,
+            // but "were there no 4xx errors?" asks exactly about the class it names. It negates only beside
+            // a positively requested class or an imperative display verb — never in a bare absence question —
+            // and only on direct adjacency, so "no more than ten 4xx" stays positive. The other negators
+            // tolerate a the/any/all gap.
+            const noNegates =
+              /\b(?:show|list|display|exclude|only|get|give|print)\b/.test(normText(intent)) ||
+              /\b[45]xx\b/.test(normText(intent).replace(/\bno\s+[45]xx\b/g, ""));
+            const negated =
+              /\b(?:not|without|excluding|except|hide|skip)(?:\s+(?:the|any|all))?\s*$/.test(before) ||
+              (noNegates && /\bno\s*$/.test(before));
+            if (!negated) askedClasses.add(parseInt(m[1]!, 10));
           }
           const wanted = (i: number): boolean => {
             const st = statusOf(lines[i] ?? "");
