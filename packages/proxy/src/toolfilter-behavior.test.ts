@@ -2694,3 +2694,112 @@ test("terraform extraction strips ansi, counts replacements as destruction, and 
   expect(v2.text).toContain("Invalid provider configuration");
   expect(v2.text).toContain("invalid credentials");
 });
+
+test("access-log server errors and go test failures extract as failure rows", () => {
+  const localFilter = loadToolFilter(filterFile)!;
+  // access-log rows are uniform noise to the model; the 5xx rows are the answer to an error question.
+  const nginx = [
+    ...Array.from({ length: 16 }, (_, i) => `filler noise row number ${i}`),
+    '10.0.0.1 - - [01/Jan] "GET /api/pay HTTP/1.1" 500 812',
+    '10.0.0.2 - - [01/Jan] "GET /api/ok HTTP/1.1" 200 120',
+    '10.0.0.3 - - [01/Jan] "POST /api/pay HTTP/1.1" 500 900',
+    '10.0.0.2 - - [01/Jan] "GET /health HTTP/1.1" 200 12',
+  ].join("\n");
+  const v = localFilter.filter("which requests returned 500 errors?", "bash_output", "{}", nginx);
+  expect(v.text).toContain("10.0.0.1");
+  expect(v.text).toContain("10.0.0.3");
+  expect(v.text).not.toContain("/health");
+  // go test failure rows are failure vocabulary however the runner prints them.
+  const gotest = [
+    ...Array.from({ length: 12 }, (_, i) => `noise ${i}`),
+    "--- FAIL: TestAuth (0.02s)",
+    "    auth_test.go:42: expected true got false",
+    "--- FAIL: TestCache (0.01s)",
+    "FAIL",
+    "ok  \tgithub.com/app/util\t0.3s",
+  ].join("\n");
+  const v2 = localFilter.filter("which tests failed?", "bash_output", "{}", gotest);
+  expect(v2.text).toContain("TestAuth");
+  expect(v2.text).toContain("TestCache");
+});
+
+test("access-log extraction parses status positionally and scopes by code and endpoint", () => {
+  const localFilter = loadToolFilter(filterFile)!;
+  // byte counts after the status never read as error codes: 200 521 is a success with a long body.
+  const pos = [
+    ...Array.from({ length: 12 }, (_, i) => `noise filler ${i}`),
+    '10.0.0.1 - - [01/Jan] "GET /a HTTP/1.1" 200 521 0.012 "ref" "agent"',
+    '10.0.0.2 - - [01/Jan] "GET /b HTTP/1.1" 500 812 0.100 "ref" "agent"',
+    '10.0.0.3 - - [01/Jan] "GET /c HTTP/1.1" 200 400 0.010 "ref" "agent"',
+  ].join("\n");
+  const v = localFilter.filter("what errors are in the log?", "bash_output", "{}", pos);
+  expect(v.text).toContain("500 812");
+  expect(v.text).not.toContain("200 521");
+  // asked codes scope exactly: a 500 question never receives 502s, a 404 question is answered by 404 rows.
+  const codes = [
+    ...Array.from({ length: 12 }, (_, i) => `noise ${i}`),
+    '10.0.0.1 - - [01/Jan] "GET /a HTTP/1.1" 500 812',
+    '10.0.0.2 - - [01/Jan] "GET /b HTTP/1.1" 502 300',
+    '10.0.0.3 - - [01/Jan] "GET /c HTTP/1.1" 200 120',
+  ].join("\n");
+  const v2 = localFilter.filter("which requests returned 500?", "bash_output", "{}", codes);
+  expect(v2.text).toContain("500 812");
+  expect(v2.text).not.toContain("502");
+  // endpoint-scoped questions keep the endpoint's rows whatever their status.
+  const ep = [
+    ...Array.from({ length: 12 }, (_, i) => `noise ${i}`),
+    '10.0.0.1 - - [01/Jan] "GET /api/pay HTTP/1.1" 200 120',
+    '10.0.0.2 - - [01/Jan] "GET /api/charge HTTP/1.1" 503 300',
+    '10.0.0.3 - - [01/Jan] "GET /api/pay HTTP/1.1" 500 812',
+  ].join("\n");
+  const v3 = localFilter.filter("is /api/pay erroring?", "bash_output", "{}", ep);
+  expect(v3.text).toContain("api/pay");
+});
+
+test("access-log extraction answers 4xx class questions with client errors", () => {
+  const localFilter = loadToolFilter(filterFile)!;
+  const t = [
+    ...Array.from({ length: 12 }, (_, i) => `noise ${i}`),
+    '10.0.0.1 - - [01/Jan] "GET /a HTTP/1.1" 401 512',
+    '10.0.0.2 - - [01/Jan] "GET /b HTTP/1.1" 500 300',
+    '10.0.0.3 - - [01/Jan] "GET /c HTTP/1.1" 404 120',
+    '10.0.0.4 - - [01/Jan] "GET /d HTTP/1.1" 200 100',
+  ].join("\n");
+  const v = localFilter.filter("what 4xx errors are in the log?", "bash_output", "{}", t);
+  expect(v.text).toContain("401");
+  expect(v.text).toContain("404");
+  expect(v.text).not.toContain("500 300");
+});
+
+test("git-log messages carry their commit headers", () => {
+  const localFilter = loadToolFilter(filterFile)!;
+  const t = [
+    ...Array.from({ length: 6 }, (_, i) => `noise filler line ${i} with mundane text`),
+    "commit a1b2c3d4e5f6",
+    "Author: Priya <p@x.com>",
+    "Date: Mon Jan 5",
+    "",
+    "    fix auth timeout in token refresh",
+    "",
+    "commit b2c3d4e5f6a7",
+    "Author: Sam <s@x.com>",
+    "",
+    "    bump deps",
+  ].join("\n");
+  const v = localFilter.filter("which commit fixed the auth timeout bug?", "bash_output", "{}", t);
+  expect(v.text).toContain("fix auth timeout");
+  expect(v.text).toContain("a1b2c3d4");
+});
+
+test("access-log extraction honors negated status classes", () => {
+  const localFilter = loadToolFilter(filterFile)!;
+  const t = [
+    ...Array.from({ length: 12 }, (_, i) => `noise ${i}`),
+    '10.0.0.1 - - [01/Jan] "GET /a HTTP/1.1" 404 512',
+    '10.0.0.2 - - [01/Jan] "GET /b HTTP/1.1" 500 300',
+    '10.0.0.3 - - [01/Jan] "GET /c HTTP/1.1" 200 120',
+  ].join("\n");
+  const v = localFilter.filter("show 4xx errors, not 5xx errors", "bash_output", "{}", t);
+  expect(v.text).toContain("404");
+  expect(v.text).not.toContain("500 300");
+});
