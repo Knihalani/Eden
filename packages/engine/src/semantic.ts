@@ -110,6 +110,13 @@ export class SemanticIndex {
   private readonly itemChars: number;
   private readonly maxUsers: number;
   readonly stats = { embedded: 0, searches: 0, failures: 0, evicted: 0 };
+  private readonly coverage = new Map<string, number>();
+
+  /** Fraction of the dense window carrying valid embeddings for this scope, 1 once warm —
+   *  undefined before the first search. */
+  coverageOf(scope: Scope): number | undefined {
+    return this.coverage.get(scopeKey(scope));
+  }
 
   private readonly adapter?: EmbeddingAdapter;
 
@@ -150,6 +157,7 @@ export class SemanticIndex {
         old.queued.clear();
       }
       this.users.delete(key);
+      this.coverage.delete(key);
     }
     return u;
   }
@@ -219,7 +227,13 @@ export class SemanticIndex {
     limit: number,
     signal?: AbortSignal,
   ): Promise<SemanticHit[]> {
-    if (!query.trim() || limit <= 0 || liveItems.length === 0) return [];
+    if (!query.trim() || limit <= 0) return [];
+    if (liveItems.length === 0) {
+      // An empty window is vacuously complete: sampling here keeps a cleared corpus from wearing its
+      // old coverage forever (the missing check below never runs when there is nothing to check).
+      this.coverage.set(scopeKey(scope), 1);
+      return [];
+    }
     const u = this.user(scope);
     // Rebuild holes left by a thaw or by stores made before this process wired the index. This is bounded
     // cache-derived work, not another copy of the corpus.
@@ -230,6 +244,10 @@ export class SemanticIndex {
     // Hashes are read once here and reused twice: the missing check, and the scoring filter below.
     const liveHash = new Map(covered.map((item) => [item.id, hashOf(item)] as const));
     const missing = covered.filter((item) => u.entries.get(item.id)?.hash !== liveHash.get(item.id));
+    this.coverage.set(
+      scopeKey(scope),
+      covered.length === 0 ? 1 : (covered.length - missing.length) / covered.length,
+    );
     // The newest few missing items ride in the query's own embed call (D2201): on hardware the embedder shares
     // with the agent's inference, a background batch queues behind generations for minutes, so the first request
     // after an item lands would otherwise search a corpus the item is not in yet — exactly the request the item
@@ -290,6 +308,10 @@ export class SemanticIndex {
         u.entries.delete(u.entries.keys().next().value as string);
         this.stats.evicted++;
       }
+      // The items this query embedded inline count now: coverage sampled before the embed would warn about
+      // a window this very search covered in full.
+      const still = covered.filter((item) => u.entries.get(item.id)?.hash !== liveHash.get(item.id));
+      this.coverage.set(scopeKey(scope), covered.length === 0 ? 1 : (covered.length - still.length) / covered.length);
     }
     if (!raw || u.entries.size === 0) return [];
     {
@@ -388,6 +410,8 @@ export class SemanticIndex {
         u.queued.clear();
       }
       this.users.delete(key);
+      // Readiness is per-user state like the vectors: a forgotten user that asks again reports fresh.
+      this.coverage.delete(key);
       return;
     }
     const u = this.users.get(key);

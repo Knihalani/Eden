@@ -393,6 +393,9 @@ export abstract class PartnerAsk extends PartnerVerdict {
     const intentFound = this.intentFinds(s, cue);
     const extra = [...intentFound.keys()];
     const semantic = await this.semanticHits(s, cue);
+    // Readiness is sampled after dense recall ran, so the coverage it computed this request is what the answer
+    // is described by; undefined where no semantic index is wired (the field then stays off entirely).
+    const coverage = this.deps.semantic?.coverageOf(s.scope);
     const ranking = spans?.open("rank", cue.span);
     const scored = this.rank(s, cue, {
       ignoreLedger: true,
@@ -824,6 +827,8 @@ export abstract class PartnerAsk extends PartnerVerdict {
       costUsd,
       latencyMs,
       ...(searched.sources ? { sources: searched.sources } : {}),
+      // Exact, never rounded: rounding 0.999 up would tell the caller a still-incomplete index is whole.
+      ...(coverage !== undefined && coverage < 1 ? { indexing: { coverage } } : {}),
     };
   }
   /**
