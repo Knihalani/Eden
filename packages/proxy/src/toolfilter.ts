@@ -5166,6 +5166,12 @@ export class ToolFilter {
         lines.forEach((l, i) => {
           if (/^\s*Severity:\s*(high|critical)\b/i.test(l ?? "")) sevRows.push(i);
         });
+        // pip-audit tables carry no Severity column — the CVE identifier itself certifies the row.
+        if (!sevRows.length) {
+          lines.forEach((l, i) => {
+            if (/\bCVE-\d{4}-\d{4,7}\b/.test(l ?? "")) sevRows.push(i);
+          });
+        }
         if (sevRows.length >= 1 && sevRows.length <= 10) {
           for (const sr of sevRows) {
             for (let j = Math.max(0, sr - 2); j <= Math.min(lines.length - 1, sr + 2); j++) {
