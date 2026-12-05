@@ -2781,6 +2781,18 @@ test("failure extraction covers jsonl level vocabulary rows", () => {
   expect(v.text).not.toContain('ms":12');
 });
 
+test("failure extraction covers jest and vitest unicode failure marks", () => {
+  const localFilter = loadToolFilter(filterFile)!;
+  const pad = Array.from({ length: 6 }, (_, i) => `noise filler line ${i} with mundane text`).join("\n");
+  const jestOut = `${pad}\nPASS src/utils.test.ts\nFAIL src/auth.test.ts\n  ✕ validates expired tokens (12 ms)\n  ✓ validates fresh tokens\nTests: 1 failed, 14 passed, 15 total`;
+  const vj = localFilter.filter("which tests failed?", "bash_output", "{}", jestOut);
+  expect(vj.text).toContain("validates expired tokens");
+  const vitestOut = `${pad}\n ✓ src/cart.test.ts (4 tests) 12ms\n × src/pay.test.ts (2 tests | 1 failed) 8ms\n   × processes refunds\nTest Files  1 failed | 1 passed (2)`;
+  const vv = localFilter.filter("which test files failed?", "bash_output", "{}", vitestOut);
+  expect(vv.text).toContain("pay.test.ts");
+  expect(vv.text).toContain("processes refunds");
+});
+
 test("diff extraction binds hunks to the named file and drops other files", () => {
   const localFilter = loadToolFilter(filterFile)!;
   const pad = Array.from({ length: 6 }, (_, i) => `noise filler line ${i} with mundane text`).join("\n");
