@@ -161,8 +161,8 @@ describe("compactAsk and askDedup through the engine", () => {
   };
 
   test("the flags are on in the default and off in the core (D112)", () => {
-    expect(DEFAULT_CONFIG.compactAsk).toBe(true);
-    expect(DEFAULT_CONFIG.askDedup).toBe(true);
+    expect(DEFAULT_CONFIG.compactAsk).toBe(false);
+    expect(DEFAULT_CONFIG.askDedup).toBe(false);
     expect(DEFAULT_CONFIG.compactParts).toBe(true);
     expect(CORE_CONFIG.compactAsk).toBe(false);
     expect(CORE_CONFIG.askDedup).toBe(false);

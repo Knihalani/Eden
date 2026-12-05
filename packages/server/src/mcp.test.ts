@@ -66,7 +66,8 @@ test("ask_context's `item` argument reads a cited item in full (D2022, A2)", asy
     Array.from({ length: 40 }, (_, i) => `Catering note ${i} for the venue team. `).join("") +
     tail;
   const mail = new StaticSource("gmail", "mail", [{ ref: "m1", title: "Harlow invoice", text }]);
-  const partner = buildPartner({ sources: async () => [mail], model: null });
+  // compactAsk pinned on: the test's setup relies on the first answer cutting the tail, so the item read has more.
+  const partner = buildPartner({ sources: async () => [mail], model: null, engine: { compactAsk: true } });
   const server = createMcpServer(partner, { tenantId: "t", userId: "u", sessionId: "s" });
   const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
   await server.connect(serverSide);

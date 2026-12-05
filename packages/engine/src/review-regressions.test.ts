@@ -387,7 +387,8 @@ describe("deep audit 2026-11-05 ask-shown-before-handed-out: shown means handed 
       budget: new Budget(),
       model: null,
       // A held source's second (re-search) call would hold forever; this fixture is about the queue, not companions.
-      config: { ...DEFAULT_CONFIG, companionSearch: 0 },
+      // askDedup stays pinned on: the second half of the test is the dedup feature's own contract.
+      config: { ...DEFAULT_CONFIG, companionSearch: 0, askDedup: true },
     });
     return Object.assign(p, { source });
   };
