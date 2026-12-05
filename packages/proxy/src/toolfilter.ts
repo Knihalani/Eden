@@ -5510,6 +5510,110 @@ export class ToolFilter {
       }
     }
 
+    // kubectl events tabulate TYPE/REASON/OBJECT — a question asking for a severity class extracts
+    // exactly the rows carrying it with their header. The severity word must come from the question:
+    // every-events output carries rows of several classes, and only the asked class is evidence.
+    {
+      const normQ5 = normText(intent);
+      const sevM = normQ5.match(/\b(warning|warnings|error|errors|normal)\b/);
+      if (sevM) {
+        const sev = sevM[1]!.replace(/s$/, "");
+        let ktHeader = -1;
+        for (let i = 0; i < Math.min(lines.length, 6); i++) {
+          if (/^\s*LAST SEEN\s+TYPE\s+/.test(lines[i] ?? "") || /^\s*TYPE\s+REASON\s+/.test(lines[i] ?? "")) {
+            ktHeader = i;
+            break;
+          }
+        }
+        if (ktHeader >= 0) {
+          const ktHits: number[] = [];
+          for (let i = ktHeader + 1; i < lines.length; i++) {
+            const parts = (lines[i] ?? "").trim().split(/\s{2,}/);
+            if (parts.length >= 3 && parts.some((c) => c.toLowerCase() === sev)) ktHits.push(i);
+          }
+          if (ktHits.length >= 1 && ktHits.length <= 30) {
+            chosen.add(ktHeader);
+            structurallyAdded.add(ktHeader);
+            for (const ri of ktHits) {
+              chosen.add(ri);
+              structurallyAdded.add(ri);
+            }
+          }
+        }
+      }
+    }
+
+    // Mount questions name the mountpoint — lsblk rows carry it in the last column, indented beneath
+    // their parent disk. The row naming the mountpoint extracts with its parent chain so the answer
+    // identifies the device, never just the bare tree fragment.
+    {
+      const normQ6 = intent.toLowerCase();
+      const mpM = normQ6.match(/\bmounted\s+(?:at|on)\s+(\/[\w./-]*)|(?:at|on)\s+(\/[\w./-]+)\s+mounted\b/);
+      const mp = (mpM?.[1] ?? mpM?.[2] ?? "").replace(/[?.,]+$/, "");
+      if (mp.length > 1) {
+        const rows: number[] = [];
+        for (let i = 0; i < lines.length; i++) {
+          const l = lines[i] ?? "";
+          if (
+            /^[\w├└─|]/.test(l) &&
+            /\S/.test(l) &&
+            new RegExp("\\s" + mp.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\s*$").test(l)
+          ) {
+            rows.push(i);
+            for (let j = i - 1; j >= 0; j--) {
+              const pl = lines[j] ?? "";
+              if (/^\S/.test(pl) && /\bdisk\b/.test(pl)) {
+                rows.push(j);
+                break;
+              }
+              if (/^\S/.test(pl) && !/\bdisk\b/.test(pl)) break;
+            }
+          }
+        }
+        if (rows.length >= 1 && rows.length <= 8) {
+          for (const ri of rows) {
+            chosen.add(ri);
+            structurallyAdded.add(ri);
+          }
+        }
+      }
+    }
+
+    // Find output is a bare path list — a question asking where a named file or component lives extracts
+    // exactly the paths that name it. The name binds raw so dots and dashes in filenames survive.
+    {
+      const wm = intent.match(/\bwhere\s+(?:is|are|does|do)\b/i);
+      if (wm) {
+        const pathRows: number[] = [];
+        let pathCount = 0;
+        for (let i = 0; i < lines.length; i++) {
+          if (/^\s*(\.|\/|~)/.test(lines[i] ?? "") && /\/[\w.@-]+$/.test((lines[i] ?? "").trim())) pathCount++;
+        }
+        if (pathCount >= 2 && pathCount >= lines.filter((l) => (l ?? "").trim()).length / 2) {
+          const words = (intent.match(/[A-Za-z][A-Za-z0-9_.-]{2,30}/g) ?? []).filter(
+            (w) => !/^(where|is|are|does|the|a|an|do|did|file|files|component|located|live|lives)$/i.test(w),
+          );
+          for (let i = 0; i < lines.length; i++) {
+            const l = (lines[i] ?? "").trim();
+            if (!/^\s*(\.|\/|~)/.test(lines[i] ?? "")) continue;
+            for (const w of words) {
+              const re = new RegExp("(^|[/\\w-])" + w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "([/\\w.-]|$)", "i");
+              if (re.test(l)) {
+                pathRows.push(i);
+                break;
+              }
+            }
+          }
+          if (pathRows.length >= 1 && pathRows.length <= 15) {
+            for (const ri of pathRows) {
+              chosen.add(ri);
+              structurallyAdded.add(ri);
+            }
+          }
+        }
+      }
+    }
+
     const selected = [...chosen].sort((a, b) => a - b);
     const serpBody = (i: number): boolean => {
       if (!/^\s+\S/.test(lines[i]!)) return false;
