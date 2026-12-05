@@ -3800,7 +3800,9 @@ export class ToolFilter {
           // receives server-error rows.
           for (const m of normText(intent).matchAll(/\b([45])xx\b/g)) {
             const before = normText(intent).slice(Math.max(0, (m.index ?? 0) - 30), m.index ?? 0);
-            if (!/\b(not|no|without|excluding|except|but|hide|skip)[^.;]{0,24}$/.test(before))
+            // Negation must bind tightly to the class: "no more than ten 4xx errors" requests them, where
+            // "4xx errors, not 5xx" excludes. Only an immediately preceding negator excludes.
+            if (!/\b(?:not|without|excluding|except|hide|skip)(?:\s+(?:the|any|all))?\s*$/.test(before))
               askedClasses.add(parseInt(m[1]!, 10));
           }
           const wanted = (i: number): boolean => {
@@ -4287,6 +4289,27 @@ export class ToolFilter {
               }
             }
           }
+        }
+      }
+    }
+
+    // Git-log output binds a message to its commit header: the model reads the uniform hash lines as noise
+    // and lifts the message alone, leaving the answer unattributable — "fix auth timeout" with no commit it
+    // belongs to. In commit-shaped output every chosen line inside a commit block drags its block's header
+    // along, the same binding discipline the diagnostic pass gives file labels.
+    {
+      const commitRe = /^commit\s+[0-9a-f]{7,40}\b/;
+      const headers = lines.map((l, i) => (commitRe.test(l ?? "") ? i : -1)).filter((i) => i >= 0);
+      if (headers.length >= 2) {
+        const headerOf = new Array<number>(lines.length).fill(-1);
+        let cur = -1;
+        for (let i = 0; i < lines.length; i++) {
+          if (commitRe.test(lines[i] ?? "")) cur = i;
+          headerOf[i] = cur;
+        }
+        for (const i of [...chosen]) {
+          const h = headerOf[i]!;
+          if (h >= 0 && h !== i && add(h, true)) structurallyAdded.add(h);
         }
       }
     }

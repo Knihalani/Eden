@@ -2771,6 +2771,26 @@ test("access-log extraction answers 4xx class questions with client errors", () 
   expect(v.text).not.toContain("500 300");
 });
 
+test("git-log messages carry their commit headers", () => {
+  const localFilter = loadToolFilter(filterFile)!;
+  const t = [
+    ...Array.from({ length: 6 }, (_, i) => `noise filler line ${i} with mundane text`),
+    "commit a1b2c3d4e5f6",
+    "Author: Priya <p@x.com>",
+    "Date: Mon Jan 5",
+    "",
+    "    fix auth timeout in token refresh",
+    "",
+    "commit b2c3d4e5f6a7",
+    "Author: Sam <s@x.com>",
+    "",
+    "    bump deps",
+  ].join("\n");
+  const v = localFilter.filter("which commit fixed the auth timeout bug?", "bash_output", "{}", t);
+  expect(v.text).toContain("fix auth timeout");
+  expect(v.text).toContain("a1b2c3d4");
+});
+
 test("access-log extraction honors negated status classes", () => {
   const localFilter = loadToolFilter(filterFile)!;
   const t = [
