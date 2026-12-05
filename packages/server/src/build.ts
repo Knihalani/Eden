@@ -59,7 +59,9 @@ function adapter(): EmbeddingAdapter | null {
     if (parsed.Uq.length !== parsed.Ui.length) throw new Error("query and item adapter dims disagree");
     cachedAdapter = parsed;
   } catch (error) {
-    console.error(`eden: EDEN_ADAPTER could not be loaded (${sanitizeForStore(String(error))}); running with base geometry`);
+    console.error(
+      `eden: EDEN_ADAPTER could not be loaded (${sanitizeForStore(String(error))}); running with base geometry`,
+    );
     cachedAdapter = null;
   }
   return cachedAdapter;
