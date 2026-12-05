@@ -3450,6 +3450,194 @@ export class ToolFilter {
       }
     }
 
+    // YAML mappings are the same shape of blindness as key=value configs, one level deeper: the model picks
+    // every line carrying the type word (five different `timeout:` values) while the binding lines that say
+    // which mapping each belongs to (`payment:`) score as hash noise. Mappings are deterministic structure:
+    // every selected field gets its ancestor keys so the answer is attributable, and a key whose full path
+    // carries the question's tokens is evidence regardless of its score. Purely additive like the others.
+    {
+      // Keys may be quoted ("cache": is the same mapping as cache:) — an unquoted mapping otherwise absorbs
+      // the quoted sibling's children into its own ancestry. Document separators reset the ancestry stack:
+      // a key in the next document has no parent in this one.
+      const yamlKeyRaw = lines.map((l) => /^\s*(?:"([^"]+)"|'([^']+)'|([\w.-]+))\s*:/.exec(l ?? ""));
+      const yamlKey = yamlKeyRaw.map((m) => {
+        if (!m) return null;
+        return [m[0], m[1] ?? m[2] ?? m[3] ?? ""] as unknown as RegExpExecArray;
+      });
+      const nonEmpty = lines.filter((l) => {
+        const t = (l ?? "").trim();
+        return t && !t.startsWith("#");
+      }).length;
+      const yamlCount = lines.filter(
+        (l, i) => yamlKey[i] && (l ?? "").trim() && !(l ?? "").trim().startsWith("#"),
+      ).length;
+      // Pretty-printed JSON is not yaml however much its quoted properties parse as keys: the JSON passes
+      // own record binding and subject filtering there, and yaml pruning inside a JSON document can outrank
+      // and discard the answer value. Brace structure is the tell — any line that is only brackets means the
+      // document is JSON-shaped and this pass stays out.
+      // JSON-shaped means the document IS JSON, not that it contains a brace: a yaml file with a multiline
+      // flow mapping (`addrs: {` wrapping to a lone `}` line) is still yaml and still needs its bindings.
+      // The precise tell is the document opening on a brace or bracket — pretty-printed JSON always does.
+      // Lone brackets, not leading characters: a document opening `[INFO]` line or a wrapped flow mapping's
+      // braces are not JSON structure, but HTTP headers in front of a JSON body must not shield the body
+      // either. Pretty-printed JSON always has a bracket alone on its line at both ends of the document.
+      const loneOpen = lines.some((l) => /^\s*[\{\[]\s*$/.test(l ?? ""));
+      const loneClose = lines.some((l) => /^\s*[\}\]]\s*,?\s*$/.test(l ?? ""));
+      const jsonShaped = loneOpen && loneClose;
+      if (nonEmpty >= 4 && yamlCount / nonEmpty >= 0.5 && !jsonShaped) {
+        // Question-only tokens: rescueTokens folds the tool arguments in, and a filename naming another
+        // mapping (cache-config.yaml) must not credit that mapping with words the question never asked —
+        // the filename's subject relevance is real for retrieval, but inside precise key structure it only
+        // inflates sibling mappings past the requested one.
+        const yamlQuestionTokens = new Set(
+          [...selectionTokenSet(intent)].filter((x) => x.length > 3 && !genericRescueWords.has(x)),
+        );
+        // Ancestor keys by indentation: a key line at indent d is the parent of deeper keys until the indent
+        // returns to d or less.
+        const ancestors: number[][] = lines.map(() => []);
+        const stack: { ind: number; line: number }[] = [];
+        // Block scalar content is prose, not keys: a `runbook: |` example line `timeout: 999s` inside the
+        // scalar is documentation, and treating it as a field both steals the type word's binding and can
+        // outrank the live setting. A scalar swallows every deeper-indented line beneath its opener.
+        let scalarIndent = -1;
+        // Flow collections inline (`healthcheck: {` wrapping over lines) are not mapping structure: their
+        // entries align with the opener and would bind as the outer mapping's own children, so a nested
+        // health-check timeout presents as the service's direct timeout. Brace depth closes them out.
+        let flowIndent = -1;
+        // Flow depth, not a binary flag: collections nest (`{` holding `[`), and a nested closer must not
+        // end the outer flow — otherwise the keys after it parse as the outer mapping's own children and a
+        // nested health-check interval presents as the service's interval.
+        let flowDepth = 0;
+        // Both quote kinds are string delimiters in yaml: a bracket inside either is data, never structure —
+        // a single-quoted `}` miscounted as a closer ends the flow early and exposes its remaining fields as
+        // the enclosing mapping's own settings.
+        const bracketDelta = (t: string): number => {
+          let d = 0;
+          let quote = "";
+          for (const ch of t) {
+            if (quote) {
+              if (ch === quote) quote = "";
+              continue;
+            }
+            if (ch === '"' || ch === "'") quote = ch;
+            else if (ch === "{" || ch === "[") d++;
+            else if (ch === "}" || ch === "]") d--;
+          }
+          return d;
+        };
+        for (let i = 0; i < lines.length; i++) {
+          const rawInd = /^ */.exec(lines[i]!)![0].length;
+          if (scalarIndent >= 0) {
+            if ((lines[i] ?? "").trim() && rawInd > scalarIndent) {
+              yamlKey[i] = null;
+              continue;
+            }
+            scalarIndent = -1;
+          }
+          if (/^\s*(---|\.\.\.)\s*$/.test(lines[i] ?? "")) {
+            stack.length = 0;
+            yamlKey[i] = null;
+            continue;
+          }
+          if (flowIndent >= 0) {
+            // The closer often shares its line with the final value (`retries: 3}`) — only the bracket
+            // balance matters, or the flow state leaks and swallows every mapping key after it.
+            const flowCode = (lines[i] ?? "").replace(/\s+#.*$/, "");
+            yamlKey[i] = null;
+            flowDepth += bracketDelta(flowCode);
+            if (flowDepth <= 0 || !(lines[i] ?? "").trim()) {
+              flowIndent = -1;
+              flowDepth = 0;
+            }
+            continue;
+          }
+          if (!yamlKey[i]) continue;
+          const ind = rawInd;
+          while (stack.length && stack[stack.length - 1]!.ind >= ind) stack.pop();
+          ancestors[i] = stack.map((s) => s.line);
+          stack.push({ ind, line: i });
+          // The scalar opener is syntax, so it is tested on the line's code part only: a trailing comment
+          // that itself ends in `: |` ("payment:  # override: |") is prose about the mapping, and reading it
+          // as an opener swallows the mapping's real children into pretend scalar text.
+          const codePart = (lines[i] ?? "").replace(/\s+#.*$/, "");
+          if (/:\s*[|>][+-]?\s*$/.test(codePart)) scalarIndent = ind;
+          else if (/:\s*[\{\[][^\}\]]*$/.test(codePart)) {
+            flowIndent = ind;
+            flowDepth = bracketDelta(codePart);
+          }
+        }
+        // Binding completion: any selected field line keeps its ancestor keys with it, so a bare `timeout: 2s`
+        // is never disembodied from the `cache:` mapping it answers inside.
+        for (const i of [...chosen]) {
+          if (!yamlKey[i]) continue;
+          for (const a of ancestors[i]!) add(a, true);
+        }
+        // Path-aware insertion: a leaf key answers through its full path (`payment` + `timeout`), so overlap
+        // counts the ancestor keys' tokens too — the exact structural signal the hash lottery cannot see.
+        for (let i = 0; i < lines.length; i++) {
+          if (!yamlKey[i]) continue;
+          const pathTokens = new Set<string>();
+          for (const j of [i, ...ancestors[i]!]) {
+            for (const tok of (yamlKey[j]![1] ?? "").toLowerCase().split(/[^a-z0-9]+/)) if (tok) pathTokens.add(tok);
+          }
+          // Type-independent counting, deliberate and scoped to this pass: the question's subject is often
+          // itself type vocabulary ("payment" is payment-type), which blinds type-filtered subject matching
+          // to exactly the binding that matters. Inside a predominantly-yaml mapping a key path is precise
+          // structure, so every question token counts — the noise risk the type filter exists for does not
+          // apply to literal key names.
+          let overlap = 0;
+          for (const q of yamlQuestionTokens) {
+            if (pathTokens.has(q) || (TOKEN_ALIASES[q] && pathTokens.has(TOKEN_ALIASES[q]!))) overlap++;
+          }
+          if (overlap >= 2) {
+            add(i, true);
+            for (const a of ancestors[i]!) add(a, true);
+          }
+        }
+        // Completion made every selected field attributable, so the cross-subject discipline applies exactly
+        // as it does for JSON records — with one yaml-specific sharpening. The question's subject is often a
+        // type word itself ("payment" is payment-type vocabulary), so type-filtered subject tokens cannot
+        // separate `payment: timeout:` from `cache: timeout:`. Key paths are precise structure though: rank
+        // every selected leaf by its full-token path overlap, and when the best paths bind strictly more of
+        // the question than the rest, the rest are same-type decoys from other mappings. Removal is strictly
+        // conditional on a strictly-better positive match surviving, and the keep set closes under ancestry
+        // first because a binding key never carries the leaf's type vocabulary itself.
+        const overlapCount = (i: number): number => {
+          const toks = new Set<string>();
+          for (const j of [i, ...ancestors[i]!]) {
+            for (const tok of (yamlKey[j]![1] ?? "").toLowerCase().split(/[^a-z0-9]+/)) if (tok) toks.add(tok);
+          }
+          let n = 0;
+          for (const q of yamlQuestionTokens) {
+            if (toks.has(q) || (TOKEN_ALIASES[q] && toks.has(TOKEN_ALIASES[q]!))) n++;
+          }
+          return n;
+        };
+        // Only value-carrying leaves compete as evidence: a bare mapping key (`payment:`) is binding
+        // structure, never a decoy, and pruning it away is exactly the disembodiment this pass exists to fix.
+        const selectedFields = [...chosen].filter(
+          (i) => yamlKey[i] && ancestors[i]!.length > 0 && /:\s*\S/.test(lines[i]!),
+        );
+        if (selectedFields.length > 1) {
+          const counts = new Map(selectedFields.map((i) => [i, overlapCount(i)]));
+          const best = Math.max(...counts.values());
+          if (best >= 2) {
+            const keep = new Set<number>();
+            for (const [i, n] of counts) {
+              if (n < best) continue;
+              keep.add(i);
+              for (const a of ancestors[i]!) keep.add(a);
+            }
+            for (const [i, n] of counts) {
+              if (n >= best) continue;
+              chosen.delete(i);
+              for (const a of ancestors[i]!) if (!keep.has(a)) chosen.delete(a);
+            }
+          }
+        }
+      }
+    }
+
     // SQL result tables are pure structure the model has never learned: the column header carries the query's
     // semantics (expired_count for "how many expired ...") while the answer is a bare number with zero lexical
     // overlap, so the whole table scores as a confident null even with no noise present. When a dash-separated

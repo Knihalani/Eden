@@ -1975,6 +1975,269 @@ test("key=value config answers are extracted deterministically past the hash-noi
   expect(v2.text).not.toContain("DB_HOST");
 });
 
+test("yaml mapping answers carry their binding keys and same-type decoys are pruned", () => {
+  const localFilter = loadToolFilter(filterFile)!;
+  // live failure: the model selected five different timeout values with no binding keys, leaving the answer
+  // unattributable among decoys; the documented type-vocabulary collision ("payment" is payment-type) also
+  // blinded subject detection entirely.
+  const nested =
+    "services:\n" +
+    Array.from({ length: 12 }, (_, i) => `  svc${i}:\n    retries: 3\n    timeout: ${10 + i}s`).join("\n") +
+    "\n  payment:\n    retries: 5\n    timeout: 45s\n    circuit: aggressive";
+  const v = localFilter.filter("what timeout is the payment service configured with?", "read_file", "{}", nested);
+  expect(v.text).toContain("payment:");
+  expect(v.text).toContain("timeout: 45s");
+  expect(v.text).not.toContain("timeout: 10s");
+  expect(v.text).not.toContain("svc0");
+  // flat mappings bind the same way: the queried mapping's key survives, sibling mappings' same-type keys go
+  const flat = [
+    "server:",
+    "  read_timeout: 30s",
+    "  write_timeout: 30s",
+    "database:",
+    "  idle_timeout: 5m",
+    "payment:",
+    "  timeout: 45s",
+    "  provider: stripe",
+    "cache:",
+    "  timeout: 2s",
+    "  backend: redis",
+  ].join("\n");
+  const v2 = localFilter.filter("what is the payment timeout?", "read_file", "{}", flat);
+  expect(v2.text).toContain("payment:");
+  expect(v2.text).toContain("timeout: 45s");
+  expect(v2.text).not.toContain("cache:");
+  expect(v2.text).not.toContain("read_timeout");
+});
+
+test("yaml quoted keys bind, document separators reset ancestry, and filenames credit no mapping", () => {
+  const localFilter = loadToolFilter(filterFile)!;
+  // review finding: an unquoted mapping absorbed a quoted sibling's children because "cache": did not parse
+  // as a key — the cache timeout was delivered inside payment's binding.
+  const quoted = [
+    "payment:",
+    "  timeout: 45s",
+    '"cache":',
+    "  timeout: 2s",
+    "  backend: redis",
+    "database:",
+    "  idle_timeout: 5m",
+    "  x: 1",
+    "  y: 2",
+  ].join("\n");
+  const v = localFilter.filter("what is the cache timeout?", "read_file", "{}", quoted);
+  expect(v.text).toContain('"cache":');
+  expect(v.text).toContain("timeout: 2s");
+  expect(v.text).not.toContain("idle_timeout");
+  // review finding: a filename naming another mapping credited that mapping with words absent from the
+  // question, so cache survived beside the requested payment.
+  const named = [
+    "payment:",
+    "  timeout: 45s",
+    "cache:",
+    "  timeout: 2s",
+    "  backend: redis",
+    "database:",
+    "  idle_timeout: 5m",
+    "  x1: 1",
+    "  x2: 2",
+    "  x3: 3",
+  ].join("\n");
+  const v2 = localFilter.filter("what is the payment timeout?", "read_file", '{"path":"cache-config.yaml"}', named);
+  expect(v2.text).toContain("payment:");
+  expect(v2.text).toContain("timeout: 45s");
+  expect(v2.text).not.toContain("cache:");
+  // review finding: a block scalar's example is prose, not a setting — the live timeout keeps its binding
+  // and the runbook example can never replace it.
+  const runbook = [
+    "payment:",
+    "  timeout: 45s",
+    "runbook: |",
+    "  To adjust the payment behavior set",
+    "  timeout: 999s",
+    "  in the config and restart.",
+    "cache:",
+    "  timeout: 2s",
+    "d1: 1",
+    "d2: 2",
+    "d3: 3",
+  ].join("\n");
+  const v3 = localFilter.filter("what is the payment timeout?", "read_file", "{}", runbook);
+  expect(v3.text).toContain("payment:");
+  expect(v3.text).toContain("timeout: 45s");
+  expect(v3.text).not.toContain("cache:");
+});
+
+test("yaml extraction stays out of JSON and inline comments cannot fake scalar openers", () => {
+  const localFilter = loadToolFilter(filterFile)!;
+  // review finding: pretty-printed JSON properties parse as quoted yaml keys, so yaml pruning inside a JSON
+  // document could outrank and discard the answer value — jsonShaped output keeps the pass out entirely.
+  const json = JSON.stringify(
+    {
+      contracts: [
+        { id: "c1", vendor: "acme", renewal: "2026-04-30" },
+        { id: "c2", vendor: "globex", renewal: "2026-05-01" },
+        { id: "c3", vendor: "initech", renewal: "2026-06-01" },
+      ],
+    },
+    null,
+    2,
+  );
+  const v = localFilter.filter("what is the renewal date for the acme contract?", "curl_api", "{}", json);
+  expect(v.text).toContain("2026-04-30");
+  // review finding: a trailing comment ending in `: |` read as a block scalar opener, swallowing the
+  // mapping's real children into pretend scalar text and stripping the binding.
+  const commented = [
+    "payment:  # override: |",
+    "  timeout: 45s",
+    "cache:",
+    "  timeout: 2s",
+    "  backend: redis",
+    "d1: 1",
+    "d2: 2",
+    "d3: 3",
+    "d4: 4",
+  ].join("\n");
+  const v2 = localFilter.filter("what is the payment timeout?", "read_file", "{}", commented);
+  expect(v2.text).toContain("payment:");
+  expect(v2.text).toContain("timeout: 45s");
+  expect(v2.text).not.toContain("cache:");
+});
+
+test("a multiline flow mapping does not disable yaml extraction", () => {
+  const localFilter = loadToolFilter(filterFile)!;
+  // review finding: a lone closing brace from a wrapped flow mapping read as JSON shape and disabled the
+  // whole pass, returning competing timeouts without their binding keys.
+  const flow = [
+    "payment:",
+    "  timeout: 45s",
+    "  addrs: {",
+    "}",
+    "cache:",
+    "  timeout: 2s",
+    "  backend: redis",
+    "d1: 1",
+    "d2: 2",
+    "d3: 3",
+    "d4: 4",
+  ].join("\n");
+  const v = localFilter.filter("what is the payment timeout?", "read_file", "{}", flow);
+  expect(v.text).toContain("payment:");
+  expect(v.text).toContain("timeout: 45s");
+  expect(v.text).not.toContain("cache:");
+});
+
+test("bracketed headers keep yaml extraction and flow entries never bind as direct children", () => {
+  const localFilter = loadToolFilter(filterFile)!;
+  // review finding: a leading [INFO] line read as JSON-array shape and disabled the whole pass.
+  const bracketed = [
+    "[INFO] config dump",
+    "payment:",
+    "  timeout: 45s",
+    "cache:",
+    "  timeout: 2s",
+    "  backend: redis",
+    "d1: 1",
+    "d2: 2",
+    "d3: 3",
+    "d4: 4",
+  ].join("\n");
+  const v = localFilter.filter("what is the payment timeout?", "read_file", "{}", bracketed);
+  expect(v.text).toContain("payment:");
+  expect(v.text).toContain("timeout: 45s");
+  expect(v.text).not.toContain("cache:");
+  // review finding: a wrapped flow entry aligns with its opener and bound as the outer mapping's own child,
+  // presenting a health-check timeout as the service's direct timeout.
+  const nested = [
+    "service:",
+    "  timeout: 45s",
+    "  healthcheck: {",
+    "    timeout: 5s}",
+    "cache:",
+    "  timeout: 2s",
+    "d1: 1",
+    "d2: 2",
+    "d3: 3",
+    "d4: 4",
+  ].join("\n");
+  const v2 = localFilter.filter("what is the service timeout?", "read_file", "{}", nested);
+  expect(v2.text).toContain("service:");
+  expect(v2.text).toContain("  timeout: 45s");
+  // the flow entry must never gain the service binding: it appears, if at all, without service as its parent
+  if (v2.text.includes("timeout: 5s")) expect(v2.text).not.toMatch(/service:[^\n]*\n  timeout: 5s/);
+});
+
+test("a flow collection closing after its final value does not swallow later mappings", () => {
+  const localFilter = loadToolFilter(filterFile)!;
+  // review finding: `retries: 3}` closes the flow without starting with a bracket — the flow state leaked
+  // and every mapping key after it was skipped, stripping bindings wholesale.
+  const inlineClose = [
+    "service:",
+    "  healthcheck: {",
+    "    interval: 5s,",
+    "    timeout: 3s}",
+    "payment:",
+    "  timeout: 45s",
+    "cache:",
+    "  timeout: 2s",
+    "d1: 1",
+    "d2: 2",
+    "d3: 3",
+    "d4: 4",
+  ].join("\n");
+  const v = localFilter.filter("what is the payment timeout?", "read_file", "{}", inlineClose);
+  expect(v.text).toContain("payment:");
+  expect(v.text).toContain("  timeout: 45s");
+  expect(v.text).not.toContain("cache:");
+});
+
+test("nested flow collections close by depth, never exposing inner entries as outer children", () => {
+  const localFilter = loadToolFilter(filterFile)!;
+  // review finding: a nested list closing inside a flow mapping reset the flow state, so the keys after it
+  // parsed as the outer mapping's children — a health-check interval presented as the service's interval.
+  const nested = [
+    "service:",
+    "  interval: 45s",
+    "  healthcheck: {",
+    "    addrs: [",
+    "      a, b],",
+    "    interval: 5s}",
+    "cache:",
+    "  interval: 2s",
+    "d1: 1",
+    "d2: 2",
+    "d3: 3",
+    "d4: 4",
+  ].join("\n");
+  const v = localFilter.filter("what is the service interval?", "read_file", "{}", nested);
+  expect(v.text).toContain("service:");
+  expect(v.text).toContain("  interval: 45s");
+  expect(v.text).not.toContain("cache:");
+});
+
+test("brackets inside quoted yaml values never count as flow structure", () => {
+  const localFilter = loadToolFilter(filterFile)!;
+  // review finding: bracketDelta honored double quotes only — a single-quoted `}` ended the flow early and
+  // the collection's remaining fields presented as the enclosing mapping's own settings.
+  const quoted = [
+    "service:",
+    "  interval: 45s",
+    "  healthcheck: {",
+    "    note: 'closes } here',",
+    "    interval: 5s}",
+    "cache:",
+    "  interval: 2s",
+    "d1: 1",
+    "d2: 2",
+    "d3: 3",
+    "d4: 4",
+  ].join("\n");
+  const v = localFilter.filter("what is the service interval?", "read_file", "{}", quoted);
+  expect(v.text).toContain("service:");
+  expect(v.text).toContain("  interval: 45s");
+  expect(v.text).not.toContain("cache:");
+});
+
 test("pretty-printed JSON fragments are completed to their record and filtered by subject", () => {
   const localFilter = loadToolFilter(filterFile)!;
   const out = JSON.stringify(
