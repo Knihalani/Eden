@@ -4592,7 +4592,7 @@ export class ToolFilter {
               // Inode-prefixed columns answer inode questions only — in a combined capture carrying
               // both df flavors, a disk-usage question ranks the plain columns and the tiebreak never
               // deadlocks between Use% and IUse%.
-              const inodeQ = /\binode/.test(norm);
+              const inodeQ = /\b(inode|inodes|iused|ifree|iuse)\b/.test(norm);
               if (!inodeQ && targetCols.length > 1) {
                 const plainCols = targetCols.filter((ci) => !/^i(use%|used|nodes)/i.test(cols[ci] ?? ""));
                 if (plainCols.length >= 1) targetCols = plainCols;
@@ -4609,6 +4609,20 @@ export class ToolFilter {
                           (cn === "mem" && /\b(memory|ram)\b/.test(norm))),
                     );
                   });
+              // An explicitly named column outranks the memory alias — "most memory by VSZ" ranks
+              // VSZ, and %MEM only answers when memory itself is the whole question.
+              // Rank-by phrasing ("most memory by VSZ") and follow-up clauses ("and what is its
+              // vsz") both name the column, but only the first ranks by it — the question's primary
+              // segment, everything before the conjunction, is what the extremum measures.
+              const primaryNorm = norm.split(/\band\b/)[0] ?? norm;
+              const exactNamed = named.filter((ci) => {
+                const full = (cols[ci] ?? "").toLowerCase().replace(/%/g, "");
+                return full.length >= 3 && new RegExp("\\b" + full + "s?\\b").test(primaryNorm);
+              });
+              if (exactNamed.length >= 1) {
+                named.length = 0;
+                named.push(...exactNamed);
+              }
               if (named.length === 1) targetCols = named;
               else {
                 const ratio = targetCols.filter((ci) => /%|util|capacity/i.test(cols[ci] ?? ""));
@@ -4660,11 +4674,10 @@ export class ToolFilter {
                 // The same ratio preference the index scan applies: df prints Use% beside Used, and
                 // the normalized percent column is the answer to a relative extremum whichever way the
                 // row is parsed.
-                let target = hdrToks.filter((ht) => colRe.test(ht.t));
-                if (target.length > 1) {
-                  const ratio = target.filter((ht) => /%|util|capacity/i.test(ht.t));
-                  if (ratio.length >= 1) target = ratio.slice(0, 1);
-                }
+                // The positional scan ranks the SAME column the index scan decided — re-deriving the
+                // choice here would let a different percentage win just because the parse path changed.
+                const decided = (cols[tc] ?? "").toLowerCase();
+                const target = hdrToks.filter((ht) => ht.t.toLowerCase() === decided);
                 if (target.length >= 1) {
                   const span = target[0]!;
                   for (let i = headerIdx + 1; i < lines.length; i++) {
