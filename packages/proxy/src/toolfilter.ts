@@ -5678,14 +5678,19 @@ export class ToolFilter {
     {
       const normQ8 = normText(intent);
       if (/\b(loss|lost|latency|rtt|ping|roundtrip|round trip)\b/.test(normQ8)) {
-        const statIdx = lines.findIndex((l) => /packets transmitted/.test(l ?? ""));
-        if (statIdx >= 0) {
+        // Multiple ping runs each carry their own trailer — pairing is positional: a run's rtt line
+        // is the one within its own statistics block, never a later run's.
+        for (let statIdx = 0; statIdx < lines.length; statIdx++) {
+          if (!/packets transmitted/.test(lines[statIdx] ?? "")) continue;
           chosen.add(statIdx);
           structurallyAdded.add(statIdx);
-          const rttIdx = lines.findIndex((l) => /^(rtt|round-trip)\s/.test((l ?? "").trim()));
-          if (rttIdx >= 0) {
-            chosen.add(rttIdx);
-            structurallyAdded.add(rttIdx);
+          for (let j = statIdx + 1; j <= Math.min(statIdx + 3, lines.length - 1); j++) {
+            if (/^(rtt|round-trip)\s/.test((lines[j] ?? "").trim())) {
+              chosen.add(j);
+              structurallyAdded.add(j);
+              break;
+            }
+            if (/packets transmitted/.test(lines[j] ?? "")) break;
           }
         }
       }
