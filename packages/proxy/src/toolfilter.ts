@@ -3471,7 +3471,12 @@ export class ToolFilter {
       const yamlCount = lines.filter(
         (l, i) => yamlKey[i] && (l ?? "").trim() && !(l ?? "").trim().startsWith("#"),
       ).length;
-      if (nonEmpty >= 4 && yamlCount / nonEmpty >= 0.5) {
+      // Pretty-printed JSON is not yaml however much its quoted properties parse as keys: the JSON passes
+      // own record binding and subject filtering there, and yaml pruning inside a JSON document can outrank
+      // and discard the answer value. Brace structure is the tell — any line that is only brackets means the
+      // document is JSON-shaped and this pass stays out.
+      const jsonShaped = lines.some((l) => /^\s*[\{\}]\s*,?\s*$/.test(l ?? ""));
+      if (nonEmpty >= 4 && yamlCount / nonEmpty >= 0.5 && !jsonShaped) {
         // Question-only tokens: rescueTokens folds the tool arguments in, and a filename naming another
         // mapping (cache-config.yaml) must not credit that mapping with words the question never asked —
         // the filename's subject relevance is real for retrieval, but inside precise key structure it only
@@ -3506,7 +3511,11 @@ export class ToolFilter {
           while (stack.length && stack[stack.length - 1]!.ind >= ind) stack.pop();
           ancestors[i] = stack.map((s) => s.line);
           stack.push({ ind, line: i });
-          if (/:\s*[|>][+-]?\s*(#.*)?$/.test(lines[i]!)) scalarIndent = ind;
+          // The scalar opener is syntax, so it is tested on the line's code part only: a trailing comment
+          // that itself ends in `: |` ("payment:  # override: |") is prose about the mapping, and reading it
+          // as an opener swallows the mapping's real children into pretend scalar text.
+          const codePart = (lines[i] ?? "").replace(/\s+#.*$/, "");
+          if (/:\s*[|>][+-]?\s*$/.test(codePart)) scalarIndent = ind;
         }
         // Binding completion: any selected field line keeps its ancestor keys with it, so a bare `timeout: 2s`
         // is never disembodied from the `cache:` mapping it answers inside.

@@ -2068,6 +2068,42 @@ test("yaml quoted keys bind, document separators reset ancestry, and filenames c
   expect(v3.text).not.toContain("cache:");
 });
 
+test("yaml extraction stays out of JSON and inline comments cannot fake scalar openers", () => {
+  const localFilter = loadToolFilter(filterFile)!;
+  // review finding: pretty-printed JSON properties parse as quoted yaml keys, so yaml pruning inside a JSON
+  // document could outrank and discard the answer value — jsonShaped output keeps the pass out entirely.
+  const json = JSON.stringify(
+    {
+      contracts: [
+        { id: "c1", vendor: "acme", renewal: "2026-04-30" },
+        { id: "c2", vendor: "globex", renewal: "2026-05-01" },
+        { id: "c3", vendor: "initech", renewal: "2026-06-01" },
+      ],
+    },
+    null,
+    2,
+  );
+  const v = localFilter.filter("what is the renewal date for the acme contract?", "curl_api", "{}", json);
+  expect(v.text).toContain("2026-04-30");
+  // review finding: a trailing comment ending in `: |` read as a block scalar opener, swallowing the
+  // mapping's real children into pretend scalar text and stripping the binding.
+  const commented = [
+    "payment:  # override: |",
+    "  timeout: 45s",
+    "cache:",
+    "  timeout: 2s",
+    "  backend: redis",
+    "d1: 1",
+    "d2: 2",
+    "d3: 3",
+    "d4: 4",
+  ].join("\n");
+  const v2 = localFilter.filter("what is the payment timeout?", "read_file", "{}", commented);
+  expect(v2.text).toContain("payment:");
+  expect(v2.text).toContain("timeout: 45s");
+  expect(v2.text).not.toContain("cache:");
+});
+
 test("pretty-printed JSON fragments are completed to their record and filtered by subject", () => {
   const localFilter = loadToolFilter(filterFile)!;
   const out = JSON.stringify(
