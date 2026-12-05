@@ -6146,7 +6146,11 @@ export class ToolFilter {
       if (/\b(error|errors|wrong|fail|failed|failure|succeed|success)\b/.test(normQ22)) {
         const tHits2: number[] = [];
         for (let i = 0; i < lines.length; i++) {
-          if (/^[a-z][\w-]+ (error|fatal):/.test((lines[i] ?? "").trim())) tHits2.push(i);
+          if (
+            /^[a-z][\w-]+ (error|fatal):/.test((lines[i] ?? "").trim()) ||
+            /##\[(error|warning)\]/i.test(lines[i] ?? "")
+          )
+            tHits2.push(i);
         }
         if (tHits2.length >= 1 && tHits2.length <= 15) {
           for (const ri of tHits2) {
@@ -6168,6 +6172,40 @@ export class ToolFilter {
         }
         if (cntRows.length >= 2 && cntRows.length <= 40) {
           for (const ri of cntRows) {
+            chosen.add(ri);
+            structurallyAdded.add(ri);
+          }
+        }
+      }
+    }
+
+    // Cron rows open with their schedule — when-questions bind the rows whose command mentions the
+    // question's content words.
+    {
+      const normQ24 = normText(intent);
+      if (/\bwhen\b/.test(normQ24)) {
+        const cronRows: number[] = [];
+        const qWords = new Set(normQ24.split(/\s+/).filter((w) => w.length > 3));
+        qWords.delete("when");
+        qWords.delete("does");
+        qWords.delete("with");
+        qWords.delete("cron");
+        qWords.delete("crontab");
+        qWords.delete("schedule");
+        for (let i = 0; i < lines.length; i++) {
+          const l = (lines[i] ?? "").trim();
+          if (!/^([*\d]|@(reboot|daily|hourly|weekly|monthly|yearly))/.test(l)) continue;
+          if (!/^(@\w+|[\d*/,\-]+(\s+[\d*/,\-]+){4})\s/.test(l) && !/^@\w+\s/.test(l)) continue;
+          const lw = l.toLowerCase();
+          for (const w of qWords) {
+            if (lw.includes(w)) {
+              cronRows.push(i);
+              break;
+            }
+          }
+        }
+        if (cronRows.length >= 1 && cronRows.length <= 10) {
+          for (const ri of cronRows) {
             chosen.add(ri);
             structurallyAdded.add(ri);
           }
