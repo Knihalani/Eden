@@ -175,14 +175,22 @@ describe("read-tool output filtering", () => {
         role: "assistant",
         content: null,
         tool_calls: [
-          { id: `call-${turn}`, type: "function", function: { name: "ask_context", arguments: `{"question":"q${turn}"}` } },
+          {
+            id: `call-${turn}`,
+            type: "function",
+            function: { name: "ask_context", arguments: `{"question":"q${turn}"}` },
+          },
         ],
       },
       { role: "tool", tool_call_id: `call-${turn}`, content },
     ];
     const echoFilter = {
       filter(_intent: string, _tool: string, _args: string, output: string) {
-        const lastLine = output.split("\n").filter((l) => l.includes("evidence")).pop() ?? "x";
+        const lastLine =
+          output
+            .split("\n")
+            .filter((l) => l.includes("evidence"))
+            .pop() ?? "x";
         return {
           lines: [1],
           text: lastLine,
@@ -221,7 +229,11 @@ describe("read-tool output filtering", () => {
         role: "assistant",
         content: null,
         tool_calls: [
-          { id: `call-${turn}`, type: "function", function: { name: "ask_context", arguments: `{"question":"q${turn}"}` } },
+          {
+            id: `call-${turn}`,
+            type: "function",
+            function: { name: "ask_context", arguments: `{"question":"q${turn}"}` },
+          },
         ],
       },
       { role: "tool", tool_call_id: `call-${turn}`, content: env(big) },
