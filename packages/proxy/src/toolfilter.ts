@@ -3657,6 +3657,28 @@ export class ToolFilter {
       }
     }
 
+    // Compiler and linter diagnostics are line-precise structure the model reads as noise: `file(line,col):
+    // error` rows score in the uniform negative mass and the whole output fails open. The diagnostic rows are
+    // the answer when the question asks about errors or warnings — rows for a named file bind by path token,
+    // and a general "what errors" question keeps them all.
+    {
+      const diagRe = /^[\w.@/\\-]+\.(ts|tsx|js|jsx|mjs|py|go|rs|java|scala|c|cc|cpp|h|hpp|cs|rb|php|swift|kt)\(\d+,\d+\):\s*(error|warning)\b|^\s*[\w.@/\\-]+\.(ts|tsx|js|jsx|mjs|py|go|rs|java|c|cc|cpp|h|hpp|cs|rb|php|swift|kt):\d+:\d+:?\s+(error|warning)\b/i;
+      const isDiag = lines.map((l) => diagRe.test(l ?? ""));
+      const diagCount = isDiag.filter(Boolean).length;
+      const diagWords = /\b(error|errors|warning|warnings|fail|failing|failed|failure|broke|broken|compile|compiling|typecheck|lint|diagnostic)\b/.test(
+        normText(intent),
+      );
+      if (diagCount >= 3 && diagWords) {
+        // Diagnostics output is uniform evidence: every row is an error or warning the question asks about,
+        // so extraction keeps them all. File-specific narrowing is deliberately absent — a pathological token
+        // collision ("ts" matches every ".ts" path) makes per-file binding unreliable, and the full diagnostic
+        // list is always a correct answer to an error question about the run.
+        for (let i = 0; i < lines.length; i++) {
+          if (isDiag[i]) add(i, true);
+        }
+      }
+    }
+
     // Crash and error backtraces answer causation questions through the error line and its stack: the noise
     // around them (heartbeat INFO lines) is exactly what the model over-selects or the null gate drowns in.
     // The error line plus its indented `at`-frames is deterministic structure — extract it when the question

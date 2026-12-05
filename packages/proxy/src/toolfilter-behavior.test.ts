@@ -2434,3 +2434,36 @@ test("typeless natural questions never certify a null while live lines carry the
   const v2 = localFilter.filter("Check sync-job: what is the current stopped?", "bash_output", "{}", echoOut);
   expect(v2.confidentNull).toBe(true);
 });
+
+test("compiler diagnostics extract as deterministic rows past the hash-noise lottery", () => {
+  const localFilter = loadToolFilter(filterFile)!;
+  // tsc-style rows score in the uniform negative mass and the whole output used to fail open uncompressed.
+  const tsc = [
+    "src/a.ts(12,5): error TS2322: Type 'string' is not assignable to type 'number'.",
+    "src/b.ts(7,22): error TS2304: Cannot find name 'foo'.",
+    "src/c.ts(88,3): error TS2339: Property 'bar' does not exist on type 'Baz'.",
+    "src/c.ts(90,1): error TS1005: ';' expected.",
+    "src/d.ts(1,1): error TS1109: Expression expected.",
+    "src/e.ts(5,5): error TS2554: Expected 2 arguments, but got 1.",
+    ...Array.from({ length: 30 }, (_, i) => `noise padding line ${i} of the build log output`),
+  ].join("\n");
+  const v = localFilter.filter("what are the type errors?", "bash_output", "{}", tsc);
+  expect(v.text).toContain("src/c.ts(88,3)");
+  expect(v.text).toContain("src/c.ts(90,1)");
+  expect(v.text).toContain("src/e.ts(5,5)");
+  expect(v.text).not.toContain("noise padding line 5");
+  // eslint-style rows use the path:line:col shape instead.
+  const eslint = [
+    ...Array.from({ length: 20 }, (_, i) => `lint scan progress chunk ${i}`),
+    "/app/src/x.ts:10:5: error 'y' is not defined no-undef",
+    "/app/src/z.ts:22:1: error Missing semicolon semi",
+    "/app/src/w.ts:31:9: error Unexpected console statement no-console",
+  ].join("\n");
+  const v2 = localFilter.filter("what lint errors are there?", "bash_output", "{}", eslint);
+  expect(v2.text).toContain("no-undef");
+  expect(v2.text).toContain("Missing semicolon");
+  expect(v2.text).not.toContain("progress chunk 4");
+  // a question with no error/diagnostic intent never triggers the pass.
+  const v3 = localFilter.filter("how many lines did the build print?", "bash_output", "{}", tsc);
+  expect(v3.text).not.toContain("src/c.ts(88,3)");
+});
