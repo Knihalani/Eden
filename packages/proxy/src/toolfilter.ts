@@ -4996,7 +4996,15 @@ export class ToolFilter {
           }
           return -1;
         };
-        const latestOnly = /\b(latest|last|most recent|newest)\b/.test(normText(intent));
+        // "Latest commit" scopes to one block; "last three commits" scopes to three — the number is part
+        // of the question, and dropping the other requested commits loses exactly what was asked.
+        const numWords: Record<string, number> = { two: 2, three: 3, four: 4, five: 5, six: 6 };
+        const countM = normText(intent).match(/\b(?:last|latest|recent)\s+(\d+|two|three|four|five|six)\s+commits?\b/);
+        const latestN = countM
+          ? parseInt(countM[1]!) || numWords[countM[1]!] || 1
+          : /\b(latest|last|most recent|newest)\b/.test(normText(intent))
+            ? 1
+            : 0;
         const stats: number[] = [];
         lines.forEach((l, i) => {
           if (/^\s+\S[^|]*\S\s*\|\s*\d+/.test(l ?? "")) stats.push(i);
@@ -5008,8 +5016,9 @@ export class ToolFilter {
           blocks.get(h)!.push(i);
         }
         let useBlocks = [...blocks.entries()];
-        if (latestOnly && commitHeads.length) {
-          useBlocks = useBlocks.filter(([h]) => h === commitHeads[0] || h === -1);
+        if (latestN && commitHeads.length) {
+          const allowed = new Set(commitHeads.slice(0, latestN));
+          useBlocks = useBlocks.filter(([h]) => allowed.has(h) || h === -1);
         }
         let anyStat = false;
         for (const [h, idxs] of useBlocks) {
