@@ -397,6 +397,48 @@ function toolArgsOf(call: unknown): string {
   }
 }
 
+type FilterVerdict = { lines: number[]; text: string; confidentNull?: boolean };
+
+/** Cross-request memo for the pure but expensive per-output selection. Without it every request re-filters every
+ * historical tool output in the transcript, so latency grows linearly with session length — measured past one
+ * second per request by turn twenty on two-thousand-line outputs. Keys hash the full input tuple, values are the
+ * slim verdict shape `toolOutputDecisions` actually reads; the large per-line utility arrays never enter the cache. */
+const filterMemo = new Map<string, FilterVerdict>();
+const FILTER_MEMO_MAX = 2_000;
+
+function memoKey(intent: string, tool: string, args: string, input: string): string {
+  let h1 = 0x811c9dc5 >>> 0;
+  let h2 = 0x9e3779b9 >>> 0;
+  const src = `${intent}\0${tool}\0${args}\0${input}`;
+  for (let i = 0; i < src.length; i++) {
+    const c = src.charCodeAt(i);
+    h1 = Math.imul(h1 ^ c, 0x01000193) >>> 0;
+    h2 = (Math.imul(h2 + c, 0x85ebca6b) + (i & 7)) >>> 0;
+  }
+  return `${src.length}:${h1.toString(16)}:${h2.toString(16)}`;
+}
+
+function filterMemoized(
+  filter: ToolFilter,
+  intent: string,
+  tool: string,
+  args: string,
+  input: string,
+): FilterVerdict {
+  const key = memoKey(intent, tool, args, input);
+  const hit = filterMemo.get(key);
+  if (hit) {
+    filterMemo.delete(key);
+    filterMemo.set(key, hit);
+    return hit;
+  }
+  const got = filter.filter(intent, tool, args, input);
+  const slim: FilterVerdict = { lines: got.lines, text: got.text, confidentNull: got.confidentNull };
+  filterMemo.set(key, slim);
+  while (filterMemo.size > FILTER_MEMO_MAX) filterMemo.delete(filterMemo.keys().next().value!);
+  return slim;
+}
+
 /** Decide compression for every large read-tool result in a chat-shaped conversation. Pure and fail-open per result. */
 export function toolOutputDecisions(
   messages: readonly Message[],
@@ -429,7 +471,7 @@ export function toolOutputDecisions(
     try {
       const envelope = encodedResultEnvelope(text);
       const filterInput = envelope?.decoded ?? text;
-      const got = filter.filter(intent, tool, call?.args ?? "", filterInput);
+      const got = filterMemoized(filter, intent, tool, call?.args ?? "", filterInput);
       // Most empty verdicts are abstentions at the proxy boundary, not permission to erase the caller's only copy
       // of the result. A very low-scoring empty verdict is different: the selector was trained with explicit null
       // rows, so replace bulk noise with a tiny sentinel while preserving the fact that the tool returned.
