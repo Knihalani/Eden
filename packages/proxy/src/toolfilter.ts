@@ -1891,8 +1891,49 @@ export class ToolFilter {
         (x) => x.length > 3 && !genericRescueWords.has(x) && !/\d/.test(x),
       ),
     );
+    // Tool names are short — sed, awk, df — and they are the subject exactly when they appear in the
+    // command itself, so args tokens bind at length two while question-only prose still needs four.
+    const argsToks = selectionTokenSet(args);
+    // Query-language and shell scaffolding are in every command — they are never the subject however
+    // short and specific they look.
+    const argScaffold = new Set([
+      "sql",
+      "select",
+      "from",
+      "where",
+      "limit",
+      "insert",
+      "update",
+      "delete",
+      "set",
+      "values",
+      "into",
+      "sh",
+      "bash",
+      "zsh",
+      "echo",
+      "cat",
+      "cd",
+      "ls",
+      "in",
+      "on",
+      "as",
+      "by",
+      "or",
+      "an",
+      "if",
+      "e",
+    ]);
+    const rawArgsL = args.toLowerCase();
+    const standaloneTok = (x: string) =>
+      x.length > 3 ||
+      (x.length >= 2 &&
+        argsToks.has(x) &&
+        new RegExp("(^|[^\\w-])" + x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "([^\\w-]|$)").test(rawArgsL));
     const rescueTokens = new Set(
-      [...selectionTokenSet(`${intent} ${args}`)].filter((x) => x.length > 3 && !genericRescueWords.has(x)),
+      [...selectionTokenSet(`${intent} ${args}`)].filter(
+        (x) => standaloneTok(x) && !genericRescueWords.has(x) && !argScaffold.has(x),
+      ),
     );
     const overlapCount = (line: string) => {
       const lt = selectionTokenSet(line);
@@ -4532,9 +4573,11 @@ export class ToolFilter {
     // resource noun names exactly one numeric column unambiguously, the extreme row plus the header extract.
     {
       const norm = normText(intent);
-      const m = norm.match(/\b(most|highest|largest|biggest|fullest|least|lowest|smallest|fewest|running out)\b/);
+      const m = norm.match(
+        /\b(most|highest|largest|biggest|fullest|least|lowest|smallest|fewest|running out|eating|hogging|heaviest)\b/,
+      );
       if (m) {
-        const wantMax = /^(most|highest|largest|biggest|fullest|running out)$/.test(m[1]!);
+        const wantMax = /^(most|highest|largest|biggest|fullest|running out|eating|hogging|heaviest)$/.test(m[1]!);
         const colVocab: Array<[RegExp, RegExp]> = [
           [/\b(memory|mem|ram)\b/, /^(%mem|rss|vsz|mem|memory)$/i],
           [/\bcpu\b/, /^(%cpu|cpu)$/i],
@@ -4561,11 +4604,14 @@ export class ToolFilter {
             }
           }
         }
+        // Size questions name no resource — "which image is largest" ranks the size column itself.
+        if (!hit && /\b(largest|biggest|most space)\b/.test(norm)) hit = [/\bsize\b/, /^(size|used)$/i];
         if (hit) {
           const colRe = hit[1];
           let headerIdx = -1;
           let cols: string[] = [];
-          for (let i = 0; i < Math.min(lines.length, 12); i++) {
+          for (let i = 0; i < Math.min(lines.length, 60); i++) {
+            // combined captures carry several tables — the asked one may start well past the first
             const l = lines[i] ?? "";
             const parts = l.trim().split(/\s{1,}/);
             if (parts.length >= 4 && !/^\s*\d/.test(l) && parts.some((c) => colRe.test(c))) {
@@ -4705,7 +4751,7 @@ export class ToolFilter {
                     }
                     // Size suffixes scale the value — du and ls print 500M beside 2.1G, and
                     // comparing the bare mantissas ranks the smaller unit first.
-                    const suffM = cell.match(/^([\d.,]+)([KMGTP])?[%$]?$/i);
+                    const suffM = cell.match(/^([\d.,]+)([KMGTP])?B?[%$]?$/i);
                     if (!suffM) {
                       if (rows.length) break;
                       continue;
@@ -4714,7 +4760,7 @@ export class ToolFilter {
                     const v =
                       parseFloat((suffM[1] ?? "").replace(/,/g, "")) *
                       (suffM[2] ? (mult[suffM[2].toUpperCase()] ?? 1) : 1);
-                    if (isNaN(v) || !/^[\d.,%]+[KMGTP]?[%$]?$/i.test(cell)) {
+                    if (isNaN(v) || !/^[\d.,%]+[KMGTP]?B?[%$]?$/i.test(cell)) {
                       if (rows.length) break;
                       continue;
                     }
@@ -5730,7 +5776,11 @@ export class ToolFilter {
         const kHits: number[] = [];
         for (let i = 0; i < lines.length; i++) {
           const l = lines[i] ?? "";
-          if (/^\s*\[[\d\s.]+\]/.test(l) && /\b(error|err|failed|failure|critical|panic)\b/i.test(l)) kHits.push(i);
+          if (
+            (/^\s*\[[\d\s.]+\]/.test(l) || /^[A-Z][a-z]{2}\s+\d+\s+\d\d:\d\d/.test((l ?? "").trim())) &&
+            /\b(error|err|failed|failure|critical|panic)\b/i.test(l)
+          )
+            kHits.push(i);
         }
         if (kHits.length >= 1 && kHits.length <= 25) {
           for (const ri of kHits) {
@@ -5779,6 +5829,611 @@ export class ToolFilter {
               chosen.add(i);
               structurallyAdded.add(i);
             } else if ((lines[i] ?? "").trim()) break;
+          }
+        }
+      }
+    }
+
+    // systemctl list-units tabulates LOAD/ACTIVE/SUB — a failed-services question binds rows whose
+    // active column reads failed, however the unit names are spelled. The table shape certifies:
+    // the UNIT header row must be present, so prose mentioning failed never fires.
+    {
+      const normQ12 = normText(intent);
+      if (/\b(fail|failed|failure|error|inactive|dead|broken)\b/.test(normQ12)) {
+        const hdr = lines.findIndex((l) => /^UNIT\s+LOAD\s+ACTIVE\s+SUB/.test((l ?? "").trim()));
+        if (hdr >= 0) {
+          const uHits: number[] = [];
+          for (let i = hdr + 1; i < lines.length; i++) {
+            const parts = (lines[i] ?? "").trim().split(/\s+/);
+            // Every asked type binds, and negated types subtract — "services and timers" keeps both,
+            // "units, excluding services" keeps everything but.
+            const typeInc = new Set<string>();
+            for (const wm of normQ12.matchAll(
+              /\b(?:which|what)\s+((?:services?|sockets?|timers?|mounts?)(?:\s+(?:and|or)?\s*(?:services?|sockets?|timers?|mounts?))*)/g,
+            )) {
+              for (const t of wm[1]!.match(/services?|sockets?|timers?|mounts?/g) ?? [])
+                typeInc.add("." + t.replace(/s$/, ""));
+            }
+            for (const tm of [...typeInc]) {
+              if (new RegExp("(?:not|except|excluding|without)\\s+" + tm.slice(1) + "s?").test(normQ12))
+                typeInc.delete(tm);
+            }
+            const typeExc = new Set(
+              [...normQ12.matchAll(/(?:not|except|excluding|without)\s+(services?|sockets?|timers?|mounts?)\b/g)].map(
+                (tm) => "." + tm[1]!.replace(/s$/, ""),
+              ),
+            );
+            const unitName = parts[0] ?? "";
+            const typeOk =
+              (typeInc.size === 0 || [...typeInc].some((t) => unitName.endsWith(t))) &&
+              ![...typeExc].some((t) => unitName.endsWith(t));
+            if (
+              parts.length >= 4 &&
+              typeOk &&
+              ((parts[2] === "failed" && /\b(fail|failed|failure|error|broken)\b/.test(normQ12)) ||
+                (parts[2] === "inactive" && /\b(inactive|dead|stopped)\b/.test(normQ12)) ||
+                (parts[3] === "dead" && /\b(dead|inactive)\b/.test(normQ12)))
+            )
+              uHits.push(i);
+          }
+          if (uHits.length >= 1 && uHits.length <= 25) {
+            chosen.add(hdr);
+            structurallyAdded.add(hdr);
+            for (const ri of uHits) {
+              chosen.add(ri);
+              structurallyAdded.add(ri);
+            }
+          }
+        }
+      }
+    }
+
+    // Connection-state questions bind rows in that state — netstat and ss print the state as the
+    // final or penultimate column. The asked state word comes from the question; rows are certified
+    // by their address:port columns so prose never fires.
+    {
+      const normQ13 = normText(intent);
+      const statesAsked = [
+        ...new Set(
+          (normQ13.match(/\b(established|listen|listening|time_wait|close_wait|syn_sent)\b/g) ?? []).map((w) =>
+            w.replace("listening", "listen").toUpperCase(),
+          ),
+        ),
+      ];
+      // Negation reads structurally — "established, not listen" excludes listeners however
+      // strongly the word matches. Absence checks are not exclusions: "are no sockets listening"
+      // asks FOR the listeners that would disprove it, so only exclusion connectives subtract.
+      for (const nm of normQ13.matchAll(
+        /\b(?:not|except|excluding|without)\s+(established|listen|listening|time_wait|close_wait|syn_sent)\b|\bno\s+(?:rows?|lines?\s+)?(established|listen|listening|time_wait|close_wait|syn_sent)\b/g,
+      )) {
+        const ex = (nm[1] ?? nm[2])!.replace("listening", "listen").toUpperCase();
+        const ix = statesAsked.indexOf(ex);
+        if (ix >= 0) statesAsked.splice(ix, 1);
+      }
+      if (statesAsked.length) {
+        const cHits: number[] = [];
+        for (let i = 0; i < lines.length; i++) {
+          const l = lines[i] ?? "";
+          // Socket rows certify by their numeric address:port columns — a bracket alone is
+          // log-level decoration, not evidence of a connection.
+          const socketish =
+            /\d+\.\d+\.\d+\.\d+(%\S+)?:\d|\*:\d|::1[:\s]|\[[0-9a-f:]+\]:\d|(?:^|\s)[0-9a-f]+(?::[0-9a-f]{0,4})+:%?\d/i.test(
+              l,
+            );
+          if (socketish && statesAsked.some((st) => new RegExp("\\b" + st + "\\b").test(l))) cHits.push(i);
+        }
+        if (cHits.length >= 1 && cHits.length <= 30) {
+          for (const ri of cHits) {
+            chosen.add(ri);
+            structurallyAdded.add(ri);
+          }
+        }
+      }
+    }
+
+    // Certificate verification certifies in the verify line — validity questions bind it whatever
+    // the chain noise around it says.
+    {
+      const normQ17 = normText(intent);
+      if (/\b(cert|certificate|certificates|valid|validity|expired|expiry|verify|verification)\b/.test(normQ17)) {
+        const vHits: number[] = [];
+        for (let i = 0; i < lines.length; i++) {
+          if (/^Verify return code:/.test((lines[i] ?? "").trim())) vHits.push(i);
+        }
+        if (vHits.length >= 1 && vHits.length <= 4) {
+          for (const ri of vHits) {
+            chosen.add(ri);
+            structurallyAdded.add(ri);
+          }
+        }
+      }
+    }
+
+    // Warning rows answer warning questions — operational logs print WARN/WARNING in the level
+    // column and the asked severity word comes from the question, exactly like the error passes.
+    {
+      const normQ14 = normText(intent);
+      if (/\b(warn|warns|warning|warnings)\b/.test(normQ14)) {
+        const wHits: number[] = [];
+        for (let i = 0; i < lines.length; i++) {
+          if (/\bWARN(?:ING)?\b/.test(lines[i] ?? "") || /"level":\s*"warn/.test(lines[i] ?? "")) wHits.push(i);
+        }
+        if (wHits.length >= 1 && wHits.length <= 25) {
+          for (const ri of wHits) {
+            chosen.add(ri);
+            structurallyAdded.add(ri);
+          }
+        }
+      }
+    }
+
+    // Status-value questions name the state itself — crashloopbackoff, pending, completed — and the
+    // rows carrying it are the answer. The kubectl table header certifies the shape.
+    {
+      const normQ15 = normText(intent);
+      const stV = normQ15.match(
+        /\b(crashloopbackoff|imagepullbackoff|pending|completed|terminating|evicted|oomkilled)\b/,
+      );
+      if (stV) {
+        const kubeHdr = lines.findIndex(
+          (l) =>
+            (/\bNAMESPACE\b/.test(l ?? "") && /\bSTATUS\b/.test(l ?? "")) ||
+            /^NAME\s+READY\s+STATUS/.test((l ?? "").trim()),
+        );
+        const stWord = stV[1]!.toUpperCase();
+        const kHits: number[] = [];
+        for (let i = 0; i < lines.length; i++) {
+          const parts = (lines[i] ?? "").trim().split(/\s+/);
+          if (parts.length >= 4 && parts.some((c) => c.toUpperCase() === stWord || c.toUpperCase().startsWith(stWord)))
+            kHits.push(i);
+        }
+        if (kubeHdr >= 0 && kHits.length >= 1 && kHits.length <= 25) {
+          chosen.add(kubeHdr);
+          structurallyAdded.add(kubeHdr);
+          for (const ri of kHits) {
+            chosen.add(ri);
+            structurallyAdded.add(ri);
+          }
+        }
+      }
+    }
+
+    // grep context output interleaves match rows (file:line:) with context rows (file-line-) — a
+    // question asking where something is defined binds every row mentioning the symbol, whichever
+    // separator shapes grep printed.
+    {
+      const wm2 = intent.match(/\bwhere\s+(?:is|are|does)\b/i);
+      if (wm2) {
+        const words = (intent.match(/[A-Za-z][A-Za-z0-9_.-]{2,30}/g) ?? []).filter(
+          (w) =>
+            !/^(where|is|are|does|the|a|an|do|did|defined|definition|declared|used|function|variable|const)$/i.test(w),
+        );
+        if (words.length) {
+          const gHits: number[] = [];
+          for (let i = 0; i < lines.length; i++) {
+            const l = lines[i] ?? "";
+            if (!/^\S+[:\-]\d+[:\-]/.test(l)) continue;
+            for (const w of words) {
+              if (l.includes(w)) {
+                gHits.push(i);
+                break;
+              }
+            }
+          }
+          if (gHits.length >= 1 && gHits.length <= 15) {
+            for (const ri of gHits) {
+              chosen.add(ri);
+              structurallyAdded.add(ri);
+            }
+          }
+        }
+      }
+    }
+
+    // Cli tools prefix their own error rows — sed:, kubectl's error converting, openssl's verify —
+    // and a question about what went wrong is answered by exactly those rows. The row must open
+    // with the severity word or carry the tool prefix; mid-sentence uses stay out.
+    {
+      const normQ16 = normText(intent);
+      if (/\b(error|errors|wrong|fail|failed|failure|problem|issue)\b/.test(normQ16)) {
+        const cHits2: number[] = [];
+        for (let i = 0; i < lines.length; i++) {
+          const l = lines[i] ?? "";
+          if (
+            /^(error|fatal|panic)(:|\s)/.test(l.trim()) ||
+            /^[a-z][\w-]*:.*\b(error|unexpected|invalid|unrecognized)\b/.test(l.trim()) ||
+            /^Verify return code:\s*[1-9]/.test(l.trim())
+          )
+            cHits2.push(i);
+        }
+        if (cHits2.length >= 1 && cHits2.length <= 20) {
+          for (const ri of cHits2) {
+            chosen.add(ri);
+            structurallyAdded.add(ri);
+          }
+        }
+      }
+    }
+
+    // Mount rows carry their flags in parentheses — read-only questions bind rows whose flags
+    // include ro, exactly the inverse of the rw noise around them.
+    {
+      const normQ18 = normText(intent);
+      if (/\b(read.only|readonly|ro\b)/.test(normQ18) || /\bread.only\b/.test(normQ18)) {
+        const mHits: number[] = [];
+        for (let i = 0; i < lines.length; i++) {
+          const l = lines[i] ?? "";
+          if (/^\S+ on \S+ type \S+/.test(l.trim()) && /\(ro[,)]/.test(l)) mHits.push(i);
+        }
+        if (mHits.length >= 1 && mHits.length <= 20) {
+          for (const ri of mHits) {
+            chosen.add(ri);
+            structurallyAdded.add(ri);
+          }
+        }
+      }
+    }
+
+    // Route questions name their row — the default gateway is the default row's via address, and
+    // subnet questions bind the rows naming their prefix.
+    {
+      const normQ19 = normText(intent);
+      if (/\b(gateway|default route|gw)\b/.test(normQ19)) {
+        const rHits: number[] = [];
+        for (let i = 0; i < lines.length; i++) {
+          if (/^default (via|dev)/.test((lines[i] ?? "").trim())) rHits.push(i);
+        }
+        if (rHits.length >= 1 && rHits.length <= 4) {
+          for (const ri of rHits) {
+            chosen.add(ri);
+            structurallyAdded.add(ri);
+          }
+        }
+      }
+    }
+
+    // TLS negotiation answers live in the session block — version questions bind the Protocol line,
+    // cipher questions the Cipher line.
+    {
+      const normQ20 = normText(intent);
+      if (/\b(tls|ssl|protocol version|cipher)\b/.test(normQ20)) {
+        const tHits: number[] = [];
+        for (let i = 0; i < lines.length; i++) {
+          const lt = (lines[i] ?? "").trim();
+          if (
+            (/^Protocol\s*:/.test(lt) && /\b(tls|ssl|protocol)\b/.test(normQ20)) ||
+            (/^Cipher\s*:/.test(lt) && /\bcipher\b/.test(normQ20))
+          )
+            tHits.push(i);
+        }
+        if (tHits.length >= 1 && tHits.length <= 4) {
+          for (const ri of tHits) {
+            chosen.add(ri);
+            structurallyAdded.add(ri);
+          }
+        }
+      }
+    }
+
+    // Compiler warnings carry their own severity prefix — warning questions bind the warning rows
+    // with their source-location continuations.
+    {
+      const normQ21 = normText(intent);
+      if (/\b(warning|warnings)\b/.test(normQ21)) {
+        const cwHits = new Set<number>();
+        for (let i = 0; i < lines.length; i++) {
+          if (/^warning(\[|:)/i.test((lines[i] ?? "").trim())) {
+            cwHits.add(i);
+            for (let j = i + 1; j <= Math.min(i + 3, lines.length - 1); j++) {
+              if (/^\s+(-->|\||\^)/.test(lines[j] ?? "")) cwHits.add(j);
+              else break;
+            }
+          }
+        }
+        if (cwHits.size >= 1 && cwHits.size <= 40) {
+          for (const ri of cwHits) {
+            chosen.add(ri);
+            structurallyAdded.add(ri);
+          }
+        }
+      }
+    }
+
+    // Tool-error rows name their tool then their severity — rsync error:, ssh error — the space
+    // separated variant of the cli-prefix shape.
+    {
+      const normQ22 = normText(intent);
+      if (/\b(error|errors|wrong|fail|failed|failure|succeed|success)\b/.test(normQ22)) {
+        const tHits2: number[] = [];
+        for (let i = 0; i < lines.length; i++) {
+          if (
+            /^[a-z][\w-]+ (error|fatal):/.test((lines[i] ?? "").trim()) ||
+            /##\[(error|warning)\]/i.test(lines[i] ?? "")
+          )
+            tHits2.push(i);
+        }
+        if (tHits2.length >= 1 && tHits2.length <= 15) {
+          for (const ri of tHits2) {
+            chosen.add(ri);
+            structurallyAdded.add(ri);
+          }
+        }
+      }
+    }
+
+    // Count questions over grep -c output bind every count row — the distribution across files is
+    // the answer, and a partial one is no answer at all.
+    {
+      const normQ23 = normText(intent);
+      if (/\bhow many\b/.test(normQ23)) {
+        const cntRows: number[] = [];
+        for (let i = 0; i < lines.length; i++) {
+          if (/^\S+:\d+$/.test((lines[i] ?? "").trim())) cntRows.push(i);
+        }
+        if (cntRows.length >= 2 && cntRows.length <= 40) {
+          for (const ri of cntRows) {
+            chosen.add(ri);
+            structurallyAdded.add(ri);
+          }
+        }
+      }
+    }
+
+    // Cron rows open with their schedule — when-questions bind the rows whose command mentions the
+    // question's content words.
+    {
+      const normQ24 = normText(intent);
+      if (/\bwhen\b/.test(normQ24)) {
+        const cronRows: number[] = [];
+        const qWords = new Set(
+          normQ24
+            .split(/\s+/)
+            .map((w) => w.replace(/[^a-z0-9]/g, ""))
+            .filter((w) => w.length > 3),
+        );
+        qWords.delete("when");
+        qWords.delete("does");
+        qWords.delete("with");
+        qWords.delete("cron");
+        qWords.delete("crontab");
+        qWords.delete("schedule");
+        for (let i = 0; i < lines.length; i++) {
+          const l = (lines[i] ?? "").trim();
+          if (!/^([*\d]|@(reboot|daily|hourly|weekly|monthly|yearly))/.test(l)) continue;
+          if (!/^(@\w+|[\d*/,\-]+(\s+[\d*/,\-]+){4})\s/.test(l) && !/^@\w+\s/.test(l)) continue;
+          const lw = l.toLowerCase();
+          for (const w of qWords) {
+            if (lw.includes(w)) {
+              cronRows.push(i);
+              break;
+            }
+          }
+        }
+        if (cronRows.length >= 1 && cronRows.length <= 10) {
+          for (const ri of cronRows) {
+            chosen.add(ri);
+            structurallyAdded.add(ri);
+          }
+        }
+      }
+    }
+
+    // Constants answer what-is questions directly — the retry limit lives in MAX_RETRIES. Binding is
+    // stem-aware against the identifier's snake/camel parts; noise assignments stay out because they
+    // never mention the question's words.
+    {
+      const normQ25 = normText(intent);
+      if (/\b(what|how much|how many)\b/.test(normQ25) && !/\bused\b|\bcalled\b|\breferenced\b/.test(normQ25)) {
+        const stem2 = (w: string) => w.replace(/(ies|ing|es|s)$/, "").replace(/y$/, "");
+        const qWords = new Set(
+          normQ25
+            .split(/\s+/)
+            .filter((w) => w.length > 3)
+            .map((w) => w.replace(/[^a-z0-9]/g, ""))
+            .filter((w) => w.length > 3)
+            .map(stem2),
+        );
+        for (const stopW of [
+          "what",
+          "much",
+          "many",
+          "with",
+          "does",
+          "limit",
+          "value",
+          "current",
+          "configured",
+          "setting",
+          "there",
+        ])
+          qWords.delete(stopW);
+        if (qWords.size > 0) {
+          const cstHits: number[] = [];
+          for (let i = 0; i < lines.length; i++) {
+            const l = lines[i] ?? "";
+            const m =
+              /^\s*(?:export\s+)?(?:const|let|var|final|static)\s+([A-Za-z_][\w]*)\s*[:=]/.exec(l) ??
+              /^\s*#define\s+([A-Za-z_]\w*)/.exec(l) ??
+              /^\s*([A-Z][A-Z_]{3,})\s*=/.exec(l);
+            if (!m) continue;
+            const parts = (m[1] ?? "")
+              .toLowerCase()
+              .split(/_|(?=[A-Z])/)
+              .map((x) => x.toLowerCase())
+              .filter(Boolean)
+              .map(stem2);
+            for (const w of qWords) {
+              if (
+                parts.some(
+                  (pp) => pp === w || (pp.length > 3 && pp.startsWith(w)) || (w.length > 3 && w.startsWith(pp)),
+                )
+              ) {
+                cstHits.push(i);
+                break;
+              }
+            }
+          }
+          if (cstHits.length >= 1 && cstHits.length <= 6) {
+            for (const ri of cstHits) {
+              chosen.add(ri);
+              structurallyAdded.add(ri);
+            }
+          }
+        }
+      }
+    }
+
+    // Functions answer how-does questions with their whole definition — a partial body is no
+    // answer at all. Extraction spans the braced or indented block the definition opens, capped so
+    // a monster function degrades to fail-open rather than silence.
+    {
+      const normQ26 = normText(intent);
+      if (/\bhow\b/.test(normQ26) && /\b(handle|work|parse|process|implement|compute|calculate|does)\b/.test(normQ26)) {
+        const qWords2 = normQ26
+          .split(/\s+/)
+          .map((w) => w.replace(/[^a-z0-9]/g, ""))
+          .filter((w) => w.length > 3);
+        const fnHits = new Set<number>();
+        for (let i = 0; i < lines.length; i++) {
+          const l = lines[i] ?? "";
+          const fm =
+            /^\s*(?:export\s+)?(?:async\s+)?function\s+([A-Za-z_]\w*)|^\s*def\s+([A-Za-z_]\w*)|^\s*(?:export\s+)?const\s+([A-Za-z_]\w*)\s*=\s*(?:async\s*)?(?:\(|\w+\s*=>)/.exec(
+              l,
+            );
+          if (!fm) continue;
+          const fname = (fm[1] ?? fm[2] ?? fm[3] ?? "").toLowerCase();
+          if (!qWords2.some((w) => fname.includes(w) || w.includes(fname))) continue;
+          const baseIndent = /^\s*/.exec(l)?.[0].length ?? 0;
+          fnHits.add(i);
+          const isPy = /^\s*def\s/.test(l);
+          if (isPy) {
+            for (let j = i + 1; j < lines.length && j - i <= 60; j++) {
+              const lj = lines[j] ?? "";
+              if (lj.trim() === "") {
+                fnHits.add(j);
+                continue;
+              }
+              const ind = /^\s*/.exec(lj)?.[0].length ?? 0;
+              if (ind <= baseIndent) break;
+              fnHits.add(j);
+            }
+          } else {
+            let depth = 0;
+            let opened = false;
+            for (let j = i; j < lines.length && j - i <= 60; j++) {
+              if (j > i) fnHits.add(j);
+              const lj = lines[j] ?? "";
+              for (const ch of lj) {
+                if (ch === "{") {
+                  depth++;
+                  opened = true;
+                } else if (ch === "}") depth--;
+              }
+              if (opened && depth <= 0) break;
+            }
+          }
+        }
+        if (fnHits.size >= 1 && fnHits.size <= 80) {
+          for (const ri of fnHits) {
+            chosen.add(ri);
+            structurallyAdded.add(ri);
+          }
+        }
+      }
+    }
+
+    // Markdown sections answer their topic questions — the heading binds by content word and the
+    // body follows until the next heading.
+    {
+      const normQ27 = normText(intent);
+      if (/\b(how|what|when|where|why)\b/.test(normQ27)) {
+        const qWords3 = normQ27
+          .split(/\s+/)
+          .map((w) => w.replace(/[^a-z0-9]/g, ""))
+          .filter((w) => w.length > 3);
+        const mdHits = new Set<number>();
+        for (let i = 0; i < lines.length; i++) {
+          const l = lines[i] ?? "";
+          const hm = /^(#{1,4})\s+(.+)/.exec(l);
+          if (!hm) continue;
+          const hw = (hm[2] ?? "").toLowerCase();
+          if (!qWords3.some((w) => hw.includes(w))) continue;
+          mdHits.add(i);
+          const lvl = (hm[1] ?? "").length;
+          for (let j = i + 1; j < lines.length && j - i <= 40; j++) {
+            const lj = lines[j] ?? "";
+            const nh = /^(#{1,4})\s/.exec(lj);
+            if (nh && (nh[1] ?? "").length <= lvl) break;
+            mdHits.add(j);
+          }
+        }
+        if (mdHits.size >= 2 && mdHits.size <= 60) {
+          for (const ri of mdHits) {
+            chosen.add(ri);
+            structurallyAdded.add(ri);
+          }
+        }
+      }
+    }
+
+    // Kubectl describe and friends print flat key-value rows — the pod's address is the IP row,
+    // and the key binds by content word exactly like a config setting does.
+    {
+      const normQ28 = normText(intent);
+      const kvWords = normQ28.split(/[^a-z0-9]+/).filter((w) => w.length >= 2);
+      const kvStop = new Set([
+        "what",
+        "the",
+        "pod",
+        "pods",
+        "address",
+        "value",
+        "does",
+        "kubectl",
+        "describe",
+        "show",
+        "get",
+        "service",
+      ]);
+      const kvHits: number[] = [];
+      for (let i = 0; i < lines.length; i++) {
+        const m = /^([A-Za-z][A-Za-z ]{1,18}):\s+(\S.*)$/.exec((lines[i] ?? "").trim());
+        if (!m) continue;
+        const key = (m[1] ?? "").toLowerCase().replace(/\s+/g, "");
+        for (const w of kvWords) {
+          if (kvStop.has(w)) continue;
+          if (key === w || (key.length > 2 && w.length > 2 && (key.startsWith(w) || w.startsWith(key)))) {
+            kvHits.push(i);
+            break;
+          }
+        }
+      }
+      if (kvHits.length >= 1 && kvHits.length <= 5) {
+        for (const ri of kvHits) {
+          chosen.add(ri);
+          structurallyAdded.add(ri);
+        }
+      }
+    }
+
+    // Authentication failures end in their own verdict rows — permission denied is the answer to
+    // why the login failed, whatever the handshake noise above it says.
+    {
+      const normQ29 = normText(intent);
+      if (/\b(why|fail|failed|failure|cant|cannot|can't|denied|refused|error|problem|issue|unable)\b/.test(normQ29)) {
+        const aHits: number[] = [];
+        for (let i = 0; i < lines.length; i++) {
+          if (
+            /Permission denied|Authentication failed|authentication failure|Access denied|Connection refused/i.test(
+              lines[i] ?? "",
+            )
+          )
+            aHits.push(i);
+        }
+        if (aHits.length >= 1 && aHits.length <= 6) {
+          for (const ri of aHits) {
+            chosen.add(ri);
+            structurallyAdded.add(ri);
           }
         }
       }
@@ -5997,7 +6652,9 @@ export class ToolFilter {
     // does not, whatever survived cannot answer the question — the values in it are unbound fragments or decoys.
     // That is never a compression decision; it is a fail-open. Cost is bytes on exactly the outputs the noise
     // lottery mishandles; the answer can never again be silently absent while look-alikes pass through.
-    const subjectTermsFinal = [...rescueTokens].filter((q) => !TYPE_WORDS.has(q) && q.length > 3);
+    // Compound fragments never bind: api inside search-api_records is part of a name, not a tool.
+    // A short token is a subject only when it stands alone in the command text.
+    const subjectTermsFinal = [...rescueTokens].filter((q) => !TYPE_WORDS.has(q) && standaloneTok(q));
     let unboundSubject = false;
     if (subjectTermsFinal.length && selected.length) {
       const carries = (line: string) => {
