@@ -3802,7 +3802,9 @@ export class ToolFilter {
             const before = normText(intent).slice(Math.max(0, (m.index ?? 0) - 30), m.index ?? 0);
             // Negation must bind tightly to the class: "no more than ten 4xx errors" requests them, where
             // "4xx errors, not 5xx" excludes. Only an immediately preceding negator excludes.
-            if (!/\b(?:not|without|excluding|except|hide|skip)(?:\s+(?:the|any|all))?\s*$/.test(before))
+            // "no" negates only on direct adjacency — "no 5xx errors" excludes while "no more than ten 4xx"
+            // requests; the other negators tolerate a the/any/all gap.
+            if (!/\b(?:not|without|excluding|except|hide|skip)(?:\s+(?:the|any|all))?\s*$|\bno\s*$/.test(before))
               askedClasses.add(parseInt(m[1]!, 10));
           }
           const wanted = (i: number): boolean => {
