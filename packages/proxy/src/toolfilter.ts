@@ -4589,12 +4589,25 @@ export class ToolFilter {
               // absolute question ("most inodes") ranks the count itself.
               const relativeQ =
                 /\b(running out|full|fullest|usage|utilization|utilised|utilized|capacity|space|consumed)\b/.test(norm);
+              // Inode-prefixed columns answer inode questions only — in a combined capture carrying
+              // both df flavors, a disk-usage question ranks the plain columns and the tiebreak never
+              // deadlocks between Use% and IUse%.
+              const inodeQ = /\binode/.test(norm);
+              if (!inodeQ && targetCols.length > 1) {
+                const plainCols = targetCols.filter((ci) => !/^i(use%|used|nodes)/i.test(cols[ci] ?? ""));
+                if (plainCols.length >= 1) targetCols = plainCols;
+              }
               const named = relativeQ
                 ? []
                 : targetCols.filter((ci) => {
                     const full = (cols[ci] ?? "").toLowerCase().replace(/%/g, "");
                     const stripped = full.replace(/^i/, "");
-                    return [full, stripped].some((cn) => cn.length >= 3 && new RegExp("\\b" + cn + "s?\\b").test(norm));
+                    return [full, stripped].some(
+                      (cn) =>
+                        cn.length >= 3 &&
+                        (new RegExp("\\b" + cn + "s?\\b").test(norm) ||
+                          (cn === "mem" && /\b(memory|ram)\b/.test(norm))),
+                    );
                   });
               if (named.length === 1) targetCols = named;
               else {
