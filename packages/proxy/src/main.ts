@@ -11,7 +11,9 @@
  *   EDEN_PROXY_KEY       a secret callers send as x-eden-proxy-key; required unless PROXY_HOST is loopback
  *   EDEN_PROXY_KEEP_PACKETS=0  insert only the current turn's packets (D336's default keeps earlier ones in place)
  *   EDEN_PROXY_SHADOW=1  report to Eden but inject nothing; one JSON line per request Eden would have changed
- *   EDEN_PROXY_CONTEXT_TOKENS=n  compile bulky old tool text past an estimated n-token prompt (D2194)
+ *   EDEN_PROXY_CONTEXT_TOKENS=n  compile bulky old tool text past an estimated n-token prompt (D2194;
+ *                                default 16000 — aged bulk compacts to head/tail/salient-lines with explicit
+ *                                omission markers, so the model knows it can re-read; 0 disables)
  *   EDEN_PROXY_TOOLFILTER=0  disable the tiny compressor for large read-tool results (on by default)
  *   EDEN_PROXY_TOOLFILTER_ENVELOPE_REFS=0  keep repeated untrusted-result instructions verbatim (they
  *                                          collapse to hash-anchored references by default)
@@ -182,7 +184,7 @@ export function runProxy(): void {
   if (speculateEnv && !SPECULATE_OFF && !["1", "true", "on"].includes(speculateEnv)) {
     console.error(`eden proxy: EDEN_PROXY_SPECULATE=${speculateEnv} is not 0/1 (or off/on): speculate stays on`);
   }
-  const contextTokens = Number(process.env.EDEN_PROXY_CONTEXT_TOKENS ?? "0");
+  const contextTokens = Number(process.env.EDEN_PROXY_CONTEXT_TOKENS ?? "16000");
   if (process.env.EDEN_PROXY_CONTEXT_TOKENS && (!Number.isFinite(contextTokens) || contextTokens < 0)) {
     console.error("eden proxy: EDEN_PROXY_CONTEXT_TOKENS is not a non-negative number; context compilation stays off");
   }

@@ -104,6 +104,10 @@ function salientLines(text: string, budget: number): string[] {
 function compactText(text: string, limit: number, role: string): string | null {
   const marker = "[Eden context compaction:";
   if (text.startsWith(marker) || text.length <= limit + 400) return null;
+  // Never compact a toolfilter rewrite surface: a `[toolfilter-ref:` anchor is the target other compressed copies
+  // point at, and compacting inside an untrusted envelope could sever the instruction/reference pair. Both are
+  // small already, so the skip costs nothing; uncompressed bulk — the win compaction exists for — carries neither.
+  if (text.includes("[toolfilter-ref:") || text.includes("<untrusted_tool_result")) return null;
   // Head and tail are the parts shell output, diffs and documents most often make actionable; the middle is the bulk.
   const overhead = 180;
   const budget = Math.max(240, limit - overhead);
@@ -165,6 +169,11 @@ export function compileContextMessages<M extends MessageLike>(
   let changed = false;
   let compacted = 0;
   let omittedChars = 0;
+  // The active-turn anchor is the last assistant message, not the last user one: agentic loops run many
+  // assistant/tool rounds per user message. Results the model has not yet answered trail it and must arrive
+  // whole; once an assistant message follows them they have been consumed and may age normally.
+  let lastAssistantIndex = -1;
+  for (const [i, m] of messages.entries()) if (m.role === "assistant") lastAssistantIndex = i;
   const out = messages.map((message, i) => {
     const role = typeof message.role === "string" ? message.role : "";
     if (!["tool", "function"].includes(role)) return message;
@@ -179,6 +188,9 @@ export function compileContextMessages<M extends MessageLike>(
       return again;
     }
     if (i >= messages.length - protect) return message;
+    // Turn-aware protection: a parallel batch can be longer than any fixed count, and its results must reach the
+    // model whole before they can age. Nothing at or after the last assistant message has been consumed yet.
+    if (lastAssistantIndex >= 0 && i >= lastAssistantIndex) return message;
     const limit = toolChars;
     const compact = compactContent(message.content, limit, role);
     if (!compact) return message;
