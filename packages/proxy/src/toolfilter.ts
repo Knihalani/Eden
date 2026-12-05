@@ -4703,8 +4703,18 @@ export class ToolFilter {
                       if (!cell && rows.length) break;
                       continue;
                     }
-                    const v = parseFloat(cell.replace(/[%$,]/g, ""));
-                    if (isNaN(v) || !/^[\d.,%]+$/.test(cell)) {
+                    // Size suffixes scale the value — du and ls print 500M beside 2.1G, and
+                    // comparing the bare mantissas ranks the smaller unit first.
+                    const suffM = cell.match(/^([\d.,]+)([KMGTP])?[%$]?$/i);
+                    if (!suffM) {
+                      if (rows.length) break;
+                      continue;
+                    }
+                    const mult = { K: 1e3, M: 1e6, G: 1e9, T: 1e12, P: 1e15 } as Record<string, number>;
+                    const v =
+                      parseFloat((suffM[1] ?? "").replace(/,/g, "")) *
+                      (suffM[2] ? (mult[suffM[2].toUpperCase()] ?? 1) : 1);
+                    if (isNaN(v) || !/^[\d.,%]+[KMGTP]?[%$]?$/i.test(cell)) {
                       if (rows.length) break;
                       continue;
                     }
