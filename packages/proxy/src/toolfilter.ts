@@ -3794,9 +3794,39 @@ export class ToolFilter {
         const lt = selectionTokenSet(line);
         return subjectTermsFinal.some((q) => lt.has(q) || (TOKEN_ALIASES[q] && lt.has(TOKEN_ALIASES[q]!)));
       };
-      const outputHasSubject = lines.some((l) => carries(l ?? ""));
+      const outputHasSubject = lines.some(
+        (l, li) =>
+          !/^\s*\$\s/.test(l ?? "") &&
+          !/^\s*(?:PASS\b|✓\s)/.test(l ?? "") &&
+          !staleParent(li) &&
+          !explicitStale(li) &&
+          !hostMismatchAt(li) &&
+          carries(l ?? ""),
+      );
       const selectionHasSubject = selected.some((i) => carries(lines[i]!));
       unboundSubject = outputHasSubject && !selectionHasSubject;
+    } else if (subjectTermsFinal.length && !selected.length) {
+      // The same discipline certifies nulls: "nothing relevant" can only be confident when nothing in the
+      // output even mentions the question's subject. Typeless natural questions — "what caused the crash" —
+      // otherwise get null-certified by a −6 fallback on shapes the model has never seen, which is the exact
+      // signature of the noise lottery, not of emptiness.
+      const carries = (line: string) => {
+        const lt = selectionTokenSet(line);
+        return subjectTermsFinal.some((q) => lt.has(q) || (TOKEN_ALIASES[q] && lt.has(TOKEN_ALIASES[q]!)));
+      };
+      // Tautological carriers prove nothing: the command echo repeats the query because the user ran it, pass
+      // boilerplate is scaffolding, and stale or host-mismatched lines are excluded from exactly the same scan
+      // in the null machinery — a certified empty output is one where nothing live even mentions the subject.
+      const subjectCarrier = lines.some(
+        (l, li) =>
+          !/^\s*\$\s/.test(l ?? "") &&
+          !/^\s*(?:PASS\b|✓\s)/.test(l ?? "") &&
+          !staleParent(li) &&
+          !explicitStale(li) &&
+          !hostMismatchAt(li) &&
+          carries(l ?? ""),
+      );
+      if (subjectCarrier) unboundSubject = true;
     }
     const lowUtilityNull =
       (maxUtility < this.h.threshold - 16 || evidenceMaxUtility < this.h.threshold - 16) &&

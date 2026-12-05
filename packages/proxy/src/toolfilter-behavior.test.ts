@@ -2017,3 +2017,19 @@ test("SQL result tables are extracted past confident-null on alien structure", (
   expect(v.confidentNull).toBe(false);
   expect(v.text).toContain("1432");
 });
+
+test("typeless natural questions never certify a null while live lines carry the subject", () => {
+  const localFilter = loadToolFilter(filterFile)!;
+  // live failure: "what caused the worker crash?" has no extractable evidence type, so the null gate's -6
+  // fallback certified emptiness on an alien log shape whose FATAL line it scored at -22.
+  const log = [
+    ...Array.from({ length: 40 }, (_, i) => `2026-03-1${i % 9} INFO worker processed batch ${i}`),
+    "2026-03-14T10:00:01 FATAL worker-2 crashed: java.lang.OutOfMemoryError: Java heap space",
+  ].join("\n");
+  const v = localFilter.filter("what caused the worker crash?", "read_file", "{}", log);
+  expect(v.confidentNull).toBe(false);
+  // tautological carriers still certify: the echo repeats the query because the user ran it
+  const echoOut = ["$ npm run verify:sync-job", "", "PASS packages/service/case-1.test.ts"].join("\n");
+  const v2 = localFilter.filter("Check sync-job: what is the current stopped?", "bash_output", "{}", echoOut);
+  expect(v2.confidentNull).toBe(true);
+});
