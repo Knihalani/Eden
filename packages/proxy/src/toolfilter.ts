@@ -4592,7 +4592,9 @@ export class ToolFilter {
               // Inode-prefixed columns answer inode questions only — in a combined capture carrying
               // both df flavors, a disk-usage question ranks the plain columns and the tiebreak never
               // deadlocks between Use% and IUse%.
-              const inodeQ = /\b(inode|inodes|iused|ifree|iuse)\b/.test(norm);
+              // Follow-up clauses no more make an inode question than they rank columns — only the
+              // primary segment decides.
+              const inodeQ = /\b(inode|inodes|iused|ifree|iuse)\b/.test(norm.split(/\band\b/)[0] ?? norm);
               if (!inodeQ && targetCols.length > 1) {
                 const plainCols = targetCols.filter((ci) => !/^i(use%|used|nodes)/i.test(cols[ci] ?? ""));
                 if (plainCols.length >= 1) targetCols = plainCols;
