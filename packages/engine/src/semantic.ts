@@ -226,7 +226,13 @@ export class SemanticIndex {
     limit: number,
     signal?: AbortSignal,
   ): Promise<SemanticHit[]> {
-    if (!query.trim() || limit <= 0 || liveItems.length === 0) return [];
+    if (!query.trim() || limit <= 0) return [];
+    if (liveItems.length === 0) {
+      // An empty window is vacuously complete: sampling here keeps a cleared corpus from wearing its
+      // old coverage forever (the missing check below never runs when there is nothing to check).
+      this.coverage.set(`${scope.tenantId}\0${scope.userId}`, 1);
+      return [];
+    }
     const u = this.user(scope);
     // Rebuild holes left by a thaw or by stores made before this process wired the index. This is bounded
     // cache-derived work, not another copy of the corpus.
@@ -301,6 +307,10 @@ export class SemanticIndex {
         u.entries.delete(u.entries.keys().next().value as string);
         this.stats.evicted++;
       }
+      // The items this query embedded inline count now: coverage sampled before the embed would warn about
+      // a window this very search covered in full.
+      const still = covered.filter((item) => u.entries.get(item.id)?.hash !== liveHash.get(item.id));
+      this.coverage.set(`${scope.tenantId}\0${scope.userId}`, covered.length === 0 ? 1 : (covered.length - still.length) / covered.length);
     }
     if (!raw || u.entries.size === 0) return [];
     {
