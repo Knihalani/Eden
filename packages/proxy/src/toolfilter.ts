@@ -3774,7 +3774,7 @@ export class ToolFilter {
       // Quote spans open after a non-word character or at the start: an apostrophe inside "what's" or
       // "search-api's" follows a word character and is punctuation inside the word, while a parenthesized
       // title's quote follows the bracket and still delimits the title.
-      const intentUnquoted = normText(intent.replace(/(?:^|\W)"[^"]*"|(?:^|\W)'[^']*'/g, " "));
+      const intentUnquoted = normText(intent.replace(/(?:^|[^\p{L}\p{N}_])"[^"]*"|(?:^|[^\p{L}\p{N}_])'[^']*'/gu, " "));
       const causalPhrasing =
         /\b(why|what caused|what causes|what triggers|what triggered|what happened|what broke)\b/.test(intentUnquoted);
       const causalQuestion =
