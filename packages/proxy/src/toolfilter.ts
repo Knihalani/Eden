@@ -5795,8 +5795,11 @@ export class ToolFilter {
           const uHits: number[] = [];
           for (let i = hdr + 1; i < lines.length; i++) {
             const parts = (lines[i] ?? "").trim().split(/\s+/);
+            const typeM = normQ12.match(/\b(service|services|socket|sockets|timer|timers|mount|mounts)\b/);
+            const typeSuffix = typeM ? "." + typeM[1]!.replace(/s$/, "") : null;
             if (
               parts.length >= 4 &&
+              (!typeSuffix || (parts[0] ?? "").endsWith(typeSuffix)) &&
               ((parts[2] === "failed" && /\b(fail|failed|failure|error|broken)\b/.test(normQ12)) ||
                 (parts[2] === "inactive" && /\b(inactive|dead|stopped)\b/.test(normQ12)) ||
                 (parts[3] === "dead" && /\b(dead|inactive)\b/.test(normQ12)))
@@ -5827,13 +5830,25 @@ export class ToolFilter {
           ),
         ),
       ];
+      // Negation reads structurally — "established, not listen" excludes listeners however
+      // strongly the word matches.
+      for (const nm of normQ13.matchAll(
+        /\b(?:not|except|excluding|without|no)\s+(established|listen|listening|time_wait|close_wait|syn_sent)\b/g,
+      )) {
+        const ex = nm[1]!.replace("listening", "listen").toUpperCase();
+        const ix = statesAsked.indexOf(ex);
+        if (ix >= 0) statesAsked.splice(ix, 1);
+      }
       if (statesAsked.length) {
         const cHits: number[] = [];
         for (let i = 0; i < lines.length; i++) {
           const l = lines[i] ?? "";
           // Socket rows certify by their numeric address:port columns — a bracket alone is
           // log-level decoration, not evidence of a connection.
-          const socketish = /\d+\.\d+\.\d+\.\d+:\d|\*:\d|::1[:\s]|\[[0-9a-f:]+\]:\d/i.test(l);
+          const socketish =
+            /\d+\.\d+\.\d+\.\d+(%\S+)?:\d|\*:\d|::1[:\s]|\[[0-9a-f:]+\]:\d|(?:^|\s)[0-9a-f]+(?::[0-9a-f]{0,4})+:%?\d/i.test(
+              l,
+            );
           if (socketish && statesAsked.some((st) => new RegExp("\\b" + st + "\\b").test(l))) cHits.push(i);
         }
         if (cHits.length >= 1 && cHits.length <= 30) {
