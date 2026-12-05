@@ -3680,15 +3680,28 @@ export class ToolFilter {
           // `Caused by:` chains. Frames continue while lines stay indented beneath the error, and unindented
           // exception lines (`Caused by`, `During handling`, a bare `\w+Error:`) continue the chain rather
           // than end it — a trace without its cause is precisely the wrong answer compressed.
+          // Frame precision matters both ways: too loose and unrelated indented log records pose as frames —
+          // a record naming the requested service can then satisfy the subject check and suppress the actual
+          // cause. The shapes are exact: java frames start with `at`, python frames with `File "`, and a
+          // python source line is admitted only as the single indented line right after its own `File` frame.
+          let fileFrameOpen = false;
           for (let j = i + 1; j < lines.length && j <= i + 30; j++) {
             const t = lines[j] ?? "";
             if (!t.trim()) break;
-            const indented = /^\s+\S/.test(t);
             const chainLine =
               /^\s*(at |File "|\.\.\.|Caused by|During handling|Traceback)/.test(t) ||
               /^\s*[\w.$]*?(Error|Exception|panic)\b/.test(t);
-            if ((indented && !/^\S/.test(t)) || chainLine) add(j, true);
-            else break;
+            if (chainLine) {
+              add(j, true);
+              fileFrameOpen = /^\s*File "/.test(t);
+              continue;
+            }
+            if (fileFrameOpen && /^\s+\S/.test(t)) {
+              add(j, true);
+              fileFrameOpen = false;
+              continue;
+            }
+            break;
           }
         }
       }
@@ -3736,7 +3749,16 @@ export class ToolFilter {
       // Factoid lookups only: a causal or diagnostic question ("why is search-api failing?") is not answered
       // by the row it names — the row is context a compressed view must not pass off as the answer, so those
       // questions keep the fail-open contract while "what was the q3 revenue" style lookups extract.
+      // Value-of-column questions are factoid however the column is flavored: "what is the failure count"
+      // asks for a number in a cell, not an explanation, and treating it as diagnostic returns the header
+      // without the requested count. The causal gate otherwise stays broad — missing a diagnostic question
+      // compresses away context, while missing a factoid only fails open.
+      const factoidValue =
+        /\b(count|rate|number|total|amount|size|value|revenue|cost|price|usage|average|mean|median|max|min|sum)\b/.test(
+          normText(intent),
+        ) && /^\s*(what|which|how much|how many)\b/.test(normText(intent));
       const causalQuestion =
+        !factoidValue &&
         /\b(why|cause|caused|causes|reason|failing|failed|failure|broken|wrong|problem|issue|trigger|triggered|outage|incident|down|unavailable|degraded|crash|crashed|alert|timeout|slow)\b/.test(
           normText(intent),
         );

@@ -2295,6 +2295,34 @@ test("crash traces keep python source lines and java caused-by chains, csv count
   expect(v4.confidentNull).not.toBe(true);
 });
 
+test("value-of-column questions stay factoid however failure-flavored the column", () => {
+  const localFilter = loadToolFilter(filterFile)!;
+  // review finding: "what is the failure count" mentions failure, and the broad causal gate read the column
+  // name as diagnostic intent — the extraction abstained and the count never reached the model.
+  const csv = "service,failure_count,notes\nsearch-api,47,mostly timeouts\nother-1,0,ok\nother-2,1,ok\nother-3,0,ok";
+  const v = localFilter.filter("what is the failure count for search-api?", "query_db", "{}", csv);
+  expect(v.text).toContain("search-api,47");
+  expect(v.text).toContain("failure_count");
+});
+
+test("unrelated indented records after a crash line are never admitted as frames", () => {
+  const localFilter = loadToolFilter(filterFile)!;
+  // review finding: any indented line after a fatal entry was admitted, so a record naming the requested
+  // service posed as a frame and could satisfy the subject check while suppressing the actual cause. The
+  // pass now admits only exact frame shapes — java `at` lines, python `File` lines with their single source
+  // line, and exception chain lines.
+  const log =
+    Array.from({ length: 15 }, (_, i) => `INFO step ${i} ok`).join("\n") +
+    "\n2026-03-14 FATAL worker crashed: java.lang.OutOfMemoryError\n    at com.app.BatchProcessor.run(BatchProcessor.java:412)\n  unrelated continuation about search-api deploy";
+  const v = localFilter.filter("what caused the search-api crash?", "read_file", "{}", log);
+  expect(v.text).toContain("BatchProcessor");
+  const py =
+    'Traceback (most recent call last):\n  File "worker.py", line 41, in run\n    process_batch(batch)\nValueError: checksum mismatch';
+  const v2 = localFilter.filter("what caused the crash?", "read_file", "{}", py);
+  expect(v2.text).toContain("ValueError: checksum mismatch");
+  expect(v2.text).toContain("process_batch(batch)");
+});
+
 test("pretty-printed JSON fragments are completed to their record and filtered by subject", () => {
   const localFilter = loadToolFilter(filterFile)!;
   const out = JSON.stringify(
