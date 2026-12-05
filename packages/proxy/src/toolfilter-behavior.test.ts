@@ -2771,6 +2771,16 @@ test("access-log extraction answers 4xx class questions with client errors", () 
   expect(v.text).not.toContain("500 300");
 });
 
+test("failure extraction covers jsonl level vocabulary rows", () => {
+  const localFilter = loadToolFilter(filterFile)!;
+  const pad = Array.from({ length: 6 }, (_, i) => `noise filler line ${i} with mundane text`).join("\n");
+  const t = `${pad}\n{"level":"info","msg":"request handled","ms":12}\n{"level":"error","msg":"db connection failed","err":"timeout"}\n{"level":"info","msg":"request handled","ms":8}\n{"level":"error","msg":"upstream 502","service":"billing"}`;
+  const v = localFilter.filter("what errors occurred in the service log?", "bash_output", "{}", t);
+  expect(v.text).toContain("db connection failed");
+  expect(v.text).toContain("upstream 502");
+  expect(v.text).not.toContain('ms":12');
+});
+
 test("diff extraction binds hunks to the named file and drops other files", () => {
   const localFilter = loadToolFilter(filterFile)!;
   const pad = Array.from({ length: 6 }, (_, i) => `noise filler line ${i} with mundane text`).join("\n");

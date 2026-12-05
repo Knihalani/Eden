@@ -3933,8 +3933,10 @@ export class ToolFilter {
       if (failIntent) {
         // Case is meaningful per token: gradle and pytest print FAILED in capitals, docker-compose reports
         // lowercase `exited (1)`, and prose "failed" without operational casing stays out of the vocabulary.
+        // Structured log vocabulary binds by shape, not prose: a `"level":"error"` jsonl row or `level=fatal`
+        // pair is a failure row however the message reads, and the casing lottery never gets a vote.
         const strongFail =
-          /\b(CrashLoopBackOff|ImagePullBackOff|ErrImagePull|OOMKilled|Evicted|BackOff|Failed\w*|FAILED|FAILURE|Error|ERROR|ERR|FAIL|Exited\s*\([1-9]\d*|exited\s*\([1-9]\d*|unhealthy|dead|fatal|FATAL)\b|\[(?:emerg|crit|alert)\]|\btimed out\b|\bConnection refused\b/;
+          /\b(CrashLoopBackOff|ImagePullBackOff|ErrImagePull|OOMKilled|Evicted|BackOff|Failed\w*|FAILED|FAILURE|Error|ERROR|ERR|FAIL|Exited\s*\([1-9]\d*|exited\s*\([1-9]\d*|unhealthy|dead|fatal|FATAL)\b|\[(?:emerg|crit|alert)\]|\btimed out\b|\bConnection refused\b|"level"\s*:\s*"(?:error|fatal|critical|panic)"|\blevel=(?:error|fatal|critical|panic)\b/;
         const negated =
           /\b(no|zero|without|resolved|fixed|cleared)\s+(errors?|failures?|crashes?)\b|^\s*0\s+(errors?|failures?)\b/i;
         // Lines the backtrace pass owns — an error line that actually carries a stack beneath it — are not
