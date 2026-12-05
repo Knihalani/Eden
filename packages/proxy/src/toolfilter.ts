@@ -235,6 +235,27 @@ export function evidenceTypes(text: string): Set<string> {
   return evidenceTypesNormalized(normText(text));
 }
 
+// Ops vocabulary is abbreviated in the shapes that carry it: a database host lives at DB_HOST on prod, not at
+// "database_host" on "production". The alias map is deliberately tiny and ops-standard, and widening a match
+// through it only ever rescues or protects more evidence — never less.
+const TOKEN_ALIASES: Record<string, string> = {
+  db: "database",
+  database: "db",
+  prod: "production",
+  production: "prod",
+  env: "environment",
+  environment: "env",
+  cfg: "config",
+  config: "cfg",
+  err: "error",
+  error: "err",
+  num: "number",
+  cnt: "count",
+  msg: "message",
+  svc: "service",
+  usr: "user",
+};
+
 function compoundTermMatches(text: string, term: string): boolean {
   const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   return new RegExp(`(?<![a-z0-9-])${escaped}(?![a-z0-9-])`, "i").test(text);
@@ -1877,7 +1898,7 @@ export class ToolFilter {
     const rescueOverlapCount = (line: string) => {
       const lt = selectionTokenSet(line);
       let n = 0;
-      for (const q of rescueTokens) if (lt.has(q)) n++;
+      for (const q of rescueTokens) if (lt.has(q) || (TOKEN_ALIASES[q] && lt.has(TOKEN_ALIASES[q]!))) n++;
       return n;
     };
     // Subject binding is measured on subject tokens alone: every deadline line contains the word "deadline", so
@@ -2306,6 +2327,22 @@ export class ToolFilter {
         for (const subject of lexicalCompounds) {
           if (compoundTermMatches(rawLow, subject) || compoundTermMatches(normalized, subject.replaceAll("-", " ")))
             return true;
+          // Ops compounds hide behind their abbreviations: the database host lives at DB_HOST, so "database host"
+          // must also try "db host" against the normalized line. Same-direction widening only — more evidence
+          // passes the subject gate, never less.
+          const words = subject.replaceAll("-", " ").split(" ");
+          const variants = (prefix: string, rest: string[]): string[] => {
+            if (!rest.length) return [prefix.trim()];
+            const w = rest[0]!;
+            const out: string[] = [];
+            for (const form of new Set([w, TOKEN_ALIASES[w] ?? w])) {
+              for (const tail of variants(`${prefix} ${form}`, rest.slice(1))) out.push(tail);
+            }
+            return out;
+          };
+          for (const variant of variants("", words)) {
+            if (variant !== subject && compoundTermMatches(normalized, variant)) return true;
+          }
         }
         return false;
       };
@@ -3383,6 +3420,176 @@ export class ToolFilter {
       }
     }
 
+    // Key=value outputs — env files, ini config, property dumps — are read through the model's hash noise: the
+    // answer key (DB_HOST) is exactly the kind of rare token the embedding lottery scores at random, so a
+    // negative-scored key line can never even reach rescue candidacy. Keys are deterministic structure, though:
+    // when the output is predominantly key=value and a key carries the question's tokens, that line is evidence
+    // regardless of its score. Purely additive — the worst case is extra config lines beside the answer.
+    {
+      const kv = lines.map((l) => /^\s*([A-Za-z_][\w.]*)\s*=\s*(\S.*)?$/.exec(l ?? ""));
+      const kvCount = kv.filter(Boolean).length;
+      const nonEmpty = lines.filter((l) => (l ?? "").trim()).length;
+      if (nonEmpty >= 4 && kvCount / nonEmpty >= 0.6) {
+        for (let i = 0; i < lines.length; i++) {
+          if (!kv[i]) continue;
+          const keyTokens = new Set(
+            (kv[i]![1] ?? "")
+              .toLowerCase()
+              .split(/[^a-z0-9]+/)
+              .filter(Boolean),
+          );
+          let keyOverlap = 0;
+          for (const q of rescueTokens) {
+            if (TYPE_WORDS.has(q)) continue;
+            if (keyTokens.has(q) || (TOKEN_ALIASES[q] && keyTokens.has(TOKEN_ALIASES[q]!))) keyOverlap++;
+          }
+          // Required insertion: the noise lottery otherwise fills the line budget with score-positive junk
+          // before the answer key can be added — exactly the failure this pass exists to reverse.
+          if (keyOverlap >= 1 && keyTokens.size <= 6) add(i, true);
+        }
+      }
+    }
+
+    // SQL result tables are pure structure the model has never learned: the column header carries the query's
+    // semantics (expired_count for "how many expired ...") while the answer is a bare number with zero lexical
+    // overlap, so the whole table scores as a confident null even with no noise present. When a dash-separated
+    // header names the question's tokens, the rows beneath it are the answer — extract them deterministically.
+    {
+      for (let i = 1; i < lines.length - 1; i++) {
+        if (!/^\s*-{2,}[-\s|+]*$/.test(lines[i]!)) continue;
+        const header = lines[i - 1]!;
+        if (!/\S/.test(header) || /^\s*-/.test(header)) continue;
+        const ht = selectionTokenSet(header);
+        let overlap = 0;
+        for (const q of rescueTokens) {
+          if (TYPE_WORDS.has(q)) continue;
+          if (ht.has(q) || (TOKEN_ALIASES[q] && ht.has(TOKEN_ALIASES[q]!))) overlap++;
+        }
+        if (!overlap) continue;
+        add(i - 1, true);
+        add(i, true);
+        // A silently truncated table is a wrong answer: count the rows before extracting anything, and a
+        // table past the cap is left for the fail-open path rather than delivered partial-as-if-whole.
+        let rowCount = 0;
+        for (let j = i + 1; j < lines.length; j++) {
+          if (!/\S/.test(lines[j]!) || /^\s*\(\d+ rows?\)/.test(lines[j]!)) break;
+          rowCount++;
+        }
+        if (rowCount > 200) continue;
+        for (let j = i + 1; j < lines.length; j++) {
+          if (!/\S/.test(lines[j]!) || /^\s*\(\d+ rows?\)/.test(lines[j]!)) {
+            if (/^\s*\(\d+ rows?\)/.test(lines[j]!)) add(j, true);
+            break;
+          }
+          add(j, true);
+        }
+      }
+    }
+
+    // Pretty-printed JSON records answer through their fields, but the model scores the identity fields
+    // (vendor, id, name) as hash noise while the requested value field scores on type — so a selected renewal
+    // or amount arrives disembodied among identical decoys and the model cannot tell which record it belongs
+    // to. Records are deterministic structure: complete any record a selected fragment lives in. Records are
+    // small, the completion is additive, and an answer the model can attribute is never wrong-evidence.
+    {
+      const isField = lines.map((l) => /^\s*"[^"]+"\s*:/.test(l ?? ""));
+      if (isField.some(Boolean)) {
+        const indentOf2 = (l: string) => /^ */.exec(l)![0].length;
+        for (const i of [...chosen]) {
+          if (!isField[i]) continue;
+          const ind = indentOf2(lines[i]!);
+          let open = -1;
+          for (let j = i - 1; j >= 0 && j >= i - 16; j--) {
+            if (/^\s*\{/.test(lines[j]!) && indentOf2(lines[j]!) < ind) {
+              open = j;
+              break;
+            }
+          }
+          if (open < 0) continue;
+          const openInd = indentOf2(lines[open]!);
+          let close = -1;
+          for (let j = i + 1; j < lines.length && j <= open + 24; j++) {
+            if (/^\s*\}/.test(lines[j]!) && indentOf2(lines[j]!) <= openInd) {
+              close = j;
+              break;
+            }
+          }
+          if (close < 0 || close - open > 20) continue;
+          for (let j = open + 1; j < close; j++) if (isField[j]) add(j, true);
+        }
+        // Completion bound every selected fragment to its record — including decoy records the lottery
+        // selected beside the answer. Now that attribution exists, the cross-subject discipline can apply:
+        // when at least one completed record carries the question's subject, records that carry none of it
+        // are noise the model never needed. Removal is strictly conditional on a positive match surviving.
+        const subjectTokens = [...rescueTokens].filter((q) => !TYPE_WORDS.has(q) && q.length > 3);
+        if (subjectTokens.length) {
+          const recordOf = new Map<number, number>();
+          const members = new Map<number, number[]>();
+          for (const i of [...chosen]) {
+            if (!isField[i]) continue;
+            const ind = indentOf2(lines[i]!);
+            let open = -1;
+            for (let j = i - 1; j >= 0 && j >= i - 16; j--) {
+              if (/^\s*\{/.test(lines[j]!) && indentOf2(lines[j]!) < ind) {
+                open = j;
+                break;
+              }
+            }
+            if (open < 0) continue;
+            recordOf.set(i, open);
+            if (!members.has(open)) members.set(open, []);
+            members.get(open)!.push(i);
+          }
+          const recordMatches = new Map<number, boolean>();
+          for (const [open, idxs] of members) {
+            let match = false;
+            for (const i of idxs) {
+              const lt = selectionTokenSet(lines[i]!);
+              for (const q of subjectTokens) {
+                if (lt.has(q) || (TOKEN_ALIASES[q] && lt.has(TOKEN_ALIASES[q]!))) {
+                  match = true;
+                  break;
+                }
+              }
+              if (match) break;
+            }
+            recordMatches.set(open, match);
+          }
+          // A record is stale when its status says so, not when it mentions stale things: "archived invoices"
+          // in a notes field is content. Reuse the negation-aware status machinery rather than re-deriving it.
+          // Scan the record region itself, not just the selected members: an unselected status line still
+          // declares the record stale, and members-only scanning would miss exactly the line that matters.
+          const recordSaysStaleAt = (open: number): boolean => {
+            const openInd2 = indentOf2(lines[open]!);
+            // Only the record's own fields declare it: a nested attachment's status ("inactive") belongs to the
+            // attachment, so only lines at the record's direct field indentation count.
+            let fieldInd = -1;
+            for (let j = open + 1; j < lines.length && j <= open + 24; j++) {
+              const ind = indentOf2(lines[j]!);
+              if (/^\s*\}/.test(lines[j]!) && ind <= openInd2) break;
+              if (fieldInd < 0 && isField[j]) fieldInd = ind;
+              if (fieldInd >= 0 && ind !== fieldInd) continue;
+              const m = /^\s*"status"\s*:\s*"([^"]+)"/i.exec(lines[j]!);
+              if (m && staleRecordStatus(m[1]!)) return true;
+            }
+            return false;
+          };
+          const freshMatch = [...recordMatches.entries()].some(([open, match]) => match && !recordSaysStaleAt(open));
+          if ([...recordMatches.values()].some(Boolean)) {
+            for (const [open, match] of recordMatches) {
+              const staleRecord = recordSaysStaleAt(open);
+              // Non-matching records are noise beside a positive match, and stale records must not ride back in
+              // through completion when a current record answers — the twin-evidence contracts the completion
+              // pass would otherwise void.
+              if (!match || (staleRecord && freshMatch)) {
+                for (const i of members.get(open)!) remove(i);
+              }
+            }
+          }
+        }
+      }
+    }
+
     // Scaffolding lines — code fences, markdown table separators, bare punctuation, closing braces — are never
     // evidence themselves; they ride along only through structural grouping. Drop them whenever real content
     // survived, but never leave the output empty because of them.
@@ -3421,7 +3628,13 @@ export class ToolFilter {
         const stems = new Set<string>();
         for (const tok of lt) stems.add(stem(tok));
         let n = 0;
-        for (const q of rescueTokens) if (lt.has(q) || stems.has(stem(q))) n++;
+        for (const q of rescueTokens)
+          if (
+            lt.has(q) ||
+            stems.has(stem(q)) ||
+            (TOKEN_ALIASES[q] && (lt.has(TOKEN_ALIASES[q]!) || stems.has(stem(TOKEN_ALIASES[q]!))))
+          )
+            n++;
         return n;
       };
       // The scan never exits early: the gate it feeds excludes shell echoes while the exit condition did not, so
@@ -3598,18 +3811,63 @@ export class ToolFilter {
       }
       if (utility[i]! > evidenceMaxUtility) evidenceMaxUtility = utility[i]!;
     }
+    // Final attribution check: when the output does carry the question's subject somewhere but the selection
+    // does not, whatever survived cannot answer the question — the values in it are unbound fragments or decoys.
+    // That is never a compression decision; it is a fail-open. Cost is bytes on exactly the outputs the noise
+    // lottery mishandles; the answer can never again be silently absent while look-alikes pass through.
+    const subjectTermsFinal = [...rescueTokens].filter((q) => !TYPE_WORDS.has(q) && q.length > 3);
+    let unboundSubject = false;
+    if (subjectTermsFinal.length && selected.length) {
+      const carries = (line: string) => {
+        const lt = selectionTokenSet(line);
+        return subjectTermsFinal.some((q) => lt.has(q) || (TOKEN_ALIASES[q] && lt.has(TOKEN_ALIASES[q]!)));
+      };
+      const outputHasSubject = lines.some(
+        (l, li) =>
+          carries(l ?? "") &&
+          !/^\s*\$\s/.test(l ?? "") &&
+          !/^\s*(?:PASS\b|✓\s)/.test(l ?? "") &&
+          !staleParent(li) &&
+          !explicitStale(li) &&
+          !hostMismatchAt(li),
+      );
+      const selectionHasSubject = selected.some((i) => carries(lines[i]!));
+      unboundSubject = outputHasSubject && !selectionHasSubject;
+    } else if (subjectTermsFinal.length && !selected.length) {
+      // The same discipline certifies nulls: "nothing relevant" can only be confident when nothing in the
+      // output even mentions the question's subject. Typeless natural questions — "what caused the crash" —
+      // otherwise get null-certified by a −6 fallback on shapes the model has never seen, which is the exact
+      // signature of the noise lottery, not of emptiness.
+      const carries = (line: string) => {
+        const lt = selectionTokenSet(line);
+        return subjectTermsFinal.some((q) => lt.has(q) || (TOKEN_ALIASES[q] && lt.has(TOKEN_ALIASES[q]!)));
+      };
+      // Tautological carriers prove nothing: the command echo repeats the query because the user ran it, pass
+      // boilerplate is scaffolding, and stale or host-mismatched lines are excluded from exactly the same scan
+      // in the null machinery — a certified empty output is one where nothing live even mentions the subject.
+      const subjectCarrier = lines.some(
+        (l, li) =>
+          carries(l ?? "") &&
+          !/^\s*\$\s/.test(l ?? "") &&
+          !/^\s*(?:PASS\b|✓\s)/.test(l ?? "") &&
+          !staleParent(li) &&
+          !explicitStale(li) &&
+          !hostMismatchAt(li),
+      );
+      if (subjectCarrier) unboundSubject = true;
+    }
     const lowUtilityNull =
       (maxUtility < this.h.threshold - 16 || evidenceMaxUtility < this.h.threshold - 16) &&
       !denseTabularOutput &&
       !protectiveTypedEvidence;
     const verdict = {
-      lines: selected,
-      text,
+      lines: unboundSubject ? [] : selected,
+      text: unboundSubject ? "" : text,
       utility,
       support,
       inputBytes: Buffer.byteLength(output, "utf8"),
       outputBytes: Buffer.byteLength(text, "utf8"),
-      confidentNull: selected.length === 0 && !treeLikeOutput && (lexicalNull || lowUtilityNull),
+      confidentNull: selected.length === 0 && !unboundSubject && !treeLikeOutput && (lexicalNull || lowUtilityNull),
       nullPenalty,
     };
     if (!byOutput) {
