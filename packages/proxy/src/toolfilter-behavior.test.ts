@@ -2576,3 +2576,59 @@ test("eslint stylish report rows extract with their file path labels", () => {
   expect(v.text).toContain("utils.ts");
   expect(v.text).not.toContain("build noise 5");
 });
+
+test("failure-status rows extract for failure questions whatever the table shape", () => {
+  const localFilter = loadToolFilter(filterFile)!;
+  // k8s get pods: the model can select the Error row and drop CrashLoopBackOff beside it — the compressed
+  // output then reads as authoritative while incomplete. Both are evidence by status vocabulary alone.
+  const k8s = [
+    ...Array.from({ length: 15 }, (_, i) => `filler noise row number ${i}`),
+    "NAME                    READY   STATUS             RESTARTS   AGE",
+    "web-7d9f                1/1     Running            0          3d",
+    "api-5c8b                0/1     CrashLoopBackOff   12         2d",
+    "worker-3a2d             1/1     Running            1          5d",
+    "cache-9f1e              0/1     Error              8          1d",
+  ].join("\n");
+  const v = localFilter.filter("which pods are crashing or failing?", "bash_output", "{}", k8s);
+  expect(v.text).toContain("api-5c8b");
+  expect(v.text).toContain("cache-9f1e");
+  expect(v.text).not.toContain("worker-3a2d");
+  // docker ps: an exited container is a failure row however the columns align.
+  const dps = [
+    ...Array.from({ length: 12 }, (_, i) => `noise row ${i}`),
+    "CONTAINER ID   IMAGE          STATUS                    NAMES",
+    "a1b2           web:latest     Up 3 days                 web",
+    "c3d4           api:v2         Exited (1) 2 hours ago    api",
+    "e5f6           db:15          Up 3 days                 db",
+  ].join("\n");
+  const v2 = localFilter.filter("which containers stopped or exited?", "bash_output", "{}", dps);
+  expect(v2.text).toContain("c3d4");
+  expect(v2.text).not.toContain("a1b2");
+  // negated mentions are not failures.
+  const neg = [
+    ...Array.from({ length: 12 }, (_, i) => `filler row ${i}`),
+    "scan complete: no errors found",
+    "api-5c8b CrashLoopBackOff restarting",
+  ].join("\n");
+  const v3 = localFilter.filter("what is crashing?", "bash_output", "{}", neg);
+  expect(v3.text).not.toContain("no errors found");
+  expect(v3.text).toContain("CrashLoopBackOff");
+});
+
+test("what broke is identification and extracts failure rows", () => {
+  const localFilter = loadToolFilter(filterFile)!;
+  // "what broke?" asks WHICH thing broke — the failure rows themselves are the answer, and treating the
+  // phrasing as causal skips extraction toward a confident-null on exactly the outputs that carry the answer.
+  const t = [
+    ...Array.from({ length: 12 }, (_, i) => `noise filler ${i}`),
+    "c3d4  api:v2  Exited (1) 2h ago   api",
+    "e5f6  db:15   Up 3 days           db",
+  ].join("\n");
+  const v = localFilter.filter("what broke?", "bash_output", "{}", t);
+  expect(v.text).toContain("Exited (1)");
+  expect(v.text).not.toContain("db:15");
+  // multi-digit exit codes and npm ERR rows are failure rows too.
+  const t2 = [...Array.from({ length: 10 }, (_, i) => `noise ${i}`), "c3d4  api  Exited (137) 2h ago  api"].join("\n");
+  const v2 = localFilter.filter("which containers exited?", "bash_output", "{}", t2);
+  expect(v2.text).toContain("Exited (137)");
+});

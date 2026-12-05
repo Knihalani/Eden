@@ -3771,6 +3771,99 @@ export class ToolFilter {
       }
     }
 
+    // Failure-status rows answer failure questions whatever the table shape: a CrashLoopBackOff or Exited row
+    // is evidence by its status vocabulary alone, and the frozen model scores these words as noise — it can
+    // deliver one failing row beside another it dropped, which reads as authoritative while incomplete. Rows
+    // carrying strong failure vocabulary are extracted for failure-flavored questions; negated or resolved
+    // mentions are not failures, and the density gate keeps extraction meaningful.
+    {
+      const failIntent =
+        /\b(fail|failing|failed|failure|error|errors|crash|crashing|crashed|broke|broken|down|exited|stopped|unhealthy|restart|restarting)\b/.test(
+          normText(intent),
+        );
+      // Causal phrasing does not abstain — abstention is strictly worse than partial delivery: the model
+      // nulls out on these shapes, and an empty verdict becomes "no relevant lines found" over output that
+      // carries the failures, which is total information loss. Instead the extraction widens for causal
+      // questions: the cause in operational output almost always sits in the lines adjacent to the failure
+      // row, so those neighbors travel with it. Identification questions keep the rows alone.
+      const causalPhrasing =
+        /\b(why|what caused|what causes|what triggers|what triggered|what happened)\b|\bwhat broke\b(?=\s+\S)/.test(
+          normText(intent),
+        );
+      if (failIntent) {
+        const strongFail =
+          /\b(CrashLoopBackOff|ImagePullBackOff|ErrImagePull|OOMKilled|Evicted|BackOff|Failed|Error|ERROR|ERR|Exited\s*\([1-9]\d*|unhealthy|dead|fatal|FATAL)\b/;
+        const negated =
+          /\b(no|zero|without|resolved|fixed|cleared)\s+(errors?|failures?|crashes?)\b|^\s*0\s+(errors?|failures?)\b/i;
+        // Lines the backtrace pass owns — an error line that actually carries a stack beneath it — are not
+        // this pass's rows. Ownership requires the trace, not the keyword: a bare FATAL status line with no
+        // frames following is a status row, and excluding it here while the backtrace gate sleeps on the
+        // question's phrasing strands the only fatal error behind "no relevant lines found".
+        const errorLine = (l: string): boolean =>
+          /\b(FATAL|CRITICAL|panic:|panic\b|Exception|Traceback|crashed)\b/.test(l ?? "") ||
+          /\bERROR\b.*\b(exception|failed|fatal|crash)/i.test(l ?? "");
+        const frameAhead = (idx: number): boolean => {
+          for (let j = idx + 1; j < lines.length && j <= idx + 4; j++) {
+            const t = lines[j] ?? "";
+            if (!t.trim()) return false;
+            if (/^\s*(at |File "|\.\.\.|Caused by|During handling|Traceback|Suppressed:)/.test(t)) return true;
+            if (!/^\s/.test(t)) return false;
+          }
+          return false;
+        };
+        const backtraceOwned = lines.map((l, i) => errorLine(l ?? "") && frameAhead(i));
+        const failRows = lines.map((l, i) => strongFail.test(l ?? "") && !negated.test(l ?? "") && !backtraceOwned[i]);
+        const count = failRows.filter(Boolean).length;
+        // Sparse failure rows in a larger output are exactly the needle a failure question asks for; dense
+        // failure output is already uniform evidence the other passes or the model cover.
+        if (count >= 1 && count <= Math.max(4, lines.length / 3)) {
+          // A subject-scoped question ("is search-api failing?") is answered by the subject's own row whatever
+          // its status — Running included. Other services' failures beside it are noise at best, and without
+          // the subject row the delivery inverts the answer. The subject rows join the extraction unconditionally.
+          const subjectTerms = [...rescueTokens].filter(
+            (q) =>
+              !TYPE_WORDS.has(q) &&
+              q.length > 2 &&
+              !/^(fail|failing|failed|failure|error|errors|crash|crashing|crashed|broke|broken|down|exited|stopped|unhealthy|restart|restarting|pod|pods|container|containers|service|services|test|tests|build|job|jobs|task|tasks)$/.test(
+                q,
+              ),
+          );
+          const rowTokens = lines.map((l) => selectionTokenSet(l ?? ""));
+          const subjectHit = (i: number): boolean =>
+            subjectTerms.some(
+              (q) => rowTokens[i]!.has(q) || (TOKEN_ALIASES[q] && rowTokens[i]!.has(TOKEN_ALIASES[q]!)),
+            );
+          const anySubjectRow = subjectTerms.length > 0 && lines.some((_, i) => subjectHit(i));
+          for (let i = 0; i < lines.length; i++) {
+            const wanted = failRows[i] || (anySubjectRow && subjectHit(i));
+            if (!wanted) continue;
+            if (add(i, true)) structurallyAdded.add(i);
+            if (causalPhrasing) {
+              for (const j of [i - 1, i + 1]) {
+                if (j < 0 || j >= lines.length || !(lines[j] ?? "").trim()) continue;
+                if (add(j, true)) structurallyAdded.add(j);
+              }
+            }
+          }
+          if (causalPhrasing) {
+            // The cause does not always sit adjacent — a rejection or timeout explanation can be lines away
+            // from the status row. Causal-connective vocabulary is precise enough to carry wherever it sits:
+            // these words are how operational output says why, and a causal question is exactly their owner.
+            const causeVocab =
+              /\b(because|due to|caused by|root cause|reason:|misconfigur\w+|rejected|denied|timed? ?out|timeout|connection refused|unauthorized|forbidden|signature mismatch|out of memory|disk full|permission)\b/i;
+            let carried = 0;
+            for (let i = 0; i < lines.length && carried < 8; i++) {
+              if (!causeVocab.test(lines[i] ?? "")) continue;
+              if (add(i, true)) {
+                structurallyAdded.add(i);
+                carried++;
+              }
+            }
+          }
+        }
+      }
+    }
+
     // Crash and error backtraces answer causation questions through the error line and its stack: the noise
     // around them (heartbeat INFO lines) is exactly what the model over-selects or the null gate drowns in.
     // The error line plus its indented `at`-frames is deterministic structure — extract it when the question
