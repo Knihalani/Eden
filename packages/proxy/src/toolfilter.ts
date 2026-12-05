@@ -3422,7 +3422,24 @@ export class ToolFilter {
             // comparator under-confident, so it vetoes low-utility empty-output compression.
             const resolvedEvidence =
               !wantsResolution && /\b(inactive|resolved|closed)\b|no longer affects/.test(normOf(i));
+            // Unresolved failure evidence is action-critical in any renderer, and any line carrying a concrete
+            // value of a requested type — a deadline for a when-query, a version for a which-query — is proof the
+            // output is not confidently empty: deep-negative scores on such a line mean the shape is alien to the
+            // model, and alien shapes are uncertainty, never a certified null.
             if ((x === "error" || x === "blocked") && !resolvedEvidence) protectiveTypedEvidence = true;
+            if (overlap >= 2 && concreteTypeValue(x, lines[i]!)) protectiveTypedEvidence = true;
+            if (!protectiveTypedEvidence && concreteTypeValue(x, lines[i]!)) {
+              // Inflection must not hide multi-facet evidence: "finished cleanly" is the answer to "finish ...
+              // clean" whether or not the suffixes match exactly. This stemmed scan only ever widens the veto —
+              // it can turn a wrong confident-null into a fail-open, never the reverse.
+              const stem = (t: string) => (t.length > 5 ? t.replace(/(?:ing|ed|ly|es|s)$/, "") : t);
+              const lt = selectionTokenSet(lines[i]!);
+              const stems = new Set<string>();
+              for (const tok of lt) stems.add(stem(tok));
+              let stemmed = 0;
+              for (const q of rescueTokens) if (lt.has(q) || stems.has(stem(q))) stemmed++;
+              if (stemmed >= 2) protectiveTypedEvidence = true;
+            }
             break;
           }
         }
