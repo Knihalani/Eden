@@ -235,6 +235,27 @@ export function evidenceTypes(text: string): Set<string> {
   return evidenceTypesNormalized(normText(text));
 }
 
+// Ops vocabulary is abbreviated in the shapes that carry it: a database host lives at DB_HOST on prod, not at
+// "database_host" on "production". The alias map is deliberately tiny and ops-standard, and widening a match
+// through it only ever rescues or protects more evidence — never less.
+const TOKEN_ALIASES: Record<string, string> = {
+  db: "database",
+  database: "db",
+  prod: "production",
+  production: "prod",
+  env: "environment",
+  environment: "env",
+  cfg: "config",
+  config: "cfg",
+  err: "error",
+  error: "err",
+  num: "number",
+  cnt: "count",
+  msg: "message",
+  svc: "service",
+  usr: "user",
+};
+
 function compoundTermMatches(text: string, term: string): boolean {
   const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   return new RegExp(`(?<![a-z0-9-])${escaped}(?![a-z0-9-])`, "i").test(text);
@@ -1877,7 +1898,7 @@ export class ToolFilter {
     const rescueOverlapCount = (line: string) => {
       const lt = selectionTokenSet(line);
       let n = 0;
-      for (const q of rescueTokens) if (lt.has(q)) n++;
+      for (const q of rescueTokens) if (lt.has(q) || (TOKEN_ALIASES[q] && lt.has(TOKEN_ALIASES[q]!))) n++;
       return n;
     };
     // Subject binding is measured on subject tokens alone: every deadline line contains the word "deadline", so
@@ -2306,6 +2327,22 @@ export class ToolFilter {
         for (const subject of lexicalCompounds) {
           if (compoundTermMatches(rawLow, subject) || compoundTermMatches(normalized, subject.replaceAll("-", " ")))
             return true;
+          // Ops compounds hide behind their abbreviations: the database host lives at DB_HOST, so "database host"
+          // must also try "db host" against the normalized line. Same-direction widening only — more evidence
+          // passes the subject gate, never less.
+          const words = subject.replaceAll("-", " ").split(" ");
+          const variants = (prefix: string, rest: string[]): string[] => {
+            if (!rest.length) return [prefix.trim()];
+            const w = rest[0]!;
+            const out: string[] = [];
+            for (const form of new Set([w, TOKEN_ALIASES[w] ?? w])) {
+              for (const tail of variants(`${prefix} ${form}`, rest.slice(1))) out.push(tail);
+            }
+            return out;
+          };
+          for (const variant of variants("", words)) {
+            if (variant !== subject && compoundTermMatches(normalized, variant)) return true;
+          }
         }
         return false;
       };
@@ -3379,6 +3416,36 @@ export class ToolFilter {
         for (const x of envLines) {
           remove(x);
           suppressed.add(x);
+        }
+      }
+    }
+
+    // Key=value outputs — env files, ini config, property dumps — are read through the model's hash noise: the
+    // answer key (DB_HOST) is exactly the kind of rare token the embedding lottery scores at random, so a
+    // negative-scored key line can never even reach rescue candidacy. Keys are deterministic structure, though:
+    // when the output is predominantly key=value and a key carries the question's tokens, that line is evidence
+    // regardless of its score. Purely additive — the worst case is extra config lines beside the answer.
+    {
+      const kv = lines.map((l) => /^\s*([A-Za-z_][\w.]*)\s*=\s*(\S.*)?$/.exec(l ?? ""));
+      const kvCount = kv.filter(Boolean).length;
+      const nonEmpty = lines.filter((l) => (l ?? "").trim()).length;
+      if (nonEmpty >= 4 && kvCount / nonEmpty >= 0.6) {
+        for (let i = 0; i < lines.length; i++) {
+          if (!kv[i]) continue;
+          const keyTokens = new Set(
+            (kv[i]![1] ?? "")
+              .toLowerCase()
+              .split(/[^a-z0-9]+/)
+              .filter(Boolean),
+          );
+          let keyOverlap = 0;
+          for (const q of rescueTokens) {
+            if (TYPE_WORDS.has(q)) continue;
+            if (keyTokens.has(q) || (TOKEN_ALIASES[q] && keyTokens.has(TOKEN_ALIASES[q]!))) keyOverlap++;
+          }
+          // Required insertion: the noise lottery otherwise fills the line budget with score-positive junk
+          // before the answer key can be added — exactly the failure this pass exists to reverse.
+          if (keyOverlap >= 1 && keyTokens.size <= 6) add(i, true);
         }
       }
     }

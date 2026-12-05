@@ -1957,3 +1957,20 @@ test("inflected stop evidence and echo-ordered scans also veto confident nulls",
   );
   expect(echoCase.confidentNull).toBe(false);
 });
+
+test("key=value config answers are extracted deterministically past the hash-noise lottery", () => {
+  const localFilter = loadToolFilter(filterFile)!;
+  const env = [
+    "NODE_ENV=production",
+    "DB_HOST=prod-cluster-7.internal.example.com",
+    "DB_PORT=5432",
+    ...Array.from({ length: 30 }, (_, i) => `FEATURE_FLAG_${i}=off`),
+  ].join("\n");
+  // live failure: the model scores screaming-key config lines at random (DB_HOST -12 vs FEATURE_FLAG noise +4.5),
+  // and negative-scored lines can never reach rescue candidacy — the answer was replaced by pure noise.
+  const v = localFilter.filter("which database host is production using?", "read_file", "{}", env);
+  expect(v.text).toContain("DB_HOST=prod-cluster-7.internal.example.com");
+  // a config question with no matching key must not hallucinate matches: unrelated keys stay unforced
+  const v2 = localFilter.filter("what is the cache expiry?", "read_file", "{}", env);
+  expect(v2.text).not.toContain("DB_HOST");
+});
