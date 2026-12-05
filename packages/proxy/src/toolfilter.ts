@@ -3781,22 +3781,29 @@ export class ToolFilter {
         /\b(fail|failing|failed|failure|error|errors|crash|crashing|crashed|broke|broken|down|exited|stopped|unhealthy|restart|restarting)\b/.test(
           normText(intent),
         );
-      // Causal phrasing abstains wholesale: "why is x failing" asks for the cause, and a status row is only
-      // ever the symptom — extracting it would deliver the symptom compressed while the explanation stays
-      // behind. The backtrace pass owns causation; this pass answers which/how-many questions.
-      // "What broke" bare is identification — the broken thing itself is the answer. "What broke the
-      // deployment" names an object and asks what caused that object to break: the failure status row is only
-      // the symptom, so the phrasing demands the cause and the pass abstains.
+      // Causal phrasing does not abstain — abstention is strictly worse than partial delivery: the model
+      // nulls out on these shapes, and an empty verdict becomes "no relevant lines found" over output that
+      // carries the failures, which is total information loss. Instead the extraction widens for causal
+      // questions: the cause in operational output almost always sits in the lines adjacent to the failure
+      // row, so those neighbors travel with it. Identification questions keep the rows alone.
       const causalPhrasing =
         /\b(why|what caused|what causes|what triggers|what triggered|what happened)\b|\bwhat broke\b(?=\s+\S)/.test(
           normText(intent),
         );
-      if (failIntent && !causalPhrasing) {
+      if (failIntent) {
         const strongFail =
           /\b(CrashLoopBackOff|ImagePullBackOff|ErrImagePull|OOMKilled|Evicted|BackOff|Failed|Error|ERROR|ERR|Exited\s*\([1-9]\d*|unhealthy|dead|fatal|FATAL)\b/;
         const negated =
           /\b(no|zero|without|resolved|fixed|cleared)\s+(errors?|failures?|crashes?)\b|^\s*0\s+(errors?|failures?)\b/i;
-        const failRows = lines.map((l) => strongFail.test(l ?? "") && !negated.test(l ?? ""));
+        // Lines the backtrace pass owns — an error line with its stack — are not this pass's rows: the
+        // crash extraction carries the chain with frame precision, and treating the error line as a bare
+        // status row both duplicates that ownership and breaks its exact-selection contracts.
+        const backtraceOwned = (l: string): boolean =>
+          /\b(FATAL|CRITICAL|panic:|panic\b|Exception|Traceback|crashed)\b/.test(l ?? "") ||
+          /\bERROR\b.*\b(exception|failed|fatal|crash)/i.test(l ?? "");
+        const failRows = lines.map(
+          (l) => strongFail.test(l ?? "") && !negated.test(l ?? "") && !backtraceOwned(l ?? ""),
+        );
         const count = failRows.filter(Boolean).length;
         // Sparse failure rows in a larger output are exactly the needle a failure question asks for; dense
         // failure output is already uniform evidence the other passes or the model cover.
@@ -3820,7 +3827,14 @@ export class ToolFilter {
           const anySubjectRow = subjectTerms.length > 0 && lines.some((_, i) => subjectHit(i));
           for (let i = 0; i < lines.length; i++) {
             const wanted = failRows[i] || (anySubjectRow && subjectHit(i));
-            if (wanted && add(i, true)) structurallyAdded.add(i);
+            if (!wanted) continue;
+            if (add(i, true)) structurallyAdded.add(i);
+            if (causalPhrasing) {
+              for (const j of [i - 1, i + 1]) {
+                if (j < 0 || j >= lines.length || !(lines[j] ?? "").trim()) continue;
+                if (add(j, true)) structurallyAdded.add(j);
+              }
+            }
           }
         }
       }
