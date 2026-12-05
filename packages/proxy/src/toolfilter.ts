@@ -5648,7 +5648,12 @@ export class ToolFilter {
             inUntracked = false;
             continue;
           }
-          if (/^Changes not staged/.test(l) || /^\S/.test(l)) {
+          if (/^Changes not staged/.test(l)) {
+            inStaged = false;
+            inUntracked = false;
+            continue;
+          }
+          if (/^\S/.test(l)) {
             if (/^\S/.test(l) && !/^(Untracked|Changes)/.test(l)) {
               inUntracked = false;
               inStaged = false;
@@ -5678,7 +5683,7 @@ export class ToolFilter {
           chosen.add(statIdx);
           structurallyAdded.add(statIdx);
           const rttIdx = lines.findIndex((l) => /^(rtt|round-trip)\s/.test((l ?? "").trim()));
-          if (rttIdx >= 0 && /\b(latency|rtt|roundtrip|round trip|time|ms)\b/.test(normQ8)) {
+          if (rttIdx >= 0) {
             chosen.add(rttIdx);
             structurallyAdded.add(rttIdx);
           }
@@ -5760,7 +5765,7 @@ export class ToolFilter {
           structurallyAdded.add(hdrIdx);
           for (let i = hdrIdx + 1; i < lines.length; i++) {
             const parts = (lines[i] ?? "").trim().split(/\s+/);
-            if (parts.length >= 3 && /\d/.test(parts[1] ?? "")) {
+            if (parts.length >= 3 && (/\d/.test(parts[1] ?? "") || /^missing$/i.test(parts[1] ?? ""))) {
               chosen.add(i);
               structurallyAdded.add(i);
             } else if ((lines[i] ?? "").trim()) break;
