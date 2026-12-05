@@ -98,6 +98,7 @@ describe("proxy context compilation (D2194)", () => {
         role: "user",
         content: [{ type: "tool_result", tool_use_id: "toolu_1", content: [{ type: "text", text: long }, image] }],
       },
+      { role: "assistant", content: "I see a screenshot with mostly noise." },
       { role: "user", content: "what do you see?" },
     ];
     const view = fromAnthropic(original);
@@ -135,6 +136,7 @@ describe("proxy context compilation (D2194)", () => {
           { type: "tool_result", tool_use_id: "toolu_b", content: longB },
         ],
       },
+      { role: "assistant", content: "both reads are in." },
       { role: "user", content: "what now?" },
     ];
     const view = fromAnthropic(original);

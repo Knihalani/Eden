@@ -1286,7 +1286,30 @@ export function fromResponses(
  */
 function rewrittenResponsesItem(item: unknown, m: Message): unknown {
   const it = (item ?? {}) as Record<string, unknown>;
-  if (it.type === "function_call_output" || it.type === "custom_tool_call_output") return { ...it, output: m.content };
+  if (it.type === "function_call_output" || it.type === "custom_tool_call_output") {
+    // The compiled view is text-only: rewriting an array output as the compiled string would silently drop the
+    // images and files riding beside the text. Rebuild the array instead — the compacted text takes the text
+    // parts' place and every non-text part survives untouched.
+    if (Array.isArray(it.output) && typeof m.content === "string") {
+      const parts = it.output as Record<string, unknown>[];
+      if (
+        parts.some((part) => part && typeof part === "object" && part.type !== "output_text" && part.type !== "text")
+      ) {
+        let textPlaced = false;
+        const rebuilt = parts.flatMap((part) => {
+          if (part && typeof part === "object" && (part.type === "output_text" || part.type === "text")) {
+            if (textPlaced) return [];
+            textPlaced = true;
+            return [{ ...part, text: m.content }];
+          }
+          return [part];
+        });
+        if (!textPlaced) rebuilt.unshift({ type: "output_text", text: m.content });
+        return { ...it, output: rebuilt };
+      }
+    }
+    return { ...it, output: m.content };
+  }
   if ((it.type === undefined || it.type === "message") && typeof it.role === "string")
     return { ...it, content: m.content };
   return item;

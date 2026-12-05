@@ -131,10 +131,6 @@ function compactContent(content: unknown, limit: number, role: string): { conten
     return out ? { content: out, omitted: content.length - out.length } : null;
   }
   if (!Array.isArray(content)) return null;
-  // Mixed-media results are never compacted: the compiled view carries text only, so re-expanding it upstream
-  // would silently drop the images and files riding beside the text.
-  if (content.some((part) => !part || typeof part !== "object" || (part as { type?: unknown }).type !== "text"))
-    return null;
   let changed = false;
   let omitted = 0;
   const parts = content.map((part) => {
