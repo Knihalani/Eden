@@ -206,11 +206,11 @@ function adamStep(p: Param, lr: number, t: number): void {
  * Train the adapter. `pairs` are synthetic-query/positive-item embedding pairs; `negatives` are
  * embeddings of mass-distribution items. Every vector is the base embedder's output, length dim.
  */
-export function trainAdapter(
+export async function trainAdapter(
   pairs: readonly TrainingPair[],
   negatives: readonly (readonly number[])[],
   options: TrainAdapterOptions = {},
-): TrainedAdapter {
+): Promise<TrainedAdapter> {
   const rank = options.rank ?? 32;
   const steps = options.steps ?? 3000;
   const lr = options.learningRate ?? 3e-3;
@@ -237,6 +237,9 @@ export function trainAdapter(
   };
 
   for (let step = 1; step <= steps; step++) {
+    // Fitting is minutes of matrix arithmetic on the same loop the server answers requests with:
+    // every few dozen steps the loop yields, so timers and requests interleave rather than stall.
+    if (step % 40 === 0) await new Promise((resolve) => setImmediate(resolve));
     const pair = pairs[Math.floor(random() * pairs.length)]!;
     const negs = pick(negatives, negPer);
     const anchorPositives = pick(

@@ -42,13 +42,13 @@ describe("trainAdapter", () => {
     return { pairs, negatives };
   }
 
-  test("widens positive-vs-negative cosine margins from a thin start", () => {
+  test("widens positive-vs-negative cosine margins from a thin start", async () => {
     const { pairs, negatives } = fixture();
     const before = pairs.map((p, i) => {
       const negMax = Math.max(...negatives.map((n) => cos(p.query, n)));
       return cos(p.query, p.positive) - negMax;
     });
-    const adapter = trainAdapter(pairs, negatives, { rank: 4, steps: 400, seed: 1 });
+    const adapter = await trainAdapter(pairs, negatives, { rank: 4, steps: 400, seed: 1 });
     const after = pairs.map((p) => {
       const qa = norm(adaptVector(p.query, adapter.Uq, adapter.Vq));
       const pa = norm(adaptVector(p.positive, adapter.Ui, adapter.Vi));
@@ -61,9 +61,9 @@ describe("trainAdapter", () => {
     expect(meanAfter).toBeGreaterThan(0.3);
   });
 
-  test("keeps unrelated positives ordered below the paired positive", () => {
+  test("keeps unrelated positives ordered below the paired positive", async () => {
     const { pairs, negatives } = fixture();
-    const adapter = trainAdapter(pairs, negatives, { rank: 4, steps: 400, seed: 1 });
+    const adapter = await trainAdapter(pairs, negatives, { rank: 4, steps: 400, seed: 1 });
     for (const p of pairs) {
       const qa = norm(adaptVector(p.query, adapter.Uq, adapter.Vq));
       const paired = cos(qa, norm(adaptVector(p.positive, adapter.Ui, adapter.Vi)));
@@ -75,17 +75,17 @@ describe("trainAdapter", () => {
     }
   });
 
-  test("is deterministic for a fixed seed", () => {
+  test("is deterministic for a fixed seed", async () => {
     const { pairs, negatives } = fixture();
-    const a = trainAdapter(pairs, negatives, { rank: 4, steps: 50, seed: 3 });
-    const b = trainAdapter(pairs, negatives, { rank: 4, steps: 50, seed: 3 });
+    const a = await trainAdapter(pairs, negatives, { rank: 4, steps: 50, seed: 3 });
+    const b = await trainAdapter(pairs, negatives, { rank: 4, steps: 50, seed: 3 });
     expect(a.Uq).toEqual(b.Uq);
     expect(a.Vi).toEqual(b.Vi);
   });
 
-  test("rejects empty training data", () => {
-    expect(() => trainAdapter([], [[1, 0]], { rank: 2, steps: 1 })).toThrow();
-    expect(() => trainAdapter([{ query: [1, 0], positive: [0, 1] }], [], { rank: 2, steps: 1 })).toThrow();
+  test("rejects empty training data", async () => {
+    expect(trainAdapter([], [[1, 0]], { rank: 2, steps: 1 })).rejects.toThrow();
+    expect(trainAdapter([{ query: [1, 0], positive: [0, 1] }], [], { rank: 2, steps: 1 })).rejects.toThrow();
   });
 });
 
