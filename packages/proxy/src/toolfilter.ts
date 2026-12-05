@@ -4569,7 +4569,8 @@ export class ToolFilter {
           const colRe = hit[1];
           let headerIdx = -1;
           let cols: string[] = [];
-          for (let i = 0; i < Math.min(lines.length, 12); i++) {
+          for (let i = 0; i < Math.min(lines.length, 60); i++) {
+            // combined captures carry several tables — the asked one may start well past the first
             const l = lines[i] ?? "";
             const parts = l.trim().split(/\s{1,}/);
             if (parts.length >= 4 && !/^\s*\d/.test(l) && parts.some((c) => colRe.test(c))) {
