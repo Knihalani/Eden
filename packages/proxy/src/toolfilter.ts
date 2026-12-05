@@ -3776,17 +3776,49 @@ export class ToolFilter {
     // log — quoted requests trailed by status codes — the server-error rows extract for failure questions.
     {
       const failIntent2 =
-        /\b(fail|failing|failed|failure|error|errors|5xx|500|502|503|504|broke|broken|down|timeout)\b/.test(
+        /\b(fail|failing|failed|failure|error|errors|erroring|5xx|500|502|503|504|404|4xx|broke|broken|down|timeout)\b/.test(
           normText(intent),
         );
       if (failIntent2) {
         const stripA = (l: string): string => l.replace(/\x1b\[[0-9;]*m/g, "");
-        const accessRow = (l: string): boolean => /"\s*\d{3}\s+\d+/.test(stripA(l ?? ""));
-        const serverErr = (l: string): boolean => /"\s*5\d{2}\s+\d+/.test(stripA(l ?? ""));
-        const accessCount = lines.filter((l) => accessRow(l ?? "")).length;
+        // The status is the first numeric field after the request's closing quote — byte counts and durations
+        // sit later in the row, and a quoted user agent never precedes the request itself in the combined
+        // format, so positional parsing never reads a 521-byte length as a 5xx error.
+        const statusOf = (l: string): number => {
+          const m = /"[^"]*"\s+(\d{3})\s/.exec(stripA(l ?? ""));
+          return m ? parseInt(m[1]!, 10) : 0;
+        };
+        const accessCount = lines.filter((l) => statusOf(l ?? "") >= 100).length;
         if (accessCount >= 3) {
+          // The asked codes scope extraction exactly: a 500 question never receives 502s, and a 404 question
+          // is answered by 404 rows however non-server-error they look.
+          const askedCodes = new Set((normText(intent).match(/\b[45]\d{2}\b/g) ?? []).map((x) => parseInt(x, 10)));
+          const wanted = (i: number): boolean => {
+            const st = statusOf(lines[i] ?? "");
+            if (!st) return false;
+            if (askedCodes.size) return askedCodes.has(st) || (askedCodes.has(500) && st === 500);
+            return st >= 500 && st < 600;
+          };
+          // Endpoint scoping binds like subjects do elsewhere: a question naming a path is answered by that
+          // path's rows whatever their status, and other endpoints' failures beside them are noise.
+          const pathTerms = [...rescueTokens].filter(
+            (q) =>
+              !TYPE_WORDS.has(q) &&
+              q.length > 2 &&
+              !/^(error|errors|fail|failed|failure|request|requests|log|logs|endpoint|api)$/.test(q),
+          );
+          const rowToks = lines.map((l) => selectionTokenSet(stripA(l ?? "")));
+          const hit = (i: number): boolean =>
+            pathTerms.some((q) => rowToks[i]!.has(q) || (TOKEN_ALIASES[q] && rowToks[i]!.has(TOKEN_ALIASES[q]!)));
+          const scoped = pathTerms.length > 0 && lines.some((_, i) => hit(i) && statusOf(lines[i] ?? "") >= 100);
           for (let i = 0; i < lines.length; i++) {
-            if (serverErr(lines[i] ?? "") && add(i, true)) structurallyAdded.add(i);
+            if (statusOf(lines[i] ?? "") < 100) continue;
+            // Scoped questions extract the endpoint's own rows whatever their status — a row of 200s answers
+            // "is /api/pay erroring" honestly, where dropping them would invert the answer. Unscoped questions
+            // extract the status-matching rows.
+            if ((scoped && hit(i)) || (!scoped && wanted(i))) {
+              if (add(i, true)) structurallyAdded.add(i);
+            }
           }
         }
       }

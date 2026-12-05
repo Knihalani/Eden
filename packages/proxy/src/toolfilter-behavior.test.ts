@@ -2722,3 +2722,36 @@ test("access-log server errors and go test failures extract as failure rows", ()
   expect(v2.text).toContain("TestAuth");
   expect(v2.text).toContain("TestCache");
 });
+
+test("access-log extraction parses status positionally and scopes by code and endpoint", () => {
+  const localFilter = loadToolFilter(filterFile)!;
+  // byte counts after the status never read as error codes: 200 521 is a success with a long body.
+  const pos = [
+    ...Array.from({ length: 12 }, (_, i) => `noise filler ${i}`),
+    '10.0.0.1 - - [01/Jan] "GET /a HTTP/1.1" 200 521 0.012 "ref" "agent"',
+    '10.0.0.2 - - [01/Jan] "GET /b HTTP/1.1" 500 812 0.100 "ref" "agent"',
+    '10.0.0.3 - - [01/Jan] "GET /c HTTP/1.1" 200 400 0.010 "ref" "agent"',
+  ].join("\n");
+  const v = localFilter.filter("what errors are in the log?", "bash_output", "{}", pos);
+  expect(v.text).toContain("500 812");
+  expect(v.text).not.toContain("200 521");
+  // asked codes scope exactly: a 500 question never receives 502s, a 404 question is answered by 404 rows.
+  const codes = [
+    ...Array.from({ length: 12 }, (_, i) => `noise ${i}`),
+    '10.0.0.1 - - [01/Jan] "GET /a HTTP/1.1" 500 812',
+    '10.0.0.2 - - [01/Jan] "GET /b HTTP/1.1" 502 300',
+    '10.0.0.3 - - [01/Jan] "GET /c HTTP/1.1" 200 120',
+  ].join("\n");
+  const v2 = localFilter.filter("which requests returned 500?", "bash_output", "{}", codes);
+  expect(v2.text).toContain("500 812");
+  expect(v2.text).not.toContain("502");
+  // endpoint-scoped questions keep the endpoint's rows whatever their status.
+  const ep = [
+    ...Array.from({ length: 12 }, (_, i) => `noise ${i}`),
+    '10.0.0.1 - - [01/Jan] "GET /api/pay HTTP/1.1" 200 120',
+    '10.0.0.2 - - [01/Jan] "GET /api/charge HTTP/1.1" 503 300',
+    '10.0.0.3 - - [01/Jan] "GET /api/pay HTTP/1.1" 500 812',
+  ].join("\n");
+  const v3 = localFilter.filter("is /api/pay erroring?", "bash_output", "{}", ep);
+  expect(v3.text).toContain("api/pay");
+});
