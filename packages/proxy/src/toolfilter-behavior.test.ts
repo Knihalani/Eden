@@ -2238,6 +2238,144 @@ test("brackets inside quoted yaml values never count as flow structure", () => {
   expect(v.text).not.toContain("cache:");
 });
 
+test("pytest failures, crash backtraces and factoid csv lookups extract deterministically", () => {
+  const localFilter = loadToolFilter(filterFile)!;
+  const pytest =
+    Array.from({ length: 25 }, (_, i) => `tests/test_mod${i}.py::test_a PASSED`).join("\n") +
+    "\ntests/test_payments.py::test_refund FAILED\ntests/test_payments.py::test_charge FAILED\ntests/test_auth.py::test_login PASSED\n===== 2 failed, 26 passed in 3.4s =====";
+  const v = localFilter.filter("which tests failed?", "bash_output", "{}", pytest);
+  expect(v.text).toContain("test_refund FAILED");
+  expect(v.text).toContain("test_charge FAILED");
+  expect(v.text).toContain("2 failed");
+  expect(v.text).not.toContain("test_mod3");
+  const log =
+    Array.from({ length: 40 }, (_, i) => `2026-03-1${i % 9} INFO worker processed batch ${i}`).join("\n") +
+    "\n2026-03-14T10:00:01 FATAL worker-2 crashed: java.lang.OutOfMemoryError: Java heap space\n    at com.app.BatchProcessor.run(BatchProcessor.java:412)\n    at com.app.Main.main(Main.java:10)";
+  const v2 = localFilter.filter("what caused the worker crash?", "read_file", "{}", log);
+  expect(v2.text).toContain("OutOfMemoryError");
+  expect(v2.text).toContain("BatchProcessor");
+  expect(v2.text).not.toContain("batch 17");
+  const csv =
+    "region,q1,q2,q3,q4\n" +
+    Array.from({ length: 20 }, (_, i) => `region${i},${100 + i},${200 + i},${300 + i},${400 + i}`).join("\n") +
+    "\nnorthern,412,389,521,470";
+  const v3 = localFilter.filter("what was the q3 revenue for the northern region?", "read_file", "{}", csv);
+  expect(v3.text).toContain("region,q1,q2,q3,q4");
+  expect(v3.text).toContain("northern,412,389,521,470");
+  expect(v3.text).not.toContain("region7");
+});
+
+test("crash traces keep python source lines and java caused-by chains, csv counts quotes as data", () => {
+  const localFilter = loadToolFilter(filterFile)!;
+  // review finding: python source lines between frames ended frame collection, dropping the final exception;
+  // java `Caused by` lines never matched at all — either way the model saw a crash trace without the cause.
+  const py =
+    Array.from({ length: 20 }, (_, i) => `INFO step ${i} ok`).join("\n") +
+    '\nTraceback (most recent call last):\n  File "worker.py", line 41, in run\n    process_batch(batch)\n  File "batch.py", line 12, in process_batch\n    validate(item)\nValueError: batch checksum mismatch';
+  const v = localFilter.filter("what caused the worker crash?", "read_file", "{}", py);
+  expect(v.text).toContain("ValueError: batch checksum mismatch");
+  expect(v.text).toContain("process_batch(batch)");
+  const jv =
+    Array.from({ length: 20 }, (_, i) => `INFO step ${i} ok`).join("\n") +
+    "\n2026-03-14 FATAL worker crashed: org.springframework.DataAccessException\n    at com.app.Dao.connect(Dao.java:88)\nCaused by: java.net.ConnectException: Connection refused\n    at java.net.Socket.connect(Socket.java:516)";
+  const v2 = localFilter.filter("what caused the crash?", "read_file", "{}", jv);
+  expect(v2.text).toContain("Caused by: java.net.ConnectException");
+  // review finding: commas inside quoted csv fields are data, not delimiters — quoted rows must not inflate
+  // the detected width or lose the header.
+  const csvq =
+    'region,q3,notes\n"northern, inc",521,"hit target, expanded"\nregion2,300,plain\nregion3,301,plain\nregion4,302,plain\nregion5,303,x';
+  const v3 = localFilter.filter("what was the q3 revenue for the northern region?", "read_file", "{}", csvq);
+  expect(v3.text).toContain('"northern, inc",521');
+  expect(v3.text).toContain("region,q3,notes");
+  // the causal gate: outage/diagnostic questions on csv keep the fail-open contract — rows a subject names
+  // are context, and a compressed view must not pass them off as the answer.
+  const csv2 =
+    "service,status,notes\nsearch-api,degraded,deploy 2.14 saturated the queue\nother-1,active,ok\nother-2,active,ok\nother-3,active,ok";
+  const v4 = localFilter.filter("what triggered the search-api outage?", "query_db", "{}", csv2);
+  expect(v4.confidentNull).not.toBe(true);
+});
+
+test("value-of-column questions stay factoid however failure-flavored the column", () => {
+  const localFilter = loadToolFilter(filterFile)!;
+  // review finding: "what is the failure count" mentions failure, and the broad causal gate read the column
+  // name as diagnostic intent — the extraction abstained and the count never reached the model.
+  const csv = "service,failure_count,notes\nsearch-api,47,mostly timeouts\nother-1,0,ok\nother-2,1,ok\nother-3,0,ok";
+  const v = localFilter.filter("what is the failure count for search-api?", "query_db", "{}", csv);
+  expect(v.text).toContain("search-api,47");
+  expect(v.text).toContain("failure_count");
+});
+
+test("unrelated indented records after a crash line are never admitted as frames", () => {
+  const localFilter = loadToolFilter(filterFile)!;
+  // review finding: any indented line after a fatal entry was admitted, so a record naming the requested
+  // service posed as a frame and could satisfy the subject check while suppressing the actual cause. The
+  // pass now admits only exact frame shapes — java `at` lines, python `File` lines with their single source
+  // line, and exception chain lines.
+  const log =
+    Array.from({ length: 15 }, (_, i) => `INFO step ${i} ok`).join("\n") +
+    "\n2026-03-14 FATAL worker crashed: java.lang.OutOfMemoryError\n    at com.app.BatchProcessor.run(BatchProcessor.java:412)\n  unrelated continuation about search-api deploy";
+  const v = localFilter.filter("what caused the search-api crash?", "read_file", "{}", log);
+  expect(v.text).toContain("BatchProcessor");
+  const py =
+    'Traceback (most recent call last):\n  File "worker.py", line 41, in run\n    process_batch(batch)\nValueError: checksum mismatch';
+  const v2 = localFilter.filter("what caused the crash?", "read_file", "{}", py);
+  expect(v2.text).toContain("ValueError: checksum mismatch");
+  expect(v2.text).toContain("process_batch(batch)");
+});
+
+test("python caret markers and java suppressed entries never end the crash chain", () => {
+  const localFilter = loadToolFilter(filterFile)!;
+  // review finding: the scan stopped at python expression markers and java Suppressed lines, delivering a
+  // trace without its final exception or cause chain.
+  const py =
+    'Traceback (most recent call last):\n  File "w.py", line 41, in run\n    process(batch)\n    ~~~~^^^^^^^\n  File "b.py", line 9, in process\n    check(x)\nValueError: bad checksum';
+  const v = localFilter.filter("what caused the crash?", "read_file", "{}", py);
+  expect(v.text).toContain("ValueError: bad checksum");
+});
+
+test("causal phrasing overrides the factoid bypass on value-flavored columns", () => {
+  const localFilter = loadToolFilter(filterFile)!;
+  // review finding: "what caused the error rate to spike" names a value column but asks for an explanation;
+  // the factoid bypass compressed away the rows that explain the symptom.
+  const csv =
+    "service,error_rate,cause\nsearch-api,high,unknown\ndatabase,saturated,connection pool exhausted\no2,ok,none\no3,ok,none";
+  const v = localFilter.filter("what caused the error rate to spike for search-api?", "query_db", "{}", csv);
+  expect(v.confidentNull).not.toBe(true);
+  // pure factoid lookups still extract beside it
+  const csv2 = "service,failure_count,notes\nsearch-api,47,x\no1,0,ok\no2,1,ok\no3,0,ok";
+  const v2 = localFilter.filter("what is the failure count for search-api?", "query_db", "{}", csv2);
+  expect(v2.text).toContain("search-api,47");
+});
+
+test("crash marker rows match in linear time and quoted titles never read as diagnostic intent", () => {
+  const localFilter = loadToolFilter(filterFile)!;
+  // security finding: overlapping whitespace quantifiers in the marker regex backtracked against
+  // caller-supplied tool text. The trimmed-line test is linear regardless of input shape.
+  const evil =
+    "FATAL worker crashed: java.lang.OutOfMemoryError\n    at com.app.X.run(X.java:1)\n" +
+    " ".repeat(2000) +
+    "~".repeat(1000);
+  const t0 = Date.now();
+  localFilter.filter("what caused the crash?", "read_file", "{}", evil);
+  expect(Date.now() - t0).toBeLessThan(2000);
+  // review finding: a lookup naming the "Why Search Failed" video is a factoid — the title inside quotes
+  // is not the question's intent.
+  const csv = "video,views,subscribers\nWhy Search Failed,1200,44\nother-1,300,2\nother-2,310,3\nother-3,320,5";
+  const v = localFilter.filter('what are the view counts for the "Why Search Failed" video?', "query_db", "{}", csv);
+  expect(v.text).toContain("Why Search Failed,1200");
+  expect(v.text).toContain("video,views,subscribers");
+});
+
+test("apostrophes inside words never read as quote spans", () => {
+  const localFilter = loadToolFilter(filterFile)!;
+  // review finding: "what's the reason for search-api's latency spike" had its middle deleted when `'s ...'`
+  // read as a quoted span — the diagnostic intent vanished and extraction could keep the symptom row alone.
+  const csv =
+    "service,latency,cause\nsearch-api,high,unknown\ndatabase,saturated,pool exhausted\no2,ok,none\no3,ok,none";
+  const v = localFilter.filter("What's the reason for search-api's latency spike?", "query_db", "{}", csv);
+  expect(v.confidentNull).not.toBe(true);
+});
+
 test("pretty-printed JSON fragments are completed to their record and filtered by subject", () => {
   const localFilter = loadToolFilter(filterFile)!;
   const out = JSON.stringify(
@@ -2295,4 +2433,202 @@ test("typeless natural questions never certify a null while live lines carry the
   const echoOut = ["$ npm run verify:sync-job", "", "PASS packages/service/case-1.test.ts"].join("\n");
   const v2 = localFilter.filter("Check sync-job: what is the current stopped?", "bash_output", "{}", echoOut);
   expect(v2.confidentNull).toBe(true);
+});
+
+test("compiler diagnostics extract as deterministic rows past the hash-noise lottery", () => {
+  const localFilter = loadToolFilter(filterFile)!;
+  // tsc-style rows score in the uniform negative mass and the whole output used to fail open uncompressed.
+  const tsc = [
+    "src/a.ts(12,5): error TS2322: Type 'string' is not assignable to type 'number'.",
+    "src/b.ts(7,22): error TS2304: Cannot find name 'foo'.",
+    "src/c.ts(88,3): error TS2339: Property 'bar' does not exist on type 'Baz'.",
+    "src/c.ts(90,1): error TS1005: ';' expected.",
+    "src/d.ts(1,1): error TS1109: Expression expected.",
+    "src/e.ts(5,5): error TS2554: Expected 2 arguments, but got 1.",
+    ...Array.from({ length: 30 }, (_, i) => `noise padding line ${i} of the build log output`),
+  ].join("\n");
+  const v = localFilter.filter("what are the type errors?", "bash_output", "{}", tsc);
+  expect(v.text).toContain("src/c.ts(88,3)");
+  expect(v.text).toContain("src/c.ts(90,1)");
+  expect(v.text).toContain("src/e.ts(5,5)");
+  expect(v.text).not.toContain("noise padding line 5");
+  // eslint-style rows use the path:line:col shape instead.
+  const eslint = [
+    ...Array.from({ length: 20 }, (_, i) => `lint scan progress chunk ${i}`),
+    "/app/src/x.ts:10:5: error 'y' is not defined no-undef",
+    "/app/src/z.ts:22:1: error Missing semicolon semi",
+    "/app/src/w.ts:31:9: error Unexpected console statement no-console",
+  ].join("\n");
+  const v2 = localFilter.filter("what lint errors are there?", "bash_output", "{}", eslint);
+  expect(v2.text).toContain("no-undef");
+  expect(v2.text).toContain("Missing semicolon");
+  expect(v2.text).not.toContain("progress chunk 4");
+  // a question with no error/diagnostic intent never triggers the pass.
+  const v3 = localFilter.filter("how many lines did the build print?", "bash_output", "{}", tsc);
+  expect(v3.text).not.toContain("src/c.ts(88,3)");
+});
+
+test("compiler diagnostic extraction carries continuations, project labels, and honors severity", () => {
+  const localFilter = loadToolFilter(filterFile)!;
+  // multiline continuations: the explanation indented under one error is part of the answer.
+  const multi = [
+    "src/a.ts(12,5): error TS2322: Type 'string' is not assignable to type 'number'.",
+    "  The expected type comes from property 'timeout' which is declared here on type 'Config'.",
+    "src/b.ts(7,22): error TS2304: Cannot find name 'foo'.",
+    "src/c.ts(88,3): error TS2339: Property 'bar' does not exist.",
+    "src/d.ts(1,1): error TS1109: Expression expected.",
+    ...Array.from({ length: 20 }, (_, i) => `build noise padding line ${i}`),
+  ].join("\n");
+  const v1 = localFilter.filter("what are the type errors?", "bash_output", "{}", multi);
+  expect(v1.text).toContain("declared here");
+  // workspace labels: the package header line before a group travels with its rows.
+  const ws = [
+    "packages/auth",
+    "src/a.ts(1,1): error TS2322: first error here",
+    "src/b.ts(2,2): error TS2304: second error here",
+    "packages/billing",
+    "src/a.ts(3,3): error TS1109: third error here",
+    "src/c.ts(4,4): error TS1005: fourth error here",
+    ...Array.from({ length: 20 }, (_, i) => `more build noise ${i}`),
+  ].join("\n");
+  const v2 = localFilter.filter("what errors are in the build?", "bash_output", "{}", ws);
+  expect(v2.text).toContain("packages/auth");
+  expect(v2.text).toContain("packages/billing");
+  // severity exclusivity: an errors question never receives warning rows smuggled through the run span.
+  const mixed = [
+    "src/a.ts(1,1): error TS2322: one",
+    "src/b.ts(2,2): warning TS6666: wary",
+    "src/c.ts(3,3): error TS1109: three",
+    "src/d.ts(4,4): error TS1005: four",
+    ...Array.from({ length: 20 }, (_, i) => `padding noise row ${i}`),
+  ].join("\n");
+  const v3 = localFilter.filter("what errors did the typecheck print?", "bash_output", "{}", mixed);
+  expect(v3.text).toContain("TS2322");
+  expect(v3.text).not.toContain("TS6666");
+  // a warnings-only question on error-only output abstains rather than delivering the wrong severity.
+  const v4 = localFilter.filter("what warnings did the typecheck print?", "bash_output", "{}", mixed);
+  expect(v4.lines.length === 0 || !v4.text.includes("TS2322")).toBe(true);
+});
+
+test("diagnostic extraction: positional severity, severity-independent shape, all-or-nothing runs", () => {
+  const localFilter = loadToolFilter(filterFile)!;
+  // the word "warning" inside a filename is not a severity — src/warning.ts errors are still errors.
+  const fn = [
+    "src/warning.ts(1,1): error TS2322: real error one",
+    "src/error.ts(2,2): error TS2304: real error two",
+    "src/util.ts(3,3): error TS1109: real error three",
+    ...Array.from({ length: 18 }, (_, i) => `noise row ${i}`),
+  ].join("\n");
+  const v1 = localFilter.filter("what errors are there?", "bash_output", "{}", fn);
+  expect(v1.text).toContain("warning.ts(1,1)");
+  // the output's shape is severity-independent: two errors plus one warning still shape a diagnostics output,
+  // and the error rows extract for an errors question.
+  const mixed2 = [
+    "src/a.ts(1,1): error TS2322: e1",
+    "src/b.ts(2,2): warning TS6: w1",
+    "src/c.ts(3,3): error TS1109: e2",
+    ...Array.from({ length: 18 }, (_, i) => `noise line ${i}`),
+  ].join("\n");
+  const v2 = localFilter.filter("what errors are there?", "bash_output", "{}", mixed2);
+  expect(v2.text).toContain("TS2322");
+  // extraction is uncapped and exact: every diagnostic row the build printed survives, however many there are —
+  // a cutoff would silently drop errors, and abstaining wholesale can read as confident-empty instead.
+  const big = Array.from({ length: 450 }, (_, i) => `src/f${i}.ts(${i},1): error TS2: err${i}`).join("\n");
+  const v3 = localFilter.filter("what errors are there?", "bash_output", "{}", big);
+  expect(v3.text).toContain("err0");
+  expect(v3.text).toContain("err449");
+  // distant runs never merge: build noise between two groups of diagnostics is not evidence.
+  const distant = [
+    "src/a.ts(1,1): error TS1: e1",
+    ...Array.from({ length: 15 }, (_, i) => `interleaving build noise ${i}`),
+    "src/b.ts(2,2): error TS2: e2",
+    "src/c.ts(3,3): error TS3: e3",
+  ].join("\n");
+  const v4 = localFilter.filter("what errors are there?", "bash_output", "{}", distant);
+  expect(v4.text).not.toContain("interleaving build noise 5");
+  expect(v4.text).toContain("TS3");
+  // an isolated error keeps its indented explanation even when it is the only matching row.
+  const single = [
+    "src/w.ts(1,1): error TS2322: the error",
+    "  detail: incompatible property 'timeout' expected number here",
+    "src/x.ts(2,2): warning TS6: w1",
+    "src/y.ts(3,3): warning TS6: w2",
+    ...Array.from({ length: 12 }, (_, i) => `noise row ${i}`),
+  ].join("\n");
+  const v5 = localFilter.filter("what errors are there?", "bash_output", "{}", single);
+  expect(v5.text).toContain("incompatible property");
+});
+
+test("eslint stylish report rows extract with their file path labels", () => {
+  const localFilter = loadToolFilter(filterFile)!;
+  // eslint's default report is indented line:col rows under a bare file path — not path:line:col on one line.
+  const stylish = [
+    "src/a.ts(1,1): error TS2322: type error one",
+    "src/b.ts(2,2): error TS2304: type error two",
+    "/home/app/src/utils.ts",
+    "  10:5  error  'foo' is not defined  no-undef",
+    "  22:1  error  Missing semicolon  semi",
+    "  31:9  warning  Unexpected console  no-console",
+    ...Array.from({ length: 15 }, (_, i) => `build noise ${i}`),
+  ].join("\n");
+  const v = localFilter.filter("what lint errors are in utils?", "bash_output", "{}", stylish);
+  expect(v.text).toContain("no-undef");
+  expect(v.text).toContain("utils.ts");
+  expect(v.text).not.toContain("build noise 5");
+});
+
+test("failure-status rows extract for failure questions whatever the table shape", () => {
+  const localFilter = loadToolFilter(filterFile)!;
+  // k8s get pods: the model can select the Error row and drop CrashLoopBackOff beside it — the compressed
+  // output then reads as authoritative while incomplete. Both are evidence by status vocabulary alone.
+  const k8s = [
+    ...Array.from({ length: 15 }, (_, i) => `filler noise row number ${i}`),
+    "NAME                    READY   STATUS             RESTARTS   AGE",
+    "web-7d9f                1/1     Running            0          3d",
+    "api-5c8b                0/1     CrashLoopBackOff   12         2d",
+    "worker-3a2d             1/1     Running            1          5d",
+    "cache-9f1e              0/1     Error              8          1d",
+  ].join("\n");
+  const v = localFilter.filter("which pods are crashing or failing?", "bash_output", "{}", k8s);
+  expect(v.text).toContain("api-5c8b");
+  expect(v.text).toContain("cache-9f1e");
+  expect(v.text).not.toContain("worker-3a2d");
+  // docker ps: an exited container is a failure row however the columns align.
+  const dps = [
+    ...Array.from({ length: 12 }, (_, i) => `noise row ${i}`),
+    "CONTAINER ID   IMAGE          STATUS                    NAMES",
+    "a1b2           web:latest     Up 3 days                 web",
+    "c3d4           api:v2         Exited (1) 2 hours ago    api",
+    "e5f6           db:15          Up 3 days                 db",
+  ].join("\n");
+  const v2 = localFilter.filter("which containers stopped or exited?", "bash_output", "{}", dps);
+  expect(v2.text).toContain("c3d4");
+  expect(v2.text).not.toContain("a1b2");
+  // negated mentions are not failures.
+  const neg = [
+    ...Array.from({ length: 12 }, (_, i) => `filler row ${i}`),
+    "scan complete: no errors found",
+    "api-5c8b CrashLoopBackOff restarting",
+  ].join("\n");
+  const v3 = localFilter.filter("what is crashing?", "bash_output", "{}", neg);
+  expect(v3.text).not.toContain("no errors found");
+  expect(v3.text).toContain("CrashLoopBackOff");
+});
+
+test("what broke is identification and extracts failure rows", () => {
+  const localFilter = loadToolFilter(filterFile)!;
+  // "what broke?" asks WHICH thing broke — the failure rows themselves are the answer, and treating the
+  // phrasing as causal skips extraction toward a confident-null on exactly the outputs that carry the answer.
+  const t = [
+    ...Array.from({ length: 12 }, (_, i) => `noise filler ${i}`),
+    "c3d4  api:v2  Exited (1) 2h ago   api",
+    "e5f6  db:15   Up 3 days           db",
+  ].join("\n");
+  const v = localFilter.filter("what broke?", "bash_output", "{}", t);
+  expect(v.text).toContain("Exited (1)");
+  expect(v.text).not.toContain("db:15");
+  // multi-digit exit codes and npm ERR rows are failure rows too.
+  const t2 = [...Array.from({ length: 10 }, (_, i) => `noise ${i}`), "c3d4  api  Exited (137) 2h ago  api"].join("\n");
+  const v2 = localFilter.filter("which containers exited?", "bash_output", "{}", t2);
+  expect(v2.text).toContain("Exited (137)");
 });

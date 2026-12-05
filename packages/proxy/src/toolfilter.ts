@@ -1568,6 +1568,11 @@ export class ToolFilter {
     // Lines dropped as dangerous partial compound answers stay dropped: later set-cover or coherence rescues
     // must not resurrect them, or the fail-open guarantee is void.
     const suppressed = new Set<number>();
+    // Lines a deterministic structural extraction pass certifies as the answer by shape alone: their presence
+    // in the selection is itself the subject binding, because structure — not lexical overlap — is what makes
+    // them evidence. The final attribution check reads this so a question whose only non-type vocabulary is a
+    // tool or manner word ("lint", "scan") cannot void rows that are the answer by construction.
+    const structurallyAdded = new Set<number>();
     const add = (i: number, required = false): boolean => {
       if (suppressed.has(i)) return false;
       if (chosen.has(i)) return true;
@@ -3638,6 +3643,385 @@ export class ToolFilter {
       }
     }
 
+    // Test-run output is read through the same lottery: PASSED lines are boilerplate the model suppresses
+    // wholesale, and the FAILED lines drown in the uniform negative mass even when they discriminate at all.
+    // Failure lines are deterministic structure: in a predominantly test-result output, when the question asks
+    // about failures, the failing cases and the run summary are the answer.
+    {
+      const isResult = lines.map((l) => /::.+\b(PASSED|FAILED|ERROR|XFAIL|XPASS)\b|^\s*(FAILED|ERROR)\s/.test(l ?? ""));
+      const resultCount = isResult.filter(Boolean).length;
+      const failWords = /\b(fail|failing|failed|failure|error|broke|broken)\b/.test(normText(intent));
+      if (resultCount >= 3 && failWords) {
+        for (let i = 0; i < lines.length; i++) {
+          if (!isResult[i]) continue;
+          if (/\b(FAILED|ERROR)\b/.test(lines[i]!) && !/\b(PASSED|XFAIL|XPASS)\b/.test(lines[i]!)) add(i, true);
+        }
+        for (let i = 0; i < lines.length; i++) {
+          if (/^=+.*\b\d+ failed\b.*=+\s*$/.test(lines[i]!)) add(i, true);
+        }
+      }
+    }
+
+    // Compiler and linter diagnostics are line-precise structure the model reads as noise: `file(line,col):
+    // error` rows score in the uniform negative mass and the whole output fails open. The diagnostic rows are
+    // the answer when the question asks about errors or warnings — rows for a named file bind by path token,
+    // and a general "what errors" question keeps them all.
+    {
+      // Three real diagnostic shapes: tsc `file(line,col): error`, the `file:line:col: error` family, and
+      // eslint's stylish report — indented `line:col  error` rows grouped under a bare file-path line (the
+      // path itself travels as the run's label through the scan-back below).
+      const diagRe =
+        /^[\w.@/\\-]+\.(ts|tsx|js|jsx|mjs|py|go|rs|java|scala|c|cc|cpp|h|hpp|cs|rb|php|swift|kt)\(\d+,\d+\):\s*(error|warning)\b|^\s*[\w.@/\\-]+\.(ts|tsx|js|jsx|mjs|py|go|rs|java|c|cc|cpp|h|hpp|cs|rb|php|swift|kt):\d+:\d+:?\s+(error|warning)\b|^\s+\d+:\d+\s+(error|warning)\b/i;
+      const isDiag = lines.map((l) => diagRe.test(l ?? ""));
+      const intentNorm = normText(intent);
+      const diagWords =
+        /\b(error|errors|warning|warnings|fail|failing|failed|failure|broke|broken|compile|compiling|typecheck|lint|diagnostic|problem|problems|issue|issues)\b/.test(
+          intentNorm,
+        );
+      // Severity is part of the question: a warnings question is not answered by error rows, and extraction
+      // must never deliver the wrong severity as if it were the answer — an exclusive question with no rows of
+      // its severity abstains entirely, leaving the fail-open path to carry whatever the build printed.
+      const warnsAsked = /\bwarning(s)?\b/.test(intentNorm);
+      const errsAsked =
+        /\b(error|errors|fail|failing|failed|failure|broke|broken|problem|problems|issue|issues)\b/.test(intentNorm);
+      // Severity is positional, never lexical: the word "warning" inside a path like `src/warning.ts` is a
+      // filename, so only the severity keyword captured at the diagnostic's own location suffix counts.
+      const severityOf = (l: string): "error" | "warning" | null => {
+        const m = diagRe.exec(l ?? "");
+        const sev = m ? (m[2] ?? m[4] ?? m[5]) : undefined;
+        return sev ? (sev.toLowerCase() as "error" | "warning") : null;
+      };
+      const severityMatch = (i: number): boolean => {
+        const sev = severityOf(lines[i] ?? "");
+        if (!sev) return false;
+        if (warnsAsked && !errsAsked) return sev === "warning";
+        if (errsAsked && !warnsAsked) return sev === "error";
+        return true;
+      };
+      const wantedDiag = lines.map((l, i) => isDiag[i] && severityMatch(i));
+      // The output's shape is severity-independent — three diagnostics shape it however they split between
+      // errors and warnings. Counting only severity-matching rows toward the shape gate would let a build with
+      // two errors and one warning skip extraction and fall to the confident-null lottery on the error rows.
+      const shapeCount = isDiag.filter(Boolean).length;
+      const wantedCount = wantedDiag.filter(Boolean).length;
+      if (shapeCount >= 3 && diagWords && wantedCount > 0) {
+        // Diagnostics output is uniform evidence: every row is an error or warning the question asks about,
+        // so extraction keeps them all. File-specific narrowing is deliberately absent — a pathological token
+        // collision ("ts" matches every ".ts" path) makes per-file binding unreliable, and the full diagnostic
+        // list is always a correct answer to an error question about the run.
+        // Rows are extracted as contiguous runs rather than isolated lines: workspace builds print project
+        // headers between the groups they label, and TypeScript explains one error across indented follow-up
+        // lines — both are lines in between two diagnostics, so a bounded run span carries the labels and the
+        // details with the rows and never strands a disembodied fragment.
+        const diagIdx = lines.map((l, i) => (wantedDiag[i] ? i : -1)).filter((i) => i >= 0);
+        // Group nearby rows into runs, then extract each run's full span directly. There is no length cutoff:
+        // every diagnostic row is an answer the build printed, and dropping one past any cap is information
+        // loss — the cost of a large run is bytes only, and extraction is still smaller than the noise around
+        // it. Abstaining wholesale would be worse than either: an empty verdict can read as confident-empty
+        // and replace every diagnostic with "no relevant lines found".
+        const spans: [number, number][] = [];
+        let scanStart = diagIdx[0]!;
+        let prev = diagIdx[0]!;
+        for (let d = 1; d <= diagIdx.length; d++) {
+          const cur = d < diagIdx.length ? diagIdx[d]! : -1;
+          if (cur >= 0 && cur - prev <= 8) {
+            prev = cur;
+            continue;
+          }
+          spans.push([scanStart, prev]);
+          if (cur >= 0) {
+            scanStart = cur;
+            prev = cur;
+          }
+        }
+        for (const [rowStart, rowEnd] of spans) {
+          // A short label-like line right before the run — no sentence punctuation, no diagnostic of its own —
+          // is the project header the group belongs to; rows extracted without it answer "which package" with
+          // nothing. The scan is bounded so longer noise above the run stays out.
+          let start = rowStart;
+          for (let k = rowStart - 1; k >= 0 && k >= rowStart - 3; k--) {
+            const t = (lines[k] ?? "").trim();
+            if (!t || /[.!?;]$/.test(t)) break;
+            // An opposite-severity row in between is part of the same report block, not noise — scan past it
+            // or the first wanted row of an eslint file block could never reach its path. A wanted row here
+            // would already be in the run, so any diagnostic that ends the scan is one of those.
+            if (isDiag[k] && wantedDiag[k]) break;
+            // The length cap keeps prose noise out, but a whitespace-free line is a path — and real build
+            // paths are longer than any prose label. Neither shape is a sentence.
+            const cap = /\s/.test(t) ? 90 : 200;
+            if (t.length > cap) break;
+            if (!isDiag[k]) start = k;
+          }
+          // Indented lines beneath the run's last row are the compiler's own explanation of that error — one
+          // error explained across three lines answers nothing when only its header survives. Bounded, and a
+          // line that itself looks like a new diagnostic or a fresh margin record ends the continuation.
+          let end = rowEnd;
+          for (let k = rowEnd + 1; k < lines.length && k <= rowEnd + 6; k++) {
+            const t = lines[k] ?? "";
+            if (!t.trim() || isDiag[k] || !/^\s+\S/.test(t)) break;
+            end = k;
+          }
+          for (let k = start; k <= end; k++) {
+            // Inside the span, an opposite-severity diagnostic is never a label or a continuation: it is a row
+            // the question did not ask about, and run inclusion must not smuggle it past the severity gate.
+            if (isDiag[k] && !wantedDiag[k]) continue;
+            if (add(k, true)) structurallyAdded.add(k);
+          }
+        }
+      }
+    }
+
+    // Failure-status rows answer failure questions whatever the table shape: a CrashLoopBackOff or Exited row
+    // is evidence by its status vocabulary alone, and the frozen model scores these words as noise — it can
+    // deliver one failing row beside another it dropped, which reads as authoritative while incomplete. Rows
+    // carrying strong failure vocabulary are extracted for failure-flavored questions; negated or resolved
+    // mentions are not failures, and the density gate keeps extraction meaningful.
+    {
+      const failIntent =
+        /\b(fail|failing|failed|failure|error|errors|crash|crashing|crashed|broke|broken|down|exited|stopped|unhealthy|restart|restarting)\b/.test(
+          normText(intent),
+        );
+      // Causal phrasing does not abstain — abstention is strictly worse than partial delivery: the model
+      // nulls out on these shapes, and an empty verdict becomes "no relevant lines found" over output that
+      // carries the failures, which is total information loss. Instead the extraction widens for causal
+      // questions: the cause in operational output almost always sits in the lines adjacent to the failure
+      // row, so those neighbors travel with it. Identification questions keep the rows alone.
+      const causalPhrasing =
+        /\b(why|what caused|what causes|what triggers|what triggered|what happened)\b|\bwhat broke\b(?=\s+\S)/.test(
+          normText(intent),
+        );
+      if (failIntent) {
+        const strongFail =
+          /\b(CrashLoopBackOff|ImagePullBackOff|ErrImagePull|OOMKilled|Evicted|BackOff|Failed|Error|ERROR|ERR|Exited\s*\([1-9]\d*|unhealthy|dead|fatal|FATAL)\b/;
+        const negated =
+          /\b(no|zero|without|resolved|fixed|cleared)\s+(errors?|failures?|crashes?)\b|^\s*0\s+(errors?|failures?)\b/i;
+        // Lines the backtrace pass owns — an error line that actually carries a stack beneath it — are not
+        // this pass's rows. Ownership requires the trace, not the keyword: a bare FATAL status line with no
+        // frames following is a status row, and excluding it here while the backtrace gate sleeps on the
+        // question's phrasing strands the only fatal error behind "no relevant lines found".
+        const errorLine = (l: string): boolean =>
+          /\b(FATAL|CRITICAL|panic:|panic\b|Exception|Traceback|crashed)\b/.test(l ?? "") ||
+          /\bERROR\b.*\b(exception|failed|fatal|crash)/i.test(l ?? "");
+        const frameAhead = (idx: number): boolean => {
+          for (let j = idx + 1; j < lines.length && j <= idx + 4; j++) {
+            const t = lines[j] ?? "";
+            if (!t.trim()) return false;
+            if (/^\s*(at |File "|\.\.\.|Caused by|During handling|Traceback|Suppressed:)/.test(t)) return true;
+            if (!/^\s/.test(t)) return false;
+          }
+          return false;
+        };
+        const backtraceOwned = lines.map((l, i) => errorLine(l ?? "") && frameAhead(i));
+        const failRows = lines.map((l, i) => strongFail.test(l ?? "") && !negated.test(l ?? "") && !backtraceOwned[i]);
+        const count = failRows.filter(Boolean).length;
+        // Sparse failure rows in a larger output are exactly the needle a failure question asks for; dense
+        // failure output is already uniform evidence the other passes or the model cover.
+        if (count >= 1 && count <= Math.max(4, lines.length / 3)) {
+          // A subject-scoped question ("is search-api failing?") is answered by the subject's own row whatever
+          // its status — Running included. Other services' failures beside it are noise at best, and without
+          // the subject row the delivery inverts the answer. The subject rows join the extraction unconditionally.
+          const subjectTerms = [...rescueTokens].filter(
+            (q) =>
+              !TYPE_WORDS.has(q) &&
+              q.length > 2 &&
+              !/^(fail|failing|failed|failure|error|errors|crash|crashing|crashed|broke|broken|down|exited|stopped|unhealthy|restart|restarting|pod|pods|container|containers|service|services|test|tests|build|job|jobs|task|tasks)$/.test(
+                q,
+              ),
+          );
+          const rowTokens = lines.map((l) => selectionTokenSet(l ?? ""));
+          const subjectHit = (i: number): boolean =>
+            subjectTerms.some(
+              (q) => rowTokens[i]!.has(q) || (TOKEN_ALIASES[q] && rowTokens[i]!.has(TOKEN_ALIASES[q]!)),
+            );
+          const anySubjectRow = subjectTerms.length > 0 && lines.some((_, i) => subjectHit(i));
+          for (let i = 0; i < lines.length; i++) {
+            const wanted = failRows[i] || (anySubjectRow && subjectHit(i));
+            if (!wanted) continue;
+            if (add(i, true)) structurallyAdded.add(i);
+            if (causalPhrasing) {
+              for (const j of [i - 1, i + 1]) {
+                if (j < 0 || j >= lines.length || !(lines[j] ?? "").trim()) continue;
+                if (add(j, true)) structurallyAdded.add(j);
+              }
+            }
+          }
+          if (causalPhrasing) {
+            // The cause does not always sit adjacent — a rejection or timeout explanation can be lines away
+            // from the status row. Causal-connective vocabulary is precise enough to carry wherever it sits:
+            // these words are how operational output says why, and a causal question is exactly their owner.
+            const causeVocab =
+              /\b(because|due to|caused by|root cause|reason:|misconfigur\w+|rejected|denied|timed? ?out|timeout|connection refused|unauthorized|forbidden|signature mismatch|out of memory|disk full|permission)\b/i;
+            let carried = 0;
+            for (let i = 0; i < lines.length && carried < 8; i++) {
+              if (!causeVocab.test(lines[i] ?? "")) continue;
+              if (add(i, true)) {
+                structurallyAdded.add(i);
+                carried++;
+              }
+            }
+          }
+        }
+      }
+    }
+
+    // Crash and error backtraces answer causation questions through the error line and its stack: the noise
+    // around them (heartbeat INFO lines) is exactly what the model over-selects or the null gate drowns in.
+    // The error line plus its indented `at`-frames is deterministic structure — extract it when the question
+    // asks what happened or why.
+    {
+      const causal =
+        /\b(crash|crashed|cause|caused|error|fail|failed|failure|why|fatal|exception|panic|wrong|problem|issue|incident|outage)\b/.test(
+          normText(intent),
+        );
+      if (causal) {
+        for (let i = 0; i < lines.length; i++) {
+          const l = lines[i] ?? "";
+          if (
+            !/\b(FATAL|CRITICAL|panic:|panic\b|Exception|Traceback|crashed)\b/.test(l) &&
+            !/\bERROR\b.*\b(exception|failed|fatal|crash)/i.test(l)
+          )
+            continue;
+          add(i, true);
+          // The stack belongs to its error line — and the cause is usually at the stack's far end: Python
+          // prints source lines between its frames and the final `ValueError: msg` at column zero, Java nests
+          // `Caused by:` chains. Frames continue while lines stay indented beneath the error, and unindented
+          // exception lines (`Caused by`, `During handling`, a bare `\w+Error:`) continue the chain rather
+          // than end it — a trace without its cause is precisely the wrong answer compressed.
+          // Frame precision matters both ways: too loose and unrelated indented log records pose as frames —
+          // a record naming the requested service can then satisfy the subject check and suppress the actual
+          // cause. The shapes are exact: java frames start with `at`, python frames with `File "`, and a
+          // python source line is admitted only as the single indented line right after its own `File` frame.
+          let fileFrameOpen = false;
+          for (let j = i + 1; j < lines.length && j <= i + 30; j++) {
+            const t = lines[j] ?? "";
+            if (!t.trim()) break;
+            const chainLine =
+              /^\s*(at |File "|\.\.\.|Caused by|During handling|Traceback|Suppressed:)/.test(t) ||
+              /^\s*[\w.$]*?(Error|Exception|panic)\b/.test(t);
+            if (chainLine) {
+              add(j, true);
+              fileFrameOpen = /^\s*File "/.test(t);
+              continue;
+            }
+            // python underlines its source line with a marker row of carets and tildes: it belongs to the
+            // frame and must neither end the scan nor consume the source line's slot.
+            // Marker rows are carets and tildes only — tested on the trimmed line so overlapping whitespace
+            // quantifiers never backtrack against caller-supplied tool text.
+            if (/^[~^]+$/.test(t.trim())) {
+              add(j, true);
+              continue;
+            }
+            if (fileFrameOpen && /^\s+\S/.test(t)) {
+              add(j, true);
+              fileFrameOpen = false;
+              continue;
+            }
+            break;
+          }
+        }
+      }
+    }
+
+    // CSV tables are the SQL-table shape with commas: a header naming the columns, rows of values the model
+    // reads as noise. When the header's columns or the question bind a row's cells, the matching rows plus the
+    // header are the answer — without the header the values are unattributable, so the two travel together.
+    {
+      const nonEmpty = lines.filter((l) => (l ?? "").trim()).length;
+      // Commas inside quoted fields are data, not delimiters: a row of quoted text otherwise inflates its
+      // width past the header's and can replace the header in detection or match as a spurious extra column.
+      const commaCount = (l: string) => {
+        let n = 0;
+        let quoted = false;
+        for (let k = 0; k < l.length; k++) {
+          const ch = l[k];
+          if (quoted) {
+            if (ch === '"') {
+              if (l[k + 1] === '"') k++;
+              else quoted = false;
+            }
+          } else if (ch === '"') quoted = true;
+          else if (ch === ",") n++;
+        }
+        return n;
+      };
+      const consistent = (() => {
+        let best = 0;
+        let bestCount = 0;
+        for (const l of lines) {
+          const c = commaCount(l ?? "");
+          if (c >= 2) {
+            if (c === best) bestCount++;
+            else if (c > best || bestCount === 0) {
+              if (c !== best) {
+                best = c;
+                bestCount = 1;
+              }
+            }
+          }
+        }
+        return { width: best, count: bestCount };
+      })();
+      // Factoid lookups only: a causal or diagnostic question ("why is search-api failing?") is not answered
+      // by the row it names — the row is context a compressed view must not pass off as the answer, so those
+      // questions keep the fail-open contract while "what was the q3 revenue" style lookups extract.
+      // Value-of-column questions are factoid however the column is flavored: "what is the failure count"
+      // asks for a number in a cell, not an explanation, and treating it as diagnostic returns the header
+      // without the requested count. The causal gate otherwise stays broad — missing a diagnostic question
+      // compresses away context, while missing a factoid only fails open.
+      const factoidValue =
+        /\b(count|rate|number|total|amount|size|value|revenue|cost|price|usage|average|mean|median|max|min|sum)\b/.test(
+          normText(intent),
+        ) && /^\s*(what|which|how much|how many)\b/.test(normText(intent));
+      // The factoid bypass yields to causal phrasing itself: "what caused the error rate to spike" names a
+      // value column but asks for an explanation, and rows matching the symptom subject are context that must
+      // not compress away the rows explaining them.
+      // Quoted spans are titles the question names, not the question itself: a lookup for the "Why Search
+      // Failed" video is a factoid however diagnostic the title sounds. The strip runs on the raw intent —
+      // normalization removes the quote characters themselves, so stripping after it strips nothing.
+      // Quote spans open after a non-word character or at the start: an apostrophe inside "what's" or
+      // "search-api's" follows a word character and is punctuation inside the word, while a parenthesized
+      // title's quote follows the bracket and still delimits the title.
+      // Double quotes never appear inside a word, so they delimit spans unconditionally; single quotes are
+      // possessive punctuation inside words ("what's", "Café's") and only open spans after a non-letter boundary.
+      const intentUnquoted = normText(intent.replace(/"[^"]*"|(?:^|[^\p{L}\p{N}_])'[^']*'/gu, " "));
+      const causalPhrasing =
+        /\b(why|what caused|what causes|what triggers|what triggered|what happened|what broke)\b/.test(intentUnquoted);
+      const causalQuestion =
+        !(factoidValue && !causalPhrasing) &&
+        /\b(why|cause|caused|causes|reason|failing|failed|failure|broken|wrong|problem|issue|trigger|triggered|outage|incident|down|unavailable|degraded|crash|crashed|alert|timeout|slow)\b/.test(
+          intentUnquoted,
+        );
+      if (nonEmpty >= 4 && consistent.width >= 2 && consistent.count / nonEmpty >= 0.7 && !causalQuestion) {
+        // the header is the first max-width line; rows matching the question's non-type tokens bind through it
+        let headerIdx = -1;
+        for (let i = 0; i < lines.length; i++) {
+          if (commaCount(lines[i] ?? "") === consistent.width) {
+            headerIdx = i;
+            break;
+          }
+        }
+        if (headerIdx >= 0) {
+          const matched: number[] = [];
+          for (let i = headerIdx + 1; i < lines.length; i++) {
+            if (commaCount(lines[i] ?? "") !== consistent.width) continue;
+            const lt = selectionTokenSet(lines[i]!);
+            let overlap = 0;
+            for (const q of rescueTokens) {
+              if (TYPE_WORDS.has(q)) continue;
+              if (lt.has(q) || (TOKEN_ALIASES[q] && lt.has(TOKEN_ALIASES[q]!))) overlap++;
+            }
+            if (overlap >= 1) matched.push(i);
+          }
+          // all-or-nothing like the SQL pass: a row count past the cap is left for fail-open rather than
+          // delivered partial-as-if-whole, and no match at all means the structure is not the answer here.
+          if (matched.length > 0 && matched.length <= 50) {
+            add(headerIdx, true);
+            for (const i of matched) add(i, true);
+          }
+        }
+      }
+    }
+
     // SQL result tables are pure structure the model has never learned: the column header carries the query's
     // semantics (expired_count for "how many expired ...") while the answer is a bare number with zero lexical
     // overlap, so the whole table scores as a confident null even with no noise present. When a dash-separated
@@ -4020,7 +4404,11 @@ export class ToolFilter {
           !hostMismatchAt(li),
       );
       const selectionHasSubject = selected.some((i) => carries(lines[i]!));
-      unboundSubject = outputHasSubject && !selectionHasSubject;
+      // A structurally certified answer row in the selection is the binding itself: the question's manner
+      // vocabulary never had to appear in it for the row to be the answer, and voiding the delivery strictly
+      // loses information the extraction already certified.
+      const selectionHasStructure = selected.some((i) => structurallyAdded.has(i));
+      unboundSubject = outputHasSubject && !selectionHasSubject && !selectionHasStructure;
     } else if (subjectTermsFinal.length && !selected.length) {
       // The same discipline certifies nulls: "nothing relevant" can only be confident when nothing in the
       // output even mentions the question's subject. Typeless natural questions — "what caused the crash" —

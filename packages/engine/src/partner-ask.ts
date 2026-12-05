@@ -433,7 +433,25 @@ export abstract class PartnerAsk extends PartnerVerdict {
     // is not stale: demoted past the cap it still reaches the widened pool for `askReader` to see it there.
     const staleOf = this.staleSibling(s, cue, cue.entities, fused);
     const stale = (x: Scored) => this.staleSelf(x.item, cue) || staleOf(x.item);
-    const order = [...fused.filter((x) => !stale(x)), ...fused.filter(stale)];
+    let order = [...fused.filter((x) => !stale(x)), ...fused.filter(stale)];
+    // Dense-primary seating: on real corpora the measured failure was the lexical algebra burying dense
+    // winners under term-matched noise — raw cosine ranked the fact first of 1,223 while the ask returned
+    // pure noise. Hits within a leader-relative cosine band lead the pool in cosine order, even when the
+    // lexical score never admitted them; everything else keeps the lexical order behind them. Cosine
+    // alone can over-trust a look-alike, so the band stays narrow and the reader below still decides.
+    if (semantic?.size) {
+      const byId = new Map(scored.map((x) => [x.item.id, x] as const));
+      const denseHits = [...semantic.entries()]
+        .map(([id, cosine]) => ({ x: byId.get(id), cosine }))
+        .filter((h): h is { x: Scored; cosine: number } => h.x !== undefined && !this.contradicts(h.x, cue))
+        .sort((a, b) => b.cosine - a.cosine);
+      const leader = denseHits[0]?.cosine ?? 0;
+      if (leader > 0) {
+        const band = denseHits.filter((h) => h.cosine >= leader * 0.85).map((h) => h.x);
+        const seated = new Set(band.map((x) => x.item.id));
+        order = [...band, ...order.filter((x) => !seated.has(x.item.id))];
+      }
+    }
     let chosen = order.slice(0, limit);
     // `askReader` (D95): one budgeted model call reads the widened pool; the items it says bind lead, with its bearing.
     // An explicit ask waits `askReaderWaitMs` for it; the push waits for the reading itself (the observe that started
