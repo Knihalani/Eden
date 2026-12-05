@@ -2191,6 +2191,30 @@ test("a flow collection closing after its final value does not swallow later map
   expect(v.text).not.toContain("cache:");
 });
 
+test("nested flow collections close by depth, never exposing inner entries as outer children", () => {
+  const localFilter = loadToolFilter(filterFile)!;
+  // review finding: a nested list closing inside a flow mapping reset the flow state, so the keys after it
+  // parsed as the outer mapping's children — a health-check interval presented as the service's interval.
+  const nested = [
+    "service:",
+    "  interval: 45s",
+    "  healthcheck: {",
+    "    addrs: [",
+    "      a, b],",
+    "    interval: 5s}",
+    "cache:",
+    "  interval: 2s",
+    "d1: 1",
+    "d2: 2",
+    "d3: 3",
+    "d4: 4",
+  ].join("\n");
+  const v = localFilter.filter("what is the service interval?", "read_file", "{}", nested);
+  expect(v.text).toContain("service:");
+  expect(v.text).toContain("  interval: 45s");
+  expect(v.text).not.toContain("cache:");
+});
+
 test("pretty-printed JSON fragments are completed to their record and filtered by subject", () => {
   const localFilter = loadToolFilter(filterFile)!;
   const out = JSON.stringify(

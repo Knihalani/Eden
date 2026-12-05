@@ -3504,6 +3504,24 @@ export class ToolFilter {
         // entries align with the opener and would bind as the outer mapping's own children, so a nested
         // health-check timeout presents as the service's direct timeout. Brace depth closes them out.
         let flowIndent = -1;
+        // Flow depth, not a binary flag: collections nest (`{` holding `[`), and a nested closer must not
+        // end the outer flow — otherwise the keys after it parse as the outer mapping's own children and a
+        // nested health-check interval presents as the service's interval.
+        let flowDepth = 0;
+        const bracketDelta = (t: string): number => {
+          let d = 0;
+          let quoted = false;
+          for (const ch of t) {
+            if (quoted) {
+              if (ch === '"') quoted = false;
+              continue;
+            }
+            if (ch === '"') quoted = true;
+            else if (ch === "{" || ch === "[") d++;
+            else if (ch === "}" || ch === "]") d--;
+          }
+          return d;
+        };
         for (let i = 0; i < lines.length; i++) {
           const rawInd = /^ */.exec(lines[i]!)![0].length;
           if (scalarIndent >= 0) {
@@ -3520,11 +3538,14 @@ export class ToolFilter {
           }
           if (flowIndent >= 0) {
             // The closer often shares its line with the final value (`retries: 3}`) — only the bracket
-            // matters, wherever it sits, or the flow state leaks and swallows every mapping key after it.
+            // balance matters, or the flow state leaks and swallows every mapping key after it.
             const flowCode = (lines[i] ?? "").replace(/\s+#.*$/, "");
             yamlKey[i] = null;
-            if (/[\}\]]\s*,?\s*$/.test(flowCode)) flowIndent = -1;
-            else if (!(lines[i] ?? "").trim()) flowIndent = -1;
+            flowDepth += bracketDelta(flowCode);
+            if (flowDepth <= 0 || !(lines[i] ?? "").trim()) {
+              flowIndent = -1;
+              flowDepth = 0;
+            }
             continue;
           }
           if (!yamlKey[i]) continue;
@@ -3537,7 +3558,10 @@ export class ToolFilter {
           // as an opener swallows the mapping's real children into pretend scalar text.
           const codePart = (lines[i] ?? "").replace(/\s+#.*$/, "");
           if (/:\s*[|>][+-]?\s*$/.test(codePart)) scalarIndent = ind;
-          else if (/:\s*[\{\[][^\}\]]*$/.test(codePart)) flowIndent = ind;
+          else if (/:\s*[\{\[][^\}\]]*$/.test(codePart)) {
+            flowIndent = ind;
+            flowDepth = bracketDelta(codePart);
+          }
         }
         // Binding completion: any selected field line keeps its ancestor keys with it, so a bare `timeout: 2s`
         // is never disembodied from the `cache:` mapping it answers inside.
