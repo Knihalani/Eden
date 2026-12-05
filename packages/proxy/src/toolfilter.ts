@@ -4710,7 +4710,9 @@ export class ToolFilter {
             ),
           );
           const blockName = (i: number): string =>
-            ((lines[i] ?? "").match(/^\s*●\s+(\S+)/)?.[1] ?? "").toLowerCase().replace(/\.service$/, "");
+            ((lines[i] ?? "").match(/^\s*\S\s+(\S+)/)?.[1] ?? "")
+              .toLowerCase()
+              .replace(/\.(service|timer|socket|target|mount|path|slice|scope|device|swap|automount)$/, "");
           const named = dots.filter((i) => qnames.has(blockName(i)));
           const use = named.length ? named : dots;
           for (const dot of use) {
