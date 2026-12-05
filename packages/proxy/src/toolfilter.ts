@@ -5795,11 +5795,25 @@ export class ToolFilter {
           const uHits: number[] = [];
           for (let i = hdr + 1; i < lines.length; i++) {
             const parts = (lines[i] ?? "").trim().split(/\s+/);
-            const typeM = normQ12.match(/\b(service|services|socket|sockets|timer|timers|mount|mounts)\b/);
-            const typeSuffix = typeM ? "." + typeM[1]!.replace(/s$/, "") : null;
+            // Every asked type binds, and negated types subtract — "services and timers" keeps both,
+            // "units, excluding services" keeps everything but.
+            const typeInc = new Set(
+              [...normQ12.matchAll(/\b(services?|sockets?|timers?|mounts?)\b/g)]
+                .filter((tm) => !new RegExp("(?:not|except|excluding|without)\\s+" + tm[1]).test(normQ12))
+                .map((tm) => "." + tm[1]!.replace(/s$/, "")),
+            );
+            const typeExc = new Set(
+              [...normQ12.matchAll(/(?:not|except|excluding|without)\s+(services?|sockets?|timers?|mounts?)\b/g)].map(
+                (tm) => "." + tm[1]!.replace(/s$/, ""),
+              ),
+            );
+            const unitName = parts[0] ?? "";
+            const typeOk =
+              (typeInc.size === 0 || [...typeInc].some((t) => unitName.endsWith(t))) &&
+              ![...typeExc].some((t) => unitName.endsWith(t));
             if (
               parts.length >= 4 &&
-              (!typeSuffix || (parts[0] ?? "").endsWith(typeSuffix)) &&
+              typeOk &&
               ((parts[2] === "failed" && /\b(fail|failed|failure|error|broken)\b/.test(normQ12)) ||
                 (parts[2] === "inactive" && /\b(inactive|dead|stopped)\b/.test(normQ12)) ||
                 (parts[3] === "dead" && /\b(dead|inactive)\b/.test(normQ12)))
@@ -5831,9 +5845,10 @@ export class ToolFilter {
         ),
       ];
       // Negation reads structurally — "established, not listen" excludes listeners however
-      // strongly the word matches.
+      // strongly the word matches. Absence checks are not exclusions: "are no sockets listening"
+      // asks FOR the listeners that would disprove it, so only exclusion connectives subtract.
       for (const nm of normQ13.matchAll(
-        /\b(?:not|except|excluding|without|no)\s+(established|listen|listening|time_wait|close_wait|syn_sent)\b/g,
+        /\b(?:not|except|excluding|without)\s+(established|listen|listening|time_wait|close_wait|syn_sent)\b/g,
       )) {
         const ex = nm[1]!.replace("listening", "listen").toUpperCase();
         const ix = statesAsked.indexOf(ex);
