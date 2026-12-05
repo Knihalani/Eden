@@ -3795,9 +3795,14 @@ export class ToolFilter {
           const askedCodes = new Set((normText(intent).match(/\b[45]\d{2}\b/g) ?? []).map((x) => parseInt(x, 10)));
           // Class phrasing scopes by range: a 4xx question is answered by client errors, and the 5xx default
           // only applies when the question never says which errors it means.
-          const askedClasses = new Set(
-            [/\b4xx\b/.test(normText(intent)) ? 4 : 0, /\b5xx\b/.test(normText(intent)) ? 5 : 0].filter((x) => x > 0),
-          );
+          const askedClasses = new Set<number>();
+          // A negated mention excludes the class rather than requesting it: "show 4xx errors, not 5xx" never
+          // receives server-error rows.
+          for (const m of normText(intent).matchAll(/\b([45])xx\b/g)) {
+            const before = normText(intent).slice(Math.max(0, (m.index ?? 0) - 30), m.index ?? 0);
+            if (!/\b(not|no|without|excluding|except|but|hide|skip)[^.;]{0,24}$/.test(before))
+              askedClasses.add(parseInt(m[1]!, 10));
+          }
           const wanted = (i: number): boolean => {
             const st = statusOf(lines[i] ?? "");
             if (!st) return false;

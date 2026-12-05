@@ -2770,3 +2770,16 @@ test("access-log extraction answers 4xx class questions with client errors", () 
   expect(v.text).toContain("404");
   expect(v.text).not.toContain("500 300");
 });
+
+test("access-log extraction honors negated status classes", () => {
+  const localFilter = loadToolFilter(filterFile)!;
+  const t = [
+    ...Array.from({ length: 12 }, (_, i) => `noise ${i}`),
+    '10.0.0.1 - - [01/Jan] "GET /a HTTP/1.1" 404 512',
+    '10.0.0.2 - - [01/Jan] "GET /b HTTP/1.1" 500 300',
+    '10.0.0.3 - - [01/Jan] "GET /c HTTP/1.1" 200 120',
+  ].join("\n");
+  const v = localFilter.filter("show 4xx errors, not 5xx errors", "bash_output", "{}", t);
+  expect(v.text).toContain("404");
+  expect(v.text).not.toContain("500 300");
+});
