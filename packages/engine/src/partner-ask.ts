@@ -168,28 +168,42 @@ import type { AskInternal, ReaderReport, ReadOpts, SearchedLive, SourceStatus, U
 
 export abstract class PartnerAsk extends PartnerVerdict {
   /** The adapter is one geometry per index, not per user — multi-user indexes train it once over the
-   * first warm user's items, because what it learns (personal, specific, actionable content versus
+   * first warm eligible corpus, because what it learns (personal, specific, actionable content versus
    * mass-distribution broadcast) is measured to generalise rather than memorise (rank 32, docs/
    * research/realcorpus-adapter-1206.md). Other users' cleared vectors re-embed lazily at search time. */
-  private adapterTrainKicked = false;
+  private adapterTrain: { state: "untried" | "flying" | "trained"; attempts: number } = {
+    state: "untried",
+    attempts: 0,
+  };
 
-  /** Train the dense adapter in the background, once per index. Never throws into the ask path: a failed
-   * train leaves base geometry, which the measured margins still improve on. After the swap the live
-   * items re-prepare, re-embedding under the trained geometry at one pass of cost. */
+  /** Train the dense adapter in the background. Never throws into the ask path: a failed train leaves
+   * base geometry, which the measured margins still improve on. An ineligible corpus (too little
+   * boilerplate noise to contrast against) frees the slot for a later ask — the first warm corpus is
+   * not necessarily the richest — but attempts cap at three so a permanently noise-free cache does not
+   * spend generation calls forever. After the swap the live items re-prepare, re-embedding under the
+   * trained geometry at one pass of cost. */
   protected kickAdapterTrain(scope: Scope): void {
-    if (this.adapterTrainKicked) return;
+    const t = this.adapterTrain;
+    if (t.state !== "untried" || t.attempts >= 3) return;
     const semantic = this.deps.semantic;
     const model = this.deps.trainModel ?? this.deps.model;
     if (!semantic || !model) return;
     const items = this.deps.cache.liveItems(scope);
-    // Too few items trains nothing (autoTrainAdapter returns null) yet coverage reads full on a small
-    // cache — so the attempt would consume the one kick before the corpus arrives. Wait for a corpus.
-    if (items.length < 30) return;
-    this.adapterTrainKicked = true;
+    // autoTrainAdapter's own minimums (a handful of positives, some noise) are the real gate; fewer
+    // items can never train, and the slot stays open as the cache grows.
+    if (items.length < 12) return;
+    t.state = "flying";
+    t.attempts++;
+    const userKey = scopeKey(scope);
     void (async () => {
       try {
         const { autoTrainAdapter, syntheticQueryPrompt } = await import("./adapter-autotrain");
+        const session = `adapter-train:${userKey}`;
         const adapter = await autoTrainAdapter(items, semantic.embedder, async (text) => {
+          // Training generations spend the user's model budget like any other background extraction:
+          // over the cap, the item drops out rather than billing what the cap forbids.
+          const reservation = this.deps.budget.reserve(userKey, session, 0.001);
+          if (!reservation) return null;
           const res = await model.chat({
             messages: [{ role: "user", content: syntheticQueryPrompt(text) }],
             maxTokens: 60,
@@ -198,11 +212,17 @@ export abstract class PartnerAsk extends PartnerVerdict {
           // embedding endpoint — it passes the same secret gate as everything stored or sent.
           return res.text ? sanitizeForStore(res.text) : null;
         });
-        if (!adapter) return;
+        this.deps.budget.endSession(session);
+        if (!adapter) {
+          t.state = "untried";
+          return;
+        }
         semantic.setAdapter(adapter);
         semantic.prepare(scope, items);
+        t.state = "trained";
       } catch {
         // A training failure is silent by design: dense recall stays on base geometry, never broken.
+        t.state = "untried";
       }
     })();
   }
