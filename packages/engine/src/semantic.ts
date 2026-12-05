@@ -115,7 +115,7 @@ export class SemanticIndex {
   /** Fraction of the dense window carrying valid embeddings for this scope, 1 once warm —
    *  undefined before the first search. */
   coverageOf(scope: Scope): number | undefined {
-    return this.coverage.get(`${scope.tenantId}\0${scope.userId}`);
+    return this.coverage.get(scopeKey(scope));
   }
 
   private readonly adapter?: EmbeddingAdapter;
@@ -157,6 +157,7 @@ export class SemanticIndex {
         old.queued.clear();
       }
       this.users.delete(key);
+      this.coverage.delete(key);
     }
     return u;
   }
@@ -230,7 +231,7 @@ export class SemanticIndex {
     if (liveItems.length === 0) {
       // An empty window is vacuously complete: sampling here keeps a cleared corpus from wearing its
       // old coverage forever (the missing check below never runs when there is nothing to check).
-      this.coverage.set(`${scope.tenantId}\0${scope.userId}`, 1);
+      this.coverage.set(scopeKey(scope), 1);
       return [];
     }
     const u = this.user(scope);
@@ -310,10 +311,7 @@ export class SemanticIndex {
       // The items this query embedded inline count now: coverage sampled before the embed would warn about
       // a window this very search covered in full.
       const still = covered.filter((item) => u.entries.get(item.id)?.hash !== liveHash.get(item.id));
-      this.coverage.set(
-        `${scope.tenantId}\0${scope.userId}`,
-        covered.length === 0 ? 1 : (covered.length - still.length) / covered.length,
-      );
+      this.coverage.set(scopeKey(scope), covered.length === 0 ? 1 : (covered.length - still.length) / covered.length);
     }
     if (!raw || u.entries.size === 0) return [];
     {
@@ -412,6 +410,8 @@ export class SemanticIndex {
         u.queued.clear();
       }
       this.users.delete(key);
+      // Readiness is per-user state like the vectors: a forgotten user that asks again reports fresh.
+      this.coverage.delete(key);
       return;
     }
     const u = this.users.get(key);
