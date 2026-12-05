@@ -5064,7 +5064,7 @@ export class ToolFilter {
               if (add(i, true)) structurallyAdded.add(i);
               // object-valued keys carry their nested values — a policy is its Name inside the braces
               if (/\{\s*$/.test(lines[i] ?? "")) {
-                const d0 = depthOf[i];
+                const d0 = depthOf[i] ?? 0;
                 for (let j = i + 1; j <= Math.min(en, i + 8); j++) {
                   if (add(j, true)) structurallyAdded.add(j);
                   if (depthOf[j] === d0 + 1 && /\}/.test(lines[j] ?? "")) break;
