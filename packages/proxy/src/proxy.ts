@@ -443,7 +443,7 @@ export function toolOutputDecisions(
         id,
         tool,
         args: call?.args ?? "",
-        plain: typeof m.content === "string",
+        plain: typeof m.content === "string" && !(m as { mixedMedia?: boolean }).mixedMedia,
         text: filtered,
         inputBytes: Buffer.byteLength(text, "utf8"),
         outputBytes: Buffer.byteLength(filtered, "utf8"),
@@ -1139,6 +1139,8 @@ export function fromResponses(
       m = { role: "assistant", content: "", tool_calls: [call] };
     } else if (it.type === "function_call_output" || it.type === "custom_tool_call_output") {
       m = { role: "tool", tool_call_id: it.call_id, content: responsesText(it.output) };
+      // The Responses adapter only writes plain-string outputs, so anything else is annotated unwritable.
+      if (typeof it.output !== "string") (m as { mixedMedia?: boolean }).mixedMedia = true;
     } else if ((it.type === undefined || it.type === "message") && typeof it.role === "string") {
       m = { role: it.role, content: responsesText(it.content) };
     } else m = { role: "item", content: "" };
@@ -1229,7 +1231,13 @@ export function fromAnthropic(messages: readonly unknown[]): { messages: Message
     for (const b of blocks ?? []) {
       if (b?.type !== "tool_result") continue;
       const r = b as { tool_use_id?: unknown; content?: unknown };
-      add({ role: "tool", tool_call_id: r.tool_use_id, content: textOf(r.content) }, i);
+      // The adapters leave mixed-media blocks whole, so a flattened string here must not read as writable
+      // downstream: annotate, and dedup never lets a pointer anchor on a copy the model never receives rewritten.
+      const mixed =
+        Array.isArray(r.content) && r.content.some((x) => (x as { type?: unknown })?.type !== "text");
+      const converted: Message = { role: "tool", tool_call_id: r.tool_use_id, content: textOf(r.content) };
+      if (mixed) (converted as { mixedMedia?: boolean }).mixedMedia = true;
+      add(converted, i);
       results++;
     }
     // Anything without tool results is a user turn (an image alone too: a turn with no text).

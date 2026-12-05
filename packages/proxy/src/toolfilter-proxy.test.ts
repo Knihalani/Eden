@@ -148,6 +148,33 @@ describe("read-tool output filtering", () => {
     expect(decisions[1]!.text).toContain("chosen line");
   });
 
+  test("mixed-media annotations from converted views never anchor a collapse group", () => {
+    const capture: { intent?: string } = {};
+    const mixed: Message = {
+      role: "tool",
+      tool_call_id: "call-a",
+      content: longOutput,
+    };
+    (mixed as { mixedMedia?: boolean }).mixedMedia = true;
+    const messages: Message[] = [
+      { role: "user", content: "Which deadline applies to billing?" },
+      {
+        role: "assistant",
+        content: null,
+        tool_calls: [
+          { id: "call-a", type: "function", function: { name: "read_file", arguments: '{"path":"ops.log"}' } },
+          { id: "call-b", type: "function", function: { name: "read_file", arguments: '{"path":"ops.log"}' } },
+        ],
+      },
+      mixed,
+      { role: "tool", tool_call_id: "call-b", content: longOutput },
+    ];
+    const decisions = toolOutputDecisions(messages, fakeFilter(capture), 1_000);
+    expect(decisions).toHaveLength(2);
+    expect(decisions[0]!.text).toBe("chosen line");
+    expect(decisions[1]!.text).toBe("chosen line");
+  });
+
   test("mixed-media array results never anchor a collapse group", () => {
     const capture: { intent?: string } = {};
     const arrayContent = [
