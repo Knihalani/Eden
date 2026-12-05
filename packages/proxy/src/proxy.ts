@@ -1233,8 +1233,7 @@ export function fromAnthropic(messages: readonly unknown[]): { messages: Message
       const r = b as { tool_use_id?: unknown; content?: unknown };
       // The adapters leave mixed-media blocks whole, so a flattened string here must not read as writable
       // downstream: annotate, and dedup never lets a pointer anchor on a copy the model never receives rewritten.
-      const mixed =
-        Array.isArray(r.content) && r.content.some((x) => (x as { type?: unknown })?.type !== "text");
+      const mixed = Array.isArray(r.content) && r.content.some((x) => (x as { type?: unknown })?.type !== "text");
       const converted: Message = { role: "tool", tool_call_id: r.tool_use_id, content: textOf(r.content) };
       if (mixed) (converted as { mixedMedia?: boolean }).mixedMedia = true;
       add(converted, i);
