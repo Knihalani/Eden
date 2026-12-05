@@ -2632,3 +2632,65 @@ test("what broke is identification and extracts failure rows", () => {
   const v2 = localFilter.filter("which containers exited?", "bash_output", "{}", t2);
   expect(v2.text).toContain("Exited (137)");
 });
+
+test("terraform plan extraction carries the asked action's comments, blocks and summary", () => {
+  const localFilter = loadToolFilter(filterFile)!;
+  // the heading alone reads as an answer while carrying nothing — the destroy comments and their resource
+  // blocks are the evidence, and the created resources stay out of a destroy-scoped question.
+  const tf = [
+    ...Array.from({ length: 16 }, (_, i) => `filler noise row number ${i}`),
+    "Terraform will perform the following actions:",
+    "  # aws_instance.web will be destroyed",
+    '  - resource "aws_instance" "web" {',
+    '      - instance_type = "t3.micro" -> null',
+    "    }",
+    "  # aws_instance.api will be created",
+    '  + resource "aws_instance" "api" {',
+    '      + instance_type = "t3.large"',
+    "    }",
+    "Plan: 1 to add, 0 to change, 1 to destroy.",
+  ].join("\n");
+  const v = localFilter.filter("what will be destroyed?", "bash_output", "{}", tf);
+  expect(v.text).toContain("aws_instance.web will be destroyed");
+  expect(v.text).toContain('resource "aws_instance" "web"');
+  expect(v.text).toContain("1 to destroy");
+  expect(v.text).not.toContain("will be created");
+  expect(v.text).not.toContain("filler noise");
+  // an unscoped plan question keeps both actions.
+  const v2 = localFilter.filter("what does the terraform plan say?", "bash_output", "{}", tf);
+  expect(v2.text).toContain("will be destroyed");
+  expect(v2.text).toContain("will be created");
+});
+
+test("terraform extraction strips ansi, counts replacements as destruction, and carries plan errors", () => {
+  const localFilter = loadToolFilter(filterFile)!;
+  const ansi = [
+    ...Array.from({ length: 14 }, (_, i) => `filler noise row number ${i}`),
+    "Terraform will perform the following actions:",
+    "\x1b[0m  # aws_instance.web will be destroyed\x1b[0m",
+    '\x1b[31m  - resource "aws_instance" "web" {\x1b[0m',
+    '\x1b[31m      - instance_type = "t3.micro" -> null\x1b[0m',
+    "    }",
+    "\x1b[0m  # aws_instance.api must be replaced\x1b[0m",
+    '\x1b[33m +/- resource "aws_instance" "api" {\x1b[0m',
+    "    }",
+    "Plan: 1 to add, 0 to change, 2 to destroy.",
+  ].join("\n");
+  const v = localFilter.filter("what will be destroyed?", "bash_output", "{}", ansi);
+  expect(v.text).toContain("aws_instance.web");
+  // a replacement deletes the existing resource — it is destruction however terraform phrases it.
+  expect(v.text).toContain("aws_instance.api");
+  // a plan that errored never loses the error beside partial actions.
+  const errored = [
+    ...Array.from({ length: 12 }, (_, i) => `noise row ${i}`),
+    "Error: Invalid provider configuration",
+    "  provider aws: invalid credentials in profile",
+    "  # aws_instance.web will be destroyed",
+    '  - resource "aws_instance" "web" {',
+    "    }",
+    "Plan: 0 to add, 0 to change, 1 to destroy.",
+  ].join("\n");
+  const v2 = localFilter.filter("what will be destroyed?", "bash_output", "{}", errored);
+  expect(v2.text).toContain("Invalid provider configuration");
+  expect(v2.text).toContain("invalid credentials");
+});
