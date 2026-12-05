@@ -4539,8 +4539,26 @@ export class ToolFilter {
           [/\b(memory|mem|ram)\b/, /^(%mem|rss|vsz|mem|memory)$/i],
           [/\bcpu\b/, /^(%cpu|cpu)$/i],
           [/\b(full|fullest|space|disk|usage|capacity|storage)\b/, /^(use%|used|capacity|usage|util%?)$/i],
+          [/\b(write|writing|writes)\b/, /^(kb_wrtn\/s|wrtn\/s|w\/s|write\/s|writes)$/i],
+          [/\b(read|reading|reads)\b/, /^(kb_read\/s|read\/s|r\/s|reads)$/i],
+          [/\b(throughput|io|iops|tps|transactions|busy|busiest|active)\b/, /^(tps|iops|%util|util)$/i],
         ];
-        const hit = colVocab.find(([q]) => q.test(norm));
+        // The extremum's target is the resource the question ranks by — the noun nearest after the
+        // extremum word. "Which process uses the most CPU and how much memory" ranks by cpu; memory is
+        // only additional information, however the vocabulary array happens to be ordered.
+        const extPos = norm.indexOf(m[1]!);
+        let hit: [RegExp, RegExp] | undefined;
+        let hitPos = Infinity;
+        for (const entry of colVocab) {
+          const qm = norm.match(entry[0]);
+          if (qm && qm.index !== undefined) {
+            const pos = qm.index >= extPos ? qm.index - extPos : qm.index + 1000;
+            if (pos < hitPos) {
+              hitPos = pos;
+              hit = entry;
+            }
+          }
+        }
         if (hit) {
           const colRe = hit[1];
           let headerIdx = -1;
@@ -4581,6 +4599,9 @@ export class ToolFilter {
                   continue;
                 }
                 const cell = (parts[tc] ?? "").trim();
+                // df prints `-` for pseudo filesystems — the row carries no utilization but the table
+                // continues beneath it, so skipping must not end the scan or a later winner disappears.
+                if (cell === "-") continue;
                 const v = parseFloat(cell.replace(/[%$,]/g, ""));
                 if (isNaN(v) || !/^[\d.,%]+$/.test(cell)) {
                   if (rows.length) break;
@@ -4612,18 +4633,89 @@ export class ToolFilter {
         .map((l, i) => (/^[drwxlst-]{10}\s+\d/.test((l ?? "").trim()) || /^[drwxlst-]{10}\s/.test(l ?? "") ? i : -1))
         .filter((i) => i >= 0);
       if (permRows.length >= 1) {
-        const qfiles = (
-          normText(intent).match(/\b[\w.-]+\.(?:env|sh|yaml|yml|json|pem|key|conf|cfg|ini|txt|log|ts|js|py)\b/g) ?? []
-        ).map((f) => f.toLowerCase());
-        for (const f of new Set(qfiles)) {
+        // Names match the raw question text — normalizing splits underscored names like api_token.env —
+        // and a row qualifies only when the name is its whole final token or ends at a token boundary:
+        // secrets.env.bak is never evidence about secrets.env.
+        const qfiles = (intent + " " + args)
+          .toLowerCase()
+          .match(/\b[\w.-]+\.(?:env|sh|yaml|yml|json|pem|key|conf|cfg|ini|txt|log|ts|js|py)\b/g);
+        for (const f of new Set(qfiles ?? [])) {
+          const boundary = new RegExp(` ${f.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(\\s|$)`);
           const hits = permRows.filter((i) => {
             const toks = (lines[i] ?? "").trim().split(/\s+/);
-            return (
-              (toks[toks.length - 1] ?? "").toLowerCase() === f || (lines[i] ?? "").toLowerCase().includes(` ${f}`)
-            );
+            return (toks[toks.length - 1] ?? "").toLowerCase() === f || boundary.test((lines[i] ?? "").toLowerCase());
           });
           if (hits.length >= 1 && hits.length <= 3) {
             for (const i of hits) {
+              if (add(i, true)) structurallyAdded.add(i);
+            }
+          }
+        }
+      }
+    }
+
+    // Ansible reports failures twice — `failed: [host]` task rows and the recap's `failed=N` counts — and
+    // healthy rows carry `failed=0`, so the count digits cannot certify by themselves. Failure questions
+    // extract the failing task rows plus exactly the recap rows whose failed count is nonzero.
+    {
+      const failIntent4 = /\b(fail|failing|failed|failure|error|errors|broke|broken|wrong)\b/.test(normText(intent));
+      if (failIntent4) {
+        let anyFail = false;
+        lines.forEach((l, i) => {
+          if (/\bfailed\s*:\s*\[\S+\]/.test(l ?? "")) {
+            if (add(i, true)) structurallyAdded.add(i);
+            anyFail = true;
+          } else if (/\bfailed=[1-9]/.test(l ?? "") && /\bok=\d+/.test(l ?? "")) {
+            if (add(i, true)) structurallyAdded.add(i);
+            anyFail = true;
+          }
+        });
+        if (anyFail) {
+          lines.forEach((l, i) => {
+            if (/^\s*PLAY RECAP/.test(l ?? "")) {
+              if (add(i, true)) structurallyAdded.add(i);
+            }
+          });
+        }
+      }
+    }
+
+    // systemctl status answers running questions in the `Active:` line — `failed (Result: exit-code)` is the
+    // decisive evidence whatever the unit's name. The dot-header and Main PID rows carry the identity.
+    {
+      const statusish = /\b(running|up|down|status|state|active|alive|healthy)\b/.test(normText(intent));
+      if (statusish) {
+        const dot = lines.findIndex((l) => /^\s*●\s+\S/.test(l ?? ""));
+        if (dot >= 0) {
+          for (let i = dot; i < Math.min(lines.length, dot + 8); i++) {
+            if (/^\s*(●|\s*Active:|\s*Main PID:|\s*Loaded:)/.test(lines[i] ?? "")) {
+              if (add(i, true)) structurallyAdded.add(i);
+            }
+          }
+        }
+      }
+    }
+
+    // Duration questions over timed log rows — "what was the slowest query" — are extrema over an inline
+    // numeric field rather than a table column. Rows sharing a `duration: N ms` shape rank deterministically.
+    {
+      const norm = normText(intent);
+      if (
+        /\b(slowest|fastest|longest|shortest)\b/.test(norm) &&
+        /(quer\w*|duration|latency|requests?|operations?|took|time)/.test(norm)
+      ) {
+        const wantMax = /\b(slowest|longest)\b/.test(norm);
+        const rows: Array<[number, number]> = [];
+        lines.forEach((l, i) => {
+          const m = (l ?? "").match(/\bduration:\s*([\d.]+)\s*ms\b/i);
+          if (m) rows.push([parseFloat(m[1]!), i]);
+        });
+        if (rows.length >= 3) {
+          const vals = rows.map(([v]) => v);
+          const target = wantMax ? Math.max(...vals) : Math.min(...vals);
+          const winners = rows.filter(([v]) => v === target).map(([, i]) => i);
+          if (winners.length <= 2) {
+            for (const i of winners) {
               if (add(i, true)) structurallyAdded.add(i);
             }
           }
