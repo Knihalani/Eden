@@ -3793,10 +3793,14 @@ export class ToolFilter {
           // The asked codes scope extraction exactly: a 500 question never receives 502s, and a 404 question
           // is answered by 404 rows however non-server-error they look.
           const askedCodes = new Set((normText(intent).match(/\b[45]\d{2}\b/g) ?? []).map((x) => parseInt(x, 10)));
+          // Class phrasing scopes by range: a 4xx question is answered by client errors, and the 5xx default
+          // only applies when the question never says which errors it means.
+          const askedClass = /\b4xx\b/.test(normText(intent)) ? 4 : /\b5xx\b/.test(normText(intent)) ? 5 : 0;
           const wanted = (i: number): boolean => {
             const st = statusOf(lines[i] ?? "");
             if (!st) return false;
-            if (askedCodes.size) return askedCodes.has(st) || (askedCodes.has(500) && st === 500);
+            if (askedCodes.size) return askedCodes.has(st);
+            if (askedClass) return Math.floor(st / 100) === askedClass;
             return st >= 500 && st < 600;
           };
           // Endpoint scoping binds like subjects do elsewhere: a question naming a path is answered by that

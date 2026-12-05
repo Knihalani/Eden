@@ -2755,3 +2755,18 @@ test("access-log extraction parses status positionally and scopes by code and en
   const v3 = localFilter.filter("is /api/pay erroring?", "bash_output", "{}", ep);
   expect(v3.text).toContain("api/pay");
 });
+
+test("access-log extraction answers 4xx class questions with client errors", () => {
+  const localFilter = loadToolFilter(filterFile)!;
+  const t = [
+    ...Array.from({ length: 12 }, (_, i) => `noise ${i}`),
+    '10.0.0.1 - - [01/Jan] "GET /a HTTP/1.1" 401 512',
+    '10.0.0.2 - - [01/Jan] "GET /b HTTP/1.1" 500 300',
+    '10.0.0.3 - - [01/Jan] "GET /c HTTP/1.1" 404 120',
+    '10.0.0.4 - - [01/Jan] "GET /d HTTP/1.1" 200 100',
+  ].join("\n");
+  const v = localFilter.filter("what 4xx errors are in the log?", "bash_output", "{}", t);
+  expect(v.text).toContain("401");
+  expect(v.text).toContain("404");
+  expect(v.text).not.toContain("500 300");
+});
