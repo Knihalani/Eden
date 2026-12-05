@@ -4912,8 +4912,9 @@ export class ToolFilter {
     // question about slow queries or operations binds exactly the tagged rows.
     {
       // The question must actually be about slow queries or operations — "why is the API slow" names no
-      // query family, and binding slow-query log rows for it would replace the real latency evidence.
-      if (/\bslow\w*\s+(quer\w*|operations?|statements?)\b/.test(normText(intent))) {
+      // query family and must not bind these rows, but word order carries nothing: "why is the invoices
+      // query slow" is exactly the question these rows answer. Both vocabularies anywhere in the question.
+      if (/\bslow\w*\b/.test(normText(intent)) && /\bquer\w*|\boperations?\b|\bstatements?\b/.test(normText(intent))) {
         lines.forEach((l, i) => {
           if (/"msg"\s*:\s*"Slow query"/i.test(l ?? "") || /\bslow query\b/i.test(l ?? "")) {
             if (add(i, true)) structurallyAdded.add(i);
