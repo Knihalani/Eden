@@ -3781,25 +3781,31 @@ export class ToolFilter {
           normText(intent),
         );
       if (planWords) {
-        const actionRe = /^\s*#\s+(\S[\w.-]*).*will be (destroyed|created|updated|replaced|changed|read)\b/;
-        const isComment = lines.map((l) => actionRe.exec(l ?? ""));
+        // Shell captures carry terraform's colors: match on the ansi-stripped text, keep the original lines.
+        const stripAnsi = (l: string): string => l.replace(/\x1b\[[0-9;]*m/g, "");
+        const plain = lines.map((l) => stripAnsi(l ?? ""));
+        // Replacement is destruction: terraform counts the delete half in the destroy summary, and "must be
+        // replaced" is how a tainted resource says so — both phrasings answer a destroy question.
+        const actionRe =
+          /^\s*#\s+(\S[\w.-]*).*(?:will be (destroyed|created|updated|replaced|changed|read)|must be (replaced))\b/;
+        const isComment = plain.map((l) => actionRe.exec(l));
         const commentCount = isComment.filter(Boolean).length;
         if (commentCount >= 1) {
-          const wantsDestroy = /\bdestroy/.test(normText(intent)) && !/\b(creat|replac|updat)/.test(normText(intent));
+          const wantsDestroy = /\bdestroy/.test(normText(intent)) && !/\b(creat|updat)/.test(normText(intent));
           const wantsCreate = /\bcreat/.test(normText(intent)) && !/\bdestroy/.test(normText(intent));
-          const actionOf = (m: RegExpExecArray | null): string => (m ? m[2]! : "");
+          const actionOf = (m: RegExpExecArray | null): string => (m ? (m[2] ?? m[3] ?? "") : "");
           for (let i = 0; i < lines.length; i++) {
             const m = isComment[i];
             if (!m) continue;
             const act = actionOf(m);
-            if (wantsDestroy && act !== "destroyed") continue;
+            if (wantsDestroy && act !== "destroyed" && act !== "replaced") continue;
             if (wantsCreate && act !== "created") continue;
             if (add(i, true)) structurallyAdded.add(i);
             // The indented block beneath the comment — the `-/+ resource` line and its attributes down to the
             // closing brace — is the detail of what happens to the resource; the comment alone is a locator.
-            const baseInd = (lines[i] ?? "").length - (lines[i] ?? "").trimStart().length;
+            const baseInd = (plain[i] ?? "").length - (plain[i] ?? "").trimStart().length;
             for (let j = i + 1; j < lines.length && j <= i + 40; j++) {
-              const t = lines[j] ?? "";
+              const t = plain[j] ?? "";
               if (!t.trim()) break;
               const ind = t.length - t.trimStart().length;
               if (actionRe.test(t)) break;
@@ -3809,8 +3815,21 @@ export class ToolFilter {
             }
           }
           for (let i = 0; i < lines.length; i++) {
-            if (/^Plan:\s*\d+ to add/.test((lines[i] ?? "").trim())) {
+            if (/^Plan:\s*\d+ to add/.test((plain[i] ?? "").trim())) {
               if (add(i, true)) structurallyAdded.add(i);
+            }
+          }
+          // A plan that errored prints `Error:` blocks whose diagnostics are the answer to what happened —
+          // partial actions beside them never tell the story alone, so the error and its indented detail
+          // always travel when present.
+          for (let i = 0; i < lines.length; i++) {
+            if (!/^Error:/.test((plain[i] ?? "").trim())) continue;
+            if (add(i, true)) structurallyAdded.add(i);
+            for (let j = i + 1; j < lines.length && j <= i + 12; j++) {
+              const t = plain[j] ?? "";
+              if (!t.trim()) break;
+              if (!/^\s+\S/.test(t)) break;
+              if (add(j, true)) structurallyAdded.add(j);
             }
           }
         }
