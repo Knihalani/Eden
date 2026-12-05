@@ -2828,6 +2828,16 @@ test("diff extraction binds literal basenames and both sides of renames", () => 
   expect(v2.text).toContain("session.ts");
 });
 
+test("numeric identifier questions bind rows carrying the port with their column header", () => {
+  const localFilter = loadToolFilter(filterFile)!;
+  const pad = Array.from({ length: 6 }, (_, i) => `noise filler line ${i} with mundane text`).join("\n");
+  const t = `${pad}\nNetid State  Recv-Q Send-Q Local Address:Port  Peer Address:Port Process\nudp   UNCONN 0      0      127.0.0.53%lo:53   0.0.0.0:*       users:(("systemd-resolve",pid=812,fd=12))\ntcp   LISTEN 0      511    0.0.0.0:5432        0.0.0.0:*       users:(("postgres",pid=2103,fd=6))\ntcp   LISTEN 0      511    0.0.0.0:8080        0.0.0.0:*       users:(("node",pid=4821,fd=22))`;
+  const v = localFilter.filter("which process is listening on port 5432?", "bash_output", "{}", t);
+  expect(v.text).toContain("postgres");
+  expect(v.text).toContain("Netid");
+  expect(v.text).not.toContain("systemd-resolve");
+});
+
 test("not-running questions extract pending lifecycle states, and basenames respect extension boundaries", () => {
   const localFilter = loadToolFilter(filterFile)!;
   const pad = Array.from({ length: 6 }, (_, i) => `noise filler line ${i} with mundane text`).join("\n");

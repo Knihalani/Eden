@@ -3771,6 +3771,33 @@ export class ToolFilter {
       }
     }
 
+    // A rare numeric identifier in the question — a port, a pid — is the most selective subject a question
+    // can carry: "which process listens on 5432" is answered by exactly the rows carrying `:5432`, and the
+    // model reads columnar process tables as noise. When the number appears in a handful of rows at most,
+    // those rows extract with the column header that makes them readable.
+    {
+      const nums = (normText(intent).match(/\b\d{3,5}\b/g) ?? []).filter((x) => !/^(19|20)\d{2}$/.test(x));
+      if (nums.length) {
+        const headerish = (l: string): boolean =>
+          /\b(PID|PORT|COMMAND|Process|Netid|State|Proto)\b/.test(l ?? "") && !/\d{3,5}/.test(l ?? "");
+        for (const num of new Set(nums)) {
+          const portRe = new RegExp(`[:\\s=]${num}\\b`);
+          const hitRows = lines.map((l, i) => (portRe.test(l ?? "") ? i : -1)).filter((i) => i >= 0);
+          if (!hitRows.length || hitRows.length > 4) continue;
+          // The question must be about the identifier, not merely mention it: ports and pids are asked
+          // with listening/owning/using vocabulary or beside the word port/pid itself.
+          if (!/\b(port|pid|listening|listen|owns?|using|process|connect)\b/.test(normText(intent))) continue;
+          for (const i of hitRows) {
+            if (add(i, true)) structurallyAdded.add(i);
+          }
+          for (let i = 0; i < lines.length; i++) {
+            if (headerish(lines[i] ?? "") && add(i, true)) structurallyAdded.add(i);
+            if (headerish(lines[i] ?? "")) break;
+          }
+        }
+      }
+    }
+
     // Access logs answer error questions through status codes: a `500` row is evidence by its code alone,
     // and the model scores the uniform request rows as interchangeable noise. In output shaped like an access
     // log — quoted requests trailed by status codes — the server-error rows extract for failure questions.
