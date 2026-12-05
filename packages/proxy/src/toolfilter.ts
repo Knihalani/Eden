@@ -5784,6 +5784,53 @@ export class ToolFilter {
       }
     }
 
+    // systemctl list-units tabulates LOAD/ACTIVE/SUB — a failed-services question binds rows whose
+    // active column reads failed, however the unit names are spelled. The table shape certifies:
+    // the UNIT header row must be present, so prose mentioning failed never fires.
+    {
+      const normQ12 = normText(intent);
+      if (/\b(fail|failed|failure|error|inactive|dead|broken)\b/.test(normQ12)) {
+        const hdr = lines.findIndex((l) => /^UNIT\s+LOAD\s+ACTIVE\s+SUB/.test((l ?? "").trim()));
+        if (hdr >= 0) {
+          const uHits: number[] = [];
+          for (let i = hdr + 1; i < lines.length; i++) {
+            const parts = (lines[i] ?? "").trim().split(/\s+/);
+            if (parts.length >= 4 && parts[2] === "failed") uHits.push(i);
+          }
+          if (uHits.length >= 1 && uHits.length <= 25) {
+            chosen.add(hdr);
+            structurallyAdded.add(hdr);
+            for (const ri of uHits) {
+              chosen.add(ri);
+              structurallyAdded.add(ri);
+            }
+          }
+        }
+      }
+    }
+
+    // Connection-state questions bind rows in that state — netstat and ss print the state as the
+    // final or penultimate column. The asked state word comes from the question; rows are certified
+    // by their address:port columns so prose never fires.
+    {
+      const normQ13 = normText(intent);
+      const stM = normQ13.match(/\b(established|listen|listening|time_wait|close_wait|syn_sent)\b/);
+      if (stM) {
+        const st = stM[1]!.replace("listening", "listen").toUpperCase();
+        const cHits: number[] = [];
+        for (let i = 0; i < lines.length; i++) {
+          const l = lines[i] ?? "";
+          if (/\d+\.\d+\.\d+\.\d+[:.]|\[|::/.test(l) && new RegExp("\\b" + st + "\\b").test(l)) cHits.push(i);
+        }
+        if (cHits.length >= 1 && cHits.length <= 30) {
+          for (const ri of cHits) {
+            chosen.add(ri);
+            structurallyAdded.add(ri);
+          }
+        }
+      }
+    }
+
     const selected = [...chosen].sort((a, b) => a - b);
     const serpBody = (i: number): boolean => {
       if (!/^\s+\S/.test(lines[i]!)) return false;
