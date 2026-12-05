@@ -2324,7 +2324,10 @@ export class ToolFilter {
         const lex = lexicalCandidates[0]!;
         const lexOverlap = rescueOverlapCount(lines[lex]!);
         const dominated = evidenceOrder.every((i) => i === lex || rescueOverlapCount(lines[i]!) * 2 <= lexOverlap);
-        if (dominated && !chosen.size) add(lex);
+        // Rescue is additive, not last-ditch: when the model's noise lottery elevates config-shaped boilerplate
+        // beside a missing answer, the answer must still be force-included — worst case is extra bytes beside the
+        // evidence, never its absence.
+        if (dominated) add(lex);
       }
       const ownerRe =
         /\b(?:[A-Z][A-Za-z'-]+\s+){1,3}(?:owns|leads|manages|is responsible for)\b|\b(?:owner|contact|maintainer)\s+(?:is|:)\s+(?:[A-Z][A-Za-z'-]+\s+){1,3}\b/;
@@ -3406,12 +3409,36 @@ export class ToolFilter {
     let protectiveTypedEvidence = false;
     if (qtypes.size) {
       const neededOverlap = 1;
-      for (
-        let i = 0;
-        i < lines.length && !(plausibleTypedEvidence && (!lowUtilityPossible || protectiveTypedEvidence));
-        i++
-      ) {
+      // Inflection must not hide multi-facet evidence: "finished cleanly" is the answer to "finish ... clean"
+      // whether or not the suffixes match exactly, and stop questions are answered by lines that "stopped".
+      // The scan only ever widens the veto — it can turn a wrong confident-null into a fail-open, never back.
+      const stem = (t: string) => {
+        if (t.length <= 5) return t;
+        const cut = t.replace(/(?:ing|ed|ly|es|s)$/, "");
+        return /(.)\1$/.test(cut) && cut.length > 3 ? cut.slice(0, -1) : cut;
+      };
+      const stemmedOverlapCount = (line: string) => {
+        const lt = selectionTokenSet(line);
+        const stems = new Set<string>();
+        for (const tok of lt) stems.add(stem(tok));
+        let n = 0;
+        for (const q of rescueTokens) if (lt.has(q) || stems.has(stem(q))) n++;
+        return n;
+      };
+      // The scan never exits early: the gate it feeds excludes shell echoes while the exit condition did not, so
+      // a dated prompt could end the scan before the protective line, and inflected-only matches must reach the
+      // stemmed test rather than the exact-overlap gate. It is linear and cheap next to scoring itself.
+      for (let i = 0; i < lines.length; i++) {
         if (staleParent(i) || explicitStale(i) || hostMismatchAt(i)) continue;
+        const stemmed = stemmedOverlapCount(lines[i]!);
+        if (stemmed >= 2) {
+          for (const x of qtypes) {
+            if (concreteTypeValue(x, lines[i]!)) {
+              protectiveTypedEvidence = true;
+              break;
+            }
+          }
+        }
         const overlap = rescueOverlapCount(lines[i]!);
         if (overlap < neededOverlap) continue;
         const ltypes = lineTypes(i);
@@ -3428,18 +3455,6 @@ export class ToolFilter {
             // model, and alien shapes are uncertainty, never a certified null.
             if ((x === "error" || x === "blocked") && !resolvedEvidence) protectiveTypedEvidence = true;
             if (overlap >= 2 && concreteTypeValue(x, lines[i]!)) protectiveTypedEvidence = true;
-            if (!protectiveTypedEvidence && concreteTypeValue(x, lines[i]!)) {
-              // Inflection must not hide multi-facet evidence: "finished cleanly" is the answer to "finish ...
-              // clean" whether or not the suffixes match exactly. This stemmed scan only ever widens the veto —
-              // it can turn a wrong confident-null into a fail-open, never the reverse.
-              const stem = (t: string) => (t.length > 5 ? t.replace(/(?:ing|ed|ly|es|s)$/, "") : t);
-              const lt = selectionTokenSet(lines[i]!);
-              const stems = new Set<string>();
-              for (const tok of lt) stems.add(stem(tok));
-              let stemmed = 0;
-              for (const q of rescueTokens) if (lt.has(q) || stems.has(stem(q))) stemmed++;
-              if (stemmed >= 2) protectiveTypedEvidence = true;
-            }
             break;
           }
         }

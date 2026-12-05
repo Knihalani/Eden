@@ -1926,3 +1926,34 @@ test("inflected multi-facet evidence vetoes a confident null on alien log shapes
   const empty = localFilter.filter("when did the migration finish?", "read_file", "{}", noise(100).join("\n"));
   expect(empty.confidentNull).toBe(true);
 });
+
+test("inflected stop evidence and echo-ordered scans also veto confident nulls", () => {
+  const localFilter = loadToolFilter(filterFile)!;
+  const noise = (n: number) => {
+    const l: string[] = [];
+    for (let i = 0; i < n; i++)
+      l.push(
+        `2026-03-1${i % 9}T${String(i % 24).padStart(2, "0")}:${String(i % 60).padStart(2, "0")}:0${i % 10} INFO worker-${i % 8} heartbeat ok shard=${i % 32} latency=${i % 97}ms`,
+      );
+    return l;
+  };
+  // "stopped" must stem to "stop" (doubled consonant) so a stop question is protected by the stop entry
+  const stopEv = "2026-03-14T11:02:41 INFO migration 2026_03_customer_orgs stopped cleanly - zero errors";
+  const stopCase = localFilter.filter(
+    "when did the migration stop?",
+    "read_file",
+    "{}",
+    [...noise(100), stopEv].join("\n"),
+  );
+  expect(stopCase.confidentNull).toBe(false);
+  // a dated shell echo ahead of the evidence must not end the protective scan early
+  const ev = "2026-03-14T09:41:22 INFO migration 2026_03_customer_orgs finished cleanly in 41.2s - zero errors";
+  const echo = "$ tail -f deploy.log 2026-03-14";
+  const echoCase = localFilter.filter(
+    "when did the migration finish and was it clean?",
+    "read_file",
+    "{}",
+    [echo, ...noise(100), ev].join("\n"),
+  );
+  expect(echoCase.confidentNull).toBe(false);
+});
