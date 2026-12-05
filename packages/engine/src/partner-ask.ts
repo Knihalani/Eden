@@ -167,28 +167,36 @@ import {
 import type { AskInternal, ReaderReport, ReadOpts, SearchedLive, SourceStatus, Undo } from "./partner-verdict";
 
 export abstract class PartnerAsk extends PartnerVerdict {
-  private readonly adapterTrainKicked = new Set<string>();
+  /** The adapter is one geometry per index, not per user — multi-user indexes train it once over the
+   * first warm user's items, because what it learns (personal, specific, actionable content versus
+   * mass-distribution broadcast) is measured to generalise rather than memorise (rank 32, docs/
+   * research/realcorpus-adapter-1206.md). Other users' cleared vectors re-embed lazily at search time. */
+  private adapterTrainKicked = false;
 
-  /** Train the dense adapter over this user's own items, once, in the background. Never throws into the
-   * ask path: a failed train leaves base geometry, which the measured margins still improve on. After
-   * the swap the live items re-prepare, re-embedding under the trained geometry at one pass of cost. */
+  /** Train the dense adapter in the background, once per index. Never throws into the ask path: a failed
+   * train leaves base geometry, which the measured margins still improve on. After the swap the live
+   * items re-prepare, re-embedding under the trained geometry at one pass of cost. */
   protected kickAdapterTrain(scope: Scope): void {
-    const key = `${scope.tenantId}\0${scope.userId}`;
-    if (this.adapterTrainKicked.has(key)) return;
+    if (this.adapterTrainKicked) return;
     const semantic = this.deps.semantic;
-    const model = this.deps.model;
+    const model = this.deps.trainModel ?? this.deps.model;
     if (!semantic || !model) return;
-    this.adapterTrainKicked.add(key);
+    const items = this.deps.cache.liveItems(scope);
+    // Too few items trains nothing (autoTrainAdapter returns null) yet coverage reads full on a small
+    // cache — so the attempt would consume the one kick before the corpus arrives. Wait for a corpus.
+    if (items.length < 30) return;
+    this.adapterTrainKicked = true;
     void (async () => {
       try {
         const { autoTrainAdapter, syntheticQueryPrompt } = await import("./adapter-autotrain");
-        const items = this.deps.cache.liveItems(scope);
         const adapter = await autoTrainAdapter(items, semantic.embedder, async (text) => {
           const res = await model.chat({
             messages: [{ role: "user", content: syntheticQueryPrompt(text) }],
             maxTokens: 60,
           });
-          return res.text ?? null;
+          // The generation derives from item content but is itself new text leaving the process at the
+          // embedding endpoint — it passes the same secret gate as everything stored or sent.
+          return res.text ? sanitizeForStore(res.text) : null;
         });
         if (!adapter) return;
         semantic.setAdapter(adapter);
