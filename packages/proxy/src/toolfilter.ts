@@ -6439,40 +6439,6 @@ export class ToolFilter {
       }
     }
 
-    // Factoid rows carry their subject — which node is bad-pod on is answered by the bad-pod row,
-    // and a hyphenated or dotted name is distinctive enough that rows containing it are the answer
-    // whatever the table shape. Distinctiveness is the contract: generic words never qualify.
-    {
-      const normQ30 = normText(intent);
-      if (/\b(which|what|where)\b/.test(normQ30)) {
-        const nameToks = (intent.match(/[A-Za-z0-9]+(?:[-.][A-Za-z0-9]+)+/g) ?? []).map((t) => t.toLowerCase());
-        const frHits = new Set<number>();
-        for (const nt of nameToks) {
-          if (nt.length < 4) continue;
-          const hits: number[] = [];
-          for (let i = 0; i < lines.length; i++) {
-            if ((lines[i] ?? "").toLowerCase().includes(nt)) hits.push(i);
-          }
-          if (hits.length >= 1 && hits.length <= 8) for (const h of hits) frHits.add(h);
-        }
-        if (frHits.size >= 1 && frHits.size <= 12) {
-          const firstHit = Math.min(...frHits);
-          for (let h = firstHit - 1; h >= Math.max(0, firstHit - 3); h--) {
-            const hl = lines[h] ?? "";
-            if (/^[A-Z][A-Z0-9_]*(?:\s{2,}[A-Z0-9_<>]+)+\s*$/.test(hl.trim()) && !/\d\d/.test(hl)) {
-              frHits.add(h);
-              break;
-            }
-            if (hl.trim() !== "") break;
-          }
-          for (const ri of frHits) {
-            chosen.add(ri);
-            structurallyAdded.add(ri);
-          }
-        }
-      }
-    }
-
     const selected = [...chosen].sort((a, b) => a - b);
     const serpBody = (i: number): boolean => {
       if (!/^\s+\S/.test(lines[i]!)) return false;
