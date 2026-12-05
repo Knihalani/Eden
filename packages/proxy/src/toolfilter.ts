@@ -3931,8 +3931,10 @@ export class ToolFilter {
           normText(intent),
         );
       if (failIntent) {
+        // Case is meaningful per token: gradle and pytest print FAILED in capitals, docker-compose reports
+        // lowercase `exited (1)`, and prose "failed" without operational casing stays out of the vocabulary.
         const strongFail =
-          /\b(CrashLoopBackOff|ImagePullBackOff|ErrImagePull|OOMKilled|Evicted|BackOff|Failed|Error|ERROR|ERR|FAIL|Exited\s*\([1-9]\d*|unhealthy|dead|fatal|FATAL)\b/;
+          /\b(CrashLoopBackOff|ImagePullBackOff|ErrImagePull|OOMKilled|Evicted|BackOff|Failed\w*|FAILED|FAILURE|Error|ERROR|ERR|FAIL|Exited\s*\([1-9]\d*|exited\s*\([1-9]\d*|unhealthy|dead|fatal|FATAL)\b|\[(?:emerg|crit|alert)\]|\btimed out\b|\bConnection refused\b/;
         const negated =
           /\b(no|zero|without|resolved|fixed|cleared)\s+(errors?|failures?|crashes?)\b|^\s*0\s+(errors?|failures?)\b/i;
         // Lines the backtrace pass owns — an error line that actually carries a stack beneath it — are not

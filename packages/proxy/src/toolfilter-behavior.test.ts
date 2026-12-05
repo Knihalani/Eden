@@ -2771,6 +2771,23 @@ test("access-log extraction answers 4xx class questions with client errors", () 
   expect(v.text).not.toContain("500 300");
 });
 
+test("failure extraction covers gradle, compose, ssh and systemd failure vocabulary", () => {
+  const localFilter = loadToolFilter(filterFile)!;
+  const pad = Array.from({ length: 6 }, (_, i) => `noise filler line ${i} with mundane text`).join("\n");
+  const gradle = `${pad}\ncom.example.UserServiceTest > createUser FAILED\n    java.lang.AssertionError: expected:<200> but was:<500>\ncom.example.UserServiceTest > deleteUser PASSED\n3 tests completed, 1 failed`;
+  const v = localFilter.filter("which tests failed?", "bash_output", "{}", gradle);
+  expect(v.text).toContain("createUser");
+  const compose = `${pad}\nweb-1    running (unhealthy)\ndb-1     running (healthy)\nworker-1 exited (1)`;
+  const v2 = localFilter.filter("which services are unhealthy?", "bash_output", "{}", compose);
+  expect(v2.text).toContain("worker-1");
+  const ssh = `${pad}\ndebug1: Connecting to bastion port 22\nssh: connect to host bastion port 22: Operation timed out`;
+  const v3 = localFilter.filter("why did the ssh connection fail?", "bash_output", "{}", ssh);
+  expect(v3.text).toContain("Operation timed out");
+  const systemd = `${pad}\n   Active: failed (Result: exit-code) since Mon\n  Process: 4821 (code=exited, status=1/FAILURE)\nJan 05 host nginx[4821]: nginx: [emerg] bind() failed (98: Address already in use)`;
+  const v4 = localFilter.filter("why did the nginx service fail?", "bash_output", "{}", systemd);
+  expect(v4.text).toContain("emerg");
+});
+
 test("git-log messages carry their commit headers", () => {
   const localFilter = loadToolFilter(filterFile)!;
   const t = [
