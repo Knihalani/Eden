@@ -2164,9 +2164,7 @@ test("bracketed headers keep yaml extraction and flow entries never bind as dire
   expect(v2.text).toContain("service:");
   expect(v2.text).toContain("  timeout: 45s");
   // the flow entry must never gain the service binding: it appears, if at all, without service as its parent
-  if (v2.text.includes("timeout: 5s")) expect(v2.text).not.toMatch(/service:[^
-]*
-  timeout: 5s/);
+  if (v2.text.includes("timeout: 5s")) expect(v2.text).not.toMatch(/service:[^\n]*\n  timeout: 5s/);
 });
 
 test("pretty-printed JSON fragments are completed to their record and filtered by subject", () => {
