@@ -4913,8 +4913,14 @@ export class ToolFilter {
     {
       // The question must actually be about slow queries or operations — "why is the API slow" names no
       // query family and must not bind these rows, but word order carries nothing: "why is the invoices
-      // query slow" is exactly the question these rows answer. Both vocabularies anywhere in the question.
-      if (/\bslow\w*\b/.test(normText(intent)) && /\bquer\w*|\boperations?\b|\bstatements?\b/.test(normText(intent))) {
+      // query slow" is exactly the question these rows answer. And the mention must not be exculpatory:
+      // "queries are fine" clears the queries of suspicion, so the slow rows stop being the answer.
+      const qi = normText(intent);
+      const exculpatory =
+        /(quer\w*|operations?|statements?)\s+(\w+\s+){0,2}(are|were|look|seem|is)?\s*(fine|healthy|ok|okay|normal|fast|good|performant)\b/.test(
+          qi,
+        );
+      if (!exculpatory && /\bslow\w*\b/.test(qi) && /\bquer\w*|\boperations?\b|\bstatements?\b/.test(qi)) {
         lines.forEach((l, i) => {
           if (/"msg"\s*:\s*"Slow query"/i.test(l ?? "") || /\bslow query\b/i.test(l ?? "")) {
             if (add(i, true)) structurallyAdded.add(i);
