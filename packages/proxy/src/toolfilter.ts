@@ -3689,11 +3689,17 @@ export class ToolFilter {
             const t = lines[j] ?? "";
             if (!t.trim()) break;
             const chainLine =
-              /^\s*(at |File "|\.\.\.|Caused by|During handling|Traceback)/.test(t) ||
+              /^\s*(at |File "|\.\.\.|Caused by|During handling|Traceback|Suppressed:)/.test(t) ||
               /^\s*[\w.$]*?(Error|Exception|panic)\b/.test(t);
             if (chainLine) {
               add(j, true);
               fileFrameOpen = /^\s*File "/.test(t);
+              continue;
+            }
+            // python underlines its source line with a marker row of carets and tildes: it belongs to the
+            // frame and must neither end the scan nor consume the source line's slot.
+            if (/^\s*[~^\s]+\s*$/.test(t) && t.trim()) {
+              add(j, true);
               continue;
             }
             if (fileFrameOpen && /^\s+\S/.test(t)) {
@@ -3757,8 +3763,15 @@ export class ToolFilter {
         /\b(count|rate|number|total|amount|size|value|revenue|cost|price|usage|average|mean|median|max|min|sum)\b/.test(
           normText(intent),
         ) && /^\s*(what|which|how much|how many)\b/.test(normText(intent));
+      // The factoid bypass yields to causal phrasing itself: "what caused the error rate to spike" names a
+      // value column but asks for an explanation, and rows matching the symptom subject are context that must
+      // not compress away the rows explaining them.
+      const causalPhrasing =
+        /\b(why|what caused|what causes|what triggers|what triggered|what happened|what broke)\b/.test(
+          normText(intent),
+        );
       const causalQuestion =
-        !factoidValue &&
+        !(factoidValue && !causalPhrasing) &&
         /\b(why|cause|caused|causes|reason|failing|failed|failure|broken|wrong|problem|issue|trigger|triggered|outage|incident|down|unavailable|degraded|crash|crashed|alert|timeout|slow)\b/.test(
           normText(intent),
         );

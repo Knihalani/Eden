@@ -2323,6 +2323,30 @@ test("unrelated indented records after a crash line are never admitted as frames
   expect(v2.text).toContain("process_batch(batch)");
 });
 
+test("python caret markers and java suppressed entries never end the crash chain", () => {
+  const localFilter = loadToolFilter(filterFile)!;
+  // review finding: the scan stopped at python expression markers and java Suppressed lines, delivering a
+  // trace without its final exception or cause chain.
+  const py =
+    'Traceback (most recent call last):\n  File "w.py", line 41, in run\n    process(batch)\n    ~~~~^^^^^^^\n  File "b.py", line 9, in process\n    check(x)\nValueError: bad checksum';
+  const v = localFilter.filter("what caused the crash?", "read_file", "{}", py);
+  expect(v.text).toContain("ValueError: bad checksum");
+});
+
+test("causal phrasing overrides the factoid bypass on value-flavored columns", () => {
+  const localFilter = loadToolFilter(filterFile)!;
+  // review finding: "what caused the error rate to spike" names a value column but asks for an explanation;
+  // the factoid bypass compressed away the rows that explain the symptom.
+  const csv =
+    "service,error_rate,cause\nsearch-api,high,unknown\ndatabase,saturated,connection pool exhausted\no2,ok,none\no3,ok,none";
+  const v = localFilter.filter("what caused the error rate to spike for search-api?", "query_db", "{}", csv);
+  expect(v.confidentNull).not.toBe(true);
+  // pure factoid lookups still extract beside it
+  const csv2 = "service,failure_count,notes\nsearch-api,47,x\no1,0,ok\no2,1,ok\no3,0,ok";
+  const v2 = localFilter.filter("what is the failure count for search-api?", "query_db", "{}", csv2);
+  expect(v2.text).toContain("search-api,47");
+});
+
 test("pretty-printed JSON fragments are completed to their record and filtered by subject", () => {
   const localFilter = loadToolFilter(filterFile)!;
   const out = JSON.stringify(
