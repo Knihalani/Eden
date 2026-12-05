@@ -4563,6 +4563,8 @@ export class ToolFilter {
             }
           }
         }
+        // Size questions name no resource — "which image is largest" ranks the size column itself.
+        if (!hit && /\b(largest|biggest|most space)\b/.test(norm)) hit = [/\bsize\b/, /^(size|used)$/i];
         if (hit) {
           const colRe = hit[1];
           let headerIdx = -1;
@@ -4707,7 +4709,7 @@ export class ToolFilter {
                     }
                     // Size suffixes scale the value — du and ls print 500M beside 2.1G, and
                     // comparing the bare mantissas ranks the smaller unit first.
-                    const suffM = cell.match(/^([\d.,]+)([KMGTP])?[%$]?$/i);
+                    const suffM = cell.match(/^([\d.,]+)([KMGTP])?B?[%$]?$/i);
                     if (!suffM) {
                       if (rows.length) break;
                       continue;
@@ -4716,7 +4718,7 @@ export class ToolFilter {
                     const v =
                       parseFloat((suffM[1] ?? "").replace(/,/g, "")) *
                       (suffM[2] ? (mult[suffM[2].toUpperCase()] ?? 1) : 1);
-                    if (isNaN(v) || !/^[\d.,%]+[KMGTP]?[%$]?$/i.test(cell)) {
+                    if (isNaN(v) || !/^[\d.,%]+[KMGTP]?B?[%$]?$/i.test(cell)) {
                       if (rows.length) break;
                       continue;
                     }
@@ -5732,7 +5734,11 @@ export class ToolFilter {
         const kHits: number[] = [];
         for (let i = 0; i < lines.length; i++) {
           const l = lines[i] ?? "";
-          if (/^\s*\[[\d\s.]+\]/.test(l) && /\b(error|err|failed|failure|critical|panic)\b/i.test(l)) kHits.push(i);
+          if (
+            (/^\s*\[[\d\s.]+\]/.test(l) || /^[A-Z][a-z]{2}\s+\d+\s+\d\d:\d\d/.test((l ?? "").trim())) &&
+            /\b(error|err|failed|failure|critical|panic)\b/i.test(l)
+          )
+            kHits.push(i);
         }
         if (kHits.length >= 1 && kHits.length <= 25) {
           for (const ri of kHits) {
