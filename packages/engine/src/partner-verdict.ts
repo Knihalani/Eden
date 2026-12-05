@@ -4366,7 +4366,6 @@ export abstract class PartnerVerdict extends PartnerCheck {
     }
   }
 
-
   /**
    * The class term to ask a source that needs every word: the first never asked there, else the one asked longest
    * ago once its answer may have changed (past `probeMemoMs`); null when every term was asked recently.

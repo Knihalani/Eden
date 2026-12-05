@@ -244,10 +244,7 @@ export class SemanticIndex {
     // Hashes are read once here and reused twice: the missing check, and the scoring filter below.
     const liveHash = new Map(covered.map((item) => [item.id, hashOf(item)] as const));
     const missing = covered.filter((item) => u.entries.get(item.id)?.hash !== liveHash.get(item.id));
-    this.coverage.set(
-      scopeKey(scope),
-      covered.length === 0 ? 1 : (covered.length - missing.length) / covered.length,
-    );
+    this.coverage.set(scopeKey(scope), covered.length === 0 ? 1 : (covered.length - missing.length) / covered.length);
     // The newest few missing items ride in the query's own embed call (D2201): on hardware the embedder shares
     // with the agent's inference, a background batch queues behind generations for minutes, so the first request
     // after an item lands would otherwise search a corpus the item is not in yet — exactly the request the item
