@@ -3785,10 +3785,20 @@ export class ToolFilter {
           /\b(PID|PORT|COMMAND|Process|Netid|State|Proto)\b/.test(l ?? "") && !/\d{3,5}/.test(l ?? "");
         // Listening questions are answered by listeners: a client connection carries the same number in
         // its peer column, and returning it as the local listener inverts the answer.
-        const listenish = /\b(listen|listening|owns?|server)\b/.test(normText(intent));
+        // Listening is the question's mode only when the word stands un-negated and no client-side
+        // vocabulary shares the question: "connected to 8080, not listening" asks for the connections,
+        // and "server and client on 8080" asks for both. UDP sockets never carry a LISTEN state — they
+        // are stateless — so ownership of a udp row is its presence, not a flag it cannot have.
+        const listenWord = /\b(listen|listening|owns?)\b/.test(normText(intent));
+        const listenNegated = /\b(not|no|without|besides)\s+(listen|listening)\b/.test(normText(intent));
+        const clientSide = /\b(client|clients|connect|connects|connected|connections|established|outbound)\b/.test(
+          normText(intent),
+        );
+        const listenish = listenWord && !listenNegated && !clientSide;
         const wanted = (l: string, num: string): boolean => {
           if (!new RegExp(`[:\\s=]${num}\\b`).test(l)) return false;
-          return !listenish || /\bLISTEN(ING)?\b/.test(l);
+          if (!listenish) return true;
+          return /\bLISTEN(ING)?\b/.test(l) || /^\s*(udp|udp6)\b/.test(l);
         };
         const perNum = nums.map((num) => lines.map((l, i) => (wanted(l ?? "", num) ? i : -1)).filter((i) => i >= 0));
         const vocab = /\b(port|pid|listening|listen|owns?|using|process|connect)\b/.test(normText(intent));
