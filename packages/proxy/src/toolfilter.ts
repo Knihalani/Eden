@@ -2324,7 +2324,10 @@ export class ToolFilter {
         const lex = lexicalCandidates[0]!;
         const lexOverlap = rescueOverlapCount(lines[lex]!);
         const dominated = evidenceOrder.every((i) => i === lex || rescueOverlapCount(lines[i]!) * 2 <= lexOverlap);
-        if (dominated && !chosen.size) add(lex);
+        // Rescue is additive, not last-ditch: when the model's noise lottery elevates config-shaped boilerplate
+        // beside a missing answer, the answer must still be force-included — worst case is extra bytes beside the
+        // evidence, never its absence.
+        if (dominated) add(lex);
       }
       const ownerRe =
         /\b(?:[A-Z][A-Za-z'-]+\s+){1,3}(?:owns|leads|manages|is responsible for)\b|\b(?:owner|contact|maintainer)\s+(?:is|:)\s+(?:[A-Z][A-Za-z'-]+\s+){1,3}\b/;
@@ -3406,13 +3409,42 @@ export class ToolFilter {
     let protectiveTypedEvidence = false;
     if (qtypes.size) {
       const neededOverlap = 1;
-      for (
-        let i = 0;
-        i < lines.length && !(plausibleTypedEvidence && (!lowUtilityPossible || protectiveTypedEvidence));
-        i++
-      ) {
+      // Inflection must not hide multi-facet evidence: "finished cleanly" is the answer to "finish ... clean"
+      // whether or not the suffixes match exactly, and stop questions are answered by lines that "stopped".
+      // The scan only ever widens the veto — it can turn a wrong confident-null into a fail-open, never back.
+      const stem = (t: string) => {
+        if (t.length <= 5) return t;
+        const cut = t.replace(/(?:ing|ed|ly|es|s)$/, "");
+        return /(.)\1$/.test(cut) && cut.length > 3 ? cut.slice(0, -1) : cut;
+      };
+      const stemmedOverlapTokens = (lt: Set<string>) => {
+        const stems = new Set<string>();
+        for (const tok of lt) stems.add(stem(tok));
+        let n = 0;
+        for (const q of rescueTokens) if (lt.has(q) || stems.has(stem(q))) n++;
+        return n;
+      };
+      // The scan never exits early: the gate it feeds excludes shell echoes while the exit condition did not, so
+      // a dated prompt could end the scan before the protective line, and inflected-only matches must reach the
+      // stemmed test rather than the exact-overlap gate. It is linear and cheap next to scoring itself.
+      for (let i = 0; i < lines.length && !(plausibleTypedEvidence && protectiveTypedEvidence); i++) {
+        // Cheap lexical gates run before the expensive freshness checks: the stale/host tests scan the output
+        // per call, so applying them to every line of a large log is quadratic, while overlap filtering first
+        // means they only run on the rare lines that could possibly matter.
+        const tokenSet = selectionTokenSet(lines[i]!);
+        const stemmed = stemmedOverlapTokens(tokenSet);
+        let overlap = 0;
+        for (const q of rescueTokens) if (tokenSet.has(q)) overlap++;
+        if (stemmed < 2 && overlap < neededOverlap) continue;
         if (staleParent(i) || explicitStale(i) || hostMismatchAt(i)) continue;
-        const overlap = rescueOverlapCount(lines[i]!);
+        if (stemmed >= 2) {
+          for (const x of qtypes) {
+            if (concreteTypeValue(x, lines[i]!)) {
+              protectiveTypedEvidence = true;
+              break;
+            }
+          }
+        }
         if (overlap < neededOverlap) continue;
         const ltypes = lineTypes(i);
         for (const x of qtypes) {
@@ -3422,7 +3454,12 @@ export class ToolFilter {
             // comparator under-confident, so it vetoes low-utility empty-output compression.
             const resolvedEvidence =
               !wantsResolution && /\b(inactive|resolved|closed)\b|no longer affects/.test(normOf(i));
+            // Unresolved failure evidence is action-critical in any renderer, and any line carrying a concrete
+            // value of a requested type — a deadline for a when-query, a version for a which-query — is proof the
+            // output is not confidently empty: deep-negative scores on such a line mean the shape is alien to the
+            // model, and alien shapes are uncertainty, never a certified null.
             if ((x === "error" || x === "blocked") && !resolvedEvidence) protectiveTypedEvidence = true;
+            if (overlap >= 2 && concreteTypeValue(x, lines[i]!)) protectiveTypedEvidence = true;
             break;
           }
         }
