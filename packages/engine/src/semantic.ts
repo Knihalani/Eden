@@ -118,10 +118,10 @@ export class SemanticIndex {
     return this.coverage.get(scopeKey(scope));
   }
 
-  private readonly adapter?: EmbeddingAdapter;
+  private adapter?: EmbeddingAdapter;
 
   constructor(
-    private readonly embedder: Embedder,
+    readonly embedder: Embedder,
     options: SemanticIndexOptions = {},
   ) {
     this.maxItems = options.maxItemsPerUser ?? 2_000;
@@ -129,6 +129,18 @@ export class SemanticIndex {
     this.itemChars = options.itemChars ?? 1600;
     this.maxUsers = options.maxUsers ?? 256;
     this.adapter = options.adapter;
+  }
+
+  /** Swap the geometry transform after training. Stored vectors live in the old space and cannot be
+   * un-adapted after quantisation, so every entry drops and coverage resets: the next `prepare` of the
+   * same live items re-embeds them under the trained geometry, at one re-embedding pass of cost. */
+  setAdapter(adapter: EmbeddingAdapter): void {
+    this.adapter = adapter;
+    for (const [key, u] of this.users) {
+      u.entries.clear();
+      u.dim = 0;
+      this.coverage.delete(key);
+    }
   }
 
   private itemVector(vector: readonly number[]): Int16Array {

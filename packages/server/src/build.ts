@@ -323,6 +323,7 @@ export function buildPartner(options: BuildOptions): ContextPartner {
     cache,
     budget: budget(),
     model: options.model ?? null,
+    trainModel: models.reader ?? options.model ?? null,
     ...(options.now ? { now: options.now } : {}),
     ...(cards ? { cards } : {}),
     ...(reader ? { reader } : {}),
