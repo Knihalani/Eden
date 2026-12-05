@@ -5931,6 +5931,24 @@ export class ToolFilter {
       }
     }
 
+    // Certificate verification certifies in the verify line — validity questions bind it whatever
+    // the chain noise around it says.
+    {
+      const normQ17 = normText(intent);
+      if (/\b(cert|certificate|certificates|valid|validity|expired|expiry|verify|verification)\b/.test(normQ17)) {
+        const vHits: number[] = [];
+        for (let i = 0; i < lines.length; i++) {
+          if (/^Verify return code:/.test((lines[i] ?? "").trim())) vHits.push(i);
+        }
+        if (vHits.length >= 1 && vHits.length <= 4) {
+          for (const ri of vHits) {
+            chosen.add(ri);
+            structurallyAdded.add(ri);
+          }
+        }
+      }
+    }
+
     // Warning rows answer warning questions — operational logs print WARN/WARNING in the level
     // column and the asked severity word comes from the question, exactly like the error passes.
     {
@@ -6007,6 +6025,31 @@ export class ToolFilter {
               chosen.add(ri);
               structurallyAdded.add(ri);
             }
+          }
+        }
+      }
+    }
+
+    // Cli tools prefix their own error rows — sed:, kubectl's error converting, openssl's verify —
+    // and a question about what went wrong is answered by exactly those rows. The row must open
+    // with the severity word or carry the tool prefix; mid-sentence uses stay out.
+    {
+      const normQ16 = normText(intent);
+      if (/\b(error|errors|wrong|fail|failed|failure|problem|issue)\b/.test(normQ16)) {
+        const cHits2: number[] = [];
+        for (let i = 0; i < lines.length; i++) {
+          const l = lines[i] ?? "";
+          if (
+            /^(error|fatal|panic)(:|\s)/.test(l.trim()) ||
+            /^[a-z][\w-]*:.*\b(error|unexpected|invalid|unrecognized)\b/.test(l.trim()) ||
+            /^Verify return code:\s*[1-9]/.test(l.trim())
+          )
+            cHits2.push(i);
+        }
+        if (cHits2.length >= 1 && cHits2.length <= 20) {
+          for (const ri of cHits2) {
+            chosen.add(ri);
+            structurallyAdded.add(ri);
           }
         }
       }
