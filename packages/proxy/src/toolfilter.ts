@@ -4470,6 +4470,167 @@ export class ToolFilter {
       }
     }
 
+    // Build output announces errors as `ERROR in <path>` blocks whose decisive detail is the continuation
+    // lines beneath the header — the model keeps the headers but drops `TS2304: ...` detail lines, delivering
+    // an incomplete error list as if complete. Extract each block whole, plus the compiler's own summary.
+    {
+      const errIntent =
+        /\b(error|errors|fail|failing|failed|failure|broke|broken|wrong|problem|problems|issue|issues)\b/.test(
+          normText(intent),
+        );
+      const heads: number[] = [];
+      lines.forEach((l, i) => {
+        if (/^ERROR in\s+\S/.test(l ?? "") || /^\s*(FAIL|Failed)\s+\S.*\s-\s/.test(l ?? "")) heads.push(i);
+      });
+      if (errIntent && heads.length >= 1 && heads.length <= 30) {
+        for (const h of heads) {
+          if (add(h, true)) structurallyAdded.add(h);
+          for (let j = h + 1; j < lines.length && j < h + 7; j++) {
+            const l = lines[j] ?? "";
+            if (!l.trim() || /^ERROR in\s/.test(l) || /^\s*(FAIL|Failed)\s+\S.*\s-\s/.test(l)) break;
+            if (l.trim().length > 2) {
+              if (add(j, true)) structurallyAdded.add(j);
+            }
+          }
+        }
+        lines.forEach((l, i) => {
+          if (
+            /\bcompiled with\s+\d+\s+errors?\b|\bBUILD FAILED\b|\b\d+\s+errors?\s+and\s+\d+\s+warnings?\b/i.test(
+              l ?? "",
+            )
+          ) {
+            if (add(i, true)) structurallyAdded.add(i);
+          }
+        });
+      }
+    }
+
+    // Curl verbose output reports the response status as `< HTTP/2 429` — shape vocabulary, not prose. For
+    // failure questions the 4xx/5xx status line is the decisive evidence, with rate-limit headers its cause.
+    {
+      const failIntent3 =
+        /\b(fail|failing|failed|failure|error|errors|erroring|broke|broken|down|wrong|problem|refused|timeout|denied|rejecting|limited|throttled)\b/.test(
+          normText(intent),
+        );
+      if (failIntent3) {
+        lines.forEach((l, i) => {
+          if (/^<\s+HTTP\/[\d.]+\s+[45]\d\d\b/.test(l ?? "")) {
+            if (add(i, true)) structurallyAdded.add(i);
+          } else if (
+            /^<\s+(retry-after|x-ratelimit-remaining|x-ratelimit-limit|www-authenticate):/i.test(l ?? "") &&
+            [...chosen].some((j) => j < i)
+          ) {
+            if (add(i, true)) structurallyAdded.add(i);
+          }
+        });
+      }
+    }
+
+    // Extremum questions over columnar tables — "which process uses the most memory", "which filesystem is
+    // fullest" — are computations, not matches: the model cannot rank rows, so every row scores as uniform
+    // noise and the output fails open at exactly the sizes where compression matters most. When the question's
+    // resource noun names exactly one numeric column unambiguously, the extreme row plus the header extract.
+    {
+      const norm = normText(intent);
+      const m = norm.match(/\b(most|highest|largest|biggest|fullest|least|lowest|smallest|fewest)\b/);
+      if (m) {
+        const wantMax = /^(most|highest|largest|biggest|fullest)$/.test(m[1]!);
+        const colVocab: Array<[RegExp, RegExp]> = [
+          [/\b(memory|mem|ram)\b/, /^(%mem|rss|vsz|mem|memory)$/i],
+          [/\bcpu\b/, /^(%cpu|cpu)$/i],
+          [/\b(full|fullest|space|disk|usage|capacity|storage)\b/, /^(use%|used|capacity|usage|util%?)$/i],
+        ];
+        const hit = colVocab.find(([q]) => q.test(norm));
+        if (hit) {
+          const colRe = hit[1];
+          let headerIdx = -1;
+          let cols: string[] = [];
+          for (let i = 0; i < Math.min(lines.length, 12); i++) {
+            const l = lines[i] ?? "";
+            const parts = l.trim().split(/\s{1,}/);
+            if (parts.length >= 4 && !/^\s*\d/.test(l) && parts.some((c) => colRe.test(c))) {
+              headerIdx = i;
+              cols = parts;
+              break;
+            }
+          }
+          if (headerIdx >= 0) {
+            let targetCols = cols.map((c, ci) => (colRe.test(c) ? ci : -1)).filter((ci) => ci >= 0);
+            // Several columns can carry the resource — ps prints %MEM beside RSS and VSZ, df prints Used
+            // beside Use%. The normalized column (a percent or utilization ratio) is the canonical answer
+            // to a relative extremum question; absolute raw columns only answer when no ratio exists.
+            if (targetCols.length > 1) {
+              const ratio = targetCols.filter((ci) => /%|util|capacity/i.test(cols[ci] ?? ""));
+              if (ratio.length === 1) targetCols = ratio;
+              else {
+                const exact = targetCols.filter((ci) => /^%(mem|cpu)$/i.test(cols[ci] ?? ""));
+                if (exact.length === 1) targetCols = exact;
+              }
+            }
+            if (targetCols.length === 1) {
+              const tc = targetCols[0]!;
+              // Tables are contiguous blocks: the first line that diverges from the column shape after the
+              // rows have started ends the table — otherwise trailing prose noise sharing the column count
+              // poisons the parse-ratio guard and the extraction never fires.
+              const rows: Array<[number, number]> = [];
+              for (let i = headerIdx + 1; i < lines.length; i++) {
+                const raw = lines[i] ?? "";
+                const parts = raw.trim().split(/\s{1,}/);
+                if (!raw.trim() || parts.length < cols.length - 1 || !/^\S/.test(raw)) {
+                  if (rows.length) break;
+                  continue;
+                }
+                const cell = (parts[tc] ?? "").trim();
+                const v = parseFloat(cell.replace(/[%$,]/g, ""));
+                if (isNaN(v) || !/^[\d.,%]+$/.test(cell)) {
+                  if (rows.length) break;
+                  continue;
+                }
+                rows.push([v, i]);
+              }
+              if (rows.length >= 3) {
+                const vals = rows.map(([v]) => v);
+                const target = wantMax ? Math.max(...vals) : Math.min(...vals);
+                const winners = rows.filter(([v]) => v === target).map(([, i]) => i);
+                if (winners.length <= 3) {
+                  if (add(headerIdx, true)) structurallyAdded.add(headerIdx);
+                  for (const i of winners) {
+                    if (add(i, true)) structurallyAdded.add(i);
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+
+    // Permission questions name a file whose answer is its `ls -l` row — mode bits, owner and group in one
+    // line. The uniform rows score as noise; bind the named file's row like git-diff blocks bind basenames.
+    {
+      const permRows = lines
+        .map((l, i) => (/^[drwxlst-]{10}\s+\d/.test((l ?? "").trim()) || /^[drwxlst-]{10}\s/.test(l ?? "") ? i : -1))
+        .filter((i) => i >= 0);
+      if (permRows.length >= 1) {
+        const qfiles = (
+          normText(intent).match(/\b[\w.-]+\.(?:env|sh|yaml|yml|json|pem|key|conf|cfg|ini|txt|log|ts|js|py)\b/g) ?? []
+        ).map((f) => f.toLowerCase());
+        for (const f of new Set(qfiles)) {
+          const hits = permRows.filter((i) => {
+            const toks = (lines[i] ?? "").trim().split(/\s+/);
+            return (
+              (toks[toks.length - 1] ?? "").toLowerCase() === f || (lines[i] ?? "").toLowerCase().includes(` ${f}`)
+            );
+          });
+          if (hits.length >= 1 && hits.length <= 3) {
+            for (const i of hits) {
+              if (add(i, true)) structurallyAdded.add(i);
+            }
+          }
+        }
+      }
+    }
+
     // Scaffolding lines — code fences, markdown table separators, bare punctuation, closing braces — are never
     // evidence themselves; they ride along only through structural grouping. Drop them whenever real content
     // survived, but never leave the output empty because of them.
