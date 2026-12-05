@@ -3771,6 +3771,33 @@ export class ToolFilter {
       }
     }
 
+    // Failure-status rows answer failure questions whatever the table shape: a CrashLoopBackOff or Exited row
+    // is evidence by its status vocabulary alone, and the frozen model scores these words as noise — it can
+    // deliver one failing row beside another it dropped, which reads as authoritative while incomplete. Rows
+    // carrying strong failure vocabulary are extracted for failure-flavored questions; negated or resolved
+    // mentions are not failures, and the density gate keeps extraction meaningful.
+    {
+      const failIntent =
+        /\b(fail|failing|failed|failure|error|errors|crash|crashing|crashed|broke|broken|down|exited|stopped|unhealthy|restart|restarting)\b/.test(
+          normText(intent),
+        );
+      if (failIntent) {
+        const strongFail =
+          /\b(CrashLoopBackOff|ImagePullBackOff|ErrImagePull|OOMKilled|Evicted|BackOff|Failed|Error|ERROR|ERR!|Exited\s*\([1-9]|unhealthy|dead|fatal|FATAL)\b/;
+        const negated =
+          /\b(no|zero|without|resolved|fixed|cleared)\s+(errors?|failures?|crashes?)\b|^\s*0\s+(errors?|failures?)\b/i;
+        const failRows = lines.map((l) => strongFail.test(l ?? "") && !negated.test(l ?? ""));
+        const count = failRows.filter(Boolean).length;
+        // Sparse failure rows in a larger output are exactly the needle a failure question asks for; dense
+        // failure output is already uniform evidence the other passes or the model cover.
+        if (count >= 1 && count <= Math.max(4, lines.length / 3)) {
+          for (let i = 0; i < lines.length; i++) {
+            if (failRows[i] && add(i, true)) structurallyAdded.add(i);
+          }
+        }
+      }
+    }
+
     // Crash and error backtraces answer causation questions through the error line and its stack: the noise
     // around them (heartbeat INFO lines) is exactly what the model over-selects or the null gate drowns in.
     // The error line plus its indented `at`-frames is deterministic structure — extract it when the question
