@@ -2010,6 +2010,64 @@ test("yaml mapping answers carry their binding keys and same-type decoys are pru
   expect(v2.text).not.toContain("read_timeout");
 });
 
+test("yaml quoted keys bind, document separators reset ancestry, and filenames credit no mapping", () => {
+  const localFilter = loadToolFilter(filterFile)!;
+  // review finding: an unquoted mapping absorbed a quoted sibling's children because "cache": did not parse
+  // as a key — the cache timeout was delivered inside payment's binding.
+  const quoted = [
+    "payment:",
+    "  timeout: 45s",
+    '"cache":',
+    "  timeout: 2s",
+    "  backend: redis",
+    "database:",
+    "  idle_timeout: 5m",
+    "  x: 1",
+    "  y: 2",
+  ].join("\n");
+  const v = localFilter.filter("what is the cache timeout?", "read_file", "{}", quoted);
+  expect(v.text).toContain('"cache":');
+  expect(v.text).toContain("timeout: 2s");
+  expect(v.text).not.toContain("idle_timeout");
+  // review finding: a filename naming another mapping credited that mapping with words absent from the
+  // question, so cache survived beside the requested payment.
+  const named = [
+    "payment:",
+    "  timeout: 45s",
+    "cache:",
+    "  timeout: 2s",
+    "  backend: redis",
+    "database:",
+    "  idle_timeout: 5m",
+    "  x1: 1",
+    "  x2: 2",
+    "  x3: 3",
+  ].join("\n");
+  const v2 = localFilter.filter("what is the payment timeout?", "read_file", '{"path":"cache-config.yaml"}', named);
+  expect(v2.text).toContain("payment:");
+  expect(v2.text).toContain("timeout: 45s");
+  expect(v2.text).not.toContain("cache:");
+  // review finding: a block scalar's example is prose, not a setting — the live timeout keeps its binding
+  // and the runbook example can never replace it.
+  const runbook = [
+    "payment:",
+    "  timeout: 45s",
+    "runbook: |",
+    "  To adjust the payment behavior set",
+    "  timeout: 999s",
+    "  in the config and restart.",
+    "cache:",
+    "  timeout: 2s",
+    "d1: 1",
+    "d2: 2",
+    "d3: 3",
+  ].join("\n");
+  const v3 = localFilter.filter("what is the payment timeout?", "read_file", "{}", runbook);
+  expect(v3.text).toContain("payment:");
+  expect(v3.text).toContain("timeout: 45s");
+  expect(v3.text).not.toContain("cache:");
+});
+
 test("pretty-printed JSON fragments are completed to their record and filtered by subject", () => {
   const localFilter = loadToolFilter(filterFile)!;
   const out = JSON.stringify(

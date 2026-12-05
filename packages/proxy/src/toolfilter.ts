@@ -3456,7 +3456,14 @@ export class ToolFilter {
     // every selected field gets its ancestor keys so the answer is attributable, and a key whose full path
     // carries the question's tokens is evidence regardless of its score. Purely additive like the others.
     {
-      const yamlKey = lines.map((l) => /^\s*([\w.-]+)\s*:/.exec(l ?? ""));
+      // Keys may be quoted ("cache": is the same mapping as cache:) — an unquoted mapping otherwise absorbs
+      // the quoted sibling's children into its own ancestry. Document separators reset the ancestry stack:
+      // a key in the next document has no parent in this one.
+      const yamlKeyRaw = lines.map((l) => /^\s*(?:"([^"]+)"|'([^']+)'|([\w.-]+))\s*:/.exec(l ?? ""));
+      const yamlKey = yamlKeyRaw.map((m) => {
+        if (!m) return null;
+        return [m[0], m[1] ?? m[2] ?? m[3] ?? ""] as unknown as RegExpExecArray;
+      });
       const nonEmpty = lines.filter((l) => {
         const t = (l ?? "").trim();
         return t && !t.startsWith("#");
@@ -3465,16 +3472,41 @@ export class ToolFilter {
         (l, i) => yamlKey[i] && (l ?? "").trim() && !(l ?? "").trim().startsWith("#"),
       ).length;
       if (nonEmpty >= 4 && yamlCount / nonEmpty >= 0.5) {
+        // Question-only tokens: rescueTokens folds the tool arguments in, and a filename naming another
+        // mapping (cache-config.yaml) must not credit that mapping with words the question never asked —
+        // the filename's subject relevance is real for retrieval, but inside precise key structure it only
+        // inflates sibling mappings past the requested one.
+        const yamlQuestionTokens = new Set(
+          [...selectionTokenSet(intent)].filter((x) => x.length > 3 && !genericRescueWords.has(x)),
+        );
         // Ancestor keys by indentation: a key line at indent d is the parent of deeper keys until the indent
         // returns to d or less.
         const ancestors: number[][] = lines.map(() => []);
         const stack: { ind: number; line: number }[] = [];
+        // Block scalar content is prose, not keys: a `runbook: |` example line `timeout: 999s` inside the
+        // scalar is documentation, and treating it as a field both steals the type word's binding and can
+        // outrank the live setting. A scalar swallows every deeper-indented line beneath its opener.
+        let scalarIndent = -1;
         for (let i = 0; i < lines.length; i++) {
+          const rawInd = /^ */.exec(lines[i]!)![0].length;
+          if (scalarIndent >= 0) {
+            if ((lines[i] ?? "").trim() && rawInd > scalarIndent) {
+              yamlKey[i] = null;
+              continue;
+            }
+            scalarIndent = -1;
+          }
+          if (/^\s*(---|\.\.\.)\s*$/.test(lines[i] ?? "")) {
+            stack.length = 0;
+            yamlKey[i] = null;
+            continue;
+          }
           if (!yamlKey[i]) continue;
-          const ind = /^ */.exec(lines[i]!)![0].length;
+          const ind = rawInd;
           while (stack.length && stack[stack.length - 1]!.ind >= ind) stack.pop();
           ancestors[i] = stack.map((s) => s.line);
           stack.push({ ind, line: i });
+          if (/:\s*[|>][+-]?\s*(#.*)?$/.test(lines[i]!)) scalarIndent = ind;
         }
         // Binding completion: any selected field line keeps its ancestor keys with it, so a bare `timeout: 2s`
         // is never disembodied from the `cache:` mapping it answers inside.
@@ -3496,7 +3528,7 @@ export class ToolFilter {
           // structure, so every question token counts — the noise risk the type filter exists for does not
           // apply to literal key names.
           let overlap = 0;
-          for (const q of rescueTokens) {
+          for (const q of yamlQuestionTokens) {
             if (pathTokens.has(q) || (TOKEN_ALIASES[q] && pathTokens.has(TOKEN_ALIASES[q]!))) overlap++;
           }
           if (overlap >= 2) {
@@ -3518,7 +3550,7 @@ export class ToolFilter {
             for (const tok of (yamlKey[j]![1] ?? "").toLowerCase().split(/[^a-z0-9]+/)) if (tok) toks.add(tok);
           }
           let n = 0;
-          for (const q of rescueTokens) {
+          for (const q of yamlQuestionTokens) {
             if (toks.has(q) || (TOKEN_ALIASES[q] && toks.has(TOKEN_ALIASES[q]!))) n++;
           }
           return n;
