@@ -3681,9 +3681,12 @@ export class ToolFilter {
       const warnsAsked = /\bwarning(s)?\b/.test(intentNorm);
       const errsAsked =
         /\b(error|errors|fail|failing|failed|failure|broke|broken|problem|problems|issue|issues)\b/.test(intentNorm);
+      // Severity is positional, never lexical: the word "warning" inside a path like `src/warning.ts` is a
+      // filename, so only the severity keyword captured at the diagnostic's own location suffix counts.
       const severityOf = (l: string): "error" | "warning" | null => {
-        const m = /\b(error|warning)\b/i.exec(l ?? "");
-        return m ? (m[1]!.toLowerCase() as "error" | "warning") : null;
+        const m = diagRe.exec(l ?? "");
+        const sev = m ? (m[2] ?? m[4]) : undefined;
+        return sev ? (sev.toLowerCase() as "error" | "warning") : null;
       };
       const severityMatch = (i: number): boolean => {
         const sev = severityOf(lines[i] ?? "");
@@ -3693,8 +3696,12 @@ export class ToolFilter {
         return true;
       };
       const wantedDiag = lines.map((l, i) => isDiag[i] && severityMatch(i));
-      const diagCount = wantedDiag.filter(Boolean).length;
-      if (diagCount >= 3 && diagWords) {
+      // The output's shape is severity-independent — three diagnostics shape it however they split between
+      // errors and warnings. Counting only severity-matching rows toward the shape gate would let a build with
+      // two errors and one warning skip extraction and fall to the confident-null lottery on the error rows.
+      const shapeCount = isDiag.filter(Boolean).length;
+      const wantedCount = wantedDiag.filter(Boolean).length;
+      if (shapeCount >= 3 && diagWords && wantedCount > 0) {
         // Diagnostics output is uniform evidence: every row is an error or warning the question asks about,
         // so extraction keeps them all. File-specific narrowing is deliberately absent — a pathological token
         // collision ("ts" matches every ".ts" path) makes per-file binding unreliable, and the full diagnostic
@@ -3706,33 +3713,56 @@ export class ToolFilter {
         const diagIdx = lines.map((l, i) => (wantedDiag[i] ? i : -1)).filter((i) => i >= 0);
         let runStart = diagIdx[0]!;
         let prev = diagIdx[0]!;
-        const flush = (end: number): void => {
-          // A short label-like line right before the run — no sentence punctuation, no severity keyword of its
-          // own — is the project header the group belongs to; error output shaped like this carries its labels
-          // or the rows inside it are fragments. Longer noise above the run stays out.
-          let start = runStart;
-          for (let k = runStart - 1; k >= 0 && k >= runStart - 3; k--) {
-            const t = (lines[k] ?? "").trim();
-            if (!t || isDiag[k] || /[.!?;]$/.test(t) || t.length > 90) break;
-            start = k;
-          }
-          for (let k = start; k <= end && k - start < 60; k++) {
-            // Inside the span, an opposite-severity diagnostic is never a label or a continuation: it is a row
-            // the question did not ask about, and run inclusion must not smuggle it past the severity gate.
-            if (isDiag[k] && !wantedDiag[k]) continue;
-            if (add(k, true)) structurallyAdded.add(k);
-          }
-        };
+        // Runs are all-or-nothing like the sql pass: a diagnostic beyond a length cutoff silently dropped is
+        // an error the build printed that the model never sees, so oversized output abstains wholesale to the
+        // fail-open path. The bound is generous — when extraction would carry most of the output anyway, the
+        // compression it could offer is moot.
+        const spans: [number, number][] = [];
+        let scanStart = runStart;
         for (let d = 1; d <= diagIdx.length; d++) {
           const cur = d < diagIdx.length ? diagIdx[d]! : -1;
           if (cur >= 0 && cur - prev <= 8) {
             prev = cur;
             continue;
           }
-          flush(prev);
+          spans.push([scanStart, prev]);
           if (cur >= 0) {
-            runStart = cur;
+            scanStart = cur;
             prev = cur;
+          }
+        }
+        const totalSpan = spans.reduce((n, [a, b]) => n + (b - a + 1), 0);
+        if (totalSpan > 400) {
+          // too large to extract faithfully — leave the whole output to the fail-open path
+        } else {
+          const flush = (end: number): void => {
+            // A short label-like line right before the run — no sentence punctuation, no severity keyword of its
+            // own — is the project header the group belongs to; error output shaped like this carries its labels
+            // or the rows inside it are fragments. Longer noise above the run stays out.
+            let start = runStart;
+            for (let k = runStart - 1; k >= 0 && k >= runStart - 3; k--) {
+              const t = (lines[k] ?? "").trim();
+              if (!t || isDiag[k] || /[.!?;]$/.test(t) || t.length > 90) break;
+              start = k;
+            }
+            for (let k = start; k <= end; k++) {
+              // Inside the span, an opposite-severity diagnostic is never a label or a continuation: it is a row
+              // the question did not ask about, and run inclusion must not smuggle it past the severity gate.
+              if (isDiag[k] && !wantedDiag[k]) continue;
+              if (add(k, true)) structurallyAdded.add(k);
+            }
+          };
+          for (let d = 1; d <= diagIdx.length; d++) {
+            const cur = d < diagIdx.length ? diagIdx[d]! : -1;
+            if (cur >= 0 && cur - prev <= 8) {
+              prev = cur;
+              continue;
+            }
+            flush(prev);
+            if (cur >= 0) {
+              runStart = cur;
+              prev = cur;
+            }
           }
         }
       }

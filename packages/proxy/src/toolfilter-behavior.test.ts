@@ -2509,3 +2509,30 @@ test("compiler diagnostic extraction carries continuations, project labels, and 
   const v4 = localFilter.filter("what warnings did the typecheck print?", "bash_output", "{}", mixed);
   expect(v4.lines.length === 0 || !v4.text.includes("TS2322")).toBe(true);
 });
+
+test("diagnostic extraction: positional severity, severity-independent shape, all-or-nothing runs", () => {
+  const localFilter = loadToolFilter(filterFile)!;
+  // the word "warning" inside a filename is not a severity — src/warning.ts errors are still errors.
+  const fn = [
+    "src/warning.ts(1,1): error TS2322: real error one",
+    "src/error.ts(2,2): error TS2304: real error two",
+    "src/util.ts(3,3): error TS1109: real error three",
+    ...Array.from({ length: 18 }, (_, i) => `noise row ${i}`),
+  ].join("\n");
+  const v1 = localFilter.filter("what errors are there?", "bash_output", "{}", fn);
+  expect(v1.text).toContain("warning.ts(1,1)");
+  // the output's shape is severity-independent: two errors plus one warning still shape a diagnostics output,
+  // and the error rows extract for an errors question.
+  const mixed2 = [
+    "src/a.ts(1,1): error TS2322: e1",
+    "src/b.ts(2,2): warning TS6: w1",
+    "src/c.ts(3,3): error TS1109: e2",
+    ...Array.from({ length: 18 }, (_, i) => `noise line ${i}`),
+  ].join("\n");
+  const v2 = localFilter.filter("what errors are there?", "bash_output", "{}", mixed2);
+  expect(v2.text).toContain("TS2322");
+  // runs are all-or-nothing: an oversized diagnostic output never silently truncates past a cutoff.
+  const big = Array.from({ length: 450 }, (_, i) => `src/f${i}.ts(${i},1): error TS2: err${i}`).join("\n");
+  const v3 = localFilter.filter("what errors are there?", "bash_output", "{}", big);
+  expect(v3.lines.length).toBe(0);
+});
