@@ -3990,7 +3990,7 @@ export class ToolFilter {
             (q) =>
               !TYPE_WORDS.has(q) &&
               q.length > 2 &&
-              !/^(fail|failing|failed|failure|error|errors|crash|crashing|crashed|broke|broken|down|exited|stopped|unhealthy|restart|restarting|pod|pods|container|containers|service|services|test|tests|build|job|jobs|task|tasks)$/.test(
+              !/^(fail|failing|failed|failure|error|errors|crash|crashing|crashed|broke|broken|down|exited|stopped|unhealthy|restart|restarting|running|starting|healthy|responding|pod|pods|container|containers|service|services|test|tests|build|job|jobs|task|tasks)$/.test(
                 q,
               ),
           );
