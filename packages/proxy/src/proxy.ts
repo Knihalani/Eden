@@ -618,7 +618,7 @@ export function createProxy(options: ProxyOptions): (req: Request) => Promise<Re
     if (!options.toolFilter) return [];
     let decisions: ToolOutputDecision[];
     try {
-      decisions = toolOutputDecisions(messages, options.toolFilter, options.toolFilterMinBytes ?? 1_200);
+      decisions = toolOutputDecisions(messages, options.toolFilter, options.toolFilterMinBytes ?? 400);
     } catch (e) {
       report(e);
       return [];
