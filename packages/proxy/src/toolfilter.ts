@@ -3478,8 +3478,12 @@ export class ToolFilter {
       // JSON-shaped means the document IS JSON, not that it contains a brace: a yaml file with a multiline
       // flow mapping (`addrs: {` wrapping to a lone `}` line) is still yaml and still needs its bindings.
       // The precise tell is the document opening on a brace or bracket — pretty-printed JSON always does.
-      const firstContent = lines.find((l) => (l ?? "").trim()) ?? "";
-      const jsonShaped = /^\s*[\{\[]/.test(firstContent);
+      // Lone brackets, not leading characters: a document opening `[INFO]` line or a wrapped flow mapping's
+      // braces are not JSON structure, but HTTP headers in front of a JSON body must not shield the body
+      // either. Pretty-printed JSON always has a bracket alone on its line at both ends of the document.
+      const loneOpen = lines.some((l) => /^\s*[\{\[]\s*$/.test(l ?? ""));
+      const loneClose = lines.some((l) => /^\s*[\}\]]\s*,?\s*$/.test(l ?? ""));
+      const jsonShaped = loneOpen && loneClose;
       if (nonEmpty >= 4 && yamlCount / nonEmpty >= 0.5 && !jsonShaped) {
         // Question-only tokens: rescueTokens folds the tool arguments in, and a filename naming another
         // mapping (cache-config.yaml) must not credit that mapping with words the question never asked —
@@ -3496,6 +3500,10 @@ export class ToolFilter {
         // scalar is documentation, and treating it as a field both steals the type word's binding and can
         // outrank the live setting. A scalar swallows every deeper-indented line beneath its opener.
         let scalarIndent = -1;
+        // Flow collections inline (`healthcheck: {` wrapping over lines) are not mapping structure: their
+        // entries align with the opener and would bind as the outer mapping's own children, so a nested
+        // health-check timeout presents as the service's direct timeout. Brace depth closes them out.
+        let flowIndent = -1;
         for (let i = 0; i < lines.length; i++) {
           const rawInd = /^ */.exec(lines[i]!)![0].length;
           if (scalarIndent >= 0) {
@@ -3510,6 +3518,18 @@ export class ToolFilter {
             yamlKey[i] = null;
             continue;
           }
+          if (flowIndent >= 0) {
+            if (/^\s*[\}\]]/.test(lines[i] ?? "")) {
+              flowIndent = -1;
+              yamlKey[i] = null;
+              continue;
+            }
+            if ((lines[i] ?? "").trim()) {
+              yamlKey[i] = null;
+              continue;
+            }
+            flowIndent = -1;
+          }
           if (!yamlKey[i]) continue;
           const ind = rawInd;
           while (stack.length && stack[stack.length - 1]!.ind >= ind) stack.pop();
@@ -3520,6 +3540,7 @@ export class ToolFilter {
           // as an opener swallows the mapping's real children into pretend scalar text.
           const codePart = (lines[i] ?? "").replace(/\s+#.*$/, "");
           if (/:\s*[|>][+-]?\s*$/.test(codePart)) scalarIndent = ind;
+          else if (/:\s*[\{\[][^\}\]]*$/.test(codePart)) flowIndent = ind;
         }
         // Binding completion: any selected field line keeps its ancestor keys with it, so a bare `timeout: 2s`
         // is never disembodied from the `cache:` mapping it answers inside.

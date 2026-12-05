@@ -2127,6 +2127,48 @@ test("a multiline flow mapping does not disable yaml extraction", () => {
   expect(v.text).not.toContain("cache:");
 });
 
+test("bracketed headers keep yaml extraction and flow entries never bind as direct children", () => {
+  const localFilter = loadToolFilter(filterFile)!;
+  // review finding: a leading [INFO] line read as JSON-array shape and disabled the whole pass.
+  const bracketed = [
+    "[INFO] config dump",
+    "payment:",
+    "  timeout: 45s",
+    "cache:",
+    "  timeout: 2s",
+    "  backend: redis",
+    "d1: 1",
+    "d2: 2",
+    "d3: 3",
+    "d4: 4",
+  ].join("\n");
+  const v = localFilter.filter("what is the payment timeout?", "read_file", "{}", bracketed);
+  expect(v.text).toContain("payment:");
+  expect(v.text).toContain("timeout: 45s");
+  expect(v.text).not.toContain("cache:");
+  // review finding: a wrapped flow entry aligns with its opener and bound as the outer mapping's own child,
+  // presenting a health-check timeout as the service's direct timeout.
+  const nested = [
+    "service:",
+    "  timeout: 45s",
+    "  healthcheck: {",
+    "    timeout: 5s}",
+    "cache:",
+    "  timeout: 2s",
+    "d1: 1",
+    "d2: 2",
+    "d3: 3",
+    "d4: 4",
+  ].join("\n");
+  const v2 = localFilter.filter("what is the service timeout?", "read_file", "{}", nested);
+  expect(v2.text).toContain("service:");
+  expect(v2.text).toContain("  timeout: 45s");
+  // the flow entry must never gain the service binding: it appears, if at all, without service as its parent
+  if (v2.text.includes("timeout: 5s")) expect(v2.text).not.toMatch(/service:[^
+]*
+  timeout: 5s/);
+});
+
 test("pretty-printed JSON fragments are completed to their record and filtered by subject", () => {
   const localFilter = loadToolFilter(filterFile)!;
   const out = JSON.stringify(
