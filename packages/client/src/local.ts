@@ -372,10 +372,20 @@ export class LocalEden {
    * cleartext, and the pairs' fixed order keeps the record byte-compatible with the Python client.
    */
   private modelSig(): [string, string][] {
-    return Object.entries(this.modelEnv()).map(([name, value]) => [
-      name,
-      createHash("sha256").update(value).digest("hex"),
-    ]);
+    return Object.entries(this.modelEnv()).map(([name, value]) => {
+      // Weight files are edited in place while their owner iterates: the path alone cannot fingerprint
+      // them, so the file's own mtime and size ride in the hash exactly as the sources signature's do.
+      let material = value;
+      if (name === "EDEN_ADAPTER") {
+        try {
+          const st = statSync(resolve(value), { bigint: true });
+          material = `${value}:${st.mtimeNs}:${st.size}`;
+        } catch {
+          material = `${value}:missing`;
+        }
+      }
+      return [name, createHash("sha256").update(material).digest("hex")];
+    });
   }
 
   /** The configured source files' identity: a server started before they existed/changed is stale. */

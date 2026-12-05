@@ -397,7 +397,19 @@ class LocalEden:
 
     def _model_sig(self):
         """[name, hash] pairs over the resolved model env — the share record must not carry the key."""
-        return [[name, hashlib.sha256(value.encode()).hexdigest()] for name, value in self._model_env().items()]
+        out = []
+        for name, value in self._model_env().items():
+            # Weight files are edited in place while their owner iterates: the path alone cannot
+            # fingerprint them, so the file's mtime and size ride in the hash as the sources' do.
+            material = value
+            if name == "EDEN_ADAPTER":
+                try:
+                    st = Path(value).expanduser().resolve().stat()
+                    material = f"{value}:{st.st_mtime_ns}:{st.st_size}"
+                except Exception:
+                    material = f"{value}:missing"
+            out.append([name, hashlib.sha256(material.encode()).hexdigest()])
+        return out
 
     def _sources_sig(self):
         """The configured source files' identity: a server started before they existed/changed is stale."""
