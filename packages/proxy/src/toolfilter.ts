@@ -4542,6 +4542,7 @@ export class ToolFilter {
           [/\b(write|writing|writes)\b/, /^(kb_wrtn\/s|wrtn\/s|w\/s|write\/s|writes)$/i],
           [/\b(read|reading|reads)\b/, /^(kb_read\/s|read\/s|r\/s|reads)$/i],
           [/\b(throughput|io|iops|tps|transactions|busy|busiest|active)\b/, /^(tps|iops|%util|util)$/i],
+          [/\b(restart|restarts|restarting|crash|crashes|crashloop)\b/, /^(restarts?|crash(es)?|count)$/i],
         ];
         // The extremum's target is the resource the question ranks by — the noun nearest after the
         // extremum word. "Which process uses the most CPU and how much memory" ranks by cpu; memory is
@@ -4610,6 +4611,53 @@ export class ToolFilter {
                   continue;
                 }
                 rows.push([v, i]);
+              }
+              // Namespace- and scope-specific questions rank within the rows that mention their scope —
+              // "which pod in production restarts the most" over kubectl -A is not answered by another
+              // namespace's winner however high its count.
+              const extStop = new Set([
+                "which",
+                "what",
+                "the",
+                "most",
+                "highest",
+                "largest",
+                "biggest",
+                "fullest",
+                "least",
+                "lowest",
+                "smallest",
+                "fewest",
+                "uses",
+                "using",
+                "use",
+                "has",
+                "have",
+                "memory",
+                "cpu",
+                "disk",
+                "space",
+                "pod",
+                "pods",
+                "process",
+                "container",
+                "filesystem",
+                "device",
+                "is",
+                "are",
+                "in",
+                "of",
+                "a",
+                "restarts",
+                "restart",
+              ]);
+              const extScope = norm.split(/[^a-z0-9]+/).filter((w) => w.length >= 4 && !extStop.has(w));
+              if (extScope.length) {
+                const scoped = rows.filter(([, i]) => {
+                  const low = (lines[i] ?? "").toLowerCase();
+                  return extScope.some((w) => low.includes(w));
+                });
+                if (scoped.length) ((rows.length = 0), rows.push(...scoped));
               }
               if (rows.length >= 3) {
                 const vals = rows.map(([v]) => v);
@@ -4926,6 +4974,226 @@ export class ToolFilter {
             if (add(i, true)) structurallyAdded.add(i);
           }
         });
+      }
+    }
+
+    // Diffstat rows — ` src/payments.ts | 45 +++-` — are the file-change evidence for questions about what
+    // a commit touched: path, bar magnitude and the summary line together. Uniform rows score as noise.
+    {
+      if (
+        /\b(files?|changed|changes|modified|touched|edited)\b/.test(normText(intent)) &&
+        /\b(commits?|changes?|pr|patch|diff)\b/.test(normText(intent))
+      ) {
+        // `git log --stat` carries several commits: a diffstat row without its commit header is evidence
+        // with no attribution — which commit touched the file is exactly the question. Rows extract inside
+        // their owning commit's block with the header attached; latest-commit questions scope to the first.
+        // Git colors commit headers too, so ownership reads the ansi-stripped text like the row shapes do.
+        const commitHeads = lines
+          .map((l, i) => (/^commit\s+[0-9a-f]{7,40}\b/.test((l ?? "").replace(/\x1b\[[0-9;]*m/g, "")) ? i : -1))
+          .filter((i) => i >= 0);
+        const ownerOf = (i: number): number => {
+          for (let h = commitHeads.length - 1; h >= 0; h--) {
+            if (commitHeads[h]! < i) return commitHeads[h]!;
+          }
+          return -1;
+        };
+        // Scoping by phrasing has no correct answer: "latest" reads positionally or by date, reversed
+        // output inverts position, cherry-picks invert dates, and compound sentences nest scopes inside
+        // framing. The tension is structural, so the pass does not scope at all — every diffstat row
+        // extracts with its owning commit header attached, and every summary total likewise. Attribution
+        // is the correctness-critical property; which commit the question meant is the agent's reading
+        // of complete evidence, never the filter's guess.
+        let anyStat = false;
+        lines.forEach((l, i) => {
+          // Binary rows carry `Bin` instead of a line count, and one-character paths have no second
+          // non-pipe character — both are real file changes the totals alone cannot name. The path portion
+          // itself can contain pipes (backtracking binds the delimiter at the LAST pipe that introduces a
+          // count), while markdown table rows inside commit messages never qualify: they open with a pipe
+          // and their `Bin` is a column word, not the `Bin N -> M` transfer shape git writes.
+          const raw = l ?? "";
+          // Colors interleave escape sequences through the count and diffchars, so the shape match reads
+          // the ansi-stripped text while the original line extracts. Table rows still never qualify: they
+          // end in a pipe, while diffstat rows end in digits or diffchars — and a pipe-leading filename
+          // keeps its evidence because git does not quote ascii pipes.
+          const plain = raw.replace(/\x1b\[[0-9;]*m/g, "");
+          if (/^\s+\S.*?\|\s*(?:\d+\s*(?:[+-]\s*)*$|Bin\s+\d+\s*->)/.test(plain) && !/\|\s*$/.test(plain)) {
+            if (add(i, true)) structurallyAdded.add(i);
+            anyStat = true;
+            const h = ownerOf(i);
+            if (h >= 0) {
+              if (add(h, true)) structurallyAdded.add(h);
+            }
+          }
+        });
+        if (anyStat) {
+          lines.forEach((l, i) => {
+            if (/^\s*\d+ files? changed\b/.test(l ?? "")) {
+              if (add(i, true)) structurallyAdded.add(i);
+              const h = ownerOf(i);
+              if (h >= 0) {
+                if (add(h, true)) structurallyAdded.add(h);
+              }
+            }
+          });
+        }
+      }
+    }
+
+    // docker inspect answers live deep inside one object of a JSON array: the restart policy of the worker
+    // container sits under HostConfig in the object whose Name is worker, and the same keys in sibling
+    // containers are decoys. Segment the top-level objects by brace depth; when the question names exactly
+    // one of them, its key-path lines bind inside that object's range and nowhere else. Anything ambiguous
+    // — no named object, several matches, no matching key — leaves the output untouched.
+    {
+      const depthOf: number[] = [];
+      let depth = 0;
+      let inStr = false;
+      for (let i = 0; i < lines.length; i++) {
+        depthOf[i] = depth;
+        for (const ch of lines[i] ?? "") {
+          if (ch === '"') inStr = !inStr;
+          if (inStr) continue;
+          if (ch === "{" || ch === "[") depth++;
+          if (ch === "}" || ch === "]") depth--;
+        }
+      }
+      const objStarts: number[] = [];
+      for (let i = 0; i < lines.length; i++) {
+        if (depthOf[i] === 1 && /^\s*\{\s*$/.test(lines[i] ?? "")) objStarts.push(i);
+      }
+      if (objStarts.length >= 1 && objStarts.length <= 20) {
+        // Object-closing lines still start inside the object — depth one above the array — so the end is
+        // the first depth-2 close after the start, not a depth-1 line that would never exist.
+        const objEnd = (start: number): number => {
+          for (let i = start + 1; i < lines.length; i++) {
+            if (depthOf[i] === 2 && /^\s*\},?\s*$/.test(lines[i] ?? "")) return i;
+          }
+          return lines.length - 1;
+        };
+        const named: Array<[number, number]> = [];
+        for (const st of objStarts) {
+          const en = objEnd(st);
+          let name = "";
+          for (let i = st; i <= en; i++) {
+            const m = (lines[i] ?? "").match(/"Name"\s*:\s*"\/?([\w.-]+)"/);
+            if (m) {
+              name = m[1]!.toLowerCase();
+              break;
+            }
+          }
+          // Names match the raw question — normalizing strips hyphens, turning worker-1 into worker and
+          // binding the wrong sibling container. Hyphenated words carry their own boundaries here.
+          const rawQ = (intent + " " + args).toLowerCase();
+          if (name && new RegExp(`(^|[^\\w-])${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}([^\\w-]|$)`).test(rawQ)) {
+            named.push([st, en]);
+          }
+        }
+        if (named.length === 1) {
+          const [st, en] = named[0]!;
+          const stopwords = new Set([
+            "what",
+            "is",
+            "the",
+            "of",
+            "for",
+            "container",
+            "docker",
+            "inspect",
+            "does",
+            "do",
+            "a",
+            "an",
+            "in",
+            "on",
+            "its",
+            "it",
+            "which",
+            "how",
+            "much",
+            "many",
+            "are",
+            "there",
+            "any",
+            "running",
+          ]);
+          const qw = normText(intent)
+            .split(/[^a-z]+/)
+            .filter((w) => w.length >= 3 && !stopwords.has(w));
+          // Keys hide anywhere in the line — inline objects carry `"HostConfig": { "RestartPolicy": ...`
+          // on one row — so every key occurrence in the line is a candidate, not just the leading one.
+          const keyLines: number[] = [];
+          for (let i = st; i <= en; i++) {
+            const keys = [...(lines[i] ?? "").matchAll(/"(\w+)"\s*:/g)].map((m) => m[1]!);
+            if (!keys.length) continue;
+            const keyWords = keys.flatMap((k) =>
+              k
+                .replace(/([a-z])([A-Z])/g, "$1 $2")
+                .toLowerCase()
+                .split(/[\s_]+/),
+            );
+            if (
+              qw.some((w) =>
+                keyWords.some(
+                  (k) => k === w || (w.length >= 4 && k.startsWith(w)) || (k.length >= 4 && w.startsWith(k)),
+                ),
+              )
+            ) {
+              keyLines.push(i);
+            }
+          }
+          if (keyLines.length >= 1 && keyLines.length <= 8) {
+            for (let i = st; i <= en; i++) {
+              if (/"Name"\s*:/.test(lines[i] ?? "")) {
+                if (add(i, true)) structurallyAdded.add(i);
+                break;
+              }
+            }
+            for (const i of keyLines) {
+              if (add(i, true)) structurallyAdded.add(i);
+              // object-valued keys carry their nested values — a policy is its Name inside the braces
+              if (/\{\s*$/.test(lines[i] ?? "")) {
+                const d0 = depthOf[i] ?? 0;
+                for (let j = i + 1; j <= Math.min(en, i + 8); j++) {
+                  if (add(j, true)) structurallyAdded.add(j);
+                  if (depthOf[j] === d0 + 1 && /\}/.test(lines[j] ?? "")) break;
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+
+    // Vulnerability reports bind severity to the package block above it — `lodash <=4.17.20` then
+    // `Severity: high` — and a severity question without the package name is an answer with no subject.
+    // High-severity blocks extract with their header; the report's own count summary rides along.
+    {
+      const vsec = /\b(vulnerab|severity|securit|cve|advisor|exploit)\w*/.test(normText(intent));
+      if (vsec) {
+        const sevRows: number[] = [];
+        lines.forEach((l, i) => {
+          if (/^\s*Severity:\s*(high|critical)\b/i.test(l ?? "")) sevRows.push(i);
+        });
+        // pip-audit tables carry no Severity column — the CVE identifier itself certifies the row.
+        if (!sevRows.length) {
+          lines.forEach((l, i) => {
+            if (/\bCVE-\d{4}-\d{4,7}\b/.test(l ?? "")) sevRows.push(i);
+          });
+        }
+        if (sevRows.length >= 1 && sevRows.length <= 10) {
+          for (const sr of sevRows) {
+            for (let j = Math.max(0, sr - 2); j <= Math.min(lines.length - 1, sr + 2); j++) {
+              if ((lines[j] ?? "").trim().length > 2) {
+                if (add(j, true)) structurallyAdded.add(j);
+              }
+            }
+          }
+          lines.forEach((l, i) => {
+            if (/^\s*\d+ vulnerabilities?\s*\(/.test(l ?? "")) {
+              if (add(i, true)) structurallyAdded.add(i);
+            }
+          });
+        }
       }
     }
 
