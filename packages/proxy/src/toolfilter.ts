@@ -4996,65 +4996,31 @@ export class ToolFilter {
           }
           return -1;
         };
-        // "Latest commit" scopes to one block; "last three commits" scopes to three — the number is part
-        // of the question, and dropping the other requested commits loses exactly what was asked.
-        // Compound questions carry background scope and question scope: "of the last three commits, which
-        // files changed in the latest commit" asks about one — the LAST scope expression in the question is
-        // the operative one, earlier ones are framing.
-        const numWords: Record<string, number> = { two: 2, three: 3, four: 4, five: 5, six: 6 };
-        const qt = normText(intent);
-        const scopeMatches = [
-          // "Latest" only scopes commits when it modifies the word commit — "the latest release branch"
-          // is a branch description, and treating it as a one-commit scope shrinks counted questions.
-          ...qt.matchAll(
-            /\b(?:last|latest|recent)\s+(\d+|two|three|four|five|six)\s+commits?\b|\b(?:latest|last|most recent|newest)\s+commit\b/g,
-          ),
-        ];
-        let latestN = 0;
-        if (scopeMatches.length) {
-          const lastM = scopeMatches[scopeMatches.length - 1]!;
-          if (lastM[1]) latestN = parseInt(lastM[1]) || numWords[lastM[1]] || 1;
-          else latestN = 1;
-        }
-        const stats: number[] = [];
-        lines.forEach((l, i) => {
-          if (/^\s+\S[^|]*\S\s*\|\s*\d+/.test(l ?? "")) stats.push(i);
-        });
-        const blocks = new Map<number, number[]>();
-        for (const i of stats) {
-          const h = ownerOf(i);
-          if (!blocks.has(h)) blocks.set(h, []);
-          blocks.get(h)!.push(i);
-        }
-        // Document order is git's own presentation order in both directions — authoritative in a way author
-        // dates are not: cherry-picking preserves them, so a reordered reading can invert true topology.
-        const orderedHeads = commitHeads;
-        let useBlocks = [...blocks.entries()];
-        if (latestN && commitHeads.length) {
-          const allowed = new Set(orderedHeads.slice(0, latestN));
-          useBlocks = useBlocks.filter(([h]) => allowed.has(h) || h === -1);
-        }
+        // Scoping by phrasing has no correct answer: "latest" reads positionally or by date, reversed
+        // output inverts position, cherry-picks invert dates, and compound sentences nest scopes inside
+        // framing. The tension is structural, so the pass does not scope at all — every diffstat row
+        // extracts with its owning commit header attached, and every summary total likewise. Attribution
+        // is the correctness-critical property; which commit the question meant is the agent's reading
+        // of complete evidence, never the filter's guess.
         let anyStat = false;
-        for (const [h, idxs] of useBlocks) {
-          for (const i of idxs) {
+        lines.forEach((l, i) => {
+          if (/^\s+\S[^|]*\S\s*\|\s*\d+/.test(l ?? "")) {
             if (add(i, true)) structurallyAdded.add(i);
             anyStat = true;
+            const h = ownerOf(i);
+            if (h >= 0) {
+              if (add(h, true)) structurallyAdded.add(h);
+            }
           }
-          if (h >= 0) {
-            if (add(h, true)) structurallyAdded.add(h);
-          }
-        }
+        });
         if (anyStat) {
-          // A summary total belongs to its own commit block exactly like the rows do — keeping an excluded
-          // commit's total under a retained commit's files states a count that commit never had.
-          // In-scope commits are positional, not row-derived: a binary-only commit inside the requested
-          // range has no diffstat rows yet its totals are still its own evidence. Summaries extract for
-          // every commit the scope includes; unscoped questions keep them all.
-          const inScope =
-            latestN && commitHeads.length ? new Set(orderedHeads.slice(0, latestN)) : new Set(commitHeads);
           lines.forEach((l, i) => {
-            if (/^\s*\d+ files? changed\b/.test(l ?? "") && (!commitHeads.length || inScope.has(ownerOf(i)))) {
+            if (/^\s*\d+ files? changed\b/.test(l ?? "")) {
               if (add(i, true)) structurallyAdded.add(i);
+              const h = ownerOf(i);
+              if (h >= 0) {
+                if (add(h, true)) structurallyAdded.add(h);
+              }
             }
           });
         }
