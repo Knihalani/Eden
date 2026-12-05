@@ -3741,8 +3741,16 @@ export class ToolFilter {
           let start = rowStart;
           for (let k = rowStart - 1; k >= 0 && k >= rowStart - 3; k--) {
             const t = (lines[k] ?? "").trim();
-            if (!t || isDiag[k] || /[.!?;]$/.test(t) || t.length > 90) break;
-            start = k;
+            if (!t || /[.!?;]$/.test(t)) break;
+            // An opposite-severity row in between is part of the same report block, not noise — scan past it
+            // or the first wanted row of an eslint file block could never reach its path. A wanted row here
+            // would already be in the run, so any diagnostic that ends the scan is one of those.
+            if (isDiag[k] && wantedDiag[k]) break;
+            // The length cap keeps prose noise out, but a whitespace-free line is a path — and real build
+            // paths are longer than any prose label. Neither shape is a sentence.
+            const cap = /\s/.test(t) ? 90 : 200;
+            if (t.length > cap) break;
+            if (!isDiag[k]) start = k;
           }
           // Indented lines beneath the run's last row are the compiler's own explanation of that error — one
           // error explained across three lines answers nothing when only its header survives. Bounded, and a
