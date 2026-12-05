@@ -565,12 +565,16 @@ export function toolOutputDecisions(
     const lastFullAt = new Map<string, number>();
     const copiesOf = new Map<string, number>();
     for (const [i, d] of out.entries()) {
+      // Mixed-media results pass through their native writers unchanged, so they can neither carry the
+      // anchor marker nor lose their instructions — excluding them keeps every reference resolvable.
+      if (!d.plain) continue;
       const m = d.text.match(INSTRUCTION);
       if (!m) continue;
       lastFullAt.set(m[2]!, i);
       copiesOf.set(m[2]!, (copiesOf.get(m[2]!) ?? 0) + 1);
     }
     for (const [i, d] of out.entries()) {
+      if (!d.plain) continue;
       const m = d.text.match(INSTRUCTION);
       if (!m) continue;
       const ref = hashOf(m[2]!);
