@@ -6115,6 +6115,66 @@ export class ToolFilter {
       }
     }
 
+    // Compiler warnings carry their own severity prefix — warning questions bind the warning rows
+    // with their source-location continuations.
+    {
+      const normQ21 = normText(intent);
+      if (/\b(warning|warnings)\b/.test(normQ21)) {
+        const cwHits = new Set<number>();
+        for (let i = 0; i < lines.length; i++) {
+          if (/^warning(\[|:)/i.test((lines[i] ?? "").trim())) {
+            cwHits.add(i);
+            for (let j = i + 1; j <= Math.min(i + 3, lines.length - 1); j++) {
+              if (/^\s+(-->|\||\^)/.test(lines[j] ?? "")) cwHits.add(j);
+              else break;
+            }
+          }
+        }
+        if (cwHits.size >= 1 && cwHits.size <= 40) {
+          for (const ri of cwHits) {
+            chosen.add(ri);
+            structurallyAdded.add(ri);
+          }
+        }
+      }
+    }
+
+    // Tool-error rows name their tool then their severity — rsync error:, ssh error — the space
+    // separated variant of the cli-prefix shape.
+    {
+      const normQ22 = normText(intent);
+      if (/\b(error|errors|wrong|fail|failed|failure|succeed|success)\b/.test(normQ22)) {
+        const tHits2: number[] = [];
+        for (let i = 0; i < lines.length; i++) {
+          if (/^[a-z][\w-]+ (error|fatal):/.test((lines[i] ?? "").trim())) tHits2.push(i);
+        }
+        if (tHits2.length >= 1 && tHits2.length <= 15) {
+          for (const ri of tHits2) {
+            chosen.add(ri);
+            structurallyAdded.add(ri);
+          }
+        }
+      }
+    }
+
+    // Count questions over grep -c output bind every count row — the distribution across files is
+    // the answer, and a partial one is no answer at all.
+    {
+      const normQ23 = normText(intent);
+      if (/\bhow many\b/.test(normQ23)) {
+        const cntRows: number[] = [];
+        for (let i = 0; i < lines.length; i++) {
+          if (/^\S+:\d+$/.test((lines[i] ?? "").trim())) cntRows.push(i);
+        }
+        if (cntRows.length >= 2 && cntRows.length <= 40) {
+          for (const ri of cntRows) {
+            chosen.add(ri);
+            structurallyAdded.add(ri);
+          }
+        }
+      }
+    }
+
     const selected = [...chosen].sort((a, b) => a - b);
     const serpBody = (i: number): boolean => {
       if (!/^\s+\S/.test(lines[i]!)) return false;
