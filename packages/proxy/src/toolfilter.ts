@@ -4532,13 +4532,14 @@ export class ToolFilter {
     // resource noun names exactly one numeric column unambiguously, the extreme row plus the header extract.
     {
       const norm = normText(intent);
-      const m = norm.match(/\b(most|highest|largest|biggest|fullest|least|lowest|smallest|fewest)\b/);
+      const m = norm.match(/\b(most|highest|largest|biggest|fullest|least|lowest|smallest|fewest|running out)\b/);
       if (m) {
-        const wantMax = /^(most|highest|largest|biggest|fullest)$/.test(m[1]!);
+        const wantMax = /^(most|highest|largest|biggest|fullest|running out)$/.test(m[1]!);
         const colVocab: Array<[RegExp, RegExp]> = [
           [/\b(memory|mem|ram)\b/, /^(%mem|rss|vsz|mem|memory)$/i],
           [/\bcpu\b/, /^(%cpu|cpu)$/i],
-          [/\b(full|fullest|space|disk|usage|capacity|storage)\b/, /^(use%|used|capacity|usage|util%?)$/i],
+          [/\b(full|fullest|space|disk|usage|capacity|storage)\b/, /^(i?use%|i?used|capacity|usage|util%?)$/i],
+          [/\binode/, /^(iuse%|iused|inodes)$/i],
           [/\b(write|writing|writes)\b/, /^(kb_wrtn\/s|wrtn\/s|w\/s|write\/s|writes)$/i],
           [/\b(read|reading|reads)\b/, /^(kb_read\/s|read\/s|r\/s|reads)$/i],
           [/\b(throughput|io|iops|tps|transactions|busy|busiest|active)\b/, /^(tps|iops|%util|util)$/i],
@@ -4579,11 +4580,59 @@ export class ToolFilter {
             // beside Use%. The normalized column (a percent or utilization ratio) is the canonical answer
             // to a relative extremum question; absolute raw columns only answer when no ratio exists.
             if (targetCols.length > 1) {
-              const ratio = targetCols.filter((ci) => /%|util|capacity/i.test(cols[ci] ?? ""));
-              if (ratio.length === 1) targetCols = ratio;
+              // A column named exactly by the question is the asked measure — "which filesystem has
+              // the most inodes" ranks the Inodes count, not the utilization ratio beside it. The
+              // ratio preference is the fallback for relative questions (fullest, running out) that
+              // name no column.
+              // Relative phrasing ranks ratios however the noun matches — "running out of inodes"
+              // is a utilization question even though it names the count column. Only a bare
+              // absolute question ("most inodes") ranks the count itself.
+              const relativeQ =
+                /\b(running out|full|fullest|usage|utilization|utilised|utilized|capacity|space|consumed)\b/.test(norm);
+              // Inode-prefixed columns answer inode questions only — in a combined capture carrying
+              // both df flavors, a disk-usage question ranks the plain columns and the tiebreak never
+              // deadlocks between Use% and IUse%.
+              // Follow-up clauses no more make an inode question than they rank columns — only the
+              // primary segment decides.
+              const inodeQ = /\b(inode|inodes|iused|ifree|iuse)\b/.test(norm.split(/\band\b/)[0] ?? norm);
+              if (!inodeQ && targetCols.length > 1) {
+                const plainCols = targetCols.filter((ci) => !/^i(use%|used|nodes)/i.test(cols[ci] ?? ""));
+                if (plainCols.length >= 1) targetCols = plainCols;
+              }
+              const named = relativeQ
+                ? []
+                : targetCols.filter((ci) => {
+                    const full = (cols[ci] ?? "").toLowerCase().replace(/%/g, "");
+                    const stripped = full.replace(/^i/, "");
+                    return [full, stripped].some(
+                      (cn) =>
+                        cn.length >= 3 &&
+                        (new RegExp("\\b" + cn + "s?\\b").test(norm) ||
+                          (cn === "mem" && /\b(memory|ram)\b/.test(norm))),
+                    );
+                  });
+              // An explicitly named column outranks the memory alias — "most memory by VSZ" ranks
+              // VSZ, and %MEM only answers when memory itself is the whole question.
+              // Rank-by phrasing ("most memory by VSZ") and follow-up clauses ("and what is its
+              // vsz") both name the column, but only the first ranks by it — the question's primary
+              // segment, everything before the conjunction, is what the extremum measures.
+              const primaryNorm = norm.split(/\band\b/)[0] ?? norm;
+              const exactNamed = named.filter((ci) => {
+                const full = (cols[ci] ?? "").toLowerCase().replace(/%/g, "");
+                return full.length >= 3 && new RegExp("\\b" + full + "s?\\b").test(primaryNorm);
+              });
+              if (exactNamed.length >= 1) {
+                named.length = 0;
+                named.push(...exactNamed);
+              }
+              if (named.length === 1) targetCols = named;
               else {
-                const exact = targetCols.filter((ci) => /^%(mem|cpu)$/i.test(cols[ci] ?? ""));
-                if (exact.length === 1) targetCols = exact;
+                const ratio = targetCols.filter((ci) => /%|util|capacity/i.test(cols[ci] ?? ""));
+                if (ratio.length === 1) targetCols = ratio;
+                else {
+                  const exact = targetCols.filter((ci) => /^%(mem|cpu)$/i.test(cols[ci] ?? ""));
+                  if (exact.length === 1) targetCols = exact;
+                }
               }
             }
             if (targetCols.length === 1) {
@@ -4611,6 +4660,57 @@ export class ToolFilter {
                   continue;
                 }
                 rows.push([v, i]);
+              }
+              // Whitespace-aligned tables with multi-word headers — docker stats prints `CPU %` as two
+              // tokens — shift every later row token out of the split-index frame, so the count scan
+              // finds nothing. Positions never drift: the value a column names sits beneath its header
+              // span however many words the header carries. Retried only when the index scan came up
+              // empty, so the single-word tables that already parse keep their exact behavior.
+              if (rows.length === 0) {
+                const hdr = lines[headerIdx] ?? "";
+                const hdrToks = [...hdr.matchAll(/\S+/g)].map((mm) => ({
+                  t: mm[0],
+                  a: mm.index ?? 0,
+                  b: (mm.index ?? 0) + mm[0].length,
+                }));
+                // The same ratio preference the index scan applies: df prints Use% beside Used, and
+                // the normalized percent column is the answer to a relative extremum whichever way the
+                // row is parsed.
+                // The positional scan ranks the SAME column the index scan decided — re-deriving the
+                // choice here would let a different percentage win just because the parse path changed.
+                const decided = (cols[tc] ?? "").toLowerCase();
+                const target = hdrToks.filter((ht) => ht.t.toLowerCase() === decided);
+                if (target.length >= 1) {
+                  const span = target[0]!;
+                  for (let i = headerIdx + 1; i < lines.length; i++) {
+                    const raw = lines[i] ?? "";
+                    if (!raw.trim()) {
+                      if (rows.length) break;
+                      continue;
+                    }
+                    const rt = [...raw.matchAll(/\S+/g)].map((mm) => ({
+                      t: mm[0],
+                      a: mm.index ?? 0,
+                      b: (mm.index ?? 0) + mm[0].length,
+                    }));
+                    if (rt.length < 2) {
+                      if (rows.length) break;
+                      continue;
+                    }
+                    const over = rt.find((c) => c.a < span.b && c.b > span.a);
+                    const cell = (over?.t ?? "").trim();
+                    if (!cell || cell === "-") {
+                      if (!cell && rows.length) break;
+                      continue;
+                    }
+                    const v = parseFloat(cell.replace(/[%$,]/g, ""));
+                    if (isNaN(v) || !/^[\d.,%]+$/.test(cell)) {
+                      if (rows.length) break;
+                      continue;
+                    }
+                    rows.push([v, i]);
+                  }
+                }
               }
               // Namespace- and scope-specific questions rank within the rows that mention their scope —
               // "which pod in production restarts the most" over kubectl -A is not answered by another
@@ -4659,11 +4759,24 @@ export class ToolFilter {
                 });
                 if (scoped.length) ((rows.length = 0), rows.push(...scoped));
               }
-              if (rows.length >= 3) {
-                const vals = rows.map(([v]) => v);
-                const target = wantMax ? Math.max(...vals) : Math.min(...vals);
-                const winners = rows.filter(([v]) => v === target).map(([, i]) => i);
-                if (winners.length <= 3) {
+              // Small tables still rank: a two-filesystem df answers "fullest" as well as a twenty-row
+              // one, and falling through to the model there delivers the bare header as if it were the
+              // answer. The header certification above already establishes the table is real.
+              if (rows.length >= 2) {
+                // Threshold questions — "every filesystem above 90%" — are not extrema: the answer
+                // is the set past the line, and keeping only the maximum silently drops members.
+                const thM = norm.match(/(?:above|over|at least|more than|exceeding)\s+(\d+)/);
+                let winners: number[];
+                if (thM) {
+                  const th = parseFloat(thM[1]!);
+                  winners = rows.filter(([v]) => v >= th).map(([, i]) => i);
+                  if (!winners.length) winners = [];
+                } else {
+                  const vals = rows.map(([v]) => v);
+                  const target = wantMax ? Math.max(...vals) : Math.min(...vals);
+                  winners = rows.filter(([v]) => v === target).map(([, i]) => i);
+                }
+                if (winners.length >= 1 && winners.length <= 8) {
                   if (add(headerIdx, true)) structurallyAdded.add(headerIdx);
                   for (const i of winners) {
                     if (add(i, true)) structurallyAdded.add(i);
@@ -5211,6 +5324,192 @@ export class ToolFilter {
     if (scaffolded.length && scaffolded.length < chosen.size) {
       for (const i of scaffolded) chosen.delete(i);
     }
+    // Crosstab tables label their rows — free prints `Mem:` and `Swap:` beneath a total/used/free
+    // header — so a question naming both a row label and a column word binds exactly that row with
+    // its header. Both anchors are required: the column word alone is vocabulary shared with every
+    // capacity question, and the row label alone says nothing about which fact is asked.
+    {
+      const normQ2 = normText(intent);
+      let ctHeader = -1;
+      let ctCols: string[] = [];
+      for (let i = 0; i < Math.min(lines.length, 10); i++) {
+        const parts = (lines[i] ?? "").trim().split(/\s{1,}/);
+        if (parts.length >= 3 && parts.every((c) => /^[a-z\/_%]+$/i.test(c)) && !/\d/.test(lines[i] ?? "")) {
+          ctHeader = i;
+          ctCols = parts.map((c) => c.toLowerCase());
+          break;
+        }
+      }
+      if (ctHeader >= 0) {
+        const rowHits: number[] = [];
+        for (let i = ctHeader + 1; i < lines.length; i++) {
+          const lm = (lines[i] ?? "").match(/^\s*([A-Za-z]+):\s+\d/);
+          if (!lm) {
+            if (rowHits.length) break;
+            continue;
+          }
+          const label = lm[1]!.toLowerCase();
+          const labelHit =
+            normQ2.includes(label) ||
+            (label === "mem" && /\bmemory\b/.test(normQ2)) ||
+            (label === "mem" && /\bram\b/.test(normQ2));
+          const colHit = ctCols.some(
+            (c) => c.length >= 4 && new RegExp("\\b" + c.replace(/[^a-z]/g, "") + "\\b").test(normQ2),
+          );
+          if (labelHit && colHit) rowHits.push(i);
+        }
+        if (rowHits.length) {
+          chosen.add(ctHeader);
+          for (const ri of rowHits) chosen.add(ri);
+          for (const ri of rowHits) structurallyAdded.add(ri);
+          structurallyAdded.add(ctHeader);
+        }
+      }
+    }
+
+    // Interface blocks indent their addresses beneath the interface header — ip addr groups `inet`
+    // rows under `N: eth0:` — so a question naming the interface extracts its header and address rows
+    // without the noise of every other interface.
+    {
+      const normQ3 = normText(intent);
+      const ifHits: number[] = [];
+      let curHeader = -1;
+      let curNamed = false;
+      for (let i = 0; i < lines.length; i++) {
+        const l = lines[i] ?? "";
+        const hm = l.match(/^\d+:\s+([A-Za-z0-9._-]+(?:@if\d+)?):\s+</);
+        if (hm) {
+          curHeader = i;
+          // Peer-linked interfaces print the link index in the header — eth0@if17 — but the question
+          // names the interface alone, so the base name is what binds.
+          curNamed = normQ3.includes(hm[1]!.toLowerCase().split("@")[0]!);
+          if (curNamed) ifHits.push(i);
+          continue;
+        }
+        if (curNamed && curHeader >= 0 && /^\s+inet6?\s+\S+/.test(l)) ifHits.push(i);
+      }
+      if (ifHits.length) {
+        for (const ri of ifHits) {
+          chosen.add(ri);
+          structurallyAdded.add(ri);
+        }
+      }
+    }
+
+    // Exit-status rows are the answer to any failure question whatever tool printed them — cron's
+    // CMDEND lines, wrapper scripts, supervision logs all end in `exit code N`. Success rows never
+    // bind because a zero exit is not a failure, so the nonzero shape is the whole contract.
+    {
+      const normQ4 = normText(intent);
+      if (/\b(fail|failed|fails|failure|failures|error|errors|crash|crashed)\b/.test(normQ4)) {
+        const exitHits: number[] = [];
+        for (let i = 0; i < lines.length; i++) {
+          if (
+            /\bexit(ing)?\s+(code|status)?\s*[1-9]\d*\b/.test(lines[i] ?? "") ||
+            /\bexit code [1-9]/.test(lines[i] ?? "")
+          ) {
+            exitHits.push(i);
+          }
+        }
+        // A question that names its subject — "did the backup fail" — is not answered by another
+        // job's nonzero exit: unscoped rows would certify a failure the evidence does not support
+        // while the subject's own outcome stays invisible. Rows must mention a content word or the
+        // pass stays silent and the question falls through to the model.
+        const failStop = new Set([
+          "did",
+          "do",
+          "does",
+          "any",
+          "the",
+          "fail",
+          "failed",
+          "fails",
+          "failure",
+          "failures",
+          "error",
+          "errors",
+          "crash",
+          "crashed",
+          "job",
+          "jobs",
+          "task",
+          "tasks",
+          "there",
+          "have",
+          "has",
+          "with",
+          "what",
+          "which",
+          "were",
+          "was",
+          "are",
+          "is",
+          "exit",
+          "exits",
+          "exited",
+          // Generic category nouns are never subjects — "which commands failed" asks about every row,
+          // and scoping to the word "commands" would reject them all exactly when failures exist.
+          "command",
+          "commands",
+          "process",
+          "processes",
+          "service",
+          "services",
+          "script",
+          "scripts",
+          "program",
+          "programs",
+          "container",
+          "containers",
+          "pod",
+          "pods",
+          "host",
+          "hosts",
+          "run",
+          "runs",
+        ]);
+        const scopeWords = normQ4.split(/[^a-z0-9]+/).filter((w) => w.length >= 4 && !failStop.has(w));
+        const scopedHits = scopeWords.length
+          ? exitHits.filter((i) => {
+              const low = (lines[i] ?? "").toLowerCase();
+              return scopeWords.some((w) => low.includes(w));
+            })
+          : exitHits;
+        if (scopedHits.length >= 1 && scopedHits.length <= 20) {
+          for (const ri of scopedHits) {
+            chosen.add(ri);
+            structurallyAdded.add(ri);
+          }
+        }
+      }
+    }
+
+    // Presence questions about a named process — "is node running" — are answered by the ps rows that
+    // name it. The name comes from the raw question so compound names survive normalization, and rows
+    // must look like process-list entries so prose mentions never impersonate evidence.
+    {
+      const pm = intent.match(
+        /\b(?:is|are|was|were)\s+(?:there\s+)?(?:a|an|any\s+)?([A-Za-z0-9][A-Za-z0-9._-]{1,30})\s+(?:process\s+)?(?:running|up|alive)\b/i,
+      );
+      if (pm) {
+        const pname = pm[1]!.toLowerCase();
+        if (!/^(it|this|that|the|server|service|process|anything|something)$/.test(pname)) {
+          const re = new RegExp("(^|[^\\w-])" + pname.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "([^\\w-]|$)", "i");
+          const psHits: number[] = [];
+          for (let i = 0; i < lines.length; i++) {
+            const l = lines[i] ?? "";
+            if (/^\s*\d+\s+/.test(l) && re.test(l)) psHits.push(i);
+          }
+          if (psHits.length >= 1 && psHits.length <= 10) {
+            for (const ri of psHits) {
+              chosen.add(ri);
+              structurallyAdded.add(ri);
+            }
+          }
+        }
+      }
+    }
+
     const selected = [...chosen].sort((a, b) => a - b);
     const serpBody = (i: number): boolean => {
       if (!/^\s+\S/.test(lines[i]!)) return false;
