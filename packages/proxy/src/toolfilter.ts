@@ -4304,6 +4304,36 @@ export class ToolFilter {
       }
     }
 
+    // Diff output binds hunks to their file: the model reads `@@` headers and plus-minus lines as uniform
+    // noise, so a question about one file's changes nulls out or strands hunks without the file they belong
+    // to. In diff-shaped output the block of the file the question names extracts whole — a partial diff is
+    // not the answer to what changed.
+    {
+      const diffRe = /^diff --git a\/(\S+) b\/(\S+)/;
+      const heads = lines.map((l, i) => (diffRe.test(l ?? "") ? i : -1)).filter((i) => i >= 0);
+      if (heads.length >= 1) {
+        const fileTerms = [...rescueTokens].filter(
+          (q) =>
+            !TYPE_WORDS.has(q) &&
+            q.length > 2 &&
+            !/^(change|changes|changed|diff|diffs|file|files|code|what|whats|the|line|lines)$/.test(q),
+        );
+        for (let h = 0; h < heads.length; h++) {
+          const start = heads[h]!;
+          const end = h + 1 < heads.length ? heads[h + 1]! : lines.length;
+          const headerToks = selectionTokenSet(lines[start] ?? "");
+          const named = fileTerms.some(
+            (q) => headerToks.has(q) || (TOKEN_ALIASES[q] && headerToks.has(TOKEN_ALIASES[q]!)),
+          );
+          if (!named) continue;
+          for (let i = start; i < end; i++) {
+            if (!(lines[i] ?? "").trim()) continue;
+            if (add(i, true)) structurallyAdded.add(i);
+          }
+        }
+      }
+    }
+
     // Git-log output binds a message to its commit header: the model reads the uniform hash lines as noise
     // and lifts the message alone, leaving the answer unattributable — "fix auth timeout" with no commit it
     // belongs to. In commit-shaped output every chosen line inside a commit block drags its block's header

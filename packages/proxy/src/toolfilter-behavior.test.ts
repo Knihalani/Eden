@@ -2771,6 +2771,16 @@ test("access-log extraction answers 4xx class questions with client errors", () 
   expect(v.text).not.toContain("500 300");
 });
 
+test("diff extraction binds hunks to the named file and drops other files", () => {
+  const localFilter = loadToolFilter(filterFile)!;
+  const pad = Array.from({ length: 6 }, (_, i) => `noise filler line ${i} with mundane text`).join("\n");
+  const t = `${pad}\ndiff --git a/src/auth.ts b/src/auth.ts\nindex 1234..5678 100644\n--- a/src/auth.ts\n+++ b/src/auth.ts\n@@ -10,7 +10,7 @@ validate(token)\n-  return jwt.verify(token, secret);\n+  return jwt.verify(token, secret, { algorithms: ['RS256'] });\ndiff --git a/src/other.ts b/src/other.ts\n--- a/src/other.ts\n+++ b/src/other.ts\n@@ -1,2 +1,2 @@\n-old\n+new`;
+  const v = localFilter.filter("what changed in auth.ts?", "bash_output", "{}", t);
+  expect(v.text).toContain("RS256");
+  expect(v.text).toContain("auth.ts");
+  expect(v.text).not.toContain("other.ts");
+});
+
 test("failure extraction covers gradle, compose, ssh and systemd failure vocabulary", () => {
   const localFilter = loadToolFilter(filterFile)!;
   const pad = Array.from({ length: 6 }, (_, i) => `noise filler line ${i} with mundane text`).join("\n");
