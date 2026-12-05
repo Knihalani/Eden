@@ -4703,8 +4703,18 @@ export class ToolFilter {
                       if (!cell && rows.length) break;
                       continue;
                     }
-                    const v = parseFloat(cell.replace(/[%$,]/g, ""));
-                    if (isNaN(v) || !/^[\d.,%]+$/.test(cell)) {
+                    // Size suffixes scale the value — du and ls print 500M beside 2.1G, and
+                    // comparing the bare mantissas ranks the smaller unit first.
+                    const suffM = cell.match(/^([\d.,]+)([KMGTP])?[%$]?$/i);
+                    if (!suffM) {
+                      if (rows.length) break;
+                      continue;
+                    }
+                    const mult = { K: 1e3, M: 1e6, G: 1e9, T: 1e12, P: 1e15 } as Record<string, number>;
+                    const v =
+                      parseFloat((suffM[1] ?? "").replace(/,/g, "")) *
+                      (suffM[2] ? (mult[suffM[2].toUpperCase()] ?? 1) : 1);
+                    if (isNaN(v) || !/^[\d.,%]+[KMGTP]?[%$]?$/i.test(cell)) {
                       if (rows.length) break;
                       continue;
                     }
@@ -5505,6 +5515,270 @@ export class ToolFilter {
               chosen.add(ri);
               structurallyAdded.add(ri);
             }
+          }
+        }
+      }
+    }
+
+    // kubectl events tabulate TYPE/REASON/OBJECT — a question asking for a severity class extracts
+    // exactly the rows carrying it with their header. The severity word must come from the question:
+    // every-events output carries rows of several classes, and only the asked class is evidence.
+    {
+      const normQ5 = normText(intent);
+      const sevM = normQ5.match(/\b(warning|warnings|error|errors|normal)\b/);
+      if (sevM) {
+        const sev = sevM[1]!.replace(/s$/, "");
+        let ktHeader = -1;
+        for (let i = 0; i < Math.min(lines.length, 6); i++) {
+          if (/^\s*LAST SEEN\s+TYPE\s+/.test(lines[i] ?? "") || /^\s*TYPE\s+REASON\s+/.test(lines[i] ?? "")) {
+            ktHeader = i;
+            break;
+          }
+        }
+        if (ktHeader >= 0) {
+          const ktHits: number[] = [];
+          for (let i = ktHeader + 1; i < lines.length; i++) {
+            const parts = (lines[i] ?? "").trim().split(/\s{2,}/);
+            if (parts.length >= 3 && parts.some((c) => c.toLowerCase() === sev)) ktHits.push(i);
+          }
+          if (ktHits.length >= 1 && ktHits.length <= 30) {
+            chosen.add(ktHeader);
+            structurallyAdded.add(ktHeader);
+            for (const ri of ktHits) {
+              chosen.add(ri);
+              structurallyAdded.add(ri);
+            }
+          }
+        }
+      }
+    }
+
+    // Mount questions name the mountpoint — lsblk rows carry it in the last column, indented beneath
+    // their parent disk. The row naming the mountpoint extracts with its parent chain so the answer
+    // identifies the device, never just the bare tree fragment.
+    {
+      const normQ6 = intent.toLowerCase();
+      const mpM = normQ6.match(/\bmounted\s+(?:at|on)\s+(\/[\w./-]*)|(?:at|on)\s+(\/[\w./-]+)\s+mounted\b/);
+      const mp = (mpM?.[1] ?? mpM?.[2] ?? "").replace(/[?.,]+$/, "");
+      if (mp.length > 1) {
+        const rows: number[] = [];
+        for (let i = 0; i < lines.length; i++) {
+          const l = lines[i] ?? "";
+          if (
+            /^[\w├└─|]/.test(l) &&
+            /\S/.test(l) &&
+            new RegExp("\\s" + mp.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\s*$").test(l)
+          ) {
+            rows.push(i);
+            for (let j = i - 1; j >= 0; j--) {
+              const pl = lines[j] ?? "";
+              if (/^\S/.test(pl) && /\bdisk\b/.test(pl)) {
+                rows.push(j);
+                break;
+              }
+              if (/^\S/.test(pl) && !/\bdisk\b/.test(pl)) break;
+            }
+          }
+        }
+        if (rows.length >= 1 && rows.length <= 8) {
+          for (const ri of rows) {
+            chosen.add(ri);
+            structurallyAdded.add(ri);
+          }
+        }
+      }
+    }
+
+    // Find output is a bare path list — a question asking where a named file or component lives extracts
+    // exactly the paths that name it. The name binds raw so dots and dashes in filenames survive.
+    {
+      const wm = intent.match(/\bwhere\s+(?:is|are|does|do)\b/i);
+      if (wm) {
+        const pathRows: number[] = [];
+        let pathCount = 0;
+        for (let i = 0; i < lines.length; i++) {
+          if (/^\s*(\.|\/|~)/.test(lines[i] ?? "") && /\/[\w.@-]+$/.test((lines[i] ?? "").trim())) pathCount++;
+        }
+        if (pathCount >= 2 && pathCount >= lines.filter((l) => (l ?? "").trim()).length / 2) {
+          const words = (intent.match(/[A-Za-z][A-Za-z0-9_.-]{2,30}/g) ?? []).filter(
+            (w) => !/^(where|is|are|does|the|a|an|do|did|file|files|component|located|live|lives)$/i.test(w),
+          );
+          for (let i = 0; i < lines.length; i++) {
+            const l = (lines[i] ?? "").trim();
+            if (!/^\s*(\.|\/|~)/.test(lines[i] ?? "")) continue;
+            for (const w of words) {
+              const re = new RegExp("(^|[/\\w-])" + w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "([/\\w.-]|$)", "i");
+              if (re.test(l)) {
+                pathRows.push(i);
+                break;
+              }
+            }
+          }
+          if (pathRows.length >= 1 && pathRows.length <= 15) {
+            for (const ri of pathRows) {
+              chosen.add(ri);
+              structurallyAdded.add(ri);
+            }
+          }
+        }
+      }
+    }
+
+    // git status groups its answers under section headers — the question's vocabulary names the
+    // section: modified rows carry their `modified:` prefix, untracked rows are bare paths beneath
+    // the untracked header. Only the asked section extracts; the rest of the status is noise.
+    {
+      const normQ7 = normText(intent);
+      const wantModified = /\bmodified\b/.test(normQ7);
+      const wantUntracked = /\buntracked\b/.test(normQ7);
+      const wantStaged = /\b(staged|staged)\b/.test(normQ7) || /\bto be committed\b/.test(normQ7);
+      if (wantModified || wantUntracked || wantStaged) {
+        const gsHits: number[] = [];
+        let inUntracked = false;
+        let inStaged = false;
+        for (let i = 0; i < lines.length; i++) {
+          const l = lines[i] ?? "";
+          if (/^Untracked files:/.test(l)) {
+            inUntracked = true;
+            inStaged = false;
+            continue;
+          }
+          if (/^Changes to be committed:/.test(l)) {
+            inStaged = true;
+            inUntracked = false;
+            continue;
+          }
+          if (/^Changes not staged/.test(l)) {
+            inStaged = false;
+            inUntracked = false;
+            continue;
+          }
+          if (/^\S/.test(l)) {
+            if (/^\S/.test(l) && !/^(Untracked|Changes)/.test(l)) {
+              inUntracked = false;
+              inStaged = false;
+            }
+          }
+          if (wantModified && /^\s+(modified|deleted):\s+\S/.test(l) && !inStaged) gsHits.push(i);
+          else if (wantStaged && /^\s+(modified|new file|deleted|renamed):\s+\S/.test(l) && inStaged) gsHits.push(i);
+          else if (wantUntracked && inUntracked && /^\s+\S/.test(l) && !/^\s*\(/.test(l) && l.trim().length > 1)
+            gsHits.push(i);
+        }
+        if (gsHits.length >= 1 && gsHits.length <= 30) {
+          for (const ri of gsHits) {
+            chosen.add(ri);
+            structurallyAdded.add(ri);
+          }
+        }
+      }
+    }
+
+    // Ping answers live in the statistics trailer — loss questions bind the transmitted/received line,
+    // latency questions the rtt line. The per-packet echo rows are noise for both.
+    {
+      const normQ8 = normText(intent);
+      if (/\b(loss|lost|latency|rtt|ping|roundtrip|round trip)\b/.test(normQ8)) {
+        // Multiple ping runs each carry their own trailer — pairing is positional: a run's rtt line
+        // is the one within its own statistics block, never a later run's.
+        for (let statIdx = 0; statIdx < lines.length; statIdx++) {
+          if (!/packets transmitted/.test(lines[statIdx] ?? "")) continue;
+          chosen.add(statIdx);
+          structurallyAdded.add(statIdx);
+          // The statistics header names the host — without it the measurements are unattributed.
+          if (statIdx > 0 && /--- .* ping statistics ---/.test(lines[statIdx - 1] ?? "")) {
+            chosen.add(statIdx - 1);
+            structurallyAdded.add(statIdx - 1);
+          }
+          for (let j = statIdx + 1; j <= Math.min(statIdx + 3, lines.length - 1); j++) {
+            if (/^(rtt|round-trip)\s/.test((lines[j] ?? "").trim())) {
+              chosen.add(j);
+              structurallyAdded.add(j);
+              break;
+            }
+            if (/packets transmitted/.test(lines[j] ?? "")) break;
+          }
+        }
+      }
+    }
+
+    // Terraform outcomes certify in one line — Apply/Destroy complete or the Error rows that prevented
+    // it. Success-vocabulary questions bind exactly those lines; resource churn rows are noise.
+    {
+      const normQ9 = normText(intent);
+      if (/\b(succeed|succeeded|success|successful|apply|applied|deploy|deployed)\b/.test(normQ9)) {
+        const tfHits: number[] = [];
+        for (let i = 0; i < lines.length; i++) {
+          const l = lines[i] ?? "";
+          if (/^(Apply|Destroy|Plan) complete!/.test(l) || /^Error:/.test(l) || /^Apply failed/.test(l)) tfHits.push(i);
+        }
+        if (tfHits.length >= 1 && tfHits.length <= 12) {
+          for (const ri of tfHits) {
+            chosen.add(ri);
+            structurallyAdded.add(ri);
+          }
+        }
+      }
+    }
+
+    // Kernel and boot logs report errors lowercase inside bracket-timestamp rows — dmesg's
+    // `error: { ICRC ABRT }` is the same evidence class as the uppercase FAILED rows the failure
+    // passes already bind, and missing it halves the answer. The bracket prefix certifies the
+    // operational shape so prose uses of the word never fire.
+    {
+      const normQ10 = normText(intent);
+      if (/\b(error|errors|fail|failed|failure|failures)\b/.test(normQ10)) {
+        const kHits: number[] = [];
+        for (let i = 0; i < lines.length; i++) {
+          const l = lines[i] ?? "";
+          if (/^\s*\[[\d\s.]+\]/.test(l) && /\b(error|err|failed|failure|critical|panic)\b/i.test(l)) kHits.push(i);
+        }
+        if (kHits.length >= 1 && kHits.length <= 25) {
+          for (const ri of kHits) {
+            chosen.add(ri);
+            structurallyAdded.add(ri);
+          }
+        }
+      }
+    }
+
+    // Login listings are rows keyed by user — "when did root last log in" binds the rows whose first
+    // token is the asked user. The name matches raw so host-specific questions stay out.
+    {
+      const lm2 = intent.match(/\b(?:when did|did)\s+([a-z][a-z0-9_-]{1,31})\s+(?:last\s+)?log\s*in\b/i);
+      if (lm2) {
+        const user = lm2[1]!.toLowerCase();
+        const uHits: number[] = [];
+        for (let i = 0; i < lines.length; i++) {
+          const first = ((lines[i] ?? "").trim().split(/\s+/)[0] ?? "").toLowerCase();
+          if (first === user && /\d/.test(lines[i] ?? "")) uHits.push(i);
+        }
+        if (uHits.length >= 1 && uHits.length <= 5) {
+          for (const ri of uHits) {
+            chosen.add(ri);
+            structurallyAdded.add(ri);
+          }
+        }
+      }
+    }
+
+    // Outdated-package reports are small tables whose every row is the answer — npm outdated exists
+    // only to list them. The question's outdated vocabulary certifies the intent and the header plus
+    // all package rows extract.
+    {
+      const normQ11 = normText(intent);
+      if (/\b(outdated|out of date|upgrade|upgradable|updates available)\b/.test(normQ11)) {
+        const hdrIdx = lines.findIndex(
+          (l) => /^\s*Package\s+/.test(l ?? "") && /\b(Current|Wanted|Latest)\b/.test(l ?? ""),
+        );
+        if (hdrIdx >= 0) {
+          chosen.add(hdrIdx);
+          structurallyAdded.add(hdrIdx);
+          for (let i = hdrIdx + 1; i < lines.length; i++) {
+            const parts = (lines[i] ?? "").trim().split(/\s+/);
+            if (parts.length >= 3 && (/\d/.test(parts[1] ?? "") || /^missing$/i.test(parts[1] ?? ""))) {
+              chosen.add(i);
+              structurallyAdded.add(i);
+            } else if ((lines[i] ?? "").trim()) break;
           }
         }
       }
