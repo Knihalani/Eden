@@ -3783,18 +3783,33 @@ export class ToolFilter {
       }
       if (utility[i]! > evidenceMaxUtility) evidenceMaxUtility = utility[i]!;
     }
+    // Final attribution check: when the output does carry the question's subject somewhere but the selection
+    // does not, whatever survived cannot answer the question — the values in it are unbound fragments or decoys.
+    // That is never a compression decision; it is a fail-open. Cost is bytes on exactly the outputs the noise
+    // lottery mishandles; the answer can never again be silently absent while look-alikes pass through.
+    const subjectTermsFinal = [...rescueTokens].filter((q) => !TYPE_WORDS.has(q) && q.length > 3);
+    let unboundSubject = false;
+    if (subjectTermsFinal.length && selected.length) {
+      const carries = (line: string) => {
+        const lt = selectionTokenSet(line);
+        return subjectTermsFinal.some((q) => lt.has(q) || (TOKEN_ALIASES[q] && lt.has(TOKEN_ALIASES[q]!)));
+      };
+      const outputHasSubject = lines.some((l) => carries(l ?? ""));
+      const selectionHasSubject = selected.some((i) => carries(lines[i]!));
+      unboundSubject = outputHasSubject && !selectionHasSubject;
+    }
     const lowUtilityNull =
       (maxUtility < this.h.threshold - 16 || evidenceMaxUtility < this.h.threshold - 16) &&
       !denseTabularOutput &&
       !protectiveTypedEvidence;
     const verdict = {
-      lines: selected,
-      text,
+      lines: unboundSubject ? [] : selected,
+      text: unboundSubject ? "" : text,
       utility,
       support,
       inputBytes: Buffer.byteLength(output, "utf8"),
       outputBytes: Buffer.byteLength(text, "utf8"),
-      confidentNull: selected.length === 0 && !treeLikeOutput && (lexicalNull || lowUtilityNull),
+      confidentNull: selected.length === 0 && !unboundSubject && !treeLikeOutput && (lexicalNull || lowUtilityNull),
       nullPenalty,
     };
     if (!byOutput) {
