@@ -897,6 +897,12 @@ export interface EngineConfig {
   pushCheckedFacts: boolean;
   /** Trial: remind the agent that packet excerpts are already retrieved, without claiming search coverage. */
   packetCoversLine: boolean;
+  /**
+   * Trial: answers open with today's date ("Eden: Today is …"). Measured in the real-corpus validation wave:
+   * agents burned their step budget asking the sources what day it is — temporal facts ("until 12 October")
+   * cannot be reasoned about without an anchor, and no connector carries today's date as an item.
+   */
+  dateAnchor: boolean;
   /** Trial: unchecked candidates invite a short request-specific ask before acting. */
   pushUnsureAskNudge: boolean;
   /** The characters of each item's most relevant parts the check reads (200, D501; at most `READER_ITEM_CHARS`). */
@@ -1215,6 +1221,7 @@ export const DEFAULT_CONFIG: EngineConfig = {
   pushCheckedWhyChars: 240,
   pushCheckedFacts: false,
   packetCoversLine: false,
+  dateAnchor: false,
   pushUnsureAskNudge: false,
   pushCheckItemChars: 200,
   pushCheckItems: 15,
