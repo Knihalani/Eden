@@ -1891,8 +1891,49 @@ export class ToolFilter {
         (x) => x.length > 3 && !genericRescueWords.has(x) && !/\d/.test(x),
       ),
     );
+    // Tool names are short — sed, awk, df — and they are the subject exactly when they appear in the
+    // command itself, so args tokens bind at length two while question-only prose still needs four.
+    const argsToks = selectionTokenSet(args);
+    // Query-language and shell scaffolding are in every command — they are never the subject however
+    // short and specific they look.
+    const argScaffold = new Set([
+      "sql",
+      "select",
+      "from",
+      "where",
+      "limit",
+      "insert",
+      "update",
+      "delete",
+      "set",
+      "values",
+      "into",
+      "sh",
+      "bash",
+      "zsh",
+      "echo",
+      "cat",
+      "cd",
+      "ls",
+      "in",
+      "on",
+      "as",
+      "by",
+      "or",
+      "an",
+      "if",
+      "e",
+    ]);
+    const rawArgsL = args.toLowerCase();
+    const standaloneTok = (x: string) =>
+      x.length > 3 ||
+      (x.length >= 2 &&
+        argsToks.has(x) &&
+        new RegExp("(^|[^\\w-])" + x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "([^\\w-]|$)").test(rawArgsL));
     const rescueTokens = new Set(
-      [...selectionTokenSet(`${intent} ${args}`)].filter((x) => x.length > 3 && !genericRescueWords.has(x)),
+      [...selectionTokenSet(`${intent} ${args}`)].filter(
+        (x) => standaloneTok(x) && !genericRescueWords.has(x) && !argScaffold.has(x),
+      ),
     );
     const overlapCount = (line: string) => {
       const lt = selectionTokenSet(line);
@@ -6184,7 +6225,9 @@ export class ToolFilter {
     // does not, whatever survived cannot answer the question — the values in it are unbound fragments or decoys.
     // That is never a compression decision; it is a fail-open. Cost is bytes on exactly the outputs the noise
     // lottery mishandles; the answer can never again be silently absent while look-alikes pass through.
-    const subjectTermsFinal = [...rescueTokens].filter((q) => !TYPE_WORDS.has(q) && q.length > 3);
+    // Compound fragments never bind: api inside search-api_records is part of a name, not a tool.
+    // A short token is a subject only when it stands alone in the command text.
+    const subjectTermsFinal = [...rescueTokens].filter((q) => !TYPE_WORDS.has(q) && standaloneTok(q));
     let unboundSubject = false;
     if (subjectTermsFinal.length && selected.length) {
       const carries = (line: string) => {
