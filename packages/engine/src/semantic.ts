@@ -245,7 +245,7 @@ export class SemanticIndex {
     const liveHash = new Map(covered.map((item) => [item.id, hashOf(item)] as const));
     const missing = covered.filter((item) => u.entries.get(item.id)?.hash !== liveHash.get(item.id));
     this.coverage.set(
-      `${scope.tenantId}\0${scope.userId}`,
+      scopeKey(scope),
       covered.length === 0 ? 1 : (covered.length - missing.length) / covered.length,
     );
     // The newest few missing items ride in the query's own embed call (D2201): on hardware the embedder shares
