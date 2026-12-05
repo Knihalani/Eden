@@ -131,6 +131,10 @@ function compactContent(content: unknown, limit: number, role: string): { conten
     return out ? { content: out, omitted: content.length - out.length } : null;
   }
   if (!Array.isArray(content)) return null;
+  // Mixed-media results are never compacted: the compiled view carries text only, so re-expanding it upstream
+  // would silently drop the images and files riding beside the text.
+  if (content.some((part) => !part || typeof part !== "object" || (part as { type?: unknown }).type !== "text"))
+    return null;
   let changed = false;
   let omitted = 0;
   const parts = content.map((part) => {
@@ -169,6 +173,11 @@ export function compileContextMessages<M extends MessageLike>(
   let changed = false;
   let compacted = 0;
   let omittedChars = 0;
+  // The active-turn anchor is the last assistant message, not the last user one: agentic loops run many
+  // assistant/tool rounds per user message. Results the model has not yet answered trail it and must arrive
+  // whole; once an assistant message follows them they have been consumed and may age normally.
+  let lastAssistantIndex = -1;
+  for (const [i, m] of messages.entries()) if (m.role === "assistant") lastAssistantIndex = i;
   const out = messages.map((message, i) => {
     const role = typeof message.role === "string" ? message.role : "";
     if (!["tool", "function"].includes(role)) return message;
@@ -183,6 +192,9 @@ export function compileContextMessages<M extends MessageLike>(
       return again;
     }
     if (i >= messages.length - protect) return message;
+    // Turn-aware protection: a parallel batch can be longer than any fixed count, and its results must reach the
+    // model whole before they can age. Nothing at or after the last assistant message has been consumed yet.
+    if (lastAssistantIndex >= 0 && i >= lastAssistantIndex) return message;
     const limit = toolChars;
     const compact = compactContent(message.content, limit, role);
     if (!compact) return message;
