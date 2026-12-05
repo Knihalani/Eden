@@ -2771,6 +2771,129 @@ test("access-log extraction answers 4xx class questions with client errors", () 
   expect(v.text).not.toContain("500 300");
 });
 
+test("failure extraction covers jsonl level vocabulary rows", () => {
+  const localFilter = loadToolFilter(filterFile)!;
+  const pad = Array.from({ length: 6 }, (_, i) => `noise filler line ${i} with mundane text`).join("\n");
+  const t = `${pad}\n{"level":"info","msg":"request handled","ms":12}\n{"level":"error","msg":"db connection failed","err":"timeout"}\n{"level":"info","msg":"request handled","ms":8}\n{"level":"error","msg":"upstream 502","service":"billing"}`;
+  const v = localFilter.filter("what errors occurred in the service log?", "bash_output", "{}", t);
+  expect(v.text).toContain("db connection failed");
+  expect(v.text).toContain("upstream 502");
+  expect(v.text).not.toContain('ms":12');
+});
+
+test("failure extraction covers jest and vitest unicode failure marks", () => {
+  const localFilter = loadToolFilter(filterFile)!;
+  const pad = Array.from({ length: 6 }, (_, i) => `noise filler line ${i} with mundane text`).join("\n");
+  const jestOut = `${pad}\nPASS src/utils.test.ts\nFAIL src/auth.test.ts\n  ✕ validates expired tokens (12 ms)\n  ✓ validates fresh tokens\nTests: 1 failed, 14 passed, 15 total`;
+  const vj = localFilter.filter("which tests failed?", "bash_output", "{}", jestOut);
+  expect(vj.text).toContain("validates expired tokens");
+  const vitestOut = `${pad}\n ✓ src/cart.test.ts (4 tests) 12ms\n × src/pay.test.ts (2 tests | 1 failed) 8ms\n   × processes refunds\nTest Files  1 failed | 1 passed (2)`;
+  const vv = localFilter.filter("which test files failed?", "bash_output", "{}", vitestOut);
+  expect(vv.text).toContain("pay.test.ts");
+  expect(vv.text).toContain("processes refunds");
+});
+
+test("diff extraction binds hunks to the named file and drops other files", () => {
+  const localFilter = loadToolFilter(filterFile)!;
+  const pad = Array.from({ length: 6 }, (_, i) => `noise filler line ${i} with mundane text`).join("\n");
+  const t = `${pad}\ndiff --git a/src/auth.ts b/src/auth.ts\nindex 1234..5678 100644\n--- a/src/auth.ts\n+++ b/src/auth.ts\n@@ -10,7 +10,7 @@ validate(token)\n-  return jwt.verify(token, secret);\n+  return jwt.verify(token, secret, { algorithms: ['RS256'] });\ndiff --git a/src/other.ts b/src/other.ts\n--- a/src/other.ts\n+++ b/src/other.ts\n@@ -1,2 +1,2 @@\n-old\n+new`;
+  const v = localFilter.filter("what changed in auth.ts?", "bash_output", "{}", t);
+  expect(v.text).toContain("RS256");
+  expect(v.text).toContain("auth.ts");
+  expect(v.text).not.toContain("other.ts");
+});
+
+test("diff extraction keeps horizontal-rule deletions and blank context, excludes siblings", () => {
+  const localFilter = loadToolFilter(filterFile)!;
+  const pad = Array.from({ length: 6 }, (_, i) => `noise filler line ${i} with mundane text`).join("\n");
+  const t = `${pad}\ndiff --git a/docs/guide.md b/docs/guide.md\n--- a/docs/guide.md\n+++ b/docs/guide.md\n@@ -5,7 +5,6 @@\n intro text\n-----\n more text\ndiff --git a/docs/other.md b/docs/other.md\n--- a/docs/other.md\n+++ b/docs/other.md\n@@ -1,2 +1,2 @@\n-x\n+y`;
+  const v = localFilter.filter("what changed in guide.md?", "bash_output", "{}", t);
+  expect(v.text).toContain("-----");
+  expect(v.text).not.toContain("other.md");
+  const sib = `${pad}\ndiff --git a/src/auth.ts b/src/auth.ts\n--- a/src/auth.ts\n+++ b/src/auth.ts\n@@ -1,2 +1,2 @@\n-old\n+new\ndiff --git a/src/billing.ts b/src/billing.ts\n--- a/src/billing.ts\n+++ b/src/billing.ts\n@@ -1,2 +1,2 @@\n-x\n+y`;
+  const v2 = localFilter.filter("what changed in src/auth.ts?", "bash_output", "{}", sib);
+  expect(v2.text).toContain("auth.ts");
+  expect(v2.text).not.toContain("billing");
+});
+
+test("diff extraction binds literal basenames and both sides of renames", () => {
+  const localFilter = loadToolFilter(filterFile)!;
+  const pad = Array.from({ length: 6 }, (_, i) => `noise filler line ${i} with mundane text`).join("\n");
+  const t = `${pad}\ndiff --git a/src/main.ts b/src/main.ts\n--- a/src/main.ts\n+++ b/src/main.ts\n@@ -1,2 +1,2 @@\n-old\n+new\ndiff --git a/src/billing.ts b/src/billing.ts\n--- a/src/billing.ts\n+++ b/src/billing.ts\n@@ -1,2 +1,2 @@\n-x\n+y`;
+  const v = localFilter.filter("what changed in src/main.ts?", "bash_output", "{}", t);
+  expect(v.text).toContain("main.ts");
+  expect(v.text).not.toContain("billing");
+  const r = `${pad}\ndiff --git a/src/auth.ts b/src/session.ts\n--- a/src/auth.ts\n+++ b/src/session.ts\n@@ -1,2 +1,2 @@\n-old\n+new`;
+  const v2 = localFilter.filter("what happened to src/auth.ts?", "bash_output", "{}", r);
+  expect(v2.text).toContain("session.ts");
+});
+
+test("numeric identifier questions bind rows carrying the port with their column header", () => {
+  const localFilter = loadToolFilter(filterFile)!;
+  const pad = Array.from({ length: 6 }, (_, i) => `noise filler line ${i} with mundane text`).join("\n");
+  const t = `${pad}\nNetid State  Recv-Q Send-Q Local Address:Port  Peer Address:Port Process\nudp   UNCONN 0      0      127.0.0.53%lo:53   0.0.0.0:*       users:(("systemd-resolve",pid=812,fd=12))\ntcp   LISTEN 0      511    0.0.0.0:5432        0.0.0.0:*       users:(("postgres",pid=2103,fd=6))\ntcp   LISTEN 0      511    0.0.0.0:8080        0.0.0.0:*       users:(("node",pid=4821,fd=22))`;
+  const v = localFilter.filter("which process is listening on port 5432?", "bash_output", "{}", t);
+  expect(v.text).toContain("postgres");
+  expect(v.text).toContain("Netid");
+  expect(v.text).not.toContain("systemd-resolve");
+});
+
+test("not-running questions extract pending lifecycle states, and basenames respect extension boundaries", () => {
+  const localFilter = loadToolFilter(filterFile)!;
+  const pad = Array.from({ length: 6 }, (_, i) => `noise filler line ${i} with mundane text`).join("\n");
+  const pods = `${pad}\nweb-x    1/1   Running            0  3d\napi-y    0/1   Pending            0  5m\ncache-z  0/1   ContainerCreating  0  2m`;
+  const v = localFilter.filter("which pods are not running?", "bash_output", "{}", pods);
+  expect(v.text).toContain("api-y");
+  expect(v.text).toContain("cache-z");
+  const tsOnly = `${pad}\ndiff --git a/src/main.ts b/src/main.ts\n--- a/src/main.ts\n+++ b/src/main.ts\n@@ -1,2 +1,2 @@\n-old\n+new`;
+  const v2 = localFilter.filter("what changed in main.tsx?", "bash_output", "{}", tsOnly);
+  expect(v2.text).not.toContain("+new");
+});
+
+test("an error row with nested informational metadata still certifies through its own level", () => {
+  const localFilter = loadToolFilter(filterFile)!;
+  const pad = Array.from({ length: 6 }, (_, i) => `noise filler line ${i} with mundane text`).join("\n");
+  const t = `${pad}\n{"level":"info","msg":"ok"}\n{"meta":{"level":"info","trace":"abc"},"level":"error","msg":"db failed"}\n{"level":"error","msg":"upstream 502"}`;
+  const v = localFilter.filter("what errors occurred?", "bash_output", "{}", t);
+  expect(v.text).toContain("db failed");
+  expect(v.text).toContain("upstream 502");
+});
+
+test("an info row quoting an error-level payload is not a failure row", () => {
+  const localFilter = loadToolFilter(filterFile)!;
+  const pad = Array.from({ length: 6 }, (_, i) => `noise filler line ${i} with mundane text`).join("\n");
+  const t = `${pad}\n{"level":"info","msg":"recovered; prior row was {\\"level\\":\\"error\\"} but no errors now"}\n{"level":"error","msg":"upstream 502"}\n{"level":"info","msg":"ok"}`;
+  const v = localFilter.filter("what errors occurred?", "bash_output", "{}", t);
+  expect(v.text).toContain("upstream 502");
+  expect(v.text).not.toContain("recovered");
+});
+
+test("shape-certified error rows survive no-errors phrasing in their message", () => {
+  const localFilter = loadToolFilter(filterFile)!;
+  const pad = Array.from({ length: 6 }, (_, i) => `noise filler line ${i} with mundane text`).join("\n");
+  const t = `${pad}\n{"level":"info","msg":"ok"}\n{"level":"error","msg":"sync failed; cache reported no errors from upstream","err":"timeout"}\n{"level":"error","msg":"upstream 502"}`;
+  const v = localFilter.filter("what errors occurred?", "bash_output", "{}", t);
+  expect(v.text).toContain("sync failed");
+  expect(v.text).toContain("upstream 502");
+});
+
+test("failure extraction covers gradle, compose, ssh and systemd failure vocabulary", () => {
+  const localFilter = loadToolFilter(filterFile)!;
+  const pad = Array.from({ length: 6 }, (_, i) => `noise filler line ${i} with mundane text`).join("\n");
+  const gradle = `${pad}\ncom.example.UserServiceTest > createUser FAILED\n    java.lang.AssertionError: expected:<200> but was:<500>\ncom.example.UserServiceTest > deleteUser PASSED\n3 tests completed, 1 failed`;
+  const v = localFilter.filter("which tests failed?", "bash_output", "{}", gradle);
+  expect(v.text).toContain("createUser");
+  const compose = `${pad}\nweb-1    running (unhealthy)\ndb-1     running (healthy)\nworker-1 exited (1)`;
+  const v2 = localFilter.filter("which services are unhealthy?", "bash_output", "{}", compose);
+  expect(v2.text).toContain("worker-1");
+  const ssh = `${pad}\ndebug1: Connecting to bastion port 22\nssh: connect to host bastion port 22: Operation timed out`;
+  const v3 = localFilter.filter("why did the ssh connection fail?", "bash_output", "{}", ssh);
+  expect(v3.text).toContain("Operation timed out");
+  const systemd = `${pad}\n   Active: failed (Result: exit-code) since Mon\n  Process: 4821 (code=exited, status=1/FAILURE)\nJan 05 host nginx[4821]: nginx: [emerg] bind() failed (98: Address already in use)`;
+  const v4 = localFilter.filter("why did the nginx service fail?", "bash_output", "{}", systemd);
+  expect(v4.text).toContain("emerg");
+});
+
 test("git-log messages carry their commit headers", () => {
   const localFilter = loadToolFilter(filterFile)!;
   const t = [

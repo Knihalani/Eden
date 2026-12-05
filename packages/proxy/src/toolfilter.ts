@@ -3771,6 +3771,54 @@ export class ToolFilter {
       }
     }
 
+    // A rare numeric identifier in the question — a port, a pid — is the most selective subject a question
+    // can carry: "which process listens on 5432" is answered by exactly the rows carrying `:5432`, and the
+    // model reads columnar process tables as noise. When the number appears in a handful of rows at most,
+    // those rows extract with the column header that makes them readable.
+    {
+      // Linux pids reach seven digits; years stay excluded. A question naming several identifiers is
+      // all-or-nothing like every other extraction: extracting the four-digit pid's row while the six-digit
+      // one goes unseen would deliver a partial process table as if whole.
+      const nums = [...new Set(normText(intent).match(/\b\d{3,7}\b/g) ?? [])].filter((x) => !/^(19|20)\d{2}$/.test(x));
+      if (nums.length) {
+        const headerish = (l: string): boolean =>
+          /\b(PID|PORT|COMMAND|Process|Netid|State|Proto)\b/.test(l ?? "") && !/\d{3,5}/.test(l ?? "");
+        // Listening questions are answered by listeners: a client connection carries the same number in
+        // its peer column, and returning it as the local listener inverts the answer.
+        // Listening is the question's mode only when the word stands un-negated and no client-side
+        // vocabulary shares the question: "connected to 8080, not listening" asks for the connections,
+        // and "server and client on 8080" asks for both. UDP sockets never carry a LISTEN state — they
+        // are stateless — so ownership of a udp row is its presence, not a flag it cannot have.
+        const listenWord = /\b(listen|listening|owns?)\b/.test(normText(intent));
+        const listenNegated = /\b(not|no|without|besides)\s+(listen|listening)\b/.test(normText(intent));
+        const clientSide = /\b(client|clients|connect|connects|connected|connections|established|outbound)\b/.test(
+          normText(intent),
+        );
+        const listenish = listenWord && !listenNegated && !clientSide;
+        const wanted = (l: string, num: string): boolean => {
+          if (!new RegExp(`[:\\s=]${num}\\b`).test(l)) return false;
+          if (!listenish) return true;
+          return /\bLISTEN(ING)?\b/.test(l) || /^\s*(udp|udp6)\b/.test(l);
+        };
+        const perNum = nums.map((num) => lines.map((l, i) => (wanted(l ?? "", num) ? i : -1)).filter((i) => i >= 0));
+        const vocab = /\b(port|pid|listening|listen|owns?|using|process|connect)\b/.test(normText(intent));
+        const allBound = perNum.every((hits) => hits.length >= 1 && hits.length <= 4);
+        if (vocab && allBound) {
+          for (const hits of perNum) {
+            for (const i of hits) {
+              if (add(i, true)) structurallyAdded.add(i);
+            }
+          }
+          for (let i = 0; i < lines.length; i++) {
+            if (headerish(lines[i] ?? "")) {
+              if (add(i, true)) structurallyAdded.add(i);
+              break;
+            }
+          }
+        }
+      }
+    }
+
     // Access logs answer error questions through status codes: a `500` row is evidence by its code alone,
     // and the model scores the uniform request rows as interchangeable noise. In output shaped like an access
     // log — quoted requests trailed by status codes — the server-error rows extract for failure questions.
@@ -3917,8 +3965,11 @@ export class ToolFilter {
     // carrying strong failure vocabulary are extracted for failure-flavored questions; negated or resolved
     // mentions are not failures, and the density gate keeps extraction meaningful.
     {
+      // "Not running"/"not starting" is how ops questions phrase failure without failure vocabulary: "which
+      // pods are not running" asks exactly for the failure rows. Inert infrastructure words stay out — the
+      // density gate and subject scoping absorb the rare non-failure use.
       const failIntent =
-        /\b(fail|failing|failed|failure|error|errors|crash|crashing|crashed|broke|broken|down|exited|stopped|unhealthy|restart|restarting)\b/.test(
+        /\b(fail|failing|failed|failure|error|errors|crash|crashing|crashed|broke|broken|down|exited|stopped|unhealthy|restart|restarting)\b|\bnot\s+(running|starting|up|healthy|responding)\b/.test(
           normText(intent),
         );
       // Causal phrasing does not abstain — abstention is strictly worse than partial delivery: the model
@@ -3931,8 +3982,12 @@ export class ToolFilter {
           normText(intent),
         );
       if (failIntent) {
+        // Case is meaningful per token: gradle and pytest print FAILED in capitals, docker-compose reports
+        // lowercase `exited (1)`, and prose "failed" without operational casing stays out of the vocabulary.
+        // Structured log vocabulary binds by shape, not prose: a `"level":"error"` jsonl row or `level=fatal`
+        // pair is a failure row however the message reads, and the casing lottery never gets a vote.
         const strongFail =
-          /\b(CrashLoopBackOff|ImagePullBackOff|ErrImagePull|OOMKilled|Evicted|BackOff|Failed|Error|ERROR|ERR|FAIL|Exited\s*\([1-9]\d*|unhealthy|dead|fatal|FATAL)\b/;
+          /\b(CrashLoopBackOff|ImagePullBackOff|ErrImagePull|OOMKilled|Evicted|BackOff|Failed\w*|FAILED|FAILURE|Error|ERROR|ERR|FAIL|Exited\s*\([1-9]\d*|exited\s*\([1-9]\d*|unhealthy|dead|fatal|FATAL)\b|\[(?:emerg|crit|alert)\]|\btimed out\b|\bConnection refused\b|"level"\s*:\s*"(?:error|fatal|critical|panic)"|\blevel=(?:error|fatal|critical|panic)\b|^\s*[✕✗×]\s|^\s*●\s/;
         const negated =
           /\b(no|zero|without|resolved|fixed|cleared)\s+(errors?|failures?|crashes?)\b|^\s*0\s+(errors?|failures?)\b/i;
         // Lines the backtrace pass owns — an error line that actually carries a stack beneath it — are not
@@ -3951,8 +4006,48 @@ export class ToolFilter {
           }
           return false;
         };
+        // Shape-certified rows — a jsonl level field, a unicode failure mark, a bracketed severity — are
+        // failure rows whatever their message text says: `level:error` with a message quoting "no errors"
+        // from another operation is still an error row, and message-level negation can never void the level.
+        // The FIRST severity field in a row is the row's own level: an info row quoting an error-level
+        // payload inside its message keeps its own severity, because the embedded field is never first.
+        // Level-flavored vocabulary therefore certifies only through the first field, never any later one.
+        // A row's own severity is its SHALLOWEST unescaped level field: payload quoted inside a message is
+        // backslash-escaped (`\"level\"`), which never certifies, and metadata nested deeper than the row's
+        // own field loses to the shallower one. First-wins among equals.
+        const ownLevel = (l: string): string => {
+          let best = "";
+          let bestDepth = Infinity;
+          for (const m of l.matchAll(/(?<!\\)"level"\s*:\s*"(\w+)"|\blevel=(\w+)\b/g)) {
+            const before = l.slice(0, m.index ?? 0);
+            const depth = (before.match(/[{[]/g) ?? []).length - (before.match(/[}\]]/g) ?? []).length;
+            if (depth < bestDepth) {
+              bestDepth = depth;
+              best = (m[1] ?? m[2] ?? "").toLowerCase();
+            }
+          }
+          return best;
+        };
+        const firstLevelIsError = (l: string): boolean => /^(?:error|fatal|critical|panic)$/.test(ownLevel(l));
+        const shapeCertified = (l: string): boolean =>
+          firstLevelIsError(l) || /^\s*[✕✗×]\s|^\s*●\s|\[(?:emerg|crit|alert)\]/.test(l);
         const backtraceOwned = lines.map((l, i) => errorLine(l ?? "") && frameAhead(i));
-        const failRows = lines.map((l, i) => strongFail.test(l ?? "") && !negated.test(l ?? "") && !backtraceOwned[i]);
+        // When a row declares any level of its own, the level is decisive both ways: an error level certifies
+        // however the message reads, and a non-error level suppresses keyword vocabulary in the message — the
+        // row's own structure outranks its prose. Rows without level structure match keywords as before.
+        // Negated-status questions ask for non-running rows whatever their failure flavor: a Pending or
+        // ContainerCreating pod is exactly what "which pods are not running" asks about, though neither is
+        // a failure. The lifecycle states join the row vocabulary only under that phrasing.
+        const nonRunning = /\bnot\s+(running|up)\b/.test(normText(intent))
+          ? /\b(Pending|ContainerCreating|Terminating|ImagePullBackOff|CrashLoopBackOff|ErrImagePull)\b/
+          : null;
+        const failRows = lines.map((l, i) => {
+          const level = ownLevel(l ?? "");
+          const failureRow =
+            (level ? firstLevelIsError(l ?? "") : strongFail.test(l ?? "") || /^\s*[✕✗×]\s|^\s*●\s/.test(l ?? "")) ||
+            (nonRunning?.test(l ?? "") ?? false);
+          return failureRow && !(negated.test(l ?? "") && !shapeCertified(l ?? "")) && !backtraceOwned[i];
+        });
         const count = failRows.filter(Boolean).length;
         // Sparse failure rows in a larger output are exactly the needle a failure question asks for; dense
         // failure output is already uniform evidence the other passes or the model cover.
@@ -3964,7 +4059,7 @@ export class ToolFilter {
             (q) =>
               !TYPE_WORDS.has(q) &&
               q.length > 2 &&
-              !/^(fail|failing|failed|failure|error|errors|crash|crashing|crashed|broke|broken|down|exited|stopped|unhealthy|restart|restarting|pod|pods|container|containers|service|services|test|tests|build|job|jobs|task|tasks)$/.test(
+              !/^(fail|failing|failed|failure|error|errors|crash|crashing|crashed|broke|broken|down|exited|stopped|unhealthy|restart|restarting|running|starting|healthy|responding|pod|pods|container|containers|service|services|test|tests|build|job|jobs|task|tasks)$/.test(
                 q,
               ),
           );
@@ -4302,6 +4397,58 @@ export class ToolFilter {
       }
     }
 
+    // Diff output binds hunks to their file: the model reads `@@` headers and plus-minus lines as uniform
+    // noise, so a question about one file's changes nulls out or strands hunks without the file they belong
+    // to. In diff-shaped output the block of the file the question names extracts whole — a partial diff is
+    // not the answer to what changed.
+    {
+      const diffRe = /^diff --git a\/(\S+) b\/(\S+)/;
+      const heads = lines.map((l, i) => (diffRe.test(l ?? "") ? i : -1)).filter((i) => i >= 0);
+      if (heads.length >= 1) {
+        // Binding is by basename token, never directory: naming src/auth.ts is a question about auth.ts, and
+        // every sibling in src/ sharing the directory token is noise. Extensions and git-ref words carry no
+        // distinguishing force — a file literally named main.ts is not what "git diff main" asks about.
+        const fileTerms = [...rescueTokens].filter(
+          (q) =>
+            !TYPE_WORDS.has(q) &&
+            q.length > 2 &&
+            !/^(change|changes|changed|diff|diffs|file|files|code|what|whats|the|line|lines|ts|tsx|js|jsx|py|json|md|go|rs|java|rb|yaml|yml|toml|css|html|src|lib|app|test|tests|main|master|head|develop|trunk|origin|upstream)$/.test(
+              q,
+            ),
+        );
+        const intentText = normText(intent);
+        for (let h = 0; h < heads.length; h++) {
+          const start = heads[h]!;
+          const end = h + 1 < heads.length ? heads[h + 1]! : lines.length;
+          const m = diffRe.exec(lines[start] ?? "");
+          // A rename binds both sides: the question names the file it knew, whichever side of the arrow that
+          // name is on. A literal basename-with-extension mention beats every token exclusion — src/main.ts
+          // really is a file named main — while a bare git-ref word never matches one.
+          const basenames = m ? [m[1] ?? "", m[2] ?? ""].map((x) => x.split("/").pop() ?? "") : [""];
+          const named =
+            basenames.some(
+              (b) =>
+                b.length > 4 &&
+                // Word characters alone break the literal: sentence punctuation after a filename is normal,
+                // while the x of main.tsx is what proves a different file was meant.
+                new RegExp(`${b.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?!\\w)`).test(intentText),
+            ) ||
+            basenames.some((b) => {
+              const basenameToks = selectionTokenSet(b);
+              return fileTerms.some(
+                (q) => basenameToks.has(q) || (TOKEN_ALIASES[q] && basenameToks.has(TOKEN_ALIASES[q]!)),
+              );
+            });
+          if (!named) continue;
+          // The block extracts whole, blank context lines included: a hunk's blank lines are its structure,
+          // and a deletion of a horizontal rule is exactly the evidence the question asks for.
+          for (let i = start; i < end; i++) {
+            if (add(i, true)) structurallyAdded.add(i);
+          }
+        }
+      }
+    }
+
     // Git-log output binds a message to its commit header: the model reads the uniform hash lines as noise
     // and lifts the message alone, leaving the answer unattributable — "fix auth timeout" with no commit it
     // belongs to. In commit-shaped output every chosen line inside a commit block drags its block's header
@@ -4331,7 +4478,9 @@ export class ToolFilter {
       /^[\s:|\-]+$/.test(lines[i]!) ||
       /^\s*[*\-_=]{2,}\s*$/.test(lines[i]!) ||
       /^\s*[}\]),;]+\s*$/.test(lines[i]!);
-    const scaffolded = [...chosen].filter((i) => scaffold(i));
+    // Structurally certified evidence is immune: a diff block's deleted horizontal rule reads as a row of
+    // dashes, but inside the extraction it is exactly the change the question asked about.
+    const scaffolded = [...chosen].filter((i) => scaffold(i) && !structurallyAdded.has(i));
     if (scaffolded.length && scaffolded.length < chosen.size) {
       for (const i of scaffolded) chosen.delete(i);
     }
