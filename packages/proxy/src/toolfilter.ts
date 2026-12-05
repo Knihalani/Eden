@@ -3468,7 +3468,15 @@ export class ToolFilter {
         if (!overlap) continue;
         add(i - 1, true);
         add(i, true);
-        for (let j = i + 1; j < lines.length && j <= i + 25; j++) {
+        // A silently truncated table is a wrong answer: count the rows before extracting anything, and a
+        // table past the cap is left for the fail-open path rather than delivered partial-as-if-whole.
+        let rowCount = 0;
+        for (let j = i + 1; j < lines.length; j++) {
+          if (!/\S/.test(lines[j]!) || /^\s*\(\d+ rows?\)/.test(lines[j]!)) break;
+          rowCount++;
+        }
+        if (rowCount > 200) continue;
+        for (let j = i + 1; j < lines.length; j++) {
           if (!/\S/.test(lines[j]!) || /^\s*\(\d+ rows?\)/.test(lines[j]!)) {
             if (/^\s*\(\d+ rows?\)/.test(lines[j]!)) add(j, true);
             break;
@@ -3547,15 +3555,23 @@ export class ToolFilter {
             }
             recordMatches.set(open, match);
           }
-          const freshMatch = [...recordMatches.entries()].some(
-            ([open, match]) =>
-              match && !members.get(open)!.some((i) => /\b(historical|archived|superseded)\b/i.test(lines[i]!)),
-          );
+          // A record is stale when its status says so, not when it mentions stale things: "archived invoices"
+          // in a notes field is content. Reuse the negation-aware status machinery rather than re-deriving it.
+          // Scan the record region itself, not just the selected members: an unselected status line still
+          // declares the record stale, and members-only scanning would miss exactly the line that matters.
+          const recordSaysStaleAt = (open: number): boolean => {
+            const openInd2 = indentOf2(lines[open]!);
+            for (let j = open + 1; j < lines.length && j <= open + 24; j++) {
+              if (/^\s*\}/.test(lines[j]!) && indentOf2(lines[j]!) <= openInd2) break;
+              const m = /^\s*"status"\s*:\s*"([^"]+)"/i.exec(lines[j]!);
+              if (m && staleRecordStatus(m[1]!)) return true;
+            }
+            return false;
+          };
+          const freshMatch = [...recordMatches.entries()].some(([open, match]) => match && !recordSaysStaleAt(open));
           if ([...recordMatches.values()].some(Boolean)) {
             for (const [open, match] of recordMatches) {
-              const staleRecord = members
-                .get(open)!
-                .some((i) => /\b(historical|archived|superseded)\b/i.test(lines[i]!));
+              const staleRecord = recordSaysStaleAt(open);
               // Non-matching records are noise beside a positive match, and stale records must not ride back in
               // through completion when a current record answers — the twin-evidence contracts the completion
               // pass would otherwise void.
@@ -3796,12 +3812,12 @@ export class ToolFilter {
       };
       const outputHasSubject = lines.some(
         (l, li) =>
+          carries(l ?? "") &&
           !/^\s*\$\s/.test(l ?? "") &&
           !/^\s*(?:PASS\b|✓\s)/.test(l ?? "") &&
           !staleParent(li) &&
           !explicitStale(li) &&
-          !hostMismatchAt(li) &&
-          carries(l ?? ""),
+          !hostMismatchAt(li),
       );
       const selectionHasSubject = selected.some((i) => carries(lines[i]!));
       unboundSubject = outputHasSubject && !selectionHasSubject;
@@ -3819,12 +3835,12 @@ export class ToolFilter {
       // in the null machinery — a certified empty output is one where nothing live even mentions the subject.
       const subjectCarrier = lines.some(
         (l, li) =>
+          carries(l ?? "") &&
           !/^\s*\$\s/.test(l ?? "") &&
           !/^\s*(?:PASS\b|✓\s)/.test(l ?? "") &&
           !staleParent(li) &&
           !explicitStale(li) &&
-          !hostMismatchAt(li) &&
-          carries(l ?? ""),
+          !hostMismatchAt(li),
       );
       if (subjectCarrier) unboundSubject = true;
     }
