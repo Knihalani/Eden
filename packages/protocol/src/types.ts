@@ -118,6 +118,15 @@ export interface AskResponse {
    * Optional and additive: absent from older servers and from the engine's own push readings.
    */
   sources?: { sourceId: string; status: string }[];
+  /**
+   * Dense-index readiness when the answer was assembled: the fraction of the user's embedded window carrying
+   * valid embeddings. Present only while the index is incomplete — an answer at coverage 1 carries no field.
+   * A cold or restoring corpus reads low here, and the caller learns the answer may miss what is not yet
+   * embedded rather than mistaking a warmup artifact for the truth (measured end-to-end in the real-corpus
+   * validation wave: the first minutes after boot silently degraded retrieval until the lane went live).
+   * Optional and additive: absent from older servers.
+   */
+  indexing?: { coverage: number };
 }
 
 /** What `observe` returns: context to deliver now, if any was ready within the deadline. */

@@ -110,6 +110,13 @@ export class SemanticIndex {
   private readonly itemChars: number;
   private readonly maxUsers: number;
   readonly stats = { embedded: 0, searches: 0, failures: 0, evicted: 0 };
+  private readonly coverage = new Map<string, number>();
+
+  /** Fraction of the dense window carrying valid embeddings for this scope, 1 once warm —
+   *  undefined before the first search. */
+  coverageOf(scope: Scope): number | undefined {
+    return this.coverage.get(`${scope.tenantId}\0${scope.userId}`);
+  }
 
   private readonly adapter?: EmbeddingAdapter;
 
@@ -230,6 +237,10 @@ export class SemanticIndex {
     // Hashes are read once here and reused twice: the missing check, and the scoring filter below.
     const liveHash = new Map(covered.map((item) => [item.id, hashOf(item)] as const));
     const missing = covered.filter((item) => u.entries.get(item.id)?.hash !== liveHash.get(item.id));
+    this.coverage.set(
+      `${scope.tenantId}\0${scope.userId}`,
+      covered.length === 0 ? 1 : (covered.length - missing.length) / covered.length,
+    );
     // The newest few missing items ride in the query's own embed call (D2201): on hardware the embedder shares
     // with the agent's inference, a background batch queues behind generations for minutes, so the first request
     // after an item lands would otherwise search a corpus the item is not in yet — exactly the request the item
