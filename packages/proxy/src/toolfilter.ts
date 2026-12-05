@@ -5005,8 +5005,11 @@ export class ToolFilter {
         let anyStat = false;
         lines.forEach((l, i) => {
           // Binary rows carry `Bin` instead of a line count, and one-character paths have no second
-          // non-pipe character — both are real file changes the totals alone cannot name.
-          if (/^\s+\S[^|]*\|\s*(?:\d+|Bin\b)/.test(l ?? "")) {
+          // non-pipe character — both are real file changes the totals alone cannot name. The path portion
+          // itself can contain pipes (backtracking binds the delimiter at the LAST pipe that introduces a
+          // count), while markdown table rows inside commit messages never qualify: they open with a pipe
+          // and their `Bin` is a column word, not the `Bin N -> M` transfer shape git writes.
+          if (/^\s+(?!\|)\S.*?\|\s*(?:\d+\s*(?:[+-]\s*)*$|Bin\s+\d+\s*->)/.test(l ?? "")) {
             if (add(i, true)) structurallyAdded.add(i);
             anyStat = true;
             const h = ownerOf(i);
