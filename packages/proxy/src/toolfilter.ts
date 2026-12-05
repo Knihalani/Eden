@@ -5684,6 +5684,11 @@ export class ToolFilter {
           if (!/packets transmitted/.test(lines[statIdx] ?? "")) continue;
           chosen.add(statIdx);
           structurallyAdded.add(statIdx);
+          // The statistics header names the host — without it the measurements are unattributed.
+          if (statIdx > 0 && /--- .* ping statistics ---/.test(lines[statIdx - 1] ?? "")) {
+            chosen.add(statIdx - 1);
+            structurallyAdded.add(statIdx - 1);
+          }
           for (let j = statIdx + 1; j <= Math.min(statIdx + 3, lines.length - 1); j++) {
             if (/^(rtt|round-trip)\s/.test((lines[j] ?? "").trim())) {
               chosen.add(j);
