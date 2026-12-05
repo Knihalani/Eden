@@ -6185,7 +6185,12 @@ export class ToolFilter {
       const normQ24 = normText(intent);
       if (/\bwhen\b/.test(normQ24)) {
         const cronRows: number[] = [];
-        const qWords = new Set(normQ24.split(/\s+/).filter((w) => w.length > 3));
+        const qWords = new Set(
+          normQ24
+            .split(/\s+/)
+            .map((w) => w.replace(/[^a-z0-9]/g, ""))
+            .filter((w) => w.length > 3),
+        );
         qWords.delete("when");
         qWords.delete("does");
         qWords.delete("with");
@@ -6206,6 +6211,164 @@ export class ToolFilter {
         }
         if (cronRows.length >= 1 && cronRows.length <= 10) {
           for (const ri of cronRows) {
+            chosen.add(ri);
+            structurallyAdded.add(ri);
+          }
+        }
+      }
+    }
+
+    // Constants answer what-is questions directly — the retry limit lives in MAX_RETRIES. Binding is
+    // stem-aware against the identifier's snake/camel parts; noise assignments stay out because they
+    // never mention the question's words.
+    {
+      const normQ25 = normText(intent);
+      if (/\b(what|how much|how many)\b/.test(normQ25)) {
+        const stem2 = (w: string) => w.replace(/(ies|ing|es|s)$/, "").replace(/y$/, "");
+        const qWords = new Set(
+          normQ25
+            .split(/\s+/)
+            .filter((w) => w.length > 3)
+            .map((w) => w.replace(/[^a-z0-9]/g, ""))
+            .filter((w) => w.length > 3)
+            .map(stem2),
+        );
+        for (const stopW of [
+          "what",
+          "much",
+          "many",
+          "with",
+          "does",
+          "limit",
+          "value",
+          "current",
+          "configured",
+          "setting",
+          "there",
+        ])
+          qWords.delete(stopW);
+        if (qWords.size > 0) {
+          const cstHits: number[] = [];
+          for (let i = 0; i < lines.length; i++) {
+            const l = lines[i] ?? "";
+            const m =
+              /^\s*(?:export\s+)?(?:const|let|var|final|static)\s+([A-Za-z_][\w]*)\s*[:=]/.exec(l) ??
+              /^\s*#define\s+([A-Za-z_]\w*)/.exec(l) ??
+              /^\s*([A-Z][A-Z_]{3,})\s*=/.exec(l);
+            if (!m) continue;
+            const parts = (m[1] ?? "")
+              .toLowerCase()
+              .split(/_|(?=[A-Z])/)
+              .map((x) => x.toLowerCase())
+              .filter(Boolean)
+              .map(stem2);
+            for (const w of qWords) {
+              if (
+                parts.some(
+                  (pp) => pp === w || (pp.length > 3 && pp.startsWith(w)) || (w.length > 3 && w.startsWith(pp)),
+                )
+              ) {
+                cstHits.push(i);
+                break;
+              }
+            }
+          }
+          if (cstHits.length >= 1 && cstHits.length <= 6) {
+            for (const ri of cstHits) {
+              chosen.add(ri);
+              structurallyAdded.add(ri);
+            }
+          }
+        }
+      }
+    }
+
+    // Functions answer how-does questions with their whole definition — a partial body is no
+    // answer at all. Extraction spans the braced or indented block the definition opens, capped so
+    // a monster function degrades to fail-open rather than silence.
+    {
+      const normQ26 = normText(intent);
+      if (/\bhow\b/.test(normQ26) && /\b(handle|work|parse|process|implement|compute|calculate|does)\b/.test(normQ26)) {
+        const qWords2 = normQ26
+          .split(/\s+/)
+          .map((w) => w.replace(/[^a-z0-9]/g, ""))
+          .filter((w) => w.length > 3);
+        const fnHits = new Set<number>();
+        for (let i = 0; i < lines.length; i++) {
+          const l = lines[i] ?? "";
+          const fm =
+            /^\s*(?:export\s+)?(?:async\s+)?function\s+([A-Za-z_]\w*)|^\s*def\s+([A-Za-z_]\w*)|^\s*(?:export\s+)?const\s+([A-Za-z_]\w*)\s*=\s*(?:async\s*)?(?:\(|\w+\s*=>)/.exec(
+              l,
+            );
+          if (!fm) continue;
+          const fname = (fm[1] ?? fm[2] ?? fm[3] ?? "").toLowerCase();
+          if (!qWords2.some((w) => fname.includes(w) || w.includes(fname))) continue;
+          const baseIndent = /^\s*/.exec(l)?.[0].length ?? 0;
+          fnHits.add(i);
+          const isPy = /^\s*def\s/.test(l);
+          if (isPy) {
+            for (let j = i + 1; j < lines.length && j - i <= 60; j++) {
+              const lj = lines[j] ?? "";
+              if (lj.trim() === "") {
+                fnHits.add(j);
+                continue;
+              }
+              const ind = /^\s*/.exec(lj)?.[0].length ?? 0;
+              if (ind <= baseIndent) break;
+              fnHits.add(j);
+            }
+          } else {
+            let depth = 0;
+            let opened = false;
+            for (let j = i; j < lines.length && j - i <= 60; j++) {
+              if (j > i) fnHits.add(j);
+              const lj = lines[j] ?? "";
+              for (const ch of lj) {
+                if (ch === "{") {
+                  depth++;
+                  opened = true;
+                } else if (ch === "}") depth--;
+              }
+              if (opened && depth <= 0) break;
+            }
+          }
+        }
+        if (fnHits.size >= 1 && fnHits.size <= 80) {
+          for (const ri of fnHits) {
+            chosen.add(ri);
+            structurallyAdded.add(ri);
+          }
+        }
+      }
+    }
+
+    // Markdown sections answer their topic questions — the heading binds by content word and the
+    // body follows until the next heading.
+    {
+      const normQ27 = normText(intent);
+      if (/\b(how|what|when|where|why)\b/.test(normQ27)) {
+        const qWords3 = normQ27
+          .split(/\s+/)
+          .map((w) => w.replace(/[^a-z0-9]/g, ""))
+          .filter((w) => w.length > 3);
+        const mdHits = new Set<number>();
+        for (let i = 0; i < lines.length; i++) {
+          const l = lines[i] ?? "";
+          const hm = /^(#{1,4})\s+(.+)/.exec(l);
+          if (!hm) continue;
+          const hw = (hm[2] ?? "").toLowerCase();
+          if (!qWords3.some((w) => hw.includes(w))) continue;
+          mdHits.add(i);
+          const lvl = (hm[1] ?? "").length;
+          for (let j = i + 1; j < lines.length && j - i <= 40; j++) {
+            const lj = lines[j] ?? "";
+            const nh = /^(#{1,4})\s/.exec(lj);
+            if (nh && (nh[1] ?? "").length <= lvl) break;
+            mdHits.add(j);
+          }
+        }
+        if (mdHits.size >= 2 && mdHits.size <= 60) {
+          for (const ri of mdHits) {
             chosen.add(ri);
             structurallyAdded.add(ri);
           }
