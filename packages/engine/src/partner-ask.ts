@@ -827,7 +827,8 @@ export abstract class PartnerAsk extends PartnerVerdict {
       costUsd,
       latencyMs,
       ...(searched.sources ? { sources: searched.sources } : {}),
-      ...(coverage !== undefined && coverage < 1 ? { indexing: { coverage: Math.round(coverage * 100) / 100 } } : {}),
+      // Exact, never rounded: rounding 0.999 up would tell the caller a still-incomplete index is whole.
+      ...(coverage !== undefined && coverage < 1 ? { indexing: { coverage } } : {}),
     };
   }
   /**
