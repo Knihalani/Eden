@@ -5907,6 +5907,69 @@ export class ToolFilter {
       }
     }
 
+    // Status-value questions name the state itself — crashloopbackoff, pending, completed — and the
+    // rows carrying it are the answer. The kubectl table header certifies the shape.
+    {
+      const normQ15 = normText(intent);
+      const stV = normQ15.match(
+        /\b(crashloopbackoff|imagepullbackoff|pending|completed|terminating|evicted|oomkilled)\b/,
+      );
+      if (stV) {
+        const kubeHdr = lines.findIndex(
+          (l) =>
+            (/\bNAMESPACE\b/.test(l ?? "") && /\bSTATUS\b/.test(l ?? "")) ||
+            /^NAME\s+READY\s+STATUS/.test((l ?? "").trim()),
+        );
+        const stWord = stV[1]!.toUpperCase();
+        const kHits: number[] = [];
+        for (let i = 0; i < lines.length; i++) {
+          const parts = (lines[i] ?? "").trim().split(/\s+/);
+          if (parts.length >= 4 && parts.some((c) => c.toUpperCase() === stWord || c.toUpperCase().startsWith(stWord)))
+            kHits.push(i);
+        }
+        if (kubeHdr >= 0 && kHits.length >= 1 && kHits.length <= 25) {
+          chosen.add(kubeHdr);
+          structurallyAdded.add(kubeHdr);
+          for (const ri of kHits) {
+            chosen.add(ri);
+            structurallyAdded.add(ri);
+          }
+        }
+      }
+    }
+
+    // grep context output interleaves match rows (file:line:) with context rows (file-line-) — a
+    // question asking where something is defined binds every row mentioning the symbol, whichever
+    // separator shapes grep printed.
+    {
+      const wm2 = intent.match(/\bwhere\s+(?:is|are|does)\b/i);
+      if (wm2) {
+        const words = (intent.match(/[A-Za-z][A-Za-z0-9_.-]{2,30}/g) ?? []).filter(
+          (w) =>
+            !/^(where|is|are|does|the|a|an|do|did|defined|definition|declared|used|function|variable|const)$/i.test(w),
+        );
+        if (words.length) {
+          const gHits: number[] = [];
+          for (let i = 0; i < lines.length; i++) {
+            const l = lines[i] ?? "";
+            if (!/^\S+[:\-]\d+[:\-]/.test(l)) continue;
+            for (const w of words) {
+              if (l.includes(w)) {
+                gHits.push(i);
+                break;
+              }
+            }
+          }
+          if (gHits.length >= 1 && gHits.length <= 15) {
+            for (const ri of gHits) {
+              chosen.add(ri);
+              structurallyAdded.add(ri);
+            }
+          }
+        }
+      }
+    }
+
     const selected = [...chosen].sort((a, b) => a - b);
     const serpBody = (i: number): boolean => {
       if (!/^\s+\S/.test(lines[i]!)) return false;
