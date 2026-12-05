@@ -4689,13 +4689,19 @@ export class ToolFilter {
         // A named service extracts only its own block — the first block's Active line is never evidence
         // for a different unit — and an unnamed question extracts every block.
         const dots = lines
-          .map((l, i) =>
-            /^\s*[^\w\s*+\->#•·]\s+\S+\.(service|timer|socket|target|mount|path|slice|scope|device|swap|automount)\b/.test(
-              l ?? "",
-            )
-              ? i
-              : -1,
-          )
+          // Under LC_ALL=C systemctl prints `*` for the unit mark, colliding with markdown bullets; the
+          // certificate is structural instead — a real unit header is followed within a few lines by the
+          // indented Loaded:/Active: status lines no bullet list carries.
+          .map((l, i) => {
+            const unitHead =
+              /^\s*\S\s+\S+\.(service|timer|socket|target|mount|path|slice|scope|device|swap|automount)\b/;
+            if (!unitHead.test(l ?? "")) return -1;
+            for (let j = i + 1; j < Math.min(lines.length, i + 6); j++) {
+              if (/^\s{2,}(Active:|Loaded:|Main PID:)/.test(lines[j] ?? "")) return i;
+              if (unitHead.test(lines[j] ?? "")) break;
+            }
+            return -1;
+          })
           .filter((i) => i >= 0);
         if (dots.length) {
           const qnames = new Set(
@@ -4714,13 +4720,13 @@ export class ToolFilter {
               // this service's name with its own header dropped.
               if (
                 i > dot &&
-                /^\s*[^\w\s*+\->#•·]\s+\S+\.(service|timer|socket|target|mount|path|slice|scope|device|swap|automount)\b/.test(
+                /^\s*\S\s+\S+\.(service|timer|socket|target|mount|path|slice|scope|device|swap|automount)\b/.test(
                   lines[i] ?? "",
                 )
               )
                 break;
               if (
-                /^\s*[^\w\s*+\->#•·]\s+\S+\.(service|timer|socket|target|mount|path|slice|scope|device|swap|automount)\b/.test(
+                /^\s*\S\s+\S+\.(service|timer|socket|target|mount|path|slice|scope|device|swap|automount)\b/.test(
                   lines[i] ?? "",
                 ) ||
                 /^\s+(Active:|Main PID:|Loaded:)/.test(lines[i] ?? "")
@@ -4733,8 +4739,7 @@ export class ToolFilter {
           // risk noise however they were selected: an `Active: active` line belonging to a neighbor reads
           // as the answer under the asked unit's name. Strip them; the named block's own lines stay.
           if (named.length) {
-            const unitRe =
-              /^\s*[^\w\s*+\->#•·]\s+\S+\.(service|timer|socket|target|mount|path|slice|scope|device|swap|automount)\b/;
+            const unitRe = /^\s*\S\s+\S+\.(service|timer|socket|target|mount|path|slice|scope|device|swap|automount)\b/;
             const foreign = new Set<number>();
             for (const d of dots) {
               if (use.includes(d)) continue;
