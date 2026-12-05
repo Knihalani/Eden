@@ -4612,6 +4612,51 @@ export class ToolFilter {
                 }
                 rows.push([v, i]);
               }
+              // Whitespace-aligned tables with multi-word headers — docker stats prints `CPU %` as two
+              // tokens — shift every later row token out of the split-index frame, so the count scan
+              // finds nothing. Positions never drift: the value a column names sits beneath its header
+              // span however many words the header carries. Retried only when the index scan came up
+              // empty, so the single-word tables that already parse keep their exact behavior.
+              if (rows.length === 0) {
+                const hdr = lines[headerIdx] ?? "";
+                const hdrToks = [...hdr.matchAll(/\S+/g)].map((mm) => ({
+                  t: mm[0],
+                  a: mm.index ?? 0,
+                  b: (mm.index ?? 0) + mm[0].length,
+                }));
+                const target = hdrToks.filter((ht) => colRe.test(ht.t));
+                if (target.length >= 1) {
+                  const span = target[0]!;
+                  for (let i = headerIdx + 1; i < lines.length; i++) {
+                    const raw = lines[i] ?? "";
+                    if (!raw.trim()) {
+                      if (rows.length) break;
+                      continue;
+                    }
+                    const rt = [...raw.matchAll(/\S+/g)].map((mm) => ({
+                      t: mm[0],
+                      a: mm.index ?? 0,
+                      b: (mm.index ?? 0) + mm[0].length,
+                    }));
+                    if (rt.length < 2) {
+                      if (rows.length) break;
+                      continue;
+                    }
+                    const over = rt.find((c) => c.a < span.b && c.b > span.a);
+                    const cell = (over?.t ?? "").trim();
+                    if (!cell || cell === "-") {
+                      if (!cell && rows.length) break;
+                      continue;
+                    }
+                    const v = parseFloat(cell.replace(/[%$,]/g, ""));
+                    if (isNaN(v) || !/^[\d.,%]+$/.test(cell)) {
+                      if (rows.length) break;
+                      continue;
+                    }
+                    rows.push([v, i]);
+                  }
+                }
+              }
               // Namespace- and scope-specific questions rank within the rows that mention their scope —
               // "which pod in production restarts the most" over kubectl -A is not answered by another
               // namespace's winner however high its count.
@@ -5211,6 +5256,126 @@ export class ToolFilter {
     if (scaffolded.length && scaffolded.length < chosen.size) {
       for (const i of scaffolded) chosen.delete(i);
     }
+    // Crosstab tables label their rows — free prints `Mem:` and `Swap:` beneath a total/used/free
+    // header — so a question naming both a row label and a column word binds exactly that row with
+    // its header. Both anchors are required: the column word alone is vocabulary shared with every
+    // capacity question, and the row label alone says nothing about which fact is asked.
+    {
+      const normQ2 = normText(intent);
+      let ctHeader = -1;
+      let ctCols: string[] = [];
+      for (let i = 0; i < Math.min(lines.length, 10); i++) {
+        const parts = (lines[i] ?? "").trim().split(/\s{1,}/);
+        if (parts.length >= 3 && parts.every((c) => /^[a-z\/_%]+$/i.test(c)) && !/\d/.test(lines[i] ?? "")) {
+          ctHeader = i;
+          ctCols = parts.map((c) => c.toLowerCase());
+          break;
+        }
+      }
+      if (ctHeader >= 0) {
+        const rowHits: number[] = [];
+        for (let i = ctHeader + 1; i < lines.length; i++) {
+          const lm = (lines[i] ?? "").match(/^\s*([A-Za-z]+):\s+\d/);
+          if (!lm) {
+            if (rowHits.length) break;
+            continue;
+          }
+          const label = lm[1]!.toLowerCase();
+          const labelHit =
+            normQ2.includes(label) ||
+            (label === "mem" && /\bmemory\b/.test(normQ2)) ||
+            (label === "mem" && /\bram\b/.test(normQ2));
+          const colHit = ctCols.some(
+            (c) => c.length >= 4 && new RegExp("\\b" + c.replace(/[^a-z]/g, "") + "\\b").test(normQ2),
+          );
+          if (labelHit && colHit) rowHits.push(i);
+        }
+        if (rowHits.length) {
+          chosen.add(ctHeader);
+          for (const ri of rowHits) chosen.add(ri);
+          for (const ri of rowHits) structurallyAdded.add(ri);
+          structurallyAdded.add(ctHeader);
+        }
+      }
+    }
+
+    // Interface blocks indent their addresses beneath the interface header — ip addr groups `inet`
+    // rows under `N: eth0:` — so a question naming the interface extracts its header and address rows
+    // without the noise of every other interface.
+    {
+      const normQ3 = normText(intent);
+      const ifHits: number[] = [];
+      let curHeader = -1;
+      let curNamed = false;
+      for (let i = 0; i < lines.length; i++) {
+        const l = lines[i] ?? "";
+        const hm = l.match(/^\d+:\s+([A-Za-z0-9._-]+):\s+</);
+        if (hm) {
+          curHeader = i;
+          curNamed = normQ3.includes(hm[1]!.toLowerCase());
+          if (curNamed) ifHits.push(i);
+          continue;
+        }
+        if (curNamed && curHeader >= 0 && /^\s+inet6?\s+\S+/.test(l)) ifHits.push(i);
+      }
+      if (ifHits.length) {
+        for (const ri of ifHits) {
+          chosen.add(ri);
+          structurallyAdded.add(ri);
+        }
+      }
+    }
+
+    // Exit-status rows are the answer to any failure question whatever tool printed them — cron's
+    // CMDEND lines, wrapper scripts, supervision logs all end in `exit code N`. Success rows never
+    // bind because a zero exit is not a failure, so the nonzero shape is the whole contract.
+    {
+      const normQ4 = normText(intent);
+      if (/\b(fail|failed|fails|failure|failures|error|errors|crash|crashed)\b/.test(normQ4)) {
+        const exitHits: number[] = [];
+        for (let i = 0; i < lines.length; i++) {
+          if (
+            /\bexit(ing)?\s+(code|status)?\s*[1-9]\d*\b/.test(lines[i] ?? "") ||
+            /\bexit code [1-9]/.test(lines[i] ?? "")
+          ) {
+            exitHits.push(i);
+          }
+        }
+        if (exitHits.length >= 1 && exitHits.length <= 20) {
+          for (const ri of exitHits) {
+            chosen.add(ri);
+            structurallyAdded.add(ri);
+          }
+        }
+      }
+    }
+
+    // Presence questions about a named process — "is node running" — are answered by the ps rows that
+    // name it. The name comes from the raw question so compound names survive normalization, and rows
+    // must look like process-list entries so prose mentions never impersonate evidence.
+    {
+      const pm = intent.match(
+        /\b(?:is|are|was|were)\s+(?:there\s+)?(?:a|an|any\s+)?([A-Za-z0-9][A-Za-z0-9._-]{1,30})\s+(?:process\s+)?(?:running|up|alive)\b/i,
+      );
+      if (pm) {
+        const pname = pm[1]!.toLowerCase();
+        if (!/^(it|this|that|the|server|service|process|anything|something)$/.test(pname)) {
+          const re = new RegExp("(^|[^\\w-])" + pname.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "([^\\w-]|$)", "i");
+          const psHits: number[] = [];
+          for (let i = 0; i < lines.length; i++) {
+            const l = lines[i] ?? "";
+            if (/^\s*\d+\s+/.test(l) && re.test(l)) psHits.push(i);
+          }
+          if (psHits.length >= 1 && psHits.length <= 10) {
+            for (const ri of psHits) {
+              chosen.add(ri);
+              structurallyAdded.add(ri);
+            }
+          }
+        }
+      }
+    }
+
     const selected = [...chosen].sort((a, b) => a - b);
     const serpBody = (i: number): boolean => {
       if (!/^\s+\S/.test(lines[i]!)) return false;
