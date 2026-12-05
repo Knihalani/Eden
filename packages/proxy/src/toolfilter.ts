@@ -4851,9 +4851,21 @@ export class ToolFilter {
     // Certificate expiry questions answer in the `Not After` line — the validity window's end is the
     // expiry whatever the subject or issuer. Rows declaring their own end-of-validity extract.
     {
+      // Validity has a direction: expiry questions answer in `Not After`, inception questions in
+      // `Not Before` — sending the end date when the start was asked is the wrong fact, not compression.
       if (/\b(expire|expires|expiring|expiry|expiration|valid|validity|renew)\b/.test(normText(intent))) {
+        const startish =
+          /\b(become|becomes|became|start|starts|started|begin|begins|began|from|issued|effective|since)\b/.test(
+            normText(intent),
+          );
+        const endish = /\b(expire|expires|expiring|expiry|expiration|renew|end|ends|until)\b/.test(normText(intent));
         lines.forEach((l, i) => {
-          if (/\bNot After\s*:/.test(l ?? "") || /\b(valid until|expires?|expiration)\s*[:=]\s*\S/i.test(l ?? "")) {
+          const isEnd =
+            /\bNot After\s*:/.test(l ?? "") || /\b(valid until|expires?|expiration)\s*[:=]\s*\S/i.test(l ?? "");
+          const isStart =
+            /\bNot Before\s*:/.test(l ?? "") || /\b(valid from|issued on|effective)\s*[:=]\s*\S/i.test(l ?? "");
+          const want = (isEnd && (endish || !startish)) || (isStart && (startish || !endish));
+          if ((isEnd || isStart) && want) {
             if (add(i, true)) structurallyAdded.add(i);
           }
         });
@@ -4899,10 +4911,9 @@ export class ToolFilter {
     // Slow-query logs tag their rows — `"msg":"Slow query"` in jsonl, `slow query` markers in text — and a
     // question about slow queries or operations binds exactly the tagged rows.
     {
-      if (
-        /\bslow\w*\s+(quer\w*|operations?|requests?|statements?)\b|\bslow\b/.test(normText(intent)) &&
-        /\b(quer|operation|request|slow)\b/.test(normText(intent))
-      ) {
+      // The question must actually be about slow queries or operations — "why is the API slow" names no
+      // query family, and binding slow-query log rows for it would replace the real latency evidence.
+      if (/\bslow\w*\s+(quer\w*|operations?|statements?)\b/.test(normText(intent))) {
         lines.forEach((l, i) => {
           if (/"msg"\s*:\s*"Slow query"/i.test(l ?? "") || /\bslow query\b/i.test(l ?? "")) {
             if (add(i, true)) structurallyAdded.add(i);
