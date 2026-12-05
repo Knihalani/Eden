@@ -3561,8 +3561,14 @@ export class ToolFilter {
           // declares the record stale, and members-only scanning would miss exactly the line that matters.
           const recordSaysStaleAt = (open: number): boolean => {
             const openInd2 = indentOf2(lines[open]!);
+            // Only the record's own fields declare it: a nested attachment's status ("inactive") belongs to the
+            // attachment, so only lines at the record's direct field indentation count.
+            let fieldInd = -1;
             for (let j = open + 1; j < lines.length && j <= open + 24; j++) {
-              if (/^\s*\}/.test(lines[j]!) && indentOf2(lines[j]!) <= openInd2) break;
+              const ind = indentOf2(lines[j]!);
+              if (/^\s*\}/.test(lines[j]!) && ind <= openInd2) break;
+              if (fieldInd < 0 && isField[j]) fieldInd = ind;
+              if (fieldInd >= 0 && ind !== fieldInd) continue;
               const m = /^\s*"status"\s*:\s*"([^"]+)"/i.exec(lines[j]!);
               if (m && staleRecordStatus(m[1]!)) return true;
             }
@@ -3622,7 +3628,13 @@ export class ToolFilter {
         const stems = new Set<string>();
         for (const tok of lt) stems.add(stem(tok));
         let n = 0;
-        for (const q of rescueTokens) if (lt.has(q) || stems.has(stem(q))) n++;
+        for (const q of rescueTokens)
+          if (
+            lt.has(q) ||
+            stems.has(stem(q)) ||
+            (TOKEN_ALIASES[q] && (lt.has(TOKEN_ALIASES[q]!) || stems.has(stem(TOKEN_ALIASES[q]!))))
+          )
+            n++;
         return n;
       };
       // The scan never exits early: the gate it feeds excludes shell echoes while the exit condition did not, so
