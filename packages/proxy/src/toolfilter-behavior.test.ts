@@ -2104,6 +2104,29 @@ test("yaml extraction stays out of JSON and inline comments cannot fake scalar o
   expect(v2.text).not.toContain("cache:");
 });
 
+test("a multiline flow mapping does not disable yaml extraction", () => {
+  const localFilter = loadToolFilter(filterFile)!;
+  // review finding: a lone closing brace from a wrapped flow mapping read as JSON shape and disabled the
+  // whole pass, returning competing timeouts without their binding keys.
+  const flow = [
+    "payment:",
+    "  timeout: 45s",
+    "  addrs: {",
+    "}",
+    "cache:",
+    "  timeout: 2s",
+    "  backend: redis",
+    "d1: 1",
+    "d2: 2",
+    "d3: 3",
+    "d4: 4",
+  ].join("\n");
+  const v = localFilter.filter("what is the payment timeout?", "read_file", "{}", flow);
+  expect(v.text).toContain("payment:");
+  expect(v.text).toContain("timeout: 45s");
+  expect(v.text).not.toContain("cache:");
+});
+
 test("pretty-printed JSON fragments are completed to their record and filtered by subject", () => {
   const localFilter = loadToolFilter(filterFile)!;
   const out = JSON.stringify(

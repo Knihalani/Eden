@@ -3475,7 +3475,11 @@ export class ToolFilter {
       // own record binding and subject filtering there, and yaml pruning inside a JSON document can outrank
       // and discard the answer value. Brace structure is the tell — any line that is only brackets means the
       // document is JSON-shaped and this pass stays out.
-      const jsonShaped = lines.some((l) => /^\s*[\{\}]\s*,?\s*$/.test(l ?? ""));
+      // JSON-shaped means the document IS JSON, not that it contains a brace: a yaml file with a multiline
+      // flow mapping (`addrs: {` wrapping to a lone `}` line) is still yaml and still needs its bindings.
+      // The precise tell is the document opening on a brace or bracket — pretty-printed JSON always does.
+      const firstContent = lines.find((l) => (l ?? "").trim()) ?? "";
+      const jsonShaped = /^\s*[\{\[]/.test(firstContent);
       if (nonEmpty >= 4 && yamlCount / nonEmpty >= 0.5 && !jsonShaped) {
         // Question-only tokens: rescueTokens folds the tool arguments in, and a filename naming another
         // mapping (cache-config.yaml) must not credit that mapping with words the question never asked —
