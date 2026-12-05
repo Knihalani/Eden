@@ -2434,3 +2434,145 @@ test("typeless natural questions never certify a null while live lines carry the
   const v2 = localFilter.filter("Check sync-job: what is the current stopped?", "bash_output", "{}", echoOut);
   expect(v2.confidentNull).toBe(true);
 });
+
+test("compiler diagnostics extract as deterministic rows past the hash-noise lottery", () => {
+  const localFilter = loadToolFilter(filterFile)!;
+  // tsc-style rows score in the uniform negative mass and the whole output used to fail open uncompressed.
+  const tsc = [
+    "src/a.ts(12,5): error TS2322: Type 'string' is not assignable to type 'number'.",
+    "src/b.ts(7,22): error TS2304: Cannot find name 'foo'.",
+    "src/c.ts(88,3): error TS2339: Property 'bar' does not exist on type 'Baz'.",
+    "src/c.ts(90,1): error TS1005: ';' expected.",
+    "src/d.ts(1,1): error TS1109: Expression expected.",
+    "src/e.ts(5,5): error TS2554: Expected 2 arguments, but got 1.",
+    ...Array.from({ length: 30 }, (_, i) => `noise padding line ${i} of the build log output`),
+  ].join("\n");
+  const v = localFilter.filter("what are the type errors?", "bash_output", "{}", tsc);
+  expect(v.text).toContain("src/c.ts(88,3)");
+  expect(v.text).toContain("src/c.ts(90,1)");
+  expect(v.text).toContain("src/e.ts(5,5)");
+  expect(v.text).not.toContain("noise padding line 5");
+  // eslint-style rows use the path:line:col shape instead.
+  const eslint = [
+    ...Array.from({ length: 20 }, (_, i) => `lint scan progress chunk ${i}`),
+    "/app/src/x.ts:10:5: error 'y' is not defined no-undef",
+    "/app/src/z.ts:22:1: error Missing semicolon semi",
+    "/app/src/w.ts:31:9: error Unexpected console statement no-console",
+  ].join("\n");
+  const v2 = localFilter.filter("what lint errors are there?", "bash_output", "{}", eslint);
+  expect(v2.text).toContain("no-undef");
+  expect(v2.text).toContain("Missing semicolon");
+  expect(v2.text).not.toContain("progress chunk 4");
+  // a question with no error/diagnostic intent never triggers the pass.
+  const v3 = localFilter.filter("how many lines did the build print?", "bash_output", "{}", tsc);
+  expect(v3.text).not.toContain("src/c.ts(88,3)");
+});
+
+test("compiler diagnostic extraction carries continuations, project labels, and honors severity", () => {
+  const localFilter = loadToolFilter(filterFile)!;
+  // multiline continuations: the explanation indented under one error is part of the answer.
+  const multi = [
+    "src/a.ts(12,5): error TS2322: Type 'string' is not assignable to type 'number'.",
+    "  The expected type comes from property 'timeout' which is declared here on type 'Config'.",
+    "src/b.ts(7,22): error TS2304: Cannot find name 'foo'.",
+    "src/c.ts(88,3): error TS2339: Property 'bar' does not exist.",
+    "src/d.ts(1,1): error TS1109: Expression expected.",
+    ...Array.from({ length: 20 }, (_, i) => `build noise padding line ${i}`),
+  ].join("\n");
+  const v1 = localFilter.filter("what are the type errors?", "bash_output", "{}", multi);
+  expect(v1.text).toContain("declared here");
+  // workspace labels: the package header line before a group travels with its rows.
+  const ws = [
+    "packages/auth",
+    "src/a.ts(1,1): error TS2322: first error here",
+    "src/b.ts(2,2): error TS2304: second error here",
+    "packages/billing",
+    "src/a.ts(3,3): error TS1109: third error here",
+    "src/c.ts(4,4): error TS1005: fourth error here",
+    ...Array.from({ length: 20 }, (_, i) => `more build noise ${i}`),
+  ].join("\n");
+  const v2 = localFilter.filter("what errors are in the build?", "bash_output", "{}", ws);
+  expect(v2.text).toContain("packages/auth");
+  expect(v2.text).toContain("packages/billing");
+  // severity exclusivity: an errors question never receives warning rows smuggled through the run span.
+  const mixed = [
+    "src/a.ts(1,1): error TS2322: one",
+    "src/b.ts(2,2): warning TS6666: wary",
+    "src/c.ts(3,3): error TS1109: three",
+    "src/d.ts(4,4): error TS1005: four",
+    ...Array.from({ length: 20 }, (_, i) => `padding noise row ${i}`),
+  ].join("\n");
+  const v3 = localFilter.filter("what errors did the typecheck print?", "bash_output", "{}", mixed);
+  expect(v3.text).toContain("TS2322");
+  expect(v3.text).not.toContain("TS6666");
+  // a warnings-only question on error-only output abstains rather than delivering the wrong severity.
+  const v4 = localFilter.filter("what warnings did the typecheck print?", "bash_output", "{}", mixed);
+  expect(v4.lines.length === 0 || !v4.text.includes("TS2322")).toBe(true);
+});
+
+test("diagnostic extraction: positional severity, severity-independent shape, all-or-nothing runs", () => {
+  const localFilter = loadToolFilter(filterFile)!;
+  // the word "warning" inside a filename is not a severity — src/warning.ts errors are still errors.
+  const fn = [
+    "src/warning.ts(1,1): error TS2322: real error one",
+    "src/error.ts(2,2): error TS2304: real error two",
+    "src/util.ts(3,3): error TS1109: real error three",
+    ...Array.from({ length: 18 }, (_, i) => `noise row ${i}`),
+  ].join("\n");
+  const v1 = localFilter.filter("what errors are there?", "bash_output", "{}", fn);
+  expect(v1.text).toContain("warning.ts(1,1)");
+  // the output's shape is severity-independent: two errors plus one warning still shape a diagnostics output,
+  // and the error rows extract for an errors question.
+  const mixed2 = [
+    "src/a.ts(1,1): error TS2322: e1",
+    "src/b.ts(2,2): warning TS6: w1",
+    "src/c.ts(3,3): error TS1109: e2",
+    ...Array.from({ length: 18 }, (_, i) => `noise line ${i}`),
+  ].join("\n");
+  const v2 = localFilter.filter("what errors are there?", "bash_output", "{}", mixed2);
+  expect(v2.text).toContain("TS2322");
+  // extraction is uncapped and exact: every diagnostic row the build printed survives, however many there are —
+  // a cutoff would silently drop errors, and abstaining wholesale can read as confident-empty instead.
+  const big = Array.from({ length: 450 }, (_, i) => `src/f${i}.ts(${i},1): error TS2: err${i}`).join("\n");
+  const v3 = localFilter.filter("what errors are there?", "bash_output", "{}", big);
+  expect(v3.text).toContain("err0");
+  expect(v3.text).toContain("err449");
+  // distant runs never merge: build noise between two groups of diagnostics is not evidence.
+  const distant = [
+    "src/a.ts(1,1): error TS1: e1",
+    ...Array.from({ length: 15 }, (_, i) => `interleaving build noise ${i}`),
+    "src/b.ts(2,2): error TS2: e2",
+    "src/c.ts(3,3): error TS3: e3",
+  ].join("\n");
+  const v4 = localFilter.filter("what errors are there?", "bash_output", "{}", distant);
+  expect(v4.text).not.toContain("interleaving build noise 5");
+  expect(v4.text).toContain("TS3");
+  // an isolated error keeps its indented explanation even when it is the only matching row.
+  const single = [
+    "src/w.ts(1,1): error TS2322: the error",
+    "  detail: incompatible property 'timeout' expected number here",
+    "src/x.ts(2,2): warning TS6: w1",
+    "src/y.ts(3,3): warning TS6: w2",
+    ...Array.from({ length: 12 }, (_, i) => `noise row ${i}`),
+  ].join("\n");
+  const v5 = localFilter.filter("what errors are there?", "bash_output", "{}", single);
+  expect(v5.text).toContain("incompatible property");
+});
+
+test("eslint stylish report rows extract with their file path labels", () => {
+  const localFilter = loadToolFilter(filterFile)!;
+  // eslint's default report is indented line:col rows under a bare file path — not path:line:col on one line.
+  const stylish = [
+    "src/a.ts(1,1): error TS2322: type error one",
+    "src/b.ts(2,2): error TS2304: type error two",
+    "/home/app/src/utils.ts",
+    "  10:5  error  'foo' is not defined  no-undef",
+    "  22:1  error  Missing semicolon  semi",
+    "  31:9  warning  Unexpected console  no-console",
+    ...Array.from({ length: 15 }, (_, i) => `build noise ${i}`),
+  ].join("\n");
+  const v = localFilter.filter("what lint errors are in utils?", "bash_output", "{}", stylish);
+  expect(v.text).toContain("no-undef");
+  expect(v.text).toContain("utils.ts");
+  expect(v.text).not.toContain("build noise 5");
+});

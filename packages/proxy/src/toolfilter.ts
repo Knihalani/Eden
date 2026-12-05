@@ -1568,6 +1568,11 @@ export class ToolFilter {
     // Lines dropped as dangerous partial compound answers stay dropped: later set-cover or coherence rescues
     // must not resurrect them, or the fail-open guarantee is void.
     const suppressed = new Set<number>();
+    // Lines a deterministic structural extraction pass certifies as the answer by shape alone: their presence
+    // in the selection is itself the subject binding, because structure — not lexical overlap — is what makes
+    // them evidence. The final attribution check reads this so a question whose only non-type vocabulary is a
+    // tool or manner word ("lint", "scan") cannot void rows that are the answer by construction.
+    const structurallyAdded = new Set<number>();
     const add = (i: number, required = false): boolean => {
       if (suppressed.has(i)) return false;
       if (chosen.has(i)) return true;
@@ -3657,6 +3662,115 @@ export class ToolFilter {
       }
     }
 
+    // Compiler and linter diagnostics are line-precise structure the model reads as noise: `file(line,col):
+    // error` rows score in the uniform negative mass and the whole output fails open. The diagnostic rows are
+    // the answer when the question asks about errors or warnings — rows for a named file bind by path token,
+    // and a general "what errors" question keeps them all.
+    {
+      // Three real diagnostic shapes: tsc `file(line,col): error`, the `file:line:col: error` family, and
+      // eslint's stylish report — indented `line:col  error` rows grouped under a bare file-path line (the
+      // path itself travels as the run's label through the scan-back below).
+      const diagRe =
+        /^[\w.@/\\-]+\.(ts|tsx|js|jsx|mjs|py|go|rs|java|scala|c|cc|cpp|h|hpp|cs|rb|php|swift|kt)\(\d+,\d+\):\s*(error|warning)\b|^\s*[\w.@/\\-]+\.(ts|tsx|js|jsx|mjs|py|go|rs|java|c|cc|cpp|h|hpp|cs|rb|php|swift|kt):\d+:\d+:?\s+(error|warning)\b|^\s+\d+:\d+\s+(error|warning)\b/i;
+      const isDiag = lines.map((l) => diagRe.test(l ?? ""));
+      const intentNorm = normText(intent);
+      const diagWords =
+        /\b(error|errors|warning|warnings|fail|failing|failed|failure|broke|broken|compile|compiling|typecheck|lint|diagnostic|problem|problems|issue|issues)\b/.test(
+          intentNorm,
+        );
+      // Severity is part of the question: a warnings question is not answered by error rows, and extraction
+      // must never deliver the wrong severity as if it were the answer — an exclusive question with no rows of
+      // its severity abstains entirely, leaving the fail-open path to carry whatever the build printed.
+      const warnsAsked = /\bwarning(s)?\b/.test(intentNorm);
+      const errsAsked =
+        /\b(error|errors|fail|failing|failed|failure|broke|broken|problem|problems|issue|issues)\b/.test(intentNorm);
+      // Severity is positional, never lexical: the word "warning" inside a path like `src/warning.ts` is a
+      // filename, so only the severity keyword captured at the diagnostic's own location suffix counts.
+      const severityOf = (l: string): "error" | "warning" | null => {
+        const m = diagRe.exec(l ?? "");
+        const sev = m ? (m[2] ?? m[4] ?? m[5]) : undefined;
+        return sev ? (sev.toLowerCase() as "error" | "warning") : null;
+      };
+      const severityMatch = (i: number): boolean => {
+        const sev = severityOf(lines[i] ?? "");
+        if (!sev) return false;
+        if (warnsAsked && !errsAsked) return sev === "warning";
+        if (errsAsked && !warnsAsked) return sev === "error";
+        return true;
+      };
+      const wantedDiag = lines.map((l, i) => isDiag[i] && severityMatch(i));
+      // The output's shape is severity-independent — three diagnostics shape it however they split between
+      // errors and warnings. Counting only severity-matching rows toward the shape gate would let a build with
+      // two errors and one warning skip extraction and fall to the confident-null lottery on the error rows.
+      const shapeCount = isDiag.filter(Boolean).length;
+      const wantedCount = wantedDiag.filter(Boolean).length;
+      if (shapeCount >= 3 && diagWords && wantedCount > 0) {
+        // Diagnostics output is uniform evidence: every row is an error or warning the question asks about,
+        // so extraction keeps them all. File-specific narrowing is deliberately absent — a pathological token
+        // collision ("ts" matches every ".ts" path) makes per-file binding unreliable, and the full diagnostic
+        // list is always a correct answer to an error question about the run.
+        // Rows are extracted as contiguous runs rather than isolated lines: workspace builds print project
+        // headers between the groups they label, and TypeScript explains one error across indented follow-up
+        // lines — both are lines in between two diagnostics, so a bounded run span carries the labels and the
+        // details with the rows and never strands a disembodied fragment.
+        const diagIdx = lines.map((l, i) => (wantedDiag[i] ? i : -1)).filter((i) => i >= 0);
+        // Group nearby rows into runs, then extract each run's full span directly. There is no length cutoff:
+        // every diagnostic row is an answer the build printed, and dropping one past any cap is information
+        // loss — the cost of a large run is bytes only, and extraction is still smaller than the noise around
+        // it. Abstaining wholesale would be worse than either: an empty verdict can read as confident-empty
+        // and replace every diagnostic with "no relevant lines found".
+        const spans: [number, number][] = [];
+        let scanStart = diagIdx[0]!;
+        let prev = diagIdx[0]!;
+        for (let d = 1; d <= diagIdx.length; d++) {
+          const cur = d < diagIdx.length ? diagIdx[d]! : -1;
+          if (cur >= 0 && cur - prev <= 8) {
+            prev = cur;
+            continue;
+          }
+          spans.push([scanStart, prev]);
+          if (cur >= 0) {
+            scanStart = cur;
+            prev = cur;
+          }
+        }
+        for (const [rowStart, rowEnd] of spans) {
+          // A short label-like line right before the run — no sentence punctuation, no diagnostic of its own —
+          // is the project header the group belongs to; rows extracted without it answer "which package" with
+          // nothing. The scan is bounded so longer noise above the run stays out.
+          let start = rowStart;
+          for (let k = rowStart - 1; k >= 0 && k >= rowStart - 3; k--) {
+            const t = (lines[k] ?? "").trim();
+            if (!t || /[.!?;]$/.test(t)) break;
+            // An opposite-severity row in between is part of the same report block, not noise — scan past it
+            // or the first wanted row of an eslint file block could never reach its path. A wanted row here
+            // would already be in the run, so any diagnostic that ends the scan is one of those.
+            if (isDiag[k] && wantedDiag[k]) break;
+            // The length cap keeps prose noise out, but a whitespace-free line is a path — and real build
+            // paths are longer than any prose label. Neither shape is a sentence.
+            const cap = /\s/.test(t) ? 90 : 200;
+            if (t.length > cap) break;
+            if (!isDiag[k]) start = k;
+          }
+          // Indented lines beneath the run's last row are the compiler's own explanation of that error — one
+          // error explained across three lines answers nothing when only its header survives. Bounded, and a
+          // line that itself looks like a new diagnostic or a fresh margin record ends the continuation.
+          let end = rowEnd;
+          for (let k = rowEnd + 1; k < lines.length && k <= rowEnd + 6; k++) {
+            const t = lines[k] ?? "";
+            if (!t.trim() || isDiag[k] || !/^\s+\S/.test(t)) break;
+            end = k;
+          }
+          for (let k = start; k <= end; k++) {
+            // Inside the span, an opposite-severity diagnostic is never a label or a continuation: it is a row
+            // the question did not ask about, and run inclusion must not smuggle it past the severity gate.
+            if (isDiag[k] && !wantedDiag[k]) continue;
+            if (add(k, true)) structurallyAdded.add(k);
+          }
+        }
+      }
+    }
+
     // Crash and error backtraces answer causation questions through the error line and its stack: the noise
     // around them (heartbeat INFO lines) is exactly what the model over-selects or the null gate drowns in.
     // The error line plus its indented `at`-frames is deterministic structure — extract it when the question
@@ -4197,7 +4311,11 @@ export class ToolFilter {
           !hostMismatchAt(li),
       );
       const selectionHasSubject = selected.some((i) => carries(lines[i]!));
-      unboundSubject = outputHasSubject && !selectionHasSubject;
+      // A structurally certified answer row in the selection is the binding itself: the question's manner
+      // vocabulary never had to appear in it for the row to be the answer, and voiding the delivery strictly
+      // loses information the extraction already certified.
+      const selectionHasStructure = selected.some((i) => structurallyAdded.has(i));
+      unboundSubject = outputHasSubject && !selectionHasSubject && !selectionHasStructure;
     } else if (subjectTermsFinal.length && !selected.length) {
       // The same discipline certifies nulls: "nothing relevant" can only be confident when nothing in the
       // output even mentions the question's subject. Typeless natural questions — "what caused the crash" —
