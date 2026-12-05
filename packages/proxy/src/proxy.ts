@@ -1292,19 +1292,24 @@ function rewrittenResponsesItem(item: unknown, m: Message): unknown {
     // parts' place and every non-text part survives untouched.
     if (Array.isArray(it.output) && typeof m.content === "string") {
       const parts = it.output as Record<string, unknown>[];
-      if (
-        parts.some((part) => part && typeof part === "object" && part.type !== "output_text" && part.type !== "text")
-      ) {
+      const isTextPart = (part: unknown) =>
+        !!part &&
+        typeof part === "object" &&
+        ["output_text", "text", "input_text"].includes(String((part as { type?: unknown }).type));
+      if (parts.some((part) => part && typeof part === "object" && !isTextPart(part))) {
+        // Text-shaped blocks keep their own type with the compiled text inside; a result with no text block at
+        // all has nothing the compaction binds to, so it passes through uncompacted rather than gaining a block
+        // shape the Responses API rejects inside tool results.
+        if (!parts.some(isTextPart)) return item;
         let textPlaced = false;
         const rebuilt = parts.flatMap((part) => {
-          if (part && typeof part === "object" && (part.type === "output_text" || part.type === "text")) {
+          if (isTextPart(part)) {
             if (textPlaced) return [];
             textPlaced = true;
-            return [{ ...part, text: m.content }];
+            return [{ ...(part as Record<string, unknown>), text: m.content }];
           }
           return [part];
         });
-        if (!textPlaced) rebuilt.unshift({ type: "output_text", text: m.content });
         return { ...it, output: rebuilt };
       }
     }
