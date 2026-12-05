@@ -274,10 +274,10 @@ const sha256Key: (text: string) => string =
 function hashOf(m: Message): string {
   const calls = Array.isArray(m.tool_calls) ? JSON.stringify(m.tool_calls) : "";
   const id = typeof m.tool_call_id === "string" ? m.tool_call_id : "";
-  // Only tool results are rewritten by the envelope pass, so only they are canonicalized: applying the same
-  // stripping to a user or assistant message quoting the instructions could hash-collide an edited resubmission
-  // with its original and skip Eden's lookup for it.
-  const text = m.role === "tool" ? canonicalToolText(textOf(m.content)) : textOf(m.content);
+  // Only tool results (current `tool` and legacy `function` roles alike — the rewrite pass covers both) are
+  // canonicalized: applying the same stripping to a user or assistant message quoting the instructions could
+  // hash-collide an edited resubmission with its original and skip Eden's lookup for it.
+  const text = m.role === "tool" || m.role === "function" ? canonicalToolText(textOf(m.content)) : textOf(m.content);
   return sha256Key(`${String(m.role)}\u0000${text}\u0000${id}\u0000${calls}`);
 }
 
