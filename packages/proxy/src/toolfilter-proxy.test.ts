@@ -121,7 +121,20 @@ describe("read-tool output filtering", () => {
       },
       { role: "tool", tool_call_id: `call-${turn}`, content: longOutput },
     ];
-    const messages: Message[] = [...mk(1), ...mk(2)];
+    // The outputs drift so each filtering is a distinct input; a pure filter may then select differently.
+    const mkDrift = (turn: number, content: string): Message[] => [
+      { role: "user", content: "Which deadline applies to billing?" },
+      {
+        role: "assistant",
+        content: null,
+        tool_calls: [
+          { id: `call-${turn}`, type: "function", function: { name: "read_file", arguments: '{"path":"ops.log"}' } },
+        ],
+      },
+      { role: "tool", tool_call_id: `call-${turn}`, content },
+    ];
+    const uniqueOutput = longOutput + "\nunrepeatable noise zqx";
+    const messages: Message[] = [...mkDrift(1, uniqueOutput), ...mkDrift(2, uniqueOutput + "\nextra noise line")];
     const decisions = toolOutputDecisions(messages, altFilter, 1_000);
     expect(decisions).toHaveLength(2);
     expect(decisions[0]!.text).not.toContain("identical to compressed result");
