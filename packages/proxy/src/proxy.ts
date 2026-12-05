@@ -344,6 +344,7 @@ interface ToolOutputDecision {
   id: string;
   tool: string;
   args: string;
+  plain: boolean;
   text: string;
   inputBytes: number;
   outputBytes: number;
@@ -442,6 +443,7 @@ export function toolOutputDecisions(
         id,
         tool,
         args: call?.args ?? "",
+        plain: typeof m.content === "string",
         text: filtered,
         inputBytes: Buffer.byteLength(text, "utf8"),
         outputBytes: Buffer.byteLength(filtered, "utf8"),
@@ -454,17 +456,34 @@ export function toolOutputDecisions(
   }
   // Agents re-read the same file or re-run the same command constantly, so long transcripts carry the same
   // compressed result once per turn. The collapse keys on tool, arguments and compressed text: a re-read of the
-  // same target whose selected evidence is unchanged carries zero new information, so the later occurrence is
-  // losslessly replaced by a pointer to the first copy. Different arguments or different selected evidence never
-  // collapse, and a changed intent changes the selection, so evidence chosen for another question is never reused.
-  const firstByKey = new Map<string, number>();
+  // same target whose selected evidence is unchanged carries zero new information, so earlier occurrences are
+  // losslessly replaced by pointers. The newest copy keeps the content for three reasons: the context compiler
+  // protects the tail of the transcript, so the newest copy is the least likely to be compacted away underneath a
+  // dangling reference; attention is freshest there; and a forward pointer that is itself trimmed loses nothing.
+  // The reference is a hash of the compressed bytes, so interleaved different results can never make it ambiguous.
+  // Mixed-media array results never join a group: the native adapters may pass those through untouched, so a
+  // pointer must never depend on one.
+  const groups = new Map<string, ToolOutputDecision[]>();
   for (const d of out) {
+    if (!d.plain) continue;
     const key = `${d.tool}\0${d.args}\0${d.text}`;
-    const first = firstByKey.get(key);
-    if (first === undefined) {
-      firstByKey.set(key, d.index);
-    } else {
-      d.text = `[toolfilter: identical to the compressed result of the earlier ${d.tool} call above]`;
+    const group = groups.get(key);
+    if (group) group.push(d);
+    else groups.set(key, [d]);
+  }
+  for (const group of groups.values()) {
+    if (group.length < 2) continue;
+    const last = group[group.length - 1]!;
+    let hash = 0x811c9dc5;
+    for (let i = 0; i < last.text.length; i++) {
+      hash ^= last.text.charCodeAt(i);
+      hash = Math.imul(hash, 0x01000193) >>> 0;
+    }
+    const ref = hash.toString(16).padStart(8, "0");
+    last.text = `${last.text}\n[toolfilter-ref:${ref}]`;
+    last.outputBytes = Buffer.byteLength(last.text, "utf8");
+    for (const d of group.slice(0, -1)) {
+      d.text = `[toolfilter: identical to compressed result ${ref} in the later ${d.tool} call below]`;
       d.outputBytes = Buffer.byteLength(d.text, "utf8");
     }
   }

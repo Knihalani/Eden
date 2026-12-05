@@ -66,12 +66,13 @@ describe("read-tool output filtering", () => {
     const messages: Message[] = [...mk(1), ...mk(2), ...mk(3)];
     const decisions = toolOutputDecisions(messages, fakeFilter(capture), 1_000);
     expect(decisions).toHaveLength(3);
-    expect(decisions[0]!.text).toBe("chosen line");
-    expect(decisions[1]!.text).toContain("identical to the compressed result");
-    expect(decisions[2]!.text).toContain("identical to the compressed result");
+    expect(decisions[0]!.text).toContain("identical to compressed result");
+    expect(decisions[1]!.text).toContain("identical to compressed result");
+    expect(decisions[2]!.text).toContain("chosen line");
+    expect(decisions[2]!.text).toContain("[toolfilter-ref:");
     const filtered = withFilteredToolOutputs(messages, decisions);
-    expect(filtered[2]!.content).toBe("chosen line");
-    expect(filtered[5]!.content).not.toBe("chosen line");
+    expect(filtered[2]!.content).not.toBe("chosen line");
+    expect(filtered[8]!.content).toContain("chosen line");
   });
 
   test("calls with different arguments never collapse into one another", () => {
@@ -110,8 +111,33 @@ describe("read-tool output filtering", () => {
     const messages: Message[] = [...mk(1, longOutput), ...mk(2, longOutput + "\nextra noise line")];
     const decisions = toolOutputDecisions(messages, fakeFilter(capture), 1_000);
     expect(decisions).toHaveLength(2);
+    expect(decisions[0]!.text).toContain("identical to compressed result");
+    expect(decisions[1]!.text).toContain("chosen line");
+  });
+
+  test("mixed-media array results never anchor a collapse group", () => {
+    const capture: { intent?: string } = {};
+    const arrayContent = [
+      { type: "text", text: longOutput },
+      { type: "image", data: "x" },
+    ] as unknown as Message["content"];
+    const messages: Message[] = [
+      { role: "user", content: "Which deadline applies to billing?" },
+      {
+        role: "assistant",
+        content: null,
+        tool_calls: [
+          { id: "call-a", type: "function", function: { name: "read_file", arguments: '{"path":"ops.log"}' } },
+          { id: "call-b", type: "function", function: { name: "read_file", arguments: '{"path":"ops.log"}' } },
+        ],
+      },
+      { role: "tool", tool_call_id: "call-a", content: arrayContent },
+      { role: "tool", tool_call_id: "call-b", content: longOutput },
+    ];
+    const decisions = toolOutputDecisions(messages, fakeFilter(capture), 1_000);
+    expect(decisions).toHaveLength(2);
     expect(decisions[0]!.text).toBe("chosen line");
-    expect(decisions[1]!.text).toContain("identical to the compressed result");
+    expect(decisions[1]!.text).toBe("chosen line");
   });
 
   test("decodes and re-encodes Hermes-style JSON tool envelopes", () => {
