@@ -3795,12 +3795,14 @@ export class ToolFilter {
           const askedCodes = new Set((normText(intent).match(/\b[45]\d{2}\b/g) ?? []).map((x) => parseInt(x, 10)));
           // Class phrasing scopes by range: a 4xx question is answered by client errors, and the 5xx default
           // only applies when the question never says which errors it means.
-          const askedClass = /\b4xx\b/.test(normText(intent)) ? 4 : /\b5xx\b/.test(normText(intent)) ? 5 : 0;
+          const askedClasses = new Set(
+            [/\b4xx\b/.test(normText(intent)) ? 4 : 0, /\b5xx\b/.test(normText(intent)) ? 5 : 0].filter((x) => x > 0),
+          );
           const wanted = (i: number): boolean => {
             const st = statusOf(lines[i] ?? "");
             if (!st) return false;
             if (askedCodes.size) return askedCodes.has(st);
-            if (askedClass) return Math.floor(st / 100) === askedClass;
+            if (askedClasses.size) return askedClasses.has(Math.floor(st / 100));
             return st >= 500 && st < 600;
           };
           // Endpoint scoping binds like subjects do elsewhere: a question naming a path is answered by that
