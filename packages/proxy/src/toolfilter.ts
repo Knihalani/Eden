@@ -4538,7 +4538,7 @@ export class ToolFilter {
         const colVocab: Array<[RegExp, RegExp]> = [
           [/\b(memory|mem|ram)\b/, /^(%mem|rss|vsz|mem|memory)$/i],
           [/\bcpu\b/, /^(%cpu|cpu)$/i],
-          [/\b(full|fullest|space|disk|usage|capacity|storage)\b/, /^(use%|used|capacity|usage|util%?)$/i],
+          [/\b(full|fullest|space|disk|usage|capacity|storage)\b/, /^(i?use%|i?used|capacity|usage|util%?)$/i],
           [/\binode/, /^(iuse%|iused|inodes)$/i],
           [/\b(write|writing|writes)\b/, /^(kb_wrtn\/s|wrtn\/s|w\/s|write\/s|writes)$/i],
           [/\b(read|reading|reads)\b/, /^(kb_read\/s|read\/s|r\/s|reads)$/i],
@@ -4580,11 +4580,30 @@ export class ToolFilter {
             // beside Use%. The normalized column (a percent or utilization ratio) is the canonical answer
             // to a relative extremum question; absolute raw columns only answer when no ratio exists.
             if (targetCols.length > 1) {
-              const ratio = targetCols.filter((ci) => /%|util|capacity/i.test(cols[ci] ?? ""));
-              if (ratio.length === 1) targetCols = ratio;
+              // A column named exactly by the question is the asked measure — "which filesystem has
+              // the most inodes" ranks the Inodes count, not the utilization ratio beside it. The
+              // ratio preference is the fallback for relative questions (fullest, running out) that
+              // name no column.
+              // Relative phrasing ranks ratios however the noun matches — "running out of inodes"
+              // is a utilization question even though it names the count column. Only a bare
+              // absolute question ("most inodes") ranks the count itself.
+              const relativeQ =
+                /\b(running out|full|fullest|usage|utilization|utilised|utilized|capacity|space|consumed)\b/.test(norm);
+              const named = relativeQ
+                ? []
+                : targetCols.filter((ci) => {
+                    const full = (cols[ci] ?? "").toLowerCase().replace(/%/g, "");
+                    const stripped = full.replace(/^i/, "");
+                    return [full, stripped].some((cn) => cn.length >= 3 && new RegExp("\\b" + cn + "s?\\b").test(norm));
+                  });
+              if (named.length === 1) targetCols = named;
               else {
-                const exact = targetCols.filter((ci) => /^%(mem|cpu)$/i.test(cols[ci] ?? ""));
-                if (exact.length === 1) targetCols = exact;
+                const ratio = targetCols.filter((ci) => /%|util|capacity/i.test(cols[ci] ?? ""));
+                if (ratio.length === 1) targetCols = ratio;
+                else {
+                  const exact = targetCols.filter((ci) => /^%(mem|cpu)$/i.test(cols[ci] ?? ""));
+                  if (exact.length === 1) targetCols = exact;
+                }
               }
             }
             if (targetCols.length === 1) {
@@ -4716,10 +4735,20 @@ export class ToolFilter {
               // one, and falling through to the model there delivers the bare header as if it were the
               // answer. The header certification above already establishes the table is real.
               if (rows.length >= 2) {
-                const vals = rows.map(([v]) => v);
-                const target = wantMax ? Math.max(...vals) : Math.min(...vals);
-                const winners = rows.filter(([v]) => v === target).map(([, i]) => i);
-                if (winners.length <= 3) {
+                // Threshold questions — "every filesystem above 90%" — are not extrema: the answer
+                // is the set past the line, and keeping only the maximum silently drops members.
+                const thM = norm.match(/(?:above|over|at least|more than|exceeding)\s+(\d+)/);
+                let winners: number[];
+                if (thM) {
+                  const th = parseFloat(thM[1]!);
+                  winners = rows.filter(([v]) => v >= th).map(([, i]) => i);
+                  if (!winners.length) winners = [];
+                } else {
+                  const vals = rows.map(([v]) => v);
+                  const target = wantMax ? Math.max(...vals) : Math.min(...vals);
+                  winners = rows.filter(([v]) => v === target).map(([, i]) => i);
+                }
+                if (winners.length >= 1 && winners.length <= 8) {
                   if (add(headerIdx, true)) structurallyAdded.add(headerIdx);
                   for (const i of winners) {
                     if (add(i, true)) structurallyAdded.add(i);
