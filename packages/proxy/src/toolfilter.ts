@@ -5076,6 +5076,33 @@ export class ToolFilter {
       }
     }
 
+    // Vulnerability reports bind severity to the package block above it — `lodash <=4.17.20` then
+    // `Severity: high` — and a severity question without the package name is an answer with no subject.
+    // High-severity blocks extract with their header; the report's own count summary rides along.
+    {
+      const vsec = /\b(vulnerab|severity|securit|cve|advisor|exploit)\w*/.test(normText(intent));
+      if (vsec) {
+        const sevRows: number[] = [];
+        lines.forEach((l, i) => {
+          if (/^\s*Severity:\s*(high|critical)\b/i.test(l ?? "")) sevRows.push(i);
+        });
+        if (sevRows.length >= 1 && sevRows.length <= 10) {
+          for (const sr of sevRows) {
+            for (let j = Math.max(0, sr - 2); j <= Math.min(lines.length - 1, sr + 2); j++) {
+              if ((lines[j] ?? "").trim().length > 2) {
+                if (add(j, true)) structurallyAdded.add(j);
+              }
+            }
+          }
+          lines.forEach((l, i) => {
+            if (/^\s*\d+ vulnerabilities?\s*\(/.test(l ?? "")) {
+              if (add(i, true)) structurallyAdded.add(i);
+            }
+          });
+        }
+      }
+    }
+
     // Scaffolding lines — code fences, markdown table separators, bare punctuation, closing braces — are never
     // evidence themselves; they ride along only through structural grouping. Drop them whenever real content
     // survived, but never leave the output empty because of them.
