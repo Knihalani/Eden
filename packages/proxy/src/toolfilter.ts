@@ -3638,6 +3638,183 @@ export class ToolFilter {
       }
     }
 
+    // Test-run output is read through the same lottery: PASSED lines are boilerplate the model suppresses
+    // wholesale, and the FAILED lines drown in the uniform negative mass even when they discriminate at all.
+    // Failure lines are deterministic structure: in a predominantly test-result output, when the question asks
+    // about failures, the failing cases and the run summary are the answer.
+    {
+      const isResult = lines.map((l) => /::.+\b(PASSED|FAILED|ERROR|XFAIL|XPASS)\b|^\s*(FAILED|ERROR)\s/.test(l ?? ""));
+      const resultCount = isResult.filter(Boolean).length;
+      const failWords = /\b(fail|failing|failed|failure|error|broke|broken)\b/.test(normText(intent));
+      if (resultCount >= 3 && failWords) {
+        for (let i = 0; i < lines.length; i++) {
+          if (!isResult[i]) continue;
+          if (/\b(FAILED|ERROR)\b/.test(lines[i]!) && !/\b(PASSED|XFAIL|XPASS)\b/.test(lines[i]!)) add(i, true);
+        }
+        for (let i = 0; i < lines.length; i++) {
+          if (/^=+.*\b\d+ failed\b.*=+\s*$/.test(lines[i]!)) add(i, true);
+        }
+      }
+    }
+
+    // Crash and error backtraces answer causation questions through the error line and its stack: the noise
+    // around them (heartbeat INFO lines) is exactly what the model over-selects or the null gate drowns in.
+    // The error line plus its indented `at`-frames is deterministic structure — extract it when the question
+    // asks what happened or why.
+    {
+      const causal =
+        /\b(crash|crashed|cause|caused|error|fail|failed|failure|why|fatal|exception|panic|wrong|problem|issue|incident|outage)\b/.test(
+          normText(intent),
+        );
+      if (causal) {
+        for (let i = 0; i < lines.length; i++) {
+          const l = lines[i] ?? "";
+          if (
+            !/\b(FATAL|CRITICAL|panic:|panic\b|Exception|Traceback|crashed)\b/.test(l) &&
+            !/\bERROR\b.*\b(exception|failed|fatal|crash)/i.test(l)
+          )
+            continue;
+          add(i, true);
+          // The stack belongs to its error line — and the cause is usually at the stack's far end: Python
+          // prints source lines between its frames and the final `ValueError: msg` at column zero, Java nests
+          // `Caused by:` chains. Frames continue while lines stay indented beneath the error, and unindented
+          // exception lines (`Caused by`, `During handling`, a bare `\w+Error:`) continue the chain rather
+          // than end it — a trace without its cause is precisely the wrong answer compressed.
+          // Frame precision matters both ways: too loose and unrelated indented log records pose as frames —
+          // a record naming the requested service can then satisfy the subject check and suppress the actual
+          // cause. The shapes are exact: java frames start with `at`, python frames with `File "`, and a
+          // python source line is admitted only as the single indented line right after its own `File` frame.
+          let fileFrameOpen = false;
+          for (let j = i + 1; j < lines.length && j <= i + 30; j++) {
+            const t = lines[j] ?? "";
+            if (!t.trim()) break;
+            const chainLine =
+              /^\s*(at |File "|\.\.\.|Caused by|During handling|Traceback|Suppressed:)/.test(t) ||
+              /^\s*[\w.$]*?(Error|Exception|panic)\b/.test(t);
+            if (chainLine) {
+              add(j, true);
+              fileFrameOpen = /^\s*File "/.test(t);
+              continue;
+            }
+            // python underlines its source line with a marker row of carets and tildes: it belongs to the
+            // frame and must neither end the scan nor consume the source line's slot.
+            // Marker rows are carets and tildes only — tested on the trimmed line so overlapping whitespace
+            // quantifiers never backtrack against caller-supplied tool text.
+            if (/^[~^]+$/.test(t.trim())) {
+              add(j, true);
+              continue;
+            }
+            if (fileFrameOpen && /^\s+\S/.test(t)) {
+              add(j, true);
+              fileFrameOpen = false;
+              continue;
+            }
+            break;
+          }
+        }
+      }
+    }
+
+    // CSV tables are the SQL-table shape with commas: a header naming the columns, rows of values the model
+    // reads as noise. When the header's columns or the question bind a row's cells, the matching rows plus the
+    // header are the answer — without the header the values are unattributable, so the two travel together.
+    {
+      const nonEmpty = lines.filter((l) => (l ?? "").trim()).length;
+      // Commas inside quoted fields are data, not delimiters: a row of quoted text otherwise inflates its
+      // width past the header's and can replace the header in detection or match as a spurious extra column.
+      const commaCount = (l: string) => {
+        let n = 0;
+        let quoted = false;
+        for (let k = 0; k < l.length; k++) {
+          const ch = l[k];
+          if (quoted) {
+            if (ch === '"') {
+              if (l[k + 1] === '"') k++;
+              else quoted = false;
+            }
+          } else if (ch === '"') quoted = true;
+          else if (ch === ",") n++;
+        }
+        return n;
+      };
+      const consistent = (() => {
+        let best = 0;
+        let bestCount = 0;
+        for (const l of lines) {
+          const c = commaCount(l ?? "");
+          if (c >= 2) {
+            if (c === best) bestCount++;
+            else if (c > best || bestCount === 0) {
+              if (c !== best) {
+                best = c;
+                bestCount = 1;
+              }
+            }
+          }
+        }
+        return { width: best, count: bestCount };
+      })();
+      // Factoid lookups only: a causal or diagnostic question ("why is search-api failing?") is not answered
+      // by the row it names — the row is context a compressed view must not pass off as the answer, so those
+      // questions keep the fail-open contract while "what was the q3 revenue" style lookups extract.
+      // Value-of-column questions are factoid however the column is flavored: "what is the failure count"
+      // asks for a number in a cell, not an explanation, and treating it as diagnostic returns the header
+      // without the requested count. The causal gate otherwise stays broad — missing a diagnostic question
+      // compresses away context, while missing a factoid only fails open.
+      const factoidValue =
+        /\b(count|rate|number|total|amount|size|value|revenue|cost|price|usage|average|mean|median|max|min|sum)\b/.test(
+          normText(intent),
+        ) && /^\s*(what|which|how much|how many)\b/.test(normText(intent));
+      // The factoid bypass yields to causal phrasing itself: "what caused the error rate to spike" names a
+      // value column but asks for an explanation, and rows matching the symptom subject are context that must
+      // not compress away the rows explaining them.
+      // Quoted spans are titles the question names, not the question itself: a lookup for the "Why Search
+      // Failed" video is a factoid however diagnostic the title sounds. The strip runs on the raw intent —
+      // normalization removes the quote characters themselves, so stripping after it strips nothing.
+      // Quote spans open after a non-word character or at the start: an apostrophe inside "what's" or
+      // "search-api's" follows a word character and is punctuation inside the word, while a parenthesized
+      // title's quote follows the bracket and still delimits the title.
+      // Double quotes never appear inside a word, so they delimit spans unconditionally; single quotes are
+      // possessive punctuation inside words ("what's", "Café's") and only open spans after a non-letter boundary.
+      const intentUnquoted = normText(intent.replace(/"[^"]*"|(?:^|[^\p{L}\p{N}_])'[^']*'/gu, " "));
+      const causalPhrasing =
+        /\b(why|what caused|what causes|what triggers|what triggered|what happened|what broke)\b/.test(intentUnquoted);
+      const causalQuestion =
+        !(factoidValue && !causalPhrasing) &&
+        /\b(why|cause|caused|causes|reason|failing|failed|failure|broken|wrong|problem|issue|trigger|triggered|outage|incident|down|unavailable|degraded|crash|crashed|alert|timeout|slow)\b/.test(
+          intentUnquoted,
+        );
+      if (nonEmpty >= 4 && consistent.width >= 2 && consistent.count / nonEmpty >= 0.7 && !causalQuestion) {
+        // the header is the first max-width line; rows matching the question's non-type tokens bind through it
+        let headerIdx = -1;
+        for (let i = 0; i < lines.length; i++) {
+          if (commaCount(lines[i] ?? "") === consistent.width) {
+            headerIdx = i;
+            break;
+          }
+        }
+        if (headerIdx >= 0) {
+          const matched: number[] = [];
+          for (let i = headerIdx + 1; i < lines.length; i++) {
+            if (commaCount(lines[i] ?? "") !== consistent.width) continue;
+            const lt = selectionTokenSet(lines[i]!);
+            let overlap = 0;
+            for (const q of rescueTokens) {
+              if (TYPE_WORDS.has(q)) continue;
+              if (lt.has(q) || (TOKEN_ALIASES[q] && lt.has(TOKEN_ALIASES[q]!))) overlap++;
+            }
+            if (overlap >= 1) matched.push(i);
+          }
+          // all-or-nothing like the SQL pass: a row count past the cap is left for fail-open rather than
+          // delivered partial-as-if-whole, and no match at all means the structure is not the answer here.
+          if (matched.length > 0 && matched.length <= 50) {
+            add(headerIdx, true);
+            for (const i of matched) add(i, true);
+          }
+        }
+      }
+    }
+
     // SQL result tables are pure structure the model has never learned: the column header carries the query's
     // semantics (expired_count for "how many expired ...") while the answer is a bare number with zero lexical
     // overlap, so the whole table scores as a confident null even with no noise present. When a dash-separated

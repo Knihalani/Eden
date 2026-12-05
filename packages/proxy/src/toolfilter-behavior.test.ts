@@ -2238,6 +2238,144 @@ test("brackets inside quoted yaml values never count as flow structure", () => {
   expect(v.text).not.toContain("cache:");
 });
 
+test("pytest failures, crash backtraces and factoid csv lookups extract deterministically", () => {
+  const localFilter = loadToolFilter(filterFile)!;
+  const pytest =
+    Array.from({ length: 25 }, (_, i) => `tests/test_mod${i}.py::test_a PASSED`).join("\n") +
+    "\ntests/test_payments.py::test_refund FAILED\ntests/test_payments.py::test_charge FAILED\ntests/test_auth.py::test_login PASSED\n===== 2 failed, 26 passed in 3.4s =====";
+  const v = localFilter.filter("which tests failed?", "bash_output", "{}", pytest);
+  expect(v.text).toContain("test_refund FAILED");
+  expect(v.text).toContain("test_charge FAILED");
+  expect(v.text).toContain("2 failed");
+  expect(v.text).not.toContain("test_mod3");
+  const log =
+    Array.from({ length: 40 }, (_, i) => `2026-03-1${i % 9} INFO worker processed batch ${i}`).join("\n") +
+    "\n2026-03-14T10:00:01 FATAL worker-2 crashed: java.lang.OutOfMemoryError: Java heap space\n    at com.app.BatchProcessor.run(BatchProcessor.java:412)\n    at com.app.Main.main(Main.java:10)";
+  const v2 = localFilter.filter("what caused the worker crash?", "read_file", "{}", log);
+  expect(v2.text).toContain("OutOfMemoryError");
+  expect(v2.text).toContain("BatchProcessor");
+  expect(v2.text).not.toContain("batch 17");
+  const csv =
+    "region,q1,q2,q3,q4\n" +
+    Array.from({ length: 20 }, (_, i) => `region${i},${100 + i},${200 + i},${300 + i},${400 + i}`).join("\n") +
+    "\nnorthern,412,389,521,470";
+  const v3 = localFilter.filter("what was the q3 revenue for the northern region?", "read_file", "{}", csv);
+  expect(v3.text).toContain("region,q1,q2,q3,q4");
+  expect(v3.text).toContain("northern,412,389,521,470");
+  expect(v3.text).not.toContain("region7");
+});
+
+test("crash traces keep python source lines and java caused-by chains, csv counts quotes as data", () => {
+  const localFilter = loadToolFilter(filterFile)!;
+  // review finding: python source lines between frames ended frame collection, dropping the final exception;
+  // java `Caused by` lines never matched at all — either way the model saw a crash trace without the cause.
+  const py =
+    Array.from({ length: 20 }, (_, i) => `INFO step ${i} ok`).join("\n") +
+    '\nTraceback (most recent call last):\n  File "worker.py", line 41, in run\n    process_batch(batch)\n  File "batch.py", line 12, in process_batch\n    validate(item)\nValueError: batch checksum mismatch';
+  const v = localFilter.filter("what caused the worker crash?", "read_file", "{}", py);
+  expect(v.text).toContain("ValueError: batch checksum mismatch");
+  expect(v.text).toContain("process_batch(batch)");
+  const jv =
+    Array.from({ length: 20 }, (_, i) => `INFO step ${i} ok`).join("\n") +
+    "\n2026-03-14 FATAL worker crashed: org.springframework.DataAccessException\n    at com.app.Dao.connect(Dao.java:88)\nCaused by: java.net.ConnectException: Connection refused\n    at java.net.Socket.connect(Socket.java:516)";
+  const v2 = localFilter.filter("what caused the crash?", "read_file", "{}", jv);
+  expect(v2.text).toContain("Caused by: java.net.ConnectException");
+  // review finding: commas inside quoted csv fields are data, not delimiters — quoted rows must not inflate
+  // the detected width or lose the header.
+  const csvq =
+    'region,q3,notes\n"northern, inc",521,"hit target, expanded"\nregion2,300,plain\nregion3,301,plain\nregion4,302,plain\nregion5,303,x';
+  const v3 = localFilter.filter("what was the q3 revenue for the northern region?", "read_file", "{}", csvq);
+  expect(v3.text).toContain('"northern, inc",521');
+  expect(v3.text).toContain("region,q3,notes");
+  // the causal gate: outage/diagnostic questions on csv keep the fail-open contract — rows a subject names
+  // are context, and a compressed view must not pass them off as the answer.
+  const csv2 =
+    "service,status,notes\nsearch-api,degraded,deploy 2.14 saturated the queue\nother-1,active,ok\nother-2,active,ok\nother-3,active,ok";
+  const v4 = localFilter.filter("what triggered the search-api outage?", "query_db", "{}", csv2);
+  expect(v4.confidentNull).not.toBe(true);
+});
+
+test("value-of-column questions stay factoid however failure-flavored the column", () => {
+  const localFilter = loadToolFilter(filterFile)!;
+  // review finding: "what is the failure count" mentions failure, and the broad causal gate read the column
+  // name as diagnostic intent — the extraction abstained and the count never reached the model.
+  const csv = "service,failure_count,notes\nsearch-api,47,mostly timeouts\nother-1,0,ok\nother-2,1,ok\nother-3,0,ok";
+  const v = localFilter.filter("what is the failure count for search-api?", "query_db", "{}", csv);
+  expect(v.text).toContain("search-api,47");
+  expect(v.text).toContain("failure_count");
+});
+
+test("unrelated indented records after a crash line are never admitted as frames", () => {
+  const localFilter = loadToolFilter(filterFile)!;
+  // review finding: any indented line after a fatal entry was admitted, so a record naming the requested
+  // service posed as a frame and could satisfy the subject check while suppressing the actual cause. The
+  // pass now admits only exact frame shapes — java `at` lines, python `File` lines with their single source
+  // line, and exception chain lines.
+  const log =
+    Array.from({ length: 15 }, (_, i) => `INFO step ${i} ok`).join("\n") +
+    "\n2026-03-14 FATAL worker crashed: java.lang.OutOfMemoryError\n    at com.app.BatchProcessor.run(BatchProcessor.java:412)\n  unrelated continuation about search-api deploy";
+  const v = localFilter.filter("what caused the search-api crash?", "read_file", "{}", log);
+  expect(v.text).toContain("BatchProcessor");
+  const py =
+    'Traceback (most recent call last):\n  File "worker.py", line 41, in run\n    process_batch(batch)\nValueError: checksum mismatch';
+  const v2 = localFilter.filter("what caused the crash?", "read_file", "{}", py);
+  expect(v2.text).toContain("ValueError: checksum mismatch");
+  expect(v2.text).toContain("process_batch(batch)");
+});
+
+test("python caret markers and java suppressed entries never end the crash chain", () => {
+  const localFilter = loadToolFilter(filterFile)!;
+  // review finding: the scan stopped at python expression markers and java Suppressed lines, delivering a
+  // trace without its final exception or cause chain.
+  const py =
+    'Traceback (most recent call last):\n  File "w.py", line 41, in run\n    process(batch)\n    ~~~~^^^^^^^\n  File "b.py", line 9, in process\n    check(x)\nValueError: bad checksum';
+  const v = localFilter.filter("what caused the crash?", "read_file", "{}", py);
+  expect(v.text).toContain("ValueError: bad checksum");
+});
+
+test("causal phrasing overrides the factoid bypass on value-flavored columns", () => {
+  const localFilter = loadToolFilter(filterFile)!;
+  // review finding: "what caused the error rate to spike" names a value column but asks for an explanation;
+  // the factoid bypass compressed away the rows that explain the symptom.
+  const csv =
+    "service,error_rate,cause\nsearch-api,high,unknown\ndatabase,saturated,connection pool exhausted\no2,ok,none\no3,ok,none";
+  const v = localFilter.filter("what caused the error rate to spike for search-api?", "query_db", "{}", csv);
+  expect(v.confidentNull).not.toBe(true);
+  // pure factoid lookups still extract beside it
+  const csv2 = "service,failure_count,notes\nsearch-api,47,x\no1,0,ok\no2,1,ok\no3,0,ok";
+  const v2 = localFilter.filter("what is the failure count for search-api?", "query_db", "{}", csv2);
+  expect(v2.text).toContain("search-api,47");
+});
+
+test("crash marker rows match in linear time and quoted titles never read as diagnostic intent", () => {
+  const localFilter = loadToolFilter(filterFile)!;
+  // security finding: overlapping whitespace quantifiers in the marker regex backtracked against
+  // caller-supplied tool text. The trimmed-line test is linear regardless of input shape.
+  const evil =
+    "FATAL worker crashed: java.lang.OutOfMemoryError\n    at com.app.X.run(X.java:1)\n" +
+    " ".repeat(2000) +
+    "~".repeat(1000);
+  const t0 = Date.now();
+  localFilter.filter("what caused the crash?", "read_file", "{}", evil);
+  expect(Date.now() - t0).toBeLessThan(2000);
+  // review finding: a lookup naming the "Why Search Failed" video is a factoid — the title inside quotes
+  // is not the question's intent.
+  const csv = "video,views,subscribers\nWhy Search Failed,1200,44\nother-1,300,2\nother-2,310,3\nother-3,320,5";
+  const v = localFilter.filter('what are the view counts for the "Why Search Failed" video?', "query_db", "{}", csv);
+  expect(v.text).toContain("Why Search Failed,1200");
+  expect(v.text).toContain("video,views,subscribers");
+});
+
+test("apostrophes inside words never read as quote spans", () => {
+  const localFilter = loadToolFilter(filterFile)!;
+  // review finding: "what's the reason for search-api's latency spike" had its middle deleted when `'s ...'`
+  // read as a quoted span — the diagnostic intent vanished and extraction could keep the symptom row alone.
+  const csv =
+    "service,latency,cause\nsearch-api,high,unknown\ndatabase,saturated,pool exhausted\no2,ok,none\no3,ok,none";
+  const v = localFilter.filter("What's the reason for search-api's latency spike?", "query_db", "{}", csv);
+  expect(v.confidentNull).not.toBe(true);
+});
+
 test("pretty-printed JSON fragments are completed to their record and filtered by subject", () => {
   const localFilter = loadToolFilter(filterFile)!;
   const out = JSON.stringify(
