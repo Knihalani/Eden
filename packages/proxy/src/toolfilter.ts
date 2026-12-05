@@ -4381,7 +4381,9 @@ export class ToolFilter {
             basenames.some(
               (b) =>
                 b.length > 4 &&
-                new RegExp(`${b.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w.])`).test(intentText),
+                // Word characters alone break the literal: sentence punctuation after a filename is normal,
+                // while the x of main.tsx is what proves a different file was meant.
+                new RegExp(`${b.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?!\\w)`).test(intentText),
             ) ||
             basenames.some((b) => {
               const basenameToks = selectionTokenSet(b);
