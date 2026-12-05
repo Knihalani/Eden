@@ -164,9 +164,9 @@ export function runProxy(): void {
   const toolFilterEnv = (process.env.EDEN_PROXY_TOOLFILTER ?? "").trim().toLowerCase();
   const wantsToolFilter = !["0", "false", "off"].includes(toolFilterEnv);
   const toolFilter = wantsToolFilter ? loadToolFilter(filterFile) : undefined;
-  const toolFilterMinBytes = Number(process.env.EDEN_PROXY_TOOLFILTER_MIN_BYTES ?? "1200");
+  const toolFilterMinBytes = Number(process.env.EDEN_PROXY_TOOLFILTER_MIN_BYTES ?? "400");
   if (!Number.isFinite(toolFilterMinBytes) || toolFilterMinBytes < 0) {
-    console.error("eden proxy: EDEN_PROXY_TOOLFILTER_MIN_BYTES is not a non-negative number; using 1200");
+    console.error("eden proxy: EDEN_PROXY_TOOLFILTER_MIN_BYTES is not a non-negative number; using 400");
   }
   if (wantsToolFilter && !toolFilter)
     console.error("eden proxy: toolfilter.bin could not be loaded; read results pass unchanged");
