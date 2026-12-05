@@ -2215,6 +2215,29 @@ test("nested flow collections close by depth, never exposing inner entries as ou
   expect(v.text).not.toContain("cache:");
 });
 
+test("brackets inside quoted yaml values never count as flow structure", () => {
+  const localFilter = loadToolFilter(filterFile)!;
+  // review finding: bracketDelta honored double quotes only — a single-quoted `}` ended the flow early and
+  // the collection's remaining fields presented as the enclosing mapping's own settings.
+  const quoted = [
+    "service:",
+    "  interval: 45s",
+    "  healthcheck: {",
+    "    note: 'closes } here',",
+    "    interval: 5s}",
+    "cache:",
+    "  interval: 2s",
+    "d1: 1",
+    "d2: 2",
+    "d3: 3",
+    "d4: 4",
+  ].join("\n");
+  const v = localFilter.filter("what is the service interval?", "read_file", "{}", quoted);
+  expect(v.text).toContain("service:");
+  expect(v.text).toContain("  interval: 45s");
+  expect(v.text).not.toContain("cache:");
+});
+
 test("pretty-printed JSON fragments are completed to their record and filtered by subject", () => {
   const localFilter = loadToolFilter(filterFile)!;
   const out = JSON.stringify(

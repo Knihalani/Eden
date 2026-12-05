@@ -3508,15 +3508,18 @@ export class ToolFilter {
         // end the outer flow — otherwise the keys after it parse as the outer mapping's own children and a
         // nested health-check interval presents as the service's interval.
         let flowDepth = 0;
+        // Both quote kinds are string delimiters in yaml: a bracket inside either is data, never structure —
+        // a single-quoted `}` miscounted as a closer ends the flow early and exposes its remaining fields as
+        // the enclosing mapping's own settings.
         const bracketDelta = (t: string): number => {
           let d = 0;
-          let quoted = false;
+          let quote = "";
           for (const ch of t) {
-            if (quoted) {
-              if (ch === '"') quoted = false;
+            if (quote) {
+              if (ch === quote) quote = "";
               continue;
             }
-            if (ch === '"') quoted = true;
+            if (ch === '"' || ch === "'") quote = ch;
             else if (ch === "{" || ch === "[") d++;
             else if (ch === "}" || ch === "]") d--;
           }
