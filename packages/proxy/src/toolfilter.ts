@@ -5614,6 +5614,87 @@ export class ToolFilter {
       }
     }
 
+    // git status groups its answers under section headers — the question's vocabulary names the
+    // section: modified rows carry their `modified:` prefix, untracked rows are bare paths beneath
+    // the untracked header. Only the asked section extracts; the rest of the status is noise.
+    {
+      const normQ7 = normText(intent);
+      const wantModified = /\bmodified\b/.test(normQ7);
+      const wantUntracked = /\buntracked\b/.test(normQ7);
+      const wantStaged = /\b(staged|staged)\b/.test(normQ7) || /\bto be committed\b/.test(normQ7);
+      if (wantModified || wantUntracked || wantStaged) {
+        const gsHits: number[] = [];
+        let inUntracked = false;
+        let inStaged = false;
+        for (let i = 0; i < lines.length; i++) {
+          const l = lines[i] ?? "";
+          if (/^Untracked files:/.test(l)) {
+            inUntracked = true;
+            inStaged = false;
+            continue;
+          }
+          if (/^Changes to be committed:/.test(l)) {
+            inStaged = true;
+            inUntracked = false;
+            continue;
+          }
+          if (/^Changes not staged/.test(l) || /^\S/.test(l)) {
+            if (/^\S/.test(l) && !/^(Untracked|Changes)/.test(l)) {
+              inUntracked = false;
+              inStaged = false;
+            }
+          }
+          if (wantModified && /^\s+(modified|deleted):\s+\S/.test(l) && !inStaged) gsHits.push(i);
+          else if (wantStaged && /^\s+(modified|new file|deleted|renamed):\s+\S/.test(l) && inStaged) gsHits.push(i);
+          else if (wantUntracked && inUntracked && /^\s+\S/.test(l) && !/^\s*\(/.test(l) && l.trim().length > 1)
+            gsHits.push(i);
+        }
+        if (gsHits.length >= 1 && gsHits.length <= 30) {
+          for (const ri of gsHits) {
+            chosen.add(ri);
+            structurallyAdded.add(ri);
+          }
+        }
+      }
+    }
+
+    // Ping answers live in the statistics trailer — loss questions bind the transmitted/received line,
+    // latency questions the rtt line. The per-packet echo rows are noise for both.
+    {
+      const normQ8 = normText(intent);
+      if (/\b(loss|lost|latency|rtt|ping|roundtrip|round trip)\b/.test(normQ8)) {
+        const statIdx = lines.findIndex((l) => /packets transmitted/.test(l ?? ""));
+        if (statIdx >= 0) {
+          chosen.add(statIdx);
+          structurallyAdded.add(statIdx);
+          const rttIdx = lines.findIndex((l) => /^(rtt|round-trip)\s/.test((l ?? "").trim()));
+          if (rttIdx >= 0 && /\b(latency|rtt|roundtrip|round trip|time|ms)\b/.test(normQ8)) {
+            chosen.add(rttIdx);
+            structurallyAdded.add(rttIdx);
+          }
+        }
+      }
+    }
+
+    // Terraform outcomes certify in one line — Apply/Destroy complete or the Error rows that prevented
+    // it. Success-vocabulary questions bind exactly those lines; resource churn rows are noise.
+    {
+      const normQ9 = normText(intent);
+      if (/\b(succeed|succeeded|success|successful|apply|applied|deploy|deployed)\b/.test(normQ9)) {
+        const tfHits: number[] = [];
+        for (let i = 0; i < lines.length; i++) {
+          const l = lines[i] ?? "";
+          if (/^(Apply|Destroy|Plan) complete!/.test(l) || /^Error:/.test(l) || /^Apply failed/.test(l)) tfHits.push(i);
+        }
+        if (tfHits.length >= 1 && tfHits.length <= 12) {
+          for (const ri of tfHits) {
+            chosen.add(ri);
+            structurallyAdded.add(ri);
+          }
+        }
+      }
+    }
+
     const selected = [...chosen].sort((a, b) => a - b);
     const serpBody = (i: number): boolean => {
       if (!/^\s+\S/.test(lines[i]!)) return false;
