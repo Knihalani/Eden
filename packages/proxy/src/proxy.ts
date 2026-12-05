@@ -443,7 +443,7 @@ export function toolOutputDecisions(
         id,
         tool,
         args: call?.args ?? "",
-        plain: typeof m.content === "string",
+        plain: typeof m.content === "string" && !(m as { mixedMedia?: boolean }).mixedMedia,
         text: filtered,
         inputBytes: Buffer.byteLength(text, "utf8"),
         outputBytes: Buffer.byteLength(filtered, "utf8"),
@@ -454,19 +454,19 @@ export function toolOutputDecisions(
       // One malformed result never changes the rest of the request.
     }
   }
-  // Agents re-read the same file or re-run the same command constantly, so long transcripts carry the same
-  // compressed result once per turn. The collapse keys on tool, arguments and compressed text: a re-read of the
-  // same target whose selected evidence is unchanged carries zero new information, so earlier occurrences are
-  // losslessly replaced by pointers. The newest copy keeps the content for three reasons: the context compiler
-  // protects the tail of the transcript, so the newest copy is the least likely to be compacted away underneath a
-  // dangling reference; attention is freshest there; and a forward pointer that is itself trimmed loses nothing.
-  // The reference is a hash of the compressed bytes, so interleaved different results can never make it ambiguous.
-  // Mixed-media array results never join a group: the native adapters may pass those through untouched, so a
-  // pointer must never depend on one.
+  // Agents re-read the same file or re-run the same retrieval constantly, so long transcripts carry the same
+  // compressed result once per turn. The collapse keys on tool and compressed text only: the compressed text is
+  // the entire information the copy delivers, so two copies that compressed identically are interchangeable even
+  // when the calls were argumented differently — the dominant real case is varied retrieval queries returning the
+  // same document, and the hash reference already makes the pointer exact. The newest copy keeps the content for
+  // three reasons: the context compiler protects the tail of the transcript, so the newest copy is the least
+  // likely to be compacted away underneath a dangling reference; attention is freshest there; and a forward
+  // pointer that is itself trimmed loses nothing. Mixed-media array results never join a group: the native
+  // adapters may pass those through untouched, so a pointer must never depend on one.
   const groups = new Map<string, ToolOutputDecision[]>();
   for (const d of out) {
     if (!d.plain) continue;
-    const key = `${d.tool}\0${d.args}\0${d.text}`;
+    const key = `${d.tool}\0${d.text}`;
     const group = groups.get(key);
     if (group) group.push(d);
     else groups.set(key, [d]);
@@ -1139,6 +1139,8 @@ export function fromResponses(
       m = { role: "assistant", content: "", tool_calls: [call] };
     } else if (it.type === "function_call_output" || it.type === "custom_tool_call_output") {
       m = { role: "tool", tool_call_id: it.call_id, content: responsesText(it.output) };
+      // The Responses adapter only writes plain-string outputs, so anything else is annotated unwritable.
+      if (typeof it.output !== "string") (m as { mixedMedia?: boolean }).mixedMedia = true;
     } else if ((it.type === undefined || it.type === "message") && typeof it.role === "string") {
       m = { role: it.role, content: responsesText(it.content) };
     } else m = { role: "item", content: "" };
@@ -1229,7 +1231,12 @@ export function fromAnthropic(messages: readonly unknown[]): { messages: Message
     for (const b of blocks ?? []) {
       if (b?.type !== "tool_result") continue;
       const r = b as { tool_use_id?: unknown; content?: unknown };
-      add({ role: "tool", tool_call_id: r.tool_use_id, content: textOf(r.content) }, i);
+      // The adapters leave mixed-media blocks whole, so a flattened string here must not read as writable
+      // downstream: annotate, and dedup never lets a pointer anchor on a copy the model never receives rewritten.
+      const mixed = Array.isArray(r.content) && r.content.some((x) => (x as { type?: unknown })?.type !== "text");
+      const converted: Message = { role: "tool", tool_call_id: r.tool_use_id, content: textOf(r.content) };
+      if (mixed) (converted as { mixedMedia?: boolean }).mixedMedia = true;
+      add(converted, i);
       results++;
     }
     // Anything without tool results is a user turn (an image alone too: a turn with no text).

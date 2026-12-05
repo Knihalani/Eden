@@ -75,7 +75,7 @@ describe("read-tool output filtering", () => {
     expect(filtered[8]!.content).toContain("chosen line");
   });
 
-  test("calls with different arguments never collapse into one another", () => {
+  test("identical compressed output collapses even when call arguments differ", () => {
     const capture: { intent?: string } = {};
     const mk = (turn: number, path: string): Message[] => [
       { role: "user", content: "Which deadline applies to billing?" },
@@ -91,8 +91,41 @@ describe("read-tool output filtering", () => {
     const messages: Message[] = [...mk(1, "ops.log"), ...mk(2, "other.log")];
     const decisions = toolOutputDecisions(messages, fakeFilter(capture), 1_000);
     expect(decisions).toHaveLength(2);
-    expect(decisions[0]!.text).toBe("chosen line");
-    expect(decisions[1]!.text).toBe("chosen line");
+    expect(decisions[0]!.text).toContain("identical to compressed result");
+    expect(decisions[1]!.text).toContain("chosen line");
+  });
+
+  test("different compressed output never collapses even for identical calls", () => {
+    let flip = false;
+    const altFilter = {
+      filter() {
+        flip = !flip;
+        return {
+          lines: [1],
+          text: flip ? "chosen line" : "another line",
+          utility: new Float64Array(80),
+          support: new Float64Array(80),
+          inputBytes: longOutput.length,
+          outputBytes: 11,
+        };
+      },
+    } as unknown as Parameters<typeof toolOutputDecisions>[1];
+    const mk = (turn: number): Message[] => [
+      { role: "user", content: "Which deadline applies to billing?" },
+      {
+        role: "assistant",
+        content: null,
+        tool_calls: [
+          { id: `call-${turn}`, type: "function", function: { name: "read_file", arguments: '{"path":"ops.log"}' } },
+        ],
+      },
+      { role: "tool", tool_call_id: `call-${turn}`, content: longOutput },
+    ];
+    const messages: Message[] = [...mk(1), ...mk(2)];
+    const decisions = toolOutputDecisions(messages, altFilter, 1_000);
+    expect(decisions).toHaveLength(2);
+    expect(decisions[0]!.text).not.toContain("identical to compressed result");
+    expect(decisions[1]!.text).not.toContain("identical to compressed result");
   });
 
   test("re-reads of the same file collapse even when unchanged evidence comes from drifted output", () => {
@@ -113,6 +146,33 @@ describe("read-tool output filtering", () => {
     expect(decisions).toHaveLength(2);
     expect(decisions[0]!.text).toContain("identical to compressed result");
     expect(decisions[1]!.text).toContain("chosen line");
+  });
+
+  test("mixed-media annotations from converted views never anchor a collapse group", () => {
+    const capture: { intent?: string } = {};
+    const mixed: Message = {
+      role: "tool",
+      tool_call_id: "call-a",
+      content: longOutput,
+    };
+    (mixed as { mixedMedia?: boolean }).mixedMedia = true;
+    const messages: Message[] = [
+      { role: "user", content: "Which deadline applies to billing?" },
+      {
+        role: "assistant",
+        content: null,
+        tool_calls: [
+          { id: "call-a", type: "function", function: { name: "read_file", arguments: '{"path":"ops.log"}' } },
+          { id: "call-b", type: "function", function: { name: "read_file", arguments: '{"path":"ops.log"}' } },
+        ],
+      },
+      mixed,
+      { role: "tool", tool_call_id: "call-b", content: longOutput },
+    ];
+    const decisions = toolOutputDecisions(messages, fakeFilter(capture), 1_000);
+    expect(decisions).toHaveLength(2);
+    expect(decisions[0]!.text).toBe("chosen line");
+    expect(decisions[1]!.text).toBe("chosen line");
   });
 
   test("mixed-media array results never anchor a collapse group", () => {
