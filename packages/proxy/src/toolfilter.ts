@@ -3776,23 +3776,34 @@ export class ToolFilter {
     // model reads columnar process tables as noise. When the number appears in a handful of rows at most,
     // those rows extract with the column header that makes them readable.
     {
-      const nums = (normText(intent).match(/\b\d{3,5}\b/g) ?? []).filter((x) => !/^(19|20)\d{2}$/.test(x));
+      // Linux pids reach seven digits; years stay excluded. A question naming several identifiers is
+      // all-or-nothing like every other extraction: extracting the four-digit pid's row while the six-digit
+      // one goes unseen would deliver a partial process table as if whole.
+      const nums = [...new Set(normText(intent).match(/\b\d{3,7}\b/g) ?? [])].filter((x) => !/^(19|20)\d{2}$/.test(x));
       if (nums.length) {
         const headerish = (l: string): boolean =>
           /\b(PID|PORT|COMMAND|Process|Netid|State|Proto)\b/.test(l ?? "") && !/\d{3,5}/.test(l ?? "");
-        for (const num of new Set(nums)) {
-          const portRe = new RegExp(`[:\\s=]${num}\\b`);
-          const hitRows = lines.map((l, i) => (portRe.test(l ?? "") ? i : -1)).filter((i) => i >= 0);
-          if (!hitRows.length || hitRows.length > 4) continue;
-          // The question must be about the identifier, not merely mention it: ports and pids are asked
-          // with listening/owning/using vocabulary or beside the word port/pid itself.
-          if (!/\b(port|pid|listening|listen|owns?|using|process|connect)\b/.test(normText(intent))) continue;
-          for (const i of hitRows) {
-            if (add(i, true)) structurallyAdded.add(i);
+        // Listening questions are answered by listeners: a client connection carries the same number in
+        // its peer column, and returning it as the local listener inverts the answer.
+        const listenish = /\b(listen|listening|owns?|server)\b/.test(normText(intent));
+        const wanted = (l: string, num: string): boolean => {
+          if (!new RegExp(`[:\\s=]${num}\\b`).test(l)) return false;
+          return !listenish || /\bLISTEN(ING)?\b/.test(l);
+        };
+        const perNum = nums.map((num) => lines.map((l, i) => (wanted(l ?? "", num) ? i : -1)).filter((i) => i >= 0));
+        const vocab = /\b(port|pid|listening|listen|owns?|using|process|connect)\b/.test(normText(intent));
+        const allBound = perNum.every((hits) => hits.length >= 1 && hits.length <= 4);
+        if (vocab && allBound) {
+          for (const hits of perNum) {
+            for (const i of hits) {
+              if (add(i, true)) structurallyAdded.add(i);
+            }
           }
           for (let i = 0; i < lines.length; i++) {
-            if (headerish(lines[i] ?? "") && add(i, true)) structurallyAdded.add(i);
-            if (headerish(lines[i] ?? "")) break;
+            if (headerish(lines[i] ?? "")) {
+              if (add(i, true)) structurallyAdded.add(i);
+              break;
+            }
           }
         }
       }
