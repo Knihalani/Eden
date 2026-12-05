@@ -1957,3 +1957,79 @@ test("inflected stop evidence and echo-ordered scans also veto confident nulls",
   );
   expect(echoCase.confidentNull).toBe(false);
 });
+
+test("key=value config answers are extracted deterministically past the hash-noise lottery", () => {
+  const localFilter = loadToolFilter(filterFile)!;
+  const env = [
+    "NODE_ENV=production",
+    "DB_HOST=prod-cluster-7.internal.example.com",
+    "DB_PORT=5432",
+    ...Array.from({ length: 30 }, (_, i) => `FEATURE_FLAG_${i}=off`),
+  ].join("\n");
+  // live failure: the model scores screaming-key config lines at random (DB_HOST -12 vs FEATURE_FLAG noise +4.5),
+  // and negative-scored lines can never reach rescue candidacy — the answer was replaced by pure noise.
+  const v = localFilter.filter("which database host is production using?", "read_file", "{}", env);
+  expect(v.text).toContain("DB_HOST=prod-cluster-7.internal.example.com");
+  // a config question with no matching key must not hallucinate matches: unrelated keys stay unforced
+  const v2 = localFilter.filter("what is the cache expiry?", "read_file", "{}", env);
+  expect(v2.text).not.toContain("DB_HOST");
+});
+
+test("pretty-printed JSON fragments are completed to their record and filtered by subject", () => {
+  const localFilter = loadToolFilter(filterFile)!;
+  const out = JSON.stringify(
+    {
+      contracts: Array.from(
+        { length: 6 },
+        (_, i) =>
+          ({
+            id: `c${i}`,
+            vendor: `vendor${i}`,
+            renewal: `2026-0${(i % 9) + 1}-15`,
+          }) as object,
+      ).concat([{ id: "c441", vendor: "acme", renewal: "2026-04-30", value: 182000 }]),
+    },
+    null,
+    2,
+  );
+  // live failure: renewal value lines were kept with every vendor/id binding stripped — the answer appeared
+  // unbound among identical decoys, because the model scores identity fields as hash noise.
+  const v = localFilter.filter("what is the renewal date for the acme contract?", "curl_api", "{}", out);
+  expect(v.text).toContain("acme");
+  expect(v.text).toContain("2026-04-30");
+  expect(v.text).not.toContain("vendor0");
+});
+
+test("SQL result tables are extracted past confident-null on alien structure", () => {
+  const localFilter = loadToolFilter(filterFile)!;
+  const noise = Array.from(
+    { length: 60 },
+    (_, i) => `row ${i + 1}: id=${1000 + i} status=active region=us-east updated_at=2026-02-1${i % 9}`,
+  ).join("\n");
+  // live failure: the answer is a bare number with zero lexical overlap beneath a header that carries the
+  // question's semantics — the whole table scored as a confident null even with no noise present at all.
+  const v = localFilter.filter(
+    "how many expired accounts are there?",
+    "run_sql",
+    "{}",
+    `${noise}\n expired_count\n--------------\n     1432\n(1 row)`,
+  );
+  expect(v.confidentNull).toBe(false);
+  expect(v.text).toContain("1432");
+});
+
+test("typeless natural questions never certify a null while live lines carry the subject", () => {
+  const localFilter = loadToolFilter(filterFile)!;
+  // live failure: "what caused the worker crash?" has no extractable evidence type, so the null gate's -6
+  // fallback certified emptiness on an alien log shape whose FATAL line it scored at -22.
+  const log = [
+    ...Array.from({ length: 40 }, (_, i) => `2026-03-1${i % 9} INFO worker processed batch ${i}`),
+    "2026-03-14T10:00:01 FATAL worker-2 crashed: java.lang.OutOfMemoryError: Java heap space",
+  ].join("\n");
+  const v = localFilter.filter("what caused the worker crash?", "read_file", "{}", log);
+  expect(v.confidentNull).toBe(false);
+  // tautological carriers still certify: the echo repeats the query because the user ran it
+  const echoOut = ["$ npm run verify:sync-job", "", "PASS packages/service/case-1.test.ts"].join("\n");
+  const v2 = localFilter.filter("Check sync-job: what is the current stopped?", "bash_output", "{}", echoOut);
+  expect(v2.confidentNull).toBe(true);
+});
