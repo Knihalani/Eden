@@ -3802,17 +3802,16 @@ export class ToolFilter {
             const before = normText(intent).slice(Math.max(0, (m.index ?? 0) - 30), m.index ?? 0);
             // Negation must bind tightly to the class: "no more than ten 4xx errors" requests them, where
             // "4xx errors, not 5xx" excludes. Only an immediately preceding negator excludes.
-            // "no" before a class is exclusion in directives ("no 4xx errors, just server errors") but the
-            // subject itself in absence-check questions ("were there no 4xx errors?" asks exactly about the
-            // class it names). The absence-check form is structural: a leading auxiliary verb. Everything
-            // else treats an adjacent "no" as negation, while "no more than ten" stays positive because the
-            // words between break adjacency. The other negators tolerate a the/any/all gap.
-            const absenceQuestion = /^\s*(?:were|are|was|is|did|do|does|have|has|had|can|could)\b/.test(
-              normText(intent),
-            );
+            // "no" before a class is exclusion in directives ("no 4xx errors, just server errors", "show
+            // 4xx, no 5xx") but the subject itself in absence checks ("were there no 4xx errors?"). The
+            // absence structure is `there/any` immediately before the "no" — polite imperatives ("could you
+            // show") still negate because no there/any precedes it, and preambles ("in these logs, were
+            // there no...") still read as absence. "no more than ten" stays positive because the words
+            // between break adjacency. The other negators tolerate a the/any/all gap.
+            const absence = /\b(?:there|any)\s+no\s*$/.test(before);
             const negated =
               /\b(?:not|without|excluding|except|hide|skip)(?:\s+(?:the|any|all))?\s*$/.test(before) ||
-              (!absenceQuestion && /\bno\s*$/.test(before));
+              (!absence && /\bno\s*$/.test(before));
             if (!negated) askedClasses.add(parseInt(m[1]!, 10));
           }
           const wanted = (i: number): boolean => {
