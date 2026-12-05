@@ -13,6 +13,9 @@
  *   EDEN_PROXY_SHADOW=1  report to Eden but inject nothing; one JSON line per request Eden would have changed
  *   EDEN_PROXY_CONTEXT_TOKENS=n  compile bulky old tool text past an estimated n-token prompt (D2194)
  *   EDEN_PROXY_TOOLFILTER=0  disable the tiny compressor for large read-tool results (on by default)
+ *   EDEN_PROXY_TOOLFILTER_ENVELOPE_REFS=1  collapse repeated untrusted-result instructions to hash-anchored
+ *                                          references (off by default: per-result warning salience is a
+ *                                          security posture decision)
  */
 import { EdenClient, redactUrls } from "@eden/client";
 import { edenHome } from "@eden/protocol";
@@ -165,6 +168,8 @@ export function runProxy(): void {
   const wantsToolFilter = !["0", "false", "off"].includes(toolFilterEnv);
   const toolFilter = wantsToolFilter ? loadToolFilter(filterFile) : undefined;
   const toolFilterMinBytes = Number(process.env.EDEN_PROXY_TOOLFILTER_MIN_BYTES ?? "400");
+  const envelopeRefsEnv = (process.env.EDEN_PROXY_TOOLFILTER_ENVELOPE_REFS ?? "").trim().toLowerCase();
+  const toolFilterEnvelopeRefs = ["1", "true", "on"].includes(envelopeRefsEnv);
   if (!Number.isFinite(toolFilterMinBytes) || toolFilterMinBytes < 0) {
     console.error("eden proxy: EDEN_PROXY_TOOLFILTER_MIN_BYTES is not a non-negative number; using 400");
   }
@@ -239,6 +244,7 @@ export function runProxy(): void {
         // R1: compress large read-tool results with the tiny selector before the model sees them.
         ...(toolFilter ? { toolFilter } : {}),
         ...(Number.isFinite(toolFilterMinBytes) && toolFilterMinBytes >= 0 ? { toolFilterMinBytes } : {}),
+        ...(toolFilterEnvelopeRefs ? { toolFilterEnvelopeRefs } : {}),
         ...(process.env.EDEN_PROXY_TOOLFILTER_STATS === "1"
           ? { onToolFilter: (r) => console.log(JSON.stringify({ toolFilter: true, ...r })) }
           : {}),
