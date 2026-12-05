@@ -5695,6 +5695,70 @@ export class ToolFilter {
       }
     }
 
+    // Kernel and boot logs report errors lowercase inside bracket-timestamp rows — dmesg's
+    // `error: { ICRC ABRT }` is the same evidence class as the uppercase FAILED rows the failure
+    // passes already bind, and missing it halves the answer. The bracket prefix certifies the
+    // operational shape so prose uses of the word never fire.
+    {
+      const normQ10 = normText(intent);
+      if (/\b(error|errors|fail|failed|failure|failures)\b/.test(normQ10)) {
+        const kHits: number[] = [];
+        for (let i = 0; i < lines.length; i++) {
+          const l = lines[i] ?? "";
+          if (/^\s*\[[\d\s.]+\]/.test(l) && /\b(error|err|failed|failure|critical|panic)\b/i.test(l)) kHits.push(i);
+        }
+        if (kHits.length >= 1 && kHits.length <= 25) {
+          for (const ri of kHits) {
+            chosen.add(ri);
+            structurallyAdded.add(ri);
+          }
+        }
+      }
+    }
+
+    // Login listings are rows keyed by user — "when did root last log in" binds the rows whose first
+    // token is the asked user. The name matches raw so host-specific questions stay out.
+    {
+      const lm2 = intent.match(/\b(?:when did|did)\s+([a-z][a-z0-9_-]{1,31})\s+(?:last\s+)?log\s*in\b/i);
+      if (lm2) {
+        const user = lm2[1]!.toLowerCase();
+        const uHits: number[] = [];
+        for (let i = 0; i < lines.length; i++) {
+          const first = ((lines[i] ?? "").trim().split(/\s+/)[0] ?? "").toLowerCase();
+          if (first === user && /\d/.test(lines[i] ?? "")) uHits.push(i);
+        }
+        if (uHits.length >= 1 && uHits.length <= 5) {
+          for (const ri of uHits) {
+            chosen.add(ri);
+            structurallyAdded.add(ri);
+          }
+        }
+      }
+    }
+
+    // Outdated-package reports are small tables whose every row is the answer — npm outdated exists
+    // only to list them. The question's outdated vocabulary certifies the intent and the header plus
+    // all package rows extract.
+    {
+      const normQ11 = normText(intent);
+      if (/\b(outdated|out of date|upgrade|upgradable|updates available)\b/.test(normQ11)) {
+        const hdrIdx = lines.findIndex(
+          (l) => /^\s*Package\s+/.test(l ?? "") && /\b(Current|Wanted|Latest)\b/.test(l ?? ""),
+        );
+        if (hdrIdx >= 0) {
+          chosen.add(hdrIdx);
+          structurallyAdded.add(hdrIdx);
+          for (let i = hdrIdx + 1; i < lines.length; i++) {
+            const parts = (lines[i] ?? "").trim().split(/\s+/);
+            if (parts.length >= 3 && /\d/.test(parts[1] ?? "")) {
+              chosen.add(i);
+              structurallyAdded.add(i);
+            } else if ((lines[i] ?? "").trim()) break;
+          }
+        }
+      }
+    }
+
     const selected = [...chosen].sort((a, b) => a - b);
     const serpBody = (i: number): boolean => {
       if (!/^\s+\S/.test(lines[i]!)) return false;
