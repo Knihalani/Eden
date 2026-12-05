@@ -68,6 +68,8 @@ const MODEL_ENV = [
   "EDEN_EMBED_TIMEOUT_MS",
   // No option of its own: an owner's role allowlist is inherited like the rest of the endpoint's env.
   "EDEN_MODEL_ROLES",
+  // Dense-geometry adapter weights: a file path, not a credential, and part of the same model configuration.
+  "EDEN_ADAPTER",
 ] as const;
 
 function allowed(name: string): boolean {

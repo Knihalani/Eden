@@ -69,6 +69,8 @@ _MODEL_ENV = (
     "EDEN_EMBED_API_KEY",
     "EDEN_EMBED_TIMEOUT_MS",
     "EDEN_MODEL_ROLES",
+    # Dense-geometry adapter weights: a file path, not a credential, part of the same model configuration.
+    "EDEN_ADAPTER",
 )
 
 
