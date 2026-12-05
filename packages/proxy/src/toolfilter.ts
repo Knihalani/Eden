@@ -3936,7 +3936,7 @@ export class ToolFilter {
         // Structured log vocabulary binds by shape, not prose: a `"level":"error"` jsonl row or `level=fatal`
         // pair is a failure row however the message reads, and the casing lottery never gets a vote.
         const strongFail =
-          /\b(CrashLoopBackOff|ImagePullBackOff|ErrImagePull|OOMKilled|Evicted|BackOff|Failed\w*|FAILED|FAILURE|Error|ERROR|ERR|FAIL|Exited\s*\([1-9]\d*|exited\s*\([1-9]\d*|unhealthy|dead|fatal|FATAL)\b|\[(?:emerg|crit|alert)\]|\btimed out\b|\bConnection refused\b|"level"\s*:\s*"(?:error|fatal|critical|panic)"|\blevel=(?:error|fatal|critical|panic)\b/;
+          /\b(CrashLoopBackOff|ImagePullBackOff|ErrImagePull|OOMKilled|Evicted|BackOff|Failed\w*|FAILED|FAILURE|Error|ERROR|ERR|FAIL|Exited\s*\([1-9]\d*|exited\s*\([1-9]\d*|unhealthy|dead|fatal|FATAL)\b|\[(?:emerg|crit|alert)\]|\btimed out\b|\bConnection refused\b|"level"\s*:\s*"(?:error|fatal|critical|panic)"|\blevel=(?:error|fatal|critical|panic)\b|^\s*[✕✗×]\s|^\s*●\s/;
         const negated =
           /\b(no|zero|without|resolved|fixed|cleared)\s+(errors?|failures?|crashes?)\b|^\s*0\s+(errors?|failures?)\b/i;
         // Lines the backtrace pass owns — an error line that actually carries a stack beneath it — are not
