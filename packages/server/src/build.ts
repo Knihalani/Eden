@@ -18,6 +18,52 @@ import {
   type UsageSink,
 } from "@eden/engine";
 import { SourceMap } from "@eden/graph";
+import { readFileSync } from "node:fs";
+import type { EmbeddingAdapter } from "@eden/engine";
+
+let cachedAdapter: EmbeddingAdapter | null | undefined;
+
+function validMatrix(value: unknown): value is number[][] {
+  return (
+    Array.isArray(value) &&
+    value.every((row) => Array.isArray(row) && row.every((x) => typeof x === "number" && Number.isFinite(x)))
+  );
+}
+
+/** EDEN_ADAPTER names a JSON file of low-rank adapter weights ({Uq,Vq,Ui,Vi}). Unset or unreadable: base geometry. */
+function adapter(): EmbeddingAdapter | null {
+  if (cachedAdapter !== undefined) return cachedAdapter;
+  const path = process.env.EDEN_ADAPTER;
+  if (!path) {
+    cachedAdapter = null;
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(readFileSync(path, "utf8")) as EmbeddingAdapter;
+    for (const key of ["Uq", "Vq", "Ui", "Vi"] as const) {
+      if (!validMatrix(parsed[key])) throw new Error(`adapter json's ${key} is not a matrix of finite numbers`);
+    }
+    // Shape agreement, checked here rather than in the search path: U is dim×rank and V rank×dim per side,
+    // and both sides share the one embedding dim.
+    for (const [u, v] of [
+      [parsed.Uq, parsed.Vq],
+      [parsed.Ui, parsed.Vi],
+    ] as const) {
+      const dim = u.length;
+      const rank = v.length;
+      if (dim === 0 || rank === 0) throw new Error("adapter matrices must be non-empty");
+      if (u.some((row) => row.length !== rank) || v.some((row) => row.length !== dim)) {
+        throw new Error("adapter shapes disagree: U must be dim×rank and V rank×dim");
+      }
+    }
+    if (parsed.Uq.length !== parsed.Ui.length) throw new Error("query and item adapter dims disagree");
+    cachedAdapter = parsed;
+  } catch (error) {
+    console.error(`eden: EDEN_ADAPTER could not be loaded (${sanitizeForStore(String(error))}); running with base geometry`);
+    cachedAdapter = null;
+  }
+  return cachedAdapter;
+}
 import { Budget, DEFAULT_LIMITS, ModelHeldError, TenantSpend, type Model } from "@eden/llm";
 import { WorkerPool } from "@eden/primitives";
 import { QueryPlanner, type SourceResolver } from "@eden/sources";
@@ -262,7 +308,10 @@ export function buildPartner(options: BuildOptions): ContextPartner {
           ),
         })
       : undefined;
-  const semantic = models.semantic && config.semanticRecall ? new SemanticIndex(models.semantic) : undefined;
+  const semantic =
+    models.semantic && config.semanticRecall
+      ? new SemanticIndex(models.semantic, { ...(adapter() ? { adapter: adapter()! } : {}) })
+      : undefined;
   const cache = new ItemCache();
   // Before the partner is built: it wires the sync's state into what a persisted user carries.
   if (options.persist) cache.persist(options.persist);
