@@ -3769,14 +3769,15 @@ export class ToolFilter {
       // value column but asks for an explanation, and rows matching the symptom subject are context that must
       // not compress away the rows explaining them.
       // Quoted spans are titles the question names, not the question itself: a lookup for the "Why Search
-      // Failed" video is a factoid however diagnostic the title sounds.
-      const intentUnquoted = normText(intent).replace(/"[^"]*"|'[^']*'/g, " ");
+      // Failed" video is a factoid however diagnostic the title sounds. The strip runs on the raw intent —
+      // normalization removes the quote characters themselves, so stripping after it strips nothing.
+      const intentUnquoted = normText(intent.replace(/"[^"]*"|'[^']*'/g, " "));
       const causalPhrasing =
         /\b(why|what caused|what causes|what triggers|what triggered|what happened|what broke)\b/.test(intentUnquoted);
       const causalQuestion =
         !(factoidValue && !causalPhrasing) &&
         /\b(why|cause|caused|causes|reason|failing|failed|failure|broken|wrong|problem|issue|trigger|triggered|outage|incident|down|unavailable|degraded|crash|crashed|alert|timeout|slow)\b/.test(
-          normText(intent),
+          intentUnquoted,
         );
       if (nonEmpty >= 4 && consistent.width >= 2 && consistent.count / nonEmpty >= 0.7 && !causalQuestion) {
         // the header is the first max-width line; rows matching the question's non-type tokens bind through it
