@@ -903,6 +903,14 @@ export interface EngineConfig {
    * cannot be reasoned about without an anchor, and no connector carries today's date as an item.
    */
   dateAnchor: boolean;
+  /**
+   * Trial: once the dense index first reaches full coverage for a user, train a tiny low-rank adapter
+   * over their own embedded items — positives are personal items paired with synthetic questions the
+   * reader model writes, negatives are mass-distribution boilerplate — and swap it into the dense
+   * lane. Measured in docs/research/realcorpus-adapter-1206.md: fact-noise cosine margins widen ~10x
+   * with no labels and minutes of one-time cost. Default off pending the end-to-end wave.
+   */
+  adapterAutoTrain: boolean;
   /** Trial: unchecked candidates invite a short request-specific ask before acting. */
   pushUnsureAskNudge: boolean;
   /** The characters of each item's most relevant parts the check reads (200, D501; at most `READER_ITEM_CHARS`). */
@@ -1222,6 +1230,7 @@ export const DEFAULT_CONFIG: EngineConfig = {
   pushCheckedFacts: false,
   packetCoversLine: false,
   dateAnchor: false,
+  adapterAutoTrain: false,
   pushUnsureAskNudge: false,
   pushCheckItemChars: 200,
   pushCheckItems: 15,

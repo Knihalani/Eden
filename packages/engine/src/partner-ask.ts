@@ -167,6 +167,38 @@ import {
 import type { AskInternal, ReaderReport, ReadOpts, SearchedLive, SourceStatus, Undo } from "./partner-verdict";
 
 export abstract class PartnerAsk extends PartnerVerdict {
+  private readonly adapterTrainKicked = new Set<string>();
+
+  /** Train the dense adapter over this user's own items, once, in the background. Never throws into the
+   * ask path: a failed train leaves base geometry, which the measured margins still improve on. After
+   * the swap the live items re-prepare, re-embedding under the trained geometry at one pass of cost. */
+  protected kickAdapterTrain(scope: Scope): void {
+    const key = `${scope.tenantId}\0${scope.userId}`;
+    if (this.adapterTrainKicked.has(key)) return;
+    const semantic = this.deps.semantic;
+    const model = this.deps.model;
+    if (!semantic || !model) return;
+    this.adapterTrainKicked.add(key);
+    void (async () => {
+      try {
+        const { autoTrainAdapter, syntheticQueryPrompt } = await import("./adapter-autotrain");
+        const items = this.deps.cache.liveItems(scope);
+        const adapter = await autoTrainAdapter(items, semantic.embedder, async (text) => {
+          const res = await model.chat({
+            messages: [{ role: "user", content: syntheticQueryPrompt(text) }],
+            maxTokens: 60,
+          });
+          return res.text ?? null;
+        });
+        if (!adapter) return;
+        semantic.setAdapter(adapter);
+        semantic.prepare(scope, items);
+      } catch {
+        // A training failure is silent by design: dense recall stays on base geometry, never broken.
+      }
+    })();
+  }
+
   /**
    * `readerPushBehind`: once the poll the push did not wait for is done, and only if it stored something, the push is
    * ranked again on the refreshed index and read once more (`again`: no second search, no further re-read). A pool the
@@ -397,6 +429,9 @@ export abstract class PartnerAsk extends PartnerVerdict {
     // Readiness is sampled after dense recall ran, so the coverage it computed this request is what the answer
     // is described by; undefined where no semantic index is wired (the field then stays off entirely).
     const coverage = this.deps.semantic?.coverageOf(s.scope);
+    // `adapterAutoTrain` (D-trial): full coverage is the training precondition — every live item is embedded,
+    // so the adapter trains over the whole corpus's geometry rather than whatever had ingested so far.
+    if (coverage === 1 && this.config.adapterAutoTrain) this.kickAdapterTrain(s.scope);
     const ranking = spans?.open("rank", cue.span);
     const scored = this.rank(s, cue, {
       ignoreLedger: true,

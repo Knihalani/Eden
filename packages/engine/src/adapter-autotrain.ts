@@ -1,0 +1,136 @@
+/**
+ * Self-supervised adapter training over a user's own embedded items — the production shape of the
+ * measured arc in docs/research/realcorpus-adapter-1206.md. No labels and no benchmark knowledge:
+ *
+ *   positives — the user's own items that do not read as mass distribution; these are the personal
+ *               facts retrieval must surface.
+ *   queries   — written synthetically per positive by the deployment's small chat model ("what
+ *               would the owner ask that this item answers"), so the training pairs cost one small
+ *               generation each and no human input at all.
+ *   negatives — items matching mass-distribution boilerplate signatures (no-reply senders,
+ *               unsubscribe footers, confidentiality and distribution-list boilerplate), the pure
+ *               noise class; measured to outperform query-relative hard-negative mining, because
+ *               hard negatives are topically dense and training against them suppresses real signal.
+ *
+ * Cost shape: one embedding pass over a few hundred sampled items plus one small generation per
+ * positive, then under a minute of CPU — all once per user, in the background, after the first
+ * corpus embed. The result installs into the live SemanticIndex, whose entries then re-embed under
+ * the trained geometry. Everything downstream (ask seating, push pools, proactive injection)
+ * benefits without further change because the adaptation happens inside the dense lane itself.
+ */
+import type { ContextItem } from "@eden/protocol";
+import type { Embedder } from "@eden/llm";
+import { trainAdapter, MASS_DISTRIBUTION, type TrainingPair, type TrainedAdapter } from "./adapter-train";
+
+export interface AutoTrainOptions {
+  /** Most personal items trained as positives. Default 24. */
+  maxPositives?: number;
+  /** Most mass-distribution items trained as negatives. Default 120. */
+  maxNegatives?: number;
+  /** Item characters embedded, matching the dense lane's own window. Default 1600. */
+  itemChars?: number;
+  /** Training steps; default 1500 — measured ample at rank 32 in the torch reference runs. */
+  steps?: number;
+  /** Deterministic sampling seed. Default 0. */
+  seed?: number;
+}
+
+/** Write the question a personal item answers — the synthetic-query step. Implementations wrap
+ * the deployment's small chat model; failure for one item drops that item rather than the run. */
+export type QueryWriter = (itemText: string) => Promise<string | null>;
+
+const QUERY_PROMPT = (text: string) =>
+  "Read this personal item and write one short natural question its owner might ask whose answer " +
+  "is in it. Output ONLY the question, no preamble.\n\nITEM:\n" +
+  text +
+  "\n\nQUESTION:";
+
+export function syntheticQueryPrompt(text: string): string {
+  return QUERY_PROMPT(text);
+}
+
+function seededShuffle<T>(arr: T[], seed: number): T[] {
+  let a = seed >>> 0 || 1;
+  const rand = () => {
+    a ^= a << 13;
+    a ^= a >>> 17;
+    a ^= a << 5;
+    a >>>= 0;
+    return a / 4294967296;
+  };
+  const out = [...arr];
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(rand() * (i + 1));
+    [out[i], out[j]] = [out[j]!, out[i]!];
+  }
+  return out;
+}
+
+function embedInBatches(
+  embedder: Embedder,
+  texts: readonly string[],
+  batchSize = 16,
+): Promise<number[][]> {
+  const out: number[][] = [];
+  return (async () => {
+    for (let i = 0; i < texts.length; i += batchSize) {
+      out.push(...(await embedder.embed(texts.slice(i, i + batchSize) as string[])));
+    }
+    return out;
+  })();
+}
+
+/**
+ * Train an adapter over the user's own items. Returns null when the corpus is too small or too
+ * uniform to train against — a handful of items or no mass-distribution noise at all means base
+ * geometry is the right answer, and the caller keeps it.
+ *
+ * Never throws for content reasons: one unreadable item or one failed generation degrades the
+ * sample, not the run. Embedder endpoint failure propagates — the caller treats it as "not now".
+ */
+export async function autoTrainAdapter(
+  items: readonly ContextItem[],
+  embedder: Embedder,
+  writeQuery: QueryWriter,
+  options: AutoTrainOptions = {},
+): Promise<TrainedAdapter | null> {
+  const maxPositives = options.maxPositives ?? 24;
+  const maxNegatives = options.maxNegatives ?? 120;
+  const itemChars = options.itemChars ?? 1600;
+  const seed = options.seed ?? 0;
+
+  const textOf = (item: ContextItem) => `${item.title}\n${item.text}`.slice(0, itemChars);
+  const isNoise = (item: ContextItem) => MASS_DISTRIBUTION.test(textOf(item));
+
+  const shuffled = seededShuffle([...items], seed);
+  const noiseItems = shuffled.filter(isNoise).slice(0, maxNegatives);
+  const personalItems = shuffled.filter((it) => !isNoise(it)).slice(0, maxPositives);
+  if (personalItems.length < 4 || noiseItems.length < 8) return null;
+
+  // Synthetic queries first: items whose generation fails drop out before embeddings are spent.
+  const withQueries: { item: ContextItem; query: string }[] = [];
+  for (const item of personalItems) {
+    const query = await writeQuery(textOf(item)).catch(() => null);
+    if (query && query.trim().length > 8) withQueries.push({ item, query: query.trim() });
+  }
+  if (withQueries.length < 4) return null;
+
+  const itemVecs = await embedInBatches(
+    embedder,
+    withQueries.map((p) => textOf(p.item)),
+  );
+  const queryVecs = await embedInBatches(
+    embedder,
+    withQueries.map((p) => p.query),
+  );
+  const negVecs = await embedInBatches(
+    embedder,
+    noiseItems.map((it) => textOf(it)),
+  );
+
+  const pairs: TrainingPair[] = withQueries.map((p, i) => ({
+    query: queryVecs[i]!,
+    positive: itemVecs[i]!,
+  }));
+  return trainAdapter(pairs, negVecs, { steps: options.steps ?? 1500, seed });
+}

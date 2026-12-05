@@ -20,6 +20,23 @@ class FakeEmbedder implements Embedder {
 }
 
 describe("SemanticIndex", () => {
+  test("setAdapter drops stored vectors and resets coverage for re-embedding", async () => {
+    const embedder = new FakeEmbedder({ travel: [1, 0], query: [1, 0] });
+    const index = new SemanticIndex(embedder, { batchSize: 2 });
+    const live = [item("a", "travel rules")];
+    index.prepare(scope, live);
+    await index.idle(scope);
+    expect(index.stats.embedded).toBe(1);
+    const rank2 = { Uq: [[0.1]], Vq: [[0.1]], Ui: [[0.1]], Vi: [[0.1]] };
+    // shapes are dim-mismatched intentionally never here: 2-dim fake vectors, rank-1 transform
+    index.setAdapter(rank2 as never);
+    expect(index.coverageOf(scope)).toBeUndefined();
+    index.prepare(scope, live);
+    await index.idle(scope);
+    // the same item embeds again under the new geometry — entries were dropped, hashes cannot match
+    expect(index.stats.embedded).toBe(2);
+  });
+
   test("embeds live items once and ranks by cosine, quantized", async () => {
     const embedder = new FakeEmbedder({
       travel: [1, 0],
