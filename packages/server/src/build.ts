@@ -18,6 +18,31 @@ import {
   type UsageSink,
 } from "@eden/engine";
 import { SourceMap } from "@eden/graph";
+import { readFileSync } from "node:fs";
+import type { EmbeddingAdapter } from "@eden/engine";
+
+let cachedAdapter: EmbeddingAdapter | null | undefined;
+
+/** EDEN_ADAPTER names a JSON file of low-rank adapter weights ({Uq,Vq,Ui,Vi}). Unset or unreadable: base geometry. */
+function adapter(): EmbeddingAdapter | null {
+  if (cachedAdapter !== undefined) return cachedAdapter;
+  const path = process.env.EDEN_ADAPTER;
+  if (!path) {
+    cachedAdapter = null;
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(readFileSync(path, "utf8")) as EmbeddingAdapter;
+    for (const key of ["Uq", "Vq", "Ui", "Vi"] as const) {
+      if (!Array.isArray(parsed[key])) throw new Error(`adapter json is missing ${key}`);
+    }
+    cachedAdapter = parsed;
+  } catch (error) {
+    console.error(`eden: EDEN_ADAPTER ${path} could not be loaded (${String(error)}); running with base geometry`);
+    cachedAdapter = null;
+  }
+  return cachedAdapter;
+}
 import { Budget, DEFAULT_LIMITS, ModelHeldError, TenantSpend, type Model } from "@eden/llm";
 import { WorkerPool } from "@eden/primitives";
 import { QueryPlanner, type SourceResolver } from "@eden/sources";
@@ -262,7 +287,10 @@ export function buildPartner(options: BuildOptions): ContextPartner {
           ),
         })
       : undefined;
-  const semantic = models.semantic && config.semanticRecall ? new SemanticIndex(models.semantic) : undefined;
+  const semantic =
+    models.semantic && config.semanticRecall
+      ? new SemanticIndex(models.semantic, { ...(adapter() ? { adapter: adapter()! } : {}) })
+      : undefined;
   const cache = new ItemCache();
   // Before the partner is built: it wires the sync's state into what a persisted user carries.
   if (options.persist) cache.persist(options.persist);
