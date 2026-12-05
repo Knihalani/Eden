@@ -2467,3 +2467,45 @@ test("compiler diagnostics extract as deterministic rows past the hash-noise lot
   const v3 = localFilter.filter("how many lines did the build print?", "bash_output", "{}", tsc);
   expect(v3.text).not.toContain("src/c.ts(88,3)");
 });
+
+test("compiler diagnostic extraction carries continuations, project labels, and honors severity", () => {
+  const localFilter = loadToolFilter(filterFile)!;
+  // multiline continuations: the explanation indented under one error is part of the answer.
+  const multi = [
+    "src/a.ts(12,5): error TS2322: Type 'string' is not assignable to type 'number'.",
+    "  The expected type comes from property 'timeout' which is declared here on type 'Config'.",
+    "src/b.ts(7,22): error TS2304: Cannot find name 'foo'.",
+    "src/c.ts(88,3): error TS2339: Property 'bar' does not exist.",
+    "src/d.ts(1,1): error TS1109: Expression expected.",
+    ...Array.from({ length: 20 }, (_, i) => `build noise padding line ${i}`),
+  ].join("\n");
+  const v1 = localFilter.filter("what are the type errors?", "bash_output", "{}", multi);
+  expect(v1.text).toContain("declared here");
+  // workspace labels: the package header line before a group travels with its rows.
+  const ws = [
+    "packages/auth",
+    "src/a.ts(1,1): error TS2322: first error here",
+    "src/b.ts(2,2): error TS2304: second error here",
+    "packages/billing",
+    "src/a.ts(3,3): error TS1109: third error here",
+    "src/c.ts(4,4): error TS1005: fourth error here",
+    ...Array.from({ length: 20 }, (_, i) => `more build noise ${i}`),
+  ].join("\n");
+  const v2 = localFilter.filter("what errors are in the build?", "bash_output", "{}", ws);
+  expect(v2.text).toContain("packages/auth");
+  expect(v2.text).toContain("packages/billing");
+  // severity exclusivity: an errors question never receives warning rows smuggled through the run span.
+  const mixed = [
+    "src/a.ts(1,1): error TS2322: one",
+    "src/b.ts(2,2): warning TS6666: wary",
+    "src/c.ts(3,3): error TS1109: three",
+    "src/d.ts(4,4): error TS1005: four",
+    ...Array.from({ length: 20 }, (_, i) => `padding noise row ${i}`),
+  ].join("\n");
+  const v3 = localFilter.filter("what errors did the typecheck print?", "bash_output", "{}", mixed);
+  expect(v3.text).toContain("TS2322");
+  expect(v3.text).not.toContain("TS6666");
+  // a warnings-only question on error-only output abstains rather than delivering the wrong severity.
+  const v4 = localFilter.filter("what warnings did the typecheck print?", "bash_output", "{}", mixed);
+  expect(v4.lines.length === 0 || !v4.text.includes("TS2322")).toBe(true);
+});

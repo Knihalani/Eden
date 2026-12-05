@@ -3670,18 +3670,70 @@ export class ToolFilter {
       const diagRe =
         /^[\w.@/\\-]+\.(ts|tsx|js|jsx|mjs|py|go|rs|java|scala|c|cc|cpp|h|hpp|cs|rb|php|swift|kt)\(\d+,\d+\):\s*(error|warning)\b|^\s*[\w.@/\\-]+\.(ts|tsx|js|jsx|mjs|py|go|rs|java|c|cc|cpp|h|hpp|cs|rb|php|swift|kt):\d+:\d+:?\s+(error|warning)\b/i;
       const isDiag = lines.map((l) => diagRe.test(l ?? ""));
-      const diagCount = isDiag.filter(Boolean).length;
+      const intentNorm = normText(intent);
       const diagWords =
         /\b(error|errors|warning|warnings|fail|failing|failed|failure|broke|broken|compile|compiling|typecheck|lint|diagnostic|problem|problems|issue|issues)\b/.test(
-          normText(intent),
+          intentNorm,
         );
+      // Severity is part of the question: a warnings question is not answered by error rows, and extraction
+      // must never deliver the wrong severity as if it were the answer — an exclusive question with no rows of
+      // its severity abstains entirely, leaving the fail-open path to carry whatever the build printed.
+      const warnsAsked = /\bwarning(s)?\b/.test(intentNorm);
+      const errsAsked =
+        /\b(error|errors|fail|failing|failed|failure|broke|broken|problem|problems|issue|issues)\b/.test(intentNorm);
+      const severityOf = (l: string): "error" | "warning" | null => {
+        const m = /\b(error|warning)\b/i.exec(l ?? "");
+        return m ? (m[1]!.toLowerCase() as "error" | "warning") : null;
+      };
+      const severityMatch = (i: number): boolean => {
+        const sev = severityOf(lines[i] ?? "");
+        if (!sev) return false;
+        if (warnsAsked && !errsAsked) return sev === "warning";
+        if (errsAsked && !warnsAsked) return sev === "error";
+        return true;
+      };
+      const wantedDiag = lines.map((l, i) => isDiag[i] && severityMatch(i));
+      const diagCount = wantedDiag.filter(Boolean).length;
       if (diagCount >= 3 && diagWords) {
         // Diagnostics output is uniform evidence: every row is an error or warning the question asks about,
         // so extraction keeps them all. File-specific narrowing is deliberately absent — a pathological token
         // collision ("ts" matches every ".ts" path) makes per-file binding unreliable, and the full diagnostic
         // list is always a correct answer to an error question about the run.
-        for (let i = 0; i < lines.length; i++) {
-          if (isDiag[i] && add(i, true)) structurallyAdded.add(i);
+        // Rows are extracted as contiguous runs rather than isolated lines: workspace builds print project
+        // headers between the groups they label, and TypeScript explains one error across indented follow-up
+        // lines — both are lines in between two diagnostics, so a bounded run span carries the labels and the
+        // details with the rows and never strands a disembodied fragment.
+        const diagIdx = lines.map((l, i) => (wantedDiag[i] ? i : -1)).filter((i) => i >= 0);
+        let runStart = diagIdx[0]!;
+        let prev = diagIdx[0]!;
+        const flush = (end: number): void => {
+          // A short label-like line right before the run — no sentence punctuation, no severity keyword of its
+          // own — is the project header the group belongs to; error output shaped like this carries its labels
+          // or the rows inside it are fragments. Longer noise above the run stays out.
+          let start = runStart;
+          for (let k = runStart - 1; k >= 0 && k >= runStart - 3; k--) {
+            const t = (lines[k] ?? "").trim();
+            if (!t || isDiag[k] || /[.!?;]$/.test(t) || t.length > 90) break;
+            start = k;
+          }
+          for (let k = start; k <= end && k - start < 60; k++) {
+            // Inside the span, an opposite-severity diagnostic is never a label or a continuation: it is a row
+            // the question did not ask about, and run inclusion must not smuggle it past the severity gate.
+            if (isDiag[k] && !wantedDiag[k]) continue;
+            if (add(k, true)) structurallyAdded.add(k);
+          }
+        };
+        for (let d = 1; d <= diagIdx.length; d++) {
+          const cur = d < diagIdx.length ? diagIdx[d]! : -1;
+          if (cur >= 0 && cur - prev <= 8) {
+            prev = cur;
+            continue;
+          }
+          flush(prev);
+          if (cur >= 0) {
+            runStart = cur;
+            prev = cur;
+          }
         }
       }
     }
