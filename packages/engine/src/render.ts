@@ -52,6 +52,8 @@ export function renderPacket(
     lead?: string;
     /** A request's top entity/topic, only for the unchecked candidates' ask invitation. */
     unsureAskTopic?: string;
+    /** `dateAnchor`: today's date in the user's words, said as Eden's own line right after the header. */
+    today?: string;
     /** Check-authored request links, rendered as quoted data on the item's line. */
     changes?: ReadonlyMap<string, string>;
     changeChars?: number;
@@ -129,6 +131,7 @@ export function renderPacket(
       : "";
   const lines = [
     HEADER,
+    ...(options.today ? [`Eden: Today is ${options.today}.`] : []),
     ...(options.packetCoversLine ? [PACKET_COVERS_LINE] : []),
     ...(options.lead ? [options.lead] : []),
     ...(unsure ? [unsure] : []),

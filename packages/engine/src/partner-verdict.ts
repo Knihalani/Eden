@@ -1118,6 +1118,28 @@ export function sourcesById(all: readonly Source[]): Map<string, Source> {
   return byId;
 }
 
+const DATE_MONTHS = [
+  "January",
+  "February",
+  "March",
+  "April",
+  "May",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December",
+] as const;
+const DATE_DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"] as const;
+
+/** "Friday 5 December 2026": the anchor an agent reasons about dates against, in words no locale reorders. */
+function dateWords(now: number): string {
+  const d = new Date(now);
+  return `${DATE_DAYS[d.getUTCDay()]} ${d.getUTCDate()} ${DATE_MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
+}
+
 export abstract class PartnerVerdict extends PartnerCheck {
   /** Body re-reads preparing card items, by user and item id, so two stores of one snippet share one connector call. */
   private readonly cardHydrating = new Map<string, Promise<ContextItem>>();
@@ -5577,6 +5599,11 @@ export abstract class PartnerVerdict extends PartnerCheck {
    * bears on the question as a packet's are, and `askDedup` says an item this session already showed by what is new
    * in it, or by its title alone.
    */
+  /** Today's date in the user's words at their own offset, for packets that carry the anchor. */
+  protected dateAnchorWords(scope: Scope): string {
+    return dateWords(this.now() + this.deps.cache.offsetOf(scope) * 60_000);
+  }
+
   protected answering(s: Session, cue: Cue): Parameters<typeof renderPacket>[1] {
     const shown = this.config.askDedup ? s.shown : undefined;
     const compact = this.config.compactAsk;
@@ -5584,6 +5611,9 @@ export abstract class PartnerVerdict extends PartnerCheck {
     return {
       maxBytes: 4_000,
       packetCoversLine: this.config.packetCoversLine,
+      // The user's day, not UTC's: an evening lookup west of UTC is still today for them, and the
+      // anchor must name the day their temporal facts are read against (`localDay`, D1088).
+      ...(this.config.dateAnchor ? { today: this.dateAnchorWords(s.scope) } : {}),
       ...(compact
         ? {
             focus: focusOf(cue),
