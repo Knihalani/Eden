@@ -3519,16 +3519,13 @@ export class ToolFilter {
             continue;
           }
           if (flowIndent >= 0) {
-            if (/^\s*[\}\]]/.test(lines[i] ?? "")) {
-              flowIndent = -1;
-              yamlKey[i] = null;
-              continue;
-            }
-            if ((lines[i] ?? "").trim()) {
-              yamlKey[i] = null;
-              continue;
-            }
-            flowIndent = -1;
+            // The closer often shares its line with the final value (`retries: 3}`) — only the bracket
+            // matters, wherever it sits, or the flow state leaks and swallows every mapping key after it.
+            const flowCode = (lines[i] ?? "").replace(/\s+#.*$/, "");
+            yamlKey[i] = null;
+            if (/[\}\]]\s*,?\s*$/.test(flowCode)) flowIndent = -1;
+            else if (!(lines[i] ?? "").trim()) flowIndent = -1;
+            continue;
           }
           if (!yamlKey[i]) continue;
           const ind = rawInd;

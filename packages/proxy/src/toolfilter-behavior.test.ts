@@ -2167,6 +2167,30 @@ test("bracketed headers keep yaml extraction and flow entries never bind as dire
   if (v2.text.includes("timeout: 5s")) expect(v2.text).not.toMatch(/service:[^\n]*\n  timeout: 5s/);
 });
 
+test("a flow collection closing after its final value does not swallow later mappings", () => {
+  const localFilter = loadToolFilter(filterFile)!;
+  // review finding: `retries: 3}` closes the flow without starting with a bracket — the flow state leaked
+  // and every mapping key after it was skipped, stripping bindings wholesale.
+  const inlineClose = [
+    "service:",
+    "  healthcheck: {",
+    "    interval: 5s,",
+    "    timeout: 3s}",
+    "payment:",
+    "  timeout: 45s",
+    "cache:",
+    "  timeout: 2s",
+    "d1: 1",
+    "d2: 2",
+    "d3: 3",
+    "d4: 4",
+  ].join("\n");
+  const v = localFilter.filter("what is the payment timeout?", "read_file", "{}", inlineClose);
+  expect(v.text).toContain("payment:");
+  expect(v.text).toContain("  timeout: 45s");
+  expect(v.text).not.toContain("cache:");
+});
+
 test("pretty-printed JSON fragments are completed to their record and filtered by subject", () => {
   const localFilter = loadToolFilter(filterFile)!;
   const out = JSON.stringify(
