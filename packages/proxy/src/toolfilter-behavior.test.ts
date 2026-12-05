@@ -2366,6 +2366,16 @@ test("crash marker rows match in linear time and quoted titles never read as dia
   expect(v.text).toContain("video,views,subscribers");
 });
 
+test("apostrophes inside words never read as quote spans", () => {
+  const localFilter = loadToolFilter(filterFile)!;
+  // review finding: "what's the reason for search-api's latency spike" had its middle deleted when `'s ...'`
+  // read as a quoted span — the diagnostic intent vanished and extraction could keep the symptom row alone.
+  const csv =
+    "service,latency,cause\nsearch-api,high,unknown\ndatabase,saturated,pool exhausted\no2,ok,none\no3,ok,none";
+  const v = localFilter.filter("What's the reason for search-api's latency spike?", "query_db", "{}", csv);
+  expect(v.confidentNull).not.toBe(true);
+});
+
 test("pretty-printed JSON fragments are completed to their record and filtered by subject", () => {
   const localFilter = loadToolFilter(filterFile)!;
   const out = JSON.stringify(

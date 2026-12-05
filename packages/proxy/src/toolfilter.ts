@@ -3771,7 +3771,9 @@ export class ToolFilter {
       // Quoted spans are titles the question names, not the question itself: a lookup for the "Why Search
       // Failed" video is a factoid however diagnostic the title sounds. The strip runs on the raw intent —
       // normalization removes the quote characters themselves, so stripping after it strips nothing.
-      const intentUnquoted = normText(intent.replace(/"[^"]*"|'[^']*'/g, " "));
+      // Quote spans open at a word boundary: an apostrophe inside "what's" or "search-api's" is punctuation
+      // inside a word, and treating it as a quote deletes the middle of the question itself.
+      const intentUnquoted = normText(intent.replace(/(?:^|\s)"[^"]*"|(?:^|\s)'[^']*'/g, " "));
       const causalPhrasing =
         /\b(why|what caused|what causes|what triggers|what triggered|what happened|what broke)\b/.test(intentUnquoted);
       const causalQuestion =
