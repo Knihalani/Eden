@@ -1975,6 +1975,41 @@ test("key=value config answers are extracted deterministically past the hash-noi
   expect(v2.text).not.toContain("DB_HOST");
 });
 
+test("yaml mapping answers carry their binding keys and same-type decoys are pruned", () => {
+  const localFilter = loadToolFilter(filterFile)!;
+  // live failure: the model selected five different timeout values with no binding keys, leaving the answer
+  // unattributable among decoys; the documented type-vocabulary collision ("payment" is payment-type) also
+  // blinded subject detection entirely.
+  const nested =
+    "services:\n" +
+    Array.from({ length: 12 }, (_, i) => `  svc${i}:\n    retries: 3\n    timeout: ${10 + i}s`).join("\n") +
+    "\n  payment:\n    retries: 5\n    timeout: 45s\n    circuit: aggressive";
+  const v = localFilter.filter("what timeout is the payment service configured with?", "read_file", "{}", nested);
+  expect(v.text).toContain("payment:");
+  expect(v.text).toContain("timeout: 45s");
+  expect(v.text).not.toContain("timeout: 10s");
+  expect(v.text).not.toContain("svc0");
+  // flat mappings bind the same way: the queried mapping's key survives, sibling mappings' same-type keys go
+  const flat = [
+    "server:",
+    "  read_timeout: 30s",
+    "  write_timeout: 30s",
+    "database:",
+    "  idle_timeout: 5m",
+    "payment:",
+    "  timeout: 45s",
+    "  provider: stripe",
+    "cache:",
+    "  timeout: 2s",
+    "  backend: redis",
+  ].join("\n");
+  const v2 = localFilter.filter("what is the payment timeout?", "read_file", "{}", flat);
+  expect(v2.text).toContain("payment:");
+  expect(v2.text).toContain("timeout: 45s");
+  expect(v2.text).not.toContain("cache:");
+  expect(v2.text).not.toContain("read_timeout");
+});
+
 test("pretty-printed JSON fragments are completed to their record and filtered by subject", () => {
   const localFilter = loadToolFilter(filterFile)!;
   const out = JSON.stringify(

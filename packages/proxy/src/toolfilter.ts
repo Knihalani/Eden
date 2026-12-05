@@ -3450,6 +3450,104 @@ export class ToolFilter {
       }
     }
 
+    // YAML mappings are the same shape of blindness as key=value configs, one level deeper: the model picks
+    // every line carrying the type word (five different `timeout:` values) while the binding lines that say
+    // which mapping each belongs to (`payment:`) score as hash noise. Mappings are deterministic structure:
+    // every selected field gets its ancestor keys so the answer is attributable, and a key whose full path
+    // carries the question's tokens is evidence regardless of its score. Purely additive like the others.
+    {
+      const yamlKey = lines.map((l) => /^\s*([\w.-]+)\s*:/.exec(l ?? ""));
+      const nonEmpty = lines.filter((l) => {
+        const t = (l ?? "").trim();
+        return t && !t.startsWith("#");
+      }).length;
+      const yamlCount = lines.filter(
+        (l, i) => yamlKey[i] && (l ?? "").trim() && !(l ?? "").trim().startsWith("#"),
+      ).length;
+      if (nonEmpty >= 4 && yamlCount / nonEmpty >= 0.5) {
+        // Ancestor keys by indentation: a key line at indent d is the parent of deeper keys until the indent
+        // returns to d or less.
+        const ancestors: number[][] = lines.map(() => []);
+        const stack: { ind: number; line: number }[] = [];
+        for (let i = 0; i < lines.length; i++) {
+          if (!yamlKey[i]) continue;
+          const ind = /^ */.exec(lines[i]!)![0].length;
+          while (stack.length && stack[stack.length - 1]!.ind >= ind) stack.pop();
+          ancestors[i] = stack.map((s) => s.line);
+          stack.push({ ind, line: i });
+        }
+        // Binding completion: any selected field line keeps its ancestor keys with it, so a bare `timeout: 2s`
+        // is never disembodied from the `cache:` mapping it answers inside.
+        for (const i of [...chosen]) {
+          if (!yamlKey[i]) continue;
+          for (const a of ancestors[i]!) add(a, true);
+        }
+        // Path-aware insertion: a leaf key answers through its full path (`payment` + `timeout`), so overlap
+        // counts the ancestor keys' tokens too — the exact structural signal the hash lottery cannot see.
+        for (let i = 0; i < lines.length; i++) {
+          if (!yamlKey[i]) continue;
+          const pathTokens = new Set<string>();
+          for (const j of [i, ...ancestors[i]!]) {
+            for (const tok of (yamlKey[j]![1] ?? "").toLowerCase().split(/[^a-z0-9]+/)) if (tok) pathTokens.add(tok);
+          }
+          // Type-independent counting, deliberate and scoped to this pass: the question's subject is often
+          // itself type vocabulary ("payment" is payment-type), which blinds type-filtered subject matching
+          // to exactly the binding that matters. Inside a predominantly-yaml mapping a key path is precise
+          // structure, so every question token counts — the noise risk the type filter exists for does not
+          // apply to literal key names.
+          let overlap = 0;
+          for (const q of rescueTokens) {
+            if (pathTokens.has(q) || (TOKEN_ALIASES[q] && pathTokens.has(TOKEN_ALIASES[q]!))) overlap++;
+          }
+          if (overlap >= 2) {
+            add(i, true);
+            for (const a of ancestors[i]!) add(a, true);
+          }
+        }
+        // Completion made every selected field attributable, so the cross-subject discipline applies exactly
+        // as it does for JSON records — with one yaml-specific sharpening. The question's subject is often a
+        // type word itself ("payment" is payment-type vocabulary), so type-filtered subject tokens cannot
+        // separate `payment: timeout:` from `cache: timeout:`. Key paths are precise structure though: rank
+        // every selected leaf by its full-token path overlap, and when the best paths bind strictly more of
+        // the question than the rest, the rest are same-type decoys from other mappings. Removal is strictly
+        // conditional on a strictly-better positive match surviving, and the keep set closes under ancestry
+        // first because a binding key never carries the leaf's type vocabulary itself.
+        const overlapCount = (i: number): number => {
+          const toks = new Set<string>();
+          for (const j of [i, ...ancestors[i]!]) {
+            for (const tok of (yamlKey[j]![1] ?? "").toLowerCase().split(/[^a-z0-9]+/)) if (tok) toks.add(tok);
+          }
+          let n = 0;
+          for (const q of rescueTokens) {
+            if (toks.has(q) || (TOKEN_ALIASES[q] && toks.has(TOKEN_ALIASES[q]!))) n++;
+          }
+          return n;
+        };
+        // Only value-carrying leaves compete as evidence: a bare mapping key (`payment:`) is binding
+        // structure, never a decoy, and pruning it away is exactly the disembodiment this pass exists to fix.
+        const selectedFields = [...chosen].filter(
+          (i) => yamlKey[i] && ancestors[i]!.length > 0 && /:\s*\S/.test(lines[i]!),
+        );
+        if (selectedFields.length > 1) {
+          const counts = new Map(selectedFields.map((i) => [i, overlapCount(i)]));
+          const best = Math.max(...counts.values());
+          if (best >= 2) {
+            const keep = new Set<number>();
+            for (const [i, n] of counts) {
+              if (n < best) continue;
+              keep.add(i);
+              for (const a of ancestors[i]!) keep.add(a);
+            }
+            for (const [i, n] of counts) {
+              if (n >= best) continue;
+              chosen.delete(i);
+              for (const a of ancestors[i]!) if (!keep.has(a)) chosen.delete(a);
+            }
+          }
+        }
+      }
+    }
+
     // SQL result tables are pure structure the model has never learned: the column header carries the query's
     // semantics (expired_count for "how many expired ...") while the answer is a bare number with zero lexical
     // overlap, so the whole table scores as a confident null even with no noise present. When a dash-separated
