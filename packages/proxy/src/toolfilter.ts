@@ -25,6 +25,7 @@ const UNIT_SCALE: Record<string, number> = {
   t: 1e12,
   ti: 1e12,
 };
+const DU_SCALE: Record<string, number> = { k: 1e3, m: 1e6, g: 1e9, t: 1e12 };
 const encoder = new TextEncoder();
 
 const CRC = new Uint32Array(256);
@@ -6362,7 +6363,7 @@ export class ToolFilter {
         for (let i = 0; i < lines.length; i++) {
           const m3 = /^\s*(\d+(?:\.\d+)?)([KMGT]?)B?\s+\S/.exec((lines[i] ?? "").trim());
           if (m3 && (m3[2] || /^\s*\d/.test(lines[i] ?? ""))) {
-            const num = parseFloat(m3[1] ?? "0") * (UNIT_SCALE[(m3[2] ?? "").toLowerCase()] ?? 1);
+            const num = parseFloat(m3[1] ?? "0") * (DU_SCALE[(m3[2] ?? "").toLowerCase()] ?? 1);
             rows.push([i, num]);
           }
         }

@@ -14,6 +14,13 @@ describe("toolfilter evidence behavior", () => {
     expect(got.confidentNull).not.toBe(true);
   });
 
+  test("ranks du directory suffixes as decimal sizes", () => {
+    const output = ["700M /alpha", "120K /beta", "50M /gamma"].join("\n");
+    const got = filter.filter("Which directory uses the most space?", "bash", "{}", output);
+    expect(got.text).toContain("700M /alpha");
+    expect(got.text).not.toContain("120K /beta");
+  });
+
   test("does not treat an unrelated archived attachment as a stale answer", () => {
     const line = `- [gmail] Flat Inspection update: The flat inspection starts at 10:30. The archived attachment has the old floor plan. ${filler}`;
     const got = filter.filter("What time does the flat inspection start?", "search_gmail", "{}", `${line}\n`);
