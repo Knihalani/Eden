@@ -309,7 +309,7 @@ function mergeGoose(path: string, mcpPy: string, env: Record<string, string>, re
   let child: number | null = null;
   while (end < lines.length) {
     const l = lines[end]!;
-    if (l.trim() && indent(l) <= extIndent) break;
+    if (l.trim() && !l.trimStart().startsWith("#") && indent(l) <= extIndent) break;
     if (l.trim() && !l.trimStart().startsWith("#") && child === null) child = indent(l);
     end++;
   }

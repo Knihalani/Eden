@@ -48,6 +48,16 @@ describe("eden-local agent install-mcp", () => {
     expect(install(["--remote=false"])).toBe(2);
   });
 
+  it("goose keeps scanning past column-zero comments to the existing child indent", () => {
+    const d = dir();
+    const config = join(d, "config.yaml");
+    writeFileSync(config, "extensions:\n# operator note\n    other:\n      type: stdio\n");
+    expect(install(["--agents", "goose", "--eden-home", join(d, "payload"), "--goose-config", config])).toBe(0);
+    const text = readFileSync(config, "utf8");
+    expect(text).toContain("\n    eden:\n");
+    expect(text).toContain("\n    other:\n");
+  });
+
   it("codex TOML quotes paths and environment values", () => {
     const d = dir();
     const config = join(d, "config.toml");
