@@ -68,16 +68,7 @@ export function staticSpecs(path: string): SourceSpec[] {
 export function staticSources(path: string | undefined): Source[] {
   if (!path) return [];
   return staticSpecs(path).map((s) => {
-    if (s.kind === "file") {
-      return new FileSource(s.id, s.description, {
-        paths: s.paths,
-        maxBytes: s.maxBytes,
-        maxFiles: s.maxFiles,
-        ...(s.excludeDirs !== undefined ? { excludeDirs: s.excludeDirs } : {}),
-        ...(s.respectGitignore !== undefined ? { respectGitignore: s.respectGitignore } : {}),
-        baseDir: dirname(resolve(path)),
-      });
-    }
+    if (s.kind === "file") return new FileSource(s.id, s.description, s);
     return new StaticSource(s.id, s.description, (s as StaticSpec).docs);
   });
 }
