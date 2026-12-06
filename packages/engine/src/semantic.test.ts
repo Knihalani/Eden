@@ -184,6 +184,81 @@ describe("SemanticIndex", () => {
     expect(hits).toHaveLength(800);
   });
 
+  test("eviction drops the oldest content even when it embedded last (newest-first ingestion)", async () => {
+    // Ingestion reads sources newest-first, so at cold scale the newest items embed first and the
+    // oldest last: insertion-order eviction would drop the user's newest items exactly when the cap
+    // binds. The cap must evict by the item's own age instead.
+    const x = new SemanticIndex(
+      {
+        id: "count",
+        async embed(texts: string[]) {
+          return texts.map(() => [1, 0]);
+        },
+      },
+      { maxItemsPerUser: 2, batchSize: 3 },
+    );
+    const fresh = { ...item("new", "new text"), updatedAt: 3_000 };
+    const mid = { ...item("mid", "mid text"), updatedAt: 2_000 };
+    const stale = { ...item("old", "old text"), updatedAt: 1_000 };
+    // Newest-first, as a backfill page delivers them.
+    x.prepare(scope, [fresh, mid, stale]);
+    await x.idle(scope);
+    const hits = await x.search(scope, "text", [fresh, mid, stale], 3);
+    const ids = hits.map((h) => h.id).sort();
+    expect(ids).toEqual(["mid", "new"]);
+  });
+
+  test("untimestamped items past the cap break ties toward the later cache position", async () => {
+    // Sources that publish no timestamp (MCP records) tie at 0. The cache holds entries oldest-first,
+    // so a stable sort alone would pin the first-cached rows in the window and shut every newer record
+    // out of dense recall forever.
+    const x = new SemanticIndex(
+      {
+        id: "count",
+        async embed(texts: string[]) {
+          return texts.map(() => [1, 0]);
+        },
+      },
+      { maxItemsPerUser: 2, batchSize: 4 },
+    );
+    // No updatedAt anywhere: cache order is the only recency signal.
+    const items = [item("first", "first text"), item("second", "second text"), item("third", "third text")];
+    x.prepare(scope, items);
+    await x.idle(scope);
+    const hits = await x.search(scope, "text", items, 3);
+    const ids = hits.map((h) => h.id).sort();
+    expect(ids).toEqual(["second", "third"]);
+  });
+
+  test("a tied eviction drops the out-of-window vector before an eligible one", async () => {
+    // A poll reorders unchanged untimestamped records without re-embedding them. Filling the gap the
+    // reorder opens must not evict a vector the window still covers: the next search would re-embed
+    // the victim and evict another eligible vector in turn.
+    const x = new SemanticIndex(
+      {
+        id: "count",
+        async embed(texts: string[]) {
+          return texts.map(() => [1, 0]);
+        },
+      },
+      { maxItemsPerUser: 2, batchSize: 4 },
+    );
+    const a = item("a", "a text");
+    const b = item("b", "b text");
+    const c = item("c", "c text");
+    // All untimestamped, embedded in cache order a, b, c: the cap drops a.
+    x.prepare(scope, [a, b, c]);
+    await x.idle(scope);
+    // The poll's reorder puts c first and a back inside the window's reach: covered is b, a.
+    const hits = await x.search(scope, "text", [c, a, b], 3);
+    const ids = hits.map((h) => h.id).sort();
+    expect(ids).toEqual(["a", "b"]);
+    // The window is full after one search: no churn re-embedding the victim on the next.
+    const again = await x.search(scope, "text", [c, a, b], 3);
+    expect(again.map((h) => h.id).sort()).toEqual(["a", "b"]);
+    expect(x.coverageOf(scope)).toBe(1);
+  });
+
   test("the vector cap covers one newest window instead of churning the whole cache", async () => {
     const embedded: string[] = [];
     const embedder: Embedder = {
@@ -194,7 +269,10 @@ describe("SemanticIndex", () => {
       },
     };
     const x = new SemanticIndex(embedder, { maxItemsPerUser: 1, batchSize: 1 });
-    const items = [item("old", "old text"), item("new", "new text")];
+    const items = [
+      { ...item("old", "old text"), updatedAt: 1_000 },
+      { ...item("new", "new text"), updatedAt: 2_000 },
+    ];
     await x.search(scope, "new text", items, 1);
     await x.idle(scope);
     await x.search(scope, "new text", items, 1);
