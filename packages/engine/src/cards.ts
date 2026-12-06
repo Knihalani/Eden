@@ -1737,6 +1737,13 @@ export class CardEnricher {
             u.queued.delete(q.hash);
             continue;
           }
+          // The copy enqueued here forgotten, the content surviving in another: extraction proceeds (the hash is
+          // the content), but the copy the user still holds is the one whose timestamp the card's relative dates
+          // resolve against — the forgotten copy's deadline would otherwise ride into the survivor's card.
+          if (u.byItem.get(q.item.id) !== q.hash) {
+            const surviving = u.copyMeta.get(q.hash)?.get(holdersOf(u, q.hash)[0] ?? "");
+            if (surviving?.at !== undefined) q.item = { ...q.item, updatedAt: surviving.at };
+          }
           if (vectors === null) {
             keptBatch.push(q);
             continue;
