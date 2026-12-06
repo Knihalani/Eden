@@ -605,37 +605,26 @@ export class SourceMap {
     this.forget(scope);
     const key = scopeKey(scope);
     const str = (v: unknown) => typeof v === "string";
-    const num = (v: unknown) => typeof v === "number" && Number.isFinite(v);
-    const each = (list: unknown, ok: (r: unknown[]) => boolean, run: (r: unknown[]) => void) => {
+    const num = Number.isFinite;
+    type MetricRow = [string, string, number, number, ...unknown[]];
+    type ArmRow = [string, number, string, number, number, ...unknown[]];
+    const metricRow = (r: unknown[]): r is MetricRow => str(r[0]) && str(r[1]) && num(r[2]) && num(r[3]);
+    const armRow = (r: unknown[]): r is ArmRow => str(r[0]) && num(r[1]) && str(r[2]) && num(r[3]) && num(r[4]);
+    const each = <T extends unknown[]>(list: unknown, ok: (r: unknown[]) => r is T, run: (r: T) => void) => {
       if (!Array.isArray(list)) return;
       for (const r of list) if (Array.isArray(r) && ok(r)) run(r);
     };
     const m = this.db.query("INSERT OR REPLACE INTO mention VALUES (?, ?, ?, ?, ?)");
     const u = this.db.query("INSERT OR REPLACE INTO utility VALUES (?, ?, ?, ?, ?)");
     const a = this.db.query("INSERT OR REPLACE INTO planner_arm VALUES (?, ?, ?, ?, ?, ?)");
-    type V = string | number;
+    const writeMetric = (list: unknown, q: typeof m) =>
+      each(list, metricRow, (r) => q.run(key, r[0], r[1], r[2], r[3]));
     this.db.transaction(() => {
-      each(
-        rows.mention,
-        (r) => str(r[0]) && str(r[1]) && num(r[2]) && num(r[3]),
-        (r) => {
-          m.run(key, r[0] as V, r[1] as V, r[2] as V, r[3] as V);
-        },
-      );
-      each(
-        rows.utility,
-        (r) => str(r[0]) && str(r[1]) && num(r[2]) && num(r[3]),
-        (r) => {
-          u.run(key, r[0] as V, r[1] as V, r[2] as V, r[3] as V);
-        },
-      );
-      each(
-        rows.arms,
-        (r) => str(r[0]) && num(r[1]) && str(r[2]) && num(r[3]) && num(r[4]),
-        (r) => {
-          a.run(key, r[0] as V, r[1] as V, r[2] as V, r[3] as V, r[4] as V);
-        },
-      );
+      writeMetric(rows.mention, m);
+      writeMetric(rows.utility, u);
+      each(rows.arms, armRow, (r) => {
+        a.run(key, r[0], r[1], r[2], r[3], r[4]);
+      });
     })();
   }
 
