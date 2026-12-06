@@ -3,6 +3,7 @@ import { SourceMap } from "@eden/graph";
 import { Budget, type Embedder } from "@eden/llm";
 import type { ContextItem } from "@eden/protocol";
 import { StaticSource } from "@eden/sources";
+import { createHash } from "node:crypto";
 import { ItemCache } from "./cache";
 import { ContextPartner, type CandidateDump } from "./partner";
 import { CORE_CONFIG } from "./parts";
@@ -96,6 +97,125 @@ describe("semantic recall", () => {
     const hits = dumps.find((d) => d.path === "ask")?.candidates ?? [];
     expect(hits.some((c) => c.id === target.id)).toBe(true);
     expect(hits.some((c) => c.id === noise.id)).toBe(false);
+  });
+
+  test("raw admission fills the seating budget before weighted order, however far noise demotes the match", async () => {
+    const cache = new ItemCache();
+    const mk = (ref: string, title: string, text: string): ContextItem => ({
+      id: `mail:${ref}`,
+      sourceId: "mail",
+      ref,
+      title,
+      text,
+    });
+    const target = mk(
+      "target",
+      "Certificate result",
+      "The certificate is valid until next year and covers the whole fleet.",
+    );
+    const fillers = Array.from({ length: CORE_CONFIG.semanticCandidates * 4 }, (_, i) =>
+      mk(`filler-${i}`, `Filler ${i}`, `Routine filler notice ${i}.`),
+    );
+    cache.put(scope, [target, ...fillers], Date.now());
+    const unit = (x: number): number[] => [x, Math.sqrt(1 - x ** 2)];
+    const embedder = new MapEmbedder([
+      ["zzquery", [1, 0]],
+      ["certificate", unit(0.85)],
+      ["filler", unit(0.21)],
+    ]);
+    const targetHash = createHash("sha256")
+      .update(target.title)
+      .update("\n")
+      .update(target.text)
+      .digest("hex")
+      .slice(0, 24);
+    const dumps: CandidateDump[] = [];
+    const p = new ContextPartner({
+      sources: async () => [new StaticSource("mail", "Mail", [])],
+      sourceMap: new SourceMap(),
+      cache,
+      budget: new Budget(),
+      model: null,
+      semantic: new SemanticIndex(embedder, {
+        noiseWeight: (_scope, hash) => (hash === targetHash ? 0.05 : 1),
+      }),
+      onCandidates: (dump) => dumps.push(dump),
+      config: { ...CORE_CONFIG, semanticRecall: true },
+    });
+    await p.ask({ ...scope, question: "zzquery" });
+    const hits = dumps.find((d) => d.path === "ask")?.candidates ?? [];
+    // Thirty-two below-floor fillers outrank the demoted target on weighted cosine; admission still sees its
+    // raw .85 because the floor and the budget are applied before the seating cut.
+    expect(hits.some((c) => c.id === target.id)).toBe(true);
+    expect(hits.some((c) => c.id.startsWith("mail:filler-"))).toBe(false);
+  });
+
+  test("an emptied cache resets dense indexing readiness", async () => {
+    const cache = new ItemCache();
+    const item: ContextItem = {
+      id: "mail:expired",
+      sourceId: "mail",
+      ref: "expired",
+      title: "expired certificate",
+      text: "The certificate lapsed.",
+    };
+    cache.put(scope, [item], Date.now());
+    const embedder: Embedder = {
+      id: "down",
+      embed: async () => {
+        throw new Error("embedding endpoint down");
+      },
+    };
+    const p = new ContextPartner({
+      sources: async () => [new StaticSource("mail", "Mail", [])],
+      sourceMap: new SourceMap(),
+      cache,
+      budget: new Budget(),
+      model: null,
+      semantic: new SemanticIndex(embedder),
+      config: { ...CORE_CONFIG, semanticRecall: true },
+    });
+    const partial = await p.ask({ ...scope, question: "certificate" });
+    expect(partial.indexing?.coverage).toBe(0);
+    cache.removeItems(scope, [item.id], Date.now());
+    const emptied = await p.ask({ ...scope, question: "certificate" });
+    expect(emptied.indexing).toBeUndefined();
+  });
+
+  test("a fractional dense candidacy budget keeps slice semantics", async () => {
+    const cache = new ItemCache();
+    const mk = (ref: string, title: string): ContextItem => ({
+      id: `mail:${ref}`,
+      sourceId: "mail",
+      ref,
+      title,
+      text: `${title} body.`,
+    });
+    const first = mk("first", "alpha certificate");
+    const second = mk("second", "beta lodgement");
+    cache.put(scope, [first, second], Date.now());
+    const unit = (x: number): number[] => [x, Math.sqrt(1 - x ** 2)];
+    const embedder = new MapEmbedder([
+      ["zzquery", [1, 0]],
+      ["alpha", unit(0.8)],
+      ["beta", unit(0.7)],
+    ]);
+    const dumps: CandidateDump[] = [];
+    const p = new ContextPartner({
+      sources: async () => [new StaticSource("mail", "Mail", [])],
+      sourceMap: new SourceMap(),
+      cache,
+      budget: new Budget(),
+      model: null,
+      semantic: new SemanticIndex(embedder),
+      onCandidates: (dump) => dumps.push(dump),
+      config: { ...CORE_CONFIG, semanticRecall: true, semanticCandidates: 1.5 },
+    });
+    await p.ask({ ...scope, question: "zzquery" });
+    const semanticHits = (dumps.find((d) => d.path === "ask")?.candidates ?? []).filter(
+      (c) => c.facts.semantic !== undefined,
+    );
+    expect(semanticHits.map((c) => c.id)).toEqual([first.id]);
   });
 
   test("dense-band score ordering keeps a self-stale copy behind the current record", async () => {

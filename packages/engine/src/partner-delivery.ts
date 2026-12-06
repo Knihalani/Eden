@@ -1071,16 +1071,18 @@ export abstract class PartnerDelivery extends PartnerCore {
           // user in practice, and the lane exists precisely for the oldest buried ones.
           this.deps.cards.memoryFacts(s.scope).slice(0, 128)
         : [];
+    const denseLive = this.deps.cache.liveItems(s.scope, this.now());
     const dense = await within(
       Promise.all([
         semantic.search(
           s.scope,
           query,
-          this.deps.cache.liveItems(s.scope, this.now()),
-          // Oversampled: noise-weighted ordering differs from the raw admission order, so the floor
-          // needs slack to find every seatable hit. Without weights the order is the raw order and the
-          // extra candidates simply never pass the floor — same result, trivial in-memory cost.
-          this.config.semanticCandidates * 4,
+          denseLive,
+          // Every live entry: the search already scores the whole dense window, and noise-weighted ordering
+          // differs from raw admission, so no prefixed shortlist may decide what competes. Without weights
+          // the order is the raw order and the budget below seats the same hits as before. Never zero:
+          // an emptied cache still needs the search's coverage reset.
+          Math.max(1, denseLive.length),
           s.abort.signal,
         ),
         facts.length > 0 || this.deps.reranker
@@ -1164,7 +1166,7 @@ export abstract class PartnerDelivery extends PartnerCore {
       let taken = 0;
       for (const hit of hits) {
         if ((hit.raw ?? hit.score) < floor) continue;
-        if (taken >= Math.max(1, this.config.semanticCandidates)) break;
+        if (taken >= Math.trunc(this.config.semanticCandidates)) break;
         out.set(hit.id, hit.score);
         taken++;
       }
