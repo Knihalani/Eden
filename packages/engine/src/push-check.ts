@@ -276,6 +276,12 @@ export function inItems(sheet: readonly SheetCard[], items: readonly ReaderItem[
   return out;
 }
 
+/** A numeric reply index (one-based, in range), accepting the decimal-string form small models often emit. */
+function oneBasedIndex(value: unknown, count: number): number | undefined {
+  const n = typeof value === "string" && /^\d+$/.test(value) ? Number(value) : value;
+  return typeof n === "number" && Number.isInteger(n) && n >= 1 && n <= count ? n : undefined;
+}
+
 /**
  * The prompt: the fixed instructions (cached), then (`pushCheckSheet`) the user's rule sheet as its own block, then the
  * day, the request and the items, each fenced as data. `sheetCache` (true unless said) puts the sheet's 1-hour cache
@@ -428,8 +434,8 @@ export function parseCompareSheet(
     if (hits === undefined || NO_HIT.test(hits)) continue;
     if (rule || (i === undefined && r !== undefined)) {
       // A yes in the rules list with no readable rule number is a format error (fail open), as an item's is.
-      const k = typeof r === "string" && /^\d+$/.test(r) ? Number(r) : r;
-      if (typeof k !== "number" || !Number.isInteger(k) || k < 1 || k > rules) return null;
+      const k = oneBasedIndex(r, rules);
+      if (k === undefined) return null;
       if (!named.includes(k - 1) && named.length < SHEET_MAX_NAMED) {
         named.push(k - 1);
         onHit?.(
@@ -445,8 +451,8 @@ export function parseCompareSheet(
     // Small local models sometimes echo the prompt's `<item n=...>` attribute as `"n"` rather than the requested
     // `"i"`. The two cannot mean different things in this reply format, so accept either rather than failing open.
     const itemRef = i === undefined ? itemN : i;
-    const num = typeof itemRef === "string" && /^\d+$/.test(itemRef) ? Number(itemRef) : itemRef;
-    if (typeof num !== "number" || !Number.isInteger(num) || num < 1 || num > count) return null;
+    const num = oneBasedIndex(itemRef, count);
+    if (num === undefined) return null;
     if (!out.includes(num - 1) && out.length < 5) {
       out.push(num - 1);
       onHit?.(

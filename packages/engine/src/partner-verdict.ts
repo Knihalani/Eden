@@ -952,10 +952,16 @@ export interface IntentFind {
 /** Card finds a lookup ranks at most (`cards`). */
 export const MAX_CARD_FINDS = 6;
 
+const CARD_TIE_RANK = new Map<CardFind["tied"], number>([
+  [null, 0],
+  ["name", 4],
+  ["word", 2],
+]);
+
 /** Violated first, then tied by a name, then by a word, then the narrower span. */
 export function cardRank(f: CardFind): number {
   const span = Number.isFinite(f.spanDays) ? Math.max(0, 1 - f.spanDays / 400) : 0;
-  return (f.violated ? 8 : 0) + (f.tied === "name" ? 4 : f.tied === "word" ? 2 : 0) + span;
+  return (f.violated ? 8 : 0) + (CARD_TIE_RANK.get(f.tied) ?? 0) + span;
 }
 
 export function spanDays(c: { start?: string; end?: string }): number {
@@ -1428,7 +1434,7 @@ export abstract class PartnerVerdict extends PartnerCheck {
   protected namesComingDay(said: string, at: number, offset: number): boolean {
     const text = head(said, MAX_QUESTION_CHARS);
     let words = 0;
-    for (const m of text.matchAll(/\S+/g)) if (m && ++words >= DAY_START_WORDS) break;
+    for (const _ of text.matchAll(/\S+/g)) if (++words >= DAY_START_WORDS) break;
     if (words < DAY_START_WORDS) return false;
     const gloss = this.config.requestGloss ? glossOf(text) : "";
     const read = gloss ? `${text}\n${gloss}` : text;

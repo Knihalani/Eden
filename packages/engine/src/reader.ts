@@ -418,8 +418,8 @@ export function parseReaderFull(
       binds?: unknown;
       same?: unknown;
     };
-    const idx = typeof r.i === "string" && /^\d+$/.test(r.i) ? Number(r.i) : r.i;
-    const valid = typeof idx === "number" && Number.isInteger(idx) && idx >= 0 && idx < count;
+    const idx = integerIndex(r.i, count);
+    const valid = idx !== undefined;
     const notBinding =
       keyNotBinding ||
       (typeof raw === "string" && NOT_BINDING_WORD.test(raw)) ||
@@ -434,16 +434,21 @@ export function parseReaderFull(
       if (valid && !rejected.includes(idx)) rejected.push(idx);
       continue;
     }
-    const i = typeof r.i === "string" && /^\d+$/.test(r.i) ? Number(r.i) : r.i;
-    if (typeof i !== "number" || !Number.isInteger(i) || i < 0 || i >= count) continue;
-    binding.add(i);
-    if (out.some((x) => x.i === i)) continue;
+    if (idx === undefined) continue;
+    binding.add(idx);
+    if (out.some((x) => x.i === idx)) continue;
     // A kind outside the set is read as the mildest that still leads ("changes"), never as an instruction.
     const kind = (typeof r.k === "string" ? kindOf(r.k) : undefined) ?? fallback;
-    if (out.length < 5) out.push({ i, kind, why: cleanWhy(r.why) });
+    if (out.length < 5) out.push({ i: idx, kind, why: cleanWhy(r.why) });
   }
   // An item named as binding anywhere (past the fifth too) is never also rejected.
   return { bears: out, rejected: rejected.filter((i) => !binding.has(i)) };
+}
+
+/** A numeric model index (an integer in range), accepting the decimal-string form small models often emit. */
+function integerIndex(value: unknown, count: number): number | undefined {
+  const n = typeof value === "string" && /^\d+$/.test(value) ? Number(value) : value;
+  return typeof n === "number" && Number.isInteger(n) && n >= 0 && n < count ? n : undefined;
 }
 
 /** List names for rejections, a not-binding word inside a bare string entry, and list names read as bearings. */

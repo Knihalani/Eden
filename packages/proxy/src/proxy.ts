@@ -40,12 +40,13 @@ import {
   compiledIndexOf,
   compileContextMessages,
   markCompactionIneligible,
+  textOf,
   type ContextCompileOptions,
 } from "./context-compiler";
 import { withMessages } from "./with-messages";
 import type { ToolFilter } from "./toolfilter";
 
-export { withMessages };
+export { textOf, withMessages };
 
 export interface ProxyOptions {
   /** The model's OpenAI-compatible base URL, with its version path (`https://api.openai.com/v1`). */
@@ -267,18 +268,6 @@ export function upstreamRequestUrl(upstream: string, path: string): string {
   base.search = query ? `?${query}` : "";
   base.hash = "";
   return base.toString();
-}
-
-/** The text of an OpenAI message's content (a string, or text parts); images and other parts are left out. */
-export function textOf(content: unknown): string {
-  if (typeof content === "string") return content;
-  if (!Array.isArray(content)) return "";
-  return content
-    .map((p) =>
-      p && typeof p === "object" && (p as { type?: unknown }).type === "text" ? (p as { text?: unknown }).text : "",
-    )
-    .filter((t): t is string => typeof t === "string" && t.length > 0)
-    .join("\n");
 }
 
 const JSON_WS = " \t\n\r";

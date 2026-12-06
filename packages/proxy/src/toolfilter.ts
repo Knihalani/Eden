@@ -714,6 +714,32 @@ function intentWithoutContextBlocks(intent: string): string {
     .trim();
 }
 
+/** Output lines with terminal colour/control sequences stripped within each line, so indexes are unchanged. */
+function outputLines(output: string): string[] {
+  return output
+    .split("\n")
+    .map((l) => (l.includes("\x1b") ? l.replace(/\x1b\[[0-9;?]*[A-Za-z]|\x1b\][^\x07]*\x07/g, "") : l));
+}
+
+/** The normalized lowercase form of each line, computed at most once. */
+function memoizedNorms(lines: readonly string[]): (i: number) => string {
+  const memo: (string | null)[] = new Array(lines.length).fill(null);
+  return (i) => {
+    let v = memo[i];
+    if (v === null || v === undefined) {
+      v = normText(lines[i]!);
+      memo[i] = v;
+    }
+    return v;
+  };
+}
+
+const ACTIVATIONS: Record<"relu" | "tanh" | "none", (x: number) => number> = {
+  relu: (x) => Math.max(0, x),
+  tanh: Math.tanh,
+  none: (x) => x,
+};
+
 export class ToolFilter {
   private readonly h: Header;
   private readonly emb: Int8Array | Uint8Array;
@@ -812,11 +838,12 @@ export class ToolFilter {
     x: Float64Array,
     activation: "relu" | "tanh" | "none",
   ): void {
+    const activate = ACTIVATIONS[activation];
     const width = x.length;
     for (let j = 0, r = 0; j < out.length; j++, r += width) {
       let s = b[j]!;
       for (let i = 0; i < width; i++) s += w[r + i]! * x[i]!;
-      out[j] = activation === "relu" ? Math.max(0, s) : activation === "tanh" ? Math.tanh(s) : s;
+      out[j] = activate(s);
     }
   }
 
@@ -920,22 +947,8 @@ export class ToolFilter {
     const semn = this.h.semn ?? 5;
     if (semn >= 8) this.linear(this.qa, this.arr.get("attn.weight")!, new Float32Array(dim), this.q, "none");
 
-    // Terminal color is noise to every downstream pass — a red ERROR row must extract exactly like a
-    // plain one, and the escape bytes are tokens the model never needed. Stripping is within-line, so
-    // indices are unchanged.
-    const lines = output
-      .split("\n")
-      .map((l) => (l.includes("\x1b") ? l.replace(/\x1b\[[0-9;?]*[A-Za-z]|\x1b\][^\x07]*\x07/g, "") : l));
-    // Normalized/lowercased forms are needed by many independent passes; memoize them once per line.
-    const normMemo: (string | null)[] = new Array(lines.length).fill(null);
-    const normOf = (i: number): string => {
-      let v = normMemo[i];
-      if (v === null || v === undefined) {
-        v = normText(lines[i]!);
-        normMemo[i] = v;
-      }
-      return v;
-    };
+    const lines = outputLines(output);
+    const normOf = memoizedNorms(lines);
     const qtokens = tokenSet(`${intent} ${args}`);
     const qnums = numsOf(`${intent} ${args}`);
     const qtypes = intentEvidenceTypes(intent);
@@ -1525,19 +1538,8 @@ export class ToolFilter {
       this.resultCache.set(outputHash, byOutput!);
       return cached;
     }
-    const lines = output
-      .split("\n")
-      .map((l) => (l.includes("\x1b") ? l.replace(/\x1b\[[0-9;?]*[A-Za-z]|\x1b\][^\x07]*\x07/g, "") : l));
-    // Normalized/lowercased forms are needed by many independent passes; memoize them once per line.
-    const normMemo: (string | null)[] = new Array(lines.length).fill(null);
-    const normOf = (i: number): string => {
-      let v = normMemo[i];
-      if (v === null || v === undefined) {
-        v = normText(lines[i]!);
-        normMemo[i] = v;
-      }
-      return v;
-    };
+    const lines = outputLines(output);
+    const normOf = memoizedNorms(lines);
     let utility: Float64Array;
     let support: Float64Array;
     let nullPenalty: number;
@@ -3163,8 +3165,8 @@ export class ToolFilter {
         // selected independently; keeping the heading itself only teaches the composer to prefer renderer noise.
         if (locatorTitle(i) && overlapCount(lines[i]!) < 1) remove(i);
       }
-      for (const i of [...chosen]) {
-        if (!locatorTitle(i)) continue;
+      const bindLocatorBody = (i: number): void => {
+        if (!locatorTitle(i)) return;
         for (let j = i + 1; j < lines.length && /^\s+\S/.test(lines[j]!); j++) {
           // Bind the immediate body of a result locator, not an entire indented section. Independent expanded
           // evidence lines remain selectable on their own; filler continuations are usually far below threshold.
@@ -3172,7 +3174,8 @@ export class ToolFilter {
           if (utility[j]! < this.h.threshold - 4 && support[j]! < 0 && rescueOverlapCount(lines[j]!) < 2) break;
           if (!add(j)) break;
         }
-      }
+      };
+      for (const i of [...chosen]) bindLocatorBody(i);
       for (const i of [...chosen]) {
         if (!/^\s+\S/.test(lines[i]!)) continue;
         let j = i - 1;
@@ -3198,16 +3201,7 @@ export class ToolFilter {
         if (add(i)) addedSupport++;
       }
       // A locator can be added by the support head rather than evidence scoring; still bind the body it locates.
-      for (const i of [...chosen]) {
-        if (!locatorTitle(i)) continue;
-        for (let j = i + 1; j < lines.length && /^\s+\S/.test(lines[j]!); j++) {
-          // Bind the immediate body of a result locator, not an entire indented section. Independent expanded
-          // evidence lines remain selectable on their own; filler continuations are usually far below threshold.
-          if (explicitStale(j)) continue;
-          if (utility[j]! < this.h.threshold - 4 && support[j]! < 0 && rescueOverlapCount(lines[j]!) < 2) break;
-          if (!add(j)) break;
-        }
-      }
+      for (const i of [...chosen]) bindLocatorBody(i);
     }
     // Updates are recency evidence relative to bare notes about the same entity. Active wrong-value twins often
     // repeat the same topic in a note while the current update carries the superseding value. Arbitrate only when
@@ -6304,6 +6298,16 @@ export class ToolFilter {
       }
     }
 
+    const certifyExtremeRow = (rows: Array<[number, number]>, smallest: boolean): void => {
+      if (rows.length < 3) return;
+      rows.sort((a, b) => (smallest ? a[1] - b[1] : b[1] - a[1]));
+      const top = rows[0];
+      if (top && top[1] !== rows[1]?.[1]) {
+        chosen.add(top[0]);
+        structurallyAdded.add(top[0]);
+      }
+    };
+
     // ls -la rows carry no header at all — the size column is the fifth whitespace field of a
     // permission-led row, and a largest-file question extracts exactly the row topping it.
     {
@@ -6314,15 +6318,7 @@ export class ToolFilter {
           const m2 = /^[-dl][-rwx]{9}\s+\d+\s+\S+\s+\S+\s+(\d+)\s/.exec(l);
           if (m2) rows.push([i, Number(m2[1])]);
         }
-        if (rows.length >= 3) {
-          const pickSmallest = /\bsmallest\b/.test(queryNorm);
-          rows.sort((a, b) => (pickSmallest ? a[1] - b[1] : b[1] - a[1]));
-          const top = rows[0];
-          if (top && top[1] !== rows[1]?.[1]) {
-            chosen.add(top[0]);
-            structurallyAdded.add(top[0]);
-          }
-        }
+        certifyExtremeRow(rows, /\bsmallest\b/.test(queryNorm));
       }
     }
 
@@ -6367,15 +6363,7 @@ export class ToolFilter {
             rows.push([i, num]);
           }
         }
-        if (rows.length >= 3) {
-          const small = /\bsmallest\b/.test(queryNorm);
-          rows.sort((a, b) => (small ? a[1] - b[1] : b[1] - a[1]));
-          const top = rows[0];
-          if (top && top[1] !== rows[1]?.[1]) {
-            chosen.add(top[0]);
-            structurallyAdded.add(top[0]);
-          }
-        }
+        certifyExtremeRow(rows, /\bsmallest\b/.test(queryNorm));
       }
     }
 

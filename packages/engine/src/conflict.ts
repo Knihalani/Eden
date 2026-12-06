@@ -1238,7 +1238,8 @@ function amountsOf(text: string, perHead: boolean): Amount[] {
   return out;
 }
 
-const scale = (s: string | undefined) => (s === "k" ? 1_000 : s === "m" ? 1_000_000 : s === "bn" ? 1e9 : 1);
+const MONEY_SCALE: Record<string, number> = { k: 1_000, m: 1_000_000, bn: 1e9 };
+const scale = (s: string | undefined) => MONEY_SCALE[s ?? ""] ?? 1;
 
 /**
  * References a text names: identifiers (letters, an optional hyphen, digits: "INV-5842", "SOW-123") and nouns
