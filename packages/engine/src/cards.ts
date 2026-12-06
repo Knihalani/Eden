@@ -1731,6 +1731,8 @@ export class CardEnricher {
           const score = screenScore(screen.weights, vector);
           u.scores.set(part[j]!.hash, score);
           this.deps.judge?.(u.scope, part[j]!.hash, score);
+          // New evidence wants a re-sort: the next batch reads the queue in the light of it.
+          u.queueDirty = true;
         }
         if (wrongWidth) {
           // A changed embedding model, not a transient gap: the sweep is over, scoring fail-open.
