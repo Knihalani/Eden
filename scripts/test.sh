@@ -9,9 +9,12 @@
 # container: 32.3 s serial, about 20 s parallel (docs/TESTING.md). TEST_SERIAL=1 runs each part (the main run, then
 # the tail below) in one process; a Bun without --parallel does too.
 #
-# Files listed in scripts/test-tail.txt (D811) run after the rest, eight at a time, on a machine nothing else is
-# loading: they wait on real time (a deadline, a sleeping connector, a child process) and assert on it, so the CPU
-# contention of the main run made them flaky, and in the main run they held a worker while doing nothing. The main run
+# Files listed in scripts/test-tail.txt (D811) run after the rest, at most eight at a time and never more than one
+# worker a core, on a machine nothing else is loading: they wait on real time (a deadline, a sleeping connector, a
+# child process) and assert on it, so the CPU contention of the main run made them flaky, and in the main run they
+# held a worker while doing nothing. The core cap matters because the files still have CPU-bound setup and assertions:
+# a fixed eight workers oversubscribed a two-core container four times and made sub-second CPU tests miss the tail's
+# 5 s limit. The main run
 # starts the slowest files first (`bun test --timings`, from the last run's durations, kept beside the other caches
 # under the git common dir: an order, never a result). In the main run a test gets `TEST_TIMEOUT_MS` (120 s) unless it
 # names its own: a per-test limit is there to catch a hang, and Bun's 5 s default failed CPU-bound tests under
@@ -112,9 +115,11 @@ run() {
     --reporter=junit "--reporter-outfile=$home/$1.xml" $files ${pass[@]+"${pass[@]}"} || status=$?
 }
 cores=$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)
+tail_jobs=$cores
+[ "$tail_jobs" -le 8 ] || tail_jobs=8
 run main "$main_tests" "$cores" "${TEST_TIMEOUT_MS:-120000}"
 [ -z "$tail_tests" ] || echo "── the tail (scripts/test-tail.txt): files that wait on real time, after the rest"
-run tail "$tail_tests" "${TEST_TAIL_JOBS:-8}" "${TEST_TAIL_TIMEOUT_MS:-5000}"
+run tail "$tail_tests" "${TEST_TAIL_JOBS:-$tail_jobs}" "${TEST_TAIL_TIMEOUT_MS:-5000}"
 bun scripts/test-report.ts "$home/main.xml" "$home/tail.xml" || true
 # Files that passed are recorded even when another failed, so the next run is the failures and what changed.
 if [ "$cached" = 1 ]; then
