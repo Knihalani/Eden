@@ -400,6 +400,12 @@ describe("the proxy (D280)", () => {
     expect(eventsOf({ role: "assistant", content: "x", tool_calls: [null] }, new Map())).toEqual([
       { kind: "agent_message", text: "x" },
     ]);
+    expect(
+      eventsOf(
+        { role: "assistant", content: "", tool_calls: [{ function: { name: "t", arguments: "{}" } }] },
+        new Map(),
+      ),
+    ).toEqual([{ kind: "tool_call", tool: "t", input: {} }]);
     expect(eventsOf({ role: "system", content: "s" }, tools)).toEqual([]);
   });
 });
