@@ -16,6 +16,7 @@
  * a default (`${X:-…}` holds the secret), and `changeme`-style defaults (often the real password).
  */
 
+import { isJsSpace as isSpace } from "./js-space.ts";
 import { Last, Recent } from "./memo.ts";
 
 /** TypeScript types as a value (`apiKey: string;`, `tokens: Set<number>`, `secret: number[]`). */
@@ -147,21 +148,6 @@ export function placeholderToken(token: string): boolean {
 const QUOTES = new Set([34, 39, 96, 0x201c, 0x2018]);
 /** The most characters a value is read past its span. */
 const VALUE_MAX = 256;
-/** JavaScript's `\s` on one code unit. */
-const isSpace = (c: number): boolean =>
-  c <= 32
-    ? c === 32 || (c >= 9 && c <= 13)
-    : c >= 0xa0 &&
-      (c === 0xa0 ||
-        c === 0x1680 ||
-        (c >= 0x2000 && c <= 0x200a) ||
-        c === 0x2028 ||
-        c === 0x2029 ||
-        c === 0x202f ||
-        c === 0x205f ||
-        c === 0x3000 ||
-        c === 0xfeff);
-
 /** The value a rule's span starts: the span itself when it opens with a quote, else the run of non-spaces from it. */
 export function valueAt(text: string, start: number, end: number): string {
   if (QUOTES.has(text.charCodeAt(start))) return text.slice(start, end);
