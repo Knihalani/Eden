@@ -207,12 +207,19 @@ export class SemanticIndex {
     if (oldestId !== undefined && this.pinned) {
       const pinned = new Set(this.pinned(u.scope));
       if (pinned.has(oldestId)) {
+        // The fallback keeps the scan's own discipline: oldest first, and among ties an out-of-window
+        // entry before an in-window one — an unpinned victim inside the window is no eviction at all,
+        // the next search just refills it (review on #805).
         let altId: string | undefined;
         let altAt = Infinity;
+        let altInWindow = true;
         for (const [id, entry] of u.entries) {
-          if (!pinned.has(id) && entry.at < altAt) {
+          if (pinned.has(id)) continue;
+          const inW = inWindow?.has(id) === true;
+          if (entry.at < altAt || (entry.at === altAt && altInWindow && !inW) || altId === undefined) {
             altAt = entry.at;
             altId = id;
+            altInWindow = inW;
           }
         }
         if (altId !== undefined) oldestId = altId;
