@@ -497,17 +497,18 @@ function canonicalToolText(text: string): string {
  * over the whole history needs only the names, and `eventsOf` parsed and re-serialized every call's arguments on every
  * request (D1940). Throws where `eventsOf` throws (a message that is null or undefined).
  */
-function toolCallName(call: unknown): { id: string; name: string } | null {
+function toolCallName(call: unknown): { id: string | undefined; name: string } | null {
   const fn = (call as { function?: { name?: unknown } })?.function;
+  if (typeof fn?.name !== "string") return null;
   const id = (call as { id?: unknown } | null)?.id;
-  return typeof fn?.name === "string" && typeof id === "string" ? { id, name: fn.name } : null;
+  return { id: typeof id === "string" ? id : undefined, name: fn.name };
 }
 
 function toolNamesOf(m: Message, tools: Map<string, string>): void {
   if (m.role !== "assistant") return;
   for (const call of Array.isArray(m.tool_calls) ? m.tool_calls : []) {
     const named = toolCallName(call);
-    if (named) tools.set(named.id, named.name);
+    if (named?.id !== undefined) tools.set(named.id, named.name);
   }
 }
 
@@ -544,7 +545,7 @@ export function eventsOf(m: Message, tools: Map<string, string>): EventInput[] {
     for (const call of Array.isArray(m.tool_calls) ? m.tool_calls : []) {
       const named = toolCallName(call);
       if (!named) continue;
-      tools.set(named.id, named.name);
+      if (named.id !== undefined) tools.set(named.id, named.name);
       const rawArguments = (call as { function?: { arguments?: unknown } })?.function?.arguments;
       let input: unknown = rawArguments;
       try {
@@ -692,7 +693,7 @@ export function toolOutputDecisions(
     if (m.role === "assistant") {
       for (const call of Array.isArray(m.tool_calls) ? m.tool_calls : []) {
         const named = toolCallName(call);
-        if (named) calls.set(named.id, { name: named.name, args: toolArgsOf(call) });
+        if (named?.id !== undefined) calls.set(named.id, { name: named.name, args: toolArgsOf(call) });
       }
     }
     if (m.role !== "tool" && m.role !== "function") continue;
