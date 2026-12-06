@@ -1846,8 +1846,9 @@ export class CardEnricher {
       // The sweep — embeddings itself, but small — has its say first; the model-heavy extraction batch
       // is what yields. Capped per user: a backfill that never finishes must not mean a user never read.
       if (this.deps.extractionYield?.(scope) === true && u.yieldedMs < 600_000) {
-        u.yieldedMs += 20_000;
-        await new Promise((r) => setTimeout(r, 20_000));
+        // Short increments: coverage recovering or the user leaving stops the wait within seconds.
+        u.yieldedMs += 2_000;
+        await new Promise((r) => setTimeout(r, 2_000));
         continue;
       }
       if (this.paused()) return;

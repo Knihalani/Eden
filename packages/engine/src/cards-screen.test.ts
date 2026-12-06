@@ -129,6 +129,23 @@ describe("cardsScreen: the embedding screen at extraction admission", () => {
     expect(parseVerdicts('{"verdicts":[{"i":9,"noise":true}]}', 2)).toEqual([null, null]);
   });
 
+  test("extraction yields while the dense backfill is uncovered, then reads", async () => {
+    const maker = new TableMaker();
+    let yielding = true;
+    const e = new CardEnricher({
+      maker: maker as never,
+      budget: new Budget(),
+      now: () => NOW,
+      extractionYield: () => yielding,
+    } as never);
+    e.enqueue(scope, [item("y1", "Freeze notice", CONSTRAINT)]);
+    await new Promise((r) => setTimeout(r, 100));
+    expect(maker.calls).toEqual([]);
+    yielding = false;
+    await e.idle();
+    expect(maker.calls).toEqual([1]);
+  });
+
   test("a noise verdict re-reports the hash as confident noise through the judge channel", async () => {
     const maker = new TableMaker();
     maker.verdict = async (items: unknown[]) => ({ verdicts: items.map(() => true as boolean | null), costUsd: 0 });
