@@ -254,7 +254,7 @@ describe("intent in the engine (config.intent)", () => {
   const policy = item("p", "Finance policy", "Spend over £5,000 needs a second signature from Dana.");
   const REQUEST = "Approve the laptop order for the design team";
 
-  const run = async (config: Record<string, unknown>, users = ["u1"]) => {
+  const run = async (config: Partial<typeof CORE_CONFIG>, users = ["u1"]) => {
     let clock = NOW;
     const maker = new IntentMaker({ "Finance policy": ["approve a laptop order", "buy new monitors"] });
     const cards = new CardEnricher({ maker, budget: new Budget(), now: () => clock });
@@ -344,7 +344,7 @@ describe("a one-term intent hit at the default thresholds (coverage 0.2, matched
     }
   }
 
-  const run = async (config: Record<string, unknown>, users = ["u1"]) => {
+  const run = async (config: Partial<typeof CORE_CONFIG>, users = ["u1"]) => {
     let clock = NOW;
     const maker = new IntentMaker({
       Warranty: ["renew the laptop warranty"],

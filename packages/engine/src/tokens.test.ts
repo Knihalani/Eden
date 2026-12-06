@@ -132,7 +132,7 @@ describe("compactAsk and askDedup through the engine", () => {
     text: "Effective 1 Oct 2026: purchases above £40,000, including licence renewals, need two quotes and CFO sign-off.",
   };
   const po = "Raise a PO for the Aperture Labs licence renewal, £48k, and route it to the CFO";
-  const partner = (config: Record<string, unknown>, item = short) =>
+  const partner = (config: Partial<typeof CORE_CONFIG>, item = short) =>
     new ContextPartner({
       sources: async () => [new StaticSource("drive", "Notes", [item])],
       sourceMap: new SourceMap(),

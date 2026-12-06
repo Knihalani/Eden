@@ -138,7 +138,7 @@ describe("intentByKind in the partner: a carded weak hit reaches the reader's po
     search: async (q) => (/budget|warranty/i.test(q.text) ? [frozen, plain, starter] : []),
   };
 
-  const run = async (config: Record<string, unknown>) => {
+  const run = async (config: Partial<typeof CORE_CONFIG>) => {
     let clock = NOW;
     const maker = new TableMaker(
       // The starter's requests hold the request's other words: coverage is a share of the idf the index knows.

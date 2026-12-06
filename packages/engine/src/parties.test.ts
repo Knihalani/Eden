@@ -99,7 +99,7 @@ const mail = () =>
     },
   ]);
 
-function partner(config: Record<string, unknown>) {
+function partner(config: Partial<typeof CORE_CONFIG>) {
   const sources = [mail()];
   return new ContextPartner({
     sources: async () => sources,

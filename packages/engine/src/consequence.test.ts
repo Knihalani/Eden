@@ -170,7 +170,7 @@ describe("the consequence probe in the engine (consequenceProbe)", () => {
   });
 
   const run = async (
-    config: Record<string, unknown>,
+    config: Partial<typeof CORE_CONFIG>,
     items: ContextItem[],
     text = "Deploy the billing migration on Thursday 5 November.",
     users = ["u1"],
@@ -326,7 +326,7 @@ describe("the consequence probe with a judge (judgeTied) and with questions", ()
       return items.filter((i) => words.every((w) => hasWord(`${i.title} ${i.text}`.toLowerCase(), w)));
     },
   });
-  const run = async (config: Record<string, unknown>, model: FakeModel | null, text: string) => {
+  const run = async (config: Partial<typeof CORE_CONFIG>, model: FakeModel | null, text: string) => {
     const log: string[] = [];
     const p = new ContextPartner({
       sources: async () => [strict([freeze], log)],

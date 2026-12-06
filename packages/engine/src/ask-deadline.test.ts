@@ -64,7 +64,7 @@ class Hanging implements Source {
   }
 }
 
-async function setup(config: Record<string, unknown> = {}) {
+async function setup(config: Partial<typeof CORE_CONFIG> = {}) {
   const src = new Hanging();
   let readerAt: number[] = [];
   // The engine's clock (the sync's poll window runs on it), movable ahead of the wall clock.

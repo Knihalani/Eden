@@ -82,7 +82,7 @@ const move = (src: Listed, text = "The quarterly offsite is in Lisbon at 11:30 o
   src.docs.set("q1", { title: "Quarterly offsite", text });
 
 /** A partner whose sync has read every item of each scope's source once. */
-async function setup(config: Record<string, unknown> = {}, scopes: Scope[] = [scope]) {
+async function setup(config: Partial<typeof CORE_CONFIG> = {}, scopes: Scope[] = [scope]) {
   let clock = T0;
   const srcs = new Map<string, Listed>();
   for (const sc of scopes) {

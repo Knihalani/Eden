@@ -77,7 +77,7 @@ const total = (sent: Map<string, number>) => [...sent.values()].reduce((a, b) =>
 const traced = (traces: Trace[]) => traces.reduce((n, t) => n + t.sourceCalls, 0);
 
 async function run(
-  config: Record<string, unknown>,
+  config: Partial<typeof CORE_CONFIG>,
   opts: { delayMs?: number; planner?: boolean; requests?: number } = {},
 ): Promise<{ traces: Trace[]; sent: Map<string, number> }> {
   const sent = new Map<string, number>();

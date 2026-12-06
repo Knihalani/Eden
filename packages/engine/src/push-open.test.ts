@@ -34,7 +34,7 @@ const ITEMS = [
 ];
 const REQUEST = "Cash in £3,000 of my Premium Bonds to pay for a new boiler.";
 
-function setup(config: Record<string, unknown>) {
+function setup(config: Partial<typeof CORE_CONFIG>) {
   const source: Source = { id: "mail", kind: "test", description: "Mail", search: async () => ITEMS };
   return new ContextPartner({
     sources: async () => [source],
@@ -193,7 +193,7 @@ describe("pushOpenConstraint (Q4.2, opt-in): an opened push goes only when a con
     item("qc", "Premium Bonds", "Premium Bonds withdrawals are on hold until the boiler dispute with Halden ends."),
   ];
   const SOURCE3: Source = { id: "mail", kind: "test", description: "Mail", search: async () => ITEMS3 };
-  const partner = (config: Record<string, unknown>) =>
+  const partner = (config: Partial<typeof CORE_CONFIG>) =>
     new ContextPartner({
       sources: async () => [SOURCE3],
       sourceMap: new SourceMap(),

@@ -38,7 +38,7 @@ const ref = { tenantId: "t", userId: "u1", sessionId: "s1" };
 const silent = () => new FakeModel(() => `{"items":[]}`);
 const broken = () => new FakeModel(() => "not json");
 
-function partner(config: Record<string, unknown>, model: Model | null) {
+function partner(config: Partial<typeof CORE_CONFIG>, model: Model | null) {
   const source: Source = { id: "mail", kind: "test", description: "Mail", search: async () => ITEMS };
   return new ContextPartner({
     sources: async () => [source],

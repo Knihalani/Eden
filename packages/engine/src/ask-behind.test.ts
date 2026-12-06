@@ -116,7 +116,7 @@ class CountingReader implements ReaderMaker {
 }
 
 async function partnerFor(
-  config: Record<string, unknown>,
+  config: Partial<typeof CORE_CONFIG>,
   users: string[],
   maker?: ReaderMaker,
   prep?: (w: { sources: SlowSearch[] }) => void,
@@ -181,7 +181,7 @@ const HOLD_MS = 3_000;
  * that waited for them reaches), so `readingAtAnswer` (searches neither answered nor called off by a deadline) says
  * whether it waited, on a loaded machine as on a quiet one.
  */
-async function ask(config: Record<string, unknown>, hold = false) {
+async function ask(config: Partial<typeof CORE_CONFIG>, hold = false) {
   const { partner, worlds, traces } = await partnerFor(config, ["u1"]);
   const { sources, fact } = worlds.get("u1")!;
   // An ask-only session (an MCP client): no push has searched anything for it.

@@ -49,7 +49,7 @@ class Mutable implements Source {
   }
 }
 
-function setup(source: Source, config: Record<string, unknown> = {}, deps: Partial<PartnerDeps> = {}) {
+function setup(source: Source, config: Partial<typeof CORE_CONFIG> = {}, deps: Partial<PartnerDeps> = {}) {
   let clock = T0;
   const cache = new ItemCache();
   const traces: { decision: string; sourceCalls: number }[] = [];
@@ -87,7 +87,7 @@ class Listed extends Mutable {
 const PUSH = { sync: true, syncPush: true, syncPageSize: 100, verifyDelivery: true };
 
 /** A partner whose sync has read every item of `src` once. */
-async function synced(src: Listed, config: Record<string, unknown> = {}, deps: Partial<PartnerDeps> = {}) {
+async function synced(src: Listed, config: Partial<typeof CORE_CONFIG> = {}, deps: Partial<PartnerDeps> = {}) {
   const t = setup(src, { ...PUSH, ...config }, deps);
   t.partner.sync!.track(scope, t.now());
   while (!t.partner.sync!.warm(scope)) await t.partner.sync!.tick();

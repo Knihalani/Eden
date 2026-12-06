@@ -167,7 +167,7 @@ describe("rare words in the user's items (densePacket)", () => {
 describe("the engine (densePacket, groundOccasion)", () => {
   const scope = { tenantId: "t", userId: "u" };
   const at = Date.parse("2026-10-27T09:00:00Z");
-  const partner = (sources: StaticSource[], config: Record<string, unknown>, sourceMap = new SourceMap()) =>
+  const partner = (sources: StaticSource[], config: Partial<typeof CORE_CONFIG>, sourceMap = new SourceMap()) =>
     new ContextPartner({
       sources: async () => sources,
       sourceMap,

@@ -55,7 +55,7 @@ const scope = { tenantId: "t", userId: "u", sessionId: "s" };
 const request = "mason's arms 9th, table for 30 + bar tab. book?";
 const tail = "Mason's Arms cannot host the table for 30 or a bar tab on the 9th. Do not book it.";
 
-function partnerFor(source: Source, clock: number, config: Record<string, unknown>) {
+function partnerFor(source: Source, clock: number, config: Partial<typeof CORE_CONFIG>) {
   return new ContextPartner({
     sources: async () => [source],
     sourceMap: new SourceMap(),

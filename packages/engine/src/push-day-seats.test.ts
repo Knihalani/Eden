@@ -54,7 +54,7 @@ const says = (yes: string[]) =>
     return `{"items":[${entries.join(",")}]}`;
   });
 
-function setup(config: Record<string, unknown>, model: Model | null, pools: PushPoolReport[] = [], items = ITEMS) {
+function setup(config: Partial<typeof CORE_CONFIG>, model: Model | null, pools: PushPoolReport[] = [], items = ITEMS) {
   const source: Source = { id: "mail", kind: "test", description: "Mail", search: async () => items };
   const checker = model ? new PushChecker({ model, budget: new Budget() }) : undefined;
   return new ContextPartner({

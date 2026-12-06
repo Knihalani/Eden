@@ -69,7 +69,7 @@ const DEADLINE = item(
 );
 
 function setup(
-  config: Record<string, unknown>,
+  config: Partial<typeof CORE_CONFIG>,
   opts: {
     items?: ContextItem[] | (() => ContextItem[]);
     fail?: boolean;
@@ -298,7 +298,7 @@ describe("pushCandidates (D236, D237): the push hands the agent candidates, with
       entities: ["Harlow"],
       statement: "Payments to Harlow are on hold",
     };
-    const run = async (config: Record<string, unknown>) => {
+    const run = async (config: Partial<typeof CORE_CONFIG>) => {
       const enricher = new CardEnricher({
         maker: new StaticCards({ [HOLD.id]: harlowCard }),
         budget: new Budget(),

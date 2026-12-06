@@ -110,7 +110,7 @@ const ITEMS: ContextItem[] = [
   },
 ];
 
-function setup(config: Record<string, unknown>, gate?: null) {
+function setup(config: Partial<typeof CORE_CONFIG>, gate?: null) {
   const source: Source = { id: "mail", kind: "test", description: "Mail", search: async () => ITEMS };
   return new ContextPartner({
     sources: async () => [source],

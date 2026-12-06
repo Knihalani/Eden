@@ -73,7 +73,7 @@ class Maker implements CardMaker {
   }
 }
 
-function setup(byUser: Map<string, Source[]>, config: Record<string, unknown>) {
+function setup(byUser: Map<string, Source[]>, config: Partial<typeof CORE_CONFIG>) {
   let clock = T0;
   const maker = new Maker();
   const cards = new CardEnricher({ maker, budget: new Budget(), now: () => clock });

@@ -64,7 +64,12 @@ const until = async (cond: () => boolean, turns = 1_000) => {
   }
 };
 
-function setup(clock: number, cardHydrateItems: number, givenMaker?: CardMaker, config: Record<string, unknown> = {}) {
+function setup(
+  clock: number,
+  cardHydrateItems: number,
+  givenMaker?: CardMaker,
+  config: Partial<typeof CORE_CONFIG> = {},
+) {
   const source = new SnippetSource(`Partner terms.\n\n${tail}`, "Partner terms. …", clock);
   const seen: ContextItem[] = [];
   const maker: CardMaker = givenMaker ?? {

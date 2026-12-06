@@ -76,7 +76,7 @@ class PickReader implements ReaderMaker {
 const NEW = itemId("mail", "new");
 const HOLD = itemId("mail", "hold");
 
-function setup(config: Record<string, unknown> = {}, reads = [NEW, HOLD]) {
+function setup(config: Partial<typeof CORE_CONFIG> = {}, reads = [NEW, HOLD]) {
   let clock = T0;
   const src = new SlowListSource("mail");
   src.add(

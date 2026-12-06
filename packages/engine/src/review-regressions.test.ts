@@ -454,7 +454,7 @@ describe("deep audit 2026-11-05 ask-false-all-clear (D127): an outage is not 'no
     search: () => new Promise<never>(() => {}),
   });
   const empty = (id: string) => new StaticSource(id, "docs", []);
-  const ask = (sources: Source[], config: Record<string, unknown> = {}) =>
+  const ask = (sources: Source[], config: Partial<typeof CORE_CONFIG> = {}) =>
     make({ config: { ...DEFAULT_CONFIG, sourceTimeoutMs: 300, ...config } }, sources).p.ask({ ...who, question });
 
   test("every source fails or times out: the answer names them and says it is not an all-clear", async () => {

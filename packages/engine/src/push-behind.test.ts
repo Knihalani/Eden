@@ -81,7 +81,7 @@ const HOLD = itemId("mail", "hold");
 const addNew = (src: SlowListSource, at: number) =>
   src.add("new", "Harlow dispute settled", "Harlow dispute settled: the invoice may be paid, new bank details", at);
 
-function setup(config: Record<string, unknown> = {}, reads = [NEW, HOLD]) {
+function setup(config: Partial<typeof CORE_CONFIG> = {}, reads = [NEW, HOLD]) {
   let clock = T0;
   const src = new SlowListSource("mail");
   src.add(

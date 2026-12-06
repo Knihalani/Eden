@@ -535,7 +535,7 @@ describe("the reader in the engine (config.askReader)", () => {
   });
 
   const run = async (
-    config: Record<string, unknown>,
+    config: Partial<typeof CORE_CONFIG>,
     opts: {
       maker?: ScriptedReader;
       budget?: Budget;
@@ -683,7 +683,7 @@ describe("the reader in the engine (config.askReader)", () => {
   test("a question for information is not read", async () => {
     const question = "What did Harlow send about the venue deposit?";
     const clock = NOW;
-    const mk = async (config: Record<string, unknown>) => {
+    const mk = async (config: Partial<typeof CORE_CONFIG>) => {
       const maker = new ScriptedReader(flags("mail:hold"));
       const p = new ContextPartner({
         sources: async () => [source()],
@@ -1120,7 +1120,7 @@ describe("readerGateVisits (D124, R3-19): an arranged visit opens readerGate", (
     ),
     item("trains", "Coast trains Thursday", "Thursday's coast line runs every half hour from 7.", 30),
   ];
-  const run = async (config: Record<string, unknown>) => {
+  const run = async (config: Partial<typeof CORE_CONFIG>) => {
     const maker = new ScriptedReader(flags("mail:landlord"));
     const reports: ReaderReport[] = [];
     const p = new ContextPartner({

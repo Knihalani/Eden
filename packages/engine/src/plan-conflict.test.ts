@@ -65,7 +65,7 @@ const CANCEL = {
 };
 const UNRELATED = { ref: "u1", title: "Garden centre", text: "Seed potatoes are back in stock at the garden centre." };
 
-async function setup(config: Record<string, unknown> = {}, scopes: Scope[] = [scope], cards?: CardEnricher) {
+async function setup(config: Partial<typeof CORE_CONFIG> = {}, scopes: Scope[] = [scope], cards?: CardEnricher) {
   let clock = T0;
   const srcs = new Map<string, Listed>();
   for (const sc of scopes) {
