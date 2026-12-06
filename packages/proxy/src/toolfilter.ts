@@ -7,7 +7,7 @@
  * strings; `toolfilter-parity.test.ts` compares exported PyTorch logits with this forward pass.
  */
 
-import { capOldest, reinsert } from "@eden/primitives";
+import { capOldest, escapeRegExp, reinsert } from "@eden/primitives";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 
@@ -271,7 +271,7 @@ const TOKEN_ALIASES: Record<string, string> = {
 };
 
 function compoundTermMatches(text: string, term: string): boolean {
-  const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const escaped = escapeRegExp(term);
   return new RegExp(`(?<![a-z0-9-])${escaped}(?![a-z0-9-])`, "i").test(text);
 }
 
@@ -1953,9 +1953,7 @@ export class ToolFilter {
     const rawArgsL = args.toLowerCase();
     const standaloneTok = (x: string) =>
       x.length > 3 ||
-      (x.length >= 2 &&
-        argsToks.has(x) &&
-        new RegExp("(^|[^\\w-])" + x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "([^\\w-]|$)").test(rawArgsL));
+      (x.length >= 2 && argsToks.has(x) && new RegExp("(^|[^\\w-])" + escapeRegExp(x) + "([^\\w-]|$)").test(rawArgsL));
     const rescueTokens = new Set(
       [...selectionTokenSet(`${intent} ${args}`)].filter(
         (x) => standaloneTok(x) && !genericRescueWords.has(x) && !argScaffold.has(x),
@@ -4394,7 +4392,7 @@ export class ToolFilter {
                 b.length > 4 &&
                 // Word characters alone break the literal: sentence punctuation after a filename is normal,
                 // while the x of main.tsx is what proves a different file was meant.
-                new RegExp(`${b.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?!\\w)`).test(queryNorm),
+                new RegExp(`${escapeRegExp(b.toLowerCase())}(?!\\w)`).test(queryNorm),
             ) ||
             basenames.some((b) => {
               const basenameToks = selectionTokenSet(b);
@@ -4793,7 +4791,7 @@ export class ToolFilter {
           .toLowerCase()
           .match(/\b[\w.-]+\.(?:env|sh|yaml|yml|json|pem|key|conf|cfg|ini|txt|log|ts|js|py)\b/g);
         for (const f of new Set(qfiles ?? [])) {
-          const boundary = new RegExp(` ${f.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(\\s|$)`);
+          const boundary = new RegExp(` ${escapeRegExp(f)}(\\s|$)`);
           const hits = permRows.filter((i) => {
             const toks = (lines[i] ?? "").trim().split(/\s+/);
             return (toks[toks.length - 1] ?? "").toLowerCase() === f || boundary.test((lines[i] ?? "").toLowerCase());
@@ -5183,7 +5181,7 @@ export class ToolFilter {
           // Names match the raw question — normalizing strips hyphens, turning worker-1 into worker and
           // binding the wrong sibling container. Hyphenated words carry their own boundaries here.
           const rawQ = (intent + " " + args).toLowerCase();
-          if (name && new RegExp(`(^|[^\\w-])${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}([^\\w-]|$)`).test(rawQ)) {
+          if (name && new RegExp(`(^|[^\\w-])${escapeRegExp(name)}([^\\w-]|$)`).test(rawQ)) {
             named.push([st, en]);
           }
         }
@@ -5451,7 +5449,7 @@ export class ToolFilter {
       if (pm) {
         const pname = pm[1]!.toLowerCase();
         if (!/^(it|this|that|the|server|service|process|processes|anything|something|now|currently)$/.test(pname)) {
-          const re = new RegExp("(^|[^\\w-])" + pname.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "([^\\w-]|$)", "i");
+          const re = new RegExp("(^|[^\\w-])" + escapeRegExp(pname) + "([^\\w-]|$)", "i");
           const psHits = scanRows((line) => /^\s*\d+\s+/.test(line) && re.test(line));
           certifyBounded(psHits, 10);
         }
@@ -5496,11 +5494,7 @@ export class ToolFilter {
         const rows: number[] = [];
         for (let i = 0; i < lines.length; i++) {
           const l = lines[i] ?? "";
-          if (
-            /^[\w├└─|]/.test(l) &&
-            /\S/.test(l) &&
-            new RegExp("\\s" + mp.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\s*$").test(l)
-          ) {
+          if (/^[\w├└─|]/.test(l) && /\S/.test(l) && new RegExp("\\s" + escapeRegExp(mp) + "\\s*$").test(l)) {
             rows.push(i);
             for (let j = i - 1; j >= 0; j--) {
               const pl = lines[j] ?? "";
@@ -5532,9 +5526,7 @@ export class ToolFilter {
           const pathRows = scanRows((line) => {
             const l = line.trim();
             if (!/^\s*(\.|\/|~)/.test(line)) return false;
-            return words.some((w) =>
-              new RegExp("(^|[/\\w-])" + w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "([/\\w.-]|$)", "i").test(l),
-            );
+            return words.some((w) => new RegExp("(^|[/\\w-])" + escapeRegExp(w) + "([/\\w.-]|$)", "i").test(l));
           });
           certifyBounded(pathRows, 15);
         }
