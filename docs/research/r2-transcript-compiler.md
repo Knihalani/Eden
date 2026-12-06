@@ -1,8 +1,8 @@
 # R2: whole-transcript compilation
 
 R1 compressed tool outputs. Measurement of 505 real captured requests showed where the rest of the
-bytes live in that capture set: system prompts 50.6%, tool schemas 22.7%, tool outputs 18.2%,
-user messages 8.5%, assistant messages effectively 0%. The captures therefore validate the system,
+bytes live in that capture set: system prompts 50.6%, tool schemas 22.7%, tool-output role content 18.2%,
+user-role content 8.5%, assistant content effectively 0%. The captures therefore validate the system,
 schema and tool-output split directly; the assistant-aging measurement below is a synthetic
 verbose-agent workload, not a claim that the captured traffic already carried that assistant mass.
 R2 attacks the compressible parts of that remainder with the same discipline as R1 — deterministic
@@ -27,7 +27,7 @@ synthetic 20-turn verbose-agent run (2.42 MB to 0.73 MB, 69.6%) measured the who
 pre-existing tool compaction plus the new assistant aging — and its harness keyed rewrites only by
 role and content length, over-reusing rewrites across distinct same-length messages. Re-keying that
 same probe by content gives 69.2% for the whole compiler and a 45.3% marginal reduction over
-tool-only compaction. Giving each turn's tool result its own identity, as production traffic does,
+tool-only compaction. Giving each turn distinct content and tool-result identity, closer to ordinary production traffic,
 drops the whole-compiler saving to 49.2% and assistant aging's marginal saving to 27.0%. The 69.6%
 figure is therefore a harness artifact, not a production estimate. Salient extraction was validated
 against buried critical content: dates, error rates, decisions, negated constraints and paths all
@@ -43,9 +43,9 @@ and unreadable input fails open with nothing pruned. That does not resurrect a t
 the model would have chosen it: once pruned, the model never sees the schema. Re-admission needs
 visible evidence — an existing or externally forced call, a forced `tool_choice` target, or user
 text naming the tool. Required-mode validity is preserved and provider-run tools are never pruned.
-The cost is prompt-cache stability: tools sit at the front of every provider's cacheable prefix, so
-the first pruned request is a cache miss, and a client whose window makes tools flap in and out of
-eligibility can repeatedly invalidate that prefix. That trade-off is why the lever stays explicit.
+The cost is prompt-cache stability: tool schemas are part of the cacheable prefix, so the first
+pruned request should be expected to miss the prior prefix, and a client whose window makes tools
+flap in and out of eligibility can repeatedly invalidate it. That trade-off is why the lever stays explicit.
 
 ## Measured dead ends, honestly closed
 
