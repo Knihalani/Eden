@@ -121,7 +121,6 @@ function oldClauses(text: string): string[] {
 
 /** The old forward over the same parsed file (the parse itself did not change). */
 class OldGate {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   private readonly h: any;
   private readonly emb: Int8Array | Float32Array;
   private readonly arr = new Map<string, Float32Array>();

@@ -249,7 +249,7 @@ class Parser {
       case 43 /* + */:
       case 63 /* ? */:
         this.fail("missing argument to repetition operator");
-      // eslint-disable-next-line no-fallthrough
+
       default:
         if (char === 123 /* { */ && this.repeatSpec(this.at) !== undefined) {
           this.fail("missing argument to repetition operator");

@@ -268,7 +268,7 @@ describe("SourceFanout.planCalls (the query planner's calls)", () => {
 
   test("a connector's recent call latency is known per user after enough calls, and forgotten with them", async () => {
     const src = substring();
-    let t = 0;
+    const t = 0;
     const f = new SourceFanout({ sanitize: (x) => x, cacheBytes: 0, now: () => t });
     const bob = { tenantId: "t", userId: "bob" };
     // The lookup that admits the source makes its state; planner calls then record into it.
@@ -684,7 +684,7 @@ describe("the tenant's pace per connector (S1-P1)", () => {
   });
 
   test("a connector's 429 on one user's search pushes the tenant's background calls back, not another tenant's", async () => {
-    let now = 0;
+    const now = 0;
     const f = new SourceFanout({
       sanitize: (x) => x,
       cacheBytes: 0,

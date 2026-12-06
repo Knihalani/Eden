@@ -13,6 +13,19 @@ import { readFileSync } from "node:fs";
 const FEATN = 62;
 const WORD = /[a-z0-9_./$:-]+/gi;
 const NUM = /(?<![\w])(?:\$?\d[\d,]*(?:\.\d+)?|\d{4}-\d{2}-\d{2}|[A-Z]{2,5}-[A-Z0-9]{4,10})(?![\w])/g;
+const UNIT_SCALE: Record<string, number> = {
+  m: 0.001,
+  milli: 0.001,
+  u: 0.001,
+  k: 1e3,
+  ki: 1e3,
+  mi: 1e6,
+  g: 1e9,
+  gi: 1e9,
+  t: 1e12,
+  ti: 1e12,
+};
+const DU_SCALE: Record<string, number> = { k: 1e3, m: 1e6, g: 1e9, t: 1e12 };
 const encoder = new TextEncoder();
 
 const CRC = new Uint32Array(256);
@@ -1597,7 +1610,7 @@ export class ToolFilter {
       if (chosen.delete(i)) total -= costOf(i);
     };
     const evidenceOrder = order.filter((i) => !citationLine(i));
-    const wantsHistorical = /\b(old|older|previous|historical|alternative|archived)\b/.test(normText(intent));
+    const wantsHistorical = /\b(old|older|previous|historical|alternative|archived)\b/.test(queryNorm);
     const parentIndex = new Array<number>(lines.length).fill(-1);
     let lastUnindented = -1;
     for (let i = 0; i < lines.length; i++) {
@@ -1622,7 +1635,7 @@ export class ToolFilter {
       const j = parentIndex[i]!;
       return j >= 0 && staleRetrievalTitle[j]!;
     };
-    const wantsResolution = /\b(fixed|resolved|resolution|cleared|no longer|still affected)\b/.test(normText(intent));
+    const wantsResolution = /\b(fixed|resolved|resolution|cleared|no longer|still affected)\b/.test(queryNorm);
     const diffRemovedLines = new Set<number>();
     let diffOldLeft = 0;
     let diffNewLeft = 0;
@@ -2327,7 +2340,7 @@ export class ToolFilter {
     // Use a narrow type-conditioned rescue: only a decisive numbered/bold line, only when nothing else survived the
     // ordinary threshold, and only when it has a real margin over the next candidate. Stale archival twins remain
     // excluded by the much lower floor rather than being selected merely for being best-of-nothing.
-    if (!chosen.size && evidenceTypes(intent).has("mechanism") && evidenceOrder.length) {
+    if (!chosen.size && qtypes.has("mechanism") && evidenceOrder.length) {
       const best = evidenceOrder[0]!;
       const second = evidenceOrder.length > 1 ? utility[evidenceOrder[1]!]! : -1e9;
       if (
@@ -2343,8 +2356,7 @@ export class ToolFilter {
     if (!chosen.size && evidenceOrder.length) {
       const best = evidenceOrder[0]!;
       const second = evidenceOrder.length > 1 ? utility[evidenceOrder[1]!]! : -1e9;
-      const lowIntent = normText(intent);
-      const personQuery = /\b(who|contact|owner|organis\w*|reply to|chase)\b/.test(lowIntent);
+      const personQuery = /\b(who|contact|owner|organis\w*|reply to|chase)\b/.test(queryNorm);
       NUM.lastIndex = 0;
       const typedAnswer = numericTypeQuery && NUM.test(lines[best]!);
       let typeAnswer = false;
@@ -2430,7 +2442,7 @@ export class ToolFilter {
     // Ownership statements are structural evidence even when unrelated filler has already survived the learned
     // threshold. Add a unique role-bearing answer independently of the zero-selection calibrated rescue.
     {
-      const personQuery = /\b(who|contact|owner|organis\w*|reply to|chase)\b/.test(normText(intent));
+      const personQuery = /\b(who|contact|owner|organis\w*|reply to|chase)\b/.test(queryNorm);
       const ownerRe =
         /\b(?:[A-Z][A-Za-z'-]+\s+){1,3}(?:owns|leads|manages|is responsible for)\b|\b(?:owner|contact|maintainer)\s+(?:is|:)\s+(?:[A-Z][A-Za-z'-]+\s+){1,3}\b/;
       if (personQuery && ![...chosen].some((i) => ownerRe.test(lines[i]!))) {
@@ -2681,7 +2693,7 @@ export class ToolFilter {
     // Environment binding applies to the model's own selections exactly as to rescues: a line that names a
     // different environment than the query cannot be its answer. Comparative questions name several environments
     // deliberately, so the veto only applies to single-environment queries.
-    if (queryEnv && !/\b(compare|comparison|versus|vs\.?|both|each|difference|differs)\b/.test(normText(intent))) {
+    if (queryEnv && !/\b(compare|comparison|versus|vs\.?|both|each|difference|differs)\b/.test(queryNorm)) {
       for (const x of [...chosen]) {
         if (envMismatchText(lines[x]!)) {
           remove(x);
@@ -2828,8 +2840,7 @@ export class ToolFilter {
       }
     }
     const decisionAboutCost =
-      evidenceTypes(intent).has("cost") &&
-      /\b(should|accept|commit|say yes|okay|plan|afford|financially|worth)\b/.test(normText(intent));
+      qtypes.has("cost") && /\b(should|accept|commit|say yes|okay|plan|afford|financially|worth)\b/.test(queryNorm);
     if (decisionAboutCost) {
       for (const i of denseAll) {
         if (
@@ -3026,15 +3037,12 @@ export class ToolFilter {
     }
 
     const coherentTypes = ["reference", "deadline", "cost", "version", "owner"].filter((x) => qtypes.has(x));
-    const comparativeQuery = /\b(compare|comparison|versus|vs\.?|both|each|difference|differs)\b/.test(
-      normText(intent),
-    );
+    const comparativeQuery = /\b(compare|comparison|versus|vs\.?|both|each|difference|differs)\b/.test(queryNorm);
 
     // Comparative questions are set-cover problems across environments. A valid staging row can score below the
     // production row even though the question explicitly asks for both; bind the best responsive row for each named
     // environment instead of treating the environments as competing answers.
     if (comparativeQuery) {
-      const queryLow = normText(intent);
       const environments = [
         ["prod", ["prod", "production"]],
         ["staging", ["staging", "stage"]],
@@ -3043,7 +3051,7 @@ export class ToolFilter {
         ["canary", ["canary"]],
       ] as const;
       for (const [, aliases] of environments) {
-        if (!aliases.some((x) => new RegExp(`\\b${x}\\b`).test(queryLow))) continue;
+        if (!aliases.some((x) => new RegExp(`\\b${x}\\b`).test(queryNorm))) continue;
         let best: number | undefined;
         // This rescue intentionally scans the physical output, not only cascade-scored candidates: plural/stemmed
         // subject agreement can be invisible to the cheap exact-word first stage even when it is decisive here.
@@ -3685,7 +3693,7 @@ export class ToolFilter {
     {
       const isResult = lines.map((l) => /::.+\b(PASSED|FAILED|ERROR|XFAIL|XPASS)\b|^\s*(FAILED|ERROR)\s/.test(l ?? ""));
       const resultCount = isResult.filter(Boolean).length;
-      const failWords = /\b(fail|failing|failed|failure|error|broke|broken)\b/.test(normText(intent));
+      const failWords = /\b(fail|failing|failed|failure|error|broke|broken)\b/.test(queryNorm);
       if (resultCount >= 3 && failWords) {
         for (let i = 0; i < lines.length; i++) {
           if (!isResult[i]) continue;
@@ -3708,7 +3716,7 @@ export class ToolFilter {
       const diagRe =
         /^[\w.@/\\-]+\.(ts|tsx|js|jsx|mjs|py|go|rs|java|scala|c|cc|cpp|h|hpp|cs|rb|php|swift|kt)\(\d+,\d+\):\s*(error|warning)\b|^\s*[\w.@/\\-]+\.(ts|tsx|js|jsx|mjs|py|go|rs|java|c|cc|cpp|h|hpp|cs|rb|php|swift|kt):\d+:\d+:?\s+(error|warning)\b|^\s+\d+:\d+\s+(error|warning)\b/i;
       const isDiag = lines.map((l) => diagRe.test(l ?? ""));
-      const intentNorm = normText(intent);
+      const intentNorm = queryNorm;
       const diagWords =
         /\b(error|errors|warning|warnings|fail|failing|failed|failure|broke|broken|compile|compiling|typecheck|lint|diagnostic|problem|problems|issue|issues)\b/.test(
           intentNorm,
@@ -3814,7 +3822,7 @@ export class ToolFilter {
       // Linux pids reach seven digits; years stay excluded. A question naming several identifiers is
       // all-or-nothing like every other extraction: extracting the four-digit pid's row while the six-digit
       // one goes unseen would deliver a partial process table as if whole.
-      const nums = [...new Set(normText(intent).match(/\b\d{3,7}\b/g) ?? [])].filter((x) => !/^(19|20)\d{2}$/.test(x));
+      const nums = [...new Set(queryNorm.match(/\b\d{3,7}\b/g) ?? [])].filter((x) => !/^(19|20)\d{2}$/.test(x));
       if (nums.length) {
         const headerish = (l: string): boolean =>
           /\b(PID|PORT|COMMAND|Process|Netid|State|Proto)\b/.test(l ?? "") && !/\d{3,5}/.test(l ?? "");
@@ -3824,10 +3832,10 @@ export class ToolFilter {
         // vocabulary shares the question: "connected to 8080, not listening" asks for the connections,
         // and "server and client on 8080" asks for both. UDP sockets never carry a LISTEN state — they
         // are stateless — so ownership of a udp row is its presence, not a flag it cannot have.
-        const listenWord = /\b(listen|listening|owns?)\b/.test(normText(intent));
-        const listenNegated = /\b(not|no|without|besides)\s+(listen|listening)\b/.test(normText(intent));
+        const listenWord = /\b(listen|listening|owns?)\b/.test(queryNorm);
+        const listenNegated = /\b(not|no|without|besides)\s+(listen|listening)\b/.test(queryNorm);
         const clientSide = /\b(client|clients|connect|connects|connected|connections|established|outbound)\b/.test(
-          normText(intent),
+          queryNorm,
         );
         const listenish = listenWord && !listenNegated && !clientSide;
         const wanted = (l: string, num: string): boolean => {
@@ -3836,7 +3844,7 @@ export class ToolFilter {
           return /\bLISTEN(ING)?\b/.test(l) || /^\s*(udp|udp6)\b/.test(l);
         };
         const perNum = nums.map((num) => lines.map((l, i) => (wanted(l ?? "", num) ? i : -1)).filter((i) => i >= 0));
-        const vocab = /\b(port|pid|listening|listen|owns?|using|process|connect)\b/.test(normText(intent));
+        const vocab = /\b(port|pid|listening|listen|owns?|using|process|connect)\b/.test(queryNorm);
         const allBound = perNum.every((hits) => hits.length >= 1 && hits.length <= 4);
         if (vocab && allBound) {
           for (const hits of perNum) {
@@ -3860,7 +3868,7 @@ export class ToolFilter {
     {
       const failIntent2 =
         /\b(fail|failing|failed|failure|error|errors|erroring|5xx|500|502|503|504|404|4xx|broke|broken|down|timeout)\b/.test(
-          normText(intent),
+          queryNorm,
         );
       if (failIntent2) {
         const stripA = (l: string): string => l.replace(/\x1b\[[0-9;]*m/g, "");
@@ -3875,14 +3883,14 @@ export class ToolFilter {
         if (accessCount >= 3) {
           // The asked codes scope extraction exactly: a 500 question never receives 502s, and a 404 question
           // is answered by 404 rows however non-server-error they look.
-          const askedCodes = new Set((normText(intent).match(/\b[45]\d{2}\b/g) ?? []).map((x) => parseInt(x, 10)));
+          const askedCodes = new Set((queryNorm.match(/\b[45]\d{2}\b/g) ?? []).map((x) => parseInt(x, 10)));
           // Class phrasing scopes by range: a 4xx question is answered by client errors, and the 5xx default
           // only applies when the question never says which errors it means.
           const askedClasses = new Set<number>();
           // A negated mention excludes the class rather than requesting it: "show 4xx errors, not 5xx" never
           // receives server-error rows.
-          for (const m of normText(intent).matchAll(/\b([45])xx\b/g)) {
-            const before = normText(intent).slice(Math.max(0, (m.index ?? 0) - 30), m.index ?? 0);
+          for (const m of queryNorm.matchAll(/\b([45])xx\b/g)) {
+            const before = queryNorm.slice(Math.max(0, (m.index ?? 0) - 30), m.index ?? 0);
             // Negation must bind tightly to the class: "no more than ten 4xx errors" requests them, where
             // "4xx errors, not 5xx" excludes. Only an immediately preceding negator excludes.
             // "no" before a class is exclusion in directives ("no 4xx errors, just server errors", "show
@@ -3936,7 +3944,7 @@ export class ToolFilter {
     {
       const planWords =
         /\b(destroy|destroyed|create|created|plan|terraform|replace|replaced|update|updated|change|changed)\b/.test(
-          normText(intent),
+          queryNorm,
         );
       if (planWords) {
         // Shell captures carry terraform's colors: match on the ansi-stripped text, keep the original lines.
@@ -3949,8 +3957,8 @@ export class ToolFilter {
         const isComment = plain.map((l) => actionRe.exec(l));
         const commentCount = isComment.filter(Boolean).length;
         if (commentCount >= 1) {
-          const wantsDestroy = /\bdestroy/.test(normText(intent)) && !/\b(creat|updat)/.test(normText(intent));
-          const wantsCreate = /\bcreat/.test(normText(intent)) && !/\bdestroy/.test(normText(intent));
+          const wantsDestroy = /\bdestroy/.test(queryNorm) && !/\b(creat|updat)/.test(queryNorm);
+          const wantsCreate = /\bcreat/.test(queryNorm) && !/\bdestroy/.test(queryNorm);
           const actionOf = (m: RegExpExecArray | null): string => (m ? (m[2] ?? m[3] ?? "") : "");
           for (let i = 0; i < lines.length; i++) {
             const m = isComment[i];
@@ -4005,7 +4013,7 @@ export class ToolFilter {
       // density gate and subject scoping absorb the rare non-failure use.
       const failIntent =
         /\b(fail|failing|failed|failure|error|errors|crash|crashing|crashed|broke|broken|down|exited|stopped|unhealthy|restart|restarting)\b|\bnot\s+(running|starting|up|healthy|responding)\b/.test(
-          normText(intent),
+          queryNorm,
         );
       // Causal phrasing does not abstain — abstention is strictly worse than partial delivery: the model
       // nulls out on these shapes, and an empty verdict becomes "no relevant lines found" over output that
@@ -4014,7 +4022,7 @@ export class ToolFilter {
       // row, so those neighbors travel with it. Identification questions keep the rows alone.
       const causalPhrasing =
         /\b(why|what caused|what causes|what triggers|what triggered|what happened)\b|\bwhat broke\b(?=\s+\S)/.test(
-          normText(intent),
+          queryNorm,
         );
       if (failIntent) {
         // Case is meaningful per token: gradle and pytest print FAILED in capitals, docker-compose reports
@@ -4073,7 +4081,7 @@ export class ToolFilter {
         // Negated-status questions ask for non-running rows whatever their failure flavor: a Pending or
         // ContainerCreating pod is exactly what "which pods are not running" asks about, though neither is
         // a failure. The lifecycle states join the row vocabulary only under that phrasing.
-        const nonRunning = /\bnot\s+(running|up)\b/.test(normText(intent))
+        const nonRunning = /\bnot\s+(running|up)\b/.test(queryNorm)
           ? /\b(Pending|ContainerCreating|Terminating|ImagePullBackOff|CrashLoopBackOff|ErrImagePull)\b/
           : null;
         const failRows = lines.map((l, i) => {
@@ -4141,7 +4149,7 @@ export class ToolFilter {
     {
       const causal =
         /\b(crash|crashed|cause|caused|error|fail|failed|failure|why|fatal|exception|panic|wrong|problem|issue|incident|outage)\b/.test(
-          normText(intent),
+          queryNorm,
         );
       if (causal) {
         for (let i = 0; i < lines.length; i++) {
@@ -4240,8 +4248,8 @@ export class ToolFilter {
       // compresses away context, while missing a factoid only fails open.
       const factoidValue =
         /\b(count|rate|number|total|amount|size|value|revenue|cost|price|usage|average|mean|median|max|min|sum)\b/.test(
-          normText(intent),
-        ) && /^\s*(what|which|how much|how many)\b/.test(normText(intent));
+          queryNorm,
+        ) && /^\s*(what|which|how much|how many)\b/.test(queryNorm);
       // The factoid bypass yields to causal phrasing itself: "what caused the error rate to spike" names a
       // value column but asks for an explanation, and rows matching the symptom subject are context that must
       // not compress away the rows explaining them.
@@ -4451,7 +4459,6 @@ export class ToolFilter {
               q,
             ),
         );
-        const intentText = normText(intent);
         for (let h = 0; h < heads.length; h++) {
           const start = heads[h]!;
           const end = h + 1 < heads.length ? heads[h + 1]! : lines.length;
@@ -4466,7 +4473,7 @@ export class ToolFilter {
                 b.length > 4 &&
                 // Word characters alone break the literal: sentence punctuation after a filename is normal,
                 // while the x of main.tsx is what proves a different file was meant.
-                new RegExp(`${b.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?!\\w)`).test(intentText),
+                new RegExp(`${b.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?!\\w)`).test(queryNorm),
             ) ||
             basenames.some((b) => {
               const basenameToks = selectionTokenSet(b);
@@ -4511,7 +4518,7 @@ export class ToolFilter {
     {
       const errIntent =
         /\b(error|errors|fail|failing|failed|failure|broke|broken|wrong|problem|problems|issue|issues)\b/.test(
-          normText(intent),
+          queryNorm,
         );
       const heads: number[] = [];
       lines.forEach((l, i) => {
@@ -4545,7 +4552,7 @@ export class ToolFilter {
     {
       const failIntent3 =
         /\b(fail|failing|failed|failure|error|errors|erroring|broke|broken|down|wrong|problem|refused|timeout|denied|rejecting|limited|throttled)\b/.test(
-          normText(intent),
+          queryNorm,
         );
       if (failIntent3) {
         lines.forEach((l, i) => {
@@ -4566,7 +4573,7 @@ export class ToolFilter {
     // noise and the output fails open at exactly the sizes where compression matters most. When the question's
     // resource noun names exactly one numeric column unambiguously, the extreme row plus the header extract.
     {
-      const norm = normText(intent);
+      const norm = queryNorm;
       const m = norm.match(
         /\b(most|highest|largest|biggest|fullest|least|lowest|smallest|fewest|running out|eating|hogging|heaviest|using all|consuming)\b/,
       );
@@ -4707,23 +4714,12 @@ export class ToolFilter {
                   continue;
                 }
                 const baseNum = parseFloat((suffixed[1] ?? "").replace(/[%$,]/g, ""));
-                if (isNaN(baseNum)) {
+                if (Number.isNaN(baseNum)) {
                   if (rows.length) break;
                   continue;
                 }
                 const sfx = (suffixed[2] ?? "").toLowerCase();
-                const scale =
-                  sfx === "m" || sfx === "milli" || sfx === "u"
-                    ? 0.001
-                    : sfx === "k" || sfx === "ki"
-                      ? 1e3
-                      : sfx === "mi"
-                        ? 1e6
-                        : sfx === "g" || sfx === "gi"
-                          ? 1e9
-                          : sfx === "t" || sfx === "ti"
-                            ? 1e12
-                            : 1;
+                const scale = UNIT_SCALE[sfx] ?? 1;
                 rows.push([baseNum * scale, i]);
               }
               // Whitespace-aligned tables with multi-word headers — docker stats prints `CPU %` as two
@@ -4896,7 +4892,7 @@ export class ToolFilter {
     // healthy rows carry `failed=0`, so the count digits cannot certify by themselves. Failure questions
     // extract the failing task rows plus exactly the recap rows whose failed count is nonzero.
     {
-      const failIntent4 = /\b(fail|failing|failed|failure|error|errors|broke|broken|wrong)\b/.test(normText(intent));
+      const failIntent4 = /\b(fail|failing|failed|failure|error|errors|broke|broken|wrong)\b/.test(queryNorm);
       if (failIntent4) {
         let anyFail = false;
         lines.forEach((l, i) => {
@@ -4921,7 +4917,7 @@ export class ToolFilter {
     // systemctl status answers running questions in the `Active:` line — `failed (Result: exit-code)` is the
     // decisive evidence whatever the unit's name. The dot-header and Main PID rows carry the identity.
     {
-      const statusish = /\b(running|up|down|status|state|active|alive|healthy)\b/.test(normText(intent));
+      const statusish = /\b(running|up|down|status|state|active|alive|healthy)\b/.test(queryNorm);
       if (statusish) {
         // `systemctl status` can print several unit blocks; the question names the one it asks about.
         // A named service extracts only its own block — the first block's Active line is never evidence
@@ -5024,7 +5020,7 @@ export class ToolFilter {
     // Duration questions over timed log rows — "what was the slowest query" — are extrema over an inline
     // numeric field rather than a table column. Rows sharing a `duration: N ms` shape rank deterministically.
     {
-      const norm = normText(intent);
+      const norm = queryNorm;
       if (
         /\b(slowest|fastest|longest|shortest)\b/.test(norm) &&
         /(quer\w*|duration|latency|requests?|operations?|took|time)/.test(norm)
@@ -5089,12 +5085,12 @@ export class ToolFilter {
     {
       // Validity has a direction: expiry questions answer in `Not After`, inception questions in
       // `Not Before` — sending the end date when the start was asked is the wrong fact, not compression.
-      if (/\b(expire|expires|expiring|expiry|expiration|valid|validity|renew)\b/.test(normText(intent))) {
+      if (/\b(expire|expires|expiring|expiry|expiration|valid|validity|renew)\b/.test(queryNorm)) {
         const startish =
           /\b(become|becomes|became|start|starts|started|begin|begins|began|from|issued|effective|since)\b/.test(
-            normText(intent),
+            queryNorm,
           );
-        const endish = /\b(expire|expires|expiring|expiry|expiration|renew|end|ends|until)\b/.test(normText(intent));
+        const endish = /\b(expire|expires|expiring|expiry|expiration|renew|end|ends|until)\b/.test(queryNorm);
         lines.forEach((l, i) => {
           const isEnd =
             /\bNot After\s*:/.test(l ?? "") || /\b(valid until|expires?|expiration)\s*[:=]\s*\S/i.test(l ?? "");
@@ -5111,7 +5107,7 @@ export class ToolFilter {
     // dns resolution questions answer in the ANSWER SECTION — the question section echoes the query, the
     // answer section carries the records. Resolution intent extracts the answer rows and their header.
     {
-      if (/\b(resolve|resolves|resolving|resolution|ip|address|lookup|dns|point)\b/.test(normText(intent))) {
+      if (/\b(resolve|resolves|resolving|resolution|ip|address|lookup|dns|point)\b/.test(queryNorm)) {
         const ans = lines.findIndex((l) => /^\s*;;\s*ANSWER SECTION/.test(l ?? ""));
         if (ans >= 0) {
           certifyRequired(ans);
@@ -5129,7 +5125,7 @@ export class ToolFilter {
     // Severity questions read severity words as the answer — "what critical events happened" binds rows
     // declaring emergency/critical/fatal severity, however the surrounding log line is phrased.
     {
-      const sevQ = normText(intent).match(/\b(critical|crit|emergency|emerg|fatal|panic|severe|severity)\b/);
+      const sevQ = queryNorm.match(/\b(critical|crit|emergency|emerg|fatal|panic|severe|severity)\b/);
       if (sevQ) {
         // Criticality is a family, not a literal: a question about critical events binds rows declaring
         // any high-severity level — emergency, fatal, panic — since the word "critical" itself rarely
@@ -5150,7 +5146,7 @@ export class ToolFilter {
       // query family and must not bind these rows, but word order carries nothing: "why is the invoices
       // query slow" is exactly the question these rows answer. And the mention must not be exculpatory:
       // "queries are fine" clears the queries of suspicion, so the slow rows stop being the answer.
-      const qi = normText(intent);
+      const qi = queryNorm;
       const exculpatory =
         /(quer\w*|operations?|statements?)\s+(\w+\s+){0,2}(are|were|look|seem|is)?\s*(fine|healthy|ok|okay|normal|fast|good|performant)\b/.test(
           qi,
@@ -5168,8 +5164,8 @@ export class ToolFilter {
     // a commit touched: path, bar magnitude and the summary line together. Uniform rows score as noise.
     {
       if (
-        /\b(files?|changed|changes|modified|touched|edited)\b/.test(normText(intent)) &&
-        /\b(commits?|changes?|pr|patch|diff)\b/.test(normText(intent))
+        /\b(files?|changed|changes|modified|touched|edited)\b/.test(queryNorm) &&
+        /\b(commits?|changes?|pr|patch|diff)\b/.test(queryNorm)
       ) {
         // `git log --stat` carries several commits: a diffstat row without its commit header is evidence
         // with no attribution — which commit touched the file is exactly the question. Rows extract inside
@@ -5300,9 +5296,7 @@ export class ToolFilter {
             "any",
             "running",
           ]);
-          const qw = normText(intent)
-            .split(/[^a-z]+/)
-            .filter((w) => w.length >= 3 && !stopwords.has(w));
+          const qw = queryNorm.split(/[^a-z]+/).filter((w) => w.length >= 3 && !stopwords.has(w));
           // Keys hide anywhere in the line — inline objects carry `"HostConfig": { "RestartPolicy": ...`
           // on one row — so every key occurrence in the line is a candidate, not just the leading one.
           const keyLines: number[] = [];
@@ -5352,7 +5346,7 @@ export class ToolFilter {
     // `Severity: high` — and a severity question without the package name is an answer with no subject.
     // High-severity blocks extract with their header; the report's own count summary rides along.
     {
-      const vsec = /\b(vulnerab|severity|securit|cve|advisor|exploit)\w*/.test(normText(intent));
+      const vsec = /\b(vulnerab|severity|securit|cve|advisor|exploit)\w*/.test(queryNorm);
       if (vsec) {
         const sevRows: number[] = [];
         lines.forEach((l, i) => {
@@ -5919,8 +5913,7 @@ export class ToolFilter {
         const kHits: number[] = [];
         for (let i = 0; i < lines.length; i++) {
           const parts = (lines[i] ?? "").trim().split(/\s+/);
-          if (parts.length >= 4 && parts.some((c) => c.toUpperCase() === stWord || c.toUpperCase().startsWith(stWord)))
-            kHits.push(i);
+          if (parts.length >= 4 && parts.some((c) => c.toUpperCase().startsWith(stWord))) kHits.push(i);
         }
         if (kubeHdr >= 0 && kHits.length >= 1 && kHits.length <= 25) {
           certify(kubeHdr);
@@ -6348,11 +6341,7 @@ export class ToolFilter {
         const fwHits: number[] = [];
         for (let i = 0; i < lines.length; i++) {
           const parts = (lines[i] ?? "").trim().split(/\s+/);
-          if (
-            parts.length >= 3 &&
-            parts.some((c) => c.toUpperCase() === fwVerdict || (fwVerdict === "DENY" && c.toUpperCase() === "DENY"))
-          )
-            fwHits.push(i);
+          if (parts.length >= 3 && parts.some((c) => c.toUpperCase() === fwVerdict)) fwHits.push(i);
         }
         if (fwHits.length >= 1 && fwHits.length <= 20) {
           if (fwHeader >= 0) {
@@ -6370,12 +6359,11 @@ export class ToolFilter {
         /\b(largest|biggest|most space|smallest)\b/.test(queryNorm) &&
         /\b(dir|directory|directories|folder|space)\b/.test(queryNorm)
       ) {
-        const mult = (u: string) => (u === "k" ? 1e3 : u === "m" ? 1e6 : u === "g" ? 1e9 : u === "t" ? 1e12 : 1);
         const rows: Array<[number, number]> = [];
         for (let i = 0; i < lines.length; i++) {
           const m3 = /^\s*(\d+(?:\.\d+)?)([KMGT]?)B?\s+\S/.exec((lines[i] ?? "").trim());
           if (m3 && (m3[2] || /^\s*\d/.test(lines[i] ?? ""))) {
-            const num = parseFloat(m3[1] ?? "0") * mult((m3[2] ?? "").toLowerCase());
+            const num = parseFloat(m3[1] ?? "0") * (DU_SCALE[(m3[2] ?? "").toLowerCase()] ?? 1);
             rows.push([i, num]);
           }
         }
