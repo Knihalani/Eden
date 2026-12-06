@@ -2115,7 +2115,7 @@ export class CardEnricher {
    * read yet pins nothing and holds no constraint, so the answer is not yet as intelligent as it will be. */
   pending(scope: Scope): boolean {
     const u = this.users.get(scopeKey(scope));
-    return u !== undefined && (u.queue.length > 0 || u.draining !== null);
+    return u !== undefined && (u.queue.length > 0 || u.draining !== null || u.preparing.size > 0);
   }
 
   /** The ids of the user's items with a constraint card, newest last; `cardsOf` decides which state is live. */
