@@ -459,6 +459,18 @@ function changeChance(s: SourceSync, now: number): number {
   return 1 - Math.exp((-rate * Math.max(0, now - s.polledAt)) / HOUR);
 }
 
+/** Removes the sync states no listed source still names, oldest input order kept; the removed states are returned. */
+function dropUnlisted(u: UserSync, listed: ReadonlySet<string>): SourceSync[] {
+  const out: SourceSync[] = [];
+  for (const [id, s] of [...u.sources]) {
+    if (listed.has(id)) continue;
+    u.sources.delete(id);
+    u.rare?.forgetSource(id);
+    out.push(s);
+  }
+  return out;
+}
+
 export class SyncManager {
   private readonly users = new Map<string, UserSync>();
   private readonly budget: Gcra<string>;
@@ -828,10 +840,7 @@ export class SyncManager {
     if (all === null || u.gone || this.users.get(u.key) !== u) return 0;
     const listed = new Set(all.filter((x) => typeof x.list === "function").map((x) => x.id));
     let n = 0;
-    for (const [id, s] of [...u.sources]) {
-      if (listed.has(id)) continue;
-      u.sources.delete(id);
-      u.rare?.forgetSource(id);
+    for (const s of dropUnlisted(u, listed)) {
       this.stats.deleted += this.deps.cache.dropSynced(u.scope, s.ids);
       n++;
     }
@@ -1368,13 +1377,7 @@ export class SyncManager {
     }
     // A source the user no longer has (or that no longer lists) is not synced: its state and synced items go.
     const listed = new Set(listable.map((x) => x.id));
-    const unlisted: SourceSync[] = [];
-    for (const [id, s] of [...u.sources]) {
-      if (listed.has(id)) continue;
-      u.sources.delete(id);
-      u.rare?.forgetSource(id);
-      unlisted.push(s);
-    }
+    const unlisted = dropUnlisted(u, listed);
     const byId = new Map(listable.map((x) => [x.id, x]));
     // D325: a frozen user is thawed in slices before a read that touches their items (the unlisted sources' drop, the
     // backfill), not all at once inside it. Only when a thaw is pending: one more await on every step would move when

@@ -1705,18 +1705,8 @@ export abstract class PartnerVerdict extends PartnerCheck {
         // marks undone too: the agent never saw the items, so they stay deliverable to what it asks next. Only
         // what `build` marked (`replaced`) is rolled back — an item verify dropped carries another delivery's
         // mark, which stands.
-        const undo: Undo = new Map();
-        for (const x of undelivered) {
-          if (!replaced.has(x.item.id)) continue;
-          const set = s.ledger.entry(x.item.id);
-          const before = replaced.get(x.item.id);
-          if (!set || sameEntry(set, before)) continue;
-          undo.set(x.item.id, { was: before, set, sketch: x.sketch });
-        }
-        if (undo.size > 0) {
-          this.undoable.set(injection, undo);
-          this.withdraw(s, injection);
-        }
+        const marked = undelivered.filter((x) => replaced.has(x.item.id));
+        if (this.keepUndo(s, injection, marked, replaced)) this.withdraw(s, injection);
         return;
       }
       this.queuePending(s, injection);
