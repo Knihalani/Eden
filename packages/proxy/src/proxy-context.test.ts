@@ -40,6 +40,8 @@ const post = async (proxy: (r: Request) => Promise<Response>, messages: unknown[
 };
 
 describe("proxy context compilation (D2194)", () => {
+  const keyOf = (m: { role?: unknown; content?: unknown; tool_call_id?: unknown }) =>
+    `${String(m.role)}:${String(m.tool_call_id)}:${String(m.content)}`;
   test("Anthropic signed-thinking replies are never compacted, however long their text", () => {
     const long = `analysis ${"r".repeat(5_000)}`;
     const messages = [
@@ -55,8 +57,6 @@ describe("proxy context compilation (D2194)", () => {
       { role: "user", content: "next" },
     ];
     const view = fromAnthropic(messages)!;
-    const keyOf = (m: { role?: unknown; content?: unknown; tool_call_id?: unknown }) =>
-      `${String(m.role)}:${String(m.tool_call_id)}:${String(m.content)}`;
     const compiled = compileContextMessages(
       view.messages,
       { budgetTokens: 50, protectMessages: 0 },
@@ -138,8 +138,6 @@ describe("proxy context compilation (D2194)", () => {
     ];
     const view = fromResponses(items)!;
     const state = { rewrites: new Map() };
-    const keyOf = (m: { role?: unknown; content?: unknown; tool_call_id?: unknown }) =>
-      `${String(m.role)}:${String(m.tool_call_id)}:${String(m.content)}`;
     const compiled = compileContextMessages(
       view.messages,
       { budgetTokens: 50, toolChars: 400, protectMessages: 0 },
@@ -161,8 +159,6 @@ describe("proxy context compilation (D2194)", () => {
     ];
     const view = fromAnthropic(original);
     const state = { rewrites: new Map() };
-    const keyOf = (m: { role?: unknown; content?: unknown; tool_call_id?: unknown }) =>
-      `${String(m.role)}:${String(m.tool_call_id)}:${String(m.content)}`;
     const compiled = compileContextMessages(
       view.messages,
       { budgetTokens: 50, toolChars: 400, protectMessages: 0 },
@@ -191,8 +187,6 @@ describe("proxy context compilation (D2194)", () => {
       { role: "user", content: "what do you see?" },
     ];
     const view = fromAnthropic(original);
-    const keyOf = (m: { role?: unknown; content?: unknown; tool_call_id?: unknown }) =>
-      `${String(m.role)}:${String(m.tool_call_id)}:${String(m.content)}`;
     const compiled = compileContextMessages(
       view.messages,
       { budgetTokens: 50, toolChars: 400, protectMessages: 0 },
@@ -229,8 +223,6 @@ describe("proxy context compilation (D2194)", () => {
       { role: "user", content: "what now?" },
     ];
     const view = fromAnthropic(original);
-    const keyOf = (m: { role?: unknown; content?: unknown; tool_call_id?: unknown }) =>
-      `${String(m.role)}:${String(m.tool_call_id)}:${String(m.content)}`;
     const compiled = compileContextMessages(
       view.messages,
       { budgetTokens: 50, toolChars: 400, protectMessages: 0 },
@@ -262,8 +254,6 @@ describe("proxy context compilation (D2194)", () => {
     ];
     const view = fromAnthropic(original);
     const state = { rewrites: new Map() };
-    const keyOf = (m: { role?: unknown; content?: unknown; tool_call_id?: unknown }) =>
-      `${String(m.role)}:${String(m.tool_call_id)}:${String(m.content)}`;
     const compiled = compileContextMessages(
       view.messages,
       { budgetTokens: 50, toolChars: 400, protectMessages: 0 },
