@@ -4589,8 +4589,8 @@ export class ToolFilter {
             m[1]!,
           );
         const colVocab: Array<[RegExp, RegExp]> = [
-          [/\b(memory|mem|ram)\b/, /^(%mem|rss|vsz|mem|memory)$/i],
-          [/\bcpu\b/, /^(%cpu|cpu)$/i],
+          [/\b(memory|mem|ram)\b/, /^(%mem|rss|vsz|mem|memory(\(bytes\))?)$/i],
+          [/\bcpu\b/, /^(%cpu|cpu(\(cores\))?)$/i],
           [/\b(full|fullest|space|disk|usage|capacity|storage)\b/, /^(i?use%|i?used|capacity|usage|util%?)$/i],
           [/\binode/, /^(iuse%|iused|inodes)$/i],
           [/\b(write|writing|writes)\b/, /^(kb_wrtn\/s|wrtn\/s|w\/s|write\/s|writes)$/i],
@@ -4624,7 +4624,9 @@ export class ToolFilter {
             // combined captures carry several tables — the asked one may start well past the first
             const l = lines[i] ?? "";
             const parts = l.trim().split(/\s{1,}/);
-            if (parts.length >= 4 && !/^\s*\d/.test(l) && parts.some((c) => colRe.test(c))) {
+            // kubectl top tabulates exactly three columns — the resource column certifies the shape,
+            // and a fourth column never arrives to rescue it.
+            if (parts.length >= 3 && !/^\s*\d/.test(l) && parts.some((c) => colRe.test(c))) {
               headerIdx = i;
               cols = parts;
               break;
@@ -4710,12 +4712,32 @@ export class ToolFilter {
                 // df prints `-` for pseudo filesystems — the row carries no utilization but the table
                 // continues beneath it, so skipping must not end the scan or a later winner disappears.
                 if (cell === "-") continue;
-                const v = parseFloat(cell.replace(/[%$,]/g, ""));
-                if (isNaN(v) || !/^[\d.,%]+$/.test(cell)) {
+                // kubectl top suffixes its values — cpu millicores trail `m`, memory trails Ki/Mi/Gi —
+                // and the suffix scales the number: 500m is half a core, not five hundred.
+                const suffixed = /^([\d.,%]+?)(milli|[kmgt]i?|[mu])?$/i.exec(cell);
+                if (!suffixed) {
                   if (rows.length) break;
                   continue;
                 }
-                rows.push([v, i]);
+                const baseNum = parseFloat((suffixed[1] ?? "").replace(/[%$,]/g, ""));
+                if (isNaN(baseNum)) {
+                  if (rows.length) break;
+                  continue;
+                }
+                const sfx = (suffixed[2] ?? "").toLowerCase();
+                const scale =
+                  sfx === "m" || sfx === "milli" || sfx === "u"
+                    ? 0.001
+                    : sfx === "k" || sfx === "ki"
+                      ? 1e3
+                      : sfx === "mi"
+                        ? 1e6
+                        : sfx === "g" || sfx === "gi"
+                          ? 1e9
+                          : sfx === "t" || sfx === "ti"
+                            ? 1e12
+                            : 1;
+                rows.push([baseNum * scale, i]);
               }
               // Whitespace-aligned tables with multi-word headers — docker stats prints `CPU %` as two
               // tokens — shift every later row token out of the split-index frame, so the count scan
@@ -6697,6 +6719,20 @@ export class ToolFilter {
           if (!mentioned) {
             chosen.clear();
             structurallyAdded.clear();
+          }
+        }
+      }
+    }
+
+    // Stash listings order newest first — the most-recent question binds the lowest-indexed row.
+    {
+      const normQ38 = normText(intent);
+      if (/\b(most recent|latest|last)\b/.test(normQ38) && /\bstash\b/.test(normQ38)) {
+        for (let i = 0; i < lines.length; i++) {
+          if (/^stash@\{0\}/.test((lines[i] ?? "").trim())) {
+            chosen.add(i);
+            structurallyAdded.add(i);
+            break;
           }
         }
       }
