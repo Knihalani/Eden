@@ -208,6 +208,28 @@ describe("SemanticIndex", () => {
     expect(ids).toEqual(["mid", "new"]);
   });
 
+  test("untimestamped items past the cap break ties toward the later cache position", async () => {
+    // Sources that publish no timestamp (MCP records) tie at 0. The cache holds entries oldest-first,
+    // so a stable sort alone would pin the first-cached rows in the window and shut every newer record
+    // out of dense recall forever.
+    const x = new SemanticIndex(
+      {
+        id: "count",
+        async embed(texts: string[]) {
+          return texts.map(() => [1, 0]);
+        },
+      },
+      { maxItemsPerUser: 2, batchSize: 4 },
+    );
+    // No updatedAt anywhere: cache order is the only recency signal.
+    const items = [item("first", "first text"), item("second", "second text"), item("third", "third text")];
+    x.prepare(scope, items);
+    await x.idle(scope);
+    const hits = await x.search(scope, "text", items, 3);
+    const ids = hits.map((h) => h.id).sort();
+    expect(ids).toEqual(["second", "third"]);
+  });
+
   test("the vector cap covers one newest window instead of churning the whole cache", async () => {
     const embedded: string[] = [];
     const embedder: Embedder = {
