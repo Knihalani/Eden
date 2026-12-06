@@ -226,8 +226,31 @@ export async function runLocalSetup(args: string[], env = process.env, io: Setup
         )
       ).trim();
       if (remote) {
-        upstream = remote.endsWith("/v1") || !remote.endsWith("/") ? remote : remote.slice(0, -1);
-        upstreamNote = "remote endpoint (the agent's own model key is forwarded to it)";
+        // Validate as the proxy will use it: only http(s) is forwardable (a schemeless answer parses as a
+        // custom scheme and the proxy refuses at boot, and setup would then keep it forever); a query or
+        // fragment corrupts every appended route; plaintext off-loopback exposes the agent's own key.
+        let parsed: URL | null = null;
+        try {
+          parsed = new URL(remote);
+        } catch {
+          parsed = null;
+        }
+        if (!parsed || (parsed.protocol !== "https:" && parsed.protocol !== "http:")) {
+          console.log(`eden-local: ${remote} is not an http(s) url — skipping it`);
+        } else {
+          parsed.search = "";
+          parsed.hash = "";
+          upstream = parsed.toString().replace(/\/$/, "");
+          upstreamNote = "remote endpoint (the agent's own model key is forwarded to it)";
+          if (
+            parsed.protocol === "http:" &&
+            !/^(localhost|127\.|\[::1\])/.test(parsed.hostname === "localhost" ? "localhost" : parsed.hostname)
+          ) {
+            console.log(
+              "eden-local: warning — plaintext http off this machine exposes the agent's model key on-path; prefer https",
+            );
+          }
+        }
       }
     }
   }
