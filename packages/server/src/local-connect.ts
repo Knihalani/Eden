@@ -331,8 +331,11 @@ function connectMcp(args: string[], env: typeof process.env): number {
         return 2;
       }
       if (!env[varName]) {
-        console.error(`eden-local connect mcp: ${varName} is not set here, so the runtime cannot resolve it`);
-        return 2;
+        // The CLI and a service-installed runtime do not share an environment: the reference can be
+        // perfectly valid only in the runtime. Warn, but write the indirection the user asked for.
+        console.error(
+          `eden-local connect mcp: warning — ${varName} is not set in this shell; the runtime must have it`,
+        );
       }
       headers[name] = { env: varName };
     } else if (value.startsWith("@")) {

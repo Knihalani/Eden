@@ -115,6 +115,14 @@ describe("eden-local connect", () => {
     expect((spec!.headers as Record<string, unknown>).Authorization).toEqual({ env: "MY_TOKEN" });
     expect(readFileSync(join(h, "user-sources.json"), "utf8")).not.toContain("the-secret");
   });
+  it("an unset env reference is written with a warning because the service runtime can own it", async () => {
+    const h = home();
+    const env = envFor(h);
+    delete env.MY_TOKEN;
+    expect(await runLocalConnect(["mcp", "n", "https://x", "Authorization=$MY_TOKEN"], env)).toBe(0);
+    const [spec] = specs(h);
+    expect((spec!.headers as Record<string, unknown>).Authorization).toEqual({ env: "MY_TOKEN" });
+  });
   it("credential-shaped literals and scrubbed env indirections are refused", async () => {
     const h = home();
     expect(await runLocalConnect(["mcp", "n", "https://x", "Authorization=Bearer-x"], envFor(h))).toBe(2);
