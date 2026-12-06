@@ -81,7 +81,8 @@ const SLASH = /\b(0?)(\d{1,2})\/(?=(\d{2})\b)/g;
 /** "05.03": `\b{dd}\.{mm}\b`. */
 const DOTTED = /\b(\d{2})\.(?=(\d{2})\b)/g;
 
-const ordinal = (d: number) =>
+/** The English suffix of a month day (1-31): 1st, 2nd, 3rd, otherwise th. */
+export const monthDaySuffix = (d: number) =>
   d % 10 === 1 && d !== 11 ? "st" : d % 10 === 2 && d !== 12 ? "nd" : d % 10 === 3 && d !== 13 ? "rd" : "th";
 
 /** A day written as `dayPattern` writes it: its digits with no leading zero, 1-31; else 0. */
@@ -141,7 +142,7 @@ function namedOf(lower: string): { keys: number[]; mask: number } {
   }
   for (const m of lower.matchAll(ORDINAL_DAY)) {
     const d = plainDay(m[1]!);
-    if (d && m[2] === ordinal(d)) mask |= 1 << (d - 1);
+    if (d && m[2] === monthDaySuffix(d)) mask |= 1 << (d - 1);
   }
   for (const m of lower.matchAll(SLASH)) {
     const d = plainDay(m[2]!);

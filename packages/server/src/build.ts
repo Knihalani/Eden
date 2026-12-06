@@ -330,11 +330,11 @@ export function buildPartner(options: BuildOptions): ContextPartner {
   // content. Append-only at runtime; the last write wins at load, so no tombstones are needed.
   // The journal lives beside whatever file backs the source map — an open map (HTTP, MCP stdio) or a
   // path alike — so every disk-backed deployment keeps its demotions across restarts.
-    const mapPath = options.sourceMap?.path ?? options.sourceMapPath;
-    // Suffixed off the map's own filename, not a fixed sibling name: a map itself named
-    // "noise-judgments.jsonl" can never collide with its journal into overwriting one with the other.
-    const judgmentsPath =
-      mapPath && mapPath !== ":memory:" && mapPath !== "" ? `${mapPath}.noise-judgments.jsonl` : undefined;
+  const mapPath = options.sourceMap?.path ?? options.sourceMapPath;
+  // Suffixed off the map's own filename, not a fixed sibling name: a map itself named
+  // "noise-judgments.jsonl" can never collide with its journal into overwriting one with the other.
+  const judgmentsPath =
+    mapPath && mapPath !== ":memory:" && mapPath !== "" ? `${mapPath}.noise-judgments.jsonl` : undefined;
   if (judgmentsPath) {
     try {
       const lines = readFileSync(judgmentsPath, "utf8").split("\n");

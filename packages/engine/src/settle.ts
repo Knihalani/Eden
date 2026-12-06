@@ -1,4 +1,4 @@
-import { escapeRegExp } from "@eden/primitives";
+import { escapeRegExp, monthDaySuffix } from "@eden/primitives";
 import type { ContextItem } from "@eden/protocol";
 import { namesParticipant, startDay } from "./grounding";
 
@@ -49,9 +49,6 @@ export function namedDays(text: string): NamedDay[] {
   return out;
 }
 
-const ORDINAL = (d: number) =>
-  d % 10 === 1 && d !== 11 ? "st" : d % 10 === 2 && d !== 12 ? "nd" : d % 10 === 3 && d !== 13 ? "rd" : "th";
-
 /**
  * Whether a text names one of `days`: the day with its month either way round ("31 Oct", "October 31st"), the day as
  * an ordinal alone ("the 31st", "Friday 20th"), or day/month in figures ("31/10", "31.10").
@@ -69,7 +66,7 @@ function dayPattern({ day, month }: NamedDay): RegExp {
   const dd = String(day).padStart(2, "0");
   const mm = String(month + 1).padStart(2, "0");
   return new RegExp(
-    String.raw`\b${day}(?:st|nd|rd|th)?(?:\s+of)?\s+${name}\b|\b${name}\s+${day}(?:st|nd|rd|th)?\b|\b${day}${ORDINAL(day)}\b|\b0?${day}/${mm}\b|\b${dd}\.${mm}\b`,
+    String.raw`\b${day}(?:st|nd|rd|th)?(?:\s+of)?\s+${name}\b|\b${name}\s+${day}(?:st|nd|rd|th)?\b|\b${day}${monthDaySuffix(day)}\b|\b0?${day}/${mm}\b|\b${dd}\.${mm}\b`,
   );
 }
 
