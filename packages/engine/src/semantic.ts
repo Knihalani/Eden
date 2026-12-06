@@ -490,6 +490,16 @@ export class SemanticIndex {
     }
   }
 
+  /** Count of this scope's embedded items carrying a noise demotion — the observability answer to
+   *  "have the judgments reached seating yet", which coverage and extraction completeness cannot say. */
+  noiseJudged(scope: Scope): number {
+    const u = this.users.get(scopeKey(scope));
+    if (!u || !this.noiseWeight) return 0;
+    let n = 0;
+    for (const e of u.entries.values()) if ((this.noiseWeight(u.scope, e.hash) ?? 1) < 1) n++;
+    return n;
+  }
+
   /** The noise weight seating should apply for an item, resolved through its stored content hash.
    * One, and no judgment, whenever the item is unknown or unjudged — absence of evidence is not evidence. */
   noiseWeightOf(scope: Scope, itemId: string): number {

@@ -824,6 +824,9 @@ ${told}`
     // itself queue a changed copy). Either sample flags it; once extraction is whole the next ask reads
     // clean until newer items queue extraction again.
     const extracting = extractingAtStart || this.deps.cards?.pending(s.scope) === true;
+    // How many embedded items carry a noise demotion: the readiness leg coverage cannot answer —
+    // the judgments may still be sweeping when the index reports whole.
+    const noiseJudged = this.deps.semantic?.noiseJudged(s.scope) ?? 0;
     return {
       answer,
       citations: this.cited(items),
@@ -832,12 +835,13 @@ ${told}`
       latencyMs,
       ...(searched.sources ? { sources: searched.sources } : {}),
       // Exact, never rounded: rounding 0.999 up would tell the caller a still-incomplete index is whole.
-      ...((coverage !== undefined && coverage < 1) || backfilling || extracting
+      ...((coverage !== undefined && coverage < 1) || backfilling || extracting || noiseJudged > 0
         ? {
             indexing: {
               ...(coverage !== undefined ? { coverage } : {}),
               ...(backfilling ? { ingesting: true } : {}),
               ...(extracting ? { extracting: true } : {}),
+              ...(noiseJudged > 0 ? { noiseJudged } : {}),
             },
           }
         : {}),
