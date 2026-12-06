@@ -1169,7 +1169,7 @@ export function createProxy(options: ProxyOptions): (req: Request) => Promise<Re
                 if (block?.type === "tool_use") pull(block.name);
           } else if (responses) {
             for (const it of Array.isArray(b.input) ? (b.input as Record<string, unknown>[]) : [])
-              if (it?.type === "function_call") pull(it.name);
+              if (it?.type === "function_call" || it?.type === "custom_tool_call") pull(it.name);
           } else {
             for (const m of Array.isArray(b.messages) ? (b.messages as Record<string, unknown>[]) : [])
               for (const call of Array.isArray(m?.tool_calls) ? (m.tool_calls as Record<string, unknown>[]) : [])

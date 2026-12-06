@@ -493,6 +493,48 @@ describe("schema pruning (opt-in)", () => {
     expect(names).toContain("deploy");
     expect(names).not.toContain("write_file");
   });
+  test("Responses format: user-named and custom-called tools survive, never-called drop", async () => {
+    seen.length = 0;
+    const proxy = createProxy({
+      upstream: `http://localhost:${upstream.port}`,
+      edenUrl: `http://localhost:${eden.port}`,
+      edenApiKey: KEY,
+      schemaPruneTurns: 3,
+    });
+    const input = [
+      { role: "user", content: [{ type: "input_text", text: "first question" }] },
+      { type: "function_call", call_id: "c1", name: "read_file", arguments: "{}" },
+      { type: "function_call_output", call_id: "c1", output: "data" },
+      { type: "custom_tool_call", call_id: "c2", name: "scratchpad", input: "notes" },
+      { type: "custom_tool_call_output", call_id: "c2", output: "ok" },
+      { role: "user", content: [{ type: "input_text", text: "second question" }] },
+      { role: "user", content: [{ type: "input_text", text: "now use deploy please" }] },
+    ];
+    const rTools = [
+      { type: "function", name: "read_file", description: "reads", parameters: {} },
+      { type: "function", name: "write_file", description: "writes", parameters: {} },
+      { type: "function", name: "deploy", description: "deploys", parameters: {} },
+      { type: "custom", name: "scratchpad", description: "freeform" },
+    ];
+    const res = await proxy(
+      new Request("http://proxy/v1/responses", {
+        method: "POST",
+        headers: {
+          authorization: "Bearer sk-upstream",
+          "content-type": "application/json",
+          "x-eden-user-id": "prune-user",
+          "x-eden-session-id": "prune-session",
+        },
+        body: JSON.stringify({ model: "m", input, tools: rTools }),
+      }),
+    );
+    expect(res.status).toBe(200);
+    const names = seen.at(-1)!.body.tools.map((t: any) => t.name);
+    expect(names).toContain("read_file");
+    expect(names).toContain("deploy");
+    expect(names).toContain("scratchpad");
+    expect(names).not.toContain("write_file");
+  });
   test("no schemaPruneTurns means nothing is ever pruned", async () => {
     seen.length = 0;
     const proxy = createProxy({
