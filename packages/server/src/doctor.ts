@@ -487,6 +487,8 @@ export function diagnose(input: { counts?: IntegrationCounts; traces?: TraceEvid
     const missingFilePaths = (config.sources?.missingFilePaths ?? 0) + (config.sharedSources?.missingFilePaths ?? 0);
     const brokenSources = config.sources?.broken ?? 0;
     const configured = (config.sources?.entries ?? 0) + (config.sharedSources?.sources ?? 0);
+    const sourceConfigOk =
+      !config.sourcesError && !config.sharedSourcesError && brokenSources === 0 && missingFilePaths === 0;
     const sourceEvidence: string[] = [];
     if (config.sources) {
       sourceEvidence.push(
@@ -506,14 +508,7 @@ export function diagnose(input: { counts?: IntegrationCounts; traces?: TraceEvid
     add({
       id: "config-sources",
       obligation: "Server config (this machine's environment): the users' own sources are configured",
-      status:
-        config.sourcesError ||
-        config.sharedSourcesError ||
-        brokenSources > 0 ||
-        missingFilePaths > 0 ||
-        !(configured > 0)
-          ? "unmet"
-          : "met",
+      status: sourceConfigOk && configured > 0 ? "met" : "unmet",
       evidence:
         config.sourcesError ??
         config.sharedSourcesError ??
