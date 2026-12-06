@@ -526,7 +526,7 @@ export function thresholdForPrecision(
   let best = SILENT;
   for (let q = 0; q < g; q++) {
     const t = grid[q]!;
-    if (Number.isNaN(t) || (!best.silent && t >= best.threshold)) continue;
+    if (!Number.isFinite(t) || (!best.silent && t >= best.threshold)) continue;
     let fired = 0;
     let bad = 0;
     for (let i = 0; i < n; i++) {

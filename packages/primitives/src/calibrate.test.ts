@@ -260,6 +260,12 @@ describe("thresholdForPrecision (Clopper–Pearson, Bonferroni over a fixed grid
     expect(thresholdForPrecision(s, y, 0, grid, 0.1, 0.1).silent).toBe(true);
   });
 
+  test("non-finite grid points stay silent even when infinite scores would pass", () => {
+    const s = new Float64Array(60).fill(Infinity);
+    const y = new Uint8Array(60).fill(1);
+    expect(thresholdForPrecision(s, y, 60, Float64Array.from([Infinity, NaN]), 0.1, 0.1).silent).toBe(true);
+  });
+
   test("all fired rows useful: certified once there are enough of them", () => {
     const s = new Float64Array(60).fill(0.9);
     const y = new Uint8Array(60).fill(1);
