@@ -53,19 +53,46 @@ class Counted implements Source {
   }
 }
 
+function partnerFor(
+  input: Source | Source[],
+  clock: () => number,
+  config: Partial<typeof CORE_CONFIG>,
+  opts: { cache?: ItemCache; onTrace?: (trace: Trace) => void } = {},
+) {
+  const list = Array.isArray(input) ? input : [input];
+  return new ContextPartner({
+    sources: async () => [...list],
+    sourceMap: new SourceMap(":memory:", { seed: 1 }),
+    cache: opts.cache ?? new ItemCache(),
+    budget: new Budget(),
+    model: null,
+    now: clock,
+    ...(opts.onTrace ? { onTrace: opts.onTrace } : {}),
+    config: { ...CORE_CONFIG, sync: true, ...config },
+  });
+}
+
+function slowList(src: Counted) {
+  const state = { active: false, started: 0 };
+  const list = src.list.bind(src);
+  // Honours its signal, as an MCP `callTool` does (the request is cancelled; the connector has already billed it).
+  src.list = async (sc, cursor, limit, signal) => {
+    state.started++;
+    if (state.active)
+      await new Promise<void>((r, j) => {
+        const t = setTimeout(r, 250);
+        signal?.addEventListener("abort", () => (clearTimeout(t), j(new Error("aborted"))), { once: true });
+      });
+    return list(sc, cursor, limit);
+  };
+  return state;
+}
+
 describe("audit A5, connector calls: sync", () => {
   test("a listing that failed is not listed again by every lookup within its back-off", async () => {
     const src = new Counted("mail", 4);
     let clock = T0;
-    const partner = new ContextPartner({
-      sources: async () => [src],
-      sourceMap: new SourceMap(":memory:", { seed: 1 }),
-      cache: new ItemCache(),
-      budget: new Budget(),
-      model: null,
-      now: () => clock,
-      config: { ...CORE_CONFIG, sync: true, syncOnDemand: true, syncPageSize: 10, syncCallsPerMin: 600 },
-    });
+    const partner = partnerFor(src, () => clock, { syncOnDemand: true, syncPageSize: 10, syncCallsPerMin: 600 });
     partner.sync!.track(scope);
     while (!partner.sync!.warm(scope)) await partner.sync!.tick();
     src.failLists = true;
@@ -86,15 +113,7 @@ describe("audit A5, connector calls: sync", () => {
   test("a broken list tool costs every ask (31 s apart) a failing listing besides its search, past the back-off's doubling", async () => {
     const src = new Counted("mail", 4);
     let clock = T0;
-    const partner = new ContextPartner({
-      sources: async () => [src],
-      sourceMap: new SourceMap(":memory:", { seed: 1 }),
-      cache: new ItemCache(),
-      budget: new Budget(),
-      model: null,
-      now: () => clock,
-      config: { ...CORE_CONFIG, sync: true, syncOnDemand: true, syncPageSize: 10, syncCallsPerMin: 600 },
-    });
+    const partner = partnerFor(src, () => clock, { syncOnDemand: true, syncPageSize: 10, syncCallsPerMin: 600 });
     partner.sync!.track(scope);
     while (!partner.sync!.warm(scope)) await partner.sync!.tick();
     src.failLists = true;
@@ -126,23 +145,18 @@ describe("audit A5, connector calls: sync", () => {
     docs.items = docs.items.map((it, i) => ({ ...it, updatedAt: T0 - i * 24 * HOUR }));
     let clock = T0;
     const cache = new ItemCache();
-    const partner = new ContextPartner({
-      sources: async () => [mail, docs],
-      sourceMap: new SourceMap(":memory:", { seed: 1 }),
-      cache,
-      budget: new Budget(),
-      model: null,
-      now: () => clock,
-      config: {
-        ...CORE_CONFIG,
-        sync: true,
+    const partner = partnerFor(
+      [mail, docs],
+      () => clock,
+      {
         syncOnDemand: true,
         syncPageSize: 5,
         syncMaxItems: 20,
         syncCallsPerMin: 6000,
         syncSweepMs: 24 * HOUR,
       },
-    });
+      { cache },
+    );
     partner.sync!.track(scope);
     while (!partner.sync!.warm(scope)) await partner.sync!.tick();
     const docsKept = docs.items.filter((it) => cache.isSynced(scope, it.id)).length;
@@ -163,43 +177,25 @@ describe("audit A5, connector calls: sync", () => {
     // `sourceTimeoutMs` 100 stands in for the default 1.5 s; the listing takes 250 ms (a per-call platform's 2-3 s).
     // The sync's own call timeout is max(sourceTimeoutMs, 5 s), so the listing would finish if it were let.
     const src = new Counted("mail", 4);
-    let slow = false;
-    const list = src.list.bind(src);
-    // Honours its signal, as an MCP `callTool` does (the request is cancelled; the connector has already billed it).
-    let started = 0;
-    src.list = async (sc, cursor, limit, signal) => {
-      started++;
-      if (slow)
-        await new Promise<void>((r, j) => {
-          const t = setTimeout(r, 250);
-          signal?.addEventListener("abort", () => (clearTimeout(t), j(new Error("aborted"))), { once: true });
-        });
-      return list(sc, cursor, limit);
-    };
+    const slow = slowList(src);
     let clock = T0;
-    const partner = new ContextPartner({
-      sources: async () => [src],
-      sourceMap: new SourceMap(":memory:", { seed: 1 }),
-      cache: new ItemCache(),
-      budget: new Budget(),
-      model: null,
-      now: () => clock,
-      onTrace: (t) => traces.push(t),
-      config: {
-        ...CORE_CONFIG,
-        sync: true,
+    const partner = partnerFor(
+      src,
+      () => clock,
+      {
         syncOnDemand: true,
         syncPollBehind: true,
         syncPageSize: 10,
         syncCallsPerMin: 600,
         sourceTimeoutMs: 100,
       },
-    });
+      { onTrace: (t) => traces.push(t) },
+    );
     partner.sync!.track(scope);
     while (!partner.sync!.warm(scope)) await partner.sync!.tick();
-    slow = true;
+    slow.active = true;
     clock += 7 * HOUR; // stale
-    const lists0 = started;
+    const lists0 = slow.started;
     let current = 0;
     for (let i = 0; i < 4; i++) {
       clock += 60_000;
@@ -210,10 +206,10 @@ describe("audit A5, connector calls: sync", () => {
     // Expected: the first poll's call (made and billed) is let finish under the sync's own 5 s timeout, the source is
     // current, and the next three lookups list nothing. Before the fix: 4 listings, each cut off at the lookup's
     // deadline; the source never becomes current (only the daily sweep would make it so).
-    expect({ lists: started - lists0, current }).toEqual({ lists: 1, current: 4 });
+    expect({ lists: slow.started - lists0, current }).toEqual({ lists: 1, current: 4 });
     // The listing outlived the lookup that sent it; its trace still holds the call (the review: it was counted only
     // when it answered, after the lookup had returned, so the traces summed to 0 calls against 1 received).
-    expect(traces.reduce((n, t) => n + (t.syncCalls ?? 0), 0)).toBe(started - lists0);
+    expect(traces.reduce((n, t) => n + (t.syncCalls ?? 0), 0)).toBe(slow.started - lists0);
   });
 
   test("a source with nothing synced is still read by the sweep (the review)", async () => {
@@ -224,15 +220,12 @@ describe("audit A5, connector calls: sync", () => {
     const docs = new Counted("docs", 0);
     let clock = T0;
     const cache = new ItemCache();
-    const partner = new ContextPartner({
-      sources: async () => [mail, docs],
-      sourceMap: new SourceMap(":memory:", { seed: 1 }),
-      cache,
-      budget: new Budget(),
-      model: null,
-      now: () => clock,
-      config: { ...CORE_CONFIG, sync: true, syncPageSize: 5, syncCallsPerMin: 6000, syncSweepMs: 24 * HOUR },
-    });
+    const partner = partnerFor(
+      [mail, docs],
+      () => clock,
+      { syncPageSize: 5, syncCallsPerMin: 6000, syncSweepMs: 24 * HOUR },
+      { cache },
+    );
     partner.sync!.track(scope);
     while (!partner.sync!.warm(scope)) await partner.sync!.tick();
     clock += 25 * HOUR;
@@ -254,42 +247,20 @@ describe("audit A5, connector calls: sync", () => {
     // `sourceTimeoutMs` 100 stands in for the default 1.5 s; the listing takes 250 ms (a per-call platform's 2-3 s).
     // The sync's own call timeout is max(sourceTimeoutMs, 5 s), so the listing would finish if it were let.
     const src = new Counted("mail", 4);
-    let slow = false;
-    const list = src.list.bind(src);
-    // Honours its signal, as an MCP `callTool` does (the request is cancelled; the connector has already billed it).
-    let started = 0;
-    src.list = async (sc, cursor, limit, signal) => {
-      started++;
-      if (slow)
-        await new Promise<void>((r, j) => {
-          const t = setTimeout(r, 250);
-          signal?.addEventListener("abort", () => (clearTimeout(t), j(new Error("aborted"))), { once: true });
-        });
-      return list(sc, cursor, limit);
-    };
+    const slow = slowList(src);
     let clock = T0;
-    const partner = new ContextPartner({
-      sources: async () => [src],
-      sourceMap: new SourceMap(":memory:", { seed: 1 }),
-      cache: new ItemCache(),
-      budget: new Budget(),
-      model: null,
-      now: () => clock,
-      config: {
-        ...CORE_CONFIG,
-        sync: true,
-        syncOnDemand: true,
-        syncPollBehind: true,
-        syncPageSize: 10,
-        syncCallsPerMin: 600,
-        sourceTimeoutMs: 100,
-      },
+    const partner = partnerFor(src, () => clock, {
+      syncOnDemand: true,
+      syncPollBehind: true,
+      syncPageSize: 10,
+      syncCallsPerMin: 600,
+      sourceTimeoutMs: 100,
     });
     partner.sync!.track(scope);
     while (!partner.sync!.warm(scope)) await partner.sync!.tick();
-    slow = true;
+    slow.active = true;
     clock += 7 * HOUR; // stale
-    const lists0 = started;
+    const lists0 = slow.started;
     let current = 0;
     for (let i = 0; i < 4; i++) {
       clock += 60_000;
@@ -309,7 +280,7 @@ describe("audit A5, connector calls: sync", () => {
     // Expected: the first poll's call (made and billed) is let finish under the sync's own 5 s timeout, the source is
     // current, and the next three lookups list nothing. Before the fix: 4 listings, each cut off at the lookup's
     // deadline; the source never becomes current (only the daily sweep would make it so).
-    expect({ lists: started - lists0, current }).toEqual({ lists: 1, current: 4 });
+    expect({ lists: slow.started - lists0, current }).toEqual({ lists: 1, current: 4 });
   });
 });
 
@@ -319,16 +290,7 @@ test("a listing that never answers (its signal ignored) does not hold the source
   const list = src.list.bind(src);
   src.list = (sc, cursor, limit) => (hang ? new Promise<ListPage>(() => {}) : list(sc, cursor, limit));
   let clock = T0;
-  const partner = new ContextPartner({
-    sources: async () => [src],
-    sourceMap: new SourceMap(":memory:", { seed: 1 }),
-    cache: new ItemCache(),
-    budget: new Budget(),
-    model: null,
-    now: () => clock,
-    // The sync's call timeout is max(sourceTimeoutMs, 5 s); a read is let go after (20 pages + 1) of them.
-    config: { ...CORE_CONFIG, sync: true, syncOnDemand: true, syncPageSize: 10, syncCallsPerMin: 600 },
-  });
+  const partner = partnerFor(src, () => clock, { syncOnDemand: true, syncPageSize: 10, syncCallsPerMin: 600 });
   partner.sync!.track(scope);
   while (!partner.sync!.warm(scope)) await partner.sync!.tick();
   const s = (partner.sync as unknown as { users: Map<string, { sources: Map<string, { busy: unknown }> }> }).users
