@@ -1,3 +1,4 @@
+import { capOldest } from "@eden/primitives";
 import { sanitizeForStore } from "@eden/redact";
 
 /**
@@ -239,7 +240,7 @@ export function compileContextMessages<M extends MessageLike>(
     markCompiled(rewritten, i);
     if (rewrites) {
       rewrites.set(key, rewritten);
-      while (rewrites.size > maxRewrites) rewrites.delete(rewrites.keys().next().value!);
+      capOldest(rewrites, maxRewrites);
     }
     changed = true;
     compacted++;

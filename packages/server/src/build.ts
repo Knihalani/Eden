@@ -18,6 +18,7 @@ import {
   type UsageSink,
 } from "@eden/engine";
 import { SourceMap } from "@eden/graph";
+import { reinsert } from "@eden/primitives";
 import { readFileSync } from "node:fs";
 import type { CardScreenDeps, EmbeddingAdapter } from "@eden/engine";
 import type { Scope } from "@eden/protocol";
@@ -358,8 +359,7 @@ export function buildPartner(options: BuildOptions): ContextPartner {
                     // different truncations (32 and 24 hex); the judgment store keys on the dense side's.
                     const key = judgmentKey(scope, hash.slice(0, 24));
                     if (score < 0.3) {
-                      noiseJudgments.delete(key);
-                      noiseJudgments.set(key, score);
+                      reinsert(noiseJudgments, key, score);
                       while (noiseJudgments.size > NOISE_JUDGMENT_CAP)
                         noiseJudgments.delete(noiseJudgments.keys().next().value as string);
                     } else noiseJudgments.delete(key);

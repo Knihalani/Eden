@@ -7,7 +7,7 @@ import {
   type InjectionMode,
   type Scope,
 } from "@eden/protocol";
-import { reinsert, tokenize, Vocab } from "@eden/primitives";
+import { capOldest, reinsert, tokenize, Vocab } from "@eden/primitives";
 import { nearDuplicate, type Sketch } from "./cache";
 import { ASK_FAMILY, stemWord } from "./intent";
 import { gateOf } from "./conflict";
@@ -378,7 +378,7 @@ export abstract class PartnerDelivery extends PartnerCore {
       const holder = cited.find((_, n) => holds(n, p.norm));
       reinsert(map, k, holder?.id ?? "");
     }
-    while (map.size > MAX_PACKET_PARTIES) map.delete(map.keys().next().value as string);
+    capOldest(map, MAX_PACKET_PARTIES);
   }
 
   /**
@@ -807,7 +807,7 @@ export abstract class PartnerDelivery extends PartnerCore {
       deliveredTurn: s.turn,
     });
     // Usage expires by turns, and only events move turns: a session that only asks would hold every answer forever.
-    while (s.outstanding.size > MAX_OUTSTANDING) s.outstanding.delete(s.outstanding.keys().next().value as string);
+    capOldest(s.outstanding, MAX_OUTSTANDING);
     // The shape that retrieved each item learns it was worth delivering, once the agent has it (D18, D39).
     for (const i of built.items) this.deps.planner?.creditDelivery(s.scope, i.sourceId, i.id);
   }
@@ -846,8 +846,8 @@ export abstract class PartnerDelivery extends PartnerCore {
     const mine = tenant.get(key) ?? new Map<string, Recorded>();
     reinsert(tenant, key, mine); // Re-insert: least recently recorded user first.
     mine.set(injectionId, row);
-    while (mine.size > MAX_RECORDED) mine.delete(mine.keys().next().value as string);
-    while (tenant.size > MAX_RECORDED_USERS) tenant.delete(tenant.keys().next().value as string);
+    capOldest(mine, MAX_RECORDED);
+    capOldest(tenant, MAX_RECORDED_USERS);
   }
 
   // ── retrieval ──

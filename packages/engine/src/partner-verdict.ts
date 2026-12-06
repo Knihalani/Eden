@@ -28,7 +28,7 @@ import {
   type Scope,
 } from "@eden/protocol";
 import { sanitizeForStore } from "@eden/redact";
-import { reinsert, type WorkerPool } from "@eden/primitives";
+import { capOldest, reinsert, type WorkerPool } from "@eden/primitives";
 import {
   PlanError,
   PlannedSource,
@@ -1577,7 +1577,7 @@ export abstract class PartnerVerdict extends PartnerCheck {
       void entry.read.then((r) => (entry.settled = r));
       kept = entry;
       checks.set(key, entry);
-      while (checks.size > CHECK_KEPT) checks.delete(checks.keys().next().value as string);
+      capOldest(checks, CHECK_KEPT);
     }
     const running = kept.read;
     let waitMs = this.config.pushCheckWaitMs;
@@ -4608,7 +4608,7 @@ export abstract class PartnerVerdict extends PartnerCheck {
       for (const { id, outcome, mark } of landed) {
         reinsert(checks, id, { at: now, mark, outcome: Promise.resolve(outcome), settled: outcome });
       }
-      while (checks.size > MAX_CHECKS) checks.delete(checks.keys().next().value as string);
+      capOldest(checks, MAX_CHECKS);
     }
   }
 

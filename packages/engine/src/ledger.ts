@@ -7,9 +7,9 @@
  * within the cooldown whose words have changed since: what the agent holds is a superseded copy (`syncPollBehind`,
  * D65), and the corrected one is news.
  */
-/** What a session was handed of an item (`revisionNotice`): its words' version and its source. */
-import { reinsert } from "@eden/primitives";
+import { capOldest, reinsert } from "@eden/primitives";
 
+/** What a session was handed of an item (`revisionNotice`): its words' version and its source. */
 export interface ShownCopy {
   version: number;
   sourceId: string;
@@ -92,7 +92,7 @@ export class Ledger {
         this.shown.set(id, { ...copy, times: copy.times ? [...copy.times] : undefined });
       }
     }
-    while (this.shown.size > MAX_SHOWN_COPIES) this.shown.delete(this.shown.keys().next().value as string);
+    capOldest(this.shown, MAX_SHOWN_COPIES);
     while (this.delivered.size > MAX_LEDGER_ITEMS) {
       const oldest = this.delivered.keys().next().value as string;
       this.delivered.delete(oldest);
@@ -173,7 +173,7 @@ export class Ledger {
       itemId,
       all.length ? { version, sourceId, times: all.slice(-MAX_SHOWN_TIMES) } : { version, sourceId },
     );
-    while (this.shown.size > MAX_SHOWN_COPIES) this.shown.delete(this.shown.keys().next().value as string);
+    capOldest(this.shown, MAX_SHOWN_COPIES);
   }
 
   /** `revisionDiff`: the times and dates the agent was shown for the item, in any version (oldest first). */

@@ -30,7 +30,7 @@ import {
   type SourceChangedResult,
 } from "@eden/protocol";
 import { sanitizeForStore } from "@eden/redact";
-import { hashString, reinsert, Vocab } from "@eden/primitives";
+import { hashString, capOldest, reinsert, Vocab } from "@eden/primitives";
 import { type Source } from "@eden/sources";
 import { sanitizedId, type Sketch } from "./cache";
 import { cardNames, CLEARED_STATES, type CardNames, type CardStats } from "./cards";
@@ -1527,7 +1527,7 @@ export class ContextPartner extends PartnerAsk {
 
   private markCue(s: Session, cue: Cue): void {
     reinsert(s.cues, cue.key, s.turn);
-    while (s.cues.size > this.config.maxCues) s.cues.delete(s.cues.keys().next().value as string);
+    capOldest(s.cues, this.config.maxCues);
   }
 
   protected recordedOf(scope: Scope): Map<string, Recorded> | undefined {
@@ -1547,9 +1547,9 @@ export class ContextPartner extends PartnerAsk {
     this.recorded.set(scope.tenantId, tenant);
     const mine = new Map<string, Recorded>();
     for (const { injectionId, ...r } of rec) mine.set(injectionId, r);
-    while (mine.size > MAX_RECORDED) mine.delete(mine.keys().next().value as string);
+    capOldest(mine, MAX_RECORDED);
     reinsert(tenant, scopeKey(scope), mine); // Re-insert: least recently recorded user first.
-    while (tenant.size > MAX_RECORDED_USERS) tenant.delete(tenant.keys().next().value as string);
+    capOldest(tenant, MAX_RECORDED_USERS);
   }
 
   /** The user's `unverifiable` rows as a frozen list (null when none is held), for the persist `save` hook. */
@@ -1652,7 +1652,7 @@ export class ContextPartner extends PartnerAsk {
       for (const w of lineWords(item.sourceId, line)) words.add(w);
       reinsert(shown, key, words); // re-inserted last: the most recently shown is dropped last
     }
-    while (shown.size > MAX_SHOWN) shown.delete(shown.keys().next().value!);
+    capOldest(shown, MAX_SHOWN);
   }
 
   protected build(

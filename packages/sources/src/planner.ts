@@ -33,7 +33,7 @@
  * each update, so learning survives a restart and an eviction.
  */
 import type { ContextItem, Scope } from "@eden/protocol";
-import { BetaBandit, reinsert, Xoshiro128 } from "@eden/primitives";
+import { BetaBandit, capOldest, reinsert, Xoshiro128 } from "@eden/primitives";
 import { buildShape, SHAPES, type Shape, type ShapeInput } from "./shapes";
 import type { SearchQuery, Source } from "./source";
 
@@ -371,7 +371,7 @@ export class QueryPlanner {
   private remember(scope: Scope, sourceId: string, itemId: string, bucket: number, arm: number): void {
     const key = originKey(scope, sourceId, itemId);
     reinsert(this.origins, key, { bucket, arm }); // Re-insert: least recently returned first.
-    while (this.origins.size > this.o.maxOrigins) this.origins.delete(this.origins.keys().next().value!);
+    capOldest(this.origins, this.o.maxOrigins);
   }
 
   /** Drops what was learned for a user (and one connector, when given), in memory; the store forgets its own. */
@@ -463,7 +463,7 @@ export class QueryPlanner {
       b.beta[i] = a.beta;
     }
     this.states.set(key, s);
-    while (this.states.size > this.o.maxStates) this.states.delete(this.states.keys().next().value!);
+    capOldest(this.states, this.o.maxStates);
     return s;
   }
 }

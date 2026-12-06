@@ -409,8 +409,7 @@ export class ProbeEconomy {
     u.exposure = f.exposure;
     const asked = (map: Map<string, Asked>, rows: [string, FrozenEconomyAsked][], cap: number) => {
       for (const [k, q] of rows.slice(-cap)) {
-        map.delete(k);
-        map.set(k, {
+        reinsert(map, k, {
           prints: new Set(q.prints),
           ids: q.ids,
           at: q.at,
@@ -423,13 +422,11 @@ export class ProbeEconomy {
     asked(u.asked, f.asked, MAX_QUERIES);
     asked(u.side, f.side, MAX_SIDE_QUERIES);
     for (const [k, a] of f.arms.slice(-MAX_ARMS)) {
-      u.arms.delete(k);
-      u.arms.set(k, a);
+      reinsert(u.arms, k, a);
     }
     for (const [k, v] of f.kinds) u.kinds.set(k, v);
     for (const [id, find] of f.finds.slice(-MAX_FINDS)) {
-      u.finds.delete(id);
-      u.finds.set(id, find);
+      reinsert(u.finds, id, find);
     }
     for (const [s, form] of f.forms.slice(-MAX_FORMS)) u.forms.set(s, form);
   }

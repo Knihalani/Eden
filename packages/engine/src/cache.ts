@@ -354,8 +354,7 @@ function restoreFrozenMeta(u: UserCache, f: FrozenUser, meta: FrozenMeta): void 
  * One frozen entry: the item as JSON sees it (text decoded), and the entry's own fields. A change here (or to
  * `FrozenBody`) bumps `PERSIST_FORMAT` (persist.ts, D425), so a blob an earlier build wrote is not read as this one.
  */
-interface FrozenEntry {
-  i: ContextItem;
+interface FrozenEntryFields {
   f: number;
   m: number;
   /** Synced (1) or a lookup's (0). */
@@ -368,11 +367,12 @@ interface FrozenEntry {
   t?: number | number[];
 }
 
-interface FrozenBody {
+interface FrozenEntry extends FrozenEntryFields {
+  i: ContextItem;
+}
+
+interface FrozenBody extends FrozenMeta {
   entries: FrozenEntry[];
-  parties: [string, number][];
-  partied: number;
-  offsets: [number, number][];
 }
 
 /**
@@ -380,17 +380,10 @@ interface FrozenBody {
  * (`p`: its packed bytes' length in the blob's text section, and their `PackTag`: bit 0 Latin-1, bit 1 zstd, D1926),
  * and its doc number.
  */
-interface FastEntry {
+interface FastEntry extends FrozenEntryFields {
   i: Omit<ContextItem, "text"> | ContextItem;
   p?: [number, PackTag];
   d: number;
-  f: number;
-  m: number;
-  s: 0 | 1;
-  r?: number;
-  k?: [number, number, number] | null;
-  q: number;
-  t?: number | number[];
 }
 
 type ThawedRecord = Pick<FastEntry, "f" | "m" | "s" | "r" | "k" | "q" | "t">;
