@@ -499,7 +499,7 @@ function canonicalToolText(text: string): string {
  */
 function toolCallName(call: unknown): { id: string; name: string } | null {
   const fn = (call as { function?: { name?: unknown } })?.function;
-  const id = (call as { id?: unknown }).id;
+  const id = (call as { id?: unknown } | null)?.id;
   return typeof fn?.name === "string" && typeof id === "string" ? { id, name: fn.name } : null;
 }
 
