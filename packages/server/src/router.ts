@@ -42,7 +42,7 @@ import { fileURLToPath } from "node:url";
 import { SourceMap } from "@eden/graph";
 import { childTable, Gcra } from "@eden/primitives";
 import { BODY_MAX_DEPTH, BODY_MAX_VALUES, bodyShapeUnder, bucketOf, keylessOriginAllowed } from "@eden/protocol";
-import { keyOf } from "./auth";
+import { keyOf, tenantOf } from "./auth";
 import { childSourceMapPath, DEFAULT_MAX_BODY_BYTES, FANOUT_COPY, MAX_PROCESSES, type ServerConfig } from "./config";
 import { clusterKeyMatches, sumMetrics } from "./ops";
 import { prunePersistDirs } from "./persist";
@@ -154,6 +154,34 @@ export function userOf(body: Uint8Array): string {
       i++;
     }
   }
+}
+
+/** The hop's forwarded headers: auth and content type only, plus the router's fan-out copy marker when set. */
+export function forwardHeaders(req: Request, copy = false): Record<string, string> {
+  const headers: Record<string, string> = {};
+  if (copy) headers[FANOUT_COPY] = "1";
+  const auth = req.headers.get("authorization");
+  if (auth !== null) headers.authorization = auth;
+  const type = req.headers.get("content-type");
+  if (type !== null) headers["content-type"] = type;
+  return headers;
+}
+
+/** Parsed JSON objects of the successful answers; each failed answer's body is released and it is left out. */
+export async function usageParts(answers: Response[]): Promise<Record<string, unknown>[]> {
+  const parts: Record<string, unknown>[] = [];
+  for (const r of answers) {
+    if (r.status < 200 || r.status >= 300) {
+      void r.arrayBuffer().catch(() => {});
+      continue;
+    }
+    try {
+      parts.push((await r.json()) as Record<string, unknown>);
+    } catch {
+      // A process that died mid-answer is left out, as a down one.
+    }
+  }
+  return parts;
 }
 
 /**
@@ -702,11 +730,6 @@ export async function startRouter(options: RouterOptions): Promise<Router> {
     throw e;
   }
 
-  const tenantOf = (req: Request): string | null => {
-    const key = keyOf(req);
-    if (key && config.keys.has(key)) return config.keys.get(key)!;
-    return config.dev && !key ? "dev" : null;
-  };
   const fail = (status: number, error: string) => Response.json({ error }, { status });
   // The tenant's whole rate and burst (each child holds 1/N of them): past it, a request is refused here before its
   // body is read, as one process refuses it (http.ts). Otherwise a tenant over its rate still had every body buffered
@@ -721,14 +744,9 @@ export async function startRouter(options: RouterOptions): Promise<Router> {
     copy = false,
   ): Promise<Response> => {
     if (!c.up) return fail(503, UNAVAILABLE);
-    const headers: Record<string, string> = {};
     // A fan-out's copy to a child that does not own the user (forget, usage): served, but not counted as a request
     // of the tenant's (D326), so `/v1/usage` sums to one per call. The router sets it; a caller's own is not forwarded.
-    if (copy) headers[FANOUT_COPY] = "1";
-    const auth = req.headers.get("authorization");
-    if (auth !== null) headers.authorization = auth;
-    const type = req.headers.get("content-type");
-    if (type !== null) headers["content-type"] = type;
+    const headers = forwardHeaders(req, copy);
     try {
       return await fetch(`http://127.0.0.1:${c.port}${url.pathname}${url.search}`, {
         method: req.method,
@@ -763,18 +781,7 @@ export async function startRouter(options: RouterOptions): Promise<Router> {
       for (const r of answers) if (r !== mine) void r.arrayBuffer().catch(() => {});
       return mine;
     }
-    const parts: Record<string, unknown>[] = [];
-    for (const r of answers) {
-      if (r.status < 200 || r.status >= 300) {
-        void r.arrayBuffer().catch(() => {});
-        continue;
-      }
-      try {
-        parts.push((await r.json()) as Record<string, unknown>);
-      } catch {
-        // A child that died mid-answer is left out, as a down one.
-      }
-    }
+    const parts = await usageParts(answers);
     if (parts.length === 0) return fail(503, UNAVAILABLE);
     return Response.json({ ...sumUsage(parts), processesDown: n - parts.length });
   };
@@ -922,7 +929,7 @@ export async function startRouter(options: RouterOptions): Promise<Router> {
           const error = `${n - up} of ${n} processes down`;
           return Response.json({ ok: up > 0, processes: n, up, error }, { status: up > 0 ? 200 : 503 });
         }
-        const tenant = tenantOf(req);
+        const tenant = tenantOf(config, req);
         // Only an authenticated POST is read for its user; anything else gets the child's own answer (405, 401).
         if (req.method !== "POST" || tenant === null)
           return forward(children[childFor(tenant ?? "", "", n)]!, req, url, undefined);

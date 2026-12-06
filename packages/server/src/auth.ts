@@ -13,3 +13,10 @@ export function keyOf(req: Request): string {
   if (h.startsWith("Bearer ") && first > 0x20 && first < 0x7f && last > 0x20 && last < 0x7f) return h.slice(7);
   return h.replace(/^Bearer\s+/i, "").trim();
 }
+
+/** The tenant a request authenticates as, or null when its key is unknown and dev mode does not apply. */
+export function tenantOf(config: { keys: Map<string, string>; dev?: boolean }, req: Request): string | null {
+  const key = keyOf(req);
+  if (key && config.keys.has(key)) return config.keys.get(key)!;
+  return config.dev && !key ? "dev" : null;
+}
