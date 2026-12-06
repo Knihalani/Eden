@@ -181,6 +181,25 @@ function gmailItem(m: GmailMessage): ContextItem {
     .filter(Boolean)
     .join("\n")
     .slice(0, 8000);
+  // Addressing is the one signal that separates a broadcast the user's life is governed by (their own
+  // travel policy, sent to them) from same-genre noise (another team's, a forwarded look-alike): content
+  // cannot tell them apart, but who the item was addressed to can. It rides in meta rather than text so
+  // retrieval wording stays clean and the discrimination layers can read it structurally.
+  const meta: Record<string, string> = {};
+  for (const [key, name] of [
+    ["to", "to"],
+    ["cc", "cc"],
+    ["deliveredTo", "delivered-to"],
+  ] as const) {
+    // All of them, not the first: a forwarded item carries one Delivered-To per hop, and the delivery
+    // that reached the user can sit in any of them.
+    const value = headers
+      .filter((h) => h.name.toLowerCase() === name)
+      .map((h) => h.value ?? "")
+      .filter(Boolean)
+      .join(", ");
+    if (value) meta[key] = value.slice(0, 500);
+  }
   return {
     id: "",
     sourceId: "",
@@ -189,6 +208,7 @@ function gmailItem(m: GmailMessage): ContextItem {
     text,
     url: `https://mail.google.com/mail/u/0/#all/${m.id}`,
     updatedAt: m.internalDate ? Number(m.internalDate) : undefined,
+    ...(Object.keys(meta).length > 0 ? { meta } : {}),
   };
 }
 
