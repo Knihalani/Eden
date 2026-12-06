@@ -2880,35 +2880,24 @@ export abstract class PartnerVerdict extends PartnerCheck {
     // The last request's named person is what a follow-up points back at ("Who is he again?"), so the name's
     // words go ahead of the delivered items' and the request's other terms: within the same cap, half a name
     // ("leo" without "park") matches the right person nowhere and everything mentioning a first name.
-    for (const e of last.entities) {
-      for (const w of e.toLowerCase().split(/\s+/)) {
+    const add = (words: readonly string[]) => {
+      for (const w of words) {
         if (extra.length >= CARRY_TERMS) break;
         if (!have.has(w)) {
           have.add(w);
           extra.push(w);
         }
       }
-    }
+    };
+    for (const e of last.entities) add(e.toLowerCase().split(/\s+/));
     for (const d of s.delivered) {
       // At or after the request's turn: a packet handed out a turn late (an intervening tool or agent event)
       // still belongs to the answer the follow-up follows.
       if (d.turn < last.turn) continue;
-      for (const t of d.terms) {
-        if (extra.length >= CARRY_TERMS) break;
-        if (!have.has(t)) {
-          have.add(t);
-          extra.push(t);
-        }
-      }
+      add(d.terms);
       if (extra.length >= CARRY_TERMS) break;
     }
-    for (const t of last.terms) {
-      if (extra.length >= CARRY_TERMS) break;
-      if (!have.has(t)) {
-        have.add(t);
-        extra.push(t);
-      }
-    }
+    add(last.terms);
     if (extra.length > 0) cue.text = `${cue.text} ${extra.join(" ")}`.trim();
     // A pronoun-person follow-up ("Who is he again?", D1983) names nobody: its question words are noise, so the
     // carried name is the whole query and joins the entities the name-paths match on.
