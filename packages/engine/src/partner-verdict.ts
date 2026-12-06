@@ -4986,6 +4986,9 @@ export abstract class PartnerVerdict extends PartnerCheck {
     let modelCalls = 0;
     let costUsd = 0;
     let sourceCalls = 0;
+    const countCalls = (n: number): void => {
+      sourceCalls += n;
+    };
     let plans: Trace["plans"];
     let local: number | undefined;
     let syncCalls: number | undefined;
@@ -5130,9 +5133,7 @@ export abstract class PartnerVerdict extends PartnerCheck {
         // reads, whatever it scores (the agent holds the superseded copy).
         const corrected = cue.followUp ? scored.filter((x) => x.revised && !ruled.includes(x)) : [];
         const was = new Map<string, LedgerEntry | undefined>();
-        const items = await this.withCompanions(s, cue, [...ruled, ...corrected], scored, was, (n) => {
-          sourceCalls += n;
-        });
+        const items = await this.withCompanions(s, cue, [...ruled, ...corrected], scored, was, countCalls);
         dumped(
           "served",
           items,
@@ -5154,18 +5155,25 @@ export abstract class PartnerVerdict extends PartnerCheck {
       // scores as sure is judged with the rest in the same call.
       const contested = this.config.judgeContested && sure.length > 1;
       const judgeSure = contested && this.deps.model !== null;
-      if (sure.length > 0 && !judgeSure) {
+      const deliverLookup = async (
+        picks: Scored[],
+        how: string,
+        doneReason: string,
+        deliverReason: string,
+        say: boolean,
+      ): Promise<Injection | null> => {
         const was = new Map<string, LedgerEntry | undefined>();
-        const items = await this.withCompanions(s, cue, sure, scored, was, (n) => {
-          sourceCalls += n;
-        });
-        dumped("lookup", items, "sure");
+        const items = await this.withCompanions(s, cue, picks, scored, was, countCalls);
+        dumped("lookup", items, how, say);
         done(
           "sources",
-          cue.id,
+          doneReason,
           items.map((x) => x.item),
         );
-        return await this.deliverChecked(s, items, "proactive", `sources:${cue.id}`, cue, was);
+        return await this.deliverChecked(s, items, "proactive", deliverReason, cue, was);
+      };
+      if (sure.length > 0 && !judgeSure) {
+        return await deliverLookup(sure, "sure", cue.id, `sources:${cue.id}`, noModelSay);
       }
       // An event on a day the request names is a candidate whatever it scores on words (D44).
       const onNamedDay = (x: Scored) =>
@@ -5246,34 +5254,20 @@ export abstract class PartnerVerdict extends PartnerCheck {
         // What scored as sure is delivered as it would have been with no judge to ask: a failing or unaffordable
         // model is never worse than none (D41).
         if (judgeSure) {
-          const was = new Map<string, LedgerEntry | undefined>();
-          const items = await this.withCompanions(s, cue, sure, scored, was, (n) => {
-            sourceCalls += n;
-          });
-          dumped("lookup", items, "sure", true);
-          done(
-            "sources",
-            cue.id + reasonPrefix,
-            items.map((x) => x.item),
-          );
-          return await this.deliverChecked(s, items, "proactive", `sources:${cue.id}`, cue, was);
+          return await deliverLookup(sure, "sure", cue.id + reasonPrefix, `sources:${cue.id}`, true);
         }
         // Grounding reads every candidate, not only the judge's few: a day's events rank after every word match.
         const grounding = spans?.open("ground", cue.span, { candidates: eligible.length });
         const grounded = this.grounded(s, cue, eligible, eventKind, bridged, consequence?.cls, carded);
         if (grounding) spans!.close(grounding, { grounded: grounded.items.length });
         if (grounded.items.length > 0) {
-          const was = new Map<string, LedgerEntry | undefined>();
-          const items = await this.withCompanions(s, cue, grounded.items, scored, was, (n) => {
-            sourceCalls += n;
-          });
-          dumped("lookup", items, `grounded-${grounded.how}`, true);
-          done(
-            "sources",
+          return await deliverLookup(
+            grounded.items,
+            `grounded-${grounded.how}`,
             `grounded-${grounded.how}${reasonPrefix}:${cue.id}`,
-            items.map((x) => x.item),
+            `grounded-${grounded.how}:${cue.id}`,
+            true,
           );
-          return await this.deliverChecked(s, items, "proactive", `grounded-${grounded.how}:${cue.id}`, cue, was);
         }
         const falling = spans?.open("fallback", cue.span);
         const items = this.fallback(unsure, cue);
@@ -5281,9 +5275,7 @@ export abstract class PartnerVerdict extends PartnerCheck {
         dumped("lookup", items, "fallback", true);
         if (items.length > 0) {
           const was = new Map<string, LedgerEntry | undefined>();
-          const sent = await this.withCompanions(s, cue, items, scored, was, (n) => {
-            sourceCalls += n;
-          });
+          const sent = await this.withCompanions(s, cue, items, scored, was, countCalls);
           done(
             "sources",
             `fallback${reasonPrefix}:${cue.id}`,
@@ -5415,9 +5407,7 @@ export abstract class PartnerVerdict extends PartnerCheck {
             .filter((x) => x !== undefined);
           if (rescued.length > 0) {
             const was = new Map<string, LedgerEntry | undefined>();
-            const sent = await this.withCompanions(s, cue, rescued, scored, was, (n) => {
-              sourceCalls += n;
-            });
+            const sent = await this.withCompanions(s, cue, rescued, scored, was, countCalls);
             done(
               "model",
               `outcome-rescue:${cue.id}`,
@@ -5432,9 +5422,7 @@ export abstract class PartnerVerdict extends PartnerCheck {
         return null;
       }
       const was = new Map<string, LedgerEntry | undefined>();
-      const sent = await this.withCompanions(s, cue, picked, scored, was, (n) => {
-        sourceCalls += n;
-      });
+      const sent = await this.withCompanions(s, cue, picked, scored, was, countCalls);
       done(
         "model",
         cue.id,
