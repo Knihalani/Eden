@@ -468,31 +468,8 @@ export class SimSource implements Source {
   }
 
   async search(query: SearchQuery, signal: AbortSignal): Promise<ContextItem[]> {
-    this.stats.calls++;
+    await this.callGuards(signal);
     const p = this.profile;
-    const now = performance.now();
-    const f = this.fault;
-    const slow = f.slow && (f.slowUntil ?? Infinity) > now ? f.slow : 1;
-    const delay = p.latency.medianMs > 0 ? this.rng.lognormal(p.latency.medianMs, p.latency.sigma) : 0;
-    const scaled = delay * this.timeScale * slow;
-    try {
-      if (scaled > 0) await sleep(scaled, signal);
-      else if (signal.aborted) throw signal.reason;
-    } catch (e) {
-      this.stats.aborted++;
-      throw e;
-    }
-    const rate = f.ratePerSec !== undefined && (f.ratePerSecUntil ?? Infinity) > now ? f.ratePerSec : p.ratePerSec;
-    if (rate !== undefined && !this.take(rate)) {
-      this.stats.limited++;
-      throw new Error("429 Too Many Requests: rate limit exceeded, retry after 2");
-    }
-    if ((f.outageUntil ?? -Infinity) > performance.now() || this.rng.chance(p.errorRate)) {
-      this.stats.errors++;
-      throw new Error(
-        (f.outageUntil ?? -Infinity) > performance.now() ? "503 Service Unavailable" : "500 Internal Server Error",
-      );
-    }
     // A listing by time (no words, a window: D44) returns the events that start in it, as a calendar's list call does.
     const w = query.window;
     const hits =
