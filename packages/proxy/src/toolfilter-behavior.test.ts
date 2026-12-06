@@ -6,6 +6,20 @@ const filler = "Filler sentence about ordinary coordination. ".repeat(8);
 
 describe("toolfilter evidence behavior", () => {
   const filter = loadToolFilter(filterFile)!;
+  const filterCompoundPyralis = (output: string) =>
+    filter.filter(
+      "Who should I contact about pyralis and when is the renewal due?",
+      "query_db",
+      '{"sql":"select * from pyralis_records limit 200"}',
+      output,
+    );
+  const filterHavocrestOwner = (output: string) =>
+    filter.filter(
+      "Who should I contact about pyralis?",
+      "query_db",
+      '{"sql":"select * from pyralis_records where account=\'Havocrest\' limit 200"}',
+      output,
+    );
 
   test("keeps concrete answers for paraphrased deadline questions", () => {
     const line = `- [gmail] Bike service update: The deadline for the bike service is 18:30 on Friday. ${filler}`;
@@ -1359,12 +1373,7 @@ describe("toolfilter evidence behavior", () => {
       "  }",
       "] }",
     ].join("\n");
-    const got = filter.filter(
-      "Who should I contact about pyralis?",
-      "query_db",
-      '{"sql":"select * from pyralis_records where account=\'Havocrest\' limit 200"}',
-      output,
-    );
+    const got = filterHavocrestOwner(output);
     expect(got.text).toContain("Ruby Kumar");
     expect(got.text).not.toContain("Tess Brooks");
     expect(got.text).not.toContain("Leia Brooks");
@@ -1381,12 +1390,7 @@ describe("toolfilter evidence behavior", () => {
       "  }",
       "]",
     ].join("\n");
-    const got = filter.filter(
-      "Who should I contact about pyralis and when is the renewal due?",
-      "query_db",
-      '{"sql":"select * from pyralis_records limit 200"}',
-      output,
-    );
+    const got = filterCompoundPyralis(output);
     expect(got.text).toContain("Ruby Kumar");
     expect(got.text).toContain("15 Apr 2026");
   });
@@ -1412,12 +1416,7 @@ describe("toolfilter evidence behavior", () => {
       "  }",
       "]",
     ].join("\n");
-    const got = filter.filter(
-      "Who should I contact about pyralis?",
-      "query_db",
-      '{"sql":"select * from pyralis_records where account=\'Havocrest\' limit 200"}',
-      output,
-    );
+    const got = filterHavocrestOwner(output);
     expect(got.text).toContain("Ruby Kumar");
     expect(got.text).not.toContain("Leia Brooks");
   });
@@ -1432,12 +1431,7 @@ describe("toolfilter evidence behavior", () => {
       '"status": "historical" }',
       "]",
     ].join("\n");
-    const got = filter.filter(
-      "Who should I contact about pyralis?",
-      "query_db",
-      '{"sql":"select * from pyralis_records where account=\'Havocrest\' limit 200"}',
-      output,
-    );
+    const got = filterHavocrestOwner(output);
     expect(got.text).not.toContain("Leia Brooks");
   });
 
@@ -1452,12 +1446,7 @@ describe("toolfilter evidence behavior", () => {
       "  }",
       "]",
     ].join("\n");
-    const got = filter.filter(
-      "Who should I contact about pyralis and when is the renewal due?",
-      "query_db",
-      '{"sql":"select * from pyralis_records limit 200"}',
-      output,
-    );
+    const got = filterCompoundPyralis(output);
     expect(got.text).not.toContain("Ruby Kumar");
   });
 
@@ -1474,12 +1463,7 @@ describe("toolfilter evidence behavior", () => {
       "  }",
       "]",
     ].join("\n");
-    const got = filter.filter(
-      "Who should I contact about pyralis and when is the renewal due?",
-      "query_db",
-      '{"sql":"select * from pyralis_records limit 200"}',
-      output,
-    );
+    const got = filterCompoundPyralis(output);
     expect(got.text).toContain("Ruby Kumar");
     expect(got.text).toContain("15 Apr 2026");
   });
@@ -1502,12 +1486,7 @@ describe("toolfilter evidence behavior", () => {
       "  ]",
       "}",
     ].join("\n");
-    const got = filter.filter(
-      "Who should I contact about pyralis and when is the renewal due?",
-      "query_db",
-      '{"sql":"select * from pyralis_records limit 200"}',
-      output,
-    );
+    const got = filterCompoundPyralis(output);
     expect(got.text).not.toContain("Ruby Kumar");
   });
 
@@ -1527,12 +1506,7 @@ describe("toolfilter evidence behavior", () => {
       "  }",
       "]",
     ].join("\n");
-    const got = filter.filter(
-      "Who should I contact about pyralis and when is the renewal due?",
-      "query_db",
-      '{"sql":"select * from pyralis_records limit 200"}',
-      output,
-    );
+    const got = filterCompoundPyralis(output);
     expect(got.text).toContain("Ruby Kumar");
     expect(got.text).toContain("15 Apr 2026");
   });
@@ -1553,12 +1527,7 @@ describe("toolfilter evidence behavior", () => {
       "  }",
       "]",
     ].join("\n");
-    const got = filter.filter(
-      "Who should I contact about pyralis and when is the renewal due?",
-      "query_db",
-      '{"sql":"select * from pyralis_records limit 200"}',
-      output,
-    );
+    const got = filterCompoundPyralis(output);
     expect(got.text).not.toContain("15 Apr 2026");
   });
 
@@ -1578,12 +1547,7 @@ describe("toolfilter evidence behavior", () => {
       "  }",
       "]",
     ].join("\n");
-    const got = filter.filter(
-      "Who should I contact about pyralis and when is the renewal due?",
-      "query_db",
-      '{"sql":"select * from pyralis_records limit 200"}',
-      output,
-    );
+    const got = filterCompoundPyralis(output);
     expect(got.text).not.toContain("15 Apr 2026");
   });
 
@@ -1603,12 +1567,7 @@ describe("toolfilter evidence behavior", () => {
       "  }",
       "]",
     ].join("\n");
-    const got = filter.filter(
-      "Who should I contact about pyralis and when is the renewal due?",
-      "query_db",
-      '{"sql":"select * from pyralis_records limit 200"}',
-      output,
-    );
+    const got = filterCompoundPyralis(output);
     expect(got.text).toContain("15 Apr 2026");
   });
 
@@ -1628,12 +1587,7 @@ describe("toolfilter evidence behavior", () => {
       "  }",
       "]",
     ].join("\n");
-    const got = filter.filter(
-      "Who should I contact about pyralis and when is the renewal due?",
-      "query_db",
-      '{"sql":"select * from pyralis_records limit 200"}',
-      output,
-    );
+    const got = filterCompoundPyralis(output);
     expect(got.text).toContain("15 Apr 2026");
   });
 
@@ -1653,12 +1607,7 @@ describe("toolfilter evidence behavior", () => {
       "  }",
       "]",
     ].join("\n");
-    const got = filter.filter(
-      "Who should I contact about pyralis and when is the renewal due?",
-      "query_db",
-      '{"sql":"select * from pyralis_records limit 200"}',
-      output,
-    );
+    const got = filterCompoundPyralis(output);
     expect(got.text).not.toContain("15 Apr 2026");
   });
 
@@ -1680,12 +1629,7 @@ describe("toolfilter evidence behavior", () => {
       "  }",
       "]",
     ].join("\n");
-    const got = filter.filter(
-      "Who should I contact about pyralis and when is the renewal due?",
-      "query_db",
-      '{"sql":"select * from pyralis_records limit 200"}',
-      output,
-    );
+    const got = filterCompoundPyralis(output);
     expect(got.text).not.toContain("15 Apr 2026");
   });
 
@@ -1755,12 +1699,7 @@ describe("toolfilter evidence behavior", () => {
       "  }",
       "]",
     ].join("\n");
-    const got = filter.filter(
-      "Who should I contact about pyralis and when is the renewal due?",
-      "query_db",
-      '{"sql":"select * from pyralis_records limit 200"}',
-      output,
-    );
+    const got = filterCompoundPyralis(output);
     expect(got.text).toContain("Ruby Kumar");
     expect(got.text).toContain("15 Apr 2026");
   });
@@ -1783,12 +1722,7 @@ describe("toolfilter evidence behavior", () => {
       "  }",
       "]",
     ].join("\n");
-    const got = filter.filter(
-      "Who should I contact about pyralis and when is the renewal due?",
-      "query_db",
-      '{"sql":"select * from pyralis_records limit 200"}',
-      output,
-    );
+    const got = filterCompoundPyralis(output);
     expect(got.text).not.toContain("15 Apr 2026");
     expect(got.text).not.toContain("Ruby Kumar");
   });
@@ -1808,12 +1742,7 @@ describe("toolfilter evidence behavior", () => {
       "  }",
       "]",
     ].join("\n");
-    const got = filter.filter(
-      "Who should I contact about pyralis and when is the renewal due?",
-      "query_db",
-      '{"sql":"select * from pyralis_records limit 200"}',
-      output,
-    );
+    const got = filterCompoundPyralis(output);
     expect(got.text).toContain("Ruby Kumar");
     expect(got.text).toContain("15 Apr 2026");
   });
@@ -1841,12 +1770,7 @@ describe("toolfilter evidence behavior", () => {
       "  }",
       "] }",
     ].join("\n");
-    const got = filter.filter(
-      "Who should I contact about pyralis?",
-      "query_db",
-      '{"sql":"select * from pyralis_records where account=\'Havocrest\' limit 200"}',
-      output,
-    );
+    const got = filterHavocrestOwner(output);
     expect(got.text).toContain("Ruby Kumar");
     expect(got.text).not.toContain("Tess Brooks");
     expect(got.text).not.toContain("Leia Brooks");
