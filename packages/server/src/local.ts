@@ -51,6 +51,7 @@ const ALLOWED = new Set([
   "EDEN_ENGINE_CONFIG",
   // The dense-geometry adapter weights file: a path, not a credential, and part of the same model configuration.
   "EDEN_ADAPTER",
+  "EDEN_SCREEN",
 ]);
 
 /** The detached daemon's stderr cap: the file is renamed to `.1` past it, once per start (as the client's cap). */

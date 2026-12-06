@@ -1706,6 +1706,11 @@ export class CardEnricher {
             batch.map((q) => q.item.text.slice(0, 1500)),
             u.abort.signal,
           );
+          // A changed embedding model answers in another width: the screen cannot read it at all, and
+          // zero-scoring the batch would refuse even prefilter-approved constraints — the screen steps
+          // aside for the batch instead, exactly as if the call had failed.
+          const compatible = vectors.length > 0 && vectors.every((v) => v !== undefined && v.length === screen.weights.dim);
+          if (!compatible) throw new Error("embedding width does not match the screen");
           const keptBatch: Queued[] = [];
           for (let i = 0; i < batch.length; i++) {
             const q = batch[i]!;
@@ -1733,6 +1738,13 @@ export class CardEnricher {
         }
         if (batch.length === 0) continue;
       }
+      // A source forgotten (or an item evicted) while the batch waited for its embeddings must not be read
+      // after all: its link is gone, and the model never sees text the user forgot.
+      for (let i = batch.length - 1; i >= 0; i--) {
+        const q = batch[i]!;
+        if (u.byItem.get(q.item.id) !== q.hash) batch.splice(i, 1);
+      }
+      if (batch.length === 0) continue;
       const reservation = this.deps.budget.reserve(key, session, this.limits.estimatedCallUsd);
       // The per-session tally is the enricher's own and never ends otherwise: only the user's day is a cap.
       this.deps.budget.endSession(session);
