@@ -205,6 +205,14 @@ test("eden-local setup prompts interactively and never asks when piped or script
     const { rmSync } = await import("node:fs");
     rmSync(tildeTarget, { recursive: true, force: true });
   }
+  // The remote-endpoint offer is a fallback, never an interruption: an exported upstream means no
+  // question about remotes is ever asked, whatever the machine's local servers answer.
+  const homeRemote = join(dir, "home-remote");
+  const remoteAsked: string[] = [];
+  const ioRemote = { ask: async (q: string) => (remoteAsked.push(q), "") };
+  expect(await runLocalSetup(["--home", homeRemote], env, ioRemote)).toBe(0);
+  expect(remoteAsked.some((q) => q.includes("remote"))).toBe(false);
+
   // Non-interactive (no io, stdin not a TTY in the test runner): no prompt, no sources written.
   const home2 = join(dir, "home2");
   expect(await runLocalSetup(["--home", home2], env)).toBe(0);
