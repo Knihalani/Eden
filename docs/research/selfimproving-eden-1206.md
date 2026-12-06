@@ -217,3 +217,48 @@ addressed to — exists in connector data and was being dropped at ingestion; gm
 direct-addressed personal items separate cleanly by addressing; governing-vs-foreign broadcasts (both
 legitimately addressed to everyone) need org/authority context — which team the user belongs to and
 which authority governs them — the true irreducible core, now precisely bounded.
+
+## The noise-judgment cascade (evening arc)
+
+The morning's screen became an architecture: noise is judged three times, at rising cost and
+accuracy, and every judgment reaches every seating lane as continuous evidence.
+
+**8. Screen-then-extract is a three-layer cascade, not a gate.** The tiny head (mlp32, 264KB over
+embeddings the pipeline already computes — microseconds, zero inference) is the *prior*: it gates
+extraction cost and populates seating judgments ahead of extraction via a queue-wide sweep (#820,
+#832, #862). The extraction reader is the *posterior*: anything the screen admits gets read, and a
+reader is far harder to fool — its noise verdicts re-report through the same judgment channel at
+0.02 (#867). Score-ordered extraction reads likely facts first and likely noise last (#872), so the
+posterior concentrates where the prior is weakest.
+
+**9. Continuous evidence, never bands, never bans.** The seating weight is the screen's own
+posterior odds — `weight = (p/(1-p))^0.75`, floored at 0.05 — because the fusion algebra is
+logit-based: `ln(weight)` is exactly the judgment's evidence added to the score (#878). Two cliffs
+died with the bands: near-identical items no longer split across a boundary, and the store keeps
+every judgment below 0.5 — the point where the weight is exactly 1, mathematically seamless.
+Admission never reads the weight anywhere: ordering carries the judgment, eligibility reads the raw
+evidence. A broadcast-shaped true fact (the z03 class — genuinely noise-shaped, genuinely governing)
+can be demoted but never silenced.
+
+**10. The judgment must reach every lane or it reaches none.** Measured end-to-end: with the dense
+math proven correct offline (adversarial noise crushed to 0.03, facts leading), live citations still
+seated noise first. The holes, each found by measurement: lexical coverage scored term-dense
+imitation unweighted — precisely the attack surface adversarial noise is built for; memory facts —
+extraction's own output channel — seated by raw cosine; negative cosines scaled toward zero would
+have *promoted* noise (#885). Micro-corpus validation with the chain complete: the fact leads,
+adversarial noise absent from citations, on sweep judgments alone before any verdict lands.
+
+**11. Backfill starvation is structural, and pacing is the fix.** One model serving extraction
+generation and the embedding backfill both: continuous extraction starves embeddings into timeout —
+measured coverage stuck at 0.47 indefinitely. Extraction now yields between batches while a user's
+backfill is pending, wall-clock capped, wired only when extraction and embeddings share an endpoint
+(#876). Coverage then completed in 8 minutes. The same contention shapes everything below it:
+judgment population is sweep-embedding-limited, and interactive asks race batch generation — ordering
+under load is timing-dependent, the live frontier.
+
+**12. Adversarial training data generalizes; real spam memorizes.** Template-diverse synthetic
+generation scaled what one negative class could do: template-holdout leak 0–1% on never-seen shapes.
+Real marketing spam (Enron corpus) leave-one-out: 7/9 generalize; the two false-admits are
+image-heavy 2001-era mail whose text is mostly `[IMAGE]` tokens — content-irreducible at the
+embedding layer, and exactly what the reader-verdict layer exists to catch. Division of labor by
+measurable capability, not preference.
