@@ -1996,31 +1996,7 @@ export class CardEnricher {
         const items = batch.map((b) => b.item);
         const intent = this.limits.intent;
         let made = await this.deps.maker.make(items, today, u.abort.signal, false, intent, this.form());
-        let { costUsd } = made;
-        // `noiseVerdict` (trial): the model just read these items — its noise verdict is the posterior to
-        // the screen's prior, re-reported through the same judge channel so seating reads the stronger
-        // evidence. Awaited as this lane's own work (concurrency stays the lane count) with its cost
-        // folded into the extraction's reservation (caps mean nothing to what escapes them). Asked once
-        // per content, only where a copy still holds it; a failure leaves the screen standing.
-        let verdictCost = 0;
-        if (this.deps.maker.verdict !== undefined && this.deps.judge !== undefined) {
-          const asking = batch.filter((q) => {
-            if (u.verdicted.has(q.hash) || !u.holders.has(q.hash)) return false;
-            const s = u.scores.get(q.hash);
-            return s !== undefined && s < 0.7;
-          });
-          if (asking.length > 0) {
-            for (const q of asking) u.verdicted.add(q.hash);
-            const v = await this.deps.maker.verdict(asking.map((q) => q.item), u.abort.signal);
-            verdictCost = v.costUsd;
-            if (!u.abort.signal.aborted && this.users.get(key) === u) {
-              for (let i = 0; i < asking.length; i++) {
-                if (v.verdicts[i] === true && u.holders.has(asking[i]!.hash)) this.deps.judge(u.scope, asking[i]!.hash, 0.02);
-              }
-            }
-          }
-        }
-        costUsd += verdictCost;
+        const { costUsd } = made;
         if (sp) tracer!.close(sp, { costUsd, cards: made.cards.length });
         this.deps.budget.settle(reservation, costUsd);
         this.stats.calls++;
@@ -2055,13 +2031,38 @@ export class CardEnricher {
           if (u.abort.signal.aborted || this.users.get(key) !== u) return;
           if (made.requests) made = { ...made, requests: made.requests.map((r, i) => (held[i] ? r : null)) };
         }
+        // `noiseVerdict` (trial): the model just read these items — its noise verdict is the posterior to the
+        // screen's prior, re-reported through the same judge channel so seating reads the stronger evidence.
+        // Asked once per content, only where a copy still holds it — and only after any retry or re-ask had its
+        // own claim on the day's allowance: the verdict is evidence refinement, never worth a card unrecovered.
+        // Awaited as this lane's own work, so concurrency stays the lane count; a failed reserve or call leaves
+        // the screen's prior standing.
+        if (this.deps.maker.verdict !== undefined && this.deps.judge !== undefined) {
+          const asking = batch.filter((q) => {
+            if (u.verdicted.has(q.hash) || !u.holders.has(q.hash)) return false;
+            const s = u.scores.get(q.hash);
+            return s !== undefined && s < 0.7;
+          });
+          if (asking.length > 0) {
+            const vres = this.deps.budget.reserve(key, session, this.limits.estimatedCallUsd / 10);
+            this.deps.budget.endSession(session);
+            if (vres) {
+              for (const q of asking) u.verdicted.add(q.hash);
+              const v = await this.deps.maker.verdict(asking.map((q) => q.item), u.abort.signal);
+              this.deps.budget.settle(vres, v.costUsd);
+              this.stats.costUsd += v.costUsd;
+              if (!u.abort.signal.aborted && this.users.get(key) === u) {
+                for (let i = 0; i < asking.length; i++) {
+                  if (v.verdicts[i] === true && u.holders.has(asking[i]!.hash)) this.deps.judge(u.scope, asking[i]!.hash, 0.02);
+                }
+              }
+            }
+          }
+        }
         // Only now, after any retry: until the cards are kept, another lane's twin must wait, not call.
         if (spawn) for (const k of inBatch) u.flying.delete(k);
         const { cards, requests } = made;
         const at = this.deps.now();
-        // `noiseVerdict` (trial): the model just read these items — its noise verdict is the posterior to the
-        // screen's prior, re-reported through the same judge channel so seating reads the stronger evidence.
-        // Asked once per content, only where a copy still holds it; a failure leaves the screen standing.
         batch.forEach((b, i) => {
           const asked = intent ? (requests?.[i] ?? null) : null;
           // An item read for its requests only keeps the card the prefilter gave it (none), whatever the model wrote;
