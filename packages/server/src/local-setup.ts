@@ -242,7 +242,8 @@ eden-local:
 eden-local:   eden-local proxy
 eden-local:
 eden-local: then point the agent's model base URL at http://127.0.0.1:8791/v1
-eden-local: (OpenAI or Anthropic SDKs) with header x-eden-user-id: <anything>.`,
+eden-local: (OpenAI or Anthropic SDKs) with header x-eden-user-id: <anything>.
+eden-local: to keep it running past this terminal: eden-local service install`,
     );
     if (agents.length > 0) {
       console.log(`eden-local:
