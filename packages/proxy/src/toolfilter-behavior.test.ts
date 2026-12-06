@@ -4,6 +4,16 @@ import { loadToolFilter } from "./toolfilter";
 
 const filler = "Filler sentence about ordinary coordination. ".repeat(8);
 
+const yamlNoise = (key: "timeout" | "interval", backend = false) => [
+  "cache:",
+  `  ${key}: 2s`,
+  ...(backend ? ["  backend: redis"] : []),
+  "d1: 1",
+  "d2: 2",
+  "d3: 3",
+  "d4: 4",
+];
+
 describe("toolfilter evidence behavior", () => {
   const filter = loadToolFilter(filterFile)!;
   const filterCompoundPyralis = (output: string) =>
@@ -20,6 +30,19 @@ describe("toolfilter evidence behavior", () => {
       '{"sql":"select * from pyralis_records where account=\'Havocrest\' limit 200"}',
       output,
     );
+  const pyralisRecord = (...tail: string[]) =>
+    [
+      "[",
+      "  {",
+      '    "subject": "pyralis",',
+      '    "status": "current",',
+      '    "contact_info": {',
+      '      "owner": "pyralis owner for escalations: Ruby Kumar"',
+      "    },",
+      ...tail,
+      "  }",
+      "]",
+    ].join("\n");
 
   test("keeps concrete answers for paraphrased deadline questions", () => {
     const line = `- [gmail] Bike service update: The deadline for the bike service is 18:30 on Friday. ${filler}`;
@@ -1491,144 +1514,81 @@ describe("toolfilter evidence behavior", () => {
   });
 
   test("json compound rescue accepts negated closed status", () => {
-    const output = [
-      "[",
-      "  {",
-      '    "subject": "pyralis",',
-      '    "status": "current",',
-      '    "contact_info": {',
-      '      "owner": "pyralis owner for escalations: Ruby Kumar"',
-      "    },",
+    const output = pyralisRecord(
       '    "dates": {',
       '      "status": "Not Closed",',
       '      "note": "complete by 15 Apr 2026"',
       "    }",
-      "  }",
-      "]",
-    ].join("\n");
+    );
     const got = filterCompoundPyralis(output);
     expect(got.text).toContain("Ruby Kumar");
     expect(got.text).toContain("15 Apr 2026");
   });
 
   test("json compound rescue treats still closed as closed", () => {
-    const output = [
-      "[",
-      "  {",
-      '    "subject": "pyralis",',
-      '    "status": "current",',
-      '    "contact_info": {',
-      '      "owner": "pyralis owner for escalations: Ruby Kumar"',
-      "    },",
+    const output = pyralisRecord(
       '    "dates": {',
       '      "status": "Still Closed",',
       '      "note": "complete by 15 Apr 2026"',
       "    }",
-      "  }",
-      "]",
-    ].join("\n");
+    );
     const got = filterCompoundPyralis(output);
     expect(got.text).not.toContain("15 Apr 2026");
   });
 
   test("json compound rescue does not let negation mask a second stale status", () => {
-    const output = [
-      "[",
-      "  {",
-      '    "subject": "pyralis",',
-      '    "status": "current",',
-      '    "contact_info": {',
-      '      "owner": "pyralis owner for escalations: Ruby Kumar"',
-      "    },",
+    const output = pyralisRecord(
       '    "dates": {',
       '      "status": "Not closed; inactive",',
       '      "note": "complete by 15 Apr 2026"',
       "    }",
-      "  }",
-      "]",
-    ].join("\n");
+    );
     const got = filterCompoundPyralis(output);
     expect(got.text).not.toContain("15 Apr 2026");
   });
 
   test("json compound rescue honors negation distributed over compound statuses", () => {
-    const output = [
-      "[",
-      "  {",
-      '    "subject": "pyralis",',
-      '    "status": "current",',
-      '    "contact_info": {',
-      '      "owner": "pyralis owner for escalations: Ruby Kumar"',
-      "    },",
+    const output = pyralisRecord(
       '    "dates": {',
       '      "status": "Not closed or inactive",',
       '      "note": "complete by 15 Apr 2026"',
       "    }",
-      "  }",
-      "]",
-    ].join("\n");
+    );
     const got = filterCompoundPyralis(output);
     expect(got.text).toContain("15 Apr 2026");
   });
 
   test("json compound rescue honors negation in a later conjunct", () => {
-    const output = [
-      "[",
-      "  {",
-      '    "subject": "pyralis",',
-      '    "status": "current",',
-      '    "contact_info": {',
-      '      "owner": "pyralis owner for escalations: Ruby Kumar"',
-      "    },",
+    const output = pyralisRecord(
       '    "dates": {',
       '      "status": "Not renewed and isn\u2019t closed",',
       '      "note": "complete by 15 Apr 2026"',
       "    }",
-      "  }",
-      "]",
-    ].join("\n");
+    );
     const got = filterCompoundPyralis(output);
     expect(got.text).toContain("15 Apr 2026");
   });
 
   test("json compound rescue does not distribute negation across and", () => {
-    const output = [
-      "[",
-      "  {",
-      '    "subject": "pyralis",',
-      '    "status": "current",',
-      '    "contact_info": {',
-      '      "owner": "pyralis owner for escalations: Ruby Kumar"',
-      "    },",
+    const output = pyralisRecord(
       '    "dates": {',
       '      "status": "Not renewed and now closed",',
       '      "note": "complete by 15 Apr 2026"',
       "    }",
-      "  }",
-      "]",
-    ].join("\n");
+    );
     const got = filterCompoundPyralis(output);
     expect(got.text).not.toContain("15 Apr 2026");
   });
 
   test("json compound rescue does not borrow deadlines across array boundaries", () => {
-    const output = [
-      "[",
-      "  {",
-      '    "subject": "pyralis",',
-      '    "status": "current",',
-      '    "contact_info": {',
-      '      "owner": "pyralis owner for escalations: Ruby Kumar"',
-      "    },",
+    const output = pyralisRecord(
       '    "renewals": [',
       "      {",
       '        "subject": "other-service",',
       '        "note": "complete by 15 Apr 2026"',
       "      }",
       "    ]",
-      "  }",
-      "]",
-    ].join("\n");
+    );
     const got = filterCompoundPyralis(output);
     expect(got.text).not.toContain("15 Apr 2026");
   });
@@ -1685,63 +1645,28 @@ describe("toolfilter evidence behavior", () => {
   });
 
   test("json compound rescue keeps deadlines in string arrays", () => {
-    const output = [
-      "[",
-      "  {",
-      '    "subject": "pyralis",',
-      '    "status": "current",',
-      '    "contact_info": {',
-      '      "owner": "pyralis owner for escalations: Ruby Kumar"',
-      "    },",
-      '    "deadlines": [',
-      '      "complete by 15 Apr 2026"',
-      "    ]",
-      "  }",
-      "]",
-    ].join("\n");
+    const output = pyralisRecord('    "deadlines": [', '      "complete by 15 Apr 2026"', "    ]");
     const got = filterCompoundPyralis(output);
     expect(got.text).toContain("Ruby Kumar");
     expect(got.text).toContain("15 Apr 2026");
   });
 
   test("json compound rescue honors record constraints during coverage scan", () => {
-    const output = [
-      "[",
-      "  {",
-      '    "subject": "pyralis",',
-      '    "status": "current",',
-      '    "contact_info": {',
-      '      "owner": "pyralis owner for escalations: Ruby Kumar"',
-      "    },",
+    const output = pyralisRecord(
       '    "renewals": [',
       "      {",
       '        "status": "historical",',
       '        "note": "complete by 15 Apr 2026"',
       "      }",
       "    ]",
-      "  }",
-      "]",
-    ].join("\n");
+    );
     const got = filterCompoundPyralis(output);
     expect(got.text).not.toContain("15 Apr 2026");
     expect(got.text).not.toContain("Ruby Kumar");
   });
 
   test("json compound answer spans separate nested objects of one record", () => {
-    const output = [
-      "[",
-      "  {",
-      '    "subject": "pyralis",',
-      '    "status": "current",',
-      '    "contact_info": {',
-      '      "owner": "pyralis owner for escalations: Ruby Kumar"',
-      "    },",
-      '    "dates": {',
-      '      "note": "complete by 15 Apr 2026"',
-      "    }",
-      "  }",
-      "]",
-    ].join("\n");
+    const output = pyralisRecord('    "dates": {', '      "note": "complete by 15 Apr 2026"', "    }");
     const got = filterCompoundPyralis(output);
     expect(got.text).toContain("Ruby Kumar");
     expect(got.text).toContain("15 Apr 2026");
@@ -2038,17 +1963,7 @@ test("yaml extraction stays out of JSON and inline comments cannot fake scalar o
   expect(v.text).toContain("2026-04-30");
   // review finding: a trailing comment ending in `: |` read as a block scalar opener, swallowing the
   // mapping's real children into pretend scalar text and stripping the binding.
-  const commented = [
-    "payment:  # override: |",
-    "  timeout: 45s",
-    "cache:",
-    "  timeout: 2s",
-    "  backend: redis",
-    "d1: 1",
-    "d2: 2",
-    "d3: 3",
-    "d4: 4",
-  ].join("\n");
+  const commented = ["payment:  # override: |", "  timeout: 45s", ...yamlNoise("timeout", true)].join("\n");
   const v2 = localFilter.filter("what is the payment timeout?", "read_file", "{}", commented);
   expect(v2.text).toContain("payment:");
   expect(v2.text).toContain("timeout: 45s");
@@ -2059,19 +1974,7 @@ test("a multiline flow mapping does not disable yaml extraction", () => {
   const localFilter = loadToolFilter(filterFile)!;
   // review finding: a lone closing brace from a wrapped flow mapping read as JSON shape and disabled the
   // whole pass, returning competing timeouts without their binding keys.
-  const flow = [
-    "payment:",
-    "  timeout: 45s",
-    "  addrs: {",
-    "}",
-    "cache:",
-    "  timeout: 2s",
-    "  backend: redis",
-    "d1: 1",
-    "d2: 2",
-    "d3: 3",
-    "d4: 4",
-  ].join("\n");
+  const flow = ["payment:", "  timeout: 45s", "  addrs: {", "}", ...yamlNoise("timeout", true)].join("\n");
   const v = localFilter.filter("what is the payment timeout?", "read_file", "{}", flow);
   expect(v.text).toContain("payment:");
   expect(v.text).toContain("timeout: 45s");
@@ -2081,36 +1984,16 @@ test("a multiline flow mapping does not disable yaml extraction", () => {
 test("bracketed headers keep yaml extraction and flow entries never bind as direct children", () => {
   const localFilter = loadToolFilter(filterFile)!;
   // review finding: a leading [INFO] line read as JSON-array shape and disabled the whole pass.
-  const bracketed = [
-    "[INFO] config dump",
-    "payment:",
-    "  timeout: 45s",
-    "cache:",
-    "  timeout: 2s",
-    "  backend: redis",
-    "d1: 1",
-    "d2: 2",
-    "d3: 3",
-    "d4: 4",
-  ].join("\n");
+  const bracketed = ["[INFO] config dump", "payment:", "  timeout: 45s", ...yamlNoise("timeout", true)].join("\n");
   const v = localFilter.filter("what is the payment timeout?", "read_file", "{}", bracketed);
   expect(v.text).toContain("payment:");
   expect(v.text).toContain("timeout: 45s");
   expect(v.text).not.toContain("cache:");
   // review finding: a wrapped flow entry aligns with its opener and bound as the outer mapping's own child,
   // presenting a health-check timeout as the service's direct timeout.
-  const nested = [
-    "service:",
-    "  timeout: 45s",
-    "  healthcheck: {",
-    "    timeout: 5s}",
-    "cache:",
-    "  timeout: 2s",
-    "d1: 1",
-    "d2: 2",
-    "d3: 3",
-    "d4: 4",
-  ].join("\n");
+  const nested = ["service:", "  timeout: 45s", "  healthcheck: {", "    timeout: 5s}", ...yamlNoise("timeout")].join(
+    "\n",
+  );
   const v2 = localFilter.filter("what is the service timeout?", "read_file", "{}", nested);
   expect(v2.text).toContain("service:");
   expect(v2.text).toContain("  timeout: 45s");
@@ -2129,12 +2012,7 @@ test("a flow collection closing after its final value does not swallow later map
     "    timeout: 3s}",
     "payment:",
     "  timeout: 45s",
-    "cache:",
-    "  timeout: 2s",
-    "d1: 1",
-    "d2: 2",
-    "d3: 3",
-    "d4: 4",
+    ...yamlNoise("timeout"),
   ].join("\n");
   const v = localFilter.filter("what is the payment timeout?", "read_file", "{}", inlineClose);
   expect(v.text).toContain("payment:");
@@ -2153,12 +2031,7 @@ test("nested flow collections close by depth, never exposing inner entries as ou
     "    addrs: [",
     "      a, b],",
     "    interval: 5s}",
-    "cache:",
-    "  interval: 2s",
-    "d1: 1",
-    "d2: 2",
-    "d3: 3",
-    "d4: 4",
+    ...yamlNoise("interval"),
   ].join("\n");
   const v = localFilter.filter("what is the service interval?", "read_file", "{}", nested);
   expect(v.text).toContain("service:");
@@ -2176,12 +2049,7 @@ test("brackets inside quoted yaml values never count as flow structure", () => {
     "  healthcheck: {",
     "    note: 'closes } here',",
     "    interval: 5s}",
-    "cache:",
-    "  interval: 2s",
-    "d1: 1",
-    "d2: 2",
-    "d3: 3",
-    "d4: 4",
+    ...yamlNoise("interval"),
   ].join("\n");
   const v = localFilter.filter("what is the service interval?", "read_file", "{}", quoted);
   expect(v.text).toContain("service:");
