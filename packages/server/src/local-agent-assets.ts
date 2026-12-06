@@ -11,6 +11,12 @@ export const CLAUDE_HOOK_PY: string = assets.CLAUDE_HOOK_PY;
 export const CLAUDE_MCP_PY: string = assets.CLAUDE_MCP_PY;
 export const CURSOR_HOOK_PY: string = assets.CURSOR_HOOK_PY;
 export const CURSOR_MCP_PY: string = assets.CURSOR_MCP_PY;
+export const WINDSURF_HOOK_PY: string = assets.WINDSURF_HOOK_PY;
+export const WINDSURF_MCP_PY: string = assets.WINDSURF_MCP_PY;
+export const GEMINI_HOOK_PY: string = assets.GEMINI_HOOK_PY;
+export const GEMINI_MCP_PY: string = assets.GEMINI_MCP_PY;
+export const QWEN_HOOK_PY: string = assets.QWEN_HOOK_PY;
+export const QWEN_MCP_PY: string = assets.QWEN_MCP_PY;
 
 /** The whole eden_client package by relative path — the hooks import across it, so partial vendoring
  * is not an option. */

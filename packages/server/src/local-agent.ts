@@ -22,7 +22,19 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
-import { CLAUDE_HOOK_PY, CLAUDE_MCP_PY, CURSOR_HOOK_PY, CURSOR_MCP_PY, CLIENT_PACKAGE } from "./local-agent-assets";
+import {
+  CLAUDE_HOOK_PY,
+  CLAUDE_MCP_PY,
+  CURSOR_HOOK_PY,
+  CURSOR_MCP_PY,
+  WINDSURF_HOOK_PY,
+  WINDSURF_MCP_PY,
+  GEMINI_HOOK_PY,
+  GEMINI_MCP_PY,
+  QWEN_HOOK_PY,
+  QWEN_MCP_PY,
+  CLIENT_PACKAGE,
+} from "./local-agent-assets";
 
 interface AgentSpec {
   /** The home directory's environment overrides, in order; the default is `~/<dir>`. */
@@ -34,12 +46,18 @@ interface AgentSpec {
   mcpPy: string;
   /** Event name → the hook script's argument. */
   hookEvents: Record<string, string>;
-  /** Where hooks merge: flat entries `{command, timeout}` or nested `{matcher, hooks: [{command}]}`. */
-  hookShape: "flat" | "nested";
+  /** Where hooks merge: flat entries `{command, timeout}`, nested `{matcher, hooks: [{command}]}`,
+   * or windsurf's `{bash}` list — one command for every event, replaced rather than deduped (its
+   * payloads carry agent_action_name; the installer's contract is refresh-in-place). */
+  hookShape: "flat" | "nested" | "bash";
   hooksFile: string;
-  /** Where the MCP server registers; `parent-fallback` reads ~/.claude.json beside the home. */
+  /** Where the MCP server registers; `parent-fallback` reads ~/.claude.json beside the home. When it
+   * equals hooksFile (gemini, qwen) both merge into the one settings file. */
   mcpFile: string;
   mcpInParent?: boolean;
+  /** The settings file may carry // and block comments: parse tolerantly, keep the commented original
+   * beside the rewritten plain-JSON file. */
+  jsonc?: boolean;
 }
 
 const AGENTS: Record<string, AgentSpec> = {
@@ -82,15 +100,128 @@ const AGENTS: Record<string, AgentSpec> = {
     hooksFile: "hooks.json",
     mcpFile: "mcp.json",
   },
+  windsurf: {
+    envVars: ["WINDSURF_HOME", "CODEIUM_WINDSURF_HOME"],
+    dir: ".codeium/windsurf",
+    flag: "--windsurf-home",
+    hookPy: WINDSURF_HOOK_PY,
+    mcpPy: WINDSURF_MCP_PY,
+    hookEvents: {
+      pre_user_prompt: "",
+      pre_run_command: "",
+      pre_write_code: "",
+      pre_read_code: "",
+      pre_mcp_tool_use: "",
+      post_run_command: "",
+      post_write_code: "",
+      post_read_code: "",
+      post_mcp_tool_use: "",
+      post_cascade_response: "",
+    },
+    hookShape: "bash",
+    hooksFile: "hooks.json",
+    mcpFile: "mcp_config.json",
+  },
+  "gemini-cli": {
+    envVars: ["GEMINI_HOME"],
+    dir: ".gemini",
+    flag: "--gemini-home",
+    hookPy: GEMINI_HOOK_PY,
+    mcpPy: GEMINI_MCP_PY,
+    hookEvents: {
+      SessionStart: "session_start",
+      BeforeAgent: "before_agent",
+      BeforeTool: "before_tool",
+      AfterTool: "after_tool",
+      AfterAgent: "after_agent",
+      PreCompress: "pre_compress",
+      SessionEnd: "session_end",
+    },
+    hookShape: "nested",
+    hooksFile: "settings.json",
+    mcpFile: "settings.json",
+    jsonc: true,
+  },
+  "qwen-code": {
+    envVars: ["QWEN_HOME"],
+    dir: ".qwen",
+    flag: "--qwen-home",
+    hookPy: QWEN_HOOK_PY,
+    mcpPy: QWEN_MCP_PY,
+    hookEvents: {
+      SessionStart: "session_start",
+      UserPromptSubmit: "user_prompt_submit",
+      PreToolUse: "pre_tool_use",
+      PostToolUse: "post_tool_use",
+      PostToolUseFailure: "post_tool_use_failure",
+      Stop: "stop",
+      PreCompact: "pre_compact",
+      SessionEnd: "session_end",
+    },
+    hookShape: "nested",
+    hooksFile: "settings.json",
+    mcpFile: "settings.json",
+    jsonc: true,
+  },
 };
 
-function readJson(path: string): Record<string, unknown> | null | undefined {
+function stripJsonc(text: string): string {
+  // Comments outside strings only: a scan that never cuts a // or /* inside a quoted value.
+  let out = "";
+  let inString = false;
+  let escaped = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i]!;
+    if (inString) {
+      out += c;
+      if (escaped) escaped = false;
+      else if (c === "\\") escaped = true;
+      else if (c === '"') inString = false;
+      continue;
+    }
+    if (c === '"') {
+      inString = true;
+      out += c;
+      continue;
+    }
+    if (c === "/" && text[i + 1] === "/") {
+      while (i < text.length && text[i] !== "\n") i++;
+      out += "\n";
+      continue;
+    }
+    if (c === "/" && text[i + 1] === "*") {
+      i += 2;
+      while (i < text.length && !(text[i] === "*" && text[i + 1] === "/")) i++;
+      i++;
+      continue;
+    }
+    out += c;
+  }
+  return out;
+}
+
+function readJson(
+  path: string,
+  jsonc = false,
+): { data: Record<string, unknown> | null | undefined; hadComments: boolean } {
+  let text: string;
   try {
-    const data = JSON.parse(readFileSync(path, "utf8")) as unknown;
-    return data && typeof data === "object" && !Array.isArray(data) ? (data as Record<string, unknown>) : null;
+    text = readFileSync(path, "utf8");
   } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === "ENOENT") return undefined;
-    return null; // exists but broken: never clobbered
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return { data: undefined, hadComments: false };
+    return { data: null, hadComments: false };
+  }
+  const asObject = (raw: unknown) =>
+    raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : null;
+  try {
+    return { data: asObject(JSON.parse(text)), hadComments: false };
+  } catch {
+    if (!jsonc) return { data: null, hadComments: false };
+    try {
+      return { data: asObject(JSON.parse(stripJsonc(text))), hadComments: true };
+    } catch {
+      return { data: null, hadComments: false }; // exists but broken: never clobbered
+    }
   }
 }
 
@@ -111,7 +242,7 @@ function shlexQuote(s: string): string {
 
 function mergeHooks(spec: AgentSpec, home: string, dest: string): void {
   const hooksPath = join(home, spec.hooksFile);
-  const config = readJson(hooksPath);
+  const { data: config, hadComments } = readJson(hooksPath, spec.jsonc);
   if (config === null) {
     console.error(
       `eden-local agent: warning: ${hooksPath} is not a JSON object; hooks not merged (fix or remove it and re-run)`,
@@ -123,7 +254,16 @@ function mergeHooks(spec: AgentSpec, home: string, dest: string): void {
   const hooks = (obj.hooks ?? {}) as Record<string, unknown[]>;
   obj.hooks = hooks;
   for (const [event, arg] of Object.entries(spec.hookEvents)) {
-    const command = `python3 ${shlexQuote(join(dest, "eden-hook.py"))} ${arg}`;
+    const command = `python3 ${shlexQuote(join(dest, "eden-hook.py"))}${arg ? ` ${arg}` : ""}`;
+    if (spec.hookShape === "bash") {
+      // Refresh-in-place: a prior eden entry is dropped, not duplicated, whatever the reinstall changed.
+      const entries = ((hooks[event] ?? []) as { bash?: string }[]).filter(
+        (entry) => !(entry && typeof entry === "object" && String(entry.bash ?? "").includes("eden/eden-hook.py")),
+      );
+      entries.push({ bash: command } as never);
+      hooks[event] = entries;
+      continue;
+    }
     const entries = (hooks[event] ?? []) as { command?: string; hooks?: { command?: string }[] }[];
     // Both shapes wherever they appear: a file carried between agents can hold either.
     const commands = entries.flatMap((entry) => {
@@ -140,6 +280,14 @@ function mergeHooks(spec: AgentSpec, home: string, dest: string): void {
       hooks[event] = entries;
     }
   }
+  if (spec.hookShape === "bash" && existsSync(hooksPath)) {
+    copyFileSync(hooksPath, hooksPath.replace(/\.json$/, ".json.bak"));
+  }
+  if (hadComments && existsSync(hooksPath)) {
+    // The rewrite drops the comments — keep the commented original beside it rather than silently
+    // deleting the user's notes and commented-out settings.
+    copyFileSync(hooksPath, `${hooksPath}.orig`);
+  }
   writeJson(hooksPath, obj);
 }
 
@@ -148,7 +296,7 @@ function mergeMcp(spec: AgentSpec, home: string, dest: string): void {
     spec.mcpInParent && !existsSync(join(home, spec.mcpFile))
       ? join(home, "..", spec.mcpFile)
       : join(home, spec.mcpFile);
-  const config = readJson(mcpPath);
+  const { data: config } = readJson(mcpPath, spec.jsonc);
   if (config === null) {
     console.error(`eden-local agent: warning: ${mcpPath} is not a JSON object; the eden MCP server was not registered`);
     return;

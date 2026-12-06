@@ -30,6 +30,12 @@ export function generate(): string {
     CLAUDE_MCP_PY: readFileSync("examples/claude-code/eden-mcp.py", "utf8"),
     CURSOR_HOOK_PY: readFileSync("examples/cursor/eden-hook.py", "utf8"),
     CURSOR_MCP_PY: readFileSync("examples/cursor/eden-mcp.py", "utf8"),
+    WINDSURF_HOOK_PY: readFileSync("examples/windsurf/eden-hook.py", "utf8"),
+    WINDSURF_MCP_PY: readFileSync("examples/windsurf/eden-mcp.py", "utf8"),
+    GEMINI_HOOK_PY: readFileSync("examples/gemini-cli/eden-hook.py", "utf8"),
+    GEMINI_MCP_PY: readFileSync("examples/gemini-cli/eden-mcp.py", "utf8"),
+    QWEN_HOOK_PY: readFileSync("examples/qwen-code/eden-hook.py", "utf8"),
+    QWEN_MCP_PY: readFileSync("examples/qwen-code/eden-mcp.py", "utf8"),
     CLIENT_PACKAGE: Object.fromEntries(
       CLIENT_FILES.map((name) => [name, readFileSync(`packages/client-python/eden_client/${name}`, "utf8")]),
     ),

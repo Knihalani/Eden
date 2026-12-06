@@ -67,6 +67,41 @@ describe("eden-local agent install claude-code", () => {
     const mcp = JSON.parse(readFileSync(join(h, "mcp.json"), "utf8")) as { mcpServers: Record<string, unknown> };
     expect(mcp.mcpServers.eden).toBeDefined();
   });
+  it("windsurf replaces its own entries in place and backs up", () => {
+    const h = home();
+    runLocalAgent(["install", "windsurf", "--windsurf-home", h]);
+    runLocalAgent(["install", "windsurf", "--windsurf-home", h]);
+    const hooks = JSON.parse(readFileSync(join(h, "hooks.json"), "utf8")) as {
+      hooks: Record<string, { bash?: string }[]>;
+    };
+    expect(Object.keys(hooks.hooks).length).toBe(10);
+    for (const entries of Object.values(hooks.hooks)) expect(entries.length).toBe(1);
+    expect(existsSync(join(h, "hooks.json.bak"))).toBe(true);
+    expect(existsSync(join(h, "mcp_config.json"))).toBe(true);
+  });
+  it("gemini merges hooks and MCP into one settings.json, tolerating comments", () => {
+    const h = home();
+    writeFileSync(join(h, "settings.json"), '// user notes\n{"theme": "dark"}\n');
+    expect(runLocalAgent(["install", "gemini-cli", "--gemini-home", h])).toBe(0);
+    const settings = JSON.parse(readFileSync(join(h, "settings.json"), "utf8")) as {
+      hooks: Record<string, unknown>;
+      mcpServers: Record<string, unknown>;
+      theme: string;
+    };
+    expect(Object.keys(settings.hooks).length).toBe(7);
+    expect(settings.mcpServers.eden).toBeDefined();
+    expect(settings.theme).toBe("dark");
+    expect(readFileSync(`${join(h, "settings.json")}.orig`, "utf8")).toContain("// user notes");
+  });
+  it("qwen merges into settings.json with its own event names", () => {
+    const h = home();
+    expect(runLocalAgent(["install", "qwen-code", "--qwen-home", h])).toBe(0);
+    const settings = JSON.parse(readFileSync(join(h, "settings.json"), "utf8")) as {
+      hooks: Record<string, unknown>;
+    };
+    expect(settings.hooks.PreCompact).toBeDefined();
+    expect(settings.hooks.PostToolUseFailure).toBeDefined();
+  });
   it("--help modifies nothing", () => {
     const h = home();
     expect(runLocalAgent(["install", "claude-code", "--claude-home", h, "--help"])).toBe(0);
