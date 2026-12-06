@@ -14,3 +14,13 @@ export function isJsSpace(c: number): boolean {
     c === 0xfeff
   );
 }
+
+/** JavaScript's `\w` without the `u` flag: ASCII letters, digits and the underscore. */
+export function isJsWord(c: number): boolean {
+  return (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || c === 95 || (c >= 97 && c <= 122);
+}
+
+/** ASCII letter or digit. */
+export function isAsciiAlnum(c: number): boolean {
+  return (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122);
+}

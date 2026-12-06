@@ -16,6 +16,7 @@
  * Nothing here calls a model; every probe is a source call, bounded per lookup (`probeCalls`).
  */
 import type { ContextItem } from "@eden/protocol";
+import { isJsSpace, isJsWord } from "@eden/redact";
 import { readWordUnit, WORD_UNITS } from "./text";
 
 /**
@@ -686,31 +687,9 @@ const ADDRESS = /([A-Za-z][\w.'-]*(?:\s+[A-Za-z][\w.'-]*)*)?\s*<?([\w.+-]+)@([\w
 /** Characters read before an "@" for the words beside an address. */
 const NEAR_MAX = 512;
 
-/** `\s` in a JavaScript regex: what `ADDRESS` lets stand between the words before an address. */
-function isSpace(c: number): boolean {
-  return (
-    (c >= 9 && c <= 13) ||
-    c === 32 ||
-    c === 0xa0 ||
-    c === 0x1680 ||
-    (c >= 0x2000 && c <= 0x200a) ||
-    c === 0x2028 ||
-    c === 0x2029 ||
-    c === 0x202f ||
-    c === 0x205f ||
-    c === 0x3000 ||
-    c === 0xfeff
-  );
-}
-
-/** `\w` without the `u` flag: ASCII letters, digits and the underscore. */
-function isWord(c: number): boolean {
-  return (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c === 95;
-}
-
 /** A character an `ADDRESS` match may hold before its "@": words, `.'-+<` and spacing. */
 function beforeAt(c: number): boolean {
-  return isWord(c) || c === 46 || c === 39 || c === 45 || c === 43 || c === 60 || isSpace(c);
+  return isJsWord(c) || c === 46 || c === 39 || c === 45 || c === 43 || c === 60 || isJsSpace(c);
 }
 
 /**
@@ -730,11 +709,11 @@ export function addresses(hay: string): { near: string; local: string; label: st
     // No match without a local part's character before the "@" and a `[\w-]+\.[\w.-]` after it: checked first, since
     // the regex reads each start's every split before failing (cubic in the run: 60 ms for 8 KB of "a" then "@").
     const before = at > last ? hay.charCodeAt(at - 1) : -1;
-    if (!(isWord(before) || before === 46 || before === 43 || before === 45)) continue;
+    if (!(isJsWord(before) || before === 46 || before === 43 || before === 45)) continue;
     let dot = at + 1;
-    while (dot < hay.length && (isWord(hay.charCodeAt(dot)) || hay.charCodeAt(dot) === 45)) dot++;
+    while (dot < hay.length && (isJsWord(hay.charCodeAt(dot)) || hay.charCodeAt(dot) === 45)) dot++;
     const after = hay.charCodeAt(dot + 1);
-    if (dot === at + 1 || hay.charCodeAt(dot) !== 46 || !(isWord(after) || after === 46 || after === 45)) continue;
+    if (dot === at + 1 || hay.charCodeAt(dot) !== 46 || !(isJsWord(after) || after === 46 || after === 45)) continue;
     const floor = Math.max(last, at - NEAR_MAX);
     let start = at;
     while (start > floor && beforeAt(hay.charCodeAt(start - 1))) start--;
@@ -742,7 +721,7 @@ export function addresses(hay: string): { near: string; local: string; label: st
     let end = dot + 1;
     while (end < hay.length) {
       const c = hay.charCodeAt(end);
-      if (!isWord(c) && c !== 46 && c !== 45) break;
+      if (!isJsWord(c) && c !== 46 && c !== 45) break;
       end++;
     }
     const m = ADDRESS.exec(hay.slice(start, end));
