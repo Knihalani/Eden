@@ -36,7 +36,12 @@ import {
   withAskTool,
   type AskRouteName,
 } from "./ask";
-import { compiledIndexOf, compileContextMessages, type ContextCompileOptions } from "./context-compiler";
+import {
+  compiledIndexOf,
+  compileContextMessages,
+  markCompactionIneligible,
+  type ContextCompileOptions,
+} from "./context-compiler";
 import { withMessages } from "./with-messages";
 import type { ToolFilter } from "./toolfilter";
 
@@ -1272,6 +1277,10 @@ export function fromResponses(
       if (typeof it.output !== "string") (m as { mixedMedia?: boolean }).mixedMedia = true;
     } else if ((it.type === undefined || it.type === "message") && typeof it.role === "string") {
       m = { role: it.role, content: responsesText(it.content) };
+      // Native output messages replay as typed blocks under their own id; the reconstruction writes the compiled
+      // string back as the item's content, which the Responses API rejects. Only a plain-string input item keeps
+      // its shape through a text rewrite, so anything structured is compaction-ineligible from the start.
+      if (m.role === "assistant" && typeof it.content !== "string") markCompactionIneligible(m);
     } else m = { role: "item", content: "" };
     messages.push(m);
     at.set(m, i);
@@ -1377,7 +1386,26 @@ export function fromAnthropic(messages: readonly unknown[]): { messages: Message
             function: { name: use.name, arguments: JSON.stringify(use.input ?? {}) },
           };
         });
-      add({ role: "assistant", content: textOf(m.content), ...(calls.length ? { tool_calls: calls } : {}) }, i);
+      const flat: Message = {
+        role: "assistant",
+        content: textOf(m.content),
+        ...(calls.length ? { tool_calls: calls } : {}),
+      };
+      // Eligible for text compaction only when reconstruction can never corrupt the reply: a string, or blocks
+      // that are pure text end to end. Any tool_use, thinking, redacted or metadata-bearing block (citations,
+      // cache controls) makes the original ordering or signing matter, and the flattened string hides it.
+      const pureText =
+        typeof m.content === "string" ||
+        (blocks !== null &&
+          blocks.length > 0 &&
+          blocks.every(
+            (b) =>
+              b?.type === "text" &&
+              typeof (b as { text?: unknown }).text === "string" &&
+              Object.keys(b as object).every((k) => k === "type" || k === "text"),
+          ));
+      if (!pureText) markCompactionIneligible(flat);
+      add(flat, i);
       continue;
     }
     if (m.role !== "user") {

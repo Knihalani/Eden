@@ -22,11 +22,13 @@ describe("context compiler (D2194)", () => {
       keyOf,
     );
     expect(out.changed).toBe(true);
-    expect(out.compacted).toBe(1);
-    expect(state.rewrites.size).toBe(1);
+    // The aged assistant reasoning compacts beside the tool output: plain-text consumed reasoning is exactly
+    // the bulk the compiler exists for. The active anchor and the protected tail stay byte-identical.
+    expect(out.compacted).toBe(2);
+    expect(state.rewrites.size).toBe(2);
     expect(out.messages[0]).toBe(messages[0]);
     expect(out.messages[1]).toBe(messages[1]);
-    expect(out.messages[2]).toBe(messages[2]);
+    expect(String(out.messages[2]!.content)).toContain("[Eden context compaction:");
     expect(String(out.messages[3]!.content)).toContain("[Eden context compaction:");
     expect(String(out.messages[3]!.content)).toContain("characters omitted");
     expect(String(out.messages[3]!.content).length).toBeLessThan(1_000);
@@ -48,6 +50,63 @@ describe("context compiler (D2194)", () => {
       keyOf,
     );
     expect(String(out.messages[0]!.content)).toContain("ERROR deploy freeze blocks production on 2026-11-04");
+  });
+
+  test("assistant content with thinking or signature parts is never rewritten", () => {
+    const long = `reasoning ${"r".repeat(5_000)}`;
+    const messages = [
+      { role: "user", content: "q" },
+      {
+        role: "assistant",
+        content: [
+          { type: "thinking", thinking: "signed", signature: "sig" },
+          { type: "text", text: long },
+        ],
+      },
+      { role: "assistant", content: "consumed answer" },
+      { role: "user", content: "next" },
+    ];
+    const out = compileContextMessages(
+      messages,
+      { budgetTokens: 100, protectMessages: 0 },
+      { rewrites: new Map() },
+      keyOf,
+    );
+    expect(out.compacted).toBe(0);
+    const parts = out.messages[1]!.content as Array<{ type: string; text?: string }>;
+    expect(parts[1]!.text).toBe(long);
+  });
+
+  test("the active assistant anchor is never rewritten", () => {
+    const long = `reasoning ${"r".repeat(5_000)}`;
+    const messages = [
+      { role: "user", content: "q" },
+      { role: "assistant", content: long },
+    ];
+    const out = compileContextMessages(
+      messages,
+      { budgetTokens: 100, protectMessages: 0 },
+      { rewrites: new Map() },
+      keyOf,
+    );
+    expect(out.compacted).toBe(0);
+    expect(out.messages[1]!.content).toBe(long);
+  });
+
+  test("assistant compaction disables at assistantChars zero", () => {
+    const long = `reasoning ${"r".repeat(5_000)}`;
+    const messages = [
+      { role: "assistant", content: long },
+      { role: "assistant", content: "later" },
+      { role: "user", content: "next" },
+    ];
+    const out = compileContextMessages(
+      messages,
+      { budgetTokens: 100, assistantChars: 0, protectMessages: 0 },
+      { rewrites: new Map() },
+      keyOf,
+    );
+    expect(out.compacted).toBe(0);
   });
 
   test("protects the active tail, then reuses a rewrite stably once made", () => {
