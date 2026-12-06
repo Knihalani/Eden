@@ -242,6 +242,11 @@ export function runProxy(): void {
         ...(proxyKey ? { proxyKey } : {}),
         ...(process.env.EDEN_PROXY_KEEP_PACKETS === "0" ? { keepPackets: false } : {}),
         ...(contextTokens > 0 ? { context: { budgetTokens: contextTokens } } : {}),
+        // Opt-in lossy schema pruning (R2): EDEN_PROXY_SCHEMA_PRUNE_TURNS sets the user-turn depth after which
+        // never-called, never-named function tools drop out of the request. Absent or 0 means never prune.
+        ...(Number(process.env.EDEN_PROXY_SCHEMA_PRUNE_TURNS ?? "0") > 0
+          ? { schemaPruneTurns: Number(process.env.EDEN_PROXY_SCHEMA_PRUNE_TURNS) }
+          : {}),
         // Trial (D851): Eden's ask_context offered to the model and answered in the proxy.
         ...(process.env.EDEN_PROXY_ASK === "1" ? { askTool: true } : {}),
         // R1: compress large read-tool results with the tiny selector before the model sees them.
