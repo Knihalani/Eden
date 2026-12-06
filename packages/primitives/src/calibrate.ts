@@ -13,7 +13,7 @@
  * - `thresholdForPrecision`: the lowest threshold on a fixed grid whose Clopper–Pearson bound on P(useless | fired)
  *   is ≤ alpha, Bonferroni-corrected over the grid so the guarantee survives choosing among thresholds.
  *
- * With too little data both threshold functions return +Infinity: the gate stays silent (D3). Neither guarantee
+ * With too little data both threshold functions return silent: the gate stays silent (D3). Neither guarantee
  * survives drift (they assume the calibration sample is exchangeable with future events): recalibrate per window.
  *
  * Non-finite features, scores or labels are skipped when fitting. Prediction is allocation-free; fitting allocates

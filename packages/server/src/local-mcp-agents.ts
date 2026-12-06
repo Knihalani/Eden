@@ -15,7 +15,6 @@ import {
   realpathSync,
   renameSync,
   rmSync,
-  unlinkSync,
   writeFileSync,
   openSync,
   closeSync,
