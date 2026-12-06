@@ -2303,6 +2303,7 @@ export class ToolFilter {
       return v;
     };
     // Lines ruled out before type or freshness tests: stale themselves, under a stale parent, or for another host.
+    const wrongTimeOrHost = (i: number): boolean => explicitStale(i) || hostMismatchAt(i) || temporalMismatchAt(i);
     const wrongContext = (i: number): boolean => staleParent(i) || explicitStale(i) || hostMismatchAt(i);
     const unusableEvidence = (i: number): boolean =>
       wrongContext(i) || typedEvidenceMissing(i) || temporalMismatchAt(i);
@@ -2990,9 +2991,7 @@ export class ToolFilter {
             (archiveRequirement(type)
               ? !archivedPath(line)
               : (wantsArchived || !wantsHistorical) && archivedPath(line)) ||
-            explicitStale(i) ||
-            hostMismatchAt(i) ||
-            temporalMismatchAt(i)
+            wrongTimeOrHost(i)
           )
             continue;
           const lt = selectionTokenSet(line);
@@ -3264,8 +3263,7 @@ export class ToolFilter {
       for (let i = 0; i < lines.length; i++) {
         const kind = recencyKind(i);
         if (!kind) continue;
-        if (rescueOverlapCount(lines[i]!) < 1 || explicitStale(i) || hostMismatchAt(i) || temporalMismatchAt(i))
-          continue;
+        if (rescueOverlapCount(lines[i]!) < 1 || wrongTimeOrHost(i)) continue;
         const types = new Set<string>();
         for (const type of arbitrationTypes) {
           if (type === "status") for (const key of statusCoverageKeys(lines[i]!)) types.add(key);
@@ -3359,14 +3357,7 @@ export class ToolFilter {
           /\barchived\b/.test(lines[parent]!.toLowerCase());
         const typeMatch =
           (qtypes.has("error") && lineTypes(i).has("error")) || (qtypes.has("blocked") && lineTypes(i).has("blocked"));
-        if (
-          !typeMatch ||
-          (staleParent(i) && !mixedCurrentArchiveParent) ||
-          explicitStale(i) ||
-          hostMismatchAt(i) ||
-          temporalMismatchAt(i)
-        )
-          continue;
+        if (!typeMatch || (staleParent(i) && !mixedCurrentArchiveParent) || wrongTimeOrHost(i)) continue;
         if (
           (qtypes.has("error") && negatedFailureText(low)) ||
           (!wantsResolution && /\b(inactive|resolved|closed)\b|no longer affects/.test(low))
