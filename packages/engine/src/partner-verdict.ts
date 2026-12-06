@@ -1125,6 +1125,13 @@ function dateWords(now: number): string {
   return `${DATE_DAYS[d.getUTCDay()]} ${d.getUTCDate()} ${DATE_MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
 }
 
+/** Connector-reaching calls of one fan-out: planned cascade calls where present, otherwise one per reached source. */
+function countMadeCalls(outcomes: readonly FanoutOutcome[], via: readonly (CountedPlanCalls | undefined)[]): number {
+  let made = 0;
+  for (let k = 0; k < outcomes.length; k++) made += via[k] ? via[k]!.made : reachedSource(outcomes[k]!) ? 1 : 0;
+  return made;
+}
+
 export abstract class PartnerVerdict extends PartnerCheck {
   /** Body re-reads preparing card items, by user and item id, so two stores of one snippet share one connector call. */
   private readonly cardHydrating = new Map<string, Promise<ContextItem>>();
@@ -2048,6 +2055,25 @@ export abstract class PartnerVerdict extends PartnerCheck {
     return r.declared || (r.expiry !== null && r.expiry <= cue.at);
   }
 
+  /** Per-entity phrase words and the anchored entity indexes of an item, read once for a pool scan. */
+  private entityAnchorer(
+    s: Session,
+    cue: Cue,
+    entities: readonly string[],
+  ): { phrases: string[][]; anchoredOf: (item: ContextItem) => number[] } {
+    const phrases = entities.map((e) => (e.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter((w) => !isStopword(w)));
+    const anchorsPer = entities.map((e) => this.requestAnchors(s.scope, [e], cue));
+    return {
+      phrases,
+      anchoredOf: (item) =>
+        entities
+          .map((e, i) =>
+            phrases[i]!.length > 0 && (titleNames([e], item) === "whole" || namesEntity(item, anchorsPer[i]!)) ? i : -1,
+          )
+          .filter((i) => i >= 0),
+    };
+  }
+
   /**
    * The stale-sibling predicate for a request's entities (D1982, generalized to `docSpan`): an item dated
    * earlier than the newest record the pool (or a delivered item, `deliveredEntitySpans`) carries for
@@ -2066,14 +2092,7 @@ export abstract class PartnerVerdict extends PartnerCheck {
     peers: readonly Scored[],
     approve: (x: Scored) => boolean = () => true,
   ): (item: ContextItem) => boolean {
-    const phrases = entities.map((e) => (e.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter((w) => !isStopword(w)));
-    const anchorsPer = entities.map((e) => this.requestAnchors(s.scope, [e], cue));
-    const anchoredOf = (item: ContextItem) =>
-      entities
-        .map((e, i) =>
-          phrases[i]!.length > 0 && (titleNames([e], item) === "whole" || namesEntity(item, anchorsPer[i]!)) ? i : -1,
-        )
-        .filter((i) => i >= 0);
+    const { phrases, anchoredOf } = this.entityAnchorer(s, cue, entities);
     const yearless = cue.raw.match(YEARS) === null && !MONTH_NAME.test(cue.raw);
     const deliveredSpans = yearless ? this.deliveredEntitySpans(s, cue) : new Map<string, [number, number]>();
     // Per entity, the newest start among the pool's approved, anchored, not-self-stale records: a newer
@@ -2455,16 +2474,7 @@ export abstract class PartnerVerdict extends PartnerCheck {
     // newer record date the other's, D1982).
     const year = docYears;
     const staleOf = this.staleSibling(s, cue, entities, subject);
-    const anchorsPer = entities.map((e) => this.requestAnchors(s.scope, [e], cue));
-    const anchoredOf = (item: ContextItem) =>
-      entities
-        .map((e, i) =>
-          (e.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter((w) => !isStopword(w)).length > 0 &&
-          (titleNames([e], item) === "whole" || namesEntity(item, anchorsPer[i]!))
-            ? i
-            : -1,
-        )
-        .filter((i) => i >= 0);
+    const { anchoredOf } = this.entityAnchorer(s, cue, entities);
     const picks = subject.filter((x) => !this.staleSelf(x.item, cue) && !staleOf(x.item));
     // The year a companion is judged against is per anchored entity of the picks, so a pick on another
     // subject's year cannot keep this one's stale sibling alive.
@@ -3391,6 +3401,16 @@ export abstract class PartnerVerdict extends PartnerCheck {
     // lookup that does not wait for its poll no search behind. A lookup that waits for its poll still searches a spent
     // cut copy with the rest (more reads, never fewer facts).
     const spent = this.spentSources(s, cue, all, boost);
+    const routeSources = (routeLimit: number) =>
+      this.deps.sourceMap.route({
+        scope: s.scope,
+        entities,
+        situation: cue.situation ?? s.situation,
+        sourceIds: all.map((x) => x.id),
+        limit: routeLimit,
+        ...(boost ? { boost } : {}),
+        ...(priors ? { priors } : {}),
+      });
     if (this.sync) {
       // `syncPollWidth` (D263): over that many sources, only the best routed are polled. The lookup is routed once,
       // here, before its poll, and searches the head of the same ranking, so every source it searches was polled
@@ -3398,15 +3418,7 @@ export abstract class PartnerVerdict extends PartnerCheck {
       // the width nothing changes: the route runs after the poll, as before, and draws as before.
       const width = this.config.syncOnDemand ? this.config.syncPollWidth : 0;
       if (width > 0 && all.length > width) {
-        preRanked = this.deps.sourceMap.route({
-          scope: s.scope,
-          entities,
-          situation: cue.situation ?? s.situation,
-          sourceIds: all.map((x) => x.id),
-          limit: Math.max(width, limit),
-          ...(boost ? { boost } : {}),
-          ...(priors ? { priors } : {}),
-        });
+        preRanked = routeSources(Math.max(width, limit));
         pollable = new Set(preRanked.map((r) => r.sourceId));
       }
       if (this.config.syncOnDemand) {
@@ -3479,17 +3491,7 @@ export abstract class PartnerVerdict extends PartnerCheck {
         ? (id: string) => local!.has(id) && (cutBehind?.has(id) === true || !svNow.current(id, now0))
         : null;
     const routing = this.spans?.open("route", cue.span);
-    const ranked =
-      preRanked?.slice(0, limit) ??
-      this.deps.sourceMap.route({
-        scope: s.scope,
-        entities,
-        situation: cue.situation ?? s.situation,
-        sourceIds: all.map((x) => x.id),
-        limit,
-        ...(boost ? { boost } : {}),
-        ...(priors ? { priors } : {}),
-      });
+    const ranked = preRanked?.slice(0, limit) ?? routeSources(limit);
     if (routing) this.spans!.close(routing, { sources: ranked.length, local: local?.size ?? 0, syncCalls });
     const byId = sourcesById(all);
     const routed = ranked.map((r) => byId.get(r.sourceId)!).filter(Boolean);
@@ -3628,11 +3630,7 @@ export abstract class PartnerVerdict extends PartnerCheck {
     // The calls the connectors received: not a source answered by the fan-out's cache, one that joined another
     // lookup's call in flight (the slow path and `readerPush`'s ask search the same words at once), or one a guard
     // refused. A planned source counts the shape calls it sent that reached the connector (a cascade sends two).
-    let made = 0;
-    for (let k = 0; k < outcomes.length; k++) {
-      const via = planned[k];
-      made += via ? via.made : reachedSource(outcomes[k]!) ? 1 : 0;
-    }
+    const made = countMadeCalls(outcomes, planned);
     // Each source the lookup chose, as it fared (D127): a listing goes to the sources that list by time, anything else
     // to every routed one; a synced source answered here from the local index, the rest by the fan-out's outcome.
     const statusOf = new Map(outcomes.map((o) => [o.sourceId, o.status]));
@@ -3861,8 +3859,7 @@ export abstract class PartnerVerdict extends PartnerCheck {
     // On the ask's path the outcomes come back with no items: each page was stored above as its source answered.
     const work = searching
       .then(async (outcomes) => {
-        let made = 0;
-        for (let k = 0; k < outcomes.length; k++) made += via[k] ? via[k]!.made : reachedSource(outcomes[k]!) ? 1 : 0;
+        const made = countMadeCalls(outcomes, via);
         this.noteLiveRead(s, cue, outcomes);
         if (span) this.spans!.close(span, outcomeAttrs(outcomes));
         if (made > 0) {
