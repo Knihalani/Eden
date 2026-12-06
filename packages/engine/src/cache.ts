@@ -26,6 +26,7 @@ import { createHash } from "node:crypto";
 import {
   clearTermMemo,
   reinsert,
+  decrementCount,
   dedupText,
   hamming64,
   SparseIndex,
@@ -1171,9 +1172,7 @@ export class ItemCache {
       held.forget(scope.userId);
       if (held.size === 0 && held.evicted === 0) this.holds.delete(scope.tenantId);
     }
-    const n = (this.perTenant.get(scope.tenantId) ?? 1) - 1;
-    if (n <= 0) this.perTenant.delete(scope.tenantId);
-    else this.perTenant.set(scope.tenantId, n);
+    decrementCount(this.perTenant, scope.tenantId);
     return written;
   }
 
@@ -1324,9 +1323,7 @@ export class ItemCache {
     clearDecoded(); // An expired or evicted user's decoded text does not stay in the memo (`packed-text.ts`).
     clearParts(); // Nor its packets' parts (`render.ts`, D1882).
     clearTermMemo(); // Nor its terms in the vocabulary's decode memo (D998).
-    const n = (this.perTenant.get(tenantId) ?? 1) - 1;
-    if (n <= 0) this.perTenant.delete(tenantId);
-    else this.perTenant.set(tenantId, n);
+    decrementCount(this.perTenant, tenantId);
   }
 
   /**

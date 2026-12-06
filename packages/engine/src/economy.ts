@@ -28,7 +28,7 @@
  * scope key), bounded, and dropped with the user (`forget`). Nothing here reads item text beyond a hash of it.
  */
 import { scopeKey, type ContextItem, type Scope } from "@eden/protocol";
-import { betaIncInv, hashString, reinsert } from "@eden/primitives";
+import { betaIncInv, decrementCount, hashString, reinsert } from "@eden/primitives";
 import { hasWord } from "./consequence";
 
 /**
@@ -156,9 +156,7 @@ export class ProbeEconomy {
     const u = this.users.get(key);
     if (!u) return;
     this.users.delete(key);
-    const n = (this.perTenant.get(u.tenantId) ?? 1) - 1;
-    if (n <= 0) this.perTenant.delete(u.tenantId);
-    else this.perTenant.set(u.tenantId, n);
+    decrementCount(this.perTenant, u.tenantId);
   }
 
   /**
