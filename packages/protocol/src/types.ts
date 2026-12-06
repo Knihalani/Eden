@@ -126,7 +126,12 @@ export interface AskResponse {
    * validation wave: the first minutes after boot silently degraded retrieval until the lane went live).
    * Optional and additive: absent from older servers.
    */
-  indexing?: { coverage: number };
+  indexing?: {
+    /** Dense-index coverage where an embedder is wired; absent where there is no dense index to measure. */
+    coverage?: number;
+    /** True while any source is still in its first pass: items exist that the copy does not hold yet. */
+    ingesting?: boolean;
+  };
 }
 
 /** What `observe` returns: context to deliver now, if any was ready within the deadline. */
