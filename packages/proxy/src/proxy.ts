@@ -907,6 +907,17 @@ export function createProxy(options: ProxyOptions): (req: Request) => Promise<Re
    * A clean EOF short of message_stop still reports what was seen: truncated generation is billed generation. */
   const newSseUsage = () => ({ found: false, error: false });
   type UsageCounts = { inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number };
+  const readUsage = (u: Record<string, unknown> | undefined, out: UsageCounts): void => {
+    if (!u) return;
+    if (typeof u.input_tokens === "number") out.inputTokens = u.input_tokens;
+    if (typeof u.prompt_tokens === "number") out.inputTokens = u.prompt_tokens;
+    if (typeof u.output_tokens === "number") out.outputTokens = Math.max(out.outputTokens, u.output_tokens);
+    if (typeof u.completion_tokens === "number") out.outputTokens = Math.max(out.outputTokens, u.completion_tokens);
+    if (typeof u.cache_read_input_tokens === "number") out.cacheReadTokens = u.cache_read_input_tokens;
+    if (typeof u.cache_creation_input_tokens === "number") out.cacheWriteTokens = u.cache_creation_input_tokens;
+    const details = (u.prompt_tokens_details ?? u.input_tokens_details) as { cached_tokens?: unknown } | undefined;
+    if (details && typeof details.cached_tokens === "number") out.cacheReadTokens = details.cached_tokens;
+  };
   const sseUsageLine = (
     sse: { found: boolean; error: boolean },
     line: string,
@@ -950,20 +961,6 @@ export function createProxy(options: ProxyOptions): (req: Request) => Promise<Re
   const extractUsage = (
     text: string,
   ): { inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number } | null => {
-    const fromUsage = (
-      u: Record<string, unknown> | undefined,
-      out: { inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number },
-    ): void => {
-      if (!u) return;
-      if (typeof u.input_tokens === "number") out.inputTokens = u.input_tokens;
-      if (typeof u.prompt_tokens === "number") out.inputTokens = u.prompt_tokens;
-      if (typeof u.output_tokens === "number") out.outputTokens = Math.max(out.outputTokens, u.output_tokens);
-      if (typeof u.completion_tokens === "number") out.outputTokens = Math.max(out.outputTokens, u.completion_tokens);
-      if (typeof u.cache_read_input_tokens === "number") out.cacheReadTokens = u.cache_read_input_tokens;
-      if (typeof u.cache_creation_input_tokens === "number") out.cacheWriteTokens = u.cache_creation_input_tokens;
-      const details = (u.prompt_tokens_details ?? u.input_tokens_details) as { cached_tokens?: unknown } | undefined;
-      if (details && typeof details.cached_tokens === "number") out.cacheReadTokens = details.cached_tokens;
-    };
     const acc = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 };
     let found = false;
     // Non-streaming: the body is one JSON document.
@@ -972,7 +969,7 @@ export function createProxy(options: ProxyOptions): (req: Request) => Promise<Re
       const u = (doc.usage ?? (doc.response as Record<string, unknown> | undefined)?.usage) as
         Record<string, unknown> | undefined;
       if (u) {
-        fromUsage(u, acc);
+        readUsage(u, acc);
         found = true;
       }
     } catch {
@@ -980,7 +977,7 @@ export function createProxy(options: ProxyOptions): (req: Request) => Promise<Re
     }
     if (!found) {
       const sse = newSseUsage();
-      for (const line of text.split("\n")) sseUsageLine(sse, line, fromUsage, acc);
+      for (const line of text.split("\n")) sseUsageLine(sse, line, readUsage, acc);
       if (sse.error) return null;
       found = sse.found;
     }
@@ -1007,20 +1004,6 @@ export function createProxy(options: ProxyOptions): (req: Request) => Promise<Re
     const LINE_CAP = 8_000_000;
     const sse = newSseUsage();
     const acc = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 };
-    const usageOf = (
-      u: Record<string, unknown> | undefined,
-      out: { inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number },
-    ): void => {
-      if (!u) return;
-      if (typeof u.input_tokens === "number") out.inputTokens = u.input_tokens;
-      if (typeof u.prompt_tokens === "number") out.inputTokens = u.prompt_tokens;
-      if (typeof u.output_tokens === "number") out.outputTokens = Math.max(out.outputTokens, u.output_tokens);
-      if (typeof u.completion_tokens === "number") out.outputTokens = Math.max(out.outputTokens, u.completion_tokens);
-      if (typeof u.cache_read_input_tokens === "number") out.cacheReadTokens = u.cache_read_input_tokens;
-      if (typeof u.cache_creation_input_tokens === "number") out.cacheWriteTokens = u.cache_creation_input_tokens;
-      const details = (u.prompt_tokens_details ?? u.input_tokens_details) as { cached_tokens?: unknown } | undefined;
-      if (details && typeof details.cached_tokens === "number") out.cacheReadTokens = details.cached_tokens;
-    };
     const decoder = new TextDecoder();
     let pending = "";
     let skippingLine = false;
@@ -1052,7 +1035,7 @@ export function createProxy(options: ProxyOptions): (req: Request) => Promise<Re
           while (nl >= 0) {
             const line = pending.slice(0, nl);
             pending = pending.slice(nl + 1);
-            if (!skippingLine) sseUsageLine(sse, line, usageOf as never, acc as never);
+            if (!skippingLine) sseUsageLine(sse, line, readUsage, acc);
             skippingLine = false;
             nl = pending.indexOf("\n");
           }
@@ -1074,7 +1057,7 @@ export function createProxy(options: ProxyOptions): (req: Request) => Promise<Re
         try {
           if (eventStream) {
             pending += decoder.decode();
-            if (pending && !skippingLine) sseUsageLine(sse, pending, usageOf as never, acc as never);
+            if (pending && !skippingLine) sseUsageLine(sse, pending, readUsage, acc);
             report1(emitSse());
           } else if (!jsonOverflow && jsonChunks.length) {
             const whole = new Uint8Array(jsonSize);
