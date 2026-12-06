@@ -19,6 +19,7 @@
  * within the negative class are pulled toward the base geometry, while cross-class pairs are free
  * to separate. Same-class-only preservation is the measured fix for within-fact ordering collapse.
  */
+import { adaptVector } from "./semantic";
 
 export interface TrainingPair {
   /** Synthetic query embedding written for the positive item. */
@@ -79,25 +80,6 @@ function randn(rows: number, cols: number, scale: number, random: () => number):
       out[r]![c] = mag * Math.cos(2 * Math.PI * u2);
       if (c + 1 < cols) out[r]![c + 1] = mag * Math.sin(2 * Math.PI * u2);
     }
-  }
-  return out;
-}
-
-function vecAddMatMul(x: readonly number[], U: number[][], V: number[][]): number[] {
-  const rank = V.length;
-  const dim = x.length;
-  const hidden = new Array<number>(rank).fill(0);
-  for (let d = 0; d < dim; d++) {
-    const xd = x[d]!;
-    if (xd === 0) continue;
-    const row = U[d]!;
-    for (let r = 0; r < rank; r++) hidden[r]! += xd * row[r]!;
-  }
-  const out = new Array<number>(dim);
-  for (let i = 0; i < dim; i++) {
-    let delta = 0;
-    for (let r = 0; r < rank; r++) delta += hidden[r]! * V[r]![i]!;
-    out[i] = x[i]! + delta;
   }
   return out;
 }
@@ -250,10 +232,10 @@ export async function trainAdapter(
     for (const p of [Uq, Vq, Ui, Vi]) zeroGrad(p);
 
     // Forward: adapt and normalise query, positive, negatives, anchors.
-    const qy = vecAddMatMul(pair.query, Uq.value, Vq.value);
+    const qy = adaptVector(pair.query, Uq.value, Vq.value);
     const qn = normalize(qy);
     const itemForward = (x: readonly number[]) => {
-      const y = vecAddMatMul(x, Ui.value, Vi.value);
+      const y = adaptVector(x, Ui.value, Vi.value);
       return { x, y, n: normalize(y) };
     };
     const pos = itemForward(pair.positive);

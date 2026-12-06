@@ -22,7 +22,7 @@ import { priorScore, rerankerScore } from "./tiny-reranker";
 import { MAX_PACKET_PARTIES, partiesIn, partyKey } from "./parties";
 import { safeLine } from "./line";
 import { aliasExpand } from "./settle";
-import { contentTerms, head, isStopword, termIds } from "./text";
+import { contentTermIds, contentTerms, head, isStopword, termIds } from "./text";
 import type { Trace, UsageRecord } from "./trace";
 import { distinctiveTokens } from "./usage";
 import { PartnerCore } from "./partner-core";
@@ -874,9 +874,7 @@ export abstract class PartnerDelivery extends PartnerCore {
     // `requestAnchors` read it: "Amex" means the mail's "American Express", whose words are what index holds —
     // without them the item shares no term with the request and never ranks.
     const expanded = aliasExpand(cache.aliasTable(s.scope), cue.entities);
-    const q = termIds(`${cue.text} ${expanded.join(" ")}`, vocab, false);
-    const query: number[] = [];
-    for (let i = 0; i < q.n; i++) if (!isStopword(vocab.term(q.ids[i]!))) query.push(q.ids[i]!);
+    const query = contentTermIds(`${cue.text} ${expanded.join(" ")}`, vocab);
     // `askExpand` (D2029): each of the question's content words stands for its stem-family in the index and its
     // phrasing family's words (`ASK_FAMILY`), one OR-group per word seeded by its own exact term (a compound like
     // "wi-fi" keeps its match). The search reads the union; each word's group then credits a doc holding any of its
