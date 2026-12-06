@@ -156,7 +156,16 @@ newest embeddings first — structural blindness to fresh content exactly when t
 and both eviction paths now key on item timestamps, with ties unified toward cache position and window
 membership (#797, three review rounds).
 
-Open at scale: value-aware eviction (a fact should never be evicted by noise — the pinning signal likely comes
-from extraction output, items that yielded memory facts); the sync-level 3,000-item cap interaction with
-perpetually refreshing noise; within-class ordering remains imperfect where lexical signal is genuinely
-ambiguous. End-to-end XL validation was still running at writing time.
+Open at scale: the sync-level 3,000-item cap interaction with perpetually refreshing noise; within-class
+ordering remains imperfect where lexical signal is genuinely ambiguous; authoritative-source discrimination
+within a genre (below) is the precisely characterized frontier.
+
+**End-to-end XL results (December 6, final).** Wave-1 15/16 (0.69 retrieval calls per task, 8 of 16 zero-call);
+wave-2 6/6 perfect (1.0 calls) — including both honest-absence tasks, the temporal conflict resolved with zero
+retrieval calls, the multihop chain in one call, and the landlord-insurance distractor (the ownership case)
+answered purely from proactive injection. Combined 21/22 at 4,323 items. The single failure, travel-approval,
+is the authoritative-source problem in its purest form: the planted fact is itself a corporate broadcast, the
+hard negatives are the same genre and support similar answers, and nothing in geometry, lexical signal, or
+ownership screening separates them — only source authority could. Value-aware eviction shipped meanwhile
+(#805): memory-fact-bearing items hold dense-window seats regardless of age, noise evicts first, at zero
+model cost (the pin signal is extraction output the pipeline already produces).
