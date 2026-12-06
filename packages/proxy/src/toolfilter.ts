@@ -2304,6 +2304,8 @@ export class ToolFilter {
     };
     // Lines ruled out before type or freshness tests: stale themselves, under a stale parent, or for another host.
     const wrongContext = (i: number): boolean => staleParent(i) || explicitStale(i) || hostMismatchAt(i);
+    const unusableEvidence = (i: number): boolean =>
+      wrongContext(i) || typedEvidenceMissing(i) || temporalMismatchAt(i);
     const bestUtility = evidenceOrder.length ? utility[evidenceOrder[0]!]! : -1e9;
     // Lexical dominance is comparative: once a high-coverage line answers the query, a partial-overlap twin is
     // usually an active wrong value rather than complementary evidence. Multi-part positives survive because they
@@ -2321,13 +2323,7 @@ export class ToolFilter {
     };
     let overlapBest = 0;
     for (const i of evidenceOrder) {
-      if (
-        wrongContext(i) ||
-        typedEvidenceMissing(i) ||
-        temporalMismatchAt(i) ||
-        utility[i]! < this.h.threshold ||
-        utility[i]! < bestUtility - (this.h.margin ?? 12.0)
-      )
+      if (unusableEvidence(i) || utility[i]! < this.h.threshold || utility[i]! < bestUtility - (this.h.margin ?? 12.0))
         continue;
       const overlap = overlapCount(lines[i]!);
       if (overlapBest >= 2 && overlap * 2 <= overlapBest && bestUtility - utility[i]! > 0.5 && !structuralComplement(i))
@@ -2421,9 +2417,7 @@ export class ToolFilter {
         (i) =>
           (hasQueryBigram(lines[i]!) || rescueOverlapCount(lines[i]!) >= 2) &&
           lexicalSubjectOk(lines[i]!) &&
-          !wrongContext(i) &&
-          !typedEvidenceMissing(i) &&
-          !temporalMismatchAt(i) &&
+          !unusableEvidence(i) &&
           utility[i]! > this.h.threshold - 16,
       );
       if (lexicalCandidates.length === 1) {
@@ -2888,9 +2882,7 @@ export class ToolFilter {
           rescueOverlapCount(lines[i]!) >= 2;
         if (
           chosen.has(i) ||
-          wrongContext(i) ||
-          typedEvidenceMissing(i) ||
-          temporalMismatchAt(i) ||
+          unusableEvidence(i) ||
           utility[i]! <
             (type === "owner" || type === "status"
               ? this.h.threshold - 8
@@ -3159,16 +3151,7 @@ export class ToolFilter {
       const sorder = [...support.keys()].sort((a, b) => support[b]! - support[a]!);
       let addedSupport = 0;
       for (const i of sorder) {
-        if (
-          chosen.has(i) ||
-          citationLine(i) ||
-          wrongContext(i) ||
-          typedEvidenceMissing(i) ||
-          temporalMismatchAt(i) ||
-          support[i]! < 0 ||
-          addedSupport >= 2
-        )
-          continue;
+        if (chosen.has(i) || citationLine(i) || unusableEvidence(i) || support[i]! < 0 || addedSupport >= 2) continue;
         if (locatorTitle(i) && overlapCount(lines[i]!) < 1) continue;
         if (add(i)) addedSupport++;
       }
