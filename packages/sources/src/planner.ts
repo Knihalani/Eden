@@ -33,7 +33,7 @@
  * each update, so learning survives a restart and an eviction.
  */
 import type { ContextItem, Scope } from "@eden/protocol";
-import { BetaBandit, Xoshiro128 } from "@eden/primitives";
+import { BetaBandit, reinsert, Xoshiro128 } from "@eden/primitives";
 import { buildShape, SHAPES, type Shape, type ShapeInput } from "./shapes";
 import type { SearchQuery, Source } from "./source";
 
@@ -370,8 +370,7 @@ export class QueryPlanner {
   /** Which shape returned an item, for `creditDelivery`; least recently returned dropped past `maxOrigins`. */
   private remember(scope: Scope, sourceId: string, itemId: string, bucket: number, arm: number): void {
     const key = originKey(scope, sourceId, itemId);
-    this.origins.delete(key); // Re-insert: Map order is least recently returned first.
-    this.origins.set(key, { bucket, arm });
+    reinsert(this.origins, key, { bucket, arm }); // Re-insert: least recently returned first.
     while (this.origins.size > this.o.maxOrigins) this.origins.delete(this.origins.keys().next().value!);
   }
 
@@ -428,8 +427,7 @@ export class QueryPlanner {
     let s = this.states.get(key);
     if (s) {
       // Re-insert: Map order is least recently used first, for eviction.
-      this.states.delete(key);
-      this.states.set(key, s);
+      reinsert(this.states, key, s);
       return s;
     }
     const prior = new Float64Array(SHAPES.length).fill(0.5);

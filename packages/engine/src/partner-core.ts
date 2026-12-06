@@ -26,6 +26,37 @@ import { extractTypedEntities, PERSISTABLE_KINDS } from "./text";
 import { SpanStats, Tracer } from "./spans";
 import type { Built, CheckOutcome, PartnerDeps, Recorded, RevisionSource, Session, Undo } from "./partner";
 
+/** The optional frozen slices every persist payload may carry. */
+interface FrozenCarriedBase {
+  sessions?: unknown;
+  recorded?: unknown;
+  economy?: unknown;
+  yields?: unknown;
+  unverifiable?: unknown;
+}
+
+type FrozenCarried = FrozenCarriedBase | null | undefined;
+
+interface FrozenCarriedRestore extends FrozenCarriedBase {
+  sync?: unknown;
+  rows?: UserRows;
+}
+
+/** A map entry saved at freeze, or the live fallback when none was; a saved null is a real value. */
+function frozenOr<T, F>(map: Map<string, T>, key: string, fallback: () => F): T | F {
+  if (!map.has(key)) return fallback();
+  const value = map.get(key) as T;
+  map.delete(key);
+  return value;
+}
+
+/** A possibly-null map entry saved at freeze, or the live fallback when nullish; the entry is consumed either way. */
+function nullishFrozenOr<T, F>(map: Map<string, T>, key: string, fallback: () => F): T | F {
+  const value = map.get(key) ?? fallback();
+  map.delete(key);
+  return value;
+}
+
 /**
  * `ContextPartner`'s fields and wiring (R3, D2017): the class split along its paths moves each path to its own
  * file; the chain `ContextPartner extends ... extends PartnerCore` keeps `this` working across them, so this
@@ -309,31 +340,15 @@ export abstract class PartnerCore {
         // process or machine keeps what was learned; they are replaced, not merged, where they land.
         save: (scope, prior) => {
           const key = scopeKey(scope);
-          const live = this.frozenPending.get(key) ?? this.sessionSnapshot(scope);
-          this.frozenPending.delete(key);
-          const recorded = this.frozenRecorded.get(key) ?? this.recordedSnapshot(scope);
-          this.frozenRecorded.delete(key);
-          const economy = this.frozenEconomy.has(key) ? this.frozenEconomy.get(key) : this.economy.snapshot(scope);
-          this.frozenEconomy.delete(key);
-          const yields = this.frozenYields.has(key) ? this.frozenYields.get(key) : this.yields?.snapshot(scope);
-          this.frozenYields.delete(key);
-          const unverifiable = this.frozenUnverifiable.has(key)
-            ? this.frozenUnverifiable.get(key)
-            : this.unverifiableSnapshot(key);
-          this.frozenUnverifiable.delete(key);
+          const live = nullishFrozenOr(this.frozenPending, key, () => this.sessionSnapshot(scope));
+          const recorded = nullishFrozenOr(this.frozenRecorded, key, () => this.recordedSnapshot(scope));
+          const economy = frozenOr(this.frozenEconomy, key, () => this.economy.snapshot(scope));
+          const yields = frozenOr(this.frozenYields, key, () => this.yields?.snapshot(scope));
+          const unverifiable = frozenOr(this.frozenUnverifiable, key, () => this.unverifiableSnapshot(key));
           // D2004: the file on disk may be another process's blob (a failover both served this user), newer
           // than this process's thaw — its rows merge in instead of being replaced, or the later freeze
           // silently drops what the other machine learned.
-          const carried = prior as
-            | {
-                sessions?: unknown;
-                recorded?: unknown;
-                economy?: unknown;
-                yields?: unknown;
-                unverifiable?: unknown;
-              }
-            | null
-            | undefined;
+          const carried = prior as FrozenCarried;
           const priorSessions = Array.isArray(carried?.sessions) ? carried.sessions.filter(isFrozenSession) : [];
           const priorRecorded = Array.isArray(carried?.recorded) ? carried.recorded.filter(isFrozenRecorded) : [];
           const mergedEconomy = mergeFrozenEconomy(
@@ -365,18 +380,7 @@ export abstract class PartnerCore {
           };
         },
         restored: (scope, items, extra) => {
-          const carried = extra as
-            | {
-                sync?: unknown;
-                rows?: UserRows;
-                sessions?: unknown;
-                recorded?: unknown;
-                economy?: unknown;
-                yields?: unknown;
-                unverifiable?: unknown;
-              }
-            | null
-            | undefined;
+          const carried = extra as FrozenCarriedRestore | null | undefined;
           const saved = carried?.sync;
           if (sync && saved) sync.restore(scope, saved);
           if (carried?.rows && typeof carried.rows === "object") {
@@ -414,8 +418,7 @@ export abstract class PartnerCore {
     }
   }
 }
-/** The names each item mentions, as the source map records them (D57): at most 20 an item, persistable kinds. */
-/** The mentions a stored item may name, capped (D57). */
+/** The mentions a stored item may name, capped (D57): at most 20 an item, persistable kinds. */
 const MAX_MENTIONS = 20;
 
 export function mentionsOf(items: readonly ContextItem[]): { sourceId: string; entities: string[] }[] {

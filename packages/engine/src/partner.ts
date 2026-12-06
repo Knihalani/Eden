@@ -30,7 +30,7 @@ import {
   type SourceChangedResult,
 } from "@eden/protocol";
 import { sanitizeForStore } from "@eden/redact";
-import { hashString, Vocab } from "@eden/primitives";
+import { hashString, reinsert, Vocab } from "@eden/primitives";
 import { type Source } from "@eden/sources";
 import { sanitizedId, type Sketch } from "./cache";
 import { cardNames, CLEARED_STATES, type CardNames, type CardStats } from "./cards";
@@ -1116,8 +1116,7 @@ export class ContextPartner extends PartnerAsk {
 
   /** Writes a user's frozen list, most recently written last, dropping the oldest over `MAX_FROZEN_USERS`. */
   protected putFrozenSessions(user: string, list: FrozenSession[]): void {
-    this.restoredSessions.delete(user); // Re-insert: Map order is least recently written user first.
-    this.restoredSessions.set(user, list);
+    reinsert(this.restoredSessions, user, list); // Re-insert: least recently written user first.
     while (this.restoredSessions.size > MAX_FROZEN_USERS)
       this.restoredSessions.delete(this.restoredSessions.keys().next().value as string);
   }
@@ -1527,8 +1526,7 @@ export class ContextPartner extends PartnerAsk {
   }
 
   private markCue(s: Session, cue: Cue): void {
-    s.cues.delete(cue.key);
-    s.cues.set(cue.key, s.turn);
+    reinsert(s.cues, cue.key, s.turn);
     while (s.cues.size > this.config.maxCues) s.cues.delete(s.cues.keys().next().value as string);
   }
 
@@ -1550,8 +1548,7 @@ export class ContextPartner extends PartnerAsk {
     const mine = new Map<string, Recorded>();
     for (const { injectionId, ...r } of rec) mine.set(injectionId, r);
     while (mine.size > MAX_RECORDED) mine.delete(mine.keys().next().value as string);
-    tenant.delete(scopeKey(scope)); // Re-insert: Map order is least recently recorded user first.
-    tenant.set(scopeKey(scope), mine);
+    reinsert(tenant, scopeKey(scope), mine); // Re-insert: least recently recorded user first.
     while (tenant.size > MAX_RECORDED_USERS) tenant.delete(tenant.keys().next().value as string);
   }
 
@@ -1573,8 +1570,7 @@ export class ContextPartner extends PartnerAsk {
       // now, so a signal landed since (noticedMark is newer) doubts it, and the next one ends the hold.
       mine.set(id, { mark: this.deps.cache.readMark(scope, id) ?? this.sync?.mark() ?? 0, at: r.at });
     }
-    this.unverifiable.delete(key); // Re-insert: least recently noted user first.
-    this.unverifiable.set(key, mine);
+    reinsert(this.unverifiable, key, mine); // Re-insert: least recently noted user first.
     while (this.unverifiable.size > MAX_UNVERIFIABLE_USERS)
       this.unverifiable.delete(this.unverifiable.keys().next().value as string);
   }
@@ -1654,8 +1650,7 @@ export class ContextPartner extends PartnerAsk {
       // Words of one character too: the known test asks of them for a part holding no longer word — a table row
       // of single cells (`saysUnknown`, D1933, D2022).
       for (const w of lineWords(item.sourceId, line)) words.add(w);
-      shown.delete(key); // re-inserted last: the most recently shown is dropped last
-      shown.set(key, words);
+      reinsert(shown, key, words); // re-inserted last: the most recently shown is dropped last
     }
     while (shown.size > MAX_SHOWN) shown.delete(shown.keys().next().value!);
   }

@@ -8,6 +8,7 @@
  * serve a small embedding model continuously while the larger chat model is unloaded; a hosted deployment
  * can omit the dependency and the engine keeps its lexical/structural path unchanged.
  */
+import { reinsert } from "@eden/primitives";
 import { createHash } from "node:crypto";
 import { scopeKey, type ContextItem, type Scope } from "@eden/protocol";
 import type { Embedder } from "@eden/llm";
@@ -181,8 +182,7 @@ export class SemanticIndex {
       this.users.set(key, u);
     }
     // Most recently used last; one tenant's cold users cannot hold unbounded vector memory.
-    this.users.delete(key);
-    this.users.set(key, u);
+    reinsert(this.users, key, u);
     while (this.users.size > this.maxUsers) {
       const key = this.users.keys().next().value as string;
       const old = this.users.get(key);
@@ -310,8 +310,7 @@ export class SemanticIndex {
             u.entries.clear();
             u.dim = vector.length;
           }
-          u.entries.delete(item.id);
-          u.entries.set(item.id, { hash: hashOf(item), vector, at: item.updatedAt ?? 0 });
+          reinsert(u.entries, item.id, { hash: hashOf(item), vector, at: item.updatedAt ?? 0 });
           this.stats.embedded++;
         }
         while (u.entries.size > this.maxItems) {
@@ -443,8 +442,7 @@ export class SemanticIndex {
         u.entries.clear();
         u.dim = qv.length;
       }
-      u.entries.delete(item.id);
-      u.entries.set(item.id, { hash: hashOf(item), vector: qv, at: item.updatedAt ?? 0 });
+      reinsert(u.entries, item.id, { hash: hashOf(item), vector: qv, at: item.updatedAt ?? 0 });
       u.queued.delete(item.id);
       this.stats.embedded++;
     }

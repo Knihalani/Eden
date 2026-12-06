@@ -8,6 +8,8 @@
  * D65), and the corrected one is news.
  */
 /** What a session was handed of an item (`revisionNotice`): its words' version and its source. */
+import { reinsert } from "@eden/primitives";
+
 export interface ShownCopy {
   version: number;
   sourceId: string;
@@ -81,8 +83,7 @@ export class Ledger {
       const at = t - fromTurn;
       const was = this.delivered.get(id);
       if (was === undefined || at > was) {
-        this.delivered.delete(id);
-        this.delivered.set(id, at);
+        reinsert(this.delivered, id, at);
       }
     }
     for (const [id, v] of snap.versions) if (!this.versions.has(id)) this.versions.set(id, v);
@@ -117,8 +118,7 @@ export class Ledger {
   mark(itemIds: string[], turn: number, versions?: readonly number[]): void {
     for (let i = 0; i < itemIds.length; i++) {
       const id = itemIds[i]!;
-      this.delivered.delete(id); // Re-insert so Map order stays oldest-first.
-      this.delivered.set(id, turn);
+      reinsert(this.delivered, id, turn); // Re-insert so Map order stays oldest-first.
       if (versions) this.versions.set(id, versions[i]!);
       else this.versions.delete(id);
     }

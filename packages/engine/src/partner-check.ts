@@ -1,4 +1,5 @@
 import { distinctiveTokens, showsUse } from "./usage";
+import { reinsert } from "@eden/primitives";
 import { termIds } from "./text";
 import {} from "./settle";
 import { renderAnswer, renderPacket, shownText } from "./render";
@@ -333,8 +334,7 @@ export abstract class PartnerCheck extends PartnerDelivery {
     if (user) this.unverifiable.delete(key);
     else user = new Map();
     this.unverifiable.set(key, user);
-    user.delete(id);
-    user.set(id, { mark: readMark, at: this.now() });
+    reinsert(user, id, { mark: readMark, at: this.now() });
     while (user.size > MAX_UNVERIFIABLE) user.delete(user.keys().next().value as string);
     while (this.unverifiable.size > MAX_UNVERIFIABLE_USERS)
       this.unverifiable.delete(this.unverifiable.keys().next().value as string);
@@ -380,8 +380,7 @@ export abstract class PartnerCheck extends PartnerDelivery {
       outcome: this.recheck(s, item, mark, made).then((o) => (entry.settled = o)),
     };
     const outcome = entry.outcome;
-    checks.delete(item.id);
-    checks.set(item.id, entry);
+    reinsert(checks, item.id, entry);
     while (checks.size > MAX_CHECKS) checks.delete(checks.keys().next().value as string);
     return outcome;
   }

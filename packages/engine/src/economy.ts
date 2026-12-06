@@ -28,7 +28,7 @@
  * scope key), bounded, and dropped with the user (`forget`). Nothing here reads item text beyond a hash of it.
  */
 import { scopeKey, type ContextItem, type Scope } from "@eden/protocol";
-import { betaIncInv, hashString } from "@eden/primitives";
+import { betaIncInv, hashString, reinsert } from "@eden/primitives";
 import { hasWord } from "./consequence";
 
 /**
@@ -134,8 +134,7 @@ export class ProbeEconomy {
     const key = scopeKey(scope);
     const u = this.users.get(key);
     if (u) {
-      this.users.delete(key); // Re-insert: Map order is least recently used first.
-      this.users.set(key, u);
+      reinsert(this.users, key, u); // Re-insert: least recently used first.
       return u;
     }
     if (!create) return undefined;
@@ -219,8 +218,7 @@ export class ProbeEconomy {
       if (items.some(lacks)) f.any++;
       else f.all++;
     }
-    u.forms.delete(sourceId);
-    u.forms.set(sourceId, f);
+    reinsert(u.forms, sourceId, f);
     if (u.forms.size > MAX_FORMS) u.forms.delete(u.forms.keys().next().value!);
   }
 
@@ -256,8 +254,7 @@ export class ProbeEconomy {
       before.prints = prints;
       before.ids = items.map((i) => i.id);
       before.at = now;
-      map.delete(key);
-      map.set(key, before);
+      reinsert(map, key, before);
     } else {
       map.set(key, { prints, ids: items.map((i) => i.id), at: now, n: 0, changed: 0, exposure: 0 });
       if (map.size > (side ? MAX_SIDE_QUERIES : MAX_QUERIES)) map.delete(map.keys().next().value!);
@@ -304,8 +301,7 @@ export class ProbeEconomy {
     const u = this.user(scope, true);
     const key = armKey(kind, sourceId);
     const arm = u.arms.get(key) ?? { a: 0, b: 0, n: 0 };
-    u.arms.delete(key); // Re-insert: least recently used first.
-    u.arms.set(key, arm);
+    reinsert(u.arms, key, arm); // Re-insert: least recently used first.
     if (u.arms.size > MAX_ARMS) u.arms.delete(u.arms.keys().next().value!);
     arm.a *= YIELD_GAMMA;
     arm.b = arm.b * YIELD_GAMMA + 1;
@@ -316,8 +312,7 @@ export class ProbeEconomy {
     u.kinds.set(kind, pool);
     const find: Find = { arm: key, kind, open: true };
     for (const id of fresh) {
-      u.finds.delete(id);
-      u.finds.set(id, find);
+      reinsert(u.finds, id, find);
       if (u.finds.size > MAX_FINDS) u.finds.delete(u.finds.keys().next().value!);
     }
   }

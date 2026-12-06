@@ -17,6 +17,7 @@
  * Never throws; every source reports what happened.
  */
 import {
+  reinsert,
   AimdLimiter,
   CircuitBreaker,
   Gcra,
@@ -787,8 +788,7 @@ export class SourceFanout {
     const now = this.now();
     let s = this.per.get(key);
     if (s) {
-      this.per.delete(key); // Re-insert: Map order is least recently used first.
-      this.per.set(key, s);
+      reinsert(this.per, key, s); // Re-insert: least recently used first.
     } else {
       if (this.per.size >= this.maxStates) this.per.delete(this.per.keys().next().value as string);
       // A parked pair comes back with the limit it had learned; everything else it held had run out (`park`).

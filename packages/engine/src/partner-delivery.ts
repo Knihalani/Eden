@@ -7,7 +7,7 @@ import {
   type InjectionMode,
   type Scope,
 } from "@eden/protocol";
-import { tokenize, Vocab } from "@eden/primitives";
+import { reinsert, tokenize, Vocab } from "@eden/primitives";
 import { nearDuplicate, type Sketch } from "./cache";
 import { ASK_FAMILY, stemWord } from "./intent";
 import { gateOf } from "./conflict";
@@ -376,8 +376,7 @@ export abstract class PartnerDelivery extends PartnerCore {
     for (const p of found) {
       const k = partyKey(p.norm);
       const holder = cited.find((_, n) => holds(n, p.norm));
-      map.delete(k);
-      map.set(k, holder?.id ?? "");
+      reinsert(map, k, holder?.id ?? "");
     }
     while (map.size > MAX_PACKET_PARTIES) map.delete(map.keys().next().value as string);
   }
@@ -593,8 +592,7 @@ export abstract class PartnerDelivery extends PartnerCore {
     const existing = this.sessions.get(key);
     if (existing) {
       // Re-insert so Map order is least recently active first, for idle sweeps and eviction.
-      this.sessions.delete(key);
-      this.sessions.set(key, existing);
+      reinsert(this.sessions, key, existing);
       existing.lastActive = now;
       return existing;
     }
@@ -846,8 +844,7 @@ export abstract class PartnerDelivery extends PartnerCore {
     const tenant = this.recorded.get(scope.tenantId) ?? new Map<string, Map<string, Recorded>>();
     this.recorded.set(scope.tenantId, tenant);
     const mine = tenant.get(key) ?? new Map<string, Recorded>();
-    tenant.delete(key); // Re-insert: Map order is least recently recorded user first.
-    tenant.set(key, mine);
+    reinsert(tenant, key, mine); // Re-insert: least recently recorded user first.
     mine.set(injectionId, row);
     while (mine.size > MAX_RECORDED) mine.delete(mine.keys().next().value as string);
     while (tenant.size > MAX_RECORDED_USERS) tenant.delete(tenant.keys().next().value as string);

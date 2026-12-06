@@ -7,6 +7,7 @@
  * strings; `toolfilter-parity.test.ts` compares exported PyTorch logits with this forward pass.
  */
 
+import { reinsert } from "@eden/primitives";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 
@@ -1534,8 +1535,7 @@ export class ToolFilter {
     let byOutput = this.resultCache.get(outputHash);
     const cached = byOutput?.get(cacheKey);
     if (cached) {
-      this.resultCache.delete(outputHash);
-      this.resultCache.set(outputHash, byOutput!);
+      reinsert(this.resultCache, outputHash, byOutput!);
       return cached;
     }
     const lines = outputLines(output);
@@ -6758,11 +6758,9 @@ export class ToolFilter {
       byOutput = new Map();
       this.resultCache.set(outputHash, byOutput);
     } else {
-      this.resultCache.delete(outputHash);
-      this.resultCache.set(outputHash, byOutput);
+      reinsert(this.resultCache, outputHash, byOutput);
     }
-    byOutput.delete(cacheKey);
-    byOutput.set(cacheKey, verdict);
+    reinsert(byOutput, cacheKey, verdict);
     while (byOutput.size > 4) byOutput.delete(byOutput.keys().next().value!);
     while (this.resultCache.size > 12) this.resultCache.delete(this.resultCache.keys().next().value!);
     return verdict;
