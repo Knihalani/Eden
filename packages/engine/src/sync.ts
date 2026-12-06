@@ -410,6 +410,9 @@ interface UserSync {
   ticking?: boolean;
   /** When this process first tracked the user (S1-P2's time to first value starts at their first event). */
   trackedAt: number;
+  /** The source resolver has answered for this user at least once: until then their copy is empty
+   * regardless of what the sources list, so the user reads as still ingesting. */
+  resolvedOnce: boolean;
   /** `activePollCap` (D1747): floor polls the user may still make, and when that allowance was last refilled. */
   floorAllowance?: number;
   floorRefilledAt?: number;
@@ -547,6 +550,7 @@ export class SyncManager {
       used: new Set(),
       rare: null,
       storeTail: Promise.resolve(),
+      resolvedOnce: false,
       trackedAt: now,
     });
     return true;
@@ -667,6 +671,9 @@ export class SyncManager {
   backfillIncomplete(scope: Scope): boolean {
     const u = this.users.get(scopeKey(scope));
     if (!u) return false;
+    // A user the resolver has never answered for holds an empty copy no matter what their sources
+    // list — the first pass has not begun, let alone ended (review on #795).
+    if (!u.resolvedOnce) return true;
     return [...u.sources.values()].some((x) => x.phase === "backfill");
   }
 
@@ -749,6 +756,8 @@ export class SyncManager {
       activeAt: num(snap.activeAt, this.deps.now()),
       gone: false,
       cutAt: num(snap.cutAt, -Infinity),
+      // A restored user resolved their sources before the snapshot: the first pass already began.
+      resolvedOnce: true,
       people: new Set(snap.people.slice(-MAX_PEOPLE)),
       used: new Set(snap.used.slice(-MAX_USED)),
       // Saved only by a process with the earn rule's rare words on; absent or unreadable, the table fills again
@@ -1346,6 +1355,7 @@ export class SyncManager {
     // A resolver that fails says nothing about which sources the user has: nothing is changed until it answers.
     const all = await this.deps.sources(u.scope).catch((): null => null);
     if (u.gone || all === null) return;
+    u.resolvedOnce = true;
     const listable = all.filter((x) => typeof x.list === "function");
     for (const x of listable) {
       if (!u.sources.has(x.id)) u.sources.set(x.id, newSourceSync(x.id));
