@@ -1662,12 +1662,16 @@ export class CardEnricher {
       if (this.limits.order) this.sortQueue(u);
       while (u.queue.length > 0 && batch.length < this.limits.batch) {
         const q = u.queue.shift()!;
-        u.queued.delete(q.hash);
+        // `queued` stays set while the item is merely out of the array: through screening it is still pending,
+        // and `cardPending`/`settled` must not read it as extracted before its card exists. It clears where the
+        // item leaves the pending state — reused here, dropped by the screen or the budget below, or handed to
+        // the model with the batch (`making` then carries the marker).
         if (q.skey !== undefined) {
           const twin = u.bySentence.get(q.skey);
           const made = twin !== undefined ? u.byHash.get(twin) : undefined;
           if (made) {
             this.stats.sentenceReused++;
+            u.queued.delete(q.hash);
             if (u.holders.has(q.hash)) this.keep(u, q.hash, reused(made, this.deps.now(), q.seq!), q.item);
             continue;
           }
@@ -1709,21 +1713,31 @@ export class CardEnricher {
           const keptBatch: Queued[] = [];
           for (let i = 0; i < batch.length; i++) {
             const q = batch[i]!;
+            // Forget can land while the embed is in flight: an item whose copy is no longer linked was removed
+            // under the user, and the screen must not be what puts its text on the wire after all (the same
+            // holder check the in-flight retry below applies).
+            if (u.byItem.get(q.item.id) !== q.hash) {
+              u.queued.delete(q.hash);
+              continue;
+            }
             const vector = vectors[i];
             // A missing or wrong-width vector is no screen at all (a changed embedding model must not
             // silently reject everything the prefilter passed): score 1 admits the item to extraction,
             // the same fail-open as a failed embed.
-            const score = vector !== undefined && vector.length === screen.weights.dim ? screenScore(screen.weights, vector) : 1;
+            const score =
+              vector !== undefined && vector.length === screen.weights.dim ? screenScore(screen.weights, vector) : 1;
             if (q.screened === true) {
               if (score >= screen.admitAbove) {
                 this.stats.screenAdmitted++;
                 keptBatch.push(q);
               } else {
                 this.stats.screenDropped++;
+                u.queued.delete(q.hash);
                 this.keep(u, q.hash, { card: null, at: this.deps.now(), seenAt: this.deps.now() }, q.item);
               }
             } else if (score < screen.rejectBelow) {
               this.stats.screenDropped++;
+              u.queued.delete(q.hash);
               this.keep(u, q.hash, { card: null, at: this.deps.now(), seenAt: this.deps.now() }, q.item);
             } else {
               keptBatch.push(q);
@@ -1734,7 +1748,16 @@ export class CardEnricher {
         } catch {
           // The embedding endpoint is down or slow: extraction decides, as without the screen.
         }
-        if (batch.length === 0) continue;
+        if (batch.length === 0) {
+          // The screen or a forget emptied what the prefilter passed: the followers were waiting on cards that
+          // now never come. Back in the queue they re-read against the dropped twin's kept record (or stand as
+          // batch items of their own), exactly as when no batch could be formed at all.
+          if (followers.length > 0) {
+            u.queue.push(...followers);
+            u.queueDirty = true;
+          }
+          continue;
+        }
       }
       const reservation = this.deps.budget.reserve(key, session, this.limits.estimatedCallUsd);
       // The per-session tally is the enricher's own and never ends otherwise: only the user's day is a cap.
@@ -1757,7 +1780,10 @@ export class CardEnricher {
       const tracer = this.tracer;
       const sp = tracer?.open("cards.make", 0, { async: true, items: batch.length });
       const processing = [...batch, ...followers];
-      for (const q of processing) u.making.set(q.hash, (u.making.get(q.hash) ?? 0) + 1);
+      for (const q of processing) {
+        u.queued.delete(q.hash);
+        u.making.set(q.hash, (u.making.get(q.hash) ?? 0) + 1);
+      }
       try {
         const items = batch.map((b) => b.item);
         const intent = this.limits.intent;

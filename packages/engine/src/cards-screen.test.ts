@@ -60,7 +60,12 @@ describe("cardsScreen: the embedding screen at extraction admission", () => {
 
   test("a prefilter-rejected item under the line is dropped unread", async () => {
     const maker = new TableMaker();
-    const e = new CardEnricher({ maker: maker as never, budget: new Budget(), now: () => NOW, screen: screen([-2, 0]) });
+    const e = new CardEnricher({
+      maker: maker as never,
+      budget: new Budget(),
+      now: () => NOW,
+      screen: screen([-2, 0]),
+    });
     e.enqueue(scope, [item("vet", "Appointment confirmation", FACTOID)]);
     await e.idle();
     expect(maker.calls).toEqual([]);
@@ -70,7 +75,12 @@ describe("cardsScreen: the embedding screen at extraction admission", () => {
 
   test("constraint-worded noise under the reject line is dropped despite the prefilter", async () => {
     const maker = new TableMaker();
-    const e = new CardEnricher({ maker: maker as never, budget: new Budget(), now: () => NOW, screen: screen([-3, 0]) });
+    const e = new CardEnricher({
+      maker: maker as never,
+      budget: new Budget(),
+      now: () => NOW,
+      screen: screen([-3, 0]),
+    });
     e.enqueue(scope, [item("ops", "Freeze notice", CONSTRAINT)]);
     await e.idle();
     expect(maker.calls).toEqual([]);
@@ -89,13 +99,80 @@ describe("cardsScreen: the embedding screen at extraction admission", () => {
   test("a failed embed fails open: extraction decides, as without the screen", async () => {
     const maker = new TableMaker();
     const failing = {
-      embedder: { id: "fake", embed: async () => { throw new Error("endpoint down"); } },
+      embedder: {
+        id: "fake",
+        embed: async () => {
+          throw new Error("endpoint down");
+        },
+      },
       weights,
       admitAbove: 0.3,
       rejectBelow: 0.15,
     };
     const e = new CardEnricher({ maker: maker as never, budget: new Budget(), now: () => NOW, screen: failing });
     e.enqueue(scope, [item("ops", "Freeze notice", CONSTRAINT)]);
+    await e.idle();
+    expect(maker.calls).toEqual([1]);
+  });
+
+  test("a wrong-width vector fails open for prefilter-passed items: a changed embedding model is no screen", async () => {
+    const maker = new TableMaker();
+    // Weights are dim 2; the embedder returns dim 3 — the width mismatch must not reject what the prefilter passed.
+    const e = new CardEnricher({
+      maker: maker as never,
+      budget: new Budget(),
+      now: () => NOW,
+      screen: screen([1, 0, 0]),
+    });
+    e.enqueue(scope, [item("ops", "Freeze notice", CONSTRAINT)]);
+    await e.idle();
+    expect(maker.calls).toEqual([1]);
+    expect(e.stats.screenDropped).toBe(0);
+  });
+
+  test("an item forgotten while its embed is in flight is never sent to the model", async () => {
+    const maker = new TableMaker();
+    let enricher!: CardEnricher;
+    const forgetting = {
+      embedder: {
+        id: "fake",
+        embed: async (texts: string[]) => {
+          enricher.forget(scope, "chat");
+          return texts.map(() => [2, 0]);
+        },
+      },
+      weights,
+      admitAbove: 0.3,
+      rejectBelow: 0.15,
+    };
+    enricher = new CardEnricher({ maker: maker as never, budget: new Budget(), now: () => NOW, screen: forgetting });
+    enricher.enqueue(scope, [item("ops", "Freeze notice", CONSTRAINT)]);
+    await enricher.idle();
+    expect(maker.calls).toEqual([]);
+  });
+
+  test("an item counts as pending continuously through the screen's embed", async () => {
+    const maker = new TableMaker();
+    let release!: () => void;
+    const blocked = {
+      embedder: {
+        id: "fake",
+        embed: async (texts: string[]) =>
+          new Promise<number[][]>((resolve) => {
+            release = () => resolve(texts.map(() => [1, 0]));
+          }),
+      },
+      weights,
+      admitAbove: 0.3,
+      rejectBelow: 0.15,
+    };
+    const e = new CardEnricher({ maker: maker as never, budget: new Budget(), now: () => NOW, screen: blocked });
+    const ops = item("ops", "Freeze notice", CONSTRAINT);
+    e.enqueue(scope, [ops]);
+    // Wait until the drain is inside the blocked embed, then read the pending marker in that window.
+    for (let i = 0; i < 200 && release === undefined; i++) await new Promise((r) => setTimeout(r, 5));
+    expect(e.cardPending(scope, ops)).toBe(true);
+    release();
     await e.idle();
     expect(maker.calls).toEqual([1]);
   });
