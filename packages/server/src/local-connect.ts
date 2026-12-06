@@ -166,7 +166,9 @@ async function googleFlow(client: { id: string; secret: string }): Promise<{
           : // `start` is a cmd builtin, not an executable; and a missing opener anywhere is a courtesy
             // lost, never a failed sign-in — the printed URL is the real interface.
             process.platform === "win32"
-            ? ["cmd", "/c", "start", "", authUrl]
+            ? // cmd's own quoting cannot protect the URL's `&` separators through `start`; rundll32's
+              // protocol handler takes the URL as one argument verbatim.
+              ["rundll32", "url.dll,FileProtocolHandler", authUrl]
             : ["xdg-open", authUrl];
       Bun.spawn(argv, { stdout: "ignore", stderr: "ignore" }).exited.catch(() => undefined);
     } catch {
@@ -249,13 +251,22 @@ function connectMcp(args: string[], env: typeof process.env): number {
     // A $VAR value stores the indirection, never the secret: neither argv (visible to every local
     // account in ps) nor the file then holds it. A literal works but is exactly that exposure.
     if (/^\$[A-Za-z_][A-Za-z0-9_]*$/.test(value)) {
-      headers[pair.slice(0, eq)] = { env: value.slice(1) };
+      const varName = value.slice(1);
+      headers[pair.slice(0, eq)] = { env: varName };
+      // Local mode scrubs inherited Eden/model credentials from the server's environment (D2109): an
+      // indirection naming one of those prefixes can never resolve, and the directory refuses at startup.
+      if (/^(EDEN_|OPENROUTER_|ANTHROPIC_|HAIKU_)/.test(varName)) {
+        console.error(
+          `eden-local connect mcp: warning — ${varName} starts with a prefix local mode strips from the ` +
+            `server's environment; use a name outside EDEN_/OPENROUTER_/ANTHROPIC_/HAIKU_.`,
+        );
+      }
     } else {
       headers[pair.slice(0, eq)] = value;
       if (/token|key|auth|secret/i.test(pair.slice(0, eq))) {
         console.error(
           `eden-local connect mcp: note — ${pair.slice(0, eq)}'s literal is visible in ps and the file. ` +
-            `Name=$VAR stores an environment indirection instead.`,
+            `Name='$VAR' (quoted, so the shell passes it through) stores an environment indirection instead.`,
         );
       }
     }
