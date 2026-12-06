@@ -1581,10 +1581,7 @@ export class SyncManager {
         const page = pages[k];
         if (u.gone) return;
         // The lane's read did not run or threw: nothing to record; the others' pages were stored and are recorded.
-        if (this.recordBackfillPage(u, next, page) !== "ok") {
-          stop = true;
-          continue;
-        }
+        if (this.recordBackfillPage(u, next, page) !== "ok") stop = true;
       }
       if (stop) return;
     }
@@ -1606,10 +1603,7 @@ export class SyncManager {
       const page = await this.readBackfillPage(u, next, source);
       flying.delete(next);
       if (u.gone) return;
-      if (this.recordBackfillPage(u, next, page) !== "ok") {
-        left.add(next);
-        return;
-      }
+      if (this.recordBackfillPage(u, next, page) !== "ok") left.add(next);
     };
     for (;;) {
       if (u.gone) break;

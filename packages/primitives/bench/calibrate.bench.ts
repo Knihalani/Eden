@@ -10,7 +10,6 @@ import {
   expectedCalibrationError,
   fitPlatt,
   Isotonic,
-  ISOTONIC,
   Logistic,
   logLoss,
   selectCalibrator,
@@ -96,7 +95,7 @@ function draw(rng: Xoshiro128, n: number, truth: (s: number) => number, s: Float
         const iso = new Isotonic();
         iso.fit(s, y, n, 1e-3);
         const choice = selectCalibrator(s, y, n, 5, 1e-3);
-        if (choice.kind === ISOTONIC) pickedIso++;
+        if (choice.kind === "isotonic") pickedIso++;
         const score = (f: (v: number) => number, at: number) => {
           for (let i = 0; i < nTest; i++) p[i] = f(ts[i]!);
           acc[at]! += logLoss(p, ty, nTest, 1e-3) / SEEDS;
@@ -105,7 +104,7 @@ function draw(rng: Xoshiro128, n: number, truth: (s: number) => number, s: Float
         score((v) => v, 0);
         score((v) => platt.predict1(v), 2);
         score((v) => iso.predict(v), 4);
-        score((v) => (choice.kind === ISOTONIC ? iso.predict(v) : platt.predict1(v)), 6);
+        score((v) => (choice.kind === "isotonic" ? iso.predict(v) : platt.predict1(v)), 6);
       }
       const cell = (i: number) => `${acc[i]!.toFixed(4)} / ${acc[i + 1]!.toFixed(4)}`;
       console.log(
@@ -134,7 +133,8 @@ function draw(rng: Xoshiro128, n: number, truth: (s: number) => number, s: Float
     const rng = new Xoshiro128(n0);
     for (let r = 0; r < trials; r++) {
       for (let i = 0; i < n0; i++) s[i] = rng.beta(2, 5);
-      const t = thresholdForFalseFireRate(s, y, n0, 0.1, 0.1, scratch).threshold;
+      const got = thresholdForFalseFireRate(s, y, n0, 0.1, 0.1, scratch);
+      const t = got.silent ? Infinity : got.threshold;
       sorted.set(s);
       sorted.sort();
       // Naive: let 10% of the calibration negatives sit above the threshold.
@@ -195,7 +195,8 @@ function draw(rng: Xoshiro128, n: number, truth: (s: number) => number, s: Float
     const minFired = minTrialsToCertify(0.1, 0.1);
     for (let r = 0; r < 1000; r++) {
       draw(rng, n, eta, s, y);
-      const t = thresholdForPrecision(s, y, n, grid, 0.1, 0.1).threshold;
+      const got = thresholdForPrecision(s, y, n, grid, 0.1, 0.1);
+      const t = got.silent ? Infinity : got.threshold;
       // Naive: the lowest grid point whose empirical precision is ≥ 0.9 (with at least one fire).
       let naive = Infinity;
       for (let q = grid.length - 1; q >= 0; q--) {

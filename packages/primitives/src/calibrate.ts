@@ -21,10 +21,6 @@
  */
 import { binomCdf, clopperPearsonUpper, log1pExp, sigmoid } from "./stats";
 
-function grow(a: Float64Array<ArrayBuffer>, n: number): Float64Array<ArrayBuffer> {
-  return a.length >= n ? a : new Float64Array(Math.max(n, a.length * 2));
-}
-
 /** Probability of class 1 under a logistic model; weights[dims] is the intercept. */
 export class Logistic {
   readonly dims: number;
@@ -36,7 +32,7 @@ export class Logistic {
   private readonly hess: Float64Array;
   private readonly step: Float64Array;
   private readonly trial: Float64Array;
-  private z: Float64Array<ArrayBuffer> = new Float64Array(0);
+  private valid: Uint8Array<ArrayBuffer> = new Uint8Array(0);
 
   constructor(dims: number) {
     this.dims = Math.max(1, dims | 0);
@@ -81,14 +77,14 @@ export class Logistic {
     const h = this.hess;
     const step = this.step;
     const trial = this.trial;
-    this.z = grow(this.z, n);
-    // Rows with a non-finite feature or target are skipped: mark them with z = NaN once.
-    const z = this.z;
+    if (this.valid.length < n) this.valid = new Uint8Array(Math.max(n, this.valid.length * 2));
+    // Rows with a non-finite feature or target are skipped.
+    const valid = this.valid;
     let rows = 0;
     for (let i = 0; i < n; i++) {
       let ok = targets[i]! >= 0 && targets[i]! <= 1;
       for (let j = 0; ok && j < d; j++) ok = Number.isFinite(x[i * d + j]!);
-      z[i] = ok ? 0 : NaN;
+      valid[i] = ok ? 1 : 0;
       if (ok) rows++;
     }
     w.fill(0);
@@ -103,7 +99,7 @@ export class Logistic {
       g.fill(0);
       h.fill(0);
       for (let i = 0; i < n; i++) {
-        if (z[i] !== z[i]) continue;
+        if (valid[i] === 0) continue;
         const off = i * d;
         let s = w[d]!;
         for (let j = 0; j < d; j++) s += w[j]! * x[off + j]!;
@@ -157,10 +153,10 @@ export class Logistic {
 
   private objective(x: Float64Array, targets: Float64Array, n: number, l2: number, w: Float64Array): number {
     const d = this.dims;
-    const z = this.z;
+    const valid = this.valid;
     let sum = 0;
     for (let i = 0; i < n; i++) {
-      if (z[i] !== z[i]) continue;
+      if (valid[i] === 0) continue;
       let s = w[d]!;
       for (let j = 0; j < d; j++) s += w[j]! * x[i * d + j]!;
       sum += log1pExp(s) - targets[i]! * s;
@@ -298,7 +294,7 @@ export class Isotonic {
   /** The calibrated probability for `score`; NaN for NaN, 0.5 with no fit. */
   predict(score: number): number {
     const n = this.size;
-    if (score !== score) return NaN;
+    if (Number.isNaN(score)) return NaN;
     if (n === 0) return 0.5;
     const xs = this.xs;
     const ys = this.ys;
@@ -329,7 +325,7 @@ export function logLoss(p: Float64Array, labels: Uint8Array, n: number, eps: num
   let m = 0;
   for (let i = 0; i < n; i++) {
     let q = p[i]!;
-    if (q !== q) continue;
+    if (Number.isNaN(q)) continue;
     q = q < eps ? eps : q > 1 - eps ? 1 - eps : q;
     sum -= labels[i] === 1 ? Math.log(q) : Math.log1p(-q);
     m++;
@@ -361,12 +357,10 @@ export function expectedCalibrationError(p: Float64Array, labels: Uint8Array, n:
   return ece;
 }
 
-export const PLATT = 0;
-export const ISOTONIC = 1;
+export type CalibratorKind = "platt" | "isotonic";
 
 export interface CalibratorChoice {
-  /** PLATT or ISOTONIC. */
-  kind: number;
+  kind: CalibratorKind;
   /** Cross-validated mean log loss and ECE of each (NaN when not evaluated). */
   plattLogLoss: number;
   isotonicLogLoss: number;
@@ -400,7 +394,7 @@ export function selectCalibrator(
   const k = Math.max(2, folds | 0);
   if (Math.min(pos, total - pos) < 2 * k) {
     return {
-      kind: PLATT,
+      kind: "platt",
       plattLogLoss: NaN,
       isotonicLogLoss: NaN,
       plattEce: NaN,
@@ -433,7 +427,7 @@ export function selectCalibrator(
   const plattLogLoss = logLoss(pPlatt, labels, n, eps);
   const isotonicLogLoss = logLoss(pIso, labels, n, eps);
   return {
-    kind: isotonicLogLoss < plattLogLoss ? ISOTONIC : PLATT,
+    kind: isotonicLogLoss < plattLogLoss ? "isotonic" : "platt",
     plattLogLoss,
     isotonicLogLoss,
     plattEce: expectedCalibrationError(pPlatt, labels, n, 10),
@@ -442,11 +436,7 @@ export function selectCalibrator(
   };
 }
 
-export interface Threshold {
-  /** The threshold; +Infinity when there is not enough evidence for any: stay silent. Use `fires` to apply it. */
-  threshold: number;
-  /** True: fire only when score > threshold (the false-fire order statistic); false: when score ≥ threshold. */
-  strict: boolean;
+interface ThresholdCert {
   /** The certified bound on the controlled rate at this threshold (≤ alpha), or 1 when silent. */
   bound: number;
   /** The probability the guarantee fails, as achieved (≤ delta); 1 when silent. */
@@ -457,19 +447,32 @@ export interface Threshold {
   errors: number;
 }
 
-/** Whether `score` clears `t`, honouring `t.strict`. NaN never fires, and nothing clears a silent threshold. */
+/** A certified firing threshold, or explicitly silent when there is not enough evidence for any. */
+export type Threshold = ThresholdCert &
+  (
+    | { silent: true }
+    | {
+        silent: false;
+        /** The threshold. Use `fires` to apply it. */
+        threshold: number;
+        /** True: fire only when score > threshold (the false-fire order statistic); false: when score ≥ threshold. */
+        strict: boolean;
+      }
+  );
+
+/** Whether `score` clears `t`, honouring `strict`. NaN never fires, and nothing clears a silent threshold. */
 export function fires(t: Threshold, score: number): boolean {
-  return t.strict ? score > t.threshold : score >= t.threshold && t.threshold < Infinity;
+  return !t.silent && (t.strict ? score > t.threshold : score >= t.threshold);
 }
 
-const SILENT: Threshold = { threshold: Infinity, strict: true, bound: 1, achievedDelta: 1, support: 0, errors: 0 };
+const SILENT: Threshold = { silent: true, bound: 1, achievedDelta: 1, support: 0, errors: 0 };
 
 /**
  * Lowest threshold t such that P(score > t | label 0) ≤ alpha with probability ≥ 1 − delta (Neyman–Pearson umbrella
  * algorithm, Tong, Feng & Li, Science Advances 2018). t is an order statistic of the negatives' scores: with n₀
  * negatives, allowing j of them above t fails with probability P(Binomial(n₀, alpha) ≤ j); the largest j with that
  * ≤ delta is used. Distribution-free and exact for one threshold chosen this way, ties included (firing is strict).
- * Needs n₀ ≥ ln δ / ln(1 − α) negatives (22 for α = δ = 0.1); fewer, and it returns +Infinity (silent).
+ * Needs n₀ ≥ ln δ / ln(1 − α) negatives (22 for α = δ = 0.1); fewer, and it returns silent.
  * `scratch` must hold n entries. Positives are ignored: this bounds false fires, not missed fires.
  */
 export function thresholdForFalseFireRate(
@@ -481,7 +484,7 @@ export function thresholdForFalseFireRate(
   scratch: Float64Array,
 ): Threshold {
   let n0 = 0;
-  for (let i = 0; i < n; i++) if (labels[i] !== 1 && scores[i] === scores[i]) scratch[n0++] = scores[i]!;
+  for (let i = 0; i < n; i++) if (labels[i] !== 1 && !Number.isNaN(scores[i])) scratch[n0++] = scores[i]!;
   if (n0 === 0 || !(alpha > 0) || !(delta > 0)) return SILENT;
   const neg = scratch.subarray(0, n0).sort(); // ascending
   // Largest j with P(Bin(n0, alpha) ≤ j) ≤ delta. The CDF rises with j, so scan up from 0.
@@ -492,6 +495,7 @@ export function thresholdForFalseFireRate(
   let above = 0;
   for (let i = 0; i < n0; i++) if (neg[i]! > t) above++;
   return {
+    silent: false,
     threshold: t,
     strict: true,
     bound: alpha,
@@ -506,7 +510,7 @@ export function thresholdForFalseFireRate(
  * probabilities) such that the one-sided Clopper–Pearson bound on P(label 0 | score ≥ t) is ≤ alpha, each grid point
  * tested at delta / grid size (Bonferroni), so the chosen t keeps precision ≥ 1 − alpha with probability ≥ 1 − delta
  * even though it was chosen as the lowest that passed. A grid point needs ≥ ln(δ/G) / ln(1 − α) fired rows (51 for
- * α = δ = 0.1, G = 20) to pass at all; with none passing it returns +Infinity (silent). O(grid · n), offline.
+ * α = δ = 0.1, G = 20) to pass at all; with none passing it returns silent. O(grid · n), offline.
  */
 export function thresholdForPrecision(
   scores: Float64Array,
@@ -522,7 +526,7 @@ export function thresholdForPrecision(
   let best = SILENT;
   for (let q = 0; q < g; q++) {
     const t = grid[q]!;
-    if (t !== t || t >= best.threshold) continue;
+    if (!Number.isFinite(t) || (!best.silent && t >= best.threshold)) continue;
     let fired = 0;
     let bad = 0;
     for (let i = 0; i < n; i++) {
@@ -536,6 +540,7 @@ export function thresholdForPrecision(
     const pValue = binomCdf(bad, fired, alpha);
     if (pValue > level) continue;
     best = {
+      silent: false,
       threshold: t,
       strict: false,
       bound: clopperPearsonUpper(bad, fired, level),

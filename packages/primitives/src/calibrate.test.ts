@@ -4,10 +4,8 @@ import {
   fires,
   fitPlatt,
   Isotonic,
-  ISOTONIC,
   Logistic,
   logLoss,
-  PLATT,
   selectCalibrator,
   thresholdForFalseFireRate,
   thresholdForPrecision,
@@ -178,7 +176,7 @@ function sample(rng: Xoshiro128, n: number, truth: (s: number) => number, s: Flo
 describe("selectCalibrator", () => {
   test("too little data: Platt, marked insufficient", () => {
     const c = selectCalibrator(Float64Array.from([0.1, 0.9, 0.5]), Uint8Array.from([0, 1, 1]), 3, 5, 1e-3);
-    expect(c.kind).toBe(PLATT);
+    expect(c.kind).toBe("platt");
     expect(c.insufficient).toBe(true);
   });
 
@@ -188,10 +186,10 @@ describe("selectCalibrator", () => {
     const y = new Uint8Array(5000);
     sample(rng, 150, (v) => sigmoid(6 * (v - 0.5)), s, y);
     const small = selectCalibrator(s, y, 150, 5, 1e-3);
-    expect(small.kind).toBe(PLATT);
+    expect(small.kind).toBe("platt");
     sample(rng, 5000, (v) => (v < 0.7 ? 0.05 : 0.9), s, y);
     const step = selectCalibrator(s, y, 5000, 5, 1e-3);
-    expect(step.kind).toBe(ISOTONIC);
+    expect(step.kind).toBe("isotonic");
     expect(step.isotonicEce).toBeLessThan(step.plattEce);
   });
 });
@@ -201,7 +199,7 @@ describe("thresholdForFalseFireRate (Neyman–Pearson order statistic)", () => {
     const s = new Float64Array(100).map((_, i) => i / 100);
     const t = thresholdForFalseFireRate(s, new Uint8Array(100), 100, 0.1, 0.1, new Float64Array(100));
     // P(Bin(100, .1) ≤ 5) = 0.0576 ≤ 0.1 < P(Bin(100, .1) ≤ 6): five negatives may sit above, so t = 0.94.
-    expect(t.threshold).toBe(0.94);
+    expect(!t.silent && t.threshold).toBe(0.94);
     expect(t.errors).toBe(5);
     expect(t.achievedDelta).toBeCloseTo(0.05757688648703444, 12);
   });
@@ -209,17 +207,17 @@ describe("thresholdForFalseFireRate (Neyman–Pearson order statistic)", () => {
   test("silent below the minimum: 21 negatives cannot certify 10% at 90%; 22 can", () => {
     const s = new Float64Array(30).map((_, i) => i / 30);
     const labels = new Uint8Array(30);
-    expect(thresholdForFalseFireRate(s, labels, 21, 0.1, 0.1, new Float64Array(30)).threshold).toBe(Infinity);
+    expect(thresholdForFalseFireRate(s, labels, 21, 0.1, 0.1, new Float64Array(30)).silent).toBe(true);
     const t = thresholdForFalseFireRate(s, labels, 22, 0.1, 0.1, new Float64Array(30));
-    expect(t.threshold).toBe(21 / 30); // the largest negative: fire only strictly above every one seen
-    expect(thresholdForFalseFireRate(s, labels, 0, 0.1, 0.1, new Float64Array(30)).threshold).toBe(Infinity);
+    expect(!t.silent && t.threshold).toBe(21 / 30); // the largest negative: fire only strictly above every one seen
+    expect(thresholdForFalseFireRate(s, labels, 0, 0.1, 0.1, new Float64Array(30)).silent).toBe(true);
   });
 
   test("positives and NaN scores are ignored; ties fire strictly above", () => {
     const s = Float64Array.from([NaN, 0.5, 0.5, 0.5, 0.9, ...new Array(30).fill(0.5)]);
     const y = Uint8Array.from([0, 0, 0, 0, 1, ...new Array(30).fill(0)]);
     const t = thresholdForFalseFireRate(s, y, s.length, 0.1, 0.1, new Float64Array(s.length));
-    expect(t.threshold).toBe(0.5);
+    expect(!t.silent && t.threshold).toBe(0.5);
     expect(t.support).toBe(33);
     expect(t.errors).toBe(0);
     expect(fires(t, 0.5)).toBe(false);
@@ -241,7 +239,7 @@ describe("thresholdForFalseFireRate (Neyman–Pearson order statistic)", () => {
       for (let i = 0; i < n; i++) s[i] = rng.uniform();
       const t = thresholdForFalseFireRate(s, y, n, 0.1, 0.1, scratch);
       achieved = t.achievedDelta;
-      if (1 - t.threshold > 0.1) violations++;
+      if (!t.silent && 1 - t.threshold > 0.1) violations++;
     }
     // For continuous scores the violation probability is exactly the achieved delta, P(Bin(200, 0.1) ≤ 14) = 0.0929:
     // the simulated rate must agree within 3 standard errors (≈ 0.019), so the bound is valid and not loose.
@@ -258,15 +256,21 @@ describe("thresholdForPrecision (Clopper–Pearson, Bonferroni over a fixed grid
     const s = new Float64Array(40);
     const y = new Uint8Array(40);
     sample(rng, 40, (v) => v, s, y);
-    expect(thresholdForPrecision(s, y, 40, grid, 0.1, 0.1).threshold).toBe(Infinity);
-    expect(thresholdForPrecision(s, y, 0, grid, 0.1, 0.1).threshold).toBe(Infinity);
+    expect(thresholdForPrecision(s, y, 40, grid, 0.1, 0.1).silent).toBe(true);
+    expect(thresholdForPrecision(s, y, 0, grid, 0.1, 0.1).silent).toBe(true);
+  });
+
+  test("non-finite grid points stay silent even when infinite scores would pass", () => {
+    const s = new Float64Array(60).fill(Infinity);
+    const y = new Uint8Array(60).fill(1);
+    expect(thresholdForPrecision(s, y, 60, Float64Array.from([Infinity, NaN]), 0.1, 0.1).silent).toBe(true);
   });
 
   test("all fired rows useful: certified once there are enough of them", () => {
     const s = new Float64Array(60).fill(0.9);
     const y = new Uint8Array(60).fill(1);
     const t = thresholdForPrecision(s, y, 60, grid, 0.1, 0.1);
-    expect(t.threshold).toBe(0.05);
+    expect(!t.silent && t.threshold).toBe(0.05);
     expect(t.bound).toBeLessThanOrEqual(0.1);
     expect(t.errors).toBe(0);
     expect(fires(t, 0.05)).toBe(true);
@@ -287,7 +291,7 @@ describe("thresholdForPrecision (Clopper–Pearson, Bonferroni over a fixed grid
     for (let r = 0; r < trials; r++) {
       sample(rng, n, (v) => v, s, y);
       const t = thresholdForPrecision(s, y, n, grid, 0.1, 0.1);
-      if (t.threshold === Infinity) silent++;
+      if (t.silent) silent++;
       else if ((1 - t.threshold) / 2 > 0.1 + 1e-12) violations++;
     }
     expect(violations / trials).toBeLessThan(0.1);
