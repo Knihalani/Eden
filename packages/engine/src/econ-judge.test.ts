@@ -49,34 +49,38 @@ class SlowListSource implements Source {
   }
 }
 
-describe("syncPollBehind: the first packet does not wait for the on-demand poll", () => {
-  const setup = (config: Partial<typeof CORE_CONFIG> = {}) => {
-    let clock = T0;
-    const src = new SlowListSource("mail");
-    src.add("old", "Dana Lee: budget", "Dana Lee says the budget review moved to Friday", T0 - 2 * HOUR);
-    for (let i = 0; i < 4; i++) src.add(`n${i}`, `Note ${i}`, `Note ${i} about lunch orders`, T0 - (3 + i) * HOUR);
-    const p = new ContextPartner({
-      sources: async () => [src],
-      sourceMap: new SourceMap(":memory:", { seed: 1 }),
-      cache: new ItemCache(),
-      budget: new Budget(),
-      model: null,
-      now: () => clock,
-      config: {
-        ...CORE_CONFIG,
-        sync: true,
-        syncPageSize: 2,
-        syncCallsPerMin: 600,
-        syncMaxStaleMs: 4 * HOUR,
-        ...config,
-      },
-    });
-    const warm = async (s: Scope) => {
-      p.sync!.track(s);
-      while (!p.sync!.warm(s)) await p.sync!.tick();
-    };
-    return { p, src, warm, advance: (ms: number) => (clock += ms), now: () => clock };
+function syncFixture(o: { config?: Partial<typeof CORE_CONFIG>; model?: Model | null; trace?: boolean } = {}) {
+  let clock = T0;
+  const src = new SlowListSource("mail");
+  src.add("old", "Dana Lee: budget", "Dana Lee says the budget review moved to Friday", T0 - 2 * HOUR);
+  for (let i = 0; i < 4; i++) src.add(`n${i}`, `Note ${i}`, `Note ${i} about lunch orders`, T0 - (3 + i) * HOUR);
+  const traces: Trace[] = [];
+  const p = new ContextPartner({
+    sources: async () => [src],
+    sourceMap: new SourceMap(":memory:", { seed: 1 }),
+    cache: new ItemCache(),
+    budget: new Budget(),
+    model: o.model ?? null,
+    now: () => clock,
+    ...(o.trace ? { onTrace: (t: Trace) => traces.push(t) } : {}),
+    config: {
+      ...CORE_CONFIG,
+      sync: true,
+      syncPageSize: 2,
+      syncCallsPerMin: 600,
+      syncMaxStaleMs: 4 * HOUR,
+      ...o.config,
+    },
+  });
+  const warm = async (s: Scope = scope) => {
+    p.sync!.track(s);
+    while (!p.sync!.warm(s)) await p.sync!.tick();
   };
+  return { p, src, traces, warm, advance: (ms: number) => (clock += ms), now: () => clock };
+}
+
+describe("syncPollBehind: the first packet does not wait for the on-demand poll", () => {
+  const setup = (config: Partial<typeof CORE_CONFIG> = {}) => syncFixture({ config });
   const say = (p: ContextPartner, text: string, at: number, s: Scope = scope, sessionId = "s1") =>
     p.observe({ ...s, sessionId, at, kind: "user_message", text } as AgentEvent, { waitMs: 2_000 });
 
@@ -169,35 +173,7 @@ describe("syncPollBehind: the first packet does not wait for the on-demand poll"
 // arrives during the background poll must reach the agent through the follow-up delivery (its next request), not
 // only through `ask_context`.
 describe("syncPollBehind in a changing world: an item arriving during the background poll", () => {
-  const setup = () => {
-    let clock = T0;
-    const src = new SlowListSource("mail");
-    src.add("old", "Dana Lee: budget", "Dana Lee says the budget review moved to Friday", T0 - 2 * HOUR);
-    for (let i = 0; i < 4; i++) src.add(`n${i}`, `Note ${i}`, `Note ${i} about lunch orders`, T0 - (3 + i) * HOUR);
-    const traces: Trace[] = [];
-    const p = new ContextPartner({
-      sources: async () => [src],
-      sourceMap: new SourceMap(":memory:", { seed: 1 }),
-      cache: new ItemCache(),
-      budget: new Budget(),
-      model: null,
-      now: () => clock,
-      onTrace: (t) => traces.push(t),
-      config: {
-        ...CORE_CONFIG,
-        sync: true,
-        syncPollBehind: true,
-        syncPageSize: 2,
-        syncCallsPerMin: 600,
-        syncMaxStaleMs: 4 * HOUR,
-      },
-    });
-    const warm = async () => {
-      p.sync!.track(scope);
-      while (!p.sync!.warm(scope)) await p.sync!.tick();
-    };
-    return { p, src, traces, warm, advance: (ms: number) => (clock += ms), now: () => clock };
-  };
+  const setup = () => syncFixture({ config: { syncPollBehind: true }, trace: true });
   const say = (p: ContextPartner, text: string, at: number, sessionId = "s1") =>
     p.observe({ ...scope, sessionId, at, kind: "user_message", text } as AgentEvent, { waitMs: 2_000 });
   /** Waits for the work the session's lookup left behind (the poll and its follow-up), as the funnel does. */
@@ -272,33 +248,7 @@ describe("syncPollBehind in a changing world: an item arriving during the backgr
 // Review of D65 (PR 2): a corrected copy reaches the agent, `pending` covers work left behind, and a follow-up never
 // makes a second judge call.
 describe("syncPollBehind: review regressions", () => {
-  const mk = (config: Partial<typeof CORE_CONFIG>, model: Model | null = null) => {
-    let clock = T0;
-    const src = new SlowListSource("mail");
-    src.add("old", "Dana Lee: budget", "Dana Lee says the budget review moved to Friday", T0 - 2 * HOUR);
-    for (let i = 0; i < 4; i++) src.add(`n${i}`, `Note ${i}`, `Note ${i} about lunch orders`, T0 - (3 + i) * HOUR);
-    const p = new ContextPartner({
-      sources: async () => [src],
-      sourceMap: new SourceMap(":memory:", { seed: 1 }),
-      cache: new ItemCache(),
-      budget: new Budget(),
-      model,
-      now: () => clock,
-      config: {
-        ...CORE_CONFIG,
-        sync: true,
-        syncPageSize: 2,
-        syncCallsPerMin: 600,
-        syncMaxStaleMs: 4 * HOUR,
-        ...config,
-      },
-    });
-    const warm = async () => {
-      p.sync!.track(scope);
-      while (!p.sync!.warm(scope)) await p.sync!.tick();
-    };
-    return { p, src, warm, advance: (ms: number) => (clock += ms), now: () => clock };
-  };
+  const mk = (config: Partial<typeof CORE_CONFIG>, model: Model | null = null) => syncFixture({ config, model });
   const say = (p: ContextPartner, text: string, at: number) =>
     p.observe({ ...scope, sessionId: "s1", at, kind: "user_message", text } as AgentEvent, { waitMs: 2_000 });
   const settle = async (p: ContextPartner) => {
@@ -435,47 +385,25 @@ describe("syncPollBehind: the poll's calls are traced", () => {
     for (let k = 0; k < 500 && [...table.values()].some((x) => x.inflight || x.behind); k++) await Bun.sleep(1);
   };
   const run = async (config: Partial<typeof CORE_CONFIG>, closeEarly = false) => {
-    let clock = T0;
-    const src = new SlowListSource("mail");
-    src.add("old", "Dana Lee: budget", "Dana Lee says the budget review moved to Friday", T0 - 2 * HOUR);
-    for (let i = 0; i < 4; i++) src.add(`n${i}`, `Note ${i}`, `Note ${i} about lunch orders`, T0 - (3 + i) * HOUR);
-    const traces: Trace[] = [];
-    const p = new ContextPartner({
-      sources: async () => [src],
-      sourceMap: new SourceMap(":memory:", { seed: 1 }),
-      cache: new ItemCache(),
-      budget: new Budget(),
-      model: null,
-      now: () => clock,
-      onTrace: (t) => traces.push(t),
-      config: {
-        ...CORE_CONFIG,
-        sync: true,
-        syncPageSize: 2,
-        syncCallsPerMin: 600,
-        syncMaxStaleMs: 4 * HOUR,
-        ...config,
-      },
-    });
-    p.sync!.track(scope);
-    while (!p.sync!.warm(scope)) await p.sync!.tick();
+    const { p, src, traces, warm, advance, now } = syncFixture({ config, trace: true });
+    await warm();
     const received = () => src.lists + src.searches;
     const before = received();
     const say = (text: string, sessionId = "s1") =>
-      p.observe({ ...scope, sessionId, at: clock, kind: "user_message", text } as AgentEvent, { waitMs: 2_000 });
-    clock += 5 * HOUR; // Stale: the first lookup polls (and stores nothing).
+      p.observe({ ...scope, sessionId, at: now(), kind: "user_message", text } as AgentEvent, { waitMs: 2_000 });
+    advance(5 * HOUR); // Stale: the first lookup polls (and stores nothing).
     src.hold();
     const first = say("When is the Dana Lee budget review?");
     if (closeEarly) {
       await Bun.sleep(5);
-      await p.observe({ ...scope, sessionId: "s1", at: clock, kind: "session_end" } as AgentEvent);
+      await p.observe({ ...scope, sessionId: "s1", at: now(), kind: "session_end" } as AgentEvent);
     }
     src.release();
     await first;
     await settle(p);
     if (!closeEarly) {
-      clock += 5 * HOUR; // Stale again; this poll stores the new item, and its follow-up is traced too.
-      src.add("new", "Dana Lee: budget review cancelled", "Dana Lee cancelled the budget review entirely", clock);
+      advance(5 * HOUR); // Stale again; this poll stores the new item, and its follow-up is traced too.
+      src.add("new", "Dana Lee: budget review cancelled", "Dana Lee cancelled the budget review entirely", now());
       src.hold();
       const second = say("Is the Dana Lee budget review cancelled?", "s2");
       await Bun.sleep(5);
