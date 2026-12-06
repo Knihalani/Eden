@@ -171,6 +171,71 @@ test("eden-local setup writes a token, config, and sources idempotently", async 
   expect(localConfig({ EDEN_LOCAL: "1", EDEN_HOME: home })!.keys.has(token)).toBe(true);
 });
 
+test("eden-local setup prompts interactively and never asks when piped or scripted", async () => {
+  const { mkdtempSync, writeFileSync: write, mkdirSync: mkdir, readFileSync: read } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { runLocalSetup, proxyNeedsSetup } = await import("./local-setup");
+  const dir = mkdtempSync(join(tmpdir(), "eden-setup-io-"));
+  const home = join(dir, "home");
+  const notes = join(dir, "mynotes");
+  mkdir(notes, { recursive: true });
+  const env = { EDEN_PROXY_UPSTREAM: "http://localhost:11434/v1" } as typeof process.env;
+  // An injected answer file: yes to the candidates, then one custom path, then blank.
+  const answers = ["y", notes, ""];
+  const asked: string[] = [];
+  const io = { ask: async (q: string) => (asked.push(q), answers.shift() ?? "") };
+  expect(await runLocalSetup(["--home", home], env, io)).toBe(0);
+  const sources = JSON.parse(read(join(home, "sources.json"), "utf8"));
+  expect(sources.sources[0].paths).toContain(notes);
+  expect(asked.length).toBeGreaterThan(0);
+  // Non-interactive (no io, stdin not a TTY in the test runner): no prompt, no sources written.
+  const home2 = join(dir, "home2");
+  expect(await runLocalSetup(["--home", home2], env)).toBe(0);
+  expect(read(join(home2, "token"), "utf8").trim()).toMatch(/^[A-Za-z0-9_-]{32,256}$/);
+  const { existsSync } = await import("node:fs");
+  expect(existsSync(join(home2, "sources.json"))).toBe(false);
+  // proxyNeedsSetup: nothing persisted → true; a token without any upstream → true; setup's complete
+  // home (token + upstream written to config.json) → false even with nothing exported.
+  expect(proxyNeedsSetup({ EDEN_HOME: join(dir, "empty") } as typeof process.env)).toBe(true);
+  const home3 = join(dir, "home3");
+  mkdir(home3, { recursive: true });
+  write(join(home3, "token"), `${"a".repeat(40)}\n`);
+  expect(proxyNeedsSetup({ EDEN_HOME: home3 } as typeof process.env)).toBe(true);
+  expect(proxyNeedsSetup({ EDEN_HOME: home2 } as typeof process.env)).toBe(false);
+});
+
+test("eden-local service writes, reports and removes the user unit without touching the real home", async () => {
+  const { mkdtempSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { existsSync, readFileSync: read } = await import("node:fs");
+  const { runLocalService } = await import("./local-service");
+  const home = mkdtempSync(join(tmpdir(), "eden-service-test-"));
+  // Unknown subcommand and a bare status on an empty home.
+  expect(await runLocalService(["bogus"], home, "linux")).toBe(2);
+  expect(await runLocalService(["status"], home, "linux")).toBe(1);
+  // Install on linux: the unit file is written with the binary path quoted, whatever systemd says after.
+  const code = await runLocalService(["install"], home, "linux");
+  expect([0, 1]).toContain(code);
+  const unit = join(home, ".config", "systemd", "user", "eden-local.service");
+  expect(existsSync(unit)).toBe(true);
+  const text = read(unit, "utf8");
+  expect(text).toContain("ExecStart=");
+  expect(text).toContain(" proxy");
+  expect(text).toContain("Restart=always");
+  // Status now reads the file; uninstall removes exactly the unit.
+  expect(await runLocalService(["status"], home, "linux")).toBe(0);
+  expect(await runLocalService(["uninstall"], home, "linux")).toBe(0);
+  expect(existsSync(unit)).toBe(false);
+  // The darwin shape writes a launchd plist with the same wiring.
+  const home2 = mkdtempSync(join(tmpdir(), "eden-service-test2-"));
+  await runLocalService(["install"], home2, "darwin");
+  const plist = join(home2, "Library", "LaunchAgents", "ai.eden.eden-local.plist");
+  expect(existsSync(plist)).toBe(true);
+  expect(read(plist, "utf8")).toContain("<string>proxy</string>");
+});
+
 test("local boundary protects all routes before ops and authenticates metrics", async () => {
   const handle = localBoundary(
     () => new Response("ok"),

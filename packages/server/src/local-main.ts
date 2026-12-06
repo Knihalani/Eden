@@ -10,10 +10,28 @@ if (command === "doctor") {
     process.exit(await runDoctor(args));
   });
 } else if (command === "proxy") {
-  void import("@eden/proxy").then(({ runProxy }) => runProxy());
+  // First run turns into the one-command install: no token or no upstream means setup has not happened
+  // (or a model server appeared since it did), so the proxy runs it inline — interactive on a terminal,
+  // the same detection either way — rather than failing on the missing pieces one at a time.
+  void import("./local-setup").then(async ({ runLocalSetup, proxyNeedsSetup }) => {
+    if (proxyNeedsSetup()) {
+      console.error("eden-local: first run — setting up before the proxy starts");
+      const code = await runLocalSetup([], process.env, { proxyStarting: true });
+      if (code !== 0) process.exit(code);
+      if (proxyNeedsSetup()) {
+        console.error("eden-local: setup did not produce a working configuration; the proxy cannot start");
+        process.exit(1);
+      }
+    }
+    void import("@eden/proxy").then(({ runProxy }) => runProxy());
+  });
 } else if (command === "setup") {
   void import("./local-setup").then(async ({ runLocalSetup }) => {
     process.exit(await runLocalSetup(args));
+  });
+} else if (command === "service") {
+  void import("./local-service").then(async ({ runLocalService }) => {
+    process.exit(await runLocalService(args));
   });
 } else if (command === "init") {
   void import("./local-init").then(({ runLocalInit }) => {
@@ -27,7 +45,9 @@ if (command === "doctor") {
        eden-local doctor [--url URL] [--json] [--verbose] [--env] [--no-server] [server.log …]
        eden-local setup [--home DIR] [path…]   one-command personal install: token, sources, model endpoint
        eden-local init [--home DIR] [--id notes] [--exclude-dir NAME] [--force] <path> [more paths…]
-       eden-local proxy        boots the runtime itself when none answers (EDEN_PROXY_SERVE=0 opts out)
+       eden-local service install|uninstall|status   the proxy at login, restarted on crash
+       eden-local proxy        the one-command start: first run sets everything up itself, then serves
+                               the model proxy on 8791 (EDEN_PROXY_SERVE=0 opts out of booting the runtime)
        eden-local --version
 
 serve (the default) starts the on-device context runtime on loopback. Agents normally own it through
@@ -51,7 +71,7 @@ doctor checks whether an embedding is reporting events, waiting for context, exp
 checking acting tools. See docs/INTEGRATION.md for the full embedded-agent contract.`);
   process.exit(0);
 } else if (command !== undefined && command !== "serve" && !/[\\/]main\.ts$/.test(command)) {
-  console.error("usage: eden-local [serve|setup|doctor|init|proxy|--version] [args]");
+  console.error("usage: eden-local [serve|setup|doctor|init|proxy|service|--version] [args]");
   process.exit(2);
 } else {
   // The compiled binary is the local runtime: activate local mode itself rather than falling through to the

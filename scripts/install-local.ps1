@@ -69,8 +69,7 @@ try {
   if ($installedVersion -ne "eden-local $version") { throw "eden-local version mismatch after install: $installedVersion" }
   Write-Host "installed and verified eden-local $version at $installedBinary"
   $quotedBinary = "'" + ($installedBinary -replace "'", "''") + "'"
-  Write-Host "next: & $quotedBinary init <files-or-directories>   # choose what Eden may read"
-  Write-Host "then embed @knihalani/eden-client (TypeScript) or eden-client (Python) in your agent"
+  Write-Host "next: & $quotedBinary proxy   # the first run sets everything up itself"
 
   $onPath = ($env:PATH -split ";") | Where-Object { $_.TrimEnd("\") -ieq $InstallDir.TrimEnd("\") }
   if (-not $onPath) { Write-Host "add $InstallDir to PATH to run eden-local directly" }

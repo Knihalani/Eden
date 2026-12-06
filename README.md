@@ -73,6 +73,18 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command "[Net.ServicePointManager
 
 Applications that vendor or ship `bin/eden-local` themselves can skip either installer.
 
+Then one command — no configuration:
+
+```sh
+eden-local proxy
+```
+
+The first run sets itself up: it generates the local credential, detects Ollama or LM Studio (or says exactly
+how to install Ollama), and on a terminal asks which folders Eden may read. Point the agent's model base URL at
+`http://127.0.0.1:8791/v1` (`OPENAI_BASE_URL` for OpenAI-compatible agents, `ANTHROPIC_BASE_URL` for claude-code)
+with header `x-eden-user-id: <anything>` — every model call now carries the user's context, and bulky tool
+output compresses before it bills again.
+
 TypeScript/JavaScript (`npm install @knihalani/eden-client`; discovers `eden-local` from `EDEN_LOCAL_BINARY`, PATH, or the installer location — pass `[path]` first when vendoring it):
 
 ```ts
