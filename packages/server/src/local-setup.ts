@@ -226,6 +226,14 @@ export async function runLocalSetup(args: string[], env = process.env, io: Setup
   if (upstream) {
     const normalized = normalizeUpstreamUrl(upstream);
     if (!normalized) {
+      if (env.EDEN_PROXY_UPSTREAM) {
+        // The export wins in runProxy no matter what setup writes, so "ignoring" it would report a
+        // success the next proxy cannot use. Never echo it: a bad paste can carry userinfo.
+        console.error(
+          "eden-local: EDEN_PROXY_UPSTREAM is not a credential-free http(s) URL; unset or fix it, then re-run setup",
+        );
+        return 2;
+      }
       steps.push("model endpoint: the configured upstream is not a credential-free http(s) URL — ignoring it");
       upstream = "";
     } else upstream = normalized;

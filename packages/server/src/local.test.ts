@@ -341,3 +341,13 @@ test("eden-local init writes caller-chosen directory exclusions", () => {
   expect(runLocalInit(["--force", "--exclude-dir", "x/y", "notes"], { EDEN_HOME: dir }, dir)).toBe(2);
   expect(runLocalInit(["--force", "--exclude-dir", "--id", "x", "notes"], { EDEN_HOME: dir }, dir)).toBe(2);
 });
+
+test("setup refuses an invalid exported upstream rather than masking it with config", async () => {
+  const { mkdtempSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { runLocalSetup } = await import("./local-setup");
+  const home = join(mkdtempSync(join(tmpdir(), "eden-setup-bad-upstream-")), "home");
+  const env = { EDEN_PROXY_UPSTREAM: "not a url" } as typeof process.env;
+  expect(await runLocalSetup(["--home", home], env, { ask: async () => "" })).toBe(2);
+});
