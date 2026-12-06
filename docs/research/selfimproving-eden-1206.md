@@ -122,9 +122,10 @@ top seats, and the agent reads them.
 ## Addendum — noise and connector scale, December 6
 
 The follow-up investigation pushed the corpus to full scale (1,223 items) and then past it to connector
-scale (4,323 items across eight file-backed source connectors: the gmail corpus; slack, calendar, ticket,
-bank, health, and crm noise; and a hard-negative mail slice — 300 items crafted to sit near fact topics, with
-facts at 0.53% density). Headline: **16/16 perfect at full scale, 0.88 retrieval calls per task, 8 of 16 tasks
+scale (4,323 items across eight file-backed source definitions: the Enron-backed gmail source; synthetic
+slack, calendar, ticket, bank, health, and crm noise; and a hard-negative mail slice — 300 items crafted to
+sit near fact topics, with facts at 0.53% density). Headline: **16/16 perfect at full scale, 0.88 retrieval
+calls per task, 8 of 16 tasks
 answered purely from proactive injection** — against 2/7 before the scale work. Retrieval holds at XL scale in
 the post-fix probes: noise and hard negatives never surface; the correct fact leads its citations in every
 case tested.
