@@ -497,13 +497,17 @@ function canonicalToolText(text: string): string {
  * over the whole history needs only the names, and `eventsOf` parsed and re-serialized every call's arguments on every
  * request (D1940). Throws where `eventsOf` throws (a message that is null or undefined).
  */
+function toolCallName(call: unknown): { id: string; name: string } | null {
+  const fn = (call as { function?: { name?: unknown } })?.function;
+  const id = (call as { id?: unknown }).id;
+  return typeof fn?.name === "string" && typeof id === "string" ? { id, name: fn.name } : null;
+}
+
 function toolNamesOf(m: Message, tools: Map<string, string>): void {
   if (m.role !== "assistant") return;
   for (const call of Array.isArray(m.tool_calls) ? m.tool_calls : []) {
-    const fn = (call as { function?: { name?: unknown } })?.function;
-    if (typeof fn?.name !== "string") continue;
-    const id = (call as { id?: unknown }).id;
-    if (typeof id === "string") tools.set(id, fn.name);
+    const named = toolCallName(call);
+    if (named) tools.set(named.id, named.name);
   }
 }
 
@@ -527,6 +531,10 @@ export function providerRunsTools(body: unknown): boolean {
   });
 }
 
+function recordsOf(value: unknown): Record<string, unknown>[] {
+  return Array.isArray(value) ? (value as Record<string, unknown>[]) : [];
+}
+
 /** Eden events for one message; `tools` maps a tool call id to its tool's name, for the results that follow. */
 export function eventsOf(m: Message, tools: Map<string, string>): EventInput[] {
   const text = capped(textOf(m.content));
@@ -534,17 +542,17 @@ export function eventsOf(m: Message, tools: Map<string, string>): EventInput[] {
   if (m.role === "assistant") {
     const out: EventInput[] = text ? [{ kind: "agent_message", text }] : [];
     for (const call of Array.isArray(m.tool_calls) ? m.tool_calls : []) {
-      const fn = (call as { function?: { name?: unknown; arguments?: unknown } })?.function;
-      if (typeof fn?.name !== "string") continue;
-      const id = (call as { id?: unknown }).id;
-      if (typeof id === "string") tools.set(id, fn.name);
-      let input: unknown = fn.arguments;
+      const named = toolCallName(call);
+      if (!named) continue;
+      tools.set(named.id, named.name);
+      const rawArguments = (call as { function?: { arguments?: unknown } })?.function?.arguments;
+      let input: unknown = rawArguments;
       try {
         if (typeof input === "string") input = JSON.parse(input);
       } catch {
         // Arguments that are not JSON go as their text.
       }
-      out.push({ kind: "tool_call", tool: fn.name, input: cappedInput(input ?? {}, fn.arguments) });
+      out.push({ kind: "tool_call", tool: named.name, input: cappedInput(input ?? {}, rawArguments) });
     }
     return out;
   }
@@ -683,10 +691,8 @@ export function toolOutputDecisions(
     }
     if (m.role === "assistant") {
       for (const call of Array.isArray(m.tool_calls) ? m.tool_calls : []) {
-        const fn = (call as { function?: { name?: unknown } })?.function;
-        const id = (call as { id?: unknown })?.id;
-        if (typeof fn?.name === "string" && typeof id === "string")
-          calls.set(id, { name: fn.name, args: toolArgsOf(call) });
+        const named = toolCallName(call);
+        if (named) calls.set(named.id, { name: named.name, args: toolArgsOf(call) });
       }
     }
     if (m.role !== "tool" && m.role !== "function") continue;
@@ -1493,27 +1499,14 @@ export function createProxy(options: ProxyOptions): (req: Request) => Promise<Re
     // moment it reappears; anything unreadable fails open (nothing is pruned).
     // Turn depth is read from the request's own visible history rather than proxy conversation state: a sliding
     // or compacted window undercounts, which fails safe (less pruning), and no cross-request state is involved.
-    const visibleUserTurns = anthropic
-      ? (Array.isArray((body as { messages?: unknown })?.messages)
-          ? ((body as { messages: Record<string, unknown>[] }).messages ?? [])
-          : []
-        ).filter(
-          (m) =>
-            m?.role === "user" &&
-            !(
-              Array.isArray(m.content) &&
-              (m.content as Record<string, unknown>[]).some((blk) => blk?.type === "tool_result")
-            ),
-        ).length
-      : responses
-        ? (Array.isArray((body as { input?: unknown })?.input)
-            ? ((body as { input: Record<string, unknown>[] }).input ?? [])
-            : []
-          ).filter((it) => it?.role === "user").length
-        : (Array.isArray((body as { messages?: unknown })?.messages)
-            ? ((body as { messages: Record<string, unknown>[] }).messages ?? [])
-            : []
-          ).filter((m) => m?.role === "user").length;
+    const visibleItems = recordsOf(
+      responses && !anthropic ? (body as { input?: unknown })?.input : (body as { messages?: unknown })?.messages,
+    );
+    const visibleUserTurns = visibleItems.filter(
+      (m) =>
+        m?.role === "user" &&
+        !(anthropic && Array.isArray(m.content) && recordsOf(m.content).some((blk) => blk?.type === "tool_result")),
+    ).length;
     // A frozen decision applies regardless of the visible turn count: compacted or sliding histories drop
     // below the threshold, and skipping the freeze there would restore the full tool list — rewriting the
     // prompt's front bytes twice instead of once. The threshold gates only the creation of new decisions.
@@ -1532,11 +1525,7 @@ export function createProxy(options: ProxyOptions): (req: Request) => Promise<Re
         if (typeof cid === "string" && cid) pruneDiscriminator = `conv:${cid}`;
       }
       if (!pruneDiscriminator) {
-        const msgs0 = Array.isArray(b0.messages)
-          ? (b0.messages as Record<string, unknown>[])
-          : Array.isArray(b0.input)
-            ? (b0.input as Record<string, unknown>[])
-            : [];
+        const msgs0 = recordsOf(Array.isArray(b0.messages) ? b0.messages : b0.input);
         const first0 = msgs0.find((m) => m?.role !== "system" && m?.role !== "developer");
         // Responses input_text is invisible to textOf; read the route's own shape or the discriminator is empty.
         // The text is hashed, never stored: a freeze key would otherwise retain raw opening prompt bytes in proxy
@@ -1575,15 +1564,14 @@ export function createProxy(options: ProxyOptions): (req: Request) => Promise<Re
             if (typeof name === "string") used.add(name);
           };
           if (anthropic) {
-            for (const m of Array.isArray(b.messages) ? (b.messages as Record<string, unknown>[]) : [])
-              for (const block of Array.isArray(m?.content) ? (m.content as Record<string, unknown>[]) : [])
-                if (block?.type === "tool_use") pull(block.name);
+            for (const m of recordsOf(b.messages))
+              for (const block of recordsOf(m?.content)) if (block?.type === "tool_use") pull(block.name);
           } else if (responses) {
-            for (const it of Array.isArray(b.input) ? (b.input as Record<string, unknown>[]) : [])
+            for (const it of recordsOf(b.input))
               if (it?.type === "function_call" || it?.type === "custom_tool_call") pull(it.name);
           } else {
-            for (const m of Array.isArray(b.messages) ? (b.messages as Record<string, unknown>[]) : [])
-              for (const call of Array.isArray(m?.tool_calls) ? (m.tool_calls as Record<string, unknown>[]) : [])
+            for (const m of recordsOf(b.messages))
+              for (const call of recordsOf(m?.tool_calls))
                 pull((call?.function as { name?: unknown } | undefined)?.name);
           }
           let lastUserText = "";
@@ -1593,9 +1581,7 @@ export function createProxy(options: ProxyOptions): (req: Request) => Promise<Re
             // input is one user message whole (fromResponses reads it the same).
             if (typeof b.input === "string") lastUserText = b.input.toLowerCase();
             else {
-              const userItems = (Array.isArray(b.input) ? (b.input as Record<string, unknown>[]) : []).filter(
-                (it) => it?.role === "user",
-              );
+              const userItems = recordsOf(b.input).filter((it) => it?.role === "user");
               const lastItem = userItems.at(-1);
               if (lastItem) lastUserText = responsesText(lastItem.content).toLowerCase();
             }
@@ -1603,7 +1589,7 @@ export function createProxy(options: ProxyOptions): (req: Request) => Promise<Re
             // An Anthropic user message that only returns tool results is not the user's words: mid-loop it is
             // the most common "user" message of all, and reading it would void the named-tool protection exactly
             // when it matters, so the scan passes over it to the real text.
-            const userMsgs = (Array.isArray(b.messages) ? (b.messages as Record<string, unknown>[]) : []).filter(
+            const userMsgs = recordsOf(b.messages).filter(
               (m) =>
                 m?.role === "user" &&
                 !(
@@ -1700,7 +1686,7 @@ export function createProxy(options: ProxyOptions): (req: Request) => Promise<Re
     ) {
       try {
         const b = body as Record<string, unknown>;
-        const msgs = Array.isArray(b.messages) ? (b.messages as Record<string, unknown>[]) : [];
+        const msgs = recordsOf(b.messages);
         if (msgs.length > 2 && visibleUserTurns >= 2 && !clientMarked) {
           // The message list is deliberately unmarked: a breakpoint on the moving tail would rewrite message bytes
           // as they age from last to middle, forfeiting the exact prefix stability the cache keys on, and each
