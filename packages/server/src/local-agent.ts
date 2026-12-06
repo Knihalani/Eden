@@ -21,6 +21,7 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
+import { randomBytes } from "node:crypto";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import {
@@ -352,7 +353,7 @@ function writeJson(path: string, data: Record<string, unknown>): void {
     /* Missing or dangling: write the path itself. */
   }
   mkdirSync(dirname(target), { recursive: true });
-  const tmp = `${target}.${process.pid}.tmp`;
+  const tmp = `${target}.${process.pid}.${randomBytes(8).toString("hex")}.tmp`;
   // Owner-only from creation: the content can carry MCP credentials, and a chmod after the write
   // leaves a window any local account in the directory could read through.
   writeFileSync(tmp, `${JSON.stringify(data, null, 2)}\n`, { mode: 0o600 });

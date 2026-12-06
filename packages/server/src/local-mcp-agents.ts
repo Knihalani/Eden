@@ -22,6 +22,7 @@ import {
   statSync,
 } from "node:fs";
 import { writeSync } from "node:fs";
+import { randomBytes } from "node:crypto";
 import { homedir, platform } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { CLIENT_PACKAGE, MCPAGENTS_MCP_PY } from "./local-agent-assets";
@@ -188,9 +189,10 @@ function writeText(path: string, text: string): void {
     /* Missing or dangling: write the path itself. */
   }
   mkdirSync(dirname(target), { recursive: true });
-  const tmp = `${target}.tmp`;
+  const tmp = `${target}.${process.pid}.${randomBytes(8).toString("hex")}.tmp`;
   // 0600 from creation, not after: a merged EDEN_API_KEY must never sit in a readable file.
-  const fd = openSync(tmp, "w", 0o600);
+  // O_EXCL keeps a pre-existing file in a shared directory from being reused as the temporary.
+  const fd = openSync(tmp, "wx", 0o600);
   writeSync(fd, text);
   closeSync(fd);
   let mode = 0o600;
