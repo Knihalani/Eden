@@ -72,6 +72,8 @@ _MODEL_ENV = (
     "EDEN_ENGINE_CONFIG",
     # Dense-geometry adapter weights: a file path, not a credential, part of the same model configuration.
     "EDEN_ADAPTER",
+    # Extraction screen weights: same shape — a file path of model configuration, not a credential.
+    "EDEN_SCREEN",
 )
 
 
@@ -403,7 +405,7 @@ class LocalEden:
             # Weight and engine-config files are edited in place while their owner iterates: the path alone cannot
             # fingerprint them, so the file's mtime and size ride in the hash as the sources' do.
             material = value
-            if name in ("EDEN_ADAPTER", "EDEN_ENGINE_CONFIG"):
+            if name in ("EDEN_ADAPTER", "EDEN_ENGINE_CONFIG", "EDEN_SCREEN"):
                 try:
                     st = Path(value).expanduser().resolve().stat()
                     material = f"{value}:{st.st_mtime_ns}:{st.st_size}"
