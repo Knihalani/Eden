@@ -164,15 +164,19 @@ export class StreamableHttpError extends Error {
 }
 
 /** One POST in flight: aborted at its deadline, by a cancellation of its request, or by `close`. */
-interface Flight {
-  abort: AbortController;
+class Flight {
+  readonly abort = new AbortController();
   /** The POST's deadline, on the process's one MCP timer (`deadlines.ts`). */
-  deadline: Deadline;
+  readonly deadline: Deadline;
   /**
    * The body being read, cancelled with the abort: a `fetch` errors its body when its signal aborts, but a body that
    * is not the fetch's own (a test's stream, an embedding's fetch) would leave the read waiting.
    */
   reader?: BodyReader;
+
+  constructor(timeoutMs: number) {
+    this.deadline = deadlines.add(timeoutMs, () => cut(this, new StreamableHttpError(-1, "Request timed out")));
+  }
 }
 
 /** Aborts a flight's fetch and the read of its body, if one is under way. */
@@ -236,10 +240,7 @@ export class StreamableHttpTransport implements Transport {
   async terminateSession(): Promise<void> {
     if (!this.sessionId || this.state !== "open") return;
     // A flight like any POST: cut at its deadline or by `close`.
-    const flight: Flight = { abort: new AbortController(), deadline: undefined as never };
-    flight.deadline = deadlines.add(this.timeoutMs, () =>
-      cut(flight, new StreamableHttpError(-1, "Request timed out")),
-    );
+    const flight = new Flight(this.timeoutMs);
     this.flights.add(flight);
     try {
       const auth = this.options.auth ? await this.options.auth.authorization(this.url, flight.abort.signal) : undefined;
@@ -277,10 +278,7 @@ export class StreamableHttpTransport implements Transport {
   async send(message: JsonRpcMessage): Promise<void> {
     if (this.state !== "open") throw new Error("Not connected");
     const id = isRequest(message) ? message.id : undefined;
-    const flight: Flight = { abort: new AbortController(), deadline: undefined as never };
-    flight.deadline = deadlines.add(this.timeoutMs, () =>
-      cut(flight, new StreamableHttpError(-1, "Request timed out")),
-    );
+    const flight = new Flight(this.timeoutMs);
     this.flights.add(flight);
     if (id !== undefined) this.byId.set(id, flight);
     // A cancelled request's POST is cut first, whatever becomes of the notification's own POST: a server that hangs
