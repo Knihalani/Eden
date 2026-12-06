@@ -281,12 +281,9 @@ function allowRoles(roles: ModelRoles, allow: string | undefined): ModelRoles {
     }
   }
   const on = new Set(names as RoleName[]);
-  return {
-    ...roles,
-    reader: on.has("reader") ? roles.reader : null,
-    cards: on.has("cards") ? roles.cards : null,
-    cardsRetry: on.has("cardsRetry") ? roles.cardsRetry : null,
-  };
+  const out = { ...roles };
+  for (const role of ROLE_NAMES) if (!on.has(role)) out[role] = null;
+  return out;
 }
 
 /**
