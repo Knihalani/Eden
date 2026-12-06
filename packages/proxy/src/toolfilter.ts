@@ -167,13 +167,7 @@ export function toolNgrams(
 }
 
 function uniqueStrings(xs: readonly string[]): string[] {
-  const out: string[] = [];
-  for (const x of xs) if (!out.includes(x)) out.push(x);
-  return out;
-}
-
-function tokenSet(text: string): Set<string> {
-  return overlapTokenSet(text);
+  return [...new Set(xs)];
 }
 
 /** Punctuation-insensitive tokens for lexical evidence binding; model ngrams keep path/version punctuation. */
@@ -325,8 +319,8 @@ function staleTextIgnoringAncillary(text: string): string {
     const beforeBoundary = Math.max(before.lastIndexOf("."), before.lastIndexOf("!"), before.lastIndexOf("?"));
     if (beforeBoundary >= 0) start = Math.max(0, start - 160) + beforeBoundary + 1;
     const after = low.slice(end, Math.min(low.length, end + 160));
-    const afterOffsets = [after.indexOf("."), after.indexOf("!"), after.indexOf("?")].filter((x) => x >= 0);
-    if (afterOffsets.length) end += Math.min(...afterOffsets) + 1;
+    const afterBoundary = after.search(/[.!?]/);
+    if (afterBoundary >= 0) end += afterBoundary + 1;
     ranges.push([start, end]);
   }
   if (!ranges.length) return low;
@@ -927,7 +921,7 @@ export class ToolFilter {
   ): { utility: Float64Array; support: Float64Array; nullPenalty: number } {
     const { bits, dim, hidden } = this.h;
     const qcap = this.h.qcap ?? 48;
-    const qtokens0 = tokenSet(`${intent} ${args}`);
+    const qtokens0 = overlapTokenSet(`${intent} ${args}`);
     const qtypes0 = intentEvidenceTypes(intent);
     const qids = toolNgrams(`${intent}\n${tool} ${args}`, bits, qcap, undefined, qtokens0, qtypes0);
     this.embedMean(qids, this.q0);
@@ -939,7 +933,7 @@ export class ToolFilter {
 
     const lines = outputLines(output);
     const normOf = memoizedNorms(lines);
-    const qtokens = tokenSet(`${intent} ${args}`);
+    const qtokens = overlapTokenSet(`${intent} ${args}`);
     const qnums = numsOf(`${intent} ${args}`);
     const qtypes = intentEvidenceTypes(intent);
     const hashCache = new Map<string, number>();
