@@ -22,7 +22,7 @@ import {
 } from "node:fs";
 import { writeSync } from "node:fs";
 import { homedir, platform } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { CLIENT_PACKAGE, MCPAGENTS_MCP_PY } from "./local-agent-assets";
 
 export interface McpAgentSpec {
@@ -499,7 +499,10 @@ eden-local agent: merges Eden's MCP server into the pull-only family: ${names.jo
   }
   const uninstall = Boolean(flags.uninstall);
   const remote = Boolean(flags.remote);
-  const edenHome = typeof flags["eden-home"] === "string" ? flags["eden-home"] : join(homedir(), ".eden-mcp");
+  let edenHome = typeof flags["eden-home"] === "string" ? flags["eden-home"] : join(homedir(), ".eden-mcp");
+  if (edenHome === "~") edenHome = homedir();
+  else if (edenHome.startsWith("~/")) edenHome = join(homedir(), edenHome.slice(2));
+  edenHome = resolve(edenHome); // Agents launch from their own cwd: the registered script path must be absolute.
   const env: Record<string, string> = {};
   if (remote) {
     const url = process.env.EDEN_URL;

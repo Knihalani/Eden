@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { localMcpAgentsMain } from "./local-mcp-agents";
 
 const dirs: string[] = [];
@@ -39,6 +39,17 @@ describe("eden-local agent install-mcp", () => {
     writeFileSync(config, JSON.stringify({ mcpServers: [] }));
     expect(install(["--agents", "cline", "--eden-home", join(d, "payload"), "--cline-config", config])).toBe(1);
     expect(readFileSync(config, "utf8")).toBe(JSON.stringify({ mcpServers: [] }));
+  });
+
+  it("a relative eden home is registered as an absolute MCP path", () => {
+    const d = dir();
+    const config = join(d, "cline.json");
+    const payload = join(d, "payload");
+    expect(
+      install(["--agents", "cline", "--eden-home", relative(process.cwd(), payload), "--cline-config", config]),
+    ).toBe(0);
+    const written = JSON.parse(readFileSync(config, "utf8")) as { mcpServers: { eden: { args: string[] } } };
+    expect(written.mcpServers.eden.args[0]).toBe(join(payload, "eden", "eden-mcp.py"));
   });
 
   it("unknown flags, missing values and bare arguments are usage errors", () => {
