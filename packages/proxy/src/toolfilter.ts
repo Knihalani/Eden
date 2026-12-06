@@ -480,6 +480,9 @@ const FUNCTION_WORDS = new Set([
   "under",
 ]);
 
+const PUNCT = new Uint8Array(128);
+for (const c of "{}[](),:;") PUNCT[c.charCodeAt(0)] = 1;
+
 /** train.py's line_features, in exactly its order. */
 export function toolLineFeatures(
   line: string,
@@ -495,7 +498,7 @@ export function toolLineFeatures(
 ): Float64Array {
   const t = line.trim();
   const low = normLines?.[pos] ?? normText(t);
-  const toks = [...overlapTokenSet(low)];
+  const toks = overlapTokenSet(low);
   let inter = 0;
   for (const x of toks) if (qtokens.has(x)) inter++;
   const cover = inter / Math.max(1, qtokens.size);
@@ -511,22 +514,6 @@ export function toolLineFeatures(
   let indent = 0;
   while (indent < line.length && line.charCodeAt(indent) === 32) indent++;
   let punctCount = 0;
-  for (let ci = 0; ci < t.length; ci++) {
-    const cc = t.charCodeAt(ci);
-    if (
-      cc === 123 ||
-      cc === 125 ||
-      cc === 91 ||
-      cc === 93 ||
-      cc === 40 ||
-      cc === 41 ||
-      cc === 44 ||
-      cc === 58 ||
-      cc === 59
-    )
-      punctCount++;
-  }
-  const punct = punctCount / Math.max(1, t.length);
   const tail = normLines
     ? normLines.slice(pos + 1, pos + 4).join(" ")
     : lines
@@ -632,6 +619,7 @@ export function toolLineFeatures(
       }
     }
     if (cc < 128) {
+      if (PUNCT[cc]) punctCount++;
       const bit = 1 << (cc & 31);
       const slot = cc >>> 5;
       if (!(masks[slot]! & bit)) {
@@ -643,11 +631,12 @@ export function toolLineFeatures(
       unique++;
     }
   }
+  const punct = punctCount / Math.max(1, t.length);
   const vals = [
     Math.min(1, t.length / 240),
     pos / Math.max(1, count - 1),
     Math.min(1, indent / 24),
-    Math.min(1, toks.length / 30),
+    Math.min(1, toks.size / 30),
     Math.min(1, punct * 3),
     inter / 8,
     cover,
