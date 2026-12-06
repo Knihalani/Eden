@@ -36,7 +36,7 @@ import { keyOf, tenantOf } from "./auth";
 import { S3BlobStore, storeConfig } from "./blob-store";
 import { DEFAULT_MAX_BODY_BYTES, type ServerConfig } from "./config";
 import { sumMetrics } from "./ops";
-import { forwardHeaders, sumUsage, usageParts, userOf } from "./router";
+import { forwardHeaders, readRoutedBody, sumUsage, usageParts, userOf } from "./router";
 
 export interface NodeSpec {
   id: string;
@@ -634,15 +634,8 @@ export async function startCluster(options: ClusterOptions): Promise<ClusterRout
         count("rate_limited");
         return fail(429, "rate limited", { "retry-after": String(Math.ceil(waitMs / 1_000)) });
       }
-      if (Number(req.headers.get("content-length") ?? NaN) > maxBodyBytes) {
-        return fail(413, `body must be at most ${maxBodyBytes.toLocaleString("en-US")} bytes`);
-      }
-      let body: Uint8Array;
-      try {
-        body = new Uint8Array(await req.arrayBuffer());
-      } catch {
-        return fail(400, "body could not be read");
-      }
+      const body = await readRoutedBody(req, maxBodyBytes, fail);
+      if (body instanceof Response) return body;
       const bucket = bucketOf(tenant, userOf(body));
       if (url.pathname === "/v1/forget") return everywhere(req, url, body, table.owner(bucket), "forget");
       if (url.pathname === "/v1/usage") return everywhere(req, url, body, table.owner(bucket), "usage");
@@ -921,14 +914,8 @@ export async function startEdge(options: EdgeOptions): Promise<Edge> {
           { error: "rate limited" },
           { status: 429, headers: { "retry-after": String(Math.ceil(waitMs / 1_000)) } },
         );
-      if (Number(req.headers.get("content-length") ?? NaN) > maxBodyBytes)
-        return fail(413, `body must be at most ${maxBodyBytes.toLocaleString("en-US")} bytes`);
-      let body: Uint8Array;
-      try {
-        body = new Uint8Array(await req.arrayBuffer());
-      } catch {
-        return fail(400, "body could not be read");
-      }
+      const body = await readRoutedBody(req, maxBodyBytes, fail);
+      if (body instanceof Response) return body;
       const cell = cellOf(bucketOf(tenant, userOf(body)));
       if (url.pathname === "/v1/usage") {
         // Usage is per tenant across every cell: each answers its users' share (the cluster's `everywhere`).
