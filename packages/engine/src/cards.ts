@@ -981,6 +981,8 @@ interface Queued {
   only?: true;
   /** The deontic prefilter rejected this item; the embedding screen decides at drain whether it is read. */
   screened?: true;
+  /** The source's forget epoch at enlistment; a mismatch at extraction means the source was forgotten since. */
+  epoch?: number;
   /** The item's place in the order the user's items were queued (`UserCards.enlisted`). */
   seq?: number;
   /** Batches already lost to a model error; one requeue, then the item stays uncovered. */
@@ -1089,6 +1091,8 @@ class UserCards {
   intent: IntentIndex | undefined;
   /** Sentence key → the content hash whose card says it (`sentenceReuse`). */
   readonly bySentence = new Map<string, string>();
+  /** Per-source forget epochs: a forget of the source bumps it, and queue entries stamped older are rescinded. */
+  readonly epochs = new Map<string, number>();
   draining: Promise<void> | null = null;
   /** With `cardsLanes` > 1 while the user drains: starts another lane if one is free (`CardEnricher.drainLanes`). */
   spawn: (() => void) | null = null;
@@ -1456,6 +1460,7 @@ export class CardEnricher {
 
   private enlist(u: UserCards, q: Queued): void {
     q.seq = u.enlisted++;
+    q.epoch = u.epochs.get(q.item.sourceId) ?? 0;
     u.queue.push(q);
     u.queued.add(q.hash);
     u.queueDirty = true;
@@ -1706,6 +1711,11 @@ export class CardEnricher {
             batch.map((q) => q.item.text.slice(0, 1500)),
             u.abort.signal,
           );
+          // A changed embedding model answers in another width: the screen cannot read it at all, and
+          // zero-scoring the batch would refuse even prefilter-approved constraints — the screen steps
+          // aside for the batch instead, exactly as if the call had failed.
+          const compatible = vectors.length > 0 && vectors.every((v) => v !== undefined && v.length === screen.weights.dim);
+          if (!compatible) throw new Error("embedding width does not match the screen");
           const keptBatch: Queued[] = [];
           for (let i = 0; i < batch.length; i++) {
             const q = batch[i]!;
@@ -1733,6 +1743,14 @@ export class CardEnricher {
         }
         if (batch.length === 0) continue;
       }
+      // A source forgotten while the batch waited for its embeddings must not be read after all: the
+      // forget bumped its epoch, and the model never sees text the user forgot. Eviction is not this —
+      // a memory-bounded unlink keeps its extraction, only forgetting rescinds it.
+      for (let i = batch.length - 1; i >= 0; i--) {
+        const q = batch[i]!;
+        if ((u.epochs.get(q.item.sourceId) ?? 0) !== q.epoch) batch.splice(i, 1);
+      }
+      if (batch.length === 0) continue;
       const reservation = this.deps.budget.reserve(key, session, this.limits.estimatedCallUsd);
       // The per-session tally is the enricher's own and never ends otherwise: only the user's day is a cap.
       this.deps.budget.endSession(session);
@@ -2230,6 +2248,7 @@ export class CardEnricher {
     const forgotten = [...u.byItem.keys()].filter((id) => id.startsWith(prefix));
     u.memory.removeItems(forgotten);
     for (const id of forgotten) unlink(u, id);
+    u.epochs.set(sourceId, (u.epochs.get(sourceId) ?? 0) + 1);
     for (let i = u.queue.length - 1; i >= 0; i--) {
       if (u.queue[i]!.item.sourceId !== sourceId) continue;
       u.queued.delete(u.queue[i]!.hash);

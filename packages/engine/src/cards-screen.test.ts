@@ -100,6 +100,42 @@ describe("cardsScreen: the embedding screen at extraction admission", () => {
     expect(maker.calls).toEqual([1]);
   });
 
+  test("a width-incompatible embedding model bypasses the screen rather than refusing everything", async () => {
+    const maker = new TableMaker();
+    const wide = {
+      embedder: { id: "fake", embed: async (texts: string[]) => texts.map(() => [1, 2, 3]) },
+      weights,
+      admitAbove: 0.3,
+      rejectBelow: 0.15,
+    };
+    const e = new CardEnricher({ maker: maker as never, budget: new Budget(), now: () => NOW, screen: wide });
+    e.enqueue(scope, [item("ops", "Freeze notice", CONSTRAINT)]);
+    await e.idle();
+    expect(maker.calls).toEqual([1]);
+    expect(e.stats.screenDropped).toBe(0);
+  });
+
+  test("an item forgotten while its batch waited for embeddings is never read", async () => {
+    const maker = new TableMaker();
+    // The embed holds its batch: forget lands in the middle of the wait.
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const slow = {
+      embedder: { id: "fake", embed: async (texts: string[]) => { await gate; return texts.map(() => [2, 0]); } },
+      weights,
+      admitAbove: 0.3,
+      rejectBelow: 0.15,
+    };
+    const e = new CardEnricher({ maker: maker as never, budget: new Budget(), now: () => NOW, screen: slow });
+    const it = item("vet", "Appointment confirmation", FACTOID);
+    e.enqueue(scope, [it]);
+    await new Promise((r) => setImmediate(r));
+    e.forget(scope, "chat");
+    release();
+    await e.idle();
+    expect(maker.calls).toEqual([]);
+  });
+
   test("without a screen wired the prefilter-rejected factoid is dropped as before", async () => {
     const maker = new TableMaker();
     const e = new CardEnricher({ maker: maker as never, budget: new Budget(), now: () => NOW });
