@@ -352,11 +352,12 @@ function mergeGoose(path: string, mcpPy: string, env: Record<string, string>, re
   return true;
 }
 
-type TomlScan = { code: string; multiline: string | null };
+type TomlScan = { code: string; multiline: string | null; brackets: number };
 
 /** Strip a TOML comment while tracking triple-quoted strings; string text never becomes syntax. */
 function scanTomlLine(line: string, multiline: string | null): TomlScan {
   let code = "";
+  let brackets = 0;
   let quote: string | null = null;
   let i = 0;
   while (i < line.length) {
@@ -394,10 +395,12 @@ function scanTomlLine(line: string, multiline: string | null): TomlScan {
       continue;
     }
     if (ch === '"' || ch === "'") quote = ch;
+    else if (!quote && ch === "[") brackets++;
+    else if (!quote && ch === "]") brackets--;
     code += ch;
     i++;
   }
-  return { code, multiline };
+  return { code, multiline, brackets };
 }
 
 /** Parse a table header into dotted key segments, with quoted segments keeping their dots. */
@@ -465,18 +468,22 @@ function mergeCodex(path: string, mcpPy: string, env: Record<string, string>, re
   const out: string[] = [];
   let skipping = false;
   let multiline: string | null = null;
+  let arrayDepth = 0;
   for (const line of lines) {
     const insideMultiline = multiline !== null;
     const scan = scanTomlLine(line, multiline);
     multiline = scan.multiline;
     // A continuation line's text is string content even when the string closes later on that line.
-    const tablePath = insideMultiline ? null : tomlTablePath(scan.code);
+    const tablePath = insideMultiline || arrayDepth > 0 ? null : tomlTablePath(scan.code);
     if (tablePath && isEdenTable(tablePath)) {
       skipping = true;
       continue;
     }
     if (skipping && tablePath && !isEdenTable(tablePath)) skipping = false;
     if (!skipping) out.push(line);
+    // Brackets inside a table header are key syntax, not a value array. Elsewhere, bracket depth
+    // keeps an array continuation line such as `["x"]` from being mistaken for a table header.
+    arrayDepth = tablePath ? 0 : Math.max(0, arrayDepth + scan.brackets);
   }
   if (!remove) {
     while (out.length && !out[out.length - 1]!.trim()) out.pop();
