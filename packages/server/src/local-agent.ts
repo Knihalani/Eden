@@ -358,6 +358,8 @@ function shlexQuote(s: string): string {
 
 function stageBinaryOutside(destRoot: string): { cleanup(): void; copyInto(target: string): void } {
   const binaryName = process.platform === "win32" ? "eden-local.exe" : "eden-local";
+  // A fresh install's home may not exist yet — the stage copy is the first write into it.
+  mkdirSync(destRoot, { recursive: true });
   const staged = join(destRoot, `.eden-local-stage-${process.pid}.tmp`);
   copyFileSync(process.execPath, staged);
   chmodSync(staged, 0o755);

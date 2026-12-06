@@ -248,6 +248,13 @@ function mergeGoose(path: string, mcpPy: string, env: Record<string, string>, re
   const indent = (l: string) => l.length - l.trimStart().length;
   const extRe = /^\s*extensions\s*:\s*(#.*)?$/;
   const extI = lines.findIndex((l) => extRe.test(l));
+  if (extI === -1 && lines.some((l) => /^\s*extensions\s*:\s*\{/.test(l))) {
+    // An inline flow map can't take line-level surgery — merging blind would corrupt the file.
+    console.error(
+      `warning: ${path}'s extensions are an inline map; merge Eden by hand or convert to block form — skipped`,
+    );
+    return false;
+  }
   const freshBlock = (pad: string): string[] => {
     const block = [
       `${pad}eden:`,
@@ -328,7 +335,8 @@ function mergeCodex(path: string, mcpPy: string, env: Record<string, string>, re
   let skipping = false;
   for (const line of lines) {
     const head = line.trim();
-    if (head === "[mcp_servers.eden]" || head.startsWith("[mcp_servers.eden.")) {
+    const table = head.split("#")[0]!.trimEnd();
+    if (table === "[mcp_servers.eden]" || table.startsWith("[mcp_servers.eden.")) {
       skipping = true;
       continue;
     }
@@ -337,9 +345,10 @@ function mergeCodex(path: string, mcpPy: string, env: Record<string, string>, re
   }
   if (!remove) {
     while (out.length && !out[out.length - 1]!.trim()) out.pop();
-    out.push("", "[mcp_servers.eden]", 'command = "python3"', `args = ["${mcpPy}"]`);
+    const tomlStr = (v: string) => `"${v.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
+    out.push("", "[mcp_servers.eden]", 'command = "python3"', `args = [${tomlStr(mcpPy)}]`);
     const entries = Object.entries(env);
-    if (entries.length) out.push(`env = { ${entries.map(([k, v]) => `${k} = "${v}"`).join(", ")} }`);
+    if (entries.length) out.push(`env = { ${entries.map(([k, v]) => `${k} = ${tomlStr(v)}`).join(", ")} }`);
   }
   writeText(path, out.join("\n") + "\n");
   return true;
@@ -399,6 +408,11 @@ export function localMcpAgentsMain(argv: string[]): number {
     else if (i + 1 < argv.length && !argv[i + 1]!.startsWith("--")) flags[k] = argv[++i]!;
     else flags[k] = true;
   }
+  if (flags.help || flags.h) {
+    console.log(`usage: eden-local agent install-mcp [--agents a,b] [--uninstall] [--list] [--dry-run] [--remote] [--eden-home PATH] [--<agent>-config PATH]
+eden-local agent: merges Eden's MCP server into the pull-only family: ${names.join(", ")}`);
+    return 0;
+  }
   if (flags.list) {
     for (const n of names) {
       const spec = MCP_AGENTS[n]!;
@@ -429,8 +443,17 @@ export function localMcpAgentsMain(argv: string[]): number {
       if (process.env[k]) env[k] = process.env[k]!;
     }
   }
+  const dryRun = Boolean(flags["dry-run"]);
   const dest = join(edenHome, "eden");
   const mcpPy = join(dest, "eden-mcp.py");
+  if (dryRun) {
+    for (const name of selected) {
+      console.log(
+        `[dry] would ${uninstall ? "remove Eden from" : "merge Eden into"} ${MCP_AGENTS[name]!.config()} (${name})`,
+      );
+    }
+    return 0;
+  }
   if (!uninstall) {
     mkdirSync(join(dest, "bin"), { recursive: true });
     const clientDest = join(dest, "eden_client");
