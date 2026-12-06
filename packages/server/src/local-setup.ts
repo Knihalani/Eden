@@ -5,11 +5,78 @@
  */
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { edenHome } from "@eden/protocol";
 import { runLocalInit } from "./local-init";
 
 const usage = "usage: eden-local setup [--home DIR] [file-or-directory-or-glob …]";
+
+/** The agents Eden can sit in front of, by the home directory that says one is installed (the same table
+ * examples/install.py detects with). Detection only reads whether the directory exists. */
+const AGENT_HOMES: [string, string][] = [
+  ["claude-code", ".claude"],
+  ["cursor", ".cursor"],
+  ["gemini-cli", ".gemini"],
+  ["qwen-code", ".qwen"],
+  ["gptme", ".config/gptme"],
+  ["opencode", ".config/opencode"],
+  ["openclaw", ".openclaw"],
+  ["pi", ".pi"],
+  ["devin-cli", ".config/devin"],
+  ["windsurf", ".codeium/windsurf"],
+];
+
+/** Folders worth offering to read, in order — the first ones that exist become the interactive default. */
+const SOURCE_CANDIDATES = ["Documents", "notes", "Notes", "Obsidian", "obsidian", "Desktop"];
+
+/** A question on the terminal, or null when there is no terminal to ask on: piped installs and tests
+ * never block. `io` in tests injects the answers; the default reads the real TTY. */
+export interface SetupIO {
+  ask?: (question: string) => Promise<string>;
+  /** Set by the proxy's first-run auto-setup: the start hint would tell the user to run a command
+   * that is already running. */
+  proxyStarting?: boolean;
+}
+
+/** A line at a time from stdin, hand-rolled: Bun's compiled readline throws on the second question()
+ * of a run ("breakEvalOnSigint"/"eval" REPL confusion), so the prompts read the stream themselves.
+ * EOF answers empty, which ends every prompt loop the same as a blank line. */
+let stdinBuffer = "";
+const stdinLines: string[] = [];
+const stdinWaiters: ((line: string) => void)[] = [];
+let stdinHooked = false;
+let stdinEof = false;
+function hookStdin(): void {
+  if (stdinHooked) return;
+  stdinHooked = true;
+  process.stdin.setEncoding("utf8");
+  process.stdin.on("data", (chunk: string) => {
+    stdinBuffer += chunk;
+    let idx = stdinBuffer.indexOf("\n");
+    while (idx >= 0) {
+      stdinLines.push(stdinBuffer.slice(0, idx).replace(/\r$/, ""));
+      stdinBuffer = stdinBuffer.slice(idx + 1);
+      idx = stdinBuffer.indexOf("\n");
+    }
+    while (stdinLines.length > 0 && stdinWaiters.length > 0) stdinWaiters.shift()!(stdinLines.shift()!);
+  });
+  process.stdin.on("end", () => {
+    stdinEof = true;
+    while (stdinWaiters.length > 0) stdinWaiters.shift()!("");
+  });
+  process.stdin.resume();
+}
+function readLine(): Promise<string> {
+  if (stdinLines.length > 0) return Promise.resolve(stdinLines.shift()!);
+  if (stdinEof) return Promise.resolve("");
+  return new Promise((resolve) => stdinWaiters.push(resolve));
+}
+async function defaultAsk(question: string): Promise<string> {
+  hookStdin();
+  process.stdout.write(question);
+  return readLine();
+}
 
 /** Well-known local model endpoints, probed in order. */
 const UPSTREAM_CANDIDATES: { url: string; probe: string; name: string; shape: (body: unknown) => boolean }[] = [
@@ -45,7 +112,7 @@ async function probe(url: string, shape: (body: unknown) => boolean): Promise<"y
   }
 }
 
-export async function runLocalSetup(args: string[], env = process.env): Promise<number> {
+export async function runLocalSetup(args: string[], env = process.env, io: SetupIO = {}): Promise<number> {
   let home: string | undefined;
   const paths: string[] = [];
   for (let i = 0; i < args.length; i++) {
@@ -81,13 +148,35 @@ export async function runLocalSetup(args: string[], env = process.env): Promise<
     // Never fatal: setup must continue to model detection, or a rerun after starting the model server
     // would still leave the proxy without an upstream.
     steps.push("sources: kept the existing configuration (replace it with `eden-local init --force <path…>`)");
-  } else if (paths.length > 0) {
-    const initArgs = ["--home", dir, ...paths];
-    const code = runLocalInit(initArgs, env);
-    if (code !== 0) return code;
-    steps.push(`sources: watching ${paths.length} path${paths.length === 1 ? "" : "s"}`);
   } else {
-    steps.push("sources: none yet — add them any time with `eden-local init <path…>`");
+    const chosen = [...paths];
+    // Interactive first run: offer the folders that exist before asking for one by hand. The prompt is a
+    // terminal-only courtesy — piped or scripted runs keep the exact paths they were given and nothing more.
+    const ask = io?.ask ?? (process.stdin.isTTY ? defaultAsk : null);
+    if (chosen.length === 0 && ask) {
+      const found = SOURCE_CANDIDATES.map((c) => join(homedir(), c)).filter((c) => existsSync(c));
+      if (found.length > 0) {
+        const yes = await ask(`eden-local: Eden answers from what it may read. Watch ${found.join(", ")}? [Y/n] `);
+        if (!/^\s*(n|no)\b/i.test(yes)) chosen.push(...found);
+      }
+      for (;;) {
+        const more = (await ask("eden-local: another folder to read? (path, or blank when done) ")).trim();
+        if (!more) break;
+        if (!existsSync(more)) {
+          console.log(`eden-local: ${more} does not exist — skipping it`);
+          continue;
+        }
+        chosen.push(more);
+      }
+    }
+    if (chosen.length > 0) {
+      const initArgs = ["--home", dir, ...chosen];
+      const code = runLocalInit(initArgs, env);
+      if (code !== 0) return code;
+      steps.push(`sources: watching ${chosen.length} path${chosen.length === 1 ? "" : "s"}`);
+    } else {
+      steps.push("sources: none yet — add them any time with `eden-local init <path…>`");
+    }
   }
 
   // The model endpoint: detect a local server unless one is already configured or exported.
@@ -143,17 +232,61 @@ export async function runLocalSetup(args: string[], env = process.env): Promise<
   console.log(`eden-local: setup complete in ${dir}`);
   for (const step of steps) console.log(`eden-local:   ${step}`);
   if (upstream && upstreamValid) {
-    console.log(`eden-local: everything is wired — start the stack with:
+    const agents = AGENT_HOMES.filter(([, home]) => existsSync(join(homedir(), home))).map(([name]) => name);
+    console.log(
+      io.proxyStarting
+        ? `eden-local: everything is wired — the proxy is starting. Point the agent's model base URL at
+eden-local: http://127.0.0.1:8791/v1 (OpenAI or Anthropic SDKs) with header x-eden-user-id: <anything>.`
+        : `eden-local: everything is wired — start the stack with:
 eden-local:
 eden-local:   eden-local proxy
 eden-local:
 eden-local: then point the agent's model base URL at http://127.0.0.1:8791/v1
-eden-local: (OpenAI or Anthropic SDKs) with header x-eden-user-id: <anything>.`);
+eden-local: (OpenAI or Anthropic SDKs) with header x-eden-user-id: <anything>.`,
+    );
+    if (agents.length > 0) {
+      console.log(`eden-local:
+eden-local: detected agents: ${agents.join(", ")}. For an OpenAI-compatible agent that is usually
+eden-local: OPENAI_BASE_URL=http://127.0.0.1:8791/v1 in its environment; for claude-code,
+eden-local: ANTHROPIC_BASE_URL=http://127.0.0.1:8791. Deep integrations (hooks, MCP, acting-tool
+eden-local: checks) ship per agent in the release archive's examples/ and the repository.`);
+    }
   } else {
-    console.log(`eden-local: token and sources are set, but the model endpoint is missing or invalid —
-eden-local: the proxy cannot start without one. Start Ollama or LM Studio and re-run \`eden-local setup\`,
-eden-local: or export EDEN_PROXY_UPSTREAM (for example https://api.openai.com/v1) and re-run it.`);
+    console.log(`eden-local: token and sources are set, but no model endpoint answers — the proxy cannot
+eden-local: start without one. The quickest fix:
+eden-local:
+eden-local:   curl -fsSL https://ollama.com/install.sh | sh && ollama pull qwen3:4b-instruct
+eden-local:
+eden-local: then re-run \`eden-local setup\` (it detects Ollama itself). Or point at any OpenAI-compatible
+eden-local: endpoint — export EDEN_PROXY_UPSTREAM=https://api.openai.com/v1 and re-run setup.`);
     return 1;
   }
   return 0;
+}
+
+/** True when `eden-local proxy` could not start usefully yet: no usable token persisted and none exported,
+ * or no upstream anywhere (exported, or written to the home's config.json). The proxy's first run turns
+ * into a setup instead of a failure. */
+export function proxyNeedsSetup(env = process.env): boolean {
+  const dir = env.EDEN_HOME ?? edenHome();
+  let token = (env.EDEN_LOCAL_TOKEN ?? "").trim();
+  if (!token) {
+    try {
+      token = readFileSync(join(dir, "token"), "utf8").trim();
+    } catch {
+      token = "";
+    }
+  }
+  const hasToken = /^[A-Za-z0-9_-]{32,256}$/.test(token);
+  let upstream = (env.EDEN_PROXY_UPSTREAM ?? "").trim();
+  if (!upstream) {
+    try {
+      upstream = String(
+        (JSON.parse(readFileSync(join(dir, "config.json"), "utf8")) as { upstream?: string }).upstream ?? "",
+      ).trim();
+    } catch {
+      upstream = "";
+    }
+  }
+  return !hasToken || !upstream;
 }

@@ -46,10 +46,17 @@ fi
   exit 1
 }
 echo "installed and verified eden-local $version at $out/eden-local"
-quoted_binary=$(printf "%s" "$out/eden-local" | sed "s/'/'\\''/g")
-echo "next: '$quoted_binary' init <files-or-directories>   # choose what Eden may read"
-echo "then embed @knihalani/eden-client (TypeScript) or eden-client (Python) in your agent"
 case ":$PATH:" in
   *":$out:"*) ;;
-  *) echo "add $out to PATH to run eden-local directly" ;;
+  *) echo "note: add $out to PATH to run eden-local directly" ;;
 esac
+# One command finishes the install: setup detects the model endpoint, generates the token and asks
+# which folders Eden may read. The questions need the terminal even when this script arrived through
+# a pipe, so they are asked on /dev/tty; without one the same setup runs when `eden-local proxy`
+# first starts. A missing model runtime ends setup non-zero — the install itself is already done.
+if [ -r /dev/tty ] && [ -w /dev/tty ]; then
+  echo "running first-time setup (asks which folders Eden may read)…"
+  "$out/eden-local" setup </dev/tty >/dev/tty 2>&1 || true
+else
+  echo "next: '$out/eden-local' proxy   # first run sets everything up itself"
+fi

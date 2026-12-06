@@ -84,6 +84,22 @@ Eden runs on the user's device. The agent owns the sidecar; Eden never needs a h
 - \`sdk/python/eden-client/\` — Python SDK source (\`pip install ./sdk/python/eden-client\`)
 - \`example/\` — a minimal embedded personal-agent loop
 
+## The zero-config path — use your existing agent
+
+No SDK, no code: \`bin/eden-local\` puts itself between any OpenAI/Anthropic-compatible agent and its model.
+
+\`\`\`sh
+./bin/eden-local proxy
+\`\`\`
+
+The first run sets itself up: it generates the local token, detects Ollama or LM Studio (or says exactly how
+to install Ollama), and on a terminal asks which folders Eden may read. Then it listens on
+\`http://127.0.0.1:8791/v1\` — point the agent's model base URL there (for example
+\`OPENAI_BASE_URL=http://127.0.0.1:8791/v1\`, or \`ANTHROPIC_BASE_URL=http://127.0.0.1:8791\` for claude-code)
+with header \`x-eden-user-id: <anything>\`. Every model call now carries the user's context, and bulky
+tool output compresses before it bills again. Rerun \`./bin/eden-local setup\` after installing a model
+runtime or to re-detect; \`./bin/eden-local init <path…>\` adds more sources any time.
+
 ## Run the example
 
 Needs [Bun](https://bun.sh) 1.4+:
