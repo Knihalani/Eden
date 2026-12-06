@@ -480,6 +480,15 @@ export class SemanticIndex {
     }
   }
 
+  /** The noise weight seating should apply for an item, resolved through its stored content hash.
+   * One, and no judgment, whenever the item is unknown or unjudged — absence of evidence is not evidence. */
+  noiseWeightOf(scope: Scope, itemId: string): number {
+    const u = this.users.get(scopeKey(scope));
+    const entry = u?.entries.get(itemId);
+    if (!entry || !this.noiseWeight) return 1;
+    return this.noiseWeight(scope, entry.hash);
+  }
+
   /**
    * Cosines of short free-standing texts against a query, all embedded in one batch (`memorySeats`):
    * a constraint fact's statement is denser signal than its document — the fact is the constraint

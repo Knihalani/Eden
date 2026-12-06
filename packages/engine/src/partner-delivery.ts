@@ -1107,7 +1107,11 @@ export abstract class PartnerDelivery extends PartnerCore {
                 // Log-odds fusion: the item-only meaningfulness prior is evidence independent of the
                 // query-shaped judgment, so the logits add — filler mass sinks before it can compete.
                 const fused = this.deps.prior ? logit + priorScore(this.deps.prior, vec) : logit;
-                return { hit: h, logit: fused };
+                // The screen's noise judgment fuses in the same evidence algebra: a probability weight
+                // is a logit shift, so confident noise sinks below cleaner competition without ever
+                // being excluded — the judgment demotes, it does not ban.
+                const noise = semantic.noiseWeightOf(s.scope, item.id);
+                return { hit: h, logit: noise === 1 ? fused : fused + Math.log(noise) };
               })
               .filter((x): x is { hit: { id: string; score: number }; logit: number } => x !== null);
             scored.sort((a, b) => b.logit - a.logit);
