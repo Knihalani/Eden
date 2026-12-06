@@ -236,16 +236,17 @@ export async function runLocalSetup(args: string[], env = process.env, io: Setup
           parsed = null;
         }
         if (!parsed || (parsed.protocol !== "https:" && parsed.protocol !== "http:")) {
-          console.log(`eden-local: ${remote} is not an http(s) url — skipping it`);
+          // The raw answer is never echoed: a pasted url can carry userinfo credentials, and setup
+          // output is the least protected place they could land.
+          console.log("eden-local: that is not an http(s) url — skipping it");
         } else {
           parsed.search = "";
           parsed.hash = "";
           upstream = parsed.toString().replace(/\/$/, "");
           upstreamNote = "remote endpoint (the agent's own model key is forwarded to it)";
-          if (
-            parsed.protocol === "http:" &&
-            !/^(localhost|127\.|\[::1\])/.test(parsed.hostname === "localhost" ? "localhost" : parsed.hostname)
-          ) {
+          const loopback =
+            parsed.hostname === "localhost" || parsed.hostname.startsWith("127.") || parsed.hostname === "[::1]";
+          if (parsed.protocol === "http:" && !loopback) {
             console.log(
               "eden-local: warning — plaintext http off this machine exposes the agent's model key on-path; prefer https",
             );
