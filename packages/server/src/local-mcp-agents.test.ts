@@ -1,5 +1,14 @@
 import { afterEach, describe, expect, it } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  lstatSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { localMcpAgentsMain } from "./local-mcp-agents";
@@ -31,6 +40,17 @@ describe("eden-local agent install-mcp", () => {
     expect(statSync(`${config}.orig`).mode & 0o777).toBe(0o600);
     expect(install(args)).toBe(0);
     expect(readFileSync(config, "utf8")).toBe(once);
+  });
+
+  it("a symlinked config stays a symlink while its target is updated", () => {
+    const d = dir();
+    const target = join(d, "managed.json");
+    const link = join(d, "cline.json");
+    writeFileSync(target, "{}");
+    symlinkSync(target, link);
+    expect(install(["--agents", "cline", "--eden-home", join(d, "payload"), "--cline-config", link])).toBe(0);
+    expect(lstatSync(link).isSymbolicLink()).toBe(true);
+    expect(JSON.parse(readFileSync(target, "utf8")).mcpServers.eden).toBeDefined();
   });
 
   it("a malformed servers object is preserved rather than rewritten", () => {

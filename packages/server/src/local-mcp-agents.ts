@@ -12,6 +12,7 @@ import {
   existsSync,
   mkdirSync,
   readFileSync,
+  realpathSync,
   renameSync,
   rmSync,
   unlinkSync,
@@ -178,16 +179,24 @@ function backupOnce(path: string): void {
 }
 
 function writeText(path: string, text: string): void {
-  mkdirSync(dirname(path), { recursive: true });
-  const tmp = `${path}.tmp`;
+  // A user's config is often symlinked into the agent's home (dotfiles managers do this): update
+  // the target atomically rather than replacing the link with a detached regular file.
+  let target = path;
+  try {
+    target = realpathSync(path);
+  } catch {
+    /* Missing or dangling: write the path itself. */
+  }
+  mkdirSync(dirname(target), { recursive: true });
+  const tmp = `${target}.tmp`;
   // 0600 from creation, not after: a merged EDEN_API_KEY must never sit in a readable file.
   const fd = openSync(tmp, "w", 0o600);
   writeSync(fd, text);
   closeSync(fd);
   let mode = 0o600;
-  if (existsSync(path)) mode = statSync(path).mode & 0o700;
+  if (existsSync(target)) mode = statSync(target).mode & 0o700;
   chmodSync(tmp, mode || 0o600);
-  renameSync(tmp, path);
+  renameSync(tmp, target);
 }
 
 function writeJson(path: string, data: unknown): void {
