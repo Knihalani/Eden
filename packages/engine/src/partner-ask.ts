@@ -428,6 +428,10 @@ export abstract class PartnerAsk extends PartnerVerdict {
       });
       return { answer, citations: this.cited([fresh]), usedModel: false, costUsd: 0, latencyMs };
     }
+    // Extraction readiness is sampled before the lookup and before anything reads extraction-derived state
+    // (intent hits and memory facts): a batch that finishes mid-ask still leaves this answer computed without
+    // what extraction had not yet read. The answer-time sample below catches extraction the lookup itself queues.
+    const extractingAtStart = this.deps.cards?.pending(s.scope) === true;
     // `requestGloss` (F1, D1153): a request in another language also searches with the English its words mean, ahead
     // of its own words so the cue's term cap keeps them. The request itself (`raw`) is left as written.
     const gloss = this.config.requestGloss ? glossOf(question) : "";
@@ -488,7 +492,6 @@ export abstract class PartnerAsk extends PartnerVerdict {
     // Readiness is sampled after dense recall ran, so the coverage it computed this request is what the answer
     // is described by; undefined where no semantic index is wired (the field then stays off entirely).
     const coverage = this.deps.semantic?.coverageOf(s.scope);
-    const extractingEarly = this.deps.cards?.pending(s.scope) === true;
     // Ingestion completeness is the other half of readiness: coverage only counts items already held,
     // so a corpus still in its first pass reads falsely complete without this (measured on the real
     // benchmark: facts with older mtimes starved behind bulk noise for hours while answers read warm).
@@ -942,8 +945,8 @@ ${told}`
     // extraction was incomplete": sampled at the start (extraction finishing mid-ask still leaves the
     // answer computed without what it read) and again here at the end (citation verification above can
     // itself queue a changed copy). Either sample flags it; once extraction is whole the next ask reads
-    // clean, since complete is a permanent state.
-    const extracting = extractingEarly || this.deps.cards?.pending(s.scope) === true;
+    // clean until newer items queue extraction again.
+    const extracting = extractingAtStart || this.deps.cards?.pending(s.scope) === true;
     return {
       answer,
       citations: this.cited(items),

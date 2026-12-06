@@ -131,6 +131,8 @@ export interface AskResponse {
     coverage?: number;
     /** True while any source is still in its first pass: items exist that the copy does not hold yet. */
     ingesting?: boolean;
+    /** True when the answer was computed while constraint extraction was unfinished for the user. */
+    extracting?: boolean;
   };
 }
 
