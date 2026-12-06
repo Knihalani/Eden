@@ -838,7 +838,7 @@ export class ModelCardMaker implements CardMaker {
 }
 
 /** One verdict call's output cap: a word an item is plenty, and a cut batch parses as far as it read. */
-const VERDICT_MAX_TOKENS = 600;
+export const VERDICT_MAX_TOKENS = 600;
 
 /** The verdict pass's prompt: the same items the extraction just read, one judgment each. */
 export function verdictMessages(items: ContextItem[]): ChatMessage[] {
