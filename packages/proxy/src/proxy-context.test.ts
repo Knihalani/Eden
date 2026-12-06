@@ -799,7 +799,7 @@ describe("usage measurement", () => {
               c.close();
             },
           }),
-          { headers: { "content-type": "text/event-stream" } },
+          { headers: { "content-type": "Text/Event-Stream; charset=utf-8" } },
         );
       },
     });

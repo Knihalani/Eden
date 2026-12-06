@@ -1002,7 +1002,8 @@ export function createProxy(options: ProxyOptions): (req: Request) => Promise<Re
     // Responses completed event repeats the output, images and all) is measured whole rather than windowed.
     // A plain JSON answer cannot parse in pieces, so it is copied contiguously up to a cap; past it there is no
     // report (a multi-megabyte non-streaming answer is the rare case, and silence beats a corrupted parse).
-    const eventStream = (res.headers.get("content-type") ?? "").includes("text/event-stream");
+    // Media type names are case-insensitive and carry parameters; only the base type decides the shape.
+    const eventStream = res.headers.get("content-type")?.split(";", 1)[0]?.trim().toLowerCase() === "text/event-stream";
     const JSON_CAP = 4_000_000;
     const LINE_CAP = 8_000_000;
     const sse = newSseUsage();
