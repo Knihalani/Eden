@@ -1032,6 +1032,9 @@ export abstract class PartnerDelivery extends PartnerCore {
           const noise = this.deps.semantic?.noiseWeightOf(s.scope, h.item.id) ?? 1;
           const score = Math.max(coverage * noise, dense) + (entityHit ? this.config.entityBonus : 0);
           const scored: Scored = { item: h.item, matched, score, sketch: h.sketch, doc: h.doc };
+          // The cutoff is admission, and admission never reads the judgment: a noise-penalized item that
+          // is genuinely the only match still enters, ranked below anything cleaner — demote, never ban.
+          scored.admit = Math.max(coverage, dense) + (entityHit ? this.config.entityBonus : 0);
           if (cosine !== undefined) scored.semantic = cosine;
           if (people.length > 0) scored.beyond = beyondOf(h.doc);
           if (entityHit) scored.entity = true;
@@ -1191,12 +1194,9 @@ export abstract class PartnerDelivery extends PartnerCore {
           cn += vec[d]! * vec[d]!;
         }
         const cosine = cos / (Math.sqrt(qn) * Math.sqrt(cn) + 1e-9);
-        // The source item's noise judgment rides with its facts: noise that fooled the screen is read
-        // and factored like anything else, and without the weight its facts compete at full strength in
-        // the one lane extraction feeds — demoted here exactly as the item itself is in the dense lane.
-        const noise = semantic.noiseWeightOf(s.scope, f.source.itemId);
-        // Positive scores only: scaling a negative cosine toward zero would promote what it means to sink.
-        s.memoryDense!.set(f.id, noise === 1 || cosine <= 0 ? cosine : cosine * noise);
+        // Raw cosine here: it is admission evidence in the memory lane, and admission never reads the
+        // noise weight — the judgment demotes ordering (`memorySeatLane`), it never bans a sole match.
+        s.memoryDense!.set(f.id, cosine);
         if (rerank) {
           const statement = `${f.subject} ${f.object ?? ""}`;
           const fWords = new Set(contentWords(statement));

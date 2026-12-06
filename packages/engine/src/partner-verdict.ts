@@ -1207,8 +1207,14 @@ export abstract class PartnerVerdict extends PartnerCheck {
       // cosine is high. Calibration lives in the weights' provenance, not this constant: logits at or
       // past zero are the model's own even odds.
       const logit = s.memoryRerank?.get(fact.id);
+      // Ordering carries the source item's noise judgment; admission above does not — noise that fooled
+      // the screen still factors, and without the weight its facts compete at full strength in the one
+      // lane extraction feeds, but a penalized fact that is genuinely the only match still enters.
+      const noise = this.deps.semantic?.noiseWeightOf(s.scope, fact.source.itemId) ?? 1;
       const score =
-        logit !== undefined ? logit + fact.confidence : matched + (entityHit ? 2 : 0) + fact.confidence + cosine * 3;
+        logit !== undefined
+          ? logit + fact.confidence + Math.log(noise)
+          : matched + (entityHit ? 2 : 0) + fact.confidence + cosine * 3 * noise;
       if (logit !== undefined ? logit >= 0 : matched >= 1 || entityHit || cosine >= 0.3) scored.push({ fact, score });
     }
     scored.sort((a, b) => b.score - a.score);
@@ -4872,7 +4878,7 @@ export abstract class PartnerVerdict extends PartnerCheck {
     // structural verdict (the conflict test, a violated card) binds it.
     return scored.filter(
       (x) =>
-        x.score >= this.config.candidateScore ||
+        (x.admit ?? x.score) >= this.config.candidateScore ||
         onNamedDay(x) ||
         probed.has(x.item.id) ||
         bridged.has(x.item.id) ||
