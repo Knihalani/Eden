@@ -33,6 +33,11 @@ export interface AutoTrainOptions {
   steps?: number;
   /** Deterministic sampling seed. Default 0. */
   seed?: number;
+  /** Personal-fact screen: candidates the model judges not to be about the user's own life drop out
+   * before query generation. Measured necessary on real corpora — unscreened sampling trains on
+   * business noise as positives and collapses geometry toward it (0 false positives, 75% recall
+   * with a 4b local model on the real-corpus benchmark). */
+  screenPositive?: (itemText: string) => Promise<boolean>;
 }
 
 /** Write the question a personal item answers — the synthetic-query step. Implementations wrap
@@ -47,6 +52,17 @@ const QUERY_PROMPT = (text: string) =>
 
 export function syntheticQueryPrompt(text: string): string {
   return QUERY_PROMPT(text);
+}
+
+/** The personal-fact screen's prompt: binary, a handful of tokens out, temperature zero. The text
+ * arrives already windowed (`itemChars`, the same window the trainer embeds) — truncating further here
+ * once hid facts past the cut from the classifier and dropped items it never really read. */
+export function positiveScreenPrompt(text: string): string {
+  return (
+    `Read this email or note:\n---\n${text}\n---\n` +
+    "Does it contain a personal fact about the reader's own life — their home, money, insurance, " +
+    "family, health, appointments, travel, or plans? Answer exactly yes or no."
+  );
 }
 
 function seededShuffle<T>(arr: T[], seed: number): T[] {
@@ -100,8 +116,26 @@ export async function autoTrainAdapter(
 
   const shuffled = seededShuffle([...items], seed);
   const noiseItems = shuffled.filter(isNoise).slice(0, maxNegatives);
-  const personalItems = shuffled.filter((it) => !isNoise(it)).slice(0, maxPositives);
-  if (personalItems.length < 4 || noiseItems.length < 8) return null;
+  // Oversample candidates when a screen runs: most corpora are mostly noise-shaped, so filling the
+  // positive set asks the screen about several times as many items as will survive it.
+  const candidates = shuffled
+    .filter((it) => !isNoise(it))
+    .slice(0, options.screenPositive ? maxPositives * 3 : maxPositives);
+  // Eligibility before any model spend: a corpus too uniform to train against must not bill
+  // screening calls on paid endpoints — the rejection is computable from the items alone.
+  if (noiseItems.length < 8) return null;
+  let personalItems = candidates;
+  if (options.screenPositive) {
+    const screen = options.screenPositive;
+    const kept: ContextItem[] = [];
+    for (const item of candidates) {
+      if (kept.length >= maxPositives) break;
+      const pass = await screen(textOf(item)).catch(() => false);
+      if (pass) kept.push(item);
+    }
+    personalItems = kept;
+  }
+  if (personalItems.length < 4) return null;
 
   // Synthetic queries first: items whose generation fails drop out before embeddings are spent.
   const withQueries: { item: ContextItem; query: string }[] = [];
