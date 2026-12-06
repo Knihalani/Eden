@@ -10,28 +10,28 @@ guards, fail-open everywhere uncertain, validated on the real captures for the s
 
 ## What shipped
 
-**Assistant aging compaction (D2194 extended, #800; secret-gated in #802/D2205).** The context
-compiler already compacted bulky old tool text; assistant messages were the explicit exclusion and
-the forward-looking compressible mass — verbose reasoning grows with agent capability while tool
-text shrinks under the toolfilter. Plain-text assistant content now compacts through the same
-head/tail + salient-lines machinery once consumed, past a higher threshold (reasoning is denser
-than tool noise). The guards, each test-pinned: any thinking/reasoning/redacted/signature part
-excludes the message (those blocks can be provider-signed, and the native adapters now carry
-compaction eligibility through normalization so reconstruction can never corrupt ordering or
-shape); citations and cache controls disqualify likewise; the conversation's active assistant
-anchor is never rewritten; once made, rewrites are stable so later provider prompt-cache prefixes
-stay intact. Before a rewrite enters that stable cache, it passes `sanitizeForStore` once: any
-credential the selection failed to drop is redacted deterministically, and because redaction happens
-before caching the replacement stays stable. Measurement needs care here. The initially reported
-synthetic 20-turn verbose-agent run (2.42 MB to 0.73 MB, 69.6%) measured the whole context compiler —
-pre-existing tool compaction plus the new assistant aging — and its harness keyed rewrites only by
-role and content length, over-reusing rewrites across distinct same-length messages. Re-keying that
-same probe by content gives 69.2% for the whole compiler and a 45.3% marginal reduction over
-tool-only compaction. Giving each turn distinct content and tool-result identity, closer to ordinary production traffic,
-drops the whole-compiler saving to 49.2% and assistant aging's marginal saving to 27.0%. The 69.6%
-figure is therefore a harness artifact, not a production estimate. Salient extraction was validated
-against buried critical content: dates, error rates, decisions, negated constraints and paths all
-survived the probe.
+**Assistant aging compaction (D2194 extended, #800; secret-gated in #802/D2205).** The proxy's context
+compiler — enabled by default once the prompt estimate passes 16,000 tokens — already compacted bulky old tool text;
+assistant messages were the explicit exclusion and the forward-looking compressible mass — verbose reasoning
+grows with agent capability while tool text shrinks under the toolfilter. Plain-text assistant content now
+compacts through the same head/tail + salient-lines machinery once consumed, past a higher threshold
+(reasoning is denser than tool noise). The guards, each test-pinned: any thinking/reasoning/redacted/signature
+part excludes the message (those blocks can be provider-signed, and the native adapters now carry compaction
+eligibility through normalization so reconstruction can never corrupt ordering or shape); citations and cache
+controls disqualify likewise; the conversation's active assistant anchor is never rewritten; once made,
+rewrites are stable so later provider prompt-cache prefixes stay intact. Before a rewrite enters that stable
+cache, it passes `sanitizeForStore` once: any credential the selection failed to drop is redacted
+deterministically, and because redaction happens before caching the replacement stays stable. Measurement
+needs care here. The initially reported synthetic 20-turn verbose-agent run (2.42 MB to 0.73 MB, 69.6%)
+measured the whole context compiler — pre-existing tool compaction plus the new assistant aging — and its
+harness keyed rewrites only by role and content length, over-reusing rewrites across distinct same-length
+messages. Re-keying that same probe by content gives 69.2% for the whole compiler and a 45.3% marginal
+reduction over tool-only compaction. Giving each turn distinct content and tool-result identity, closer to
+ordinary production traffic, drops the whole-compiler saving to 49.2% and assistant aging's marginal saving to
+27.0%. The 69.6% figure is therefore a harness artifact, not a production estimate. Salient extraction was
+validated against buried critical content: dates, error rates, decisions, negated constraints and paths all
+survived the probe. Provider-held Responses histories are outside the compiler's reach because each request
+carries only the new items; shadow mode is never rewritten.
 
 **Schema pruning (#801, opt-in; D2206).** In the three captured sessions measured, never-called
 tools carried 25%, 45% and 50% of re-billed schema bytes. Past a configurable user-turn depth
