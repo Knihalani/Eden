@@ -32,11 +32,11 @@ import { readFileSync, watch } from "node:fs";
 import { type BlobStore, ShardedBlobStore } from "@eden/engine";
 import { Gcra, OwnerTable, BUCKETS } from "@eden/primitives";
 import { bucketOf, keylessOriginAllowed } from "@eden/protocol";
-import { keyOf } from "./auth";
+import { keyOf, tenantOf } from "./auth";
 import { S3BlobStore, storeConfig } from "./blob-store";
 import { DEFAULT_MAX_BODY_BYTES, type ServerConfig } from "./config";
 import { sumMetrics } from "./ops";
-import { sumUsage, userOf } from "./router";
+import { forwardHeaders, sumUsage, usageParts, userOf } from "./router";
 
 export interface NodeSpec {
   id: string;
@@ -580,19 +580,9 @@ export async function startCluster(options: ClusterOptions): Promise<ClusterRout
         : null;
   }
 
-  const tenantOf = (req: Request): string | null => {
-    const key = keyOf(req);
-    if (key && config.keys.has(key)) return config.keys.get(key)!;
-    return config.dev && !key ? "dev" : null;
-  };
-
   const forward = async (n: NodeState | undefined, req: Request, url: URL, body?: Uint8Array) => {
     if (!n || !n.up) return fail(503, UNAVAILABLE);
-    const headers: Record<string, string> = {};
-    const auth = req.headers.get("authorization");
-    if (auth !== null) headers.authorization = auth;
-    const type = req.headers.get("content-type");
-    if (type !== null) headers["content-type"] = type;
+    const headers = forwardHeaders(req);
     // A refused connection is a node restarting (an upgrade: about a second) before the probes notice: the request
     // never reached it, so it is retried for up to `retryRefusedMs`. Any other failure (a reset after the node took
     // the request) is not retried: an event must not be observed twice.
@@ -635,7 +625,7 @@ export async function startCluster(options: ClusterOptions): Promise<ClusterRout
       }
       if (req.method === "GET" && url.pathname === "/metrics") return metrics();
       if (url.pathname.startsWith("/internal/")) return fail(404, "not found");
-      const tenant = tenantOf(req);
+      const tenant = tenantOf(config, req);
       if (req.method !== "POST" || tenant === null) return forward(live()[0], req, url);
       if (tenant === "dev" && !keyOf(req) && !keylessOriginAllowed(req.headers.get("origin")))
         return fail(403, "dev mode serves no key-less request from another site's page");
@@ -681,18 +671,7 @@ export async function startCluster(options: ClusterOptions): Promise<ClusterRout
       if (!mine || answers.some((r) => r.status < 200 || r.status >= 300)) return fail(503, UNAVAILABLE);
       return mine;
     }
-    const parts: Record<string, unknown>[] = [];
-    for (const r of answers) {
-      if (r.status < 200 || r.status >= 300) {
-        void r.arrayBuffer().catch(() => {});
-        continue;
-      }
-      try {
-        parts.push((await r.json()) as Record<string, unknown>);
-      } catch {
-        // Left out, as a node that did not answer.
-      }
-    }
+    const parts = await usageParts(answers);
     if (parts.length === 0) return fail(503, UNAVAILABLE);
     return Response.json({ ...sumUsage(parts), nodesDown: all.length - parts.length });
   }
@@ -883,18 +862,8 @@ export async function startEdge(options: EdgeOptions): Promise<Edge> {
   // the cells gauge and /readyz count cells, not rows. First-named order keeps ranges[0]'s row first.
   const cells = [...new Set(ranges.map((r) => r.url))];
 
-  const tenantOf = (req: Request): string | null => {
-    const key = keyOf(req);
-    if (key && config.keys.has(key)) return config.keys.get(key)!;
-    return config.dev && !key ? "dev" : null;
-  };
-
   const forward = async (cell: string, req: Request, url: URL, body?: Uint8Array): Promise<Response> => {
-    const headers: Record<string, string> = {};
-    const auth = req.headers.get("authorization");
-    if (auth !== null) headers.authorization = auth;
-    const type = req.headers.get("content-type");
-    if (type !== null) headers["content-type"] = type;
+    const headers = forwardHeaders(req);
     // A refused connection is a cell mid-rollout: the request never reached it, so it is retried for up to
     // `retryRefusedMs`. Any other failure is not: an event must not be observed twice (the cluster rule).
     const until = performance.now() + retryRefusedMs;
@@ -942,7 +911,7 @@ export async function startEdge(options: EdgeOptions): Promise<Edge> {
         return new Response(own, { headers: { "content-type": "text/plain; version=0.0.4" } });
       }
       if (url.pathname.startsWith("/internal/")) return fail(404, "not found");
-      const tenant = tenantOf(req);
+      const tenant = tenantOf(config, req);
       if (req.method !== "POST" || tenant === null) return forward(ranges[0]!.url, req, url);
       if (tenant === "dev" && !keyOf(req) && !keylessOriginAllowed(req.headers.get("origin")))
         return fail(403, "dev mode serves no key-less request from another site's page");
@@ -963,18 +932,7 @@ export async function startEdge(options: EdgeOptions): Promise<Edge> {
       const cell = cellOf(bucketOf(tenant, userOf(body)));
       if (url.pathname === "/v1/usage") {
         // Usage is per tenant across every cell: each answers its users' share (the cluster's `everywhere`).
-        const parts: Record<string, unknown>[] = [];
-        for (const r of await Promise.all(cells.map((c) => forward(c, req, url, body)))) {
-          if (r.status < 200 || r.status >= 300) {
-            void r.arrayBuffer().catch(() => {});
-            continue;
-          }
-          try {
-            parts.push((await r.json()) as Record<string, unknown>);
-          } catch {
-            // Left out, as a cell that did not answer.
-          }
-        }
+        const parts = await usageParts(await Promise.all(cells.map((c) => forward(c, req, url, body))));
         if (parts.length === 0) return fail(503, "temporarily unable to serve context");
         return Response.json({ ...sumUsage(parts), cellsDown: cells.length - parts.length });
       }
