@@ -23,6 +23,7 @@ const CLIENT_FILES = [
   "local.py",
   "model_probe.py",
   "openai_agents.py",
+  "py.typed",
   "qwen.py",
   "windsurf.py",
 ];
@@ -35,7 +36,9 @@ function buildBundle(entry: string): string {
       encoding: "utf8",
     });
     if (proc.status !== 0) throw new Error(`bun build ${entry} failed: ${proc.stderr}`);
-    return readFileSync(out, "utf8");
+    // Bun names hoisted and isolated installs differently in bundle provenance comments; the vendored bytes
+    // must not churn (or fail freshness) because the checkout was linked one way or the other.
+    return readFileSync(out, "utf8").replace(/node_modules\/\.bun\/[^/]+\/node_modules\//g, "node_modules/");
   } finally {
     rmSync(work, { recursive: true, force: true });
   }

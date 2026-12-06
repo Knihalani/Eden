@@ -17,7 +17,7 @@ test("local configuration scrubs capabilities and consumes the token", () => {
     expect(console.info).toBe(info);
     expect(config.keys.get(token)).toBe("local");
     expect(config).toMatchObject({ dev: false, port: 0, host: "127.0.0.1", persist: null, processes: 1 });
-    expect(Object.keys(env)).toEqual(["EDEN_LOCAL"]);
+    expect(Object.keys(env)).toEqual(["EDEN_LOCAL", "EDEN_USER_SOURCES_FILE"]);
     // EDEN_LOCAL_PORT is honored for a human wiring the proxy path; an invalid value keeps the random port.
     expect(localConfig({ EDEN_LOCAL: "1", EDEN_LOCAL_TOKEN: token, EDEN_LOCAL_PORT: "8790" })!.port).toBe(8790);
     expect(localConfig({ EDEN_LOCAL: "1", EDEN_LOCAL_TOKEN: token, EDEN_LOCAL_PORT: "abc" })!.port).toBe(0);
@@ -57,7 +57,7 @@ test("a state dir makes local state durable: a generated key, frozen dir, file s
   expect(config.persist!.dir).toBe(join(dir, "frozen"));
   expect(config.persist!.discard).toBe(true);
   expect(config.sourceMapPath).toBe(join(dir, "source-map.db"));
-  expect(Object.keys(env)).toEqual(["EDEN_LOCAL"]);
+  expect(Object.keys(env)).toEqual(["EDEN_LOCAL", "EDEN_USER_SOURCES_FILE"]);
   // The key is generated once, mode 0600, and reused by every later daemon of the directory.
   const keyFile = join(dir, "persist.key");
   const first = readFileSync(keyFile, "utf8");
@@ -300,6 +300,14 @@ test("local boundary protects all routes before ops and authenticates metrics", 
   expect((await handle(new Request("http://localhost/healthz", { headers: { host: "localhost:1234" } }))).status).toBe(
     200,
   );
+});
+
+test("the connector file is wired before its first write, so connect is live without a restart", () => {
+  const dir = mkdtempSync(join(tmpdir(), "eden-user-sources-default-"));
+  const env: Record<string, string> = { EDEN_LOCAL: "1", EDEN_LOCAL_TOKEN: token, EDEN_HOME: dir };
+  expect(localConfig(env)).not.toBeNull();
+  expect(env.EDEN_USER_SOURCES_FILE).toBe(join(dir, "user-sources.json"));
+  expect(existsSync(join(dir, "user-sources.json"))).toBe(false);
 });
 
 test("a home sources.json becomes the default shared source file", () => {

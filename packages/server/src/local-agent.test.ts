@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runLocalAgent } from "./local-agent";
@@ -8,7 +8,11 @@ let dirs: string[] = [];
 function home(): string {
   const d = mkdtempSync(join(tmpdir(), "eden-agent-"));
   dirs.push(d);
-  return d;
+  // Claude's `.claude.json` is a sibling of its home; nesting the passed home keeps that sibling
+  // inside this test's temporary root rather than the shared /tmp.
+  const h = join(d, "agent-home");
+  mkdirSync(h, { recursive: true });
+  return h;
 }
 afterEach(() => {
   for (const d of dirs) rmSync(d, { recursive: true, force: true });
@@ -35,7 +39,6 @@ describe("eden-local agent install claude-code", () => {
       mcpServers: { eden: { command: string; args: string[] } };
     };
     expect(claudeJson.mcpServers.eden.command).toBe("python3");
-    rmSync(join(h, "..", ".claude.json"), { force: true });
   });
   it("re-running dedupes hooks and never doubles entries", () => {
     const h = home();
@@ -45,14 +48,12 @@ describe("eden-local agent install claude-code", () => {
       hooks: Record<string, unknown[]>;
     };
     for (const entries of Object.values(settings.hooks)) expect(entries.length).toBe(1);
-    rmSync(join(h, "..", ".claude.json"), { force: true });
   });
   it("broken settings JSON is never clobbered", () => {
     const h = home();
     writeFileSync(join(h, "settings.json"), "{broken");
     expect(runLocalAgent(["install", "claude-code", "--claude-home", h])).toBe(0);
     expect(readFileSync(join(h, "settings.json"), "utf8")).toBe("{broken");
-    rmSync(join(h, "..", ".claude.json"), { force: true });
   });
   it("cursor installs flat hooks with timeout and version, MCP in mcp.json", () => {
     const h = home();
@@ -128,6 +129,36 @@ describe("eden-local agent install claude-code", () => {
     expect(runLocalAgent(["install", "gemini-cli", "--gemini-cli-home", h])).toBe(2);
     expect(existsSync(join(h, "settings.json"))).toBe(false);
   });
+  it("malformed hooks and mcpServers shapes are preserved, not rewritten", () => {
+    const h = home();
+    writeFileSync(join(h, "settings.json"), JSON.stringify({ keep: true, hooks: [] }));
+    writeFileSync(join(h, "..", ".claude.json"), JSON.stringify({ keep: true, mcpServers: [] }));
+    expect(runLocalAgent(["install", "claude-code", "--claude-home", h])).toBe(0);
+    expect(JSON.parse(readFileSync(join(h, "settings.json"), "utf8"))).toEqual({ keep: true, hooks: [] });
+    expect(JSON.parse(readFileSync(join(h, "..", ".claude.json"), "utf8"))).toEqual({ keep: true, mcpServers: [] });
+  });
+  it("a malformed one-event hook entry survives while the other events merge", () => {
+    const h = home();
+    writeFileSync(join(h, "settings.json"), JSON.stringify({ hooks: { SessionStart: { custom: true } } }));
+    expect(runLocalAgent(["install", "claude-code", "--claude-home", h])).toBe(0);
+    const settings = JSON.parse(readFileSync(join(h, "settings.json"), "utf8")) as {
+      hooks: Record<string, unknown>;
+    };
+    expect(settings.hooks.SessionStart).toEqual({ custom: true });
+    expect(Array.isArray(settings.hooks.Stop)).toBe(true);
+  });
+  it("a no-op reinstall leaves settings bytes unchanged", () => {
+    const h = home();
+    expect(runLocalAgent(["install", "claude-code", "--claude-home", h])).toBe(0);
+    const before = readFileSync(join(h, "settings.json"), "utf8");
+    expect(runLocalAgent(["install", "claude-code", "--claude-home", h])).toBe(0);
+    expect(readFileSync(join(h, "settings.json"), "utf8")).toBe(before);
+  });
+  it("missing home values and bare arguments are usage, never a default install", () => {
+    expect(runLocalAgent(["install", "claude-code", "--claude-home"])).toBe(2);
+    expect(runLocalAgent(["install", "claude-code", "--claude-home", "--bogus"])).toBe(2);
+    expect(runLocalAgent(["install", "claude-code", "somewhere"])).toBe(2);
+  });
   it("--help modifies nothing", () => {
     const h = home();
     expect(runLocalAgent(["install", "claude-code", "--claude-home", h, "--help"])).toBe(0);
@@ -143,7 +174,6 @@ describe("eden-local agent install claude-code", () => {
     };
     const command = settings.hooks.SessionStart?.[0]?.hooks[0]?.command ?? "";
     expect(command).toContain(join(h, "sub", "eden", "eden-hook.py"));
-    rmSync(join(h, "..", ".claude.json"), { force: true });
   });
   it("an existing eden MCP entry keeps keys a hosted setup added", () => {
     const h = home();
@@ -157,6 +187,5 @@ describe("eden-local agent install claude-code", () => {
     };
     expect(after.mcpServers.eden.command).toBe("python3");
     expect((after.mcpServers.eden.env as Record<string, string>).EDEN_URL).toBe("https://x");
-    rmSync(join(h, "..", ".claude.json"), { force: true });
   });
 });

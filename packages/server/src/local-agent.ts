@@ -21,7 +21,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { homedir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import {
   CLAUDE_HOOK_PY,
   CLAUDE_MCP_PY,
@@ -342,7 +342,7 @@ function readJson(
 }
 
 function writeJson(path: string, data: Record<string, unknown>): void {
-  mkdirSync(join(path, ".."), { recursive: true });
+  mkdirSync(dirname(path), { recursive: true });
   const tmp = `${path}.${process.pid}.tmp`;
   // Owner-only from creation: the content can carry MCP credentials, and a chmod after the write
   // leaves a window any local account in the directory could read through.
@@ -350,6 +350,15 @@ function writeJson(path: string, data: Record<string, unknown>): void {
   // Keep the file's permissions across the replace; a new file stays owner-only.
   if (existsSync(path)) chmodSync(tmp, statSync(path).mode & 0o777);
   renameSync(tmp, path);
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function copyPreservingMode(source: string, dest: string): void {
+  if (existsSync(dest)) return; // A backup is the user's file too: the first one is never overwritten.
+  writeFileSync(dest, readFileSync(source), { mode: statSync(source).mode & 0o777 });
 }
 
 function shlexQuote(s: string): string {
@@ -420,20 +429,37 @@ function mergeHooks(spec: AgentSpec, home: string, dest: string): void {
     return;
   }
   const obj = config ?? {};
-  if (spec.hookShape === "flat" && obj.version === undefined) obj.version = 1;
+  let changed = config === undefined;
+  if (spec.hookShape === "flat" && obj.version === undefined) {
+    obj.version = 1;
+    changed = true;
+  }
+  const existingHooks = obj.hooks;
+  if (!spec.topLevelEvents && existingHooks !== undefined && !isObject(existingHooks)) {
+    console.error(`eden-local agent: warning: ${hooksPath}'s hooks is not an object; hooks not merged`);
+    return;
+  }
   const hooks = spec.topLevelEvents
-    ? (obj as Record<string, unknown[]>)
-    : ((obj.hooks ?? {}) as Record<string, unknown[]>);
+    ? (obj as Record<string, unknown>)
+    : ((existingHooks ?? {}) as Record<string, unknown>);
   if (!spec.topLevelEvents) obj.hooks = hooks;
   for (const [event, arg] of Object.entries(spec.hookEvents)) {
     const command = `python3 ${shlexQuote(join(dest, "eden-hook.py"))}${arg ? ` ${arg}` : ""}`;
+    const existingEntries = hooks[event];
+    if (existingEntries !== undefined && !Array.isArray(existingEntries)) {
+      console.error(
+        `eden-local agent: warning: ${hooksPath}'s ${event} hook list is not an array; it was left untouched`,
+      );
+      continue;
+    }
     if (spec.hookShape === "bash") {
       // Refresh-in-place: a prior eden entry is dropped, not duplicated, whatever the reinstall
       // changed — but its endpoint survives. The bash shape has no env field, so a hosted setup
       // rides the command itself as an `env EDEN_URL=... EDEN_API_KEY=...` prefix; dropping it on
       // reinstall would leave hooks reporting locally while the MCP config still queries hosted.
       let envPrefix = "";
-      const entries = ((hooks[event] ?? []) as { bash?: string }[]).filter((entry) => {
+      const before = (existingEntries ?? []) as { bash?: string }[];
+      const entries = before.filter((entry) => {
         if (
           entry &&
           typeof entry === "object" &&
@@ -449,9 +475,10 @@ function mergeHooks(spec: AgentSpec, home: string, dest: string): void {
       });
       entries.push({ bash: envPrefix + command } as never);
       hooks[event] = entries;
+      changed = true; // Even refresh-in-place rewrites the path if the install moved.
       continue;
     }
-    const entries = (hooks[event] ?? []) as { command?: string; hooks?: { command?: string }[] }[];
+    const entries = (existingEntries ?? []) as { command?: string; hooks?: { command?: string }[] }[];
     // Both shapes wherever they appear: a file carried between agents can hold either.
     const commands = entries.flatMap((entry) => {
       if (!entry || typeof entry !== "object") return [];
@@ -465,15 +492,17 @@ function mergeHooks(spec: AgentSpec, home: string, dest: string): void {
           : ({ matcher: spec.matcher ?? "*", hooks: [{ type: "command", command }] } as never),
       );
       hooks[event] = entries;
+      changed = true;
     }
   }
+  if (!changed) return; // A no-op reinstall leaves the user's bytes and formatting exactly as they were.
   if (spec.hookShape === "bash" && existsSync(hooksPath)) {
-    copyFileSync(hooksPath, hooksPath.replace(/\.json$/, ".json.bak"));
+    copyPreservingMode(hooksPath, hooksPath.replace(/\.json$/, ".json.bak"));
   }
   if (hadComments && existsSync(hooksPath)) {
     // The rewrite drops the comments — keep the commented original beside it rather than silently
     // deleting the user's notes and commented-out settings.
-    copyFileSync(hooksPath, `${hooksPath}.orig`);
+    copyPreservingMode(hooksPath, `${hooksPath}.orig`);
   }
   writeJson(hooksPath, obj);
 }
@@ -489,7 +518,12 @@ function mergeMcp(spec: AgentSpec, home: string, dest: string): void {
     return;
   }
   const obj = config ?? {};
-  const servers = (obj.mcpServers ?? {}) as Record<string, unknown>;
+  const existingServers = obj.mcpServers;
+  if (existingServers !== undefined && !isObject(existingServers)) {
+    console.error(`eden-local agent: warning: ${mcpPath}'s mcpServers is not an object; it was left untouched`);
+    return;
+  }
+  const servers = (existingServers ?? {}) as Record<string, unknown>;
   obj.mcpServers = servers;
   // Merge over an existing entry: a previous install's extra keys (a hosted setup's env) survive
   // a reinstall while command/args refresh.
@@ -529,11 +563,17 @@ eden-local agent: existing hooks, MCP servers and the user's own files are left 
   let home = "";
   for (let i = 0; i < rest.length; i++) {
     if (rest[i] === spec.flag) {
-      home = rest[++i] ?? "";
-    } else if (rest[i]!.startsWith("--")) {
-      // A misremembered flag (--gemini-cli-home for gemini-cli) must never mean a silent install
-      // into the wrong home.
-      console.error(`eden-local agent: unknown flag ${rest[i]} — the home flag is ${spec.flag}`);
+      const value = rest[i + 1];
+      if (!value || value.startsWith("--")) {
+        console.error(`eden-local agent: ${spec.flag} needs a path`);
+        return 2;
+      }
+      home = value;
+      i++;
+    } else {
+      // A misremembered flag (--gemini-cli-home for gemini-cli) or a bare argument must never mean
+      // a silent install into the default home.
+      console.error(`eden-local agent: unknown argument ${rest[i]} — the home flag is ${spec.flag}`);
       return 2;
     }
   }
@@ -546,6 +586,8 @@ eden-local agent: existing hooks, MCP servers and the user's own files are left 
         : join(homedir(), spec.dir));
   }
   // Absolute before anything is written: the hook and MCP entries outlive this process's cwd.
+  if (home === "~") home = homedir();
+  else if (home.startsWith("~/")) home = join(homedir(), home.slice(2));
   home = resolve(home);
   if (spec.pluginTree) {
     const pluginDest = join(home, ...spec.pluginTree.dir.split("/"));
@@ -556,7 +598,7 @@ eden-local agent: existing hooks, MCP servers and the user's own files are left 
     mkdirSync(join(pluginDest, "bin"), { recursive: true });
     for (const [name, content] of Object.entries(spec.pluginTree.files)) {
       const target = join(pluginDest, ...name.split("/"));
-      mkdirSync(join(target, ".."), { recursive: true });
+      mkdirSync(dirname(target), { recursive: true });
       writeFileSync(target, content);
     }
     const vendorDir = join(pluginDest, "vendor", "eden_client");

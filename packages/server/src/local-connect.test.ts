@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runLocalConnect } from "./local-connect";
@@ -34,8 +34,11 @@ afterEach(() => {
 describe("eden-local connect", () => {
   it("connect mcp writes the spec with its headers, mode 0600", async () => {
     const h = home();
+    const secretFile = join(h, "token");
+    writeFileSync(secretFile, "Bearer-x\n", { mode: 0o600 });
+    chmodSync(secretFile, 0o600);
     expect(
-      await runLocalConnect(["mcp", "notion", "https://mcp.notion.com/mcp", "Authorization=Bearer-x"], envFor(h)),
+      await runLocalConnect(["mcp", "notion", "https://mcp.notion.com/mcp", `Authorization=@${secretFile}`], envFor(h)),
     ).toBe(0);
     const spec = specs(h)[0];
     expect(spec).toBeDefined();
@@ -56,7 +59,7 @@ describe("eden-local connect", () => {
     await runLocalConnect(["mcp", "n", "https://one"], envFor(h));
     await runLocalConnect(["mcp", "n", "https://two"], envFor(h));
     expect(specs(h).length).toBe(1);
-    expect(specs(h)[0]!.url).toBe("https://two");
+    expect(specs(h)[0]!.url).toBe("https://two/");
     expect(await runLocalConnect(["forget", "n"], envFor(h))).toBe(0);
     expect(specs(h).length).toBe(0);
     expect(await runLocalConnect(["forget", "never-connected"], envFor(h))).toBe(0);
@@ -72,6 +75,12 @@ describe("eden-local connect", () => {
       console.log = orig;
     }
     expect(lines.join("\n")).toContain("console.cloud.google.com");
+    expect(specs(h).length).toBe(0);
+  });
+  it("connect google fails fast without a terminal instead of waiting forever", async () => {
+    const h = home();
+    const code = await runLocalConnect(["google", "--client-id", "id", "--client-secret", "secret"], envFor(h));
+    expect(code).toBe(1);
     expect(specs(h).length).toBe(0);
   });
   it("preserves other users' entries in the file", async () => {
@@ -96,9 +105,21 @@ describe("eden-local connect", () => {
   });
   it("a $VAR header stores the env indirection, never the secret", async () => {
     const h = home();
-    expect(await runLocalConnect(["mcp", "n", "https://x", "Authorization=$MY_TOKEN"], envFor(h))).toBe(0);
+    expect(
+      await runLocalConnect(["mcp", "n", "https://x", "Authorization=$MY_TOKEN"], {
+        ...envFor(h),
+        MY_TOKEN: "the-secret",
+      }),
+    ).toBe(0);
     const [spec] = specs(h);
     expect((spec!.headers as Record<string, unknown>).Authorization).toEqual({ env: "MY_TOKEN" });
+    expect(readFileSync(join(h, "user-sources.json"), "utf8")).not.toContain("the-secret");
+  });
+  it("credential-shaped literals and scrubbed env indirections are refused", async () => {
+    const h = home();
+    expect(await runLocalConnect(["mcp", "n", "https://x", "Authorization=Bearer-x"], envFor(h))).toBe(2);
+    expect(await runLocalConnect(["mcp", "n", "https://x", "Authorization=$EDEN_TOKEN"], envFor(h))).toBe(2);
+    expect(specs(h).length).toBe(0);
   });
   it("connect list and unknown subcommand exit sanely", async () => {
     const h = home();

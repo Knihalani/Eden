@@ -387,6 +387,27 @@ describe("source files at startup", () => {
     expect(() => fileDirectory(write("d.json", bad))).toThrow(/users\["acme\/alice"\]\[0\]\.searchTool\.name/);
   });
 
+  test("allowMissing starts empty and picks up the connector file's first write", () => {
+    let now = 0;
+    const p = join(dir, "created-later.json");
+    const logs: string[] = [];
+    const directory = fileDirectory(p, { allowMissing: true, now: () => now, log: (m) => logs.push(m) });
+    expect(directory(alice)).toEqual([]);
+    now = 6_000;
+    expect(directory(alice)).toEqual([]);
+    expect(logs).toEqual([]);
+    writeFileSync(
+      p,
+      JSON.stringify({
+        users: { "acme/alice": [{ kind: "static", id: "notes", description: "", docs: [] }] },
+      }),
+    );
+    utimesSync(p, new Date(), new Date(Date.now() + 10_000));
+    now = 12_000;
+    expect(directory(alice)).toEqual([expect.objectContaining({ id: "notes" })]);
+    expect(() => fileDirectory(join(dir, "missing-hosted.json"))).toThrow(/ENOENT|cannot be read/);
+  });
+
   test("a re-read applies entry by entry: a typo in one user's entry does not hold back another's revocation", () => {
     let now = 0;
     const entry = (id: string) => [{ kind: "static", id, description: "", docs: [] }];

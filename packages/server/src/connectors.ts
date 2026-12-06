@@ -95,7 +95,7 @@ export function sourcesFromEnv(
   const shared = staticSources(env.EDEN_SOURCES_FILE);
   if (!env.EDEN_USER_SOURCES_FILE)
     return { resolver: async () => shared, shared: shared.length, sharedSources: shared };
-  const directory = fileDirectory(env.EDEN_USER_SOURCES_FILE, { only });
+  const directory = fileDirectory(env.EDEN_USER_SOURCES_FILE, { only, allowMissing: env.EDEN_LOCAL === "1" });
   const userSources = new UserSources({ directory, shared }).start();
   return { resolver: userSources.resolver, userSources, shared: shared.length, sharedSources: shared };
 }
