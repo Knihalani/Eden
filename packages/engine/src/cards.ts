@@ -23,6 +23,7 @@
  * they describe (an item leaving the cache unlinks its card: `forgetItems`), with a revoked source's items, and after
  * `ttlMs` unseen.
  */
+import { reinsert } from "@eden/primitives";
 import { createHash } from "node:crypto";
 import type { Budget, ChatMessage, Embedder, Model } from "@eden/llm";
 import { scopeKey, type ContextItem, type Scope } from "@eden/protocol";
@@ -1297,8 +1298,7 @@ export class CardEnricher {
     let u = this.users.get(key);
     if (u) {
       // Most recently written last: the tenant's oldest user is the first of its own in insertion order.
-      this.users.delete(key);
-      this.users.set(key, u);
+      reinsert(this.users, key, u);
       return u;
     }
     const n = this.perTenant.get(scope.tenantId) ?? 0;
@@ -1412,8 +1412,7 @@ export class CardEnricher {
       const hash = cardKey(item);
       if (u.byItem.get(item.id) === hash) {
         // The same content again: only its place in the order moves (unlinking it first would drop its card).
-        u.byItem.delete(item.id);
-        u.byItem.set(item.id, hash);
+        reinsert(u.byItem, item.id, hash);
       } else {
         unlink(u, item.id);
         link(u, item, hash);
@@ -1632,8 +1631,7 @@ export class CardEnricher {
     if (old?.skey !== undefined && s.skey === undefined) s.skey = old.skey;
     // Re-keeping the same content is metadata maintenance, not a new statement: its provenance facts stay live.
     if (old?.memoryIds?.length && !s.memoryIds?.length) s.memoryIds = [...old.memoryIds];
-    u.byHash.delete(hash);
-    u.byHash.set(hash, s);
+    reinsert(u.byHash, hash, s);
     if (item && s.card) this.rememberCopies(u, hash, item);
     // The requests are indexed while their card is held, and go with it (`dropCard`).
     if (s.requests?.length) (u.intent ??= new IntentIndex()).set(hash, s.requests, s.seq);

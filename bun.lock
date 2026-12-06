@@ -184,6 +184,7 @@
       "version": "0.0.0",
       "dependencies": {
         "@eden/client": "workspace:*",
+        "@eden/primitives": "workspace:*",
         "@eden/protocol": "workspace:*",
         "@eden/redact": "workspace:*",
       },

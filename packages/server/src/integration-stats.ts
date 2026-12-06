@@ -19,6 +19,8 @@ export function isActingTool(name: string): boolean {
 }
 
 /** One tenant's counts. Every field adds across processes (`sumUsage`). */
+import { reinsert } from "@eden/primitives";
+
 export interface IntegrationCounts {
   /** Events by kind (`/v1/events`). */
   events: Record<string, number>;
@@ -98,8 +100,7 @@ export class IntegrationStats {
   private state(tenant: string): TenantState {
     let t = this.tenants.get(tenant);
     if (t) {
-      this.tenants.delete(tenant);
-      this.tenants.set(tenant, t);
+      reinsert(this.tenants, tenant, t);
       return t;
     }
     t = { counts: empty(), sessions: new Map() };

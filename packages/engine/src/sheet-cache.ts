@@ -23,6 +23,8 @@
  * never its text.
  */
 
+import { reinsert } from "@eden/primitives";
+
 /** The sheet's cache TTL (D1197: Anthropic's 1 hour). */
 export const SHEET_TTL_MS = 60 * 60_000;
 /**
@@ -80,8 +82,7 @@ export class SheetCachePolicy {
       reuse = st.reuse + (reuses(st, hash, now) - st.reuse) / seen;
     }
     // Re-inserted, so the map's order is least recently checked first, for the cap.
-    this.users.delete(user);
-    this.users.set(user, { at: now, hash, marked, reuse, seen });
+    reinsert(this.users, user, { at: now, hash, marked, reuse, seen });
     while (this.users.size > this.limit) this.users.delete(this.users.keys().next().value as string);
   }
 
@@ -145,8 +146,7 @@ export class SystemTtlPolicy {
       seen = Math.min(st.seen + 1, 1 / this.weight);
       cost = st.cost + (hour - five - st.cost) / seen;
     }
-    this.tenants.delete(tenant);
-    this.tenants.set(tenant, { at: now, cost, seen });
+    reinsert(this.tenants, tenant, { at: now, cost, seen });
     while (this.tenants.size > this.limit) this.tenants.delete(this.tenants.keys().next().value as string);
   }
 

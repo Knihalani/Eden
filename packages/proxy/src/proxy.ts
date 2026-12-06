@@ -23,6 +23,7 @@
  * the proxy's own errors have Anthropic's shape. `POST /v1/responses` (OpenAI's Responses API, D656) likewise:
  * `fromResponses` reads `input`'s items as chat messages and `toResponses` puts each packet back as a system item.
  */
+import { reinsert } from "@eden/primitives";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { DEFAULT_WAIT_MS, EdenClient, edenId, withContext } from "@eden/client";
 import { keylessOriginAllowed, MAX_TEXT_CHARS, type Injection } from "@eden/protocol";
@@ -645,8 +646,7 @@ function filterMemoized(filter: ToolFilter, intent: string, tool: string, args: 
   const key = memoKey(intent, tool, args, input);
   const hit = filterMemo.get(key);
   if (hit) {
-    filterMemo.delete(key);
-    filterMemo.set(key, hit);
+    reinsert(filterMemo, key, hit);
     return hit;
   }
   const got = filter.filter(intent, tool, args, input);
@@ -1165,8 +1165,7 @@ export function createProxy(options: ProxyOptions): (req: Request) => Promise<Re
     const key = `${userId}#${sessionId}`;
     const known = conversations.get(key);
     const conv: Conversation = known ?? { seen: new Map(), turn: 0, packets: [] };
-    conversations.delete(key);
-    conversations.set(key, conv);
+    reinsert(conversations, key, conv);
     if (conversations.size > maxSessions) conversations.delete(conversations.keys().next().value!);
 
     // Which messages are new, by content (see `Conversation.seen`). On first sight of a conversation (a restart, an
@@ -1184,8 +1183,7 @@ export function createProxy(options: ProxyOptions): (req: Request) => Promise<Re
       const k = (copies.get(h) ?? 0) + 1;
       copies.set(h, k);
       if (k > (conv.seen.get(h) ?? 0)) {
-        conv.seen.delete(h);
-        conv.seen.set(h, k);
+        reinsert(conv.seen, h, k);
         if (known || i >= lastUserAt) fresh.push(m);
       }
     }

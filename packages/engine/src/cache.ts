@@ -25,6 +25,7 @@
 import { createHash } from "node:crypto";
 import {
   clearTermMemo,
+  reinsert,
   dedupText,
   hamming64,
   SparseIndex,
@@ -739,6 +740,14 @@ function unlink(u: UserCache, e: Entry): void {
   e.next = null;
 }
 
+/** Moves an entry newest in `items` and in its class's list (both orders are oldest-first). */
+function reseat(u: UserCache, id: string, e: Entry): void {
+  u.items.delete(id);
+  u.items.set(id, e);
+  unlink(u, e);
+  link(u, e);
+}
+
 const simScratch = new Uint32Array(2);
 
 export interface CacheHit {
@@ -1296,8 +1305,7 @@ export class ItemCache {
     const existing = found instanceof FrozenUser ? this.thawHeld(key, found) : found;
     if (existing) {
       existing.seen = this.epoch;
-      this.users.delete(key); // Re-insert: Map order is least recently written first.
-      this.users.set(key, existing);
+      reinsert(this.users, key, existing); // Re-insert: least recently written first.
       return existing;
     }
     this.admit(scope.tenantId);
@@ -1443,10 +1451,7 @@ export class ItemCache {
       // The item was still listed: its order and fetch time refresh, its copy stands.
       if (old && readMark !== 0 && old.readMark > readMark) {
         old.fetchedAt = now;
-        u.items.delete(item.id);
-        u.items.set(item.id, old);
-        unlink(u, old);
-        link(u, old);
+        reseat(u, item.id, old);
         continue;
       }
       if (old && old.item === item) {
@@ -1455,10 +1460,7 @@ export class ItemCache {
         old.readMark = Math.max(old.readMark, readMark);
         // D1927: the sync's store added these words under `stamp`; any other put keeps the stamp (same words).
         if (stamp !== 0) old.stamp = stamp;
-        u.items.delete(item.id);
-        u.items.set(item.id, old);
-        unlink(u, old);
-        link(u, old);
+        reseat(u, item.id, old);
         continue;
       }
       const from = madeFrom.get(item);
@@ -1488,10 +1490,7 @@ export class ItemCache {
         old.fetchedAt = now;
         old.readMark = Math.max(old.readMark, readMark); // The same words: current as of the later read.
         if (stamp !== 0) old.stamp = stamp;
-        u.items.delete(item.id); // Re-insert: Map order stays oldest-first for eviction.
-        u.items.set(item.id, old);
-        unlink(u, old);
-        link(u, old);
+        reseat(u, item.id, old); // Re-insert: Map order stays oldest-first for eviction.
         continue;
       }
       if (old) this.drop(u, old);
@@ -2034,8 +2033,7 @@ export class ItemCache {
   /** Remembers a probe's finds for the user, at most `max` probes, the least recently made dropped first. */
   rememberProbe(scope: Scope, key: string, ids: string[], max: number, now = Date.now()): void {
     const u = this.touch(scope);
-    u.probes.delete(key);
-    u.probes.set(key, { ids, at: now });
+    reinsert(u.probes, key, { ids, at: now });
     if (u.probes.size > max) u.probes.delete(u.probes.keys().next().value!);
   }
 

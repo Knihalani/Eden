@@ -22,7 +22,7 @@
  * the fast path (timers or a lookup's slow path), and stores only what the fan-out has already redacted. Users idle
  * longer than `syncDropMs` are no longer synced and their synced items are dropped (retention, D57).
  */
-import { Gcra, IdSet } from "@eden/primitives";
+import { Gcra, IdSet, reinsert } from "@eden/primitives";
 import { scopeKey, type ContextItem, type Scope } from "@eden/protocol";
 import { sanitizeForStore } from "@eden/redact";
 import type { Source, SourceFanout, SourceResolver } from "@eden/sources";
@@ -947,8 +947,7 @@ export class SyncManager {
     // record even when the shorter text ends in an ellipsis.
     const n = await this.store(u, s, items, readMark ?? this.marks, changed, false, false);
     for (const id of changed) {
-      s.pushed.delete(id); // Re-insert: the map stays in arrival order.
-      s.pushed.set(id, ++s.pushSeq);
+      reinsert(s.pushed, id, ++s.pushSeq); // Re-insert: the map stays in arrival order.
     }
     while (s.pushed.size > MAX_PUSHED) s.pushed.delete(s.pushed.keys().next().value as string);
     return n;
@@ -1868,8 +1867,7 @@ export class SyncManager {
     } finally {
       if (!complete && !u.gone && storedHere.size > 0) {
         for (const id of storedHere) {
-          s.pushed.delete(id);
-          s.pushed.set(id, ++s.pushSeq);
+          reinsert(s.pushed, id, ++s.pushSeq);
         }
         while (s.pushed.size > MAX_PUSHED) s.pushed.delete(s.pushed.keys().next().value as string);
       }

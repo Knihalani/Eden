@@ -28,7 +28,7 @@ import {
   type Scope,
 } from "@eden/protocol";
 import { sanitizeForStore } from "@eden/redact";
-import type { WorkerPool } from "@eden/primitives";
+import { reinsert, type WorkerPool } from "@eden/primitives";
 import {
   PlanError,
   PlannedSource,
@@ -4606,8 +4606,7 @@ export abstract class PartnerVerdict extends PartnerCheck {
       if (s.closed) continue;
       const checks = (s.checks ??= new Map());
       for (const { id, outcome, mark } of landed) {
-        checks.delete(id);
-        checks.set(id, { at: now, mark, outcome: Promise.resolve(outcome), settled: outcome });
+        reinsert(checks, id, { at: now, mark, outcome: Promise.resolve(outcome), settled: outcome });
       }
       while (checks.size > MAX_CHECKS) checks.delete(checks.keys().next().value as string);
     }
