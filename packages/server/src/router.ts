@@ -498,6 +498,22 @@ const MAX_RESTART_MS = 30_000;
 /** The router kills a child this many times the shutdown grace after its SIGTERM (R1: the child's steps fill it). */
 export const KILL_AFTER_GRACE = 1.25;
 
+/** A POST body within the router's cap, or the caller's error response. */
+export async function readRoutedBody(
+  req: Request,
+  maxBodyBytes: number,
+  fail: (status: number, error: string) => Response,
+): Promise<Uint8Array | Response> {
+  if (Number(req.headers.get("content-length") ?? NaN) > maxBodyBytes) {
+    return fail(413, `body must be at most ${maxBodyBytes.toLocaleString("en-US")} bytes`);
+  }
+  try {
+    return new Uint8Array(await req.arrayBuffer());
+  } catch {
+    return fail(400, "body could not be read");
+  }
+}
+
 export interface RouterOptions {
   /** The router's own configuration (`loadConfig`): port, host, keys, dev, body cap, source-map base, processes. */
   config: Pick<ServerConfig, "port" | "host" | "keys" | "dev" | "sourceMapPath" | "processes"> &
@@ -568,7 +584,6 @@ export async function startRouter(options: RouterOptions): Promise<Router> {
   const forwardTimeoutMs = options.forwardTimeoutMs ?? 60_000;
   const log = options.log ?? console.error;
   const maxBodyBytes = config.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES;
-  const tooLarge = `body must be at most ${maxBodyBytes.toLocaleString("en-US")} bytes`;
   let stopping = false;
   let draining = false;
   const grace = config.shutdownGraceMs ?? 10_000;
@@ -944,13 +959,8 @@ export async function startRouter(options: RouterOptions): Promise<Router> {
             { status: 429, headers: { "retry-after": String(Math.ceil(waitMs / 1_000)) } },
           );
         }
-        if (Number(req.headers.get("content-length") ?? NaN) > maxBodyBytes) return fail(413, tooLarge);
-        let body: Uint8Array;
-        try {
-          body = new Uint8Array(await req.arrayBuffer());
-        } catch {
-          return fail(400, "body could not be read");
-        }
+        const body = await readRoutedBody(req, maxBodyBytes, fail);
+        if (body instanceof Response) return body;
         const owner = children[childFor(tenant, userOf(body), n)]!;
         if (url.pathname === "/v1/forget") return forgetEverywhere(owner, req, url, body);
         if (url.pathname === "/v1/usage") return usageEverywhere(owner, req, url, body);
