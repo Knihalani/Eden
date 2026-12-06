@@ -1,5 +1,5 @@
 import { distinctiveTokens, showsUse } from "./usage";
-import { reinsert } from "@eden/primitives";
+import { capOldest, reinsert } from "@eden/primitives";
 import { termIds } from "./text";
 import {} from "./settle";
 import { renderAnswer, renderPacket, shownText } from "./render";
@@ -184,7 +184,7 @@ export abstract class PartnerCheck extends PartnerDelivery {
         deliveredTurn: s.turn,
         warning: true,
       });
-      while (s.outstanding.size > MAX_OUTSTANDING) s.outstanding.delete(s.outstanding.keys().next().value as string);
+      capOldest(s.outstanding, MAX_OUTSTANDING);
       const latencyMs = Math.round(performance.now() - t0);
       this.trace(s, {
         sessionId: s.id,
@@ -335,7 +335,7 @@ export abstract class PartnerCheck extends PartnerDelivery {
     else user = new Map();
     this.unverifiable.set(key, user);
     reinsert(user, id, { mark: readMark, at: this.now() });
-    while (user.size > MAX_UNVERIFIABLE) user.delete(user.keys().next().value as string);
+    capOldest(user, MAX_UNVERIFIABLE);
     while (this.unverifiable.size > MAX_UNVERIFIABLE_USERS)
       this.unverifiable.delete(this.unverifiable.keys().next().value as string);
   }
@@ -381,7 +381,7 @@ export abstract class PartnerCheck extends PartnerDelivery {
     };
     const outcome = entry.outcome;
     reinsert(checks, item.id, entry);
-    while (checks.size > MAX_CHECKS) checks.delete(checks.keys().next().value as string);
+    capOldest(checks, MAX_CHECKS);
     return outcome;
   }
 

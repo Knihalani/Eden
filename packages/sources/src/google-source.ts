@@ -212,14 +212,14 @@ function gmailItem(m: GmailMessage): ContextItem {
   };
 }
 
-/** Gmail read-only. `list` pages newest-first as the sync expects; `search` maps the cue to Gmail's own query. */
-export class GmailSource implements Source {
-  readonly kind = "gmail";
+/** The credential and fetch plumbing every Google API source uses. */
+abstract class GoogleApiSource {
   readonly callPriced = false;
   readonly fetchReportsGone = true;
   readonly fetchesById = true;
-  private readonly provider: TokenProvider;
-  private readonly fetcher: GoogleFetch;
+  protected readonly provider: TokenProvider;
+  protected readonly fetcher: GoogleFetch;
+
   constructor(
     readonly id: string,
     readonly description: string,
@@ -228,6 +228,11 @@ export class GmailSource implements Source {
     this.provider = new TokenProvider(options.tokens, options.fetcher ?? ((u, i) => fetch(u, i)));
     this.fetcher = options.fetcher ?? ((u, i) => fetch(u, i));
   }
+}
+
+/** Gmail read-only. `list` pages newest-first as the sync expects; `search` maps the cue to Gmail's own query. */
+export class GmailSource extends GoogleApiSource implements Source {
+  readonly kind = "gmail";
 
   private async message(id: string, signal: AbortSignal): Promise<GmailMessage | null> {
     try {
@@ -343,22 +348,9 @@ function calendarItem(e: CalendarEvent, ref: string): ContextItem {
  * matching words (D44 — "what's on today" is a listing, not a search). Events are read ±90 days around now for the
  * sync's listing and inside the query's window for a search: a personal calendar stays small either way.
  */
-export class CalendarSource implements Source {
+export class CalendarSource extends GoogleApiSource implements Source {
   readonly kind = "calendar";
-  readonly callPriced = false;
-  readonly fetchReportsGone = true;
-  readonly fetchesById = true;
   readonly listsByTime = true;
-  private readonly provider: TokenProvider;
-  private readonly fetcher: GoogleFetch;
-  constructor(
-    readonly id: string,
-    readonly description: string,
-    options: GoogleApiOptions,
-  ) {
-    this.provider = new TokenProvider(options.tokens, options.fetcher ?? ((u, i) => fetch(u, i)));
-    this.fetcher = options.fetcher ?? ((u, i) => fetch(u, i));
-  }
 
   private async events(params: URLSearchParams, signal: AbortSignal): Promise<CalendarEvent[]> {
     const out: CalendarEvent[] = [];

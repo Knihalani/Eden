@@ -115,8 +115,7 @@ export class SourceYield {
     for (const id of sourceIds) {
       u ??= this.user(scope, true)!;
       const run = u.sources.get(id);
-      u.sources.delete(id);
-      u.sources.set(id, {
+      reinsert(u.sources, id, {
         empty: (run ? this.fade(run.empty, run.at, now) : 0) + 1,
         at: now,
         used: run?.used ?? false,
@@ -130,8 +129,7 @@ export class SourceYield {
     let u: User | undefined;
     for (const id of sourceIds) {
       u ??= this.user(scope, true)!;
-      u.sources.delete(id);
-      u.sources.set(id, { empty: 0, at: now, used: true });
+      reinsert(u.sources, id, { empty: 0, at: now, used: true });
       if (u.sources.size > MAX_SOURCES) u.sources.delete(u.sources.keys().next().value!);
     }
   }

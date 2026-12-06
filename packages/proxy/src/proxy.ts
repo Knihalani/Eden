@@ -23,7 +23,7 @@
  * the proxy's own errors have Anthropic's shape. `POST /v1/responses` (OpenAI's Responses API, D656) likewise:
  * `fromResponses` reads `input`'s items as chat messages and `toResponses` puts each packet back as a system item.
  */
-import { reinsert } from "@eden/primitives";
+import { capOldest, reinsert } from "@eden/primitives";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { DEFAULT_WAIT_MS, EdenClient, edenId, withContext } from "@eden/client";
 import { keylessOriginAllowed, MAX_TEXT_CHARS, type Injection } from "@eden/protocol";
@@ -1187,7 +1187,7 @@ export function createProxy(options: ProxyOptions): (req: Request) => Promise<Re
         if (known || i >= lastUserAt) fresh.push(m);
       }
     }
-    while (conv.seen.size > MAX_SEEN) conv.seen.delete(conv.seen.keys().next().value!);
+    capOldest(conv.seen, MAX_SEEN);
     // A request that ends with a user message already seen ("yes", "continue" again, from an agent that sends only
     // its latest turn or whose window slid past the first copy) is still a new turn unless it repeats the last
     // request's messages exactly (a retry): counting copies alone dropped it, and re-inserted the previous turn's
@@ -1649,7 +1649,7 @@ export function createProxy(options: ProxyOptions): (req: Request) => Promise<Re
           if (finalKept.length < tools.length && (finalKept.length > 0 || !requiresTool)) {
             if (!frozen) {
               frozenPrunes.set(pruneKey, applyNames);
-              while (frozenPrunes.size > maxSessions) frozenPrunes.delete(frozenPrunes.keys().next().value!);
+              capOldest(frozenPrunes, maxSessions);
             }
             body = { ...b, tools: finalKept };
             raw = JSON.stringify(body);

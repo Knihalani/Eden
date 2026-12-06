@@ -6,7 +6,7 @@ export { tokenize, tokenizeInto } from "./tokenize";
 export { MultiMatcher, type MatcherOptions, type OnMatch } from "./matcher";
 export { TopK } from "./topk";
 export { S3FifoCache, type CacheOptions } from "./cache";
-export { reinsert } from "./maps";
+export { capOldest, reinsert } from "./maps";
 export { Deadline } from "./deadline";
 export { Singleflight } from "./singleflight";
 export { Gcra, type GcraOptions } from "./gcra";

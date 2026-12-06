@@ -23,7 +23,7 @@
  * - Fail open: on a budget refusal, a model error, unreadable output, or no answer within the ask's wait, the ask is
  *   answered as without the flag. A call that outlives the wait still fills the cache for the next ask.
  */
-import { reinsert } from "@eden/primitives";
+import { capOldest, reinsert } from "@eden/primitives";
 import { createHash } from "node:crypto";
 import type { Budget, ChatMessage, Model, Usage } from "@eden/llm";
 import { scopeKey, type ContextItem, type Scope } from "@eden/protocol";
@@ -776,7 +776,7 @@ export class AskReader {
     this.users.set(key, u);
     for (const [x, e] of [...u.byKey]) if (now - e.at > this.limits.ttlMs) u.byKey.delete(x);
     reinsert(u.byKey, k, { verdict, at: now });
-    while (u.byKey.size > this.limits.maxPerUser) u.byKey.delete(u.byKey.keys().next().value as string);
+    capOldest(u.byKey, this.limits.maxPerUser);
   }
 
   /**
