@@ -54,10 +54,12 @@ export function syntheticQueryPrompt(text: string): string {
   return QUERY_PROMPT(text);
 }
 
-/** The personal-fact screen's prompt: binary, a handful of tokens out, temperature zero. */
+/** The personal-fact screen's prompt: binary, a handful of tokens out, temperature zero. The text
+ * arrives already windowed (`itemChars`, the same window the trainer embeds) — truncating further here
+ * once hid facts past the cut from the classifier and dropped items it never really read. */
 export function positiveScreenPrompt(text: string): string {
   return (
-    `Read this email or note:\n---\n${text.slice(0, 900)}\n---\n` +
+    `Read this email or note:\n---\n${text}\n---\n` +
     "Does it contain a personal fact about the reader's own life — their home, money, insurance, " +
     "family, health, appointments, travel, or plans? Answer exactly yes or no."
   );
@@ -119,6 +121,9 @@ export async function autoTrainAdapter(
   const candidates = shuffled
     .filter((it) => !isNoise(it))
     .slice(0, options.screenPositive ? maxPositives * 3 : maxPositives);
+  // Eligibility before any model spend: a corpus too uniform to train against must not bill
+  // screening calls on paid endpoints — the rejection is computable from the items alone.
+  if (noiseItems.length < 8) return null;
   let personalItems = candidates;
   if (options.screenPositive) {
     const screen = options.screenPositive;
@@ -130,7 +135,7 @@ export async function autoTrainAdapter(
     }
     personalItems = kept;
   }
-  if (personalItems.length < 4 || noiseItems.length < 8) return null;
+  if (personalItems.length < 4) return null;
 
   // Synthetic queries first: items whose generation fails drop out before embeddings are spent.
   const withQueries: { item: ContextItem; query: string }[] = [];
