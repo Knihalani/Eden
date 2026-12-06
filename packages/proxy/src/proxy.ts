@@ -902,6 +902,47 @@ export function createProxy(options: ProxyOptions): (req: Request) => Promise<Re
     return decisions;
   };
 
+  /** One SSE line's contribution to the usage state: an in-stream error event (Anthropic can fail after the 200,
+   * Responses fails alike) means the answer failed — nothing bills as a completed answer, so nothing reports.
+   * A clean EOF short of message_stop still reports what was seen: truncated generation is billed generation. */
+  const newSseUsage = () => ({ found: false, error: false });
+  type UsageCounts = { inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number };
+  const sseUsageLine = (
+    sse: { found: boolean; error: boolean },
+    line: string,
+    fromUsage: (u: Record<string, unknown> | undefined, out: UsageCounts) => void,
+    acc: UsageCounts,
+  ): void => {
+    if (!line.startsWith("data:")) return;
+    const data = line.slice(5).trim();
+    if (!data.startsWith("{")) return;
+    try {
+      const ev = JSON.parse(data) as Record<string, unknown>;
+      if (ev.type === "error" || ev.type === "response.failed") sse.error = true;
+      if (ev.type === "message_start") {
+        fromUsage(
+          (ev.message as Record<string, unknown> | undefined)?.usage as Record<string, unknown> | undefined,
+          acc,
+        );
+        sse.found = true;
+      } else if (ev.type === "message_delta" || ev.type === "response.completed" || ev.type === "response.incomplete") {
+        // A token-capped Responses stream ends in response.incomplete, not completed; its usage is billed the
+        // same, so the event reads identically.
+        fromUsage(
+          (ev.usage ?? (ev.response as Record<string, unknown> | undefined)?.usage) as
+            Record<string, unknown> | undefined,
+          acc,
+        );
+        sse.found = true;
+      } else if (ev.usage) {
+        fromUsage(ev.usage as Record<string, unknown>, acc);
+        sse.found = true;
+      }
+    } catch {
+      // A partial final chunk when the client hung up early: what was seen still reports.
+    }
+  };
+
   /** Usage as the provider bills it, read passively from response bytes: a JSON answer whole, or the SSE events
    * of a stream — Anthropic's `message_start` carries input and cache detail, `message_delta` the output count;
    * OpenAI's and Responses' usage rides the answer or the stream's final event. Null when nothing billing-shaped
@@ -939,45 +980,10 @@ export function createProxy(options: ProxyOptions): (req: Request) => Promise<Re
       // A stream or a fragment: the events below decide.
     }
     if (!found) {
-      // An in-stream error event (Anthropic can fail after the 200) means the answer failed: nothing bills as a
-      // completed answer, so nothing reports. A clean EOF short of message_stop still reports what was seen —
-      // truncated generation is billed generation.
-      let streamError = false;
-      for (const line of text.split("\n")) {
-        if (!line.startsWith("data:")) continue;
-        const data = line.slice(5).trim();
-        if (!data.startsWith("{")) continue;
-        try {
-          const ev = JSON.parse(data) as Record<string, unknown>;
-          if (ev.type === "error" || ev.type === "response.failed") streamError = true;
-          if (ev.type === "message_start") {
-            fromUsage(
-              (ev.message as Record<string, unknown> | undefined)?.usage as Record<string, unknown> | undefined,
-              acc,
-            );
-            found = true;
-          } else if (
-            ev.type === "message_delta" ||
-            ev.type === "response.completed" ||
-            ev.type === "response.incomplete"
-          ) {
-            fromUsage(
-              (ev.usage ?? (ev.response as Record<string, unknown> | undefined)?.usage) as
-                Record<string, unknown> | undefined,
-              acc,
-            );
-            found = true;
-          } else if (ev.usage) {
-            fromUsage(ev.usage as Record<string, unknown>, acc);
-            found = true;
-          }
-        } catch {
-          // A partial final chunk when the client hung up early: what was seen still reports.
-        }
-      }
-      // A token-capped or errored Responses stream ends in response.incomplete, not completed; its usage is
-      // billed the same, so the event reads identically. An Anthropic in-stream error voids the answer though.
-      if (streamError) return null;
+      const sse = newSseUsage();
+      for (const line of text.split("\n")) sseUsageLine(sse, line, fromUsage, acc);
+      if (sse.error) return null;
+      found = sse.found;
     }
     return found ? acc : null;
   };
@@ -991,49 +997,93 @@ export function createProxy(options: ProxyOptions): (req: Request) => Promise<Re
     identity?: { userId?: string; sessionId?: string },
   ): Response => {
     if (!options.onUsage || !res.body || res.status !== 200) return res;
-    // The usage bytes sit at the stream's ends — Anthropic's message_start first, the output count and every
-    // other provider's usage last — so the tap keeps the first and last megabyte rather than a flat prefix a
-    // long answer would price out of measurement. The seam's torn lines never parse; usage events are idempotent
-    // or max-read, so an overlap duplicated in the middle is harmless.
-    const HEAD = 1_000_000;
-    const TAIL = 1_000_000;
-    const headChunks: Uint8Array[] = [];
-    let headSize = 0;
-    const tailChunks: Uint8Array[] = [];
-    let tailSize = 0;
-    let total = 0;
+    // Two shapes, two measurements. A stream is read line by line as it passes — usage events parse the moment
+    // they complete, so nothing is ever retained but the line in flight, and a terminal event of any size (a
+    // Responses completed event repeats the output, images and all) is measured whole rather than windowed.
+    // A plain JSON answer cannot parse in pieces, so it is copied contiguously up to a cap; past it there is no
+    // report (a multi-megabyte non-streaming answer is the rare case, and silence beats a corrupted parse).
+    const eventStream = (res.headers.get("content-type") ?? "").includes("text/event-stream");
+    const JSON_CAP = 4_000_000;
+    const LINE_CAP = 8_000_000;
+    const sse = newSseUsage();
+    const acc = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 };
+    const usageOf = (
+      u: Record<string, unknown> | undefined,
+      out: { inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number },
+    ): void => {
+      if (!u) return;
+      if (typeof u.input_tokens === "number") out.inputTokens = u.input_tokens;
+      if (typeof u.prompt_tokens === "number") out.inputTokens = u.prompt_tokens;
+      if (typeof u.output_tokens === "number") out.outputTokens = Math.max(out.outputTokens, u.output_tokens);
+      if (typeof u.completion_tokens === "number") out.outputTokens = Math.max(out.outputTokens, u.completion_tokens);
+      if (typeof u.cache_read_input_tokens === "number") out.cacheReadTokens = u.cache_read_input_tokens;
+      if (typeof u.cache_creation_input_tokens === "number") out.cacheWriteTokens = u.cache_creation_input_tokens;
+      const details = (u.prompt_tokens_details ?? u.input_tokens_details) as { cached_tokens?: unknown } | undefined;
+      if (details && typeof details.cached_tokens === "number") out.cacheReadTokens = details.cached_tokens;
+    };
+    const decoder = new TextDecoder();
+    let pending = "";
+    let skippingLine = false;
+    const jsonChunks: Uint8Array[] = [];
+    let jsonSize = 0;
+    let jsonOverflow = false;
+    const report1 = (
+      usage: { inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number } | null,
+    ) => {
+      if (!usage || !options.onUsage) return;
+      const userId = identity?.userId ?? req.headers.get("x-eden-user-id") ?? undefined;
+      const sessionId = identity?.sessionId ?? req.headers.get("x-eden-session-id") ?? undefined;
+      options.onUsage({
+        route,
+        ...usage,
+        ...(userId !== undefined ? { userId } : {}),
+        ...(sessionId !== undefined ? { sessionId } : {}),
+      });
+    };
+    const emitSse = () => {
+      if (sse.error || !sse.found) return null;
+      return acc;
+    };
     const tap = new TransformStream<Uint8Array, Uint8Array>({
       transform(chunk, controller) {
-        total += chunk.byteLength;
-        if (headSize < HEAD) {
-          headChunks.push(chunk);
-          headSize += chunk.byteLength;
+        if (eventStream) {
+          pending += decoder.decode(chunk, { stream: true });
+          let nl = pending.indexOf("\n");
+          while (nl >= 0) {
+            const line = pending.slice(0, nl);
+            pending = pending.slice(nl + 1);
+            if (!skippingLine) sseUsageLine(sse, line, usageOf as never, acc as never);
+            skippingLine = false;
+            nl = pending.indexOf("\n");
+          }
+          // A line too large ever to parse (a terminal event re-running megabytes of output) is dropped, not held.
+          if (pending.length > LINE_CAP) {
+            pending = "";
+            skippingLine = true;
+          }
+        } else if (!jsonOverflow) {
+          if (jsonSize + chunk.byteLength > JSON_CAP) jsonOverflow = true;
+          else {
+            jsonChunks.push(chunk);
+            jsonSize += chunk.byteLength;
+          }
         }
-        tailChunks.push(chunk);
-        tailSize += chunk.byteLength;
-        while (tailSize > TAIL && tailChunks.length > 1) tailSize -= tailChunks.shift()!.byteLength;
         controller.enqueue(chunk);
       },
       flush() {
         try {
-          const chunks = total <= HEAD ? headChunks : [...headChunks, ...tailChunks];
-          const size = chunks.reduce((n, c) => n + c.byteLength, 0);
-          const whole = new Uint8Array(size);
-          let at = 0;
-          for (const c of chunks) {
-            whole.set(c, at);
-            at += c.byteLength;
-          }
-          const usage = extractUsage(new TextDecoder().decode(whole), route);
-          if (usage && options.onUsage) {
-            const userId = identity?.userId ?? req.headers.get("x-eden-user-id") ?? undefined;
-            const sessionId = identity?.sessionId ?? req.headers.get("x-eden-session-id") ?? undefined;
-            options.onUsage({
-              route,
-              ...usage,
-              ...(userId !== undefined ? { userId } : {}),
-              ...(sessionId !== undefined ? { sessionId } : {}),
-            });
+          if (eventStream) {
+            pending += decoder.decode();
+            if (pending && !skippingLine) sseUsageLine(sse, pending, usageOf as never, acc as never);
+            report1(emitSse());
+          } else if (!jsonOverflow && jsonChunks.length) {
+            const whole = new Uint8Array(jsonSize);
+            let at = 0;
+            for (const c of jsonChunks) {
+              whole.set(c, at);
+              at += c.byteLength;
+            }
+            report1(extractUsage(new TextDecoder().decode(whole), route));
           }
         } catch {
           // Measurement never breaks the answer.

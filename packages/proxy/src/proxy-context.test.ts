@@ -1003,4 +1003,60 @@ describe("usage measurement", () => {
       u.stop(true);
     }
   });
+  test("a terminal event larger than any window still reports, and the bytes pass through whole", async () => {
+    const usageSeen: any[] = [];
+    const imageText = "x".repeat(1_200_000);
+    const u = Bun.serve({
+      port: 0,
+      async fetch() {
+        const enc = new TextEncoder();
+        return new Response(
+          new ReadableStream({
+            start(c) {
+              // One giant terminal event, its opening long past the first megabyte.
+              for (let i = 0; i < 15; i++)
+                c.enqueue(
+                  enc.encode(
+                    `data: ${JSON.stringify({ type: "response.output_item.done", item: { text: imageText } })}\n\n`,
+                  ),
+                );
+              c.enqueue(
+                enc.encode(
+                  `data: ${JSON.stringify({ type: "response.completed", response: { output: imageText, usage: { input_tokens: 2000, output_tokens: 400, input_tokens_details: { cached_tokens: 1500 } } } })}\n\n`,
+                ),
+              );
+              c.close();
+            },
+          }),
+          { headers: { "content-type": "text/event-stream" } },
+        );
+      },
+    });
+    try {
+      const proxy = createProxy({
+        upstream: `http://localhost:${u.port}`,
+        edenUrl: `http://localhost:${eden.port}`,
+        edenApiKey: KEY,
+        onUsage: (r) => usageSeen.push(r),
+      });
+      const res = await proxy(
+        new Request("http://proxy/v1/responses", {
+          method: "POST",
+          headers: {
+            authorization: "Bearer k",
+            "content-type": "application/json",
+            "x-eden-user-id": "ub",
+            "x-eden-session-id": "sb",
+          },
+          body: JSON.stringify({ model: "m", stream: true, input: "hi" }),
+        }),
+      );
+      const text = await res.text();
+      expect(text.length).toBeGreaterThan(1_200_000);
+      expect(usageSeen).toHaveLength(1);
+      expect(usageSeen[0]).toMatchObject({ inputTokens: 2000, outputTokens: 400, cacheReadTokens: 1500 });
+    } finally {
+      u.stop(true);
+    }
+  });
 });
