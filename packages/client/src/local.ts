@@ -71,6 +71,8 @@ const MODEL_ENV = [
   "EDEN_ENGINE_CONFIG",
   // Dense-geometry adapter weights: a file path, not a credential, and part of the same model configuration.
   "EDEN_ADAPTER",
+  // Extraction screen weights: same shape — a file path of model configuration, not a credential.
+  "EDEN_SCREEN",
 ] as const;
 
 function allowed(name: string): boolean {
@@ -377,7 +379,7 @@ export class LocalEden {
       // Weight and engine-config files are edited in place while their owner iterates: the path alone cannot
       // fingerprint them, so the file's own mtime and size ride in the hash exactly as the sources signature's do.
       let material = value;
-      if (name === "EDEN_ADAPTER" || name === "EDEN_ENGINE_CONFIG") {
+      if (name === "EDEN_ADAPTER" || name === "EDEN_ENGINE_CONFIG" || name === "EDEN_SCREEN") {
         try {
           const st = statSync(resolve(value), { bigint: true });
           material = `${value}:${st.mtimeNs}:${st.size}`;
