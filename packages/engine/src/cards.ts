@@ -1104,6 +1104,10 @@ class UserCards {
   /** Content hash → minimal provenance of each linked copy (the shared hash already proves title/text identical). */
   readonly copyMeta = new Map<string, Map<string, { sourceId: string; ref?: string; at?: number }>>();
   queue: Queued[] = [];
+  /** The screen's cached score per content hash, swept ahead of extraction: judgments reach seating in
+   * minutes whatever extraction costs, instead of trailing it by hours. */
+  readonly scores = new Map<string, number>();
+  sweeping: Promise<void> | null = null;
   /** The content hashes waiting in `queue` (one entry each): `enqueue`'s duplicate read without a scan. */
   readonly queued = new Set<string>();
   /** Content hash → in-flight extraction count (duplicate copies can be read in overlapping lanes). */
@@ -1675,8 +1679,42 @@ export class CardEnricher {
     }
   }
 
+  /** Screen everything queued ahead of extraction's pace: one embedding sweep writes every judgment at
+   * once, so seating reads noise for what it is long before the items' own extraction turns come. Chunks
+   * fail independently — an endpoint gap leaves the remainder for the next drain, never a wrong verdict. */
+  private async sweep(u: UserCards): Promise<void> {
+    const screen = this.deps.screen;
+    if (screen === undefined) return;
+    const pending = new Map<string, Queued>();
+    for (const q of u.queue) {
+      if (!u.scores.has(q.hash) && u.holders.has(q.hash) && !pending.has(q.hash)) pending.set(q.hash, q);
+    }
+    if (pending.size === 0) return;
+    const arr = [...pending.values()];
+    for (let i = 0; i < arr.length && !u.abort.signal.aborted; i += 32) {
+      const part = arr.slice(i, i + 32);
+      try {
+        const vectors = await screen.embedder.embed(
+          part.map((q) => q.item.text.slice(0, 1500)),
+          u.abort.signal,
+        );
+        for (let j = 0; j < part.length; j++) {
+          const vector = vectors[j];
+          if (vector === undefined || vector.length !== screen.weights.dim) continue;
+          const score = screenScore(screen.weights, vector);
+          u.scores.set(part[j]!.hash, score);
+          this.deps.judge?.(u.scope, part[j]!.hash, score);
+        }
+      } catch {
+        // The endpoint owes the next drain the rest.
+      }
+    }
+  }
+
   private async drain(scope: Scope, u: UserCards): Promise<void> {
     const key = scopeKey(scope);
+    if (u.sweeping === null) u.sweeping = this.sweep(u).finally(() => (u.sweeping = null));
+    await u.sweeping;
     const session = `cards:${key}`;
     // Background work: let the caller's turn finish first.
     await Promise.resolve();
@@ -1750,12 +1788,21 @@ export class CardEnricher {
           batch.splice(i, 1);
         }
         let vectors: number[][] | null = null;
-        if (batch.length > 0) {
+        const uncached = batch.filter((q) => !u.scores.has(q.hash));
+        if (batch.length > 0 && uncached.length === 0) {
+          // The sweep already scored everything here: screening proceeds from the cache alone.
+          vectors = batch.map(() => undefined!);
+        } else if (batch.length > 0) {
           try {
-            vectors = await screen.embedder.embed(
-              batch.map((q) => q.item.text.slice(0, 1500)),
+            const embedded = await screen.embedder.embed(
+              uncached.map((q) => q.item.text.slice(0, 1500)),
               u.abort.signal,
             );
+            vectors = batch.map((q) => {
+              if (u.scores.has(q.hash)) return undefined!;
+              const at = uncached.indexOf(q);
+              return embedded[at]!;
+            });
           } catch {
             // The embedding endpoint is down or slow: extraction decides, as without the screen.
           }
@@ -1783,10 +1830,14 @@ export class CardEnricher {
           const vector = vectors[i];
           // A missing or wrong-width vector is no screen at all (a changed embedding model must not
           // silently reject everything the prefilter passed): score 1 admits the item to extraction,
-          // the same fail-open as a failed embed.
-          const score =
-            vector !== undefined && vector.length === screen.weights.dim ? screenScore(screen.weights, vector) : 1;
-          if (vector !== undefined && vector.length === screen.weights.dim) this.deps.judge?.(u.scope, q.hash, score);
+          // the same fail-open as a failed embed. The sweep's cached score is the same verdict, reached earlier.
+          const cached = u.scores.get(q.hash);
+          const fresh = vector !== undefined && vector.length === screen.weights.dim;
+          const score = cached ?? (fresh ? screenScore(screen.weights, vector) : 1);
+          if (cached === undefined && fresh) {
+            u.scores.set(q.hash, score);
+            this.deps.judge?.(u.scope, q.hash, score);
+          }
           if (q.screened === true) {
             if (score >= screen.admitAbove) {
               this.stats.screenAdmitted++;

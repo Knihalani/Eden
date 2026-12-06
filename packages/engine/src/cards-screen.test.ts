@@ -96,6 +96,28 @@ describe("cardsScreen: the embedding screen at extraction admission", () => {
     expect(e.stats.screenDropped).toBe(0);
   });
 
+  test("the sweep reports every queued item's judgment before extraction reaches it", async () => {
+    const maker = new TableMaker();
+    const judged: string[] = [];
+    const deps = {
+      embedder: { id: "fake", embed: async (texts: string[]) => texts.map(() => [0, 0]) },
+      weights,
+      admitAbove: 0.3,
+      rejectBelow: 0.15,
+    };
+    const e = new CardEnricher({
+      maker: maker as never,
+      budget: new Budget(),
+      now: () => NOW,
+      screen: deps,
+      judge: (_scope: never, hash: string) => judged.push(hash),
+    } as never);
+    // thirty items: extraction's first batch is bounded well under that, but one drain's sweep covers all
+    e.enqueue(scope, Array.from({ length: 30 }, (_, i) => item("s" + i, "Noise " + i, FACTOID + " " + i)));
+    await e.idle();
+    expect(judged.length).toBe(30);
+  });
+
   test("a failed embed fails open: extraction decides, as without the screen", async () => {
     const maker = new TableMaker();
     const failing = {
