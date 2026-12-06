@@ -1490,6 +1490,51 @@ export class SyncManager {
     );
   }
 
+  private async readBackfillPage(
+    u: UserSync,
+    next: SourceSync,
+    source: Source,
+  ): Promise<Awaited<ReturnType<SourceFanout["list"]>> | undefined> {
+    let page: Awaited<ReturnType<SourceFanout["list"]>> | undefined;
+    next.noticesBackfill = next.notices;
+    await this.run(next, async () => {
+      const readMark = this.marks;
+      page = await this.list("backfill", source, u.scope, next.cursor, this.o.pageSize, {
+        timeoutMs: this.o.timeoutMs,
+        reserve: SERVING_HEADROOM,
+        tier: next.cursor === undefined ? FIRST_PAGE_TIER : DEEPER_TIER,
+      });
+      // Stored within the read, so what it stored is the read's (`SourceSync.reading`).
+      if (typeof page !== "string" && !u.gone)
+        await this.store(u, next, page.items, readMark, undefined, this.o.keepCut);
+    });
+    return page;
+  }
+
+  private recordBackfillPage(
+    u: UserSync,
+    next: SourceSync,
+    page: Awaited<ReturnType<SourceFanout["list"]>> | undefined,
+  ): "missing" | "failed" | "ok" {
+    if (page === undefined) return "missing";
+    if (typeof page === "string") {
+      if (page !== "limited" && page !== "busy") this.stats.backgroundCalls++;
+      this.failed(next, page);
+      return "failed";
+    }
+    this.stats.backgroundCalls++;
+    this.stats.backgroundItems += page.items.length;
+    next.failures = 0;
+    for (const it of page.items) if (it.updatedAt !== undefined) next.frontier = Math.min(next.frontier, it.updatedAt);
+    if (page.items.length > 0 && page.items.every((it) => it.updatedAt === undefined)) next.frontier = -Infinity;
+    next.cursor = page.next ?? undefined;
+    if (page.next === null || page.items.length === 0) {
+      next.exhausted = true;
+      this.warmUp(u, next, this.deps.now());
+    }
+    return "ok";
+  }
+
   /**
    * The backfill: pages read newest first, always from the source whose next page holds the newest items not yet
    * read (the smallest `frontier` gap), until the user's `maxItems` or every listing is read. A source whose budget
@@ -1529,50 +1574,16 @@ export class SyncManager {
         batch.push({ next, source });
       }
       if (batch.length === 0) return;
-      const pages = await Promise.all(
-        batch.map(async ({ next, source }) => {
-          let page: Awaited<ReturnType<SourceFanout["list"]>> | undefined;
-          next.noticesBackfill = next.notices;
-          await this.run(next, async () => {
-            const readMark = this.marks;
-            page = await this.list("backfill", source, u.scope, next.cursor, this.o.pageSize, {
-              timeoutMs: this.o.timeoutMs,
-              reserve: SERVING_HEADROOM,
-              tier: next.cursor === undefined ? FIRST_PAGE_TIER : DEEPER_TIER,
-            });
-            // Stored within the read, so what it stored is the read's (`SourceSync.reading`).
-            if (typeof page !== "string" && !u.gone)
-              await this.store(u, next, page.items, readMark, undefined, this.o.keepCut);
-          });
-          return page;
-        }),
-      );
+      const pages = await Promise.all(batch.map(async ({ next, source }) => this.readBackfillPage(u, next, source)));
       let stop = false;
       for (let k = 0; k < batch.length; k++) {
         const next = batch[k]!.next;
         const page = pages[k];
         if (u.gone) return;
         // The lane's read did not run or threw: nothing to record; the others' pages were stored and are recorded.
-        if (page === undefined) {
+        if (this.recordBackfillPage(u, next, page) !== "ok") {
           stop = true;
           continue;
-        }
-        if (typeof page === "string") {
-          if (page !== "limited" && page !== "busy") this.stats.backgroundCalls++;
-          this.failed(next, page);
-          stop = true;
-          continue;
-        }
-        this.stats.backgroundCalls++;
-        this.stats.backgroundItems += page.items.length;
-        next.failures = 0;
-        for (const it of page.items)
-          if (it.updatedAt !== undefined) next.frontier = Math.min(next.frontier, it.updatedAt);
-        if (page.items.length > 0 && page.items.every((it) => it.updatedAt === undefined)) next.frontier = -Infinity;
-        next.cursor = page.next ?? undefined;
-        if (page.next === null || page.items.length === 0) {
-          next.exhausted = true;
-          this.warmUp(u, next, this.deps.now());
         }
       }
       if (stop) return;
@@ -1592,40 +1603,12 @@ export class SyncManager {
     // Sources not to read again in this pass: a failed page, or one a guard refused (it has no back-off to wait for).
     const left = new Set<SourceSync>();
     const read = async (next: SourceSync, source: Source): Promise<void> => {
-      let page: Awaited<ReturnType<SourceFanout["list"]>> | undefined;
-      next.noticesBackfill = next.notices;
-      await this.run(next, async () => {
-        const readMark = this.marks;
-        page = await this.list("backfill", source, u.scope, next.cursor, this.o.pageSize, {
-          timeoutMs: this.o.timeoutMs,
-          reserve: SERVING_HEADROOM,
-          tier: next.cursor === undefined ? FIRST_PAGE_TIER : DEEPER_TIER,
-        });
-        if (typeof page !== "string" && !u.gone)
-          await this.store(u, next, page.items, readMark, undefined, this.o.keepCut);
-      });
+      const page = await this.readBackfillPage(u, next, source);
       flying.delete(next);
       if (u.gone) return;
-      if (page === undefined) {
+      if (this.recordBackfillPage(u, next, page) !== "ok") {
         left.add(next);
         return;
-      }
-      if (typeof page === "string") {
-        if (page !== "limited" && page !== "busy") this.stats.backgroundCalls++;
-        this.failed(next, page);
-        left.add(next);
-        return;
-      }
-      this.stats.backgroundCalls++;
-      this.stats.backgroundItems += page.items.length;
-      next.failures = 0;
-      for (const it of page.items)
-        if (it.updatedAt !== undefined) next.frontier = Math.min(next.frontier, it.updatedAt);
-      if (page.items.length > 0 && page.items.every((it) => it.updatedAt === undefined)) next.frontier = -Infinity;
-      next.cursor = page.next ?? undefined;
-      if (page.next === null || page.items.length === 0) {
-        next.exhausted = true;
-        this.warmUp(u, next, this.deps.now());
       }
     };
     for (;;) {

@@ -361,6 +361,8 @@ interface FastEntry {
   t?: number | number[];
 }
 
+type ThawedRecord = Pick<FastEntry, "f" | "m" | "s" | "r" | "k" | "q" | "t">;
+
 /**
  * An entry's date facts as a blob holds them (D1888): a thaw read every item's text again at the user's first request
  * naming a day (`dated`, D1721), a few milliseconds a hundred items. Facts depend on the item's words alone, which the
@@ -2670,6 +2672,59 @@ export class ItemCache {
     return f;
   }
 
+  private *indexThawedEntries(
+    u: UserCache,
+    entries: readonly Entry[],
+    texts: readonly ContextItem[],
+  ): Generator<undefined, void> {
+    const order = entries.map((_, j) => j).sort((a, b) => entries[a]!.seq - entries[b]!.seq);
+    for (let k = 0; k < order.length; k++) {
+      const j = order[k]!;
+      const doc = this.index(u, texts[j]!);
+      entries[j]!.doc = doc;
+      u.byDoc[doc] = entries[j]!;
+      u.affiliations?.put(entries[j]!.item);
+      if (k % STEP_ITEMS === STEP_ITEMS - 1) yield;
+    }
+    u.index.settle();
+    u.baseline = u.vocab.size;
+  }
+
+  private thawedEntry(
+    u: UserCache,
+    f: FrozenUser,
+    r: ThawedRecord,
+    item: ContextItem,
+    doc: number,
+    index: number,
+  ): Entry {
+    const sketch = r.k === undefined ? undefined : r.k && { lo: r.k[0], hi: r.k[1], numbers: r.k[2] };
+    const entry: Entry = {
+      item,
+      fetchedAt: r.f,
+      // Another process's marks mean nothing here: 0 is older than any signal this process takes (D425).
+      readMark: f.fromDisk ? 0 : r.m,
+      doc,
+      sketch,
+      prev: null,
+      next: null,
+      raw: r.r,
+      seq: r.q,
+      dates: thawedDates(r.t),
+      dayIndex: thawedDates(r.t),
+      stamp: f.stamps?.[index] ?? 0,
+    };
+    if (r.s === 1) {
+      entry.synced = true;
+      u.synced++;
+      this.syncedHeld?.(u.scope, item.sourceId, item.id, true);
+    }
+    u.items.set(item.id, entry);
+    link(u, entry);
+    indexEntry(u, entry, 1, false);
+    return entry;
+  }
+
   /**
    * The thaw of a fast-thaw blob (D860): the vocabulary and index restored from their arrays, each item rebuilt
    * around a copy of its packed bytes. Doc numbers and vocabulary ids are the frozen user's own, so `Entry.doc` holds.
@@ -2735,30 +2790,7 @@ export class ItemCache {
         item = packedFrom(r.i, blob.subarray(t, t + r.p[0]), r.p[1]);
         t += r.p[0];
       } else item = r.i as ContextItem;
-      const sketch = r.k === undefined ? undefined : r.k && { lo: r.k[0], hi: r.k[1], numbers: r.k[2] };
-      const entry: Entry = {
-        item,
-        fetchedAt: r.f,
-        // Another process's marks mean nothing here: 0 is older than any signal this process takes (D425).
-        readMark: f.fromDisk ? 0 : r.m,
-        doc: r.d,
-        sketch,
-        prev: null,
-        next: null,
-        raw: r.r,
-        seq: r.q,
-        dates: thawedDates(r.t),
-        dayIndex: thawedDates(r.t),
-        stamp: f.stamps?.[j] ?? 0,
-      };
-      if (r.s === 1) {
-        entry.synced = true;
-        u.synced++;
-        this.syncedHeld?.(u.scope, item.sourceId, item.id, true);
-      }
-      u.items.set(item.id, entry);
-      link(u, entry);
-      indexEntry(u, entry, 1, false);
+      const entry = this.thawedEntry(u, f, r, item, r.d, j);
       u.byDoc[r.d] = entry;
       if (j % STEP_ITEMS === STEP_ITEMS - 1) yield;
     }
@@ -2801,45 +2833,16 @@ export class ItemCache {
         item = packedFrom(r.i, blob.subarray(t, t + r.p[0]), r.p[1]);
         t += r.p[0];
       } else item = r.i as ContextItem;
-      const sketch = r.k === undefined ? undefined : r.k && { lo: r.k[0], hi: r.k[1], numbers: r.k[2] };
-      const entry: Entry = {
-        item,
-        fetchedAt: r.f,
-        // Another process's marks mean nothing here: 0 is older than any signal this process takes (D425).
-        readMark: f.fromDisk ? 0 : r.m,
-        doc: -1,
-        sketch,
-        prev: null,
-        next: null,
-        raw: r.r,
-        seq: r.q,
-        dates: thawedDates(r.t),
-        dayIndex: thawedDates(r.t),
-        stamp: f.stamps?.[j] ?? 0,
-      };
-      if (r.s === 1) {
-        entry.synced = true;
-        u.synced++;
-        this.syncedHeld?.(u.scope, item.sourceId, item.id, true);
-      }
-      u.items.set(item.id, entry);
-      link(u, entry);
-      indexEntry(u, entry, 1, false);
+      const entry = this.thawedEntry(u, f, r, item, -1, j);
       entries[j] = entry;
       if (j % STEP_ITEMS === STEP_ITEMS - 1) yield;
     }
     // Indexed in their old insertion order; a packed item's text decodes once here, into the memo later reads share.
-    const order = entries.map((_, j) => j).sort((a, b) => entries[a]!.seq - entries[b]!.seq);
-    for (let k = 0; k < order.length; k++) {
-      const j = order[k]!;
-      const doc = this.index(u, entries[j]!.item);
-      entries[j]!.doc = doc;
-      u.byDoc[doc] = entries[j]!;
-      u.affiliations?.put(entries[j]!.item);
-      if (k % STEP_ITEMS === STEP_ITEMS - 1) yield;
-    }
-    u.index.settle();
-    u.baseline = u.vocab.size;
+    yield* this.indexThawedEntries(
+      u,
+      entries,
+      entries.map((entry) => entry.item),
+    );
     return u;
   }
 
@@ -3003,45 +3006,12 @@ export class ItemCache {
       const r = body.entries[j]!;
       const item = r.i;
       plain[j] = item;
-      const sketch = r.k === undefined ? undefined : r.k && { lo: r.k[0], hi: r.k[1], numbers: r.k[2] };
-      const entry: Entry = {
-        item: this.limits.packText ? packItem(item) : item,
-        fetchedAt: r.f,
-        // Another process's marks mean nothing here: 0 is older than any signal this process takes (D425).
-        readMark: f.fromDisk ? 0 : r.m,
-        doc: -1,
-        sketch,
-        prev: null,
-        next: null,
-        raw: r.r,
-        seq: r.q,
-        dates: thawedDates(r.t),
-        dayIndex: thawedDates(r.t),
-        stamp: f.stamps?.[j] ?? 0,
-      };
-      if (r.s === 1) {
-        entry.synced = true;
-        u.synced++;
-        this.syncedHeld?.(u.scope, item.sourceId, item.id, true);
-      }
-      u.items.set(item.id, entry);
-      link(u, entry);
-      indexEntry(u, entry, 1, false);
+      const entry = this.thawedEntry(u, f, r, this.limits.packText ? packItem(item) : item, -1, j);
       entries[j] = entry;
       if (j % STEP_ITEMS === STEP_ITEMS - 1) yield;
     }
     // Indexed in their old insertion order, from the plain text (no inflate of what was just packed).
-    const order = entries.map((_, j) => j).sort((a, b) => entries[a]!.seq - entries[b]!.seq);
-    for (let k = 0; k < order.length; k++) {
-      const j = order[k]!;
-      const doc = this.index(u, plain[j]!);
-      entries[j]!.doc = doc;
-      u.byDoc[doc] = entries[j]!;
-      u.affiliations?.put(entries[j]!.item);
-      if (k % STEP_ITEMS === STEP_ITEMS - 1) yield;
-    }
-    u.index.settle();
-    u.baseline = u.vocab.size;
+    yield* this.indexThawedEntries(u, entries, plain);
     return u;
   }
 
