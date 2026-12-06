@@ -17,6 +17,7 @@ const item = (id: string, title: string, text: string): ContextItem => ({
 /** One fixed card for anything read, so extraction is observable through the maker's call count. */
 class TableMaker {
   readonly calls: number[] = [];
+  verdict?: (items: unknown[]) => Promise<{ verdicts: (boolean | null)[]; costUsd: number }>;
   async make(items: ContextItem[], _today: string, _opts: object, request: ChatRequest): Promise<object> {
     this.calls.push(items.length);
     return { cards: items.map((_, i) => ({ i, kind: "none" })) };
@@ -119,6 +120,37 @@ describe("cardsScreen: the embedding screen at extraction admission", () => {
     );
     await e.idle();
     expect(judged.length).toBe(30);
+  });
+
+  test("parseVerdicts reads index-aligned noise flags and fails open on garbage", async () => {
+    const { parseVerdicts } = await import("./cards");
+    expect(parseVerdicts('{"verdicts":[{"i":0,"noise":true},{"i":2,"noise":false}]}', 3)).toEqual([true, null, false]);
+    expect(parseVerdicts("not json at all", 2)).toEqual([null, null]);
+    expect(parseVerdicts('{"verdicts":[{"i":9,"noise":true}]}', 2)).toEqual([null, null]);
+  });
+
+  test("a noise verdict re-reports the hash as confident noise through the judge channel", async () => {
+    const maker = new TableMaker();
+    maker.verdict = async (items: unknown[]) => ({ verdicts: items.map(() => true as boolean | null), costUsd: 0 });
+    const judged: [string, number][] = [];
+    const deps = {
+      embedder: { id: "fake", embed: async (texts: string[]) => texts.map(() => [0, 0]) },
+      weights,
+      admitAbove: 0.3,
+      rejectBelow: 0.15,
+    };
+    const e = new CardEnricher({
+      maker: maker as never,
+      budget: new Budget(),
+      now: () => NOW,
+      screen: deps,
+      judge: (_scope: never, hash: string, score: number) => judged.push([hash, score]),
+    } as never);
+    e.enqueue(scope, [item("v1", "Petting zoo day", FACTOID)]);
+    await e.idle();
+    await new Promise((r) => setTimeout(r, 50));
+    // the screen's score first, then the verdict's 0.02 override
+    expect(judged.some(([, s]) => s === 0.02)).toBe(true);
   });
 
   test("a failed embed fails open: extraction decides, as without the screen", async () => {
