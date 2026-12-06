@@ -1210,11 +1210,12 @@ export abstract class PartnerVerdict extends PartnerCheck {
       // Ordering carries the source item's noise judgment; admission above does not — noise that fooled
       // the screen still factors, and without the weight its facts compete at full strength in the one
       // lane extraction feeds, but a penalized fact that is genuinely the only match still enters.
+      // Positive cosines only: weighting a negative one toward zero would promote what it means to sink.
       const noise = this.deps.semantic?.noiseWeightOf(s.scope, fact.source.itemId) ?? 1;
       const score =
         logit !== undefined
           ? logit + fact.confidence + Math.log(noise)
-          : matched + (entityHit ? 2 : 0) + fact.confidence + cosine * 3 * noise;
+          : matched + (entityHit ? 2 : 0) + fact.confidence + (cosine > 0 ? cosine * noise : cosine) * 3;
       if (logit !== undefined ? logit >= 0 : matched >= 1 || entityHit || cosine >= 0.3) scored.push({ fact, score });
     }
     scored.sort((a, b) => b.score - a.score);
