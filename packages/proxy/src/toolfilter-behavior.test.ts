@@ -395,6 +395,12 @@ describe("toolfilter evidence behavior", () => {
     expect(got.text).not.toContain("Mina Patel");
   });
 
+  test("an owner contact email is not a competing hostname", () => {
+    const output = "contact is Priya Shah <priya@corp.example> for payroll service";
+    const got = filter.filter("Who owns api.internal.example payroll service?", "read_file", "{}", output);
+    expect(got.text).toContain("Priya Shah");
+  });
+
   test("space-prefixed blank diff context still counts as hunk context", () => {
     const output = ["@@ -1,3 +1,2 @@", " context", " ", "-owner is Mina Patel", "+owner is Priya Shah"].join("\n");
     const got = filter.filter("Who is the owner?", "read_file", "{}", output);
