@@ -948,7 +948,7 @@ interface Stored {
  * enough to do two jobs the deontic prefilter cannot: rescue factoids with no constraint wording (a vet
  * appointment, a pension letter — measured: all three rejected fact classes score 0.56-0.76), and refuse
  * extraction to adversarially constraint-worded noise (measured: 78% of hard negatives fall below the
- * reject line while zero facts do).
+ * admission line, half the tail under the reject line, and zero facts under either).
  */
 export interface CardScreen {
   dim: number;
@@ -956,7 +956,7 @@ export interface CardScreen {
   coef: number[];
 }
 
-/** The head's probability in [0, 1]; vectors of the wrong width score 0 (a changed embedding model is no screen). */
+/** The head's probability in [0, 1]; vectors of the wrong width score 0, and the drain treats them as no screen. */
 export function screenScore(screen: CardScreen, vector: readonly number[]): number {
   if (vector.length !== screen.dim) return 0;
   let dot = screen.intercept;
@@ -970,7 +970,10 @@ export interface CardScreenDeps {
   weights: CardScreen;
   /** A prefilter-rejected item at or above this admission line is read anyway (0.3 measured zero-fact-loss). */
   admitAbove: number;
-  /** A prefilter-passed item below this line is constraint-worded noise and not read (0.15: half the hard-negative tail). */
+  /**
+   * A prefilter-passed item below this line is constraint-worded noise and not read
+   * (0.15: half the hard-negative tail).
+   */
   rejectBelow: number;
 }
 
@@ -1662,12 +1665,16 @@ export class CardEnricher {
       if (this.limits.order) this.sortQueue(u);
       while (u.queue.length > 0 && batch.length < this.limits.batch) {
         const q = u.queue.shift()!;
-        u.queued.delete(q.hash);
+        // `queued` stays set while the item is merely out of the array: through screening it is still pending,
+        // and `cardPending`/`settled` must not read it as extracted before its card exists. It clears where the
+        // item leaves the pending state — reused here, dropped by the screen or the budget below, or handed to
+        // the model with the batch (`making` then carries the marker).
         if (q.skey !== undefined) {
           const twin = u.bySentence.get(q.skey);
           const made = twin !== undefined ? u.byHash.get(twin) : undefined;
           if (made) {
             this.stats.sentenceReused++;
+            u.queued.delete(q.hash);
             if (u.holders.has(q.hash)) this.keep(u, q.hash, reused(made, this.deps.now(), q.seq!), q.item);
             continue;
           }
@@ -1701,37 +1708,83 @@ export class CardEnricher {
       // the batch as it was: the screen is never the reason an item is not read.
       const screen = this.deps.screen;
       if (screen !== undefined && batch.length > 0) {
-        try {
-          const vectors = await screen.embedder.embed(
-            batch.map((q) => q.item.text.slice(0, 1500)),
-            u.abort.signal,
-          );
-          const keptBatch: Queued[] = [];
-          for (let i = 0; i < batch.length; i++) {
-            const q = batch[i]!;
-            const vector = vectors[i];
-            const score = vector !== undefined ? screenScore(screen.weights, vector) : 1;
-            if (q.screened === true) {
-              if (score >= screen.admitAbove) {
-                this.stats.screenAdmitted++;
-                keptBatch.push(q);
-              } else {
-                this.stats.screenDropped++;
-                this.keep(u, q.hash, { card: null, at: this.deps.now(), seenAt: this.deps.now() }, q.item);
-              }
-            } else if (score < screen.rejectBelow) {
-              this.stats.screenDropped++;
-              this.keep(u, q.hash, { card: null, at: this.deps.now(), seenAt: this.deps.now() }, q.item);
-            } else {
-              keptBatch.push(q);
-            }
-          }
-          batch.length = 0;
-          batch.push(...keptBatch);
-        } catch {
-          // The embedding endpoint is down or slow: extraction decides, as without the screen.
+        // Forget can land between the dequeue and here: what no copy still holds was removed under the user, and
+        // the screen must not be what puts its text on the wire — not even to the embedder. `holders` rather than
+        // the copy's own link: another copy of the same content surviving is extraction worth doing (the hash is
+        // the content), the same holder check the in-flight retry below applies.
+        for (let i = batch.length - 1; i >= 0; i--) {
+          if (u.holders.has(batch[i]!.hash)) continue;
+          u.queued.delete(batch[i]!.hash);
+          batch.splice(i, 1);
         }
-        if (batch.length === 0) continue;
+        let vectors: number[][] | null = null;
+        if (batch.length > 0) {
+          try {
+            vectors = await screen.embedder.embed(
+              batch.map((q) => q.item.text.slice(0, 1500)),
+              u.abort.signal,
+            );
+          } catch {
+            // The embedding endpoint is down or slow: extraction decides, as without the screen.
+          }
+        }
+        const keptBatch: Queued[] = [];
+        for (let i = 0; i < batch.length; i++) {
+          const q = batch[i]!;
+          // The same check again after the await — forget can land while the embed is in flight, and it holds
+          // whether the embed answered or failed open.
+          if (!u.holders.has(q.hash)) {
+            u.queued.delete(q.hash);
+            continue;
+          }
+          // The copy enqueued here forgotten, the content surviving in another: extraction proceeds (the hash is
+          // the content), but the copy the user still holds is the one whose timestamp the card's relative dates
+          // resolve against — the forgotten copy's deadline would otherwise ride into the survivor's card.
+          if (u.byItem.get(q.item.id) !== q.hash) {
+            const surviving = u.copyMeta.get(q.hash)?.get(holdersOf(u, q.hash)[0] ?? "");
+            if (surviving?.at !== undefined) q.item = { ...q.item, updatedAt: surviving.at };
+          }
+          if (vectors === null) {
+            keptBatch.push(q);
+            continue;
+          }
+          const vector = vectors[i];
+          // A missing or wrong-width vector is no screen at all (a changed embedding model must not
+          // silently reject everything the prefilter passed): score 1 admits the item to extraction,
+          // the same fail-open as a failed embed.
+          const score =
+            vector !== undefined && vector.length === screen.weights.dim ? screenScore(screen.weights, vector) : 1;
+          if (q.screened === true) {
+            if (score >= screen.admitAbove) {
+              this.stats.screenAdmitted++;
+              keptBatch.push(q);
+            } else {
+              this.stats.screenDropped++;
+              u.queued.delete(q.hash);
+              this.keep(u, q.hash, { card: null, at: this.deps.now(), seenAt: this.deps.now() }, q.item);
+            }
+          } else if (score < screen.rejectBelow) {
+            this.stats.screenDropped++;
+            u.queued.delete(q.hash);
+            this.keep(u, q.hash, { card: null, at: this.deps.now(), seenAt: this.deps.now() }, q.item);
+          } else {
+            keptBatch.push(q);
+          }
+        }
+        batch.length = 0;
+        batch.push(...keptBatch);
+        if (batch.length === 0) {
+          // The screen or a forget emptied what the prefilter passed: the followers were waiting on cards that
+          // now never come. Back in the queue they re-read against the dropped twin's kept record (or stand as
+          // batch items of their own), exactly as when no batch could be formed at all.
+          if (followers.length > 0) {
+            const held = followers.filter((f) => u.holders.has(f.hash));
+            for (const f of followers) if (!u.holders.has(f.hash)) u.queued.delete(f.hash);
+            u.queue.push(...held);
+            u.queueDirty = true;
+          }
+          continue;
+        }
       }
       const reservation = this.deps.budget.reserve(key, session, this.limits.estimatedCallUsd);
       // The per-session tally is the enricher's own and never ends otherwise: only the user's day is a cap.
@@ -1754,7 +1807,10 @@ export class CardEnricher {
       const tracer = this.tracer;
       const sp = tracer?.open("cards.make", 0, { async: true, items: batch.length });
       const processing = [...batch, ...followers];
-      for (const q of processing) u.making.set(q.hash, (u.making.get(q.hash) ?? 0) + 1);
+      for (const q of processing) {
+        u.queued.delete(q.hash);
+        u.making.set(q.hash, (u.making.get(q.hash) ?? 0) + 1);
+      }
       try {
         const items = batch.map((b) => b.item);
         const intent = this.limits.intent;
