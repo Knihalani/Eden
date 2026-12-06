@@ -332,7 +332,11 @@ export function buildPartner(options: BuildOptions): ContextPartner {
   const noiseWeight = (scope: Scope, hash: string): number => {
     const judged = noiseJudgments.get(judgmentKey(scope, hash));
     if (judged === undefined) return 1;
-    return judged < 0.15 ? 0.45 : 0.75;
+    // Continuous evidence, not step bands: the screen's own logit is the demotion strength, so a
+    // 0.29 judgment shades gently while a 0.02 verdict sinks hard — no cliff at the band edge where
+    // near-identical items used to get different treatment. Floored: demote, never banish.
+    const p = Math.min(0.999, Math.max(0.001, judged));
+    return Math.max(0.05, Math.min(1, Math.pow(p / (1 - p), 0.75)));
   };
   const cards =
     models.cards && config.cards
@@ -372,7 +376,10 @@ export function buildPartner(options: BuildOptions): ContextPartner {
                     // The cards hash and the dense hash are the one sha256 of the same content at
                     // different truncations (32 and 24 hex); the judgment store keys on the dense side's.
                     const key = judgmentKey(scope, hash.slice(0, 24));
-                    if (score < 0.3) {
+                    // Continuous fusion is seamless at the even-odds point: weight(0.5) is exactly 1,
+                    // so keeping every judgment below it costs nothing at the boundary — no score exists
+                    // where a hair's difference in judgment becomes a cliff in treatment.
+                    if (score < 0.5) {
                       reinsert(noiseJudgments, key, score);
                       while (noiseJudgments.size > NOISE_JUDGMENT_CAP)
                         noiseJudgments.delete(noiseJudgments.keys().next().value as string);

@@ -1077,7 +1077,10 @@ export abstract class PartnerDelivery extends PartnerCore {
           s.scope,
           query,
           this.deps.cache.liveItems(s.scope, this.now()),
-          this.config.semanticCandidates,
+          // Oversampled: noise-weighted ordering differs from the raw admission order, so the floor
+          // needs slack to find every seatable hit. Without weights the order is the raw order and the
+          // extra candidates simply never pass the floor — same result, trivial in-memory cost.
+          this.config.semanticCandidates * 4,
           s.abort.signal,
         ),
         facts.length > 0 || this.deps.reranker
@@ -1156,7 +1159,15 @@ export abstract class PartnerDelivery extends PartnerCore {
         this.config.semanticFloorScore,
         Math.min(this.config.semanticMinScore, top - this.config.semanticTopMargin),
       );
-      for (const hit of hits) if ((hit.raw ?? hit.score) >= floor) out.set(hit.id, hit.score);
+      // Floor before budget, not after: weighted ordering and raw admission differ, so cutting first
+      // lets entries that can never enter crowd out ones that would — the budget belongs to the seating.
+      let taken = 0;
+      for (const hit of hits) {
+        if ((hit.raw ?? hit.score) < floor) continue;
+        if (taken >= Math.max(1, this.config.semanticCandidates)) break;
+        out.set(hit.id, hit.score);
+        taken++;
+      }
     }
     if (factEmbedded?.vectors.length) {
       s.memoryDense = new Map();
