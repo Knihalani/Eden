@@ -128,7 +128,7 @@ describe("cardsScreen: the embedding screen at extraction admission", () => {
 
   test("a noise verdict re-reports the hash as confident noise through the judge channel", async () => {
     const maker = new TableMaker();
-    maker.verdict = async (items: unknown[]) => items.map(() => true as boolean | null);
+    maker.verdict = async (items: unknown[]) => ({ verdicts: items.map(() => true as boolean | null), costUsd: 0 });
     const judged: [string, number][] = [];
     const deps = {
       embedder: { id: "fake", embed: async (texts: string[]) => texts.map(() => [0, 0]) },
