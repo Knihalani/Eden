@@ -17,7 +17,7 @@ const item = (id: string, title: string, text: string): ContextItem => ({
 /** One fixed card for anything read, so extraction is observable through the maker's call count. */
 class TableMaker {
   readonly calls: number[] = [];
-  verdict?: (items: unknown[]) => Promise<(boolean | null)[]>;
+  verdict?: (items: unknown[]) => Promise<{ verdicts: (boolean | null)[]; costUsd: number }>;
   async make(items: ContextItem[], _today: string, _opts: object, request: ChatRequest): Promise<object> {
     this.calls.push(items.length);
     return { cards: items.map((_, i) => ({ i, kind: "none" })) };
