@@ -825,7 +825,9 @@ ${told}`
     // clean until newer items queue extraction again.
     const extracting = extractingAtStart || this.deps.cards?.pending(s.scope) === true;
     // How many embedded items carry a noise demotion: the readiness leg coverage cannot answer —
-    // the judgments may still be sweeping when the index reports whole.
+    // the judgments may still be sweeping when the index reports whole. Informational only, riding
+    // the object when incompleteness already emits it: a demoted corpus is a permanent healthy state,
+    // never a signal the index is still settling, so it never gates the object's presence itself.
     const noiseJudged = this.deps.semantic?.noiseJudged(s.scope) ?? 0;
     return {
       answer,
@@ -835,7 +837,7 @@ ${told}`
       latencyMs,
       ...(searched.sources ? { sources: searched.sources } : {}),
       // Exact, never rounded: rounding 0.999 up would tell the caller a still-incomplete index is whole.
-      ...((coverage !== undefined && coverage < 1) || backfilling || extracting || noiseJudged > 0
+      ...((coverage !== undefined && coverage < 1) || backfilling || extracting
         ? {
             indexing: {
               ...(coverage !== undefined ? { coverage } : {}),
