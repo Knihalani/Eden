@@ -19,7 +19,7 @@ import {
   type WriteStream,
 } from "node:fs";
 import { dirname, join } from "node:path";
-import { edenHome } from "@eden/protocol";
+import { edenHome, LOCAL_MODEL_ENV } from "@eden/protocol";
 import { DEFAULT_MAX_BODY_BYTES, PersistKey, type ServerConfig } from "./config";
 import { keyOf } from "./auth";
 
@@ -38,21 +38,7 @@ const ALLOWED = new Set([
   // A sidecar's model roles run only on an OpenAI-compatible endpoint the embedder names (D2109): these are the
   // only model env a spawned Eden sees, so roles stay off unless the embedder opted in. OPENROUTER_API_KEY stays
   // scrubbed — a local Eden must not make paid calls a sidecar's owner never asked for.
-  "EDEN_MODEL",
-  "EDEN_MODEL_BASE_URL",
-  "EDEN_MODEL_API_KEY",
-  "EDEN_MODEL_TIMEOUT_MS",
-  "EDEN_EMBED_MODEL",
-  "EDEN_EMBED_BASE_URL",
-  "EDEN_EMBED_API_KEY",
-  "EDEN_EMBED_TIMEOUT_MS",
-  // The role allowlist rides along too: an embedder that cut a role at the owner means it cut.
-  "EDEN_MODEL_ROLES",
-  "EDEN_ENGINE_CONFIG",
-  // The dense-geometry adapter weights file: a path, not a credential, and part of the same model configuration.
-  "EDEN_ADAPTER",
-  // The extraction screen's weights file, same shape — scrubbing it would silently disable screening in local mode.
-  "EDEN_SCREEN",
+  ...LOCAL_MODEL_ENV,
 ]);
 
 /** The detached daemon's stderr cap: the file is renamed to `.1` past it, once per start (as the client's cap). */

@@ -142,7 +142,7 @@ import {
   type Session,
 } from "./partner";
 import { ASK_NUDGE, CHECKED_LEAD, CHECKED_WHY_LEAD, CHECKED_FACTS_LEAD, renderPacket } from "./render";
-import { datedText, dayKeys } from "./days";
+import { datedText, dayKeys, MONTH_NAMES } from "./days";
 import { dayFactsClass, dayFactsOf } from "./day-facts";
 import {
   anchored,
@@ -1103,26 +1103,12 @@ export function sourcesById(all: readonly Source[]): Map<string, Source> {
   return byId;
 }
 
-const DATE_MONTHS = [
-  "January",
-  "February",
-  "March",
-  "April",
-  "May",
-  "June",
-  "July",
-  "August",
-  "September",
-  "October",
-  "November",
-  "December",
-] as const;
 const DATE_DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"] as const;
 
 /** "Friday 5 December 2026": the anchor an agent reasons about dates against, in words no locale reorders. */
 function dateWords(now: number): string {
   const d = new Date(now);
-  return `${DATE_DAYS[d.getUTCDay()]} ${d.getUTCDate()} ${DATE_MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
+  return `${DATE_DAYS[d.getUTCDay()]} ${d.getUTCDate()} ${MONTH_NAMES[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
 }
 
 /** Connector-reaching calls of one fan-out: planned cascade calls where present, otherwise one per reached source. */
