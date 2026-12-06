@@ -1108,6 +1108,10 @@ class UserCards {
    * minutes whatever extraction costs, instead of trailing it by hours. */
   readonly scores = new Map<string, number>();
   sweeping: Promise<void> | null = null;
+  /** Failed sweeps back off instead of re-embedding the whole backlog before every batch. */
+  sweepRetryAt = 0;
+  /** A wrong-width answer is a changed embedding model, not a transient gap: the sweep is over. */
+  sweepDead = false;
   /** The content hashes waiting in `queue` (one entry each): `enqueue`'s duplicate read without a scan. */
   readonly queued = new Set<string>();
   /** Content hash → in-flight extraction count (duplicate copies can be read in overlapping lanes). */
@@ -1684,7 +1688,8 @@ export class CardEnricher {
    * fail independently — an endpoint gap leaves the remainder for the next drain, never a wrong verdict. */
   private async sweep(u: UserCards): Promise<void> {
     const screen = this.deps.screen;
-    if (screen === undefined) return;
+    if (screen === undefined || u.sweepDead) return;
+    if (this.deps.now() < u.sweepRetryAt) return;
     const pending = new Map<string, Queued>();
     for (const q of u.queue) {
       if (!u.scores.has(q.hash) && u.holders.has(q.hash) && !pending.has(q.hash)) pending.set(q.hash, q);
@@ -1700,15 +1705,27 @@ export class CardEnricher {
           part.map((q) => q.item.text.slice(0, 1500)),
           u.abort.signal,
         );
+        let wrongWidth = false;
         for (let j = 0; j < part.length; j++) {
           const vector = vectors[j];
-          if (vector === undefined || vector.length !== screen.weights.dim) continue;
+          if (vector === undefined) continue;
+          if (vector.length !== screen.weights.dim) {
+            wrongWidth = true;
+            continue;
+          }
           const score = screenScore(screen.weights, vector);
           u.scores.set(part[j]!.hash, score);
           this.deps.judge?.(u.scope, part[j]!.hash, score);
         }
+        if (wrongWidth) {
+          // A changed embedding model, not a transient gap: the sweep is over, scoring fail-open.
+          u.sweepDead = true;
+          return;
+        }
       } catch {
-        // The endpoint owes the next drain the rest.
+        // The endpoint owes a later batch the rest — minutes, not the next batch's seconds.
+        u.sweepRetryAt = this.deps.now() + 60_000;
+        return;
       }
     }
   }
@@ -2378,8 +2395,14 @@ export class CardEnricher {
     for (let i = u.queue.length - 1; i >= 0; i--) {
       if (u.queue[i]!.item.sourceId !== sourceId) continue;
       // A surviving copy of the same content keeps the extraction slot: the hash is over title and
-      // text, so what the slot carries is exactly what the survivor holds.
-      if (u.holders.has(u.queue[i]!.hash)) continue;
+      // text, so what the slot carries is exactly what the survivor holds. The slot's date is the
+      // forgotten copy's, though — re-stamp it from the survivor or relative deadlines resolve wrong.
+      if (u.holders.has(u.queue[i]!.hash)) {
+        const meta = u.copyMeta.get(u.queue[i]!.hash);
+        const first = meta?.values().next().value;
+        if (first?.at !== undefined) u.queue[i]!.item = { ...u.queue[i]!.item, updatedAt: first.at };
+        continue;
+      }
       u.queued.delete(u.queue[i]!.hash);
       u.queue.splice(i, 1);
     }
