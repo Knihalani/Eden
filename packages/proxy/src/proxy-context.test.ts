@@ -326,6 +326,13 @@ describe("schema pruning (opt-in)", () => {
     { type: "function", function: { name: "write_file", description: "writes", parameters: {} } },
     { type: "function", function: { name: "deploy", description: "deploys", parameters: {} } },
   ];
+  const pruneProxy = (schemaPruneTurns: number) =>
+    createProxy({
+      upstream: `http://localhost:${upstream.port}`,
+      edenUrl: `http://localhost:${eden.port}`,
+      edenApiKey: KEY,
+      schemaPruneTurns,
+    });
   const postWithTools = async (
     proxy: (r: Request) => Promise<Response>,
     messages: unknown[],
@@ -348,12 +355,7 @@ describe("schema pruning (opt-in)", () => {
   };
   test("never-called tools drop past the turn threshold, called and named ones stay", async () => {
     seen.length = 0;
-    const proxy = createProxy({
-      upstream: `http://localhost:${upstream.port}`,
-      edenUrl: `http://localhost:${eden.port}`,
-      edenApiKey: KEY,
-      schemaPruneTurns: 3,
-    });
+    const proxy = pruneProxy(3);
     const msgs = mkMessages(5);
     msgs.push({ role: "user", content: "now use deploy please" });
     await postWithTools(proxy as any, msgs, tools());
@@ -364,35 +366,20 @@ describe("schema pruning (opt-in)", () => {
   });
   test("nothing prunes below the turn threshold", async () => {
     seen.length = 0;
-    const proxy = createProxy({
-      upstream: `http://localhost:${upstream.port}`,
-      edenUrl: `http://localhost:${eden.port}`,
-      edenApiKey: KEY,
-      schemaPruneTurns: 30,
-    });
+    const proxy = pruneProxy(30);
     await postWithTools(proxy as any, mkMessages(5), tools());
     expect(seen.at(-1)!.body.tools).toHaveLength(3);
   });
   test("provider-run tools are never pruned", async () => {
     seen.length = 0;
-    const proxy = createProxy({
-      upstream: `http://localhost:${upstream.port}`,
-      edenUrl: `http://localhost:${eden.port}`,
-      edenApiKey: KEY,
-      schemaPruneTurns: 3,
-    });
+    const proxy = pruneProxy(3);
     await postWithTools(proxy as any, mkMessages(5), [...tools(), { type: "web_search" }]);
     const types = seen.at(-1)!.body.tools.map((t: any) => t.type);
     expect(types).toContain("web_search");
   });
   test("a forced tool_choice keeps its target even when never called", async () => {
     seen.length = 0;
-    const proxy = createProxy({
-      upstream: `http://localhost:${upstream.port}`,
-      edenUrl: `http://localhost:${eden.port}`,
-      edenApiKey: KEY,
-      schemaPruneTurns: 3,
-    });
+    const proxy = pruneProxy(3);
     const res = await proxy(
       new Request("http://proxy/v1/chat/completions", {
         method: "POST",
@@ -416,12 +403,7 @@ describe("schema pruning (opt-in)", () => {
   });
   test("required tool_choice with nothing eligible prunes nothing", async () => {
     seen.length = 0;
-    const proxy = createProxy({
-      upstream: `http://localhost:${upstream.port}`,
-      edenUrl: `http://localhost:${eden.port}`,
-      edenApiKey: KEY,
-      schemaPruneTurns: 3,
-    });
+    const proxy = pruneProxy(3);
     const msgs: any[] = [{ role: "system", content: "sys" }];
     for (let i = 0; i < 5; i++) msgs.push({ role: "user", content: `q${i}` }, { role: "assistant", content: "a" });
     const idle = [
@@ -485,12 +467,7 @@ describe("schema pruning (opt-in)", () => {
   });
   test("Responses format: user-named and custom-called tools survive, never-called drop", async () => {
     seen.length = 0;
-    const proxy = createProxy({
-      upstream: `http://localhost:${upstream.port}`,
-      edenUrl: `http://localhost:${eden.port}`,
-      edenApiKey: KEY,
-      schemaPruneTurns: 3,
-    });
+    const proxy = pruneProxy(3);
     const input = [
       { role: "user", content: [{ type: "input_text", text: "first question" }] },
       { type: "function_call", call_id: "c1", name: "read_file", arguments: "{}" },
@@ -527,12 +504,7 @@ describe("schema pruning (opt-in)", () => {
   });
   test("a frozen prune never churns: re-admitted evidence does not restore the tool", async () => {
     seen.length = 0;
-    const proxy = createProxy({
-      upstream: `http://localhost:${upstream.port}`,
-      edenUrl: `http://localhost:${eden.port}`,
-      edenApiKey: KEY,
-      schemaPruneTurns: 3,
-    });
+    const proxy = pruneProxy(3);
     const first = mkMessages(5);
     await postWithTools(proxy as any, first, tools(), "freeze-user");
     expect(seen.at(-1)!.body.tools.map((t: any) => t.function.name)).not.toContain("write_file");
@@ -553,12 +525,7 @@ describe("schema pruning (opt-in)", () => {
   });
   test("frozen decisions apply even when visible turns drop below the threshold", async () => {
     seen.length = 0;
-    const proxy = createProxy({
-      upstream: `http://localhost:${upstream.port}`,
-      edenUrl: `http://localhost:${eden.port}`,
-      edenApiKey: KEY,
-      schemaPruneTurns: 3,
-    });
+    const proxy = pruneProxy(3);
     await postWithTools(proxy as any, mkMessages(5), tools(), "slide-user");
     expect(seen.at(-1)!.body.tools).toHaveLength(1);
     // The client compacts its history down to one visible user turn. The frozen decision still applies:
@@ -576,12 +543,7 @@ describe("schema pruning (opt-in)", () => {
   });
   test("headerless sessions with different openings never share a freeze", async () => {
     seen.length = 0;
-    const proxy = createProxy({
-      upstream: `http://localhost:${upstream.port}`,
-      edenUrl: `http://localhost:${eden.port}`,
-      edenApiKey: KEY,
-      schemaPruneTurns: 3,
-    });
+    const proxy = pruneProxy(3);
     // First conversation freezes write_file away. No session header at all.
     const convoA = mkMessages(5);
     const res1 = await proxy(
@@ -623,12 +585,7 @@ describe("schema pruning (opt-in)", () => {
   });
   test("anthropic-style any tool_choice never forwards an empty list", async () => {
     seen.length = 0;
-    const proxy = createProxy({
-      upstream: `http://localhost:${upstream.port}`,
-      edenUrl: `http://localhost:${eden.port}`,
-      edenApiKey: KEY,
-      schemaPruneTurns: 3,
-    });
+    const proxy = pruneProxy(3);
     const msgs: any[] = [{ role: "system", content: "sys" }];
     for (let i = 0; i < 5; i++) msgs.push({ role: "user", content: `q${i}` }, { role: "assistant", content: "a" });
     const idle = [
@@ -652,12 +609,7 @@ describe("schema pruning (opt-in)", () => {
   });
   test("a tool the user names returns from the freeze, once and permanently", async () => {
     seen.length = 0;
-    const proxy = createProxy({
-      upstream: `http://localhost:${upstream.port}`,
-      edenUrl: `http://localhost:${eden.port}`,
-      edenApiKey: KEY,
-      schemaPruneTurns: 3,
-    });
+    const proxy = pruneProxy(3);
     await postWithTools(proxy as any, mkMessages(5), tools(), "named-user");
     expect(seen.at(-1)!.body.tools.map((t: any) => t.function.name)).not.toContain("write_file");
     // The user explicitly asks for the pruned tool: correctness outranks cache stability, so it returns.
