@@ -1692,7 +1692,9 @@ export class CardEnricher {
     if (pending.size === 0) return;
     const arr = [...pending.values()];
     for (let i = 0; i < arr.length && !u.abort.signal.aborted; i += 32) {
-      const part = arr.slice(i, i + 32);
+      // Forget can land mid-sweep: revalidate before the text leaves for the embedder.
+      const part = arr.slice(i, i + 32).filter((q) => u.holders.has(q.hash));
+      if (part.length === 0) continue;
       try {
         const vectors = await screen.embedder.embed(
           part.map((q) => q.item.text.slice(0, 1500)),
@@ -1713,12 +1715,15 @@ export class CardEnricher {
 
   private async drain(scope: Scope, u: UserCards): Promise<void> {
     const key = scopeKey(scope);
-    if (u.sweeping === null) u.sweeping = this.sweep(u).finally(() => (u.sweeping = null));
-    await u.sweeping;
     const session = `cards:${key}`;
     // Background work: let the caller's turn finish first.
     await Promise.resolve();
     while (u.queue.length > 0 && !u.abort.signal.aborted) {
+      // Sync adds pages while lanes are busy: each batch re-sweeps first, so arrivals are screened
+      // within one batch rather than waiting out the whole backlog drain. Already-scored items are
+      // cache hits — only the new remainder costs embeddings.
+      if (u.sweeping === null) u.sweeping = this.sweep(u).finally(() => (u.sweeping = null));
+      await u.sweeping;
       if (this.paused()) return;
       // No await unless stores wait their turn: an extra hop here moves the default's cards (CL3).
       const waiting = this.gather !== null && u.queue.length < this.limits.batch ? this.gather() : null;
@@ -2372,6 +2377,9 @@ export class CardEnricher {
     for (const id of forgotten) unlink(u, id);
     for (let i = u.queue.length - 1; i >= 0; i--) {
       if (u.queue[i]!.item.sourceId !== sourceId) continue;
+      // A surviving copy of the same content keeps the extraction slot: the hash is over title and
+      // text, so what the slot carries is exactly what the survivor holds.
+      if (u.holders.has(u.queue[i]!.hash)) continue;
       u.queued.delete(u.queue[i]!.hash);
       u.queue.splice(i, 1);
     }
@@ -2423,6 +2431,7 @@ function unlink(u: UserCards, id: string): void {
     if (ids.size > 0) return;
   } else if (ids !== undefined && ids !== id) return;
   u.holders.delete(hash);
+  u.scores.delete(hash);
   dropCard(u, hash);
 }
 
