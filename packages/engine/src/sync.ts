@@ -859,6 +859,13 @@ export class SyncManager {
     return s !== undefined && this.isCurrent(s, now);
   }
 
+  /** Marks one synced source behind by a change notice, arming its reconciliation sweep when asked. */
+  private noteChanged(s: SourceSync, reconcile: boolean): void {
+    if (reconcile) s.sweep ??= { cursor: undefined, seen: new Set() };
+    s.notices++;
+    s.noticedMark = ++this.marks;
+  }
+
   /**
    * A change notification for a user's source (`syncPush`): its synced copy is behind until a poll that begins after
    * now completes, which the next lookup that reads it makes (behind it with `syncPollBehind`). A burst of
@@ -875,9 +882,7 @@ export class SyncManager {
     // listing is what a moved or deleted item is found by. Only a source whose listing is free takes this option
     // (a watched filesystem's is memory): a priced connector's bare signal keeps its bare reading — doubted
     // copies, re-read on demand — because the walk is exactly what its notices exist to avoid paying for.
-    if (reconcile) s.sweep ??= { cursor: undefined, seen: new Set() };
-    s.notices++;
-    s.noticedMark = ++this.marks;
+    this.noteChanged(s, reconcile);
     return true;
   }
 
@@ -892,9 +897,7 @@ export class SyncManager {
       const s = u.sources.get(sourceId);
       if (!s || !s.notifies) continue;
       // As in `changed`: the bare notice's sweep is the reconciliation, not an extra cost beside it.
-      if (reconcile) s.sweep ??= { cursor: undefined, seen: new Set() };
-      s.notices++;
-      s.noticedMark = ++this.marks;
+      this.noteChanged(s, reconcile);
       told.push(u.scope);
     }
     return told;

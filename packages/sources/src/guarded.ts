@@ -611,6 +611,11 @@ export class SourceFanout {
     );
   }
 
+  private spendTenant(scope: Scope, sourceId: string): void {
+    const tenant = this.tenantKey(scope, sourceId);
+    if (tenant !== null) this.tenantRate!.spend(tenant);
+  }
+
   /**
    * One more call to a source within a lookup already admitted (the query planner's extra calls): takes a token from
    * the same per-(user, source) rate limit, so the limit counts calls, not lookups. False when the limit is spent.
@@ -618,8 +623,7 @@ export class SourceFanout {
   permit(scope: Scope, sourceId: string): boolean {
     const key = `${scopeKey(scope)}|${sourceId}`;
     if (this.rate.take(key) > 0) return false;
-    const tenant = this.tenantKey(scope, sourceId);
-    if (tenant !== null) this.tenantRate!.spend(tenant);
+    this.spendTenant(scope, sourceId);
     return true;
   }
 
@@ -632,8 +636,7 @@ export class SourceFanout {
   permitShadow(scope: Scope, sourceId: string): boolean {
     const key = `${scopeKey(scope)}|${sourceId}`;
     if (this.rate.available(key) <= 0 || this.shadowRate.take(key) > 0) return false;
-    const tenant = this.tenantKey(scope, sourceId);
-    if (tenant !== null) this.tenantRate!.spend(tenant);
+    this.spendTenant(scope, sourceId);
     return true;
   }
 

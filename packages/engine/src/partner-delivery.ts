@@ -560,32 +560,27 @@ export abstract class PartnerDelivery extends PartnerCore {
     // The session may have ended (and counted the injection unused): the user's record outlives it.
     const r = this.recordedOf(scope)?.get(f.injectionId);
     if (!r) return false;
+    const explicitUsage = () =>
+      this.usage({
+        sessionId: r.sessionId,
+        injectionId: f.injectionId,
+        used: f.used,
+        how: "explicit",
+        sourceIds: r.sourceIds,
+        injectionBytes: r.bytes,
+      });
     if (r.pending === true) {
       // Judged by nothing yet (a `context_reset` kept it): the verdict records, it does not correct (D2006).
       r.pending = undefined;
       r.used = f.used;
       for (const sourceId of r.sourceIds) this.deps.sourceMap.recordOutcome(scope, r.situation, sourceId, f.used);
-      this.usage({
-        sessionId: r.sessionId,
-        injectionId: f.injectionId,
-        used: f.used,
-        how: "explicit",
-        sourceIds: r.sourceIds,
-        injectionBytes: r.bytes,
-      });
+      explicitUsage();
       return true;
     }
     if (r.used !== f.used) {
       for (const sourceId of r.sourceIds) this.deps.sourceMap.correctOutcome(scope, r.situation, sourceId, f.used);
       r.used = f.used;
-      this.usage({
-        sessionId: r.sessionId,
-        injectionId: f.injectionId,
-        used: f.used,
-        how: "explicit",
-        sourceIds: r.sourceIds,
-        injectionBytes: r.bytes,
-      });
+      explicitUsage();
     }
     return true;
   }

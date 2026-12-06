@@ -99,42 +99,31 @@ const MAX_TOOL_PAGES = 20;
 const MAX_TOOLS_SEEN = 10_000;
 
 /**
- * The first tool of each wanted name, across `tools/list` pages. Only those are kept: a server that pages
- * descriptions without end held ~760 MB a connect when every tool was. The listing stops once every wanted name is
- * found, on a cursor seen before, after `MAX_TOOL_PAGES` pages or `MAX_TOOLS_SEEN` tools. A name not found is then
- * "server has no tool", as before; the read-only check runs on what is kept, unchanged (D7).
+ * The first tool of each name, across `tools/list` pages. With `wanted`, only those names are kept and the listing
+ * stops once all are found; without it every tool is kept for discovery mode. Either way it stops on a cursor seen
+ * before, after `MAX_TOOL_PAGES` pages or `MAX_TOOLS_SEEN` tools (a server that pages descriptions without end held
+ * ~760 MB a connect when every tool was). A wanted name not found is then "server has no tool", as before; the
+ * read-only check runs on what is kept, unchanged (D7).
  */
-async function listWantedTools(client: McpClient, wanted: ReadonlySet<string>): Promise<Tool[]> {
+async function listTools(client: McpClient, wanted?: ReadonlySet<string>): Promise<Tool[]> {
   const found = new Map<string, Tool>();
   const cursors = new Set<string>();
   let seen = 0;
   let cursor: string | undefined;
   for (let page = 0; page < MAX_TOOL_PAGES; page++) {
     const res = await client.listTools(cursor ? { cursor } : undefined);
-    for (const t of res.tools) if (wanted.has(t.name) && !found.has(t.name)) found.set(t.name, t);
+    for (const t of res.tools) {
+      if ((wanted === undefined || wanted.has(t.name)) && !found.has(t.name)) found.set(t.name, t);
+    }
     seen += res.tools.length;
     cursor = res.nextCursor;
-    if (!cursor || found.size === wanted.size || seen >= MAX_TOOLS_SEEN || cursors.has(cursor)) break;
-    cursors.add(cursor);
-  }
-  return [...found.values()];
-}
-
-/**
- * Every tool of the server, paged like listWantedTools but with no names to stop on: discovery mode
- * (no `searchTool` configured) reads them all so each schema can be tried as a read.
- */
-async function listAllTools(client: McpClient): Promise<Tool[]> {
-  const found = new Map<string, Tool>();
-  const cursors = new Set<string>();
-  let seen = 0;
-  let cursor: string | undefined;
-  for (let page = 0; page < MAX_TOOL_PAGES; page++) {
-    const res = await client.listTools(cursor ? { cursor } : undefined);
-    for (const t of res.tools) if (!found.has(t.name)) found.set(t.name, t);
-    seen += res.tools.length;
-    cursor = res.nextCursor;
-    if (!cursor || seen >= MAX_TOOLS_SEEN || cursors.has(cursor)) break;
+    if (
+      !cursor ||
+      (wanted !== undefined && found.size === wanted.size) ||
+      seen >= MAX_TOOLS_SEEN ||
+      cursors.has(cursor)
+    )
+      break;
     cursors.add(cursor);
   }
   return [...found.values()];
@@ -240,7 +229,7 @@ export class McpSource implements Source {
         const wanted = new Set(
           [o.searchTool?.name, o.fetchTool?.name, o.listTool?.name].filter((n) => n !== undefined),
         );
-        const tools = o.searchTool ? await listWantedTools(client, wanted) : await listAllTools(client);
+        const tools = o.searchTool ? await listTools(client, wanted) : await listTools(client);
         // Discovery (A4): no search tool configured — try every read tool's schema as a search, a
         // list and a fetch. A configured fetchTool/listTool keeps its name and is not re-picked.
         if (!o.searchTool) this.discover(tools);
