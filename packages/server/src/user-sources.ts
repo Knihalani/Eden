@@ -462,7 +462,17 @@ function build(spec: SourceSpec): Source {
     const headers = resolveHeaders(spec.headers ?? {}, spec.id);
     transport = () => new StreamableHttpTransport(url, { headers });
   }
-  return new McpSource({ ...spec, transport });
+  return new McpSource({
+    id: spec.id,
+    description: spec.description,
+    transport,
+    searchTool: spec.searchTool,
+    fetchTool: spec.fetchTool,
+    listTool: spec.listTool,
+    trustedReadTools: spec.trustedReadTools,
+    ...(spec.notifies === true ? { notifies: true } : {}),
+    ...(spec.callPriced !== undefined ? { callPriced: spec.callPriced } : {}),
+  });
 }
 
 function isHeaderValue(v: unknown): v is HeaderValue {

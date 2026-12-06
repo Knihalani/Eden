@@ -343,6 +343,14 @@ describe("UserSources: per-user sources and connections (D108)", () => {
     expect((await bad.status(alice)).error).toMatch(/callPriced must be true or false/);
   });
 
+  test("unlisted MCP spec fields do not become source options", async () => {
+    const mail = mailServer("alice");
+    const us = userSources(() => [{ ...mcpSpec(mail.transport), quickCloseMs: 1 }]);
+    const [a] = await us.resolver(alice);
+    const leased = a as unknown as { inner: { options: Record<string, unknown> } };
+    expect("quickCloseMs" in leased.inner.options).toBe(false);
+  });
+
   test("read-only (D7) is untouched: a search tool not marked read-only is refused through the handle", async () => {
     const mail = mailServer("alice", false);
     const us = userSources(() => [mcpSpec(mail.transport)]);
