@@ -865,4 +865,89 @@ describe("usage measurement", () => {
       exactUpstream.stop(true);
     }
   });
+  test("a headerless session is attributed from the body's own user field", async () => {
+    const usageSeen: any[] = [];
+    const u = Bun.serve({
+      port: 0,
+      async fetch() {
+        return Response.json({ usage: { prompt_tokens: 10, completion_tokens: 2 } });
+      },
+    });
+    try {
+      const proxy = createProxy({
+        upstream: `http://localhost:${u.port}`,
+        edenUrl: `http://localhost:${eden.port}`,
+        edenApiKey: KEY,
+        onUsage: (r) => usageSeen.push(r),
+      });
+      const res = await proxy(
+        new Request("http://proxy/v1/chat/completions", {
+          method: "POST",
+          headers: { authorization: "Bearer k", "content-type": "application/json" },
+          body: JSON.stringify({ model: "m", user: "body-user", messages: [{ role: "user", content: "hi" }] }),
+        }),
+      );
+      await res.text();
+      expect(usageSeen[0].userId).toBe("body-user");
+    } finally {
+      u.stop(true);
+    }
+  });
+  test("a stream longer than the tap's memory still reports its final usage", async () => {
+    const usageSeen: any[] = [];
+    const u = Bun.serve({
+      port: 0,
+      async fetch() {
+        const enc = new TextEncoder();
+        return new Response(
+          new ReadableStream({
+            start(c) {
+              c.enqueue(
+                enc.encode(
+                  'data: {"type":"message_start","message":{"usage":{"input_tokens":900,"cache_read_input_tokens":700}}}\n\n',
+                ),
+              );
+              // Two megabytes of content push the flat prefix past any cap; the output count rides the end.
+              const filler = `data: ${JSON.stringify({ type: "content_block_delta", delta: { text: "x".repeat(100_000) } })}\n\n`;
+              for (let i = 0; i < 22; i++) c.enqueue(enc.encode(filler));
+              c.enqueue(enc.encode('data: {"type":"message_delta","usage":{"output_tokens":321}}\n\n'));
+              c.close();
+            },
+          }),
+          { headers: { "content-type": "text/event-stream" } },
+        );
+      },
+    });
+    try {
+      const proxy = createProxy({
+        upstream: `http://localhost:${u.port}`,
+        edenUrl: `http://localhost:${eden.port}`,
+        edenApiKey: KEY,
+        onUsage: (r) => usageSeen.push(r),
+      });
+      const res = await proxy(
+        new Request("http://proxy/v1/messages", {
+          method: "POST",
+          headers: {
+            "x-api-key": "k",
+            "anthropic-version": "2023-06-01",
+            "content-type": "application/json",
+            "x-eden-user-id": "u9",
+            "x-eden-session-id": "s9",
+          },
+          body: JSON.stringify({
+            model: "m",
+            max_tokens: 8,
+            stream: true,
+            messages: [{ role: "user", content: "hi" }],
+          }),
+        }),
+      );
+      await res.text();
+      expect(usageSeen).toHaveLength(1);
+      expect(usageSeen[0]).toMatchObject({ inputTokens: 900, outputTokens: 321, cacheReadTokens: 700 });
+    } finally {
+      u.stop(true);
+    }
+  });
 });

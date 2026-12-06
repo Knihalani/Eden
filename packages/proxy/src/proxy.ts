@@ -972,20 +972,40 @@ export function createProxy(options: ProxyOptions): (req: Request) => Promise<Re
 
   /** The response the client receives, byte for byte, with its usage reported once the body has passed through.
    * Whatever path served it — direct, speculative reuse, ask rounds — the billed answer is what gets measured. */
-  const tapUsage = (res: Response, route: "anthropic" | "responses" | "chat", req: Request): Response => {
+  const tapUsage = (
+    res: Response,
+    route: "anthropic" | "responses" | "chat",
+    req: Request,
+    identity?: { userId?: string; sessionId?: string },
+  ): Response => {
     if (!options.onUsage || !res.body || res.status !== 200) return res;
-    const chunks: Uint8Array[] = [];
-    let size = 0;
+    // The usage bytes sit at the stream's ends — Anthropic's message_start first, the output count and every
+    // other provider's usage last — so the tap keeps the first and last megabyte rather than a flat prefix a
+    // long answer would price out of measurement. The seam's torn lines never parse; usage events are idempotent
+    // or max-read, so an overlap duplicated in the middle is harmless.
+    const HEAD = 1_000_000;
+    const TAIL = 1_000_000;
+    const headChunks: Uint8Array[] = [];
+    let headSize = 0;
+    const tailChunks: Uint8Array[] = [];
+    let tailSize = 0;
+    let total = 0;
     const tap = new TransformStream<Uint8Array, Uint8Array>({
       transform(chunk, controller) {
-        if (size < 8_000_000) {
-          chunks.push(chunk);
-          size += chunk.byteLength;
+        total += chunk.byteLength;
+        if (headSize < HEAD) {
+          headChunks.push(chunk);
+          headSize += chunk.byteLength;
         }
+        tailChunks.push(chunk);
+        tailSize += chunk.byteLength;
+        while (tailSize > TAIL && tailChunks.length > 1) tailSize -= tailChunks.shift()!.byteLength;
         controller.enqueue(chunk);
       },
       flush() {
         try {
+          const chunks = total <= HEAD ? headChunks : [...headChunks, ...tailChunks];
+          const size = chunks.reduce((n, c) => n + c.byteLength, 0);
           const whole = new Uint8Array(size);
           let at = 0;
           for (const c of chunks) {
@@ -994,11 +1014,13 @@ export function createProxy(options: ProxyOptions): (req: Request) => Promise<Re
           }
           const usage = extractUsage(new TextDecoder().decode(whole), route);
           if (usage && options.onUsage) {
+            const userId = identity?.userId ?? req.headers.get("x-eden-user-id") ?? undefined;
+            const sessionId = identity?.sessionId ?? req.headers.get("x-eden-session-id") ?? undefined;
             options.onUsage({
               route,
               ...usage,
-              userId: req.headers.get("x-eden-user-id") ?? undefined,
-              sessionId: req.headers.get("x-eden-session-id") ?? undefined,
+              ...(userId !== undefined ? { userId } : {}),
+              ...(sessionId !== undefined ? { sessionId } : {}),
             });
           }
         } catch {
@@ -1731,6 +1753,19 @@ export function createProxy(options: ProxyOptions): (req: Request) => Promise<Re
       }
     }
     const held_ = spec as SpeculativeRequest | null;
+    // The usage record's identity resolves the way the conversation does (the body names what the headers do not),
+    // so a headerless session's measurements aggregate beside the headered ones rather than falling off unattributed.
+    const usageIdentity = (() => {
+      const b = (body ?? {}) as Record<string, unknown>;
+      const field = anthropic ? (b.metadata as { user_id?: unknown } | null | undefined)?.user_id : b.user;
+      const named = typeof field === "string" && field !== "" ? field : undefined;
+      const userId = req.headers.get("x-eden-user-id") ?? named ?? options.defaultUser ?? undefined;
+      const cf = b.conversation;
+      const cid = typeof cf === "string" ? cf : (cf as { id?: unknown } | null | undefined)?.id;
+      const sessionId =
+        req.headers.get("x-eden-session-id") ?? (typeof cid === "string" && cid !== "" ? cid : undefined) ?? undefined;
+      return { userId, sessionId };
+    })();
     if (held_) {
       if ((reused || held_.sent === sent) && !req.signal.aborted) {
         // Eden added nothing new for the turn: the answer already on its way is exactly the one the agent would get.
@@ -1738,7 +1773,7 @@ export function createProxy(options: ProxyOptions): (req: Request) => Promise<Re
         // gone without the option (the review: an early 429 must not become the agent's answer).
         try {
           const res = await held_.res;
-          if (res.status !== 429 && res.status < 500) return tapUsage(res, route, req);
+          if (res.status !== 429 && res.status < 500) return tapUsage(res, route, req, usageIdentity);
           held_.abort.abort();
         } catch (e) {
           if (req.signal.aborted) return fail(499, "eden proxy: the caller closed the request");
@@ -1747,8 +1782,9 @@ export function createProxy(options: ProxyOptions): (req: Request) => Promise<Re
       } else held_.abort.abort();
     }
     try {
-      if (eden && asking !== null) return tapUsage(await askRounds(req, path, asking, sent, route, eden), route, req);
-      return tapUsage(await forward(req, path, sent), route, req);
+      if (eden && asking !== null)
+        return tapUsage(await askRounds(req, path, asking, sent, route, eden), route, req, usageIdentity);
+      return tapUsage(await forward(req, path, sent), route, req, usageIdentity);
     } catch (e) {
       if (req.signal.aborted) return fail(499, "eden proxy: the caller closed the request");
       report(e);
