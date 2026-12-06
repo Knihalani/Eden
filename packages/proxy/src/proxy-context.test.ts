@@ -1020,11 +1020,14 @@ describe("usage measurement", () => {
                     `data: ${JSON.stringify({ type: "response.output_item.done", item: { text: imageText } })}\n\n`,
                   ),
                 );
-              c.enqueue(
-                enc.encode(
-                  `data: ${JSON.stringify({ type: "response.completed", response: { output: imageText, usage: { input_tokens: 2000, output_tokens: 400, input_tokens_details: { cached_tokens: 1500 } } } })}\n\n`,
-                ),
-              );
+              const completed = {
+                type: "response.completed",
+                response: {
+                  output: imageText,
+                  usage: { input_tokens: 2000, output_tokens: 400, input_tokens_details: { cached_tokens: 1500 } },
+                },
+              };
+              c.enqueue(enc.encode(`data: ${JSON.stringify(completed)}\n\n`));
               c.close();
             },
           }),
