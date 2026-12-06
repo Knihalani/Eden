@@ -15,20 +15,26 @@ const version = JSON.parse(readFileSync(join(root, "packages/client/package.json
 const versionOut = Bun.spawnSync([bin, "--version"]).stdout.toString().trim();
 if (versionOut !== `eden-local ${version}`) throw new Error(`unexpected --version output: ${versionOut}`);
 
-// The proxy subcommand is bundled into the same binary: its boot validation must answer exit 2 with its own
-// wording, and with an upstream set it must reach its listening line. A failure here means the compiled
-// artifact silently dropped the proxy module.
+// The proxy subcommand is bundled into the same binary: a first run with no upstream anywhere turns into
+// setup, which exits 1 naming the fix (EDEN_PROXY_UPSTREAM among the guidance, on stdout), and with an
+// upstream set the proxy must reach its listening line. A failure here means the compiled artifact
+// silently dropped the proxy module.
 {
   const noUpstreamHome = mkdtempSync(join(tmpdir(), "eden-proxy-empty-home-"));
   const noUpstream = Bun.spawnSync([bin, "proxy"], {
+    // stdin ignored: on a terminal this smoke must not answer setup's interactive prompts.
+    stdin: "ignore",
     env: { ...process.env, EDEN_PROXY_UPSTREAM: "", HOME: noUpstreamHome, EDEN_HOME: noUpstreamHome },
   });
-  if (noUpstream.exitCode !== 2 || !noUpstream.stderr.toString().includes("EDEN_PROXY_UPSTREAM")) {
-    throw new Error(
-      `proxy without upstream: exit ${noUpstream.exitCode}: ${noUpstream.stderr.toString().slice(0, 200)}`,
-    );
+  const noUpstreamOut = `${noUpstream.stdout}${noUpstream.stderr}`;
+  if (noUpstream.exitCode !== 1 || !noUpstreamOut.includes("EDEN_PROXY_UPSTREAM")) {
+    throw new Error(`proxy without upstream: exit ${noUpstream.exitCode}: ${noUpstreamOut.slice(0, 200)}`);
   }
   const proxyPort = 18000 + Math.floor(Math.random() * 2000);
+  // A seeded home keeps the first-run auto-setup out of this smoke (and out of the operator's real
+  // ~/.eden); EDEN_PROXY_SERVE=0 keeps auto-serve out, whatever the shell exports.
+  const bootHome = mkdtempSync(join(tmpdir(), "eden-proxy-boot-home-"));
+  writeFileSync(join(bootHome, "token"), `${randomBytes(24).toString("hex")}\n`, { mode: 0o600 });
   const proxyChild = Bun.spawn([bin, "proxy"], {
     stdout: "pipe",
     stderr: "pipe",
@@ -36,7 +42,8 @@ if (versionOut !== `eden-local ${version}`) throw new Error(`unexpected --versio
       ...process.env,
       EDEN_PROXY_UPSTREAM: "http://127.0.0.1:1/v1",
       PROXY_PORT: String(proxyPort),
-      // No token here: auto-serve must stay out of this smoke, whatever the operator's shell exports.
+      EDEN_HOME: bootHome,
+      EDEN_PROXY_SERVE: "0",
       EDEN_API_KEY: "",
       EDEN_LOCAL_TOKEN: "",
     },
@@ -61,6 +68,8 @@ if (versionOut !== `eden-local ${version}`) throw new Error(`unexpected --versio
   const proxyPort2 = proxyPort + 4000;
   const serveHome = mkdtempSync(join(tmpdir(), "eden-proxy-autoserve-"));
   const serveToken = `local_${randomBytes(24).toString("hex")}`;
+  // The token already persisted, or the first run would detour into setup before serving at all.
+  writeFileSync(join(serveHome, "token"), `${serveToken}\n`, { mode: 0o600 });
   const autoChild = Bun.spawn([bin, "proxy"], {
     stdout: "pipe",
     stderr: "pipe",

@@ -84,13 +84,16 @@ const UPSTREAM_CANDIDATES: { url: string; probe: string; name: string; shape: (b
     url: "http://localhost:11434/v1",
     probe: "http://localhost:11434/api/tags",
     name: "Ollama",
-    shape: (body) => Array.isArray((body as { models?: unknown })?.models),
+    // An empty model list is a server without a model: choosing it wires every chat to a 404,
+    // so only a non-empty list is a yes — the user gets the pull-a-model guidance instead.
+    shape: (body) =>
+      Array.isArray((body as { models?: unknown })?.models) && (body as { models: unknown[] }).models.length > 0,
   },
   {
     url: "http://localhost:1234/v1",
     probe: "http://localhost:1234/v1/models",
     name: "LM Studio",
-    shape: (body) => Array.isArray((body as { data?: unknown })?.data),
+    shape: (body) => Array.isArray((body as { data?: unknown })?.data) && (body as { data: unknown[] }).data.length > 0,
   },
 ];
 
@@ -162,11 +165,15 @@ export async function runLocalSetup(args: string[], env = process.env, io: Setup
       for (;;) {
         const more = (await ask("eden-local: another folder to read? (path, or blank when done) ")).trim();
         if (!more) break;
-        if (!existsSync(more)) {
+        // `~` is the natural way to answer this prompt; init keeps it literal for the file source to
+        // expand at read time, but the existence check here has to expand it itself or every `~/…`
+        // answer is skipped as missing.
+        const expanded = more === "~" ? homedir() : more.startsWith(`~/`) ? join(homedir(), more.slice(2)) : more;
+        if (!existsSync(expanded)) {
           console.log(`eden-local: ${more} does not exist — skipping it`);
           continue;
         }
-        chosen.push(more);
+        chosen.push(expanded);
       }
     }
     if (chosen.length > 0) {
