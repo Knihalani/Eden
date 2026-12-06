@@ -246,6 +246,142 @@ export function textOf(content: unknown): string {
     .join("\n");
 }
 
+const JSON_WS = " \t\n\r";
+const skipJsonWs = (s: string, i: number): number => {
+  while (i < s.length && JSON_WS.includes(s[i]!)) i++;
+  return i;
+};
+/** The index just past the string literal opening at `i`, or -1 when it never closes. */
+const scanJsonString = (s: string, i: number): number => {
+  i++;
+  while (i < s.length) {
+    const c = s[i];
+    if (c === "\\") i += 2;
+    else if (c === '"') return i + 1;
+    else i++;
+  }
+  return -1;
+};
+/** The index just past the JSON value starting at `i` (whitespace skipped), or -1 when it never ends. */
+const scanJsonValue = (s: string, i: number): number => {
+  i = skipJsonWs(s, i);
+  const c = s[i];
+  if (c === '"') return scanJsonString(s, i);
+  if (c === "{" || c === "[") {
+    let depth = 0;
+    while (i < s.length) {
+      const ch = s[i];
+      if (ch === '"') {
+        i = scanJsonString(s, i);
+        if (i < 0) return -1;
+        continue;
+      }
+      if (ch === "{" || ch === "[") depth++;
+      else if (ch === "}" || ch === "]") {
+        depth--;
+        if (depth === 0) return i + 1;
+      }
+      i++;
+    }
+    return -1;
+  }
+  while (i < s.length && !",}]\t\n\r ".includes(s[i]!)) i++;
+  return i;
+};
+
+/**
+ * The raw request text with `cache_control: ephemeral` inserted into the last tool object and the last system
+ * block — insertion and rewrapping of the system string literal only, so every other byte is the caller's own
+ * and large integers in untouched fields survive exactly (D653): a whole-body parse and reserialize would round
+ * them even in fields the mark never touches. Null when nothing markable is present or the text does not scan
+ * as one JSON object; any scanner doubt fails open the same way.
+ */
+export function injectAnthropicBreakpoints(raw: string): string | null {
+  let i = skipJsonWs(raw, 0);
+  if (raw[i] !== "{") return null;
+  i++;
+  const spans: Record<string, { start: number; end: number }> = {};
+  while (i < raw.length) {
+    i = skipJsonWs(raw, i);
+    if (raw[i] === "}") break;
+    if (raw[i] === ",") {
+      i++;
+      continue;
+    }
+    if (raw[i] !== '"') return null;
+    const keyEnd = scanJsonString(raw, i);
+    if (keyEnd < 0) return null;
+    let key: string;
+    try {
+      key = JSON.parse(raw.slice(i, keyEnd)) as string;
+    } catch {
+      return null;
+    }
+    i = skipJsonWs(raw, keyEnd);
+    if (raw[i] !== ":") return null;
+    const vStart = skipJsonWs(raw, i + 1);
+    const vEnd = scanJsonValue(raw, vStart);
+    if (vEnd < 0) return null;
+    if (key === "tools" || key === "system") spans[key] = { start: vStart, end: vEnd };
+    i = vEnd;
+  }
+  const MARK = ',"cache_control":{"type":"ephemeral"}';
+  // The position of an object value's closing brace inside [start, end), or -1 when the value is no object.
+  const closeBrace = (start: number, end: number): number => {
+    if (raw[skipJsonWs(raw, start)] !== "{") return -1;
+    let j = end - 1;
+    while (j > start && JSON_WS.includes(raw[j]!)) j--;
+    return raw[j] === "}" ? j : -1;
+  };
+  // The last element span of the array value at [start, end), or null when it is no array or empty.
+  const lastElement = (start: number, end: number): { start: number; end: number } | null => {
+    if (raw[skipJsonWs(raw, start)] !== "[") return null;
+    let j = skipJsonWs(raw, start) + 1;
+    let last: { start: number; end: number } | null = null;
+    while (j < end) {
+      j = skipJsonWs(raw, j);
+      if (raw[j] === "]") break;
+      if (raw[j] === ",") {
+        j++;
+        continue;
+      }
+      const elEnd = scanJsonValue(raw, j);
+      if (elEnd < 0) return null;
+      last = { start: j, end: elEnd };
+      j = elEnd;
+    }
+    return last;
+  };
+  const edits: { pos: number; end: number; text: string }[] = [];
+  const tools = spans.tools;
+  if (tools) {
+    const last = lastElement(tools.start, tools.end);
+    const close = last ? closeBrace(last.start, last.end) : -1;
+    if (close >= 0) edits.push({ pos: close, end: close, text: MARK });
+  }
+  const system = spans.system;
+  if (system) {
+    if (raw[skipJsonWs(raw, system.start)] === '"') {
+      // A string system prompt rewraps as one marked block; the string literal itself is copied byte for byte.
+      const literal = raw.slice(system.start, system.end);
+      edits.push({
+        pos: system.start,
+        end: system.end,
+        text: `[{"type":"text","text":${literal},"cache_control":{"type":"ephemeral"}}]`,
+      });
+    } else {
+      const last = lastElement(system.start, system.end);
+      const close = last ? closeBrace(last.start, last.end) : -1;
+      if (close >= 0) edits.push({ pos: close, end: close, text: MARK });
+    }
+  }
+  if (!edits.length) return null;
+  edits.sort((a, b) => b.pos - a.pos);
+  let out = raw;
+  for (const e of edits) out = out.slice(0, e.pos) + e.text + out.slice(e.end);
+  return out;
+}
+
 /**
  * Text cut to what Eden's API takes: past it the event was refused whole (a 400 the client swallows), so a large file
  * read reached Eden as nothing; the engine reads only a text's head anyway (audit A11). No lone high surrogate is left.
@@ -1097,6 +1233,9 @@ export function createProxy(options: ProxyOptions): (req: Request) => Promise<Re
     } catch {
       // Not JSON: the upstream answers it as it would (never logged here: the error could quote the body).
     }
+    // The caller's own cache policy, read before any transform: pruning can drop the one marked tool, and a
+    // check after it would mistake the client's explicit marking for none and inject over it.
+    const clientMarked = raw.includes('"cache_control"');
     // R1's tool-result filter runs before Eden's own event reporting and before any speculative request: the upstream
     // and Eden both see exactly the compressed transcript the model will see. The rewrite keeps raw bytes elsewhere
     // through withMessages where possible; any failure leaves the caller's result whole (D14).
@@ -1337,26 +1476,23 @@ export function createProxy(options: ProxyOptions): (req: Request) => Promise<Re
       try {
         const b = body as Record<string, unknown>;
         const msgs = Array.isArray(b.messages) ? (b.messages as Record<string, unknown>[]) : [];
-        if (msgs.length > 2 && !JSON.stringify(b).includes('"cache_control"')) {
-          const mark = { type: "ephemeral" };
-          const copy: Record<string, unknown> = { ...b };
-          const toolsArr = Array.isArray(copy.tools) ? (copy.tools as Record<string, unknown>[]) : null;
-          if (toolsArr && toolsArr.length) {
-            copy.tools = toolsArr.map((t, i) => (i === toolsArr.length - 1 ? { ...t, cache_control: mark } : t));
-          }
-          if (typeof copy.system === "string" && copy.system.length) {
-            copy.system = [{ type: "text", text: copy.system, cache_control: mark }];
-          } else if (Array.isArray(copy.system) && copy.system.length) {
-            const sys = copy.system as Record<string, unknown>[];
-            copy.system = sys.map((blk, i) => (i === sys.length - 1 ? { ...blk, cache_control: mark } : blk));
-          }
+        if (msgs.length > 2 && visibleUserTurns >= 2 && !clientMarked) {
           // The message list is deliberately unmarked: a breakpoint on the moving tail would rewrite message bytes
           // as they age from last to middle, forfeiting the exact prefix stability the cache keys on, and each
           // turn's tail entry would sit at a position no later request marks — write-priced every turn, never read.
           // Only the positions that never move get breakpoints, so the heavy stable mass hit-reads every turn.
-          body = copy;
-          raw = JSON.stringify(copy);
-          sent = raw;
+          // Genuine user turns gate the write: a one-shot task's tool loop is three messages of one user turn,
+          // and marking it would write-price a cache entry no later request ever reads.
+          const patched = injectAnthropicBreakpoints(raw);
+          if (patched !== null) {
+            try {
+              body = JSON.parse(patched);
+              raw = patched;
+              sent = raw;
+            } catch {
+              // The scan passed but the splice did not parse: the caller's original goes upstream unmarked.
+            }
+          }
         }
       } catch (e) {
         report(e);
