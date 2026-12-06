@@ -25,11 +25,16 @@ import type { Scope } from "@eden/protocol";
 
 let cachedAdapter: EmbeddingAdapter | null | undefined;
 
-function validMatrix(value: unknown): value is number[][] {
+function finiteNumbers(value: unknown, length?: number): value is number[] {
   return (
     Array.isArray(value) &&
-    value.every((row) => Array.isArray(row) && row.every((x) => typeof x === "number" && Number.isFinite(x)))
+    (length === undefined || value.length === length) &&
+    value.every((x) => typeof x === "number" && Number.isFinite(x))
   );
+}
+
+function validMatrix(value: unknown): value is number[][] {
+  return Array.isArray(value) && value.every((row) => finiteNumbers(row));
 }
 
 /** EDEN_ADAPTER names a JSON file of low-rank adapter weights ({Uq,Vq,Ui,Vi}). Unset or unreadable: base geometry. */
@@ -80,26 +85,17 @@ function screenWeights(): CardScreenDeps["weights"] | null {
   }
   try {
     const parsed = JSON.parse(readFileSync(path, "utf8")) as CardScreenDeps["weights"];
-    const linear =
-      typeof parsed.intercept === "number" &&
-      Array.isArray(parsed.coef) &&
-      parsed.coef.length === parsed.dim &&
-      parsed.coef.every((x) => typeof x === "number" && Number.isFinite(x));
+    const linear = typeof parsed.intercept === "number" && finiteNumbers(parsed.coef, parsed.dim);
     // Every weight finite, every W1 row a full `hidden` wide: a ragged or NaN head would not error here but
     // score NaN at the drain, where `NaN >= admit` is false — silently dropping even factoids it meant to rescue.
-    const finite = (xs: unknown): xs is number[] =>
-      Array.isArray(xs) && xs.every((x) => typeof x === "number" && Number.isFinite(x));
     const mlp =
       parsed.arch === "mlp32" &&
       typeof parsed.hidden === "number" &&
       Array.isArray(parsed.W1) &&
       parsed.W1.length === parsed.dim &&
-      parsed.W1.every((row) => Array.isArray(row) && row.length === parsed.hidden && finite(row)) &&
-      finite(parsed.b1) &&
-      (parsed.b1 as number[]).length === parsed.hidden &&
-      finite(parsed.W2) &&
-      (parsed.W2 as number[]).length === parsed.hidden &&
-      typeof parsed.b2 === "number" &&
+      parsed.W1.every((row) => finiteNumbers(row, parsed.hidden)) &&
+      finiteNumbers(parsed.b1, parsed.hidden) &&
+      finiteNumbers(parsed.W2, parsed.hidden) &&
       Number.isFinite(parsed.b2);
     // The arch tag is authoritative: a file tagged mlp32 whose mlp weights are bad is invalid even if it
     // carries linear weights too — the scorer reads the tag and would take the mlp path regardless.
@@ -298,8 +294,7 @@ export function readerFailureLog(
     if (error instanceof ModelHeldError) return;
     if (logged) return;
     logged = true;
-    const raw = error instanceof Error ? error.message : String(error);
-    const text = sanitizeForStore(withoutAccountId(scrub(raw)).slice(0, FAILURE_CHARS)).replace(/\s+/g, " ");
+    const text = sanitizeForStore(withoutAccountId(scrub(message)).slice(0, FAILURE_CHARS)).replace(/\s+/g, " ");
     log(`eden: ${what} (logged once): ${text}`);
   };
 }
@@ -315,6 +310,8 @@ export function buildPartner(options: BuildOptions): ContextPartner {
   };
   const models = options.models ?? NO_MODELS;
   const now = options.now ?? Date.now;
+  const embedBase = (process.env.EDEN_EMBED_BASE_URL ?? "").replace(/\/+$/, "");
+  const modelBase = (process.env.EDEN_MODEL_BASE_URL ?? "").replace(/\/+$/, "");
   // One cap per tenant per UTC day shared by every role, besides each role's own per-session and per-user-day caps.
   const tenants = options.tenants ?? tenantSpendFor(models.usdPerTenantDay, options.processes);
   const budget = () => new Budget(DEFAULT_LIMITS, undefined, tenants);
@@ -357,9 +354,7 @@ export function buildPartner(options: BuildOptions): ContextPartner {
             // and the yield engages before the first search ever samples. A dedicated embedding
             // endpoint has no contention to protect, so the yield is wired only for the shared case.
             extractionYield:
-              (process.env.EDEN_EMBED_BASE_URL ?? "").replace(/\/+$/, "") === "" ||
-              (process.env.EDEN_EMBED_BASE_URL ?? "").replace(/\/+$/, "") ===
-                (process.env.EDEN_MODEL_BASE_URL ?? "").replace(/\/+$/, "")
+              embedBase === "" || embedBase === modelBase
                 ? (scope: Scope) => semanticForYield?.backfillPending(scope) === true
                 : undefined,
             // EDEN_SCREEN + the embedding endpoint: prefilter-rejected factoids are rescued and
