@@ -77,6 +77,14 @@ export interface ConfigEvidence {
   modelError?: string;
 }
 
+const EVENT_BITS: Record<string, number> = {
+  session_start: 1,
+  user_message: 2,
+  agent_message: 4,
+  tool_call: 4,
+  tool_result: 4,
+};
+
 /**
  * Traces carry no tenant or user (D56), so sessions are told apart by session id alone: two users' "s1" count once.
  * Pass one tenant's log.
@@ -116,15 +124,7 @@ export function traceEvidence(lines: Iterable<string>): TraceEvidence {
     if (t.decision === "verify" || t.decision === "reader-late" || t.decision === "check-late") continue;
     if (t.decision === "reader-push" || t.event === "ask" || t.event === "source_change") continue;
     ev.events[t.event] = (ev.events[t.event] ?? 0) + 1;
-    const bit =
-      t.event === "session_start"
-        ? 1
-        : t.event === "user_message"
-          ? 2
-          : t.event === "agent_message" || t.event === "tool_call" || t.event === "tool_result"
-            ? 4
-            : 0;
-    flags.set(t.sessionId, (flags.get(t.sessionId) ?? 0) | bit);
+    flags.set(t.sessionId, (flags.get(t.sessionId) ?? 0) | (EVENT_BITS[t.event] ?? 0));
   }
   for (const f of flags.values()) {
     ev.sessions++;

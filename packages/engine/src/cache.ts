@@ -318,6 +318,37 @@ function stampsOf(stamps: number[]): Uint32Array | undefined {
   return stamps.some((x) => x !== 0) ? Uint32Array.from(stamps, (x) => (x <= 0xffffffff ? x : 0)) : undefined;
 }
 
+/** The frozen form of a user's cache, with the stamps every freeze computes the same way. */
+function frozenOf(
+  u: UserCache,
+  blob: Uint8Array,
+  oldest: [number, number],
+  newest: [number, number],
+  maxSeq: number,
+  stamps: number[],
+): FrozenUser {
+  const f = new FrozenUser(u.scope, u.revision, u.synced, u.items.size, u.probes, blob, oldest, newest, u.seen, maxSeq);
+  f.stamps = stampsOf(stamps);
+  return f;
+}
+
+/** The cache state every thawed blob carries beside its entries. */
+interface FrozenMeta {
+  parties: [string, number][];
+  partied: number;
+  offsets: [number, number][];
+}
+
+/** Restores the user fields every thawed form carries beside its entries. */
+function restoreFrozenMeta(u: UserCache, f: FrozenUser, meta: FrozenMeta): void {
+  u.revision = f.revision;
+  u.seen = f.seen;
+  u.probes = f.probes;
+  u.parties = new Map(meta.parties);
+  u.partied = meta.partied;
+  u.offsets = new Map(meta.offsets);
+}
+
 /**
  * One frozen entry: the item as JSON sees it (text decoded), and the entry's own fields. A change here (or to
  * `FrozenBody`) bumps `PERSIST_FORMAT` (persist.ts, D425), so a blob an earlier build wrote is not read as this one.
@@ -2528,20 +2559,7 @@ export class ItemCache {
     // zstd at level 3 over the whole user: 270 B an item against 464 for deflate at its default level, at 3.3 against
     // 42.7 µs an item (500 workload items, `.local` scratch measurement; docs/research/a14-scale-users.md).
     const blob = Bun.zstdCompressSync(utf8.encode(json), { level: 3 });
-    const f = new FrozenUser(
-      u.scope,
-      u.revision,
-      u.synced,
-      u.items.size,
-      u.probes,
-      blob,
-      oldest,
-      newest,
-      u.seen,
-      maxSeq,
-    );
-    f.stamps = stampsOf(stamps);
-    return f;
+    return frozenOf(u, blob, oldest, newest, maxSeq, stamps);
   }
 
   /**
@@ -2656,20 +2674,7 @@ export class ItemCache {
       blob.set(b, t);
       t += b.byteLength;
     }
-    const f = new FrozenUser(
-      u.scope,
-      u.revision,
-      u.synced,
-      u.items.size,
-      u.probes,
-      blob,
-      oldest,
-      newest,
-      u.seen,
-      maxSeq,
-    );
-    f.stamps = stampsOf(stamps);
-    return f;
+    return frozenOf(u, blob, oldest, newest, maxSeq, stamps);
   }
 
   private *indexThawedEntries(
@@ -2773,12 +2778,7 @@ export class ItemCache {
       },
     });
     yield;
-    u.revision = f.revision;
-    u.seen = f.seen;
-    u.probes = f.probes;
-    u.parties = new Map(head.parties);
-    u.partied = head.partied;
-    u.offsets = new Map(head.offsets);
+    restoreFrozenMeta(u, f, head);
     u.baseline = head.baseline;
     let t = 8 + bodyLen;
     const entries = head.entries;
@@ -2817,12 +2817,7 @@ export class ItemCache {
     const jsonLen = new DataView(body.buffer, body.byteOffset, body.byteLength).getUint32(0, true);
     const head = JSON.parse(fromUtf8.decode(body.subarray(8, 8 + jsonLen))) as LeanHead;
     const u = new UserCache(f.scope, this.limits.releaseTerms, this.affiliationsEnabled);
-    u.revision = f.revision;
-    u.seen = f.seen;
-    u.probes = f.probes;
-    u.parties = new Map(head.parties);
-    u.partied = head.partied;
-    u.offsets = new Map(head.offsets);
+    restoreFrozenMeta(u, f, head);
     let t = 8 + bodyLen;
     const items = head.entries;
     const entries: Entry[] = new Array(items.length);
@@ -2994,12 +2989,7 @@ export class ItemCache {
     const body = JSON.parse(fromUtf8.decode(Bun.zstdDecompressSync(blob))) as FrozenBody;
     yield;
     const u = new UserCache(f.scope, this.limits.releaseTerms, this.affiliationsEnabled);
-    u.revision = f.revision;
-    u.seen = f.seen;
-    u.probes = f.probes;
-    u.parties = new Map(body.parties);
-    u.partied = body.partied;
-    u.offsets = new Map(body.offsets);
+    restoreFrozenMeta(u, f, body);
     const plain: ContextItem[] = new Array(body.entries.length);
     const entries: Entry[] = new Array(body.entries.length);
     for (let j = 0; j < body.entries.length; j++) {

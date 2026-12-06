@@ -69,7 +69,8 @@ export interface CompiledMessages {
   estimatedTokens: number;
 }
 
-const textOf = (content: unknown): string => {
+/** The text of an OpenAI message's content (a string, or text parts); images and other parts are left out. */
+export function textOf(content: unknown): string {
   if (typeof content === "string") return content;
   if (!Array.isArray(content)) return "";
   return content
@@ -78,7 +79,7 @@ const textOf = (content: unknown): string => {
     )
     .filter((t): t is string => typeof t === "string" && t.length > 0)
     .join("\n");
-};
+}
 
 /** About four characters a token: a trigger estimate only, never a billing number. */
 export function estimateTokens(messages: readonly MessageLike[]): number {
