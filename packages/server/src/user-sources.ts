@@ -31,6 +31,7 @@ import {
   GmailSource,
   StaticSource,
   StreamableHttpTransport,
+  type FileSourceSpec,
   type McpSourceOptions,
   type SearchQuery,
   type Source,
@@ -90,20 +91,11 @@ export interface McpSpec {
   callPriced?: boolean;
 }
 
-export interface FileSpec {
+/** File tree configuration; the loader sets `baseDir` beside the sources file. */
+export interface FileSpec extends FileSourceSpec {
   kind: "file";
   id: string;
   description: string;
-  /** Directory trees and/or glob patterns to index; ~ expands (A3). Relative paths resolve beside the sources file. */
-  paths: string[];
-  maxBytes?: number;
-  maxFiles?: number;
-  /** Extra directory basenames recursive scans do not descend into. */
-  excludeDirs?: string[];
-  /** Whether recursive scans honor `.gitignore` files (default true). */
-  respectGitignore?: boolean;
-  /** Programmatic directories may set this; file loaders fill it with the configuration file's directory. */
-  baseDir?: string;
 }
 
 /**
@@ -447,16 +439,7 @@ class Lease implements Source {
 
 function build(spec: SourceSpec): Source {
   if (spec.kind === "static") return new StaticSource(spec.id, spec.description, spec.docs);
-  if (spec.kind === "file") {
-    return new FileSource(spec.id, spec.description, {
-      paths: spec.paths,
-      ...(spec.maxBytes !== undefined ? { maxBytes: spec.maxBytes } : {}),
-      ...(spec.maxFiles !== undefined ? { maxFiles: spec.maxFiles } : {}),
-      ...(spec.excludeDirs !== undefined ? { excludeDirs: spec.excludeDirs } : {}),
-      ...(spec.respectGitignore !== undefined ? { respectGitignore: spec.respectGitignore } : {}),
-      ...(spec.baseDir !== undefined ? { baseDir: spec.baseDir } : {}),
-    });
-  }
+  if (spec.kind === "file") return new FileSource(spec.id, spec.description, spec);
   if (spec.kind === "gmail" || spec.kind === "calendar") {
     const specTokens = {
       accessToken: resolveToken(spec.accessToken, spec.id, "accessToken"),
