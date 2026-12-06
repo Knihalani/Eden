@@ -67,6 +67,12 @@ import {
 } from "./partner-verdict";
 import type { AskInternal, ReaderReport, ReadOpts, SearchedLive, SourceStatus, Undo } from "./partner-verdict";
 
+/** `searched` for a second pass that makes no calls or plans of its own. */
+function uncostedSearch(searched: SearchedLive): SearchedLive {
+  const { plans: _plans, ...rest } = searched;
+  return { ...rest, calls: 0, ...(rest.syncCalls !== undefined ? { syncCalls: 0 } : {}) };
+}
+
 export abstract class PartnerAsk extends PartnerVerdict {
   /** The adapter is one geometry per index, not per user — multi-user indexes train it once over the
    * first warm eligible corpus, because what it learns (personal, specific, actionable content versus
@@ -100,6 +106,13 @@ export abstract class PartnerAsk extends PartnerVerdict {
       try {
         const { autoTrainAdapter, syntheticQueryPrompt, positiveScreenPrompt } = await import("./adapter-autotrain");
         const session = `adapter-train:${userKey}`;
+        const budgetedText = async (prompt: () => string, maxTokens: number): Promise<string | undefined> => {
+          const reservation = this.deps.budget.reserveCost(userKey, session, 0.001);
+          if (!reservation) return undefined;
+          const res = await model.chat({ messages: [{ role: "user", content: prompt() }], maxTokens });
+          this.deps.budget.settle(reservation, res.costUsd ?? 0);
+          return res.text;
+        };
         // The session tally closes however training ends — an embedding failure midway otherwise
         // leaves it open, and the next attempt inherits its call and spend counts.
         const adapter = await (async () => {
@@ -114,30 +127,18 @@ export abstract class PartnerAsk extends PartnerVerdict {
                 // session's ordinary call slots — measured live, twenty generations in the call cap cut the
                 // positive set short. Settling the real cost matters as much: a free endpoint settles to zero,
                 // so the cost cap never bites on local models, while a billing one stays honestly rationed.
-                const reservation = this.deps.budget.reserveCost(userKey, session, 0.001);
-                if (!reservation) return null;
-                const res = await model.chat({
-                  messages: [{ role: "user", content: syntheticQueryPrompt(text) }],
-                  maxTokens: 60,
-                });
-                this.deps.budget.settle(reservation, res.costUsd ?? 0);
+                const generated = await budgetedText(() => syntheticQueryPrompt(text), 60);
                 // The generation derives from item content but is itself new text leaving the process at the
                 // embedding endpoint — it passes the same secret gate as everything stored or sent.
-                return res.text ? sanitizeForStore(res.text) : null;
+                return generated ? sanitizeForStore(generated) : null;
               },
               {
                 screenPositive: async (text) => {
                   // The screen is one more tiny generation per candidate, costed exactly like the queries:
                   // a judgement the same model already makes cheaply, skipping noise before it becomes a
                   // positive. Fail-closed: an unanswered screen drops the candidate, never the run.
-                  const reservation = this.deps.budget.reserveCost(userKey, session, 0.001);
-                  if (!reservation) return false;
-                  const res = await model.chat({
-                    messages: [{ role: "user", content: positiveScreenPrompt(text) }],
-                    maxTokens: 5,
-                  });
-                  this.deps.budget.settle(reservation, res.costUsd ?? 0);
-                  return (res.text ?? "").trim().toLowerCase().startsWith("yes");
+                  const screened = await budgetedText(() => positiveScreenPrompt(text), 5);
+                  return (screened ?? "").trim().toLowerCase().startsWith("yes");
                 },
               },
             );
@@ -178,8 +179,7 @@ export abstract class PartnerAsk extends PartnerVerdict {
         if (!fresh || s.closed || this.sessions.get(s.key) !== s) return;
         if (internal.request !== undefined && internal.request !== s.requests) return;
         // The calls were the first reading's; the second makes none (nor any plan) of its own.
-        const { plans: _plans, ...rest } = searched;
-        const again = { ...rest, calls: 0, ...(rest.syncCalls !== undefined ? { syncCalls: 0 } : {}) };
+        const again = uncostedSearch(searched);
         await this.ask(request, {
           push: true,
           request: internal.request,
@@ -212,8 +212,7 @@ export abstract class PartnerAsk extends PartnerVerdict {
       .then(async (fresh) => {
         if (!fresh || s.closed || this.sessions.get(s.key) !== s || s.requests !== asked) return;
         // The calls were the answer's; the follow-up makes none (nor any plan) of its own.
-        const { plans: _plans, ...rest } = searched;
-        const again = { ...rest, calls: 0, ...(rest.syncCalls !== undefined ? { syncCalls: 0 } : {}) };
+        const again = uncostedSearch(searched);
         await this.ask(request, { late: { searched: again, cited: new Set(cited), request: asked } });
       })
       .catch(() => {});
