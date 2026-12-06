@@ -453,6 +453,46 @@ describe("schema pruning (opt-in)", () => {
     expect(res.status).toBe(200);
     expect(seen.at(-1)!.body.tools).toHaveLength(2);
   });
+  test("Anthropic format: trailing tool_result user messages do not hide the user's own words", async () => {
+    seen.length = 0;
+    const proxy = createProxy({
+      upstream: `http://localhost:${upstream.port}`,
+      edenUrl: `http://localhost:${eden.port}`,
+      edenApiKey: KEY,
+      schemaPruneTurns: 2,
+    });
+    const messages = [
+      { role: "user", content: "question one" },
+      { role: "user", content: "please use deploy for this" },
+      {
+        role: "assistant",
+        content: [{ type: "tool_use", id: "t1", name: "read_file", input: {} }],
+      },
+      { role: "user", content: [{ type: "tool_result", tool_use_id: "t1", content: "data" }] },
+    ];
+    const aTools = [
+      { name: "read_file", description: "reads", input_schema: {} },
+      { name: "write_file", description: "writes", input_schema: {} },
+      { name: "deploy", description: "deploys", input_schema: {} },
+    ];
+    const res = await proxy(
+      new Request("http://proxy/v1/messages", {
+        method: "POST",
+        headers: {
+          authorization: "Bearer sk-upstream",
+          "content-type": "application/json",
+          "x-eden-user-id": "prune-user",
+          "x-eden-session-id": "prune-session",
+        },
+        body: JSON.stringify({ model: "m", messages, tools: aTools, max_tokens: 100 }),
+      }),
+    );
+    expect(res.status).toBe(200);
+    const names = seen.at(-1)!.body.tools.map((t: any) => t.name);
+    expect(names).toContain("read_file");
+    expect(names).toContain("deploy");
+    expect(names).not.toContain("write_file");
+  });
   test("no schemaPruneTurns means nothing is ever pruned", async () => {
     seen.length = 0;
     const proxy = createProxy({

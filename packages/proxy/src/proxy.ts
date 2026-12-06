@@ -1185,8 +1185,17 @@ export function createProxy(options: ProxyOptions): (req: Request) => Promise<Re
             const lastItem = userItems.at(-1);
             if (lastItem) lastUserText = responsesText(lastItem.content).toLowerCase();
           } else {
+            // An Anthropic user message that only returns tool results is not the user's words: mid-loop it is
+            // the most common "user" message of all, and reading it would void the named-tool protection exactly
+            // when it matters, so the scan passes over it to the real text.
             const userMsgs = (Array.isArray(b.messages) ? (b.messages as Record<string, unknown>[]) : []).filter(
-              (m) => m?.role === "user",
+              (m) =>
+                m?.role === "user" &&
+                !(
+                  anthropic &&
+                  Array.isArray(m.content) &&
+                  (m.content as Record<string, unknown>[]).some((blk) => blk?.type === "tool_result")
+                ),
             );
             const lastUser = userMsgs.at(-1);
             if (lastUser) lastUserText = textOf(lastUser.content).toLowerCase();
