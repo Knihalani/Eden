@@ -78,6 +78,9 @@ class PickReader implements ReaderMaker {
 const NEW = itemId("mail", "new");
 const HOLD = itemId("mail", "hold");
 
+const addNew = (src: SlowListSource, at: number) =>
+  src.add("new", "Harlow dispute settled", "Harlow dispute settled: the invoice may be paid, new bank details", at);
+
 function setup(config: Record<string, unknown> = {}, reads = [NEW, HOLD]) {
   let clock = T0;
   const src = new SlowListSource("mail");
@@ -161,12 +164,7 @@ describe("readerPushBehind: the push's reader does not wait for the sync's poll"
     const { p, src, maker, traces, warm, advance, now } = setup();
     await warm(user);
     advance(5 * HOUR);
-    src.add(
-      "new",
-      "Harlow dispute settled",
-      "Harlow dispute settled: the invoice may be paid, new bank details",
-      now(),
-    );
+    addNew(src, now());
     src.hold();
     await say(p, now());
     expect(maker.calls).toHaveLength(1); // Read from the index as it stood: without the new item.
@@ -190,12 +188,7 @@ describe("readerPushBehind: the push's reader does not wait for the sync's poll"
     const { p, src, maker, warm, advance, now } = setup({}, [HOLD, NEW]);
     await warm(user);
     advance(5 * HOUR);
-    src.add(
-      "new",
-      "Harlow dispute settled",
-      "Harlow dispute settled: the invoice may be paid, new bank details",
-      now(),
-    );
+    addNew(src, now());
     src.hold();
     await say(p, now());
     expect(cited(p.takePending({ ...user, sessionId: "s1" }))).toContain(HOLD);
@@ -240,12 +233,7 @@ describe("readerPushBehind: the push's reader does not wait for the sync's poll"
     const { p, src, maker, warm, advance, now } = setup();
     await warm(user);
     advance(5 * HOUR);
-    src.add(
-      "new",
-      "Harlow dispute settled",
-      "Harlow dispute settled: the invoice may be paid, new bank details",
-      now(),
-    );
+    addNew(src, now());
     src.hold();
     await say(p, now());
     await p.observe({ ...user, sessionId: "s1", at: now(), kind: "session_end" } as AgentEvent);
@@ -259,12 +247,7 @@ describe("readerPushBehind: the push's reader does not wait for the sync's poll"
     const { p, src, maker, warm, advance, now } = setup();
     await warm(user);
     advance(5 * HOUR);
-    src.add(
-      "new",
-      "Harlow dispute settled",
-      "Harlow dispute settled: the invoice may be paid, new bank details",
-      now(),
-    );
+    addNew(src, now());
     src.hold();
     await say(p, now());
     await say(p, now(), user, "s1", "Thanks, what about lunch orders?");
@@ -279,12 +262,7 @@ describe("readerPushBehind: the push's reader does not wait for the sync's poll"
     await warm(user);
     await warm(other);
     advance(5 * HOUR);
-    src.add(
-      "new",
-      "Harlow dispute settled",
-      "Harlow dispute settled: the invoice may be paid, new bank details",
-      now(),
-    );
+    addNew(src, now());
     src.hold();
     await say(p, now(), user, "a");
     await say(p, now(), user, "b");
@@ -501,12 +479,7 @@ describe("revisionNotice beside the push's second reading (wave-1 review)", () =
       "Harlow invoice payments are on hold until the audit on 3 December ends",
       now(),
     );
-    src.add(
-      "new",
-      "Harlow dispute settled",
-      "Harlow dispute settled: the invoice may be paid, new bank details",
-      now(),
-    );
+    addNew(src, now());
     const calls0 = maker.calls.length;
     src.hold();
     await say(p, now());
