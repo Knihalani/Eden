@@ -6585,6 +6585,24 @@ export class ToolFilter {
       }
     }
 
+    // Resolver configuration is its nameserver rows — a dns question needs them all, since the
+    // fallback order is the answer.
+    {
+      const normQ36 = normText(intent);
+      if (/\b(dns|nameserver|nameservers|resolver|resolv)\b/.test(normQ36)) {
+        const nsHits: number[] = [];
+        for (let i = 0; i < lines.length; i++) {
+          if (/^nameserver\s+\S+/.test((lines[i] ?? "").trim())) nsHits.push(i);
+        }
+        if (nsHits.length >= 1 && nsHits.length <= 6) {
+          for (const ri of nsHits) {
+            chosen.add(ri);
+            structurallyAdded.add(ri);
+          }
+        }
+      }
+    }
+
     const selected = [...chosen].sort((a, b) => a - b);
     const serpBody = (i: number): boolean => {
       if (!/^\s+\S/.test(lines[i]!)) return false;
