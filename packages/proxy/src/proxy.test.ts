@@ -80,14 +80,14 @@ const explain = async (userId: string, sessionId: string) =>
 describe("the proxy (D280)", () => {
   test("the upstream base URL's query survives the appended route, with the request's own query", async () => {
     const proxy = createProxy({
-      upstream: `${upstream.url.href}v1?api-version=2024-10`,
+      upstream: `${upstream.url.href}v1?api-version=2024-10/`,
       edenUrl: eden.url.href,
       edenApiKey: KEY,
     });
     const res = await proxy(new Request("http://proxy/v1/models?fields=all", { method: "GET" }));
     expect(res.status).toBe(200);
     expect(seen.at(-1)!.path).toBe("/v1/models");
-    expect(seen.at(-1)!.query).toBe("?api-version=2024-10&fields=all");
+    expect(seen.at(-1)!.query).toBe("?api-version=2024-10/&fields=all");
   });
 
   test("injects Eden's context before the latest user message and forwards the rest unchanged", async () => {

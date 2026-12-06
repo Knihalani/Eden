@@ -865,7 +865,7 @@ export function createProxy(options: ProxyOptions): (req: Request) => Promise<Re
     res: Promise<Response>;
     abort: AbortController;
   };
-  const upstream = options.upstream.replace(/\/$/, "");
+  const upstream = options.upstream;
   const doFetch = options.fetch ?? fetch;
   const maxSessions = options.maxSessions ?? 10_000;
   const keepPackets = options.keepPackets ?? true;
