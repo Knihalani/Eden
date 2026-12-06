@@ -316,3 +316,233 @@ describe("proxy context compilation (D2194)", () => {
     expect(second.at(-1)).toEqual(secondTurn.at(-1));
   });
 });
+
+describe("schema pruning (opt-in)", () => {
+  const mkMessages = (turns: number) => {
+    const msgs: any[] = [{ role: "system", content: "sys" }];
+    for (let i = 0; i < turns; i++) {
+      msgs.push({ role: "user", content: `question ${i}` });
+      msgs.push({
+        role: "assistant",
+        content: "ans",
+        tool_calls: [{ id: `c${i}`, type: "function", function: { name: "read_file", arguments: "{}" } }],
+      });
+      msgs.push({ role: "tool", tool_call_id: `c${i}`, content: "data" });
+    }
+    return msgs;
+  };
+  const tools = () => [
+    { type: "function", function: { name: "read_file", description: "reads", parameters: {} } },
+    { type: "function", function: { name: "write_file", description: "writes", parameters: {} } },
+    { type: "function", function: { name: "deploy", description: "deploys", parameters: {} } },
+  ];
+  const postWithTools = async (
+    proxy: (r: Request) => Promise<Response>,
+    messages: unknown[],
+    toolList: unknown[],
+    user = "prune-user",
+  ) => {
+    const res = await proxy(
+      new Request("http://proxy/v1/chat/completions", {
+        method: "POST",
+        headers: {
+          authorization: "Bearer sk-upstream",
+          "content-type": "application/json",
+          "x-eden-user-id": user,
+          "x-eden-session-id": "prune-session",
+        },
+        body: JSON.stringify({ model: "m", messages, tools: toolList }),
+      }),
+    );
+    expect(res.status).toBe(200);
+  };
+  test("never-called tools drop past the turn threshold, called and named ones stay", async () => {
+    seen.length = 0;
+    const proxy = createProxy({
+      upstream: `http://localhost:${upstream.port}`,
+      edenUrl: `http://localhost:${eden.port}`,
+      edenApiKey: KEY,
+      schemaPruneTurns: 3,
+    });
+    const msgs = mkMessages(5);
+    msgs.push({ role: "user", content: "now use deploy please" });
+    await postWithTools(proxy as any, msgs, tools());
+    const names = seen.at(-1)!.body.tools.map((t: any) => t.function.name);
+    expect(names).toContain("read_file");
+    expect(names).toContain("deploy");
+    expect(names).not.toContain("write_file");
+  });
+  test("nothing prunes below the turn threshold", async () => {
+    seen.length = 0;
+    const proxy = createProxy({
+      upstream: `http://localhost:${upstream.port}`,
+      edenUrl: `http://localhost:${eden.port}`,
+      edenApiKey: KEY,
+      schemaPruneTurns: 30,
+    });
+    await postWithTools(proxy as any, mkMessages(5), tools());
+    expect(seen.at(-1)!.body.tools).toHaveLength(3);
+  });
+  test("provider-run tools are never pruned", async () => {
+    seen.length = 0;
+    const proxy = createProxy({
+      upstream: `http://localhost:${upstream.port}`,
+      edenUrl: `http://localhost:${eden.port}`,
+      edenApiKey: KEY,
+      schemaPruneTurns: 3,
+    });
+    await postWithTools(proxy as any, mkMessages(5), [...tools(), { type: "web_search" }]);
+    const types = seen.at(-1)!.body.tools.map((t: any) => t.type);
+    expect(types).toContain("web_search");
+  });
+  test("a forced tool_choice keeps its target even when never called", async () => {
+    seen.length = 0;
+    const proxy = createProxy({
+      upstream: `http://localhost:${upstream.port}`,
+      edenUrl: `http://localhost:${eden.port}`,
+      edenApiKey: KEY,
+      schemaPruneTurns: 3,
+    });
+    const res = await proxy(
+      new Request("http://proxy/v1/chat/completions", {
+        method: "POST",
+        headers: {
+          authorization: "Bearer sk-upstream",
+          "content-type": "application/json",
+          "x-eden-user-id": "prune-user",
+          "x-eden-session-id": "prune-session",
+        },
+        body: JSON.stringify({
+          model: "m",
+          messages: [...mkMessages(5), { role: "user", content: "proceed" }],
+          tools: tools(),
+          tool_choice: { type: "function", function: { name: "deploy" } },
+        }),
+      }),
+    );
+    expect(res.status).toBe(200);
+    const names = seen.at(-1)!.body.tools.map((t: any) => t.function.name);
+    expect(names).toContain("deploy");
+  });
+  test("required tool_choice with nothing eligible prunes nothing", async () => {
+    seen.length = 0;
+    const proxy = createProxy({
+      upstream: `http://localhost:${upstream.port}`,
+      edenUrl: `http://localhost:${eden.port}`,
+      edenApiKey: KEY,
+      schemaPruneTurns: 3,
+    });
+    const msgs: any[] = [{ role: "system", content: "sys" }];
+    for (let i = 0; i < 5; i++) msgs.push({ role: "user", content: `q${i}` }, { role: "assistant", content: "a" });
+    const idle = [
+      { type: "function", function: { name: "write_file", description: "w", parameters: {} } },
+      { type: "function", function: { name: "deploy", description: "d", parameters: {} } },
+    ];
+    const res = await proxy(
+      new Request("http://proxy/v1/chat/completions", {
+        method: "POST",
+        headers: {
+          authorization: "Bearer sk-upstream",
+          "content-type": "application/json",
+          "x-eden-user-id": "prune-user",
+          "x-eden-session-id": "prune-session",
+        },
+        body: JSON.stringify({ model: "m", messages: msgs, tools: idle, tool_choice: "required" }),
+      }),
+    );
+    expect(res.status).toBe(200);
+    expect(seen.at(-1)!.body.tools).toHaveLength(2);
+  });
+  test("Anthropic format: trailing tool_result user messages do not hide the user's own words", async () => {
+    seen.length = 0;
+    const proxy = createProxy({
+      upstream: `http://localhost:${upstream.port}`,
+      edenUrl: `http://localhost:${eden.port}`,
+      edenApiKey: KEY,
+      schemaPruneTurns: 2,
+    });
+    const messages = [
+      { role: "user", content: "question one" },
+      { role: "user", content: "please use deploy for this" },
+      {
+        role: "assistant",
+        content: [{ type: "tool_use", id: "t1", name: "read_file", input: {} }],
+      },
+      { role: "user", content: [{ type: "tool_result", tool_use_id: "t1", content: "data" }] },
+    ];
+    const aTools = [
+      { name: "read_file", description: "reads", input_schema: {} },
+      { name: "write_file", description: "writes", input_schema: {} },
+      { name: "deploy", description: "deploys", input_schema: {} },
+    ];
+    const res = await proxy(
+      new Request("http://proxy/v1/messages", {
+        method: "POST",
+        headers: {
+          authorization: "Bearer sk-upstream",
+          "content-type": "application/json",
+          "x-eden-user-id": "prune-user",
+          "x-eden-session-id": "prune-session",
+        },
+        body: JSON.stringify({ model: "m", messages, tools: aTools, max_tokens: 100 }),
+      }),
+    );
+    expect(res.status).toBe(200);
+    const names = seen.at(-1)!.body.tools.map((t: any) => t.name);
+    expect(names).toContain("read_file");
+    expect(names).toContain("deploy");
+    expect(names).not.toContain("write_file");
+  });
+  test("Responses format: user-named and custom-called tools survive, never-called drop", async () => {
+    seen.length = 0;
+    const proxy = createProxy({
+      upstream: `http://localhost:${upstream.port}`,
+      edenUrl: `http://localhost:${eden.port}`,
+      edenApiKey: KEY,
+      schemaPruneTurns: 3,
+    });
+    const input = [
+      { role: "user", content: [{ type: "input_text", text: "first question" }] },
+      { type: "function_call", call_id: "c1", name: "read_file", arguments: "{}" },
+      { type: "function_call_output", call_id: "c1", output: "data" },
+      { type: "custom_tool_call", call_id: "c2", name: "scratchpad", input: "notes" },
+      { type: "custom_tool_call_output", call_id: "c2", output: "ok" },
+      { role: "user", content: [{ type: "input_text", text: "second question" }] },
+      { role: "user", content: [{ type: "input_text", text: "now use deploy please" }] },
+    ];
+    const rTools = [
+      { type: "function", name: "read_file", description: "reads", parameters: {} },
+      { type: "function", name: "write_file", description: "writes", parameters: {} },
+      { type: "function", name: "deploy", description: "deploys", parameters: {} },
+      { type: "custom", name: "scratchpad", description: "freeform" },
+    ];
+    const res = await proxy(
+      new Request("http://proxy/v1/responses", {
+        method: "POST",
+        headers: {
+          authorization: "Bearer sk-upstream",
+          "content-type": "application/json",
+          "x-eden-user-id": "prune-user",
+          "x-eden-session-id": "prune-session",
+        },
+        body: JSON.stringify({ model: "m", input, tools: rTools }),
+      }),
+    );
+    expect(res.status).toBe(200);
+    const names = seen.at(-1)!.body.tools.map((t: any) => t.name);
+    expect(names).toContain("read_file");
+    expect(names).toContain("deploy");
+    expect(names).toContain("scratchpad");
+    expect(names).not.toContain("write_file");
+  });
+  test("no schemaPruneTurns means nothing is ever pruned", async () => {
+    seen.length = 0;
+    const proxy = createProxy({
+      upstream: `http://localhost:${upstream.port}`,
+      edenUrl: `http://localhost:${eden.port}`,
+      edenApiKey: KEY,
+    });
+    await postWithTools(proxy as any, mkMessages(9), tools());
+    expect(seen.at(-1)!.body.tools).toHaveLength(3);
+  });
+});

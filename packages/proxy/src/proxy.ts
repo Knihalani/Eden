@@ -108,11 +108,19 @@ export interface ProxyOptions {
    */
   defaultUser?: string;
   /**
-   * Context compilation (D2194): past `budgetTokens`, deterministic bulk reduction of oversized tool text before
-   * the request goes upstream. User/system/developer/assistant messages are never rewritten, the active tail is
-   * protected, and per-conversation rewrites are stable once made. Off when unset or 0; never in shadow mode.
+   * Context compilation (D2194): past `budgetTokens`, deterministic bulk reduction of oversized tool and
+   * assistant text before the request goes upstream. User/system/developer messages are never rewritten, signed
+   * or structured assistant content is never rewritten, the active tail is protected, and per-conversation
+   * rewrites are stable once made. Off when unset or 0; never in shadow mode.
    */
   context?: ContextCompileOptions;
+  /**
+   * Experimental schema pruning (opt-in, lossy): once a conversation passes this many user turns, function tools
+   * the history never calls and the latest user message never names are dropped from the request's tool list.
+   * Unlike everything else here this can change behavior — a pruned tool cannot be called — so it ships behind
+   * an explicit number, never a default. Provider-run tools (`web_search`, computer use, MCP) are never pruned.
+   */
+  schemaPruneTurns?: number;
   /** In shadow mode, per request Eden would have changed: the user, session and the packets' item ids (no text). */
   onShadow?: (record: { userId: string; sessionId: string; packets: number; itemIds: string[] }) => void;
   /**
@@ -1105,6 +1113,113 @@ export function createProxy(options: ProxyOptions): (req: Request) => Promise<Re
             const filtered = withFilteredToolOutputs(b.messages as Message[], decisions);
             body = { ...b, messages: filtered };
             raw = withMessages(raw, filtered, "messages") ?? JSON.stringify(body);
+            sent = raw;
+          }
+        }
+      } catch (e) {
+        report(e);
+      }
+    }
+    // Schema pruning (opt-in, lossy — see the option): only past the configured turn count, only plain client
+    // function tools, never a tool the visible history calls or the latest user text names, and never in shadow
+    // mode. Usage is read from the request's own history, so a sliding or compacted window re-admits a tool the
+    // moment it reappears; anything unreadable fails open (nothing is pruned).
+    // Turn depth is read from the request's own visible history rather than proxy conversation state: a sliding
+    // or compacted window undercounts, which fails safe (less pruning), and no cross-request state is involved.
+    const visibleUserTurns = anthropic
+      ? (Array.isArray((body as { messages?: unknown })?.messages)
+          ? ((body as { messages: Record<string, unknown>[] }).messages ?? [])
+          : []
+        ).filter(
+          (m) =>
+            m?.role === "user" &&
+            !(
+              Array.isArray(m.content) &&
+              (m.content as Record<string, unknown>[]).some((blk) => blk?.type === "tool_result")
+            ),
+        ).length
+      : responses
+        ? (Array.isArray((body as { input?: unknown })?.input)
+            ? ((body as { input: Record<string, unknown>[] }).input ?? [])
+            : []
+          ).filter((it) => it?.role === "user").length
+        : (Array.isArray((body as { messages?: unknown })?.messages)
+            ? ((body as { messages: Record<string, unknown>[] }).messages ?? [])
+            : []
+          ).filter((m) => m?.role === "user").length;
+    if (
+      options.schemaPruneTurns &&
+      !options.shadow &&
+      visibleUserTurns >= options.schemaPruneTurns &&
+      body &&
+      typeof body === "object" &&
+      !Array.isArray(body)
+    ) {
+      try {
+        const b = body as Record<string, unknown>;
+        const tools = Array.isArray(b.tools) ? (b.tools as Record<string, unknown>[]) : null;
+        if (tools && tools.length) {
+          const used = new Set<string>();
+          const pull = (name: unknown) => {
+            if (typeof name === "string") used.add(name);
+          };
+          if (anthropic) {
+            for (const m of Array.isArray(b.messages) ? (b.messages as Record<string, unknown>[]) : [])
+              for (const block of Array.isArray(m?.content) ? (m.content as Record<string, unknown>[]) : [])
+                if (block?.type === "tool_use") pull(block.name);
+          } else if (responses) {
+            for (const it of Array.isArray(b.input) ? (b.input as Record<string, unknown>[]) : [])
+              if (it?.type === "function_call" || it?.type === "custom_tool_call") pull(it.name);
+          } else {
+            for (const m of Array.isArray(b.messages) ? (b.messages as Record<string, unknown>[]) : [])
+              for (const call of Array.isArray(m?.tool_calls) ? (m.tool_calls as Record<string, unknown>[]) : [])
+                pull((call?.function as { name?: unknown } | undefined)?.name);
+          }
+          let lastUserText = "";
+          if (responses) {
+            // Responses carries the transcript in `input`; user text lives in string content or input_text
+            // blocks, never in `messages`, so the named-tool protection reads the route's own shape.
+            const userItems = (Array.isArray(b.input) ? (b.input as Record<string, unknown>[]) : []).filter(
+              (it) => it?.role === "user",
+            );
+            const lastItem = userItems.at(-1);
+            if (lastItem) lastUserText = responsesText(lastItem.content).toLowerCase();
+          } else {
+            // An Anthropic user message that only returns tool results is not the user's words: mid-loop it is
+            // the most common "user" message of all, and reading it would void the named-tool protection exactly
+            // when it matters, so the scan passes over it to the real text.
+            const userMsgs = (Array.isArray(b.messages) ? (b.messages as Record<string, unknown>[]) : []).filter(
+              (m) =>
+                m?.role === "user" &&
+                !(
+                  anthropic &&
+                  Array.isArray(m.content) &&
+                  (m.content as Record<string, unknown>[]).some((blk) => blk?.type === "tool_result")
+                ),
+            );
+            const lastUser = userMsgs.at(-1);
+            if (lastUser) lastUserText = textOf(lastUser.content).toLowerCase();
+          }
+          // A forced tool choice must keep its target: dropping the definition while forwarding the choice is an
+          // invalid request the provider rejects, and a required choice left with no eligible tools fails alike.
+          const choice = b.tool_choice;
+          const forced =
+            choice && typeof choice === "object"
+              ? ((choice as { function?: { name?: unknown } }).function?.name ?? (choice as { name?: unknown }).name)
+              : undefined;
+          const kept = tools.filter((t) => {
+            const type = t?.type;
+            if (type !== undefined && type !== "function" && type !== "custom") return true;
+            const name = (t?.function as { name?: unknown } | undefined)?.name ?? t?.name;
+            if (typeof name !== "string") return true;
+            if (used.has(name)) return true;
+            if (typeof forced === "string" && name === forced) return true;
+            if (lastUserText && lastUserText.includes(name.toLowerCase())) return true;
+            return false;
+          });
+          if (kept.length < tools.length && (kept.length > 0 || choice !== "required")) {
+            body = { ...b, tools: kept };
+            raw = JSON.stringify(body);
             sent = raw;
           }
         }
