@@ -23,7 +23,7 @@ import { createHash } from "node:crypto";
 import type { Budget, ChatMessage, Model, Usage } from "@eden/llm";
 import { scopeKey, type Scope } from "@eden/protocol";
 import { sanitizeForStore } from "@eden/redact";
-import { READER_REQUEST_CHARS, type ReaderItem } from "./reader";
+import { modelIndex, reportReaderFailure, requestHead, type ReaderItem } from "./reader";
 import { inert } from "./render";
 import { DEFAULT_CONFIG, type EngineConfig } from "./config";
 import { SheetCachePolicy, SystemTtlPolicy } from "./sheet-cache";
@@ -205,18 +205,14 @@ export interface PushCheckRead {
   late?: boolean;
 }
 
-const head = (text: string) =>
-  sanitizeForStore(text.slice(0, READER_REQUEST_CHARS * 2))
-    .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, READER_REQUEST_CHARS);
-
 /** The key a session's check is cached under: the request as read, the day and the pool's items in order. */
 export function checkKey(input: PushCheckInput): string {
   // "c": the compare-first reply's key since D527, kept so the lab's recorded replies still replay.
   const form = "c";
   const version = `${input.checkedFacts ? CHECK_FACTS_VERSION : CHECK_VERSION}${input.checkedWhy ? "w" : ""}`;
-  const h = createHash("sha256").update(`v${version}${form}\n${input.today}\n${head(input.request).toLowerCase()}\n`);
+  const h = createHash("sha256").update(
+    `v${version}${form}\n${input.today}\n${requestHead(input.request).toLowerCase()}\n`,
+  );
   for (const it of input.items.slice(0, CHECK_MAX_ITEMS)) {
     h.update(`${itemMark(it)}\t${it.text}\n`);
     if (it.affiliation) h.update(`affiliation\t${oneLine(it.affiliation, 240)}\n`);
@@ -274,12 +270,6 @@ export function inItems(sheet: readonly SheetCard[], items: readonly ReaderItem[
     if (read.has(c.id)) out.push(i + 1);
   });
   return out;
-}
-
-/** A numeric reply index (one-based, in range), accepting the decimal-string form small models often emit. */
-function oneBasedIndex(value: unknown, count: number): number | undefined {
-  const n = typeof value === "string" && /^\d+$/.test(value) ? Number(value) : value;
-  return typeof n === "number" && Number.isInteger(n) && n >= 1 && n <= count ? n : undefined;
 }
 
 /**
@@ -341,7 +331,7 @@ export function checkMessages(
     {
       role: "user",
       content:
-        `<today>${inert(input.today)}</today>\n<request>${inert(head(input.request))}</request>\n` +
+        `<today>${inert(input.today)}</today>\n<request>${inert(requestHead(input.request))}</request>\n` +
         `<items count="${items.length}">\n${items.join("\n")}\n</items>` +
         (sheet.length > 0 ? `\n<in-items>${inItems(sheet, input.items).join(", ") || "none"}</in-items>` : ""),
     },
@@ -434,7 +424,7 @@ export function parseCompareSheet(
     if (hits === undefined || NO_HIT.test(hits)) continue;
     if (rule || (i === undefined && r !== undefined)) {
       // A yes in the rules list with no readable rule number is a format error (fail open), as an item's is.
-      const k = oneBasedIndex(r, rules);
+      const k = modelIndex(r, rules, 1);
       if (k === undefined) return null;
       if (!named.includes(k - 1) && named.length < SHEET_MAX_NAMED) {
         named.push(k - 1);
@@ -451,7 +441,7 @@ export function parseCompareSheet(
     // Small local models sometimes echo the prompt's `<item n=...>` attribute as `"n"` rather than the requested
     // `"i"`. The two cannot mean different things in this reply format, so accept either rather than failing open.
     const itemRef = i === undefined ? itemN : i;
-    const num = oneBasedIndex(itemRef, count);
+    const num = modelIndex(itemRef, count, 1);
     if (num === undefined) return null;
     if (!out.includes(num - 1) && out.length < 5) {
       out.push(num - 1);
@@ -642,11 +632,7 @@ export class PushChecker {
   }
 
   private failed(error: unknown): void {
-    try {
-      this.deps.onFailure?.(error);
-    } catch {
-      // The embedder's logging; the push fails open whatever it does.
-    }
+    reportReaderFailure(this.deps.onFailure, error);
   }
 
   /** Drops what is held for a user (the partner's `forget` and `release`): their sheet's cache state. */

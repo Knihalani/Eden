@@ -263,11 +263,27 @@ export function readerItem(
   };
 }
 
-const head = (text: string) =>
+/** A request or question's bounded, redacted head as the reader model reads it. */
+export const requestHead = (text: string) =>
   sanitizeForStore(text.slice(0, READER_REQUEST_CHARS * 2))
     .replace(/\s+/g, " ")
     .trim()
     .slice(0, READER_REQUEST_CHARS);
+
+/** A numeric model index, accepting the decimal-string form small models often emit; `base` is 0 or 1. */
+export function modelIndex(value: unknown, count: number, base: 0 | 1): number | undefined {
+  const n = typeof value === "string" && /^\d+$/.test(value) ? Number(value) : value;
+  return typeof n === "number" && Number.isInteger(n) && n >= base && n < count + base ? n : undefined;
+}
+
+/** Tells a reader's failure hook, never breaking its fail-open path. */
+export function reportReaderFailure(report: ((error: unknown) => void) | undefined, error: unknown): void {
+  try {
+    report?.(error);
+  } catch {
+    // The hook is the embedder's logging; the reader answers whatever it does.
+  }
+}
 
 /**
  * The key a verdict is cached under: the request and question as the model reads them, the pool's items in order with
@@ -275,8 +291,8 @@ const head = (text: string) =>
  */
 export function readerKey(input: ReaderInput): string {
   const h = createHash("sha256").update(`v${READER_VERSION}\n${input.today}\n`);
-  h.update(head(input.request).toLowerCase()).update("\n");
-  h.update(head(input.question ?? "").toLowerCase()).update("\n");
+  h.update(requestHead(input.request).toLowerCase()).update("\n");
+  h.update(requestHead(input.question ?? "").toLowerCase()).update("\n");
   // The standing count and each item's text as read: the same items rendered another way are another prompt.
   h.update(`standing ${input.standing ?? 0}\n`);
   // A stopped reading names fewer rejections: another verdict. Only when on, so other keys stay as they were.
@@ -295,9 +311,9 @@ export function readerMessages(input: ReaderInput): ChatMessage[] {
       `${inert(it.title)}: ${inert(it.text)}${card}</item>`
     );
   });
-  const question = input.question ? `\n<question>${inert(head(input.question))}</question>` : "";
+  const question = input.question ? `\n<question>${inert(requestHead(input.question))}</question>` : "";
   const k = Math.min(input.standing ?? 0, items.length);
-  const ask = `<request>${inert(head(input.request))}</request>${question}\n<items>\n${items.slice(k).join("\n")}\n</items>`;
+  const ask = `<request>${inert(requestHead(input.request))}</request>${question}\n<items>\n${items.slice(k).join("\n")}\n</items>`;
   if (k === 0) {
     return [
       { role: "system", content: READER_SYSTEM },
@@ -419,7 +435,7 @@ export function parseReaderFull(
       binds?: unknown;
       same?: unknown;
     };
-    const idx = integerIndex(r.i, count);
+    const idx = modelIndex(r.i, count, 0);
     const valid = idx !== undefined;
     const notBinding =
       keyNotBinding ||
@@ -444,12 +460,6 @@ export function parseReaderFull(
   }
   // An item named as binding anywhere (past the fifth too) is never also rejected.
   return { bears: out, rejected: rejected.filter((i) => !binding.has(i)) };
-}
-
-/** A numeric model index (an integer in range), accepting the decimal-string form small models often emit. */
-function integerIndex(value: unknown, count: number): number | undefined {
-  const n = typeof value === "string" && /^\d+$/.test(value) ? Number(value) : value;
-  return typeof n === "number" && Number.isInteger(n) && n >= 0 && n < count ? n : undefined;
 }
 
 /** List names for rejections, a not-binding word inside a bare string entry, and list names read as bearings. */
@@ -746,11 +756,7 @@ export class AskReader {
 
   /** Tells `onFailure`, which can never break the fail-open path. */
   private failed(error: unknown): void {
-    try {
-      this.deps.onFailure?.(error);
-    } catch {
-      // The hook is the embedder's logging; the reader answers whatever it does.
-    }
+    reportReaderFailure(this.deps.onFailure, error);
   }
 
   private keep(scope: Scope, k: string, verdict: ReaderVerdict): void {
