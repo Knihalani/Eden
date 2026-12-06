@@ -327,6 +327,8 @@ export function buildPartner(options: BuildOptions): ContextPartner {
   // Bounded like every other derived store: past the cap the oldest judgments drop first — noise recent
   // enough to matter is noise recent enough to have been screened lately.
   const NOISE_JUDGMENT_CAP = 50_000;
+  // Assigned once the dense lane exists: extraction reads its coverage to yield during backfill.
+  let semanticForYield: SemanticIndex | undefined;
   const noiseWeight = (scope: Scope, hash: string): number => {
     const judged = noiseJudgments.get(judgmentKey(scope, hash));
     if (judged === undefined) return 1;
@@ -344,6 +346,14 @@ export function buildPartner(options: BuildOptions): ContextPartner {
                 ),
             budget: budget(),
             now,
+            // One model serves extraction and the embedding backfill both; extraction's continuous
+            // generation starves the embeddings a new user's index is built of into timeout. Yield
+            // between batches until the lane is substantially covered — coverage undefined is no
+            // signal at all, and no reason to wait.
+            extractionYield: (scope: Scope) => {
+              const cov = semanticForYield?.coverageOf(scope);
+              return cov !== undefined && cov < 0.85;
+            },
             // EDEN_SCREEN + the embedding endpoint: prefilter-rejected factoids are rescued and
             // constraint-worded noise is refused, for one batched embedding call per extraction batch.
             ...(models.semantic && screenWeights()
@@ -405,6 +415,7 @@ export function buildPartner(options: BuildOptions): ContextPartner {
           noiseWeight,
         })
       : undefined;
+  semanticForYield = semantic;
   const cache = new ItemCache();
   // Before the partner is built: it wires the sync's state into what a persisted user carries.
   if (options.persist) cache.persist(options.persist);
