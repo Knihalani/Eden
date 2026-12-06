@@ -24,6 +24,7 @@ import {
   constants,
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
+import { LOCAL_MODEL_ENV } from "@eden/protocol";
 import { EdenClient, edenId, type EdenClientOptions } from "./client";
 import { probeLocalModel } from "./model-probe";
 import { randomBytes } from "node:crypto";
@@ -49,30 +50,6 @@ function* credentialNames(value: unknown): Generator<string> {
     for (const child of value) yield* credentialNames(child);
   }
 }
-
-/**
- * The spawned Eden's own model configuration (D2109): the OpenAI-compatible endpoint its roles call. These are
- * Eden's settings, not credentials — they pass through `allowed`'s EDEN_ block on purpose, so an embedder whose
- * agent runs on a local model gives its Eden the same. An explicit `LocalEdenOptions` field wins over the
- * owner process's own variable of the same name.
- */
-const MODEL_ENV = [
-  "EDEN_MODEL",
-  "EDEN_MODEL_BASE_URL",
-  "EDEN_MODEL_API_KEY",
-  "EDEN_MODEL_TIMEOUT_MS",
-  "EDEN_EMBED_MODEL",
-  "EDEN_EMBED_BASE_URL",
-  "EDEN_EMBED_API_KEY",
-  "EDEN_EMBED_TIMEOUT_MS",
-  // No option of its own: an owner's role allowlist is inherited like the rest of the endpoint's env.
-  "EDEN_MODEL_ROLES",
-  "EDEN_ENGINE_CONFIG",
-  // Dense-geometry adapter weights: a file path, not a credential, and part of the same model configuration.
-  "EDEN_ADAPTER",
-  // Extraction screen weights: same shape — a file path of model configuration, not a credential.
-  "EDEN_SCREEN",
-] as const;
 
 function allowed(name: string): boolean {
   const upper = name.toUpperCase();
@@ -239,7 +216,7 @@ export class LocalEden {
     for (const name of names) {
       if (allowed(name) && this.env[name] !== undefined) env[name] = this.env[name]!;
     }
-    // The embedder's model endpoint for the roles (MODEL_ENV): the option wins, else the owner's own
+    // The embedder's model endpoint for the roles (LOCAL_MODEL_ENV): the option wins, else the owner's own
     // variable of the name — an app whose agent already runs on a local model sets it once for both.
     Object.assign(env, this.modelEnv());
     Object.assign(env, {
@@ -343,7 +320,7 @@ export class LocalEden {
   }
 
   /**
-   * The model env the spawned child gets (MODEL_ENV resolved: option, else the owner's variable).
+   * The model env the spawned child gets (LOCAL_MODEL_ENV resolved: option, else the owner's variable).
    * Shared-server records fingerprint it too: a daemon started with other model settings is stale
    * even when its sources are unchanged (D2109).
    */
@@ -361,7 +338,7 @@ export class LocalEden {
         this.options.embedTimeoutMs === undefined ? undefined : String(this.options.embedTimeoutMs),
     };
     const out: Record<string, string> = {};
-    for (const name of MODEL_ENV) {
+    for (const name of LOCAL_MODEL_ENV) {
       const value = (options as Record<string, string | undefined>)[name] ?? envOf(this.env, name);
       if (value !== undefined) out[name] = value;
     }
@@ -370,7 +347,7 @@ export class LocalEden {
 
   /**
    * The share record's model fingerprint: [name, hash] pairs over the resolved model env, in
-   * MODEL_ENV order. The values are hashed: a share file must never carry EDEN_MODEL_API_KEY in
+   * LOCAL_MODEL_ENV order. The values are hashed: a share file must never carry EDEN_MODEL_API_KEY in
    * cleartext, and the pairs' fixed order keeps the record byte-compatible with the Python client.
    */
   private modelSig(): [string, string][] {
