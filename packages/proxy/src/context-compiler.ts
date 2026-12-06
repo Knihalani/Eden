@@ -1,3 +1,5 @@
+import { sanitizeForStore } from "@eden/redact";
+
 /**
  * The proxy's context compiler (D2194): bounded, deterministic bulk reduction for the conversation itself. Eden's
  * packets add what is missing; this rewrites only oversized tool and assistant text already in the prompt, so the
@@ -139,10 +141,10 @@ function compactText(text: string, limit: number, role: string): string | null {
   const middle = text.slice(head, -tail);
   const kept = salientLines(middle, Math.floor(budget * 0.2));
   const extraction = kept.length ? `\n[Salient lines from the omitted middle]\n${kept.join("\n")}\n` : "\n";
-  return (
+  return sanitizeForStore(
     `${marker} original ${role} text was ${text.length} characters; ${omitted} middle characters are omitted ` +
-    "to keep the conversation within budget. Its beginning, salient lines and end follow.]\n" +
-    `${text.slice(0, head)}\n[… ${omitted} characters omitted …]${extraction}${text.slice(-tail)}`
+      "to keep the conversation within budget. Its beginning, salient lines and end follow.]\n" +
+      `${text.slice(0, head)}\n[… ${omitted} characters omitted …]${extraction}${text.slice(-tail)}`,
   );
 }
 

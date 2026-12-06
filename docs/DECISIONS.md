@@ -1426,6 +1426,10 @@ The long-horizon benchmark (`days-calls`, items arriving one to ten days before 
 
 The sync's per-user source map is a trailing view of the resolver, not the resolver itself. A source added to a running user's configuration is therefore invisible to `backfillIncomplete` until the next sync step registers it, yet the ask's own lookup has already resolved it and may search it live. Readiness must be computed against the listable sources resolved for that ask: a configured listable source with no sync entry is pending ingestion exactly like one still in backfill, while a search-only source is not ingestion at all. Otherwise the interval with the least local evidence — a new source whose copy is empty — is precisely the interval the readiness signal marks complete.
 
+## D2205 — Compacted transcript text passes the secret gate before reuse
+
+The context compiler's rewrites are not merely pass-through bytes: Eden chooses the surviving head, tail and salient lines, stores the replacement in the per-conversation rewrite cache, and sends that Eden-written surface back to the model on later turns. D10 therefore applies to the compacted text even though the original transcript stays the caller's. Each compaction is passed through `sanitizeForStore` once, before it enters the rewrite cache: credentials in aged tool or assistant text are redacted deterministically, so the cached replacement remains stable and prompt-cache prefixes do not churn. Active and un-compacted messages are still forwarded byte for byte; the gate applies only to text the compiler itself has chosen to retain.
+
 ## Trial switches
 
 A trial is decided in the branch or session that opened it, as soon as its evidence is in (D814): promoted into

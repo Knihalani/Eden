@@ -109,6 +109,27 @@ describe("context compiler (D2194)", () => {
     expect(out.compacted).toBe(0);
   });
 
+  test("compacted assistant text passes the secret gate before it is cached or sent", () => {
+    const token = `${"gh" + "p_"}${"a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8"}`;
+    const long = `release token ${token}\n${"reasoning line\n".repeat(300)}end`;
+    const state = { rewrites: new Map() };
+    const out = compileContextMessages(
+      [
+        { role: "assistant", content: long },
+        { role: "assistant", content: "later" },
+        { role: "user", content: "next" },
+      ],
+      { budgetTokens: 100, protectMessages: 0 },
+      state,
+      keyOf,
+    );
+    expect(out.compacted).toBe(1);
+    const compacted = String(out.messages[0]!.content);
+    expect(compacted).not.toContain(token);
+    expect(compacted).toContain("[REDACTED]");
+    expect(String([...state.rewrites.values()][0]!.content)).not.toContain(token);
+  });
+
   test("protects the active tail, then reuses a rewrite stably once made", () => {
     const long = `start${"x".repeat(3_000)}end`;
     const base = [

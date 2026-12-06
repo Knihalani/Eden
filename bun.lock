@@ -181,6 +181,7 @@
       "dependencies": {
         "@eden/client": "workspace:*",
         "@eden/protocol": "workspace:*",
+        "@eden/redact": "workspace:*",
       },
       "devDependencies": {
         "@eden/graph": "workspace:*",
