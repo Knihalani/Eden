@@ -4339,16 +4339,16 @@ export class ToolFilter {
       const isField = lines.map((l) => /^\s*"[^"]+"\s*:/.test(l ?? ""));
       if (isField.some(Boolean)) {
         const indentOf2 = (l: string) => /^ */.exec(l)![0].length;
-        for (const i of [...chosen]) {
-          if (!isField[i]) continue;
+        const recordOpen = (i: number): number => {
+          if (!isField[i]) return -1;
           const ind = indentOf2(lines[i]!);
-          let open = -1;
           for (let j = i - 1; j >= 0 && j >= i - 16; j--) {
-            if (/^\s*\{/.test(lines[j]!) && indentOf2(lines[j]!) < ind) {
-              open = j;
-              break;
-            }
+            if (/^\s*\{/.test(lines[j]!) && indentOf2(lines[j]!) < ind) return j;
           }
+          return -1;
+        };
+        for (const i of [...chosen]) {
+          const open = recordOpen(i);
           if (open < 0) continue;
           const openInd = indentOf2(lines[open]!);
           let close = -1;
@@ -4370,15 +4370,7 @@ export class ToolFilter {
           const recordOf = new Map<number, number>();
           const members = new Map<number, number[]>();
           for (const i of [...chosen]) {
-            if (!isField[i]) continue;
-            const ind = indentOf2(lines[i]!);
-            let open = -1;
-            for (let j = i - 1; j >= 0 && j >= i - 16; j--) {
-              if (/^\s*\{/.test(lines[j]!) && indentOf2(lines[j]!) < ind) {
-                open = j;
-                break;
-              }
-            }
+            const open = recordOpen(i);
             if (open < 0) continue;
             recordOf.set(i, open);
             if (!members.has(open)) members.set(open, []);
@@ -4723,11 +4715,13 @@ export class ToolFilter {
               // empty, so the single-word tables that already parse keep their exact behavior.
               if (rows.length === 0) {
                 const hdr = lines[headerIdx] ?? "";
-                const hdrToks = [...hdr.matchAll(/\S+/g)].map((mm) => ({
-                  t: mm[0],
-                  a: mm.index ?? 0,
-                  b: (mm.index ?? 0) + mm[0].length,
-                }));
+                const tokenSpans = (line: string) =>
+                  [...line.matchAll(/\S+/g)].map((mm) => ({
+                    t: mm[0],
+                    a: mm.index ?? 0,
+                    b: (mm.index ?? 0) + mm[0].length,
+                  }));
+                const hdrToks = tokenSpans(hdr);
                 // The same ratio preference the index scan applies: df prints Use% beside Used, and
                 // the normalized percent column is the answer to a relative extremum whichever way the
                 // row is parsed.
@@ -4743,11 +4737,7 @@ export class ToolFilter {
                       if (rows.length) break;
                       continue;
                     }
-                    const rt = [...raw.matchAll(/\S+/g)].map((mm) => ({
-                      t: mm[0],
-                      a: mm.index ?? 0,
-                      b: (mm.index ?? 0) + mm[0].length,
-                    }));
+                    const rt = tokenSpans(raw);
                     if (rt.length < 2) {
                       if (rows.length) break;
                       continue;
@@ -6716,22 +6706,24 @@ export class ToolFilter {
     // Compound fragments never bind: api inside search-api_records is part of a name, not a tool.
     // A short token is a subject only when it stands alone in the command text.
     const subjectTermsFinal = [...rescueTokens].filter((q) => !TYPE_WORDS.has(q) && standaloneTok(q));
-    let unboundSubject = false;
-    if (subjectTermsFinal.length && selected.length) {
-      const carries = (line: string) => {
-        const lt = selectionTokenSet(line);
-        return subjectTermsFinal.some((q) => lt.has(q) || (TOKEN_ALIASES[q] && lt.has(TOKEN_ALIASES[q]!)));
-      };
-      const outputHasSubject = lines.some(
+    const carriesSubject = (line: string) => {
+      const lt = selectionTokenSet(line);
+      return subjectTermsFinal.some((q) => lt.has(q) || (TOKEN_ALIASES[q] && lt.has(TOKEN_ALIASES[q]!)));
+    };
+    const hasLiveSubjectCarrier = () =>
+      lines.some(
         (l, li) =>
-          carries(l ?? "") &&
+          carriesSubject(l ?? "") &&
           !/^\s*\$\s/.test(l ?? "") &&
           !/^\s*(?:PASS\b|✓\s)/.test(l ?? "") &&
           !staleParent(li) &&
           !explicitStale(li) &&
           !hostMismatchAt(li),
       );
-      const selectionHasSubject = selected.some((i) => carries(lines[i]!));
+    let unboundSubject = false;
+    if (subjectTermsFinal.length && selected.length) {
+      const outputHasSubject = hasLiveSubjectCarrier();
+      const selectionHasSubject = selected.some((i) => carriesSubject(lines[i]!));
       // A structurally certified answer row in the selection is the binding itself: the question's manner
       // vocabulary never had to appear in it for the row to be the answer, and voiding the delivery strictly
       // loses information the extraction already certified.
@@ -6742,22 +6734,10 @@ export class ToolFilter {
       // output even mentions the question's subject. Typeless natural questions — "what caused the crash" —
       // otherwise get null-certified by a −6 fallback on shapes the model has never seen, which is the exact
       // signature of the noise lottery, not of emptiness.
-      const carries = (line: string) => {
-        const lt = selectionTokenSet(line);
-        return subjectTermsFinal.some((q) => lt.has(q) || (TOKEN_ALIASES[q] && lt.has(TOKEN_ALIASES[q]!)));
-      };
       // Tautological carriers prove nothing: the command echo repeats the query because the user ran it, pass
       // boilerplate is scaffolding, and stale or host-mismatched lines are excluded from exactly the same scan
       // in the null machinery — a certified empty output is one where nothing live even mentions the subject.
-      const subjectCarrier = lines.some(
-        (l, li) =>
-          carries(l ?? "") &&
-          !/^\s*\$\s/.test(l ?? "") &&
-          !/^\s*(?:PASS\b|✓\s)/.test(l ?? "") &&
-          !staleParent(li) &&
-          !explicitStale(li) &&
-          !hostMismatchAt(li),
-      );
+      const subjectCarrier = hasLiveSubjectCarrier();
       if (subjectCarrier) unboundSubject = true;
     }
     const lowUtilityNull =

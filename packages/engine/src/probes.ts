@@ -466,6 +466,14 @@ const SCHEDULING =
   /\b(schedul\w*|set up|setup|arrange|organi[sz]e|book|invite|accept|put .* (diary|calendar)|block|hold|meet(ing)?|dinner|lunch|breakfast|coffee|drinks|call|workshop|session|1:1|appointment|visit|trip|flight|travel)\b/i;
 export const isScheduling = (raw: string) => SCHEDULING.test(raw);
 
+/** Minutes from midnight for a clock's hour, minute and meridiem marker. */
+const clockMinutes = (h: string, m: string | undefined, half: string | undefined) => {
+  let hour = Number(h) % 24;
+  if ((half === "pm" || half === "p") && hour < 12) hour += 12;
+  if ((half === "am" || half === "a") && hour === 12) hour = 0;
+  return hour * 60 + Number(m ?? 0);
+};
+
 /**
  * The time of day a request names, as a range in minutes from midnight: "at 19:00", "7pm", "10:00", "8am" are that
  * time ±3 h (an event's end is rarely known: a 07:10 flight clashes with a 10:00 workshop); "morning", "afternoon",
@@ -476,10 +484,7 @@ export function requestedRange(raw: string): { from: number; to: number } | null
   const m =
     /\b(?:at\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b/.exec(t) ?? /\b(?:at\s+)?([01]?\d|2[0-3]):([0-5]\d)\b/.exec(t);
   if (m) {
-    let h = Number(m[1]) % 24;
-    if (m[3] === "pm" && h < 12) h += 12;
-    if (m[3] === "am" && h === 12) h = 0;
-    const at = h * 60 + Number(m[2] ?? 0);
+    const at = clockMinutes(m[1]!, m[2], m[3]);
     return { from: at - 180, to: at + 180 };
   }
   if (/\bmorning\b/.test(t)) return { from: 6 * 60, to: 12 * 60 };
@@ -497,27 +502,21 @@ export function requestedSpan(raw: string): { from: number; to: number } | null 
   // Whitespace collapsed first, and a request's head is where its time is: the patterns below then never rescan a
   // long run (a digit before thousands of spaces was quadratic).
   const t = raw.slice(0, 2_000).toLowerCase().replace(/[–—]/g, "-").replace(/\s+/g, " ");
-  const clock = (h: string, m: string | undefined, half: string | undefined) => {
-    let hour = Number(h) % 24;
-    if (half === "pm" && hour < 12) hour += 12;
-    if (half === "am" && hour === 12) hour = 0;
-    return hour * 60 + Number(m ?? 0);
-  };
   // A stated range, the first one that is a time ("6-9 nov" is a date): a meridiem written once ("3-5pm") holds for
   // both ends, unless that would start it after it ends ("11-1pm" is 11 in the morning to 1).
   for (const r of t.matchAll(
     /\b(?:from |between )?(\d{1,2})(?::(\d{2}))? ?(am|pm)? ?(?:-|to|and|until) ?(\d{1,2})(?::(\d{2}))? ?(am|pm)?\b/g,
   )) {
     if (!(r[3] || r[6] || r[2] || r[5])) continue;
-    let from = clock(r[1]!, r[2], r[3] ?? r[6]);
-    const to = clock(r[4]!, r[5], r[6] ?? r[3]);
-    if (!r[3] && r[6] === "pm" && from >= to) from = clock(r[1]!, r[2], "am");
+    let from = clockMinutes(r[1]!, r[2], r[3] ?? r[6]);
+    const to = clockMinutes(r[4]!, r[5], r[6] ?? r[3]);
+    if (!r[3] && r[6] === "pm" && from >= to) from = clockMinutes(r[1]!, r[2], "am");
     if (to > from && to - from <= 12 * 60) return { from, to };
   }
   const one =
     /\b(?:at\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b/.exec(t) ?? /\b(?:at\s+)?([01]?\d|2[0-3]):([0-5]\d)\b/.exec(t);
   if (one) {
-    const at = clock(one[1]!, one[2], one[3]);
+    const at = clockMinutes(one[1]!, one[2], one[3]);
     return { from: at, to: at + 90 };
   }
   // A bare hour after "at" ("the barbecue at 1", "dinner at 7"): one to seven is the afternoon or evening.
@@ -537,13 +536,7 @@ export function requestedSpan(raw: string): { from: number; to: number } | null 
 const CLOCK = /\b([01]?\d|2[0-3]):([0-5]\d)(?:\s*([ap])\.?m\.?)?/gi;
 
 /** Minutes from midnight a clock match means: a pm hour under 12 gets twelve added, a 12am hour none. */
-const clockOf = (m: RegExpExecArray | RegExpMatchArray): number => {
-  let t = Number(m[1]) * 60 + Number(m[2]);
-  const ap = m[3]?.toLowerCase();
-  if (ap === "p" && Number(m[1]) < 12) t += 12 * 60;
-  if (ap === "a" && Number(m[1]) === 12) t -= 12 * 60;
-  return t;
-};
+const clockOf = (m: RegExpExecArray | RegExpMatchArray): number => clockMinutes(m[1]!, m[2]!, m[3]?.toLowerCase());
 
 /**
  * Minutes from midnight an event ends: the first time its title or text gives after its start ("10:00–11:30",
