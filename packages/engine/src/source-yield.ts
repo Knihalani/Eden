@@ -17,7 +17,7 @@
  * or loses its own reads. It never adds a call. All state is per user (tenant/user scope key), bounded, held in
  * memory only, content-free (a source id, a count, a time), and dropped with the user or the source (`forget`).
  */
-import { decrementCount, reinsert } from "@eden/primitives";
+import { capOldest, decrementCount, reinsert } from "@eden/primitives";
 import { scopeKey, type Scope } from "@eden/protocol";
 
 /**
@@ -118,7 +118,7 @@ export class SourceYield {
         at: now,
         used: run?.used ?? false,
       });
-      if (u.sources.size > MAX_SOURCES) u.sources.delete(u.sources.keys().next().value!);
+      capOldest(u.sources, MAX_SOURCES);
     }
   }
 
@@ -128,7 +128,7 @@ export class SourceYield {
     for (const id of sourceIds) {
       u ??= this.user(scope, true)!;
       reinsert(u.sources, id, { empty: 0, at: now, used: true });
-      if (u.sources.size > MAX_SOURCES) u.sources.delete(u.sources.keys().next().value!);
+      capOldest(u.sources, MAX_SOURCES);
     }
   }
 

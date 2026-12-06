@@ -19,7 +19,7 @@ export function isActingTool(name: string): boolean {
 }
 
 /** One tenant's counts. Every field adds across processes (`sumUsage`). */
-import { reinsert } from "@eden/primitives";
+import { capOldest, reinsert } from "@eden/primitives";
 
 export interface IntegrationCounts {
   /** Events by kind (`/v1/events`). */
@@ -105,7 +105,7 @@ export class IntegrationStats {
     }
     t = { counts: empty(), sessions: new Map() };
     this.tenants.set(tenant, t);
-    if (this.tenants.size > MAX_TENANTS) this.tenants.delete(this.tenants.keys().next().value!);
+    capOldest(this.tenants, MAX_TENANTS);
     return t;
   }
 
@@ -128,7 +128,7 @@ export class IntegrationStats {
       else if (bit === TOOK_PENDING) s.tookPending++;
     }
     t.sessions.set(key, now);
-    if (t.sessions.size > MAX_SESSIONS) t.sessions.delete(t.sessions.keys().next().value!);
+    capOldest(t.sessions, MAX_SESSIONS);
   }
 
   /** An accepted event (`/v1/events`), with the wait it asked for and whether the reply was `pending`. */

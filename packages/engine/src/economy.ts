@@ -28,7 +28,7 @@
  * scope key), bounded, and dropped with the user (`forget`). Nothing here reads item text beyond a hash of it.
  */
 import { scopeKey, type ContextItem, type Scope } from "@eden/protocol";
-import { betaIncInv, decrementCount, hashString, reinsert } from "@eden/primitives";
+import { betaIncInv, capOldest, decrementCount, hashString, reinsert } from "@eden/primitives";
 import { hasWord } from "./consequence";
 
 /**
@@ -217,7 +217,7 @@ export class ProbeEconomy {
       else f.all++;
     }
     reinsert(u.forms, sourceId, f);
-    if (u.forms.size > MAX_FORMS) u.forms.delete(u.forms.keys().next().value!);
+    capOldest(u.forms, MAX_FORMS);
   }
 
   /** The ids a query's last live answer at a source held (to stand in for a call skipped as unchanged). */
@@ -300,7 +300,7 @@ export class ProbeEconomy {
     const key = armKey(kind, sourceId);
     const arm = u.arms.get(key) ?? { a: 0, b: 0, n: 0 };
     reinsert(u.arms, key, arm); // Re-insert: least recently used first.
-    if (u.arms.size > MAX_ARMS) u.arms.delete(u.arms.keys().next().value!);
+    capOldest(u.arms, MAX_ARMS);
     arm.a *= YIELD_GAMMA;
     arm.b = arm.b * YIELD_GAMMA + 1;
     arm.n++;
@@ -311,7 +311,7 @@ export class ProbeEconomy {
     const find: Find = { arm: key, kind, open: true };
     for (const id of fresh) {
       reinsert(u.finds, id, find);
-      if (u.finds.size > MAX_FINDS) u.finds.delete(u.finds.keys().next().value!);
+      capOldest(u.finds, MAX_FINDS);
     }
   }
 
