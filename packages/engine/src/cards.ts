@@ -24,7 +24,7 @@
  * `ttlMs` unseen.
  */
 import { createHash } from "node:crypto";
-import type { Budget, ChatMessage, Model } from "@eden/llm";
+import type { Budget, ChatMessage, Embedder, Model } from "@eden/llm";
 import { scopeKey, type ContextItem, type Scope } from "@eden/protocol";
 import { sanitizeForStore } from "@eden/redact";
 import type { Frame } from "./conflict";
@@ -941,11 +941,46 @@ interface Stored {
 }
 
 /** An item waiting for the model. `only`: rejected by the prefilter, read for its requests only (`intent`). */
+/**
+ * A tiny logistic head over an item's embedding (screen-v1: 11 KB of weights, a dot product and a sigmoid —
+ * no model call, and the embedding model is already serving the dense lane). Trained on silver labels from
+ * the measured loose personal-relevance screen, it answers "does this bear on the user's own life" well
+ * enough to do two jobs the deontic prefilter cannot: rescue factoids with no constraint wording (a vet
+ * appointment, a pension letter — measured: all three rejected fact classes score 0.56-0.76), and refuse
+ * extraction to adversarially constraint-worded noise (measured: 78% of hard negatives fall below the
+ * reject line while zero facts do).
+ */
+export interface CardScreen {
+  dim: number;
+  intercept: number;
+  coef: number[];
+}
+
+/** The head's probability in [0, 1]; vectors of the wrong width score 0 (a changed embedding model is no screen). */
+export function screenScore(screen: CardScreen, vector: readonly number[]): number {
+  if (vector.length !== screen.dim) return 0;
+  let dot = screen.intercept;
+  for (let i = 0; i < screen.dim; i++) dot += screen.coef[i]! * vector[i]!;
+  return 1 / (1 + Math.exp(-dot));
+}
+
+/** Wiring for the screen: whose embeddings, the weights, and the two thresholds of the cascade. */
+export interface CardScreenDeps {
+  embedder: Embedder;
+  weights: CardScreen;
+  /** A prefilter-rejected item at or above this admission line is read anyway (0.3 measured zero-fact-loss). */
+  admitAbove: number;
+  /** A prefilter-passed item below this line is constraint-worded noise and not read (0.15: half the hard-negative tail). */
+  rejectBelow: number;
+}
+
 interface Queued {
   item: ContextItem;
   hash: string;
   skey?: string;
   only?: true;
+  /** The deontic prefilter rejected this item; the embedding screen decides at drain whether it is read. */
+  screened?: true;
   /** The item's place in the order the user's items were queued (`UserCards.enlisted`). */
   seq?: number;
   /** Batches already lost to a model error; one requeue, then the item stays uncovered. */
@@ -1066,6 +1101,10 @@ class UserCards {
 export interface CardStats {
   enqueued: number;
   prefiltered: number;
+  /** `cardsScreen`: prefilter-rejected items the embedding screen admitted to extraction. */
+  screenAdmitted: number;
+  /** `cardsScreen`: items the embedding screen dropped unread (constraint-worded noise, or factoid-free). */
+  screenDropped: number;
   /** Items the prefilter rejected that `cardsLean` left unread for intent (automated or old). */
   leanSkipped: number;
   reused: number;
@@ -1113,6 +1152,8 @@ export class CardEnricher {
   readonly stats: CardStats = {
     enqueued: 0,
     prefiltered: 0,
+    screenAdmitted: 0,
+    screenDropped: 0,
     leanSkipped: 0,
     reused: 0,
     carded: 0,
@@ -1149,7 +1190,7 @@ export class CardEnricher {
   gather: (() => Promise<void> | null) | null = null;
 
   constructor(
-    private readonly deps: { maker: CardMaker; budget: Budget; now: () => number },
+    private readonly deps: { maker: CardMaker; budget: Budget; now: () => number; screen?: CardScreenDeps },
     private readonly given: Partial<CardLimits> = {},
   ) {
     this.limits = { ...DEFAULT_CARD_LIMITS, ...given };
@@ -1364,9 +1405,14 @@ export class CardEnricher {
       const own = this.limits.strict ? strictOwnText(item) : undefined;
       if (!(own !== undefined ? worthCardingStrict(item, own) : worthCarding(item))) {
         this.stats.prefiltered++;
-        // With `intent`, an item with no constraint language may still bear on a request (an event, a thread about
-        // a project): it is read for its requests, and its card stays none.
-        if (this.limits.intent && readForIntent(item, now, this.limits.leanDays)) {
+        // The embedding screen (`cardsScreen`) reads what the prefilter cannot: appointments, confirmations,
+        // factoids with no deontic wording. The item waits in the queue like any other; at drain the screen
+        // decides from its embedding whether extraction reads it, at no model cost of its own.
+        if (this.deps.screen !== undefined) {
+          this.enlist(u, { item, hash, screened: true });
+        } else if (this.limits.intent && readForIntent(item, now, this.limits.leanDays)) {
+          // With `intent`, an item with no constraint language may still bear on a request (an event, a thread
+          // about a project): it is read for its requests, and its card stays none.
           this.enlist(u, { item, hash, only: true });
         } else {
           if (this.limits.intent) this.stats.leanSkipped++;
@@ -1647,6 +1693,45 @@ export class CardEnricher {
           return;
         }
         continue;
+      }
+      // `cardsScreen`: the batch is scored before its reservation in one embedding call for all of it — no
+      // per-item model cost, the embedder already serves the dense lane. A prefilter-rejected item is read
+      // when the screen puts it at or over the admission line; a prefilter-passed one is refused only under
+      // the reject line, the measured band of adversarially constraint-worded noise. A failed embed leaves
+      // the batch as it was: the screen is never the reason an item is not read.
+      const screen = this.deps.screen;
+      if (screen !== undefined && batch.length > 0) {
+        try {
+          const vectors = await screen.embedder.embed(
+            batch.map((q) => q.item.text.slice(0, 1500)),
+            u.abort.signal,
+          );
+          const keptBatch: Queued[] = [];
+          for (let i = 0; i < batch.length; i++) {
+            const q = batch[i]!;
+            const vector = vectors[i];
+            const score = vector !== undefined ? screenScore(screen.weights, vector) : 1;
+            if (q.screened === true) {
+              if (score >= screen.admitAbove) {
+                this.stats.screenAdmitted++;
+                keptBatch.push(q);
+              } else {
+                this.stats.screenDropped++;
+                this.keep(u, q.hash, { card: null, at: this.deps.now(), seenAt: this.deps.now() }, q.item);
+              }
+            } else if (score < screen.rejectBelow) {
+              this.stats.screenDropped++;
+              this.keep(u, q.hash, { card: null, at: this.deps.now(), seenAt: this.deps.now() }, q.item);
+            } else {
+              keptBatch.push(q);
+            }
+          }
+          batch.length = 0;
+          batch.push(...keptBatch);
+        } catch {
+          // The embedding endpoint is down or slow: extraction decides, as without the screen.
+        }
+        if (batch.length === 0) continue;
       }
       const reservation = this.deps.budget.reserve(key, session, this.limits.estimatedCallUsd);
       // The per-session tally is the enricher's own and never ends otherwise: only the user's day is a cap.

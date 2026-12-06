@@ -19,7 +19,7 @@ import {
 } from "@eden/engine";
 import { SourceMap } from "@eden/graph";
 import { readFileSync } from "node:fs";
-import type { EmbeddingAdapter } from "@eden/engine";
+import type { CardScreenDeps, EmbeddingAdapter } from "@eden/engine";
 
 let cachedAdapter: EmbeddingAdapter | null | undefined;
 
@@ -66,6 +66,34 @@ function adapter(): EmbeddingAdapter | null {
   }
   return cachedAdapter;
 }
+let cachedScreen: CardScreenDeps["weights"] | null | undefined;
+
+/** EDEN_SCREEN names a JSON file of screen weights ({dim, intercept, coef}). Unset or unreadable: no screen. */
+function screenWeights(): CardScreenDeps["weights"] | null {
+  if (cachedScreen !== undefined) return cachedScreen;
+  const path = process.env.EDEN_SCREEN;
+  if (!path) {
+    cachedScreen = null;
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(readFileSync(path, "utf8")) as CardScreenDeps["weights"];
+    if (
+      typeof parsed.dim !== "number" ||
+      typeof parsed.intercept !== "number" ||
+      !Array.isArray(parsed.coef) ||
+      parsed.coef.length !== parsed.dim ||
+      parsed.coef.some((x) => typeof x !== "number" || !Number.isFinite(x))
+    )
+      throw new Error("screen json must be {dim, intercept, coef} with coef.length === dim");
+    cachedScreen = parsed;
+  } catch (error) {
+    console.error(`eden: EDEN_SCREEN could not be loaded (${sanitizeForStore(String(error))}); running without it`);
+    cachedScreen = null;
+  }
+  return cachedScreen;
+}
+
 import { Budget, DEFAULT_LIMITS, ModelHeldError, TenantSpend, type Model } from "@eden/llm";
 import { WorkerPool } from "@eden/primitives";
 import { QueryPlanner, type SourceResolver } from "@eden/sources";
@@ -283,6 +311,18 @@ export function buildPartner(options: BuildOptions): ContextPartner {
                 ),
             budget: budget(),
             now,
+            // EDEN_SCREEN + the embedding endpoint: prefilter-rejected factoids are rescued and
+            // constraint-worded noise is refused, for one batched embedding call per extraction batch.
+            ...(models.semantic && screenWeights()
+              ? {
+                  screen: {
+                    embedder: models.semantic,
+                    weights: screenWeights()!,
+                    admitAbove: 0.3,
+                    rejectBelow: 0.15,
+                  },
+                }
+              : {}),
           },
           options.compactCards ? COMPACT_CARD_LIMITS : {},
         )
