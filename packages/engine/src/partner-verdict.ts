@@ -5324,19 +5324,16 @@ export abstract class PartnerVerdict extends PartnerCheck {
       const reservation = this.deps.model ? this.charge(s) : null;
       if (!this.deps.model || !reservation) return noModel(this.deps.model ? "no model budget" : "no model", "");
       const candidates = unsure.map((x) => x.item);
-      let res: Awaited<ReturnType<Model["chat"]>>;
-      const building = spans?.open("judge.build", cue.span, { candidates: candidates.length });
-      const messages = judgeMessages(
-        (cue.window ?? s.window).join("\n"),
-        candidates,
-        this.config.probes,
-        this.config.compactInjection ? focusOf(cue) : undefined,
-        { windowChars: this.config.judgeWindowChars, itemBytes: this.config.judgeItemBytes },
-      );
-      if (building) spans!.close(building, { chars: messages.reduce((n, m) => n + m.content.length, 0) });
-      const calling = spans?.open("model", cue.span, { async: true, role: "judge" });
-      try {
-        res = await this.deps.model.chat({
+      const judgePrompt = (items: ContextItem[]) =>
+        judgeMessages(
+          (cue.window ?? s.window).join("\n"),
+          items,
+          this.config.probes,
+          this.config.compactInjection ? focusOf(cue) : undefined,
+          { windowChars: this.config.judgeWindowChars, itemBytes: this.config.judgeItemBytes },
+        );
+      const callJudge = (messages: ReturnType<typeof judgeMessages>) =>
+        this.deps.model!.chat({
           messages,
           cacheKey: userCacheKey(s.scope),
           maxTokens: JUDGE_MAX_TOKENS,
@@ -5344,6 +5341,13 @@ export abstract class PartnerVerdict extends PartnerCheck {
           json: true,
           signal: s.abort.signal,
         });
+      let res: Awaited<ReturnType<Model["chat"]>>;
+      const building = spans?.open("judge.build", cue.span, { candidates: candidates.length });
+      const messages = judgePrompt(candidates);
+      if (building) spans!.close(building, { chars: messages.reduce((n, m) => n + m.content.length, 0) });
+      const calling = spans?.open("model", cue.span, { async: true, role: "judge" });
+      try {
+        res = await callJudge(messages);
       } catch {
         if (calling) spans!.close(calling, { error: true });
         this.settle(reservation, 0);
@@ -5371,24 +5375,11 @@ export abstract class PartnerVerdict extends PartnerCheck {
         const rescueReservation = this.chargeCost(s);
         if (rescueReservation) {
           const rescueCandidates = outcomeSeats.map((x) => x.item);
-          const rescueMessages = judgeMessages(
-            (cue.window ?? s.window).join("\n"),
-            rescueCandidates,
-            this.config.probes,
-            this.config.compactInjection ? focusOf(cue) : undefined,
-            { windowChars: this.config.judgeWindowChars, itemBytes: this.config.judgeItemBytes },
-          );
+          const rescueMessages = judgePrompt(rescueCandidates);
           const rescuing = spans?.open("model", cue.span, { async: true, role: "judge-outcome" });
           let rescue: Awaited<ReturnType<Model["chat"]>> | null = null;
           try {
-            rescue = await this.deps.model.chat({
-              messages: rescueMessages,
-              cacheKey: userCacheKey(s.scope),
-              maxTokens: JUDGE_MAX_TOKENS,
-              reasoning: "low",
-              json: true,
-              signal: s.abort.signal,
-            });
+            rescue = await callJudge(rescueMessages);
           } catch {
             rescue = null;
           }
