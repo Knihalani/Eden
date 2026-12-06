@@ -729,6 +729,13 @@ describe("schema pruning (opt-in)", () => {
 });
 
 describe("usage measurement", () => {
+  const usageProxy = (port: number | undefined, usageSeen: any[]) =>
+    createProxy({
+      upstream: `http://localhost:${port}`,
+      edenUrl: `http://localhost:${eden.port}`,
+      edenApiKey: KEY,
+      onUsage: (r) => usageSeen.push(r),
+    });
   test("anthropic non-streaming usage reports cache read and write tokens", async () => {
     const usageSeen: any[] = [];
     const usageUpstream = Bun.serve({
@@ -746,12 +753,7 @@ describe("usage measurement", () => {
       },
     });
     try {
-      const proxy = createProxy({
-        upstream: `http://localhost:${usageUpstream.port}`,
-        edenUrl: `http://localhost:${eden.port}`,
-        edenApiKey: KEY,
-        onUsage: (r) => usageSeen.push(r),
-      });
+      const proxy = usageProxy(usageUpstream.port, usageSeen);
       const res = await proxy(
         new Request("http://proxy/v1/messages", {
           method: "POST",
@@ -804,12 +806,7 @@ describe("usage measurement", () => {
       },
     });
     try {
-      const proxy = createProxy({
-        upstream: `http://localhost:${streamUpstream.port}`,
-        edenUrl: `http://localhost:${eden.port}`,
-        edenApiKey: KEY,
-        onUsage: (r) => usageSeen.push(r),
-      });
+      const proxy = usageProxy(streamUpstream.port, usageSeen);
       const res = await proxy(
         new Request("http://proxy/v1/chat/completions", {
           method: "POST",
@@ -840,12 +837,7 @@ describe("usage measurement", () => {
       },
     });
     try {
-      const proxy = createProxy({
-        upstream: `http://localhost:${exactUpstream.port}`,
-        edenUrl: `http://localhost:${eden.port}`,
-        edenApiKey: KEY,
-        onUsage: (r) => usageSeen.push(r),
-      });
+      const proxy = usageProxy(exactUpstream.port, usageSeen);
       const res = await proxy(
         new Request("http://proxy/v1/messages", {
           method: "POST",
@@ -874,12 +866,7 @@ describe("usage measurement", () => {
       },
     });
     try {
-      const proxy = createProxy({
-        upstream: `http://localhost:${u.port}`,
-        edenUrl: `http://localhost:${eden.port}`,
-        edenApiKey: KEY,
-        onUsage: (r) => usageSeen.push(r),
-      });
+      const proxy = usageProxy(u.port, usageSeen);
       const res = await proxy(
         new Request("http://proxy/v1/chat/completions", {
           method: "POST",
@@ -919,12 +906,7 @@ describe("usage measurement", () => {
       },
     });
     try {
-      const proxy = createProxy({
-        upstream: `http://localhost:${u.port}`,
-        edenUrl: `http://localhost:${eden.port}`,
-        edenApiKey: KEY,
-        onUsage: (r) => usageSeen.push(r),
-      });
+      const proxy = usageProxy(u.port, usageSeen);
       const res = await proxy(
         new Request("http://proxy/v1/messages", {
           method: "POST",
@@ -973,12 +955,7 @@ describe("usage measurement", () => {
       },
     });
     try {
-      const proxy = createProxy({
-        upstream: `http://localhost:${u.port}`,
-        edenUrl: `http://localhost:${eden.port}`,
-        edenApiKey: KEY,
-        onUsage: (r) => usageSeen.push(r),
-      });
+      const proxy = usageProxy(u.port, usageSeen);
       const res = await proxy(
         new Request("http://proxy/v1/messages", {
           method: "POST",
@@ -1036,12 +1013,7 @@ describe("usage measurement", () => {
       },
     });
     try {
-      const proxy = createProxy({
-        upstream: `http://localhost:${u.port}`,
-        edenUrl: `http://localhost:${eden.port}`,
-        edenApiKey: KEY,
-        onUsage: (r) => usageSeen.push(r),
-      });
+      const proxy = usageProxy(u.port, usageSeen);
       const res = await proxy(
         new Request("http://proxy/v1/responses", {
           method: "POST",
