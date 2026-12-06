@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { Budget, FakeModel, type ChatRequest } from "@eden/llm";
+import { Budget, type ChatRequest } from "@eden/llm";
 import type { ContextItem, Scope } from "@eden/protocol";
-import { CardEnricher, ModelCardMaker, screenScore, type CardScreenDeps } from "./cards";
+import { CardEnricher, screenScore, type CardScreenDeps } from "./cards";
 
 /** Tuesday 27 October 2026, 09:00 UTC. */
 const NOW = Date.parse("2026-10-27T09:00:00Z");

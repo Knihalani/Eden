@@ -81,9 +81,9 @@ const DEFAULT_FORM =
   (DEFAULT_CONFIG.cardsRequestsFix ? CARD_FORM_REQUESTS : 0);
 import { SourceMap } from "@eden/graph";
 import { Budget, LocalModel, priceFor, type Model } from "@eden/llm";
-import type { AgentEvent, ContextItem } from "@eden/protocol";
+import type { AgentEvent } from "@eden/protocol";
 import { sanitizeForStore } from "@eden/redact";
-import { QueryPlanner, type ListPage, type Source } from "@eden/sources";
+import { QueryPlanner, type Source } from "@eden/sources";
 import { simSources, type SimSource } from "../sources";
 import { connectorHeader, connectorOptions, pushNotifier, recapNotice, sourceFields } from "./connector-options";
 import type { World } from "../world";

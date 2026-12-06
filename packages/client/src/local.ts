@@ -9,7 +9,6 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   accessSync,
-  appendFileSync,
   chmodSync,
   existsSync,
   mkdirSync,

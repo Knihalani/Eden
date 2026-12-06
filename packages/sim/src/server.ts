@@ -23,7 +23,6 @@
  *   POST /sim/sync-warm  (`--sync on`) tick the sync until every tracked user's backfill is done, or `maxTicks`
  *                     ({"maxTicks"?: 400}); returns ticks, ms, background calls, users tracked and warm
  */
-import { mkdtempSync } from "node:fs";
 import { tmpDir } from "@eden/primitives";
 import { join } from "node:path";
 import { ContextPartner, GATE_MODULE, ItemCache, type Trace } from "@eden/engine";

@@ -75,9 +75,13 @@ function fold(ranges: Ranges): Ranges {
     if (hi < 128) continue;
     if (hi - Math.max(lo, 128) > 0x3000) throw new Error(`case folding of a wide range outside ASCII: ${lo}-${hi}`);
     for (let cp = Math.max(lo, 128); cp <= hi; cp++) {
-      if (cp === LONG_S) (add(115), add(83));
-      else if (cp === KELVIN) (add(107), add(75));
-      else {
+      if (cp === LONG_S) {
+        add(115);
+        add(83);
+      } else if (cp === KELVIN) {
+        add(107);
+        add(75);
+      } else {
         const char = String.fromCodePoint(cp);
         if (char.toLowerCase() !== char || char.toUpperCase() !== char) {
           throw new Error(`case folding of U+${cp.toString(16)} is not supported`);

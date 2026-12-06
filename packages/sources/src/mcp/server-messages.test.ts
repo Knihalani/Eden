@@ -13,7 +13,6 @@ import {
   ElicitResultSchema,
   ListRootsResultSchema,
 } from "@modelcontextprotocol/sdk/types.js";
-import { z } from "zod";
 import { McpClient } from "./client";
 import { StreamableHttpTransport, type StreamableHttpOptions } from "./http";
 import { McpError, type JsonRpcNotification } from "./types";

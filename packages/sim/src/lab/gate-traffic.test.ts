@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { tmpDir } from "@eden/primitives";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Label } from "../sessions";
 import {

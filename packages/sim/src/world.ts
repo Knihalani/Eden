@@ -33,7 +33,6 @@ import {
   clock,
   dayLabel,
   emailText,
-  forwarded,
   isoDay,
   newsletterText,
   threadBodies,

@@ -1,7 +1,7 @@
 /** `--check-dump` (M7, D932): one row a check call, with the pool as read, the answer, the reply and the task. */
 import { expect, test } from "bun:test";
 import { tmpDir } from "@eden/primitives";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { checkMessages, type PushCheckInput } from "@eden/engine";
 import { Budget, type Model } from "@eden/llm";

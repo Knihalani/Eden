@@ -13,7 +13,7 @@
  */
 import { estimateShallowMemoryUsageOf as shallow } from "bun:jsc";
 import { tmpDir } from "@eden/primitives";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ContextItem, Scope } from "@eden/protocol";
 import { SourceMap } from "@eden/graph";

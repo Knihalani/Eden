@@ -7,7 +7,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import { tmpDir } from "@eden/primitives";
-import { appendFileSync, existsSync, mkdtempSync, readFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { RunResult } from "./ab-common";
 import { partialPath } from "./run-journal";

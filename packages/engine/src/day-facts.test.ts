@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { ContextItem } from "@eden/protocol";
 import { ItemCache } from "./cache";
 import { dayFactsClass, dayFactsOf, DATED_CHARS } from "./day-facts";
-import { coversDay, dayKeys } from "./days";
+import { dayKeys } from "./days";
 
 /*
  * D1721: `ItemCache.dated` reads each item's date facts (`day-facts.ts`) where it read the text with `coversDay` and

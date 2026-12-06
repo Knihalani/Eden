@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { tmpDir } from "@eden/primitives";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { CARD_FORM_REQUESTS, cardMessages, parseCards, parseRequests, requestMessages } from "@eden/engine";
 import type { ContextItem } from "@eden/protocol";

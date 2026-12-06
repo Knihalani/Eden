@@ -330,6 +330,13 @@ describe("toolfilter evidence behavior", () => {
     expect(performance.now() - started).toBeLessThan(1000);
   });
 
+  test("inline base64 assets do not stall host extraction", () => {
+    const output = `const img = "data:image/png;base64,${"A".repeat(100_000)}";\nconst timeout = "30s";`;
+    const started = performance.now();
+    filter.filter("What is api.example.com timeout?", "read_file", "{}", output);
+    expect(performance.now() - started).toBeLessThan(500);
+  });
+
   test("structured records prefer self-consistent typed values", () => {
     const output = [
       "account,subject,status,owner,updated,amount,reference,notes",
@@ -382,10 +389,23 @@ describe("toolfilter evidence behavior", () => {
     expect(got.text).not.toContain("no longer affects");
   });
 
-  test("owner fallback does not use another host owner", () => {
-    const output = "staging owner is Mina Patel";
-    const got = filter.filter("Who owns production?", "read_file", "{}", output);
+  test("owner fallback does not use another environment's topical owner", () => {
+    const output = "staging payroll owner is Mina Patel";
+    const got = filter.filter("Who owns production payroll?", "read_file", "{}", output);
     expect(got.text).not.toContain("Mina Patel");
+  });
+
+  test("owner rescue ignores an environment-mismatched tied owner", () => {
+    const output = ["production payroll owner is Priya Shah", "staging payroll owner is Mina Patel"].join("\n");
+    const got = filter.filter("Who owns production payroll?", "read_file", "{}", output);
+    expect(got.text).toContain("Priya Shah");
+    expect(got.text).not.toContain("Mina Patel");
+  });
+
+  test("an owner contact email is not a competing hostname", () => {
+    const output = "contact is Priya Shah <priya@corp.example> for payroll service";
+    const got = filter.filter("Who owns api.internal.example payroll service?", "read_file", "{}", output);
+    expect(got.text).toContain("Priya Shah");
   });
 
   test("space-prefixed blank diff context still counts as hunk context", () => {

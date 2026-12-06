@@ -42,7 +42,6 @@ import {
   OutcomeGate,
   PushChecker,
   SemanticIndex,
-  type CandidateDump,
   type CardMaker,
 } from "@eden/engine";
 import { sanitizeForStore } from "@eden/redact";

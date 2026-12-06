@@ -563,7 +563,7 @@ describe("pushCheck (I3, D500): one model call picks the push's candidates", () 
         request: REQUEST,
         today: "2026-10-27",
         items: [{ id: "hold", source: "mail", date: "", from: "", hash: "h", title: "Hold", text: "Stop payment." }],
-        sheet: [{ id: "rule", kind: "constraint", statement: "No payments.", title: "Hold", source: "mail" }],
+        sheet: [{ id: "rule", kind: "prohibition", statement: "No payments.", title: "Hold", source: "mail" }],
       },
       new AbortController().signal,
     );

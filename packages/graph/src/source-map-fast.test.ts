@@ -6,7 +6,7 @@
 import { Database } from "bun:sqlite";
 import { tmpDir } from "@eden/primitives";
 import { describe, expect, test } from "bun:test";
-import { copyFileSync, mkdtempSync } from "node:fs";
+import { copyFileSync } from "node:fs";
 import { join } from "node:path";
 import { Xoshiro128 } from "@eden/primitives";
 import type { Scope } from "@eden/protocol";

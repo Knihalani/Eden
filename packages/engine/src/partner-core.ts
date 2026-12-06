@@ -1,7 +1,7 @@
 import type { UserRows } from "@eden/graph";
 import { scopeKey, type ContextItem, type Injection, type Scope } from "@eden/protocol";
-import { SourceFanout, type Source } from "@eden/sources";
-import { sanitizeItem, type ItemCache } from "./cache";
+import { SourceFanout } from "@eden/sources";
+import { sanitizeItem } from "./cache";
 import { SyncManager } from "./sync";
 import { pooledSanitizer } from "./gate";
 import { DEFAULT_CONFIG, type EngineConfig } from "./config";
@@ -9,7 +9,6 @@ import { warmGlossary } from "./gloss";
 import { isFrozenYields, mergeFrozenYields, SourceYield, type FrozenYields } from "./source-yield";
 import { isFrozenEconomy, mergeFrozenEconomy, ProbeEconomy, type FrozenEconomy } from "./economy";
 import { type TurnGate, turnGate } from "./turn-gate";
-import { Ledger } from "./ledger";
 import {
   MAX_FROZEN_SESSIONS,
   MAX_RECORDED,

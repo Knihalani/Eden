@@ -70,7 +70,7 @@ test("optional says cannot invalidate a yes; output and rule parsing are separat
     JSON.stringify({ items: [], rules: [{ r: 1, hits: "deposit", says: text, act: true }] }),
   );
   const checker = new PushChecker({ model, budget: new Budget() });
-  const rule = { id: "rule", source: "mail", kind: "hold", title: "Harlow", statement: text };
+  const rule = { id: "rule", source: "mail", kind: "prohibition" as const, title: "Harlow", statement: text };
   const r = await checker.check(scope, "rules", { ...input, checkedFacts: true, sheet: [rule] }, signal());
   expect([...r.rules!]).toEqual(["rule"]);
   expect(r.facts?.get("rule")).toBe(text);

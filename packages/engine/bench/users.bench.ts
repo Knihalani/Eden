@@ -27,7 +27,7 @@
  * `--world` takes item text from the sim world (as `ingest.bench.ts --world`); `--prose` the world's items with the
  * text of docs/ (`prosePieces`). No model, no network.
  */
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { tmpDir } from "@eden/primitives";
 import { join } from "node:path";
 import type { ContextItem, Scope } from "@eden/protocol";

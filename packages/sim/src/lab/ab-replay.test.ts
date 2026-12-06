@@ -7,7 +7,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import { tmpDir } from "@eden/primitives";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { AskReader, ContextPartner, CORE_CONFIG, ItemCache, ModelReaderMaker } from "@eden/engine";
 import { SourceMap } from "@eden/graph";

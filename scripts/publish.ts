@@ -10,7 +10,7 @@
  * the script prints the plan and exits — publishing is a deliberate act (docs/RELEASE.md).
  * `--npm` / `--pypi` publish one side only.
  */
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { packClient } from "../packages/client/pack";
 import { PUBLIC_CLIENT_PACKAGE } from "../packages/client/public-name";

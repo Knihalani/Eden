@@ -19,10 +19,8 @@ import { createHash } from "node:crypto";
 import type { SourceMap } from "@eden/graph";
 import type { Budget, Model, Reservation } from "@eden/llm";
 import {
-  itemId,
   MAX_QUESTION_CHARS,
   scopeKey,
-  type AskRequest,
   type AskResponse,
   type ContextItem,
   type Injection,
@@ -68,9 +66,7 @@ import {
   READER_MAX_ITEMS,
   readerFocus,
   readerItem,
-  readerNote,
   type AskReader,
-  type ReaderInput,
   type ReaderRead,
   type ReaderKind,
   type ReaderVerdict,
@@ -85,11 +81,11 @@ import {
   type PushChecker,
   type SheetCard,
 } from "./push-check";
-import { rerankerScore, type RerankerWeights } from "./tiny-reranker";
+import { type RerankerWeights } from "./tiny-reranker";
 import { actionClass, classTies, matchesClass, type ActionClass } from "./consequence";
 import { sourcePriors } from "./source-prior";
 import type { Evidence } from "./source-yield";
-import { ProbeEconomy, type ProbeKind } from "./economy";
+import { type ProbeKind } from "./economy";
 import { judgeMessages, parseJudge } from "./judge";
 import {
   dayOf,
@@ -110,7 +106,6 @@ import {
   endMinutes,
   isAction,
   isImperative,
-  pushStart,
   MORE_VERBS,
   LEADING,
   isScheduling,
@@ -121,32 +116,24 @@ import {
   overlaps,
   requestedSpan,
   rolesOf,
-  settled,
   startMinutes,
   textMinutes,
   topicOf,
 } from "./probes";
-import { type TurnGate, turnGate } from "./turn-gate";
+import { type TurnGate } from "./turn-gate";
 import type { Facts } from "./decide";
-import { Ledger, type LedgerEntry } from "./ledger";
+import { type LedgerEntry } from "./ledger";
 import { PartnerCheck } from "./partner-check";
 import {
-  ASK_BEHIND,
   CHECK_KEPT,
   MAX_CHECKS,
   PLAN_REQUESTS,
   RARE_SHARE,
-  UPDATED,
-  buildCue,
   bulkMail,
   focusOf,
   isPersonName,
-  rebuildVocab,
-  renderedCount,
   settledOf,
   shownKey,
-  versionOf,
-  within,
   type CheckOutcome,
   type Cue,
   type KeptCheck,
@@ -154,18 +141,7 @@ import {
   type Scored,
   type Session,
 } from "./partner";
-import {
-  ASK_LATE_LEAD,
-  ASK_NUDGE,
-  CHECKED_LEAD,
-  CHECKED_WHY_LEAD,
-  CHECKED_FACTS_LEAD,
-  LOOKUP_HEAD_LEAD,
-  LOOKUP_LEAD,
-  LOOKUP_QUIET,
-  LOOKUP_USE,
-  renderPacket,
-} from "./render";
+import { ASK_NUDGE, CHECKED_LEAD, CHECKED_WHY_LEAD, CHECKED_FACTS_LEAD, renderPacket } from "./render";
 import { datedText, dayKeys } from "./days";
 import { dayFactsClass, dayFactsOf } from "./day-facts";
 import {
@@ -181,7 +157,7 @@ import {
   settles,
   type Anchors,
 } from "./settle";
-import { distinctTermIds, head, isStopword, PERSISTABLE_KINDS, termIds } from "./text";
+import { head, isStopword, termIds } from "./text";
 import { sketchTerms, termHashes } from "./sketch";
 import type { SpanSink } from "./spans";
 import type { ShadowRecord, ShadowSink, Trace, TraceSink, UsageSink } from "./trace";
@@ -631,9 +607,8 @@ export const docSpan = (item: ContextItem, written: number): [number, number] | 
       if (d - written > half) y--;
       else if (written - d > half) y++;
     }
-    day === 0
-      ? stretch(Date.UTC(y, month, 1), Date.UTC(y, month + 1, 1))
-      : stretch(Date.UTC(y, month, day), Date.UTC(y, month, day + 1));
+    if (day === 0) stretch(Date.UTC(y, month, 1), Date.UTC(y, month + 1, 1));
+    else stretch(Date.UTC(y, month, day), Date.UTC(y, month, day + 1));
   }
   if (hi === 0) {
     // No full or month date: a bare year in the title is the record's year.
@@ -5031,13 +5006,11 @@ export abstract class PartnerVerdict extends PartnerCheck {
       });
     try {
       let probedIds: string[] | undefined;
-      let lookedIds: string[] | undefined;
       let consequence: { cls: ActionClass; ids: string[] } | undefined;
       ({
         calls: sourceCalls,
         plans,
         probed: probedIds,
-        looked: lookedIds,
         consequence,
         local,
         syncCalls,

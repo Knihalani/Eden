@@ -118,7 +118,7 @@ describe("organisation constraints have check-only seats", () => {
       today: "2026-10-27",
       items: [{ ...candidate, affiliation }],
       sheet: [
-        { id: candidate.id, title: candidate.title, statement: candidate.text, kind: "constraint", source: "mail" },
+        { id: candidate.id, title: candidate.title, statement: candidate.text, kind: "prohibition", source: "mail" },
       ],
       sheetRefs: true,
     };

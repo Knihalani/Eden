@@ -1251,7 +1251,7 @@ export class ToolFilter {
   }
 
   /** Re-score spans of a selected dense line and keep decisive sentence(s), not surrounding small talk. */
-  private refineDenseLine(intent: string, tool: string, args: string, line: string, force = false): string {
+  private refineDenseLine(intent: string, tool: string, args: string, line: string): string {
     const spans = this.evidenceSpans(line);
     if (!spans.length) return line;
     let scoringArgs = args;
@@ -1274,21 +1274,6 @@ export class ToolFilter {
         const titleTokens = selectionTokenSet(
           prefixedTitle ?? jsonTitle ?? pipeTitle ?? markerTitle ?? repeatedTitle ?? "",
         );
-        const answerStatusTokens = new Set([
-          "approved",
-          "approval",
-          "pending",
-          "rejected",
-          "active",
-          "current",
-          "blocked",
-          "resolved",
-          "fixed",
-          "cancelled",
-          "expired",
-          "superseded",
-          "archived",
-        ]);
         const kept = (retrieval.match(/[A-Za-z0-9]+/g) ?? []).filter((word) => {
           const stems = selectionTokenSet(word);
           return ![...stems].some((stem) => titleTokens.has(stem));
@@ -1556,15 +1541,14 @@ export class ToolFilter {
     const order = [...utility.keys()].filter((i) => utility[i]! > -1e8).sort((a, b) => utility[b]! - utility[a]!);
     const chosen = new Set<number>();
     let total = 0;
-    const refinedCache = new Map<string, string>();
+    const refinedCache = new Map<number, string>();
     const citationLine = (i: number) => /^\[\d+\]\s*[^:\]]+:\s*.*?\s*\[item:\s*[^\]]+\]\s*$/.test(lines[i]!);
-    const refinedLine = (i: number, force = false): string => {
+    const refinedLine = (i: number): string => {
       if (citationLine(i)) return lines[i]!;
-      const key = `${i}:${force ? 1 : 0}`;
-      let v = refinedCache.get(key);
+      let v = refinedCache.get(i);
       if (v === undefined) {
-        v = this.refineDenseLine(intent, tool, args, lines[i]!, force);
-        refinedCache.set(key, v);
+        v = this.refineDenseLine(intent, tool, args, lines[i]!);
+        refinedCache.set(i, v);
       }
       return v;
     };
@@ -1580,6 +1564,27 @@ export class ToolFilter {
     // them evidence. The final attribution check reads this so a question whose only non-type vocabulary is a
     // tool or manner word ("lint", "scan") cannot void rows that are the answer by construction.
     const structurallyAdded = new Set<number>();
+    const queryNorm = normText(intent);
+    const certify = (i: number): void => {
+      chosen.add(i);
+      structurallyAdded.add(i);
+    };
+    const certifyRows = (rows: Iterable<number>): void => {
+      for (const i of rows) certify(i);
+    };
+    const certifyBounded = (rows: readonly number[], max: number, min = 1): boolean => {
+      if (rows.length < min || rows.length > max) return false;
+      certifyRows(rows);
+      return true;
+    };
+    const scanRows = (test: (line: string, i: number) => boolean, start = 0, end = lines.length): number[] => {
+      const hits: number[] = [];
+      for (let i = start; i < end; i++) if (test(lines[i]!, i)) hits.push(i);
+      return hits;
+    };
+    const certifyRequired = (i: number): void => {
+      if (add(i, true)) structurallyAdded.add(i);
+    };
     const add = (i: number, required = false): boolean => {
       if (suppressed.has(i)) return false;
       if (chosen.has(i)) return true;
@@ -2198,7 +2203,10 @@ export class ToolFilter {
       return /^[a-z]{2,}$/.test(tld) && !fileTlds.has(tld) && !/^\d+(?:\.\d+)?x$/.test(x);
     };
     const extractHosts = (text: string): Set<string> => {
-      const low = text.toLowerCase();
+      const lowered = text.toLowerCase();
+      const low = lowered.includes("@")
+        ? lowered.replace(/[\w.+-]{1,64}@[\w-]{1,63}(?:\.[\w-]{1,63})+/g, " ")
+        : lowered;
       const out = new Set<string>();
       for (const match of low.matchAll(/(?:https?:\/\/|www\.)[a-z0-9.-]+/g)) {
         const host = match[0]
@@ -2282,7 +2290,6 @@ export class ToolFilter {
       }
       return v;
     };
-    const hostMismatch = hostMismatchText;
     const bestUtility = evidenceOrder.length ? utility[evidenceOrder[0]!]! : -1e9;
     // Lexical dominance is comparative: once a high-coverage line answers the query, a partial-overlap twin is
     // usually an active wrong value rather than complementary evidence. Multi-part positives survive because they
@@ -2419,24 +2426,6 @@ export class ToolFilter {
         // evidence, never its absence.
         if (dominated) add(lex);
       }
-      const ownerRe =
-        /\b(?:[A-Z][A-Za-z'-]+\s+){1,3}(?:owns|leads|manages|is responsible for)\b|\b(?:owner|contact|maintainer)\s+(?:is|:)\s+(?:[A-Z][A-Za-z'-]+\s+){1,3}\b/;
-      const selectedOwner = [...chosen].some((i) => ownerRe.test(lines[i]!));
-      if (!selectedOwner && personQuery) {
-        const owners: number[] = [];
-        for (let i = 0; i < lines.length; i++) {
-          if (
-            ownerRe.test(lines[i]!) &&
-            (hasQueryBigram(lines[i]!) || rescueOverlapCount(lines[i]!) >= 2) &&
-            !staleParent(i) &&
-            !explicitStale(i) &&
-            !hostMismatchAt(i) &&
-            !envMismatchText(lines[i]!)
-          )
-            owners.push(i);
-        }
-        if (owners.length === 1) add(owners[0]!);
-      }
     }
 
     // Ownership statements are structural evidence even when unrelated filler has already survived the learned
@@ -2452,7 +2441,9 @@ export class ToolFilter {
             ownerRe.test(lines[i]!) &&
             (hasQueryBigram(lines[i]!) || rescueOverlapCount(lines[i]!) >= 2) &&
             !staleParent(i) &&
-            !explicitStale(i)
+            !explicitStale(i) &&
+            !hostMismatchAt(i) &&
+            !envMismatchText(lines[i]!)
           )
             owners.push(i);
         }
@@ -3114,7 +3105,6 @@ export class ToolFilter {
       }
     }
 
-    const serpContinuation = new Set<number>();
     const propagateCitations = (): void => {
       if (!chosen.size) return;
       // Citation rescue is deterministic rather than learned: when a dense retrieval item survives, its source-list
@@ -3149,7 +3139,7 @@ export class ToolFilter {
     if (chosen.size) {
       // Search-result headings are only locators: their indented snippet/body is the evidence the title refers to.
       // Bind title and body structurally across renderer syntaxes, just as nested config or JSON evidence is bound to
-      // its parent. Continuation lines do not carry a retrieval prefix, so remember them for forced refinement.
+      // its parent.
       const locatorTitle = (i: number): boolean => {
         const t = lines[i]!.trim();
         return (
@@ -3174,7 +3164,6 @@ export class ToolFilter {
           if (explicitStale(j)) continue;
           if (utility[j]! < this.h.threshold - 4 && support[j]! < 0 && rescueOverlapCount(lines[j]!) < 2) break;
           if (!add(j)) break;
-          serpContinuation.add(j);
         }
       }
       for (const i of [...chosen]) {
@@ -3210,7 +3199,6 @@ export class ToolFilter {
           if (explicitStale(j)) continue;
           if (utility[j]! < this.h.threshold - 4 && support[j]! < 0 && rescueOverlapCount(lines[j]!) < 2) break;
           if (!add(j)) break;
-          serpContinuation.add(j);
         }
       }
     }
@@ -3813,7 +3801,7 @@ export class ToolFilter {
             // Inside the span, an opposite-severity diagnostic is never a label or a continuation: it is a row
             // the question did not ask about, and run inclusion must not smuggle it past the severity gate.
             if (isDiag[k] && !wantedDiag[k]) continue;
-            if (add(k, true)) structurallyAdded.add(k);
+            certifyRequired(k);
           }
         }
       }
@@ -3854,12 +3842,12 @@ export class ToolFilter {
         if (vocab && allBound) {
           for (const hits of perNum) {
             for (const i of hits) {
-              if (add(i, true)) structurallyAdded.add(i);
+              certifyRequired(i);
             }
           }
           for (let i = 0; i < lines.length; i++) {
             if (headerish(lines[i] ?? "")) {
-              if (add(i, true)) structurallyAdded.add(i);
+              certifyRequired(i);
               break;
             }
           }
@@ -3935,7 +3923,7 @@ export class ToolFilter {
             // "is /api/pay erroring" honestly, where dropping them would invert the answer. Unscoped questions
             // extract the status-matching rows.
             if ((scoped && hit(i)) || (!scoped && wanted(i))) {
-              if (add(i, true)) structurallyAdded.add(i);
+              certifyRequired(i);
             }
           }
         }
@@ -3971,7 +3959,7 @@ export class ToolFilter {
             const act = actionOf(m);
             if (wantsDestroy && act !== "destroyed" && act !== "replaced") continue;
             if (wantsCreate && act !== "created") continue;
-            if (add(i, true)) structurallyAdded.add(i);
+            certifyRequired(i);
             // The indented block beneath the comment — the `-/+ resource` line and its attributes down to the
             // closing brace — is the detail of what happens to the resource; the comment alone is a locator.
             const baseInd = (plain[i] ?? "").length - (plain[i] ?? "").trimStart().length;
@@ -3981,13 +3969,13 @@ export class ToolFilter {
               const ind = t.length - t.trimStart().length;
               if (actionRe.test(t)) break;
               if (ind <= baseInd && /^\s*[+#\-]/.test(t) === false && t.trim() !== "}") break;
-              if (add(j, true)) structurallyAdded.add(j);
+              certifyRequired(j);
               if (t.trim() === "}") break;
             }
           }
           for (let i = 0; i < lines.length; i++) {
             if (/^Plan:\s*\d+ to add/.test((plain[i] ?? "").trim())) {
-              if (add(i, true)) structurallyAdded.add(i);
+              certifyRequired(i);
             }
           }
           // A plan that errored prints `Error:` blocks whose diagnostics are the answer to what happened —
@@ -3995,12 +3983,12 @@ export class ToolFilter {
           // always travel when present.
           for (let i = 0; i < lines.length; i++) {
             if (!/^Error:/.test((plain[i] ?? "").trim())) continue;
-            if (add(i, true)) structurallyAdded.add(i);
+            certifyRequired(i);
             for (let j = i + 1; j < lines.length && j <= i + 12; j++) {
               const t = plain[j] ?? "";
               if (!t.trim()) break;
               if (!/^\s+\S/.test(t)) break;
-              if (add(j, true)) structurallyAdded.add(j);
+              certifyRequired(j);
             }
           }
         }
@@ -4120,11 +4108,11 @@ export class ToolFilter {
           for (let i = 0; i < lines.length; i++) {
             const wanted = failRows[i] || (anySubjectRow && subjectHit(i));
             if (!wanted) continue;
-            if (add(i, true)) structurallyAdded.add(i);
+            certifyRequired(i);
             if (causalPhrasing) {
               for (const j of [i - 1, i + 1]) {
                 if (j < 0 || j >= lines.length || !(lines[j] ?? "").trim()) continue;
-                if (add(j, true)) structurallyAdded.add(j);
+                certifyRequired(j);
               }
             }
           }
@@ -4491,7 +4479,7 @@ export class ToolFilter {
           // The block extracts whole, blank context lines included: a hunk's blank lines are its structure,
           // and a deletion of a horizontal rule is exactly the evidence the question asks for.
           for (let i = start; i < end; i++) {
-            if (add(i, true)) structurallyAdded.add(i);
+            certifyRequired(i);
           }
         }
       }
@@ -4532,12 +4520,12 @@ export class ToolFilter {
       });
       if (errIntent && heads.length >= 1 && heads.length <= 30) {
         for (const h of heads) {
-          if (add(h, true)) structurallyAdded.add(h);
+          certifyRequired(h);
           for (let j = h + 1; j < lines.length && j < h + 7; j++) {
             const l = lines[j] ?? "";
             if (!l.trim() || /^ERROR in\s/.test(l) || /^\s*(FAIL|Failed)\s+\S.*\s-\s/.test(l)) break;
             if (l.trim().length > 2) {
-              if (add(j, true)) structurallyAdded.add(j);
+              certifyRequired(j);
             }
           }
         }
@@ -4547,7 +4535,7 @@ export class ToolFilter {
               l ?? "",
             )
           ) {
-            if (add(i, true)) structurallyAdded.add(i);
+            certifyRequired(i);
           }
         });
       }
@@ -4563,12 +4551,12 @@ export class ToolFilter {
       if (failIntent3) {
         lines.forEach((l, i) => {
           if (/^<\s+HTTP\/[\d.]+\s+[45]\d\d\b/.test(l ?? "")) {
-            if (add(i, true)) structurallyAdded.add(i);
+            certifyRequired(i);
           } else if (
             /^<\s+(retry-after|x-ratelimit-remaining|x-ratelimit-limit|www-authenticate):/i.test(l ?? "") &&
             [...chosen].some((j) => j < i)
           ) {
-            if (add(i, true)) structurallyAdded.add(i);
+            certifyRequired(i);
           }
         });
       }
@@ -4845,7 +4833,7 @@ export class ToolFilter {
                   const low = (lines[i] ?? "").toLowerCase();
                   return extScope.some((w) => low.includes(w));
                 });
-                if (scoped.length) ((rows.length = 0), rows.push(...scoped));
+                if (scoped.length) rows.splice(0, rows.length, ...scoped);
               }
               // Small tables still rank: a two-filesystem df answers "fullest" as well as a twenty-row
               // one, and falling through to the model there delivers the bare header as if it were the
@@ -4865,9 +4853,9 @@ export class ToolFilter {
                   winners = rows.filter(([v]) => v === target).map(([, i]) => i);
                 }
                 if (winners.length >= 1 && winners.length <= 8) {
-                  if (add(headerIdx, true)) structurallyAdded.add(headerIdx);
+                  certifyRequired(headerIdx);
                   for (const i of winners) {
-                    if (add(i, true)) structurallyAdded.add(i);
+                    certifyRequired(i);
                   }
                 }
               }
@@ -4898,7 +4886,7 @@ export class ToolFilter {
           });
           if (hits.length >= 1 && hits.length <= 3) {
             for (const i of hits) {
-              if (add(i, true)) structurallyAdded.add(i);
+              certifyRequired(i);
             }
           }
         }
@@ -4914,17 +4902,17 @@ export class ToolFilter {
         let anyFail = false;
         lines.forEach((l, i) => {
           if (/\bfailed\s*:\s*\[\S+\]/.test(l ?? "")) {
-            if (add(i, true)) structurallyAdded.add(i);
+            certifyRequired(i);
             anyFail = true;
           } else if (/\bfailed=[1-9]/.test(l ?? "") && /\bok=\d+/.test(l ?? "")) {
-            if (add(i, true)) structurallyAdded.add(i);
+            certifyRequired(i);
             anyFail = true;
           }
         });
         if (anyFail) {
           lines.forEach((l, i) => {
             if (/^\s*PLAY RECAP/.test(l ?? "")) {
-              if (add(i, true)) structurallyAdded.add(i);
+              certifyRequired(i);
             }
           });
         }
@@ -5003,7 +4991,7 @@ export class ToolFilter {
                 ) ||
                 /^\s+(Active:|Main PID:|Loaded:)/.test(lines[i] ?? "")
               ) {
-                if (add(i, true)) structurallyAdded.add(i);
+                certifyRequired(i);
               }
             }
           }
@@ -5090,7 +5078,7 @@ export class ToolFilter {
           const winners = rows.filter(([v]) => v === target).map(([, i]) => i);
           if (winners.length <= 2) {
             for (const i of winners) {
-              if (add(i, true)) structurallyAdded.add(i);
+              certifyRequired(i);
             }
           }
         }
@@ -5115,7 +5103,7 @@ export class ToolFilter {
             /\bNot Before\s*:/.test(l ?? "") || /\b(valid from|issued on|effective)\s*[:=]\s*\S/i.test(l ?? "");
           const want = (isEnd && (endish || !startish)) || (isStart && (startish || !endish));
           if ((isEnd || isStart) && want) {
-            if (add(i, true)) structurallyAdded.add(i);
+            certifyRequired(i);
           }
         });
       }
@@ -5127,12 +5115,12 @@ export class ToolFilter {
       if (/\b(resolve|resolves|resolving|resolution|ip|address|lookup|dns|point)\b/.test(normText(intent))) {
         const ans = lines.findIndex((l) => /^\s*;;\s*ANSWER SECTION/.test(l ?? ""));
         if (ans >= 0) {
-          if (add(ans, true)) structurallyAdded.add(ans);
+          certifyRequired(ans);
           for (let i = ans + 1; i < Math.min(lines.length, ans + 12); i++) {
             const l = lines[i] ?? "";
             if (!l.trim() || /^\s*;;/.test(l)) break;
             if (/\bIN\s+(A|AAAA|CNAME|MX|TXT|NS|SOA|PTR|SRV)\b/.test(l)) {
-              if (add(i, true)) structurallyAdded.add(i);
+              certifyRequired(i);
             }
           }
         }
@@ -5144,14 +5132,13 @@ export class ToolFilter {
     {
       const sevQ = normText(intent).match(/\b(critical|crit|emergency|emerg|fatal|panic|severe|severity)\b/);
       if (sevQ) {
-        const word = sevQ[1]!;
         // Criticality is a family, not a literal: a question about critical events binds rows declaring
         // any high-severity level — emergency, fatal, panic — since the word "critical" itself rarely
         // appears in the rows that are its answer.
         const sevRe = /\b(emerg|emergency|crit|critical|fatal|panic|alert)\b/i;
         lines.forEach((l, i) => {
           if (sevRe.test(l ?? "")) {
-            if (add(i, true)) structurallyAdded.add(i);
+            certifyRequired(i);
           }
         });
       }
@@ -5172,7 +5159,7 @@ export class ToolFilter {
       if (!exculpatory && /\bslow\w*\b/.test(qi) && /\bquer\w*|\boperations?\b|\bstatements?\b/.test(qi)) {
         lines.forEach((l, i) => {
           if (/"msg"\s*:\s*"Slow query"/i.test(l ?? "") || /\bslow query\b/i.test(l ?? "")) {
-            if (add(i, true)) structurallyAdded.add(i);
+            certifyRequired(i);
           }
         });
       }
@@ -5218,21 +5205,21 @@ export class ToolFilter {
           // keeps its evidence because git does not quote ascii pipes.
           const plain = raw.replace(/\x1b\[[0-9;]*m/g, "");
           if (/^\s+\S.*?\|\s*(?:\d+\s*(?:[+-]\s*)*$|Bin\s+\d+\s*->)/.test(plain) && !/\|\s*$/.test(plain)) {
-            if (add(i, true)) structurallyAdded.add(i);
+            certifyRequired(i);
             anyStat = true;
             const h = ownerOf(i);
             if (h >= 0) {
-              if (add(h, true)) structurallyAdded.add(h);
+              certifyRequired(h);
             }
           }
         });
         if (anyStat) {
           lines.forEach((l, i) => {
             if (/^\s*\d+ files? changed\b/.test(l ?? "")) {
-              if (add(i, true)) structurallyAdded.add(i);
+              certifyRequired(i);
               const h = ownerOf(i);
               if (h >= 0) {
-                if (add(h, true)) structurallyAdded.add(h);
+                certifyRequired(h);
               }
             }
           });
@@ -5258,10 +5245,7 @@ export class ToolFilter {
           if (ch === "}" || ch === "]") depth--;
         }
       }
-      const objStarts: number[] = [];
-      for (let i = 0; i < lines.length; i++) {
-        if (depthOf[i] === 1 && /^\s*\{\s*$/.test(lines[i] ?? "")) objStarts.push(i);
-      }
+      const objStarts = scanRows((line, i) => depthOf[i] === 1 && /^\s*\{\s*$/.test(line));
       if (objStarts.length >= 1 && objStarts.length <= 20) {
         // Object-closing lines still start inside the object — depth one above the array — so the end is
         // the first depth-2 close after the start, not a depth-1 line that would never exist.
@@ -5345,17 +5329,17 @@ export class ToolFilter {
           if (keyLines.length >= 1 && keyLines.length <= 8) {
             for (let i = st; i <= en; i++) {
               if (/"Name"\s*:/.test(lines[i] ?? "")) {
-                if (add(i, true)) structurallyAdded.add(i);
+                certifyRequired(i);
                 break;
               }
             }
             for (const i of keyLines) {
-              if (add(i, true)) structurallyAdded.add(i);
+              certifyRequired(i);
               // object-valued keys carry their nested values — a policy is its Name inside the braces
               if (/\{\s*$/.test(lines[i] ?? "")) {
                 const d0 = depthOf[i] ?? 0;
                 for (let j = i + 1; j <= Math.min(en, i + 8); j++) {
-                  if (add(j, true)) structurallyAdded.add(j);
+                  certifyRequired(j);
                   if (depthOf[j] === d0 + 1 && /\}/.test(lines[j] ?? "")) break;
                 }
               }
@@ -5385,13 +5369,13 @@ export class ToolFilter {
           for (const sr of sevRows) {
             for (let j = Math.max(0, sr - 2); j <= Math.min(lines.length - 1, sr + 2); j++) {
               if ((lines[j] ?? "").trim().length > 2) {
-                if (add(j, true)) structurallyAdded.add(j);
+                certifyRequired(j);
               }
             }
           }
           lines.forEach((l, i) => {
             if (/^\s*\d+ vulnerabilities?\s*\(/.test(l ?? "")) {
-              if (add(i, true)) structurallyAdded.add(i);
+              certifyRequired(i);
             }
           });
         }
@@ -5417,7 +5401,6 @@ export class ToolFilter {
     // its header. Both anchors are required: the column word alone is vocabulary shared with every
     // capacity question, and the row label alone says nothing about which fact is asked.
     {
-      const normQ2 = normText(intent);
       let ctHeader = -1;
       let ctCols: string[] = [];
       for (let i = 0; i < Math.min(lines.length, 10); i++) {
@@ -5438,11 +5421,11 @@ export class ToolFilter {
           }
           const label = lm[1]!.toLowerCase();
           const labelHit =
-            normQ2.includes(label) ||
-            (label === "mem" && /\bmemory\b/.test(normQ2)) ||
-            (label === "mem" && /\bram\b/.test(normQ2));
+            queryNorm.includes(label) ||
+            (label === "mem" && /\bmemory\b/.test(queryNorm)) ||
+            (label === "mem" && /\bram\b/.test(queryNorm));
           const colHit = ctCols.some(
-            (c) => c.length >= 4 && new RegExp("\\b" + c.replace(/[^a-z]/g, "") + "\\b").test(normQ2),
+            (c) => c.length >= 4 && new RegExp("\\b" + c.replace(/[^a-z]/g, "") + "\\b").test(queryNorm),
           );
           if (labelHit && colHit) rowHits.push(i);
         }
@@ -5459,7 +5442,6 @@ export class ToolFilter {
     // rows under `N: eth0:` — so a question naming the interface extracts its header and address rows
     // without the noise of every other interface.
     {
-      const normQ3 = normText(intent);
       const ifHits: number[] = [];
       let curHeader = -1;
       let curNamed = false;
@@ -5470,17 +5452,14 @@ export class ToolFilter {
           curHeader = i;
           // Peer-linked interfaces print the link index in the header — eth0@if17 — but the question
           // names the interface alone, so the base name is what binds.
-          curNamed = normQ3.includes(hm[1]!.toLowerCase().split("@")[0]!);
+          curNamed = queryNorm.includes(hm[1]!.toLowerCase().split("@")[0]!);
           if (curNamed) ifHits.push(i);
           continue;
         }
         if (curNamed && curHeader >= 0 && /^\s+inet6?\s+\S+/.test(l)) ifHits.push(i);
       }
       if (ifHits.length) {
-        for (const ri of ifHits) {
-          chosen.add(ri);
-          structurallyAdded.add(ri);
-        }
+        certifyRows(ifHits);
       }
     }
 
@@ -5488,8 +5467,7 @@ export class ToolFilter {
     // CMDEND lines, wrapper scripts, supervision logs all end in `exit code N`. Success rows never
     // bind because a zero exit is not a failure, so the nonzero shape is the whole contract.
     {
-      const normQ4 = normText(intent);
-      if (/\b(fail|failed|fails|failure|failures|error|errors|crash|crashed)\b/.test(normQ4)) {
+      if (/\b(fail|failed|fails|failure|failures|error|errors|crash|crashed)\b/.test(queryNorm)) {
         const exitHits: number[] = [];
         for (let i = 0; i < lines.length; i++) {
           if (
@@ -5556,19 +5534,14 @@ export class ToolFilter {
           "run",
           "runs",
         ]);
-        const scopeWords = normQ4.split(/[^a-z0-9]+/).filter((w) => w.length >= 4 && !failStop.has(w));
+        const scopeWords = queryNorm.split(/[^a-z0-9]+/).filter((w) => w.length >= 4 && !failStop.has(w));
         const scopedHits = scopeWords.length
           ? exitHits.filter((i) => {
               const low = (lines[i] ?? "").toLowerCase();
               return scopeWords.some((w) => low.includes(w));
             })
           : exitHits;
-        if (scopedHits.length >= 1 && scopedHits.length <= 20) {
-          for (const ri of scopedHits) {
-            chosen.add(ri);
-            structurallyAdded.add(ri);
-          }
-        }
+        certifyBounded(scopedHits, 20);
       }
     }
 
@@ -5589,12 +5562,7 @@ export class ToolFilter {
             const l = lines[i] ?? "";
             if (/^\s*\d+\s+/.test(l) && re.test(l)) psHits.push(i);
           }
-          if (psHits.length >= 1 && psHits.length <= 10) {
-            for (const ri of psHits) {
-              chosen.add(ri);
-              structurallyAdded.add(ri);
-            }
-          }
+          certifyBounded(psHits, 10);
         }
       }
     }
@@ -5603,8 +5571,7 @@ export class ToolFilter {
     // exactly the rows carrying it with their header. The severity word must come from the question:
     // every-events output carries rows of several classes, and only the asked class is evidence.
     {
-      const normQ5 = normText(intent);
-      const sevM = normQ5.match(/\b(warning|warnings|error|errors|normal)\b/);
+      const sevM = queryNorm.match(/\b(warning|warnings|error|errors|normal)\b/);
       if (sevM) {
         const sev = sevM[1]!.replace(/s$/, "");
         let ktHeader = -1;
@@ -5621,12 +5588,8 @@ export class ToolFilter {
             if (parts.length >= 3 && parts.some((c) => c.toLowerCase() === sev)) ktHits.push(i);
           }
           if (ktHits.length >= 1 && ktHits.length <= 30) {
-            chosen.add(ktHeader);
-            structurallyAdded.add(ktHeader);
-            for (const ri of ktHits) {
-              chosen.add(ri);
-              structurallyAdded.add(ri);
-            }
+            certify(ktHeader);
+            certifyRows(ktHits);
           }
         }
       }
@@ -5636,8 +5599,8 @@ export class ToolFilter {
     // their parent disk. The row naming the mountpoint extracts with its parent chain so the answer
     // identifies the device, never just the bare tree fragment.
     {
-      const normQ6 = intent.toLowerCase();
-      const mpM = normQ6.match(/\bmounted\s+(?:at|on)\s+(\/[\w./-]*)|(?:at|on)\s+(\/[\w./-]+)\s+mounted\b/);
+      const queryLower = intent.toLowerCase();
+      const mpM = queryLower.match(/\bmounted\s+(?:at|on)\s+(\/[\w./-]*)|(?:at|on)\s+(\/[\w./-]+)\s+mounted\b/);
       const mp = (mpM?.[1] ?? mpM?.[2] ?? "").replace(/[?.,]+$/, "");
       if (mp.length > 1) {
         const rows: number[] = [];
@@ -5659,12 +5622,7 @@ export class ToolFilter {
             }
           }
         }
-        if (rows.length >= 1 && rows.length <= 8) {
-          for (const ri of rows) {
-            chosen.add(ri);
-            structurallyAdded.add(ri);
-          }
-        }
+        certifyBounded(rows, 8);
       }
     }
 
@@ -5693,12 +5651,7 @@ export class ToolFilter {
               }
             }
           }
-          if (pathRows.length >= 1 && pathRows.length <= 15) {
-            for (const ri of pathRows) {
-              chosen.add(ri);
-              structurallyAdded.add(ri);
-            }
-          }
+          certifyBounded(pathRows, 15);
         }
       }
     }
@@ -5707,10 +5660,9 @@ export class ToolFilter {
     // section: modified rows carry their `modified:` prefix, untracked rows are bare paths beneath
     // the untracked header. Only the asked section extracts; the rest of the status is noise.
     {
-      const normQ7 = normText(intent);
-      const wantModified = /\bmodified\b/.test(normQ7);
-      const wantUntracked = /\buntracked\b/.test(normQ7);
-      const wantStaged = /\b(staged|staged)\b/.test(normQ7) || /\bto be committed\b/.test(normQ7);
+      const wantModified = /\bmodified\b/.test(queryNorm);
+      const wantUntracked = /\buntracked\b/.test(queryNorm);
+      const wantStaged = /\b(staged|staged)\b/.test(queryNorm) || /\bto be committed\b/.test(queryNorm);
       if (wantModified || wantUntracked || wantStaged) {
         const gsHits: number[] = [];
         let inUntracked = false;
@@ -5743,26 +5695,19 @@ export class ToolFilter {
           else if (wantUntracked && inUntracked && /^\s+\S/.test(l) && !/^\s*\(/.test(l) && l.trim().length > 1)
             gsHits.push(i);
         }
-        if (gsHits.length >= 1 && gsHits.length <= 30) {
-          for (const ri of gsHits) {
-            chosen.add(ri);
-            structurallyAdded.add(ri);
-          }
-        }
+        certifyBounded(gsHits, 30);
       }
     }
 
     // Ping answers live in the statistics trailer — loss questions bind the transmitted/received line,
     // latency questions the rtt line. The per-packet echo rows are noise for both.
     {
-      const normQ8 = normText(intent);
-      if (/\b(loss|lost|latency|rtt|ping|roundtrip|round trip)\b/.test(normQ8)) {
+      if (/\b(loss|lost|latency|rtt|ping|roundtrip|round trip)\b/.test(queryNorm)) {
         // Multiple ping runs each carry their own trailer — pairing is positional: a run's rtt line
         // is the one within its own statistics block, never a later run's.
         for (let statIdx = 0; statIdx < lines.length; statIdx++) {
           if (!/packets transmitted/.test(lines[statIdx] ?? "")) continue;
-          chosen.add(statIdx);
-          structurallyAdded.add(statIdx);
+          certify(statIdx);
           // The statistics header names the host — without it the measurements are unattributed.
           if (statIdx > 0 && /--- .* ping statistics ---/.test(lines[statIdx - 1] ?? "")) {
             chosen.add(statIdx - 1);
@@ -5770,8 +5715,7 @@ export class ToolFilter {
           }
           for (let j = statIdx + 1; j <= Math.min(statIdx + 3, lines.length - 1); j++) {
             if (/^(rtt|round-trip)\s/.test((lines[j] ?? "").trim())) {
-              chosen.add(j);
-              structurallyAdded.add(j);
+              certify(j);
               break;
             }
             if (/packets transmitted/.test(lines[j] ?? "")) break;
@@ -5783,19 +5727,13 @@ export class ToolFilter {
     // Terraform outcomes certify in one line — Apply/Destroy complete or the Error rows that prevented
     // it. Success-vocabulary questions bind exactly those lines; resource churn rows are noise.
     {
-      const normQ9 = normText(intent);
-      if (/\b(succeed|succeeded|success|successful|apply|applied|deploy|deployed)\b/.test(normQ9)) {
+      if (/\b(succeed|succeeded|success|successful|apply|applied|deploy|deployed)\b/.test(queryNorm)) {
         const tfHits: number[] = [];
         for (let i = 0; i < lines.length; i++) {
           const l = lines[i] ?? "";
           if (/^(Apply|Destroy|Plan) complete!/.test(l) || /^Error:/.test(l) || /^Apply failed/.test(l)) tfHits.push(i);
         }
-        if (tfHits.length >= 1 && tfHits.length <= 12) {
-          for (const ri of tfHits) {
-            chosen.add(ri);
-            structurallyAdded.add(ri);
-          }
-        }
+        certifyBounded(tfHits, 12);
       }
     }
 
@@ -5804,8 +5742,7 @@ export class ToolFilter {
     // passes already bind, and missing it halves the answer. The bracket prefix certifies the
     // operational shape so prose uses of the word never fire.
     {
-      const normQ10 = normText(intent);
-      if (/\b(error|errors|fail|failed|failure|failures)\b/.test(normQ10)) {
+      if (/\b(error|errors|fail|failed|failure|failures)\b/.test(queryNorm)) {
         const kHits: number[] = [];
         for (let i = 0; i < lines.length; i++) {
           const l = lines[i] ?? "";
@@ -5820,12 +5757,7 @@ export class ToolFilter {
           )
             kHits.push(i);
         }
-        if (kHits.length >= 1 && kHits.length <= 25) {
-          for (const ri of kHits) {
-            chosen.add(ri);
-            structurallyAdded.add(ri);
-          }
-        }
+        certifyBounded(kHits, 25);
       }
     }
 
@@ -5840,12 +5772,7 @@ export class ToolFilter {
           const first = ((lines[i] ?? "").trim().split(/\s+/)[0] ?? "").toLowerCase();
           if (first === user && /\d/.test(lines[i] ?? "")) uHits.push(i);
         }
-        if (uHits.length >= 1 && uHits.length <= 5) {
-          for (const ri of uHits) {
-            chosen.add(ri);
-            structurallyAdded.add(ri);
-          }
-        }
+        certifyBounded(uHits, 5);
       }
     }
 
@@ -5853,19 +5780,16 @@ export class ToolFilter {
     // only to list them. The question's outdated vocabulary certifies the intent and the header plus
     // all package rows extract.
     {
-      const normQ11 = normText(intent);
-      if (/\b(outdated|out of date|upgrade|upgradable|updates available)\b/.test(normQ11)) {
+      if (/\b(outdated|out of date|upgrade|upgradable|updates available)\b/.test(queryNorm)) {
         const hdrIdx = lines.findIndex(
           (l) => /^\s*Package\s+/.test(l ?? "") && /\b(Current|Wanted|Latest)\b/.test(l ?? ""),
         );
         if (hdrIdx >= 0) {
-          chosen.add(hdrIdx);
-          structurallyAdded.add(hdrIdx);
+          certify(hdrIdx);
           for (let i = hdrIdx + 1; i < lines.length; i++) {
             const parts = (lines[i] ?? "").trim().split(/\s+/);
             if (parts.length >= 3 && (/\d/.test(parts[1] ?? "") || /^missing$/i.test(parts[1] ?? ""))) {
-              chosen.add(i);
-              structurallyAdded.add(i);
+              certify(i);
             } else if ((lines[i] ?? "").trim()) break;
           }
         }
@@ -5876,8 +5800,7 @@ export class ToolFilter {
     // active column reads failed, however the unit names are spelled. The table shape certifies:
     // the UNIT header row must be present, so prose mentioning failed never fires.
     {
-      const normQ12 = normText(intent);
-      if (/\b(fail|failed|failure|error|inactive|dead|broken)\b/.test(normQ12)) {
+      if (/\b(fail|failed|failure|error|inactive|dead|broken)\b/.test(queryNorm)) {
         const hdr = lines.findIndex((l) => /^UNIT\s+LOAD\s+ACTIVE\s+SUB/.test((l ?? "").trim()));
         if (hdr >= 0) {
           const uHits: number[] = [];
@@ -5886,18 +5809,18 @@ export class ToolFilter {
             // Every asked type binds, and negated types subtract — "services and timers" keeps both,
             // "units, excluding services" keeps everything but.
             const typeInc = new Set<string>();
-            for (const wm of normQ12.matchAll(
+            for (const wm of queryNorm.matchAll(
               /\b(?:which|what)\s+((?:services?|sockets?|timers?|mounts?)(?:\s+(?:and|or)?\s*(?:services?|sockets?|timers?|mounts?))*)/g,
             )) {
               for (const t of wm[1]!.match(/services?|sockets?|timers?|mounts?/g) ?? [])
                 typeInc.add("." + t.replace(/s$/, ""));
             }
             for (const tm of [...typeInc]) {
-              if (new RegExp("(?:not|except|excluding|without)\\s+" + tm.slice(1) + "s?").test(normQ12))
+              if (new RegExp("(?:not|except|excluding|without)\\s+" + tm.slice(1) + "s?").test(queryNorm))
                 typeInc.delete(tm);
             }
             const typeExc = new Set(
-              [...normQ12.matchAll(/(?:not|except|excluding|without)\s+(services?|sockets?|timers?|mounts?)\b/g)].map(
+              [...queryNorm.matchAll(/(?:not|except|excluding|without)\s+(services?|sockets?|timers?|mounts?)\b/g)].map(
                 (tm) => "." + tm[1]!.replace(/s$/, ""),
               ),
             );
@@ -5908,19 +5831,15 @@ export class ToolFilter {
             if (
               parts.length >= 4 &&
               typeOk &&
-              ((parts[2] === "failed" && /\b(fail|failed|failure|error|broken)\b/.test(normQ12)) ||
-                (parts[2] === "inactive" && /\b(inactive|dead|stopped)\b/.test(normQ12)) ||
-                (parts[3] === "dead" && /\b(dead|inactive)\b/.test(normQ12)))
+              ((parts[2] === "failed" && /\b(fail|failed|failure|error|broken)\b/.test(queryNorm)) ||
+                (parts[2] === "inactive" && /\b(inactive|dead|stopped)\b/.test(queryNorm)) ||
+                (parts[3] === "dead" && /\b(dead|inactive)\b/.test(queryNorm)))
             )
               uHits.push(i);
           }
           if (uHits.length >= 1 && uHits.length <= 25) {
-            chosen.add(hdr);
-            structurallyAdded.add(hdr);
-            for (const ri of uHits) {
-              chosen.add(ri);
-              structurallyAdded.add(ri);
-            }
+            certify(hdr);
+            certifyRows(uHits);
           }
         }
       }
@@ -5930,10 +5849,9 @@ export class ToolFilter {
     // final or penultimate column. The asked state word comes from the question; rows are certified
     // by their address:port columns so prose never fires.
     {
-      const normQ13 = normText(intent);
       const statesAsked = [
         ...new Set(
-          (normQ13.match(/\b(established|listen|listening|time_wait|close_wait|syn_sent)\b/g) ?? []).map((w) =>
+          (queryNorm.match(/\b(established|listen|listening|time_wait|close_wait|syn_sent)\b/g) ?? []).map((w) =>
             w.replace("listening", "listen").toUpperCase(),
           ),
         ),
@@ -5941,7 +5859,7 @@ export class ToolFilter {
       // Negation reads structurally — "established, not listen" excludes listeners however
       // strongly the word matches. Absence checks are not exclusions: "are no sockets listening"
       // asks FOR the listeners that would disprove it, so only exclusion connectives subtract.
-      for (const nm of normQ13.matchAll(
+      for (const nm of queryNorm.matchAll(
         /\b(?:not|except|excluding|without)\s+(established|listen|listening|time_wait|close_wait|syn_sent)\b|\bno\s+(?:rows?|lines?\s+)?(established|listen|listening|time_wait|close_wait|syn_sent)\b/g,
       )) {
         const ex = (nm[1] ?? nm[2])!.replace("listening", "listen").toUpperCase();
@@ -5960,56 +5878,36 @@ export class ToolFilter {
             );
           if (socketish && statesAsked.some((st) => new RegExp("\\b" + st + "\\b").test(l))) cHits.push(i);
         }
-        if (cHits.length >= 1 && cHits.length <= 30) {
-          for (const ri of cHits) {
-            chosen.add(ri);
-            structurallyAdded.add(ri);
-          }
-        }
+        certifyBounded(cHits, 30);
       }
     }
 
     // Certificate verification certifies in the verify line — validity questions bind it whatever
     // the chain noise around it says.
     {
-      const normQ17 = normText(intent);
-      if (/\b(cert|certificate|certificates|valid|validity|expired|expiry|verify|verification)\b/.test(normQ17)) {
-        const vHits: number[] = [];
-        for (let i = 0; i < lines.length; i++) {
-          if (/^Verify return code:/.test((lines[i] ?? "").trim())) vHits.push(i);
-        }
-        if (vHits.length >= 1 && vHits.length <= 4) {
-          for (const ri of vHits) {
-            chosen.add(ri);
-            structurallyAdded.add(ri);
-          }
-        }
+      if (/\b(cert|certificate|certificates|valid|validity|expired|expiry|verify|verification)\b/.test(queryNorm)) {
+        const vHits = scanRows((line) => /^Verify return code:/.test(line.trim()));
+        certifyBounded(vHits, 4);
       }
     }
 
     // Warning rows answer warning questions — operational logs print WARN/WARNING in the level
     // column and the asked severity word comes from the question, exactly like the error passes.
     {
-      const normQ14 = normText(intent);
-      if (/\b(warn|warns|warning|warnings)\b/.test(normQ14)) {
-        const wHits: number[] = [];
-        for (let i = 0; i < lines.length; i++) {
-          if (/\bWARN(?:ING)?\b/.test(lines[i] ?? "") || /"level":\s*"warn/.test(lines[i] ?? "")) wHits.push(i);
-        }
-        if (wHits.length >= 1 && wHits.length <= 25) {
-          for (const ri of wHits) {
-            chosen.add(ri);
-            structurallyAdded.add(ri);
-          }
-        }
+      if (/\b(warn|warns|warning|warnings)\b/.test(queryNorm)) {
+        const wHits = scanRows(
+          (line) => /\bWARN(?:ING)?\b/.test(line) || /"level":\s*"warn/.test(line),
+          0,
+          lines.length,
+        );
+        certifyBounded(wHits, 25);
       }
     }
 
     // Status-value questions name the state itself — crashloopbackoff, pending, completed — and the
     // rows carrying it are the answer. The kubectl table header certifies the shape.
     {
-      const normQ15 = normText(intent);
-      const stV = normQ15.match(
+      const stV = queryNorm.match(
         /\b(crashloopbackoff|imagepullbackoff|pending|completed|terminating|evicted|oomkilled)\b/,
       );
       if (stV) {
@@ -6026,12 +5924,8 @@ export class ToolFilter {
             kHits.push(i);
         }
         if (kubeHdr >= 0 && kHits.length >= 1 && kHits.length <= 25) {
-          chosen.add(kubeHdr);
-          structurallyAdded.add(kubeHdr);
-          for (const ri of kHits) {
-            chosen.add(ri);
-            structurallyAdded.add(ri);
-          }
+          certify(kubeHdr);
+          certifyRows(kHits);
         }
       }
     }
@@ -6058,12 +5952,7 @@ export class ToolFilter {
               }
             }
           }
-          if (gHits.length >= 1 && gHits.length <= 15) {
-            for (const ri of gHits) {
-              chosen.add(ri);
-              structurallyAdded.add(ri);
-            }
-          }
+          certifyBounded(gHits, 15);
         }
       }
     }
@@ -6072,8 +5961,7 @@ export class ToolFilter {
     // and a question about what went wrong is answered by exactly those rows. The row must open
     // with the severity word or carry the tool prefix; mid-sentence uses stay out.
     {
-      const normQ16 = normText(intent);
-      if (/\b(error|errors|wrong|fail|failed|failure|problem|issue)\b/.test(normQ16)) {
+      if (/\b(error|errors|wrong|fail|failed|failure|problem|issue)\b/.test(queryNorm)) {
         const cHits2: number[] = [];
         for (let i = 0; i < lines.length; i++) {
           const l = lines[i] ?? "";
@@ -6084,80 +5972,53 @@ export class ToolFilter {
           )
             cHits2.push(i);
         }
-        if (cHits2.length >= 1 && cHits2.length <= 20) {
-          for (const ri of cHits2) {
-            chosen.add(ri);
-            structurallyAdded.add(ri);
-          }
-        }
+        certifyBounded(cHits2, 20);
       }
     }
 
     // Mount rows carry their flags in parentheses — read-only questions bind rows whose flags
     // include ro, exactly the inverse of the rw noise around them.
     {
-      const normQ18 = normText(intent);
-      if (/\b(read.only|readonly|ro\b)/.test(normQ18) || /\bread.only\b/.test(normQ18)) {
+      if (/\b(read.only|readonly|ro\b)/.test(queryNorm) || /\bread.only\b/.test(queryNorm)) {
         const mHits: number[] = [];
         for (let i = 0; i < lines.length; i++) {
           const l = lines[i] ?? "";
           if (/^\S+ on \S+ type \S+/.test(l.trim()) && /\(ro[,)]/.test(l)) mHits.push(i);
         }
-        if (mHits.length >= 1 && mHits.length <= 20) {
-          for (const ri of mHits) {
-            chosen.add(ri);
-            structurallyAdded.add(ri);
-          }
-        }
+        certifyBounded(mHits, 20);
       }
     }
 
     // Route questions name their row — the default gateway is the default row's via address, and
     // subnet questions bind the rows naming their prefix.
     {
-      const normQ19 = normText(intent);
-      if (/\b(gateway|default route|gw)\b/.test(normQ19)) {
-        const rHits: number[] = [];
-        for (let i = 0; i < lines.length; i++) {
-          if (/^default (via|dev)/.test((lines[i] ?? "").trim())) rHits.push(i);
-        }
-        if (rHits.length >= 1 && rHits.length <= 4) {
-          for (const ri of rHits) {
-            chosen.add(ri);
-            structurallyAdded.add(ri);
-          }
-        }
+      if (/\b(gateway|default route|gw)\b/.test(queryNorm)) {
+        const rHits = scanRows((line) => /^default (via|dev)/.test(line.trim()));
+        certifyBounded(rHits, 4);
       }
     }
 
     // TLS negotiation answers live in the session block — version questions bind the Protocol line,
     // cipher questions the Cipher line.
     {
-      const normQ20 = normText(intent);
-      if (/\b(tls|ssl|protocol version|cipher)\b/.test(normQ20)) {
+      if (/\b(tls|ssl|protocol version|cipher)\b/.test(queryNorm)) {
         const tHits: number[] = [];
         for (let i = 0; i < lines.length; i++) {
           const lt = (lines[i] ?? "").trim();
           if (
-            (/^Protocol\s*:/.test(lt) && /\b(tls|ssl|protocol)\b/.test(normQ20)) ||
-            (/^Cipher\s*:/.test(lt) && /\bcipher\b/.test(normQ20))
+            (/^Protocol\s*:/.test(lt) && /\b(tls|ssl|protocol)\b/.test(queryNorm)) ||
+            (/^Cipher\s*:/.test(lt) && /\bcipher\b/.test(queryNorm))
           )
             tHits.push(i);
         }
-        if (tHits.length >= 1 && tHits.length <= 4) {
-          for (const ri of tHits) {
-            chosen.add(ri);
-            structurallyAdded.add(ri);
-          }
-        }
+        certifyBounded(tHits, 4);
       }
     }
 
     // Compiler warnings carry their own severity prefix — warning questions bind the warning rows
     // with their source-location continuations.
     {
-      const normQ21 = normText(intent);
-      if (/\b(warning|warnings)\b/.test(normQ21)) {
+      if (/\b(warning|warnings)\b/.test(queryNorm)) {
         const cwHits = new Set<number>();
         for (let i = 0; i < lines.length; i++) {
           if (/^warning(\[|:)/i.test((lines[i] ?? "").trim())) {
@@ -6169,10 +6030,7 @@ export class ToolFilter {
           }
         }
         if (cwHits.size >= 1 && cwHits.size <= 40) {
-          for (const ri of cwHits) {
-            chosen.add(ri);
-            structurallyAdded.add(ri);
-          }
+          certifyRows(cwHits);
         }
       }
     }
@@ -6180,8 +6038,7 @@ export class ToolFilter {
     // Tool-error rows name their tool then their severity — rsync error:, ssh error — the space
     // separated variant of the cli-prefix shape.
     {
-      const normQ22 = normText(intent);
-      if (/\b(error|errors|wrong|fail|failed|failure|succeed|success)\b/.test(normQ22)) {
+      if (/\b(error|errors|wrong|fail|failed|failure|succeed|success)\b/.test(queryNorm)) {
         const tHits2: number[] = [];
         for (let i = 0; i < lines.length; i++) {
           if (
@@ -6190,29 +6047,17 @@ export class ToolFilter {
           )
             tHits2.push(i);
         }
-        if (tHits2.length >= 1 && tHits2.length <= 15) {
-          for (const ri of tHits2) {
-            chosen.add(ri);
-            structurallyAdded.add(ri);
-          }
-        }
+        certifyBounded(tHits2, 15);
       }
     }
 
     // Count questions over grep -c output bind every count row — the distribution across files is
     // the answer, and a partial one is no answer at all.
     {
-      const normQ23 = normText(intent);
-      if (/\bhow many\b/.test(normQ23)) {
-        const cntRows: number[] = [];
-        for (let i = 0; i < lines.length; i++) {
-          if (/^\S+:\d+$/.test((lines[i] ?? "").trim())) cntRows.push(i);
-        }
+      if (/\bhow many\b/.test(queryNorm)) {
+        const cntRows = scanRows((line) => /^\S+:\d+$/.test(line.trim()));
         if (cntRows.length >= 2 && cntRows.length <= 40) {
-          for (const ri of cntRows) {
-            chosen.add(ri);
-            structurallyAdded.add(ri);
-          }
+          certifyRows(cntRows);
         }
       }
     }
@@ -6220,11 +6065,10 @@ export class ToolFilter {
     // Cron rows open with their schedule — when-questions bind the rows whose command mentions the
     // question's content words.
     {
-      const normQ24 = normText(intent);
-      if (/\bwhen\b/.test(normQ24)) {
+      if (/\bwhen\b/.test(queryNorm)) {
         const cronRows: number[] = [];
         const qWords = new Set(
-          normQ24
+          queryNorm
             .split(/\s+/)
             .map((w) => w.replace(/[^a-z0-9]/g, ""))
             .filter((w) => w.length > 3),
@@ -6247,12 +6091,7 @@ export class ToolFilter {
             }
           }
         }
-        if (cronRows.length >= 1 && cronRows.length <= 10) {
-          for (const ri of cronRows) {
-            chosen.add(ri);
-            structurallyAdded.add(ri);
-          }
-        }
+        certifyBounded(cronRows, 10);
       }
     }
 
@@ -6260,11 +6099,10 @@ export class ToolFilter {
     // stem-aware against the identifier's snake/camel parts; noise assignments stay out because they
     // never mention the question's words.
     {
-      const normQ25 = normText(intent);
-      if (/\b(what|how much|how many)\b/.test(normQ25) && !/\bused\b|\bcalled\b|\breferenced\b/.test(normQ25)) {
+      if (/\b(what|how much|how many)\b/.test(queryNorm) && !/\bused\b|\bcalled\b|\breferenced\b/.test(queryNorm)) {
         const stem2 = (w: string) => w.replace(/(ies|ing|es|s)$/, "").replace(/y$/, "");
         const qWords = new Set(
-          normQ25
+          queryNorm
             .split(/\s+/)
             .filter((w) => w.length > 3)
             .map((w) => w.replace(/[^a-z0-9]/g, ""))
@@ -6311,12 +6149,7 @@ export class ToolFilter {
               }
             }
           }
-          if (cstHits.length >= 1 && cstHits.length <= 6) {
-            for (const ri of cstHits) {
-              chosen.add(ri);
-              structurallyAdded.add(ri);
-            }
-          }
+          certifyBounded(cstHits, 6);
         }
       }
     }
@@ -6325,9 +6158,11 @@ export class ToolFilter {
     // answer at all. Extraction spans the braced or indented block the definition opens, capped so
     // a monster function degrades to fail-open rather than silence.
     {
-      const normQ26 = normText(intent);
-      if (/\bhow\b/.test(normQ26) && /\b(handle|work|parse|process|implement|compute|calculate|does)\b/.test(normQ26)) {
-        const qWords2 = normQ26
+      if (
+        /\bhow\b/.test(queryNorm) &&
+        /\b(handle|work|parse|process|implement|compute|calculate|does)\b/.test(queryNorm)
+      ) {
+        const qWords2 = queryNorm
           .split(/\s+/)
           .map((w) => w.replace(/[^a-z0-9]/g, ""))
           .filter((w) => w.length > 3);
@@ -6384,10 +6219,7 @@ export class ToolFilter {
           }
         }
         if (fnHits.size >= 1 && fnHits.size <= 80) {
-          for (const ri of fnHits) {
-            chosen.add(ri);
-            structurallyAdded.add(ri);
-          }
+          certifyRows(fnHits);
         }
       }
     }
@@ -6395,9 +6227,8 @@ export class ToolFilter {
     // Markdown sections answer their topic questions — the heading binds by content word and the
     // body follows until the next heading.
     {
-      const normQ27 = normText(intent);
-      if (/\b(how|what|when|where|why)\b/.test(normQ27)) {
-        const qWords3 = normQ27
+      if (/\b(how|what|when|where|why)\b/.test(queryNorm)) {
+        const qWords3 = queryNorm
           .split(/\s+/)
           .map((w) => w.replace(/[^a-z0-9]/g, ""))
           .filter((w) => w.length > 3);
@@ -6418,10 +6249,7 @@ export class ToolFilter {
           }
         }
         if (mdHits.size >= 2 && mdHits.size <= 60) {
-          for (const ri of mdHits) {
-            chosen.add(ri);
-            structurallyAdded.add(ri);
-          }
+          certifyRows(mdHits);
         }
       }
     }
@@ -6429,8 +6257,7 @@ export class ToolFilter {
     // Kubectl describe and friends print flat key-value rows — the pod's address is the IP row,
     // and the key binds by content word exactly like a config setting does.
     {
-      const normQ28 = normText(intent);
-      const kvWords = normQ28.split(/[^a-z0-9]+/).filter((w) => w.length >= 2);
+      const kvWords = queryNorm.split(/[^a-z0-9]+/).filter((w) => w.length >= 2);
       const kvStop = new Set([
         "what",
         "the",
@@ -6464,18 +6291,14 @@ export class ToolFilter {
         if (/^[A-Za-z][A-Za-z ]{1,30}:\s+\S/.test((lines[i] ?? "").trim())) kvShape++;
       }
       if (kvShape >= 2 && kvHits.length >= 1 && kvHits.length <= 5) {
-        for (const ri of kvHits) {
-          chosen.add(ri);
-          structurallyAdded.add(ri);
-        }
+        certifyRows(kvHits);
       }
     }
 
     // Authentication failures end in their own verdict rows — permission denied is the answer to
     // why the login failed, whatever the handshake noise above it says.
     {
-      const normQ29 = normText(intent);
-      if (/\b(why|fail|failed|failure|cant|cannot|can't|denied|refused|error|problem|issue|unable)\b/.test(normQ29)) {
+      if (/\b(why|fail|failed|failure|cant|cannot|can't|denied|refused|error|problem|issue|unable)\b/.test(queryNorm)) {
         const aHits: number[] = [];
         for (let i = 0; i < lines.length; i++) {
           if (
@@ -6485,20 +6308,14 @@ export class ToolFilter {
           )
             aHits.push(i);
         }
-        if (aHits.length >= 1 && aHits.length <= 6) {
-          for (const ri of aHits) {
-            chosen.add(ri);
-            structurallyAdded.add(ri);
-          }
-        }
+        certifyBounded(aHits, 6);
       }
     }
 
     // ls -la rows carry no header at all — the size column is the fifth whitespace field of a
     // permission-led row, and a largest-file question extracts exactly the row topping it.
     {
-      const normQ31 = normText(intent);
-      if (/\b(largest|biggest|smallest)\b/.test(normQ31) && /\b(file|files)\b/.test(normQ31)) {
+      if (/\b(largest|biggest|smallest)\b/.test(queryNorm) && /\b(file|files)\b/.test(queryNorm)) {
         const rows: Array<[number, number]> = [];
         for (let i = 0; i < lines.length; i++) {
           const l = lines[i] ?? "";
@@ -6506,7 +6323,7 @@ export class ToolFilter {
           if (m2) rows.push([i, Number(m2[1])]);
         }
         if (rows.length >= 3) {
-          const pickSmallest = /\bsmallest\b/.test(normQ31);
+          const pickSmallest = /\bsmallest\b/.test(queryNorm);
           rows.sort((a, b) => (pickSmallest ? a[1] - b[1] : b[1] - a[1]));
           const top = rows[0];
           if (top && top[1] !== rows[1]?.[1]) {
@@ -6520,9 +6337,8 @@ export class ToolFilter {
     // Firewall tables carry their verdict in an action column — denied-port questions extract the
     // DENY rows exactly, and the header certifies the table shape.
     {
-      const normQ32 = normText(intent);
-      if (/\b(denied|deny|blocked|dropped|reject|rejected)\b/.test(normQ32)) {
-        const fwVerdict = /\bdrop/.test(normQ32) ? "DROP" : /\breject/.test(normQ32) ? "REJECT" : "DENY";
+      if (/\b(denied|deny|blocked|dropped|reject|rejected)\b/.test(queryNorm)) {
+        const fwVerdict = /\bdrop/.test(queryNorm) ? "DROP" : /\breject/.test(queryNorm) ? "REJECT" : "DENY";
         let fwHeader = -1;
         for (let i = 0; i < Math.min(lines.length, 8); i++) {
           if (/^To\s+Action\s+From/.test((lines[i] ?? "").trim()) || /^target\s+prot/i.test((lines[i] ?? "").trim())) {
@@ -6541,13 +6357,9 @@ export class ToolFilter {
         }
         if (fwHits.length >= 1 && fwHits.length <= 20) {
           if (fwHeader >= 0) {
-            chosen.add(fwHeader);
-            structurallyAdded.add(fwHeader);
+            certify(fwHeader);
           }
-          for (const ri of fwHits) {
-            chosen.add(ri);
-            structurallyAdded.add(ri);
-          }
+          certifyRows(fwHits);
         }
       }
     }
@@ -6555,10 +6367,9 @@ export class ToolFilter {
     // du rows are a size and a path with no header at all — the biggest-directory question ranks
     // the suffixed first column exactly like ls ranks its fifth.
     {
-      const normQ33 = normText(intent);
       if (
-        /\b(largest|biggest|most space|smallest)\b/.test(normQ33) &&
-        /\b(dir|directory|directories|folder|space)\b/.test(normQ33)
+        /\b(largest|biggest|most space|smallest)\b/.test(queryNorm) &&
+        /\b(dir|directory|directories|folder|space)\b/.test(queryNorm)
       ) {
         const mult = (u: string) => (u === "k" ? 1e3 : u === "m" ? 1e6 : u === "g" ? 1e9 : u === "t" ? 1e12 : 1);
         const rows: Array<[number, number]> = [];
@@ -6570,7 +6381,7 @@ export class ToolFilter {
           }
         }
         if (rows.length >= 3) {
-          const small = /\bsmallest\b/.test(normQ33);
+          const small = /\bsmallest\b/.test(queryNorm);
           rows.sort((a, b) => (small ? a[1] - b[1] : b[1] - a[1]));
           const top = rows[0];
           if (top && top[1] !== rows[1]?.[1]) {
@@ -6585,8 +6396,7 @@ export class ToolFilter {
     // CrashLoopBackOff, and the casing that keeps prose out must not keep table rows out. The STATUS
     // header certifies the shape; prose never carries one.
     {
-      const normQ34 = normText(intent);
-      if (/\b(fail|failed|failing|failure|error|errors|broken|down)\b/.test(normQ34)) {
+      if (/\b(fail|failed|failing|failure|error|errors|broken|down)\b/.test(queryNorm)) {
         let stHeader = -1;
         for (let i = 0; i < Math.min(lines.length, 8); i++) {
           if (/\bSTATUS\b/.test(lines[i] ?? "") && !/\d/.test(lines[i] ?? "")) {
@@ -6602,12 +6412,8 @@ export class ToolFilter {
               stHits.push(i);
           }
           if (stHits.length >= 1 && stHits.length <= 20) {
-            chosen.add(stHeader);
-            structurallyAdded.add(stHeader);
-            for (const ri of stHits) {
-              chosen.add(ri);
-              structurallyAdded.add(ri);
-            }
+            certify(stHeader);
+            certifyRows(stHits);
           }
         }
       }
@@ -6616,36 +6422,18 @@ export class ToolFilter {
     // Curl's verbose trace marks the response with angle brackets — the status question is answered
     // by the `< HTTP` row exactly, and the handshake noise around it is never evidence.
     {
-      const normQ35 = normText(intent);
-      if (/\b(status|status code|response code|http code|response)\b/.test(normQ35)) {
-        const cvHits: number[] = [];
-        for (let i = 0; i < lines.length; i++) {
-          if (/^<\s*HTTP\/[\d.]+\s+\d{3}/.test((lines[i] ?? "").trim())) cvHits.push(i);
-        }
-        if (cvHits.length >= 1 && cvHits.length <= 4) {
-          for (const ri of cvHits) {
-            chosen.add(ri);
-            structurallyAdded.add(ri);
-          }
-        }
+      if (/\b(status|status code|response code|http code|response)\b/.test(queryNorm)) {
+        const cvHits = scanRows((line) => /^<\s*HTTP\/[\d.]+\s+\d{3}/.test(line.trim()));
+        certifyBounded(cvHits, 4);
       }
     }
 
     // Resolver configuration is its nameserver rows — a dns question needs them all, since the
     // fallback order is the answer.
     {
-      const normQ36 = normText(intent);
-      if (/\b(dns|nameserver|nameservers|resolver|resolv)\b/.test(normQ36)) {
-        const nsHits: number[] = [];
-        for (let i = 0; i < lines.length; i++) {
-          if (/^nameserver\s+\S+/.test((lines[i] ?? "").trim())) nsHits.push(i);
-        }
-        if (nsHits.length >= 1 && nsHits.length <= 6) {
-          for (const ri of nsHits) {
-            chosen.add(ri);
-            structurallyAdded.add(ri);
-          }
-        }
+      if (/\b(dns|nameserver|nameservers|resolver|resolv)\b/.test(queryNorm)) {
+        const nsHits = scanRows((line) => /^nameserver\s+\S+/.test(line.trim()));
+        certifyBounded(nsHits, 6);
       }
     }
 
@@ -6653,8 +6441,7 @@ export class ToolFilter {
     // `"image":` row. The uniqueness certificate is the whole safety case: a key appearing exactly
     // once in the output can have no decoys, and scalar-only values keep nested structure out.
     {
-      const normQ37 = normText(intent);
-      const jqWords = normQ37.split(/[^a-z0-9]+/).filter((w) => w.length >= 2);
+      const jqWords = queryNorm.split(/[^a-z0-9]+/).filter((w) => w.length >= 2);
       const jqStop = new Set([
         "what",
         "the",
@@ -6706,10 +6493,7 @@ export class ToolFilter {
           }
         }
         if (jHits.size >= 1 && jHits.size <= 4) {
-          for (const ri of jHits) {
-            chosen.add(ri);
-            structurallyAdded.add(ri);
-          }
+          certifyRows(jHits);
         }
       }
     }
@@ -6740,12 +6524,10 @@ export class ToolFilter {
 
     // Stash listings order newest first — the most-recent question binds the lowest-indexed row.
     {
-      const normQ38 = normText(intent);
-      if (/\b(most recent|latest|last)\b/.test(normQ38) && /\bstash\b/.test(normQ38)) {
+      if (/\b(most recent|latest|last)\b/.test(queryNorm) && /\bstash\b/.test(queryNorm)) {
         for (let i = 0; i < lines.length; i++) {
           if (/^stash@\{0\}/.test((lines[i] ?? "").trim())) {
-            chosen.add(i);
-            structurallyAdded.add(i);
+            certify(i);
             break;
           }
         }
@@ -6753,15 +6535,8 @@ export class ToolFilter {
     }
 
     const selected = [...chosen].sort((a, b) => a - b);
-    const serpBody = (i: number): boolean => {
-      if (!/^\s+\S/.test(lines[i]!)) return false;
-      let j = i - 1;
-      while (j >= 0 && /^\s+\S/.test(lines[j]!)) j--;
-      return j >= 0 && /^\s*-\s*\[[^\]]+:[^\]]+\]/.test(lines[j]!);
-    };
     let maxUtility = utility.length ? -1e9 : Number.NEGATIVE_INFINITY;
     for (let i = 0; i < utility.length; i++) if (utility[i]! > maxUtility) maxUtility = utility[i]!;
-    const lowUtilityPossible = maxUtility < this.h.threshold - 16;
     let plausibleTypedEvidence = false;
     let protectiveTypedEvidence = false;
     if (qtypes.size) {
@@ -6828,9 +6603,7 @@ export class ToolFilter {
         }
       }
     }
-    const rendered = selected.map((i) =>
-      this.h.spans ? refinedLine(i, serpContinuation.has(i) || serpBody(i)) : lines[i]!,
-    );
+    const rendered = selected.map((i) => (this.h.spans ? refinedLine(i) : lines[i]!));
     // Logs repeat identical lines verbatim; consecutive copies carry no information unless the query is about
     // multiplicity or ordering. Non-consecutive duplicates are never collapsed: a state sequence like A-B-A is
     // exactly the evidence for rollout, rollback and transition questions, and even for neutral queries the
@@ -6900,7 +6673,7 @@ export class ToolFilter {
           if (QUALIFICATION_SPAN.test(sentence) && si > 0) keepIdx.add(si - 1);
         }
       }
-      const keep = sentences.map((x, si) => unmask(x)).filter((_x, si) => keepIdx.has(si));
+      const keep = sentences.map((x) => unmask(x)).filter((_x, si) => keepIdx.has(si));
       if (!evidenceSentences) return renderedLine;
       const joined = keep.join(" ");
       return joined.length < renderedLine.length * 0.8 ? joined : renderedLine;

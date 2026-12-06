@@ -1,7 +1,5 @@
-import type { Budget } from "@eden/llm";
 import {
   type Citation,
-  itemId,
   scopeKey,
   type ContextItem,
   type Feedback,
@@ -10,7 +8,7 @@ import {
   type Scope,
 } from "@eden/protocol";
 import { tokenize, Vocab } from "@eden/primitives";
-import { nearDuplicate, type ItemCache, type Sketch } from "./cache";
+import { nearDuplicate, type Sketch } from "./cache";
 import { ASK_FAMILY, stemWord } from "./intent";
 import { gateOf } from "./conflict";
 import { cardNames, CLEARED_STATES, couldClear, type CardNames, STANDING_KINDS, type Card } from "./cards";
@@ -23,7 +21,7 @@ import { contentWords } from "./partner-verdict";
 import { priorScore, rerankerScore } from "./tiny-reranker";
 import { MAX_PACKET_PARTIES, partiesIn, partyKey } from "./parties";
 import { safeLine } from "./line";
-import { aliasExpand, anchored } from "./settle";
+import { aliasExpand } from "./settle";
 import { contentTerms, head, isStopword, termIds } from "./text";
 import type { Trace, UsageRecord } from "./trace";
 import { distinctiveTokens } from "./usage";
@@ -34,7 +32,6 @@ import {
   HELD_CHARS,
   MAX_CANDIDATE_BYTES,
   MAX_RECORDED_USERS,
-  PLAN_REQUESTS,
   PLAN_SENT,
   READER_POOL_CAP,
   TIME_WORD,

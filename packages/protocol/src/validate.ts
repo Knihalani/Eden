@@ -352,7 +352,7 @@ export function checkSourceItems(
   // drops the whole notification. An entry still needs a ref and some text; items that have neither are
   // skipped, and only a call with nothing usable at all is a caller error.
   const items: ContextItem[] = [];
-  for (const [n, x] of raw.entries()) {
+  for (const x of raw) {
     if (!isRecord(x)) continue;
     // A long ref is kept whole, hashed only past MAX_REF_CHARS — truncating would merge two refs sharing a
     // prefix and stop a pushed copy matching its listed one.
