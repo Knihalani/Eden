@@ -19,6 +19,35 @@ class MapEmbedder implements Embedder {
   }
 }
 
+type PartnerDeps = ConstructorParameters<typeof ContextPartner>[0];
+
+function semanticPartner(
+  cache: ItemCache,
+  embedder: Embedder,
+  o: {
+    dumps?: CandidateDump[];
+    config?: Partial<typeof CORE_CONFIG>;
+    semantic?: ConstructorParameters<typeof SemanticIndex>[1];
+    now?: PartnerDeps["now"];
+    checker?: PartnerDeps["checker"];
+    budget?: PartnerDeps["budget"];
+  } = {},
+) {
+  const dumps = o.dumps;
+  return new ContextPartner({
+    sources: async () => [new StaticSource("mail", "Mail", [])],
+    sourceMap: new SourceMap(),
+    cache,
+    budget: o.budget ?? new Budget(),
+    model: null,
+    semantic: new SemanticIndex(embedder, o.semantic),
+    ...(dumps ? { onCandidates: (dump: CandidateDump) => dumps.push(dump) } : {}),
+    ...(o.now ? { now: o.now } : {}),
+    ...(o.checker ? { checker: o.checker } : {}),
+    config: { ...CORE_CONFIG, semanticRecall: true, ...o.config },
+  });
+}
+
 describe("semantic recall", () => {
   test("a no-shared-term cached item reaches the candidate funnel with its cosine fact", async () => {
     const cache = new ItemCache();
@@ -35,16 +64,7 @@ describe("semantic recall", () => {
       ["atlas", [1, 0]],
     ]);
     const dumps: CandidateDump[] = [];
-    const p = new ContextPartner({
-      sources: async () => [new StaticSource("mail", "Mail", [])],
-      sourceMap: new SourceMap(),
-      cache,
-      budget: new Budget(),
-      model: null,
-      semantic: new SemanticIndex(embedder),
-      onCandidates: (dump) => dumps.push(dump),
-      config: { ...CORE_CONFIG, semanticRecall: true },
-    });
+    const p = semanticPartner(cache, embedder, { dumps });
     await p.ask({ ...scope, question: "Can we release the Atlas expansion next week?" });
     const dump = dumps.find((d) => d.path === "ask");
     const hit = dump?.candidates.find((c) => c.id === item.id);
@@ -83,16 +103,7 @@ describe("semantic recall", () => {
       ["sale", unit(0.3, Math.sqrt(1 - 0.09))],
     ]);
     const dumps: CandidateDump[] = [];
-    const p = new ContextPartner({
-      sources: async () => [new StaticSource("mail", "Mail", [])],
-      sourceMap: new SourceMap(),
-      cache,
-      budget: new Budget(),
-      model: null,
-      semantic: new SemanticIndex(embedder),
-      onCandidates: (dump) => dumps.push(dump),
-      config: { ...CORE_CONFIG, semanticRecall: true },
-    });
+    const p = semanticPartner(cache, embedder, { dumps });
     await p.ask({ ...scope, question: "What did the roadworthiness inspection say?" });
     const hits = dumps.find((d) => d.path === "ask")?.candidates ?? [];
     expect(hits.some((c) => c.id === target.id)).toBe(true);
@@ -130,17 +141,9 @@ describe("semantic recall", () => {
       .digest("hex")
       .slice(0, 24);
     const dumps: CandidateDump[] = [];
-    const p = new ContextPartner({
-      sources: async () => [new StaticSource("mail", "Mail", [])],
-      sourceMap: new SourceMap(),
-      cache,
-      budget: new Budget(),
-      model: null,
-      semantic: new SemanticIndex(embedder, {
-        noiseWeight: (_scope, hash) => (hash === targetHash ? 0.05 : 1),
-      }),
-      onCandidates: (dump) => dumps.push(dump),
-      config: { ...CORE_CONFIG, semanticRecall: true },
+    const p = semanticPartner(cache, embedder, {
+      dumps,
+      semantic: { noiseWeight: (_scope, hash) => (hash === targetHash ? 0.05 : 1) },
     });
     await p.ask({ ...scope, question: "zzquery" });
     const hits = dumps.find((d) => d.path === "ask")?.candidates ?? [];
@@ -166,15 +169,7 @@ describe("semantic recall", () => {
         throw new Error("embedding endpoint down");
       },
     };
-    const p = new ContextPartner({
-      sources: async () => [new StaticSource("mail", "Mail", [])],
-      sourceMap: new SourceMap(),
-      cache,
-      budget: new Budget(),
-      model: null,
-      semantic: new SemanticIndex(embedder),
-      config: { ...CORE_CONFIG, semanticRecall: true },
-    });
+    const p = semanticPartner(cache, embedder);
     const partial = await p.ask({ ...scope, question: "certificate" });
     expect(partial.indexing?.coverage).toBe(0);
     cache.removeItems(scope, [item.id], Date.now());
@@ -201,16 +196,7 @@ describe("semantic recall", () => {
       ["beta", unit(0.7)],
     ]);
     const dumps: CandidateDump[] = [];
-    const p = new ContextPartner({
-      sources: async () => [new StaticSource("mail", "Mail", [])],
-      sourceMap: new SourceMap(),
-      cache,
-      budget: new Budget(),
-      model: null,
-      semantic: new SemanticIndex(embedder),
-      onCandidates: (dump) => dumps.push(dump),
-      config: { ...CORE_CONFIG, semanticRecall: true, semanticCandidates: 1.5 },
-    });
+    const p = semanticPartner(cache, embedder, { dumps, config: { semanticCandidates: 1.5 } });
     await p.ask({ ...scope, question: "zzquery" });
     const semanticHits = (dumps.find((d) => d.path === "ask")?.candidates ?? []).filter(
       (c) => c.facts.semantic !== undefined,
@@ -247,15 +233,7 @@ describe("semantic recall", () => {
       ["September", unit(0.95, Math.sqrt(1 - 0.95 ** 2))],
       ["October", unit(0.91, Math.sqrt(1 - 0.91 ** 2))],
     ]);
-    const p = new ContextPartner({
-      sources: async () => [new StaticSource("mail", "Mail", [])],
-      sourceMap: new SourceMap(),
-      cache,
-      budget: new Budget(),
-      model: null,
-      semantic: new SemanticIndex(embedder),
-      config: { ...CORE_CONFIG, semanticRecall: true },
-    });
+    const p = semanticPartner(cache, embedder);
     const got = await p.ask({ ...scope, question: "What was my Monzo balance?", maxItems: 2 });
     const ids = got.citations.map((c) => c.itemId);
     expect(ids[0]).toBe(current.id);
@@ -315,18 +293,11 @@ describe("semantic push seats", () => {
     const cache = new ItemCache();
     cache.put(scope, [target, ...noise], NOW);
     const { SemanticIndex } = await import("./semantic");
-    const p = new ContextPartner({
-      sources: async () => [new StaticSource("mail", "Mail", [])],
-      sourceMap: new SourceMap(),
-      cache,
+    const p = semanticPartner(cache, embedder, {
       budget: new LLMBudget(),
-      model: null,
       now: () => NOW,
-      semantic: new SemanticIndex(embedder),
       checker: new PushChecker({ model, budget: new LLMBudget() }),
       config: {
-        ...CORE_CONFIG,
-        semanticRecall: true,
         askReader: true,
         readerPush: true,
         readerGate: true,
