@@ -151,6 +151,52 @@ describe("cardsScreen: the embedding screen at extraction admission", () => {
     expect(maker.calls).toEqual([]);
   });
 
+  test("a copy forgotten while its embed fails open is never sent to the model", async () => {
+    const maker = new TableMaker();
+    let enricher!: CardEnricher;
+    const forgetting = {
+      embedder: {
+        id: "fake",
+        embed: async () => {
+          enricher.forget(scope, "chat");
+          throw new Error("endpoint down");
+        },
+      },
+      weights,
+      admitAbove: 0.3,
+      rejectBelow: 0.15,
+    };
+    enricher = new CardEnricher({ maker: maker as never, budget: new Budget(), now: () => NOW, screen: forgetting });
+    enricher.enqueue(scope, [item("ops", "Freeze notice", CONSTRAINT)]);
+    await enricher.idle();
+    expect(maker.calls).toEqual([]);
+  });
+
+  test("extraction proceeds when a copy survives though the enqueued copy was forgotten mid-embed", async () => {
+    const maker = new TableMaker();
+    let enricher!: CardEnricher;
+    // The same content arrives from two sources; the enqueued copy's source is forgotten during the embed,
+    // but the surviving copy means the content is still held and still worth its card.
+    const surviving = { ...item("ops", "Freeze notice", CONSTRAINT), id: "other:ops", sourceId: "other" };
+    const forgettingOne = {
+      embedder: {
+        id: "fake",
+        embed: async (texts: string[]) => {
+          enricher.forget(scope, "chat");
+          return texts.map(() => [1, 0]);
+        },
+      },
+      weights,
+      admitAbove: 0.3,
+      rejectBelow: 0.15,
+    };
+    enricher = new CardEnricher({ maker: maker as never, budget: new Budget(), now: () => NOW, screen: forgettingOne });
+    enricher.enqueue(scope, [item("ops", "Freeze notice", CONSTRAINT)]);
+    enricher.enqueue(scope, [surviving]);
+    await enricher.idle();
+    expect(maker.calls).toEqual([1]);
+  });
+
   test("an item counts as pending continuously through the screen's embed", async () => {
     const maker = new TableMaker();
     let release!: () => void;
