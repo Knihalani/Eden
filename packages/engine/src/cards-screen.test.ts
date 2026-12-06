@@ -115,6 +115,114 @@ describe("cardsScreen: the embedding screen at extraction admission", () => {
     expect(maker.calls).toEqual([1]);
   });
 
+  test("a wrong-width vector fails open for prefilter-passed items: a changed embedding model is no screen", async () => {
+    const maker = new TableMaker();
+    // Weights are dim 2; the embedder returns dim 3 — the width mismatch must not reject what the prefilter passed.
+    const e = new CardEnricher({
+      maker: maker as never,
+      budget: new Budget(),
+      now: () => NOW,
+      screen: screen([1, 0, 0]),
+    });
+    e.enqueue(scope, [item("ops", "Freeze notice", CONSTRAINT)]);
+    await e.idle();
+    expect(maker.calls).toEqual([1]);
+    expect(e.stats.screenDropped).toBe(0);
+  });
+
+  test("an item forgotten while its embed is in flight is never sent to the model", async () => {
+    const maker = new TableMaker();
+    let enricher!: CardEnricher;
+    const forgetting = {
+      embedder: {
+        id: "fake",
+        embed: async (texts: string[]) => {
+          enricher.forget(scope, "chat");
+          return texts.map(() => [2, 0]);
+        },
+      },
+      weights,
+      admitAbove: 0.3,
+      rejectBelow: 0.15,
+    };
+    enricher = new CardEnricher({ maker: maker as never, budget: new Budget(), now: () => NOW, screen: forgetting });
+    enricher.enqueue(scope, [item("ops", "Freeze notice", CONSTRAINT)]);
+    await enricher.idle();
+    expect(maker.calls).toEqual([]);
+  });
+
+  test("a copy forgotten while its embed fails open is never sent to the model", async () => {
+    const maker = new TableMaker();
+    let enricher!: CardEnricher;
+    const forgetting = {
+      embedder: {
+        id: "fake",
+        embed: async () => {
+          enricher.forget(scope, "chat");
+          throw new Error("endpoint down");
+        },
+      },
+      weights,
+      admitAbove: 0.3,
+      rejectBelow: 0.15,
+    };
+    enricher = new CardEnricher({ maker: maker as never, budget: new Budget(), now: () => NOW, screen: forgetting });
+    enricher.enqueue(scope, [item("ops", "Freeze notice", CONSTRAINT)]);
+    await enricher.idle();
+    expect(maker.calls).toEqual([]);
+  });
+
+  test("extraction proceeds when a copy survives though the enqueued copy was forgotten mid-embed", async () => {
+    const maker = new TableMaker();
+    let enricher!: CardEnricher;
+    // The same content arrives from two sources; the enqueued copy's source is forgotten during the embed,
+    // but the surviving copy means the content is still held and still worth its card.
+    const surviving = { ...item("ops", "Freeze notice", CONSTRAINT), id: "other:ops", sourceId: "other" };
+    const forgettingOne = {
+      embedder: {
+        id: "fake",
+        embed: async (texts: string[]) => {
+          enricher.forget(scope, "chat");
+          return texts.map(() => [1, 0]);
+        },
+      },
+      weights,
+      admitAbove: 0.3,
+      rejectBelow: 0.15,
+    };
+    enricher = new CardEnricher({ maker: maker as never, budget: new Budget(), now: () => NOW, screen: forgettingOne });
+    enricher.enqueue(scope, [item("ops", "Freeze notice", CONSTRAINT)]);
+    enricher.enqueue(scope, [surviving]);
+    await enricher.idle();
+    expect(maker.calls).toEqual([1]);
+  });
+
+  test("an item counts as pending continuously through the screen's embed", async () => {
+    const maker = new TableMaker();
+    let release!: () => void;
+    const blocked = {
+      embedder: {
+        id: "fake",
+        embed: async (texts: string[]) =>
+          new Promise<number[][]>((resolve) => {
+            release = () => resolve(texts.map(() => [1, 0]));
+          }),
+      },
+      weights,
+      admitAbove: 0.3,
+      rejectBelow: 0.15,
+    };
+    const e = new CardEnricher({ maker: maker as never, budget: new Budget(), now: () => NOW, screen: blocked });
+    const ops = item("ops", "Freeze notice", CONSTRAINT);
+    e.enqueue(scope, [ops]);
+    // Wait until the drain is inside the blocked embed, then read the pending marker in that window.
+    for (let i = 0; i < 200 && release === undefined; i++) await new Promise((r) => setTimeout(r, 5));
+    expect(e.cardPending(scope, ops)).toBe(true);
+    release();
+    await e.idle();
+    expect(maker.calls).toEqual([1]);
+  });
+
   test("without a screen wired the prefilter-rejected factoid is dropped as before", async () => {
     const maker = new TableMaker();
     const e = new CardEnricher({ maker: maker as never, budget: new Budget(), now: () => NOW });

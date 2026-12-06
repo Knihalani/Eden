@@ -54,7 +54,10 @@ esac
 # which folders Eden may read. The questions need the terminal even when this script arrived through
 # a pipe, so they are asked on /dev/tty; without one the same setup runs when `eden-local proxy`
 # first starts. A missing model runtime ends setup non-zero — the install itself is already done.
-if [ -r /dev/tty ] && [ -w /dev/tty ]; then
+# -r/-w lie on some containers: the device node exists with no controlling terminal behind it.
+# Opening it is the only honest test.
+if (exec 3</dev/tty) 2>/dev/null; then
+  exec 3<&-
   echo "running first-time setup (asks which folders Eden may read)…"
   "$out/eden-local" setup </dev/tty >/dev/tty 2>&1 || true
 else

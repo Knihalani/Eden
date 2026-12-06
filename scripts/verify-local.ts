@@ -20,15 +20,45 @@ if (versionOut !== `eden-local ${version}`) throw new Error(`unexpected --versio
 // upstream set the proxy must reach its listening line. A failure here means the compiled artifact
 // silently dropped the proxy module.
 {
+  // The first-run shape is machine-dependent now: with no upstream anywhere setup runs inline, and what
+  // happens next is the machine's business — a host with no model server exits 1 naming the fix, a host
+  // running Ollama detects it and the proxy starts. Both prove the bundled proxy module boots; the smoke
+  // accepts either, where a synchronous wait for the exit would hang exactly on the machines most likely
+  // to run a release build. stdin stays ignored so a terminal never answers setup's prompts here.
   const noUpstreamHome = mkdtempSync(join(tmpdir(), "eden-proxy-empty-home-"));
-  const noUpstream = Bun.spawnSync([bin, "proxy"], {
-    // stdin ignored: on a terminal this smoke must not answer setup's interactive prompts.
+  const noUpstream = Bun.spawn([bin, "proxy"], {
     stdin: "ignore",
+    stdout: "pipe",
+    stderr: "pipe",
     env: { ...process.env, EDEN_PROXY_UPSTREAM: "", HOME: noUpstreamHome, EDEN_HOME: noUpstreamHome },
   });
-  const noUpstreamOut = `${noUpstream.stdout}${noUpstream.stderr}`;
-  if (noUpstream.exitCode !== 1 || !noUpstreamOut.includes("EDEN_PROXY_UPSTREAM")) {
-    throw new Error(`proxy without upstream: exit ${noUpstream.exitCode}: ${noUpstreamOut.slice(0, 200)}`);
+  try {
+    let firstChunk = "";
+    const pump = async (stream: ReadableStream<Uint8Array>) => {
+      const reader = stream.getReader();
+      for (;;) {
+        const r = await reader.read();
+        if (r.done) break;
+        firstChunk += new TextDecoder().decode(r.value);
+      }
+    };
+    void pump(noUpstream.stdout as ReadableStream<Uint8Array>);
+    void pump(noUpstream.stderr as ReadableStream<Uint8Array>);
+    const deadline = Date.now() + 12_000;
+    while (
+      Date.now() < deadline &&
+      !firstChunk.includes("EDEN_PROXY_UPSTREAM") &&
+      !firstChunk.includes("eden proxy on http")
+    ) {
+      await Bun.sleep(100);
+    }
+    const booted = firstChunk.includes("EDEN_PROXY_UPSTREAM") || firstChunk.includes("eden proxy on http");
+    if (!booted) {
+      throw new Error(`proxy without upstream: no boot evidence in output: ${firstChunk.slice(0, 200)}`);
+    }
+  } finally {
+    noUpstream.kill();
+    await noUpstream.exited.catch(() => undefined);
   }
   const proxyPort = 18000 + Math.floor(Math.random() * 2000);
   // A seeded home keeps the first-run auto-setup out of this smoke (and out of the operator's real
