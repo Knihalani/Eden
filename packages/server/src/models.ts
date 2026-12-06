@@ -42,6 +42,7 @@
  *
  * The Anthropic provider is lab only (D97): nothing here constructs it.
  */
+import { escapeRegExp } from "@eden/primitives";
 import {
   LocalEmbedder,
   LocalModel,
@@ -306,11 +307,10 @@ export function keyScrubber(key: string): (text: string) => string {
     forms.set(form, "(?:\\s*=){0,2}");
     forms.set(form.replace(/\+/g, "-").replace(/\//g, "_"), "(?:\\s*=){0,2}"); // base64url
   }
-  const escape = (c: string) => c.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const pattern = [...forms]
     .filter(([f]) => f.length > 0)
     .sort(([a], [b]) => b.length - a.length)
-    .map(([f, tail]) => [...f].map(escape).join("\\s*") + tail)
+    .map(([f, tail]) => [...f].map(escapeRegExp).join("\\s*") + tail)
     .join("|");
   const re = new RegExp(pattern, "g");
   return (text) => text.replace(re, "[key]");

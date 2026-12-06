@@ -28,7 +28,7 @@ import {
   type Scope,
 } from "@eden/protocol";
 import { sanitizeForStore } from "@eden/redact";
-import { capOldest, reinsert, type WorkerPool } from "@eden/primitives";
+import { capOldest, escapeRegExp, reinsert, type WorkerPool } from "@eden/primitives";
 import {
   PlanError,
   PlannedSource,
@@ -779,7 +779,7 @@ export function requestYear(cue: Cue): number | null {
  * "Jordan Pike (Northwind)" — that qualifier: the organisation or role the item ties the name to.
  */
 export function qualifierOf(entity: string, title: string): string | null {
-  const esc = entity.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const esc = escapeRegExp(entity);
   const m = new RegExp(`\\b${esc}\\s*\\(([^)]+)\\)`, "i").exec(title);
   return m === null ? null : m[1]!.trim().toLowerCase();
 }
@@ -2151,7 +2151,7 @@ export abstract class PartnerVerdict extends PartnerCheck {
       pairs.set(key, entry);
     }
     for (const { first, seconds } of pairs.values()) {
-      const esc = first.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const esc = escapeRegExp(first);
       const other = new RegExp(`\\b${esc}\\s+(\\p{Lu}[\\p{L}'’.-]+)`, "u").exec(x.item.title);
       if (other === null) continue;
       const second = other[1]!.toLowerCase().replace(/['’]s?$/, "");

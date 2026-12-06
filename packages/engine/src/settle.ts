@@ -1,3 +1,4 @@
+import { escapeRegExp } from "@eden/primitives";
 import type { ContextItem } from "@eden/protocol";
 import { namesParticipant, startDay } from "./grounding";
 
@@ -183,13 +184,12 @@ export function namesEntity(item: ContextItem, a: Anchors): boolean {
     text ??= `${item.title} ${item.text}`.toLowerCase();
     // On letter and number boundaries: "Harlow." and "Harlow-based" name Harlow, "Harlowe" does not. Built when first
     // needed, as before, so an entity a participant test always settles first is never compiled.
-    t.pattern ??= new RegExp(`(?<![\\p{L}\\p{N}])${spaced(escapeRegex(t.words))}(?![\\p{L}\\p{N}])`, "u");
+    t.pattern ??= new RegExp(`(?<![\\p{L}\\p{N}])${spaced(escapeRegExp(t.words))}(?![\\p{L}\\p{N}])`, "u");
     if (t.pattern.test(text)) return true;
   }
   return false;
 }
 
-const escapeRegex = (w: string) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 /** An escaped pattern with each space (the only spacing in an entity's words) read as a run of spacing. */
 const spaced = (escaped: string) => escaped.replaceAll(" ", "\\s+");
 

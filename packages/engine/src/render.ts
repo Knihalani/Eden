@@ -1,4 +1,4 @@
-import { truncateUtf8, utf8Length } from "@eden/primitives";
+import { escapeRegExp, truncateUtf8, utf8Length } from "@eden/primitives";
 import type { Citation, ContextItem } from "@eden/protocol";
 import { sanitizeForStore } from "@eden/redact";
 import { safeBlock, safeLine } from "./line";
@@ -407,7 +407,6 @@ const SIGNED =
 // Notification footers and links: the item's citation carries its link.
 const BOILERPLATE =
   /^(view (issue|it|in|on|the)|this (message|email) was sent|you are receiving|you('re| are)? received this|unsubscribe|confidentiality notice|join with google meet|join (the )?zoom|invitation from google calendar)/i;
-const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 // A weekday, whole or short, before the comma of a date ("Sat, 24 Oct"); not any word that starts like one
 // ("Monitor, 5").
 const WEEKDAY_COMMA =
@@ -823,7 +822,7 @@ function allParts(
   // The user goes by their first name: their full name is on most of their own items and tells the agent nothing new
   // ("you" would read as the agent itself).
   const selfFirst = self?.split(" ")[0] ?? "";
-  const you = self ? new RegExp(`(?<![\\p{L}\\p{N}])${escape(self)}(?![\\p{L}\\p{N}])`, "gu") : null;
+  const you = self ? new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegExp(self)}(?![\\p{L}\\p{N}])`, "gu") : null;
   // The current year adds nothing to a day and month ("Sat, 24 Oct 2026 12:00" is "Sat 24 Oct 12:00"); ISO dates
   // ("2026-11-10") keep it.
   const thisYear = year ? new RegExp(`\\b(\\d{1,2}(?:st|nd|rd|th)? ${MONTH_WORD}),? ${year}\\b`, "gi") : null;
