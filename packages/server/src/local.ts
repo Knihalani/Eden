@@ -225,6 +225,11 @@ export function localConfig(env = process.env): ServerConfig | null {
   if (!env.EDEN_SOURCES_FILE && sourceHome && existsSync(join(sourceHome, "sources.json"))) {
     env.EDEN_SOURCES_FILE = join(sourceHome, "sources.json");
   }
+  // `eden-local connect` writes user-sources.json beside it; the runtime must find it the same way or
+  // connected connectors exist only on disk.
+  if (!env.EDEN_USER_SOURCES_FILE && sourceHome && existsSync(join(sourceHome, "user-sources.json"))) {
+    env.EDEN_USER_SOURCES_FILE = join(sourceHome, "user-sources.json");
+  }
   const state = localState(home);
   const port = /^\d+$/.test(env.EDEN_LOCAL_PORT ?? "") ? Number(env.EDEN_LOCAL_PORT) : 0;
   delete env.EDEN_LOCAL_STATE_DIR;
