@@ -4574,10 +4574,13 @@ export class ToolFilter {
     {
       const norm = normText(intent);
       const m = norm.match(
-        /\b(most|highest|largest|biggest|fullest|least|lowest|smallest|fewest|running out|eating|hogging|heaviest)\b/,
+        /\b(most|highest|largest|biggest|fullest|least|lowest|smallest|fewest|running out|eating|hogging|heaviest|using all|consuming)\b/,
       );
       if (m) {
-        const wantMax = /^(most|highest|largest|biggest|fullest|running out|eating|hogging|heaviest)$/.test(m[1]!);
+        const wantMax =
+          /^(most|highest|largest|biggest|fullest|running out|eating|hogging|heaviest|using all|using the|consuming|hogging all)$/.test(
+            m[1]!,
+          );
         const colVocab: Array<[RegExp, RegExp]> = [
           [/\b(memory|mem|ram)\b/, /^(%mem|rss|vsz|mem|memory)$/i],
           [/\bcpu\b/, /^(%cpu|cpu)$/i],
@@ -6435,6 +6438,29 @@ export class ToolFilter {
           for (const ri of aHits) {
             chosen.add(ri);
             structurallyAdded.add(ri);
+          }
+        }
+      }
+    }
+
+    // ls -la rows carry no header at all — the size column is the fifth whitespace field of a
+    // permission-led row, and a largest-file question extracts exactly the row topping it.
+    {
+      const normQ31 = normText(intent);
+      if (/\b(largest|biggest|smallest)\b/.test(normQ31) && /\b(file|files)\b/.test(normQ31)) {
+        const rows: Array<[number, number]> = [];
+        for (let i = 0; i < lines.length; i++) {
+          const l = lines[i] ?? "";
+          const m2 = /^[-dl][-rwx]{9}\s+\d+\s+\S+\s+\S+\s+(\d+)\s/.exec(l);
+          if (m2) rows.push([i, Number(m2[1])]);
+        }
+        if (rows.length >= 3) {
+          const pickSmallest = /\bsmallest\b/.test(normQ31);
+          rows.sort((a, b) => (pickSmallest ? a[1] - b[1] : b[1] - a[1]));
+          const top = rows[0];
+          if (top && top[1] !== rows[1]?.[1]) {
+            chosen.add(top[0]);
+            structurallyAdded.add(top[0]);
           }
         }
       }
