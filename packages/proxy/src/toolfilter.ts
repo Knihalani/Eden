@@ -5814,7 +5814,9 @@ export class ToolFilter {
             /\b(error|err|failed|failure|critical|panic)\b/i.test(l) &&
             // A row whose own severity is informational is never an error row however often its
             // message quotes the word — `INFO retrying after error condition` reports recovery.
-            !/[:\]]\s+(INFO|DEBUG|TRACE|NOTICE|WARN|WARNING)\b/.test(l)
+            !/[:\]]\s+(INFO|DEBUG|TRACE|NOTICE|WARN|WARNING)\b/.test(l) &&
+            // A negated mention is clearance, not evidence — "no error detected" certifies health.
+            !/\bno\s+(error|errors|err|failure|failures|critical)\b/i.test(l)
           )
             kHits.push(i);
         }
@@ -6356,14 +6358,26 @@ export class ToolFilter {
           } else {
             let depth = 0;
             let opened = false;
+            // Quoted braces are string content, never structure — `const suffix = "}"` does not close
+            // the function, and counting it truncates the answer mid-body. Quote state carries across
+            // lines so a multi-line template literal cannot reopen the count either.
+            let quote: string | null = null;
             for (let j = i; j < lines.length && j - i <= 60; j++) {
               if (j > i) fnHits.add(j);
               const lj = lines[j] ?? "";
-              for (const ch of lj) {
-                if (ch === "{") {
+              let k = 0;
+              while (k < lj.length) {
+                const ch = lj[k]!;
+                if (quote) {
+                  if (ch === "\\") k++;
+                  else if (ch === quote) quote = null;
+                } else if (ch === '"' || ch === "'" || ch === "`") quote = ch;
+                else if (ch === "/" && lj[k + 1] === "/") break;
+                else if (ch === "{") {
                   depth++;
                   opened = true;
                 } else if (ch === "}") depth--;
+                k++;
               }
               if (opened && depth <= 0) break;
             }
