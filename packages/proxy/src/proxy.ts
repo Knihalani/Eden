@@ -365,8 +365,9 @@ export function injectAnthropicBreakpoints(raw: string): string | null {
   }
   const system = spans.system;
   if (system) {
-    if (raw[skipJsonWs(raw, system.start)] === '"') {
+    if (raw[skipJsonWs(raw, system.start)] === '"' && system.end - system.start > 2) {
       // A string system prompt rewraps as one marked block; the string literal itself is copied byte for byte.
+      // An empty one does not: Anthropic rejects a marked empty text block, so it stays exactly as sent.
       const literal = raw.slice(system.start, system.end);
       edits.push({
         pos: system.start,
