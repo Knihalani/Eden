@@ -134,6 +134,22 @@ export interface ProxyOptions {
    * client breakpoint anywhere disables injection entirely.
    */
   cacheBreakpoints?: boolean;
+  /**
+   * Cache and token measurement: called once per client-visible upstream answer with the usage the provider
+   * billed — input/output tokens plus cache read/write tokens where the provider reports them. The tap is
+   * passive (response bytes pass through untouched), fires for the answer the client actually receives on
+   * whichever path served it, and never fires for upstream errors or unreadable bodies. Anthropic reports
+   * cache creation and reads; OpenAI and Responses report cached-input reads.
+   */
+  onUsage?: (record: {
+    route: "anthropic" | "responses" | "chat";
+    inputTokens: number;
+    outputTokens: number;
+    cacheReadTokens: number;
+    cacheWriteTokens: number;
+    userId?: string;
+    sessionId?: string;
+  }) => void;
   /** In shadow mode, per request Eden would have changed: the user, session and the packets' item ids (no text). */
   onShadow?: (record: { userId: string; sessionId: string; packets: number; itemIds: string[] }) => void;
   /**
@@ -886,6 +902,202 @@ export function createProxy(options: ProxyOptions): (req: Request) => Promise<Re
     return decisions;
   };
 
+  /** One SSE line's contribution to the usage state: an in-stream error event (Anthropic can fail after the 200,
+   * Responses fails alike) means the answer failed — nothing bills as a completed answer, so nothing reports.
+   * A clean EOF short of message_stop still reports what was seen: truncated generation is billed generation. */
+  const newSseUsage = () => ({ found: false, error: false });
+  type UsageCounts = { inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number };
+  const sseUsageLine = (
+    sse: { found: boolean; error: boolean },
+    line: string,
+    fromUsage: (u: Record<string, unknown> | undefined, out: UsageCounts) => void,
+    acc: UsageCounts,
+  ): void => {
+    if (!line.startsWith("data:")) return;
+    const data = line.slice(5).trim();
+    if (!data.startsWith("{")) return;
+    try {
+      const ev = JSON.parse(data) as Record<string, unknown>;
+      if (ev.type === "error" || ev.type === "response.failed") sse.error = true;
+      if (ev.type === "message_start") {
+        fromUsage(
+          (ev.message as Record<string, unknown> | undefined)?.usage as Record<string, unknown> | undefined,
+          acc,
+        );
+        sse.found = true;
+      } else if (ev.type === "message_delta" || ev.type === "response.completed" || ev.type === "response.incomplete") {
+        // A token-capped Responses stream ends in response.incomplete, not completed; its usage is billed the
+        // same, so the event reads identically.
+        fromUsage(
+          (ev.usage ?? (ev.response as Record<string, unknown> | undefined)?.usage) as
+            Record<string, unknown> | undefined,
+          acc,
+        );
+        sse.found = true;
+      } else if (ev.usage) {
+        fromUsage(ev.usage as Record<string, unknown>, acc);
+        sse.found = true;
+      }
+    } catch {
+      // A partial final chunk when the client hung up early: what was seen still reports.
+    }
+  };
+
+  /** Usage as the provider bills it, read passively from response bytes: a JSON answer whole, or the SSE events
+   * of a stream — Anthropic's `message_start` carries input and cache detail, `message_delta` the output count;
+   * OpenAI's and Responses' usage rides the answer or the stream's final event. Null when nothing billing-shaped
+   * is present, which is exactly the set of answers that should not be reported. */
+  const extractUsage = (
+    text: string,
+    route: "anthropic" | "responses" | "chat",
+  ): { inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number } | null => {
+    const fromUsage = (
+      u: Record<string, unknown> | undefined,
+      out: { inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number },
+    ): void => {
+      if (!u) return;
+      if (typeof u.input_tokens === "number") out.inputTokens = u.input_tokens;
+      if (typeof u.prompt_tokens === "number") out.inputTokens = u.prompt_tokens;
+      if (typeof u.output_tokens === "number") out.outputTokens = Math.max(out.outputTokens, u.output_tokens);
+      if (typeof u.completion_tokens === "number") out.outputTokens = Math.max(out.outputTokens, u.completion_tokens);
+      if (typeof u.cache_read_input_tokens === "number") out.cacheReadTokens = u.cache_read_input_tokens;
+      if (typeof u.cache_creation_input_tokens === "number") out.cacheWriteTokens = u.cache_creation_input_tokens;
+      const details = (u.prompt_tokens_details ?? u.input_tokens_details) as { cached_tokens?: unknown } | undefined;
+      if (details && typeof details.cached_tokens === "number") out.cacheReadTokens = details.cached_tokens;
+    };
+    const acc = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 };
+    let found = false;
+    // Non-streaming: the body is one JSON document.
+    try {
+      const doc = JSON.parse(text) as Record<string, unknown>;
+      const u = (doc.usage ?? (doc.response as Record<string, unknown> | undefined)?.usage) as
+        Record<string, unknown> | undefined;
+      if (u) {
+        fromUsage(u, acc);
+        found = true;
+      }
+    } catch {
+      // A stream or a fragment: the events below decide.
+    }
+    if (!found) {
+      const sse = newSseUsage();
+      for (const line of text.split("\n")) sseUsageLine(sse, line, fromUsage, acc);
+      if (sse.error) return null;
+      found = sse.found;
+    }
+    return found ? acc : null;
+  };
+
+  /** The response the client receives, byte for byte, with its usage reported once the body has passed through.
+   * Whatever path served it — direct, speculative reuse, ask rounds — the billed answer is what gets measured. */
+  const tapUsage = (
+    res: Response,
+    route: "anthropic" | "responses" | "chat",
+    req: Request,
+    identity?: { userId?: string; sessionId?: string },
+  ): Response => {
+    if (!options.onUsage || !res.body || res.status !== 200) return res;
+    // Two shapes, two measurements. A stream is read line by line as it passes — usage events parse the moment
+    // they complete, so nothing is ever retained but the line in flight, and a terminal event of any size (a
+    // Responses completed event repeats the output, images and all) is measured whole rather than windowed.
+    // A plain JSON answer cannot parse in pieces, so it is copied contiguously up to a cap; past it there is no
+    // report (a multi-megabyte non-streaming answer is the rare case, and silence beats a corrupted parse).
+    // Media type names are case-insensitive and carry parameters; only the base type decides the shape.
+    const eventStream = res.headers.get("content-type")?.split(";", 1)[0]?.trim().toLowerCase() === "text/event-stream";
+    const JSON_CAP = 4_000_000;
+    const LINE_CAP = 8_000_000;
+    const sse = newSseUsage();
+    const acc = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 };
+    const usageOf = (
+      u: Record<string, unknown> | undefined,
+      out: { inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number },
+    ): void => {
+      if (!u) return;
+      if (typeof u.input_tokens === "number") out.inputTokens = u.input_tokens;
+      if (typeof u.prompt_tokens === "number") out.inputTokens = u.prompt_tokens;
+      if (typeof u.output_tokens === "number") out.outputTokens = Math.max(out.outputTokens, u.output_tokens);
+      if (typeof u.completion_tokens === "number") out.outputTokens = Math.max(out.outputTokens, u.completion_tokens);
+      if (typeof u.cache_read_input_tokens === "number") out.cacheReadTokens = u.cache_read_input_tokens;
+      if (typeof u.cache_creation_input_tokens === "number") out.cacheWriteTokens = u.cache_creation_input_tokens;
+      const details = (u.prompt_tokens_details ?? u.input_tokens_details) as { cached_tokens?: unknown } | undefined;
+      if (details && typeof details.cached_tokens === "number") out.cacheReadTokens = details.cached_tokens;
+    };
+    const decoder = new TextDecoder();
+    let pending = "";
+    let skippingLine = false;
+    const jsonChunks: Uint8Array[] = [];
+    let jsonSize = 0;
+    let jsonOverflow = false;
+    const report1 = (
+      usage: { inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number } | null,
+    ) => {
+      if (!usage || !options.onUsage) return;
+      const userId = identity?.userId ?? req.headers.get("x-eden-user-id") ?? undefined;
+      const sessionId = identity?.sessionId ?? req.headers.get("x-eden-session-id") ?? undefined;
+      options.onUsage({
+        route,
+        ...usage,
+        ...(userId !== undefined ? { userId } : {}),
+        ...(sessionId !== undefined ? { sessionId } : {}),
+      });
+    };
+    const emitSse = () => {
+      if (sse.error || !sse.found) return null;
+      return acc;
+    };
+    const tap = new TransformStream<Uint8Array, Uint8Array>({
+      transform(chunk, controller) {
+        if (eventStream) {
+          pending += decoder.decode(chunk, { stream: true });
+          let nl = pending.indexOf("\n");
+          while (nl >= 0) {
+            const line = pending.slice(0, nl);
+            pending = pending.slice(nl + 1);
+            if (!skippingLine) sseUsageLine(sse, line, usageOf as never, acc as never);
+            skippingLine = false;
+            nl = pending.indexOf("\n");
+          }
+          // A line too large ever to parse (a terminal event re-running megabytes of output) is dropped, not held.
+          if (pending.length > LINE_CAP) {
+            pending = "";
+            skippingLine = true;
+          }
+        } else if (!jsonOverflow) {
+          if (jsonSize + chunk.byteLength > JSON_CAP) jsonOverflow = true;
+          else {
+            jsonChunks.push(chunk);
+            jsonSize += chunk.byteLength;
+          }
+        }
+        controller.enqueue(chunk);
+      },
+      flush() {
+        try {
+          if (eventStream) {
+            pending += decoder.decode();
+            if (pending && !skippingLine) sseUsageLine(sse, pending, usageOf as never, acc as never);
+            report1(emitSse());
+          } else if (!jsonOverflow && jsonChunks.length) {
+            const whole = new Uint8Array(jsonSize);
+            let at = 0;
+            for (const c of jsonChunks) {
+              whole.set(c, at);
+              at += c.byteLength;
+            }
+            report1(extractUsage(new TextDecoder().decode(whole), route));
+          }
+        } catch {
+          // Measurement never breaks the answer.
+        }
+      },
+    });
+    return new Response(res.body.pipeThrough(tap), {
+      status: res.status,
+      statusText: res.statusText,
+      headers: res.headers,
+    });
+  };
+
   const forward = (
     req: Request,
     path: string,
@@ -1604,6 +1816,19 @@ export function createProxy(options: ProxyOptions): (req: Request) => Promise<Re
       }
     }
     const held_ = spec as SpeculativeRequest | null;
+    // The usage record's identity resolves the way the conversation does (the body names what the headers do not),
+    // so a headerless session's measurements aggregate beside the headered ones rather than falling off unattributed.
+    const usageIdentity = (() => {
+      const b = (body ?? {}) as Record<string, unknown>;
+      const field = anthropic ? (b.metadata as { user_id?: unknown } | null | undefined)?.user_id : b.user;
+      const named = typeof field === "string" && field !== "" ? field : undefined;
+      const userId = req.headers.get("x-eden-user-id") ?? named ?? options.defaultUser ?? undefined;
+      const cf = b.conversation;
+      const cid = typeof cf === "string" ? cf : (cf as { id?: unknown } | null | undefined)?.id;
+      const sessionId =
+        req.headers.get("x-eden-session-id") ?? (typeof cid === "string" && cid !== "" ? cid : undefined) ?? undefined;
+      return { userId, sessionId };
+    })();
     if (held_) {
       if ((reused || held_.sent === sent) && !req.signal.aborted) {
         // Eden added nothing new for the turn: the answer already on its way is exactly the one the agent would get.
@@ -1611,7 +1836,7 @@ export function createProxy(options: ProxyOptions): (req: Request) => Promise<Re
         // gone without the option (the review: an early 429 must not become the agent's answer).
         try {
           const res = await held_.res;
-          if (res.status !== 429 && res.status < 500) return res;
+          if (res.status !== 429 && res.status < 500) return tapUsage(res, route, req, usageIdentity);
           held_.abort.abort();
         } catch (e) {
           if (req.signal.aborted) return fail(499, "eden proxy: the caller closed the request");
@@ -1620,8 +1845,9 @@ export function createProxy(options: ProxyOptions): (req: Request) => Promise<Re
       } else held_.abort.abort();
     }
     try {
-      if (eden && asking !== null) return await askRounds(req, path, asking, sent, route, eden);
-      return await forward(req, path, sent);
+      if (eden && asking !== null)
+        return tapUsage(await askRounds(req, path, asking, sent, route, eden), route, req, usageIdentity);
+      return tapUsage(await forward(req, path, sent), route, req, usageIdentity);
     } catch (e) {
       if (req.signal.aborted) return fail(499, "eden proxy: the caller closed the request");
       report(e);
