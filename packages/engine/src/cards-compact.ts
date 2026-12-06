@@ -3,7 +3,7 @@
  * match `ModelCardMaker`; the shorter schema-only prompt avoids copying the production examples small models echo.
  * Deterministic repair below uses only the item's own text for fields small extractors systematically omit.
  */
-import { ACTIONS, CARD_KINDS, parseCards, type CardMaker } from "./cards";
+import { ACTIONS, CARD_KINDS, parseCards, parseVerdicts, VERDICT_MAX_TOKENS, verdictMessages, type CardMaker, type VerdictBatch } from "./cards";
 import { inert } from "./render";
 import type { Model } from "@eden/llm";
 import { sanitizeForStore } from "@eden/redact";
@@ -211,5 +211,23 @@ ${list}
       truncated: res.truncated === true,
       ...(unreadable ? { unreadable: true } : {}),
     };
+  }
+
+  // The compact maker is the local mode's maker — every eden-local deployment. Without the verdict
+  // pass the screen's prior is the last word there, and the reader-correction layer (#867) never
+  // fires where most users run. Same prompt, same parse, same fail-open as the full maker's.
+  async verdict(items: Parameters<NonNullable<CardMaker["verdict"]>>[0], signal: AbortSignal): Promise<VerdictBatch> {
+    try {
+      const res = await this.model.chat({
+        messages: verdictMessages(items),
+        maxTokens: VERDICT_MAX_TOKENS,
+        json: true,
+        signal,
+      });
+      return { verdicts: parseVerdicts(res.text, items.length), costUsd: res.costUsd };
+    } catch {
+      // No verdict is the screen's verdict standing — fail open, never wrong.
+      return { verdicts: items.map(() => null), costUsd: 0 };
+    }
   }
 }
