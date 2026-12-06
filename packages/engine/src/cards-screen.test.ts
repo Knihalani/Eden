@@ -113,7 +113,10 @@ describe("cardsScreen: the embedding screen at extraction admission", () => {
       judge: (_scope: never, hash: string) => judged.push(hash),
     } as never);
     // thirty items: extraction's first batch is bounded well under that, but one drain's sweep covers all
-    e.enqueue(scope, Array.from({ length: 30 }, (_, i) => item("s" + i, "Noise " + i, FACTOID + " " + i)));
+    e.enqueue(
+      scope,
+      Array.from({ length: 30 }, (_, i) => item("s" + i, "Noise " + i, FACTOID + " " + i)),
+    );
     await e.idle();
     expect(judged.length).toBe(30);
   });
