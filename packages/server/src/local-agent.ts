@@ -43,6 +43,7 @@ import {
   GPTME_PLUGIN,
   CLIENT_PACKAGE,
 } from "./local-agent-assets";
+import { localMcpAgentsMain, MCP_AGENTS } from "./local-mcp-agents";
 
 interface AgentSpec {
   /** The home directory's environment overrides, in order; the default is `~/<dir>`. */
@@ -81,7 +82,13 @@ interface AgentSpec {
     extraFiles?: Record<string, string>;
     /** openclaw: enable the plugin and grant conversation access in <home>/openclaw.json. */
     mergeGrant?: string;
+    /** opencode's plugin loader globs only top-level plugins/*.{ts,js}: the bundle lands as this
+     * filename beside the destination directory, which then holds just the binary. */
+    flatBundle?: string;
   };
+  /** When the extension reads sources from somewhere other than <home>/eden/sources.json (pi's
+   * bundle reads ~/.pi whatever the install home), the guidance must name where it actually looks. */
+  sourcesNote?: string;
   /** Home resolution is XDG-aware (opencode): XDG_CONFIG_HOME wins over the default dir. */
   xdgConfig?: boolean;
   /** gptme's shape: a python plugin tree plus the vendored client under vendor/, the whole plugin
@@ -204,6 +211,9 @@ const AGENTS: Record<string, AgentSpec> = {
     hooksFile: "",
     mcpFile: "",
     extension: { bundle: PI_INDEX_JS, dir: "agent/extensions/eden" },
+    // Pi's bundle resolves its surface against ~/.pi whatever the install home — the guidance must
+    // send sources where they are actually read, or a custom-home install silently sees nothing.
+    sourcesNote: "~/.pi/eden/sources.json (or set EDEN_SOURCES_FILE)",
   },
   opencode: {
     envVars: ["OPENCODE_HOME"],
@@ -215,7 +225,7 @@ const AGENTS: Record<string, AgentSpec> = {
     hookShape: "nested",
     hooksFile: "",
     mcpFile: "",
-    extension: { bundle: OPENCODE_INDEX_JS, dir: "plugins/eden" },
+    extension: { bundle: OPENCODE_INDEX_JS, dir: "plugins/eden", flatBundle: "eden.js" },
     xdgConfig: true,
   },
   openclaw: {
@@ -346,6 +356,58 @@ function shlexQuote(s: string): string {
   return /^[A-Za-z0-9_@%+=:,./-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`;
 }
 
+function stageBinaryOutside(destRoot: string): { cleanup(): void; copyInto(target: string): void } {
+  const binaryName = process.platform === "win32" ? "eden-local.exe" : "eden-local";
+  const staged = join(destRoot, `.eden-local-stage-${process.pid}.tmp`);
+  copyFileSync(process.execPath, staged);
+  chmodSync(staged, 0o755);
+  return {
+    cleanup() {
+      rmSync(staged, { force: true });
+    },
+    copyInto(target: string) {
+      const inner = join(target, `.${binaryName}.${process.pid}.tmp`);
+      mkdirSync(target, { recursive: true });
+      copyFileSync(staged, inner);
+      chmodSync(inner, 0o755);
+      renameSync(inner, join(target, binaryName));
+    },
+  };
+}
+
+/** The shared tail of an extension install: the host's grant merge (openclaw) and the guidance,
+ * whose sources path must name where the bundle actually reads — not the install home when the
+ * two differ (pi). */
+function finishExtension(home: string, spec: AgentSpec, extDest: string): void {
+  if (spec.extension?.mergeGrant) {
+    const grantPath = join(home, spec.extension.mergeGrant);
+    const { data: grantConfig } = readJson(grantPath);
+    if (grantConfig) {
+      const plugins = (grantConfig.plugins ?? {}) as Record<string, unknown>;
+      grantConfig.plugins = plugins;
+      const entries = (plugins.entries ?? {}) as Record<string, unknown>;
+      plugins.entries = entries;
+      const entry = (entries.eden ?? {}) as Record<string, unknown>;
+      entries.eden = entry;
+      entry.enabled = true;
+      const hooks = (entry.hooks ?? {}) as Record<string, unknown>;
+      entry.hooks = hooks;
+      if (hooks.allowConversationAccess === undefined) hooks.allowConversationAccess = true;
+      writeJson(grantPath, grantConfig);
+    } else {
+      console.log(
+        `eden-local agent: enable the eden plugin in ${grantPath} — "entries": {"eden": {"enabled": true, "hooks": {"allowConversationAccess": true}}}`,
+      );
+    }
+  }
+  console.log(`eden-local agent: installed to ${extDest}`);
+  console.log(
+    "eden-local agent: next — put sources in " +
+      (spec.sourcesNote ?? join(home, "eden", "sources.json")) +
+      " and start a new session",
+  );
+}
+
 function mergeHooks(spec: AgentSpec, home: string, dest: string): void {
   const hooksPath = join(home, spec.hooksFile);
   const { data: config, hadComments } = readJson(hooksPath, spec.jsonc);
@@ -364,18 +426,26 @@ function mergeHooks(spec: AgentSpec, home: string, dest: string): void {
   for (const [event, arg] of Object.entries(spec.hookEvents)) {
     const command = `python3 ${shlexQuote(join(dest, "eden-hook.py"))}${arg ? ` ${arg}` : ""}`;
     if (spec.hookShape === "bash") {
-      // Refresh-in-place: a prior eden entry is dropped, not duplicated, whatever the reinstall changed.
-      const entries = ((hooks[event] ?? []) as { bash?: string }[]).filter(
-        (entry) =>
-          !(
-            entry &&
-            typeof entry === "object" &&
-            String(entry.bash ?? "")
-              .replace(/\\/g, "/")
-              .includes("eden/eden-hook.py")
-          ),
-      );
-      entries.push({ bash: command } as never);
+      // Refresh-in-place: a prior eden entry is dropped, not duplicated, whatever the reinstall
+      // changed — but its endpoint survives. The bash shape has no env field, so a hosted setup
+      // rides the command itself as an `env EDEN_URL=... EDEN_API_KEY=...` prefix; dropping it on
+      // reinstall would leave hooks reporting locally while the MCP config still queries hosted.
+      let envPrefix = "";
+      const entries = ((hooks[event] ?? []) as { bash?: string }[]).filter((entry) => {
+        if (
+          entry &&
+          typeof entry === "object" &&
+          String(entry.bash ?? "")
+            .replace(/\\/g, "/")
+            .includes("eden/eden-hook.py")
+        ) {
+          const match = String(entry.bash).match(/^\s*(env(?:\s+[A-Z_]+=\S+)+)\s+python3/);
+          if (match) envPrefix = `${match[1]} `;
+          return false;
+        }
+        return true;
+      });
+      entries.push({ bash: envPrefix + command } as never);
       hooks[event] = entries;
       continue;
     }
@@ -435,9 +505,15 @@ const agentList = Object.keys(AGENTS).join("|");
 
 export function runLocalAgent(args: string[], env = process.env): number {
   const [sub, agent, ...rest] = args;
+  // The pull-only MCP family installs in one sweep across its thirteen agents rather than one
+  // at a time: `eden-local agent install-mcp [--agents a,b] [--uninstall] [--list]`.
+  if (sub === "install-mcp" || sub === "mcp-agents") {
+    return localMcpAgentsMain([sub, ...args.slice(1)]);
+  }
   const spec = AGENTS[agent ?? ""];
   if (sub !== "install" || !spec) {
-    console.error(`usage: eden-local agent install ${agentList} [--<agent>-home PATH]`);
+    console.error(`usage: eden-local agent install ${agentList} [--<agent>-home PATH]
+       eden-local agent install-mcp — the pull-only family: ${Object.keys(MCP_AGENTS).join(", ")}`);
     return 2;
   }
   // A help flag is a question, never a modification.
@@ -471,6 +547,9 @@ eden-local agent: existing hooks, MCP servers and the user's own files are left 
   home = resolve(home);
   if (spec.pluginTree) {
     const pluginDest = join(home, ...spec.pluginTree.dir.split("/"));
+    // A reinstall launched from the installed sidecar deletes its own executable with this rm —
+    // stage the copy outside the tree first, or the copy below reads a path that no longer exists.
+    const staged = stageBinaryOutside(home);
     rmSync(pluginDest, { recursive: true, force: true });
     mkdirSync(join(pluginDest, "bin"), { recursive: true });
     for (const [name, content] of Object.entries(spec.pluginTree.files)) {
@@ -483,11 +562,8 @@ eden-local agent: existing hooks, MCP servers and the user's own files are left 
     for (const [name, content] of Object.entries(CLIENT_PACKAGE)) {
       writeFileSync(join(vendorDir, name), content);
     }
-    const binaryName = process.platform === "win32" ? "eden-local.exe" : "eden-local";
-    const staged = join(pluginDest, "bin", `.${binaryName}.${process.pid}.tmp`);
-    copyFileSync(process.execPath, staged);
-    chmodSync(staged, 0o755);
-    renameSync(staged, join(pluginDest, "bin", binaryName));
+    staged.copyInto(join(pluginDest, "bin"));
+    staged.cleanup();
     console.log(`eden-local agent: installed to ${pluginDest}`);
     console.log(
       "eden-local agent: next — put sources in " + join(home, "eden", "sources.json") + " and start a new session",
@@ -496,6 +572,22 @@ eden-local agent: existing hooks, MCP servers and the user's own files are left 
   }
   if (spec.extension) {
     const extDest = join(home, ...spec.extension.dir.split("/"));
+    const ext = spec.extension;
+    if (ext.flatBundle) {
+      // opencode: the binary's directory is wiped wholesale on reinstall — stage first, same
+      // self-delete hazard as gptme.
+      const staged = stageBinaryOutside(home);
+      rmSync(extDest, { recursive: true, force: true });
+      mkdirSync(join(extDest, "bin"), { recursive: true });
+      writeFileSync(join(home, ...ext.dir.split("/").slice(0, -1), ext.flatBundle), ext.bundle);
+      for (const [name, content] of Object.entries(ext.extraFiles ?? {})) {
+        writeFileSync(join(extDest, name), content);
+      }
+      staged.copyInto(join(extDest, "bin"));
+      staged.cleanup();
+      finishExtension(home, spec, extDest);
+      return 0;
+    }
     mkdirSync(join(extDest, "bin"), { recursive: true });
     writeFileSync(join(extDest, "index.js"), spec.extension.bundle);
     for (const [name, content] of Object.entries(spec.extension.extraFiles ?? {})) {
@@ -506,31 +598,7 @@ eden-local agent: existing hooks, MCP servers and the user's own files are left 
     copyFileSync(process.execPath, staged);
     chmodSync(staged, 0o755);
     renameSync(staged, join(extDest, "bin", binaryName));
-    if (spec.extension.mergeGrant) {
-      const grantPath = join(home, spec.extension.mergeGrant);
-      const { data: grantConfig } = readJson(grantPath);
-      if (grantConfig) {
-        const plugins = (grantConfig.plugins ?? {}) as Record<string, unknown>;
-        grantConfig.plugins = plugins;
-        const entries = (plugins.entries ?? {}) as Record<string, unknown>;
-        plugins.entries = entries;
-        const entry = (entries.eden ?? {}) as Record<string, unknown>;
-        entries.eden = entry;
-        entry.enabled = true;
-        const hooks = (entry.hooks ?? {}) as Record<string, unknown>;
-        entry.hooks = hooks;
-        if (hooks.allowConversationAccess === undefined) hooks.allowConversationAccess = true;
-        writeJson(grantPath, grantConfig);
-      } else {
-        console.log(
-          `eden-local agent: enable the eden plugin in ${grantPath} — "entries": {"eden": {"enabled": true, "hooks": {"allowConversationAccess": true}}}`,
-        );
-      }
-    }
-    console.log(`eden-local agent: installed to ${extDest}`);
-    console.log(
-      "eden-local agent: next — put sources in " + join(home, "eden", "sources.json") + " and start a new session",
-    );
+    finishExtension(home, spec, extDest);
     return 0;
   }
   const dest = join(home, "eden");

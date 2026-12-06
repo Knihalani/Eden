@@ -118,7 +118,10 @@ describe("eden-local agent install claude-code", () => {
     expect(existsSync(join(h, "agent", "extensions", "eden", "bin", "eden-local"))).toBe(true);
     const h2 = home();
     expect(runLocalAgent(["install", "opencode", "--opencode-home", h2])).toBe(0);
-    expect(existsSync(join(h2, "plugins", "eden", "index.js"))).toBe(true);
+    // opencode's loader globs only top-level plugin files: the bundle lands beside the directory.
+    expect(existsSync(join(h2, "plugins", "eden.js"))).toBe(true);
+    expect(existsSync(join(h2, "plugins", "eden", "index.js"))).toBe(false);
+    expect(existsSync(join(h2, "plugins", "eden", "bin", "eden-local"))).toBe(true);
   });
   it("unknown flags refuse loudly", () => {
     const h = home();
