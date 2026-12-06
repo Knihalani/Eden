@@ -23,6 +23,22 @@ function markCompiled(message: object, index: number): void {
   Object.defineProperty(message, COMPILED_INDEX, { value: index });
 }
 
+const COMPACTION_INELIGIBLE = Symbol("eden-compaction-ineligible");
+
+/** Native adapters know what normalization loses: signed thinking, citations, cache controls, typed blocks and
+ * block ordering. An assistant message whose original shape cannot be reconstructed after a text rewrite is marked
+ * here at flattening time; the compiler never compacts it, whatever its normalized content looks like. Directly
+ * chat-shaped traffic carries no marker and is judged on its content alone. */
+export function markCompactionIneligible(message: object): void {
+  Object.defineProperty(message, COMPACTION_INELIGIBLE, { value: true });
+}
+
+export function compactionIneligible(message: unknown): boolean {
+  return (
+    !!message && typeof message === "object" && (message as Record<symbol, unknown>)[COMPACTION_INELIGIBLE] === true
+  );
+}
+
 export interface MessageLike {
   role?: unknown;
   content?: unknown;
@@ -186,6 +202,7 @@ export function compileContextMessages<M extends MessageLike>(
     // Assistant content is only ever plain-text compactable: a thinking, reasoning, redacted or signature part
     // can be cryptographically verified by the provider, and rewriting around it voids the signature. String
     // content is definitionally clean; array content must be text parts end to end.
+    if (compactionIneligible(message)) return message;
     if (role === "assistant") {
       const c = message.content;
       const clean =

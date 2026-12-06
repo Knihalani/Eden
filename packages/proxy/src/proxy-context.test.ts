@@ -40,6 +40,95 @@ const post = async (proxy: (r: Request) => Promise<Response>, messages: unknown[
 };
 
 describe("proxy context compilation (D2194)", () => {
+  test("Anthropic signed-thinking replies are never compacted, however long their text", () => {
+    const long = `analysis ${"r".repeat(5_000)}`;
+    const messages = [
+      { role: "user", content: "q" },
+      {
+        role: "assistant",
+        content: [
+          { type: "thinking", thinking: "chain", signature: "sig123" },
+          { type: "text", text: long },
+        ],
+      },
+      { role: "assistant", content: "consumed" },
+      { role: "user", content: "next" },
+    ];
+    const view = fromAnthropic(messages)!;
+    const keyOf = (m: { role?: unknown; content?: unknown; tool_call_id?: unknown }) =>
+      `${String(m.role)}:${String(m.tool_call_id)}:${String(m.content)}`;
+    const compiled = compileContextMessages(
+      view.messages,
+      { budgetTokens: 50, protectMessages: 0 },
+      { rewrites: new Map() },
+      keyOf,
+    );
+    // The normalized assistant message is ineligible: no compaction marker, original bytes preserved.
+    const assistants = compiled.messages.filter((m) => m.role === "assistant");
+    for (const a of assistants) expect(String(a.content)).not.toContain("[Eden context compaction:");
+  });
+
+  test("pure-text Anthropic replies compact while citation-bearing ones do not", () => {
+    const long = `analysis ${"r".repeat(5_000)}`;
+    const withCitations = [
+      { role: "user", content: "q" },
+      {
+        role: "assistant",
+        content: [{ type: "text", text: long, citations: [{ type: "web", url: "https://x" }] }],
+      },
+      { role: "assistant", content: "consumed" },
+      { role: "user", content: "next" },
+    ];
+    const keyOf = (m: { role?: unknown; content?: unknown }) => `${String(m.role)}:${String(m.content)}`;
+    const ineligible = compileContextMessages(
+      fromAnthropic(withCitations)!.messages,
+      { budgetTokens: 50, protectMessages: 0 },
+      { rewrites: new Map() },
+      keyOf,
+    );
+    expect(ineligible.compacted).toBe(0);
+    const pure = [
+      { role: "user", content: "q" },
+      { role: "assistant", content: [{ type: "text", text: long }] },
+      { role: "assistant", content: "consumed" },
+      { role: "user", content: "next" },
+    ];
+    const eligible = compileContextMessages(
+      fromAnthropic(pure)!.messages,
+      { budgetTokens: 50, protectMessages: 0 },
+      { rewrites: new Map() },
+      keyOf,
+    );
+    expect(eligible.compacted).toBe(1);
+    expect(String(eligible.messages[1]!.content)).toContain("[Eden context compaction:");
+  });
+
+  test("native Responses output messages are never compacted into an invalid shape", () => {
+    const long = `analysis ${"r".repeat(5_000)}`;
+    const items = [
+      { type: "message", role: "user", content: "q" },
+      {
+        type: "message",
+        id: "msg_123",
+        status: "completed",
+        role: "assistant",
+        content: [{ type: "output_text", text: long, annotations: [] }],
+      },
+      { type: "message", role: "assistant", content: "consumed" },
+      { type: "message", role: "user", content: "next" },
+    ];
+    const view = fromResponses(items)!;
+    const keyOf = (m: { role?: unknown; content?: unknown }) => `${String(m.role)}:${String(m.content)}`;
+    const compiled = compileContextMessages(
+      view.messages,
+      { budgetTokens: 50, protectMessages: 0 },
+      { rewrites: new Map() },
+      keyOf,
+    );
+    const assistants = compiled.messages.filter((m) => m.role === "assistant");
+    expect(assistants.some((a) => String(a.content).includes("[Eden context compaction:"))).toBe(false);
+  });
+
   test("compacted Responses tool output keeps its native item and call id", () => {
     const long = `BEGIN ${"noise\n".repeat(300)} END`;
     const items = [
