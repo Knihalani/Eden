@@ -330,7 +330,11 @@ export function buildPartner(options: BuildOptions): ContextPartner {
   const noiseWeight = (scope: Scope, hash: string): number => {
     const judged = noiseJudgments.get(judgmentKey(scope, hash));
     if (judged === undefined) return 1;
-    return judged < 0.15 ? 0.45 : 0.75;
+    // Continuous evidence, not step bands: the screen's own logit is the demotion strength, so a
+    // 0.29 judgment shades gently while a 0.02 verdict sinks hard — no cliff at the band edge where
+    // near-identical items used to get different treatment. Floored: demote, never banish.
+    const p = Math.min(0.999, Math.max(0.001, judged));
+    return Math.max(0.05, Math.min(1, Math.pow(p / (1 - p), 0.75)));
   };
   const cards =
     models.cards && config.cards
