@@ -939,19 +939,28 @@ export function createProxy(options: ProxyOptions): (req: Request) => Promise<Re
       // A stream or a fragment: the events below decide.
     }
     if (!found) {
+      // An in-stream error event (Anthropic can fail after the 200) means the answer failed: nothing bills as a
+      // completed answer, so nothing reports. A clean EOF short of message_stop still reports what was seen —
+      // truncated generation is billed generation.
+      let streamError = false;
       for (const line of text.split("\n")) {
         if (!line.startsWith("data:")) continue;
         const data = line.slice(5).trim();
         if (!data.startsWith("{")) continue;
         try {
           const ev = JSON.parse(data) as Record<string, unknown>;
+          if (ev.type === "error" || ev.type === "response.failed") streamError = true;
           if (ev.type === "message_start") {
             fromUsage(
               (ev.message as Record<string, unknown> | undefined)?.usage as Record<string, unknown> | undefined,
               acc,
             );
             found = true;
-          } else if (ev.type === "message_delta" || ev.type === "response.completed") {
+          } else if (
+            ev.type === "message_delta" ||
+            ev.type === "response.completed" ||
+            ev.type === "response.incomplete"
+          ) {
             fromUsage(
               (ev.usage ?? (ev.response as Record<string, unknown> | undefined)?.usage) as
                 Record<string, unknown> | undefined,
@@ -966,6 +975,9 @@ export function createProxy(options: ProxyOptions): (req: Request) => Promise<Re
           // A partial final chunk when the client hung up early: what was seen still reports.
         }
       }
+      // A token-capped or errored Responses stream ends in response.incomplete, not completed; its usage is
+      // billed the same, so the event reads identically. An Anthropic in-stream error voids the answer though.
+      if (streamError) return null;
     }
     return found ? acc : null;
   };

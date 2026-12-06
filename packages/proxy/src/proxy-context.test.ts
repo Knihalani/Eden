@@ -950,4 +950,57 @@ describe("usage measurement", () => {
       u.stop(true);
     }
   });
+  test("an in-stream anthropic error reports no usage", async () => {
+    const usageSeen: any[] = [];
+    const u = Bun.serve({
+      port: 0,
+      async fetch() {
+        const enc = new TextEncoder();
+        return new Response(
+          new ReadableStream({
+            start(c) {
+              c.enqueue(
+                enc.encode(
+                  'data: {"type":"message_start","message":{"usage":{"input_tokens":500,"cache_read_input_tokens":100}}}\n\n',
+                ),
+              );
+              c.enqueue(enc.encode('data: {"type":"error","error":{"type":"overloaded_error","message":"x"}}\n\n'));
+              c.close();
+            },
+          }),
+          { headers: { "content-type": "text/event-stream" } },
+        );
+      },
+    });
+    try {
+      const proxy = createProxy({
+        upstream: `http://localhost:${u.port}`,
+        edenUrl: `http://localhost:${eden.port}`,
+        edenApiKey: KEY,
+        onUsage: (r) => usageSeen.push(r),
+      });
+      const res = await proxy(
+        new Request("http://proxy/v1/messages", {
+          method: "POST",
+          headers: {
+            "x-api-key": "k",
+            "anthropic-version": "2023-06-01",
+            "content-type": "application/json",
+            "x-eden-user-id": "ue",
+            "x-eden-session-id": "se",
+          },
+          body: JSON.stringify({
+            model: "m",
+            max_tokens: 8,
+            stream: true,
+            messages: [{ role: "user", content: "hi" }],
+          }),
+        }),
+      );
+      await res.text();
+      expect(usageSeen).toHaveLength(0);
+    } finally {
+      u.stop(true);
+    }
+  });
 });
