@@ -354,9 +354,9 @@ function mergeCodex(path: string, mcpPy: string, env: Record<string, string>, re
       skipping = true;
       continue;
     }
-    // Only a strict table header ends the skip: array content lines can start with `[` too
-    // (nested arrays inside Eden's own args), and those are not tables.
-    if (skipping && /^\s*\[[A-Za-z0-9_.-]+\]\s*(#.*)?$/.test(line)) skipping = false;
+    // Only a table header ends the skip — plain, quoted or array-of-tables: array content lines
+    // can start with `[` too (nested arrays inside Eden's own args), and those are not tables.
+    if (skipping && /^\s*\[\[?["']?[A-Za-z0-9_.-]+["']?\]\]?\s*(#.*)?$/.test(line)) skipping = false;
     if (!skipping) out.push(line);
   }
   if (!remove) {
