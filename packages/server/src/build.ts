@@ -321,9 +321,13 @@ export function buildPartner(options: BuildOptions): ContextPartner {
   // the noise imitating it, but the screen can — so an imitator loses its near-ties instead of leading them.
   // Only down-weighting judgments are kept (a clean item weighs 1 by default), keyed per user per item.
   const noiseJudgments = new Map<string, number>();
-  const judgmentKey = (scope: Scope, itemId: string) => `${scope.tenantId}${scope.userId}${itemId}`;
-  const noiseWeight = (scope: Scope, itemId: string): number => {
-    const judged = noiseJudgments.get(judgmentKey(scope, itemId));
+  // JSON keying: no concatenated tuple can collide across tenant, user, or hash boundaries.
+  const judgmentKey = (scope: Scope, hash: string) => JSON.stringify([scope.tenantId, scope.userId, hash]);
+  // Bounded like every other derived store: past the cap the oldest judgments drop first — noise recent
+  // enough to matter is noise recent enough to have been screened lately.
+  const NOISE_JUDGMENT_CAP = 50_000;
+  const noiseWeight = (scope: Scope, hash: string): number => {
+    const judged = noiseJudgments.get(judgmentKey(scope, hash));
     if (judged === undefined) return 1;
     return judged < 0.15 ? 0.45 : 0.75;
   };
@@ -349,9 +353,14 @@ export function buildPartner(options: BuildOptions): ContextPartner {
                     admitAbove: 0.3,
                     rejectBelow: 0.15,
                   },
-                  judge: (scope: Scope, itemId: string, score: number) => {
-                    if (score < 0.3) noiseJudgments.set(judgmentKey(scope, itemId), score);
-                    else noiseJudgments.delete(judgmentKey(scope, itemId));
+                  judge: (scope: Scope, hash: string, score: number) => {
+                    const key = judgmentKey(scope, hash);
+                    if (score < 0.3) {
+                      noiseJudgments.delete(key);
+                      noiseJudgments.set(key, score);
+                      while (noiseJudgments.size > NOISE_JUDGMENT_CAP)
+                        noiseJudgments.delete(noiseJudgments.keys().next().value as string);
+                    } else noiseJudgments.delete(key);
                   },
                 }
               : {}),

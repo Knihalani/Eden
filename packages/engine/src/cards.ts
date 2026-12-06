@@ -1224,8 +1224,9 @@ export class CardEnricher {
       now: () => number;
       screen?: CardScreenDeps;
       /** The screen's per-item judgment, reported for every scored item so retrieval seating can weigh it:
-       * a factoid-noise item the screen reads through is noise whether or not extraction ever sees it. */
-      judge?: (scope: Scope, itemId: string, screenScore: number) => void;
+       * a factoid-noise item the screen reads through is noise whether or not extraction ever sees it.
+       * Keyed by content hash: identical content shares one judgment, however many copies ingest. */
+      judge?: (scope: Scope, hash: string, screenScore: number) => void;
     },
     private readonly given: Partial<CardLimits> = {},
   ) {
@@ -1787,7 +1788,7 @@ export class CardEnricher {
           // the same fail-open as a failed embed.
           const score =
             vector !== undefined && vector.length === screen.weights.dim ? screenScore(screen.weights, vector) : 1;
-          if (vector !== undefined && vector.length === screen.weights.dim) this.deps.judge?.(u.scope, q.item.id, score);
+          if (vector !== undefined && vector.length === screen.weights.dim) this.deps.judge?.(u.scope, q.hash, score);
           if (q.screened === true) {
             if (score >= screen.admitAbove) {
               this.stats.screenAdmitted++;
