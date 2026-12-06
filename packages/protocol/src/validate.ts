@@ -9,6 +9,9 @@ import type { AgentEvent, AskRequest, ContextItem } from "./types";
 export type Checked<T> = { ok: true; value: T } | { ok: false; error: string };
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+/** A connector's scalar as text: strings unchanged, numbers and booleans stringified, anything else absent. */
+const scalarText = (v: unknown): string | null =>
+  typeof v === "string" || typeof v === "number" || typeof v === "boolean" ? String(v) : null;
 /** The longest text an event field may carry; an integration cuts longer text to it rather than lose the event. */
 export const MAX_TEXT_CHARS = 1_000_000;
 const isText = (v: unknown, max = MAX_TEXT_CHARS): v is string => typeof v === "string" && v.length <= max;
@@ -358,12 +361,7 @@ export function checkSourceItems(
     // prefix and stop a pushed copy matching its listed one.
     const ref = typeof x.ref === "string" && x.ref ? clampRef(x.ref) : null;
     if (!ref) continue;
-    const text =
-      typeof x.text === "string"
-        ? x.text.slice(0, MAX_PUSHED_TEXT)
-        : typeof x.text === "number" || typeof x.text === "boolean"
-          ? String(x.text)
-          : null;
+    const text = scalarText(x.text)?.slice(0, MAX_PUSHED_TEXT) ?? null;
     if (!text) continue;
     const title = typeof x.title === "string" ? x.title.slice(0, 2_000) : "";
     const url = typeof x.url === "string" && x.url.length <= 2_000 ? x.url : undefined;
@@ -380,7 +378,7 @@ export function checkSourceItems(
       meta = {};
       for (const [k, v] of Object.entries(x.meta).slice(0, 20)) {
         if (!k || k.length > 64 || v === undefined) continue;
-        const s = typeof v === "string" ? v : typeof v === "number" || typeof v === "boolean" ? String(v) : null;
+        const s = scalarText(v);
         if (s !== null) meta[k] = s.slice(0, 2_000);
       }
       if (Object.keys(meta).length === 0) meta = undefined;
