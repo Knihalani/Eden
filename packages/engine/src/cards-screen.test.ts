@@ -122,7 +122,10 @@ describe("cardsScreen: the embedding screen at extraction admission", () => {
       dim: 2,
       arch: "mlp32" as const,
       hidden: 2,
-      W1: [[1, -1], [0, 0]],
+      W1: [
+        [1, -1],
+        [0, 0],
+      ],
       b1: [0, 0],
       W2: [4, -4],
       b2: 0,
@@ -139,14 +142,28 @@ describe("cardsScreen: the embedding screen at extraction admission", () => {
       dim: 2,
       arch: "mlp32" as const,
       hidden: 2,
-      W1: [[1, -1], [0, 0]],
+      W1: [
+        [1, -1],
+        [0, 0],
+      ],
       b1: [0, 0],
       W2: [4, 4],
       b2: -2,
     };
-    const deps = { embedder: { id: "fake", embed: async (texts: string[]) => texts.map((t) => (t.includes("FACT") ? [1, 0] : [0, 0])) }, weights: mlp, admitAbove: 0.3, rejectBelow: 0.15 };
+    const deps = {
+      embedder: {
+        id: "fake",
+        embed: async (texts: string[]) => texts.map((t) => (t.includes("FACT") ? [1, 0] : [0, 0])),
+      },
+      weights: mlp,
+      admitAbove: 0.3,
+      rejectBelow: 0.15,
+    };
     const e = new CardEnricher({ maker: maker as never, budget: new Budget(), now: () => NOW, screen: deps as never });
-    e.enqueue(scope, [item("vet", "Appointment confirmation", "FACT Your appointment for Biscuit is confirmed."), item("junk", "Selling", "Buy our noise PRODUCT today")]);
+    e.enqueue(scope, [
+      item("vet", "Appointment confirmation", "FACT Your appointment for Biscuit is confirmed."),
+      item("junk", "Selling", "Buy our noise PRODUCT today"),
+    ]);
     await e.idle();
     expect(maker.calls).toEqual([1]);
     expect(e.stats.screenAdmitted).toBe(1);

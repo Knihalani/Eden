@@ -971,7 +971,9 @@ export function screenScore(screen: CardScreen, vector: readonly number[]): numb
   if (vector.length !== screen.dim) return 0;
   if (screen.arch === "mlp32") {
     const hidden = screen.hidden ?? 0;
-    const W1 = screen.W1, b1 = screen.b1, W2 = screen.W2;
+    const W1 = screen.W1,
+      b1 = screen.b1,
+      W2 = screen.W2;
     if (!W1 || !b1 || !W2 || screen.b2 === undefined || W1.length !== screen.dim) return 0;
     let dot = screen.b2;
     for (let j = 0; j < hidden; j++) {
