@@ -24,7 +24,7 @@ import { safeLine } from "./line";
 import { aliasExpand } from "./settle";
 import { contentTermIds, contentTerms, head, isStopword, termIds } from "./text";
 import type { Trace, UsageRecord } from "./trace";
-import { distinctiveTokens } from "./usage";
+import { distinctiveTokens, type Outstanding } from "./usage";
 import { PartnerCore } from "./partner-core";
 import type { Copy, Cue, ItemLines, PacketFrame, Recorded, Scored, Session } from "./partner";
 import {
@@ -699,22 +699,7 @@ export abstract class PartnerDelivery extends PartnerCore {
     for (const [id, o] of s.outstanding) {
       // No verdict — a compaction scores nothing — but the bytes were handed: a `reset` record keeps the packet in
       // the digest's accounting (C1) while the pending row waits for a later correction.
-      this.usage({
-        sessionId: s.id,
-        injectionId: id,
-        used: false,
-        how: "reset",
-        sourceIds: o.sourceIds,
-        injectionBytes: o.bytes,
-      });
-      this.recordRow(s.scope, id, {
-        sourceIds: o.sourceIds,
-        situation: o.situation,
-        used: false,
-        sessionId: s.id,
-        pending: true,
-        bytes: o.bytes,
-      });
+      this.recordPendingOutstanding(s.scope, s.id, id, o, "reset");
     }
     s.outstanding.clear();
     s.checked?.clear();
@@ -731,26 +716,7 @@ export abstract class PartnerDelivery extends PartnerCore {
       for (const [id, o] of s.outstanding) {
         // A held warning's job is the block: ending unused is not its sources' failure — emit
         // the record's accounting with no outcome on them (the quiet path a reset takes).
-        if (o.warning) {
-          this.usage({
-            sessionId: s.id,
-            injectionId: id,
-            used: false,
-            how: "ended",
-            sourceIds: o.sourceIds,
-            injectionBytes: o.bytes,
-          });
-          this.recordRow(s.scope, id, {
-            sourceIds: o.sourceIds,
-            situation: o.situation,
-            pending: true,
-            used: false,
-            sessionId: s.id,
-            bytes: o.bytes,
-          });
-        } else {
-          this.record(s.scope, id, o.sourceIds, o.situation, false, { sessionId: s.id, how: "ended", bytes: o.bytes });
-        }
+        this.recordOutstandingOutcome(s.scope, s.id, id, o, false, "ended");
       }
     }
     s.outstanding.clear();
@@ -810,6 +776,45 @@ export abstract class PartnerDelivery extends PartnerCore {
     capOldest(s.outstanding, MAX_OUTSTANDING);
     // The shape that retrieved each item learns it was worth delivering, once the agent has it (D18, D39).
     for (const i of built.items) this.deps.planner?.creditDelivery(s.scope, i.sourceId, i.id);
+  }
+
+  /** A handed packet's pending no-outcome accounting: the bytes are recorded, its sources are not blamed. */
+  protected recordPendingOutstanding(
+    scope: Scope,
+    sessionId: string,
+    injectionId: string,
+    o: Pick<Outstanding, "sourceIds" | "situation" | "bytes">,
+    how: UsageRecord["how"],
+  ): void {
+    this.usage({
+      sessionId,
+      injectionId,
+      used: false,
+      how,
+      sourceIds: o.sourceIds,
+      injectionBytes: o.bytes,
+    });
+    this.recordRow(scope, injectionId, {
+      sourceIds: o.sourceIds,
+      situation: o.situation,
+      pending: true,
+      used: false,
+      sessionId,
+      bytes: o.bytes,
+    });
+  }
+
+  /** A finished outstanding delivery's accounting: an unused warning stays pending, anything else is a verdict. */
+  protected recordOutstandingOutcome(
+    scope: Scope,
+    sessionId: string,
+    injectionId: string,
+    o: Pick<Outstanding, "sourceIds" | "situation" | "bytes" | "warning">,
+    used: boolean,
+    how: UsageRecord["how"],
+  ): void {
+    if (o.warning && !used) this.recordPendingOutstanding(scope, sessionId, injectionId, o, how);
+    else this.record(scope, injectionId, o.sourceIds, o.situation, used, { sessionId, how, bytes: o.bytes });
   }
 
   protected record(

@@ -563,22 +563,7 @@ export class ContextPartner extends PartnerAsk {
         for (const o of seed.outstanding ?? []) {
           // As `resetContext`: no verdict, but the handed bytes reach the digest (C1); the pending row waits for
           // a later correction.
-          this.usage({
-            sessionId: seed.sessionId,
-            injectionId: o.injectionId,
-            used: false,
-            how: "reset",
-            sourceIds: o.sourceIds,
-            injectionBytes: o.bytes,
-          });
-          this.recordRow(event, o.injectionId, {
-            sourceIds: o.sourceIds,
-            situation: o.situation,
-            used: false,
-            sessionId: seed.sessionId,
-            pending: true,
-            bytes: o.bytes,
-          });
+          this.recordPendingOutstanding(event, seed.sessionId, o.injectionId, o, "reset");
         }
         const kept = frozenReset!.filter((f) => f !== seed);
         if (kept.length) this.restoredSessions.set(resetUser, kept);
