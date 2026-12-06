@@ -333,6 +333,12 @@ describe("schema pruning (opt-in)", () => {
       edenApiKey: KEY,
       schemaPruneTurns,
     });
+  const pruneHeaders = (user: string) => ({
+    authorization: "Bearer sk-upstream",
+    "content-type": "application/json",
+    "x-eden-user-id": user,
+    "x-eden-session-id": "prune-session",
+  });
   const postWithTools = async (
     proxy: (r: Request) => Promise<Response>,
     messages: unknown[],
@@ -342,12 +348,7 @@ describe("schema pruning (opt-in)", () => {
     const res = await proxy(
       new Request("http://proxy/v1/chat/completions", {
         method: "POST",
-        headers: {
-          authorization: "Bearer sk-upstream",
-          "content-type": "application/json",
-          "x-eden-user-id": user,
-          "x-eden-session-id": "prune-session",
-        },
+        headers: pruneHeaders(user),
         body: JSON.stringify({ model: "m", messages, tools: toolList }),
       }),
     );
@@ -383,12 +384,7 @@ describe("schema pruning (opt-in)", () => {
     const res = await proxy(
       new Request("http://proxy/v1/chat/completions", {
         method: "POST",
-        headers: {
-          authorization: "Bearer sk-upstream",
-          "content-type": "application/json",
-          "x-eden-user-id": "prune-user",
-          "x-eden-session-id": "prune-session",
-        },
+        headers: pruneHeaders("prune-user"),
         body: JSON.stringify({
           model: "m",
           messages: [...mkMessages(5), { role: "user", content: "proceed" }],
@@ -413,12 +409,7 @@ describe("schema pruning (opt-in)", () => {
     const res = await proxy(
       new Request("http://proxy/v1/chat/completions", {
         method: "POST",
-        headers: {
-          authorization: "Bearer sk-upstream",
-          "content-type": "application/json",
-          "x-eden-user-id": "prune-user",
-          "x-eden-session-id": "prune-session",
-        },
+        headers: pruneHeaders("prune-user"),
         body: JSON.stringify({ model: "m", messages: msgs, tools: idle, tool_choice: "required" }),
       }),
     );
@@ -427,12 +418,7 @@ describe("schema pruning (opt-in)", () => {
   });
   test("Anthropic format: trailing tool_result user messages do not hide the user's own words", async () => {
     seen.length = 0;
-    const proxy = createProxy({
-      upstream: `http://localhost:${upstream.port}`,
-      edenUrl: `http://localhost:${eden.port}`,
-      edenApiKey: KEY,
-      schemaPruneTurns: 2,
-    });
+    const proxy = pruneProxy(2);
     const messages = [
       { role: "user", content: "question one" },
       { role: "user", content: "please use deploy for this" },
@@ -450,12 +436,7 @@ describe("schema pruning (opt-in)", () => {
     const res = await proxy(
       new Request("http://proxy/v1/messages", {
         method: "POST",
-        headers: {
-          authorization: "Bearer sk-upstream",
-          "content-type": "application/json",
-          "x-eden-user-id": "prune-user",
-          "x-eden-session-id": "prune-session",
-        },
+        headers: pruneHeaders("prune-user"),
         body: JSON.stringify({ model: "m", messages, tools: aTools, max_tokens: 100 }),
       }),
     );
@@ -486,12 +467,7 @@ describe("schema pruning (opt-in)", () => {
     const res = await proxy(
       new Request("http://proxy/v1/responses", {
         method: "POST",
-        headers: {
-          authorization: "Bearer sk-upstream",
-          "content-type": "application/json",
-          "x-eden-user-id": "prune-user",
-          "x-eden-session-id": "prune-session",
-        },
+        headers: pruneHeaders("prune-user"),
         body: JSON.stringify({ model: "m", input, tools: rTools }),
       }),
     );
@@ -624,12 +600,7 @@ describe("schema pruning (opt-in)", () => {
   });
   test("Responses string input names a frozen tool back into the list", async () => {
     seen.length = 0;
-    const proxy = createProxy({
-      upstream: `http://localhost:${upstream.port}`,
-      edenUrl: `http://localhost:${eden.port}`,
-      edenApiKey: KEY,
-      schemaPruneTurns: 2,
-    });
+    const proxy = pruneProxy(2);
     const rTools = [
       { type: "function", name: "read_file", description: "reads", parameters: {} },
       { type: "function", name: "write_file", description: "writes", parameters: {} },
