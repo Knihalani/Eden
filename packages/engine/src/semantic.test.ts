@@ -280,8 +280,6 @@ describe("SemanticIndex", () => {
     expect(embedded.filter((text) => text.includes("old text"))).toHaveLength(0);
     expect(embedded.filter((text) => text === "new\nnew text")).toHaveLength(1);
   });
-});
-
   test("a pinned item keeps its dense lane while unpinned noise evicts", async () => {
     // Memory-fact-bearing items are the user's actual life; at the cap, noise must go first even
     // when the fact is the older content.
@@ -303,6 +301,110 @@ describe("SemanticIndex", () => {
     const ids = hits.map((h) => h.id).sort();
     expect(ids).toContain("fact");
   });
+
+  test("pinned items are a bounded rescue lane, never the whole window", async () => {
+    const x = new SemanticIndex(
+      {
+        id: "count",
+        async embed(texts: string[]) {
+          return texts.map(() => [1, 0]);
+        },
+      },
+      { maxItemsPerUser: 4, batchSize: 8, pinned: () => ["p1", "p2", "p3"] },
+    );
+    const items = [
+      { ...item("p1", "pin one"), updatedAt: 1_000 },
+      { ...item("p2", "pin two"), updatedAt: 2_000 },
+      { ...item("p3", "pin three"), updatedAt: 3_000 },
+      { ...item("n1", "noise one"), updatedAt: 4_000 },
+      { ...item("n2", "noise two"), updatedAt: 5_000 },
+      { ...item("n3", "noise three"), updatedAt: 6_000 },
+    ];
+    x.prepare(scope, items);
+    await x.idle(scope);
+    const hits = await x.search(scope, "text", items, 6);
+    // Half the cap is the pin lane: the two newest pins rescue, and the two newest unpinned items keep seats.
+    expect(hits.map((h) => h.id).sort()).toEqual(["n2", "n3", "p2", "p3"]);
+  });
+
+  test("eviction still makes progress when every entry is pinned", async () => {
+    const x = new SemanticIndex(
+      {
+        id: "count",
+        async embed(texts: string[]) {
+          return texts.map(() => [1, 0]);
+        },
+      },
+      { maxItemsPerUser: 2, batchSize: 4, pinned: () => ["p1", "p2", "p3"] },
+    );
+    const items = [
+      { ...item("p1", "pin one"), updatedAt: 1_000 },
+      { ...item("p2", "pin two"), updatedAt: 2_000 },
+      { ...item("p3", "pin three"), updatedAt: 3_000 },
+    ];
+    x.prepare(scope, items);
+    await x.idle(scope);
+    expect(x.stats.evicted).toBe(1);
+    const hits = await x.search(scope, "pin", items, 3);
+    expect(hits.map((h) => h.id).sort()).toEqual(["p2", "p3"]);
+    expect(x.coverageOf(scope)).toBe(1);
+  });
+
+  test("pins are scoped to the user they were extracted for", async () => {
+    const x = new SemanticIndex(
+      {
+        id: "count",
+        async embed(texts: string[]) {
+          return texts.map(() => [1, 0]);
+        },
+      },
+      {
+        maxItemsPerUser: 2,
+        batchSize: 4,
+        pinned: (s) => (s.userId === "u" ? ["fact"] : []),
+      },
+    );
+    const fact = { ...item("fact", "fact text"), updatedAt: 1_000 };
+    const n1 = { ...item("n1", "noise one"), updatedAt: 2_000 };
+    const n2 = { ...item("n2", "noise two"), updatedAt: 3_000 };
+    const items = [fact, n1, n2];
+    const other = { tenantId: "t", userId: "other" };
+    x.prepare(scope, items);
+    x.prepare(other, items);
+    await x.idle(scope);
+    await x.idle(other);
+    expect((await x.search(scope, "text", items, 3)).map((h) => h.id).sort()).toEqual(["fact", "n2"]);
+    expect((await x.search(other, "text", items, 3)).map((h) => h.id).sort()).toEqual(["n1", "n2"]);
+  });
+
+  test("a pinned oldest entry does not make tied eviction drop an eligible vector", async () => {
+    // The pinned fallback keeps the same tie discipline as the primary scan: among equal timestamps an
+    // excluded vector leaves before one the reordered window covers, or every search reopens the hole.
+    const x = new SemanticIndex(
+      {
+        id: "count",
+        async embed(texts: string[]) {
+          return texts.map(() => [1, 0]);
+        },
+      },
+      { maxItemsPerUser: 3, batchSize: 4, pinned: () => ["p"] },
+    );
+    const p = item("p", "p text");
+    const a = item("a", "a text");
+    const b = item("b", "b text");
+    const c = item("c", "c text");
+    x.prepare(scope, [p, a, b, c]);
+    await x.idle(scope);
+    // Initially the cap drops a and keeps p, b, c. The reorder puts a back in the window with p and b;
+    // filling a must evict excluded c, not eligible b.
+    const hits = await x.search(scope, "text", [c, a, b, p], 4);
+    expect(hits.map((h) => h.id).sort()).toEqual(["a", "b", "p"]);
+    expect(x.coverageOf(scope)).toBe(1);
+    const again = await x.search(scope, "text", [c, a, b, p], 4);
+    expect(again.map((h) => h.id).sort()).toEqual(["a", "b", "p"]);
+    expect(x.coverageOf(scope)).toBe(1);
+  });
+});
 
 describe("EmbeddingAdapter", () => {
   test("adaptVector applies x + x @ (U @ V)", () => {
