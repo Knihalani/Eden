@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { SourceMap } from "@eden/graph";
 import { Budget } from "@eden/llm";
 import { itemId, type AgentEvent, type ContextItem, type Scope } from "@eden/protocol";
-import type { ListPage, SearchQuery, Source, SourceFanout } from "@eden/sources";
+import { StaticSource, type ListPage, type SearchQuery, type Source, type SourceFanout } from "@eden/sources";
 import { ItemCache } from "./cache";
 import { ContextPartner } from "./partner";
 import { SyncManager, type SyncOptions } from "./sync";
@@ -171,6 +171,36 @@ describe("background sync (D57)", () => {
     expect(src.searches).toBe(0);
     expect(got).toContain(itemId("mail", "new"));
     expect(partner.sync!.current(scope, "mail")).toBe(true);
+  });
+
+  test("a listable source added since the sync's last step reads as ingesting before registration", async () => {
+    const sources: Source[] = [new ListSource("mail", mail(2))];
+    const { partner } = setup(sources, { syncPageSize: 10 });
+    partner.sync!.track(scope);
+    while (!partner.sync!.warm(scope)) await partner.sync!.tick();
+    const warm = await partner.ask({ ...scope, sessionId: "s1", question: "What is in the quarterly plan?" });
+    expect(warm.indexing).toBeUndefined();
+
+    sources.push(
+      new ListSource("files", [
+        { ref: "f1", title: "Files note", text: "The file answers the quarterly plan", at: T0 },
+      ]),
+    );
+    const asked = await partner.ask({ ...scope, sessionId: "s1", question: "What is in the quarterly plan?" });
+    expect(asked.indexing?.ingesting).toBe(true);
+    // No embedder is wired in this configuration: ingestion is reported without inventing dense coverage.
+    expect(asked.indexing?.coverage).toBeUndefined();
+  });
+
+  test("a search-only source added since the sync's last step does not read as ingesting", async () => {
+    const sources: Source[] = [new ListSource("mail", mail(2))];
+    const { partner } = setup(sources, { syncPageSize: 10 });
+    partner.sync!.track(scope);
+    while (!partner.sync!.warm(scope)) await partner.sync!.tick();
+
+    sources.push(new StaticSource("docs", "Reference docs", [{ ref: "d1", title: "Policy", text: "Policy text" }]));
+    const asked = await partner.ask({ ...scope, sessionId: "s1", question: "What is in the quarterly plan?" });
+    expect(asked.indexing).toBeUndefined();
   });
 
   describe("syncPollPageSize: polls sized to what changed", () => {

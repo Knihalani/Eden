@@ -3377,6 +3377,8 @@ export abstract class PartnerVerdict extends PartnerCheck {
     /** With `sync`: sources answered from the local index, and listing calls of on-demand polls (in `calls`). */
     local?: number;
     syncCalls?: number;
+    /** Every resolved source the sync can copy, whether this lookup routed it or not. */
+    listable?: string[];
     /**
      * How each source this lookup chose fared (D127): the fan-out's status, or "local" for one answered from the
      * synced index. A sync poll that failed leaves its source not current, so it is searched live and its status is
@@ -3688,6 +3690,7 @@ export abstract class PartnerVerdict extends PartnerCheck {
     const result = {
       calls: made + syncCalls,
       sources,
+      listable: all.filter((x) => typeof x.list === "function").map((x) => x.id),
       ...(plans ? { plans } : {}),
       ...(this.sync ? { local: local?.size ?? 0, syncCalls } : {}),
       ...(behindLocal ? { behindLocal } : {}),
