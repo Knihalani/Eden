@@ -20,6 +20,7 @@ import {
 import { SourceMap } from "@eden/graph";
 import { readFileSync } from "node:fs";
 import type { CardScreenDeps, EmbeddingAdapter } from "@eden/engine";
+import type { Scope } from "@eden/protocol";
 
 let cachedAdapter: EmbeddingAdapter | null | undefined;
 
@@ -316,6 +317,16 @@ export function buildPartner(options: BuildOptions): ContextPartner {
   // One cap per tenant per UTC day shared by every role, besides each role's own per-session and per-user-day caps.
   const tenants = options.tenants ?? tenantSpendFor(models.usdPerTenantDay, options.processes);
   const budget = () => new Budget(DEFAULT_LIMITS, undefined, tenants);
+  // Screen judgments below the uncertain band, shared with dense seating: cosine cannot tell a fact from
+  // the noise imitating it, but the screen can — so an imitator loses its near-ties instead of leading them.
+  // Only down-weighting judgments are kept (a clean item weighs 1 by default), keyed per user per item.
+  const noiseJudgments = new Map<string, number>();
+  const judgmentKey = (scope: Scope, itemId: string) => `${scope.tenantId}${scope.userId}${itemId}`;
+  const noiseWeight = (scope: Scope, itemId: string): number => {
+    const judged = noiseJudgments.get(judgmentKey(scope, itemId));
+    if (judged === undefined) return 1;
+    return judged < 0.15 ? 0.45 : 0.75;
+  };
   const cards =
     models.cards && config.cards
       ? new CardEnricher(
@@ -337,6 +348,10 @@ export function buildPartner(options: BuildOptions): ContextPartner {
                     weights: screenWeights()!,
                     admitAbove: 0.3,
                     rejectBelow: 0.15,
+                  },
+                  judge: (scope: Scope, itemId: string, score: number) => {
+                    if (score < 0.3) noiseJudgments.set(judgmentKey(scope, itemId), score);
+                    else noiseJudgments.delete(judgmentKey(scope, itemId));
                   },
                 }
               : {}),
@@ -376,6 +391,7 @@ export function buildPartner(options: BuildOptions): ContextPartner {
           // 2,000 items, and recency alone cannot tell a fact from a broadcast). Cleared or superseded
           // facts no longer pin their item, and the pin lane itself is bounded inside SemanticIndex.
           ...(cards ? { pinned: (scope) => cards.memoryFacts(scope).map((fact) => fact.source.itemId) } : {}),
+          noiseWeight,
         })
       : undefined;
   const cache = new ItemCache();

@@ -37,6 +37,27 @@ describe("SemanticIndex", () => {
     expect(index.stats.embedded).toBe(2);
   });
 
+  test("a noise-weighted item loses its near-tie to an unjudged one but still surfaces", async () => {
+    const embedder = new FakeEmbedder({
+      vet: [0.9, 0.1],
+      noise: [1, 0],
+      query: [1, 0],
+    });
+    const weights = new Map([["n", 0.45]]);
+    const index = new SemanticIndex(embedder, {
+      batchSize: 2,
+      noiseWeight: (_scope, id) => weights.get(id) ?? 1,
+    });
+    const live = [item("f", "vet appointment"), item("n", "noise appointment")];
+    index.prepare(scope, live);
+    await index.idle(scope);
+    const hits = await index.search(scope, "query", live, 2);
+    // unweighted the noise item (0.98 cosine) would edge the fact (1.0 nearly tied after quantisation);
+    // at 0.45 weight it cannot lead — but it is still there when nothing closer exists
+    expect(hits[0]!.id).toBe("f");
+    expect(hits.map((h) => h.id)).toContain("n");
+  });
+
   test("embeds live items once and ranks by cosine, quantized", async () => {
     const embedder = new FakeEmbedder({
       travel: [1, 0],
