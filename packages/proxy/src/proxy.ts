@@ -116,9 +116,13 @@ export interface ProxyOptions {
   context?: ContextCompileOptions;
   /**
    * Experimental schema pruning (opt-in, lossy): once a conversation passes this many user turns, function tools
-   * the history never calls and the latest user message never names are dropped from the request's tool list.
-   * Unlike everything else here this can change behavior — a pruned tool cannot be called — so it ships behind
-   * an explicit number, never a default. Provider-run tools (`web_search`, computer use, MCP) are never pruned.
+   * the history never calls and the latest user message never names are dropped from the request's tool list,
+   * and the decision freezes for the session — the tools array fronts the prompt, so re-deciding would forfeit
+   * the provider's cache again and again. Unlike everything else here this can change behavior — a pruned tool
+   * cannot be called — so it ships behind an explicit number, never a default. Provider-run tools (`web_search`,
+   * computer use, MCP) are never pruned; a forced or required tool_choice and a tool the user names by name
+   * always win. The freeze follows the session header or the provider's conversation id; a headerless session
+   * is keyed by its (hashed) opening message, so its freeze lasts only while the window retains that opening.
    */
   schemaPruneTurns?: number;
   /**
@@ -1325,8 +1329,15 @@ export function createProxy(options: ProxyOptions): (req: Request) => Promise<Re
             : [];
         const first0 = msgs0.find((m) => m?.role !== "system" && m?.role !== "developer");
         // Responses input_text is invisible to textOf; read the route's own shape or the discriminator is empty.
-        if (first0)
-          pruneDiscriminator = `first:${(responses ? responsesText(first0.content) : textOf(first0.content)).slice(0, 200)}`;
+        // The text is hashed, never stored: a freeze key would otherwise retain raw opening prompt bytes in proxy
+        // memory past the request's end, outside the secret gate. The hash discriminates exactly as the text did —
+        // but only while the opening lasts: a sliding or compacted window that drops it is a new conversation to
+        // the freeze, which then recomputes on the evidence still visible. Clients that need pruning stability
+        // across compaction send a session header or a provider conversation id.
+        if (first0) {
+          const opening = responses ? responsesText(first0.content) : textOf(first0.content);
+          pruneDiscriminator = `first:${createHash("sha256").update(opening).digest("hex").slice(0, 32)}`;
+        }
       }
       // The body names a user the header did not: the chat route's `user`, Anthropic's `metadata.user_id`,
       // else the proxy's default — the same resolution withEden applies, so one session is one freeze.
