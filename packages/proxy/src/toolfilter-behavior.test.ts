@@ -4,6 +4,18 @@ import { loadToolFilter } from "./toolfilter";
 
 const filler = "Filler sentence about ordinary coordination. ".repeat(8);
 
+const pad = Array.from({ length: 6 }, (_, i) => `noise filler line ${i} with mundane text`).join("\n");
+const noiseRows = Array.from({ length: 12 }, (_, i) => `noise ${i}`);
+
+const noise = (n: number) => {
+  const l: string[] = [];
+  for (let i = 0; i < n; i++)
+    l.push(
+      `2026-03-1${i % 9}T${String(i % 24).padStart(2, "0")}:${String(i % 60).padStart(2, "0")}:0${i % 10} INFO worker-${i % 8} heartbeat ok shard=${i % 32} latency=${i % 97}ms`,
+    );
+  return l;
+};
+
 const yamlNoise = (key: "timeout" | "interval", backend = false) => [
   "cache:",
   `  ${key}: 2s`,
@@ -43,6 +55,8 @@ describe("toolfilter evidence behavior", () => {
       "  }",
       "]",
     ].join("\n");
+  const pyralisStatus = (status: string) =>
+    pyralisRecord('    "dates": {', `      "status": "${status}",`, '      "note": "complete by 15 Apr 2026"', "    }");
 
   test("keeps concrete answers for paraphrased deadline questions", () => {
     const line = `- [gmail] Bike service update: The deadline for the bike service is 18:30 on Friday. ${filler}`;
@@ -1514,68 +1528,38 @@ describe("toolfilter evidence behavior", () => {
   });
 
   test("json compound rescue accepts negated closed status", () => {
-    const output = pyralisRecord(
-      '    "dates": {',
-      '      "status": "Not Closed",',
-      '      "note": "complete by 15 Apr 2026"',
-      "    }",
-    );
+    const output = pyralisStatus("Not Closed");
     const got = filterCompoundPyralis(output);
     expect(got.text).toContain("Ruby Kumar");
     expect(got.text).toContain("15 Apr 2026");
   });
 
   test("json compound rescue treats still closed as closed", () => {
-    const output = pyralisRecord(
-      '    "dates": {',
-      '      "status": "Still Closed",',
-      '      "note": "complete by 15 Apr 2026"',
-      "    }",
-    );
+    const output = pyralisStatus("Still Closed");
     const got = filterCompoundPyralis(output);
     expect(got.text).not.toContain("15 Apr 2026");
   });
 
   test("json compound rescue does not let negation mask a second stale status", () => {
-    const output = pyralisRecord(
-      '    "dates": {',
-      '      "status": "Not closed; inactive",',
-      '      "note": "complete by 15 Apr 2026"',
-      "    }",
-    );
+    const output = pyralisStatus("Not closed; inactive");
     const got = filterCompoundPyralis(output);
     expect(got.text).not.toContain("15 Apr 2026");
   });
 
   test("json compound rescue honors negation distributed over compound statuses", () => {
-    const output = pyralisRecord(
-      '    "dates": {',
-      '      "status": "Not closed or inactive",',
-      '      "note": "complete by 15 Apr 2026"',
-      "    }",
-    );
+    const output = pyralisStatus("Not closed or inactive");
     const got = filterCompoundPyralis(output);
     expect(got.text).toContain("15 Apr 2026");
   });
 
   test("json compound rescue honors negation in a later conjunct", () => {
-    const output = pyralisRecord(
-      '    "dates": {',
-      '      "status": "Not renewed and isn\u2019t closed",',
-      '      "note": "complete by 15 Apr 2026"',
-      "    }",
-    );
+    const output = pyralisStatus("Not renewed and isn\u2019t closed");
     const got = filterCompoundPyralis(output);
     expect(got.text).toContain("15 Apr 2026");
   });
 
   test("json compound rescue does not distribute negation across and", () => {
-    const output = pyralisRecord(
-      '    "dates": {',
-      '      "status": "Not renewed and now closed",',
-      '      "note": "complete by 15 Apr 2026"',
-      "    }",
-    );
+    const output = pyralisStatus("Not renewed and now closed");
     const got = filterCompoundPyralis(output);
     expect(got.text).not.toContain("15 Apr 2026");
   });
@@ -1783,14 +1767,6 @@ test("inflected multi-facet evidence vetoes a confident null on alien log shapes
   // "finish ... clean"), so the protective veto must force a fail-open instead. True-empty noise stays compressed.
   const ev =
     "2026-03-14T09:41:22 INFO migration 2026_03_customer_orgs finished cleanly in 41.2s - zero errors, zero rollbacks";
-  const noise = (n: number) => {
-    const l: string[] = [];
-    for (let i = 0; i < n; i++)
-      l.push(
-        `2026-03-1${i % 9}T${String(i % 24).padStart(2, "0")}:${String(i % 60).padStart(2, "0")}:0${i % 10} INFO worker-${i % 8} heartbeat ok shard=${i % 32} latency=${i % 97}ms`,
-      );
-    return l;
-  };
   const localFilter = loadToolFilter(filterFile)!;
   const withEvidence = localFilter.filter(
     "when did the migration finish and was it clean?",
@@ -1805,14 +1781,6 @@ test("inflected multi-facet evidence vetoes a confident null on alien log shapes
 
 test("inflected stop evidence and echo-ordered scans also veto confident nulls", () => {
   const localFilter = loadToolFilter(filterFile)!;
-  const noise = (n: number) => {
-    const l: string[] = [];
-    for (let i = 0; i < n; i++)
-      l.push(
-        `2026-03-1${i % 9}T${String(i % 24).padStart(2, "0")}:${String(i % 60).padStart(2, "0")}:0${i % 10} INFO worker-${i % 8} heartbeat ok shard=${i % 32} latency=${i % 97}ms`,
-      );
-    return l;
-  };
   // "stopped" must stem to "stop" (doubled consonant) so a stop question is protected by the stop entry
   const stopEv = "2026-03-14T11:02:41 INFO migration 2026_03_customer_orgs stopped cleanly - zero errors";
   const stopCase = localFilter.filter(
@@ -2530,7 +2498,7 @@ test("access-log server errors and go test failures extract as failure rows", ()
   expect(v.text).not.toContain("/health");
   // go test failure rows are failure vocabulary however the runner prints them.
   const gotest = [
-    ...Array.from({ length: 12 }, (_, i) => `noise ${i}`),
+    ...noiseRows,
     "--- FAIL: TestAuth (0.02s)",
     "    auth_test.go:42: expected true got false",
     "--- FAIL: TestCache (0.01s)",
@@ -2556,7 +2524,7 @@ test("access-log extraction parses status positionally and scopes by code and en
   expect(v.text).not.toContain("200 521");
   // asked codes scope exactly: a 500 question never receives 502s, a 404 question is answered by 404 rows.
   const codes = [
-    ...Array.from({ length: 12 }, (_, i) => `noise ${i}`),
+    ...noiseRows,
     '10.0.0.1 - - [01/Jan] "GET /a HTTP/1.1" 500 812',
     '10.0.0.2 - - [01/Jan] "GET /b HTTP/1.1" 502 300',
     '10.0.0.3 - - [01/Jan] "GET /c HTTP/1.1" 200 120',
@@ -2566,7 +2534,7 @@ test("access-log extraction parses status positionally and scopes by code and en
   expect(v2.text).not.toContain("502");
   // endpoint-scoped questions keep the endpoint's rows whatever their status.
   const ep = [
-    ...Array.from({ length: 12 }, (_, i) => `noise ${i}`),
+    ...noiseRows,
     '10.0.0.1 - - [01/Jan] "GET /api/pay HTTP/1.1" 200 120',
     '10.0.0.2 - - [01/Jan] "GET /api/charge HTTP/1.1" 503 300',
     '10.0.0.3 - - [01/Jan] "GET /api/pay HTTP/1.1" 500 812',
@@ -2578,7 +2546,7 @@ test("access-log extraction parses status positionally and scopes by code and en
 test("access-log extraction answers 4xx class questions with client errors", () => {
   const localFilter = loadToolFilter(filterFile)!;
   const t = [
-    ...Array.from({ length: 12 }, (_, i) => `noise ${i}`),
+    ...noiseRows,
     '10.0.0.1 - - [01/Jan] "GET /a HTTP/1.1" 401 512',
     '10.0.0.2 - - [01/Jan] "GET /b HTTP/1.1" 500 300',
     '10.0.0.3 - - [01/Jan] "GET /c HTTP/1.1" 404 120',
@@ -2592,7 +2560,6 @@ test("access-log extraction answers 4xx class questions with client errors", () 
 
 test("failure extraction covers jsonl level vocabulary rows", () => {
   const localFilter = loadToolFilter(filterFile)!;
-  const pad = Array.from({ length: 6 }, (_, i) => `noise filler line ${i} with mundane text`).join("\n");
   const t = `${pad}\n{"level":"info","msg":"request handled","ms":12}\n{"level":"error","msg":"db connection failed","err":"timeout"}\n{"level":"info","msg":"request handled","ms":8}\n{"level":"error","msg":"upstream 502","service":"billing"}`;
   const v = localFilter.filter("what errors occurred in the service log?", "bash_output", "{}", t);
   expect(v.text).toContain("db connection failed");
@@ -2602,7 +2569,6 @@ test("failure extraction covers jsonl level vocabulary rows", () => {
 
 test("failure extraction covers jest and vitest unicode failure marks", () => {
   const localFilter = loadToolFilter(filterFile)!;
-  const pad = Array.from({ length: 6 }, (_, i) => `noise filler line ${i} with mundane text`).join("\n");
   const jestOut = `${pad}\nPASS src/utils.test.ts\nFAIL src/auth.test.ts\n  ✕ validates expired tokens (12 ms)\n  ✓ validates fresh tokens\nTests: 1 failed, 14 passed, 15 total`;
   const vj = localFilter.filter("which tests failed?", "bash_output", "{}", jestOut);
   expect(vj.text).toContain("validates expired tokens");
@@ -2614,7 +2580,6 @@ test("failure extraction covers jest and vitest unicode failure marks", () => {
 
 test("diff extraction binds hunks to the named file and drops other files", () => {
   const localFilter = loadToolFilter(filterFile)!;
-  const pad = Array.from({ length: 6 }, (_, i) => `noise filler line ${i} with mundane text`).join("\n");
   const t = `${pad}\ndiff --git a/src/auth.ts b/src/auth.ts\nindex 1234..5678 100644\n--- a/src/auth.ts\n+++ b/src/auth.ts\n@@ -10,7 +10,7 @@ validate(token)\n-  return jwt.verify(token, secret);\n+  return jwt.verify(token, secret, { algorithms: ['RS256'] });\ndiff --git a/src/other.ts b/src/other.ts\n--- a/src/other.ts\n+++ b/src/other.ts\n@@ -1,2 +1,2 @@\n-old\n+new`;
   const v = localFilter.filter("what changed in auth.ts?", "bash_output", "{}", t);
   expect(v.text).toContain("RS256");
@@ -2624,7 +2589,6 @@ test("diff extraction binds hunks to the named file and drops other files", () =
 
 test("diff extraction keeps horizontal-rule deletions and blank context, excludes siblings", () => {
   const localFilter = loadToolFilter(filterFile)!;
-  const pad = Array.from({ length: 6 }, (_, i) => `noise filler line ${i} with mundane text`).join("\n");
   const t = `${pad}\ndiff --git a/docs/guide.md b/docs/guide.md\n--- a/docs/guide.md\n+++ b/docs/guide.md\n@@ -5,7 +5,6 @@\n intro text\n-----\n more text\ndiff --git a/docs/other.md b/docs/other.md\n--- a/docs/other.md\n+++ b/docs/other.md\n@@ -1,2 +1,2 @@\n-x\n+y`;
   const v = localFilter.filter("what changed in guide.md?", "bash_output", "{}", t);
   expect(v.text).toContain("-----");
@@ -2637,7 +2601,6 @@ test("diff extraction keeps horizontal-rule deletions and blank context, exclude
 
 test("diff extraction binds literal basenames and both sides of renames", () => {
   const localFilter = loadToolFilter(filterFile)!;
-  const pad = Array.from({ length: 6 }, (_, i) => `noise filler line ${i} with mundane text`).join("\n");
   const t = `${pad}\ndiff --git a/src/main.ts b/src/main.ts\n--- a/src/main.ts\n+++ b/src/main.ts\n@@ -1,2 +1,2 @@\n-old\n+new\ndiff --git a/src/billing.ts b/src/billing.ts\n--- a/src/billing.ts\n+++ b/src/billing.ts\n@@ -1,2 +1,2 @@\n-x\n+y`;
   const v = localFilter.filter("what changed in src/main.ts?", "bash_output", "{}", t);
   expect(v.text).toContain("main.ts");
@@ -2649,7 +2612,6 @@ test("diff extraction binds literal basenames and both sides of renames", () => 
 
 test("numeric identifier questions bind rows carrying the port with their column header", () => {
   const localFilter = loadToolFilter(filterFile)!;
-  const pad = Array.from({ length: 6 }, (_, i) => `noise filler line ${i} with mundane text`).join("\n");
   const t = `${pad}\nNetid State  Recv-Q Send-Q Local Address:Port  Peer Address:Port Process\nudp   UNCONN 0      0      127.0.0.53%lo:53   0.0.0.0:*       users:(("systemd-resolve",pid=812,fd=12))\ntcp   LISTEN 0      511    0.0.0.0:5432        0.0.0.0:*       users:(("postgres",pid=2103,fd=6))\ntcp   LISTEN 0      511    0.0.0.0:8080        0.0.0.0:*       users:(("node",pid=4821,fd=22))`;
   const v = localFilter.filter("which process is listening on port 5432?", "bash_output", "{}", t);
   expect(v.text).toContain("postgres");
@@ -2659,7 +2621,6 @@ test("numeric identifier questions bind rows carrying the port with their column
 
 test("not-running questions extract pending lifecycle states, and basenames respect extension boundaries", () => {
   const localFilter = loadToolFilter(filterFile)!;
-  const pad = Array.from({ length: 6 }, (_, i) => `noise filler line ${i} with mundane text`).join("\n");
   const pods = `${pad}\nweb-x    1/1   Running            0  3d\napi-y    0/1   Pending            0  5m\ncache-z  0/1   ContainerCreating  0  2m`;
   const v = localFilter.filter("which pods are not running?", "bash_output", "{}", pods);
   expect(v.text).toContain("api-y");
@@ -2671,7 +2632,6 @@ test("not-running questions extract pending lifecycle states, and basenames resp
 
 test("an error row with nested informational metadata still certifies through its own level", () => {
   const localFilter = loadToolFilter(filterFile)!;
-  const pad = Array.from({ length: 6 }, (_, i) => `noise filler line ${i} with mundane text`).join("\n");
   const t = `${pad}\n{"level":"info","msg":"ok"}\n{"meta":{"level":"info","trace":"abc"},"level":"error","msg":"db failed"}\n{"level":"error","msg":"upstream 502"}`;
   const v = localFilter.filter("what errors occurred?", "bash_output", "{}", t);
   expect(v.text).toContain("db failed");
@@ -2680,7 +2640,6 @@ test("an error row with nested informational metadata still certifies through it
 
 test("an info row quoting an error-level payload is not a failure row", () => {
   const localFilter = loadToolFilter(filterFile)!;
-  const pad = Array.from({ length: 6 }, (_, i) => `noise filler line ${i} with mundane text`).join("\n");
   const t = `${pad}\n{"level":"info","msg":"recovered; prior row was {\\"level\\":\\"error\\"} but no errors now"}\n{"level":"error","msg":"upstream 502"}\n{"level":"info","msg":"ok"}`;
   const v = localFilter.filter("what errors occurred?", "bash_output", "{}", t);
   expect(v.text).toContain("upstream 502");
@@ -2689,7 +2648,6 @@ test("an info row quoting an error-level payload is not a failure row", () => {
 
 test("shape-certified error rows survive no-errors phrasing in their message", () => {
   const localFilter = loadToolFilter(filterFile)!;
-  const pad = Array.from({ length: 6 }, (_, i) => `noise filler line ${i} with mundane text`).join("\n");
   const t = `${pad}\n{"level":"info","msg":"ok"}\n{"level":"error","msg":"sync failed; cache reported no errors from upstream","err":"timeout"}\n{"level":"error","msg":"upstream 502"}`;
   const v = localFilter.filter("what errors occurred?", "bash_output", "{}", t);
   expect(v.text).toContain("sync failed");
@@ -2698,7 +2656,6 @@ test("shape-certified error rows survive no-errors phrasing in their message", (
 
 test("failure extraction covers gradle, compose, ssh and systemd failure vocabulary", () => {
   const localFilter = loadToolFilter(filterFile)!;
-  const pad = Array.from({ length: 6 }, (_, i) => `noise filler line ${i} with mundane text`).join("\n");
   const gradle = `${pad}\ncom.example.UserServiceTest > createUser FAILED\n    java.lang.AssertionError: expected:<200> but was:<500>\ncom.example.UserServiceTest > deleteUser PASSED\n3 tests completed, 1 failed`;
   const v = localFilter.filter("which tests failed?", "bash_output", "{}", gradle);
   expect(v.text).toContain("createUser");
@@ -2736,7 +2693,7 @@ test("git-log messages carry their commit headers", () => {
 test("access-log extraction honors negated status classes", () => {
   const localFilter = loadToolFilter(filterFile)!;
   const t = [
-    ...Array.from({ length: 12 }, (_, i) => `noise ${i}`),
+    ...noiseRows,
     '10.0.0.1 - - [01/Jan] "GET /a HTTP/1.1" 404 512',
     '10.0.0.2 - - [01/Jan] "GET /b HTTP/1.1" 500 300',
     '10.0.0.3 - - [01/Jan] "GET /c HTTP/1.1" 200 120',
