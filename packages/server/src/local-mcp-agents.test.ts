@@ -56,4 +56,14 @@ describe("eden-local agent install-mcp", () => {
     const text = readFileSync(config, "utf8");
     expect(text).toContain(`args = [${JSON.stringify(join(payload, "eden", "eden-mcp.py"))}]`);
   });
+
+  it("codex replaces a quoted Eden table instead of duplicating it", () => {
+    const d = dir();
+    const config = join(d, "config.toml");
+    writeFileSync(config, '[mcp_servers."eden"]\ncommand = "python3"\nargs = ["old"]\n');
+    expect(install(["--agents", "codex", "--eden-home", join(d, "payload"), "--codex-config", config])).toBe(0);
+    const text = readFileSync(config, "utf8");
+    expect(text.match(/\[mcp_servers\."eden"\]|\[mcp_servers\.eden\]/g)?.length).toBe(1);
+    expect(text).not.toContain('"old"');
+  });
 });

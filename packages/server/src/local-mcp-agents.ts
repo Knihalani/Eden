@@ -369,7 +369,10 @@ function mergeCodex(path: string, mcpPy: string, env: Record<string, string>, re
       continue;
     }
     const table = head.split("#")[0]!.trimEnd();
-    if (table === "[mcp_servers.eden]" || table.startsWith("[mcp_servers.eden.")) {
+    // TOML keys may be quoted segment-by-segment: [mcp_servers."eden"] is the same table.
+    const edenTable =
+      /^\[\s*(?:mcp_servers|"mcp_servers"|'mcp_servers')\s*\.\s*(?:eden|"eden"|'eden')(?:\s*\..*)?\]\s*$/;
+    if (edenTable.test(table)) {
       skipping = true;
       continue;
     }
