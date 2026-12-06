@@ -488,10 +488,6 @@ export abstract class PartnerAsk extends PartnerVerdict {
     // Readiness is sampled after dense recall ran, so the coverage it computed this request is what the answer
     // is described by; undefined where no semantic index is wired (the field then stays off entirely).
     const coverage = this.deps.semantic?.coverageOf(s.scope);
-    // Extraction completeness is the third half of readiness: an item embedded but not yet read by the
-    // card maker pins nothing and holds no constraint — measured on the aged corpus, embedded-but-unread
-    // facts lose their dense-window seats to fresher noise until extraction reaches them.
-    const extracting = this.deps.cards?.pending(s.scope) === true;
     // Ingestion completeness is the other half of readiness: coverage only counts items already held,
     // so a corpus still in its first pass reads falsely complete without this (measured on the real
     // benchmark: facts with older mtimes starved behind bulk noise for hours while answers read warm).
@@ -940,6 +936,10 @@ ${told}`
         items.map((i) => i.id),
       );
     }
+    // Extraction completeness is the third leg of readiness, sampled here at the end: an item embedded
+    // but not yet read by the card maker pins nothing and holds no constraint — and citation verification
+    // above can itself queue a changed copy for extraction, which an early sample would miss.
+    const extracting = this.deps.cards?.pending(s.scope) === true;
     return {
       answer,
       citations: this.cited(items),
