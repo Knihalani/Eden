@@ -948,7 +948,7 @@ interface Stored {
  * enough to do two jobs the deontic prefilter cannot: rescue factoids with no constraint wording (a vet
  * appointment, a pension letter — measured: all three rejected fact classes score 0.56-0.76), and refuse
  * extraction to adversarially constraint-worded noise (measured: 78% of hard negatives fall below the
- * reject line while zero facts do).
+ * admission line, half the tail under the reject line, and zero facts under either).
  */
 export interface CardScreen {
   dim: number;
@@ -956,7 +956,7 @@ export interface CardScreen {
   coef: number[];
 }
 
-/** The head's probability in [0, 1]; vectors of the wrong width score 0 (a changed embedding model is no screen). */
+/** The head's probability in [0, 1]; vectors of the wrong width score 0, and the drain treats them as no screen. */
 export function screenScore(screen: CardScreen, vector: readonly number[]): number {
   if (vector.length !== screen.dim) return 0;
   let dot = screen.intercept;
@@ -1710,7 +1710,10 @@ export class CardEnricher {
           for (let i = 0; i < batch.length; i++) {
             const q = batch[i]!;
             const vector = vectors[i];
-            const score = vector !== undefined ? screenScore(screen.weights, vector) : 1;
+            // A missing or wrong-width vector is no screen at all (a changed embedding model must not
+            // silently reject everything the prefilter passed): score 1 admits the item to extraction,
+            // the same fail-open as a failed embed.
+            const score = vector !== undefined && vector.length === screen.weights.dim ? screenScore(screen.weights, vector) : 1;
             if (q.screened === true) {
               if (score >= screen.admitAbove) {
                 this.stats.screenAdmitted++;
