@@ -137,6 +137,16 @@ describe("eden-local agent install-mcp", () => {
     expect(text).toContain('name = "base"');
   });
 
+  it("codex ignores an eden-looking line inside another table's multiline string", () => {
+    const d = dir();
+    const config = join(d, "config.toml");
+    writeFileSync(config, '[server]\nnote = """\n[mcp_servers.eden]\n"""\n');
+    expect(install(["--agents", "codex", "--eden-home", join(d, "payload"), "--codex-config", config])).toBe(0);
+    const text = readFileSync(config, "utf8");
+    expect(text).toContain('[server]\nnote = """\n[mcp_servers.eden]\n"""');
+    expect(text.match(/\[mcp_servers\.eden\]/g)?.length).toBe(2);
+  });
+
   it("continue uninstall through a symlink cleans the target before removing the link", () => {
     const d = dir();
     const target = join(d, "managed.json");

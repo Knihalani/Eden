@@ -466,9 +466,11 @@ function mergeCodex(path: string, mcpPy: string, env: Record<string, string>, re
   let skipping = false;
   let multiline: string | null = null;
   for (const line of lines) {
+    const insideMultiline = multiline !== null;
     const scan = scanTomlLine(line, multiline);
     multiline = scan.multiline;
-    const tablePath = tomlTablePath(scan.code);
+    // A continuation line's text is string content even when the string closes later on that line.
+    const tablePath = insideMultiline ? null : tomlTablePath(scan.code);
     if (tablePath && isEdenTable(tablePath)) {
       skipping = true;
       continue;
