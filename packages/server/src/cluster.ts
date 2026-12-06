@@ -29,11 +29,11 @@
  */
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { readFileSync, watch } from "node:fs";
-import { type BlobStore, ShardedBlobStore } from "@eden/engine";
+import type { BlobStore } from "@eden/engine";
 import { Gcra, OwnerTable, BUCKETS } from "@eden/primitives";
 import { bucketOf, keylessOriginAllowed } from "@eden/protocol";
 import { keyOf, tenantOf } from "./auth";
-import { S3BlobStore, storeConfig } from "./blob-store";
+import { buildBlobStore, storeConfig } from "./blob-store";
 import { DEFAULT_MAX_BODY_BYTES, type ServerConfig } from "./config";
 import { sumMetrics } from "./ops";
 import { forwardHeaders, readRoutedBody, sumUsage, usageParts, userOf } from "./router";
@@ -767,13 +767,7 @@ export async function runCluster(
     cfg === null
       ? undefined
       : {
-          store:
-            cfg.buckets.length === 1
-              ? new S3BlobStore({ ...cfg, bucket: cfg.buckets[0]! })
-              : new ShardedBlobStore(
-                  cfg.buckets.map((bucket) => new S3BlobStore({ ...cfg, bucket })),
-                  cfg.prefix,
-                ),
+          store: buildBlobStore(cfg),
           key: membershipKey(cfg.prefix, spec.cell),
         };
   const follow = process.env.EDEN_CLUSTER_FOLLOW === "1";

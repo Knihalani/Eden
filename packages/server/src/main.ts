@@ -9,7 +9,6 @@ import {
   EncryptedFrozenDisk,
   type PersistEvent,
   PersistKeyMismatch,
-  ShardedBlobStore,
   SharedFrozenDisk,
   turnGate,
 } from "@eden/engine";
@@ -17,7 +16,7 @@ import { SourceMap } from "@eden/graph";
 import { FileSource } from "@eden/sources";
 import { warmGate } from "@eden/redact";
 import { loadConfig, type ServerConfig } from "./config";
-import { S3BlobStore } from "./blob-store";
+import { buildBlobStore } from "./blob-store";
 import { sourcesOrExit } from "./connectors";
 import { buildPartner, startGatePool, tenantSpendFor, turnGateNotice } from "./build";
 import { engineConfig } from "./engine-config";
@@ -393,13 +392,7 @@ async function persistStore(config: ServerConfig): Promise<EncryptedFrozenDisk |
     // In a cluster the store is the copy of record: local files left from before this start may be older than what
     // another machine wrote since, so this child's are deleted first (D992). Several buckets shard the store by the
     // user's bucket (S1-P4): one bucket's request-rate bound is not the fleet's.
-    const store =
-      cfg.buckets.length === 1
-        ? new S3BlobStore({ ...cfg, bucket: cfg.buckets[0]! })
-        : new ShardedBlobStore(
-            cfg.buckets.map((bucket) => new S3BlobStore({ ...cfg, bucket })),
-            cfg.prefix,
-          );
+    const store = buildBlobStore(cfg);
     return new SharedFrozenDisk({ ...options, startEmpty: true, store, prefix: cfg.prefix });
   }
 }
