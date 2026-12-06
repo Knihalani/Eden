@@ -19,7 +19,7 @@ import {
 } from "@eden/engine";
 import { SourceMap } from "@eden/graph";
 import { reinsert } from "@eden/primitives";
-import { readFileSync } from "node:fs";
+import { appendFileSync, readFileSync } from "node:fs";
 import type { CardScreenDeps, EmbeddingAdapter } from "@eden/engine";
 import type { Scope } from "@eden/protocol";
 
@@ -324,6 +324,47 @@ export function buildPartner(options: BuildOptions): ContextPartner {
   // Bounded like every other derived store: past the cap the oldest judgments drop first — noise recent
   // enough to matter is noise recent enough to have been screened lately.
   const NOISE_JUDGMENT_CAP = 50_000;
+  // Verdict judgments are expensive reader output that nothing recomputes — extraction state survives a
+  // restart, so the read never happens again and the verdict is lost unless it persists. Screen judgments
+  // ride along (they would re-sweep to the same values in minutes anyway). Hashes and scores only: no
+  // content. Append-only at runtime; the last write wins at load, so no tombstones are needed.
+  // The journal lives beside whatever file backs the source map — an open map (HTTP, MCP stdio) or a
+  // path alike — so every disk-backed deployment keeps its demotions across restarts.
+    const mapPath = options.sourceMap?.path ?? options.sourceMapPath;
+    // Suffixed off the map's own filename, not a fixed sibling name: a map itself named
+    // "noise-judgments.jsonl" can never collide with its journal into overwriting one with the other.
+    const judgmentsPath =
+      mapPath && mapPath !== ":memory:" && mapPath !== "" ? `${mapPath}.noise-judgments.jsonl` : undefined;
+  if (judgmentsPath) {
+    try {
+      const lines = readFileSync(judgmentsPath, "utf8").split("\n");
+      for (const line of lines) {
+        if (!line) continue;
+        try {
+          const [key, score] = JSON.parse(line) as [string, number];
+          if (score < 0.5) reinsert(noiseJudgments, key, score);
+          else noiseJudgments.delete(key);
+        } catch {
+          // A torn final line from a crash mid-append is the only corrupt shape: skip it, keep the rest.
+        }
+      }
+      while (noiseJudgments.size > NOISE_JUDGMENT_CAP)
+        noiseJudgments.delete(noiseJudgments.keys().next().value as string);
+      // Never compacted back: sibling processes (router children, a restarted worker's survivors) append
+      // to the same file, and truncating it under them loses verdicts nothing ever recomputes. Growth is
+      // bounded by judgment events, not by restarts — a line is written only when an item is judged.
+    } catch {
+      // Absent or unreadable is a cold start, never an error: the sweep repopulates.
+    }
+  }
+  const persistJudgment = (key: string, score: number) => {
+    if (!judgmentsPath) return;
+    try {
+      appendFileSync(judgmentsPath, JSON.stringify([key, score]) + "\n");
+    } catch {
+      // A lost append loses one judgment, never correctness: the in-memory map is the truth of the moment.
+    }
+  };
   // Assigned once the dense lane exists: extraction reads its coverage to yield during backfill.
   let semanticForYield: SemanticIndex | undefined;
   const noiseWeight = (scope: Scope, hash: string): number => {
@@ -379,6 +420,7 @@ export function buildPartner(options: BuildOptions): ContextPartner {
                       while (noiseJudgments.size > NOISE_JUDGMENT_CAP)
                         noiseJudgments.delete(noiseJudgments.keys().next().value as string);
                     } else noiseJudgments.delete(key);
+                    persistJudgment(key, score);
                   },
                 }
               : {}),
@@ -419,6 +461,20 @@ export function buildPartner(options: BuildOptions): ContextPartner {
           // facts no longer pin their item, and the pin lane itself is bounded inside SemanticIndex.
           ...(cards ? { pinned: (scope) => cards.memoryFacts(scope).map((fact) => fact.source.itemId) } : {}),
           noiseWeight,
+          onNoiseForget: (scope: Scope) => {
+            for (const key of [...noiseJudgments.keys()]) {
+              try {
+                const [tenantId, userId] = JSON.parse(key) as [string, string, string];
+                if (tenantId !== scope.tenantId || userId !== scope.userId) continue;
+              } catch {
+                continue;
+              }
+              noiseJudgments.delete(key);
+              // The tombstone matters: a forget that only erased memory would reload the demotion at
+              // the next boot, resurrecting fingerprints of the forgotten account's items.
+              persistJudgment(key, 1);
+            }
+          },
         })
       : undefined;
   semanticForYield = semantic;

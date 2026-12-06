@@ -46,6 +46,9 @@ export interface SemanticIndexOptions {
    * never the whole question. The weight loses near-ties decisively but never excludes: an item that is
    * genuinely the only match still surfaces. Missing judgments weigh 1. */
   noiseWeight?: (scope: Scope, hash: string) => number;
+  /** A user's whole judgment state goes with the rest of their derived data on a full forget: the
+   * fingerprints the judgments are keyed by are theirs, and account deletion means deletion. */
+  onNoiseForget?: (scope: Scope) => void;
 }
 
 /** A tiny residual adapter over the embedding space: `x + x @ (U @ V)` with U dim×rank and V rank×dim. */
@@ -130,6 +133,7 @@ export class SemanticIndex {
   readonly stats = { embedded: 0, searches: 0, failures: 0, evicted: 0 };
   private readonly coverage = new Map<string, number>();
   private noiseWeight?: (scope: Scope, hash: string) => number;
+  private onNoiseForget?: (scope: Scope) => void;
 
   /** Fraction of the dense window carrying valid embeddings for this scope, 1 once warm —
    *  undefined before the first search. */
@@ -162,6 +166,7 @@ export class SemanticIndex {
     this.maxUsers = options.maxUsers ?? 256;
     this.adapter = options.adapter;
     this.noiseWeight = options.noiseWeight;
+    this.onNoiseForget = options.onNoiseForget;
   }
 
   /** Swap the geometry transform after training. Stored vectors live in the old space and cannot be
@@ -490,6 +495,16 @@ export class SemanticIndex {
     }
   }
 
+  /** Count of this scope's embedded items carrying a noise demotion — the observability answer to
+   *  "have the judgments reached seating yet", which coverage and extraction completeness cannot say. */
+  noiseJudged(scope: Scope): number {
+    const u = this.users.get(scopeKey(scope));
+    if (!u || !this.noiseWeight) return 0;
+    let n = 0;
+    for (const e of u.entries.values()) if ((this.noiseWeight(u.scope, e.hash) ?? 1) < 1) n++;
+    return n;
+  }
+
   /** The noise weight seating should apply for an item, resolved through its stored content hash.
    * One, and no judgment, whenever the item is unknown or unjudged — absence of evidence is not evidence. */
   noiseWeightOf(scope: Scope, itemId: string): number {
@@ -568,8 +583,10 @@ export class SemanticIndex {
     }
   }
 
-  /** Forget a user's derived vectors, or only the dropped item ids. */
-  forget(scope: Scope, ids?: Iterable<string>): void {
+  /** Forget a user's derived vectors, or only the dropped item ids. `accountWide` says the user
+   * themselves is gone (not one source of several): judgment fingerprints erase only then, because
+   * extraction verdicts — unlike vectors, which the backfill re-derives — are never read again. */
+  forget(scope: Scope, ids?: Iterable<string>, accountWide = true): void {
     const key = scopeKey(scope);
     if (!ids) {
       const u = this.users.get(key);
@@ -580,6 +597,7 @@ export class SemanticIndex {
       this.users.delete(key);
       // Readiness is per-user state like the vectors: a forgotten user that asks again reports fresh.
       this.coverage.delete(key);
+      if (accountWide) this.onNoiseForget?.(scope);
       return;
     }
     const u = this.users.get(key);

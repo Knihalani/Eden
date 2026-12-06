@@ -37,7 +37,7 @@
  * answer, auth, the child's own 1/N rate limit and validation included, is the child's.
  */
 import { Database } from "bun:sqlite";
-import { existsSync, rmSync } from "node:fs";
+import { appendFileSync, closeSync, existsSync, openSync, readFileSync, readSync, rmSync, statSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { SourceMap } from "@eden/graph";
 import { childTable, Gcra } from "@eden/primitives";
@@ -437,6 +437,54 @@ export function rehomeSourceMaps(base: string, n: number, log: (line: string) =>
       for (const [owner, list] of byOwner) mergeInto(owned[owner]!, file, present, list);
     } finally {
       src.close();
+    }
+    // The noise-judgment journal rides beside its database: append-only, last-write-wins at load,
+    // so rehoming is distribution — each line's key carries its tenant and user, the same ownership
+    // rule as the rows, and order within one user's lines is the append order either way.
+    const journal = `${file}.noise-judgments.jsonl`;
+    if (existsSync(journal)) {
+      try {
+        const lines = readFileSync(journal, "utf8").split("\n").filter(Boolean);
+        const buckets = new Map<number, string[]>();
+        for (const line of lines) {
+          try {
+            const [tenantId, userId] = JSON.parse(JSON.parse(line)[0]) as [string, string];
+            const owner = childFor(tenantId, userId, n);
+            let list = buckets.get(owner);
+            if (!list) buckets.set(owner, (list = []));
+            list.push(line);
+          } catch {
+            // A torn final line is dropped here exactly as at load.
+          }
+        }
+        for (const [owner, list] of buckets) {
+          if (list.length === 0) continue;
+          const target = `${owned[owner]}.noise-judgments.jsonl`;
+          // A crash can leave the destination mid-record: joining the first incoming line to that
+          // fragment corrupts both into one line the loader skips. The fragment is unrecoverable
+          // either way; the newline keeps it from taking the copied verdicts with it.
+          try {
+            if (existsSync(target) && statSync(target).size > 0) {
+              const fd = openSync(target, "r");
+              try {
+                const last = Buffer.alloc(1);
+                readSync(fd, last, 0, 1, statSync(target).size - 1);
+                if (last[0] !== 10) appendFileSync(target, "\n");
+              } finally {
+                closeSync(fd);
+              }
+            }
+          } catch {
+            // A stat or read failure here is not worth losing the copy over: append regardless.
+          }
+          appendFileSync(target, list.join("\n") + "\n");
+        }
+        // Deleted only once every line is copied: a failure partway leaves the original for the next
+        // start, and re-copying is harmless — the journal is append-only and the last write wins.
+        rmSync(journal, { force: true });
+      } catch {
+        // An unreadable journal re-sweeps from the screens; left in place, nothing is lost for good.
+      }
     }
     for (const suffix of ["", "-wal", "-shm"]) rmSync(file + suffix, { force: true });
     log(

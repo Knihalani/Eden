@@ -824,6 +824,11 @@ ${told}`
     // itself queue a changed copy). Either sample flags it; once extraction is whole the next ask reads
     // clean until newer items queue extraction again.
     const extracting = extractingAtStart || this.deps.cards?.pending(s.scope) === true;
+    // How many embedded items carry a noise demotion: the readiness leg coverage cannot answer —
+    // the judgments may still be sweeping when the index reports whole. Informational only, riding
+    // the object when incompleteness already emits it: a demoted corpus is a permanent healthy state,
+    // never a signal the index is still settling, so it never gates the object's presence itself.
+    const noiseJudged = this.deps.semantic?.noiseJudged(s.scope) ?? 0;
     return {
       answer,
       citations: this.cited(items),
@@ -838,6 +843,7 @@ ${told}`
               ...(coverage !== undefined ? { coverage } : {}),
               ...(backfilling ? { ingesting: true } : {}),
               ...(extracting ? { extracting: true } : {}),
+              ...(noiseJudged > 0 ? { noiseJudged } : {}),
             },
           }
         : {}),
