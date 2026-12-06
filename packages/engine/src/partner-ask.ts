@@ -402,7 +402,7 @@ export abstract class PartnerAsk extends PartnerVerdict {
     const grounded = this.grounded(
       s,
       cue,
-      scored.filter((x) => x.score >= this.config.candidateScore || onDay(x)),
+      scored.filter((x) => (x.admit ?? x.score) >= this.config.candidateScore || onDay(x)),
       "ask",
     ).items;
     if (grounding) spans!.close(grounding, { grounded: grounded.length });
@@ -411,7 +411,7 @@ export abstract class PartnerAsk extends PartnerVerdict {
     const lexical = [
       ...grounded,
       ...scored.filter(
-        (x) => x.score >= this.config.candidateScore && !grounded.includes(x) && !this.contradicts(x, cue),
+        (x) => (x.admit ?? x.score) >= this.config.candidateScore && !grounded.includes(x) && !this.contradicts(x, cue),
       ),
     ];
     const fused = intents.size > 0 ? this.fuseIntent(lexical, scored, intents) : lexical;
