@@ -1107,9 +1107,16 @@ export abstract class PartnerDelivery extends PartnerCore {
                 // Log-odds fusion: the item-only meaningfulness prior is evidence independent of the
                 // query-shaped judgment, so the logits add — filler mass sinks before it can compete.
                 const fused = this.deps.prior ? logit + priorScore(this.deps.prior, vec) : logit;
-                return { hit: h, logit: fused };
+                // The screen's noise judgment fuses in the same evidence algebra: a probability weight
+                // is a logit shift, so confident noise sinks below cleaner competition without ever
+                // being excluded — the judgment demotes, it does not ban.
+                const noise = semantic.noiseWeightOf(s.scope, item.id);
+                // `fused` is the admission evidence, `fused + ln(noise)` the ordering: the judgment
+                // demotes, it does not ban — a noise-penalized item that is genuinely the only match
+                // still enters, ranked below anything cleaner.
+                return { hit: h, logit: noise === 1 ? fused : fused + Math.log(noise), admit: fused };
               })
-              .filter((x): x is { hit: { id: string; score: number }; logit: number } => x !== null);
+              .filter((x): x is { hit: { id: string; score: number }; logit: number; admit: number } => x !== null);
             scored.sort((a, b) => b.logit - a.logit);
             // The candidacy budget is the config's, as it was for the dense hits: the whole corpus is
             // scored so the top of it is the true top, and what seats downstream is bounded the same.
@@ -1121,7 +1128,7 @@ export abstract class PartnerDelivery extends PartnerCore {
       // magnitude is the model's confidence, not a similarity, and mixing units would hand the dense
       // channel a weight the lexical calibration never priced in. Order is untouched; admission is the
       // even-odds point either way.
-      for (const { hit, logit } of reranked) if (logit >= 0) out.set(hit.id, 1 / (1 + Math.exp(-logit)));
+      for (const { hit, logit, admit } of reranked) if (admit >= 0) out.set(hit.id, 1 / (1 + Math.exp(-logit)));
     } else if (hits?.length) {
       // Rank-relative admission: the leader sets the bar, since absolute cosine is query- and model-dependent.
       const top = Math.max(...hits.map((h) => h.score));
