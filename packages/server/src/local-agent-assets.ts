@@ -1,0 +1,15 @@
+/**
+ * The files `eden-local agent install` writes, embedded in the binary itself: the installer is the
+ * binary, so neither a repo checkout nor a release archive is a requirement. The bytes live in
+ * local-agent-assets.generated.json (scripts/embed-agent-assets.ts regenerates it; its test fails the
+ * check when it is stale) — a JSON import because Bun keeps workspace packages from text-importing
+ * across package roots, and the repo's generated-file precedent is JSON.
+ */
+import assets from "./local-agent-assets.generated.json";
+
+export const CLAUDE_HOOK_PY: string = assets.CLAUDE_HOOK_PY;
+export const CLAUDE_MCP_PY: string = assets.CLAUDE_MCP_PY;
+
+/** The whole eden_client package by relative path — the hooks import across it, so partial vendoring
+ * is not an option. */
+export const CLIENT_PACKAGE: Record<string, string> = assets.CLIENT_PACKAGE;
