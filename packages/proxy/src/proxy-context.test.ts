@@ -561,6 +561,105 @@ describe("schema pruning (opt-in)", () => {
     await postWithTools(proxy as any, second, tools(), "freeze-user");
     expect(seen.at(-1)!.body.tools.map((t: any) => t.function.name)).not.toContain("write_file");
   });
+  test("frozen decisions apply even when visible turns drop below the threshold", async () => {
+    seen.length = 0;
+    const proxy = createProxy({
+      upstream: `http://localhost:${upstream.port}`,
+      edenUrl: `http://localhost:${eden.port}`,
+      edenApiKey: KEY,
+      schemaPruneTurns: 3,
+    });
+    await postWithTools(proxy as any, mkMessages(5), tools(), "slide-user");
+    expect(seen.at(-1)!.body.tools).toHaveLength(1);
+    // The client compacts its history down to one visible user turn. The frozen decision still applies:
+    // restoring the full list would rewrite the prompt's front bytes a second time.
+    await postWithTools(
+      proxy as any,
+      [
+        { role: "system", content: "sys" },
+        { role: "user", content: "short now" },
+      ],
+      tools(),
+      "slide-user",
+    );
+    expect(seen.at(-1)!.body.tools).toHaveLength(1);
+  });
+  test("headerless sessions with different openings never share a freeze", async () => {
+    seen.length = 0;
+    const proxy = createProxy({
+      upstream: `http://localhost:${upstream.port}`,
+      edenUrl: `http://localhost:${eden.port}`,
+      edenApiKey: KEY,
+      schemaPruneTurns: 3,
+    });
+    // First conversation freezes write_file away. No session header at all.
+    const convoA = mkMessages(5);
+    const res1 = await proxy(
+      new Request("http://proxy/v1/chat/completions", {
+        method: "POST",
+        headers: {
+          authorization: "Bearer sk-upstream",
+          "content-type": "application/json",
+          "x-eden-user-id": "shared-user",
+        },
+        body: JSON.stringify({ model: "m", messages: convoA, tools: tools() }),
+      }),
+    );
+    expect(res1.status).toBe(200);
+    expect(seen.at(-1)!.body.tools).toHaveLength(1);
+    // A different conversation for the same user, also headerless, opening differently and USING write_file.
+    const convoB: any[] = [{ role: "system", content: "sys" }];
+    for (let i = 0; i < 5; i++) {
+      convoB.push({ role: "user", content: `different opening ${i}` });
+      convoB.push({
+        role: "assistant",
+        content: "ans",
+        tool_calls: [{ id: `w${i}`, type: "function", function: { name: "write_file", arguments: "{}" } }],
+      });
+      convoB.push({ role: "tool", tool_call_id: `w${i}`, content: "ok" });
+    }
+    await proxy(
+      new Request("http://proxy/v1/chat/completions", {
+        method: "POST",
+        headers: {
+          authorization: "Bearer sk-upstream",
+          "content-type": "application/json",
+          "x-eden-user-id": "shared-user",
+        },
+        body: JSON.stringify({ model: "m", messages: convoB, tools: tools() }),
+      }),
+    );
+    expect(seen.at(-1)!.body.tools.map((t: any) => t.function.name)).toContain("write_file");
+  });
+  test("anthropic-style any tool_choice never forwards an empty list", async () => {
+    seen.length = 0;
+    const proxy = createProxy({
+      upstream: `http://localhost:${upstream.port}`,
+      edenUrl: `http://localhost:${eden.port}`,
+      edenApiKey: KEY,
+      schemaPruneTurns: 3,
+    });
+    const msgs: any[] = [{ role: "system", content: "sys" }];
+    for (let i = 0; i < 5; i++) msgs.push({ role: "user", content: `q${i}` }, { role: "assistant", content: "a" });
+    const idle = [
+      { type: "function", function: { name: "write_file", description: "w", parameters: {} } },
+      { type: "function", function: { name: "deploy", description: "d", parameters: {} } },
+    ];
+    const res = await proxy(
+      new Request("http://proxy/v1/chat/completions", {
+        method: "POST",
+        headers: {
+          authorization: "Bearer sk-upstream",
+          "content-type": "application/json",
+          "x-eden-user-id": "any-user",
+          "x-eden-session-id": "any-session",
+        },
+        body: JSON.stringify({ model: "m", messages: msgs, tools: idle, tool_choice: { type: "any" } }),
+      }),
+    );
+    expect(res.status).toBe(200);
+    expect(seen.at(-1)!.body.tools).toHaveLength(2);
+  });
   test("no schemaPruneTurns means nothing is ever pruned", async () => {
     seen.length = 0;
     const proxy = createProxy({

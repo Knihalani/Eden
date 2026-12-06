@@ -1161,10 +1161,29 @@ export function createProxy(options: ProxyOptions): (req: Request) => Promise<Re
             ? ((body as { messages: Record<string, unknown>[] }).messages ?? [])
             : []
           ).filter((m) => m?.role === "user").length;
+    // A frozen decision applies regardless of the visible turn count: compacted or sliding histories drop
+    // below the threshold, and skipping the freeze there would restore the full tool list — rewriting the
+    // prompt's front bytes twice instead of once. The threshold gates only the creation of new decisions.
+    // Headerless sessions would collide under one key: withEden's discriminator — the first non-system
+    // message, stable as the conversation grows — keeps distinct conversations' decisions apart. Only the
+    // prune freeze uses this; it never reaches Eden or the upstream.
+    let pruneDiscriminator = req.headers.get("x-eden-session-id") ?? "";
+    if (!pruneDiscriminator && body && typeof body === "object" && !Array.isArray(body)) {
+      const b0 = body as Record<string, unknown>;
+      const msgs0 = Array.isArray(b0.messages)
+        ? (b0.messages as Record<string, unknown>[])
+        : Array.isArray(b0.input)
+          ? (b0.input as Record<string, unknown>[])
+          : [];
+      const first0 = msgs0.find((m) => m?.role !== "system" && m?.role !== "developer");
+      if (first0) pruneDiscriminator = `first:${textOf(first0.content).slice(0, 200)}`;
+    }
+    const pruneKey = `${req.headers.get("x-eden-user-id") ?? ""}#${pruneDiscriminator}`;
+    const frozenPrune = options.schemaPruneTurns && !options.shadow ? frozenPrunes.get(pruneKey) : undefined;
     if (
       options.schemaPruneTurns &&
       !options.shadow &&
-      visibleUserTurns >= options.schemaPruneTurns &&
+      (frozenPrune !== undefined || visibleUserTurns >= options.schemaPruneTurns) &&
       body &&
       typeof body === "object" &&
       !Array.isArray(body)
@@ -1232,8 +1251,7 @@ export function createProxy(options: ProxyOptions): (req: Request) => Promise<Re
             return false;
           });
           // withEden's identifiers are local to it; the same headers are read here for the freeze key only.
-          const sessionKey = `${req.headers.get("x-eden-user-id") ?? ""}#${req.headers.get("x-eden-session-id") ?? ""}`;
-          const frozen = frozenPrunes.get(sessionKey);
+          const frozen = frozenPrune;
           const dropping = new Set(
             tools
               .filter((t) => {
@@ -1260,9 +1278,14 @@ export function createProxy(options: ProxyOptions): (req: Request) => Promise<Re
             }
             return true;
           });
-          if (finalKept.length < tools.length && (finalKept.length > 0 || choice !== "required")) {
+          // OpenAI's "required" and Anthropic's {type:"any"} both demand at least one eligible tool; an empty
+          // list under either is a provider rejection, so the prune is skipped wholesale for that request.
+          const requiresTool =
+            choice === "required" ||
+            (!!choice && typeof choice === "object" && (choice as { type?: unknown }).type === "any");
+          if (finalKept.length < tools.length && (finalKept.length > 0 || !requiresTool)) {
             if (!frozen) {
-              frozenPrunes.set(sessionKey, applyNames);
+              frozenPrunes.set(pruneKey, applyNames);
               while (frozenPrunes.size > maxSessions) frozenPrunes.delete(frozenPrunes.keys().next().value!);
             }
             body = { ...b, tools: finalKept };
