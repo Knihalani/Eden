@@ -3,7 +3,16 @@
  * match `ModelCardMaker`; the shorter schema-only prompt avoids copying the production examples small models echo.
  * Deterministic repair below uses only the item's own text for fields small extractors systematically omit.
  */
-import { ACTIONS, CARD_KINDS, parseCards, parseVerdicts, VERDICT_MAX_TOKENS, verdictMessages, type CardMaker, type VerdictBatch } from "./cards";
+import {
+  ACTIONS,
+  CARD_KINDS,
+  parseCards,
+  parseVerdicts,
+  VERDICT_MAX_TOKENS,
+  verdictMessages,
+  type CardMaker,
+  type VerdictBatch,
+} from "./cards";
 import { inert } from "./render";
 import type { Model } from "@eden/llm";
 import { sanitizeForStore } from "@eden/redact";
