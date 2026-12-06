@@ -553,7 +553,6 @@ export function toolLineFeatures(
     has(/\b(error|fail|fatal|exception|blocked|hold|deadline|owner|cost|version|reference)\b/, low),
     broadNegative,
     t.startsWith("#") ||
-      t.startsWith("##") ||
       t.startsWith("diff ") ||
       t.startsWith("@@") ||
       t.startsWith("Subject:") ||

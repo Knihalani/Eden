@@ -32,15 +32,14 @@ export {
   expectedCalibrationError,
   fires,
   fitPlatt,
-  ISOTONIC,
   Isotonic,
   Logistic,
   logLoss,
-  PLATT,
   selectCalibrator,
   thresholdForFalseFireRate,
   thresholdForPrecision,
   type CalibratorChoice,
+  type CalibratorKind,
   type Threshold,
 } from "./calibrate";
 export { BetaBandit, ipsValue } from "./bandit";

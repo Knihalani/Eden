@@ -75,7 +75,7 @@ function betaContinuedFraction(a: number, b: number, x: number): number {
 
 /** The regularized incomplete beta function I_x(a, b) = P(X ≤ x) for X ~ Beta(a, b); a, b > 0. */
 export function betaInc(x: number, a: number, b: number): number {
-  if (x !== x || !(a > 0) || !(b > 0)) return NaN;
+  if (Number.isNaN(x) || !(a > 0) || !(b > 0)) return NaN;
   if (x <= 0) return 0;
   if (x >= 1) return 1;
   const logFront = a * Math.log(x) + b * Math.log1p(-x) - logBeta(a, b);
@@ -88,7 +88,7 @@ export function betaInc(x: number, a: number, b: number): number {
  * (the CDF is monotone, so the bracket [lo, hi] always holds the root). Relative accuracy ~1e-13 or better.
  */
 export function betaIncInv(p: number, a: number, b: number): number {
-  if (p !== p || !(a > 0) || !(b > 0)) return NaN;
+  if (Number.isNaN(p) || !(a > 0) || !(b > 0)) return NaN;
   if (p <= 0) return 0;
   if (p >= 1) return 1;
   const lb = logBeta(a, b);

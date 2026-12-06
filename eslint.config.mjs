@@ -17,6 +17,12 @@ const architectureRules = {
   "object-shorthand": "warn",
   "prefer-const": "warn",
   "sonarjs/cognitive-complexity": ["warn", 12],
+  "sonarjs/no-identical-conditions": "error",
+  "sonarjs/no-identical-expressions": "error",
+  "sonarjs/no-redundant-boolean": "error",
+  "sonarjs/no-redundant-jump": "error",
+  "sonarjs/no-useless-catch": "error",
+  "sonarjs/prefer-single-boolean-return": "error",
 };
 
 export default tseslint.config(
