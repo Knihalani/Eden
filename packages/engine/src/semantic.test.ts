@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { ContextItem, Scope } from "@eden/protocol";
 import type { Embedder } from "@eden/llm";
+import { createHash } from "node:crypto";
 import { SemanticIndex, adaptVector, type EmbeddingAdapter } from "./semantic";
 
 const scope: Scope = { tenantId: "t", userId: "u" };
@@ -43,10 +44,11 @@ describe("SemanticIndex", () => {
       noise: [1, 0],
       query: [1, 0],
     });
-    const weights = new Map([["n", 0.45]]);
+    // judgments key on content hash, as the drain reports them — the noise item's own hash weighs 0.45
+    const noiseHash = createHash("sha256").update("n").update("\n").update("noise appointment").digest("hex").slice(0, 24);
     const index = new SemanticIndex(embedder, {
       batchSize: 2,
-      noiseWeight: (_scope, id) => weights.get(id) ?? 1,
+      noiseWeight: (_scope, hash) => (hash === noiseHash ? 0.45 : 1),
     });
     const live = [item("f", "vet appointment"), item("n", "noise appointment")];
     index.prepare(scope, live);
