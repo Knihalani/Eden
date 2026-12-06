@@ -175,6 +175,25 @@ export class SemanticIndex {
   }
 
   /** Queue changed items for embedding. Never throws: dense recall is additive, never a hard dependency. */
+  /**
+   * Evict the oldest content, not the first-embedded: ingestion reads sources newest-first, so insertion
+   * order is anti-recency at exactly the scale the cap binds — the first fill would evict the user's newest
+   * items and keep the stale ones. Evictions are rare beside the embedding call that preceded them, so the
+   * scan costs nothing.
+   */
+  private evictOldest(u: UserSemantic): void {
+    let oldestId: string | undefined;
+    let oldestAt = Infinity;
+    for (const [id, entry] of u.entries) {
+      if (entry.at < oldestAt) {
+        oldestAt = entry.at;
+        oldestId = id;
+      }
+    }
+    u.entries.delete(oldestId ?? (u.entries.keys().next().value as string));
+    this.stats.evicted++;
+  }
+
   prepare(scope: Scope, items: readonly ContextItem[]): void {
     if (items.length === 0) return;
     const u = this.user(scope);
@@ -216,8 +235,7 @@ export class SemanticIndex {
           this.stats.embedded++;
         }
         while (u.entries.size > this.maxItems) {
-          u.entries.delete(u.entries.keys().next().value as string);
-          this.stats.evicted++;
+          this.evictOldest(u);
         }
       } catch {
         this.stats.failures++;
@@ -252,7 +270,14 @@ export class SemanticIndex {
     // More live items than the vector cap would otherwise churn forever: embedding the oldest evicted item
     // evicts another live one, which the next search then embeds again. Dense recall covers the newest cap-sized
     // window and leaves the rest to lexical retrieval rather than making every request pay for the whole cache.
-    const covered = liveItems.slice(-this.maxItems);
+    // The dense window is the user's NEWEST maxItems. Insertion order is no recency signal at all —
+    // a backfill reads sources newest-first while sweeps, polls and on-demand reads interleave — so the
+    // window is taken by the items' own timestamps. At cold scale the naive slice keeps the oldest
+    // content dense and the newest invisible: the exact inversion of what the cap is for.
+    const covered =
+      liveItems.length <= this.maxItems
+        ? liveItems
+        : [...liveItems].sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0)).slice(0, this.maxItems);
     // Hashes are read once here and reused twice: the missing check, and the scoring filter below.
     const liveHash = new Map(covered.map((item) => [item.id, hashOf(item)] as const));
     const missing = covered.filter((item) => u.entries.get(item.id)?.hash !== liveHash.get(item.id));
@@ -314,8 +339,7 @@ export class SemanticIndex {
     }
     if (inline.length > 0) {
       while (u.entries.size > this.maxItems) {
-        u.entries.delete(u.entries.keys().next().value as string);
-        this.stats.evicted++;
+        this.evictOldest(u);
       }
       // The items this query embedded inline count now: coverage sampled before the embed would warn about
       // a window this very search covered in full.

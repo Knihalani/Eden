@@ -184,6 +184,30 @@ describe("SemanticIndex", () => {
     expect(hits).toHaveLength(800);
   });
 
+  test("eviction drops the oldest content even when it embedded last (newest-first ingestion)", async () => {
+    // Ingestion reads sources newest-first, so at cold scale the newest items embed first and the
+    // oldest last: insertion-order eviction would drop the user's newest items exactly when the cap
+    // binds. The cap must evict by the item's own age instead.
+    const x = new SemanticIndex(
+      {
+        id: "count",
+        async embed(texts: string[]) {
+          return texts.map(() => [1, 0]);
+        },
+      },
+      { maxItemsPerUser: 2, batchSize: 3 },
+    );
+    const fresh = { ...item("new", "new text"), updatedAt: 3_000 };
+    const mid = { ...item("mid", "mid text"), updatedAt: 2_000 };
+    const stale = { ...item("old", "old text"), updatedAt: 1_000 };
+    // Newest-first, as a backfill page delivers them.
+    x.prepare(scope, [fresh, mid, stale]);
+    await x.idle(scope);
+    const hits = await x.search(scope, "text", [fresh, mid, stale], 3);
+    const ids = hits.map((h) => h.id).sort();
+    expect(ids).toEqual(["mid", "new"]);
+  });
+
   test("the vector cap covers one newest window instead of churning the whole cache", async () => {
     const embedded: string[] = [];
     const embedder: Embedder = {
@@ -194,7 +218,10 @@ describe("SemanticIndex", () => {
       },
     };
     const x = new SemanticIndex(embedder, { maxItemsPerUser: 1, batchSize: 1 });
-    const items = [item("old", "old text"), item("new", "new text")];
+    const items = [
+      { ...item("old", "old text"), updatedAt: 1_000 },
+      { ...item("new", "new text"), updatedAt: 2_000 },
+    ];
     await x.search(scope, "new text", items, 1);
     await x.idle(scope);
     await x.search(scope, "new text", items, 1);
