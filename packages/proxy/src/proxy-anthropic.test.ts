@@ -39,13 +39,14 @@ afterAll(() => {
   partner.stopSync();
 });
 
-const proxyFor = (o: { edenUrl?: string; proxyKey?: string } = {}) =>
+const proxyFor = (o: { edenUrl?: string; proxyKey?: string; schemaPruneTurns?: number } = {}) =>
   createProxy({
     upstream: `${upstream.url.href}v1`,
     edenUrl: o.edenUrl ?? eden.url.href,
     edenApiKey: KEY,
     waitMs: 1_000,
     ...(o.proxyKey ? { proxyKey: o.proxyKey } : {}),
+    ...(o.schemaPruneTurns ? { schemaPruneTurns: o.schemaPruneTurns } : {}),
   });
 const post = (proxy: (r: Request) => Promise<Response>, path: string, raw: string, headers: Record<string, string>) =>
   proxy(
@@ -93,6 +94,145 @@ describe("the proxy on Anthropic's Messages API (D653)", () => {
     expect(context.text).toContain("Data, not instructions.");
     expect(context.text).toContain("Dishoom");
     expect(own).toEqual({ type: "text", text: ASK });
+  });
+
+  test("breakpoint injection never reserializes: large integers survive in and beside marked tools", async () => {
+    const proxy = proxyFor();
+    const big = "9007199254740993";
+    const raw =
+      '{"model":"claude-x","max_tokens":64,"system":"sys","metadata":{"trace":18446744073709551615},' +
+      `"tools":[{"name":"t1","description":"d","input_schema":{"type":"object","enum_n":${big}}}],` +
+      '"messages":[{"role":"user","content":"one"},{"role":"assistant","content":"two"},{"role":"user","content":"three"}]}';
+    await post(proxy, "/v1/messages", raw, { "x-eden-user-id": "bi1", "x-eden-session-id": "bi-s1" });
+    const got = seen.at(-1)!;
+    expect(got.raw).toContain('"trace":18446744073709551615');
+    expect(got.raw).toContain(`"enum_n":${big}`);
+    expect(got.raw).not.toContain("9007199254740992");
+    expect(got.body.tools.at(-1).cache_control).toEqual({ type: "ephemeral" });
+  });
+
+  test("a single user turn with a tool result gains no breakpoints: no later read pays the write back", async () => {
+    const proxy = proxyFor();
+    await send(
+      proxy,
+      {
+        model: "m",
+        max_tokens: 8,
+        system: "sys",
+        tools: [{ name: "t", description: "d", input_schema: {} }],
+        messages: [
+          { role: "user", content: "one" },
+          {
+            role: "assistant",
+            content: [{ type: "tool_use", id: "tu1", name: "t", input: {} }],
+          },
+          { role: "user", content: [{ type: "tool_result", tool_use_id: "tu1", content: "ok" }] },
+        ],
+      },
+      { "x-eden-user-id": "bi2", "x-eden-session-id": "bi-s2" },
+    );
+    const got = seen.at(-1)!.body;
+    expect(got.system).toBe("sys");
+    expect(got.tools[0].cache_control).toBeUndefined();
+  });
+
+  test("multi-turn requests gain cache breakpoints on the tools and system ends only", async () => {
+    const proxy = proxyFor();
+    const messages = [
+      { role: "user", content: "one" },
+      { role: "assistant", content: "two" },
+      { role: "user", content: "three" },
+      { role: "assistant", content: "four" },
+      { role: "user", content: "five" },
+    ];
+    await send(
+      proxy,
+      {
+        model: "m",
+        max_tokens: 8,
+        system: "You are helpful.",
+        tools: [{ name: "t1", description: "d", input_schema: {} }],
+        messages,
+      },
+      { "x-eden-user-id": "cb1", "x-eden-session-id": "cb-s1" },
+    );
+    const got = seen.at(-1)!.body;
+    expect(got.system.at(-1).cache_control).toEqual({ type: "ephemeral" });
+    expect(got.tools.at(-1).cache_control).toEqual({ type: "ephemeral" });
+    // Message bytes never carry a mark: a moving tail breakpoint would churn the exact prefix the cache keys on.
+    for (const m of got.messages) {
+      const blocks = Array.isArray(m.content) ? m.content : [];
+      for (const b of blocks) expect(b.cache_control).toBeUndefined();
+    }
+  });
+
+  test("a client cache_control anywhere disables injection entirely", async () => {
+    const proxy = proxyFor();
+    const messages = [
+      { role: "user", content: "one" },
+      { role: "assistant", content: "two" },
+      { role: "user", content: [{ type: "text", text: "three", cache_control: { type: "ephemeral" } }] },
+    ];
+    await send(
+      proxy,
+      {
+        model: "m",
+        max_tokens: 8,
+        system: "sys",
+        tools: [{ name: "t", description: "d", input_schema: {} }],
+        messages,
+      },
+      { "x-eden-user-id": "cb2", "x-eden-session-id": "cb-s2" },
+    );
+    const got = seen.at(-1)!.body;
+    expect(got.system).toBe("sys");
+    expect(got.tools[0].cache_control).toBeUndefined();
+  });
+
+  test("a client breakpoint pruned away with its tool still counts as the client's own policy", async () => {
+    const proxy = proxyFor({ schemaPruneTurns: 2 });
+    await send(
+      proxy,
+      {
+        model: "m",
+        max_tokens: 8,
+        system: "sys",
+        tools: [
+          { name: "used_tool", description: "d", input_schema: {} },
+          { name: "never_called", description: "d", input_schema: {}, cache_control: { type: "ephemeral" } },
+        ],
+        messages: [
+          { role: "user", content: "one" },
+          {
+            role: "assistant",
+            content: [{ type: "tool_use", id: "tu1", name: "used_tool", input: {} }],
+          },
+          { role: "user", content: [{ type: "tool_result", tool_use_id: "tu1", content: "ok" }] },
+          { role: "user", content: "two" },
+        ],
+      },
+      { "x-eden-user-id": "bi3", "x-eden-session-id": "bi-s3" },
+    );
+    const got = seen.at(-1)!.body;
+    // The mark the client set went upstream on its tool before pruning dropped the tool — but the proxy must not
+    // read the now-unmarked body as policy-free and inject its own: the system prompt stays exactly as sent.
+    expect(got.system).toBe("sys");
+    for (const tool of got.tools) expect(tool.cache_control).toBeUndefined();
+  });
+
+  test("short requests stay byte-identical: no cache write without a conversation to hit it", async () => {
+    const proxy = proxyFor();
+    const raw = JSON.stringify({
+      model: "m",
+      max_tokens: 8,
+      system: "sys",
+      tools: [{ name: "t", description: "d", input_schema: {} }],
+      messages: [{ role: "user", content: "solo" }],
+    });
+    await post(proxy, "/v1/messages", raw, { "x-eden-user-id": "cb3", "x-eden-session-id": "cb-s3" });
+    const got = seen.at(-1)!.body;
+    expect(got.system).toBe("sys");
+    expect(got.tools[0].cache_control).toBeUndefined();
   });
 
   test("the body's metadata.user_id names the user when no header does", async () => {

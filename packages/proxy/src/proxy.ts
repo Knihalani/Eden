@@ -116,11 +116,24 @@ export interface ProxyOptions {
   context?: ContextCompileOptions;
   /**
    * Experimental schema pruning (opt-in, lossy): once a conversation passes this many user turns, function tools
-   * the history never calls and the latest user message never names are dropped from the request's tool list.
-   * Unlike everything else here this can change behavior — a pruned tool cannot be called — so it ships behind
-   * an explicit number, never a default. Provider-run tools (`web_search`, computer use, MCP) are never pruned.
+   * the history never calls and the latest user message never names are dropped from the request's tool list,
+   * and the decision freezes for the session — the tools array fronts the prompt, so re-deciding would forfeit
+   * the provider's cache again and again. Unlike everything else here this can change behavior — a pruned tool
+   * cannot be called — so it ships behind an explicit number, never a default. Provider-run tools (`web_search`,
+   * computer use, MCP) are never pruned; a forced or required tool_choice and a tool the user names by name
+   * always win. The freeze follows the session header or the provider's conversation id; a headerless session
+   * is keyed by its (hashed) opening message, so its freeze lasts only while the window retains that opening.
    */
   schemaPruneTurns?: number;
+  /**
+   * Anthropic prompt caching only engages at explicit `cache_control` breakpoints; clients that set none get no
+   * cache reads at all. Default on: when a multi-turn Anthropic request carries no `cache_control` anywhere, the
+   * proxy marks the end of the tools array and the system prompt — the positions that never move across turns,
+   * so the entries hit-read on every turn after the first. Message bytes are never marked: a breakpoint on the
+   * moving tail would churn the exact prefix the cache keys on and write-cost the history without reads. Any
+   * client breakpoint anywhere disables injection entirely.
+   */
+  cacheBreakpoints?: boolean;
   /** In shadow mode, per request Eden would have changed: the user, session and the packets' item ids (no text). */
   onShadow?: (record: { userId: string; sessionId: string; packets: number; itemIds: string[] }) => void;
   /**
@@ -235,6 +248,143 @@ export function textOf(content: unknown): string {
     )
     .filter((t): t is string => typeof t === "string" && t.length > 0)
     .join("\n");
+}
+
+const JSON_WS = " \t\n\r";
+const skipJsonWs = (s: string, i: number): number => {
+  while (i < s.length && JSON_WS.includes(s[i]!)) i++;
+  return i;
+};
+/** The index just past the string literal opening at `i`, or -1 when it never closes. */
+const scanJsonString = (s: string, i: number): number => {
+  i++;
+  while (i < s.length) {
+    const c = s[i];
+    if (c === "\\") i += 2;
+    else if (c === '"') return i + 1;
+    else i++;
+  }
+  return -1;
+};
+/** The index just past the JSON value starting at `i` (whitespace skipped), or -1 when it never ends. */
+const scanJsonValue = (s: string, i: number): number => {
+  i = skipJsonWs(s, i);
+  const c = s[i];
+  if (c === '"') return scanJsonString(s, i);
+  if (c === "{" || c === "[") {
+    let depth = 0;
+    while (i < s.length) {
+      const ch = s[i];
+      if (ch === '"') {
+        i = scanJsonString(s, i);
+        if (i < 0) return -1;
+        continue;
+      }
+      if (ch === "{" || ch === "[") depth++;
+      else if (ch === "}" || ch === "]") {
+        depth--;
+        if (depth === 0) return i + 1;
+      }
+      i++;
+    }
+    return -1;
+  }
+  while (i < s.length && !",}]\t\n\r ".includes(s[i]!)) i++;
+  return i;
+};
+
+/**
+ * The raw request text with `cache_control: ephemeral` inserted into the last tool object and the last system
+ * block — insertion and rewrapping of the system string literal only, so every other byte is the caller's own
+ * and large integers in untouched fields survive exactly (D653): a whole-body parse and reserialize would round
+ * them even in fields the mark never touches. Null when nothing markable is present or the text does not scan
+ * as one JSON object; any scanner doubt fails open the same way.
+ */
+export function injectAnthropicBreakpoints(raw: string): string | null {
+  let i = skipJsonWs(raw, 0);
+  if (raw[i] !== "{") return null;
+  i++;
+  const spans: Record<string, { start: number; end: number }> = {};
+  while (i < raw.length) {
+    i = skipJsonWs(raw, i);
+    if (raw[i] === "}") break;
+    if (raw[i] === ",") {
+      i++;
+      continue;
+    }
+    if (raw[i] !== '"') return null;
+    const keyEnd = scanJsonString(raw, i);
+    if (keyEnd < 0) return null;
+    let key: string;
+    try {
+      key = JSON.parse(raw.slice(i, keyEnd)) as string;
+    } catch {
+      return null;
+    }
+    i = skipJsonWs(raw, keyEnd);
+    if (raw[i] !== ":") return null;
+    const vStart = skipJsonWs(raw, i + 1);
+    const vEnd = scanJsonValue(raw, vStart);
+    if (vEnd < 0) return null;
+    if (key === "tools" || key === "system") spans[key] = { start: vStart, end: vEnd };
+    i = vEnd;
+  }
+  const MARK = ',"cache_control":{"type":"ephemeral"}';
+  // The position of an object value's closing brace inside [start, end), or -1 when the value is no object.
+  const closeBrace = (start: number, end: number): number => {
+    if (raw[skipJsonWs(raw, start)] !== "{") return -1;
+    let j = end - 1;
+    while (j > start && JSON_WS.includes(raw[j]!)) j--;
+    return raw[j] === "}" ? j : -1;
+  };
+  // The last element span of the array value at [start, end), or null when it is no array or empty.
+  const lastElement = (start: number, end: number): { start: number; end: number } | null => {
+    if (raw[skipJsonWs(raw, start)] !== "[") return null;
+    let j = skipJsonWs(raw, start) + 1;
+    let last: { start: number; end: number } | null = null;
+    while (j < end) {
+      j = skipJsonWs(raw, j);
+      if (raw[j] === "]") break;
+      if (raw[j] === ",") {
+        j++;
+        continue;
+      }
+      const elEnd = scanJsonValue(raw, j);
+      if (elEnd < 0) return null;
+      last = { start: j, end: elEnd };
+      j = elEnd;
+    }
+    return last;
+  };
+  const edits: { pos: number; end: number; text: string }[] = [];
+  const tools = spans.tools;
+  if (tools) {
+    const last = lastElement(tools.start, tools.end);
+    const close = last ? closeBrace(last.start, last.end) : -1;
+    if (close >= 0) edits.push({ pos: close, end: close, text: MARK });
+  }
+  const system = spans.system;
+  if (system) {
+    if (raw[skipJsonWs(raw, system.start)] === '"' && system.end - system.start > 2) {
+      // A string system prompt rewraps as one marked block; the string literal itself is copied byte for byte.
+      // An empty one does not: Anthropic rejects a marked empty text block, so it stays exactly as sent.
+      const literal = raw.slice(system.start, system.end);
+      edits.push({
+        pos: system.start,
+        end: system.end,
+        text: `[{"type":"text","text":${literal},"cache_control":{"type":"ephemeral"}}]`,
+      });
+    } else {
+      const last = lastElement(system.start, system.end);
+      const close = last ? closeBrace(last.start, last.end) : -1;
+      if (close >= 0) edits.push({ pos: close, end: close, text: MARK });
+    }
+  }
+  if (!edits.length) return null;
+  edits.sort((a, b) => b.pos - a.pos);
+  let out = raw;
+  for (const e of edits) out = out.slice(0, e.pos) + e.text + out.slice(e.end);
+  return out;
 }
 
 /**
@@ -689,6 +839,11 @@ export function createProxy(options: ProxyOptions): (req: Request) => Promise<Re
   const maxSessions = options.maxSessions ?? 10_000;
   const keepPackets = options.keepPackets ?? true;
   const conversations = new Map<string, Conversation>();
+  /** Frozen schema-prune decisions by session: pruning rewrites the tools array at the very front of the request,
+   * so every decision change forfeits the provider's prompt cache for the whole prompt — a cost larger than the
+   * schema bytes it saves. The set is computed once, when the threshold is first crossed with maximal usage
+   * evidence, then applied identically for the rest of the session: exactly one cache transition, amortized. */
+  const frozenPrunes = new Map<string, Set<string>>();
   /** The client `withEden` made for a request whose user it identified, for the ask rounds (`askTool`). */
   const clients = new WeakMap<Request, EdenClient>();
   let warnedNoUser = false;
@@ -1083,6 +1238,9 @@ export function createProxy(options: ProxyOptions): (req: Request) => Promise<Re
     } catch {
       // Not JSON: the upstream answers it as it would (never logged here: the error could quote the body).
     }
+    // The caller's own cache policy, read before any transform: pruning can drop the one marked tool, and a
+    // check after it would mistake the client's explicit marking for none and inject over it.
+    const clientMarked = raw.includes('"cache_control"');
     // R1's tool-result filter runs before Eden's own event reporting and before any speculative request: the upstream
     // and Eden both see exactly the compressed transcript the model will see. The rewrite keeps raw bytes elsewhere
     // through withMessages where possible; any failure leaves the caller's result whole (D14).
@@ -1147,10 +1305,54 @@ export function createProxy(options: ProxyOptions): (req: Request) => Promise<Re
             ? ((body as { messages: Record<string, unknown>[] }).messages ?? [])
             : []
           ).filter((m) => m?.role === "user").length;
+    // A frozen decision applies regardless of the visible turn count: compacted or sliding histories drop
+    // below the threshold, and skipping the freeze there would restore the full tool list — rewriting the
+    // prompt's front bytes twice instead of once. The threshold gates only the creation of new decisions.
+    // Headerless sessions would collide under one key: withEden's discriminator — the first non-system
+    // message, stable as the conversation grows — keeps distinct conversations' decisions apart. Only the
+    // prune freeze uses this; it never reaches Eden or the upstream.
+    let pruneDiscriminator = req.headers.get("x-eden-session-id") ?? "";
+    let pruneUser = req.headers.get("x-eden-user-id") ?? "";
+    if (body && typeof body === "object" && !Array.isArray(body)) {
+      const b0 = body as Record<string, unknown>;
+      // The provider's own conversation id discriminates ahead of the opening message when the client holds
+      // no header: the Responses API's `conversation` (string or object) is stable across the whole session.
+      if (!pruneDiscriminator) {
+        const cf = b0.conversation;
+        const cid = typeof cf === "string" ? cf : (cf as { id?: unknown } | null | undefined)?.id;
+        if (typeof cid === "string" && cid) pruneDiscriminator = `conv:${cid}`;
+      }
+      if (!pruneDiscriminator) {
+        const msgs0 = Array.isArray(b0.messages)
+          ? (b0.messages as Record<string, unknown>[])
+          : Array.isArray(b0.input)
+            ? (b0.input as Record<string, unknown>[])
+            : [];
+        const first0 = msgs0.find((m) => m?.role !== "system" && m?.role !== "developer");
+        // Responses input_text is invisible to textOf; read the route's own shape or the discriminator is empty.
+        // The text is hashed, never stored: a freeze key would otherwise retain raw opening prompt bytes in proxy
+        // memory past the request's end, outside the secret gate. The hash discriminates exactly as the text did —
+        // but only while the opening lasts: a sliding or compacted window that drops it is a new conversation to
+        // the freeze, which then recomputes on the evidence still visible. Clients that need pruning stability
+        // across compaction send a session header or a provider conversation id.
+        if (first0) {
+          const opening = responses ? responsesText(first0.content) : textOf(first0.content);
+          pruneDiscriminator = `first:${createHash("sha256").update(opening).digest("hex").slice(0, 32)}`;
+        }
+      }
+      // The body names a user the header did not: the chat route's `user`, Anthropic's `metadata.user_id`,
+      // else the proxy's default — the same resolution withEden applies, so one session is one freeze.
+      if (!pruneUser) {
+        const bf = anthropic ? (b0.metadata as { user_id?: unknown } | null | undefined)?.user_id : b0.user;
+        pruneUser = typeof bf === "string" && bf !== "" ? bf : (options.defaultUser ?? "");
+      }
+    }
+    const pruneKey = `${pruneUser}#${pruneDiscriminator}`;
+    const frozenPrune = options.schemaPruneTurns && !options.shadow ? frozenPrunes.get(pruneKey) : undefined;
     if (
       options.schemaPruneTurns &&
       !options.shadow &&
-      visibleUserTurns >= options.schemaPruneTurns &&
+      (frozenPrune !== undefined || visibleUserTurns >= options.schemaPruneTurns) &&
       body &&
       typeof body === "object" &&
       !Array.isArray(body)
@@ -1178,12 +1380,16 @@ export function createProxy(options: ProxyOptions): (req: Request) => Promise<Re
           let lastUserText = "";
           if (responses) {
             // Responses carries the transcript in `input`; user text lives in string content or input_text
-            // blocks, never in `messages`, so the named-tool protection reads the route's own shape.
-            const userItems = (Array.isArray(b.input) ? (b.input as Record<string, unknown>[]) : []).filter(
-              (it) => it?.role === "user",
-            );
-            const lastItem = userItems.at(-1);
-            if (lastItem) lastUserText = responsesText(lastItem.content).toLowerCase();
+            // blocks, never in `messages`, so the named-tool protection reads the route's own shape. A string
+            // input is one user message whole (fromResponses reads it the same).
+            if (typeof b.input === "string") lastUserText = b.input.toLowerCase();
+            else {
+              const userItems = (Array.isArray(b.input) ? (b.input as Record<string, unknown>[]) : []).filter(
+                (it) => it?.role === "user",
+              );
+              const lastItem = userItems.at(-1);
+              if (lastItem) lastUserText = responsesText(lastItem.content).toLowerCase();
+            }
           } else {
             // An Anthropic user message that only returns tool results is not the user's words: mid-loop it is
             // the most common "user" message of all, and reading it would void the named-tool protection exactly
@@ -1217,10 +1423,91 @@ export function createProxy(options: ProxyOptions): (req: Request) => Promise<Re
             if (lastUserText && lastUserText.includes(name.toLowerCase())) return true;
             return false;
           });
-          if (kept.length < tools.length && (kept.length > 0 || choice !== "required")) {
-            body = { ...b, tools: kept };
+          // withEden's identifiers are local to it; the same headers are read here for the freeze key only.
+          const frozen = frozenPrune;
+          const dropping = new Set(
+            tools
+              .filter((t) => {
+                const name = (t?.function as { name?: unknown } | undefined)?.name ?? t?.name;
+                return (
+                  typeof name === "string" &&
+                  !kept.some((k) => ((k?.function as { name?: unknown } | undefined)?.name ?? k?.name) === name)
+                );
+              })
+              .map((t) => String((t?.function as { name?: unknown } | undefined)?.name ?? t?.name)),
+          );
+          // Once frozen, the same names drop every time — even if a later history re-admits their evidence —
+          // because churn costs more in cache hits than the bytes return. The validity invariants above (forced
+          // target, required non-empty) still recompute per request: correctness outranks cache stability.
+          const applyNames = frozen ?? dropping;
+          const namedBack: string[] = [];
+          const finalKept = tools.filter((t) => {
+            const type = t?.type;
+            if (type !== undefined && type !== "function" && type !== "custom") return true;
+            const name = (t?.function as { name?: unknown } | undefined)?.name ?? t?.name;
+            if (typeof name !== "string") return true;
+            if (applyNames.has(name)) {
+              if (typeof forced === "string" && name === forced) return true;
+              // A user who names a frozen-out tool is asking for it by name: correctness outranks cache
+              // stability, so it returns — and leaves the frozen set, making the one transition permanent.
+              if (frozen && lastUserText && lastUserText.includes(name.toLowerCase())) {
+                namedBack.push(name);
+                return true;
+              }
+              return false;
+            }
+            return true;
+          });
+          if (namedBack.length && frozen) for (const n of namedBack) frozen.delete(n);
+          // OpenAI's "required" and Anthropic's {type:"any"} both demand at least one eligible tool; an empty
+          // list under either is a provider rejection, so the prune is skipped wholesale for that request.
+          const requiresTool =
+            choice === "required" ||
+            (!!choice && typeof choice === "object" && (choice as { type?: unknown }).type === "any");
+          if (finalKept.length < tools.length && (finalKept.length > 0 || !requiresTool)) {
+            if (!frozen) {
+              frozenPrunes.set(pruneKey, applyNames);
+              while (frozenPrunes.size > maxSessions) frozenPrunes.delete(frozenPrunes.keys().next().value!);
+            }
+            body = { ...b, tools: finalKept };
             raw = JSON.stringify(body);
             sent = raw;
+          }
+        }
+      } catch (e) {
+        report(e);
+      }
+    }
+    // Anthropic cache breakpoints (see the option): additive metadata only, semantically transparent, injected
+    // solely when the client set none anywhere. Multi-turn history is the guard: a stateless request would pay
+    // the cache-write surcharge with no later read to win it back. Fail-open on anything unexpected.
+    if (
+      anthropic &&
+      (options.cacheBreakpoints ?? true) &&
+      !options.shadow &&
+      body &&
+      typeof body === "object" &&
+      !Array.isArray(body)
+    ) {
+      try {
+        const b = body as Record<string, unknown>;
+        const msgs = Array.isArray(b.messages) ? (b.messages as Record<string, unknown>[]) : [];
+        if (msgs.length > 2 && visibleUserTurns >= 2 && !clientMarked) {
+          // The message list is deliberately unmarked: a breakpoint on the moving tail would rewrite message bytes
+          // as they age from last to middle, forfeiting the exact prefix stability the cache keys on, and each
+          // turn's tail entry would sit at a position no later request marks — write-priced every turn, never read.
+          // Only the positions that never move get breakpoints, so the heavy stable mass hit-reads every turn.
+          // Genuine user turns gate the write: a one-shot task's tool loop is three messages of one user turn,
+          // and marking it would write-price a cache entry no later request ever reads.
+          const patched = injectAnthropicBreakpoints(raw);
+          if (patched !== null) {
+            try {
+              body = JSON.parse(patched);
+              raw = patched;
+              sent = raw;
+            } catch {
+              // The scan passed but the splice did not parse: the caller's original goes upstream unmarked.
+            }
           }
         }
       } catch (e) {

@@ -535,6 +535,187 @@ describe("schema pruning (opt-in)", () => {
     expect(names).toContain("scratchpad");
     expect(names).not.toContain("write_file");
   });
+  test("a frozen prune never churns: re-admitted evidence does not restore the tool", async () => {
+    seen.length = 0;
+    const proxy = createProxy({
+      upstream: `http://localhost:${upstream.port}`,
+      edenUrl: `http://localhost:${eden.port}`,
+      edenApiKey: KEY,
+      schemaPruneTurns: 3,
+    });
+    const first = mkMessages(5);
+    await postWithTools(proxy as any, first, tools(), "freeze-user");
+    expect(seen.at(-1)!.body.tools.map((t: any) => t.function.name)).not.toContain("write_file");
+    // Later history shows write_file being called after all. The frozen decision still drops it: re-adding it
+    // would rewrite the tools array again and forfeit the provider's cache for the whole prompt a second time.
+    const second = [
+      ...first,
+      {
+        role: "assistant",
+        content: "writing",
+        tool_calls: [{ id: "w1", type: "function", function: { name: "write_file", arguments: "{}" } }],
+      },
+      { role: "tool", tool_call_id: "w1", content: "ok" },
+      { role: "user", content: "and now?" },
+    ];
+    await postWithTools(proxy as any, second, tools(), "freeze-user");
+    expect(seen.at(-1)!.body.tools.map((t: any) => t.function.name)).not.toContain("write_file");
+  });
+  test("frozen decisions apply even when visible turns drop below the threshold", async () => {
+    seen.length = 0;
+    const proxy = createProxy({
+      upstream: `http://localhost:${upstream.port}`,
+      edenUrl: `http://localhost:${eden.port}`,
+      edenApiKey: KEY,
+      schemaPruneTurns: 3,
+    });
+    await postWithTools(proxy as any, mkMessages(5), tools(), "slide-user");
+    expect(seen.at(-1)!.body.tools).toHaveLength(1);
+    // The client compacts its history down to one visible user turn. The frozen decision still applies:
+    // restoring the full list would rewrite the prompt's front bytes a second time.
+    await postWithTools(
+      proxy as any,
+      [
+        { role: "system", content: "sys" },
+        { role: "user", content: "short now" },
+      ],
+      tools(),
+      "slide-user",
+    );
+    expect(seen.at(-1)!.body.tools).toHaveLength(1);
+  });
+  test("headerless sessions with different openings never share a freeze", async () => {
+    seen.length = 0;
+    const proxy = createProxy({
+      upstream: `http://localhost:${upstream.port}`,
+      edenUrl: `http://localhost:${eden.port}`,
+      edenApiKey: KEY,
+      schemaPruneTurns: 3,
+    });
+    // First conversation freezes write_file away. No session header at all.
+    const convoA = mkMessages(5);
+    const res1 = await proxy(
+      new Request("http://proxy/v1/chat/completions", {
+        method: "POST",
+        headers: {
+          authorization: "Bearer sk-upstream",
+          "content-type": "application/json",
+          "x-eden-user-id": "shared-user",
+        },
+        body: JSON.stringify({ model: "m", messages: convoA, tools: tools() }),
+      }),
+    );
+    expect(res1.status).toBe(200);
+    expect(seen.at(-1)!.body.tools).toHaveLength(1);
+    // A different conversation for the same user, also headerless, opening differently and USING write_file.
+    const convoB: any[] = [{ role: "system", content: "sys" }];
+    for (let i = 0; i < 5; i++) {
+      convoB.push({ role: "user", content: `different opening ${i}` });
+      convoB.push({
+        role: "assistant",
+        content: "ans",
+        tool_calls: [{ id: `w${i}`, type: "function", function: { name: "write_file", arguments: "{}" } }],
+      });
+      convoB.push({ role: "tool", tool_call_id: `w${i}`, content: "ok" });
+    }
+    await proxy(
+      new Request("http://proxy/v1/chat/completions", {
+        method: "POST",
+        headers: {
+          authorization: "Bearer sk-upstream",
+          "content-type": "application/json",
+          "x-eden-user-id": "shared-user",
+        },
+        body: JSON.stringify({ model: "m", messages: convoB, tools: tools() }),
+      }),
+    );
+    expect(seen.at(-1)!.body.tools.map((t: any) => t.function.name)).toContain("write_file");
+  });
+  test("anthropic-style any tool_choice never forwards an empty list", async () => {
+    seen.length = 0;
+    const proxy = createProxy({
+      upstream: `http://localhost:${upstream.port}`,
+      edenUrl: `http://localhost:${eden.port}`,
+      edenApiKey: KEY,
+      schemaPruneTurns: 3,
+    });
+    const msgs: any[] = [{ role: "system", content: "sys" }];
+    for (let i = 0; i < 5; i++) msgs.push({ role: "user", content: `q${i}` }, { role: "assistant", content: "a" });
+    const idle = [
+      { type: "function", function: { name: "write_file", description: "w", parameters: {} } },
+      { type: "function", function: { name: "deploy", description: "d", parameters: {} } },
+    ];
+    const res = await proxy(
+      new Request("http://proxy/v1/chat/completions", {
+        method: "POST",
+        headers: {
+          authorization: "Bearer sk-upstream",
+          "content-type": "application/json",
+          "x-eden-user-id": "any-user",
+          "x-eden-session-id": "any-session",
+        },
+        body: JSON.stringify({ model: "m", messages: msgs, tools: idle, tool_choice: { type: "any" } }),
+      }),
+    );
+    expect(res.status).toBe(200);
+    expect(seen.at(-1)!.body.tools).toHaveLength(2);
+  });
+  test("a tool the user names returns from the freeze, once and permanently", async () => {
+    seen.length = 0;
+    const proxy = createProxy({
+      upstream: `http://localhost:${upstream.port}`,
+      edenUrl: `http://localhost:${eden.port}`,
+      edenApiKey: KEY,
+      schemaPruneTurns: 3,
+    });
+    await postWithTools(proxy as any, mkMessages(5), tools(), "named-user");
+    expect(seen.at(-1)!.body.tools.map((t: any) => t.function.name)).not.toContain("write_file");
+    // The user explicitly asks for the pruned tool: correctness outranks cache stability, so it returns.
+    const asking = [...mkMessages(5), { role: "user", content: "please use write_file now" }];
+    await postWithTools(proxy as any, asking, tools(), "named-user");
+    expect(seen.at(-1)!.body.tools.map((t: any) => t.function.name)).toContain("write_file");
+    // And it stays: leaving the frozen set was permanent, so the tools array does not churn turn to turn.
+    await postWithTools(proxy as any, mkMessages(6), tools(), "named-user");
+    const last = seen.at(-1)!.body.tools.map((t: any) => t.function.name);
+    expect(last).toContain("write_file");
+    expect(last).not.toContain("deploy");
+  });
+  test("Responses string input names a frozen tool back into the list", async () => {
+    seen.length = 0;
+    const proxy = createProxy({
+      upstream: `http://localhost:${upstream.port}`,
+      edenUrl: `http://localhost:${eden.port}`,
+      edenApiKey: KEY,
+      schemaPruneTurns: 2,
+    });
+    const rTools = [
+      { type: "function", name: "read_file", description: "reads", parameters: {} },
+      { type: "function", name: "write_file", description: "writes", parameters: {} },
+    ];
+    const postR = async (input: unknown) => {
+      const res = await proxy(
+        new Request("http://proxy/v1/responses", {
+          method: "POST",
+          headers: {
+            authorization: "Bearer sk-upstream",
+            "content-type": "application/json",
+          },
+          body: JSON.stringify({ model: "m", conversation: "conv_str", input, tools: rTools }),
+        }),
+      );
+      expect(res.status).toBe(200);
+    };
+    await postR([
+      { role: "user", content: "first" },
+      { type: "function_call", call_id: "c1", name: "read_file", arguments: "{}" },
+      { type: "function_call_output", call_id: "c1", output: "ok" },
+      { role: "user", content: "second" },
+    ]);
+    expect(seen.at(-1)!.body.tools.map((t: any) => t.name)).not.toContain("write_file");
+    // A plain-string follow-up in the same conversation names the pruned tool: it returns.
+    await postR("please use write_file now");
+    expect(seen.at(-1)!.body.tools.map((t: any) => t.name)).toContain("write_file");
+  });
   test("no schemaPruneTurns means nothing is ever pruned", async () => {
     seen.length = 0;
     const proxy = createProxy({
