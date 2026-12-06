@@ -1026,8 +1026,15 @@ export abstract class PartnerDelivery extends PartnerCore {
           const cosine = semantic?.get(h.item.id);
           const dense =
             cosine === undefined ? 0 : cosine * this.config.semanticScoreWeight + Math.min(coverage, 1) * 0.2;
-          const score = Math.max(coverage, dense) + (entityHit ? this.config.entityBonus : 0);
+          // The judgment covers every lane: the dense score reaches here already weighted, but lexical
+          // coverage is the adversarially-shaped noise's own attack surface — term-dense imitation is what
+          // the screen exists to judge. Unembedded items read as weight 1, so lexical-only corpora are untouched.
+          const noise = this.deps.semantic?.noiseWeightOf(s.scope, h.item.id) ?? 1;
+          const score = Math.max(coverage * noise, dense) + (entityHit ? this.config.entityBonus : 0);
           const scored: Scored = { item: h.item, matched, score, sketch: h.sketch, doc: h.doc };
+          // The cutoff is admission, and admission never reads the judgment: a noise-penalized item that
+          // is genuinely the only match still enters, ranked below anything cleaner — demote, never ban.
+          scored.admit = Math.max(coverage, dense) + (entityHit ? this.config.entityBonus : 0);
           if (cosine !== undefined) scored.semantic = cosine;
           if (people.length > 0) scored.beyond = beyondOf(h.doc);
           if (entityHit) scored.entity = true;
@@ -1189,6 +1196,8 @@ export abstract class PartnerDelivery extends PartnerCore {
           cn += vec[d]! * vec[d]!;
         }
         const cosine = cos / (Math.sqrt(qn) * Math.sqrt(cn) + 1e-9);
+        // Raw cosine here: it is admission evidence in the memory lane, and admission never reads the
+        // noise weight — the judgment demotes ordering (`memorySeatLane`), it never bans a sole match.
         s.memoryDense!.set(f.id, cosine);
         if (rerank) {
           const statement = `${f.subject} ${f.object ?? ""}`;

@@ -301,6 +301,9 @@ function asksQuestion(said: string, verdict: { kind?: string } | null): boolean 
 export interface Scored {
   item: ContextItem;
   score: number;
+  /** The unweighted analogue of `score` for admission cutoffs: noise judgments demote ordering,
+   *  never ban — a penalized item that is genuinely the only match still enters (`rank`). */
+  admit?: number;
   matched: number;
   sketch: Sketch | null;
   /**
