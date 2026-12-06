@@ -488,6 +488,10 @@ export abstract class PartnerAsk extends PartnerVerdict {
     // Readiness is sampled after dense recall ran, so the coverage it computed this request is what the answer
     // is described by; undefined where no semantic index is wired (the field then stays off entirely).
     const coverage = this.deps.semantic?.coverageOf(s.scope);
+    // Ingestion completeness is the other half of readiness: coverage only counts items already held,
+    // so a corpus still in its first pass reads falsely complete without this (measured on the real
+    // benchmark: facts with older mtimes starved behind bulk noise for hours while answers read warm).
+    const backfilling = this.sync?.backfillIncomplete(s.scope) ?? false;
     // `adapterAutoTrain` (D-trial): full coverage is the training precondition — every live item is embedded,
     // so the adapter trains over the whole corpus's geometry rather than whatever had ingested so far.
     if (coverage === 1 && this.config.adapterAutoTrain) this.kickAdapterTrain(s.scope);
@@ -931,7 +935,9 @@ ${told}`
       latencyMs,
       ...(searched.sources ? { sources: searched.sources } : {}),
       // Exact, never rounded: rounding 0.999 up would tell the caller a still-incomplete index is whole.
-      ...(coverage !== undefined && coverage < 1 ? { indexing: { coverage } } : {}),
+      ...(coverage !== undefined && coverage < 1 || backfilling
+        ? { indexing: { coverage: coverage ?? 0, ...(backfilling ? { ingesting: true } : {}) } }
+        : {}),
     };
   }
   /**

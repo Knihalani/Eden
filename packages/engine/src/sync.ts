@@ -663,6 +663,13 @@ export class SyncManager {
     return this.users.get(scopeKey(scope))?.kicked ?? null;
   }
 
+  /** Whether any of the user's sources is still in its first pass: the copy of their world is incomplete. */
+  backfillIncomplete(scope: Scope): boolean {
+    const u = this.users.get(scopeKey(scope));
+    if (!u) return false;
+    return [...u.sources.values()].some((x) => x.phase === "backfill");
+  }
+
   /** Cancels the user's resume timer. */
   private unkick(u: UserSync): void {
     u.resume?.();
