@@ -490,11 +490,7 @@ function resolveHeaders(raw: Record<string, HeaderValue>, id: string): Record<st
   const out: Record<string, string> = {};
   for (const [name, v] of Object.entries(raw)) {
     if (typeof v === "string") out[name] = v;
-    else {
-      const value = process.env[v.env];
-      if (!value) throw new SourceConfigError(`${id}: header ${name} names ${v.env}, which is not set`);
-      out[name] = value;
-    }
+    else out[name] = resolveToken(v, id, `header ${name}`);
   }
   return out;
 }
