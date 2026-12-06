@@ -5544,12 +5544,13 @@ export class ToolFilter {
     // name it. The name comes from the raw question so compound names survive normalization, and rows
     // must look like process-list entries so prose mentions never impersonate evidence.
     {
-      const pm = intent.match(
-        /\b(?:is|are|was|were)\s+(?:there\s+)?(?:a|an|any\s+)?([A-Za-z0-9][A-Za-z0-9._-]{1,30})\s+(?:process\s+)?(?:running|up|alive)\b/i,
-      );
+      const pm =
+        intent.match(
+          /\b(?:is|are|was|were)\s+(?:there\s+)?(?:a|an|any\s+)?([A-Za-z0-9][A-Za-z0-9._-]{1,30})\s+(?:process\s+)?(?:running|up|alive)\b/i,
+        ) ?? intent.match(/\brunning\s+([A-Za-z0-9][A-Za-z0-9._-]{1,30})\s*\??\s*$/i);
       if (pm) {
         const pname = pm[1]!.toLowerCase();
-        if (!/^(it|this|that|the|server|service|process|anything|something)$/.test(pname)) {
+        if (!/^(it|this|that|the|server|service|process|processes|anything|something|now|currently)$/.test(pname)) {
           const re = new RegExp("(^|[^\\w-])" + pname.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "([^\\w-]|$)", "i");
           const psHits: number[] = [];
           for (let i = 0; i < lines.length; i++) {
