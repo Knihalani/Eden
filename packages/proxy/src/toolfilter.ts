@@ -6567,6 +6567,24 @@ export class ToolFilter {
       }
     }
 
+    // Curl's verbose trace marks the response with angle brackets — the status question is answered
+    // by the `< HTTP` row exactly, and the handshake noise around it is never evidence.
+    {
+      const normQ35 = normText(intent);
+      if (/\b(status|status code|response code|http code|response)\b/.test(normQ35)) {
+        const cvHits: number[] = [];
+        for (let i = 0; i < lines.length; i++) {
+          if (/^<\s*HTTP\/[\d.]+\s+\d{3}/.test((lines[i] ?? "").trim())) cvHits.push(i);
+        }
+        if (cvHits.length >= 1 && cvHits.length <= 4) {
+          for (const ri of cvHits) {
+            chosen.add(ri);
+            structurallyAdded.add(ri);
+          }
+        }
+      }
+    }
+
     const selected = [...chosen].sort((a, b) => a - b);
     const serpBody = (i: number): boolean => {
       if (!/^\s+\S/.test(lines[i]!)) return false;
