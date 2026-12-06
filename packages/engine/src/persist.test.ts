@@ -681,9 +681,13 @@ class ListSource implements Source {
   }
 }
 
-function partnerOver(src: Source, cache: ItemCache, clock: () => number): ContextPartner {
+function partnerOver(
+  src: Source | (() => Source[] | Promise<Source[]>),
+  cache: ItemCache,
+  clock: () => number,
+): ContextPartner {
   return new ContextPartner({
-    sources: async () => [src],
+    sources: async () => (typeof src === "function" ? src() : [src]),
     sourceMap: new SourceMap(":memory:", { seed: 1 }),
     cache,
     budget: new Budget(),
@@ -752,15 +756,11 @@ describe("a restart with persisted users (D425)", () => {
     const a = freezing();
     const { d } = disk(dir);
     a.persist(d);
-    const p = new ContextPartner({
-      sources: async () => sources,
-      sourceMap: new SourceMap(":memory:", { seed: 1 }),
-      cache: a,
-      budget: new Budget(),
-      model: null,
-      now: () => clock,
-      config: { sync: true, syncPageSize: 2, syncCallsPerMin: 6_000 },
-    });
+    const p = partnerOver(
+      () => sources,
+      a,
+      () => clock,
+    );
     p.sync!.track(alice);
     while (!p.sync!.warm(alice)) await p.sync!.tick();
     freezeAll(a, clock);
@@ -851,15 +851,11 @@ describe("a restart with persisted users (D425)", () => {
     const docs = new ListSource("docs", 4);
     const a = freezing();
     a.persist(disk(dir).d);
-    const p1 = new ContextPartner({
-      sources: async () => [mail, docs],
-      sourceMap: new SourceMap(":memory:", { seed: 1 }),
-      cache: a,
-      budget: new Budget(),
-      model: null,
-      now: () => clock,
-      config: { sync: true, syncPageSize: 2, syncCallsPerMin: 6_000 },
-    });
+    const p1 = partnerOver(
+      () => [mail, docs],
+      a,
+      () => clock,
+    );
     p1.sync!.track(alice);
     for (let i = 0; i < 50 && !p1.sync!.warm(alice); i++, clock += 1_000) await p1.sync!.tick();
     expect(a.isSynced(alice, itemId("docs", "m0"))).toBe(true);
@@ -881,33 +877,25 @@ describe("a restart with persisted users (D425)", () => {
     const docs = new ListSource("docs", 4);
     const a = freezing();
     a.persist(disk(dir).d);
-    const p1 = new ContextPartner({
-      sources: async () => [mail, docs],
-      sourceMap: new SourceMap(":memory:", { seed: 1 }),
-      cache: a,
-      budget: new Budget(),
-      model: null,
-      now: () => clock,
-      config: { sync: true, syncPageSize: 2, syncCallsPerMin: 6_000 },
-    });
+    const p1 = partnerOver(
+      () => [mail, docs],
+      a,
+      () => clock,
+    );
     p1.sync!.track(alice);
     for (let i = 0; i < 50 && !p1.sync!.warm(alice); i++, clock += 1_000) await p1.sync!.tick();
     freezeAll(a, clock);
     const b = freezing();
     b.persist(disk(dir).d);
     // A resolver that answers late: the docs connector is gone.
-    const p2 = new ContextPartner({
-      sources: async () => {
+    const p2 = partnerOver(
+      async () => {
         await Bun.sleep(50);
         return [mail];
       },
-      sourceMap: new SourceMap(":memory:", { seed: 1 }),
-      cache: b,
-      budget: new Budget(),
-      model: null,
-      now: () => clock,
-      config: { sync: true, syncPageSize: 2, syncCallsPerMin: 6_000 },
-    });
+      b,
+      () => clock,
+    );
     b.removeItems(alice, [itemId("mail", "m3")], clock); // Reads the user back synchronously.
     const waiting = p2.ready(alice);
     expect(waiting).not.toBeNull();
