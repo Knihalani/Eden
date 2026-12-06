@@ -5789,7 +5789,10 @@ export class ToolFilter {
           const l = lines[i] ?? "";
           if (
             (/^\s*\[[\d\s.]+\]/.test(l) || /^[A-Z][a-z]{2}\s+\d+\s+\d\d:\d\d/.test((l ?? "").trim())) &&
-            /\b(error|err|failed|failure|critical|panic)\b/i.test(l)
+            /\b(error|err|failed|failure|critical|panic)\b/i.test(l) &&
+            // A row whose own severity is informational is never an error row however often its
+            // message quotes the word — `INFO retrying after error condition` reports recovery.
+            !/[:\]]\s+(INFO|DEBUG|TRACE|NOTICE|WARN|WARNING)\b/.test(l)
           )
             kHits.push(i);
         }
@@ -6670,6 +6673,30 @@ export class ToolFilter {
           for (const ri of jHits) {
             chosen.add(ri);
             structurallyAdded.add(ri);
+          }
+        }
+      }
+    }
+
+    // A specific-subject verdict question — "did nginx fail" — is only answered by rows that mention
+    // the subject. Rows about some other service are not evidence for it however failed they are:
+    // delivering them reads as nginx's verdict, which is the dangerous direction. Absence of the
+    // subject everywhere means the output cannot answer, and that is a fail-open.
+    {
+      const vq = intent.match(
+        /\b(?:did|does|is|was|has)\s+([a-z][a-z0-9._-]{2,30})\s+(?:fail|failed|crash|crashed|break|broke|die|died|stop|succeed|succeeded|complete|restart)/i,
+      );
+      if (vq && chosen.size > 0) {
+        const subj = vq[1]!.toLowerCase();
+        if (
+          !/^(it|this|that|the|they|service|server|process|job|task|test|build|deploy|deployment|pod|container)$/.test(
+            subj,
+          )
+        ) {
+          const mentioned = [...chosen].some((ri) => (lines[ri] ?? "").toLowerCase().includes(subj));
+          if (!mentioned) {
+            chosen.clear();
+            structurallyAdded.clear();
           }
         }
       }
