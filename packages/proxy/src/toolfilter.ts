@@ -6402,6 +6402,7 @@ export class ToolFilter {
       const kvHits: number[] = [];
       for (let i = 0; i < lines.length; i++) {
         const m = /^([A-Za-z][A-Za-z ]{1,30}):\s+(\S.*)$/.exec((lines[i] ?? "").trim());
+        if (m && (m[1] ?? "").trim().split(/\s+/).length > 3) continue;
         if (!m) continue;
         const key = (m[1] ?? "").toLowerCase().replace(/\s+/g, "");
         for (const w of kvWords) {
@@ -6412,7 +6413,11 @@ export class ToolFilter {
           }
         }
       }
-      if (kvHits.length >= 1 && kvHits.length <= 5) {
+      let kvShape = 0;
+      for (let i = 0; i < lines.length; i++) {
+        if (/^[A-Za-z][A-Za-z ]{1,30}:\s+\S/.test((lines[i] ?? "").trim())) kvShape++;
+      }
+      if (kvShape >= 2 && kvHits.length >= 1 && kvHits.length <= 5) {
         for (const ri of kvHits) {
           chosen.add(ri);
           structurallyAdded.add(ri);
