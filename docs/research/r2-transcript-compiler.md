@@ -1,9 +1,9 @@
 # R2: whole-transcript compilation
 
-R1 compressed tool outputs. Measurement of 505 real captured requests showed where the rest of the
-bytes live in that capture set: system prompts 50.6%, tool schemas 22.7%, tool-output role content 18.2%,
-user-role content 8.5%, assistant content effectively 0%. The captures therefore validate the system,
-schema and tool-output split directly; the assistant-aging measurement below is a synthetic
+R1 compressed tool outputs. Measurement of 505 real captured requests showed how the measured content
+and schema bytes divided in that capture set: system prompts 50.6%, tool schemas 22.7%, tool-output role
+content 18.2%, user-role content 8.5%, assistant content effectively 0%. The captures therefore
+validate the system, schema and tool-output split directly; the assistant-aging measurement below is a synthetic
 verbose-agent workload, not a claim that the captured traffic already carried that assistant mass.
 R2 attacks the compressible parts of that remainder with the same discipline as R1 — deterministic
 guards, fail-open everywhere uncertain, validated on the real captures for the surfaces they contain.
