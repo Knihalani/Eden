@@ -332,7 +332,10 @@ export function buildPartner(options: BuildOptions): ContextPartner {
   // restart, so the read never happens again and the verdict is lost unless it persists. Screen judgments
   // ride along (they would re-sweep to the same values in minutes anyway). Hashes and scores only: no
   // content. Append-only at runtime, compacted at load: the last write wins, so no tombstones are needed.
-  const judgmentsPath = options.sourceMapPath ? `${dirname(options.sourceMapPath)}/noise-judgments.jsonl` : undefined;
+  // The journal lives beside whatever file backs the source map — an open map (HTTP, MCP stdio) or a
+    // path alike — so every disk-backed deployment keeps its demotions across restarts.
+    const mapPath = options.sourceMap?.path ?? options.sourceMapPath;
+    const judgmentsPath = mapPath && mapPath !== ":memory:" && mapPath !== "" ? `${dirname(mapPath)}/noise-judgments.jsonl` : undefined;
   if (judgmentsPath) {
     try {
       const lines = readFileSync(judgmentsPath, "utf8").split("\n");

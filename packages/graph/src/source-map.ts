@@ -96,6 +96,8 @@ const MENTION_RETAIN_ROWS = 4 * MENTION_FLUSH_ROWS;
 const BUSY_TIMEOUT_MS = 2_000;
 
 export class SourceMap {
+  /** The file this map persists to (":memory:" when it does not); sibling state keys off its directory. */
+  readonly path: string;
   private readonly db: Database;
   private pending: [scope: string, situation: string, sourceId: string, used: number][] = [];
   private flushTimer: ReturnType<typeof setTimeout> | undefined;
@@ -143,6 +145,7 @@ export class SourceMap {
     this.explore = options.explore ?? true;
     this.mentionFlushMs = options.mentionFlushMs ?? MENTION_FLUSH_MS;
     this.rng = new Xoshiro128(options.seed ?? (Math.random() * 2 ** 32) >>> 0);
+    this.path = path;
     this.db = new Database(path, { create: true });
     // First, so the WAL switch and the schema below wait too: two processes on one file (two MCP clients launching
     // mcp-stdio for one user) otherwise fail with SQLITE_BUSY at once, in this constructor or in a write. Writes here
