@@ -62,6 +62,18 @@ function freezing(): ItemCache {
   return c;
 }
 
+function persistedIn(dir: string, o: Parameters<typeof disk>[1] = {}) {
+  const a = freezing();
+  const { d, events } = disk(dir, o);
+  a.persist(d);
+  return { a, d, events };
+}
+
+function persisted(o: Parameters<typeof disk>[1] = {}) {
+  const dir = tempDir();
+  return { dir, ...persistedIn(dir, o) };
+}
+
 function freezeAll(c: ItemCache, now: number): void {
   for (let i = 0; i < 3; i++) c.expireIdle(now);
 }
@@ -180,9 +192,7 @@ describe("frozen users on disk (D425)", () => {
   });
 
   test("a frozen user is written encrypted under a keyed name, and a new process thaws it to the same answers", () => {
-    const dir = tempDir();
-    const a = freezing();
-    a.persist(disk(dir).d);
+    const { dir, a } = persisted();
     a.put(alice, items("alice", 30), T0);
     a.put(carol, items("carol", 4), T0);
     const before = find(a, alice, "quarterly budget review Friday", T0).map((i) => i.id);
@@ -215,10 +225,7 @@ describe("frozen users on disk (D425)", () => {
   });
 
   test("a blob copied under another user's name does not open: discarded as corrupt, nothing restored", () => {
-    const dir = tempDir();
-    const a = freezing();
-    const { d } = disk(dir);
-    a.persist(d);
+    const { dir, a, d } = persisted();
     a.put(alice, items("alice", 5), T0);
     freezeAll(a, T0);
     copyFileSync(join(dir, d.nameOf(alice)), join(dir, d.nameOf(bob)));
@@ -231,10 +238,7 @@ describe("frozen users on disk (D425)", () => {
   });
 
   test("a wrong key, another version, a tampered byte and an expired blob each fail open, by reason only", () => {
-    const dir = tempDir();
-    const a = freezing();
-    const { d } = disk(dir);
-    a.persist(d);
+    const { dir, a, d } = persisted();
     for (const s of [alice, bob, carol]) a.put(s, items(s.userId, 3), T0);
     freezeAll(a, T0);
     // Another version (the header's) and a flipped ciphertext byte.
@@ -266,9 +270,7 @@ describe("frozen users on disk (D425)", () => {
   });
 
   test("refusing a foreign key: a directory no blob of which the key opens stops the open and keeps the files (R1b)", () => {
-    const dir = tempDir();
-    const a = freezing();
-    a.persist(disk(dir).d);
+    const { dir, a } = persisted();
     for (const s of [alice, bob]) a.put(s, items(s.userId, 3), T0);
     freezeAll(a, T0);
     expect(files(dir).length).toBe(2);
@@ -312,10 +314,7 @@ describe("frozen users on disk (D425)", () => {
   });
 
   test("forget deletes the user's blob, read back or not; a source's forget and a removal too", () => {
-    const dir = tempDir();
-    const a = freezing();
-    const { d } = disk(dir);
-    a.persist(d);
+    const { dir, a, d } = persisted();
     for (const s of [alice, bob, carol]) a.put(s, [...items(s.userId, 3), ...items(s.userId, 2, "docs")], T0);
     freezeAll(a, T0);
     expect(files(dir).length).toBe(3);
@@ -341,10 +340,7 @@ describe("frozen users on disk (D425)", () => {
   });
 
   test("the directory is bounded: a freeze past maxBytes is not written (reported), and no older blob survives", () => {
-    const dir = tempDir();
-    const a = freezing();
-    const { d, events } = disk(dir, { maxBytes: 2_000 });
-    a.persist(d);
+    const { dir, a, d, events } = persisted({ maxBytes: 2_000 });
     a.put(alice, items("alice", 2), T0);
     a.put(bob, items("bob", 200), T0);
     freezeAll(a, T0);
@@ -354,9 +350,7 @@ describe("frozen users on disk (D425)", () => {
   });
 
   test("flush writes live users at shutdown; the expiry tick sweeps blobs nobody came back for", () => {
-    const dir = tempDir();
-    const a = freezing();
-    a.persist(disk(dir).d);
+    const { dir, a } = persisted();
     a.put(alice, items("alice", 3), T0);
     expect(a.flush()).toBe(1);
     expect(files(dir).length).toBe(1);
@@ -545,10 +539,7 @@ describe("frozen users on disk (D425)", () => {
 
   // D428: a file lives until its newest item (or probe) expires, not the 7-day cap, even if nothing reads it back.
   test("a file whose items have all expired is deleted by the sweep and at open, and nothing is restored", () => {
-    const dir = tempDir();
-    const a = freezing();
-    const { d } = disk(dir);
-    a.persist(d);
+    const { dir, a, d } = persisted();
     a.put(alice, items("alice", 3), T0); // Lookup items: a 24 h time to live.
     freezeAll(a, T0);
     expect(files(dir).length).toBe(1);
@@ -580,9 +571,7 @@ describe("frozen users on disk (D425)", () => {
   });
 
   test("a file with one fresh item survives its older items' expiry, and a synced item keeps it for 7 days", () => {
-    const dir = tempDir();
-    const a = freezing();
-    a.persist(disk(dir).d);
+    const { dir, a } = persisted();
     a.put(alice, items("alice", 3), T0 - 20 * HOUR);
     a.put(alice, items("alice", 1, "docs"), T0); // One fresh lookup item: the file lives to T0 + 24 h.
     a.put(bob, items("bob", 2, "cal"), T0, false, true); // Synced: 7 days.
@@ -604,10 +593,7 @@ describe("frozen users on disk (D425)", () => {
   });
 
   test("the header's expiry is authenticated: moving it later fails to decrypt, and never passes the age cap", () => {
-    const dir = tempDir();
-    const a = freezing();
-    const { d } = disk(dir);
-    a.persist(d);
+    const { dir, a, d } = persisted();
     a.put(alice, items("alice", 3), T0);
     a.put(bob, items("bob", 3), T0);
     freezeAll(a, T0);
@@ -633,10 +619,7 @@ describe("frozen users on disk (D425)", () => {
   });
 
   test("a file of the previous format (no expiry in its header) is discarded as another version", () => {
-    const dir = tempDir();
-    const a = freezing();
-    const { d } = disk(dir);
-    a.persist(d);
+    const { dir, a, d } = persisted();
     a.put(alice, items("alice", 2), T0);
     freezeAll(a, T0);
     const path = join(dir, d.nameOf(alice));
@@ -706,8 +689,7 @@ describe("a restart with persisted users (D425)", () => {
     let clock = T0;
     const now = () => clock;
     const src = new ListSource("mail", 20);
-    const a = freezing();
-    a.persist(disk(dir).d);
+    const { a } = persistedIn(dir);
     const p1 = partnerOver(src, a, now);
     p1.sync!.track(alice);
     // The clock moves a second a tick: the fan-out's rate limit refills on it.
@@ -753,9 +735,7 @@ describe("a restart with persisted users (D425)", () => {
     const mail = new ListSource("mail", 6);
     const docs = new ListSource("docs", 6);
     let sources: Source[] = [mail, docs];
-    const a = freezing();
-    const { d } = disk(dir);
-    a.persist(d);
+    const { a, d } = persistedIn(dir);
     const p = partnerOver(
       () => sources,
       a,
@@ -775,8 +755,7 @@ describe("a restart with persisted users (D425)", () => {
     const dir = tempDir();
     let clock = T0;
     const src = Object.assign(new ListSource("mail", 6), { notifies: true });
-    const a = freezing();
-    a.persist(disk(dir).d);
+    const { a } = persistedIn(dir);
     const p1 = partnerOver(src, a, () => clock);
     p1.sync!.track(alice);
     for (let i = 0; i < 50 && !p1.sync!.warm(alice); i++, clock += 1_000) await p1.sync!.tick();
@@ -795,8 +774,7 @@ describe("a restart with persisted users (D425)", () => {
     const dir = tempDir();
     let clock = T0;
     const src = Object.assign(new ListSource("mail", 6), { notifies: true });
-    const a = freezing();
-    a.persist(disk(dir).d);
+    const { a } = persistedIn(dir);
     const p1 = partnerOver(src, a, () => clock);
     p1.sync!.track(alice);
     for (let i = 0; i < 50 && !p1.sync!.warm(alice); i++, clock += 1_000) await p1.sync!.tick();
@@ -818,8 +796,7 @@ describe("a restart with persisted users (D425)", () => {
     const dir = tempDir();
     let clock = T0;
     const src = new ListSource("mail", 6);
-    const a = freezing();
-    a.persist(disk(dir).d);
+    const { a } = persistedIn(dir);
     const p1 = partnerOver(src, a, () => clock);
     p1.sync!.track(alice);
     for (let i = 0; i < 50 && !p1.sync!.warm(alice); i++, clock += 1_000) await p1.sync!.tick();
@@ -849,8 +826,7 @@ describe("a restart with persisted users (D425)", () => {
     let clock = T0;
     const mail = new ListSource("mail", 4);
     const docs = new ListSource("docs", 4);
-    const a = freezing();
-    a.persist(disk(dir).d);
+    const { a } = persistedIn(dir);
     const p1 = partnerOver(
       () => [mail, docs],
       a,
@@ -875,8 +851,7 @@ describe("a restart with persisted users (D425)", () => {
     let clock = T0;
     const mail = new ListSource("mail", 4);
     const docs = new ListSource("docs", 4);
-    const a = freezing();
-    a.persist(disk(dir).d);
+    const { a } = persistedIn(dir);
     const p1 = partnerOver(
       () => [mail, docs],
       a,
