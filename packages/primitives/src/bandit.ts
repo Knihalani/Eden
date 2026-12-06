@@ -65,7 +65,7 @@ export class BetaBandit {
 
   /** Resets arm i to a prior with mean μ and strength s (pseudo-observations), discarding its evidence. */
   setPrior(arm: number, mean: number, strength: number): void {
-    const mu = mean >= 0.001 ? (mean <= 0.999 ? mean : 0.999) : 0.001; // NaN lands here too: 0.001.
+    const mu = mean >= 0.001 ? Math.min(mean, 0.999) : 0.001; // NaN lands here too: 0.001.
     const s = strength > 0 ? strength : 2;
     this.alpha0[arm] = this.alpha[arm] = s * mu;
     this.beta0[arm] = this.beta[arm] = s * (1 - mu);
