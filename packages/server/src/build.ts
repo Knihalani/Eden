@@ -99,7 +99,9 @@ function screenWeights(): CardScreenDeps["weights"] | null {
       (parsed.W2 as number[]).length === parsed.hidden &&
       typeof parsed.b2 === "number" &&
       Number.isFinite(parsed.b2);
-    if (typeof parsed.dim !== "number" || (!linear && !mlp))
+    // The arch tag is authoritative: a file tagged mlp32 whose mlp weights are bad is invalid even if it
+    // carries linear weights too — the scorer reads the tag and would take the mlp path regardless.
+    if (typeof parsed.dim !== "number" || (parsed.arch === "mlp32" ? !mlp : !linear))
       throw new Error("screen json must be a linear {dim, intercept, coef} or an mlp32 {dim, hidden, W1, b1, W2, b2}");
     cachedScreen = parsed;
   } catch (error) {
