@@ -84,13 +84,16 @@ const UPSTREAM_CANDIDATES: { url: string; probe: string; name: string; shape: (b
     url: "http://localhost:11434/v1",
     probe: "http://localhost:11434/api/tags",
     name: "Ollama",
-    shape: (body) => Array.isArray((body as { models?: unknown })?.models),
+    // An empty model list is a server without a model: choosing it wires every chat to a 404,
+    // so only a non-empty list is a yes — the user gets the pull-a-model guidance instead.
+    shape: (body) =>
+      Array.isArray((body as { models?: unknown })?.models) && (body as { models: unknown[] }).models.length > 0,
   },
   {
     url: "http://localhost:1234/v1",
     probe: "http://localhost:1234/v1/models",
     name: "LM Studio",
-    shape: (body) => Array.isArray((body as { data?: unknown })?.data),
+    shape: (body) => Array.isArray((body as { data?: unknown })?.data) && (body as { data: unknown[] }).data.length > 0,
   },
 ];
 
