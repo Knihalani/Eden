@@ -72,7 +72,7 @@ function eventsOf(item: AgentInputItem): EventInput[] {
   if (it.role === "user") return text ? [{ kind: "user_message", text }] : [];
   if (it.role === "assistant") return text ? [{ kind: "agent_message", text }] : [];
   if (it.type === "function_call" && it.name !== ASK_TOOL) {
-    return [{ kind: "tool_call", tool: String(it.name ?? ""), input: parseJsonText(it.arguments ?? {}) as never }];
+    return [{ kind: "tool_call", tool: String(it.name ?? ""), input: parseJsonText(it.arguments ?? {}) }];
   }
   if ((it.type === "function_call_result" || it.type === "function_call_output") && it.name !== ASK_TOOL) {
     return [{ kind: "tool_result", tool: String(it.name ?? ""), output: outputText(it.output) }];
@@ -99,10 +99,13 @@ export interface EdenOpenAIAgentsSession {
  */
 export function edenOpenAIAgents(eden: EdenClient, checkTools?: "*" | Iterable<string>): EdenOpenAIAgentsSession {
   const checkNames = checkTools && checkTools !== "*" ? new Set(Array.from(checkTools, String)) : new Set<string>();
-  const selectedForCheck = (name: string) =>
-    !!name &&
-    name !== ASK_TOOL &&
-    (checkTools === "*" ? true : checkTools ? checkNames.has(name) : ACTING.test(snake(name)));
+  const selectedForCheck = (name: string) => {
+    if (!name || name === ASK_TOOL) return false;
+    if (checkTools === "*") return true;
+    return checkTools ? checkNames.has(name) : ACTING.test(snake(name));
+  };
+  const alreadyReported = (set: Set<string>, id: string, name: string, kind: "tool_call" | "tool_result") =>
+    set.has(`${id}:${kind}`) || set.has(`${id}:${name}:${kind}`);
 
   const packetTexts: string[] = [];
   const direct: Injection[] = [];
@@ -203,18 +206,12 @@ export function edenOpenAIAgents(eden: EdenClient, checkTools?: "*" | Iterable<s
           const id = String(raw.callId ?? raw.call_id ?? "");
           const name = String(raw.name ?? "");
           if (event.kind === "agent_message" && reportedAgentTexts.has(event.text)) continue;
-          if (
-            event.kind === "tool_call" &&
-            id &&
-            (reportedToolCalls.has(`${id}:tool_call`) || reportedToolCalls.has(`${id}:${name}:tool_call`))
-          )
+          if (event.kind === "tool_call" && id && alreadyReported(reportedToolCalls, id, name, "tool_call")) {
             continue;
-          if (
-            event.kind === "tool_result" &&
-            id &&
-            (reportedToolResults.has(`${id}:tool_result`) || reportedToolResults.has(`${id}:${name}:tool_result`))
-          )
+          }
+          if (event.kind === "tool_result" && id && alreadyReported(reportedToolResults, id, name, "tool_result")) {
             continue;
+          }
           const waits = event.kind === "user_message" && index === lastUser;
           got.push(...(await observe(event, waits)));
           if (event.kind === "agent_message") reportedAgentTexts.add(event.text);
@@ -264,12 +261,12 @@ export function edenOpenAIAgents(eden: EdenClient, checkTools?: "*" | Iterable<s
     if (!name || name === ASK_TOOL) return;
     const id = toolId(details);
     const key = `${id}:${name}:tool_call`;
-    if (reportedToolCalls.has(key) || reportedToolCalls.has(`${id}:tool_call`)) return;
+    if (alreadyReported(reportedToolCalls, id, name, "tool_call")) return;
     reportedToolCalls.add(key);
     void report({
       kind: "tool_call",
       tool: name,
-      input: parseJsonText((details as any)?.toolCall?.arguments ?? {}) as never,
+      input: parseJsonText((details as any)?.toolCall?.arguments ?? {}),
     });
   });
   runner.on("agent_tool_end", (_context, _agent, toolObject, result, details) => {
@@ -277,7 +274,7 @@ export function edenOpenAIAgents(eden: EdenClient, checkTools?: "*" | Iterable<s
     if (!name || name === ASK_TOOL) return;
     const id = toolId(details);
     const key = `${id}:${name}:tool_result`;
-    if (reportedToolResults.has(key) || reportedToolResults.has(`${id}:tool_result`)) return;
+    if (alreadyReported(reportedToolResults, id, name, "tool_result")) return;
     reportedToolResults.add(key);
     void report({ kind: "tool_result", tool: name, output: String(result ?? "") });
   });
@@ -327,7 +324,7 @@ export function edenOpenAIAgents(eden: EdenClient, checkTools?: "*" | Iterable<s
           } catch {
             input = { input: String(call.arguments ?? "") };
           }
-          const answer = await eden.check(name, input as never);
+          const answer = await eden.check(name, input);
           const finding = answer?.verdict === "finding" ? answer.finding : undefined;
           if (finding && typeof finding.text === "string") {
             return ToolGuardrailFunctionOutputFactory.rejectContent(heldResult(name, finding));
