@@ -98,6 +98,15 @@ interface AgentSpec {
   pluginTree?: { files: Record<string, string>; dir: string };
 }
 
+const noHooks = () => ({
+  hookPy: "",
+  mcpPy: "",
+  hookEvents: {},
+  hookShape: "nested" as const,
+  hooksFile: "",
+  mcpFile: "",
+});
+
 const AGENTS: Record<string, AgentSpec> = {
   "claude-code": {
     envVars: ["CLAUDE_HOME", "CLAUDE_CONFIG_DIR"],
@@ -206,12 +215,7 @@ const AGENTS: Record<string, AgentSpec> = {
     envVars: ["PI_HOME"],
     dir: ".pi",
     flag: "--pi-home",
-    hookPy: "",
-    mcpPy: "",
-    hookEvents: {},
-    hookShape: "nested",
-    hooksFile: "",
-    mcpFile: "",
+    ...noHooks(),
     extension: { bundle: PI_INDEX_JS, dir: "agent/extensions/eden" },
     // Pi's bundle resolves its surface against ~/.pi whatever the install home — the guidance must
     // send sources where they are actually read, or a custom-home install silently sees nothing.
@@ -221,12 +225,7 @@ const AGENTS: Record<string, AgentSpec> = {
     envVars: ["OPENCODE_HOME"],
     dir: ".config/opencode",
     flag: "--opencode-home",
-    hookPy: "",
-    mcpPy: "",
-    hookEvents: {},
-    hookShape: "nested",
-    hooksFile: "",
-    mcpFile: "",
+    ...noHooks(),
     extension: { bundle: OPENCODE_INDEX_JS, dir: "plugins/eden", flatBundle: "eden.js" },
     xdgConfig: true,
   },
@@ -234,12 +233,7 @@ const AGENTS: Record<string, AgentSpec> = {
     envVars: ["OPENCLAW_HOME"],
     dir: ".openclaw",
     flag: "--openclaw-home",
-    hookPy: "",
-    mcpPy: "",
-    hookEvents: {},
-    hookShape: "nested",
-    hooksFile: "",
-    mcpFile: "",
+    ...noHooks(),
     extension: {
       bundle: OPENCLAW_INDEX_JS,
       dir: "extensions/eden",
@@ -272,12 +266,7 @@ const AGENTS: Record<string, AgentSpec> = {
     envVars: ["GPTME_HOME"],
     dir: ".config/gptme",
     flag: "--gptme-home",
-    hookPy: "",
-    mcpPy: "",
-    hookEvents: {},
-    hookShape: "nested",
-    hooksFile: "",
-    mcpFile: "",
+    ...noHooks(),
     pluginTree: { files: GPTME_PLUGIN, dir: "plugins/eden" },
     xdgConfig: true,
   },
