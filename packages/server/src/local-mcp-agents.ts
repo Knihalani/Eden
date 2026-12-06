@@ -350,6 +350,107 @@ function mergeGoose(path: string, mcpPy: string, env: Record<string, string>, re
   return true;
 }
 
+type TomlScan = { code: string; multiline: string | null };
+
+/** Strip a TOML comment while tracking triple-quoted strings; string text never becomes syntax. */
+function scanTomlLine(line: string, multiline: string | null): TomlScan {
+  let code = "";
+  let quote: string | null = null;
+  let i = 0;
+  while (i < line.length) {
+    const ch = line[i]!;
+    if (multiline) {
+      if (line.startsWith(multiline, i)) {
+        code += multiline;
+        i += multiline.length;
+        multiline = null;
+        continue;
+      }
+      code += ch;
+      if (multiline === '"""' && ch === "\\" && i + 1 < line.length) {
+        code += line[i + 1]!;
+        i += 2;
+      } else i++;
+      continue;
+    }
+    if (quote) {
+      code += ch;
+      if (quote === '"' && ch === "\\" && i + 1 < line.length) {
+        code += line[i + 1]!;
+        i += 2;
+        continue;
+      }
+      if (ch === quote) quote = null;
+      i++;
+      continue;
+    }
+    if (ch === "#") break;
+    if (line.startsWith('"""', i) || line.startsWith("'''", i)) {
+      multiline = line.slice(i, i + 3);
+      code += multiline;
+      i += 3;
+      continue;
+    }
+    if (ch === '"' || ch === "'") quote = ch;
+    code += ch;
+    i++;
+  }
+  return { code, multiline };
+}
+
+/** Parse a table header into dotted key segments, with quoted segments keeping their dots. */
+function tomlTablePath(code: string): string[] | null {
+  const text = code.trim();
+  let inner: string;
+  if (text.startsWith("[[") && text.endsWith("]]")) inner = text.slice(2, -2);
+  else if (text.startsWith("[") && text.endsWith("]")) inner = text.slice(1, -1);
+  else return null;
+  const parts: string[] = [];
+  let i = 0;
+  const space = () => {
+    while (i < inner.length && /\s/.test(inner[i]!)) i++;
+  };
+  while (true) {
+    space();
+    if (i >= inner.length) return null;
+    let part = "";
+    const q = inner[i]!;
+    if (q === '"' || q === "'") {
+      i++;
+      let closed = false;
+      while (i < inner.length) {
+        const ch = inner[i]!;
+        if (q === '"' && ch === "\\" && i + 1 < inner.length) {
+          part += inner[i + 1]!;
+          i += 2;
+          continue;
+        }
+        if (ch === q) {
+          closed = true;
+          i++;
+          break;
+        }
+        part += ch;
+        i++;
+      }
+      if (!closed) return null;
+    } else {
+      const start = i;
+      while (i < inner.length && /[A-Za-z0-9_-]/.test(inner[i]!)) i++;
+      if (i === start) return null;
+      part = inner.slice(start, i);
+    }
+    parts.push(part);
+    space();
+    if (i === inner.length) break;
+    if (inner[i] !== ".") return null;
+    i++;
+  }
+  return parts.length ? parts : null;
+}
+
+const isEdenTable = (path: string[]) => path[0] === "mcp_servers" && path[1] === "eden";
+
 /** Rewrite `[mcp_servers.eden]` in config.toml: the old table's lines drop; the fresh table appends. */
 function mergeCodex(path: string, mcpPy: string, env: Record<string, string>, remove: boolean): boolean {
   let lines: string[] = [];
@@ -361,33 +462,16 @@ function mergeCodex(path: string, mcpPy: string, env: Record<string, string>, re
   }
   const out: string[] = [];
   let skipping = false;
-  // Triple-quoted strings can hold literal text that looks exactly like a table header — only
-  // lines outside one are headers at all.
-  let inMultiline: string | null = null;
+  let multiline: string | null = null;
   for (const line of lines) {
-    const head = line.trim();
-    if (inMultiline) {
-      if (line.includes(inMultiline)) inMultiline = null;
-      out.push(line);
-      continue;
-    }
-    const delimHits = line.match(/"""|'''/g) ?? [];
-    if (delimHits.length % 2 === 1) {
-      inMultiline = delimHits[0]!;
-      out.push(line);
-      continue;
-    }
-    const table = head.split("#")[0]!.trimEnd();
-    // TOML keys may be quoted segment-by-segment: [mcp_servers."eden"] is the same table.
-    const edenTable =
-      /^\[\s*(?:mcp_servers|"mcp_servers"|'mcp_servers')\s*\.\s*(?:eden|"eden"|'eden')(?:\s*\..*)?\]\s*$/;
-    if (edenTable.test(table)) {
+    const scan = scanTomlLine(line, multiline);
+    multiline = scan.multiline;
+    const tablePath = tomlTablePath(scan.code);
+    if (tablePath && isEdenTable(tablePath)) {
       skipping = true;
       continue;
     }
-    // Only a table header ends the skip — plain, quoted or array-of-tables: array content lines
-    // can start with `[` too (nested arrays inside Eden's own args), and those are not tables.
-    if (skipping && /^\s*\[\[?["']?[A-Za-z0-9_.-]+["']?\]\]?\s*(#.*)?$/.test(line)) skipping = false;
+    if (skipping && tablePath && !isEdenTable(tablePath)) skipping = false;
     if (!skipping) out.push(line);
   }
   if (!remove) {
@@ -399,7 +483,6 @@ function mergeCodex(path: string, mcpPy: string, env: Record<string, string>, re
   writeText(path, out.join("\n") + "\n");
   return true;
 }
-
 function mergeOne(
   spec: McpAgentSpec,
   config: string,
