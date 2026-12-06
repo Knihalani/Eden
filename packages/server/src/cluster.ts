@@ -36,7 +36,7 @@ import { keyOf, tenantOf } from "./auth";
 import { buildBlobStore, storeConfig } from "./blob-store";
 import { DEFAULT_MAX_BODY_BYTES, type ServerConfig } from "./config";
 import { sumMetrics } from "./ops";
-import { forwardHeaders, readRoutedBody, sumUsage, usageParts, userOf } from "./router";
+import { forwardFetch, readRoutedBody, sumUsage, usageParts, userOf } from "./router";
 
 export interface NodeSpec {
   id: string;
@@ -582,19 +582,13 @@ export async function startCluster(options: ClusterOptions): Promise<ClusterRout
 
   const forward = async (n: NodeState | undefined, req: Request, url: URL, body?: Uint8Array) => {
     if (!n || !n.up) return fail(503, UNAVAILABLE);
-    const headers = forwardHeaders(req);
     // A refused connection is a node restarting (an upgrade: about a second) before the probes notice: the request
     // never reached it, so it is retried for up to `retryRefusedMs`. Any other failure (a reset after the node took
     // the request) is not retried: an event must not be observed twice.
     const until = performance.now() + retryRefusedMs;
     for (;;) {
       try {
-        return await fetch(`${n.url}${url.pathname}${url.search}`, {
-          method: req.method,
-          headers,
-          body: req.method === "GET" || req.method === "HEAD" ? undefined : body,
-          signal: AbortSignal.timeout(forwardTimeoutMs),
-        });
+        return await forwardFetch(n.url, req, url, body, forwardTimeoutMs);
       } catch (e) {
         const code = (e as { code?: string } | null)?.code ?? "";
         if (!/ECONNREFUSED|ConnectionRefused/i.test(code) || performance.now() > until || !n.up) {
@@ -850,18 +844,12 @@ export async function startEdge(options: EdgeOptions): Promise<Edge> {
   const cells = [...new Set(ranges.map((r) => r.url))];
 
   const forward = async (cell: string, req: Request, url: URL, body?: Uint8Array): Promise<Response> => {
-    const headers = forwardHeaders(req);
     // A refused connection is a cell mid-rollout: the request never reached it, so it is retried for up to
     // `retryRefusedMs`. Any other failure is not: an event must not be observed twice (the cluster rule).
     const until = performance.now() + retryRefusedMs;
     for (;;) {
       try {
-        return await fetch(`${cell}${url.pathname}${url.search}`, {
-          method: req.method,
-          headers,
-          body: req.method === "GET" || req.method === "HEAD" ? undefined : body,
-          signal: AbortSignal.timeout(forwardTimeoutMs),
-        });
+        return await forwardFetch(cell, req, url, body, forwardTimeoutMs);
       } catch (e) {
         const code = (e as { code?: string } | null)?.code ?? "";
         if (!/ECONNREFUSED|ConnectionRefused/i.test(code) || performance.now() > until)

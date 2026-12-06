@@ -156,6 +156,23 @@ export function userOf(body: Uint8Array): string {
   }
 }
 
+/** Fetch one hop as the caller's request, minus hop-by-hop headers; GET and HEAD carry no body. */
+export function forwardFetch(
+  target: string,
+  req: Request,
+  url: URL,
+  body: Uint8Array | undefined,
+  timeoutMs: number,
+  copy = false,
+): Promise<Response> {
+  return fetch(`${target}${url.pathname}${url.search}`, {
+    method: req.method,
+    headers: forwardHeaders(req, copy),
+    body: req.method === "GET" || req.method === "HEAD" ? undefined : body,
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+}
+
 /** The hop's forwarded headers: auth and content type only, plus the router's fan-out copy marker when set. */
 export function forwardHeaders(req: Request, copy = false): Record<string, string> {
   const headers: Record<string, string> = {};
@@ -809,14 +826,8 @@ export async function startRouter(options: RouterOptions): Promise<Router> {
     if (!c.up) return fail(503, UNAVAILABLE);
     // A fan-out's copy to a child that does not own the user (forget, usage): served, but not counted as a request
     // of the tenant's (D326), so `/v1/usage` sums to one per call. The router sets it; a caller's own is not forwarded.
-    const headers = forwardHeaders(req, copy);
     try {
-      return await fetch(`http://127.0.0.1:${c.port}${url.pathname}${url.search}`, {
-        method: req.method,
-        headers,
-        body: req.method === "GET" || req.method === "HEAD" ? undefined : body,
-        signal: AbortSignal.timeout(forwardTimeoutMs),
-      });
+      return await forwardFetch(`http://127.0.0.1:${c.port}`, req, url, body, forwardTimeoutMs, copy);
     } catch {
       // Refused or reset: the child died under this request, or between its exit and the router hearing of it.
       return fail(503, UNAVAILABLE);
