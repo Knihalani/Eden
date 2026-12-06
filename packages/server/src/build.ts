@@ -312,7 +312,13 @@ export function buildPartner(options: BuildOptions): ContextPartner {
       : undefined;
   const semantic =
     models.semantic && config.semanticRecall
-      ? new SemanticIndex(models.semantic, { ...(adapter() ? { adapter: adapter()! } : {}) })
+      ? new SemanticIndex(models.semantic, {
+          ...(adapter() ? { adapter: adapter()! } : {}),
+          // An item that yielded a constraint card is fact-bearing: noise never evicts its dense
+          // lane while an unpinned entry remains (measured at XL scale: the window cap binds past
+          // 2,000 items, and recency alone cannot tell a fact from a broadcast).
+          ...(cards ? { pinned: (scope) => cards.carded(scope) } : {}),
+        })
       : undefined;
   const cache = new ItemCache();
   // Before the partner is built: it wires the sync's state into what a persisted user carries.
