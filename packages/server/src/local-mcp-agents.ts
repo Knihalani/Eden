@@ -22,7 +22,7 @@ import {
 } from "node:fs";
 import { writeSync } from "node:fs";
 import { homedir, platform } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { CLIENT_PACKAGE, MCPAGENTS_MCP_PY } from "./local-agent-assets";
 
 export interface McpAgentSpec {
@@ -170,8 +170,14 @@ function readJson(path: string): Record<string, unknown> | null {
   return typeof data === "object" && data !== null && !Array.isArray(data) ? (data as Record<string, unknown>) : null;
 }
 
+function backupOnce(path: string): void {
+  const backup = `${path}.orig`;
+  if (!existsSync(path) || existsSync(backup)) return;
+  copyFileSync(path, backup);
+}
+
 function writeText(path: string, text: string): void {
-  mkdirSync(join(path, ".."), { recursive: true });
+  mkdirSync(dirname(path), { recursive: true });
   const tmp = `${path}.tmp`;
   // 0600 from creation, not after: a merged EDEN_API_KEY must never sit in a readable file.
   const fd = openSync(tmp, "w", 0o600);
@@ -223,10 +229,22 @@ function mergeJsonConfig(
     { mcpservers: "mcpServers", crush: "mcp", kilo: "mcp", zed: "context_servers", servers: "servers" }[
       format as string
     ] ?? "mcpServers";
-  if (typeof data[key] !== "object" || data[key] === null) data[key] = {};
+  const existingServers = data[key];
+  if (
+    existingServers !== undefined &&
+    (typeof existingServers !== "object" || existingServers === null || Array.isArray(existingServers))
+  ) {
+    console.error(`warning: ${config}'s ${key} is not an object; it was left untouched`);
+    return false;
+  }
+  if (existingServers === undefined) data[key] = {};
   const servers = data[key] as Record<string, unknown>;
+  const before = JSON.stringify(servers.eden);
   if (remove) delete servers.eden;
   else servers.eden = entryFor(format, mcpPy, env);
+  const after = JSON.stringify(servers.eden);
+  if (before === after && (remove || servers.eden !== undefined)) return true;
+  backupOnce(config);
   writeJson(config, data);
   return true;
 }
@@ -264,12 +282,12 @@ function mergeGoose(path: string, mcpPy: string, env: Record<string, string>, re
       `${pad}  timeout: 300`,
       `${pad}  cmd: python3`,
       `${pad}  args:`,
-      `${pad}    - ${mcpPy}`,
+      `${pad}    - ${JSON.stringify(mcpPy)}`,
     ];
     const entries = Object.entries(env);
     if (entries.length) {
       block.push(`${pad}  envs:`);
-      for (const [k, v] of entries) block.push(`${pad}    ${k}: ${v}`);
+      for (const [k, v] of entries) block.push(`${pad}    ${k}: ${JSON.stringify(v)}`);
     }
     return block;
   };
@@ -361,10 +379,9 @@ function mergeCodex(path: string, mcpPy: string, env: Record<string, string>, re
   }
   if (!remove) {
     while (out.length && !out[out.length - 1]!.trim()) out.pop();
-    const tomlStr = (v: string) => `"${v.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
-    out.push("", "[mcp_servers.eden]", 'command = "python3"', `args = [${tomlStr(mcpPy)}]`);
+    out.push("", "[mcp_servers.eden]", 'command = "python3"', `args = [${JSON.stringify(mcpPy)}]`);
     const entries = Object.entries(env);
-    if (entries.length) out.push(`env = { ${entries.map(([k, v]) => `${k} = ${tomlStr(v)}`).join(", ")} }`);
+    if (entries.length) out.push(`env = { ${entries.map(([k, v]) => `${k} = ${JSON.stringify(v)}`).join(", ")} }`);
   }
   writeText(path, out.join("\n") + "\n");
   return true;
@@ -387,14 +404,29 @@ function mergeOne(
       console.error(`warning: ${config} is not a JSON object; skipped`);
       return false;
     }
-    if (typeof data.mcpServers !== "object" || data.mcpServers === null) data.mcpServers = {};
+    const existingServers = data.mcpServers;
+    if (
+      existingServers !== undefined &&
+      (typeof existingServers !== "object" || existingServers === null || Array.isArray(existingServers))
+    ) {
+      console.error(`warning: ${config}'s mcpServers is not an object; it was left untouched`);
+      return false;
+    }
+    if (existingServers === undefined) data.mcpServers = {};
     const servers = data.mcpServers as Record<string, unknown>;
     if (remove) {
+      const hadEden = servers.eden !== undefined;
       delete servers.eden;
-      if (Object.keys(servers).length || Object.keys(data).length > 1) writeJson(config, data);
-      else rmSync(config, { force: true });
+      if (!hadEden) return true;
+      if (Object.keys(servers).length || Object.keys(data).length > 1) {
+        backupOnce(config);
+        writeJson(config, data);
+      } else rmSync(config, { force: true });
     } else {
-      servers.eden = entryFor("mcpservers", mcpPy, env);
+      const entry = entryFor("mcpservers", mcpPy, env);
+      if (JSON.stringify(servers.eden) === JSON.stringify(entry)) return true;
+      servers.eden = entry;
+      backupOnce(config);
       writeJson(config, data);
     }
     return true;
@@ -413,16 +445,34 @@ const MCP_PY_SOURCE = (): string => MCPAGENTS_MCP_PY;
  */
 export function localMcpAgentsMain(argv: string[]): number {
   const names = Object.keys(MCP_AGENTS);
-  const positional = argv.filter((a) => !a.startsWith("--"));
-  if (positional[0] !== "install-mcp" && positional[0] !== "mcp-agents") return -1;
+  if (argv[0] !== "install-mcp" && argv[0] !== "mcp-agents") return -1;
   const flags: Record<string, string | true> = {};
-  for (let i = 0; i < argv.length; i++) {
+  const valueFlags = new Set(["agents", "eden-home", ...names.map((n) => `${n}-config`)]);
+  const booleanFlags = new Set(["remote", "uninstall", "list", "dry-run", "help", "h"]);
+  for (let i = 1; i < argv.length; i++) {
     const a = argv[i]!;
-    if (!a.startsWith("--")) continue;
+    if (!a.startsWith("--")) {
+      console.error(`eden-local agent: unexpected argument ${a}`);
+      return 2;
+    }
     const [k, inline] = a.slice(2).split("=", 2) as [string, string?];
-    if (inline !== undefined) flags[k] = inline;
-    else if (i + 1 < argv.length && !argv[i + 1]!.startsWith("--")) flags[k] = argv[++i]!;
-    else flags[k] = true;
+    if (booleanFlags.has(k)) {
+      if (inline !== undefined) {
+        console.error(`eden-local agent: --${k} takes no value`);
+        return 2;
+      }
+      flags[k] = true;
+    } else if (valueFlags.has(k)) {
+      if (inline !== undefined) flags[k] = inline;
+      else if (i + 1 < argv.length && !argv[i + 1]!.startsWith("--")) flags[k] = argv[++i]!;
+      else {
+        console.error(`eden-local agent: --${k} needs a value`);
+        return 2;
+      }
+    } else {
+      console.error(`eden-local agent: unknown flag --${k}`);
+      return 2;
+    }
   }
   if (flags.help || flags.h) {
     console.log(`usage: eden-local agent install-mcp [--agents a,b] [--uninstall] [--list] [--dry-run] [--remote] [--eden-home PATH] [--<agent>-config PATH]

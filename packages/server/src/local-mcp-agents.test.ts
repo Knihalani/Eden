@@ -1,0 +1,58 @@
+import { afterEach, describe, expect, it } from "bun:test";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { localMcpAgentsMain } from "./local-mcp-agents";
+
+const dirs: string[] = [];
+function dir(): string {
+  const d = mkdtempSync(join(tmpdir(), "eden-mcp-agents-"));
+  dirs.push(d);
+  return d;
+}
+afterEach(() => {
+  for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
+});
+
+function install(args: string[]): number {
+  return localMcpAgentsMain(["install-mcp", ...args]);
+}
+
+describe("eden-local agent install-mcp", () => {
+  it("merges JSONC once, backs the commented original up, and leaves a no-op reinstall byte-stable", () => {
+    const d = dir();
+    const config = join(d, "cline.json");
+    writeFileSync(config, '// user notes\n{"mcpServers": {}}\n');
+    const args = ["--agents", "cline", "--eden-home", join(d, "payload"), "--cline-config", config];
+    expect(install(args)).toBe(0);
+    const once = readFileSync(config, "utf8");
+    expect(JSON.parse(once).mcpServers.eden.command).toBe("python3");
+    expect(readFileSync(`${config}.orig`, "utf8")).toContain("// user notes");
+    expect(install(args)).toBe(0);
+    expect(readFileSync(config, "utf8")).toBe(once);
+  });
+
+  it("a malformed servers object is preserved rather than rewritten", () => {
+    const d = dir();
+    const config = join(d, "cline.json");
+    writeFileSync(config, JSON.stringify({ mcpServers: [] }));
+    expect(install(["--agents", "cline", "--eden-home", join(d, "payload"), "--cline-config", config])).toBe(1);
+    expect(readFileSync(config, "utf8")).toBe(JSON.stringify({ mcpServers: [] }));
+  });
+
+  it("unknown flags, missing values and bare arguments are usage errors", () => {
+    expect(install(["--bogus"])).toBe(2);
+    expect(install(["--agents"])).toBe(2);
+    expect(install(["cline"])).toBe(2);
+    expect(install(["--remote=false"])).toBe(2);
+  });
+
+  it("codex TOML quotes paths and environment values", () => {
+    const d = dir();
+    const config = join(d, "config.toml");
+    const payload = join(d, "payload with spaces");
+    expect(install(["--agents", "codex", "--eden-home", payload, "--codex-config", config])).toBe(0);
+    const text = readFileSync(config, "utf8");
+    expect(text).toContain(`args = [${JSON.stringify(join(payload, "eden", "eden-mcp.py"))}]`);
+  });
+});
