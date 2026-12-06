@@ -362,7 +362,10 @@ export function buildPartner(options: BuildOptions): ContextPartner {
                     // The cards hash and the dense hash are the one sha256 of the same content at
                     // different truncations (32 and 24 hex); the judgment store keys on the dense side's.
                     const key = judgmentKey(scope, hash.slice(0, 24));
-                    if (score < 0.3) {
+                    // Continuous fusion is seamless at the even-odds point: weight(0.5) is exactly 1,
+                    // so keeping every judgment below it costs nothing at the boundary — no score exists
+                    // where a hair's difference in judgment becomes a cliff in treatment.
+                    if (score < 0.5) {
                       reinsert(noiseJudgments, key, score);
                       while (noiseJudgments.size > NOISE_JUDGMENT_CAP)
                         noiseJudgments.delete(noiseJudgments.keys().next().value as string);
