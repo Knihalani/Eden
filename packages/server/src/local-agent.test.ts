@@ -1,5 +1,15 @@
 import { afterEach, describe, expect, it } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runLocalAgent } from "./local-agent";
@@ -144,6 +154,16 @@ describe("eden-local agent install claude-code", () => {
     expect(runLocalAgent(["install", "gemini-cli", "--gemini-cli-home", h])).toBe(2);
     expect(existsSync(join(h, "settings.json"))).toBe(false);
   });
+  it("a symlinked settings file stays linked while its target is updated", () => {
+    const h = home();
+    const managed = join(h, "..", "managed-settings.json");
+    writeFileSync(managed, "{}");
+    symlinkSync(managed, join(h, "settings.json"));
+    expect(runLocalAgent(["install", "claude-code", "--claude-home", h])).toBe(0);
+    expect(lstatSync(join(h, "settings.json")).isSymbolicLink()).toBe(true);
+    expect(JSON.parse(readFileSync(managed, "utf8")).hooks).toBeDefined();
+  });
+
   it("malformed hooks and mcpServers shapes are preserved, not rewritten", () => {
     const h = home();
     writeFileSync(join(h, "settings.json"), JSON.stringify({ keep: true, hooks: [] }));

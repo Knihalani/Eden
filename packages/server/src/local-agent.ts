@@ -15,6 +15,7 @@ import {
   existsSync,
   mkdirSync,
   readFileSync,
+  realpathSync,
   renameSync,
   rmSync,
   statSync,
@@ -342,14 +343,22 @@ function readJson(
 }
 
 function writeJson(path: string, data: Record<string, unknown>): void {
-  mkdirSync(dirname(path), { recursive: true });
-  const tmp = `${path}.${process.pid}.tmp`;
+  // Dotfiles managers often symlink agent settings into place: update the target atomically rather
+  // than severing the link by renaming over it.
+  let target = path;
+  try {
+    target = realpathSync(path);
+  } catch {
+    /* Missing or dangling: write the path itself. */
+  }
+  mkdirSync(dirname(target), { recursive: true });
+  const tmp = `${target}.${process.pid}.tmp`;
   // Owner-only from creation: the content can carry MCP credentials, and a chmod after the write
   // leaves a window any local account in the directory could read through.
   writeFileSync(tmp, `${JSON.stringify(data, null, 2)}\n`, { mode: 0o600 });
   // Keep the file's permissions across the replace; a new file stays owner-only.
-  if (existsSync(path)) chmodSync(tmp, statSync(path).mode & 0o777);
-  renameSync(tmp, path);
+  if (existsSync(target)) chmodSync(tmp, statSync(target).mode & 0o777);
+  renameSync(tmp, target);
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {
