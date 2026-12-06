@@ -94,14 +94,19 @@ const UPSTREAM_CANDIDATES: { url: string; probe: string; name: string; shape: (b
   },
 ];
 
-/** "yes" is a shaped answer only this service gives; "maybe" an authentication challenge, because the proxy
- * forwards the agent's own model credentials; anything else is another service holding the port. */
-async function probe(url: string, shape: (body: unknown) => boolean): Promise<"yes" | "maybe" | "no"> {
+/** "yes" is a shaped answer only this service gives, with at least one model behind it; "empty" the right
+ * service serving nothing (a fresh Ollama before its first pull — accepting it wires an upstream that can
+ * only fail); "maybe" an authentication challenge, because the proxy forwards the agent's own model
+ * credentials; anything else is another service holding the port. */
+async function probe(url: string, shape: (body: unknown) => boolean): Promise<"yes" | "empty" | "maybe" | "no"> {
   try {
     const res = await fetch(url, { signal: AbortSignal.timeout(1_500) });
     if (res.ok) {
       try {
-        return shape(await res.json()) ? "yes" : "no";
+        const body = await res.json();
+        if (!shape(body)) return "no";
+        const models = (body as { models?: unknown; data?: unknown }).models ?? (body as { data?: unknown }).data;
+        return Array.isArray(models) && models.length === 0 ? "empty" : "yes";
       } catch {
         return "no";
       }
@@ -163,7 +168,8 @@ export async function runLocalSetup(args: string[], env = process.env, io: Setup
         const more = (await ask("eden-local: another folder to read? (path, or blank when done) ")).trim();
         if (!more) break;
         if (!existsSync(more)) {
-          console.log(`eden-local: ${more} does not exist — skipping it`);
+          // Terminal output outlives the prompt: control characters in a pasted answer never reach a log.
+          console.log(`eden-local: ${more.replace(/[\x00-\x1f\x7f]/g, "?")} does not exist — skipping it`);
           continue;
         }
         chosen.push(more);
@@ -191,6 +197,7 @@ export async function runLocalSetup(args: string[], env = process.env, io: Setup
       /* Rewritten below. */
     }
   }
+  let emptyServer: (typeof UPSTREAM_CANDIDATES)[number] | null = null;
   if (!upstream) {
     let maybe: (typeof UPSTREAM_CANDIDATES)[number] | null = null;
     for (const candidate of UPSTREAM_CANDIDATES) {
@@ -200,6 +207,7 @@ export async function runLocalSetup(args: string[], env = process.env, io: Setup
         upstreamNote = `detected ${candidate.name}`;
         break;
       }
+      if (answer === "empty" && !emptyServer) emptyServer = candidate;
       if (answer === "maybe" && !maybe) maybe = candidate;
     }
     if (!upstream && maybe) {
@@ -253,13 +261,21 @@ eden-local: ANTHROPIC_BASE_URL=http://127.0.0.1:8791. Deep integrations (hooks, 
 eden-local: checks) ship per agent in the release archive's examples/ and the repository.`);
     }
   } else {
-    console.log(`eden-local: token and sources are set, but no model endpoint answers — the proxy cannot
+    if (emptyServer) {
+      console.log(`eden-local: ${emptyServer.name} is running but serves no models yet — one pull fixes it:
+eden-local:
+eden-local:   ollama pull qwen3:4b-instruct
+eden-local:
+eden-local: then re-run \`eden-local setup\`.`);
+    } else {
+      console.log(`eden-local: token and sources are set, but no model endpoint answers — the proxy cannot
 eden-local: start without one. The quickest fix:
 eden-local:
 eden-local:   curl -fsSL https://ollama.com/install.sh | sh && ollama pull qwen3:4b-instruct
 eden-local:
 eden-local: then re-run \`eden-local setup\` (it detects Ollama itself). Or point at any OpenAI-compatible
 eden-local: endpoint — export EDEN_PROXY_UPSTREAM=https://api.openai.com/v1 and re-run setup.`);
+    }
     return 1;
   }
   return 0;

@@ -10,11 +10,12 @@ if (command === "doctor") {
     process.exit(await runDoctor(args));
   });
 } else if (command === "proxy") {
-  // First run turns into the one-command install: no token or no upstream means setup has not happened
-  // (or a model server appeared since it did), so the proxy runs it inline — interactive on a terminal,
-  // the same detection either way — rather than failing on the missing pieces one at a time.
+  // First run turns into the one-command install — for a person at a terminal. Non-interactive runs
+  // (scripts, services, smoke tests) keep the boot validation's own error rather than mutating a home
+  // no one is watching; and when an Eden already answers at the proxy's target the environment is
+  // managed — a development server, an embedding — so its keyless shape is left exactly as it was.
   void import("./local-setup").then(async ({ runLocalSetup, proxyNeedsSetup }) => {
-    if (proxyNeedsSetup()) {
+    if (proxyNeedsSetup() && process.stdin.isTTY && !(await edenAlreadyAnswers())) {
       console.error("eden-local: first run — setting up before the proxy starts");
       const code = await runLocalSetup([], process.env, { proxyStarting: true });
       if (code !== 0) process.exit(code);
@@ -80,4 +81,16 @@ checking acting tools. See docs/INTEGRATION.md for the full embedded-agent contr
   // purpose is the local runtime.
   if (!process.env.EDEN_LOCAL) process.env.EDEN_LOCAL = "1";
   void import("./main");
+}
+
+/** Anything answering HTTP at the proxy's Eden target means this environment is already managed. */
+async function edenAlreadyAnswers(): Promise<boolean> {
+  try {
+    const base = process.env.EDEN_URL ?? "http://127.0.0.1:8790";
+    const res = await fetch(new URL("/healthz", base), { signal: AbortSignal.timeout(800) });
+    await res.arrayBuffer();
+    return true;
+  } catch {
+    return false;
+  }
 }
