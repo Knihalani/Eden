@@ -2044,7 +2044,9 @@ export class CardEnricher {
             return s !== undefined && s < 0.7;
           });
           if (asking.length > 0) {
-            const vres = this.deps.budget.reserve(key, session, this.limits.estimatedCallUsd / 10);
+            // Same reserve as the extraction it follows: the verdict's input is the same items, and a
+            // reservation that ignores prompt size admits bills the remaining allowance cannot cover.
+            const vres = this.deps.budget.reserve(key, session, this.limits.estimatedCallUsd);
             this.deps.budget.endSession(session);
             if (vres) {
               for (const q of asking) u.verdicted.add(q.hash);
