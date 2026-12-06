@@ -1153,15 +1153,14 @@ export function orderQueue<Q extends { item: ContextItem; only?: true; hash?: st
     // corpus scale facts surface in the first batches rather than after hours of noise. Ordering only,
     // never admission: everything queued is read eventually, and unscored items keep the heuristic order.
     const adjusted = score === undefined ? tier : tier + (score < 0.15 ? -1 : score >= 0.7 ? 1 : 0);
-    return { q, i, tier: adjusted, dated, score };
+    return { q, i, tier: adjusted, dated };
   });
-  ranked.sort((a, b) => {
-    if (b.tier - a.tier !== 0) return b.tier - a.tier;
-    const sa = a.score ?? 0.5;
-    const sb = b.score ?? 0.5;
-    if (sb !== sa) return sb - sa;
-    return b.dated - a.dated || a.i - b.i;
-  });
+  // Within a tier the order stays recency's, as without the screen: a partial ordering mixed into the
+  // comparator is intransitive, and a neutral default for the unscored would rank never-judged arrivals
+  // ahead of newer items the screen has already read — under backfill overflow `trim` drops the tail, so
+  // that default would evict eligible facts before their judge has even seen the arrivals. The confident
+  // evidence already moved tiers; the gray middle is genuinely uncertain, and recency is the honest order there.
+  ranked.sort((a, b) => b.tier - a.tier || b.dated - a.dated || a.i - b.i);
   return ranked.map((r) => r.q);
 }
 
