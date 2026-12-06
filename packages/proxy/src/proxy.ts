@@ -121,6 +121,15 @@ export interface ProxyOptions {
    * an explicit number, never a default. Provider-run tools (`web_search`, computer use, MCP) are never pruned.
    */
   schemaPruneTurns?: number;
+  /**
+   * Anthropic prompt caching only engages at explicit `cache_control` breakpoints; clients that set none get no
+   * cache reads at all. Default on: when a multi-turn Anthropic request carries no `cache_control` anywhere, the
+   * proxy marks the end of the tools array and the system prompt — the positions that never move across turns,
+   * so the entries hit-read on every turn after the first. Message bytes are never marked: a breakpoint on the
+   * moving tail would churn the exact prefix the cache keys on and write-cost the history without reads. Any
+   * client breakpoint anywhere disables injection entirely.
+   */
+  cacheBreakpoints?: boolean;
   /** In shadow mode, per request Eden would have changed: the user, session and the packets' item ids (no text). */
   onShadow?: (record: { userId: string; sessionId: string; packets: number; itemIds: string[] }) => void;
   /**
@@ -1260,6 +1269,45 @@ export function createProxy(options: ProxyOptions): (req: Request) => Promise<Re
             raw = JSON.stringify(body);
             sent = raw;
           }
+        }
+      } catch (e) {
+        report(e);
+      }
+    }
+    // Anthropic cache breakpoints (see the option): additive metadata only, semantically transparent, injected
+    // solely when the client set none anywhere. Multi-turn history is the guard: a stateless request would pay
+    // the cache-write surcharge with no later read to win it back. Fail-open on anything unexpected.
+    if (
+      anthropic &&
+      (options.cacheBreakpoints ?? true) &&
+      !options.shadow &&
+      body &&
+      typeof body === "object" &&
+      !Array.isArray(body)
+    ) {
+      try {
+        const b = body as Record<string, unknown>;
+        const msgs = Array.isArray(b.messages) ? (b.messages as Record<string, unknown>[]) : [];
+        if (msgs.length > 2 && !JSON.stringify(b).includes('"cache_control"')) {
+          const mark = { type: "ephemeral" };
+          const copy: Record<string, unknown> = { ...b };
+          const toolsArr = Array.isArray(copy.tools) ? (copy.tools as Record<string, unknown>[]) : null;
+          if (toolsArr && toolsArr.length) {
+            copy.tools = toolsArr.map((t, i) => (i === toolsArr.length - 1 ? { ...t, cache_control: mark } : t));
+          }
+          if (typeof copy.system === "string" && copy.system.length) {
+            copy.system = [{ type: "text", text: copy.system, cache_control: mark }];
+          } else if (Array.isArray(copy.system) && copy.system.length) {
+            const sys = copy.system as Record<string, unknown>[];
+            copy.system = sys.map((blk, i) => (i === sys.length - 1 ? { ...blk, cache_control: mark } : blk));
+          }
+          // The message list is deliberately unmarked: a breakpoint on the moving tail would rewrite message bytes
+          // as they age from last to middle, forfeiting the exact prefix stability the cache keys on, and each
+          // turn's tail entry would sit at a position no later request marks — write-priced every turn, never read.
+          // Only the positions that never move get breakpoints, so the heavy stable mass hit-reads every turn.
+          body = copy;
+          raw = JSON.stringify(copy);
+          sent = raw;
         }
       } catch (e) {
         report(e);
