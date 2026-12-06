@@ -49,8 +49,10 @@ export interface TraceReport {
 
 const DECISIONS = new Set<string>(TRACE_DECISIONS);
 const SILENT = new Set(SILENT_REASONS);
+const FOLLOW_UP_DECISIONS = new Set(["verify", "reader-late", "check-late", "reader-push"]);
+const finite = (x: unknown): x is number => Number.isFinite(x);
 /** A count or a time as the engine writes it: a finite number, not negative (`1e999` parses to Infinity). */
-const isCount = (x: unknown): x is number => typeof x === "number" && Number.isFinite(x) && x >= 0;
+const isCount = (x: unknown): x is number => finite(x) && x >= 0;
 
 /**
  * A log line's trace, or null when the line is not one the engine wrote. Strict, because a log is often stdout and
@@ -74,8 +76,7 @@ export function readTrace(line: string): Trace | null {
     typeof t.sessionId === "string" &&
     typeof t.event === "string" &&
     typeof t.reason === "string" &&
-    typeof t.turn === "number" &&
-    Number.isFinite(t.turn) &&
+    finite(t.turn) &&
     isCount(t.latencyMs) &&
     isCount(t.sourceCalls) &&
     isCount(t.modelCalls) &&
@@ -98,11 +99,7 @@ const round = (x: number, d = 6) => Math.round(x * 10 ** d) / 10 ** d;
 
 /** Summarises trace lines; lines that are not a trace (startup lines, shadow records, junk) are skipped. */
 export function traceReport(lines: Iterable<string>): TraceReport {
-  const traces: Trace[] = [];
-  for (const line of lines) {
-    const t = readTrace(line);
-    if (t) traces.push(t);
-  }
+  let traces = 0;
   const decisions: Record<string, number> = {};
   const silentReasons: Record<string, number> = {};
   const latencies = new Map<string, number[]>();
@@ -113,14 +110,14 @@ export function traceReport(lines: Iterable<string>): TraceReport {
   let costUsd = 0;
   let events = 0;
   const sessions = new Set<string>();
-  for (const t of traces) {
+  for (const line of lines) {
+    const t = readTrace(line);
+    if (!t) continue;
+    traces++;
     sessions.add(t.sessionId);
     decisions[t.decision] = (decisions[t.decision] ?? 0) + 1;
     const followUp =
-      t.decision === "verify" ||
-      t.decision === "reader-late" ||
-      t.decision === "check-late" ||
-      t.decision === "reader-push" ||
+      FOLLOW_UP_DECISIONS.has(t.decision) ||
       (t.decision === "skipped" && (t.reason === "sync poll behind" || t.reason === "cut search behind")) ||
       // `askBehind` (D430): an ask's follow-up packet, queued once the work it did not wait for stored something.
       (t.event === "ask" && t.reason === "ask behind") ||
@@ -146,7 +143,7 @@ export function traceReport(lines: Iterable<string>): TraceReport {
   }
   const per = (x: number) => (events > 0 ? x / events : 0);
   return {
-    traces: traces.length,
+    traces,
     sessionIds: sessions.size,
     events,
     decisions,
