@@ -45,7 +45,12 @@ describe("SemanticIndex", () => {
       query: [1, 0],
     });
     // judgments key on content hash, as the drain reports them — the noise item's own hash weighs 0.45
-    const noiseHash = createHash("sha256").update("n").update("\n").update("noise appointment").digest("hex").slice(0, 24);
+    const noiseHash = createHash("sha256")
+      .update("n")
+      .update("\n")
+      .update("noise appointment")
+      .digest("hex")
+      .slice(0, 24);
     const index = new SemanticIndex(embedder, {
       batchSize: 2,
       noiseWeight: (_scope, hash) => (hash === noiseHash ? 0.45 : 1),
@@ -58,6 +63,28 @@ describe("SemanticIndex", () => {
     // at 0.45 weight it cannot lead — but it is still there when nothing closer exists
     expect(hits[0]!.id).toBe("f");
     expect(hits.map((h) => h.id)).toContain("n");
+  });
+
+  test("a noise weight never lifts a negative-cosine item up the ranking", async () => {
+    // Both irrelevant to the query: the fact at -0.1, the judged noise at -0.2. Multiplied, the noise's
+    // score would rise to -0.09 and lead — the weight scales what similarity there is, never its absence.
+    const embedder = new FakeEmbedder({
+      fact: [-0.1, 0.9],
+      noise: [-0.2, 0.9],
+      query: [1, 0],
+    });
+    const hashOf = (it: ContextItem) =>
+      createHash("sha256").update(it.title).update("\n").update(it.text).digest("hex").slice(0, 24);
+    const live = [item("f", "fact"), item("n", "noise")];
+    const weights = new Map([[hashOf(live[1]!), 0.45]]);
+    const index = new SemanticIndex(embedder, {
+      batchSize: 2,
+      noiseWeight: (_scope, hash) => weights.get(hash) ?? 1,
+    });
+    index.prepare(scope, live);
+    await index.idle(scope);
+    const hits = await index.search(scope, "query", live, 2);
+    expect(hits.find((h) => h.id === "n")!.score).toBeLessThanOrEqual(hits.find((h) => h.id === "f")!.score);
   });
 
   test("embeds live items once and ranks by cosine, quantized", async () => {
