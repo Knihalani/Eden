@@ -19,7 +19,7 @@ import {
   type CallModelInputFilter,
 } from "@openai/agents";
 import { ASK_CONTEXT_DESCRIPTION, heldResult, withSources, type EdenClient, type Injection } from "./index.ts";
-import { hashText } from "./conversation.ts";
+import { hashText, parseJsonText } from "./conversation.ts";
 
 const ASK_TOOL = "ask_context";
 const MAX_PACKET_BYTES = 64_000;
@@ -58,15 +58,6 @@ function outputText(output: unknown): string {
   }
 }
 
-function parsed(input: unknown): unknown {
-  if (typeof input !== "string") return input;
-  try {
-    return JSON.parse(input);
-  } catch {
-    return input;
-  }
-}
-
 function keyOf(item: AgentInputItem): string {
   const it = item as Record<string, any>;
   const ids = [it.callId, it.call_id, it.id].filter(Boolean).join(",");
@@ -81,7 +72,7 @@ function eventsOf(item: AgentInputItem): EventInput[] {
   if (it.role === "user") return text ? [{ kind: "user_message", text }] : [];
   if (it.role === "assistant") return text ? [{ kind: "agent_message", text }] : [];
   if (it.type === "function_call" && it.name !== ASK_TOOL) {
-    return [{ kind: "tool_call", tool: String(it.name ?? ""), input: parsed(it.arguments ?? {}) as never }];
+    return [{ kind: "tool_call", tool: String(it.name ?? ""), input: parseJsonText(it.arguments ?? {}) as never }];
   }
   if ((it.type === "function_call_result" || it.type === "function_call_output") && it.name !== ASK_TOOL) {
     return [{ kind: "tool_result", tool: String(it.name ?? ""), output: outputText(it.output) }];
@@ -278,7 +269,7 @@ export function edenOpenAIAgents(eden: EdenClient, checkTools?: "*" | Iterable<s
     void report({
       kind: "tool_call",
       tool: name,
-      input: parsed((details as any)?.toolCall?.arguments ?? {}) as never,
+      input: parseJsonText((details as any)?.toolCall?.arguments ?? {}) as never,
     });
   });
   runner.on("agent_tool_end", (_context, _agent, toolObject, result, details) => {

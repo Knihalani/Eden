@@ -32,8 +32,15 @@
  * Only the client package and `langchain` are imported. Change notices from your sources' webhooks are outside the
  * agent's loop: forward them with `eden.sourceChanged(sourceId, { refs })` from the webhook handler.
  */
-import { ASK_CONTEXT_DESCRIPTION, heldResult, withSources, type EdenClient, type Injection } from "./index.ts";
-import { hashText, PacketPlacements, rememberSeen } from "./conversation.ts";
+import {
+  ASK_CONTEXT_DESCRIPTION,
+  askContextSchema,
+  heldResult,
+  withSources,
+  type EdenClient,
+  type Injection,
+} from "./index.ts";
+import { hashText, observeConversation, observeSessionStart, PacketPlacements, rememberSeen } from "./conversation.ts";
 import { AIMessage, BaseMessage, HumanMessage, ToolMessage, createMiddleware, tool } from "langchain";
 
 /** The text of a message's text blocks (`BaseMessage.text` joins them). */
@@ -84,19 +91,12 @@ function withPacket(m: HumanMessage, text: string): HumanMessage {
  * placed.
  */
 export function edenMiddleware(eden: EdenClient) {
-  /** Messages already reported, by key and copy number. */
-  const seen = new Map<string, number>();
+  /** Messages already reported, by key and copy number; whether this is the first model call. */
+  const scan = { seen: new Map<string, number>(), firstCall: true };
   /** Occurrences of each message key handed out by result payloads, matching the prompt scan's copy numbering. */
   const answerCopies = new Map<string, number>();
-  let firstCall = true;
   const packets = new PacketPlacements();
-  // D14: never rejects, even for a client that throws.
-  const started = Promise.resolve()
-    .then(() => eden.observe({ kind: "session_start" }))
-    .then(
-      () => undefined,
-      () => undefined,
-    );
+  const started = observeSessionStart(eden);
 
   /**
    * The reports of each answer's own messages, sent in the background so the agent does not wait on them; the next
@@ -123,7 +123,7 @@ export function edenMiddleware(eden: EdenClient) {
         const n = (answerCopies.get(k) ?? 0) + 1;
         answerCopies.set(k, n);
         const ck = `${k}#${n}`;
-        if (!rememberSeen(seen, ck)) continue;
+        if (!rememberSeen(scan.seen, ck)) continue;
         const events = eventsOf(m);
         reported = reported.then(async () => {
           for (const ev of events) {
@@ -144,18 +144,7 @@ export function edenMiddleware(eden: EdenClient) {
     {
       name: "ask_context",
       description: ASK_CONTEXT_DESCRIPTION,
-      schema: {
-        type: "object",
-        properties: {
-          question: { type: "string", description: "The question, in plain words." },
-          item: {
-            type: "string",
-            description:
-              "An item id from an earlier answer's Sources list ([item: ...]): return that item's parts in full.",
-          },
-        },
-        required: ["question"],
-      },
+      schema: askContextSchema(),
     },
   );
 
@@ -168,44 +157,18 @@ export function edenMiddleware(eden: EdenClient) {
         await reported.catch(() => undefined);
         const prompt = request.messages;
         // Which messages are new, by content and copy (a repeated "yes" in a later turn is new).
-        const copies = new Map<string, number>();
-        const keys = prompt.map((m) => {
-          const k = keyOf(m);
-          const n = (copies.get(k) ?? 0) + 1;
-          copies.set(k, n);
-          return `${k}#${n}`;
-        });
-        const lastUser = prompt.map((m) => m.getType()).lastIndexOf("human");
-        const fresh = prompt
-          .map((m, i) => ({ m, i }))
-          .filter(({ m, i }) => {
-            if (m.getType() === "system") return false;
-            const k = keys[i]!;
-            if (!rememberSeen(seen, k)) return false;
-            // First sight of a conversation (a restart): only the latest user message on, no replay of a history.
-            return !firstCall || i >= lastUser;
-          });
-        firstCall = false;
-        const got: Injection[] = [];
-        let turnFresh = false;
-        for (const { m, i } of fresh) {
-          for (const ev of eventsOf(m)) {
-            // Only the latest user message waits for its lookup (the client's default wait); others do not.
-            const waits = ev.kind === "user_message" && i === lastUser;
-            if (waits) turnFresh = true;
-            const { injection } = await eden.observe(ev, waits ? {} : { waitMs: 0 });
-            if (injection) got.push(injection);
-          }
-        }
-        got.push(...(await eden.pending()), ...queued.splice(0));
-        if (got.length > 0 && lastUser >= 0) {
-          const text = got.map((p) => p.text).join("\n\n");
-          // A new turn's packet goes into its user message; one that lands between a turn's model calls goes after
-          // the last message, so the earlier requests stay a prefix of this one (the provider's cache).
-          const live = new Set(keys);
-          if (turnFresh) packets.keep(packets.before, keys[lastUser]!, text, live);
-          else packets.keep(packets.after, keys.at(-1)!, text, live);
-        }
+        const keys = await observeConversation(
+          eden,
+          scan,
+          prompt.map((m) => ({
+            key: keyOf(m),
+            system: m.getType() === "system",
+            user: m.getType() === "human",
+            events: () => eventsOf(m),
+          })),
+          packets,
+          () => queued.splice(0),
+        );
         if (!packets.empty) {
           out = [];
           for (const [i, m] of prompt.entries()) {
