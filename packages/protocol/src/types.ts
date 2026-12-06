@@ -127,7 +127,8 @@ export interface AskResponse {
    * Optional and additive: absent from older servers.
    */
   indexing?: {
-    coverage: number;
+    /** Dense-index coverage where an embedder is wired; absent where there is no dense index to measure. */
+    coverage?: number;
     /** True while any source is still in its first pass: items exist that the copy does not hold yet. */
     ingesting?: boolean;
   };

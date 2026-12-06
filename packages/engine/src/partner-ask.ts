@@ -936,7 +936,12 @@ ${told}`
       ...(searched.sources ? { sources: searched.sources } : {}),
       // Exact, never rounded: rounding 0.999 up would tell the caller a still-incomplete index is whole.
       ...(coverage !== undefined && coverage < 1 || backfilling
-        ? { indexing: { coverage: coverage ?? 0, ...(backfilling ? { ingesting: true } : {}) } }
+        ? {
+            indexing: {
+              ...(coverage !== undefined ? { coverage } : {}),
+              ...(backfilling ? { ingesting: true } : {}),
+            },
+          }
         : {}),
     };
   }
