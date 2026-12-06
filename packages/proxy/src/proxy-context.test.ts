@@ -660,6 +660,26 @@ describe("schema pruning (opt-in)", () => {
     expect(res.status).toBe(200);
     expect(seen.at(-1)!.body.tools).toHaveLength(2);
   });
+  test("a tool the user names returns from the freeze, once and permanently", async () => {
+    seen.length = 0;
+    const proxy = createProxy({
+      upstream: `http://localhost:${upstream.port}`,
+      edenUrl: `http://localhost:${eden.port}`,
+      edenApiKey: KEY,
+      schemaPruneTurns: 3,
+    });
+    await postWithTools(proxy as any, mkMessages(5), tools(), "named-user");
+    expect(seen.at(-1)!.body.tools.map((t: any) => t.function.name)).not.toContain("write_file");
+    // The user explicitly asks for the pruned tool: correctness outranks cache stability, so it returns.
+    const asking = [...mkMessages(5), { role: "user", content: "please use write_file now" }];
+    await postWithTools(proxy as any, asking, tools(), "named-user");
+    expect(seen.at(-1)!.body.tools.map((t: any) => t.function.name)).toContain("write_file");
+    // And it stays: leaving the frozen set was permanent, so the tools array does not churn turn to turn.
+    await postWithTools(proxy as any, mkMessages(6), tools(), "named-user");
+    const last = seen.at(-1)!.body.tools.map((t: any) => t.function.name);
+    expect(last).toContain("write_file");
+    expect(last).not.toContain("deploy");
+  });
   test("no schemaPruneTurns means nothing is ever pruned", async () => {
     seen.length = 0;
     const proxy = createProxy({

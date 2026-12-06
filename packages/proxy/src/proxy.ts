@@ -1168,17 +1168,35 @@ export function createProxy(options: ProxyOptions): (req: Request) => Promise<Re
     // message, stable as the conversation grows — keeps distinct conversations' decisions apart. Only the
     // prune freeze uses this; it never reaches Eden or the upstream.
     let pruneDiscriminator = req.headers.get("x-eden-session-id") ?? "";
-    if (!pruneDiscriminator && body && typeof body === "object" && !Array.isArray(body)) {
+    let pruneUser = req.headers.get("x-eden-user-id") ?? "";
+    if (body && typeof body === "object" && !Array.isArray(body)) {
       const b0 = body as Record<string, unknown>;
-      const msgs0 = Array.isArray(b0.messages)
-        ? (b0.messages as Record<string, unknown>[])
-        : Array.isArray(b0.input)
-          ? (b0.input as Record<string, unknown>[])
-          : [];
-      const first0 = msgs0.find((m) => m?.role !== "system" && m?.role !== "developer");
-      if (first0) pruneDiscriminator = `first:${textOf(first0.content).slice(0, 200)}`;
+      // The provider's own conversation id discriminates ahead of the opening message when the client holds
+      // no header: the Responses API's `conversation` (string or object) is stable across the whole session.
+      if (!pruneDiscriminator) {
+        const cf = b0.conversation;
+        const cid = typeof cf === "string" ? cf : (cf as { id?: unknown } | null | undefined)?.id;
+        if (typeof cid === "string" && cid) pruneDiscriminator = `conv:${cid}`;
+      }
+      if (!pruneDiscriminator) {
+        const msgs0 = Array.isArray(b0.messages)
+          ? (b0.messages as Record<string, unknown>[])
+          : Array.isArray(b0.input)
+            ? (b0.input as Record<string, unknown>[])
+            : [];
+        const first0 = msgs0.find((m) => m?.role !== "system" && m?.role !== "developer");
+        // Responses input_text is invisible to textOf; read the route's own shape or the discriminator is empty.
+        if (first0)
+          pruneDiscriminator = `first:${(responses ? responsesText(first0.content) : textOf(first0.content)).slice(0, 200)}`;
+      }
+      // The body names a user the header did not: the chat route's `user`, Anthropic's `metadata.user_id`,
+      // else the proxy's default — the same resolution withEden applies, so one session is one freeze.
+      if (!pruneUser) {
+        const bf = anthropic ? (b0.metadata as { user_id?: unknown } | null | undefined)?.user_id : b0.user;
+        pruneUser = typeof bf === "string" && bf !== "" ? bf : (options.defaultUser ?? "");
+      }
     }
-    const pruneKey = `${req.headers.get("x-eden-user-id") ?? ""}#${pruneDiscriminator}`;
+    const pruneKey = `${pruneUser}#${pruneDiscriminator}`;
     const frozenPrune = options.schemaPruneTurns && !options.shadow ? frozenPrunes.get(pruneKey) : undefined;
     if (
       options.schemaPruneTurns &&
@@ -1267,6 +1285,7 @@ export function createProxy(options: ProxyOptions): (req: Request) => Promise<Re
           // because churn costs more in cache hits than the bytes return. The validity invariants above (forced
           // target, required non-empty) still recompute per request: correctness outranks cache stability.
           const applyNames = frozen ?? dropping;
+          const namedBack: string[] = [];
           const finalKept = tools.filter((t) => {
             const type = t?.type;
             if (type !== undefined && type !== "function" && type !== "custom") return true;
@@ -1274,10 +1293,17 @@ export function createProxy(options: ProxyOptions): (req: Request) => Promise<Re
             if (typeof name !== "string") return true;
             if (applyNames.has(name)) {
               if (typeof forced === "string" && name === forced) return true;
+              // A user who names a frozen-out tool is asking for it by name: correctness outranks cache
+              // stability, so it returns — and leaves the frozen set, making the one transition permanent.
+              if (frozen && lastUserText && lastUserText.includes(name.toLowerCase())) {
+                namedBack.push(name);
+                return true;
+              }
               return false;
             }
             return true;
           });
+          if (namedBack.length && frozen) for (const n of namedBack) frozen.delete(n);
           // OpenAI's "required" and Anthropic's {type:"any"} both demand at least one eligible tool; an empty
           // list under either is a provider rejection, so the prune is skipped wholesale for that request.
           const requiresTool =
