@@ -1080,8 +1080,9 @@ export abstract class PartnerDelivery extends PartnerCore {
           denseLive,
           // Every live entry: the search already scores the whole dense window, and noise-weighted ordering
           // differs from raw admission, so no prefixed shortlist may decide what competes. Without weights
-          // the order is the raw order and the budget below seats the same hits as before.
-          denseLive.length,
+          // the order is the raw order and the budget below seats the same hits as before. Never zero:
+          // an emptied cache still needs the search's coverage reset.
+          Math.max(1, denseLive.length),
           s.abort.signal,
         ),
         facts.length > 0 || this.deps.reranker

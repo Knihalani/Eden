@@ -150,6 +150,38 @@ describe("semantic recall", () => {
     expect(hits.some((c) => c.id.startsWith("mail:filler-"))).toBe(false);
   });
 
+  test("an emptied cache resets dense indexing readiness", async () => {
+    const cache = new ItemCache();
+    const item: ContextItem = {
+      id: "mail:expired",
+      sourceId: "mail",
+      ref: "expired",
+      title: "expired certificate",
+      text: "The certificate lapsed.",
+    };
+    cache.put(scope, [item], Date.now());
+    const embedder: Embedder = {
+      id: "down",
+      embed: async () => {
+        throw new Error("embedding endpoint down");
+      },
+    };
+    const p = new ContextPartner({
+      sources: async () => [new StaticSource("mail", "Mail", [])],
+      sourceMap: new SourceMap(),
+      cache,
+      budget: new Budget(),
+      model: null,
+      semantic: new SemanticIndex(embedder),
+      config: { ...CORE_CONFIG, semanticRecall: true },
+    });
+    const partial = await p.ask({ ...scope, question: "certificate" });
+    expect(partial.indexing?.coverage).toBe(0);
+    cache.removeItems(scope, [item.id], Date.now());
+    const emptied = await p.ask({ ...scope, question: "certificate" });
+    expect(emptied.indexing).toBeUndefined();
+  });
+
   test("a fractional dense candidacy budget keeps slice semantics", async () => {
     const cache = new ItemCache();
     const mk = (ref: string, title: string): ContextItem => ({
