@@ -1,7 +1,7 @@
 /**
  * `PartnerAsk` (D2023): the partner's ask path, split out of `partner-verdict.ts` as it passed five thousand
- * lines — `ask` and its reader (`readAsk`), the push's ask-side work (`pushAgain`, `askLater`, `behindStatuses`,
- * `keepUndo`) and the frames both name (`lookupFrame`, `candidateFrame`). The verdict core it and the push share
+ * lines — `ask` and its reader (`readAsk`), the push's ask-side work (`pushAgain`, `askLater` and
+ * `behindStatuses`) and the frames both name (`lookupFrame`, `candidateFrame`). The verdict core it and the push share
  * stays in `partner-verdict.ts`; `ContextPartner` extends this class (the class chain and the R3 split:
  * `partner-core.ts`, `partner-delivery.ts`, `partner-check.ts`, `partner-verdict.ts`, `partner-freeze.ts`).
  */
@@ -21,7 +21,6 @@ import {
 import { itemMark } from "./push-check";
 import { startDay, timeWindow } from "./grounding";
 import { stripFormInstructions, isImperative, MORE_VERBS } from "./probes";
-import { type LedgerEntry } from "./ledger";
 import {
   ASK_BEHIND,
   UPDATED,
@@ -65,7 +64,7 @@ import {
   SEARCHING,
   userCacheKey,
 } from "./partner-verdict";
-import type { AskInternal, ReaderReport, ReadOpts, SearchedLive, SourceStatus, Undo } from "./partner-verdict";
+import type { AskInternal, ReaderReport, ReadOpts, SearchedLive, SourceStatus } from "./partner-verdict";
 
 /** `searched` for a second pass that makes no calls or plans of its own. */
 function uncostedSearch(searched: SearchedLive): SearchedLive {
@@ -249,25 +248,6 @@ export abstract class PartnerAsk extends PartnerVerdict {
     });
   }
 
-  /**
-   * `readerPushBehind`: records what `injection`'s delivery marked in `s` (`was`: each item's ledger entry before it),
-   * so `withdraw` can undo it. An item the delivery left unmarked has nothing to undo.
-   */
-  private keepUndo(
-    s: Session,
-    injection: Injection,
-    scored: Scored[],
-    was: Map<string, LedgerEntry | undefined>,
-  ): void {
-    const undo: Undo = new Map();
-    for (const x of scored) {
-      const set = s.ledger.entry(x.item.id);
-      const before = was.get(x.item.id);
-      if (!set || sameEntry(set, before)) continue;
-      undo.set(x.item.id, { was: before, set, sketch: x.sketch });
-    }
-    if (undo.size > 0) this.undoable.set(injection, undo);
-  }
   async ask(request: AskRequest, internal: AskInternal = {}): Promise<AskResponse> {
     const t0 = performance.now();
     this.deps.cards?.foreground(request);

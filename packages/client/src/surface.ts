@@ -11,6 +11,7 @@ import { join } from "node:path";
 import { EdenClient, edenId, type EdenClientOptions } from "./client";
 import { LocalEden, resolveLocalEden } from "./local";
 import type { Injection } from "@eden/protocol";
+import { rememberSeen } from "./conversation";
 
 /** A packet's placement cap (D336): kept text and the replay list each shed the oldest over it. */
 export const MAX_KEPT_BYTES = 64_000;
@@ -247,10 +248,7 @@ export function createLocalSurface<V = string>(opts: LocalSurfaceOptions): Local
   }
 
   function dedupe(s: SurfaceSession<V>, key: string): boolean {
-    if (s.seen.has(key)) return true;
-    s.seen.set(key, 1);
-    if (s.seen.size > MAX_SEEN) s.seen.delete(s.seen.keys().next().value!);
-    return false;
+    return !rememberSeen(s.seen, key);
   }
 
   function keep(map: Map<string, V>, key: string, value: V, live: Set<string>): void {

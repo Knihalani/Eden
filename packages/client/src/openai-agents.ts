@@ -10,7 +10,6 @@
  * answers and executed tools; the filter reports every new user/tool item once, keeps packets in the prompt, and
  * drains `pending` before each model call. All Eden failures fail open (D14).
  */
-import { createHash } from "node:crypto";
 import {
   Agent,
   Runner,
@@ -20,6 +19,7 @@ import {
   type CallModelInputFilter,
 } from "@openai/agents";
 import { ASK_CONTEXT_DESCRIPTION, heldResult, withSources, type EdenClient, type Injection } from "./index.ts";
+import { hashText } from "./conversation.ts";
 
 const ASK_TOOL = "ask_context";
 const MAX_PACKET_BYTES = 64_000;
@@ -27,7 +27,6 @@ const MAX_SEEN = 4_000;
 const ACTING =
   /(?:^|[_\-.])(send|reply|forward|share|invite|invites|book|schedule|pay|transfer|grant|post|purchase|order|create|update|add|respond|deploy)(?=$|[_\-.])/i;
 
-const hash = (s: string) => createHash("sha256").update(s).digest("hex").slice(0, 32);
 const snake = (s: string) => s.replace(/(?<=[a-z0-9])(?=[A-Z])/g, "_");
 
 function textOf(item: AgentInputItem): string {
@@ -71,7 +70,7 @@ function parsed(input: unknown): unknown {
 function keyOf(item: AgentInputItem): string {
   const it = item as Record<string, any>;
   const ids = [it.callId, it.call_id, it.id].filter(Boolean).join(",");
-  return hash(`${it.type ?? "message"}\0${it.role ?? ""}\0${textOf(item)}\0${ids}`);
+  return hashText(`${it.type ?? "message"}\0${it.role ?? ""}\0${textOf(item)}\0${ids}`);
 }
 
 type EventInput = Parameters<EdenClient["observe"]>[0];

@@ -26,7 +26,7 @@ import { contentTermIds, contentTerms, head, isStopword, termIds } from "./text"
 import type { Trace, UsageRecord } from "./trace";
 import { distinctiveTokens, type Outstanding } from "./usage";
 import { PartnerCore } from "./partner-core";
-import type { Copy, Cue, ItemLines, PacketFrame, Recorded, Scored, Session } from "./partner";
+import type { Copy, Cue, ItemLines, PacketFrame, Recorded, Scored, Session, Undo } from "./partner";
 import {
   EXPLAIN_TRACES,
   HELD_CHARS,
@@ -267,6 +267,25 @@ export abstract class PartnerDelivery extends PartnerCore {
       const item = this.deps.cache.get(s.scope, c.itemId, now);
       return !!item && out(item);
     });
+  }
+
+  /** Records what delivery marked in `s` for an untaken withdrawal to undo; true when anything was kept. */
+  protected keepUndo(
+    s: Session,
+    injection: Injection,
+    scored: readonly Scored[],
+    was: ReadonlyMap<string, LedgerEntry | undefined>,
+  ): boolean {
+    const undo: Undo = new Map();
+    for (const x of scored) {
+      const set = s.ledger.entry(x.item.id);
+      const before = was.get(x.item.id);
+      if (!set || sameEntry(set, before)) continue;
+      undo.set(x.item.id, { was: before, set, sketch: x.sketch });
+    }
+    if (undo.size === 0) return false;
+    this.undoable.set(injection, undo);
+    return true;
   }
 
   /** `packetHeedsCheck` (D1450): the decision not to hand a packet, traced (ids only), so `explain` says why. */
