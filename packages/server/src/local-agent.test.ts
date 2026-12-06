@@ -54,6 +54,36 @@ describe("eden-local agent install claude-code", () => {
     expect(readFileSync(join(h, "settings.json"), "utf8")).toBe("{broken");
     rmSync(join(h, "..", ".claude.json"), { force: true });
   });
+  it("cursor installs flat hooks with timeout and version, MCP in mcp.json", () => {
+    const h = home();
+    expect(runLocalAgent(["install", "cursor", "--cursor-home", h])).toBe(0);
+    const hooksJson = JSON.parse(readFileSync(join(h, "hooks.json"), "utf8")) as {
+      version: number;
+      hooks: Record<string, { command?: string; timeout?: number }[]>;
+    };
+    expect(hooksJson.version).toBe(1);
+    expect(Object.keys(hooksJson.hooks).length).toBe(8);
+    expect(hooksJson.hooks.sessionStart?.[0]?.timeout).toBe(30);
+    const mcp = JSON.parse(readFileSync(join(h, "mcp.json"), "utf8")) as { mcpServers: Record<string, unknown> };
+    expect(mcp.mcpServers.eden).toBeDefined();
+  });
+  it("--help modifies nothing", () => {
+    const h = home();
+    expect(runLocalAgent(["install", "claude-code", "--claude-home", h, "--help"])).toBe(0);
+    expect(existsSync(join(h, "settings.json"))).toBe(false);
+    expect(existsSync(join(h, "eden"))).toBe(false);
+  });
+  it("a relative home is registered absolute", () => {
+    const h = home();
+    const rel = join(h, "sub", "..", "sub"); // lexical relativization: resolves inside the tmp tree
+    expect(runLocalAgent(["install", "claude-code", "--claude-home", rel])).toBe(0);
+    const settings = JSON.parse(readFileSync(join(h, "sub", "settings.json"), "utf8")) as {
+      hooks: Record<string, { hooks: { command: string }[] }[]>;
+    };
+    const command = settings.hooks.SessionStart?.[0]?.hooks[0]?.command ?? "";
+    expect(command).toContain(join(h, "sub", "eden", "eden-hook.py"));
+    rmSync(join(h, "..", ".claude.json"), { force: true });
+  });
   it("an existing eden MCP entry keeps keys a hosted setup added", () => {
     const h = home();
     writeFileSync(
