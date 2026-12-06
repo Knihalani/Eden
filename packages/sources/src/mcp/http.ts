@@ -26,6 +26,7 @@
  * held) closes the transport, so `McpSource` connects again with a fresh `initialize`, as the spec asks.
  */
 import { sleep } from "@eden/primitives";
+import { readCappedBody, type BodyReader } from "./body";
 import { deadlines, type Deadline } from "./deadlines";
 import { parseJsonBytes, parseJsonText } from "./json";
 import { SseParser } from "./sse";
@@ -171,7 +172,7 @@ interface Flight {
    * The body being read, cancelled with the abort: a `fetch` errors its body when its signal aborts, but a body that
    * is not the fetch's own (a test's stream, an embedding's fetch) would leave the read waiting.
    */
-  reader?: Reader;
+  reader?: BodyReader;
 }
 
 /** Aborts a flight's fetch and the read of its body, if one is under way. */
@@ -533,7 +534,7 @@ export class StreamableHttpTransport implements Transport {
         data = isBun ? parseJsonText(await res.text()) : parseJsonBytes(new Uint8Array(await res.arrayBuffer()));
         tally.bytes = declared;
       } else {
-        const bytes = await readCapped(res, cap, flight);
+        const bytes = await readCappedBody(res, cap, flight, true);
         if (!bytes) throw await this.tooLarge(res, cap);
         data = parseJsonBytes(bytes);
         tally.bytes = bytes.length;
@@ -635,7 +636,7 @@ export class StreamableHttpTransport implements Transport {
    */
   private async readStream(res: Response, id: JsonRpcId, flight: Flight, cap: number, tally: Tally): Promise<boolean> {
     if (!res.body) throw new StreamableHttpError(-1, "Empty event stream");
-    let reader: Reader = res.body.getReader();
+    let reader: BodyReader = res.body.getReader();
     flight.reader = reader;
     let answered = false;
     // Bun's fetch hands out a new array each read and changes none after: the parser keeps views of them, not copies.
@@ -715,7 +716,7 @@ export class StreamableHttpTransport implements Transport {
   }
 
   /** Reads what is left of a stream without delivering it; its flight lands when the stream ends or is cut. */
-  private async drain(reader: Reader, read: number, flight: Flight, cap: number): Promise<void> {
+  private async drain(reader: BodyReader, read: number, flight: Flight, cap: number): Promise<void> {
     try {
       for (;;) {
         const { value, done } = await reader.read();
@@ -774,8 +775,6 @@ export class StreamableHttpTransport implements Transport {
   }
 }
 
-type Reader = { read(): Promise<{ done: boolean; value?: Uint8Array }>; cancel(): Promise<void> };
-
 /** The wait before reconnect `n` (1 for the first): the server's `retry:` if it gave one, else doubling; capped. */
 function delayFor(o: ResumeOptions, n: number, retryMs: number | null): number {
   const ms = retryMs ?? o.initialDelayMs * 2 ** (n - 1);
@@ -831,31 +830,4 @@ async function headText(res: Response, max: number, flight: Flight): Promise<str
   }
   void reader.cancel().catch(() => {});
   return text.slice(0, max);
-}
-
-/** The body's bytes, or null once it passes `max` (the read is cancelled there). */
-async function readCapped(res: Response, max: number, flight: Flight): Promise<Uint8Array | null> {
-  if (!res.body) return new Uint8Array(0);
-  const reader = res.body.getReader();
-  flight.reader = reader;
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  for (;;) {
-    const { value, done } = await reader.read();
-    if (done) break;
-    total += value.length;
-    if (total > max) {
-      void reader.cancel().catch(() => {});
-      return null;
-    }
-    chunks.push(value);
-  }
-  if (chunks.length === 1) return chunks[0]!;
-  const out = new Uint8Array(total);
-  let at = 0;
-  for (const c of chunks) {
-    out.set(c, at);
-    at += c.length;
-  }
-  return out;
 }

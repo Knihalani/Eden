@@ -21,6 +21,7 @@
  * to the token endpoint that issued it, and no token, code, verifier or server text in an error (the OAuth `error`
  * code is kept when it is a plain code).
  */
+import { readCappedBody } from "./body";
 import type { AuthHook } from "./http";
 import { parseJsonBytes } from "./json";
 
@@ -539,7 +540,7 @@ export class OAuthClientProvider implements AuthHook {
           await res.body?.cancel().catch(() => {});
           throw new OAuthError(`a response was larger than ${this.maxBytes} bytes`);
         }
-        const bytes = await readCapped(res, this.maxBytes);
+        const bytes = await readCappedBody(res, this.maxBytes);
         if (!bytes) throw new OAuthError(`a response was larger than ${this.maxBytes} bytes`);
         return { status: res.status, json: bytes.length ? parseJsonBytes(bytes) : undefined };
       }
@@ -701,29 +702,4 @@ function base64url(bytes: Uint8Array): string {
   let s = "";
   for (const b of bytes) s += String.fromCharCode(b);
   return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-}
-
-/** The body's bytes, or null once it passes `max`. */
-async function readCapped(res: Response, max: number): Promise<Uint8Array | null> {
-  if (!res.body) return new Uint8Array(0);
-  const reader = res.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  for (;;) {
-    const { value, done } = await reader.read();
-    if (done) break;
-    total += value.length;
-    if (total > max) {
-      void reader.cancel().catch(() => {});
-      return null;
-    }
-    chunks.push(value);
-  }
-  const out = new Uint8Array(total);
-  let at = 0;
-  for (const c of chunks) {
-    out.set(c, at);
-    at += c.length;
-  }
-  return out;
 }
