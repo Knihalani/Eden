@@ -1120,7 +1120,10 @@ export abstract class PartnerDelivery extends PartnerCore {
             scored.sort((a, b) => b.logit - a.logit);
             // The candidacy budget is the config's, as it was for the dense hits: the whole corpus is
             // scored so the top of it is the true top, and what seats downstream is bounded the same.
-            return scored.slice(0, Math.max(1, this.config.semanticCandidates));
+            // Inadmissible entries are dropped before the budget is taken: with the noise shift the
+            // ordering key and the admission key differ, so cutting first would let entries that can
+            // never enter crowd out ones that would — the budget belongs to the seating, not the cut.
+            return scored.filter((x) => x.admit >= 0).slice(0, Math.max(1, this.config.semanticCandidates));
           })()
         : null;
     if (reranked) {
@@ -1128,7 +1131,7 @@ export abstract class PartnerDelivery extends PartnerCore {
       // magnitude is the model's confidence, not a similarity, and mixing units would hand the dense
       // channel a weight the lexical calibration never priced in. Order is untouched; admission is the
       // even-odds point either way.
-      for (const { hit, logit, admit } of reranked) if (admit >= 0) out.set(hit.id, 1 / (1 + Math.exp(-logit)));
+      for (const { hit, logit } of reranked) out.set(hit.id, 1 / (1 + Math.exp(-logit)));
     } else if (hits?.length) {
       // Rank-relative admission: the leader sets the bar, since absolute cosine is query- and model-dependent.
       const top = Math.max(...hits.map((h) => h.score));
