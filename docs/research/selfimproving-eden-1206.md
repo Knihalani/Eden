@@ -121,21 +121,24 @@ top seats, and the agent reads them.
 
 ## Addendum — noise and connector scale, December 6
 
-The follow-up investigation pushed the corpus to full scale (1,223 items) and then past it to true connector
-scale (4,323 items across 8 connector shapes — gmail, slack, calendar, tickets, bank, health, crm — including
-300 hard-negative items crafted to sit near fact topics, facts at 0.53% density). Headline: **16/16 perfect at
-full scale, 0.88 retrieval calls per task, 8 of 16 tasks answered purely from proactive injection** — against
-2/7 before the scale work. Retrieval holds at XL scale: noise and hard negatives never surface in probes;
-the correct fact leads its citations in every case tested.
+The follow-up investigation pushed the corpus to full scale (1,223 items) and then past it to connector
+scale (4,323 items across eight file-backed source definitions: the Enron-backed gmail source; synthetic
+slack, calendar, ticket, bank, health, and crm noise; and a hard-negative mail slice — 300 items crafted to
+sit near fact topics, with facts at 0.53% density). Headline: **16/16 perfect at full scale, 0.88 retrieval
+calls per task, 8 of 16 tasks
+answered purely from proactive injection** — against 2/7 before the scale work. Retrieval holds at XL scale in
+the post-fix probes: noise and hard negatives never surface; the correct fact leads its citations in every
+case tested.
 
-The investigation's real yield was causal: four distinct mechanisms, none of them embedding geometry, each
-fixed in production wiring.
+The investigation's real yield was causal: four distinct mechanisms across ingestion, readiness, fusion
+ordering, and cache-window management, each fixed in production wiring.
 
 **1. Ingestion ordering starves facts behind noise.** Sources ingest newest-first by modification time, and
 extraction throughput makes a large connector backlog take hours. Facts older than the noise ingest dead last
-— every answer in that window is confidently wrong while retrieval geometry is blameless (verified decisively:
-facts first in ingestion order → correct fact first citation at full scale in minutes). Production-relevant
-beyond benchmarks: a large new connector exactly reproduces this shape for everything older than its backlog.
+— answers depending on those facts are confidently wrong in that window while retrieval geometry is blameless
+(verified decisively: facts first in ingestion order → correct fact first citation at full scale in minutes).
+Production-relevant beyond benchmarks: a large new connector exactly reproduces this shape for everything
+older than its backlog.
 
 **2. Readiness was blind to ingestion completeness.** Embedding coverage only counts items already held, so a
 half-ingested world read as complete. The ask response now carries `ingesting: true` while any source is in
@@ -156,4 +159,4 @@ membership (#797, three review rounds).
 Open at scale: value-aware eviction (a fact should never be evicted by noise — the pinning signal likely comes
 from extraction output, items that yielded memory facts); the sync-level 3,000-item cap interaction with
 perpetually refreshing noise; within-class ordering remains imperfect where lexical signal is genuinely
-ambiguous. End-to-end XL validation running at writing time.
+ambiguous. End-to-end XL validation was still running at writing time.
