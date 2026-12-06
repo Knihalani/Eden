@@ -535,6 +535,32 @@ describe("schema pruning (opt-in)", () => {
     expect(names).toContain("scratchpad");
     expect(names).not.toContain("write_file");
   });
+  test("a frozen prune never churns: re-admitted evidence does not restore the tool", async () => {
+    seen.length = 0;
+    const proxy = createProxy({
+      upstream: `http://localhost:${upstream.port}`,
+      edenUrl: `http://localhost:${eden.port}`,
+      edenApiKey: KEY,
+      schemaPruneTurns: 3,
+    });
+    const first = mkMessages(5);
+    await postWithTools(proxy as any, first, tools(), "freeze-user");
+    expect(seen.at(-1)!.body.tools.map((t: any) => t.function.name)).not.toContain("write_file");
+    // Later history shows write_file being called after all. The frozen decision still drops it: re-adding it
+    // would rewrite the tools array again and forfeit the provider's cache for the whole prompt a second time.
+    const second = [
+      ...first,
+      {
+        role: "assistant",
+        content: "writing",
+        tool_calls: [{ id: "w1", type: "function", function: { name: "write_file", arguments: "{}" } }],
+      },
+      { role: "tool", tool_call_id: "w1", content: "ok" },
+      { role: "user", content: "and now?" },
+    ];
+    await postWithTools(proxy as any, second, tools(), "freeze-user");
+    expect(seen.at(-1)!.body.tools.map((t: any) => t.function.name)).not.toContain("write_file");
+  });
   test("no schemaPruneTurns means nothing is ever pruned", async () => {
     seen.length = 0;
     const proxy = createProxy({

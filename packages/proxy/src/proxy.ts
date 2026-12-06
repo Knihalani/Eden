@@ -689,6 +689,11 @@ export function createProxy(options: ProxyOptions): (req: Request) => Promise<Re
   const maxSessions = options.maxSessions ?? 10_000;
   const keepPackets = options.keepPackets ?? true;
   const conversations = new Map<string, Conversation>();
+  /** Frozen schema-prune decisions by session: pruning rewrites the tools array at the very front of the request,
+   * so every decision change forfeits the provider's prompt cache for the whole prompt — a cost larger than the
+   * schema bytes it saves. The set is computed once, when the threshold is first crossed with maximal usage
+   * evidence, then applied identically for the rest of the session: exactly one cache transition, amortized. */
+  const frozenPrunes = new Map<string, Set<string>>();
   /** The client `withEden` made for a request whose user it identified, for the ask rounds (`askTool`). */
   const clients = new WeakMap<Request, EdenClient>();
   let warnedNoUser = false;
@@ -1217,8 +1222,41 @@ export function createProxy(options: ProxyOptions): (req: Request) => Promise<Re
             if (lastUserText && lastUserText.includes(name.toLowerCase())) return true;
             return false;
           });
-          if (kept.length < tools.length && (kept.length > 0 || choice !== "required")) {
-            body = { ...b, tools: kept };
+          // withEden's identifiers are local to it; the same headers are read here for the freeze key only.
+          const sessionKey = `${req.headers.get("x-eden-user-id") ?? ""}#${req.headers.get("x-eden-session-id") ?? ""}`;
+          const frozen = frozenPrunes.get(sessionKey);
+          const dropping = new Set(
+            tools
+              .filter((t) => {
+                const name = (t?.function as { name?: unknown } | undefined)?.name ?? t?.name;
+                return (
+                  typeof name === "string" &&
+                  !kept.some((k) => ((k?.function as { name?: unknown } | undefined)?.name ?? k?.name) === name)
+                );
+              })
+              .map((t) => String((t?.function as { name?: unknown } | undefined)?.name ?? t?.name)),
+          );
+          // Once frozen, the same names drop every time — even if a later history re-admits their evidence —
+          // because churn costs more in cache hits than the bytes return. The validity invariants above (forced
+          // target, required non-empty) still recompute per request: correctness outranks cache stability.
+          const applyNames = frozen ?? dropping;
+          const finalKept = tools.filter((t) => {
+            const type = t?.type;
+            if (type !== undefined && type !== "function" && type !== "custom") return true;
+            const name = (t?.function as { name?: unknown } | undefined)?.name ?? t?.name;
+            if (typeof name !== "string") return true;
+            if (applyNames.has(name)) {
+              if (typeof forced === "string" && name === forced) return true;
+              return false;
+            }
+            return true;
+          });
+          if (finalKept.length < tools.length && (finalKept.length > 0 || choice !== "required")) {
+            if (!frozen) {
+              frozenPrunes.set(sessionKey, applyNames);
+              while (frozenPrunes.size > maxSessions) frozenPrunes.delete(frozenPrunes.keys().next().value!);
+            }
+            body = { ...b, tools: finalKept };
             raw = JSON.stringify(body);
             sent = raw;
           }
