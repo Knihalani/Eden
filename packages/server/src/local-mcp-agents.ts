@@ -519,7 +519,14 @@ function mergeOne(
       if (Object.keys(servers).length || Object.keys(data).length > 1) {
         backupOnce(config);
         writeJson(config, data);
-      } else rmSync(config, { force: true });
+      } else {
+        try {
+          if (realpathSync(config) !== config) writeJson(config, data); // clean a symlink target before unlinking it
+        } catch {
+          /* Not a link: remove the file itself below. */
+        }
+        rmSync(config, { force: true });
+      }
     } else {
       const entry = entryFor("mcpservers", mcpPy, env);
       if (JSON.stringify(servers.eden) === JSON.stringify(entry)) return true;

@@ -107,4 +107,46 @@ describe("eden-local agent install-mcp", () => {
     expect(text.match(/\[mcp_servers\."eden"\]|\[mcp_servers\.eden\]/g)?.length).toBe(1);
     expect(text).not.toContain('"old"');
   });
+  it("codex preserves a quoted neighboring server table", () => {
+    const d = dir();
+    const config = join(d, "config.toml");
+    writeFileSync(config, '[mcp_servers.eden]\ncommand = "python3"\n[mcp_servers."other"]\ncommand = "keep"\n');
+    expect(install(["--agents", "codex", "--eden-home", join(d, "payload"), "--codex-config", config])).toBe(0);
+    const text = readFileSync(config, "utf8");
+    expect(text).toContain('[mcp_servers."other"]');
+    expect(text).toContain('command = "keep"');
+  });
+
+  it("codex ignores triple quotes inside comments", () => {
+    const d = dir();
+    const config = join(d, "config.toml");
+    writeFileSync(config, '# a quote: """\n[mcp_servers.eden]\ncommand = "python3"\nargs = ["old"]\n');
+    expect(install(["--agents", "codex", "--eden-home", join(d, "payload"), "--codex-config", config])).toBe(0);
+    const text = readFileSync(config, "utf8");
+    expect(text.match(/\[mcp_servers\.eden\]/g)?.length).toBe(1);
+    expect(text).not.toContain('"old"');
+  });
+
+  it("codex drops a multiline value inside the old eden table", () => {
+    const d = dir();
+    const config = join(d, "config.toml");
+    writeFileSync(config, '[server]\nname = "base"\n\n[mcp_servers.eden]\nnote = """\nold multiline\n"""\n');
+    expect(install(["--agents", "codex", "--eden-home", join(d, "payload"), "--codex-config", config])).toBe(0);
+    const text = readFileSync(config, "utf8");
+    expect(text).not.toContain("old multiline");
+    expect(text).toContain('name = "base"');
+  });
+
+  it("continue uninstall through a symlink cleans the target before removing the link", () => {
+    const d = dir();
+    const target = join(d, "managed.json");
+    const link = join(d, "continue.json");
+    writeFileSync(target, "{}");
+    symlinkSync(target, link);
+    const args = ["--agents", "continue", "--eden-home", join(d, "payload"), "--continue-config", link];
+    expect(install(args)).toBe(0);
+    expect(install([...args, "--uninstall"])).toBe(0);
+    expect(existsSync(link)).toBe(false);
+    expect(readFileSync(target, "utf8")).not.toContain('"eden"');
+  });
 });
