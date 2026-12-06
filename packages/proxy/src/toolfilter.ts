@@ -5267,16 +5267,9 @@ export class ToolFilter {
     {
       const vsec = /\b(vulnerab|severity|securit|cve|advisor|exploit)\w*/.test(queryNorm);
       if (vsec) {
-        const sevRows: number[] = [];
-        lines.forEach((l, i) => {
-          if (/^\s*Severity:\s*(high|critical)\b/i.test(l ?? "")) sevRows.push(i);
-        });
+        let sevRows = scanRows((line) => /^\s*Severity:\s*(high|critical)\b/i.test(line));
         // pip-audit tables carry no Severity column — the CVE identifier itself certifies the row.
-        if (!sevRows.length) {
-          lines.forEach((l, i) => {
-            if (/\bCVE-\d{4}-\d{4,7}\b/.test(l ?? "")) sevRows.push(i);
-          });
-        }
+        if (!sevRows.length) sevRows = scanRows((line) => /\bCVE-\d{4}-\d{4,7}\b/.test(line));
         if (sevRows.length >= 1 && sevRows.length <= 10) {
           for (const sr of sevRows) {
             for (let j = Math.max(0, sr - 2); j <= Math.min(lines.length - 1, sr + 2); j++) {
@@ -5285,11 +5278,7 @@ export class ToolFilter {
               }
             }
           }
-          lines.forEach((l, i) => {
-            if (/^\s*\d+ vulnerabilities?\s*\(/.test(l ?? "")) {
-              certifyRequired(i);
-            }
-          });
+          for (const i of scanRows((line) => /^\s*\d+ vulnerabilities?\s*\(/.test(line))) certifyRequired(i);
         }
       }
     }
@@ -5532,7 +5521,6 @@ export class ToolFilter {
     {
       const wm = intent.match(/\bwhere\s+(?:is|are|does|do)\b/i);
       if (wm) {
-        const pathRows: number[] = [];
         let pathCount = 0;
         for (let i = 0; i < lines.length; i++) {
           if (/^\s*(\.|\/|~)/.test(lines[i] ?? "") && /\/[\w.@-]+$/.test((lines[i] ?? "").trim())) pathCount++;
@@ -5541,17 +5529,13 @@ export class ToolFilter {
           const words = (intent.match(/[A-Za-z][A-Za-z0-9_.-]{2,30}/g) ?? []).filter(
             (w) => !/^(where|is|are|does|the|a|an|do|did|file|files|component|located|live|lives)$/i.test(w),
           );
-          for (let i = 0; i < lines.length; i++) {
-            const l = (lines[i] ?? "").trim();
-            if (!/^\s*(\.|\/|~)/.test(lines[i] ?? "")) continue;
-            for (const w of words) {
-              const re = new RegExp("(^|[/\\w-])" + w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "([/\\w.-]|$)", "i");
-              if (re.test(l)) {
-                pathRows.push(i);
-                break;
-              }
-            }
-          }
+          const pathRows = scanRows((line) => {
+            const l = line.trim();
+            if (!/^\s*(\.|\/|~)/.test(line)) return false;
+            return words.some((w) =>
+              new RegExp("(^|[/\\w-])" + w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "([/\\w.-]|$)", "i").test(l),
+            );
+          });
           certifyBounded(pathRows, 15);
         }
       }
@@ -5840,16 +5824,12 @@ export class ToolFilter {
     // with the severity word or carry the tool prefix; mid-sentence uses stay out.
     {
       if (/\b(error|errors|wrong|fail|failed|failure|problem|issue)\b/.test(queryNorm)) {
-        const cHits2: number[] = [];
-        for (let i = 0; i < lines.length; i++) {
-          const l = lines[i] ?? "";
-          if (
-            /^(error|fatal|panic)(:|\s)/.test(l.trim()) ||
-            /^[a-z][\w-]*:.*\b(error|unexpected|invalid|unrecognized)\b/.test(l.trim()) ||
-            /^Verify return code:\s*[1-9]/.test(l.trim())
-          )
-            cHits2.push(i);
-        }
+        const cHits2 = scanRows(
+          (line) =>
+            /^(error|fatal|panic)(:|\s)/.test(line.trim()) ||
+            /^[a-z][\w-]*:.*\b(error|unexpected|invalid|unrecognized)\b/.test(line.trim()) ||
+            /^Verify return code:\s*[1-9]/.test(line.trim()),
+        );
         certifyBounded(cHits2, 20);
       }
     }
@@ -5892,13 +5872,11 @@ export class ToolFilter {
     {
       if (/\b(warning|warnings)\b/.test(queryNorm)) {
         const cwHits = new Set<number>();
-        for (let i = 0; i < lines.length; i++) {
-          if (/^warning(\[|:)/i.test((lines[i] ?? "").trim())) {
-            cwHits.add(i);
-            for (let j = i + 1; j <= Math.min(i + 3, lines.length - 1); j++) {
-              if (/^\s+(-->|\||\^)/.test(lines[j] ?? "")) cwHits.add(j);
-              else break;
-            }
+        for (const i of scanRows((line) => /^warning(\[|:)/i.test(line.trim()))) {
+          cwHits.add(i);
+          for (let j = i + 1; j <= Math.min(i + 3, lines.length - 1); j++) {
+            if (/^\s+(-->|\||\^)/.test(lines[j] ?? "")) cwHits.add(j);
+            else break;
           }
         }
         if (cwHits.size >= 1 && cwHits.size <= 40) {
@@ -5911,14 +5889,9 @@ export class ToolFilter {
     // separated variant of the cli-prefix shape.
     {
       if (/\b(error|errors|wrong|fail|failed|failure|succeed|success)\b/.test(queryNorm)) {
-        const tHits2: number[] = [];
-        for (let i = 0; i < lines.length; i++) {
-          if (
-            /^[a-z][\w-]+ (error|fatal):/.test((lines[i] ?? "").trim()) ||
-            /##\[(error|warning)\]/i.test(lines[i] ?? "")
-          )
-            tHits2.push(i);
-        }
+        const tHits2 = scanRows(
+          (line) => /^[a-z][\w-]+ (error|fatal):/.test(line.trim()) || /##\[(error|warning)\]/i.test(line),
+        );
         certifyBounded(tHits2, 15);
       }
     }
@@ -5938,7 +5911,6 @@ export class ToolFilter {
     // question's content words.
     {
       if (/\bwhen\b/.test(queryNorm)) {
-        const cronRows: number[] = [];
         const qWords = new Set(
           queryNorm
             .split(/\s+/)
@@ -5951,18 +5923,14 @@ export class ToolFilter {
         qWords.delete("cron");
         qWords.delete("crontab");
         qWords.delete("schedule");
-        for (let i = 0; i < lines.length; i++) {
-          const l = (lines[i] ?? "").trim();
-          if (!/^([*\d]|@(reboot|daily|hourly|weekly|monthly|yearly))/.test(l)) continue;
-          if (!/^(@\w+|[\d*/,\-]+(\s+[\d*/,\-]+){4})\s/.test(l) && !/^@\w+\s/.test(l)) continue;
+        const qWordList = [...qWords];
+        const cronRows = scanRows((line) => {
+          const l = line.trim();
+          if (!/^([*\d]|@(reboot|daily|hourly|weekly|monthly|yearly))/.test(l)) return false;
+          if (!/^(@\w+|[\d*/,\-]+(\s+[\d*/,\-]+){4})\s/.test(l) && !/^@\w+\s/.test(l)) return false;
           const lw = l.toLowerCase();
-          for (const w of qWords) {
-            if (lw.includes(w)) {
-              cronRows.push(i);
-              break;
-            }
-          }
-        }
+          return qWordList.some((w) => lw.includes(w));
+        });
         certifyBounded(cronRows, 10);
       }
     }
@@ -5996,6 +5964,7 @@ export class ToolFilter {
         ])
           qWords.delete(stopW);
         if (qWords.size > 0) {
+          const qWordList = [...qWords];
           const cstHits = scanRows((line) => {
             const m =
               /^\s*(?:export\s+)?(?:const|let|var|final|static)\s+([A-Za-z_][\w]*)\s*[:=]/.exec(line) ??
@@ -6008,7 +5977,7 @@ export class ToolFilter {
               .map((x) => x.toLowerCase())
               .filter(Boolean)
               .map(stem2);
-            return [...qWords].some((w) =>
+            return qWordList.some((w) =>
               parts.some((pp) => pp === w || (pp.length > 3 && pp.startsWith(w)) || (w.length > 3 && w.startsWith(pp))),
             );
           });
