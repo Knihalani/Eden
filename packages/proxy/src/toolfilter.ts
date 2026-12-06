@@ -2148,9 +2148,7 @@ export class ToolFilter {
     };
     const requiredAccount = /\baccount\s*=\s*['\"]([^'\"]+)['\"]/i.exec(args)?.[1]?.toLowerCase() ?? "";
     const lineEligible = (i: number, low: string): boolean =>
-      !staleParent(i) &&
-      !explicitStale(i) &&
-      !hostMismatchAt(i) &&
+      !wrongContext(i) &&
       !temporalMismatchAt(i) &&
       !(qtypes.has("error") && negatedFailureText(low)) &&
       !(qtypes.has("version") && !qtypes.has("error") && negatedVersion(lines[i]!, low)) &&
@@ -2304,6 +2302,8 @@ export class ToolFilter {
       }
       return v;
     };
+    // Lines ruled out before type or freshness tests: stale themselves, under a stale parent, or for another host.
+    const wrongContext = (i: number): boolean => staleParent(i) || explicitStale(i) || hostMismatchAt(i);
     const bestUtility = evidenceOrder.length ? utility[evidenceOrder[0]!]! : -1e9;
     // Lexical dominance is comparative: once a high-coverage line answers the query, a partial-overlap twin is
     // usually an active wrong value rather than complementary evidence. Multi-part positives survive because they
@@ -2322,9 +2322,7 @@ export class ToolFilter {
     let overlapBest = 0;
     for (const i of evidenceOrder) {
       if (
-        staleParent(i) ||
-        explicitStale(i) ||
-        hostMismatchAt(i) ||
+        wrongContext(i) ||
         typedEvidenceMissing(i) ||
         temporalMismatchAt(i) ||
         utility[i]! < this.h.threshold ||
@@ -2423,9 +2421,7 @@ export class ToolFilter {
         (i) =>
           (hasQueryBigram(lines[i]!) || rescueOverlapCount(lines[i]!) >= 2) &&
           lexicalSubjectOk(lines[i]!) &&
-          !staleParent(i) &&
-          !explicitStale(i) &&
-          !hostMismatchAt(i) &&
+          !wrongContext(i) &&
           !typedEvidenceMissing(i) &&
           !temporalMismatchAt(i) &&
           utility[i]! > this.h.threshold - 16,
@@ -2453,9 +2449,7 @@ export class ToolFilter {
           if (
             ownerRe.test(lines[i]!) &&
             (hasQueryBigram(lines[i]!) || rescueOverlapCount(lines[i]!) >= 2) &&
-            !staleParent(i) &&
-            !explicitStale(i) &&
-            !hostMismatchAt(i) &&
+            !wrongContext(i) &&
             !envMismatchText(lines[i]!)
           )
             owners.push(i);
@@ -2470,9 +2464,7 @@ export class ToolFilter {
         if (
           rescueOverlapCount(lines[i]!) >= 1 &&
           /\b(resolved|fixed|cleared)\b|no longer affects/.test(normOf(i)) &&
-          !staleParent(i) &&
-          !explicitStale(i) &&
-          !hostMismatchAt(i)
+          !wrongContext(i)
         )
           matches.push(i);
       }
@@ -2488,14 +2480,7 @@ export class ToolFilter {
       if (answerTypes.length) {
         const matches: number[] = [];
         for (let i = 0; i < lines.length; i++) {
-          if (
-            rescueOverlapCount(lines[i]!) < 1 ||
-            staleParent(i) ||
-            explicitStale(i) ||
-            hostMismatchAt(i) ||
-            temporalMismatchAt(i)
-          )
-            continue;
+          if (rescueOverlapCount(lines[i]!) < 1 || wrongContext(i) || temporalMismatchAt(i)) continue;
           if (answerTypes.some((type) => repeatedTypeValue(type, lines[i]!))) matches.push(i);
         }
         if (matches.length === 1) add(matches[0]!);
@@ -2903,9 +2888,7 @@ export class ToolFilter {
           rescueOverlapCount(lines[i]!) >= 2;
         if (
           chosen.has(i) ||
-          staleParent(i) ||
-          explicitStale(i) ||
-          hostMismatchAt(i) ||
+          wrongContext(i) ||
           typedEvidenceMissing(i) ||
           temporalMismatchAt(i) ||
           utility[i]! <
@@ -3063,9 +3046,7 @@ export class ToolFilter {
             citationLine(i) ||
             !aliases.some((x) => new RegExp(`\\b${x}\\b`).test(low)) ||
             rescueOverlapCount(lines[i]!) < 2 ||
-            staleParent(i) ||
-            explicitStale(i) ||
-            hostMismatchAt(i) ||
+            wrongContext(i) ||
             temporalMismatchAt(i) ||
             !coherentTypes.some((type) => concreteTypeValue(type, lines[i]!))
           )
@@ -3085,14 +3066,7 @@ export class ToolFilter {
       for (let i = 0; i < lines.length; i++) {
         const structuredRecord =
           (lines[i]!.match(/,/g)?.length ?? 0) >= 4 || (lines[i]!.match(/\|/g)?.length ?? 0) >= 3;
-        if (
-          !structuredRecord ||
-          rescueOverlapCount(lines[i]!) < 1 ||
-          staleParent(i) ||
-          explicitStale(i) ||
-          hostMismatchAt(i) ||
-          temporalMismatchAt(i)
-        )
+        if (!structuredRecord || rescueOverlapCount(lines[i]!) < 1 || wrongContext(i) || temporalMismatchAt(i))
           continue;
         for (const value of repeatedTypeValues(type, lines[i]!)) {
           const bucket = repeated.get(value) ?? [];
@@ -3188,9 +3162,7 @@ export class ToolFilter {
         if (
           chosen.has(i) ||
           citationLine(i) ||
-          staleParent(i) ||
-          explicitStale(i) ||
-          hostMismatchAt(i) ||
+          wrongContext(i) ||
           typedEvidenceMissing(i) ||
           temporalMismatchAt(i) ||
           support[i]! < 0 ||
@@ -6539,7 +6511,7 @@ export class ToolFilter {
         let overlap = 0;
         for (const q of rescueTokens) if (tokenSet.has(q)) overlap++;
         if (stemmed < 2 && overlap < neededOverlap) continue;
-        if (staleParent(i) || explicitStale(i) || hostMismatchAt(i)) continue;
+        if (wrongContext(i)) continue;
         if (stemmed >= 2) {
           for (const x of qtypes) {
             if (concreteTypeValue(x, lines[i]!)) {
