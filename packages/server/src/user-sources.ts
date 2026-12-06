@@ -32,6 +32,7 @@ import {
   StaticSource,
   StreamableHttpTransport,
   type FileSourceSpec,
+  type GoogleTokens,
   type McpSourceOptions,
   type SearchQuery,
   type Source,
@@ -441,17 +442,12 @@ function build(spec: SourceSpec): Source {
   if (spec.kind === "static") return new StaticSource(spec.id, spec.description, spec.docs);
   if (spec.kind === "file") return new FileSource(spec.id, spec.description, spec);
   if (spec.kind === "gmail" || spec.kind === "calendar") {
-    const specTokens = {
-      accessToken: resolveToken(spec.accessToken, spec.id, "accessToken"),
-      ...(spec.refreshToken !== undefined
-        ? { refreshToken: resolveToken(spec.refreshToken, spec.id, "refreshToken") }
-        : {}),
-      ...(spec.clientId !== undefined ? { clientId: resolveToken(spec.clientId, spec.id, "clientId") } : {}),
-      ...(spec.clientSecret !== undefined
-        ? { clientSecret: resolveToken(spec.clientSecret, spec.id, "clientSecret") }
-        : {}),
-      ...(spec.expiresAt !== undefined ? { expiresAt: spec.expiresAt } : {}),
-    };
+    const specTokens: GoogleTokens = { accessToken: resolveToken(spec.accessToken, spec.id, "accessToken") };
+    for (const field of ["refreshToken", "clientId", "clientSecret"] as const) {
+      const value = spec[field];
+      if (value !== undefined) specTokens[field] = resolveToken(value, spec.id, field);
+    }
+    if (spec.expiresAt !== undefined) specTokens.expiresAt = spec.expiresAt;
     if (spec.kind === "gmail") return new GmailSource(spec.id, spec.description, { tokens: specTokens });
     return new CalendarSource(spec.id, spec.description, { tokens: specTokens });
   }
