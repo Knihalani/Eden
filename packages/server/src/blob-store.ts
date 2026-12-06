@@ -12,7 +12,7 @@
  *   EDEN_S3_ACCESS_KEY_ID, EDEN_S3_SECRET_ACCESS_KEY   credentials scoped to that bucket (never logged)
  */
 import { S3Client } from "bun";
-import type { BlobStore } from "@eden/engine";
+import { type BlobStore, ShardedBlobStore } from "@eden/engine";
 
 export interface StoreConfig {
   /** One bucket per shard (S1-P4); one for the unsharded store. */
@@ -32,6 +32,12 @@ export interface BucketConfig {
   region: string;
   accessKeyId: string;
   secretAccessKey: string;
+}
+
+/** The store over `cfg`'s one bucket, or sharded over them when several are configured. */
+export function buildBlobStore(cfg: StoreConfig): BlobStore {
+  const stores = cfg.buckets.map((bucket) => new S3BlobStore({ ...cfg, bucket }));
+  return stores.length === 1 ? stores[0]! : new ShardedBlobStore(stores, cfg.prefix);
 }
 
 /** Reads EDEN_PERSIST_STORE and its credentials; null when unset. Messages never contain a credential. */
