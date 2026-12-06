@@ -29,8 +29,8 @@
  * sources' webhooks are outside the agent's loop: forward them with `eden.sourceChanged(sourceId, { refs })`
  * from the webhook handler.
  */
-import { ASK_CONTEXT_DESCRIPTION, heldResult, withSources, type EdenClient, type Injection } from "./index.ts";
-import { hashText, PacketPlacements, rememberSeen } from "./conversation.ts";
+import { ASK_CONTEXT_DESCRIPTION, askContextSchema, guardTool, withSources, type EdenClient } from "./index.ts";
+import { hashText, observeConversation, observeSessionStart, PacketPlacements, parseJsonText } from "./conversation.ts";
 import {
   jsonSchema,
   tool,
@@ -77,16 +77,6 @@ function keyOf(m: Message): string {
   return hashText(`${m.role}\u0000${textOf(m)}\u0000${ids}`);
 }
 
-/** A tool call's input as the model sent it (JSON text), parsed when it is JSON. */
-function parsed(input: unknown): unknown {
-  if (typeof input !== "string") return input;
-  try {
-    return JSON.parse(input);
-  } catch {
-    return input;
-  }
-}
-
 /** A tool result's output as text, for Eden's `tool_result` event. */
 function outputText(output: unknown): string {
   const o = output as { type?: string; value?: unknown } | null;
@@ -127,17 +117,10 @@ function eventsOf(m: Message): EventInput[] {
  * keep it for the conversation's life: it remembers what was reported and where packets were placed.
  */
 export function edenSession(eden: EdenClient): EdenSession {
-  /** Messages already reported, by key and copy number. */
-  const seen = new Map<string, number>();
-  let firstCall = true;
+  /** Messages already reported, by key and copy number; whether this is the first model call. */
+  const scan = { seen: new Map<string, number>(), firstCall: true };
   const packets = new PacketPlacements();
-  // D14: never rejects, even for a client that throws.
-  const started = Promise.resolve()
-    .then(() => eden.observe({ kind: "session_start" }))
-    .then(
-      () => undefined,
-      () => undefined,
-    );
+  const started = observeSessionStart(eden);
 
   /**
    * The reports of each answer's own messages (`wrapGenerate`), sent in the background so the agent does not wait on
@@ -154,12 +137,12 @@ export function edenSession(eden: EdenClient): EdenSession {
       try {
         const content = result.content
           .filter((p) => p.type === "text" || p.type === "reasoning" || p.type === "tool-call")
-          .map((p) => (p.type === "tool-call" ? { ...p, input: parsed(p.input) } : p));
+          .map((p) => (p.type === "tool-call" ? { ...p, input: parseJsonText(p.input) } : p));
         const answer = { role: "assistant", content } as Message;
         const k = keyOf(answer);
         const key = `${k}#${params.prompt.filter((m) => keyOf(m) === k).length + 1}`;
-        if (!seen.has(key)) {
-          seen.set(key, 1);
+        if (!scan.seen.has(key)) {
+          scan.seen.set(key, 1);
           const events = eventsOf(answer);
           reported = reported.then(async () => {
             for (const ev of events) await eden.observe(ev, { waitMs: 0 });
@@ -175,44 +158,17 @@ export function edenSession(eden: EdenClient): EdenSession {
         await reported.catch(() => undefined);
         const prompt = params.prompt;
         // Which messages are new, by content and copy (a repeated "yes" in a later turn is new).
-        const copies = new Map<string, number>();
-        const keys = prompt.map((m) => {
-          const k = keyOf(m);
-          const n = (copies.get(k) ?? 0) + 1;
-          copies.set(k, n);
-          return `${k}#${n}`;
-        });
-        const lastUser = prompt.map((m) => m.role).lastIndexOf("user");
-        const fresh = prompt
-          .map((m, i) => ({ m, i }))
-          .filter(({ m, i }) => {
-            if (m.role === "system") return false;
-            const k = keys[i]!;
-            if (!rememberSeen(seen, k)) return false;
-            // First sight of a conversation (a restart): only the latest user message on, no replay of a history.
-            return !firstCall || i >= lastUser;
-          });
-        firstCall = false;
-        const got: Injection[] = [];
-        let turnFresh = false;
-        for (const { m, i } of fresh) {
-          for (const ev of eventsOf(m)) {
-            // Only the latest user message waits for its lookup (the client's default wait); others do not.
-            const waits = ev.kind === "user_message" && i === lastUser;
-            if (waits) turnFresh = true;
-            const { injection } = await eden.observe(ev, waits ? {} : { waitMs: 0 });
-            if (injection) got.push(injection);
-          }
-        }
-        got.push(...(await eden.pending()));
-        if (got.length > 0 && lastUser >= 0) {
-          const text = got.map((p) => p.text).join("\n\n");
-          // A new turn's packet goes into its user message; one that lands between a turn's model calls goes after
-          // the last message, so the earlier requests stay a prefix of this one (the provider's cache).
-          const live = new Set(keys);
-          if (turnFresh) packets.keep(packets.before, keys[lastUser]!, text, live);
-          else packets.keep(packets.after, keys.at(-1)!, text, live);
-        }
+        const keys = await observeConversation(
+          eden,
+          scan,
+          prompt.map((m) => ({
+            key: keyOf(m),
+            system: m.role === "system",
+            user: m.role === "user",
+            events: () => eventsOf(m),
+          })),
+          packets,
+        );
         if (packets.empty) return params;
         const out: Message[] = [];
         for (const [i, m] of prompt.entries()) {
@@ -233,18 +189,7 @@ export function edenSession(eden: EdenClient): EdenSession {
   const tools: ToolSet = {
     ask_context: tool({
       description: ASK_CONTEXT_DESCRIPTION,
-      inputSchema: jsonSchema<{ question: string; item?: string }>({
-        type: "object",
-        properties: {
-          question: { type: "string", description: "The question, in plain words." },
-          item: {
-            type: "string",
-            description:
-              "An item id from an earlier answer's Sources list ([item: ...]): return that item's parts in full.",
-          },
-        },
-        required: ["question"],
-      }),
+      inputSchema: jsonSchema<{ question: string; item?: string }>(askContextSchema()),
       execute: async ({ question, item }) =>
         withSources(await eden.ask(question, typeof item === "string" ? { itemId: item } : {})) ??
         "No context available.",
@@ -261,16 +206,7 @@ export function edenSession(eden: EdenClient): EdenSession {
       }
       out[name] = {
         ...(t as object),
-        execute: async (input: unknown, options: unknown) => {
-          let held: string | null = null;
-          try {
-            const check = await eden.check(name, input);
-            if (check.verdict === "finding" && check.finding) held = heldResult(name, check.finding);
-          } catch {
-            held = null; // D14: a check that fails runs the tool.
-          }
-          return held ?? run(input, options);
-        },
+        execute: async (input: unknown, options: unknown) => guardTool(eden, name, (v) => run(v, options))(input),
       };
     }
     return out as T;

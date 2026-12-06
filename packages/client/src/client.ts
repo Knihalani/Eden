@@ -245,7 +245,7 @@ export interface SourceChange {
 /** The observe wait on a sent user message when `defaultWaitMs` is unset (D112): the measured default's wait. */
 export const DEFAULT_WAIT_MS = 3_000;
 
-type EventInput = AgentEvent extends infer E
+export type EventInput = AgentEvent extends infer E
   ? E extends AgentEvent
     ? Omit<E, "tenantId" | "userId" | "sessionId" | "at"> & { at?: number }
     : never

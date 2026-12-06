@@ -8,6 +8,22 @@
  */
 import type { AskResponse, Injection } from "@eden/protocol";
 
+/** `ask_context`'s input schema, freshly copied so a framework may annotate it without touching another adapter. */
+export function askContextSchema() {
+  return {
+    type: "object" as const,
+    properties: {
+      question: { type: "string" as const, description: "The question, in plain words." },
+      item: {
+        type: "string" as const,
+        description:
+          "An item id from an earlier answer's Sources list ([item: ...]): return that item's parts in full.",
+      },
+    },
+    required: ["question"],
+  };
+}
+
 export interface ChatMessageLike {
   role: string;
   content: unknown;
