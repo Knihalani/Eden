@@ -50,7 +50,7 @@ class SlowListSource implements Source {
 }
 
 describe("syncPollBehind: the first packet does not wait for the on-demand poll", () => {
-  const setup = (config: Record<string, unknown> = {}) => {
+  const setup = (config: Partial<typeof CORE_CONFIG> = {}) => {
     let clock = T0;
     const src = new SlowListSource("mail");
     src.add("old", "Dana Lee: budget", "Dana Lee says the budget review moved to Friday", T0 - 2 * HOUR);
@@ -149,7 +149,7 @@ describe("syncPollBehind: the first packet does not wait for the on-demand poll"
   });
 
   test("syncOnDemand off: no poll runs, so a stale copy does not answer the lookup (the flag needs the poll)", async () => {
-    const run = async (config: Record<string, unknown>) => {
+    const run = async (config: Partial<typeof CORE_CONFIG>) => {
       const { p, src, warm, advance, now } = setup({ syncOnDemand: false, ...config });
       await warm(scope);
       advance(5 * HOUR);
@@ -272,7 +272,7 @@ describe("syncPollBehind in a changing world: an item arriving during the backgr
 // Review of D65 (PR 2): a corrected copy reaches the agent, `pending` covers work left behind, and a follow-up never
 // makes a second judge call.
 describe("syncPollBehind: review regressions", () => {
-  const mk = (config: Record<string, unknown>, model: Model | null = null) => {
+  const mk = (config: Partial<typeof CORE_CONFIG>, model: Model | null = null) => {
     let clock = T0;
     const src = new SlowListSource("mail");
     src.add("old", "Dana Lee: budget", "Dana Lee says the budget review moved to Friday", T0 - 2 * HOUR);
@@ -434,7 +434,7 @@ describe("syncPollBehind: the poll's calls are traced", () => {
     const table = (p as unknown as { sessions: Map<string, { inflight: unknown; behind?: unknown }> }).sessions;
     for (let k = 0; k < 500 && [...table.values()].some((x) => x.inflight || x.behind); k++) await Bun.sleep(1);
   };
-  const run = async (config: Record<string, unknown>, closeEarly = false) => {
+  const run = async (config: Partial<typeof CORE_CONFIG>, closeEarly = false) => {
     let clock = T0;
     const src = new SlowListSource("mail");
     src.add("old", "Dana Lee: budget", "Dana Lee says the budget review moved to Friday", T0 - 2 * HOUR);

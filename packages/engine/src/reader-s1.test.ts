@@ -67,7 +67,7 @@ const ITEMS = [
 
 const source: Source = { id: "mail", kind: "test", description: "Mail", search: async () => ITEMS };
 
-function partner(config: Record<string, unknown>, maker: Reader) {
+function partner(config: Partial<typeof CORE_CONFIG>, maker: Reader) {
   const reports: ReaderReport[] = [];
   const traces: Trace[] = [];
   const reader = new AskReader({ maker, budget: new Budget(), now: () => NOW });

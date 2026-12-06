@@ -118,7 +118,7 @@ const naming = (word: string) =>
     return `{"items":[${entries.join(",")}]}`;
   });
 
-function setup(config: Record<string, unknown>, model: FakeModel) {
+function setup(config: Partial<typeof CORE_CONFIG>, model: FakeModel) {
   let clock = NOW;
   // The policy as its source holds it now (`revise` edits it).
   let policy = POLICY;

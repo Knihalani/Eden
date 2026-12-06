@@ -83,7 +83,7 @@ function world(prefix = "", gone = true, withFetch: boolean | "null" = true) {
 const ASKED = 15;
 const REF = `i${ASKED}`;
 
-function setup(byUser: Map<string, Source[]>, config: Record<string, unknown>) {
+function setup(byUser: Map<string, Source[]>, config: Partial<typeof CORE_CONFIG>) {
   let clock = T0;
   const cache = new ItemCache();
   const partner = new ContextPartner({

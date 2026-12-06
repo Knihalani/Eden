@@ -46,7 +46,7 @@ let ITEMS: ContextItem[] = [];
 /** The partner's item cache, for a test that adds an item between passes (the source's page is held). */
 let CACHE = new ItemCache();
 
-function setup(config: Record<string, unknown>, onPushPool?: (r: PushPoolReport) => void) {
+function setup(config: Partial<typeof CORE_CONFIG>, onPushPool?: (r: PushPoolReport) => void) {
   ITEMS = [HOLD, PLAIN, DATED, OTHER];
   CACHE = new ItemCache();
   const source: Source = {
@@ -314,7 +314,7 @@ describe("askNudgeDeep (D460, D461): the nudge only when the pool past the hande
 });
 
 describe("pushCandidatesSettled (D400, D404): fewer candidates when they settle the request", () => {
-  const handed = async (config: Record<string, unknown>, request: string) => {
+  const handed = async (config: Partial<typeof CORE_CONFIG>, request: string) => {
     const pools: PushPoolReport[] = [];
     const p = setup({ pushCandidates: 4, ...config }, (r) => pools.push(r));
     await say(p, request);

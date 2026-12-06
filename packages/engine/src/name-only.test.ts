@@ -37,7 +37,7 @@ const DOCS: StaticDoc[] = [
   { ref: "allergy", title: "Sam Patel", text: mail("Sam Patel", "Reminder: Sam Patel is allergic to shellfish.") },
 ];
 
-async function run(config: Record<string, unknown>, text: string, docs = DOCS): Promise<Record<string, string[]>> {
+async function run(config: Partial<typeof CORE_CONFIG>, text: string, docs = DOCS): Promise<Record<string, string[]>> {
   const p = new ContextPartner({
     sources: async () => [new StaticSource("mail", "Mail", docs)],
     sourceMap: new SourceMap(),

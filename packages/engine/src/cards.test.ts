@@ -1136,7 +1136,7 @@ describe("cards in the engine (config.cards)", () => {
     "Kestrel snapshot": card({ entities: ["Kestrel cluster"], start, end }),
   });
 
-  const run = async (config: Record<string, unknown>, table: Record<string, Card>, users = ["u1"]) => {
+  const run = async (config: Partial<typeof CORE_CONFIG>, table: Record<string, Card>, users = ["u1"]) => {
     let clock = NOW;
     const maker = new TableMaker(table);
     const cards = new CardEnricher({ maker, budget: new Budget(), now: () => clock });

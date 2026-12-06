@@ -20,7 +20,7 @@ describe("judgeTied", () => {
     title: `Reply ${k}`,
     text: k === 7 ? "Perfect, the Zanzibar trip is booked." : `Perfect, see you then. Note ${k}.`,
   }));
-  const engine = (config: Record<string, unknown>, model: FakeModel) => {
+  const engine = (config: Partial<typeof CORE_CONFIG>, model: FakeModel) => {
     // The user's mail as Eden has already read it (the cache earlier lookups leave).
     const cache = new ItemCache();
     cache.put(

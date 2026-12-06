@@ -261,7 +261,7 @@ describe("probes in the engine (config.probes)", () => {
       { ref: "pe", title: "Parents' evening", text: "Hall B", meta: { start } },
       { ref: "standup", title: "Standup", text: "daily", meta: { start: "2026-10-29T09:00:00Z" } },
     ]);
-  const run = async (source: StaticSource, probes: boolean, text: string, config: Record<string, unknown> = {}) => {
+  const run = async (source: StaticSource, probes: boolean, text: string, config: Partial<typeof CORE_CONFIG> = {}) => {
     let calls = 0;
     const counted: Source = {
       id: source.id,
@@ -463,7 +463,7 @@ describe("probe state, review round (D46)", () => {
       { ref: "n1", title: "People notes", text: "Dana Lee: severe nut allergy" },
       { ref: "w1", title: "Weather report", text: "weather forecast this week: rain, then sun" },
     ]);
-  const setup = (config: Record<string, unknown>, sources: Source[], model: FakeModel | null = null) => {
+  const setup = (config: Partial<typeof CORE_CONFIG>, sources: Source[], model: FakeModel | null = null) => {
     let clock = t0;
     const p = new ContextPartner({
       sources: async () => sources,
@@ -562,7 +562,7 @@ describe("probes beside the lookup", () => {
   const notes = new StaticSource("drive", "Notes", [
     { ref: "n1", title: "Notes", text: "Dana Lee is vegetarian; a quiet table suits her best" },
   ]);
-  const partner = (config: Record<string, unknown>, slowMs = 0) => {
+  const partner = (config: Partial<typeof CORE_CONFIG>, slowMs = 0) => {
     const slow: Source = {
       id: "drive",
       kind: "test",
@@ -608,7 +608,7 @@ describe("the confident path with a model", () => {
       text: "Dana Lee is vegetarian; a quiet table suits her best.\nBest regards,\nRobin Carter\nHead of Partnerships",
     },
   ]);
-  const run = async (config: Record<string, unknown>, reply: () => string) => {
+  const run = async (config: Partial<typeof CORE_CONFIG>, reply: () => string) => {
     const model = new FakeModel(reply);
     const p = new ContextPartner({
       sources: async () => [notes],
@@ -685,7 +685,7 @@ describe("an absence on the day a request names (groundAway)", () => {
 describe("fewer probe calls", () => {
   const scope = { tenantId: "t", userId: "u" };
   const at = Date.parse("2026-10-27T09:00:00Z");
-  const sent = async (config: Record<string, unknown>, text: string) => {
+  const sent = async (config: Partial<typeof CORE_CONFIG>, text: string) => {
     const queries: string[] = [];
     const notes = new StaticSource("drive", "Notes", [
       { ref: "n1", title: "Q3 report", text: "Dana Lee owns the Q3 report" },
@@ -761,7 +761,7 @@ describe("more of D48's settings, through the engine", () => {
   const at = Date.parse("2026-10-27T09:00:00Z");
   const engine = (
     sources: Source[],
-    config: Record<string, unknown>,
+    config: Partial<typeof CORE_CONFIG>,
     model: FakeModel | null = null,
     planner?: QueryPlanner,
   ) =>

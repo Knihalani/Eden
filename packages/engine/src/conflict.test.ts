@@ -250,7 +250,7 @@ describe("conflict: what would change the action", () => {
 
 describe("the conflict ground in the engine (groundConflict, quietClear)", () => {
   const at = NOW;
-  const run = async (config: Record<string, unknown>, docs: { ref: string; title: string; text: string }[]) => {
+  const run = async (config: Partial<typeof CORE_CONFIG>, docs: { ref: string; title: string; text: string }[]) => {
     const p = new ContextPartner({
       sources: async () => [new StaticSource("drive", "Notes", docs)],
       sourceMap: new SourceMap(),

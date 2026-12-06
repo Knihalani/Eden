@@ -54,7 +54,7 @@ function says(yes: string[], extra = "") {
 }
 
 function setup(
-  config: Record<string, unknown>,
+  config: Partial<typeof CORE_CONFIG>,
   model: Model | null,
   pools: PushPoolReport[] = [],
   items: ContextItem[] = ITEMS,
@@ -199,7 +199,7 @@ describe("pushCheck (I3, D500): one model call picks the push's candidates", () 
       enabled: boolean,
       model: Model | null,
       text = "Offer Globex 15% off for their renewal.",
-      config: Record<string, unknown> = {},
+      config: Partial<typeof CORE_CONFIG> = {},
       items = [...exact, ...rules],
     ) => {
       const pools: PushPoolReport[] = [];
@@ -310,7 +310,6 @@ describe("pushCheck (I3, D500): one model call picks the push's candidates", () 
           {
             pushCheck: kind !== "absent",
             pushCheckWaitMs: 5,
-            pushCheckLate: false,
             pushCandidatesSettled: 0,
             ...(flag === undefined ? {} : { pushUnsureAskNudge: flag }),
           },
@@ -897,7 +896,7 @@ describe("the compare-first reply (N5, D527)", () => {
 
 describe("packetHeedsCheck (G2, D1450): a rule path's packet the request's check turned down is not handed", () => {
   /** A fallback packet (the no-model rule path) for the request, and whatever the push queued beside it. */
-  const run = async (config: Record<string, unknown>, model: Model, at = ref) => {
+  const run = async (config: Partial<typeof CORE_CONFIG>, model: Model, at = ref) => {
     const { partner } = setup({ pushCheck: true, fallbackMatchedTerms: 2, ...config }, model);
     const res = await partner.observe({ ...at, at: NOW, kind: "user_message", text: REQUEST } as AgentEvent, {
       waitMs: 2_000,
@@ -1095,7 +1094,7 @@ describe("packetHeedsCheck (G2, D1450): a rule path's packet the request's check
       return `{"items":[${yes.map(([t, i]) => `{"i":${i},"on":"${t}","hits":"x","act":true}`).join(",")}]}`;
     });
     const { partner } = setup(
-      { ...HELD, pushCandidates: 5, askReaderPool: 15, pushCheckItems: 15, maxItems: 1, companions: false },
+      { ...HELD, pushCandidates: 5, askReaderPool: 15, pushCheckItems: 15, companions: false },
       model,
       [],
       many,

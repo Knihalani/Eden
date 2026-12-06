@@ -49,7 +49,7 @@ const scope: Scope = { tenantId: "t", userId: "u" };
 const OFFSITE = itemId("notes", "q1");
 const AT = (t: string, day = "12 November") => `The quarterly offsite is in Lisbon at ${t} on ${day}.`;
 
-async function setup(config: Record<string, unknown> = {}) {
+async function setup(config: Partial<typeof CORE_CONFIG> = {}) {
   let clock = T0;
   const src = new Listed("notes");
   src.docs.set("q1", { title: "Quarterly offsite", text: AT("09:30") });
@@ -85,7 +85,7 @@ async function say(p: ContextPartner, text: string, sessionId: string, at: numbe
 const updates = (got: Injection[]) => got.filter((i) => i.reason.startsWith("updated:"));
 
 /** s1 is handed the offsite, it changes to `text`, and the next request takes the update. */
-async function moved(text: string, config: Record<string, unknown> = {}) {
+async function moved(text: string, config: Partial<typeof CORE_CONFIG> = {}) {
   const t = await setup(config);
   await say(t.partner, "Remind me where the quarterly offsite is", "s1", t.now());
   t.advance(5 * MIN);

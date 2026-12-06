@@ -76,7 +76,7 @@ class PickHold implements ReaderMaker {
 }
 
 async function setup(
-  extra: Record<string, unknown> = {},
+  extra: Partial<typeof CORE_CONFIG> = {},
   maker: ReaderMaker & { calls: ReaderInput[] } = new PickHold(),
 ) {
   let clock = T0;
@@ -183,7 +183,7 @@ class Quiet extends Notes {
   }
 }
 
-function notesPartner(config: Record<string, unknown> = {}) {
+function notesPartner(config: Partial<typeof CORE_CONFIG> = {}) {
   let clock = T0;
   const src = new Notes();
   const p = new ContextPartner({

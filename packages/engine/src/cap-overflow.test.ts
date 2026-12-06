@@ -31,7 +31,7 @@ const item = (id: string, title: string, text: string): ContextItem => ({
 const strong = (id: string, tail: string) => item(id, tail, `${ALL} — ${tail}`);
 const weak = (id: string, tail: string) => item(id, tail, `${SOME} — ${tail}`);
 
-function partner(items: ContextItem[], config: Record<string, unknown> = {}, hows: string[] = []) {
+function partner(items: ContextItem[], config: Partial<typeof CORE_CONFIG> = {}, hows: string[] = []) {
   const source: Source = { id: "mail", kind: "test", description: "Mail", search: async () => items };
   return new ContextPartner({
     sources: async () => [source],

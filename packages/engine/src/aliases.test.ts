@@ -134,7 +134,7 @@ describe("ItemCache.aliasTable (D2009): the per-user table, kept as items come a
 describe("partner wiring (D2009): requests anchor through the table", () => {
   let ITEMS: ContextItem[] = [];
   let CACHE = new ItemCache();
-  function setup(config: Record<string, unknown>, onPushPool?: (r: PushPoolReport) => void) {
+  function setup(config: Partial<typeof CORE_CONFIG>, onPushPool?: (r: PushPoolReport) => void) {
     CACHE = new ItemCache();
     const source: Source = { id: "mail", kind: "test", description: "Mail", search: async () => ITEMS };
     return new ContextPartner({

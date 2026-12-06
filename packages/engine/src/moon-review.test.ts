@@ -51,7 +51,7 @@ class ListSource implements Source {
 }
 
 /** A partner syncing one 60-item source in pages of 2: a sweep (20 pages a tick) spans two ticks. */
-async function synced(extra: Record<string, unknown> = {}) {
+async function synced(extra: Partial<typeof CORE_CONFIG> = {}) {
   let clock = T0;
   const src = new ListSource("mail", 60);
   const cache = new ItemCache();

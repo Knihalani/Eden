@@ -144,7 +144,7 @@ describe("the probe economy in the engine", () => {
     description: source.description,
     search: (q, signal) => (log.push(`${source.id}:${q.text}`), source.search(q, signal)),
   });
-  const engine = (sources: Source[], config: Record<string, unknown>) => {
+  const engine = (sources: Source[], config: Partial<typeof CORE_CONFIG>) => {
     let clock = t0;
     const p = new ContextPartner({
       sources: async () => sources,

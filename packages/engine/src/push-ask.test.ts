@@ -51,7 +51,7 @@ const fakeGate = (kind: string, needs = false) =>
   }) as unknown as TurnGate;
 
 function setup(
-  config: Record<string, unknown>,
+  config: Partial<typeof CORE_CONFIG>,
   model: Model | null,
   pools: PushPoolReport[] = [],
   items = ITEMS,
