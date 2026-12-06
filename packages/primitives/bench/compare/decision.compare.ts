@@ -26,7 +26,7 @@ import { betaInc, binomCdf, clopperPearsonLower, clopperPearsonUpper } from "../
 import { bench, consume, report } from "../harness";
 
 const jStat = (jStatModule as unknown as { jStat?: unknown }).jStat ?? jStatModule;
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
+
 const J = jStat as any;
 
 const rel = (a: number, b: number) => (b === 0 ? Math.abs(a) : Math.abs(a - b) / Math.abs(b));

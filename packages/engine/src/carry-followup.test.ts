@@ -66,11 +66,11 @@ const O874 = item("o874", "Order 874: cable", "Your order 874 (cable) has shippe
 describe("carry (D1973): a sparse question follow-up reads the previous request's topic", () => {
   test('"and the cable?" finds order 874 after a request about order 881', async () => {
     const p = setup([O881, O874]);
-    let o = await say(p, "did the keyboard order ship?");
+    const o = await say(p, "did the keyboard order ship?");
     expect(ids(p, o)).toContain("mail:o881");
     // One own term ("cable") plus the carried topic (order/ship…) reaches the other order; without `carry`
     // "and the cable?" shares at most one term with it and stays silent.
-    let o2 = await say(p, "and the cable?");
+    const o2 = await say(p, "and the cable?");
     expect(ids(p, o2)).toContain("mail:o874");
   });
 
@@ -78,7 +78,7 @@ describe("carry (D1973): a sparse question follow-up reads the previous request'
     const p = setup([O881, O874]);
     await say(p, "did the keyboard order ship?");
     p.takePending(ref());
-    let o = await say(p, "the cable");
+    const o = await say(p, "the cable");
     expect(ids(p, o)).toEqual([]);
   });
 });
@@ -96,27 +96,27 @@ describe("carry (D1975): a sparse question also inherits the delivered items' te
 
   test('"and the cable?" reaches the sibling order through the delivered item\'s terms', async () => {
     const p = setup([H881, C874]);
-    let o = await say(p, "When are my new headphones arriving?");
+    const o = await say(p, "When are my new headphones arriving?");
     expect(ids(p, o)).toContain("mail:msg-order-881");
-    let o2 = await say(p, "And the cable?");
+    const o2 = await say(p, "And the cable?");
     expect(ids(p, o2)).toContain("mail:msg-order-874");
   });
 
   test("the delivered item is not re-delivered to its own follow-up", async () => {
     const p = setup([H881, C874]);
-    let o = await say(p, "When are my new headphones arriving?");
+    const o = await say(p, "When are my new headphones arriving?");
     expect(ids(p, o)).toContain("mail:msg-order-881");
-    let o2 = await say(p, "And the cable?");
-    let got = ids(p, o2);
+    const o2 = await say(p, "And the cable?");
+    const got = ids(p, o2);
     expect(got).toContain("mail:msg-order-874");
     expect(got).not.toContain("mail:msg-order-881");
   });
 
   test("a sparse non-question stays silent", async () => {
     const p = setup([H881, C874]);
-    let o = await say(p, "When are my new headphones arriving?");
+    const o = await say(p, "When are my new headphones arriving?");
     expect(ids(p, o)).toContain("mail:msg-order-881");
-    let o2 = await say(p, "the cable");
+    const o2 = await say(p, "the cable");
     expect(ids(p, o2)).toEqual([]);
   });
 });
@@ -124,11 +124,11 @@ describe("carry (D1975): a sparse question also inherits the delivered items' te
 describe("sameRef (D1973): near-duplicates that disagree on identifiers are not old news", () => {
   test("order 874 still delivers beside the already-shown order 881", async () => {
     const p = setup([O881, O874]);
-    let first = await say(p, "did the keyboard order ship?");
+    const first = await say(p, "did the keyboard order ship?");
     expect(ids(p, first)).toContain("mail:o881");
     // Order 881 is old news (same identifiers), order 874's own number keeps it fresh.
-    let o = await say(p, "and the cable order?");
-    let got = ids(p, o);
+    const o = await say(p, "and the cable order?");
+    const got = ids(p, o);
     expect(got).toContain("mail:o874");
     expect(got).not.toContain("mail:o881");
   });
@@ -142,8 +142,8 @@ describe("ASKS_FREE (D1973): a question about being free on a day lists its time
     const p = setup([STANDUP, PIANO]);
     await say(p, "what is on this week?"); // prime the cache
     drain(p);
-    let o = await say(p, "is Thursday free?");
-    let got = ids(p, o);
+    const o = await say(p, "is Thursday free?");
+    const got = ids(p, o);
     expect(got).toContain("mail:piano");
     expect(got).toContain("mail:standup"); // recurring on weekdays: Thursday is one
   });
@@ -154,7 +154,7 @@ describe("ASKS_FREE (D1973): a question about being free on a day lists its time
     const p = setup([STANDUP, PIANO]);
     await say(p, "what is on this week?");
     drain(p);
-    let o = await say(p, "no clash on Thursday");
+    const o = await say(p, "no clash on Thursday");
     expect(ids(p, o)).toEqual([]);
   });
 });
@@ -169,7 +169,7 @@ describe("asks' name check (D1973): a question's subject item is not refused for
 
   test("a question about the subject hands the item although it names nobody", async () => {
     const p = setup([REST]);
-    let o = await say(p, "where for the anniversary dinner with Maya?");
+    const o = await say(p, "where for the anniversary dinner with Maya?");
     expect(ids(p, o)).toContain("mail:rest");
   });
 });

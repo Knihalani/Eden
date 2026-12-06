@@ -5099,7 +5099,7 @@ export abstract class PartnerVerdict extends PartnerCheck {
       const probedSet = new Set(probedIds ?? []);
       const factRows =
         this.deps.onCandidates || this.deps.outcomeGate
-          ? this.factsOf(s, cue, scored, eventKind, { probed: probedSet, bridged, carded: carded })
+          ? this.factsOf(s, cue, scored, eventKind, { probed: probedSet, bridged, carded })
           : [];
       // The rule paths decide when no model does.
       const noModelSay = !this.deps.model;

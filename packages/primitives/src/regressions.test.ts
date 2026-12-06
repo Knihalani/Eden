@@ -127,7 +127,7 @@ describe("CircuitBreaker", () => {
 
 describe("small numeric edges", () => {
   test("Gcra.penalize ignores NaN and negative waits", () => {
-    let now = 0;
+    const now = 0;
     const g = new Gcra<string>({ ratePerSec: 1, burst: 1, now: () => now });
     g.penalize("k", Number.NaN);
     g.penalize("k", -5);

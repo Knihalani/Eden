@@ -428,7 +428,7 @@ test("a follower router serves the leader's published placement (S1-P7)", async 
     delete: async (k: string) => {
       objects.delete(k);
     },
-    list: async function* () {},
+    async *list() {},
   };
   const stub = async (id: string) => {
     const server = Bun.serve({
