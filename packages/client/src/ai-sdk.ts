@@ -29,8 +29,8 @@
  * sources' webhooks are outside the agent's loop: forward them with `eden.sourceChanged(sourceId, { refs })`
  * from the webhook handler.
  */
-import { createHash } from "node:crypto";
 import { ASK_CONTEXT_DESCRIPTION, heldResult, withSources, type EdenClient, type Injection } from "./index.ts";
+import { hashText, PacketPlacements, rememberSeen } from "./conversation.ts";
 import {
   jsonSchema,
   tool,
@@ -69,18 +69,12 @@ function textOf(m: Message): string {
   );
 }
 
-/** Packet text kept in place per session, as the proxy's `maxKeptBytes` (D336). */
-const MAX_KEPT_BYTES = 64_000;
-/** Messages remembered as reported per session; the oldest go first. */
-const MAX_SEEN = 4_000;
-
-const hash = (s: string) => createHash("sha256").update(s).digest("hex").slice(0, 32);
 /** A message's identity for "already reported": role, text, and its tool call or result ids. */
 function keyOf(m: Message): string {
   const ids = Array.isArray(m.content)
     ? (m.content as { toolCallId?: string }[]).map((p) => p.toolCallId ?? "").join(",")
     : "";
-  return hash(`${m.role}\u0000${textOf(m)}\u0000${ids}`);
+  return hashText(`${m.role}\u0000${textOf(m)}\u0000${ids}`);
 }
 
 /** A tool call's input as the model sent it (JSON text), parsed when it is JSON. */
@@ -136,34 +130,7 @@ export function edenSession(eden: EdenClient): EdenSession {
   /** Messages already reported, by key and copy number. */
   const seen = new Map<string, number>();
   let firstCall = true;
-  /**
-   * Packet text kept in place (D336): a turn's packet in its user message (`before`, by that message's key and copy
-   * number), and a packet that landed mid-turn after the message it followed (`after`).
-   */
-  const before = new Map<string, string>();
-  const after = new Map<string, string>();
-  /** UTF-8 bytes held in `before` and `after`; past `MAX_KEPT_BYTES` the oldest placements go (the proxy's cap). */
-  let keptBytes = 0;
-  const keep = (map: Map<string, string>, key: string, text: string, live: ReadonlySet<string>) => {
-    const old = map.get(key);
-    if (old !== undefined) keptBytes -= Buffer.byteLength(old);
-    map.delete(key);
-    map.set(key, text);
-    keptBytes += Buffer.byteLength(text);
-    // Over the cap, as the proxy does: placements whose message has left the prompt first, then the oldest; never
-    // the one just placed (this turn's packet keeps each call of the turn a prefix of the next).
-    for (const onlyGone of [true, false]) {
-      for (const m of [before, after]) {
-        for (const [k, v] of m) {
-          if (keptBytes <= MAX_KEPT_BYTES) return;
-          if ((m === map && k === key) || (onlyGone && live.has(k))) continue;
-          m.delete(k);
-          keptBytes -= Buffer.byteLength(v);
-        }
-      }
-    }
-  };
-
+  const packets = new PacketPlacements();
   // D14: never rejects, even for a client that throws.
   const started = Promise.resolve()
     .then(() => eden.observe({ kind: "session_start" }))
@@ -221,9 +188,7 @@ export function edenSession(eden: EdenClient): EdenSession {
           .filter(({ m, i }) => {
             if (m.role === "system") return false;
             const k = keys[i]!;
-            if (seen.has(k)) return false;
-            seen.set(k, 1);
-            if (seen.size > MAX_SEEN) seen.delete(seen.keys().next().value!);
+            if (!rememberSeen(seen, k)) return false;
             // First sight of a conversation (a restart): only the latest user message on, no replay of a history.
             return !firstCall || i >= lastUser;
           });
@@ -245,17 +210,17 @@ export function edenSession(eden: EdenClient): EdenSession {
           // A new turn's packet goes into its user message; one that lands between a turn's model calls goes after
           // the last message, so the earlier requests stay a prefix of this one (the provider's cache).
           const live = new Set(keys);
-          if (turnFresh) keep(before, keys[lastUser]!, text, live);
-          else keep(after, keys.at(-1)!, text, live);
+          if (turnFresh) packets.keep(packets.before, keys[lastUser]!, text, live);
+          else packets.keep(packets.after, keys.at(-1)!, text, live);
         }
-        if (before.size === 0 && after.size === 0) return params;
+        if (packets.empty) return params;
         const out: Message[] = [];
         for (const [i, m] of prompt.entries()) {
-          const lead = m.role === "user" ? before.get(keys[i]!) : undefined;
+          const lead = m.role === "user" ? packets.before.get(keys[i]!) : undefined;
           // As a text part of the user message, ahead of the user's own (some providers refuse a system message in
           // the middle of a prompt; the packet is Eden's data envelope either way, D11).
           out.push(lead ? ({ ...m, content: [{ type: "text", text: lead }, ...m.content] } as Message) : m);
-          const tail = after.get(keys[i]!);
+          const tail = packets.after.get(keys[i]!);
           if (tail && m.role !== "system") out.push({ role: "user", content: [{ type: "text", text: tail }] });
         }
         return { ...params, prompt: out };
