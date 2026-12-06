@@ -1187,7 +1187,12 @@ export abstract class PartnerDelivery extends PartnerCore {
           cn += vec[d]! * vec[d]!;
         }
         const cosine = cos / (Math.sqrt(qn) * Math.sqrt(cn) + 1e-9);
-        s.memoryDense!.set(f.id, cosine);
+        // The source item's noise judgment rides with its facts: noise that fooled the screen is read
+        // and factored like anything else, and without the weight its facts compete at full strength in
+        // the one lane extraction feeds — demoted here exactly as the item itself is in the dense lane.
+        const noise = semantic.noiseWeightOf(s.scope, f.source.itemId);
+        // Positive scores only: scaling a negative cosine toward zero would promote what it means to sink.
+        s.memoryDense!.set(f.id, noise === 1 || cosine <= 0 ? cosine : cosine * noise);
         if (rerank) {
           const statement = `${f.subject} ${f.object ?? ""}`;
           const fWords = new Set(contentWords(statement));
