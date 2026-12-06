@@ -6506,6 +6506,67 @@ export class ToolFilter {
       }
     }
 
+    // du rows are a size and a path with no header at all — the biggest-directory question ranks
+    // the suffixed first column exactly like ls ranks its fifth.
+    {
+      const normQ33 = normText(intent);
+      if (
+        /\b(largest|biggest|most space|smallest)\b/.test(normQ33) &&
+        /\b(dir|directory|directories|folder|space)\b/.test(normQ33)
+      ) {
+        const mult = (u: string) => (u === "k" ? 1e3 : u === "m" ? 1e6 : u === "g" ? 1e9 : u === "t" ? 1e12 : 1);
+        const rows: Array<[number, number]> = [];
+        for (let i = 0; i < lines.length; i++) {
+          const m3 = /^\s*(\d+(?:\.\d+)?)([KMGT]?)B?\s+\S/.exec((lines[i] ?? "").trim());
+          if (m3 && (m3[2] || /^\s*\d/.test(lines[i] ?? ""))) {
+            const num = parseFloat(m3[1] ?? "0") * mult((m3[2] ?? "").toLowerCase());
+            rows.push([i, num]);
+          }
+        }
+        if (rows.length >= 3) {
+          const small = /\bsmallest\b/.test(normQ33);
+          rows.sort((a, b) => (small ? a[1] - b[1] : b[1] - a[1]));
+          const top = rows[0];
+          if (top && top[1] !== rows[1]?.[1]) {
+            chosen.add(top[0]);
+            structurallyAdded.add(top[0]);
+          }
+        }
+      }
+    }
+
+    // Status-certified tables lowercase their verdicts — helm prints `failed` where kubectl prints
+    // CrashLoopBackOff, and the casing that keeps prose out must not keep table rows out. The STATUS
+    // header certifies the shape; prose never carries one.
+    {
+      const normQ34 = normText(intent);
+      if (/\b(fail|failed|failing|failure|error|errors|broken|down)\b/.test(normQ34)) {
+        let stHeader = -1;
+        for (let i = 0; i < Math.min(lines.length, 8); i++) {
+          if (/\bSTATUS\b/.test(lines[i] ?? "") && !/\d/.test(lines[i] ?? "")) {
+            stHeader = i;
+            break;
+          }
+        }
+        if (stHeader >= 0) {
+          const stHits: number[] = [];
+          for (let i = stHeader + 1; i < lines.length; i++) {
+            const parts = (lines[i] ?? "").trim().split(/\s+/);
+            if (parts.length >= 3 && parts.some((c) => /^(failed|error|uninstalling|pending-install)$/.test(c)))
+              stHits.push(i);
+          }
+          if (stHits.length >= 1 && stHits.length <= 20) {
+            chosen.add(stHeader);
+            structurallyAdded.add(stHeader);
+            for (const ri of stHits) {
+              chosen.add(ri);
+              structurallyAdded.add(ri);
+            }
+          }
+        }
+      }
+    }
+
     const selected = [...chosen].sort((a, b) => a - b);
     const serpBody = (i: number): boolean => {
       if (!/^\s+\S/.test(lines[i]!)) return false;
