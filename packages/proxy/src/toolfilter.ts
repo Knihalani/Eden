@@ -6603,6 +6603,71 @@ export class ToolFilter {
       }
     }
 
+    // Pretty-printed json scalars answer their key questions directly — the pod's image is the
+    // `"image":` row. The uniqueness certificate is the whole safety case: a key appearing exactly
+    // once in the output can have no decoys, and scalar-only values keep nested structure out.
+    {
+      const normQ37 = normText(intent);
+      const jqWords = normQ37.split(/[^a-z0-9]+/).filter((w) => w.length >= 2);
+      const jqStop = new Set([
+        "what",
+        "the",
+        "is",
+        "in",
+        "of",
+        "does",
+        "pod",
+        "pods",
+        "value",
+        "json",
+        "kubectl",
+        "get",
+        "show",
+        "it",
+        "its",
+        "are",
+        "there",
+        "which",
+      ]);
+      const byKey = new Map<string, number[]>();
+      for (let i = 0; i < lines.length; i++) {
+        const m4 = /^\s*"([A-Za-z_]\w*)"\s*:\s*("?[^{}\[\]"\s][^",]*"?)\s*,?\s*$/.exec(lines[i] ?? "");
+        if (!m4) continue;
+        const key = (m4[1] ?? "").toLowerCase();
+        if (!byKey.has(key)) byKey.set(key, []);
+        byKey.get(key)!.push(i);
+      }
+      if (byKey.size >= 3) {
+        const jHits = new Set<number>();
+        for (const [key, idxs] of byKey) {
+          if (idxs.length !== 1) continue;
+          const parts = key
+            .split(/_|(?=[A-Z])/)
+            .map((x) => x.toLowerCase())
+            .filter(Boolean);
+          const keyL = key.toLowerCase();
+          for (const w of jqWords) {
+            if (jqStop.has(w)) continue;
+            if (
+              keyL === w ||
+              parts.includes(w) ||
+              (w.length > 3 && keyL.startsWith(w)) ||
+              (w.length >= 2 && keyL.length > w.length + 1 && keyL.endsWith(w))
+            ) {
+              jHits.add(idxs[0]!);
+              break;
+            }
+          }
+        }
+        if (jHits.size >= 1 && jHits.size <= 4) {
+          for (const ri of jHits) {
+            chosen.add(ri);
+            structurallyAdded.add(ri);
+          }
+        }
+      }
+    }
+
     const selected = [...chosen].sort((a, b) => a - b);
     const serpBody = (i: number): boolean => {
       if (!/^\s+\S/.test(lines[i]!)) return false;
