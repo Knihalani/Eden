@@ -147,6 +147,9 @@ export async function runLocalSetup(args: string[], env = process.env, io: Setup
     steps.push("token: generated and saved");
   }
 
+  // Interactive prompts are a terminal-only courtesy — piped or scripted runs never pause on them.
+  const ask = io?.ask ?? (process.stdin.isTTY ? defaultAsk : null);
+
   if (existsSync(join(dir, "sources.json"))) {
     // Never fatal: setup must continue to model detection, or a rerun after starting the model server
     // would still leave the proxy without an upstream.
@@ -155,7 +158,6 @@ export async function runLocalSetup(args: string[], env = process.env, io: Setup
     const chosen = [...paths];
     // Interactive first run: offer the folders that exist before asking for one by hand. The prompt is a
     // terminal-only courtesy — piped or scripted runs keep the exact paths they were given and nothing more.
-    const ask = io?.ask ?? (process.stdin.isTTY ? defaultAsk : null);
     if (chosen.length === 0 && ask) {
       const found = SOURCE_CANDIDATES.map((c) => join(homedir(), c)).filter((c) => existsSync(c));
       if (found.length > 0) {
@@ -213,6 +215,45 @@ export async function runLocalSetup(args: string[], env = process.env, io: Setup
       upstream = maybe.url;
       upstreamNote = `detected ${maybe.name} (authentication on: the agent's own model key is forwarded)`;
     }
+    // No local server answers: the model itself may be any model, not just a local one — offer the remote
+    // path before failing. The proxy forwards the agent's own key to whatever endpoint is chosen, so a
+    // hosted provider needs nothing configured here but its base URL.
+    if (!upstream && ask) {
+      const remote = (
+        await ask(
+          "eden-local: no local model server answers. Use a remote OpenAI-compatible one instead?\n" +
+            "eden-local: base url (e.g. https://api.openai.com/v1), or blank to skip: ",
+        )
+      ).trim();
+      if (remote) {
+        // Validate as the proxy will use it: only http(s) is forwardable (a schemeless answer parses as a
+        // custom scheme and the proxy refuses at boot, and setup would then keep it forever); a query or
+        // fragment corrupts every appended route; plaintext off-loopback exposes the agent's own key.
+        let parsed: URL | null = null;
+        try {
+          parsed = new URL(remote);
+        } catch {
+          parsed = null;
+        }
+        if (!parsed || (parsed.protocol !== "https:" && parsed.protocol !== "http:")) {
+          // The raw answer is never echoed: a pasted url can carry userinfo credentials, and setup
+          // output is the least protected place they could land.
+          console.log("eden-local: that is not an http(s) url — skipping it");
+        } else {
+          parsed.search = "";
+          parsed.hash = "";
+          upstream = parsed.toString().replace(/\/$/, "");
+          upstreamNote = "remote endpoint (the agent's own model key is forwarded to it)";
+          const loopback =
+            parsed.hostname === "localhost" || parsed.hostname.startsWith("127.") || parsed.hostname === "[::1]";
+          if (parsed.protocol === "http:" && !loopback) {
+            console.log(
+              "eden-local: warning — plaintext http off this machine exposes the agent's model key on-path; prefer https",
+            );
+          }
+        }
+      }
+    }
   }
   let upstreamValid = Boolean(upstream);
   if (upstream) {
@@ -265,8 +306,9 @@ eden-local: start without one. The quickest fix:
 eden-local:
 eden-local:   curl -fsSL https://ollama.com/install.sh | sh && ollama pull qwen3:4b-instruct
 eden-local:
-eden-local: then re-run \`eden-local setup\` (it detects Ollama itself). Or point at any OpenAI-compatible
-eden-local: endpoint — export EDEN_PROXY_UPSTREAM=https://api.openai.com/v1 and re-run setup.`);
+eden-local: then re-run \`eden-local setup\` (it detects Ollama itself, and can take a remote
+eden-local: OpenAI-compatible endpoint interactively). Non-interactive: export
+eden-local: EDEN_PROXY_UPSTREAM=https://api.openai.com/v1 and re-run setup.`);
     return 1;
   }
   return 0;

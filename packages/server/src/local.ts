@@ -51,6 +51,8 @@ const ALLOWED = new Set([
   "EDEN_ENGINE_CONFIG",
   // The dense-geometry adapter weights file: a path, not a credential, and part of the same model configuration.
   "EDEN_ADAPTER",
+  // The extraction screen's weights file, same shape — scrubbing it would silently disable screening in local mode.
+  "EDEN_SCREEN",
 ]);
 
 /** The detached daemon's stderr cap: the file is renamed to `.1` past it, once per start (as the client's cap). */
@@ -222,6 +224,11 @@ export function localConfig(env = process.env): ServerConfig | null {
   const sourceHome = env.EDEN_HOME ?? env.EDEN_LOCAL_STATE_DIR ?? edenHome();
   if (!env.EDEN_SOURCES_FILE && sourceHome && existsSync(join(sourceHome, "sources.json"))) {
     env.EDEN_SOURCES_FILE = join(sourceHome, "sources.json");
+  }
+  // `eden-local connect` writes user-sources.json beside it; the runtime must find it the same way or
+  // connected connectors exist only on disk.
+  if (!env.EDEN_USER_SOURCES_FILE && sourceHome && existsSync(join(sourceHome, "user-sources.json"))) {
+    env.EDEN_USER_SOURCES_FILE = join(sourceHome, "user-sources.json");
   }
   const state = localState(home);
   const port = /^\d+$/.test(env.EDEN_LOCAL_PORT ?? "") ? Number(env.EDEN_LOCAL_PORT) : 0;
