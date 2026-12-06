@@ -36,6 +36,9 @@ const screen = (vector: number[]): CardScreenDeps => ({
   admitAbove: 0.3,
   rejectBelow: 0.15,
 });
+type EnricherDeps = ConstructorParameters<typeof CardEnricher>[0];
+const cardEnricher = (maker: TableMaker, deps: Partial<Omit<EnricherDeps, "maker" | "budget" | "now">> = {}) =>
+  new CardEnricher({ maker: maker as never, budget: new Budget(), now: () => NOW, ...deps });
 
 // A vet appointment: no deontic language, the measured shape of the factoid hole.
 const FACTOID = "This confirms Biscuit's appointment on 14 March at 10:30 with Dr. Anand for a check-up.";
@@ -51,7 +54,7 @@ describe("cardsScreen: the embedding screen at extraction admission", () => {
 
   test("a prefilter-rejected factoid at the admission line is extracted", async () => {
     const maker = new TableMaker();
-    const e = new CardEnricher({ maker: maker as never, budget: new Budget(), now: () => NOW, screen: screen([2, 0]) });
+    const e = cardEnricher(maker, { screen: screen([2, 0]) });
     e.enqueue(scope, [item("vet", "Appointment confirmation", FACTOID)]);
     await e.idle();
     expect(maker.calls).toEqual([1]);
@@ -61,10 +64,7 @@ describe("cardsScreen: the embedding screen at extraction admission", () => {
 
   test("a prefilter-rejected item under the line is dropped unread", async () => {
     const maker = new TableMaker();
-    const e = new CardEnricher({
-      maker: maker as never,
-      budget: new Budget(),
-      now: () => NOW,
+    const e = cardEnricher(maker, {
       screen: screen([-2, 0]),
     });
     e.enqueue(scope, [item("vet", "Appointment confirmation", FACTOID)]);
@@ -76,10 +76,7 @@ describe("cardsScreen: the embedding screen at extraction admission", () => {
 
   test("constraint-worded noise under the reject line is dropped despite the prefilter", async () => {
     const maker = new TableMaker();
-    const e = new CardEnricher({
-      maker: maker as never,
-      budget: new Budget(),
-      now: () => NOW,
+    const e = cardEnricher(maker, {
       screen: screen([-3, 0]),
     });
     e.enqueue(scope, [item("ops", "Freeze notice", CONSTRAINT)]);
@@ -90,7 +87,7 @@ describe("cardsScreen: the embedding screen at extraction admission", () => {
 
   test("a constraint item over the reject line is extracted as before", async () => {
     const maker = new TableMaker();
-    const e = new CardEnricher({ maker: maker as never, budget: new Budget(), now: () => NOW, screen: screen([1, 0]) });
+    const e = cardEnricher(maker, { screen: screen([1, 0]) });
     e.enqueue(scope, [item("ops", "Freeze notice", CONSTRAINT)]);
     await e.idle();
     expect(maker.calls).toEqual([1]);
@@ -100,19 +97,11 @@ describe("cardsScreen: the embedding screen at extraction admission", () => {
   test("the sweep reports every queued item's judgment before extraction reaches it", async () => {
     const maker = new TableMaker();
     const judged: string[] = [];
-    const deps = {
-      embedder: { id: "fake", embed: async (texts: string[]) => texts.map(() => [0, 0]) },
-      weights,
-      admitAbove: 0.3,
-      rejectBelow: 0.15,
-    };
-    const e = new CardEnricher({
-      maker: maker as never,
-      budget: new Budget(),
-      now: () => NOW,
+    const deps = screen([0, 0]);
+    const e = cardEnricher(maker, {
       screen: deps,
-      judge: (_scope: never, hash: string) => judged.push(hash),
-    } as never);
+      judge: (_scope: Scope, hash: string) => judged.push(hash),
+    });
     // thirty items: extraction's first batch is bounded well under that, but one drain's sweep covers all
     e.enqueue(
       scope,
@@ -132,12 +121,9 @@ describe("cardsScreen: the embedding screen at extraction admission", () => {
   test("extraction yields while the dense backfill is uncovered, then reads", async () => {
     const maker = new TableMaker();
     let yielding = true;
-    const e = new CardEnricher({
-      maker: maker as never,
-      budget: new Budget(),
-      now: () => NOW,
+    const e = cardEnricher(maker, {
       extractionYield: () => yielding,
-    } as never);
+    });
     e.enqueue(scope, [item("y1", "Freeze notice", CONSTRAINT)]);
     await new Promise((r) => setTimeout(r, 100));
     expect(maker.calls).toEqual([]);
@@ -150,19 +136,11 @@ describe("cardsScreen: the embedding screen at extraction admission", () => {
     const maker = new TableMaker();
     maker.verdict = async (items: unknown[]) => ({ verdicts: items.map(() => true as boolean | null), costUsd: 0 });
     const judged: [string, number][] = [];
-    const deps = {
-      embedder: { id: "fake", embed: async (texts: string[]) => texts.map(() => [0, 0]) },
-      weights,
-      admitAbove: 0.3,
-      rejectBelow: 0.15,
-    };
-    const e = new CardEnricher({
-      maker: maker as never,
-      budget: new Budget(),
-      now: () => NOW,
+    const deps = screen([0, 0]);
+    const e = cardEnricher(maker, {
       screen: deps,
-      judge: (_scope: never, hash: string, score: number) => judged.push([hash, score]),
-    } as never);
+      judge: (_scope: Scope, hash: string, score: number) => judged.push([hash, score]),
+    });
     e.enqueue(scope, [item("v1", "Petting zoo day", FACTOID)]);
     await e.idle();
     await new Promise((r) => setTimeout(r, 50));
@@ -183,7 +161,7 @@ describe("cardsScreen: the embedding screen at extraction admission", () => {
       admitAbove: 0.3,
       rejectBelow: 0.15,
     };
-    const e = new CardEnricher({ maker: maker as never, budget: new Budget(), now: () => NOW, screen: failing });
+    const e = cardEnricher(maker, { screen: failing });
     e.enqueue(scope, [item("ops", "Freeze notice", CONSTRAINT)]);
     await e.idle();
     expect(maker.calls).toEqual([1]);
@@ -233,7 +211,7 @@ describe("cardsScreen: the embedding screen at extraction admission", () => {
       admitAbove: 0.3,
       rejectBelow: 0.15,
     };
-    const e = new CardEnricher({ maker: maker as never, budget: new Budget(), now: () => NOW, screen: deps as never });
+    const e = cardEnricher(maker, { screen: deps as never });
     e.enqueue(scope, [
       item("vet", "Appointment confirmation", "FACT Your appointment for Biscuit is confirmed."),
       item("junk", "Selling", "Buy our noise PRODUCT today"),
@@ -247,10 +225,7 @@ describe("cardsScreen: the embedding screen at extraction admission", () => {
   test("a wrong-width vector fails open for prefilter-passed items: a changed embedding model is no screen", async () => {
     const maker = new TableMaker();
     // Weights are dim 2; the embedder returns dim 3 — the width mismatch must not reject what the prefilter passed.
-    const e = new CardEnricher({
-      maker: maker as never,
-      budget: new Budget(),
-      now: () => NOW,
+    const e = cardEnricher(maker, {
       screen: screen([1, 0, 0]),
     });
     e.enqueue(scope, [item("ops", "Freeze notice", CONSTRAINT)]);
@@ -274,7 +249,7 @@ describe("cardsScreen: the embedding screen at extraction admission", () => {
       admitAbove: 0.3,
       rejectBelow: 0.15,
     };
-    enricher = new CardEnricher({ maker: maker as never, budget: new Budget(), now: () => NOW, screen: forgetting });
+    enricher = cardEnricher(maker, { screen: forgetting });
     enricher.enqueue(scope, [item("ops", "Freeze notice", CONSTRAINT)]);
     await enricher.idle();
     expect(maker.calls).toEqual([]);
@@ -295,7 +270,7 @@ describe("cardsScreen: the embedding screen at extraction admission", () => {
       admitAbove: 0.3,
       rejectBelow: 0.15,
     };
-    enricher = new CardEnricher({ maker: maker as never, budget: new Budget(), now: () => NOW, screen: forgetting });
+    enricher = cardEnricher(maker, { screen: forgetting });
     enricher.enqueue(scope, [item("ops", "Freeze notice", CONSTRAINT)]);
     await enricher.idle();
     expect(maker.calls).toEqual([]);
@@ -319,7 +294,7 @@ describe("cardsScreen: the embedding screen at extraction admission", () => {
       admitAbove: 0.3,
       rejectBelow: 0.15,
     };
-    enricher = new CardEnricher({ maker: maker as never, budget: new Budget(), now: () => NOW, screen: forgettingOne });
+    enricher = cardEnricher(maker, { screen: forgettingOne });
     enricher.enqueue(scope, [item("ops", "Freeze notice", CONSTRAINT)]);
     enricher.enqueue(scope, [surviving]);
     await enricher.idle();
@@ -341,7 +316,7 @@ describe("cardsScreen: the embedding screen at extraction admission", () => {
       admitAbove: 0.3,
       rejectBelow: 0.15,
     };
-    const e = new CardEnricher({ maker: maker as never, budget: new Budget(), now: () => NOW, screen: blocked });
+    const e = cardEnricher(maker, { screen: blocked });
     const ops = item("ops", "Freeze notice", CONSTRAINT);
     e.enqueue(scope, [ops]);
     // Wait until the drain is inside the blocked embed, then read the pending marker in that window.
@@ -354,7 +329,7 @@ describe("cardsScreen: the embedding screen at extraction admission", () => {
 
   test("without a screen wired the prefilter-rejected factoid is dropped as before", async () => {
     const maker = new TableMaker();
-    const e = new CardEnricher({ maker: maker as never, budget: new Budget(), now: () => NOW });
+    const e = cardEnricher(maker);
     e.enqueue(scope, [item("vet", "Appointment confirmation", FACTOID)]);
     await e.idle();
     expect(maker.calls).toEqual([]);
