@@ -468,8 +468,12 @@ export class SemanticIndex {
       const hits: SemanticHit[] = [];
       for (const [id, e] of u.entries) {
         if (e.hash !== liveHash.get(id)) continue;
+        // The weight scales what similarity there is to lose: multiplying a negative score would move a
+        // weighted item UP the ranking (closer to zero), the opposite of the judgment's meaning — noise
+        // loses its near-ties, it never gains them.
         const raw = dot(q, e.vector);
-        const weighted = raw * (this.noiseWeight?.(u.scope, e.hash) ?? 1);
+        const w = this.noiseWeight?.(u.scope, e.hash) ?? 1;
+        const weighted = raw > 0 ? raw * w : raw;
         hits.push(weighted === raw ? { id, score: raw } : { id, score: weighted, raw });
       }
       hits.sort((a, b) => b.score - a.score);
