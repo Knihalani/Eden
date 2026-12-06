@@ -22,6 +22,9 @@ export interface SemanticIndexOptions {
   /** Most embedded items retained per user; oldest embeddings are evicted past it. Default 2,000 — the
    * item cache's own `maxItemsPerUser`, so the dense window covers everything lexical retrieval can see. */
   maxItemsPerUser?: number;
+  /** Ids never evicted while an unpinned entry remains (memory-fact-bearing items: a fact the user
+   * was told about must not lose its dense lane to noise at the cap). Rare beside eviction. */
+  pinned?: (scope: Scope) => readonly string[];
   /** Texts embedded per endpoint call. Default 16. */
   batchSize?: number;
   /** Most item characters embedded (title plus body). Default 1600. */
@@ -69,6 +72,7 @@ interface Entry {
 }
 
 interface UserSemantic {
+  scope: Scope;
   entries: Map<string, Entry>;
   dim: number;
   working: Promise<void> | null;
@@ -106,6 +110,7 @@ function textOf(item: ContextItem, chars: number): string {
 export class SemanticIndex {
   private readonly users = new Map<string, UserSemantic>();
   private readonly maxItems: number;
+  private readonly pinned?: (scope: Scope) => readonly string[];
   private readonly batchSize: number;
   private readonly itemChars: number;
   private readonly maxUsers: number;
@@ -125,6 +130,7 @@ export class SemanticIndex {
     options: SemanticIndexOptions = {},
   ) {
     this.maxItems = options.maxItemsPerUser ?? 2_000;
+    this.pinned = options.pinned;
     this.batchSize = options.batchSize ?? 16;
     this.itemChars = options.itemChars ?? 1600;
     this.maxUsers = options.maxUsers ?? 256;
@@ -155,7 +161,7 @@ export class SemanticIndex {
     const key = scopeKey(scope);
     let u = this.users.get(key);
     if (!u) {
-      u = { entries: new Map(), dim: 0, working: null, queued: new Map(), dead: false };
+      u = { scope, entries: new Map(), dim: 0, working: null, queued: new Map(), dead: false };
       this.users.set(key, u);
     }
     // Most recently used last; one tenant's cold users cannot hold unbounded vector memory.
@@ -194,6 +200,22 @@ export class SemanticIndex {
         oldestAt = entry.at;
         oldestId = id;
         oldestInWindow = inW;
+      }
+    }
+    // A pinned entry (its item yielded memory facts) never leaves while an unpinned one remains:
+    // noise must not evict the dense lane of a fact the user was told about, cap or no cap.
+    if (oldestId !== undefined && this.pinned) {
+      const pinned = new Set(this.pinned(u.scope));
+      if (pinned.has(oldestId)) {
+        let altId: string | undefined;
+        let altAt = Infinity;
+        for (const [id, entry] of u.entries) {
+          if (!pinned.has(id) && entry.at < altAt) {
+            altAt = entry.at;
+            altId = id;
+          }
+        }
+        if (altId !== undefined) oldestId = altId;
       }
     }
     u.entries.delete(oldestId ?? (u.entries.keys().next().value as string));
@@ -283,13 +305,23 @@ export class SemanticIndex {
     const covered =
       liveItems.length <= this.maxItems
         ? liveItems
-        : liveItems
-            .map((item, index) => ({ item, index }))
-            // Timestamps order the window where they exist; ties (untimestamped records — MCP rows
-            // carry none) fall to cache order, where a later position is the more recently stored.
-            .sort((a, b) => (b.item.updatedAt ?? 0) - (a.item.updatedAt ?? 0) || b.index - a.index)
-            .slice(0, this.maxItems)
-            .map((x) => x.item);
+        : (() => {
+            // Pinned (memory-fact-bearing) items hold window seats regardless of age: the cap must
+            // never make a fact the user was told about invisible to the dense lane. The rest of the
+            // window is the newest remainder — timestamps order it where they exist; ties
+            // (untimestamped records — MCP rows carry none) fall to cache order, where a later
+            // position is the more recently stored.
+            const pinned = new Set(this.pinned?.(scope) ?? []);
+            const ranked = liveItems
+              .map((item, index) => ({ item, index, pin: pinned.has(item.id) }))
+              .sort(
+                (a, b) =>
+                  Number(b.pin) - Number(a.pin) ||
+                  (b.item.updatedAt ?? 0) - (a.item.updatedAt ?? 0) ||
+                  b.index - a.index,
+              );
+            return ranked.slice(0, this.maxItems).map((x) => x.item);
+          })();
     // Hashes are read once here and reused twice: the missing check, and the scoring filter below.
     const liveHash = new Map(covered.map((item) => [item.id, hashOf(item)] as const));
     const missing = covered.filter((item) => u.entries.get(item.id)?.hash !== liveHash.get(item.id));

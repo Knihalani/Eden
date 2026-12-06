@@ -282,6 +282,28 @@ describe("SemanticIndex", () => {
   });
 });
 
+  test("a pinned item keeps its dense lane while unpinned noise evicts", async () => {
+    // Memory-fact-bearing items are the user's actual life; at the cap, noise must go first even
+    // when the fact is the older content.
+    const x = new SemanticIndex(
+      {
+        id: "count",
+        async embed(texts: string[]) {
+          return texts.map(() => [1, 0]);
+        },
+      },
+      { maxItemsPerUser: 2, batchSize: 4, pinned: () => ["fact"] },
+    );
+    const fact = { ...item("fact", "the user's own record"), updatedAt: 1_000 };
+    const n1 = { ...item("n1", "noise one"), updatedAt: 2_000 };
+    const n2 = { ...item("n2", "noise two"), updatedAt: 3_000 };
+    x.prepare(scope, [fact, n1, n2]);
+    await x.idle(scope);
+    const hits = await x.search(scope, "record", [fact, n1, n2], 3);
+    const ids = hits.map((h) => h.id).sort();
+    expect(ids).toContain("fact");
+  });
+
 describe("EmbeddingAdapter", () => {
   test("adaptVector applies x + x @ (U @ V)", () => {
     // dim 2, rank 1: U = [[1],[0]], V = [[0.5, 0]] means x @ U = x0 and delta = [0.5*x0, 0].
