@@ -1,5 +1,6 @@
 # 19.3 s of CPU, 2026-11-11). A file belongs here when it asserts on elapsed wall time around a wait, or spends at
-# Test files scripts/test.sh runs after the rest, eight at a time (D811). Each waits on real time and asserts on it:
+# Test files scripts/test.sh runs after the rest, at most eight at a time and never more than one worker per core
+# (D811). Each waits on real time and asserts on it:
 # a deadline met, a sleeping connector overtaken, a child process started within a bound. Under the main run's CPU
 # contention those waits stretched and the files flaked (rare-terms and push-cut-behind failed once each in cold runs,
 # instead (`cpuMs`), and stays in the main run.

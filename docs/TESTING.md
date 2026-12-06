@@ -186,6 +186,11 @@ What changed (`scripts/check.sh`, `scripts/test.sh`, `scripts/test-tail.txt`, `s
   visible. `rare-terms.test.ts`'s two full-table tests fill 300,000 words, not 400,000 (still 38,000 past the table's
   cap; about 0.5 s less), and carry 30 s.
 
+The tail's default parallelism is now capped by the machine's core count, still at most eight. The fixed eight-worker
+default was written for a four-core container; on a two-core container it oversubscribed the CPU four times. Measured
+on the tail's heaviest files there, `reader.test.ts`'s bounded-prompt test and `source-map-migrate.test.ts`'s migration
+matrix each pass in about 0.8 s at two workers, while at eight they take 8.0 s and 6.1 s and miss the tail's 5 s limit.
+
 | `CHECK_COLD=1 bun run check` | Quiet | Four busy loops beside it |
 |---|---|---|
 | Before (the base tree, steps one after another) | 83.1 s, 85.3 s | 142.0 s, 1 fail (rare-terms timeout) |
