@@ -2148,8 +2148,7 @@ export class ToolFilter {
     };
     const requiredAccount = /\baccount\s*=\s*['\"]([^'\"]+)['\"]/i.exec(args)?.[1]?.toLowerCase() ?? "";
     const lineEligible = (i: number, low: string): boolean =>
-      !wrongContext(i) &&
-      !temporalMismatchAt(i) &&
+      !wrongContextOrTime(i) &&
       !(qtypes.has("error") && negatedFailureText(low)) &&
       !(qtypes.has("version") && !qtypes.has("error") && negatedVersion(lines[i]!, low)) &&
       !(!wantsResolution && /\b(inactive|resolved|closed)\b|no longer affects/.test(low));
@@ -2305,6 +2304,7 @@ export class ToolFilter {
     // Lines ruled out before type or freshness tests: stale themselves, under a stale parent, or for another host.
     const wrongTimeOrHost = (i: number): boolean => explicitStale(i) || hostMismatchAt(i) || temporalMismatchAt(i);
     const wrongContext = (i: number): boolean => staleParent(i) || explicitStale(i) || hostMismatchAt(i);
+    const wrongContextOrTime = (i: number): boolean => wrongContext(i) || temporalMismatchAt(i);
     const unusableEvidence = (i: number): boolean =>
       wrongContext(i) || typedEvidenceMissing(i) || temporalMismatchAt(i);
     const bestUtility = evidenceOrder.length ? utility[evidenceOrder[0]!]! : -1e9;
@@ -2475,7 +2475,7 @@ export class ToolFilter {
       if (answerTypes.length) {
         const matches: number[] = [];
         for (let i = 0; i < lines.length; i++) {
-          if (rescueOverlapCount(lines[i]!) < 1 || wrongContext(i) || temporalMismatchAt(i)) continue;
+          if (rescueOverlapCount(lines[i]!) < 1 || wrongContextOrTime(i)) continue;
           if (answerTypes.some((type) => repeatedTypeValue(type, lines[i]!))) matches.push(i);
         }
         if (matches.length === 1) add(matches[0]!);
@@ -2750,13 +2750,7 @@ export class ToolFilter {
             const typed = [...evidenceTypes(lines[j]!)].some(
               (type) => qtypes.has(type) && relevantTypeValue(type, lines[j]!),
             );
-            if (
-              !staleParent(j) &&
-              !explicitStale(j) &&
-              !hostMismatchAt(j) &&
-              !temporalMismatchAt(j) &&
-              (rescueOverlapCount(lines[j]!) >= 1 || typed)
-            ) {
+            if (!wrongContextOrTime(j) && (rescueOverlapCount(lines[j]!) >= 1 || typed)) {
               add(j);
               break;
             }
@@ -2809,10 +2803,7 @@ export class ToolFilter {
         for (let j = i + 1; j < lines.length && j <= i + 4; j++) {
           if (!/^\s+\S/.test(lines[j]!)) break;
           if (
-            !staleParent(j) &&
-            !explicitStale(j) &&
-            !hostMismatchAt(j) &&
-            !temporalMismatchAt(j) &&
+            !wrongContextOrTime(j) &&
             (rescueOverlapCount(lines[j]!) >= 1 || evidenceTypes(lines[j]!).size > 0 || /\d/.test(lines[j]!))
           ) {
             add(j);
@@ -3037,8 +3028,7 @@ export class ToolFilter {
             citationLine(i) ||
             !aliases.some((x) => new RegExp(`\\b${x}\\b`).test(low)) ||
             rescueOverlapCount(lines[i]!) < 2 ||
-            wrongContext(i) ||
-            temporalMismatchAt(i) ||
+            wrongContextOrTime(i) ||
             !coherentTypes.some((type) => concreteTypeValue(type, lines[i]!))
           )
             continue;
@@ -3057,8 +3047,7 @@ export class ToolFilter {
       for (let i = 0; i < lines.length; i++) {
         const structuredRecord =
           (lines[i]!.match(/,/g)?.length ?? 0) >= 4 || (lines[i]!.match(/\|/g)?.length ?? 0) >= 3;
-        if (!structuredRecord || rescueOverlapCount(lines[i]!) < 1 || wrongContext(i) || temporalMismatchAt(i))
-          continue;
+        if (!structuredRecord || rescueOverlapCount(lines[i]!) < 1 || wrongContextOrTime(i)) continue;
         for (const value of repeatedTypeValues(type, lines[i]!)) {
           const bucket = repeated.get(value) ?? [];
           bucket.push(i);
