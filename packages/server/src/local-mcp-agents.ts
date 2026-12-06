@@ -333,8 +333,22 @@ function mergeCodex(path: string, mcpPy: string, env: Record<string, string>, re
   }
   const out: string[] = [];
   let skipping = false;
+  // Triple-quoted strings can hold literal text that looks exactly like a table header — only
+  // lines outside one are headers at all.
+  let inMultiline: string | null = null;
   for (const line of lines) {
     const head = line.trim();
+    if (inMultiline) {
+      if (line.includes(inMultiline)) inMultiline = null;
+      out.push(line);
+      continue;
+    }
+    const delimHits = line.match(/"""|'''/g) ?? [];
+    if (delimHits.length % 2 === 1) {
+      inMultiline = delimHits[0]!;
+      out.push(line);
+      continue;
+    }
     const table = head.split("#")[0]!.trimEnd();
     if (table === "[mcp_servers.eden]" || table.startsWith("[mcp_servers.eden.")) {
       skipping = true;
@@ -446,11 +460,16 @@ eden-local agent: merges Eden's MCP server into the pull-only family: ${names.jo
   const dryRun = Boolean(flags["dry-run"]);
   const dest = join(edenHome, "eden");
   const mcpPy = join(dest, "eden-mcp.py");
+  const configFor = (name: string): string => {
+    const override =
+      typeof flags[`${name}-config`] === "string"
+        ? (flags[`${name}-config`] as string)
+        : process.env[`EDEN_MCP_${name.toUpperCase().replace(/-/g, "_")}_CONFIG`];
+    return override ?? MCP_AGENTS[name]!.config();
+  };
   if (dryRun) {
     for (const name of selected) {
-      console.log(
-        `[dry] would ${uninstall ? "remove Eden from" : "merge Eden into"} ${MCP_AGENTS[name]!.config()} (${name})`,
-      );
+      console.log(`[dry] would ${uninstall ? "remove Eden from" : "merge Eden into"} ${configFor(name)} (${name})`);
     }
     return 0;
   }
@@ -475,11 +494,7 @@ eden-local agent: merges Eden's MCP server into the pull-only family: ${names.jo
   let failed = 0;
   for (const name of selected) {
     const spec = MCP_AGENTS[name]!;
-    const override =
-      typeof flags[`${name}-config`] === "string"
-        ? (flags[`${name}-config`] as string)
-        : process.env[`EDEN_MCP_${name.toUpperCase().replace(/-/g, "_")}_CONFIG`];
-    const config = override ?? spec.config();
+    const config = configFor(name);
     try {
       if (mergeOne(spec, config, mcpPy, env, uninstall)) {
         console.log(`[eden] ${name}: ${uninstall ? "removed from" : "merged into"} ${config}`);
