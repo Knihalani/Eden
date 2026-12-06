@@ -314,10 +314,11 @@ export function buildPartner(options: BuildOptions): ContextPartner {
     models.semantic && config.semanticRecall
       ? new SemanticIndex(models.semantic, {
           ...(adapter() ? { adapter: adapter()! } : {}),
-          // An item that yielded a constraint card is fact-bearing: noise never evicts its dense
+          // An item provenancing an active memory fact is fact-bearing: noise never evicts its dense
           // lane while an unpinned entry remains (measured at XL scale: the window cap binds past
-          // 2,000 items, and recency alone cannot tell a fact from a broadcast).
-          ...(cards ? { pinned: (scope) => cards.carded(scope) } : {}),
+          // 2,000 items, and recency alone cannot tell a fact from a broadcast). Cleared or superseded
+          // facts no longer pin their item, and the pin lane itself is bounded inside SemanticIndex.
+          ...(cards ? { pinned: (scope) => cards.memoryFacts(scope).map((fact) => fact.source.itemId) } : {}),
         })
       : undefined;
   const cache = new ItemCache();

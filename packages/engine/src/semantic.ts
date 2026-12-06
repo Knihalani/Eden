@@ -22,9 +22,12 @@ export interface SemanticIndexOptions {
   /** Most embedded items retained per user; oldest embeddings are evicted past it. Default 2,000 — the
    * item cache's own `maxItemsPerUser`, so the dense window covers everything lexical retrieval can see. */
   maxItemsPerUser?: number;
-  /** Ids never evicted while an unpinned entry remains (memory-fact-bearing items: a fact the user
-   * was told about must not lose its dense lane to noise at the cap). Rare beside eviction. */
+  /** Memory-fact-bearing ids preferred for dense-window seats and evicted after unprotected entries
+   * (a fact the user was told about must not lose its dense lane to noise at the cap). Rare beside eviction. */
   pinned?: (scope: Scope) => readonly string[];
+  /** Most pinned ids protected in the dense window. Default half of `maxItemsPerUser`, clamped one
+   * below the cap: pins are a rescue lane beside recency, never the whole window. */
+  maxPinnedItemsPerUser?: number;
   /** Texts embedded per endpoint call. Default 16. */
   batchSize?: number;
   /** Most item characters embedded (title plus body). Default 1600. */
@@ -111,6 +114,7 @@ export class SemanticIndex {
   private readonly users = new Map<string, UserSemantic>();
   private readonly maxItems: number;
   private readonly pinned?: (scope: Scope) => readonly string[];
+  private readonly maxPinned: number;
   private readonly batchSize: number;
   private readonly itemChars: number;
   private readonly maxUsers: number;
@@ -131,6 +135,8 @@ export class SemanticIndex {
   ) {
     this.maxItems = options.maxItemsPerUser ?? 2_000;
     this.pinned = options.pinned;
+    const requestedPins = options.maxPinnedItemsPerUser ?? Math.floor(this.maxItems / 2);
+    this.maxPinned = Math.max(0, Math.min(Math.floor(requestedPins), Math.max(0, this.maxItems - 1)));
     this.batchSize = options.batchSize ?? 16;
     this.itemChars = options.itemChars ?? 1600;
     this.maxUsers = options.maxUsers ?? 256;
@@ -181,51 +187,80 @@ export class SemanticIndex {
   }
 
   /** Queue changed items for embedding. Never throws: dense recall is additive, never a hard dependency. */
+  private pinnedIds(scope: Scope): ReadonlySet<string> {
+    if (!this.pinned) return new Set();
+    try {
+      return new Set(this.pinned(scope));
+    } catch {
+      // Dense recall is additive: a pin-source failure must not break embedding or search.
+      return new Set();
+    }
+  }
+
+  /** The bounded rescue lane eviction protects. In-window pins win first when the window is known; past
+   * the pin cap a fact competes by age like any other item, so pins neither fill the window nor stall eviction. */
+  private protectedPins(
+    u: UserSemantic,
+    inWindow?: ReadonlySet<string>,
+    pinnedWindow?: ReadonlySet<string>,
+  ): ReadonlySet<string> {
+    if (this.maxPinned === 0) return new Set();
+    const pinned = this.pinnedIds(u.scope);
+    if (pinned.size === 0) return new Set();
+    const ranked: { id: string; at: number; index: number; inWindow: boolean; pinLane: boolean }[] = [];
+    let index = 0;
+    for (const [id, entry] of u.entries) {
+      if (pinned.has(id)) {
+        ranked.push({
+          id,
+          at: entry.at,
+          index,
+          inWindow: inWindow?.has(id) === true,
+          pinLane: pinnedWindow?.has(id) === true,
+        });
+      }
+      index++;
+    }
+    ranked.sort(
+      (a, b) =>
+        Number(b.pinLane) - Number(a.pinLane) ||
+        Number(b.inWindow) - Number(a.inWindow) ||
+        b.at - a.at ||
+        b.index - a.index,
+    );
+    return new Set(ranked.slice(0, this.maxPinned).map((x) => x.id));
+  }
+
   /**
    * Evict the oldest content, not the first-embedded: ingestion reads sources newest-first, so insertion
    * order is anti-recency at exactly the scale the cap binds — the first fill would evict the user's newest
    * items and keep the stale ones. Evictions are rare beside the embedding call that preceded them, so the
    * scan costs nothing.
    */
-  private evictOldest(u: UserSemantic, inWindow?: ReadonlySet<string>): void {
-    let oldestId: string | undefined;
-    let oldestAt = Infinity;
-    let oldestInWindow = false;
-    for (const [id, entry] of u.entries) {
-      // The window ranks ties by cache position, which eviction cannot see — but it can see membership.
-      // Evicting an in-window vector over an excluded one at the same timestamp undoes the fill it
-      // follows: the next search re-embeds the victim and evicts another eligible vector in turn.
-      const inW = inWindow?.has(id) ?? false;
-      if (entry.at < oldestAt || (entry.at === oldestAt && oldestInWindow && !inW) || oldestId === undefined) {
-        oldestAt = entry.at;
-        oldestId = id;
-        oldestInWindow = inW;
-      }
-    }
-    // A pinned entry (its item yielded memory facts) never leaves while an unpinned one remains:
-    // noise must not evict the dense lane of a fact the user was told about, cap or no cap.
-    if (oldestId !== undefined && this.pinned) {
-      const pinned = new Set(this.pinned(u.scope));
-      if (pinned.has(oldestId)) {
-        // The fallback keeps the scan's own discipline: oldest first, and among ties an out-of-window
-        // entry before an in-window one — an unpinned victim inside the window is no eviction at all,
-        // the next search just refills it (review on #805).
-        let altId: string | undefined;
-        let altAt = Infinity;
-        let altInWindow = true;
-        for (const [id, entry] of u.entries) {
-          if (pinned.has(id)) continue;
-          const inW = inWindow?.has(id) === true;
-          if (entry.at < altAt || (entry.at === altAt && altInWindow && !inW) || altId === undefined) {
-            altAt = entry.at;
-            altId = id;
-            altInWindow = inW;
-          }
+  private evictOldest(u: UserSemantic, inWindow?: ReadonlySet<string>, pinnedWindow?: ReadonlySet<string>): void {
+    const protectedPins = this.protectedPins(u, inWindow, pinnedWindow);
+    const scan = (includeProtected: boolean): string | undefined => {
+      let oldestId: string | undefined;
+      let oldestAt = Infinity;
+      let oldestInWindow = false;
+      for (const [id, entry] of u.entries) {
+        if (!includeProtected && protectedPins.has(id)) continue;
+        // The window ranks ties by cache position, which eviction cannot see — but it can see membership.
+        // Evicting an in-window vector over an excluded one at the same timestamp undoes the fill it
+        // follows: the next search re-embeds the victim and evicts another eligible vector in turn.
+        const inW = inWindow?.has(id) ?? false;
+        if (entry.at < oldestAt || (entry.at === oldestAt && oldestInWindow && !inW) || oldestId === undefined) {
+          oldestAt = entry.at;
+          oldestId = id;
+          oldestInWindow = inW;
         }
-        if (altId !== undefined) oldestId = altId;
       }
-    }
-    u.entries.delete(oldestId ?? (u.entries.keys().next().value as string));
+      return oldestId;
+    };
+    // A protected pin leaves only when nothing unprotected remains: eviction still makes progress even
+    // when every entry is pinned, and unpinned victims keep the same oldest/out-of-window tie discipline.
+    const victim = scan(false) ?? scan(true) ?? (u.entries.keys().next().value as string);
+    u.entries.delete(victim);
     this.stats.evicted++;
   }
 
@@ -309,25 +344,32 @@ export class SemanticIndex {
     // a backfill reads sources newest-first while sweeps, polls and on-demand reads interleave — so the
     // window is taken by the items' own timestamps. At cold scale the naive slice keeps the oldest
     // content dense and the newest invisible: the exact inversion of what the cap is for.
+    let pinnedWindow: ReadonlySet<string> | undefined;
     const covered =
       liveItems.length <= this.maxItems
         ? liveItems
         : (() => {
-            // Pinned (memory-fact-bearing) items hold window seats regardless of age: the cap must
-            // never make a fact the user was told about invisible to the dense lane. The rest of the
-            // window is the newest remainder — timestamps order it where they exist; ties
-            // (untimestamped records — MCP rows carry none) fall to cache order, where a later
+            // Pinned (memory-fact-bearing) items hold a bounded rescue lane regardless of age: the cap
+            // must not make a fact the user was told about invisible to the dense lane, but pins are never
+            // the whole window. The rest is the newest remainder — timestamps order it where they exist;
+            // ties (untimestamped records — MCP rows carry none) fall to cache order, where a later
             // position is the more recently stored.
-            const pinned = new Set(this.pinned?.(scope) ?? []);
+            const pinned = this.pinnedIds(scope);
             const ranked = liveItems
-              .map((item, index) => ({ item, index, pin: pinned.has(item.id) }))
-              .sort(
-                (a, b) =>
-                  Number(b.pin) - Number(a.pin) ||
-                  (b.item.updatedAt ?? 0) - (a.item.updatedAt ?? 0) ||
-                  b.index - a.index,
-              );
-            return ranked.slice(0, this.maxItems).map((x) => x.item);
+              .map((item, index) => ({ item, index }))
+              .sort((a, b) => (b.item.updatedAt ?? 0) - (a.item.updatedAt ?? 0) || b.index - a.index);
+            const seatedPins = new Set<string>();
+            for (const x of ranked) {
+              if (seatedPins.size >= this.maxPinned) break;
+              if (pinned.has(x.item.id)) seatedPins.add(x.item.id);
+            }
+            const pinLane: ContextItem[] = [];
+            const remainder: ContextItem[] = [];
+            for (const x of ranked) {
+              (seatedPins.has(x.item.id) ? pinLane : remainder).push(x.item);
+            }
+            pinnedWindow = seatedPins;
+            return [...pinLane, ...remainder].slice(0, this.maxItems);
           })();
     // Hashes are read once here and reused twice: the missing check, and the scoring filter below.
     const liveHash = new Map(covered.map((item) => [item.id, hashOf(item)] as const));
@@ -399,7 +441,7 @@ export class SemanticIndex {
     if (inline.length > 0) {
       const windowIds = new Set(covered.map((item) => item.id));
       while (u.entries.size > this.maxItems) {
-        this.evictOldest(u, windowIds);
+        this.evictOldest(u, windowIds, pinnedWindow);
       }
       // The items this query embedded inline count now: coverage sampled before the embed would warn about
       // a window this very search covered in full.
