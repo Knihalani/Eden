@@ -29,6 +29,10 @@ if (command === "doctor") {
   void import("./local-setup").then(async ({ runLocalSetup }) => {
     process.exit(await runLocalSetup(args));
   });
+} else if (command === "agent") {
+  void import("./local-agent").then(({ runLocalAgent }) => {
+    process.exit(runLocalAgent(args));
+  });
 } else if (command === "connect") {
   void import("./local-connect").then(async ({ runLocalConnect }) => {
     process.exit(await runLocalConnect(args));
@@ -50,6 +54,7 @@ if (command === "doctor") {
        eden-local setup [--home DIR] [path…]   one-command personal install: token, sources, model endpoint
        eden-local init [--home DIR] [--id notes] [--exclude-dir NAME] [--force] <path> [more paths…]
        eden-local connect google|mcp|list|forget     wire Gmail/Calendar or any MCP server, no JSON by hand
+       eden-local agent install claude-code          hooks + MCP + sidecar into Claude Code, from the binary alone
        eden-local service install|uninstall|status   the proxy at login, restarted on crash
        eden-local proxy        the one-command start: first run sets everything up itself, then serves
                                the model proxy on 8791 (EDEN_PROXY_SERVE=0 opts out of booting the runtime)
@@ -76,7 +81,7 @@ doctor checks whether an embedding is reporting events, waiting for context, exp
 checking acting tools. See docs/INTEGRATION.md for the full embedded-agent contract.`);
   process.exit(0);
 } else if (command !== undefined && command !== "serve" && !/[\\/]main\.ts$/.test(command)) {
-  console.error("usage: eden-local [serve|setup|doctor|init|proxy|service|connect|--version] [args]");
+  console.error("usage: eden-local [serve|setup|doctor|init|proxy|service|connect|agent|--version] [args]");
   process.exit(2);
 } else {
   // The compiled binary is the local runtime: activate local mode itself rather than falling through to the

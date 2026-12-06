@@ -98,7 +98,9 @@ and a statement on training (none).
   token is shared between users. Header values can name an environment variable so tokens stay out of the file; they
   are held in memory only while the user's connections are, and never logged. Forget, 15 minutes idle, a changed
   token, a directory error or a directory that does not answer within 5 s closes the connections; the directory is asked again at most every 60 s, so a revoked
-  account stops being read within a minute. Tokens are issued and refreshed by the integrator (no OAuth flow in Eden).
+  account stops being read within a minute. In embedded products tokens are issued and refreshed by the integrator (no
+OAuth flow in Eden); a personal `eden-local connect google` is the deliberate local exception, writing the user's own
+Google tokens only into the owner-only local users file (D2209).
 - **Model-bound background work:** with a model key the default makes cards and intent requests (D59, D87, D112), so
   item text leaves Eden for the model provider even when no request is made; tenants who set a key must disclose it.
   Each role's budget caps it per session and per user per day, and one cap per tenant per day spans every role

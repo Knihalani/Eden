@@ -44,8 +44,8 @@ object keyed `<tenant>/<user>` (local mode is always `local/local`):
 ]}}
 ```
 
-Live connectors are `"kind": "mcp"` entries with a `url` and the connector's read tool names; keep
-tokens in `{"env": "NAME"}` headers, never in the file. You can also point the Hermes process at a
+Live connectors are `"kind": "mcp"` entries with a `url` and the connector's read tool names; prefer
+tokens in `{"env": "NAME"}` headers rather than literals in the file. You can also point the Hermes process at a
 file with `EDEN_SOURCES_FILE` (static, shared) or `EDEN_USER_SOURCES_FILE` (per-user). The full
 format and MCP options are in the repo's `docs/INTEGRATION.md`, "Connect sources explicitly".
 

@@ -665,6 +665,8 @@ export type UsersFile = Map<string, SourceSpec[] | { error: string }>;
 export interface FileDirectoryOptions {
   /** Only this scope's entry is read and checked (the stdio server, one user per process). */
   only?: Scope;
+  /** Local mode only: the connector file begins absent and appears when `eden-local connect` first writes it. */
+  allowMissing?: boolean;
   log?: (m: string) => void;
   now?: () => number;
 }
@@ -676,13 +678,20 @@ export interface FileDirectoryOptions {
  * new entry is broken gets that as their configuration error (their connections close), a user no longer listed has
  * no sources of their own, and the others take their new entries, so one typo does not hold back a revocation. A
  * re-read of a file that is not valid JSON or not `{"users": {...}}` keeps the last good one and logs why, and is
- * tried again at the next check.
+ * tried again at the next check. With `allowMissing` (local mode), an absent file starts empty and its first write is
+ * picked up by the same re-read; a hosted deployment's missing file is still the startup error it always was.
  */
 export function fileDirectory(path: string, options: FileDirectoryOptions = {}): SourceDirectory {
   const log = options.log ?? ((m: string) => console.error(m));
   const only = options.only ? scopeKey(options.only) : undefined;
-  let mtime = statSync(path).mtimeMs;
-  let current = readUsersFile(path, only, dirname(resolve(path)));
+  let mtime = 0;
+  let current: UsersFile = new Map();
+  try {
+    mtime = statSync(path).mtimeMs;
+    current = readUsersFile(path, only, dirname(resolve(path)));
+  } catch (e) {
+    if (!options.allowMissing || (e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
+  }
   for (const entry of current.values()) if (!Array.isArray(entry)) throw new SourceConfigError(entry.error);
   const clock = options.now ?? Date.now;
   let checkedAt = clock();
@@ -698,9 +707,11 @@ export function fileDirectory(path: string, options: FileDirectoryOptions = {}):
           mtime = m;
         }
       } catch (e) {
-        log(
-          `eden: EDEN_USER_SOURCES_FILE not re-read, keeping the last good one: ${e instanceof Error ? e.message : e}`,
-        );
+        if (!options.allowMissing || (e as NodeJS.ErrnoException).code !== "ENOENT") {
+          log(
+            `eden: EDEN_USER_SOURCES_FILE not re-read, keeping the last good one: ${e instanceof Error ? e.message : e}`,
+          );
+        }
       }
     }
     const entry = current.get(scopeKey(scope)) ?? [];

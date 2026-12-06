@@ -254,6 +254,21 @@ const HOP_BY_HOP = [
 ];
 const DROP_FROM_UPSTREAM = ["content-encoding", "content-length", "transfer-encoding", "connection"];
 
+/**
+ * Join the proxy route onto an upstream base URL without dropping either side's query. Azure-style endpoints carry
+ * `?api-version=…` in the configured base; the request itself can carry one too, and string concatenation would put
+ * the route after the base's `?`, corrupting both.
+ */
+export function upstreamRequestUrl(upstream: string, path: string): string {
+  const base = new URL(upstream);
+  const incoming = new URL(path, "http://eden.invalid");
+  base.pathname = `${base.pathname.replace(/\/+$/, "")}${incoming.pathname}`;
+  const query = [base.search.slice(1), incoming.search.slice(1)].filter(Boolean).join("&");
+  base.search = query ? `?${query}` : "";
+  base.hash = "";
+  return base.toString();
+}
+
 /** The text of an OpenAI message's content (a string, or text parts); images and other parts are left out. */
 export function textOf(content: unknown): string {
   if (typeof content === "string") return content;
@@ -850,7 +865,7 @@ export function createProxy(options: ProxyOptions): (req: Request) => Promise<Re
     res: Promise<Response>;
     abort: AbortController;
   };
-  const upstream = options.upstream.replace(/\/$/, "");
+  const upstream = options.upstream;
   const doFetch = options.fetch ?? fetch;
   const maxSessions = options.maxSessions ?? 10_000;
   const keepPackets = options.keepPackets ?? true;
@@ -1093,7 +1108,7 @@ export function createProxy(options: ProxyOptions): (req: Request) => Promise<Re
     for (const h of [...headers.keys()]) if (h.startsWith("x-eden-")) headers.delete(h);
     // The caller's signal: an agent that hangs up cancels the model call, which would otherwise run (and be billed) to
     // the end for an answer nobody reads (audit A11).
-    return doFetch(`${upstream}${path}`, { method: req.method, headers, body, signal }).then((res) => {
+    return doFetch(upstreamRequestUrl(upstream, path), { method: req.method, headers, body, signal }).then((res) => {
       const out = new Headers(res.headers);
       for (const h of DROP_FROM_UPSTREAM) out.delete(h);
       return new Response(res.body, { status: res.status, statusText: res.statusText, headers: out });

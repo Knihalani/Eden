@@ -17,7 +17,7 @@ test("local configuration scrubs capabilities and consumes the token", () => {
     expect(console.info).toBe(info);
     expect(config.keys.get(token)).toBe("local");
     expect(config).toMatchObject({ dev: false, port: 0, host: "127.0.0.1", persist: null, processes: 1 });
-    expect(Object.keys(env)).toEqual(["EDEN_LOCAL"]);
+    expect(Object.keys(env)).toEqual(["EDEN_LOCAL", "EDEN_USER_SOURCES_FILE"]);
     // EDEN_LOCAL_PORT is honored for a human wiring the proxy path; an invalid value keeps the random port.
     expect(localConfig({ EDEN_LOCAL: "1", EDEN_LOCAL_TOKEN: token, EDEN_LOCAL_PORT: "8790" })!.port).toBe(8790);
     expect(localConfig({ EDEN_LOCAL: "1", EDEN_LOCAL_TOKEN: token, EDEN_LOCAL_PORT: "abc" })!.port).toBe(0);
@@ -57,7 +57,7 @@ test("a state dir makes local state durable: a generated key, frozen dir, file s
   expect(config.persist!.dir).toBe(join(dir, "frozen"));
   expect(config.persist!.discard).toBe(true);
   expect(config.sourceMapPath).toBe(join(dir, "source-map.db"));
-  expect(Object.keys(env)).toEqual(["EDEN_LOCAL"]);
+  expect(Object.keys(env)).toEqual(["EDEN_LOCAL", "EDEN_USER_SOURCES_FILE"]);
   // The key is generated once, mode 0600, and reused by every later daemon of the directory.
   const keyFile = join(dir, "persist.key");
   const first = readFileSync(keyFile, "utf8");
@@ -302,6 +302,14 @@ test("local boundary protects all routes before ops and authenticates metrics", 
   );
 });
 
+test("the connector file is wired before its first write, so connect is live without a restart", () => {
+  const dir = mkdtempSync(join(tmpdir(), "eden-user-sources-default-"));
+  const env: Record<string, string> = { EDEN_LOCAL: "1", EDEN_LOCAL_TOKEN: token, EDEN_HOME: dir };
+  expect(localConfig(env)).not.toBeNull();
+  expect(env.EDEN_USER_SOURCES_FILE).toBe(join(dir, "user-sources.json"));
+  expect(existsSync(join(dir, "user-sources.json"))).toBe(false);
+});
+
 test("a home sources.json becomes the default shared source file", () => {
   const dir = mkdtempSync(join(tmpdir(), "eden-local-default-sources-"));
   writeFileSync(join(dir, "sources.json"), JSON.stringify({ sources: [] }));
@@ -332,4 +340,14 @@ test("eden-local init writes caller-chosen directory exclusions", () => {
   expect(JSON.parse(readFileSync(join(dir, "sources.json"), "utf8")).sources[0].excludeDirs).toEqual(["build"]);
   expect(runLocalInit(["--force", "--exclude-dir", "x/y", "notes"], { EDEN_HOME: dir }, dir)).toBe(2);
   expect(runLocalInit(["--force", "--exclude-dir", "--id", "x", "notes"], { EDEN_HOME: dir }, dir)).toBe(2);
+});
+
+test("setup refuses an invalid exported upstream rather than masking it with config", async () => {
+  const { mkdtempSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { runLocalSetup } = await import("./local-setup");
+  const home = join(mkdtempSync(join(tmpdir(), "eden-setup-bad-upstream-")), "home");
+  const env = { EDEN_PROXY_UPSTREAM: "not a url" } as typeof process.env;
+  expect(await runLocalSetup(["--home", home], env, { ask: async () => "" })).toBe(2);
 });

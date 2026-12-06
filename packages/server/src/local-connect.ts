@@ -1,8 +1,8 @@
 /**
  * `eden-local connect`: the connector hub. One command per integration, no JSON by hand:
  *
- *   eden-local connect google [--client-id ID] [--client-secret SECRET]   Gmail + Calendar in one flow
- *   eden-local connect mcp <id> <url> [Header=value …]                    wrap any MCP server
+ *   eden-local connect google [--wait] [--client-id ID] [--client-secret SECRET]   Gmail + Calendar in one flow
+ *   eden-local connect mcp <id> <url> [Header='$VAR'|Header=@secret-file …]                    wrap any MCP server
  *   eden-local connect list                                               what is connected
  *   eden-local connect forget <id>                                        drop one
  *
@@ -17,13 +17,14 @@
  * across two places for a single-user runtime. The runtime re-reads the file within seconds, so a connected
  * source is live without a restart.
  */
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { dirname, join } from "node:path";
-import { edenHome } from "@eden/protocol";
+import { homedir } from "node:os";
+import { edenHome, isId } from "@eden/protocol";
 
-const usage = `usage: eden-local connect google [--client-id ID] [--client-secret SECRET]
-       eden-local connect mcp <id> <url> [Header-Name=value …]
+const usage = `usage: eden-local connect google [--wait] [--client-id ID] [--client-secret SECRET]
+       eden-local connect mcp <id> <url> [Header-Name='$VAR'|Header-Name=@secret-file …]
        eden-local connect list
        eden-local connect forget <id>`;
 
@@ -33,7 +34,7 @@ const GOOGLE_SCOPES = [
 ];
 
 interface UsersFile {
-  users: Record<string, unknown[]>;
+  users: Record<string, unknown>;
 }
 
 function usersFilePath(env: typeof process.env): string {
@@ -44,8 +45,9 @@ function readUsersFile(path: string): UsersFile {
   let text: string;
   try {
     text = readFileSync(path, "utf8");
-  } catch {
-    return { users: {} }; // Absent means: start clean.
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return { users: {} }; // Absent means: start clean.
+    throw new Error(`${path} cannot be read — fix it by hand; nothing was written`);
   }
   // Present but unreadable is never "empty": rewriting it as one would erase every connector it holds,
   // other users' entries included.
@@ -55,10 +57,17 @@ function readUsersFile(path: string): UsersFile {
   } catch {
     throw new Error(`${path} is not valid JSON — fix or remove it by hand; nothing was written`);
   }
-  if (!raw || typeof raw !== "object" || typeof (raw as UsersFile).users !== "object") {
+  const users = (raw as UsersFile | null)?.users;
+  if (!raw || typeof raw !== "object" || !users || typeof users !== "object" || Array.isArray(users)) {
     throw new Error(`${path} is not a users file — fix or remove it by hand; nothing was written`);
   }
   return raw as UsersFile;
+}
+
+function localSpecs(data: UsersFile): Record<string, unknown>[] {
+  const list = data.users[KEY] ?? [];
+  if (!Array.isArray(list)) throw new Error(`the ${KEY} entry is malformed — fix it by hand; nothing was written`);
+  return list as Record<string, unknown>[];
 }
 
 function writeUsersFile(path: string, data: UsersFile): void {
@@ -72,18 +81,19 @@ const KEY = "local/local";
 
 function upsertSpecs(path: string, specs: Record<string, unknown>[]): void {
   const data = readUsersFile(path);
-  const list = (data.users[KEY] ?? []) as Record<string, unknown>[];
+  const list = localSpecs(data);
   const ids = new Set(specs.map((s) => String(s.id)));
   data.users[KEY] = [...list.filter((s) => !ids.has(String((s as { id?: string }).id))), ...specs];
   writeUsersFile(path, data);
 }
 
-function googleClientConfig(args: string[], env: typeof process.env): { id: string; secret: string } | null {
+function googleClientConfig(args: string[], env: typeof process.env): { id: string; secret: string } | null | "usage" {
   let id = env.EDEN_GOOGLE_CLIENT_ID ?? "";
   let secret = env.EDEN_GOOGLE_CLIENT_SECRET ?? "";
   for (let i = 0; i < args.length; i++) {
-    if (args[i] === "--client-id") id = args[++i] ?? "";
-    if (args[i] === "--client-secret") secret = args[++i] ?? "";
+    if (args[i] === "--client-id" && args[i + 1] && !args[i + 1]!.startsWith("--")) id = args[++i]!;
+    else if (args[i] === "--client-secret" && args[i + 1] && !args[i + 1]!.startsWith("--")) secret = args[++i]!;
+    else return "usage";
   }
   // Persisted from an earlier connect: the flow is once per machine, not once per token renewal.
   const cfgPath = join(env.EDEN_HOME ?? edenHome(), "google-client.json");
@@ -118,6 +128,12 @@ async function googleFlow(client: { id: string; secret: string }): Promise<{
   const state = randomBytes(12).toString("hex");
   let redirectUri = "";
   const code = await new Promise<string>((resolve, reject) => {
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    const stopSoon = () => {
+      if (timeout) clearTimeout(timeout);
+      const closer = setTimeout(() => server.stop(true), 100);
+      (closer as { unref?: () => void }).unref?.();
+    };
     const server = Bun.serve({
       port: 0,
       hostname: "127.0.0.1",
@@ -130,7 +146,7 @@ async function googleFlow(client: { id: string; secret: string }): Promise<{
         }
         const error = url.searchParams.get("error");
         if (error) {
-          setTimeout(() => server.stop(true), 100);
+          stopSoon();
           reject(new Error(`google refused: ${error}`));
           return new Response("Authorization refused — you can close this tab.", { status: 200 });
         }
@@ -138,7 +154,7 @@ async function googleFlow(client: { id: string; secret: string }): Promise<{
         if (!code) {
           return new Response("missing code", { status: 400 });
         }
-        setTimeout(() => server.stop(true), 100);
+        stopSoon();
         resolve(code);
         return new Response("Eden is connected — you can close this tab and go back to the terminal.", {
           status: 200,
@@ -174,10 +190,11 @@ async function googleFlow(client: { id: string; secret: string }): Promise<{
     } catch {
       /* No opener: the user pastes the URL. */
     }
-    setTimeout(() => {
+    timeout = setTimeout(() => {
       server.stop(true);
       reject(new Error("timed out after 5 minutes waiting for the browser"));
     }, 300_000);
+    (timeout as { unref?: () => void }).unref?.();
   });
   const tokenRes = await fetch("https://oauth2.googleapis.com/token", {
     method: "POST",
@@ -189,25 +206,46 @@ async function googleFlow(client: { id: string; secret: string }): Promise<{
       redirect_uri: redirectUri,
       grant_type: "authorization_code",
     }),
+    signal: AbortSignal.timeout(15_000),
   });
   if (!tokenRes.ok) throw new Error(`google token exchange failed (${tokenRes.status})`);
-  const body = (await tokenRes.json()) as { access_token: string; refresh_token?: string; expires_in?: number };
+  const body = (await tokenRes.json()) as { access_token?: unknown; refresh_token?: unknown; expires_in?: unknown };
+  if (typeof body.access_token !== "string" || !body.access_token) {
+    throw new Error("google token exchange returned no access token");
+  }
+  const expiresIn = typeof body.expires_in === "number" && body.expires_in > 0 ? body.expires_in : 3600;
   return {
     accessToken: body.access_token,
-    refreshToken: body.refresh_token,
-    expiresAt: Date.now() + (body.expires_in ?? 3600) * 1000,
+    ...(typeof body.refresh_token === "string" && body.refresh_token ? { refreshToken: body.refresh_token } : {}),
+    expiresAt: Date.now() + expiresIn * 1000,
   };
 }
 
 async function connectGoogle(args: string[], env: typeof process.env): Promise<number> {
-  const client = googleClientConfig(args, env);
+  const wait = args.includes("--wait");
+  const client = googleClientConfig(
+    args.filter((a) => a !== "--wait"),
+    env,
+  );
+  if (client === "usage") {
+    console.error(usage);
+    return 2;
+  }
   if (!client) {
     console.log(`eden-local connect: Google needs an OAuth client of your own — two minutes once per machine:
-eden-local connect:   1. open https://console.cloud.google.com/apis/credentials
-eden-local connect:   2. enable the Gmail API and Google Calendar API (APIs & Services → Library)
-eden-local connect:   3. "Create credentials" → "OAuth client ID" → application type "Desktop app"
-eden-local connect:   4. re-run with the values — they are saved in the home, so this is the only time:
+eden-local connect:   1. open https://console.cloud.google.com/apis/credentials and select or create a project
+eden-local connect:   2. configure the OAuth consent screen (External); add yourself as a test user
+eden-local connect:   3. enable the Gmail API and Google Calendar API (APIs & Services → Library)
+eden-local connect:   4. "Create credentials" → "OAuth client ID" → application type "Desktop app"
+eden-local connect:   5. re-run with the values — they are saved in the home, so this is the only time:
 eden-local connect:      eden-local connect google --client-id … --client-secret …`);
+    return 1;
+  }
+  if (!wait && !process.stdin.isTTY) {
+    console.error(
+      "eden-local connect: google needs a browser sign-in; re-run in a terminal, or pass --wait on a headless " +
+        "machine and open the printed URL yourself",
+    );
     return 1;
   }
   const tokens = await googleFlow(client);
@@ -215,9 +253,11 @@ eden-local connect:      eden-local connect google --client-id … --client-secr
   const path = usersFilePath(env);
   const shared = {
     accessToken: tokens.accessToken,
-    refreshToken: tokens.refreshToken,
-    clientId: client.id,
-    clientSecret: client.secret,
+    // The renewal triple comes together or not at all: without a refresh token the access token stands alone
+    // rather than writing a spec the runtime rejects as half-configured.
+    ...(tokens.refreshToken
+      ? { refreshToken: tokens.refreshToken, clientId: client.id, clientSecret: client.secret }
+      : {}),
     expiresAt: tokens.expiresAt,
   };
   upsertSpecs(path, [
@@ -234,45 +274,94 @@ eden-local connect:      eden-local connect google --client-id … --client-secr
   return 0;
 }
 
+function expandSecretPath(path: string): string {
+  if (path === "~") return homedir();
+  if (path.startsWith("~/")) return join(homedir(), path.slice(2));
+  return path;
+}
+
+function readHeaderSecret(reference: string): string {
+  const path = expandSecretPath(reference);
+  const value = readFileSync(path, "utf8").replace(/[\r\n]+$/, "");
+  if (!value) throw new Error("the secret file is empty");
+  try {
+    if ((statSync(path).mode & 0o077) !== 0) {
+      console.error(`eden-local connect mcp: warning — ${path} is readable by other users; chmod 600 it`);
+    }
+  } catch {
+    /* The read above is the access check; mode is best-effort hardening. */
+  }
+  return value;
+}
+
+const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
+const SCRUBBED_ENV = /^(EDEN_|OPENROUTER_|ANTHROPIC_|HAIKU_)/;
+
 function connectMcp(args: string[], env: typeof process.env): number {
   const [id, url, ...pairs] = args;
-  if (!id || !url || !/^https?:\/\//.test(url) || !/^[A-Za-z0-9._:@-]+$/.test(id)) {
+  let parsed: URL | null = null;
+  try {
+    parsed = url ? new URL(url) : null;
+  } catch {
+    parsed = null;
+  }
+  if (!id || !isId(id) || !parsed || (parsed.protocol !== "https:" && parsed.protocol !== "http:")) {
     console.error(usage);
     return 2;
   }
   const headers: Record<string, string | { env: string }> = {};
   for (const pair of pairs) {
     const eq = pair.indexOf("=");
-    if (eq <= 0) {
-      console.error(`eden-local connect mcp: headers are Name=value, got "${pair.slice(0, 20)}"`);
+    const name = eq > 0 ? pair.slice(0, eq) : "";
+    const value = eq > 0 ? pair.slice(eq + 1) : "";
+    // Never echo the pair: when the shape is wrong the whole argument may be the credential itself.
+    if (!name || !HEADER_NAME.test(name) || /[\r\n\0]/.test(value)) {
+      console.error("eden-local connect mcp: headers are Name='$VAR', Name=@secret-file, or a non-secret Name=value");
       return 2;
     }
-    const value = pair.slice(eq + 1);
-    // A $VAR value stores the indirection, never the secret: neither argv (visible to every local
-    // account in ps) nor the file then holds it. A literal works but is exactly that exposure.
     if (/^\$[A-Za-z_][A-Za-z0-9_]*$/.test(value)) {
       const varName = value.slice(1);
-      headers[pair.slice(0, eq)] = { env: varName };
-      // Local mode scrubs inherited Eden/model credentials from the server's environment (D2109): an
-      // indirection naming one of those prefixes can never resolve, and the directory refuses at startup.
-      if (/^(EDEN_|OPENROUTER_|ANTHROPIC_|HAIKU_)/.test(varName)) {
+      // Local mode scrubs inherited Eden/model credentials from the server's environment (D2109): one of
+      // those names can never resolve, and writing it would make the directory refuse startup.
+      if (SCRUBBED_ENV.test(varName)) {
         console.error(
-          `eden-local connect mcp: warning — ${varName} starts with a prefix local mode strips from the ` +
-            `server's environment; use a name outside EDEN_/OPENROUTER_/ANTHROPIC_/HAIKU_.`,
+          `eden-local connect mcp: ${varName} is stripped from the local server's environment; use a name ` +
+            "outside EDEN_/OPENROUTER_/ANTHROPIC_/HAIKU_.",
         );
+        return 2;
+      }
+      if (!env[varName]) {
+        // The CLI and a service-installed runtime do not share an environment: the reference can be
+        // perfectly valid only in the runtime. Warn, but write the indirection the user asked for.
+        console.error(
+          `eden-local connect mcp: warning — ${varName} is not set in this shell; the runtime must have it`,
+        );
+      }
+      headers[name] = { env: varName };
+    } else if (value.startsWith("@")) {
+      try {
+        headers[name] = readHeaderSecret(value.slice(1));
+      } catch {
+        console.error("eden-local connect mcp: the secret file cannot be read or is empty");
+        return 2;
       }
     } else {
-      headers[pair.slice(0, eq)] = value;
-      if (/token|key|auth|secret/i.test(pair.slice(0, eq))) {
+      if (/token|key|auth|secret/i.test(name)) {
         console.error(
-          `eden-local connect mcp: note — ${pair.slice(0, eq)}'s literal is visible in ps and the file. ` +
-            `Name='$VAR' (quoted, so the shell passes it through) stores an environment indirection instead.`,
+          `eden-local connect mcp: ${name} looks credential-bearing, so its value is not accepted in argv. ` +
+            "Use Name='$VAR' (quoted, so the shell passes it through) or Name=@secret-file.",
         );
+        return 2;
       }
+      headers[name] = value;
     }
   }
-  const plaintext = url.startsWith("http://") && !/^http:\/\/(127\.|localhost|\[::1\])/.test(url);
-  if (plaintext && Object.keys(headers).length > 0) {
+  const host = parsed.hostname
+    .replace(/^\[|\]$/g, "")
+    .replace(/\.$/, "")
+    .toLowerCase();
+  const loopback = host === "localhost" || host === "::1" || host.startsWith("127.");
+  if (parsed.protocol === "http:" && !loopback && Object.keys(headers).length > 0) {
     console.error(
       "eden-local connect mcp: warning — credentials over plaintext http are readable on-path; prefer https",
     );
@@ -283,7 +372,7 @@ function connectMcp(args: string[], env: typeof process.env): number {
       kind: "mcp",
       id,
       description: `${id} (MCP)`,
-      url,
+      url: parsed.toString(),
       ...(Object.keys(headers).length > 0 ? { headers } : {}),
     },
   ]);
@@ -293,7 +382,7 @@ function connectMcp(args: string[], env: typeof process.env): number {
 
 function connectList(env: typeof process.env): number {
   const data = readUsersFile(usersFilePath(env));
-  const list = (data.users[KEY] ?? []) as { kind?: string; id?: string; description?: string }[];
+  const list = localSpecs(data) as { kind?: string; id?: string; description?: string }[];
   if (list.length === 0) {
     console.log("eden-local connect: nothing connected yet — connect google, or connect mcp <id> <url>");
     return 0;
@@ -306,13 +395,13 @@ function connectList(env: typeof process.env): number {
 
 function connectForget(args: string[], env: typeof process.env): number {
   const [id] = args;
-  if (!id) {
+  if (!id || args.length !== 1) {
     console.error(usage);
     return 2;
   }
   const path = usersFilePath(env);
   const data = readUsersFile(path);
-  const list = (data.users[KEY] ?? []) as { id?: string }[];
+  const list = localSpecs(data) as { id?: string }[];
   const before = list.length;
   data.users[KEY] = list.filter((s) => s.id !== id);
   writeUsersFile(path, data);
@@ -329,7 +418,7 @@ export async function runLocalConnect(args: string[], env = process.env): Promis
   try {
     if (sub === "google") return await connectGoogle(rest, env);
     if (sub === "mcp") return connectMcp(rest, env);
-    if (sub === "list") return connectList(env);
+    if (sub === "list") return rest.length === 0 ? connectList(env) : (console.error(usage), 2);
     if (sub === "forget") return connectForget(rest, env);
   } catch (e) {
     console.error(`eden-local connect: ${e instanceof Error ? e.message : String(e)}`);

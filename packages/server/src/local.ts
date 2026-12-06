@@ -225,9 +225,9 @@ export function localConfig(env = process.env): ServerConfig | null {
   if (!env.EDEN_SOURCES_FILE && sourceHome && existsSync(join(sourceHome, "sources.json"))) {
     env.EDEN_SOURCES_FILE = join(sourceHome, "sources.json");
   }
-  // `eden-local connect` writes user-sources.json beside it; the runtime must find it the same way or
-  // connected connectors exist only on disk.
-  if (!env.EDEN_USER_SOURCES_FILE && sourceHome && existsSync(join(sourceHome, "user-sources.json"))) {
+  // `eden-local connect` writes user-sources.json beside it. Point at the path even before the first connector
+  // exists: the local directory treats that one file as empty-until-written and picks up the write live.
+  if (!env.EDEN_USER_SOURCES_FILE && sourceHome) {
     env.EDEN_USER_SOURCES_FILE = join(sourceHome, "user-sources.json");
   }
   const state = localState(home);

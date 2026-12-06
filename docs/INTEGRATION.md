@@ -380,11 +380,20 @@ loads that file automatically when `EDEN_SOURCES_FILE` is unset; an explicit `ED
 instead: `eden-local init --home <your-app>/eden ~/notes`. Write `EDEN_USER_SOURCES_FILE` yourself when different
 users of one daemon need different files.
 
-### Gmail and Calendar with your product's own OAuth (D2188)
+For the same personal install, `eden-local connect` is the connector hub: `connect google` runs the Gmail + Calendar
+sign-in, `connect mcp <id> <url>` wraps an MCP server, and `connect list` / `connect forget <id>` manage what is
+connected. It writes the same per-user file (`0600`) and a running local runtime picks edits up without a restart.
+MCP credential headers are passed as `Name='$VAR'` (an environment indirection) or `Name=@secret-file`; a
+credential-shaped literal in argv is refused because it would be visible in `ps` before it ever reached the file.
 
-Your users already granted your product Google access, so Eden never asks them again: there is no Eden OAuth flow.
-A `kind: "gmail"` or `kind: "calendar"` entry in a user's `EDEN_USER_SOURCES_FILE` carries the tokens you hold for
-that user — the same per-user file and `{"env"}` indirection as MCP headers, checked eagerly at startup:
+### Gmail and Calendar OAuth (D2188, D2209)
+
+In an embedded product your users already granted your product Google access, so Eden never asks them again: the
+embedded pattern has no Eden OAuth flow. A personal `eden-local` user has no host product — they are their own host —
+so `eden-local connect google` runs the loopback OAuth flow itself with the user's own desktop OAuth client (D2209).
+
+A `kind: "gmail"` or `kind: "calendar"` entry in a user's `EDEN_USER_SOURCES_FILE` carries the tokens held for that
+user — the same per-user file and `{"env"}` indirection as MCP headers, checked eagerly at startup:
 
 ```json
 {
@@ -406,7 +415,8 @@ falling back to readable text from HTML-only mail rather than the generated snip
 starts in the days a request names, so "what's on today" works even when no event word matches. A calendar re-read
 treats Google's 410 as the deletion it is, rather than a transient failure. What stays yours is the consent: minting
 the tokens, choosing the scopes (`gmail.readonly`, `calendar.readonly` suffice), and refreshing or revoking them in
-your product — the user sees one product, not two.
+your product — the user sees one product, not two. In the personal local flow the tokens are instead written by
+`eden-local connect` into the owner-only local users file; read-only scopes are requested there too.
 
 ### Connector presets (D294)
 

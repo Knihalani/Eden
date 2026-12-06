@@ -78,6 +78,29 @@ async function defaultAsk(question: string): Promise<string> {
   return readLine();
 }
 
+/** An upstream base URL as the proxy can use it: http(s), never userinfo (a credential pasted into
+ * authority would be persisted and then echoed in config/debug output), no fragment. Its query is kept:
+ * Azure-style endpoints carry `api-version` there, and the proxy appends routes before it. */
+export function normalizeUpstreamUrl(raw: string): string | null {
+  let parsed: URL;
+  try {
+    parsed = new URL(raw.trim());
+  } catch {
+    return null;
+  }
+  if ((parsed.protocol !== "https:" && parsed.protocol !== "http:") || parsed.username || parsed.password) return null;
+  parsed.hash = "";
+  return parsed.toString();
+}
+
+export function isLoopbackHost(hostname: string): boolean {
+  const host = hostname
+    .replace(/^\[|\]$/g, "")
+    .replace(/\.$/, "")
+    .toLowerCase();
+  return host === "localhost" || host === "::1" || host.startsWith("127.");
+}
+
 /** Well-known local model endpoints, probed in order. */
 const UPSTREAM_CANDIDATES: { url: string; probe: string; name: string; shape: (body: unknown) => boolean }[] = [
   {
@@ -200,6 +223,21 @@ export async function runLocalSetup(args: string[], env = process.env, io: Setup
       /* Rewritten below. */
     }
   }
+  if (upstream) {
+    const normalized = normalizeUpstreamUrl(upstream);
+    if (!normalized) {
+      if (env.EDEN_PROXY_UPSTREAM) {
+        // The export wins in runProxy no matter what setup writes, so "ignoring" it would report a
+        // success the next proxy cannot use. Never echo it: a bad paste can carry userinfo.
+        console.error(
+          "eden-local: EDEN_PROXY_UPSTREAM is not a credential-free http(s) URL; unset or fix it, then re-run setup",
+        );
+        return 2;
+      }
+      steps.push("model endpoint: the configured upstream is not a credential-free http(s) URL — ignoring it");
+      upstream = "";
+    } else upstream = normalized;
+  }
   if (!upstream) {
     let maybe: (typeof UPSTREAM_CANDIDATES)[number] | null = null;
     for (const candidate of UPSTREAM_CANDIDATES) {
@@ -226,27 +264,16 @@ export async function runLocalSetup(args: string[], env = process.env, io: Setup
         )
       ).trim();
       if (remote) {
-        // Validate as the proxy will use it: only http(s) is forwardable (a schemeless answer parses as a
-        // custom scheme and the proxy refuses at boot, and setup would then keep it forever); a query or
-        // fragment corrupts every appended route; plaintext off-loopback exposes the agent's own key.
-        let parsed: URL | null = null;
-        try {
-          parsed = new URL(remote);
-        } catch {
-          parsed = null;
-        }
-        if (!parsed || (parsed.protocol !== "https:" && parsed.protocol !== "http:")) {
+        const normalized = normalizeUpstreamUrl(remote);
+        if (!normalized) {
           // The raw answer is never echoed: a pasted url can carry userinfo credentials, and setup
           // output is the least protected place they could land.
-          console.log("eden-local: that is not an http(s) url — skipping it");
+          console.log("eden-local: that is not a credential-free http(s) url — skipping it");
         } else {
-          parsed.search = "";
-          parsed.hash = "";
-          upstream = parsed.toString().replace(/\/$/, "");
+          upstream = normalized;
           upstreamNote = "remote endpoint (the agent's own model key is forwarded to it)";
-          const loopback =
-            parsed.hostname === "localhost" || parsed.hostname.startsWith("127.") || parsed.hostname === "[::1]";
-          if (parsed.protocol === "http:" && !loopback) {
+          const parsed = new URL(normalized);
+          if (parsed.protocol === "http:" && !isLoopbackHost(parsed.hostname)) {
             console.log(
               "eden-local: warning — plaintext http off this machine exposes the agent's model key on-path; prefer https",
             );
