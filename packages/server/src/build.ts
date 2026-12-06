@@ -327,6 +327,8 @@ export function buildPartner(options: BuildOptions): ContextPartner {
   // Bounded like every other derived store: past the cap the oldest judgments drop first — noise recent
   // enough to matter is noise recent enough to have been screened lately.
   const NOISE_JUDGMENT_CAP = 50_000;
+  // Assigned once the dense lane exists: extraction reads its coverage to yield during backfill.
+  let semanticForYield: SemanticIndex | undefined;
   const noiseWeight = (scope: Scope, hash: string): number => {
     const judged = noiseJudgments.get(judgmentKey(scope, hash));
     if (judged === undefined) return 1;
@@ -344,6 +346,18 @@ export function buildPartner(options: BuildOptions): ContextPartner {
                 ),
             budget: budget(),
             now,
+            // One model serving extraction and the embedding backfill both: extraction's continuous
+            // generation starves the embeddings a new user's index is built of into timeout. Yield
+            // between batches while items still wait for embeddings. Live queue depth, not sampled
+            // coverage — a stale low sample must not keep cards waiting after the backfill finishes,
+            // and the yield engages before the first search ever samples. A dedicated embedding
+            // endpoint has no contention to protect, so the yield is wired only for the shared case.
+            extractionYield:
+              (process.env.EDEN_EMBED_BASE_URL ?? "").replace(/\/+$/, "") === "" ||
+              (process.env.EDEN_EMBED_BASE_URL ?? "").replace(/\/+$/, "") ===
+                (process.env.EDEN_MODEL_BASE_URL ?? "").replace(/\/+$/, "")
+                ? (scope: Scope) => semanticForYield?.backfillPending(scope) === true
+                : undefined,
             // EDEN_SCREEN + the embedding endpoint: prefilter-rejected factoids are rescued and
             // constraint-worded noise is refused, for one batched embedding call per extraction batch.
             ...(models.semantic && screenWeights()
@@ -405,6 +419,7 @@ export function buildPartner(options: BuildOptions): ContextPartner {
           noiseWeight,
         })
       : undefined;
+  semanticForYield = semantic;
   const cache = new ItemCache();
   // Before the partner is built: it wires the sync's state into what a persisted user carries.
   if (options.persist) cache.persist(options.persist);

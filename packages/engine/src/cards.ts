@@ -1201,6 +1201,8 @@ class UserCards {
   /** Hashes the extraction verdict already judged: asked once per content, not per batch it survives. */
   readonly verdicted = new Set<string>();
   sweeping: Promise<void> | null = null;
+  /** Wall-clock start of the current backfill yield, capped: extraction matters too (`extractionYield`). */
+  yieldSince?: number;
   /** Failed sweeps back off instead of re-embedding the whole backlog before every batch. */
   sweepRetryAt = 0;
   /** A wrong-width answer is a changed embedding model, not a transient gap: the sweep is over. */
@@ -1329,6 +1331,13 @@ export class CardEnricher {
        * a factoid-noise item the screen reads through is noise whether or not extraction ever sees it.
        * Keyed by content hash: identical content shares one judgment, however many copies ingest. */
       judge?: (scope: Scope, hash: string, screenScore: number) => void;
+      /**
+       * `extractionBackfillYield` (trial): while the dense lane is still embedding a user's backfill,
+       * extraction yields between batches. One model serves both lanes; continuous extraction generation
+       * starves embedding requests into timeout, so the index a user's first answers depend on never
+       * finishes. Yielding costs extraction minutes and buys the index finishing at all.
+       */
+      extractionYield?: (scope: Scope) => boolean;
     },
     private readonly given: Partial<CardLimits> = {},
   ) {
@@ -1834,6 +1843,21 @@ export class CardEnricher {
       // cache hits — only the new remainder costs embeddings.
       if (u.sweeping === null) u.sweeping = this.sweep(u).finally(() => (u.sweeping = null));
       await u.sweeping;
+      // The sweep — embeddings itself, but small — has its say first; the model-heavy extraction batch
+      // is what yields. Wall-clock cap per user, not accumulated waits: parallel lanes would otherwise
+      // burn the budget at lane-count speed. A backfill that never finishes must not mean never read.
+      if (this.deps.extractionYield?.(scope) === true) {
+        if (u.yieldSince === undefined) u.yieldSince = this.deps.now();
+        if (this.deps.now() - u.yieldSince < 600_000) {
+          // Short increments: the backfill finishing or the user leaving stops the wait within seconds.
+          await new Promise((r) => setTimeout(r, 2_000));
+          continue;
+        }
+        // Cap spent: extraction runs, and the budget does not refresh while the same backfill is
+        // still pending — a backfill that never finishes must not mean a user never read.
+      } else {
+        u.yieldSince = undefined;
+      }
       if (this.paused()) return;
       // No await unless stores wait their turn: an extra hop here moves the default's cards (CL3).
       const waiting = this.gather !== null && u.queue.length < this.limits.batch ? this.gather() : null;
