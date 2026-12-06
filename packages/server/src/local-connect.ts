@@ -41,13 +41,24 @@ function usersFilePath(env: typeof process.env): string {
 }
 
 function readUsersFile(path: string): UsersFile {
+  let text: string;
   try {
-    const raw = JSON.parse(readFileSync(path, "utf8")) as UsersFile;
-    if (raw && typeof raw === "object" && raw.users && typeof raw.users === "object") return raw;
+    text = readFileSync(path, "utf8");
   } catch {
-    /* Absent or broken both mean: start clean. */
+    return { users: {} }; // Absent means: start clean.
   }
-  return { users: {} };
+  // Present but unreadable is never "empty": rewriting it as one would erase every connector it holds,
+  // other users' entries included.
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    throw new Error(`${path} is not valid JSON — fix or remove it by hand; nothing was written`);
+  }
+  if (!raw || typeof raw !== "object" || typeof (raw as UsersFile).users !== "object") {
+    throw new Error(`${path} is not a users file — fix or remove it by hand; nothing was written`);
+  }
+  return raw as UsersFile;
 }
 
 function writeUsersFile(path: string, data: UsersFile): void {
@@ -112,6 +123,11 @@ async function googleFlow(client: { id: string; secret: string }): Promise<{
       hostname: "127.0.0.1",
       fetch(req) {
         const url = new URL(req.url);
+        // State first, always: anything without it — including a stranger's ?error= — is noise on a
+        // loopback port any local process can hit, and must not end a real sign-in.
+        if (url.searchParams.get("state") !== state) {
+          return new Response("missing or mismatched state", { status: 400 });
+        }
         const error = url.searchParams.get("error");
         if (error) {
           setTimeout(() => server.stop(true), 100);
@@ -119,8 +135,8 @@ async function googleFlow(client: { id: string; secret: string }): Promise<{
           return new Response("Authorization refused — you can close this tab.", { status: 200 });
         }
         const code = url.searchParams.get("code");
-        if (url.searchParams.get("state") !== state || !code) {
-          return new Response("missing or mismatched state", { status: 400 });
+        if (!code) {
+          return new Response("missing code", { status: 400 });
         }
         setTimeout(() => server.stop(true), 100);
         resolve(code);
@@ -143,8 +159,19 @@ async function googleFlow(client: { id: string; secret: string }): Promise<{
     console.log("eden-local connect: open this in the browser of the Google account Eden may read:");
     console.log(`eden-local connect: ${authUrl}`);
     // A browser open is a convenience, never a failure: headless machines paste the URL elsewhere.
-    const opener = process.platform === "darwin" ? "open" : process.platform === "win32" ? "start" : "xdg-open";
-    Bun.spawn([opener, authUrl], { stdout: "ignore", stderr: "ignore" }).exited.catch(() => undefined);
+    try {
+      const argv =
+        process.platform === "darwin"
+          ? ["open", authUrl]
+          : // `start` is a cmd builtin, not an executable; and a missing opener anywhere is a courtesy
+            // lost, never a failed sign-in — the printed URL is the real interface.
+            process.platform === "win32"
+            ? ["cmd", "/c", "start", "", authUrl]
+            : ["xdg-open", authUrl];
+      Bun.spawn(argv, { stdout: "ignore", stderr: "ignore" }).exited.catch(() => undefined);
+    } catch {
+      /* No opener: the user pastes the URL. */
+    }
     setTimeout(() => {
       server.stop(true);
       reject(new Error("timed out after 5 minutes waiting for the browser"));
@@ -211,14 +238,33 @@ function connectMcp(args: string[], env: typeof process.env): number {
     console.error(usage);
     return 2;
   }
-  const headers: Record<string, string> = {};
+  const headers: Record<string, string | { env: string }> = {};
   for (const pair of pairs) {
     const eq = pair.indexOf("=");
     if (eq <= 0) {
       console.error(`eden-local connect mcp: headers are Name=value, got "${pair.slice(0, 20)}"`);
       return 2;
     }
-    headers[pair.slice(0, eq)] = pair.slice(eq + 1);
+    const value = pair.slice(eq + 1);
+    // A $VAR value stores the indirection, never the secret: neither argv (visible to every local
+    // account in ps) nor the file then holds it. A literal works but is exactly that exposure.
+    if (/^\$[A-Za-z_][A-Za-z0-9_]*$/.test(value)) {
+      headers[pair.slice(0, eq)] = { env: value.slice(1) };
+    } else {
+      headers[pair.slice(0, eq)] = value;
+      if (/token|key|auth|secret/i.test(pair.slice(0, eq))) {
+        console.error(
+          `eden-local connect mcp: note — ${pair.slice(0, eq)}'s literal is visible in ps and the file. ` +
+            `Name=$VAR stores an environment indirection instead.`,
+        );
+      }
+    }
+  }
+  const plaintext = url.startsWith("http://") && !/^http:\/\/(127\.|localhost|\[::1\])/.test(url);
+  if (plaintext && Object.keys(headers).length > 0) {
+    console.error(
+      "eden-local connect mcp: warning — credentials over plaintext http are readable on-path; prefer https",
+    );
   }
   const path = usersFilePath(env);
   upsertSpecs(path, [

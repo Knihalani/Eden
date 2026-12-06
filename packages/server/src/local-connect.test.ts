@@ -87,6 +87,19 @@ describe("eden-local connect", () => {
     expect(after.users["other/user"]).toEqual([{ kind: "mcp", id: "theirs" }]);
     expect((after.users["local/local"] as unknown[]).length).toBe(2);
   });
+  it("a malformed file is refused, never erased", async () => {
+    const h = home();
+    const { writeFileSync } = await import("node:fs");
+    writeFileSync(join(h, "user-sources.json"), "{not json");
+    expect(await runLocalConnect(["mcp", "x", "https://x"], envFor(h))).toBe(1);
+    expect(readFileSync(join(h, "user-sources.json"), "utf8")).toBe("{not json");
+  });
+  it("a $VAR header stores the env indirection, never the secret", async () => {
+    const h = home();
+    expect(await runLocalConnect(["mcp", "n", "https://x", "Authorization=$MY_TOKEN"], envFor(h))).toBe(0);
+    const [spec] = specs(h);
+    expect((spec!.headers as Record<string, unknown>).Authorization).toEqual({ env: "MY_TOKEN" });
+  });
   it("connect list and unknown subcommand exit sanely", async () => {
     const h = home();
     expect(await runLocalConnect(["list"], envFor(h))).toBe(0);
