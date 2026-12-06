@@ -55,6 +55,36 @@ test("gmail: list hydrates messages newest-first, search passes a window, fetch 
   expect(await s.fetch!("missing", scope, signal)).toBeNull();
 });
 
+test("gmail: addressing stays in meta, with every delivered-to hop", async () => {
+  const addressed = {
+    id: "addressed",
+    internalDate: "1733000000000",
+    snippet: "Policy update",
+    payload: {
+      headers: [
+        { name: "Subject", value: "Travel policy" },
+        { name: "From", value: "ops@example.com" },
+        { name: "To", value: "all@example.com" },
+        { name: "Cc", value: "Priya <priya@example.com>" },
+        { name: "Delivered-To", value: "forwarder@example.com" },
+        { name: "Delivered-To", value: "kaiav@example.com" },
+      ],
+      body: { data: Buffer.from("The updated policy applies to every team.").toString("base64") },
+    },
+  };
+  const { fetcher } = fakeGoogle({ "messages/addressed": addressed });
+  const s = new GmailSource("gmail", "mail", { tokens: { accessToken: "tok" }, fetcher });
+  const item = await s.fetch!("addressed", scope, signal);
+  expect(item!.meta).toEqual({
+    to: "all@example.com",
+    cc: "Priya <priya@example.com>",
+    "delivered-to": "forwarder@example.com, kaiav@example.com",
+  });
+  expect(item!.meta!.deliveredTo).toBeUndefined();
+  expect(item!.text).not.toContain("all@example.com");
+  expect(item!.text).not.toContain("kaiav@example.com");
+});
+
 test("gmail: nested plain text wins, and html-only mail still carries its body", async () => {
   const encode = (text: string) => Buffer.from(text).toString("base64").replace(/\+/g, "-").replace(/\//g, "_");
   const nested = (id: string, parts: object[]) => ({
