@@ -6401,7 +6401,7 @@ export class ToolFilter {
       ]);
       const kvHits: number[] = [];
       for (let i = 0; i < lines.length; i++) {
-        const m = /^([A-Za-z][A-Za-z ]{1,18}):\s+(\S.*)$/.exec((lines[i] ?? "").trim());
+        const m = /^([A-Za-z][A-Za-z ]{1,30}):\s+(\S.*)$/.exec((lines[i] ?? "").trim());
         if (!m) continue;
         const key = (m[1] ?? "").toLowerCase().replace(/\s+/g, "");
         for (const w of kvWords) {
@@ -6461,6 +6461,41 @@ export class ToolFilter {
           if (top && top[1] !== rows[1]?.[1]) {
             chosen.add(top[0]);
             structurallyAdded.add(top[0]);
+          }
+        }
+      }
+    }
+
+    // Firewall tables carry their verdict in an action column — denied-port questions extract the
+    // DENY rows exactly, and the header certifies the table shape.
+    {
+      const normQ32 = normText(intent);
+      if (/\b(denied|deny|blocked|dropped|reject|rejected)\b/.test(normQ32)) {
+        const fwVerdict = /\bdrop/.test(normQ32) ? "DROP" : /\breject/.test(normQ32) ? "REJECT" : "DENY";
+        let fwHeader = -1;
+        for (let i = 0; i < Math.min(lines.length, 8); i++) {
+          if (/^To\s+Action\s+From/.test((lines[i] ?? "").trim()) || /^target\s+prot/i.test((lines[i] ?? "").trim())) {
+            fwHeader = i;
+            break;
+          }
+        }
+        const fwHits: number[] = [];
+        for (let i = 0; i < lines.length; i++) {
+          const parts = (lines[i] ?? "").trim().split(/\s+/);
+          if (
+            parts.length >= 3 &&
+            parts.some((c) => c.toUpperCase() === fwVerdict || (fwVerdict === "DENY" && c.toUpperCase() === "DENY"))
+          )
+            fwHits.push(i);
+        }
+        if (fwHits.length >= 1 && fwHits.length <= 20) {
+          if (fwHeader >= 0) {
+            chosen.add(fwHeader);
+            structurallyAdded.add(fwHeader);
+          }
+          for (const ri of fwHits) {
+            chosen.add(ri);
+            structurallyAdded.add(ri);
           }
         }
       }
