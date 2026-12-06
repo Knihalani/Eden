@@ -78,14 +78,31 @@ function screenWeights(): CardScreenDeps["weights"] | null {
   }
   try {
     const parsed = JSON.parse(readFileSync(path, "utf8")) as CardScreenDeps["weights"];
-    if (
-      typeof parsed.dim !== "number" ||
-      typeof parsed.intercept !== "number" ||
-      !Array.isArray(parsed.coef) ||
-      parsed.coef.length !== parsed.dim ||
-      parsed.coef.some((x) => typeof x !== "number" || !Number.isFinite(x))
-    )
-      throw new Error("screen json must be {dim, intercept, coef} with coef.length === dim");
+    const linear =
+      typeof parsed.intercept === "number" &&
+      Array.isArray(parsed.coef) &&
+      parsed.coef.length === parsed.dim &&
+      parsed.coef.every((x) => typeof x === "number" && Number.isFinite(x));
+    // Every weight finite, every W1 row a full `hidden` wide: a ragged or NaN head would not error here but
+    // score NaN at the drain, where `NaN >= admit` is false — silently dropping even factoids it meant to rescue.
+    const finite = (xs: unknown): xs is number[] =>
+      Array.isArray(xs) && xs.every((x) => typeof x === "number" && Number.isFinite(x));
+    const mlp =
+      parsed.arch === "mlp32" &&
+      typeof parsed.hidden === "number" &&
+      Array.isArray(parsed.W1) &&
+      parsed.W1.length === parsed.dim &&
+      parsed.W1.every((row) => Array.isArray(row) && row.length === parsed.hidden && finite(row)) &&
+      finite(parsed.b1) &&
+      (parsed.b1 as number[]).length === parsed.hidden &&
+      finite(parsed.W2) &&
+      (parsed.W2 as number[]).length === parsed.hidden &&
+      typeof parsed.b2 === "number" &&
+      Number.isFinite(parsed.b2);
+    // The arch tag is authoritative: a file tagged mlp32 whose mlp weights are bad is invalid even if it
+    // carries linear weights too — the scorer reads the tag and would take the mlp path regardless.
+    if (typeof parsed.dim !== "number" || (parsed.arch === "mlp32" ? !mlp : !linear))
+      throw new Error("screen json must be a linear {dim, intercept, coef} or an mlp32 {dim, hidden, W1, b1, W2, b2}");
     cachedScreen = parsed;
   } catch (error) {
     console.error(`eden: EDEN_SCREEN could not be loaded (${sanitizeForStore(String(error))}); running without it`);

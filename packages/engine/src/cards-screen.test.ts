@@ -115,6 +115,61 @@ describe("cardsScreen: the embedding screen at extraction admission", () => {
     expect(maker.calls).toEqual([1]);
   });
 
+  test("an mlp32 head scores with its hidden layer, not a linear read", () => {
+    // dim 2, hidden 2: neuron 1 fires on positive v0, neuron 2 on negative v0; W2 signs oppose so the
+    // score is high only when v0 is positive. A linear head could not express the negative branch.
+    const mlp = {
+      dim: 2,
+      arch: "mlp32" as const,
+      hidden: 2,
+      W1: [
+        [1, -1],
+        [0, 0],
+      ],
+      b1: [0, 0],
+      W2: [4, -4],
+      b2: 0,
+    };
+    expect(screenScore(mlp as never, [1, 0])).toBeCloseTo(1 / (1 + Math.exp(-4)), 5);
+    expect(screenScore(mlp as never, [-1, 0])).toBeCloseTo(1 / (1 + Math.exp(4)), 5);
+    expect(screenScore(mlp as never, [0, 0])).toBeCloseTo(0.5, 5);
+  });
+
+  test("an mlp32 screen admits and drops through the same valves", async () => {
+    const maker = new TableMaker();
+    // positive v0 -> high score; negative v0 -> high score too (symmetric), zero -> low.
+    const mlp = {
+      dim: 2,
+      arch: "mlp32" as const,
+      hidden: 2,
+      W1: [
+        [1, -1],
+        [0, 0],
+      ],
+      b1: [0, 0],
+      W2: [4, 4],
+      b2: -2,
+    };
+    const deps = {
+      embedder: {
+        id: "fake",
+        embed: async (texts: string[]) => texts.map((t) => (t.includes("FACT") ? [1, 0] : [0, 0])),
+      },
+      weights: mlp,
+      admitAbove: 0.3,
+      rejectBelow: 0.15,
+    };
+    const e = new CardEnricher({ maker: maker as never, budget: new Budget(), now: () => NOW, screen: deps as never });
+    e.enqueue(scope, [
+      item("vet", "Appointment confirmation", "FACT Your appointment for Biscuit is confirmed."),
+      item("junk", "Selling", "Buy our noise PRODUCT today"),
+    ]);
+    await e.idle();
+    expect(maker.calls).toEqual([1]);
+    expect(e.stats.screenAdmitted).toBe(1);
+    expect(e.stats.screenDropped).toBe(1);
+  });
+
   test("a wrong-width vector fails open for prefilter-passed items: a changed embedding model is no screen", async () => {
     const maker = new TableMaker();
     // Weights are dim 2; the embedder returns dim 3 — the width mismatch must not reject what the prefilter passed.

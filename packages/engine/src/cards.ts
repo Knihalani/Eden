@@ -952,13 +952,38 @@ interface Stored {
  */
 export interface CardScreen {
   dim: number;
-  intercept: number;
-  coef: number[];
+  /** Linear head: a dot product over the embedding. */
+  intercept?: number;
+  coef?: number[];
+  /** mlp32 head: one hidden layer, relu then a sigmoid output. Either arch scores in microseconds — the
+   * embedding is the only model the screen ever needs, and the pipeline already computes it. */
+  arch?: "mlp32";
+  hidden?: number;
+  /** Row-major dim x hidden input weights. */
+  W1?: number[][];
+  b1?: number[];
+  W2?: number[];
+  b2?: number;
 }
 
 /** The head's probability in [0, 1]; vectors of the wrong width score 0, and the drain treats them as no screen. */
 export function screenScore(screen: CardScreen, vector: readonly number[]): number {
   if (vector.length !== screen.dim) return 0;
+  if (screen.arch === "mlp32") {
+    const hidden = screen.hidden ?? 0;
+    const W1 = screen.W1,
+      b1 = screen.b1,
+      W2 = screen.W2;
+    if (!W1 || !b1 || !W2 || screen.b2 === undefined || W1.length !== screen.dim) return 0;
+    let dot = screen.b2;
+    for (let j = 0; j < hidden; j++) {
+      let acc = b1[j]!;
+      for (let i = 0; i < screen.dim; i++) acc += W1[i]![j]! * vector[i]!;
+      if (acc > 0) dot += W2[j]! * acc;
+    }
+    return 1 / (1 + Math.exp(-dot));
+  }
+  if (screen.intercept === undefined || !screen.coef) return 0;
   let dot = screen.intercept;
   for (let i = 0; i < screen.dim; i++) dot += screen.coef[i]! * vector[i]!;
   return 1 / (1 + Math.exp(-dot));
