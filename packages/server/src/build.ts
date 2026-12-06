@@ -19,7 +19,8 @@ import {
 } from "@eden/engine";
 import { SourceMap } from "@eden/graph";
 import { reinsert } from "@eden/primitives";
-import { readFileSync } from "node:fs";
+import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
 import type { CardScreenDeps, EmbeddingAdapter } from "@eden/engine";
 import type { Scope } from "@eden/protocol";
 
@@ -327,6 +328,43 @@ export function buildPartner(options: BuildOptions): ContextPartner {
   // Bounded like every other derived store: past the cap the oldest judgments drop first — noise recent
   // enough to matter is noise recent enough to have been screened lately.
   const NOISE_JUDGMENT_CAP = 50_000;
+  // Verdict judgments are expensive reader output that nothing recomputes — extraction state survives a
+  // restart, so the read never happens again and the verdict is lost unless it persists. Screen judgments
+  // ride along (they would re-sweep to the same values in minutes anyway). Hashes and scores only: no
+  // content. Append-only at runtime, compacted at load: the last write wins, so no tombstones are needed.
+  const judgmentsPath = options.sourceMapPath ? `${dirname(options.sourceMapPath)}/noise-judgments.jsonl` : undefined;
+  if (judgmentsPath) {
+    try {
+      const lines = readFileSync(judgmentsPath, "utf8").split("\n");
+      for (const line of lines) {
+        if (!line) continue;
+        try {
+          const [key, score] = JSON.parse(line) as [string, number];
+          if (score < 0.5) reinsert(noiseJudgments, key, score);
+          else noiseJudgments.delete(key);
+        } catch {
+          // A torn final line from a crash mid-append is the only corrupt shape: skip it, keep the rest.
+        }
+      }
+      while (noiseJudgments.size > NOISE_JUDGMENT_CAP)
+        noiseJudgments.delete(noiseJudgments.keys().next().value as string);
+      // Compaction: restarts are the only time the file shrinks, and they are exactly when it costs nothing.
+      writeFileSync(
+        judgmentsPath,
+        [...noiseJudgments.entries()].map(([k, s]) => JSON.stringify([k, s])).join("\n") + (noiseJudgments.size > 0 ? "\n" : ""),
+      );
+    } catch {
+      // Absent or unreadable is a cold start, never an error: the sweep repopulates.
+    }
+  }
+  const persistJudgment = (key: string, score: number) => {
+    if (!judgmentsPath) return;
+    try {
+      appendFileSync(judgmentsPath, JSON.stringify([key, score]) + "\n");
+    } catch {
+      // A lost append loses one judgment, never correctness: the in-memory map is the truth of the moment.
+    }
+  };
   // Assigned once the dense lane exists: extraction reads its coverage to yield during backfill.
   let semanticForYield: SemanticIndex | undefined;
   const noiseWeight = (scope: Scope, hash: string): number => {
@@ -384,6 +422,7 @@ export function buildPartner(options: BuildOptions): ContextPartner {
                       while (noiseJudgments.size > NOISE_JUDGMENT_CAP)
                         noiseJudgments.delete(noiseJudgments.keys().next().value as string);
                     } else noiseJudgments.delete(key);
+                    persistJudgment(key, score);
                   },
                 }
               : {}),
