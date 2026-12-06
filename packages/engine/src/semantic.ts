@@ -46,6 +46,9 @@ export interface SemanticIndexOptions {
    * never the whole question. The weight loses near-ties decisively but never excludes: an item that is
    * genuinely the only match still surfaces. Missing judgments weigh 1. */
   noiseWeight?: (scope: Scope, hash: string) => number;
+  /** A user's whole judgment state goes with the rest of their derived data on a full forget: the
+   * fingerprints the judgments are keyed by are theirs, and account deletion means deletion. */
+  onNoiseForget?: (scope: Scope) => void;
 }
 
 /** A tiny residual adapter over the embedding space: `x + x @ (U @ V)` with U dim×rank and V rank×dim. */
@@ -130,6 +133,7 @@ export class SemanticIndex {
   readonly stats = { embedded: 0, searches: 0, failures: 0, evicted: 0 };
   private readonly coverage = new Map<string, number>();
   private noiseWeight?: (scope: Scope, hash: string) => number;
+  private onNoiseForget?: (scope: Scope) => void;
 
   /** Fraction of the dense window carrying valid embeddings for this scope, 1 once warm —
    *  undefined before the first search. */
@@ -162,6 +166,7 @@ export class SemanticIndex {
     this.maxUsers = options.maxUsers ?? 256;
     this.adapter = options.adapter;
     this.noiseWeight = options.noiseWeight;
+    this.onNoiseForget = options.onNoiseForget;
   }
 
   /** Swap the geometry transform after training. Stored vectors live in the old space and cannot be
@@ -590,6 +595,7 @@ export class SemanticIndex {
       this.users.delete(key);
       // Readiness is per-user state like the vectors: a forgotten user that asks again reports fresh.
       this.coverage.delete(key);
+      this.onNoiseForget?.(scope);
       return;
     }
     const u = this.users.get(key);
