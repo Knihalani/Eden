@@ -474,8 +474,10 @@ function mergeHooks(spec: AgentSpec, home: string, dest: string): void {
         return true;
       });
       entries.push({ bash: envPrefix + command } as never);
-      hooks[event] = entries;
-      changed = true; // Even refresh-in-place rewrites the path if the install moved.
+      if (JSON.stringify(before) !== JSON.stringify(entries)) {
+        hooks[event] = entries;
+        changed = true; // Refresh-in-place rewrites the path only when the install moved or shape changed.
+      }
       continue;
     }
     const entries = (existingEntries ?? []) as { command?: string; hooks?: { command?: string }[] }[];

@@ -77,8 +77,15 @@ describe("eden-local agent install claude-code", () => {
     expect(Object.keys(hooks).length).toBe(10);
     expect(hooks.hooks).toBeUndefined();
     for (const entries of Object.values(hooks)) expect(entries.length).toBe(1);
-    expect(existsSync(join(h, "hooks.json.bak"))).toBe(true);
+    expect(existsSync(join(h, "hooks.json.bak"))).toBe(false);
     expect(existsSync(join(h, "mcp_config.json"))).toBe(true);
+  });
+  it("a no-op windsurf reinstall leaves hooks bytes unchanged", () => {
+    const h = home();
+    expect(runLocalAgent(["install", "windsurf", "--windsurf-home", h])).toBe(0);
+    const before = readFileSync(join(h, "hooks.json"), "utf8");
+    expect(runLocalAgent(["install", "windsurf", "--windsurf-home", h])).toBe(0);
+    expect(readFileSync(join(h, "hooks.json"), "utf8")).toBe(before);
   });
   it("gemini merges hooks and MCP into one settings.json, tolerating comments", () => {
     const h = home();
