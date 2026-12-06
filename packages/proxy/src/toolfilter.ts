@@ -5380,15 +5380,9 @@ export class ToolFilter {
     // bind because a zero exit is not a failure, so the nonzero shape is the whole contract.
     {
       if (/\b(fail|failed|fails|failure|failures|error|errors|crash|crashed)\b/.test(queryNorm)) {
-        const exitHits: number[] = [];
-        for (let i = 0; i < lines.length; i++) {
-          if (
-            /\bexit(ing)?\s+(code|status)?\s*[1-9]\d*\b/.test(lines[i] ?? "") ||
-            /\bexit code [1-9]/.test(lines[i] ?? "")
-          ) {
-            exitHits.push(i);
-          }
-        }
+        const exitHits = scanRows(
+          (line) => /\bexit(ing)?\s+(code|status)?\s*[1-9]\d*\b/.test(line) || /\bexit code [1-9]/.test(line),
+        );
         // A question that names its subject — "did the backup fail" — is not answered by another
         // job's nonzero exit: unscoped rows would certify a failure the evidence does not support
         // while the subject's own outcome stays invisible. Rows must mention a content word or the
@@ -5469,11 +5463,7 @@ export class ToolFilter {
         const pname = pm[1]!.toLowerCase();
         if (!/^(it|this|that|the|server|service|process|processes|anything|something|now|currently)$/.test(pname)) {
           const re = new RegExp("(^|[^\\w-])" + pname.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "([^\\w-]|$)", "i");
-          const psHits: number[] = [];
-          for (let i = 0; i < lines.length; i++) {
-            const l = lines[i] ?? "";
-            if (/^\s*\d+\s+/.test(l) && re.test(l)) psHits.push(i);
-          }
+          const psHits = scanRows((line) => /^\s*\d+\s+/.test(line) && re.test(line));
           certifyBounded(psHits, 10);
         }
       }
@@ -5494,11 +5484,10 @@ export class ToolFilter {
           }
         }
         if (ktHeader >= 0) {
-          const ktHits: number[] = [];
-          for (let i = ktHeader + 1; i < lines.length; i++) {
-            const parts = (lines[i] ?? "").trim().split(/\s{2,}/);
-            if (parts.length >= 3 && parts.some((c) => c.toLowerCase() === sev)) ktHits.push(i);
-          }
+          const ktHits = scanRows((line) => {
+            const parts = line.trim().split(/\s{2,}/);
+            return parts.length >= 3 && parts.some((c) => c.toLowerCase() === sev);
+          }, ktHeader + 1);
           if (ktHits.length >= 1 && ktHits.length <= 30) {
             certify(ktHeader);
             certifyRows(ktHits);
@@ -5640,11 +5629,9 @@ export class ToolFilter {
     // it. Success-vocabulary questions bind exactly those lines; resource churn rows are noise.
     {
       if (/\b(succeed|succeeded|success|successful|apply|applied|deploy|deployed)\b/.test(queryNorm)) {
-        const tfHits: number[] = [];
-        for (let i = 0; i < lines.length; i++) {
-          const l = lines[i] ?? "";
-          if (/^(Apply|Destroy|Plan) complete!/.test(l) || /^Error:/.test(l) || /^Apply failed/.test(l)) tfHits.push(i);
-        }
+        const tfHits = scanRows(
+          (line) => /^(Apply|Destroy|Plan) complete!/.test(line) || /^Error:/.test(line) || /^Apply failed/.test(line),
+        );
         certifyBounded(tfHits, 12);
       }
     }
@@ -5655,20 +5642,16 @@ export class ToolFilter {
     // operational shape so prose uses of the word never fire.
     {
       if (/\b(error|errors|fail|failed|failure|failures)\b/.test(queryNorm)) {
-        const kHits: number[] = [];
-        for (let i = 0; i < lines.length; i++) {
-          const l = lines[i] ?? "";
-          if (
-            (/^\s*\[[\d\s.]+\]/.test(l) || /^[A-Z][a-z]{2}\s+\d+\s+\d\d:\d\d/.test((l ?? "").trim())) &&
-            /\b(error|err|failed|failure|critical|panic)\b/i.test(l) &&
+        const kHits = scanRows(
+          (line) =>
+            (/^\s*\[[\d\s.]+\]/.test(line) || /^[A-Z][a-z]{2}\s+\d+\s+\d\d:\d\d/.test(line.trim())) &&
+            /\b(error|err|failed|failure|critical|panic)\b/i.test(line) &&
             // A row whose own severity is informational is never an error row however often its
             // message quotes the word — `INFO retrying after error condition` reports recovery.
-            !/[:\]]\s+(INFO|DEBUG|TRACE|NOTICE|WARN|WARNING)\b/.test(l) &&
+            !/[:\]]\s+(INFO|DEBUG|TRACE|NOTICE|WARN|WARNING)\b/.test(line) &&
             // A negated mention is clearance, not evidence — "no error detected" certifies health.
-            !/\bno\s+(error|errors|err|failure|failures|critical)\b/i.test(l)
-          )
-            kHits.push(i);
-        }
+            !/\bno\s+(error|errors|err|failure|failures|critical)\b/i.test(line),
+        );
         certifyBounded(kHits, 25);
       }
     }
@@ -5679,11 +5662,10 @@ export class ToolFilter {
       const lm2 = intent.match(/\b(?:when did|did)\s+([a-z][a-z0-9_-]{1,31})\s+(?:last\s+)?log\s*in\b/i);
       if (lm2) {
         const user = lm2[1]!.toLowerCase();
-        const uHits: number[] = [];
-        for (let i = 0; i < lines.length; i++) {
-          const first = ((lines[i] ?? "").trim().split(/\s+/)[0] ?? "").toLowerCase();
-          if (first === user && /\d/.test(lines[i] ?? "")) uHits.push(i);
-        }
+        const uHits = scanRows((line) => {
+          const first = (line.trim().split(/\s+/)[0] ?? "").toLowerCase();
+          return first === user && /\d/.test(line);
+        });
         certifyBounded(uHits, 5);
       }
     }
@@ -5715,40 +5697,38 @@ export class ToolFilter {
       if (/\b(fail|failed|failure|error|inactive|dead|broken)\b/.test(queryNorm)) {
         const hdr = lines.findIndex((l) => /^UNIT\s+LOAD\s+ACTIVE\s+SUB/.test((l ?? "").trim()));
         if (hdr >= 0) {
-          const uHits: number[] = [];
-          for (let i = hdr + 1; i < lines.length; i++) {
-            const parts = (lines[i] ?? "").trim().split(/\s+/);
-            // Every asked type binds, and negated types subtract — "services and timers" keeps both,
-            // "units, excluding services" keeps everything but.
-            const typeInc = new Set<string>();
-            for (const wm of queryNorm.matchAll(
-              /\b(?:which|what)\s+((?:services?|sockets?|timers?|mounts?)(?:\s+(?:and|or)?\s*(?:services?|sockets?|timers?|mounts?))*)/g,
-            )) {
-              for (const t of wm[1]!.match(/services?|sockets?|timers?|mounts?/g) ?? [])
-                typeInc.add("." + t.replace(/s$/, ""));
-            }
-            for (const tm of [...typeInc]) {
-              if (new RegExp("(?:not|except|excluding|without)\\s+" + tm.slice(1) + "s?").test(queryNorm))
-                typeInc.delete(tm);
-            }
-            const typeExc = new Set(
-              [...queryNorm.matchAll(/(?:not|except|excluding|without)\s+(services?|sockets?|timers?|mounts?)\b/g)].map(
-                (tm) => "." + tm[1]!.replace(/s$/, ""),
-              ),
-            );
+          // Every asked type binds, and negated types subtract — "services and timers" keeps both,
+          // "units, excluding services" keeps everything but.
+          const typeInc = new Set<string>();
+          for (const wm of queryNorm.matchAll(
+            /\b(?:which|what)\s+((?:services?|sockets?|timers?|mounts?)(?:\s+(?:and|or)?\s*(?:services?|sockets?|timers?|mounts?))*)/g,
+          )) {
+            for (const t of wm[1]!.match(/services?|sockets?|timers?|mounts?/g) ?? [])
+              typeInc.add("." + t.replace(/s$/, ""));
+          }
+          for (const tm of [...typeInc]) {
+            if (new RegExp("(?:not|except|excluding|without)\\s+" + tm.slice(1) + "s?").test(queryNorm))
+              typeInc.delete(tm);
+          }
+          const typeExc = new Set(
+            [...queryNorm.matchAll(/(?:not|except|excluding|without)\s+(services?|sockets?|timers?|mounts?)\b/g)].map(
+              (tm) => "." + tm[1]!.replace(/s$/, ""),
+            ),
+          );
+          const uHits = scanRows((line) => {
+            const parts = line.trim().split(/\s+/);
             const unitName = parts[0] ?? "";
             const typeOk =
               (typeInc.size === 0 || [...typeInc].some((t) => unitName.endsWith(t))) &&
               ![...typeExc].some((t) => unitName.endsWith(t));
-            if (
+            return (
               parts.length >= 4 &&
               typeOk &&
               ((parts[2] === "failed" && /\b(fail|failed|failure|error|broken)\b/.test(queryNorm)) ||
                 (parts[2] === "inactive" && /\b(inactive|dead|stopped)\b/.test(queryNorm)) ||
                 (parts[3] === "dead" && /\b(dead|inactive)\b/.test(queryNorm)))
-            )
-              uHits.push(i);
-          }
+            );
+          }, hdr + 1);
           if (uHits.length >= 1 && uHits.length <= 25) {
             certify(hdr);
             certifyRows(uHits);
@@ -5779,17 +5759,15 @@ export class ToolFilter {
         if (ix >= 0) statesAsked.splice(ix, 1);
       }
       if (statesAsked.length) {
-        const cHits: number[] = [];
-        for (let i = 0; i < lines.length; i++) {
-          const l = lines[i] ?? "";
+        const cHits = scanRows((line) => {
           // Socket rows certify by their numeric address:port columns — a bracket alone is
           // log-level decoration, not evidence of a connection.
           const socketish =
             /\d+\.\d+\.\d+\.\d+(%\S+)?:\d|\*:\d|::1[:\s]|\[[0-9a-f:]+\]:\d|(?:^|\s)[0-9a-f]+(?::[0-9a-f]{0,4})+:%?\d/i.test(
-              l,
+              line,
             );
-          if (socketish && statesAsked.some((st) => new RegExp("\\b" + st + "\\b").test(l))) cHits.push(i);
-        }
+          return socketish && statesAsked.some((st) => new RegExp("\\b" + st + "\\b").test(line));
+        });
         certifyBounded(cHits, 30);
       }
     }
@@ -5829,11 +5807,10 @@ export class ToolFilter {
             /^NAME\s+READY\s+STATUS/.test((l ?? "").trim()),
         );
         const stWord = stV[1]!.toUpperCase();
-        const kHits: number[] = [];
-        for (let i = 0; i < lines.length; i++) {
-          const parts = (lines[i] ?? "").trim().split(/\s+/);
-          if (parts.length >= 4 && parts.some((c) => c.toUpperCase().startsWith(stWord))) kHits.push(i);
-        }
+        const kHits = scanRows((line) => {
+          const parts = line.trim().split(/\s+/);
+          return parts.length >= 4 && parts.some((c) => c.toUpperCase().startsWith(stWord));
+        });
         if (kubeHdr >= 0 && kHits.length >= 1 && kHits.length <= 25) {
           certify(kubeHdr);
           certifyRows(kHits);
@@ -5852,17 +5829,7 @@ export class ToolFilter {
             !/^(where|is|are|does|the|a|an|do|did|defined|definition|declared|used|function|variable|const)$/i.test(w),
         );
         if (words.length) {
-          const gHits: number[] = [];
-          for (let i = 0; i < lines.length; i++) {
-            const l = lines[i] ?? "";
-            if (!/^\S+[:\-]\d+[:\-]/.test(l)) continue;
-            for (const w of words) {
-              if (l.includes(w)) {
-                gHits.push(i);
-                break;
-              }
-            }
-          }
+          const gHits = scanRows((line) => /^\S+[:\-]\d+[:\-]/.test(line) && words.some((w) => line.includes(w)));
           certifyBounded(gHits, 15);
         }
       }
@@ -5891,11 +5858,7 @@ export class ToolFilter {
     // include ro, exactly the inverse of the rw noise around them.
     {
       if (/\b(read.only|readonly|ro\b)/.test(queryNorm) || /\bread.only\b/.test(queryNorm)) {
-        const mHits: number[] = [];
-        for (let i = 0; i < lines.length; i++) {
-          const l = lines[i] ?? "";
-          if (/^\S+ on \S+ type \S+/.test(l.trim()) && /\(ro[,)]/.test(l)) mHits.push(i);
-        }
+        const mHits = scanRows((line) => /^\S+ on \S+ type \S+/.test(line.trim()) && /\(ro[,)]/.test(line));
         certifyBounded(mHits, 20);
       }
     }
@@ -5913,15 +5876,13 @@ export class ToolFilter {
     // cipher questions the Cipher line.
     {
       if (/\b(tls|ssl|protocol version|cipher)\b/.test(queryNorm)) {
-        const tHits: number[] = [];
-        for (let i = 0; i < lines.length; i++) {
-          const lt = (lines[i] ?? "").trim();
-          if (
+        const tHits = scanRows((line) => {
+          const lt = line.trim();
+          return (
             (/^Protocol\s*:/.test(lt) && /\b(tls|ssl|protocol)\b/.test(queryNorm)) ||
             (/^Cipher\s*:/.test(lt) && /\bcipher\b/.test(queryNorm))
-          )
-            tHits.push(i);
-        }
+          );
+        });
         certifyBounded(tHits, 4);
       }
     }
@@ -6035,31 +5996,22 @@ export class ToolFilter {
         ])
           qWords.delete(stopW);
         if (qWords.size > 0) {
-          const cstHits: number[] = [];
-          for (let i = 0; i < lines.length; i++) {
-            const l = lines[i] ?? "";
+          const cstHits = scanRows((line) => {
             const m =
-              /^\s*(?:export\s+)?(?:const|let|var|final|static)\s+([A-Za-z_][\w]*)\s*[:=]/.exec(l) ??
-              /^\s*#define\s+([A-Za-z_]\w*)/.exec(l) ??
-              /^\s*([A-Z][A-Z_]{3,})\s*=/.exec(l);
-            if (!m) continue;
+              /^\s*(?:export\s+)?(?:const|let|var|final|static)\s+([A-Za-z_][\w]*)\s*[:=]/.exec(line) ??
+              /^\s*#define\s+([A-Za-z_]\w*)/.exec(line) ??
+              /^\s*([A-Z][A-Z_]{3,})\s*=/.exec(line);
+            if (!m) return false;
             const parts = (m[1] ?? "")
               .toLowerCase()
               .split(/_|(?=[A-Z])/)
               .map((x) => x.toLowerCase())
               .filter(Boolean)
               .map(stem2);
-            for (const w of qWords) {
-              if (
-                parts.some(
-                  (pp) => pp === w || (pp.length > 3 && pp.startsWith(w)) || (w.length > 3 && w.startsWith(pp)),
-                )
-              ) {
-                cstHits.push(i);
-                break;
-              }
-            }
-          }
+            return [...qWords].some((w) =>
+              parts.some((pp) => pp === w || (pp.length > 3 && pp.startsWith(w)) || (w.length > 3 && w.startsWith(pp))),
+            );
+          });
           certifyBounded(cstHits, 6);
         }
       }
@@ -6183,20 +6135,16 @@ export class ToolFilter {
         "get",
         "service",
       ]);
-      const kvHits: number[] = [];
-      for (let i = 0; i < lines.length; i++) {
-        const m = /^([A-Za-z][A-Za-z ]{1,30}):\s+(\S.*)$/.exec((lines[i] ?? "").trim());
-        if (m && (m[1] ?? "").trim().split(/\s+/).length > 3) continue;
-        if (!m) continue;
+      const kvHits = scanRows((line) => {
+        const m = /^([A-Za-z][A-Za-z ]{1,30}):\s+(\S.*)$/.exec(line.trim());
+        if (!m || (m[1] ?? "").trim().split(/\s+/).length > 3) return false;
         const key = (m[1] ?? "").toLowerCase().replace(/\s+/g, "");
-        for (const w of kvWords) {
-          if (kvStop.has(w)) continue;
-          if (key === w || (key.length > 2 && w.length > 2 && (key.startsWith(w) || w.startsWith(key)))) {
-            kvHits.push(i);
-            break;
-          }
-        }
-      }
+        return kvWords.some(
+          (w) =>
+            !kvStop.has(w) &&
+            (key === w || (key.length > 2 && w.length > 2 && (key.startsWith(w) || w.startsWith(key)))),
+        );
+      });
       let kvShape = 0;
       for (let i = 0; i < lines.length; i++) {
         if (/^[A-Za-z][A-Za-z ]{1,30}:\s+\S/.test((lines[i] ?? "").trim())) kvShape++;
@@ -6210,15 +6158,9 @@ export class ToolFilter {
     // why the login failed, whatever the handshake noise above it says.
     {
       if (/\b(why|fail|failed|failure|cant|cannot|can't|denied|refused|error|problem|issue|unable)\b/.test(queryNorm)) {
-        const aHits: number[] = [];
-        for (let i = 0; i < lines.length; i++) {
-          if (
-            /Permission denied|Authentication failed|authentication failure|Access denied|Connection refused/i.test(
-              lines[i] ?? "",
-            )
-          )
-            aHits.push(i);
-        }
+        const aHits = scanRows((line) =>
+          /Permission denied|Authentication failed|authentication failure|Access denied|Connection refused/i.test(line),
+        );
         certifyBounded(aHits, 6);
       }
     }
@@ -6259,11 +6201,10 @@ export class ToolFilter {
             break;
           }
         }
-        const fwHits: number[] = [];
-        for (let i = 0; i < lines.length; i++) {
-          const parts = (lines[i] ?? "").trim().split(/\s+/);
-          if (parts.length >= 3 && parts.some((c) => c.toUpperCase() === fwVerdict)) fwHits.push(i);
-        }
+        const fwHits = scanRows((line) => {
+          const parts = line.trim().split(/\s+/);
+          return parts.length >= 3 && parts.some((c) => c.toUpperCase() === fwVerdict);
+        });
         if (fwHits.length >= 1 && fwHits.length <= 20) {
           if (fwHeader >= 0) {
             certify(fwHeader);
@@ -6305,12 +6246,10 @@ export class ToolFilter {
           }
         }
         if (stHeader >= 0) {
-          const stHits: number[] = [];
-          for (let i = stHeader + 1; i < lines.length; i++) {
-            const parts = (lines[i] ?? "").trim().split(/\s+/);
-            if (parts.length >= 3 && parts.some((c) => /^(failed|error|uninstalling|pending-install)$/.test(c)))
-              stHits.push(i);
-          }
+          const stHits = scanRows((line) => {
+            const parts = line.trim().split(/\s+/);
+            return parts.length >= 3 && parts.some((c) => /^(failed|error|uninstalling|pending-install)$/.test(c));
+          }, stHeader + 1);
           if (stHits.length >= 1 && stHits.length <= 20) {
             certify(stHeader);
             certifyRows(stHits);
