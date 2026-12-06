@@ -134,6 +134,22 @@ export interface ProxyOptions {
    * client breakpoint anywhere disables injection entirely.
    */
   cacheBreakpoints?: boolean;
+  /**
+   * Cache and token measurement: called once per client-visible upstream answer with the usage the provider
+   * billed — input/output tokens plus cache read/write tokens where the provider reports them. The tap is
+   * passive (response bytes pass through untouched), fires for the answer the client actually receives on
+   * whichever path served it, and never fires for upstream errors or unreadable bodies. Anthropic reports
+   * cache creation and reads; OpenAI and Responses report cached-input reads.
+   */
+  onUsage?: (record: {
+    route: "anthropic" | "responses" | "chat";
+    inputTokens: number;
+    outputTokens: number;
+    cacheReadTokens: number;
+    cacheWriteTokens: number;
+    userId?: string;
+    sessionId?: string;
+  }) => void;
   /** In shadow mode, per request Eden would have changed: the user, session and the packets' item ids (no text). */
   onShadow?: (record: { userId: string; sessionId: string; packets: number; itemIds: string[] }) => void;
   /**
@@ -886,6 +902,117 @@ export function createProxy(options: ProxyOptions): (req: Request) => Promise<Re
     return decisions;
   };
 
+  /** Usage as the provider bills it, read passively from response bytes: a JSON answer whole, or the SSE events
+   * of a stream — Anthropic's `message_start` carries input and cache detail, `message_delta` the output count;
+   * OpenAI's and Responses' usage rides the answer or the stream's final event. Null when nothing billing-shaped
+   * is present, which is exactly the set of answers that should not be reported. */
+  const extractUsage = (
+    text: string,
+    route: "anthropic" | "responses" | "chat",
+  ): { inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number } | null => {
+    const fromUsage = (
+      u: Record<string, unknown> | undefined,
+      out: { inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number },
+    ): void => {
+      if (!u) return;
+      if (typeof u.input_tokens === "number") out.inputTokens = u.input_tokens;
+      if (typeof u.prompt_tokens === "number") out.inputTokens = u.prompt_tokens;
+      if (typeof u.output_tokens === "number") out.outputTokens = Math.max(out.outputTokens, u.output_tokens);
+      if (typeof u.completion_tokens === "number") out.outputTokens = Math.max(out.outputTokens, u.completion_tokens);
+      if (typeof u.cache_read_input_tokens === "number") out.cacheReadTokens = u.cache_read_input_tokens;
+      if (typeof u.cache_creation_input_tokens === "number") out.cacheWriteTokens = u.cache_creation_input_tokens;
+      const details = (u.prompt_tokens_details ?? u.input_tokens_details) as { cached_tokens?: unknown } | undefined;
+      if (details && typeof details.cached_tokens === "number") out.cacheReadTokens = details.cached_tokens;
+    };
+    const acc = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 };
+    let found = false;
+    // Non-streaming: the body is one JSON document.
+    try {
+      const doc = JSON.parse(text) as Record<string, unknown>;
+      const u = (doc.usage ?? (doc.response as Record<string, unknown> | undefined)?.usage) as
+        Record<string, unknown> | undefined;
+      if (u) {
+        fromUsage(u, acc);
+        found = true;
+      }
+    } catch {
+      // A stream or a fragment: the events below decide.
+    }
+    if (!found) {
+      for (const line of text.split("\n")) {
+        if (!line.startsWith("data:")) continue;
+        const data = line.slice(5).trim();
+        if (!data.startsWith("{")) continue;
+        try {
+          const ev = JSON.parse(data) as Record<string, unknown>;
+          if (ev.type === "message_start") {
+            fromUsage(
+              (ev.message as Record<string, unknown> | undefined)?.usage as Record<string, unknown> | undefined,
+              acc,
+            );
+            found = true;
+          } else if (ev.type === "message_delta" || ev.type === "response.completed") {
+            fromUsage(
+              (ev.usage ?? (ev.response as Record<string, unknown> | undefined)?.usage) as
+                Record<string, unknown> | undefined,
+              acc,
+            );
+            found = true;
+          } else if (ev.usage) {
+            fromUsage(ev.usage as Record<string, unknown>, acc);
+            found = true;
+          }
+        } catch {
+          // A partial final chunk when the client hung up early: what was seen still reports.
+        }
+      }
+    }
+    return found ? acc : null;
+  };
+
+  /** The response the client receives, byte for byte, with its usage reported once the body has passed through.
+   * Whatever path served it — direct, speculative reuse, ask rounds — the billed answer is what gets measured. */
+  const tapUsage = (res: Response, route: "anthropic" | "responses" | "chat", req: Request): Response => {
+    if (!options.onUsage || !res.body || res.status !== 200) return res;
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    const tap = new TransformStream<Uint8Array, Uint8Array>({
+      transform(chunk, controller) {
+        if (size < 8_000_000) {
+          chunks.push(chunk);
+          size += chunk.byteLength;
+        }
+        controller.enqueue(chunk);
+      },
+      flush() {
+        try {
+          const whole = new Uint8Array(size);
+          let at = 0;
+          for (const c of chunks) {
+            whole.set(c, at);
+            at += c.byteLength;
+          }
+          const usage = extractUsage(new TextDecoder().decode(whole), route);
+          if (usage && options.onUsage) {
+            options.onUsage({
+              route,
+              ...usage,
+              userId: req.headers.get("x-eden-user-id") ?? undefined,
+              sessionId: req.headers.get("x-eden-session-id") ?? undefined,
+            });
+          }
+        } catch {
+          // Measurement never breaks the answer.
+        }
+      },
+    });
+    return new Response(res.body.pipeThrough(tap), {
+      status: res.status,
+      statusText: res.statusText,
+      headers: res.headers,
+    });
+  };
+
   const forward = (
     req: Request,
     path: string,
@@ -1611,7 +1738,7 @@ export function createProxy(options: ProxyOptions): (req: Request) => Promise<Re
         // gone without the option (the review: an early 429 must not become the agent's answer).
         try {
           const res = await held_.res;
-          if (res.status !== 429 && res.status < 500) return res;
+          if (res.status !== 429 && res.status < 500) return tapUsage(res, route, req);
           held_.abort.abort();
         } catch (e) {
           if (req.signal.aborted) return fail(499, "eden proxy: the caller closed the request");
@@ -1620,8 +1747,8 @@ export function createProxy(options: ProxyOptions): (req: Request) => Promise<Re
       } else held_.abort.abort();
     }
     try {
-      if (eden && asking !== null) return await askRounds(req, path, asking, sent, route, eden);
-      return await forward(req, path, sent);
+      if (eden && asking !== null) return tapUsage(await askRounds(req, path, asking, sent, route, eden), route, req);
+      return tapUsage(await forward(req, path, sent), route, req);
     } catch (e) {
       if (req.signal.aborted) return fail(499, "eden proxy: the caller closed the request");
       report(e);

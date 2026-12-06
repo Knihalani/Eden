@@ -727,3 +727,142 @@ describe("schema pruning (opt-in)", () => {
     expect(seen.at(-1)!.body.tools).toHaveLength(3);
   });
 });
+
+describe("usage measurement", () => {
+  test("anthropic non-streaming usage reports cache read and write tokens", async () => {
+    const usageSeen: any[] = [];
+    const usageUpstream = Bun.serve({
+      port: 0,
+      async fetch() {
+        return Response.json({
+          type: "message",
+          usage: {
+            input_tokens: 1000,
+            output_tokens: 50,
+            cache_creation_input_tokens: 800,
+            cache_read_input_tokens: 150,
+          },
+        });
+      },
+    });
+    try {
+      const proxy = createProxy({
+        upstream: `http://localhost:${usageUpstream.port}`,
+        edenUrl: `http://localhost:${eden.port}`,
+        edenApiKey: KEY,
+        onUsage: (r) => usageSeen.push(r),
+      });
+      const res = await proxy(
+        new Request("http://proxy/v1/messages", {
+          method: "POST",
+          headers: {
+            "x-api-key": "k",
+            "anthropic-version": "2023-06-01",
+            "content-type": "application/json",
+            "x-eden-user-id": "u1",
+            "x-eden-session-id": "s1",
+          },
+          body: JSON.stringify({ model: "m", max_tokens: 8, messages: [{ role: "user", content: "hi" }] }),
+        }),
+      );
+      await res.text();
+      expect(usageSeen).toHaveLength(1);
+      expect(usageSeen[0]).toMatchObject({
+        route: "anthropic",
+        inputTokens: 1000,
+        outputTokens: 50,
+        cacheReadTokens: 150,
+        cacheWriteTokens: 800,
+        userId: "u1",
+        sessionId: "s1",
+      });
+    } finally {
+      usageUpstream.stop(true);
+    }
+  });
+  test("openai streaming usage rides the final chunk", async () => {
+    const usageSeen: any[] = [];
+    const streamUpstream = Bun.serve({
+      port: 0,
+      async fetch() {
+        const enc = new TextEncoder();
+        return new Response(
+          new ReadableStream({
+            start(c) {
+              c.enqueue(enc.encode('data: {"choices":[{"delta":{"content":"hi"}}]}\n\n'));
+              c.enqueue(
+                enc.encode(
+                  'data: {"usage":{"prompt_tokens":500,"completion_tokens":20,"prompt_tokens_details":{"cached_tokens":400}}}\n\n',
+                ),
+              );
+              c.enqueue(enc.encode("data: [DONE]\n\n"));
+              c.close();
+            },
+          }),
+          { headers: { "content-type": "text/event-stream" } },
+        );
+      },
+    });
+    try {
+      const proxy = createProxy({
+        upstream: `http://localhost:${streamUpstream.port}`,
+        edenUrl: `http://localhost:${eden.port}`,
+        edenApiKey: KEY,
+        onUsage: (r) => usageSeen.push(r),
+      });
+      const res = await proxy(
+        new Request("http://proxy/v1/chat/completions", {
+          method: "POST",
+          headers: {
+            authorization: "Bearer k",
+            "content-type": "application/json",
+            "x-eden-user-id": "u2",
+            "x-eden-session-id": "s2",
+          },
+          body: JSON.stringify({ model: "m", stream: true, messages: [{ role: "user", content: "hi" }] }),
+        }),
+      );
+      const text = await res.text();
+      expect(text).toContain("[DONE]");
+      expect(usageSeen).toHaveLength(1);
+      expect(usageSeen[0]).toMatchObject({ inputTokens: 500, outputTokens: 20, cacheReadTokens: 400 });
+    } finally {
+      streamUpstream.stop(true);
+    }
+  });
+  test("response bytes pass through untouched while measured", async () => {
+    const usageSeen: any[] = [];
+    const exact = '{"id":"x","usage":{"input_tokens":10,"output_tokens":5}}';
+    const exactUpstream = Bun.serve({
+      port: 0,
+      async fetch() {
+        return new Response(exact, { headers: { "content-type": "application/json" } });
+      },
+    });
+    try {
+      const proxy = createProxy({
+        upstream: `http://localhost:${exactUpstream.port}`,
+        edenUrl: `http://localhost:${eden.port}`,
+        edenApiKey: KEY,
+        onUsage: (r) => usageSeen.push(r),
+      });
+      const res = await proxy(
+        new Request("http://proxy/v1/messages", {
+          method: "POST",
+          headers: {
+            "x-api-key": "k",
+            "anthropic-version": "2023-06-01",
+            "content-type": "application/json",
+            "x-eden-user-id": "u3",
+            "x-eden-session-id": "s3",
+          },
+          body: JSON.stringify({ model: "m", max_tokens: 8, messages: [{ role: "user", content: "hi" }] }),
+        }),
+      );
+      expect(await res.text()).toBe(exact);
+      expect(usageSeen).toHaveLength(1);
+    } finally {
+      exactUpstream.stop(true);
+    }
+  });
+});
