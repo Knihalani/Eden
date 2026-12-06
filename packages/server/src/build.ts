@@ -346,14 +346,18 @@ export function buildPartner(options: BuildOptions): ContextPartner {
                 ),
             budget: budget(),
             now,
-            // One model serves extraction and the embedding backfill both; extraction's continuous
+            // One model serving extraction and the embedding backfill both: extraction's continuous
             // generation starves the embeddings a new user's index is built of into timeout. Yield
-            // between batches until the lane is substantially covered — coverage undefined is no
-            // signal at all, and no reason to wait.
-            extractionYield: (scope: Scope) => {
-              const cov = semanticForYield?.coverageOf(scope);
-              return cov !== undefined && cov < 0.85;
-            },
+            // between batches while items still wait for embeddings. Live queue depth, not sampled
+            // coverage — a stale low sample must not keep cards waiting after the backfill finishes,
+            // and the yield engages before the first search ever samples. A dedicated embedding
+            // endpoint has no contention to protect, so the yield is wired only for the shared case.
+            extractionYield:
+              process.env.EDEN_EMBED_BASE_URL === undefined ||
+              process.env.EDEN_EMBED_BASE_URL === "" ||
+              process.env.EDEN_EMBED_BASE_URL === process.env.EDEN_MODEL_BASE_URL
+                ? (scope: Scope) => semanticForYield?.backfillPending(scope) === true
+                : undefined,
             // EDEN_SCREEN + the embedding endpoint: prefilter-rejected factoids are rescued and
             // constraint-worded noise is refused, for one batched embedding call per extraction batch.
             ...(models.semantic && screenWeights()

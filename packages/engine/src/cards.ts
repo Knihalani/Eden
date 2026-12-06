@@ -1201,8 +1201,8 @@ class UserCards {
   /** Hashes the extraction verdict already judged: asked once per content, not per batch it survives. */
   readonly verdicted = new Set<string>();
   sweeping: Promise<void> | null = null;
-  /** Consecutive ms yielded to the embedding backfill, capped: extraction matters too (`extractionYield`). */
-  yieldedMs = 0;
+  /** Wall-clock start of the current backfill yield, capped: extraction matters too (`extractionYield`). */
+  yieldSince?: number;
   /** Failed sweeps back off instead of re-embedding the whole backlog before every batch. */
   sweepRetryAt = 0;
   /** A wrong-width answer is a changed embedding model, not a transient gap: the sweep is over. */
@@ -1844,12 +1844,19 @@ export class CardEnricher {
       if (u.sweeping === null) u.sweeping = this.sweep(u).finally(() => (u.sweeping = null));
       await u.sweeping;
       // The sweep — embeddings itself, but small — has its say first; the model-heavy extraction batch
-      // is what yields. Capped per user: a backfill that never finishes must not mean a user never read.
-      if (this.deps.extractionYield?.(scope) === true && u.yieldedMs < 600_000) {
-        // Short increments: coverage recovering or the user leaving stops the wait within seconds.
-        u.yieldedMs += 2_000;
-        await new Promise((r) => setTimeout(r, 2_000));
-        continue;
+      // is what yields. Wall-clock cap per user, not accumulated waits: parallel lanes would otherwise
+      // burn the budget at lane-count speed. A backfill that never finishes must not mean never read.
+      if (this.deps.extractionYield?.(scope) === true) {
+        if (u.yieldSince === undefined) u.yieldSince = this.deps.now();
+        if (this.deps.now() - u.yieldSince < 600_000) {
+          // Short increments: the backfill finishing or the user leaving stops the wait within seconds.
+          await new Promise((r) => setTimeout(r, 2_000));
+          continue;
+        }
+        // Cap spent: extraction runs, and the budget does not refresh while the same backfill is
+        // still pending — a backfill that never finishes must not mean a user never read.
+      } else {
+        u.yieldSince = undefined;
       }
       if (this.paused()) return;
       // No await unless stores wait their turn: an extra hop here moves the default's cards (CL3).

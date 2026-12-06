@@ -137,6 +137,14 @@ export class SemanticIndex {
     return this.coverage.get(scopeKey(scope));
   }
 
+  /** True while this scope has items waiting for embeddings — a live signal, unlike coverageOf,
+   *  which samples only when a search runs. Extraction pacing reads this so the dense backfill
+   *  can finish instead of starving behind generation on a shared endpoint. */
+  backfillPending(scope: Scope): boolean {
+    const u = this.users.get(scopeKey(scope));
+    return u !== undefined && u.queued.size > 0;
+  }
+
   private adapter?: EmbeddingAdapter;
 
   constructor(
