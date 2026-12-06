@@ -189,6 +189,22 @@ test("eden-local setup prompts interactively and never asks when piped or script
   const sources = JSON.parse(read(join(home, "sources.json"), "utf8"));
   expect(sources.sources[0].paths).toContain(notes);
   expect(asked.length).toBeGreaterThan(0);
+  // A `~/…` answer is the natural way to give a folder: it must pass the existence check and land
+  // in sources.json expanded, not be skipped as missing. (Bun's homedir() ignores a mid-process
+  // HOME override, so the folder lives in the real home for the length of the test.)
+  const { homedir } = await import("node:os");
+  const tildeTarget = mkdtempSync(join(homedir(), "eden-tilde-test-"));
+  try {
+    const homeTilde = join(dir, "home-tilde");
+    const tildeAnswers = ["n", `~/${tildeTarget.split("/").pop()}`, ""];
+    const ioTilde = { ask: async () => tildeAnswers.shift() ?? "" };
+    expect(await runLocalSetup(["--home", homeTilde], env, ioTilde)).toBe(0);
+    const tildeSources = JSON.parse(read(join(homeTilde, "sources.json"), "utf8"));
+    expect(tildeSources.sources[0].paths).toContain(tildeTarget);
+  } finally {
+    const { rmSync } = await import("node:fs");
+    rmSync(tildeTarget, { recursive: true, force: true });
+  }
   // Non-interactive (no io, stdin not a TTY in the test runner): no prompt, no sources written.
   const home2 = join(dir, "home2");
   expect(await runLocalSetup(["--home", home2], env)).toBe(0);
