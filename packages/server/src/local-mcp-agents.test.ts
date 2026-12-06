@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { localMcpAgentsMain } from "./local-mcp-agents";
@@ -28,6 +28,7 @@ describe("eden-local agent install-mcp", () => {
     const once = readFileSync(config, "utf8");
     expect(JSON.parse(once).mcpServers.eden.command).toBe("python3");
     expect(readFileSync(`${config}.orig`, "utf8")).toContain("// user notes");
+    expect(statSync(`${config}.orig`).mode & 0o777).toBe(0o600);
     expect(install(args)).toBe(0);
     expect(readFileSync(config, "utf8")).toBe(once);
   });

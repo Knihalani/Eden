@@ -173,7 +173,8 @@ function readJson(path: string): Record<string, unknown> | null {
 function backupOnce(path: string): void {
   const backup = `${path}.orig`;
   if (!existsSync(path) || existsSync(backup)) return;
-  copyFileSync(path, backup);
+  // The original can carry EDEN_API_KEY; the backup must not become world-readable through umask.
+  writeFileSync(backup, readFileSync(path), { mode: 0o600 });
 }
 
 function writeText(path: string, text: string): void {
