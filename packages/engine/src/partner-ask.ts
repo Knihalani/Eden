@@ -197,30 +197,49 @@ export abstract class PartnerAsk extends PartnerVerdict {
     const userKey = scopeKey(scope);
     void (async () => {
       try {
-        const { autoTrainAdapter, syntheticQueryPrompt } = await import("./adapter-autotrain");
+        const { autoTrainAdapter, syntheticQueryPrompt, positiveScreenPrompt } = await import("./adapter-autotrain");
         const session = `adapter-train:${userKey}`;
         // The session tally closes however training ends — an embedding failure midway otherwise
         // leaves it open, and the next attempt inherits its call and spend counts.
         const adapter = await (async () => {
           try {
-            return await autoTrainAdapter(items, semantic.embedder, async (text) => {
-              // Training generations spend the user's model budget like any other background extraction:
-              // over the cap, the item drops out rather than billing what the cap forbids.
-              // Cost-only reservations: training is supplemental maintenance, so it must not consume the
-              // session's ordinary call slots — measured live, twenty generations in the call cap cut the
-              // positive set short. Settling the real cost matters as much: a free endpoint settles to zero,
-              // so the cost cap never bites on local models, while a billing one stays honestly rationed.
-              const reservation = this.deps.budget.reserveCost(userKey, session, 0.001);
-              if (!reservation) return null;
-              const res = await model.chat({
-                messages: [{ role: "user", content: syntheticQueryPrompt(text) }],
-                maxTokens: 60,
-              });
-              this.deps.budget.settle(reservation, res.costUsd ?? 0);
-              // The generation derives from item content but is itself new text leaving the process at the
-              // embedding endpoint — it passes the same secret gate as everything stored or sent.
-              return res.text ? sanitizeForStore(res.text) : null;
-            });
+            return await autoTrainAdapter(
+              items,
+              semantic.embedder,
+              async (text) => {
+                // Training generations spend the user's model budget like any other background extraction:
+                // over the cap, the item drops out rather than billing what the cap forbids.
+                // Cost-only reservations: training is supplemental maintenance, so it must not consume the
+                // session's ordinary call slots — measured live, twenty generations in the call cap cut the
+                // positive set short. Settling the real cost matters as much: a free endpoint settles to zero,
+                // so the cost cap never bites on local models, while a billing one stays honestly rationed.
+                const reservation = this.deps.budget.reserveCost(userKey, session, 0.001);
+                if (!reservation) return null;
+                const res = await model.chat({
+                  messages: [{ role: "user", content: syntheticQueryPrompt(text) }],
+                  maxTokens: 60,
+                });
+                this.deps.budget.settle(reservation, res.costUsd ?? 0);
+                // The generation derives from item content but is itself new text leaving the process at the
+                // embedding endpoint — it passes the same secret gate as everything stored or sent.
+                return res.text ? sanitizeForStore(res.text) : null;
+              },
+              {
+                screenPositive: async (text) => {
+                  // The screen is one more tiny generation per candidate, costed exactly like the queries:
+                  // a judgement the same model already makes cheaply, skipping noise before it becomes a
+                  // positive. Fail-closed: an unanswered screen drops the candidate, never the run.
+                  const reservation = this.deps.budget.reserveCost(userKey, session, 0.001);
+                  if (!reservation) return false;
+                  const res = await model.chat({
+                    messages: [{ role: "user", content: positiveScreenPrompt(text) }],
+                    maxTokens: 5,
+                  });
+                  this.deps.budget.settle(reservation, res.costUsd ?? 0);
+                  return (res.text ?? "").trim().toLowerCase().startsWith("yes");
+                },
+              },
+            );
           } finally {
             this.deps.budget.endSession(session);
           }

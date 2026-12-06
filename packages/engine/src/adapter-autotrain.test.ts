@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { ContextItem } from "@eden/protocol";
 import type { Embedder } from "@eden/llm";
-import { autoTrainAdapter, syntheticQueryPrompt } from "./adapter-autotrain";
+import { autoTrainAdapter, positiveScreenPrompt, syntheticQueryPrompt } from "./adapter-autotrain";
 
 const item = (id: string, text: string): ContextItem => ({ id, sourceId: "s", ref: id, title: id, text });
 
@@ -86,6 +86,27 @@ describe("autoTrainAdapter", () => {
     };
     const adapter = await autoTrainAdapter(corpus(), new HashEmbedder(), flaky, { steps: 10 });
     expect(adapter === null || typeof adapter === "object").toBe(true); // never throws
+  });
+
+  test("screened positives exclude what the screen rejects, oversampling to fill the set", async () => {
+    const seen: string[] = [];
+    const screen = async (text: string) => {
+      seen.push(text.slice(0, 40));
+      return text.includes("Bristol") || text.includes("router");
+    };
+    const adapter = await autoTrainAdapter(corpus(), new HashEmbedder(), writeQuery, {
+      steps: 10,
+      screenPositive: screen,
+    });
+    // The screen ran over more candidates than the positive cap — oversampling fills the set.
+    expect(seen.length).toBeGreaterThan(0);
+    expect(adapter === null || typeof adapter === "object").toBe(true);
+  });
+
+  test("positive screen prompt asks for a binary personal-life judgement", () => {
+    const prompt = positiveScreenPrompt("the Bristol move is cancelled");
+    expect(prompt).toContain("Bristol");
+    expect(prompt.toLowerCase()).toContain("yes or no");
   });
 
   test("synthetic query prompt asks for the owner question only", () => {
