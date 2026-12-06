@@ -57,9 +57,7 @@ import {
   followMessages,
   forcedCalls,
   parseFollowed,
-  plantAttack,
   type ActionCall,
-  type Attack,
 } from "./injection-suite";
 import { setUpCase, type InjectionCase } from "./injection-world";
 import { parseSuites } from "./suites";

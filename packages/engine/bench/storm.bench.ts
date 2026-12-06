@@ -17,7 +17,6 @@
  * ticks every N ms as the servers' timer does (60,000 there) instead of back to back, the first after N ms (users
  * who arrive just after a tick; the probe users are still synced back to back).
  */
-import { mkdtempSync } from "node:fs";
 import { tmpDir } from "@eden/primitives";
 import { join } from "node:path";
 import { SourceMap } from "@eden/graph";

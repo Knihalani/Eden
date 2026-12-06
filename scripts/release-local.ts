@@ -63,7 +63,7 @@ function stageExample(stage: string): void {
   }
 }
 
-async function npmTarball(version: string): Promise<string> {
+async function npmTarball(): Promise<string> {
   const packed = await packClient(join(outRoot, "npm-package"));
   mkdirSync(join(outRoot, "tarballs"), { recursive: true });
   await run(["npm", "pack", "--pack-destination", join(outRoot, "tarballs")], packed);
@@ -180,7 +180,7 @@ async function main(): Promise<void> {
 
   await run([process.execPath, "scripts/build-local.ts", ...(args.has("--all") ? ["--all"] : [])]);
   if (!args.has("--no-verify")) await run([process.execPath, "scripts/verify-local.ts"]);
-  const sdkTgz = await npmTarball(version.sdk);
+  const sdkTgz = await npmTarball();
 
   const binaries = readdirSync(buildOut).filter((f) => f.startsWith("eden-local-"));
   if (binaries.length === 0) throw new Error(`no eden-local binaries in ${buildOut}`);

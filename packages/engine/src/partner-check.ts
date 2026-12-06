@@ -4,16 +4,12 @@ import {} from "./settle";
 import { renderAnswer, renderPacket, shownText } from "./render";
 import { mentionsOf } from "./partner-core";
 import {} from "./partner-freeze";
-import { settled } from "./probes";
 import {} from "./grounding";
-import { itemMark } from "./push-check";
 import {} from "./reader";
 import { cardKey } from "./cards";
 import { type Source } from "@eden/sources";
 import { callParties, MAX_CHECKED, namesParty, partyFindingText, partyKey, type Party } from "./parties";
-import { type ItemCache } from "./cache";
 import {
-  itemId,
   newId,
   scopeKey,
   type ActionCheck,
@@ -34,7 +30,6 @@ import {
   sessionKey,
   timesOf,
   versionOf,
-  within,
 } from "./partner";
 
 import { MAX_OUTSTANDING, PartnerDelivery, utf8 } from "./partner-delivery";

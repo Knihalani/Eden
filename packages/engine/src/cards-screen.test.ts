@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { Budget, FakeModel, type ChatRequest } from "@eden/llm";
+import { Budget, type ChatRequest } from "@eden/llm";
 import type { ContextItem, Scope } from "@eden/protocol";
-import { CardEnricher, ModelCardMaker, screenScore, type CardScreenDeps } from "./cards";
+import { CardEnricher, screenScore, type CardScreenDeps } from "./cards";
 
 /** Tuesday 27 October 2026, 09:00 UTC. */
 const NOW = Date.parse("2026-10-27T09:00:00Z");
@@ -60,7 +60,12 @@ describe("cardsScreen: the embedding screen at extraction admission", () => {
 
   test("a prefilter-rejected item under the line is dropped unread", async () => {
     const maker = new TableMaker();
-    const e = new CardEnricher({ maker: maker as never, budget: new Budget(), now: () => NOW, screen: screen([-2, 0]) });
+    const e = new CardEnricher({
+      maker: maker as never,
+      budget: new Budget(),
+      now: () => NOW,
+      screen: screen([-2, 0]),
+    });
     e.enqueue(scope, [item("vet", "Appointment confirmation", FACTOID)]);
     await e.idle();
     expect(maker.calls).toEqual([]);
@@ -70,7 +75,12 @@ describe("cardsScreen: the embedding screen at extraction admission", () => {
 
   test("constraint-worded noise under the reject line is dropped despite the prefilter", async () => {
     const maker = new TableMaker();
-    const e = new CardEnricher({ maker: maker as never, budget: new Budget(), now: () => NOW, screen: screen([-3, 0]) });
+    const e = new CardEnricher({
+      maker: maker as never,
+      budget: new Budget(),
+      now: () => NOW,
+      screen: screen([-3, 0]),
+    });
     e.enqueue(scope, [item("ops", "Freeze notice", CONSTRAINT)]);
     await e.idle();
     expect(maker.calls).toEqual([]);
@@ -89,7 +99,12 @@ describe("cardsScreen: the embedding screen at extraction admission", () => {
   test("a failed embed fails open: extraction decides, as without the screen", async () => {
     const maker = new TableMaker();
     const failing = {
-      embedder: { id: "fake", embed: async () => { throw new Error("endpoint down"); } },
+      embedder: {
+        id: "fake",
+        embed: async () => {
+          throw new Error("endpoint down");
+        },
+      },
       weights,
       admitAbove: 0.3,
       rejectBelow: 0.15,

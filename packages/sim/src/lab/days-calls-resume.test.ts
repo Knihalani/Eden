@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { tmpDir } from "@eden/primitives";
-import { appendFileSync, existsSync, mkdtempSync, readFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { main, type DaysCallsOptions, type DaysCallsUser, type PlantedRow } from "./days-calls";
 import { JournalRefused, partialPath } from "./run-journal";

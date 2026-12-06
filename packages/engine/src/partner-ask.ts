@@ -5,117 +5,34 @@
  * stays in `partner-verdict.ts`; `ContextPartner` extends this class (the class chain and the R3 split:
  * `partner-core.ts`, `partner-delivery.ts`, `partner-check.ts`, `partner-verdict.ts`, `partner-freeze.ts`).
  */
-import { createHash } from "node:crypto";
-import type { SourceMap } from "@eden/graph";
-import type { Budget, Model, Reservation } from "@eden/llm";
-import {
-  itemId,
-  MAX_QUESTION_CHARS,
-  scopeKey,
-  type AskRequest,
-  type AskResponse,
-  type ContextItem,
-  type Injection,
-  type InjectionMode,
-  type Scope,
-} from "@eden/protocol";
+import { scopeKey, type AskRequest, type AskResponse, type Injection, type Scope } from "@eden/protocol";
 import { sanitizeForStore } from "@eden/redact";
-import type { WorkerPool } from "@eden/primitives";
-import {
-  PlanError,
-  PlannedSource,
-  type CountedPlanCalls,
-  type FanoutOutcome,
-  reachedSource,
-  sharedKey,
-  type SharedCalls,
-  type QueryPlanner,
-  type SearchQuery,
-  type Source,
-  type SourceResolver,
-} from "@eden/sources";
-import { nearDuplicate, sanitizedId, type CacheHit, type ItemCache, type Sketch } from "./cache";
-import type { EngineConfig } from "./config";
-import { assess, frameOf, namesRef, unmeasuredLimit, type Frame, type Verdict } from "./conflict";
-import { cardKey, cardVerdict, requestActions, type Card, type CardEnricher } from "./cards";
+
 import { glossOf } from "./gloss";
-import { intentCut, intentReach, intentTerms, keepIntents, stemWord } from "./intent";
 import {
   READER_MAX_ITEMS,
   readerFocus,
   readerItem,
   readerNote,
-  type AskReader,
   type ReaderInput,
   type ReaderRead,
   type ReaderKind,
-  type ReaderVerdict,
 } from "./reader";
-import {
-  CHECK_MAX_ITEMS,
-  checkKey,
-  itemMark,
-  SHEET_MAX_CARDS,
-  sheetText,
-  type PushCheckRead,
-  type PushChecker,
-  type SheetCard,
-} from "./push-check";
-import { actionClass, classTies, matchesClass, type ActionClass } from "./consequence";
-import { sourcePriors } from "./source-prior";
-import type { Evidence } from "./source-yield";
-import { ProbeEconomy, type ProbeKind } from "./economy";
-import { judgeMessages, parseJudge } from "./judge";
-import { namesParticipant, participantWords, startDay, startMs, timeWindow, titleNames } from "./grounding";
-import {
-  stripFormInstructions,
-  absenceSpan,
-  ASKS_OWN,
-  ASKS_WHO,
-  cleanEntities,
-  daysNamed,
-  isAction,
-  isImperative,
-  pushStart,
-  MORE_VERBS,
-  LEADING,
-  isScheduling,
-  isSubject,
-  mentionsAny,
-  mentionWords,
-  orgsOf,
-  overlaps,
-  requestedSpan,
-  rolesOf,
-  settled,
-  startMinutes,
-  textMinutes,
-  topicOf,
-} from "./probes";
-import { type TurnGate, turnGate } from "./turn-gate";
-import type { Facts } from "./decide";
-import { Ledger, type LedgerEntry } from "./ledger";
-import { PartnerCheck } from "./partner-check";
+import { itemMark } from "./push-check";
+import { startDay, timeWindow } from "./grounding";
+import { stripFormInstructions, isImperative, MORE_VERBS } from "./probes";
+import { type LedgerEntry } from "./ledger";
 import {
   ASK_BEHIND,
-  CHECK_KEPT,
-  MAX_CHECKS,
-  PLAN_REQUESTS,
-  RARE_SHARE,
   UPDATED,
   buildCue,
   bulkMail,
   focusOf,
-  isPersonName,
   rebuildVocab,
   renderedCount,
-  settledOf,
-  shownKey,
   versionOf,
   within,
-  type CheckOutcome,
   type Cue,
-  type KeptCheck,
   type PacketFrame,
   type Scored,
   type Session,
@@ -130,25 +47,9 @@ import {
   LOOKUP_USE,
   renderPacket,
 } from "./render";
-import { datedText, dayKeys } from "./days";
-import { dayFactsClass, dayFactsOf } from "./day-facts";
-import {
-  anchored,
-  aliasExpand,
-  anchorsOf,
-  hasDay,
-  namedDays,
-  namesDay,
-  namesEntity,
-  namesRequestDay,
-  settledCut,
-  settles,
-  type Anchors,
-} from "./settle";
-import { distinctTermIds, head, isStopword, PERSISTABLE_KINDS, termIds } from "./text";
-import { sketchTerms, termHashes } from "./sketch";
-import type { SpanSink } from "./spans";
-import type { ShadowRecord, ShadowSink, Trace, TraceSink, UsageSink } from "./trace";
+import { datedText } from "./days";
+import { anchored } from "./settle";
+import { distinctTermIds } from "./text";
 import {
   ASK_ITEM_BYTES,
   ASKS_BLOCKERS,
@@ -587,10 +488,7 @@ export abstract class PartnerAsk extends PartnerVerdict {
             chosen,
             limit,
             internal.push ? Infinity : this.config.askReaderWaitMs,
-            {
-              push: internal.push === true,
-              ...(internal.request !== undefined ? { request: internal.request } : {}),
-            },
+            readOpts,
           )
         : null;
     if (reading) chosen = reading.chosen;

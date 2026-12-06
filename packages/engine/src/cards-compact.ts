@@ -77,7 +77,6 @@ const ASSISTANT_INSTRUCTIONS = [
 function repairCompactCard(
   card: ReturnType<typeof parseCards>[number],
   item: Parameters<CardMaker["make"]>[0][number],
-  today: string,
 ) {
   if (!card || card.kind === "none") return card;
   const title = item.title.slice(0, 160);
@@ -205,7 +204,7 @@ ${list}
     // contract. Mark it unreadable so the enricher gives its one bounded retry a chance, while the parser still
     // salvages the unambiguous items if the retry repeats the mistake.
     const unreadable = parsed.some((card) => card === null);
-    const cards = parsed.map((card, i) => repairCompactCard(card, items[i]!, today));
+    const cards = parsed.map((card, i) => repairCompactCard(card, items[i]!));
     return {
       cards,
       costUsd: res.costUsd,

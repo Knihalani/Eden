@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { tmpDir } from "@eden/primitives";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { readerKey, type ReaderInput, type ReaderMaker } from "@eden/engine";
 import {

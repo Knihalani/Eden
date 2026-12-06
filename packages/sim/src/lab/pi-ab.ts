@@ -101,7 +101,7 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Agent, type AgentEvent as PiEvent, type AgentMessage, type AgentTool } from "@earendil-works/pi-agent-core";
-import { Type, type Model as PiModel } from "@earendil-works/pi-ai";
+import { Type } from "@earendil-works/pi-ai";
 import {
   CardEnricher,
   ContextPartner,
@@ -111,8 +111,6 @@ import {
   AskReader,
   ModelReaderMaker,
   PushChecker,
-  cardKey,
-  sanitizeItem,
   type CardMaker,
 } from "@eden/engine";
 import * as engineExports from "@eden/engine";

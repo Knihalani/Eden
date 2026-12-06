@@ -46,7 +46,6 @@ const COMPANIES = ["Northwind", "Contoso", "Fabrikam", "Tailspin", "Wingtip", "L
 const SHOPS = ["Boots", "Argos", "John Lewis", "ASOS", "IKEA", "Currys", "Waterstones", "Decathlon"];
 const HOTELS = ["Premier Inn Leeds", "Hotel Sonder Lisbon", "Ibis Manchester", "Hilton Garden Inn Glasgow"];
 const SERVICES = ["Netflix", "Spotify", "Dropbox", "Adobe", "Disney+", "Peloton", "The Times", "Audible"];
-const PLACES = ["the Leeds office", "the Bristol site", "Gate 3", "the Shoreditch hub", "the north car park"];
 const THINGS = ["staging", "the payroll system", "the shared drive", "the VPN", "the expense tool", "the CRM export"];
 
 /** One rule-like item before its id and ref: never planted, never bearing on a request. */

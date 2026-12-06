@@ -27,16 +27,7 @@ import { Rng } from "./rng";
 import { buildSessions, type AskCase, type Label, type SimTask, type SimTurn } from "./sessions";
 import { simSources, type ProfileSet, type SimSource } from "./sources";
 import { applyNotifyShare } from "./lab/connector-options";
-import {
-  applyDelete,
-  applyUpdate,
-  factsShown,
-  planDeletes,
-  planUpdates,
-  relabel,
-  type FactUpdate,
-  type ItemDelete,
-} from "./updates";
+import { applyDelete, applyUpdate, factsShown, planDeletes, planUpdates, relabel, type FactUpdate } from "./updates";
 import { buildWorld, HOUR, type World, type WorldItem } from "./world";
 
 export interface QualityOptions {

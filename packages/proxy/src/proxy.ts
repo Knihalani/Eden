@@ -949,7 +949,6 @@ export function createProxy(options: ProxyOptions): (req: Request) => Promise<Re
    * is present, which is exactly the set of answers that should not be reported. */
   const extractUsage = (
     text: string,
-    route: "anthropic" | "responses" | "chat",
   ): { inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number } | null => {
     const fromUsage = (
       u: Record<string, unknown> | undefined,
@@ -1084,7 +1083,7 @@ export function createProxy(options: ProxyOptions): (req: Request) => Promise<Re
               whole.set(c, at);
               at += c.byteLength;
             }
-            report1(extractUsage(new TextDecoder().decode(whole), route));
+            report1(extractUsage(new TextDecoder().decode(whole)));
           }
         } catch {
           // Measurement never breaks the answer.

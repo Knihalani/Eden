@@ -16,20 +16,13 @@
  * queued for a session (or a user) that is gone.
  */
 import { createHash } from "node:crypto";
-import type { SourceMap, UserRows } from "@eden/graph";
-import type { Budget, Model, Reservation } from "@eden/llm";
 import {
-  type Citation,
   itemId,
   MAX_QUESTION_CHARS,
   newId,
   scopeKey,
-  type ActionCheck,
   type AgentEvent,
-  type AskRequest,
-  type AskResponse,
   type ContextItem,
-  type Feedback,
   type Injection,
   type InjectionMode,
   type ObserveResult,
@@ -37,123 +30,26 @@ import {
   type SourceChangedResult,
 } from "@eden/protocol";
 import { sanitizeForStore } from "@eden/redact";
-import { hashString, Vocab, type WorkerPool } from "@eden/primitives";
-import {
-  PlanError,
-  PlannedSource,
-  SourceFanout,
-  type CountedPlanCalls,
-  type FanoutOutcome,
-  reachedSource,
-  sharedKey,
-  type SharedCalls,
-  type QueryPlanner,
-  type SearchQuery,
-  type Source,
-  type SourceResolver,
-} from "@eden/sources";
-import { nearDuplicate, sanitizedId, sanitizeItem, type CacheHit, type ItemCache, type Sketch } from "./cache";
-import { SyncManager } from "./sync";
-import { pooledSanitizer } from "./gate";
-import { DEFAULT_CONFIG, type EngineConfig } from "./config";
-import { assess, frameOf, gateOf, namesRef, unmeasuredLimit, type Frame, type Verdict } from "./conflict";
-import {
-  cardKey,
-  cardVerdict,
-  cardNames,
-  CLEARED_STATES,
-  couldClear,
-  type CardNames,
-  requestActions,
-  STANDING_KINDS,
-  type Card,
-  type CardEnricher,
-  type CardStats,
-} from "./cards";
-import { glossOf, warmGlossary } from "./gloss";
-import { intentCut, intentReach, intentTerms, keepIntents, stemWord } from "./intent";
-import {
-  READER_MAX_ITEMS,
-  readerFocus,
-  readerItem,
-  readerNote,
-  type AskReader,
-  type ReaderInput,
-  type ReaderRead,
-  type ReaderKind,
-  type ReaderVerdict,
-} from "./reader";
-import {
-  CHECK_MAX_ITEMS,
-  checkKey,
-  itemMark,
-  SHEET_MAX_CARDS,
-  sheetText,
-  type PushCheckRead,
-  type PushChecker,
-  type SheetCard,
-} from "./push-check";
-import { actionClass, classTies, matchesClass, type ActionClass } from "./consequence";
-import { sourcePriors } from "./source-prior";
-import { isFrozenYields, mergeFrozenYields, SourceYield, type Evidence, type FrozenYields } from "./source-yield";
-import { isFrozenEconomy, mergeFrozenEconomy, ProbeEconomy, type FrozenEconomy, type ProbeKind } from "./economy";
-import { judgeMessages, parseJudge } from "./judge";
-import {
-  namesParticipant,
-  participantWords,
-  startDay,
-  startMs,
-  timeWindow,
-  titleNames,
-  type TimeWindow,
-} from "./grounding";
-import {
-  stripFormInstructions,
-  absenceSpan,
-  ASKS_OWN,
-  ASKS_WHO,
-  cleanEntities,
-  daysNamed,
-  isAction,
-  isImperative,
-  pushStart,
-  MORE_VERBS,
-  LEADING,
-  isScheduling,
-  isSubject,
-  mentionsAny,
-  mentionWords,
-  orgsOf,
-  overlaps,
-  requestedSpan,
-  rolesOf,
-  settled,
-  startMinutes,
-  textMinutes,
-  topicOf,
-} from "./probes";
-import { type TurnGate, turnGate } from "./turn-gate";
+import { hashString, Vocab } from "@eden/primitives";
+import { type Source } from "@eden/sources";
+import { sanitizedId, type Sketch } from "./cache";
+import { cardNames, CLEARED_STATES, type CardNames, type CardStats } from "./cards";
+import { type ReaderVerdict } from "./reader";
+import { type PushCheckRead } from "./push-check";
+import { timeWindow, type TimeWindow } from "./grounding";
+import { stripFormInstructions, ASKS_WHO, cleanEntities, pushStart, requestedSpan, settled } from "./probes";
 import { foldEchoesDetailed } from "./fold";
-import type { Facts } from "./decide";
-import { Ledger, type LedgerEntry, type LedgerSnapshot } from "./ledger";
+import { Ledger, type LedgerEntry } from "./ledger";
 import {
   FROZEN_UNVERIFIABLE,
   MAX_FROZEN_SESSIONS,
   MAX_FROZEN_USERS,
   MAX_RECORDED,
   freezeSession,
-  isFrozenRecorded,
-  isFrozenSession,
-  isFrozenUnverifiable,
-  mergeFrozenRecorded,
-  mergeFrozenSessions,
-  mergeFrozenUnverifiable,
   type FrozenRecorded,
   type FrozenSession,
   type FrozenUnverifiable,
 } from "./partner-freeze";
-import { PartnerCore, mentionsOf } from "./partner-core";
-import { PartnerDelivery } from "./partner-delivery";
 import { PartnerAsk } from "./partner-ask";
 export type { Built } from "./partner-delivery";
 export {
@@ -180,65 +76,14 @@ export type {
 } from "./partner-verdict";
 import { MONTH } from "./partner-verdict";
 import { isPacked } from "./packed-text";
-import {
-  ASK_LATE_LEAD,
-  ASK_NUDGE,
-  CANDIDATES_LEAD,
-  citationsOf,
-  LOOKUP_HEAD_LEAD,
-  LOOKUP_LEAD,
-  LOOKUP_QUIET,
-  LOOKUP_USE,
-  PLAN_LEAD,
-  renderAnswer,
-  renderPacket,
-  shownText,
-  shownTextOfLines,
-  wordsIn,
-} from "./render";
-import {
-  callParties,
-  MAX_CHECKED,
-  MAX_PACKET_PARTIES,
-  namesParty,
-  partiesIn,
-  partyFindingText,
-  partyKey,
-  type Party,
-} from "./parties";
-import { safeLine } from "./line";
-import { datedText, dayKeys } from "./days";
-import { dayFactsClass, dayFactsOf } from "./day-facts";
-import {
-  anchored,
-  aliasExpand,
-  anchorsOf,
-  hasDay,
-  namedDays,
-  namesDay,
-  namesEntity,
-  namesRequestDay,
-  settledCut,
-  settles,
-  type Anchors,
-} from "./settle";
+import { renderPacket, shownTextOfLines, wordsIn } from "./render";
+
+import { type Anchors } from "./settle";
 import { classifySituation } from "./situation";
-import {
-  contentTerms,
-  contentTermsOf,
-  distinctTermIds,
-  extractEntities,
-  extractTypedEntities,
-  head,
-  isChatterTerms,
-  isStopword,
-  PERSISTABLE_KINDS,
-  termIds,
-} from "./text";
-import { sketchTerms, termHashes } from "./sketch";
-import { SpanStats, Tracer, type SpanSink, type SpanStat } from "./spans";
-import type { ShadowRecord, ShadowSink, Trace, TraceSink, UsageRecord, UsageSink } from "./trace";
-import { distinctiveTokens, showsUse, type Outstanding } from "./usage";
+import { contentTermsOf, distinctTermIds, extractEntities, head, isChatterTerms, isStopword, termIds } from "./text";
+import { type SpanStat } from "./spans";
+import type { Trace, UsageRecord } from "./trace";
+import { type Outstanding } from "./usage";
 
 /** An outcome already written to the source map, kept so explicit feedback can correct it. */
 export interface Recorded {

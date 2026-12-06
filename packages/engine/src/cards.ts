@@ -970,7 +970,10 @@ export interface CardScreenDeps {
   weights: CardScreen;
   /** A prefilter-rejected item at or above this admission line is read anyway (0.3 measured zero-fact-loss). */
   admitAbove: number;
-  /** A prefilter-passed item below this line is constraint-worded noise and not read (0.15: half the hard-negative tail). */
+  /**
+   * A prefilter-passed item below this line is constraint-worded noise and not read (0.15: half the hard-negative
+   * tail).
+   */
   rejectBelow: number;
 }
 

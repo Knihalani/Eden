@@ -9,7 +9,7 @@
  * read, so a run cannot change its own input halfway (the oneturn track's replay file was mutated during a run), and
  * the next run that names both files replays both.
  */
-import { appendFileSync, existsSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { tmpDir } from "@eden/primitives";
 import { gunzipSync } from "node:zlib";

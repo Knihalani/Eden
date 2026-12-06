@@ -293,7 +293,6 @@ export function configEvidence(env: Record<string, string | undefined>): ConfigE
   return out;
 }
 
-const pct = (n: number, of: number) => (of > 0 ? `${Math.round((100 * n) / of)}%` : "-");
 /** Too few to judge: below this many of the relevant calls an obligation reads unknown. */
 const MIN_SAMPLE = 5;
 
