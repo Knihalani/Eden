@@ -171,3 +171,49 @@ eviction shipped meanwhile (#805, hardened in #806): active canonical-memory fac
 lane of fact-bearing items in the dense window, noise and unpinned items evict first, cleared or superseded
 facts stop pinning, and a recency lane is preserved — at zero model cost because the pin signal is provenance
 the memory pipeline already produces.
+
+## The aged-corpus validation and the extraction frontier (evening addendum)
+
+The morning's XL validation carried a hidden crutch: the planted facts were the newest items in the corpus
+(touched at setup). The honest worst case — facts eleven months old, noise fresh — was built as the aged
+corpus (4,323 items, 8 connectors, facts mtime January, noise mtime November, plus 50 hard negatives
+converted to realistically broadcast-addressed mail). What it measured:
+
+**5. Extraction lag, not pinning, was the aged-facts failure — and contention amplifies it into hours.**
+First aged probes surfaced zero facts: items ingest newest-first, so the oldest facts are extracted last,
+and until the card maker reads an item it pins nothing — the dense window evicts it as oldest unpinned
+before extraction ever reaches it. The race was massively amplified by test-infrastructure contention
+(six stale servers sharing one GPU); uncontended, extraction caught up in minutes and the corpus
+self-healed: isa and travel facts surface first, broadband second. The pinning mechanism is validated
+worst-case — once an item is constraint-carded, age becomes irrelevant to its survival.
+
+**6. Readiness needed a third leg.** Coverage counts embedded items, ingestion counts arrived items,
+and neither says whether the card maker has read what arrived. The ask response now reports
+`extracting: true` while a user's extraction queue or an in-flight batch is unfinished — sampled both
+at candidate selection and at answer time, so extraction pending at any point during the ask flags the
+answer as computed with incomplete intelligence (#812, three review rounds).
+
+**7. The factoid hole is in the extraction prefilter itself.** An appointment confirmation ("Biscuit's
+appointment on 14 March at 10:30, please arrive early") matches zero deontic patterns: the prefilter
+drops it entirely — no card, no memory fact, no pin, embeddings only. Measured: even a hyper-specific
+query with unique exact terms never surfaces it on the aged corpus, while constraint-bearing facts of
+the same age lead their queries. Schedule and factoid content — most of personal life — is structurally
+the first casualty of scale.
+
+**8. Screen-then-extract: the design space is measured.** Zero-shot small-model screening on aged-corpus
+samples: a strict personal-life prompt rejects noise perfectly (0/24 false positives across Enron mail,
+hard negatives, connector noise) but recalls only half the facts; a loose prompt (examples including
+appointments and personally-binding rules) recalls 9/10 — rescuing the vet appointment — at 4/12 noise
+false positives. Even the loose operating point cuts extraction load roughly 3x at production noise
+fractions, because noise is 99.5% of volume. The throughput case for screening is solid; the precision
+case is not sufficient alone.
+
+**9. Same-genre discrimination is content-irreducible — but addressing is real metadata.** The true
+travel-policy fact is itself a broadcast ("Hi all, forwarding the updated travel policy"), so any
+content-based screen strict enough to reject hard-negative noise rejects the fact too. No model reading
+item text can separate two topically identical broadcasts. The signal that can — who the item was
+addressed to — exists in connector data and was being dropped at ingestion; gmail addressing
+(to/cc/delivered-to, all hops) now rides in item meta (#814). The discrimination hierarchy this leaves:
+direct-addressed personal items separate cleanly by addressing; governing-vs-foreign broadcasts (both
+legitimately addressed to everyone) need org/authority context — which team the user belongs to and
+which authority governs them — the true irreducible core, now precisely bounded.
