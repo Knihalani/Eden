@@ -40,6 +40,7 @@ import {
   OPENCLAW_PACKAGE_JSON,
   DEVINCLI_HOOK_PY,
   DEVINCLI_MCP_PY,
+  GPTME_PLUGIN,
   CLIENT_PACKAGE,
 } from "./local-agent-assets";
 
@@ -83,6 +84,9 @@ interface AgentSpec {
   };
   /** Home resolution is XDG-aware (opencode): XDG_CONFIG_HOME wins over the default dir. */
   xdgConfig?: boolean;
+  /** gptme's shape: a python plugin tree plus the vendored client under vendor/, the whole plugin
+   * directory installer-owned (sources live outside it) so a reinstall replaces it wholesale. */
+  pluginTree?: { files: Record<string, string>; dir: string };
 }
 
 const AGENTS: Record<string, AgentSpec> = {
@@ -250,6 +254,19 @@ const AGENTS: Record<string, AgentSpec> = {
     hooksFile: "config.json",
     mcpFile: "mcp_config.json",
     jsonc: true,
+    xdgConfig: true,
+  },
+  gptme: {
+    envVars: ["GPTME_HOME"],
+    dir: ".config/gptme",
+    flag: "--gptme-home",
+    hookPy: "",
+    mcpPy: "",
+    hookEvents: {},
+    hookShape: "nested",
+    hooksFile: "",
+    mcpFile: "",
+    pluginTree: { files: GPTME_PLUGIN, dir: "plugins/eden" },
     xdgConfig: true,
   },
 };
@@ -452,6 +469,31 @@ eden-local agent: existing hooks, MCP servers and the user's own files are left 
   }
   // Absolute before anything is written: the hook and MCP entries outlive this process's cwd.
   home = resolve(home);
+  if (spec.pluginTree) {
+    const pluginDest = join(home, ...spec.pluginTree.dir.split("/"));
+    rmSync(pluginDest, { recursive: true, force: true });
+    mkdirSync(join(pluginDest, "bin"), { recursive: true });
+    for (const [name, content] of Object.entries(spec.pluginTree.files)) {
+      const target = join(pluginDest, ...name.split("/"));
+      mkdirSync(join(target, ".."), { recursive: true });
+      writeFileSync(target, content);
+    }
+    const vendorDir = join(pluginDest, "vendor", "eden_client");
+    mkdirSync(vendorDir, { recursive: true });
+    for (const [name, content] of Object.entries(CLIENT_PACKAGE)) {
+      writeFileSync(join(vendorDir, name), content);
+    }
+    const binaryName = process.platform === "win32" ? "eden-local.exe" : "eden-local";
+    const staged = join(pluginDest, "bin", `.${binaryName}.${process.pid}.tmp`);
+    copyFileSync(process.execPath, staged);
+    chmodSync(staged, 0o755);
+    renameSync(staged, join(pluginDest, "bin", binaryName));
+    console.log(`eden-local agent: installed to ${pluginDest}`);
+    console.log(
+      "eden-local agent: next — put sources in " + join(home, "eden", "sources.json") + " and start a new session",
+    );
+    return 0;
+  }
   if (spec.extension) {
     const extDest = join(home, ...spec.extension.dir.split("/"));
     mkdirSync(join(extDest, "bin"), { recursive: true });

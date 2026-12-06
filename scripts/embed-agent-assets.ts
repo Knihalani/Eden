@@ -63,6 +63,12 @@ export function generate(): string {
     OPENCLAW_PACKAGE_JSON: readFileSync("examples/openclaw/package.json", "utf8"),
     DEVINCLI_HOOK_PY: readFileSync("examples/devin-cli/eden-hook.py", "utf8"),
     DEVINCLI_MCP_PY: readFileSync("examples/devin-cli/eden-mcp.py", "utf8"),
+    GPTME_PLUGIN: Object.fromEntries(
+      ["__init__.py", "hooks/eden.py", "tools/eden.py"].map((name) => [
+        name,
+        readFileSync(`examples/gptme/plugin/eden/${name}`, "utf8"),
+      ]),
+    ),
     CLIENT_PACKAGE: Object.fromEntries(
       CLIENT_FILES.map((name) => [name, readFileSync(`packages/client-python/eden_client/${name}`, "utf8")]),
     ),

@@ -24,6 +24,7 @@ export const OPENCLAW_PLUGIN_JSON: string = assets.OPENCLAW_PLUGIN_JSON;
 export const OPENCLAW_PACKAGE_JSON: string = assets.OPENCLAW_PACKAGE_JSON;
 export const DEVINCLI_HOOK_PY: string = assets.DEVINCLI_HOOK_PY;
 export const DEVINCLI_MCP_PY: string = assets.DEVINCLI_MCP_PY;
+export const GPTME_PLUGIN: Record<string, string> = assets.GPTME_PLUGIN;
 
 /** The whole eden_client package by relative path — the hooks import across it, so partial vendoring
  * is not an option. */

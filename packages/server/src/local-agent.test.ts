@@ -102,6 +102,29 @@ describe("eden-local agent install claude-code", () => {
     expect(settings.hooks.PreCompact).toBeDefined();
     expect(settings.hooks.PostToolUseFailure).toBeDefined();
   });
+  it("gptme replaces its plugin tree wholesale with the vendored client", () => {
+    const h = home();
+    expect(runLocalAgent(["install", "gptme", "--gptme-home", h])).toBe(0);
+    const dest = join(h, "plugins", "eden");
+    expect(existsSync(join(dest, "__init__.py"))).toBe(true);
+    expect(existsSync(join(dest, "hooks", "eden.py"))).toBe(true);
+    expect(existsSync(join(dest, "vendor", "eden_client", "claude.py"))).toBe(true);
+    expect(existsSync(join(dest, "bin", "eden-local"))).toBe(true);
+  });
+  it("pi and opencode install extension bundles without touching settings", () => {
+    const h = home();
+    expect(runLocalAgent(["install", "pi", "--pi-home", h])).toBe(0);
+    expect(existsSync(join(h, "agent", "extensions", "eden", "index.js"))).toBe(true);
+    expect(existsSync(join(h, "agent", "extensions", "eden", "bin", "eden-local"))).toBe(true);
+    const h2 = home();
+    expect(runLocalAgent(["install", "opencode", "--opencode-home", h2])).toBe(0);
+    expect(existsSync(join(h2, "plugins", "eden", "index.js"))).toBe(true);
+  });
+  it("unknown flags refuse loudly", () => {
+    const h = home();
+    expect(runLocalAgent(["install", "gemini-cli", "--gemini-cli-home", h])).toBe(2);
+    expect(existsSync(join(h, "settings.json"))).toBe(false);
+  });
   it("--help modifies nothing", () => {
     const h = home();
     expect(runLocalAgent(["install", "claude-code", "--claude-home", h, "--help"])).toBe(0);
