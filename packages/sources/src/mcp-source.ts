@@ -239,11 +239,7 @@ export class McpSource implements Source {
           const m = mapSearchArgs(tool.inputSchema as ToolSchema, o.searchTool?.fixed);
           if (!usable(m)) {
             const why = m.text ? `required arguments with no value: ${m.missing.join(", ")}` : "no query argument";
-            if (o.searchTool) {
-              throw new ArgumentMappingError(
-                `${this.id}: cannot call ${tool.name}: ${why}; set searchTool.fixed or args`,
-              );
-            }
+            if (o.searchTool) throw this.cannotCall("search", tool.name, why);
             this.searchName = null;
           } else {
             this.mapping = m;
@@ -259,11 +255,7 @@ export class McpSource implements Source {
             const m = mapFetchArgs(t.inputSchema as ToolSchema, fetchTool?.fixed);
             if (!fetchUsable(m)) {
               const why = m.ref ? `required arguments with no value: ${m.missing.join(", ")}` : "no id argument";
-              if (fetchTool) {
-                throw new ArgumentMappingError(
-                  `${this.id}: cannot call ${t.name}: ${why}; set fetchTool.fixed or args`,
-                );
-              }
+              if (fetchTool) throw this.cannotCall("fetch", t.name, why);
               this.fetchName = null;
             } else {
               this.fetchMapping = m;
@@ -278,12 +270,8 @@ export class McpSource implements Source {
           if (!listTool?.args) {
             const m = mapListArgs(t.inputSchema as ToolSchema, listTool?.fixed);
             if (!listUsable(m)) {
-              if (listTool) {
-                throw new ArgumentMappingError(
-                  `${this.id}: cannot call ${t.name}: required arguments with no value: ${m.missing.join(", ")}; ` +
-                    "set listTool.fixed or args",
-                );
-              }
+              if (listTool)
+                throw this.cannotCall("list", t.name, `required arguments with no value: ${m.missing.join(", ")}`);
               this.listName = null;
             } else {
               this.listMapping = m;
@@ -344,6 +332,11 @@ export class McpSource implements Source {
     );
     if (result.isError) return [];
     return toItems(this.id, result.content, query.limit, result.structuredContent);
+  }
+
+  /** The argument-mapping failure of a configured read tool, named by the operator-facing setting. */
+  private cannotCall(kind: "search" | "fetch" | "list", tool: string, why: string): ArgumentMappingError {
+    return new ArgumentMappingError(`${this.id}: cannot call ${tool}: ${why}; set ${kind}Tool.fixed or args`);
   }
 
   /** The named tool, if the server has it and it is read-only (declared, or trusted by the operator). */
@@ -704,13 +697,12 @@ function identity(row: Row): string {
   // Key order decides the hash, so entries are sorted: a server that fields a row differently across queries would
   // otherwise mint a second ref for the same record.
   const byKey = ([a]: [string, unknown], [b]: [string, unknown]) => (a < b ? -1 : a > b ? 1 : 0);
-  const stable = Object.entries(row)
-    .filter(([k]) => !VOLATILE.test(k))
-    .sort(byKey);
+  const entries = Object.entries(row);
+  const stable = entries.filter(([k]) => !VOLATILE.test(k)).sort(byKey);
   // A row told apart only by a volatile field (a title and a snippet, nothing else) keeps that field: two such rows
   // must not share a ref, and a row with nothing stable has no better identity.
   const distinct = stable.some(([k]) => !TITLE_KEYS.includes(k));
-  return JSON.stringify(Object.fromEntries(distinct ? stable : Object.entries(row).sort(byKey)));
+  return JSON.stringify(Object.fromEntries(distinct ? stable : entries.sort(byKey)));
 }
 
 /**
