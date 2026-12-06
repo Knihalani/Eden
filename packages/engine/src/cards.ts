@@ -1111,7 +1111,11 @@ const ORDER_WORDED = 4;
  * days (an event ahead is dated by its start, so it counts for that too). More counts first, then the newer date,
  * then the order the items came in. No model; reads each item's first 600 characters once.
  */
-export function orderQueue<Q extends { item: ContextItem; only?: true }>(queue: readonly Q[], now: number): Q[] {
+export function orderQueue<Q extends { item: ContextItem; only?: true; hash?: string }>(
+  queue: readonly Q[],
+  now: number,
+  scoreOf?: (hash: string) => number | undefined,
+): Q[] {
   const heads = queue.map((q) => {
     // Read once per item object: the queue is sorted before every batch, and an item waits through many.
     const known = ORDER_HEADS.get(q.item);
@@ -1142,9 +1146,22 @@ export function orderQueue<Q extends { item: ContextItem; only?: true }>(queue: 
       (Number.isFinite(start) && start > now ? 1 : 0) +
       (from !== undefined && from !== user && writesTo.has(from) ? 1 : 0) +
       (dated >= now - ORDER_RECENT_MS ? 1 : 0);
-    return { q, i, tier, dated };
+    const score = scoreOf !== undefined && q.hash !== undefined ? scoreOf(q.hash) : undefined;
+    // The screen's confident judgment is evidence the tier heuristics only proxy: confident noise loses a
+    // tier (fresh marketing is still noise), confident personal content gains one. Within a tier the score
+    // orders ahead of recency — extraction reads what looks most like the user's own life first, so at
+    // corpus scale facts surface in the first batches rather than after hours of noise. Ordering only,
+    // never admission: everything queued is read eventually, and unscored items keep the heuristic order.
+    const adjusted = score === undefined ? tier : tier + (score < 0.15 ? -1 : score >= 0.7 ? 1 : 0);
+    return { q, i, tier: adjusted, dated, score };
   });
-  ranked.sort((a, b) => b.tier - a.tier || b.dated - a.dated || a.i - b.i);
+  ranked.sort((a, b) => {
+    if (b.tier - a.tier !== 0) return b.tier - a.tier;
+    const sa = a.score ?? 0.5;
+    const sb = b.score ?? 0.5;
+    if (sb !== sa) return sb - sa;
+    return b.dated - a.dated || a.i - b.i;
+  });
   return ranked.map((r) => r.q);
 }
 
@@ -1597,7 +1614,7 @@ export class CardEnricher {
   private sortQueue(u: UserCards): void {
     if (!u.queueDirty) return;
     u.queueDirty = false;
-    if (u.queue.length > 1) u.queue = orderQueue(u.queue, this.deps.now());
+    if (u.queue.length > 1) u.queue = orderQueue(u.queue, this.deps.now(), (hash) => u.scores.get(hash));
   }
 
   /** Whether the card's own kind says earlier state no longer stands, even without a `cardsState` clearance. */
@@ -1791,6 +1808,8 @@ export class CardEnricher {
           const score = screenScore(screen.weights, vector);
           u.scores.set(part[j]!.hash, score);
           this.deps.judge?.(u.scope, part[j]!.hash, score);
+          // New evidence wants a re-sort: the next batch reads the queue in the light of it.
+          u.queueDirty = true;
         }
         if (wrongWidth) {
           // A changed embedding model, not a transient gap: the sweep is over, scoring fail-open.
