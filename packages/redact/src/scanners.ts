@@ -8,14 +8,11 @@
  * Every scanner names the exact regex it implements; `secrets.ts` refuses to build the gate when the vendored rule's
  * regex differs, so a gitleaks update that changes one fails loudly instead of running the old matcher.
  */
-import { isJsSpace } from "./js-space.ts";
+import { isAsciiAlnum, isJsSpace, isJsWord } from "./js-space.ts";
 import type { Pattern } from "./secrets.ts";
 
 type Span = [number, number];
 
-/** RE2's `\w` and word boundary: ASCII only. */
-const isWord = (c: number) => (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || c === 95 || (c >= 97 && c <= 122);
-const isAlnum = (c: number) => (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122);
 /** The two characters outside ASCII that `(?i)` folds onto ASCII letters: U+017F (s) and U+212A (k). */
 const LONG_S = 0x17f;
 const KELVIN = 0x212a;
@@ -105,7 +102,7 @@ const BEFORE_SECRET = 16; // `[\x60'"\s=]`
 const AFTER_SECRET = 32; // `[\x60'"\s;]`
 const ASCII_BITS = new Uint8Array(128);
 for (let c = 0; c < 128; c++) {
-  const run = isWord(c) || c === 46 || c === 45;
+  const run = isJsWord(c) || c === 46 || c === 45;
   const space = isJsSpace(c);
   ASCII_BITS[c] =
     (run ? RUN | RUN_FOLDED | AFTER_KEYWORD : 0) |
@@ -148,7 +145,7 @@ const fixed =
     return length;
   };
 /** `[\w=\-]`. */
-const isOktaChar = (c: number) => isWord(c) || c === 61 || c === 45;
+const isOktaChar = (c: number) => isJsWord(c) || c === 61 || c === 45;
 const isHex = (c: number) => (c >= 48 && c <= 57) || (c >= 97 && c <= 102);
 const isLowerAlnum = (c: number) => (c >= 48 && c <= 57) || (c >= 97 && c <= 122);
 
@@ -166,7 +163,7 @@ const ASSIGNMENT_RULES: AssignmentRule[] = [
     // `iu`: JavaScript then folds by Unicode simple case folding, as RE2's (?i) does (U+212A matches `k`).
     keyword: /cohere|co_api_key/giu,
     keywordLengths: [10, 6],
-    secret: fixed(40, isAlnum),
+    secret: fixed(40, isAsciiAlnum),
   },
   {
     id: "okta-access-token",
@@ -187,7 +184,7 @@ const ASSIGNMENT_RULES: AssignmentRule[] = [
     regex: String.raw`[\w.-]{0,50}?(?i:[\w.-]{0,50}?(?:(?-i:[Ss]umo|SUMO))(?:[ \t\w.-]{0,20})[\s'"]{0,3})(?:=|>|:{1,3}=|\|\||:|=>|\?=|,)[\x60'"\s=]{0,5}(su[a-zA-Z0-9]{12})(?:[\x60'"\s;]|\\[nr]|$)`,
     keyword: /[Ss]umo|SUMO/g,
     keywordLengths: [4],
-    secret: fixed(14, isAlnum, "su"),
+    secret: fixed(14, isAsciiAlnum, "su"),
   },
 ];
 
@@ -426,7 +423,7 @@ function valueStart(text: string, at: number, startsValue: (c: number) => boolea
 // '[^']{3,}'|[\w$@.-]+):(?:"[^"]{3,}"|'[^']{3,}'|[\w${}@.-]+)))(?:\s|\z)`. Each `[^"]{3,}` ends only at the next
 // quote and each `[\w$@.-]+` only at its run's end (what follows cannot be in the class), so every alternative has
 // one way to match; they are tried in order. `{3,}` counts code points.
-const isUserChar = (c: number) => isWord(c) || c === 36 || c === 64 || c === 46 || c === 45;
+const isUserChar = (c: number) => isJsWord(c) || c === 36 || c === 64 || c === 46 || c === 45;
 const isPasswordChar = (c: number) => isUserChar(c) || c === 123 || c === 125;
 const QUOTE = 34;
 const APOSTROPHE = 39;
@@ -515,7 +512,7 @@ function userRest(text: string, at: number, groups: Groups | null): number {
 const isBase64 = (c: number) => isFoldedLetter(c) || (c >= 48 && c <= 57) || c === 43 || c === 47;
 /** `[\w=~@.+/-]` under (?i). */
 const isToken = (c: number) =>
-  isWord(c) || isFoldExtra(c) || c === 61 || c === 126 || c === 64 || c === 46 || c === 43 || c === 47 || c === 45;
+  isJsWord(c) || isFoldExtra(c) || c === 61 || c === 126 || c === 64 || c === 46 || c === 43 || c === 47 || c === 45;
 
 /** A TOKEN run of 8 or more at `at` closed by `quote`: the closing quote's index, or NONE. */
 function tokenThenQuote(text: string, at: number, quote: number): number {
@@ -560,7 +557,7 @@ const isNameChar = (c: number) => isFoldedLetter(c) || c === 45;
  */
 function headerDone(text: string, close: number, group: number, from: number, base: number, groups: Groups | null) {
   const after = close + 1;
-  if (after < text.length && isWord(text.charCodeAt(after))) return NONE;
+  if (after < text.length && isJsWord(text.charCodeAt(after))) return NONE;
   if (groups) {
     for (let i = 0; i < 9; i++) groups.push(undefined);
     groups[base + group] = [from, close];
@@ -824,8 +821,8 @@ function curlPattern(rule: CurlRule): Pattern {
     let from = 0;
     for (let curl = text.indexOf("curl"); curl >= 0; curl = text.indexOf("curl", curl + 1)) {
       if (curl < from) continue;
-      if (curl > 0 && isWord(text.charCodeAt(curl - 1))) continue;
-      if (curl + 4 < length && isWord(text.charCodeAt(curl + 4))) continue;
+      if (curl > 0 && isJsWord(text.charCodeAt(curl - 1))) continue;
+      if (curl + 4 < length && isJsWord(text.charCodeAt(curl + 4))) continue;
       const after = curl + 4;
       const end = scan.lineEnd(after);
       let q = scan.pick(after, end);
@@ -865,7 +862,7 @@ export const SCANNERS: ReadonlyMap<string, Scanner> = new Map([
  * own-matchers.test.ts, which checks each against re2js on every BMP code point and some astral ones.
  */
 export const SCANNER_CLASSES: Record<string, (c: number) => boolean> = {
-  [String.raw`\w`]: isWord,
+  [String.raw`\w`]: isJsWord,
   [String.raw`\s`]: isJsSpace,
   ".": (c) => !isLineBreak(c),
   [String.raw`[\r\n]`]: isCrLf,
@@ -878,7 +875,7 @@ export const SCANNER_CLASSES: Record<string, (c: number) => boolean> = {
   [String.raw`[\x60'"\s=]`]: isBeforeSecret,
   [String.raw`[\x60'"\s;]`]: isAfterSecret,
   "[0-9a-f]": isHex,
-  "[a-zA-Z0-9]": isAlnum,
+  "[a-zA-Z0-9]": isAsciiAlnum,
   "[a-z0-9]": isLowerAlnum,
   [String.raw`[\w=\-]`]: isOktaChar,
   "(?i:[a-z])": isFoldedLetter,

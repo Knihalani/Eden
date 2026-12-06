@@ -26,23 +26,21 @@
  * every position of seeded texts against the regex itself.
  */
 
-import { isJsSpace as isSpace } from "./js-space.ts";
+import { isAsciiAlnum, isJsSpace as isSpace, isJsWord } from "./js-space.ts";
 
 /** The exact regex this reads (`LazyPrefixRegex`'s REST of the vendored generic-api-key rule). */
 export const GENERIC_REST_SOURCE = String.raw`(?:access|auth|(?-i:[Aa]pi|API)|credential|creds|key|passw(?:or)?d|secret|token)(?:[ \t\w.-]{0,20})[\s'"]{0,3}(?:=|>|:{1,3}=|\|\||:|=>|\?=|,)[\x60'"\s=]{0,5}([\w.=-]{10,150}|[a-z0-9][a-z0-9+/]{11,}={0,3})(?:[\x60'"\s;]|\\[nr]|$)`;
 
-const isWord = (c: number) => (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || c === 95 || (c >= 97 && c <= 122);
-const isAlnum = (c: number) => (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122);
 /** W: `[ \t\w.-]`. */
-const inW = (c: number) => c === 32 || c === 9 || isWord(c) || c === 46 || c === 45;
+const inW = (c: number) => c === 32 || c === 9 || isJsWord(c) || c === 46 || c === 45;
 /** S: `[\s'"]`. */
 const inS = (c: number) => c === 39 || c === 34 || isSpace(c);
 /** B: `[\x60'"\s=]`. */
 const inB = (c: number) => c === 96 || c === 39 || c === 34 || c === 61 || isSpace(c);
 /** SEC's first branch: `[\w.=-]`. */
-const inA1 = (c: number) => isWord(c) || c === 46 || c === 61 || c === 45;
+const inA1 = (c: number) => isJsWord(c) || c === 46 || c === 61 || c === 45;
 /** SEC's second branch after its first character: `[a-z0-9+/]` folded. */
-const inA2 = (c: number) => isAlnum(c) || c === 43 || c === 47;
+const inA2 = (c: number) => isAsciiAlnum(c) || c === 43 || c === 47;
 const lower = (c: number) => (c >= 65 && c <= 90 ? c + 32 : c);
 
 /** The length of KW at `k`, or -1: by first letter, folded for ASCII only. */
@@ -122,7 +120,7 @@ function secretFrom(text: string, s: number, runs: Runs): number {
     if (end >= 0) return end;
   }
   // Second: one [A-Za-z0-9], the whole run of [A-Za-z0-9+/] (11 or more), every = after it (3 or fewer), END.
-  if (s >= n || !isAlnum(text.charCodeAt(s))) return -1;
+  if (s >= n || !isAsciiAlnum(text.charCodeAt(s))) return -1;
   if (s + 1 < runs.a2From || s + 1 >= runs.a2To) {
     runs.a2From = s + 1;
     runs.a2To = s + 1;
