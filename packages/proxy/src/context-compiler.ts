@@ -1,10 +1,12 @@
 /**
  * The proxy's context compiler (D2194): bounded, deterministic bulk reduction for the conversation itself. Eden's
- * packets add what is missing; this rewrites only oversized tool text already in the prompt, so the model is not
- * made to pay for whole file reads and command logs after their useful head and tail. User, system, developer and
- * assistant messages are never rewritten: assistant content can carry signed/provider-specific thinking blocks, and
- * user/system/developer text carries instructions and the exact request. Rewrites are remembered by the caller per
- * conversation (`rewrites`), so once a message is compacted its replacement is stable on later turns.
+ * packets add what is missing; this rewrites only oversized tool and assistant text already in the prompt, so the
+ * model is not made to pay for whole file reads, command logs and consumed reasoning after their useful head and
+ * tail. User, system and developer messages are never rewritten: they carry instructions and the exact request.
+ * Assistant messages compact only when their content is plain text — any thinking, reasoning or signature part
+ * excludes the message entirely, since those blocks can be signed or provider-verified — and never while the
+ * message is the conversation's active anchor. Rewrites are remembered by the caller per conversation
+ * (`rewrites`), so once a message is compacted its replacement is stable on later turns.
  */
 
 const COMPILED_INDEX = Symbol("eden-compiled-index");
@@ -32,6 +34,9 @@ export interface ContextCompileOptions {
   budgetTokens?: number;
   /** A tool/function message's text is compacted past this many characters (1,200 default). */
   toolChars?: number;
+  /** An assistant message's text is compacted past this many characters (2,000 default); 0 disables assistant
+   * compaction. Assistant reasoning is denser than tool noise, so the threshold sits higher. */
+  assistantChars?: number;
   /** The newest messages never compacted, so the active turn's immediate tool output remains whole (8 default). */
   protectMessages?: number;
   /** Rewrite identities remembered per conversation (2,000 default); oldest forgotten. */
@@ -163,6 +168,7 @@ export function compileContextMessages<M extends MessageLike>(
     return { messages: [...messages], changed: false, compacted: 0, omittedChars: 0, estimatedTokens };
   }
   const toolChars = options.toolChars ?? 1_200;
+  const assistantChars = options.assistantChars ?? 2_000;
   const protect = Math.max(0, options.protectMessages ?? 8);
   const maxRewrites = Math.max(1, options.maxRewrites ?? 2_000);
   const rewrites = state ? (state.rewrites ??= new Map()) : undefined;
@@ -176,7 +182,21 @@ export function compileContextMessages<M extends MessageLike>(
   for (const [i, m] of messages.entries()) if (m.role === "assistant") lastAssistantIndex = i;
   const out = messages.map((message, i) => {
     const role = typeof message.role === "string" ? message.role : "";
-    if (!["tool", "function"].includes(role)) return message;
+    if (!["tool", "function", "assistant"].includes(role)) return message;
+    // Assistant content is only ever plain-text compactable: a thinking, reasoning, redacted or signature part
+    // can be cryptographically verified by the provider, and rewriting around it voids the signature. String
+    // content is definitionally clean; array content must be text parts end to end.
+    if (role === "assistant") {
+      const c = message.content;
+      const clean =
+        typeof c === "string" ||
+        (Array.isArray(c) &&
+          c.length > 0 &&
+          c.every((part) => part && typeof part === "object" && (part as { type?: unknown }).type === "text"));
+      if (!clean) return message;
+      // The active anchor is never rewritten — it is the turn the model is answering from.
+      if (i === lastAssistantIndex) return message;
+    }
     const key = keyOf(message);
     const remembered = rewrites?.get(key);
     if (remembered) {
@@ -191,7 +211,8 @@ export function compileContextMessages<M extends MessageLike>(
     // Turn-aware protection: a parallel batch can be longer than any fixed count, and its results must reach the
     // model whole before they can age. Nothing at or after the last assistant message has been consumed yet.
     if (lastAssistantIndex >= 0 && i >= lastAssistantIndex) return message;
-    const limit = toolChars;
+    const limit = role === "assistant" ? assistantChars : toolChars;
+    if (limit <= 0) return message;
     const compact = compactContent(message.content, limit, role);
     if (!compact) return message;
     const rewritten = { ...message, content: compact.content };
