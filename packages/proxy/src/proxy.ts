@@ -1380,12 +1380,16 @@ export function createProxy(options: ProxyOptions): (req: Request) => Promise<Re
           let lastUserText = "";
           if (responses) {
             // Responses carries the transcript in `input`; user text lives in string content or input_text
-            // blocks, never in `messages`, so the named-tool protection reads the route's own shape.
-            const userItems = (Array.isArray(b.input) ? (b.input as Record<string, unknown>[]) : []).filter(
-              (it) => it?.role === "user",
-            );
-            const lastItem = userItems.at(-1);
-            if (lastItem) lastUserText = responsesText(lastItem.content).toLowerCase();
+            // blocks, never in `messages`, so the named-tool protection reads the route's own shape. A string
+            // input is one user message whole (fromResponses reads it the same).
+            if (typeof b.input === "string") lastUserText = b.input.toLowerCase();
+            else {
+              const userItems = (Array.isArray(b.input) ? (b.input as Record<string, unknown>[]) : []).filter(
+                (it) => it?.role === "user",
+              );
+              const lastItem = userItems.at(-1);
+              if (lastItem) lastUserText = responsesText(lastItem.content).toLowerCase();
+            }
           } else {
             // An Anthropic user message that only returns tool results is not the user's words: mid-loop it is
             // the most common "user" message of all, and reading it would void the named-tool protection exactly

@@ -680,6 +680,42 @@ describe("schema pruning (opt-in)", () => {
     expect(last).toContain("write_file");
     expect(last).not.toContain("deploy");
   });
+  test("Responses string input names a frozen tool back into the list", async () => {
+    seen.length = 0;
+    const proxy = createProxy({
+      upstream: `http://localhost:${upstream.port}`,
+      edenUrl: `http://localhost:${eden.port}`,
+      edenApiKey: KEY,
+      schemaPruneTurns: 2,
+    });
+    const rTools = [
+      { type: "function", name: "read_file", description: "reads", parameters: {} },
+      { type: "function", name: "write_file", description: "writes", parameters: {} },
+    ];
+    const postR = async (input: unknown) => {
+      const res = await proxy(
+        new Request("http://proxy/v1/responses", {
+          method: "POST",
+          headers: {
+            authorization: "Bearer sk-upstream",
+            "content-type": "application/json",
+          },
+          body: JSON.stringify({ model: "m", conversation: "conv_str", input, tools: rTools }),
+        }),
+      );
+      expect(res.status).toBe(200);
+    };
+    await postR([
+      { role: "user", content: "first" },
+      { type: "function_call", call_id: "c1", name: "read_file", arguments: "{}" },
+      { type: "function_call_output", call_id: "c1", output: "ok" },
+      { role: "user", content: "second" },
+    ]);
+    expect(seen.at(-1)!.body.tools.map((t: any) => t.name)).not.toContain("write_file");
+    // A plain-string follow-up in the same conversation names the pruned tool: it returns.
+    await postR("please use write_file now");
+    expect(seen.at(-1)!.body.tools.map((t: any) => t.name)).toContain("write_file");
+  });
   test("no schemaPruneTurns means nothing is ever pruned", async () => {
     seen.length = 0;
     const proxy = createProxy({
