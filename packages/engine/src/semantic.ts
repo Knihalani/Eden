@@ -277,10 +277,24 @@ export class SemanticIndex {
     const covered =
       liveItems.length <= this.maxItems
         ? liveItems
-        : [...liveItems].sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0)).slice(0, this.maxItems);
+        : liveItems
+            .map((item, index) => ({ item, index }))
+            // Timestamps order the window where they exist; ties (untimestamped records — MCP rows
+            // carry none) fall to cache order, where a later position is the more recently stored.
+            .sort((a, b) => (b.item.updatedAt ?? 0) - (a.item.updatedAt ?? 0) || b.index - a.index)
+            .slice(0, this.maxItems)
+            .map((x) => x.item);
     // Hashes are read once here and reused twice: the missing check, and the scoring filter below.
     const liveHash = new Map(covered.map((item) => [item.id, hashOf(item)] as const));
     const missing = covered.filter((item) => u.entries.get(item.id)?.hash !== liveHash.get(item.id));
+    // The entry's stored timestamp goes stale when a same-content update moves the item's own
+    // (a file restore rewinds its mtime): eviction would keep the vector for its old rank while the
+    // window judges it by the new one. Refresh from every live item on every search — the walk is
+    // already paid for the window itself — so an entry is always evicted by the time its item carries.
+    for (const item of liveItems) {
+      const entry = u.entries.get(item.id);
+      if (entry) entry.at = item.updatedAt ?? 0;
+    }
     this.coverage.set(scopeKey(scope), covered.length === 0 ? 1 : (covered.length - missing.length) / covered.length);
     // The newest few missing items ride in the query's own embed call (D2201): on hardware the embedder shares
     // with the agent's inference, a background batch queues behind generations for minutes, so the first request
