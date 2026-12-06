@@ -153,48 +153,43 @@ function globBase(path: string): string {
   return base || ".";
 }
 
-/** Content-free health of one file source's configured path entries: counts only, never a path. */
-function filePathHealth(spec: FileSpec): { fileSources: number; missingFilePaths: number; unmatchedFilePaths: number } {
-  const out = { fileSources: 1, missingFilePaths: 0, unmatchedFilePaths: 0 };
+/** Adds one file source's content-free path health to a mutable count object: counts only, never a path. */
+function addFileHealth<T extends { fileSources: number; missingFilePaths: number; unmatchedFilePaths: number }>(
+  into: T,
+  spec: FileSpec,
+): void {
+  let missingFilePaths = 0;
+  let unmatchedFilePaths = 0;
   for (const raw of spec.paths) {
     const path = resolveFileSourcePath(raw, spec.baseDir);
     try {
       if (isGlob(path)) {
         const base = globBase(path);
         if (!existsSync(base) || !statSync(base).isDirectory()) {
-          out.missingFilePaths++;
+          missingFilePaths++;
           continue;
         }
         if (!anyMatch(new Bun.Glob(path).scanSync({ absolute: true, onlyFiles: true, dot: false }))) {
-          out.unmatchedFilePaths++;
+          unmatchedFilePaths++;
         }
         continue;
       }
       const st = statSync(path);
       if (st.isFile()) continue;
       if (!st.isDirectory()) {
-        out.unmatchedFilePaths++;
+        unmatchedFilePaths++;
         continue;
       }
       const files = new Bun.Glob("**/*").scanSync({ cwd: path, absolute: true, onlyFiles: true, dot: false });
-      if (!anyMatch(files)) out.unmatchedFilePaths++;
+      if (!anyMatch(files)) unmatchedFilePaths++;
     } catch {
-      if (isGlob(path)) out.unmatchedFilePaths++;
-      else out.missingFilePaths++;
+      if (isGlob(path)) unmatchedFilePaths++;
+      else missingFilePaths++;
     }
   }
-  return out;
-}
-
-/** Adds one file source's path health to a mutable count object. */
-function addFileHealth<T extends { fileSources: number; missingFilePaths: number; unmatchedFilePaths: number }>(
-  into: T,
-  spec: FileSpec,
-): void {
-  const health = filePathHealth(spec);
-  into.fileSources += health.fileSources;
-  into.missingFilePaths += health.missingFilePaths;
-  into.unmatchedFilePaths += health.unmatchedFilePaths;
+  into.fileSources++;
+  into.missingFilePaths += missingFilePaths;
+  into.unmatchedFilePaths += unmatchedFilePaths;
 }
 
 const CONFIG_NAMES = [
@@ -492,6 +487,8 @@ export function diagnose(input: { counts?: IntegrationCounts; traces?: TraceEvid
     const missingFilePaths = (config.sources?.missingFilePaths ?? 0) + (config.sharedSources?.missingFilePaths ?? 0);
     const brokenSources = config.sources?.broken ?? 0;
     const configured = (config.sources?.entries ?? 0) + (config.sharedSources?.sources ?? 0);
+    const sourceConfigOk =
+      !config.sourcesError && !config.sharedSourcesError && brokenSources === 0 && missingFilePaths === 0;
     const sourceEvidence: string[] = [];
     if (config.sources) {
       sourceEvidence.push(
@@ -511,12 +508,7 @@ export function diagnose(input: { counts?: IntegrationCounts; traces?: TraceEvid
     add({
       id: "config-sources",
       obligation: "Server config (this machine's environment): the users' own sources are configured",
-      status:
-        config.sourcesError || config.sharedSourcesError || brokenSources > 0 || missingFilePaths > 0
-          ? "unmet"
-          : configured > 0
-            ? "met"
-            : "unmet",
+      status: sourceConfigOk && configured > 0 ? "met" : "unmet",
       evidence:
         config.sourcesError ??
         config.sharedSourcesError ??
