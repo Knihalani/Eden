@@ -395,6 +395,64 @@ describe("schema pruning (opt-in)", () => {
     const types = seen.at(-1)!.body.tools.map((t: any) => t.type);
     expect(types).toContain("web_search");
   });
+  test("a forced tool_choice keeps its target even when never called", async () => {
+    seen.length = 0;
+    const proxy = createProxy({
+      upstream: `http://localhost:${upstream.port}`,
+      edenUrl: `http://localhost:${eden.port}`,
+      edenApiKey: KEY,
+      schemaPruneTurns: 3,
+    });
+    const res = await proxy(
+      new Request("http://proxy/v1/chat/completions", {
+        method: "POST",
+        headers: {
+          authorization: "Bearer sk-upstream",
+          "content-type": "application/json",
+          "x-eden-user-id": "prune-user",
+          "x-eden-session-id": "prune-session",
+        },
+        body: JSON.stringify({
+          model: "m",
+          messages: [...mkMessages(5), { role: "user", content: "proceed" }],
+          tools: tools(),
+          tool_choice: { type: "function", function: { name: "deploy" } },
+        }),
+      }),
+    );
+    expect(res.status).toBe(200);
+    const names = seen.at(-1)!.body.tools.map((t: any) => t.function.name);
+    expect(names).toContain("deploy");
+  });
+  test("required tool_choice with nothing eligible prunes nothing", async () => {
+    seen.length = 0;
+    const proxy = createProxy({
+      upstream: `http://localhost:${upstream.port}`,
+      edenUrl: `http://localhost:${eden.port}`,
+      edenApiKey: KEY,
+      schemaPruneTurns: 3,
+    });
+    const msgs: any[] = [{ role: "system", content: "sys" }];
+    for (let i = 0; i < 5; i++) msgs.push({ role: "user", content: `q${i}` }, { role: "assistant", content: "a" });
+    const idle = [
+      { type: "function", function: { name: "write_file", description: "w", parameters: {} } },
+      { type: "function", function: { name: "deploy", description: "d", parameters: {} } },
+    ];
+    const res = await proxy(
+      new Request("http://proxy/v1/chat/completions", {
+        method: "POST",
+        headers: {
+          authorization: "Bearer sk-upstream",
+          "content-type": "application/json",
+          "x-eden-user-id": "prune-user",
+          "x-eden-session-id": "prune-session",
+        },
+        body: JSON.stringify({ model: "m", messages: msgs, tools: idle, tool_choice: "required" }),
+      }),
+    );
+    expect(res.status).toBe(200);
+    expect(seen.at(-1)!.body.tools).toHaveLength(2);
+  });
   test("no schemaPruneTurns means nothing is ever pruned", async () => {
     seen.length = 0;
     const proxy = createProxy({

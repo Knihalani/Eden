@@ -1176,21 +1176,39 @@ export function createProxy(options: ProxyOptions): (req: Request) => Promise<Re
                 pull((call?.function as { name?: unknown } | undefined)?.name);
           }
           let lastUserText = "";
-          const userMsgs = (Array.isArray(b.messages) ? (b.messages as Record<string, unknown>[]) : []).filter(
-            (m) => m?.role === "user",
-          );
-          const lastUser = userMsgs.at(-1);
-          if (lastUser) lastUserText = textOf(lastUser.content).toLowerCase();
+          if (responses) {
+            // Responses carries the transcript in `input`; user text lives in string content or input_text
+            // blocks, never in `messages`, so the named-tool protection reads the route's own shape.
+            const userItems = (Array.isArray(b.input) ? (b.input as Record<string, unknown>[]) : []).filter(
+              (it) => it?.role === "user",
+            );
+            const lastItem = userItems.at(-1);
+            if (lastItem) lastUserText = responsesText(lastItem.content).toLowerCase();
+          } else {
+            const userMsgs = (Array.isArray(b.messages) ? (b.messages as Record<string, unknown>[]) : []).filter(
+              (m) => m?.role === "user",
+            );
+            const lastUser = userMsgs.at(-1);
+            if (lastUser) lastUserText = textOf(lastUser.content).toLowerCase();
+          }
+          // A forced tool choice must keep its target: dropping the definition while forwarding the choice is an
+          // invalid request the provider rejects, and a required choice left with no eligible tools fails alike.
+          const choice = b.tool_choice;
+          const forced =
+            choice && typeof choice === "object"
+              ? ((choice as { function?: { name?: unknown } }).function?.name ?? (choice as { name?: unknown }).name)
+              : undefined;
           const kept = tools.filter((t) => {
             const type = t?.type;
             if (type !== undefined && type !== "function" && type !== "custom") return true;
             const name = (t?.function as { name?: unknown } | undefined)?.name ?? t?.name;
             if (typeof name !== "string") return true;
             if (used.has(name)) return true;
+            if (typeof forced === "string" && name === forced) return true;
             if (lastUserText && lastUserText.includes(name.toLowerCase())) return true;
             return false;
           });
-          if (kept.length < tools.length) {
+          if (kept.length < tools.length && (kept.length > 0 || choice !== "required")) {
             body = { ...b, tools: kept };
             raw = JSON.stringify(body);
             sent = raw;
