@@ -13,6 +13,7 @@
  * The latency and error figures in the presets are assumptions (labelled so in reports), chosen to be plausible for
  * third-party APIs called from a server in the same region; they are inputs to vary, not measurements.
  */
+import { sleep } from "@eden/primitives";
 import type { ContextItem, Scope } from "@eden/protocol";
 import type { ListPage, SearchQuery, Source } from "@eden/sources";
 import { Rng } from "./rng";
@@ -563,21 +564,6 @@ function render(it: WorldItem, n: number): ContextItem {
     updatedAt: it.updatedAt,
     ...(it.meta ? { meta: it.meta } : {}),
   };
-}
-
-function sleep(ms: number, signal: AbortSignal): Promise<void> {
-  return new Promise((resolve, reject) => {
-    if (signal.aborted) return reject(signal.reason);
-    const t = setTimeout(() => {
-      signal.removeEventListener("abort", onAbort);
-      resolve();
-    }, ms);
-    const onAbort = () => {
-      clearTimeout(t);
-      reject(signal.reason);
-    };
-    signal.addEventListener("abort", onAbort, { once: true });
-  });
 }
 
 /** Indexes for every source of a world (build once per world, share across users). */
