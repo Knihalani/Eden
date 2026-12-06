@@ -8,26 +8,10 @@
  * Every scanner names the exact regex it implements; `secrets.ts` refuses to build the gate when the vendored rule's
  * regex differs, so a gitleaks update that changes one fails loudly instead of running the old matcher.
  */
+import { isJsSpace } from "./js-space.ts";
 import type { Pattern } from "./secrets.ts";
 
 type Span = [number, number];
-
-/** JavaScript's `\s` (WhiteSpace and LineTerminator), the set re2Source gave RE2. */
-export function isJsSpace(c: number): boolean {
-  if (c <= 32) return c === 32 || (c >= 9 && c <= 13);
-  if (c < 0xa0) return false;
-  return (
-    c === 0xa0 ||
-    c === 0x1680 ||
-    (c >= 0x2000 && c <= 0x200a) ||
-    c === 0x2028 ||
-    c === 0x2029 ||
-    c === 0x202f ||
-    c === 0x205f ||
-    c === 0x3000 ||
-    c === 0xfeff
-  );
-}
 
 /** RE2's `\w` and word boundary: ASCII only. */
 const isWord = (c: number) => (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || c === 95 || (c >= 97 && c <= 122);

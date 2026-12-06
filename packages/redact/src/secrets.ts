@@ -51,6 +51,7 @@ import {
   TOKEN_PASSES,
 } from "./redact.ts";
 import { Answers, Last, withMemos } from "./memo.ts";
+import { isJsSpace } from "./js-space.ts";
 import { excused, notSecret, placeholderToken } from "./not-secret.ts";
 import { SCANNERS } from "./scanners.ts";
 import generated from "./rules.generated.json" with { type: "json" };
@@ -261,20 +262,8 @@ function presignedSpans(text: string): Span[] {
   return spans;
 }
 
-/** JavaScript's `\s` on one code unit (WhiteSpace and LineTerminator; secrets.test.ts checks every code unit). */
-export const isSpace = (c: number): boolean =>
-  c <= 32
-    ? c === 32 || (c >= 9 && c <= 13)
-    : c >= 0xa0 &&
-      (c === 0xa0 ||
-        c === 0x1680 ||
-        (c >= 0x2000 && c <= 0x200a) ||
-        c === 0x2028 ||
-        c === 0x2029 ||
-        c === 0x202f ||
-        c === 0x205f ||
-        c === 0x3000 ||
-        c === 0xfeff);
+/** JavaScript's `\s` on one code unit (secrets.test.ts checks every code unit). */
+export const isSpace = isJsSpace;
 
 /** Rule (d)'s tokens: `/\S{32,}/g`, as `entropyWithKeyword` walks them (ENTROPY_MIN). */
 const ENTROPY_MIN = 32;
