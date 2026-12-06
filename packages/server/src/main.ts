@@ -13,11 +13,10 @@ import {
   turnGate,
 } from "@eden/engine";
 import { SourceMap } from "@eden/graph";
-import { FileSource } from "@eden/sources";
 import { warmGate } from "@eden/redact";
 import { loadConfig, type ServerConfig } from "./config";
 import { buildBlobStore } from "./blob-store";
-import { sourcesOrExit } from "./connectors";
+import { sourcesOrExit, wireFileSourceNotices } from "./connectors";
 import { buildPartner, startGatePool, tenantSpendFor, turnGateNotice } from "./build";
 import { engineConfig } from "./engine-config";
 import { createHandler } from "./http";
@@ -217,15 +216,7 @@ async function serve(config: ServerConfig): Promise<void> {
     // backstop): every six hours, a listing of the store's keys.
     setInterval(() => void persist.sweepStore(Date.now(), ops.ownsInStore), 6 * 3_600_000).unref();
   }
-  // D2187: a file source's filesystem watch reaches the engine as a change notice, so an edit is synced within
-  // a second of landing rather than at the next floor poll (2 h by default). Wired here, where both exist. A
-  // per-user file source's notice names its user; a shared one's fans out to every user it is synced for.
-  if (sources.userSources)
-    sources.userSources.onSourceChanged = (scope, sourceId) => {
-      partner.sourceChanged(scope, sourceId, true);
-    };
-  for (const shared of sources.sharedSources)
-    if (shared instanceof FileSource) shared.watchChanges(() => partner.sharedSourceChanged(shared.id, true));
+  wireFileSourceNotices(sources, partner);
   const handler = ops.wrap(createHandler(partner, config, sources.userSources, tenants));
   const fetch = local ? localBoundary(handler, () => server.port!, config.keys.keys().next().value!) : handler;
   const server: ReturnType<typeof Bun.serve> = Bun.serve({
