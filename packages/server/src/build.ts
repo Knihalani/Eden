@@ -96,7 +96,7 @@ function screenWeights(): CardScreenDeps["weights"] | null {
       parsed.W1.every((row) => finiteNumbers(row, parsed.hidden)) &&
       finiteNumbers(parsed.b1, parsed.hidden) &&
       finiteNumbers(parsed.W2, parsed.hidden) &&
-      Number.isFinite(parsed.b2);
+      typeof parsed.b2 === "number";
     // The arch tag is authoritative: a file tagged mlp32 whose mlp weights are bad is invalid even if it
     // carries linear weights too — the scorer reads the tag and would take the mlp path regardless.
     if (typeof parsed.dim !== "number" || (parsed.arch === "mlp32" ? !mlp : !linear))
