@@ -25,6 +25,7 @@
  * none (the SDK's sends none either), and Eden never calls it. A session the server no longer knows (404 while one is
  * held) closes the transport, so `McpSource` connects again with a fresh `initialize`, as the spec asks.
  */
+import { sleep } from "@eden/primitives";
 import { deadlines, type Deadline } from "./deadlines";
 import { parseJsonBytes, parseJsonText } from "./json";
 import { SseParser } from "./sse";
@@ -779,22 +780,6 @@ type Reader = { read(): Promise<{ done: boolean; value?: Uint8Array }>; cancel()
 function delayFor(o: ResumeOptions, n: number, retryMs: number | null): number {
   const ms = retryMs ?? o.initialDelayMs * 2 ** (n - 1);
   return Math.max(0, Math.min(ms, o.maxDelayMs));
-}
-
-/** Waits `ms`, or rejects with the signal's reason when it aborts first. */
-function sleep(ms: number, signal: AbortSignal): Promise<void> {
-  return new Promise((resolve, reject) => {
-    if (signal.aborted) return reject(signal.reason);
-    const onAbort = () => {
-      clearTimeout(timer);
-      reject(signal.reason);
-    };
-    const timer = setTimeout(() => {
-      signal.removeEventListener("abort", onAbort);
-      resolve();
-    }, ms);
-    signal.addEventListener("abort", onAbort, { once: true });
-  });
 }
 
 /** The media type of a Content-Type, lower-cased, without parameters. */
