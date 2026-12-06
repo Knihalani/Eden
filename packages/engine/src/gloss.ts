@@ -741,9 +741,9 @@ export function glossWords(g: Glossary): {
     langs: [...g.langs].map(([code, l]) => ({
       code,
       fn: [...l.fn],
-      keys: x ? all(x.bytes, x.keys[l.at]).sort(byUnits) : [],
+      keys: x ? all(x.bytes, x.keys[l.at]).sort() : [],
     })),
-    english: all(g.head, g.english).sort(byUnits),
+    english: all(g.head, g.english).sort(),
   };
 }
 
