@@ -189,7 +189,7 @@ function gmailItem(m: GmailMessage): ContextItem {
   for (const [key, name] of [
     ["to", "to"],
     ["cc", "cc"],
-    ["deliveredTo", "delivered-to"],
+    ["delivered-to", "delivered-to"],
   ] as const) {
     // All of them, not the first: a forwarded item carries one Delivered-To per hop, and the delivery
     // that reached the user can sit in any of them.
