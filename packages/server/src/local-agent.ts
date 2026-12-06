@@ -470,20 +470,16 @@ function mergeHooks(spec: AgentSpec, home: string, dest: string): void {
       let envPrefix = "";
       const before = (existingEntries ?? []) as { bash?: string }[];
       const entries = before.filter((entry) => {
-        if (
-          entry &&
-          typeof entry === "object" &&
-          String(entry.bash ?? "")
-            .replace(/\\/g, "/")
-            .includes("eden/eden-hook.py")
-        ) {
-          const match = String(entry.bash).match(/^\s*(env(?:\s+[A-Z_]+=\S+)+)\s+python3/);
+        if (!entry || typeof entry !== "object") return true;
+        const bash = String(entry.bash ?? "");
+        if (bash.replace(/\\/g, "/").includes("eden/eden-hook.py")) {
+          const match = bash.match(/^\s*(env(?:\s+[A-Z_]+=\S+)+)\s+python3/);
           if (match) envPrefix = `${match[1]} `;
           return false;
         }
         return true;
       });
-      entries.push({ bash: envPrefix + command } as never);
+      entries.push({ bash: envPrefix + command });
       if (JSON.stringify(before) !== JSON.stringify(entries)) {
         hooks[event] = entries;
         changed = true; // Refresh-in-place rewrites the path only when the install moved or shape changed.
@@ -498,11 +494,11 @@ function mergeHooks(spec: AgentSpec, home: string, dest: string): void {
       return [entry.command, ...nested].filter((c): c is string => typeof c === "string");
     });
     if (!commands.includes(command)) {
-      entries.push(
+      const entry =
         spec.hookShape === "flat"
-          ? ({ command, timeout: 30 } as never)
-          : ({ matcher: spec.matcher ?? "*", hooks: [{ type: "command", command }] } as never),
-      );
+          ? { command, timeout: 30 }
+          : { matcher: spec.matcher ?? "*", hooks: [{ type: "command", command }] };
+      entries.push(entry);
       hooks[event] = entries;
       changed = true;
     }
