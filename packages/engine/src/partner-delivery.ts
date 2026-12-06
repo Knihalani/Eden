@@ -7,7 +7,7 @@ import {
   type InjectionMode,
   type Scope,
 } from "@eden/protocol";
-import { capOldest, reinsert, tokenize, Vocab } from "@eden/primitives";
+import { capOldest, decrementCount, reinsert, tokenize, Vocab } from "@eden/primitives";
 import { nearDuplicate, type Sketch } from "./cache";
 import { ASK_FAMILY, stemWord } from "./intent";
 import { gateOf } from "./conflict";
@@ -733,9 +733,7 @@ export abstract class PartnerDelivery extends PartnerCore {
     if (mine?.delete(s) && mine.size === 0) this.userSessions.delete(user);
     this.unwatch(s);
     this.unact(s);
-    const n = (this.perTenant.get(s.scope.tenantId) ?? 1) - 1;
-    if (n <= 0) this.perTenant.delete(s.scope.tenantId);
-    else this.perTenant.set(s.scope.tenantId, n);
+    decrementCount(this.perTenant, s.scope.tenantId);
   }
 
   // ── usage learning ──

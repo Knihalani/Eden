@@ -17,7 +17,7 @@
  * or loses its own reads. It never adds a call. All state is per user (tenant/user scope key), bounded, held in
  * memory only, content-free (a source id, a count, a time), and dropped with the user or the source (`forget`).
  */
-import { reinsert } from "@eden/primitives";
+import { decrementCount, reinsert } from "@eden/primitives";
 import { scopeKey, type Scope } from "@eden/protocol";
 
 /**
@@ -88,9 +88,7 @@ export class SourceYield {
   private drop(key: string, tenantId: string): void {
     if (!this.users.delete(key)) return;
     this.tenants.delete(key);
-    const left = (this.perTenant.get(tenantId) ?? 1) - 1;
-    if (left > 0) this.perTenant.set(tenantId, left);
-    else this.perTenant.delete(tenantId);
+    decrementCount(this.perTenant, tenantId);
   }
 
   private fade(n: number, since: number, now: number): number {

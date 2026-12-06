@@ -23,7 +23,7 @@
  * they describe (an item leaving the cache unlinks its card: `forgetItems`), with a revoked source's items, and after
  * `ttlMs` unseen.
  */
-import { reinsert } from "@eden/primitives";
+import { decrementCount, reinsert } from "@eden/primitives";
 import { createHash } from "node:crypto";
 import type { Budget, ChatMessage, Embedder, Model } from "@eden/llm";
 import { scopeKey, type ContextItem, type Scope } from "@eden/protocol";
@@ -1321,9 +1321,7 @@ export class CardEnricher {
     if (!u) return;
     u.abort.abort();
     this.users.delete(key);
-    const n = (this.perTenant.get(tenantId) ?? 1) - 1;
-    if (n > 0) this.perTenant.set(tenantId, n);
-    else this.perTenant.delete(tenantId);
+    decrementCount(this.perTenant, tenantId);
   }
 
   /**
@@ -1968,9 +1966,7 @@ export class CardEnricher {
         if (retryable.length > 0) u.queueDirty = true;
       } finally {
         for (const q of processing) {
-          const n = (u.making.get(q.hash) ?? 1) - 1;
-          if (n > 0) u.making.set(q.hash, n);
-          else u.making.delete(q.hash);
+          decrementCount(u.making, q.hash);
         }
       }
     }
@@ -2153,9 +2149,7 @@ export class CardEnricher {
       if (released) return;
       released = true;
       for (const hash of hashes) {
-        const n = (u.preparing.get(hash) ?? 1) - 1;
-        if (n > 0) u.preparing.set(hash, n);
-        else u.preparing.delete(hash);
+        decrementCount(u.preparing, hash);
       }
     };
   }
