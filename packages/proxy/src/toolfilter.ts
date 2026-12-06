@@ -2438,7 +2438,9 @@ export class ToolFilter {
             ownerRe.test(lines[i]!) &&
             (hasQueryBigram(lines[i]!) || rescueOverlapCount(lines[i]!) >= 2) &&
             !staleParent(i) &&
-            !explicitStale(i)
+            !explicitStale(i) &&
+            !hostMismatchAt(i) &&
+            !envMismatchText(lines[i]!)
           )
             owners.push(i);
         }

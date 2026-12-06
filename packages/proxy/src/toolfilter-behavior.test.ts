@@ -382,9 +382,16 @@ describe("toolfilter evidence behavior", () => {
     expect(got.text).not.toContain("no longer affects");
   });
 
-  test("owner fallback does not use another host owner", () => {
-    const output = "staging owner is Mina Patel";
-    const got = filter.filter("Who owns production?", "read_file", "{}", output);
+  test("owner fallback does not use another environment's topical owner", () => {
+    const output = "staging payroll owner is Mina Patel";
+    const got = filter.filter("Who owns production payroll?", "read_file", "{}", output);
+    expect(got.text).not.toContain("Mina Patel");
+  });
+
+  test("owner rescue ignores an environment-mismatched tied owner", () => {
+    const output = ["production payroll owner is Priya Shah", "staging payroll owner is Mina Patel"].join("\n");
+    const got = filter.filter("Who owns production payroll?", "read_file", "{}", output);
+    expect(got.text).toContain("Priya Shah");
     expect(got.text).not.toContain("Mina Patel");
   });
 
