@@ -494,7 +494,7 @@ export abstract class PartnerDelivery extends PartnerCore {
         said.add(x.item.id);
         const mark = sentMap.get(x.item.id);
         sentMap.set(x.item.id, { n: (mark?.n ?? 0) + 1, at: s.requests });
-        if (sentMap.size > PLAN_SENT) sentMap.delete(sentMap.keys().next().value as string);
+        capOldest(sentMap, PLAN_SENT);
       }
       // The user's own (redacted) words, on one line, their double quotes made single so the quote cannot be closed
       // and the rest read as Eden's voice.
