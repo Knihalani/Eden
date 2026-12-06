@@ -161,11 +161,13 @@ ordering remains imperfect where lexical signal is genuinely ambiguous; authorit
 within a genre (below) is the precisely characterized frontier.
 
 **End-to-end XL results (December 6, final).** Wave-1 15/16 (0.69 retrieval calls per task, 8 of 16 zero-call);
-wave-2 6/6 perfect (1.0 calls) — including both honest-absence tasks, the temporal conflict resolved with zero
-retrieval calls, the multihop chain in one call, and the landlord-insurance distractor (the ownership case)
-answered purely from proactive injection. Combined 21/22 at 4,323 items. The single failure, travel-approval,
-is the authoritative-source problem in its purest form: the planted fact is itself a corporate broadcast, the
-hard negatives are the same genre and support similar answers, and nothing in geometry, lexical signal, or
-ownership screening separates them — only source authority could. Value-aware eviction shipped meanwhile
-(#805): memory-fact-bearing items hold dense-window seats regardless of age, noise evicts first, at zero
-model cost (the pin signal is extraction output the pipeline already produces).
+wave-2 6/6 perfect (1.0 calls per task on average) — including both honest-absence tasks, the temporal
+conflict resolved with zero retrieval calls, the multihop chain in one call, and the landlord-insurance
+distractor (the ownership case) answered purely from proactive injection. Combined 21/22 at 4,323 items. The
+single failure, travel-approval, is the authoritative-source problem in its purest form: the planted fact is
+itself a corporate broadcast, the hard negatives are the same genre and support similar answers, and nothing
+in geometry, lexical signal, or ownership screening separates them — only source authority could. Value-aware
+eviction shipped meanwhile (#805, hardened in #806): active canonical-memory fact provenance pins a bounded
+lane of fact-bearing items in the dense window, noise and unpinned items evict first, cleared or superseded
+facts stop pinning, and a recency lane is preserved — at zero model cost because the pin signal is provenance
+the memory pipeline already produces.
