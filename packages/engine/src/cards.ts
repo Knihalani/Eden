@@ -2050,12 +2050,16 @@ export class CardEnricher {
             this.deps.budget.endSession(session);
             if (vres) {
               for (const q of asking) u.verdicted.add(q.hash);
-              const v = await this.deps.maker.verdict(asking.map((q) => q.item), u.abort.signal);
+              const v = await this.deps.maker.verdict(
+                asking.map((q) => q.item),
+                u.abort.signal,
+              );
               this.deps.budget.settle(vres, v.costUsd);
               this.stats.costUsd += v.costUsd;
               if (!u.abort.signal.aborted && this.users.get(key) === u) {
                 for (let i = 0; i < asking.length; i++) {
-                  if (v.verdicts[i] === true && u.holders.has(asking[i]!.hash)) this.deps.judge(u.scope, asking[i]!.hash, 0.02);
+                  if (v.verdicts[i] === true && u.holders.has(asking[i]!.hash))
+                    this.deps.judge(u.scope, asking[i]!.hash, 0.02);
                 }
               }
             }
