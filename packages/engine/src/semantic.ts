@@ -181,13 +181,19 @@ export class SemanticIndex {
    * items and keep the stale ones. Evictions are rare beside the embedding call that preceded them, so the
    * scan costs nothing.
    */
-  private evictOldest(u: UserSemantic): void {
+  private evictOldest(u: UserSemantic, inWindow?: ReadonlySet<string>): void {
     let oldestId: string | undefined;
     let oldestAt = Infinity;
+    let oldestInWindow = false;
     for (const [id, entry] of u.entries) {
-      if (entry.at < oldestAt) {
+      // The window ranks ties by cache position, which eviction cannot see — but it can see membership.
+      // Evicting an in-window vector over an excluded one at the same timestamp undoes the fill it
+      // follows: the next search re-embeds the victim and evicts another eligible vector in turn.
+      const inW = inWindow?.has(id) ?? false;
+      if (entry.at < oldestAt || (entry.at === oldestAt && oldestInWindow && !inW) || oldestId === undefined) {
         oldestAt = entry.at;
         oldestId = id;
+        oldestInWindow = inW;
       }
     }
     u.entries.delete(oldestId ?? (u.entries.keys().next().value as string));
@@ -352,8 +358,9 @@ export class SemanticIndex {
       this.stats.embedded++;
     }
     if (inline.length > 0) {
+      const windowIds = new Set(covered.map((item) => item.id));
       while (u.entries.size > this.maxItems) {
-        this.evictOldest(u);
+        this.evictOldest(u, windowIds);
       }
       // The items this query embedded inline count now: coverage sampled before the embed would warn about
       // a window this very search covered in full.

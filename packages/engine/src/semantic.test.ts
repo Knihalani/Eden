@@ -230,6 +230,35 @@ describe("SemanticIndex", () => {
     expect(ids).toEqual(["second", "third"]);
   });
 
+  test("a tied eviction drops the out-of-window vector before an eligible one", async () => {
+    // A poll reorders unchanged untimestamped records without re-embedding them. Filling the gap the
+    // reorder opens must not evict a vector the window still covers: the next search would re-embed
+    // the victim and evict another eligible vector in turn.
+    const x = new SemanticIndex(
+      {
+        id: "count",
+        async embed(texts: string[]) {
+          return texts.map(() => [1, 0]);
+        },
+      },
+      { maxItemsPerUser: 2, batchSize: 4 },
+    );
+    const a = item("a", "a text");
+    const b = item("b", "b text");
+    const c = item("c", "c text");
+    // All untimestamped, embedded in cache order a, b, c: the cap drops a.
+    x.prepare(scope, [a, b, c]);
+    await x.idle(scope);
+    // The poll's reorder puts c first and a back inside the window's reach: covered is b, a.
+    const hits = await x.search(scope, "text", [c, a, b], 3);
+    const ids = hits.map((h) => h.id).sort();
+    expect(ids).toEqual(["a", "b"]);
+    // The window is full after one search: no churn re-embedding the victim on the next.
+    const again = await x.search(scope, "text", [c, a, b], 3);
+    expect(again.map((h) => h.id).sort()).toEqual(["a", "b"]);
+    expect(x.coverageOf(scope)).toBe(1);
+  });
+
   test("the vector cap covers one newest window instead of churning the whole cache", async () => {
     const embedded: string[] = [];
     const embedder: Embedder = {
