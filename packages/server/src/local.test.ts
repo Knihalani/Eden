@@ -205,6 +205,37 @@ test("eden-local setup prompts interactively and never asks when piped or script
   expect(proxyNeedsSetup({ EDEN_HOME: home2 } as typeof process.env)).toBe(false);
 });
 
+test("eden-local service writes, reports and removes the user unit without touching the real home", async () => {
+  const { mkdtempSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { existsSync, readFileSync: read } = await import("node:fs");
+  const { runLocalService } = await import("./local-service");
+  const home = mkdtempSync(join(tmpdir(), "eden-service-test-"));
+  // Unknown subcommand and a bare status on an empty home.
+  expect(await runLocalService(["bogus"], home, "linux")).toBe(2);
+  expect(await runLocalService(["status"], home, "linux")).toBe(1);
+  // Install on linux: the unit file is written with the binary path quoted, whatever systemd says after.
+  const code = await runLocalService(["install"], home, "linux");
+  expect([0, 1]).toContain(code);
+  const unit = join(home, ".config", "systemd", "user", "eden-local.service");
+  expect(existsSync(unit)).toBe(true);
+  const text = read(unit, "utf8");
+  expect(text).toContain("ExecStart=");
+  expect(text).toContain(" proxy");
+  expect(text).toContain("Restart=always");
+  // Status now reads the file; uninstall removes exactly the unit.
+  expect(await runLocalService(["status"], home, "linux")).toBe(0);
+  expect(await runLocalService(["uninstall"], home, "linux")).toBe(0);
+  expect(existsSync(unit)).toBe(false);
+  // The darwin shape writes a launchd plist with the same wiring.
+  const home2 = mkdtempSync(join(tmpdir(), "eden-service-test2-"));
+  await runLocalService(["install"], home2, "darwin");
+  const plist = join(home2, "Library", "LaunchAgents", "ai.eden.eden-local.plist");
+  expect(existsSync(plist)).toBe(true);
+  expect(read(plist, "utf8")).toContain("<string>proxy</string>");
+});
+
 test("local boundary protects all routes before ops and authenticates metrics", async () => {
   const handle = localBoundary(
     () => new Response("ok"),
