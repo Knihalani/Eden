@@ -158,6 +158,20 @@ describe("eden-local agent install-mcp", () => {
     expect(text).toContain('command = "keep"');
   });
 
+  it("codex keeps scanning after a multiline string ending in a quote", () => {
+    const d = dir();
+    const config = join(d, "config.toml");
+    writeFileSync(
+      config,
+      '[server]\nnotes = [\n"""\nvalue ends in a quote:\n""""\n]\n[mcp_servers.eden]\ncommand = "python3"\nargs = ["old"]\n',
+    );
+    expect(install(["--agents", "codex", "--eden-home", join(d, "payload"), "--codex-config", config])).toBe(0);
+    const text = readFileSync(config, "utf8");
+    expect(text).not.toContain('"old"');
+    expect(text.match(/\[mcp_servers\.eden\]/g)?.length).toBe(1);
+    expect(text).toContain("value ends in a quote:");
+  });
+
   it("continue uninstall through a symlink cleans the target before removing the link", () => {
     const d = dir();
     const target = join(d, "managed.json");

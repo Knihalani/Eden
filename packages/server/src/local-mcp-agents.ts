@@ -364,6 +364,13 @@ function scanTomlLine(line: string, multiline: string | null): TomlScan {
     const ch = line[i]!;
     if (multiline) {
       if (line.startsWith(multiline, i)) {
+        // One or two quotes immediately before the closing delimiter are string content in TOML:
+        // in a run of four or five quotes, the close is the run's final three.
+        if (line[i + 3] === ch) {
+          code += ch;
+          i++;
+          continue;
+        }
         code += multiline;
         i += multiline.length;
         multiline = null;
