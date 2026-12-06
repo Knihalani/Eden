@@ -142,7 +142,9 @@ export class SemanticIndex {
    *  can finish instead of starving behind generation on a shared endpoint. */
   backfillPending(scope: Scope): boolean {
     const u = this.users.get(scopeKey(scope));
-    return u !== undefined && u.queued.size > 0;
+    // In flight counts too: the drain removes its batch from the queue before the vectors
+    // arrive, so the final batch would otherwise read as finished while still on the wire.
+    return u !== undefined && (u.queued.size > 0 || u.working !== null);
   }
 
   private adapter?: EmbeddingAdapter;

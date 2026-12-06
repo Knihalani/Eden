@@ -353,9 +353,9 @@ export function buildPartner(options: BuildOptions): ContextPartner {
             // and the yield engages before the first search ever samples. A dedicated embedding
             // endpoint has no contention to protect, so the yield is wired only for the shared case.
             extractionYield:
-              process.env.EDEN_EMBED_BASE_URL === undefined ||
-              process.env.EDEN_EMBED_BASE_URL === "" ||
-              process.env.EDEN_EMBED_BASE_URL === process.env.EDEN_MODEL_BASE_URL
+              (process.env.EDEN_EMBED_BASE_URL ?? "").replace(/\/+$/, "") === "" ||
+              (process.env.EDEN_EMBED_BASE_URL ?? "").replace(/\/+$/, "") ===
+                (process.env.EDEN_MODEL_BASE_URL ?? "").replace(/\/+$/, "")
                 ? (scope: Scope) => semanticForYield?.backfillPending(scope) === true
                 : undefined,
             // EDEN_SCREEN + the embedding endpoint: prefilter-rejected factoids are rescued and
