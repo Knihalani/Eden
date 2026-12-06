@@ -71,11 +71,11 @@ describe("eden-local agent install claude-code", () => {
     const h = home();
     runLocalAgent(["install", "windsurf", "--windsurf-home", h]);
     runLocalAgent(["install", "windsurf", "--windsurf-home", h]);
-    const hooks = JSON.parse(readFileSync(join(h, "hooks.json"), "utf8")) as {
-      hooks: Record<string, { bash?: string }[]>;
-    };
-    expect(Object.keys(hooks.hooks).length).toBe(10);
-    for (const entries of Object.values(hooks.hooks)) expect(entries.length).toBe(1);
+    // Windsurf's hooks.json IS the events map: the lists sit at the top level, not under "hooks".
+    const hooks = JSON.parse(readFileSync(join(h, "hooks.json"), "utf8")) as Record<string, { bash?: string }[]>;
+    expect(Object.keys(hooks).length).toBe(10);
+    expect(hooks.hooks).toBeUndefined();
+    for (const entries of Object.values(hooks)) expect(entries.length).toBe(1);
     expect(existsSync(join(h, "hooks.json.bak"))).toBe(true);
     expect(existsSync(join(h, "mcp_config.json"))).toBe(true);
   });
