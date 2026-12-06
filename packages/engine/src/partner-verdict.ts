@@ -157,7 +157,7 @@ import {
   settles,
   type Anchors,
 } from "./settle";
-import { head, isStopword, termIds } from "./text";
+import { contentTermIds, head, isStopword, termIds } from "./text";
 import { sketchTerms, termHashes } from "./sketch";
 import type { SpanSink } from "./spans";
 import type { ShadowRecord, ShadowSink, Trace, TraceSink, UsageSink } from "./trace";
@@ -2541,9 +2541,7 @@ export abstract class PartnerVerdict extends PartnerCheck {
     // Companions the request's own words never ranked in (a policy sharing nothing but the subject's terms).
     const vocab = this.deps.cache.peekVocab(s.scope);
     if (vocab !== undefined && out.length < this.max()) {
-      const q = termIds([...subjectTerms].join(" "), vocab, false);
-      const query: number[] = [];
-      for (let i = 0; i < q.n; i++) if (!isStopword(vocab.term(q.ids[i]!))) query.push(q.ids[i]!);
+      const query = contentTermIds([...subjectTerms].join(" "), vocab);
       if (query.length > 0) {
         for (const h of this.deps.cache.search(s.scope, query, query.length, 12, this.now())) {
           if (out.length >= this.max()) break;
@@ -2757,9 +2755,7 @@ export abstract class PartnerVerdict extends PartnerCheck {
     for (const x of scored) take(x);
     // Companions the request's words never ranked in: the cache searched for the chosen items' terms.
     if (vocab !== undefined && out.length < room + policyRoom) {
-      const q = termIds([...new Set(picks.flatMap((p) => [...p.terms]))].join(" "), vocab, false);
-      const query: number[] = [];
-      for (let i = 0; i < q.n; i++) if (!isStopword(vocab.term(q.ids[i]!))) query.push(q.ids[i]!);
+      const query = contentTermIds([...new Set(picks.flatMap((p) => [...p.terms]))].join(" "), vocab);
       if (query.length > 0)
         for (const h of this.deps.cache.search(s.scope, query, query.length, 12, this.now()))
           take({ item: h.item, matched: h.matched, score: h.coverage, sketch: h.sketch, doc: h.doc });
@@ -2854,9 +2850,7 @@ export abstract class PartnerVerdict extends PartnerCheck {
         ]);
         serving = false;
         onCalls?.(madeEarly);
-        const q = termIds(subjectText, vocab, false);
-        const query: number[] = [];
-        for (let i = 0; i < q.n; i++) if (!isStopword(vocab.term(q.ids[i]!))) query.push(q.ids[i]!);
+        const query = contentTermIds(subjectText, vocab);
         // Any shared subject term reads a hit back; what a hit must still prove is the link (`take`). A page
         // that only refreshed existing items' dates still counts — a corrected date can be the link.
         if (madeEarly > 0 && query.length > 0)
@@ -4934,9 +4928,10 @@ export abstract class PartnerVerdict extends PartnerCheck {
     const cache = this.deps.cache;
     const vocab = cache.peekVocab(s.scope);
     if (!vocab) return undefined;
-    const q = termIds(`${cue.text} ${aliasExpand(cache.aliasTable(s.scope), cue.entities).join(" ")}`, vocab, false);
-    const query: number[] = [];
-    for (let i = 0; i < q.n; i++) if (!isStopword(vocab.term(q.ids[i]!))) query.push(q.ids[i]!);
+    const query = contentTermIds(
+      `${cue.text} ${aliasExpand(cache.aliasTable(s.scope), cue.entities).join(" ")}`,
+      vocab,
+    );
     if (query.length === 0) return undefined;
     const counts = new Map<string, number>();
     for (const h of cache.search(s.scope, query, query.length, LOCAL_ROUTE_HITS, this.now())) {

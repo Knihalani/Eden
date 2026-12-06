@@ -83,6 +83,14 @@ export function termIds(text: string, vocab: Vocab, intern: boolean): { ids: Uin
   return { ids: scratch, n };
 }
 
+/** Ids of `text`'s non-stopword terms in `vocab`, in text order; unknown terms are skipped (`termIds(..., false)`). */
+export function contentTermIds(text: string, vocab: Vocab): number[] {
+  const { ids, n } = termIds(text, vocab, false);
+  const out: number[] = [];
+  for (let i = 0; i < n; i++) if (!isStopword(vocab.term(ids[i]!))) out.push(ids[i]!);
+  return out;
+}
+
 let stamps = new Uint32Array(4_096);
 let tick = 0;
 
