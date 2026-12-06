@@ -5,7 +5,10 @@
  * instead). Run after touching examples/claude-code/ or packages/client-python/eden_client/;
  * local-agent-assets.test.ts fails the check when the generated copy is stale.
  */
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { spawnSync } from "node:child_process";
 
 const CLIENT_FILES = [
   "__init__.py",
@@ -24,6 +27,20 @@ const CLIENT_FILES = [
   "windsurf.py",
 ];
 
+function buildBundle(entry: string): string {
+  const work = mkdtempSync(join(tmpdir(), "eden-embed-"));
+  try {
+    const out = join(work, "bundle.js");
+    const proc = spawnSync("bun", ["build", "--target=node", `--outfile=${out}`, entry], {
+      encoding: "utf8",
+    });
+    if (proc.status !== 0) throw new Error(`bun build ${entry} failed: ${proc.stderr}`);
+    return readFileSync(out, "utf8");
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+}
+
 export function generate(): string {
   const out: Record<string, unknown> = {
     CLAUDE_HOOK_PY: readFileSync("examples/claude-code/eden-hook.py", "utf8"),
@@ -36,6 +53,16 @@ export function generate(): string {
     GEMINI_MCP_PY: readFileSync("examples/gemini-cli/eden-mcp.py", "utf8"),
     QWEN_HOOK_PY: readFileSync("examples/qwen-code/eden-hook.py", "utf8"),
     QWEN_MCP_PY: readFileSync("examples/qwen-code/eden-mcp.py", "utf8"),
+    // The TS-plugin agents ship their extension as one bundled file: bun build at embed time, the
+    // same build the python installers run — the binary carries the result, so neither bun nor a
+    // checkout is needed at install time.
+    PI_INDEX_JS: buildBundle("examples/pi/eden.ts"),
+    OPENCODE_INDEX_JS: buildBundle("examples/opencode/eden.ts"),
+    OPENCLAW_INDEX_JS: buildBundle("examples/openclaw/eden.ts"),
+    OPENCLAW_PLUGIN_JSON: readFileSync("examples/openclaw/openclaw.plugin.json", "utf8"),
+    OPENCLAW_PACKAGE_JSON: readFileSync("examples/openclaw/package.json", "utf8"),
+    DEVINCLI_HOOK_PY: readFileSync("examples/devin-cli/eden-hook.py", "utf8"),
+    DEVINCLI_MCP_PY: readFileSync("examples/devin-cli/eden-mcp.py", "utf8"),
     CLIENT_PACKAGE: Object.fromEntries(
       CLIENT_FILES.map((name) => [name, readFileSync(`packages/client-python/eden_client/${name}`, "utf8")]),
     ),

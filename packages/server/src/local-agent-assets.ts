@@ -17,6 +17,13 @@ export const GEMINI_HOOK_PY: string = assets.GEMINI_HOOK_PY;
 export const GEMINI_MCP_PY: string = assets.GEMINI_MCP_PY;
 export const QWEN_HOOK_PY: string = assets.QWEN_HOOK_PY;
 export const QWEN_MCP_PY: string = assets.QWEN_MCP_PY;
+export const PI_INDEX_JS: string = assets.PI_INDEX_JS;
+export const OPENCODE_INDEX_JS: string = assets.OPENCODE_INDEX_JS;
+export const OPENCLAW_INDEX_JS: string = assets.OPENCLAW_INDEX_JS;
+export const OPENCLAW_PLUGIN_JSON: string = assets.OPENCLAW_PLUGIN_JSON;
+export const OPENCLAW_PACKAGE_JSON: string = assets.OPENCLAW_PACKAGE_JSON;
+export const DEVINCLI_HOOK_PY: string = assets.DEVINCLI_HOOK_PY;
+export const DEVINCLI_MCP_PY: string = assets.DEVINCLI_MCP_PY;
 
 /** The whole eden_client package by relative path — the hooks import across it, so partial vendoring
  * is not an option. */

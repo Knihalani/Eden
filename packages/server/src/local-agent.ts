@@ -33,6 +33,13 @@ import {
   GEMINI_MCP_PY,
   QWEN_HOOK_PY,
   QWEN_MCP_PY,
+  PI_INDEX_JS,
+  OPENCODE_INDEX_JS,
+  OPENCLAW_INDEX_JS,
+  OPENCLAW_PLUGIN_JSON,
+  OPENCLAW_PACKAGE_JSON,
+  DEVINCLI_HOOK_PY,
+  DEVINCLI_MCP_PY,
   CLIENT_PACKAGE,
 } from "./local-agent-assets";
 
@@ -58,6 +65,24 @@ interface AgentSpec {
   /** The settings file may carry // and block comments: parse tolerantly, keep the commented original
    * beside the rewritten plain-JSON file. */
   jsonc?: boolean;
+  /** Nested hook entries carry this matcher — "*" matches all literally, "" where the matcher is a
+   * regex (Devin). */
+  matcher?: string;
+  /** Windsurf's hooks.json IS the events map: the lists sit at the top level, not under "hooks". */
+  topLevelEvents?: boolean;
+  /** Extension agents (pi) install one bundled file into their extensions directory and merge nothing:
+   * the host discovers the extension itself. The value is the embedded bundle and the home-relative
+   * destination directory. */
+  extension?: {
+    bundle: string;
+    dir: string;
+    /** Manifest files the host needs beside the bundle, by destination name. */
+    extraFiles?: Record<string, string>;
+    /** openclaw: enable the plugin and grant conversation access in <home>/openclaw.json. */
+    mergeGrant?: string;
+  };
+  /** Home resolution is XDG-aware (opencode): XDG_CONFIG_HOME wins over the default dir. */
+  xdgConfig?: boolean;
 }
 
 const AGENTS: Record<string, AgentSpec> = {
@@ -121,9 +146,10 @@ const AGENTS: Record<string, AgentSpec> = {
     hookShape: "bash",
     hooksFile: "hooks.json",
     mcpFile: "mcp_config.json",
+    topLevelEvents: true,
   },
   "gemini-cli": {
-    envVars: ["GEMINI_HOME"],
+    envVars: ["GEMINI_CLI_HOME"],
     dir: ".gemini",
     flag: "--gemini-home",
     hookPy: GEMINI_HOOK_PY,
@@ -143,7 +169,7 @@ const AGENTS: Record<string, AgentSpec> = {
     jsonc: true,
   },
   "qwen-code": {
-    envVars: ["QWEN_HOME"],
+    envVars: ["QWEN_CODE_HOME", "QWEN_CLI_HOME"],
     dir: ".qwen",
     flag: "--qwen-home",
     hookPy: QWEN_HOOK_PY,
@@ -162,6 +188,69 @@ const AGENTS: Record<string, AgentSpec> = {
     hooksFile: "settings.json",
     mcpFile: "settings.json",
     jsonc: true,
+  },
+  pi: {
+    envVars: ["PI_HOME"],
+    dir: ".pi",
+    flag: "--pi-home",
+    hookPy: "",
+    mcpPy: "",
+    hookEvents: {},
+    hookShape: "nested",
+    hooksFile: "",
+    mcpFile: "",
+    extension: { bundle: PI_INDEX_JS, dir: "agent/extensions/eden" },
+  },
+  opencode: {
+    envVars: ["OPENCODE_HOME"],
+    dir: ".config/opencode",
+    flag: "--opencode-home",
+    hookPy: "",
+    mcpPy: "",
+    hookEvents: {},
+    hookShape: "nested",
+    hooksFile: "",
+    mcpFile: "",
+    extension: { bundle: OPENCODE_INDEX_JS, dir: "plugins/eden" },
+    xdgConfig: true,
+  },
+  openclaw: {
+    envVars: ["OPENCLAW_HOME"],
+    dir: ".openclaw",
+    flag: "--openclaw-home",
+    hookPy: "",
+    mcpPy: "",
+    hookEvents: {},
+    hookShape: "nested",
+    hooksFile: "",
+    mcpFile: "",
+    extension: {
+      bundle: OPENCLAW_INDEX_JS,
+      dir: "extensions/eden",
+      extraFiles: { "openclaw.plugin.json": OPENCLAW_PLUGIN_JSON, "package.json": OPENCLAW_PACKAGE_JSON },
+      mergeGrant: "openclaw.json",
+    },
+  },
+  "devin-cli": {
+    envVars: ["DEVIN_CLI_HOME"],
+    dir: ".config/devin",
+    flag: "--devin-home",
+    hookPy: DEVINCLI_HOOK_PY,
+    mcpPy: DEVINCLI_MCP_PY,
+    hookEvents: {
+      SessionStart: "session_start",
+      UserPromptSubmit: "user_prompt_submit",
+      PreToolUse: "pre_tool_use",
+      PostToolUse: "post_tool_use",
+      PostCompaction: "post_compaction",
+      SessionEnd: "session_end",
+    },
+    hookShape: "nested",
+    matcher: "",
+    hooksFile: "config.json",
+    mcpFile: "mcp_config.json",
+    jsonc: true,
+    xdgConfig: true,
   },
 };
 
@@ -251,14 +340,23 @@ function mergeHooks(spec: AgentSpec, home: string, dest: string): void {
   }
   const obj = config ?? {};
   if (spec.hookShape === "flat" && obj.version === undefined) obj.version = 1;
-  const hooks = (obj.hooks ?? {}) as Record<string, unknown[]>;
-  obj.hooks = hooks;
+  const hooks = spec.topLevelEvents
+    ? (obj as Record<string, unknown[]>)
+    : ((obj.hooks ?? {}) as Record<string, unknown[]>);
+  if (!spec.topLevelEvents) obj.hooks = hooks;
   for (const [event, arg] of Object.entries(spec.hookEvents)) {
     const command = `python3 ${shlexQuote(join(dest, "eden-hook.py"))}${arg ? ` ${arg}` : ""}`;
     if (spec.hookShape === "bash") {
       // Refresh-in-place: a prior eden entry is dropped, not duplicated, whatever the reinstall changed.
       const entries = ((hooks[event] ?? []) as { bash?: string }[]).filter(
-        (entry) => !(entry && typeof entry === "object" && String(entry.bash ?? "").includes("eden/eden-hook.py")),
+        (entry) =>
+          !(
+            entry &&
+            typeof entry === "object" &&
+            String(entry.bash ?? "")
+              .replace(/\\/g, "/")
+              .includes("eden/eden-hook.py")
+          ),
       );
       entries.push({ bash: command } as never);
       hooks[event] = entries;
@@ -275,7 +373,7 @@ function mergeHooks(spec: AgentSpec, home: string, dest: string): void {
       entries.push(
         spec.hookShape === "flat"
           ? ({ command, timeout: 30 } as never)
-          : ({ matcher: "*", hooks: [{ type: "command", command }] } as never),
+          : ({ matcher: spec.matcher ?? "*", hooks: [{ type: "command", command }] } as never),
       );
       hooks[event] = entries;
     }
@@ -335,14 +433,64 @@ eden-local agent: existing hooks, MCP servers and the user's own files are left 
   }
   let home = "";
   for (let i = 0; i < rest.length; i++) {
-    if (rest[i] === spec.flag) home = rest[++i] ?? "";
+    if (rest[i] === spec.flag) {
+      home = rest[++i] ?? "";
+    } else if (rest[i]!.startsWith("--")) {
+      // A misremembered flag (--gemini-cli-home for gemini-cli) must never mean a silent install
+      // into the wrong home.
+      console.error(`eden-local agent: unknown flag ${rest[i]} — the home flag is ${spec.flag}`);
+      return 2;
+    }
   }
   if (!home) {
     const envHome = spec.envVars.map((v) => env[v]).find((v) => v);
-    home = envHome ?? join(homedir(), spec.dir);
+    home =
+      envHome ??
+      (spec.xdgConfig && env.XDG_CONFIG_HOME
+        ? join(env.XDG_CONFIG_HOME, spec.dir.split("/").pop()!)
+        : join(homedir(), spec.dir));
   }
   // Absolute before anything is written: the hook and MCP entries outlive this process's cwd.
   home = resolve(home);
+  if (spec.extension) {
+    const extDest = join(home, ...spec.extension.dir.split("/"));
+    mkdirSync(join(extDest, "bin"), { recursive: true });
+    writeFileSync(join(extDest, "index.js"), spec.extension.bundle);
+    for (const [name, content] of Object.entries(spec.extension.extraFiles ?? {})) {
+      writeFileSync(join(extDest, name), content);
+    }
+    const binaryName = process.platform === "win32" ? "eden-local.exe" : "eden-local";
+    const staged = join(extDest, "bin", `.${binaryName}.${process.pid}.tmp`);
+    copyFileSync(process.execPath, staged);
+    chmodSync(staged, 0o755);
+    renameSync(staged, join(extDest, "bin", binaryName));
+    if (spec.extension.mergeGrant) {
+      const grantPath = join(home, spec.extension.mergeGrant);
+      const { data: grantConfig } = readJson(grantPath);
+      if (grantConfig) {
+        const plugins = (grantConfig.plugins ?? {}) as Record<string, unknown>;
+        grantConfig.plugins = plugins;
+        const entries = (plugins.entries ?? {}) as Record<string, unknown>;
+        plugins.entries = entries;
+        const entry = (entries.eden ?? {}) as Record<string, unknown>;
+        entries.eden = entry;
+        entry.enabled = true;
+        const hooks = (entry.hooks ?? {}) as Record<string, unknown>;
+        entry.hooks = hooks;
+        if (hooks.allowConversationAccess === undefined) hooks.allowConversationAccess = true;
+        writeJson(grantPath, grantConfig);
+      } else {
+        console.log(
+          `eden-local agent: enable the eden plugin in ${grantPath} — "entries": {"eden": {"enabled": true, "hooks": {"allowConversationAccess": true}}}`,
+        );
+      }
+    }
+    console.log(`eden-local agent: installed to ${extDest}`);
+    console.log(
+      "eden-local agent: next — put sources in " + join(home, "eden", "sources.json") + " and start a new session",
+    );
+    return 0;
+  }
   const dest = join(home, "eden");
   mkdirSync(join(dest, "bin"), { recursive: true });
   // Refresh only what this installer owns; sources.json, state/, data/ and logs/ are the user's.
