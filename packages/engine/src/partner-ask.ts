@@ -545,7 +545,15 @@ export abstract class PartnerAsk extends PartnerVerdict {
         .sort((a, b) => b.cosine - a.cosine);
       const leader = denseHits[0]?.cosine ?? 0;
       if (leader > 0) {
-        const band = denseHits.filter((h) => h.cosine >= leader * 0.85).map((h) => h.x);
+        // Membership by cosine, order by the lexical-fused score: measured on real corpora, adapted
+        // geometry separates facts from noise decisively but collapses ordering *within* the fact
+        // class — every personal fact amplifies toward every personal query, so cosine order inside
+        // the band is near-noise. The lexical score is what still discriminates which fact the words
+        // are about. The band keeps noise out; the words pick the fact.
+        const band = denseHits
+          .filter((h) => h.cosine >= leader * 0.85)
+          .map((h) => h.x)
+          .sort((a, b) => b.score - a.score);
         const seated = new Set(band.map((x) => x.item.id));
         order = [...band, ...order.filter((x) => !seated.has(x.item.id))];
       }
