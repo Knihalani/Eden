@@ -8,6 +8,7 @@
  */
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
+import type { ContextPartner } from "@eden/engine";
 import type { Scope } from "@eden/protocol";
 import { FileSource, StaticSource, type Source, type SourceResolver } from "@eden/sources";
 import {
@@ -106,4 +107,19 @@ export function sourcesOrExit(env = process.env, only?: Scope): ReturnType<typeo
     else throw e;
     process.exit(2);
   }
+}
+/**
+ * D2187: a file source's filesystem watch reaches the engine as a change notice, so an edit is synced within a second
+ * rather than at the next floor poll. A per-user notice names its user; a shared one fans out to every synced user.
+ */
+export function wireFileSourceNotices(
+  sources: ReturnType<typeof sourcesFromEnv>,
+  partner: Pick<ContextPartner, "sourceChanged" | "sharedSourceChanged">,
+): void {
+  if (sources.userSources)
+    sources.userSources.onSourceChanged = (scope, sourceId) => {
+      partner.sourceChanged(scope, sourceId, true);
+    };
+  for (const shared of sources.sharedSources)
+    if (shared instanceof FileSource) shared.watchChanges(() => partner.sharedSourceChanged(shared.id, true));
 }
