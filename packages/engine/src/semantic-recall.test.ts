@@ -97,6 +97,50 @@ describe("semantic recall", () => {
     expect(hits.some((c) => c.id === target.id)).toBe(true);
     expect(hits.some((c) => c.id === noise.id)).toBe(false);
   });
+
+  test("dense-band score ordering keeps a self-stale copy behind the current record", async () => {
+    const cache = new ItemCache();
+    const mk = (ref: string, title: string, text: string): ContextItem => ({
+      id: `mail:${ref}`,
+      sourceId: "mail",
+      ref,
+      title,
+      text,
+    });
+    const current = mk(
+      "monzo-oct",
+      "Monzo statement — October 2026",
+      "Your Monzo statement for October 2026. Balance 4,120 GBP.",
+    );
+    const stale = mk(
+      "monzo-sep",
+      "[OLD] Monzo statement — September 2026",
+      "Your Monzo statement for September 2026. Balance 3,800 GBP.",
+    );
+    cache.put(scope, [current, stale], Date.now());
+    const unit = (x: number, y: number): number[] => {
+      const len = Math.hypot(x, y);
+      return [x / len, y / len];
+    };
+    const embedder = new MapEmbedder([
+      ["balance", [1, 0]],
+      ["September", unit(0.95, Math.sqrt(1 - 0.95 ** 2))],
+      ["October", unit(0.91, Math.sqrt(1 - 0.91 ** 2))],
+    ]);
+    const p = new ContextPartner({
+      sources: async () => [new StaticSource("mail", "Mail", [])],
+      sourceMap: new SourceMap(),
+      cache,
+      budget: new Budget(),
+      model: null,
+      semantic: new SemanticIndex(embedder),
+      config: { ...CORE_CONFIG, semanticRecall: true },
+    });
+    const got = await p.ask({ ...scope, question: "What was my Monzo balance?", maxItems: 2 });
+    const ids = got.citations.map((c) => c.itemId);
+    expect(ids[0]).toBe(current.id);
+    expect(ids).toContain(stale.id);
+  });
 });
 
 describe("semantic push seats", () => {
