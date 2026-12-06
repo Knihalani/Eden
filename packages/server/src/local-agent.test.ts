@@ -94,6 +94,14 @@ describe("eden-local agent install claude-code", () => {
     expect(settings.theme).toBe("dark");
     expect(readFileSync(`${join(h, "settings.json")}.orig`, "utf8")).toContain("// user notes");
   });
+  it("a no-op gemini reinstall never strips comments through the MCP merge", () => {
+    const h = home();
+    expect(runLocalAgent(["install", "gemini-cli", "--gemini-home", h])).toBe(0);
+    const withComment = readFileSync(join(h, "settings.json"), "utf8").replace("{", "{\n  // user notes");
+    writeFileSync(join(h, "settings.json"), withComment);
+    expect(runLocalAgent(["install", "gemini-cli", "--gemini-home", h])).toBe(0);
+    expect(readFileSync(join(h, "settings.json"), "utf8")).toBe(withComment);
+  });
   it("qwen merges into settings.json with its own event names", () => {
     const h = home();
     expect(runLocalAgent(["install", "qwen-code", "--qwen-home", h])).toBe(0);

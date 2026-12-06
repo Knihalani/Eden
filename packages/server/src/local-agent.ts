@@ -510,9 +510,9 @@ function mergeHooks(spec: AgentSpec, home: string, dest: string): void {
 function mergeMcp(spec: AgentSpec, home: string, dest: string): void {
   const mcpPath =
     spec.mcpInParent && !existsSync(join(home, spec.mcpFile))
-      ? join(home, "..", spec.mcpFile)
+      ? join(dirname(home), spec.mcpFile)
       : join(home, spec.mcpFile);
-  const { data: config } = readJson(mcpPath, spec.jsonc);
+  const { data: config, hadComments } = readJson(mcpPath, spec.jsonc);
   if (config === null) {
     console.error(`eden-local agent: warning: ${mcpPath} is not a JSON object; the eden MCP server was not registered`);
     return;
@@ -533,7 +533,14 @@ function mergeMcp(spec: AgentSpec, home: string, dest: string): void {
   ) as Record<string, unknown>;
   entry.command = "python3";
   entry.args = [join(dest, "eden-mcp.py")];
+  const unchanged =
+    config !== undefined &&
+    existingServers !== undefined &&
+    isObject(existing) &&
+    JSON.stringify(existing) === JSON.stringify(entry);
+  if (unchanged) return; // A no-op reinstall leaves commented settings byte-for-byte alone.
   servers.eden = entry;
+  if (hadComments && existsSync(mcpPath)) copyPreservingMode(mcpPath, `${mcpPath}.orig`);
   writeJson(mcpPath, obj);
 }
 
