@@ -330,6 +330,13 @@ describe("toolfilter evidence behavior", () => {
     expect(performance.now() - started).toBeLessThan(1000);
   });
 
+  test("inline base64 assets do not stall host extraction", () => {
+    const output = `const img = "data:image/png;base64,${"A".repeat(100_000)}";\nconst timeout = "30s";`;
+    const started = performance.now();
+    filter.filter("What is api.example.com timeout?", "read_file", "{}", output);
+    expect(performance.now() - started).toBeLessThan(500);
+  });
+
   test("structured records prefer self-consistent typed values", () => {
     const output = [
       "account,subject,status,owner,updated,amount,reference,notes",

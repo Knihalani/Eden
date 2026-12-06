@@ -2203,7 +2203,10 @@ export class ToolFilter {
       return /^[a-z]{2,}$/.test(tld) && !fileTlds.has(tld) && !/^\d+(?:\.\d+)?x$/.test(x);
     };
     const extractHosts = (text: string): Set<string> => {
-      const low = text.toLowerCase().replace(/[\w.+-]+@[\w-]+\.[\w.-]+/g, " ");
+      const lowered = text.toLowerCase();
+      const low = lowered.includes("@")
+        ? lowered.replace(/[\w.+-]{1,64}@[\w-]{1,63}(?:\.[\w-]{1,63})+/g, " ")
+        : lowered;
       const out = new Set<string>();
       for (const match of low.matchAll(/(?:https?:\/\/|www\.)[a-z0-9.-]+/g)) {
         const host = match[0]
