@@ -2110,6 +2110,14 @@ export class CardEnricher {
     return this.users.get(scopeKey(scope))?.memory.activeFacts() ?? [];
   }
 
+  /** Extraction still in progress for the user: items wait in the queue or a batch is in flight. Readiness
+   * reports it beside ingestion and embedding: coverage counts embedded items, but a fact the model has not
+   * read yet pins nothing and holds no constraint, so the answer is not yet as intelligent as it will be. */
+  pending(scope: Scope): boolean {
+    const u = this.users.get(scopeKey(scope));
+    return u !== undefined && (u.queue.length > 0 || u.draining !== null || u.preparing.size > 0);
+  }
+
   /** The ids of the user's items with a constraint card, newest last; `cardsOf` decides which state is live. */
   carded(scope: Scope): string[] {
     const u = this.users.get(scopeKey(scope));
