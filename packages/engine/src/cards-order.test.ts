@@ -56,10 +56,23 @@ test("orderQueue: worded first, then the count of signs, then the newer date, th
 });
 
 test("orderQueue: the screen's score orders within a tier, ahead of recency, never dropping anyone", () => {
-  const noise = { item: mail("noise", "sam@elsewhere.org", USER, "Save the date for the fair", 2), only: true as const, hash: "h-noise" };
-  const fact = { item: mail("fact", "sam@elsewhere.org", USER, "Save the date for the dentist", 9), only: true as const, hash: "h-fact" };
-  const mystery = { item: mail("mystery", "sam@elsewhere.org", USER, "Save the date for something", 5), only: true as const };
-  const ids = orderQueue([noise, mystery, fact], NOW, (hash) => (hash === "h-noise" ? 0.02 : hash === "h-fact" ? 0.9 : undefined)).map((q) => q.item.ref);
+  const noise = {
+    item: mail("noise", "sam@elsewhere.org", USER, "Save the date for the fair", 2),
+    only: true as const,
+    hash: "h-noise",
+  };
+  const fact = {
+    item: mail("fact", "sam@elsewhere.org", USER, "Save the date for the dentist", 9),
+    only: true as const,
+    hash: "h-fact",
+  };
+  const mystery = {
+    item: mail("mystery", "sam@elsewhere.org", USER, "Save the date for something", 5),
+    only: true as const,
+  };
+  const ids = orderQueue([noise, mystery, fact], NOW, (hash) =>
+    hash === "h-noise" ? 0.02 : hash === "h-fact" ? 0.9 : undefined,
+  ).map((q) => q.item.ref);
   // confident noise drops a tier though newest, confident personal gains one though oldest: fact first, noise last
   expect(ids).toEqual(["fact", "mystery", "noise"]);
   // no lookup: date order as before
