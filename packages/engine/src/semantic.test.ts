@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { ContextItem, Scope } from "@eden/protocol";
 import type { Embedder } from "@eden/llm";
+import { createHash } from "node:crypto";
 import { SemanticIndex, adaptVector, type EmbeddingAdapter } from "./semantic";
 
 const scope: Scope = { tenantId: "t", userId: "u" };
@@ -35,6 +36,28 @@ describe("SemanticIndex", () => {
     await index.idle(scope);
     // the same item embeds again under the new geometry — entries were dropped, hashes cannot match
     expect(index.stats.embedded).toBe(2);
+  });
+
+  test("a noise-weighted item loses its near-tie to an unjudged one but still surfaces", async () => {
+    const embedder = new FakeEmbedder({
+      vet: [0.9, 0.1],
+      noise: [1, 0],
+      query: [1, 0],
+    });
+    // judgments key on content hash, as the drain reports them — the noise item's own hash weighs 0.45
+    const noiseHash = createHash("sha256").update("n").update("\n").update("noise appointment").digest("hex").slice(0, 24);
+    const index = new SemanticIndex(embedder, {
+      batchSize: 2,
+      noiseWeight: (_scope, hash) => (hash === noiseHash ? 0.45 : 1),
+    });
+    const live = [item("f", "vet appointment"), item("n", "noise appointment")];
+    index.prepare(scope, live);
+    await index.idle(scope);
+    const hits = await index.search(scope, "query", live, 2);
+    // unweighted the noise item (0.98 cosine) would edge the fact (1.0 nearly tied after quantisation);
+    // at 0.45 weight it cannot lead — but it is still there when nothing closer exists
+    expect(hits[0]!.id).toBe("f");
+    expect(hits.map((h) => h.id)).toContain("n");
   });
 
   test("embeds live items once and ranks by cosine, quantized", async () => {

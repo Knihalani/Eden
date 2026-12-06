@@ -13,6 +13,9 @@ import { scopeKey, type ContextItem, type Scope } from "@eden/protocol";
 import type { Embedder } from "@eden/llm";
 
 export interface SemanticHit {
+  /** The unweighted cosine, when a noise weight reduced `score`: relevance admission reads this, so a
+   * down-weighted item is demoted in ordering but never excluded below the floor it genuinely passes. */
+  raw?: number;
   id: string;
   /** Cosine similarity in approximately [-1, 1] (int16 quantisation error included). */
   score: number;
@@ -37,6 +40,11 @@ export interface SemanticIndexOptions {
   /** A learned low-rank geometry transform applied to every embedding before it is stored or searched.
    * Queries transform by `Uq`/`Vq`, items by `Ui`/`Vi`; both sides stay in the one adapted space. */
   adapter?: EmbeddingAdapter;
+  /** A noise judgment per item, as a seating weight in (0, 1]: extraction screening reads factoid-shaped
+   * noise as confidently impersonal, and cosine cannot tell it from the fact it imitates — similarity was
+   * never the whole question. The weight loses near-ties decisively but never excludes: an item that is
+   * genuinely the only match still surfaces. Missing judgments weigh 1. */
+  noiseWeight?: (scope: Scope, hash: string) => number;
 }
 
 /** A tiny residual adapter over the embedding space: `x + x @ (U @ V)` with U dim×rank and V rank×dim. */
@@ -120,6 +128,7 @@ export class SemanticIndex {
   private readonly maxUsers: number;
   readonly stats = { embedded: 0, searches: 0, failures: 0, evicted: 0 };
   private readonly coverage = new Map<string, number>();
+  private noiseWeight?: (scope: Scope, hash: string) => number;
 
   /** Fraction of the dense window carrying valid embeddings for this scope, 1 once warm —
    *  undefined before the first search. */
@@ -141,6 +150,7 @@ export class SemanticIndex {
     this.itemChars = options.itemChars ?? 1600;
     this.maxUsers = options.maxUsers ?? 256;
     this.adapter = options.adapter;
+    this.noiseWeight = options.noiseWeight;
   }
 
   /** Swap the geometry transform after training. Stored vectors live in the old space and cannot be
@@ -458,7 +468,9 @@ export class SemanticIndex {
       const hits: SemanticHit[] = [];
       for (const [id, e] of u.entries) {
         if (e.hash !== liveHash.get(id)) continue;
-        hits.push({ id, score: dot(q, e.vector) });
+        const raw = dot(q, e.vector);
+        const weighted = raw * (this.noiseWeight?.(u.scope, e.hash) ?? 1);
+        hits.push(weighted === raw ? { id, score: raw } : { id, score: weighted, raw });
       }
       hits.sort((a, b) => b.score - a.score);
       this.stats.searches++;

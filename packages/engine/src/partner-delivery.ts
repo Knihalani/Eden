@@ -1134,7 +1134,7 @@ export abstract class PartnerDelivery extends PartnerCore {
         this.config.semanticFloorScore,
         Math.min(this.config.semanticMinScore, top - this.config.semanticTopMargin),
       );
-      for (const hit of hits) if (hit.score >= floor) out.set(hit.id, hit.score);
+      for (const hit of hits) if ((hit.raw ?? hit.score) >= floor) out.set(hit.id, hit.score);
     }
     if (factEmbedded?.vectors.length) {
       s.memoryDense = new Map();

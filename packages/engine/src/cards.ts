@@ -1218,7 +1218,16 @@ export class CardEnricher {
   gather: (() => Promise<void> | null) | null = null;
 
   constructor(
-    private readonly deps: { maker: CardMaker; budget: Budget; now: () => number; screen?: CardScreenDeps },
+    private readonly deps: {
+      maker: CardMaker;
+      budget: Budget;
+      now: () => number;
+      screen?: CardScreenDeps;
+      /** The screen's per-item judgment, reported for every scored item so retrieval seating can weigh it:
+       * a factoid-noise item the screen reads through is noise whether or not extraction ever sees it.
+       * Keyed by content hash: identical content shares one judgment, however many copies ingest. */
+      judge?: (scope: Scope, hash: string, screenScore: number) => void;
+    },
     private readonly given: Partial<CardLimits> = {},
   ) {
     this.limits = { ...DEFAULT_CARD_LIMITS, ...given };
@@ -1779,6 +1788,7 @@ export class CardEnricher {
           // the same fail-open as a failed embed.
           const score =
             vector !== undefined && vector.length === screen.weights.dim ? screenScore(screen.weights, vector) : 1;
+          if (vector !== undefined && vector.length === screen.weights.dim) this.deps.judge?.(u.scope, q.hash, score);
           if (q.screened === true) {
             if (score >= screen.admitAbove) {
               this.stats.screenAdmitted++;
