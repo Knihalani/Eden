@@ -668,12 +668,15 @@ export class SyncManager {
   }
 
   /** Whether any of the user's sources is still in its first pass: the copy of their world is incomplete. */
-  backfillIncomplete(scope: Scope): boolean {
+  backfillIncomplete(scope: Scope, listableIds?: readonly string[]): boolean {
     const u = this.users.get(scopeKey(scope));
-    if (!u) return false;
+    if (!u) return (listableIds?.length ?? 0) > 0;
     // A user the resolver has never answered for holds an empty copy no matter what their sources
     // list — the first pass has not begun, let alone ended (review on #795).
     if (!u.resolvedOnce) return true;
+    // The lookup's own resolution is newer than the sync's map: a source just added to the user's
+    // configuration has no entry until the next step, and that missing entry is an empty copy.
+    if (listableIds) return listableIds.some((id) => u.sources.get(id)?.phase !== "warm");
     return [...u.sources.values()].some((x) => x.phase === "backfill");
   }
 
