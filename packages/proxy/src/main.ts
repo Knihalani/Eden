@@ -285,7 +285,9 @@ export function runProxy(): void {
       .then((h) =>
         console.error(
           h.ok
-            ? `eden proxy: Eden at ${shownEden} accepted ${process.env.EDEN_API_KEY ? "EDEN_API_KEY" : "a key-less request (dev)"}`
+            ? `eden proxy: Eden at ${shownEden} accepted ${
+                process.env.EDEN_API_KEY ? "EDEN_API_KEY" : edenKey ? "the local token" : "a key-less request (dev)"
+              }`
             : `eden proxy: Eden not usable yet (${h.error}); requests go upstream without context until it is` +
                 (process.env.EDEN_API_KEY ? "" : " (set EDEN_API_KEY if the server has EDEN_API_KEYS)"),
         ),
