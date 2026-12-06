@@ -908,7 +908,12 @@ export class ToolFilter {
     const semn = this.h.semn ?? 5;
     if (semn >= 8) this.linear(this.qa, this.arr.get("attn.weight")!, new Float32Array(dim), this.q, "none");
 
-    const lines = output.split("\n");
+    // Terminal color is noise to every downstream pass — a red ERROR row must extract exactly like a
+    // plain one, and the escape bytes are tokens the model never needed. Stripping is within-line, so
+    // indices are unchanged.
+    const lines = output
+      .split("\n")
+      .map((l) => (l.includes("\x1b") ? l.replace(/\x1b\[[0-9;?]*[A-Za-z]|\x1b\][^\x07]*\x07/g, "") : l));
     // Normalized/lowercased forms are needed by many independent passes; memoize them once per line.
     const normMemo: (string | null)[] = new Array(lines.length).fill(null);
     const normOf = (i: number): string => {
@@ -1523,7 +1528,9 @@ export class ToolFilter {
       this.resultCache.set(outputHash, byOutput!);
       return cached;
     }
-    const lines = output.split("\n");
+    const lines = output
+      .split("\n")
+      .map((l) => (l.includes("\x1b") ? l.replace(/\x1b\[[0-9;?]*[A-Za-z]|\x1b\][^\x07]*\x07/g, "") : l));
     // Normalized/lowercased forms are needed by many independent passes; memoize them once per line.
     const normMemo: (string | null)[] = new Array(lines.length).fill(null);
     const normOf = (i: number): string => {
