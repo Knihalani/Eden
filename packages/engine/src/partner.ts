@@ -1478,7 +1478,9 @@ export class ContextPartner extends PartnerAsk {
     this.deps.reader?.forget(scope);
     // The check's sheet cache state (D1800) is content-free, but it is the user's: dropped with the rest.
     this.deps.checker?.forget(scope);
-    this.deps.semantic?.forget(scope);
+    // Vectors re-derive from the backfill, so they drop as coarsely as ever; the noise judgments
+    // do not, so they erase only when the whole account does.
+    this.deps.semantic?.forget(scope, undefined, sourceId === undefined);
   }
 
   /** Users held and their states, for an operator's metrics (D992's `/metrics`): counts only. */

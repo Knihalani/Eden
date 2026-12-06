@@ -583,8 +583,10 @@ export class SemanticIndex {
     }
   }
 
-  /** Forget a user's derived vectors, or only the dropped item ids. */
-  forget(scope: Scope, ids?: Iterable<string>): void {
+  /** Forget a user's derived vectors, or only the dropped item ids. `accountWide` says the user
+   * themselves is gone (not one source of several): judgment fingerprints erase only then, because
+   * extraction verdicts — unlike vectors, which the backfill re-derives — are never read again. */
+  forget(scope: Scope, ids?: Iterable<string>, accountWide = true): void {
     const key = scopeKey(scope);
     if (!ids) {
       const u = this.users.get(key);
@@ -595,7 +597,7 @@ export class SemanticIndex {
       this.users.delete(key);
       // Readiness is per-user state like the vectors: a forgotten user that asks again reports fresh.
       this.coverage.delete(key);
-      this.onNoiseForget?.(scope);
+      if (accountWide) this.onNoiseForget?.(scope);
       return;
     }
     const u = this.users.get(key);

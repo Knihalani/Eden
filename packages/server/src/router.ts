@@ -37,7 +37,7 @@
  * answer, auth, the child's own 1/N rate limit and validation included, is the child's.
  */
 import { Database } from "bun:sqlite";
-import { existsSync, rmSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, rmSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { SourceMap } from "@eden/graph";
 import { childTable, Gcra } from "@eden/primitives";
@@ -437,6 +437,33 @@ export function rehomeSourceMaps(base: string, n: number, log: (line: string) =>
       for (const [owner, list] of byOwner) mergeInto(owned[owner]!, file, present, list);
     } finally {
       src.close();
+    }
+    // The noise-judgment journal rides beside its database: append-only, last-write-wins at load,
+    // so rehoming is distribution — each line's key carries its tenant and user, the same ownership
+    // rule as the rows, and order within one user's lines is the append order either way.
+    const journal = `${file}.noise-judgments.jsonl`;
+    if (existsSync(journal)) {
+      try {
+        const lines = readFileSync(journal, "utf8").split("\n").filter(Boolean);
+        const buckets = new Map<number, string[]>();
+        for (const line of lines) {
+          try {
+            const [tenantId, userId] = JSON.parse(JSON.parse(line)[0]) as [string, string];
+            const owner = childFor(tenantId, userId, n);
+            let list = buckets.get(owner);
+            if (!list) buckets.set(owner, (list = []));
+            list.push(line);
+          } catch {
+            // A torn final line is dropped here exactly as at load.
+          }
+        }
+        for (const [owner, list] of buckets) {
+          if (list.length > 0) appendFileSync(`${owned[owner]}.noise-judgments.jsonl`, list.join("\n") + "\n");
+        }
+      } catch {
+        // An unreadable journal re-sweeps from the screens; the rows are already home.
+      }
+      rmSync(journal, { force: true });
     }
     for (const suffix of ["", "-wal", "-shm"]) rmSync(file + suffix, { force: true });
     log(
