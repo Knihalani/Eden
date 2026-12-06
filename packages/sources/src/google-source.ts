@@ -191,7 +191,13 @@ function gmailItem(m: GmailMessage): ContextItem {
     ["cc", "cc"],
     ["deliveredTo", "delivered-to"],
   ] as const) {
-    const value = header(name);
+    // All of them, not the first: a forwarded item carries one Delivered-To per hop, and the delivery
+    // that reached the user can sit in any of them.
+    const value = headers
+      .filter((h) => h.name.toLowerCase() === name)
+      .map((h) => h.value ?? "")
+      .filter(Boolean)
+      .join(", ");
     if (value) meta[key] = value.slice(0, 500);
   }
   return {
