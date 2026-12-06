@@ -28,6 +28,7 @@ import { inert } from "./render";
 import { DEFAULT_CONFIG, type EngineConfig } from "./config";
 import { SheetCachePolicy, SystemTtlPolicy } from "./sheet-cache";
 import { checkedFact } from "./checked-facts";
+import type { CardKind } from "./cards";
 
 /** The prompt's version: a lab replay cache made by another prompt is not this one's. */
 export const CHECK_VERSION = 1;
@@ -109,7 +110,7 @@ export const SHEET_MAX_NAMED = 3;
 export interface SheetCard {
   /** The item the card was made from (the user's cache id); never in the prompt. */
   id: string;
-  kind: string;
+  kind: CardKind;
   statement: string;
   title: string;
   source: string;
