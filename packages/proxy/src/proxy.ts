@@ -507,7 +507,7 @@ function toolNamesOf(m: Message, tools: Map<string, string>): void {
   if (m.role !== "assistant") return;
   for (const call of Array.isArray(m.tool_calls) ? m.tool_calls : []) {
     const named = toolCallName(call);
-    if (named?.id) tools.set(named.id, named.name);
+    if (named?.id !== undefined) tools.set(named.id, named.name);
   }
 }
 
@@ -544,7 +544,7 @@ export function eventsOf(m: Message, tools: Map<string, string>): EventInput[] {
     for (const call of Array.isArray(m.tool_calls) ? m.tool_calls : []) {
       const named = toolCallName(call);
       if (!named) continue;
-      if (named.id) tools.set(named.id, named.name);
+      if (named.id !== undefined) tools.set(named.id, named.name);
       const rawArguments = (call as { function?: { arguments?: unknown } })?.function?.arguments;
       let input: unknown = rawArguments;
       try {
@@ -692,7 +692,7 @@ export function toolOutputDecisions(
     if (m.role === "assistant") {
       for (const call of Array.isArray(m.tool_calls) ? m.tool_calls : []) {
         const named = toolCallName(call);
-        if (named?.id) calls.set(named.id, { name: named.name, args: toolArgsOf(call) });
+        if (named?.id !== undefined) calls.set(named.id, { name: named.name, args: toolArgsOf(call) });
       }
     }
     if (m.role !== "tool" && m.role !== "function") continue;

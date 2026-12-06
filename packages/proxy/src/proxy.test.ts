@@ -394,6 +394,12 @@ describe("the proxy (D280)", () => {
       { kind: "agent_message", text: "x" },
       { kind: "tool_call", tool: "t", input: "not json" },
     ]);
+    const emptyIdTools = new Map<string, string>();
+    eventsOf(
+      { role: "assistant", content: "", tool_calls: [{ id: "", function: { name: "empty", arguments: "{}" } }] },
+      emptyIdTools,
+    );
+    expect(emptyIdTools.get("")).toBe("empty");
     expect(eventsOf({ role: "tool", tool_call_id: "1", content: "r" }, tools)).toEqual([
       { kind: "tool_result", tool: "t", output: "r" },
     ]);
