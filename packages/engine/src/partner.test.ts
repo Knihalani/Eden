@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { SourceMap } from "@eden/graph";
 import { Budget, FakeModel } from "@eden/llm";
-import type { AgentEvent } from "@eden/protocol";
+import type { AgentEvent, ObserveResult } from "@eden/protocol";
 import { Vocab } from "@eden/primitives";
 import { QueryPlanner, StaticSource, type Source } from "@eden/sources";
 import { ItemCache } from "./cache";
@@ -21,6 +21,10 @@ function sessionsJson(p: unknown): string {
 const scope = { tenantId: "acme-assistant", userId: "u1", sessionId: "s1" };
 let clock = 1_700_000_000_000;
 const ev = (e: Record<string, unknown>) => ({ ...scope, at: clock++, ...e }) as AgentEvent;
+
+type PendingRef = Parameters<ContextPartner["takePending"]>[0];
+const deliveredIds = (r: ObserveResult, p: ContextPartner, ref: PendingRef) =>
+  [...(r.injection ? [r.injection] : []), ...p.takePending(ref)].flatMap((i) => i.citations.map((c) => c.itemId));
 
 const crm = new StaticSource("crm", "Deals and accounts", [
   {
@@ -659,9 +663,7 @@ describe("what the agent has or does not need is not delivered", () => {
   ]);
   const delivered = async (p: ContextPartner, e: Record<string, unknown>) => {
     const r = await p.observe(ev(e), { waitMs: 1_000 });
-    return [...(r.injection ? [r.injection] : []), ...p.takePending(scope)].flatMap((i) =>
-      i.citations.map((c) => c.itemId),
-    );
+    return deliveredIds(r, p, scope);
   };
 
   test("an item the agent fetched with its own tool is not delivered again when the user asks about it", async () => {
@@ -791,9 +793,7 @@ describe("no-model fallback (D36)", () => {
   const ask = "what was the outcome of the quarterly marketing budget review";
   const delivered = async (p: ContextPartner, text: string, sessionId = "fb") => {
     const r = await p.observe(ev({ kind: "user_message", text, sessionId }), { waitMs: 1_000 });
-    return [...(r.injection ? [r.injection] : []), ...p.takePending({ ...scope, sessionId })].flatMap((i) =>
-      i.citations.map((c) => c.itemId),
-    );
+    return deliveredIds(r, p, { ...scope, sessionId });
   };
 
   test("without a model, the best candidate is delivered when it holds three or more query terms", async () => {
@@ -880,9 +880,7 @@ describe("no-model fallback limits (D36)", () => {
   const run = async (docs: ConstructorParameters<typeof StaticSource>[2], text: string, extra = {}) => {
     const { p, traces } = partner(extra, [new StaticSource("notes", "notes", docs)]);
     const r = await p.observe(ev({ kind: "user_message", text, sessionId: "lim" }), { waitMs: 1_000 });
-    const ids = [...(r.injection ? [r.injection] : []), ...p.takePending({ ...scope, sessionId: "lim" })].flatMap((i) =>
-      i.citations.map((c) => c.itemId),
-    );
+    const ids = deliveredIds(r, p, { ...scope, sessionId: "lim" });
     return { ids, traces };
   };
 
@@ -1094,9 +1092,7 @@ describe("grounding: people, days and intent without a model (D44)", () => {
     const sessionId = `g${clock++}`;
     const event = { ...scope, sessionId, at, kind, text, ...(kind === "external" ? { source: "gmail" } : {}) };
     const r = await p.observe(event as AgentEvent, { waitMs: 1_000 });
-    const ids = [...(r.injection ? [r.injection] : []), ...p.takePending({ ...scope, sessionId })].flatMap((i) =>
-      i.citations.map((c) => c.itemId),
-    );
+    const ids = deliveredIds(r, p, { ...scope, sessionId });
     return { ids, reasons: traces.map((t) => t.reason) };
   };
 
@@ -1154,9 +1150,7 @@ describe("grounding: people, days and intent without a model (D44)", () => {
       const r = await p.observe({ ...scope, sessionId, at, kind: "user_message", text } as AgentEvent, {
         waitMs: 1_000,
       });
-      return [...(r.injection ? [r.injection] : []), ...p.takePending({ ...scope, sessionId })].flatMap((i) =>
-        i.citations.map((c) => c.itemId),
-      );
+      return deliveredIds(r, p, { ...scope, sessionId });
     };
     // "Last Friday" is the lunch that happened, never the board sync coming up.
     expect(await say("I met Dana Lee last Friday, write her a thank you note about the lunch")).not.toContain(
@@ -1186,9 +1180,7 @@ describe("grounding: people, days and intent without a model (D44)", () => {
       const r = await p.observe({ ...scope, sessionId, at, kind: "user_message", text } as AgentEvent, {
         waitMs: 1_000,
       });
-      return [...(r.injection ? [r.injection] : []), ...p.takePending({ ...scope, sessionId })].flatMap((i) =>
-        i.citations.map((c) => c.itemId),
-      );
+      return deliveredIds(r, p, { ...scope, sessionId });
     };
     // "The agenda with Elena" asks for something other than the 1:1; "elena" in lowercase is no entity, and still
     // not a question about the whole calendar.
