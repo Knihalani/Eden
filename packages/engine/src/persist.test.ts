@@ -683,6 +683,38 @@ function partnerOver(
 const say = (p: ContextPartner, text: string, at: number) =>
   p.observe({ ...alice, sessionId: "s1", at, kind: "user_message", text } as AgentEvent, { waitMs: 2_000 });
 
+async function restoredNotifying() {
+  const dir = tempDir();
+  let clock = T0;
+  const src = Object.assign(new ListSource("mail", 6), { notifies: true });
+  const { a } = persistedIn(dir);
+  const p1 = partnerOver(src, a, () => clock);
+  p1.sync!.track(alice);
+  for (let i = 0; i < 50 && !p1.sync!.warm(alice); i++, clock += 1_000) await p1.sync!.tick();
+  const id = itemId("mail", "m0");
+  expect(p1.sync!.signalledSince(alice, "mail", a.readMark(alice, id)!)).toBe(false);
+  freezeAll(a, clock);
+  const b = freezing();
+  b.persist(disk(dir).d);
+  return { b, id, p2: partnerOver(src, b, () => clock) };
+}
+
+async function syncedMailDocs() {
+  const dir = tempDir();
+  let clock = T0;
+  const mail = new ListSource("mail", 4);
+  const docs = new ListSource("docs", 4);
+  const { a } = persistedIn(dir);
+  const p1 = partnerOver(
+    () => [mail, docs],
+    a,
+    () => clock,
+  );
+  p1.sync!.track(alice);
+  for (let i = 0; i < 50 && !p1.sync!.warm(alice); i++, clock += 1_000) await p1.sync!.tick();
+  return { a, at: clock, dir, mail };
+}
+
 describe("a restart with persisted users (D425)", () => {
   test("the sync's state comes back: the restarted user polls, not backfills, and the fact is still delivered", async () => {
     const dir = tempDir();
@@ -752,38 +784,14 @@ describe("a restart with persisted users (D425)", () => {
   });
 
   test("a restored notifying source's copies are in doubt from the first event, before any poll (review of C3)", async () => {
-    const dir = tempDir();
-    let clock = T0;
-    const src = Object.assign(new ListSource("mail", 6), { notifies: true });
-    const { a } = persistedIn(dir);
-    const p1 = partnerOver(src, a, () => clock);
-    p1.sync!.track(alice);
-    for (let i = 0; i < 50 && !p1.sync!.warm(alice); i++, clock += 1_000) await p1.sync!.tick();
-    const id = itemId("mail", "m0");
-    expect(p1.sync!.signalledSince(alice, "mail", a.readMark(alice, id)!)).toBe(false);
-    freezeAll(a, clock);
-    const b = freezing();
-    b.persist(disk(dir).d);
-    const p2 = partnerOver(src, b, () => clock);
+    const { b, id, p2 } = await restoredNotifying();
     await p2.ready(alice);
     expect(b.readMark(alice, id)).toBe(0);
     expect(p2.sync!.signalledSince(alice, "mail", 0)).toBe(true);
   });
 
   test("a sighting before the thaw tracks the restored sync state, not a fresh one (D2005)", async () => {
-    const dir = tempDir();
-    let clock = T0;
-    const src = Object.assign(new ListSource("mail", 6), { notifies: true });
-    const { a } = persistedIn(dir);
-    const p1 = partnerOver(src, a, () => clock);
-    p1.sync!.track(alice);
-    for (let i = 0; i < 50 && !p1.sync!.warm(alice); i++, clock += 1_000) await p1.sync!.tick();
-    const id = itemId("mail", "m0");
-    expect(p1.sync!.signalledSince(alice, "mail", a.readMark(alice, id)!)).toBe(false);
-    freezeAll(a, clock);
-    const b = freezing();
-    b.persist(disk(dir).d);
-    const p2 = partnerOver(src, b, () => clock);
+    const { b, id, p2 } = await restoredNotifying();
     // `seen` before `ready`: the sighting's `track` waits for the thaw, so it meets the restored sync state —
     // no fresh record is made for the restore to skip over the saved one, and the restored doubt stands.
     p2.seen(alice);
@@ -822,44 +830,22 @@ describe("a restart with persisted users (D425)", () => {
   });
 
   test("a source removed while the user was on disk: its items are gone before the first event is served", async () => {
-    const dir = tempDir();
-    let clock = T0;
-    const mail = new ListSource("mail", 4);
-    const docs = new ListSource("docs", 4);
-    const { a } = persistedIn(dir);
-    const p1 = partnerOver(
-      () => [mail, docs],
-      a,
-      () => clock,
-    );
-    p1.sync!.track(alice);
-    for (let i = 0; i < 50 && !p1.sync!.warm(alice); i++, clock += 1_000) await p1.sync!.tick();
+    const { a, at, dir, mail } = await syncedMailDocs();
     expect(a.isSynced(alice, itemId("docs", "m0"))).toBe(true);
-    freezeAll(a, clock);
+    freezeAll(a, at);
     // The restart: the user's docs connector was removed meanwhile.
     const b = freezing();
     b.persist(disk(dir).d);
-    const p2 = partnerOver(mail, b, () => clock);
+    const p2 = partnerOver(mail, b, () => at);
     await p2.ready(alice);
     expect(b.isSynced(alice, itemId("docs", "m0"))).toBe(false);
     expect(b.isSynced(alice, itemId("mail", "m0"))).toBe(true);
-    expect(find(b, alice, "quarterly plan", clock).some((i) => i.sourceId === "docs")).toBe(false);
+    expect(find(b, alice, "quarterly plan", at).some((i) => i.sourceId === "docs")).toBe(false);
   });
 
   test("a user read back outside `ready` (a removal): a later `ready` still waits for the removed source's drop", async () => {
-    const dir = tempDir();
-    let clock = T0;
-    const mail = new ListSource("mail", 4);
-    const docs = new ListSource("docs", 4);
-    const { a } = persistedIn(dir);
-    const p1 = partnerOver(
-      () => [mail, docs],
-      a,
-      () => clock,
-    );
-    p1.sync!.track(alice);
-    for (let i = 0; i < 50 && !p1.sync!.warm(alice); i++, clock += 1_000) await p1.sync!.tick();
-    freezeAll(a, clock);
+    const { a, at, dir, mail } = await syncedMailDocs();
+    freezeAll(a, at);
     const b = freezing();
     b.persist(disk(dir).d);
     // A resolver that answers late: the docs connector is gone.
@@ -869,9 +855,9 @@ describe("a restart with persisted users (D425)", () => {
         return [mail];
       },
       b,
-      () => clock,
+      () => at,
     );
-    b.removeItems(alice, [itemId("mail", "m3")], clock); // Reads the user back synchronously.
+    b.removeItems(alice, [itemId("mail", "m3")], at); // Reads the user back synchronously.
     const waiting = p2.ready(alice);
     expect(waiting).not.toBeNull();
     await waiting;
