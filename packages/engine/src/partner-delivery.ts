@@ -44,7 +44,10 @@ import {
   pairKey,
   sameEntry,
   sameRef,
+  lineWords,
+  noteLines,
   sessionKey,
+  shownKey,
   versionOf,
   within,
 } from "./partner";
@@ -337,10 +340,30 @@ export abstract class PartnerDelivery extends PartnerCore {
       const packet = s.pending[k]!;
       // An update carries the item's new version; a plan alert's repeats are its purpose.
       if (packet.reason.startsWith(UPDATED) || packet.reason.startsWith("plan:")) continue;
-      const copies = this.built.get(packet)?.copies;
-      // Version-aware: a copy whose version was never shown is new content (a correction), whatever its id.
-      if (copies && copies.length > 0 && copies.every((c) => s.shown!.has(`${c.id}\u0000${c.version}`)))
-        s.pending.splice(k, 1);
+      const shown = this.built.get(packet)?.shown;
+      if (!shown) continue;
+      // The packet is worth its poll only if its own rendering shows a word the agent was never handed. `shown`'s
+      // keys carry the item's version, so a correction's words are looked up under a key nothing recorded — new
+      // content survives whatever its id; a clipped first rendering survives too, since the words past its cut were
+      // never noted.
+      const lines = noteLines(shown.lines ?? itemLinesOf(shown.text.split("\n")));
+      let rendered = false;
+      let duplicate = true;
+      for (const [n, line] of lines.entries()) {
+        const it = shown.items[n];
+        if (!it || !line.startsWith(`- [${it.sourceId}] `)) break;
+        rendered = true;
+        const words = s.shown.get(shownKey(it));
+        if (!words) {
+          duplicate = false;
+          break;
+        }
+        if (lineWords(it.sourceId, line).some((w) => !words.has(w))) {
+          duplicate = false;
+          break;
+        }
+      }
+      if (rendered && duplicate) s.pending.splice(k, 1);
     }
   }
 

@@ -1933,7 +1933,7 @@ export function itemLinesOf(all: readonly string[]): ItemLines {
 }
 
 /** `text.split("\n").slice(1, -1).filter((line) => line.startsWith("- ["))`, from the text's `ItemLines`. */
-function noteLines(text: ItemLines): string[] {
+export function noteLines(text: ItemLines): string[] {
   const { lines, head, tail } = text;
   return head || tail ? lines.slice(head ? 1 : 0, tail ? lines.length - 1 : lines.length) : lines;
 }
@@ -1942,7 +1942,7 @@ function noteLines(text: ItemLines): string[] {
  * The words `noteShown` keeps of an item's line: its source and what the line says after its `[source]` tag,
  * lowercased, read as `/[\p{L}\p{N}]+/gu` reads them (`wordsIn`'s code-unit pass, the regex for a surrogate, D1881).
  */
-function lineWords(sourceId: string, line: string): string[] {
+export function lineWords(sourceId: string, line: string): string[] {
   return wordsIn(`${sourceId} ${line.slice(line.indexOf("] ") + 2)}`.toLowerCase());
 } /**
  * How many of `items`, in order, have their line in `text` (a packet or answer: one `- [source] …` line each, in
