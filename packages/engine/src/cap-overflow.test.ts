@@ -6,12 +6,12 @@ import type { Source } from "@eden/sources";
 import { ItemCache } from "./cache";
 import { ContextPartner } from "./partner";
 import { CORE_CONFIG } from "./parts";
+import { hourOldItem as item, NOW } from "./push-check.fixture";
 
 // D2088: the packet cap — min(maxItemsPerInjection, confidentItems) — paces the agent's attention, not the
 // engine's confidence. Past it, one item still rides when it is at least twice as sure as the confident floor;
 // a merely sure item does not stretch the packet.
 
-const NOW = Date.parse("2026-10-27T09:00:00Z");
 const ref = { tenantId: "t", userId: "u1", sessionId: "s1" };
 const REQUEST =
   "Pull together the october board pack: the invoice ledger, vendor accounts, the quarterly report and the budget forecast.";
@@ -20,14 +20,6 @@ const REQUEST =
 const ALL = "october board pack invoice ledger vendor accounts quarterly report budget forecast";
 const SOME = "october board pack invoice ledger";
 
-const item = (id: string, title: string, text: string): ContextItem => ({
-  id: `mail:${id}`,
-  sourceId: "mail",
-  ref: id,
-  title,
-  text,
-  updatedAt: NOW - 3_600_000,
-});
 const strong = (id: string, tail: string) => item(id, tail, `${ALL} — ${tail}`);
 const weak = (id: string, tail: string) => item(id, tail, `${SOME} — ${tail}`);
 

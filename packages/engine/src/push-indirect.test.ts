@@ -1,25 +1,17 @@
 import { describe, expect, test } from "bun:test";
 import { SourceMap } from "@eden/graph";
 import { Budget } from "@eden/llm";
-import type { AgentEvent, ContextItem } from "@eden/protocol";
+import type { AgentEvent } from "@eden/protocol";
 import type { Source } from "@eden/sources";
 import { ItemCache } from "./cache";
 import { ContextPartner } from "./partner";
 import { CORE_CONFIG } from "./parts";
 import { indirectRest, isOpenRequest, pushStart } from "./probes";
+import { hourOldItem as item, NOW } from "./push-check.fixture";
 
 // P2 (D820): `pushIndirect` reads a need, plan, wish or question about acting as its imperative, and the open shape
 // refuses pasted log lines and chatter.
 
-const NOW = Date.parse("2026-10-27T09:00:00Z");
-const item = (id: string, title: string, text: string): ContextItem => ({
-  id: `mail:${id}`,
-  sourceId: "mail",
-  ref: id,
-  title,
-  text,
-  updatedAt: NOW - 3_600_000,
-});
 const ITEMS = [
   item("hold", "Dean invoice", "Do not pay Dean's invoice DN-44 yet: it is on hold until the dispute ends."),
   item("plain", "Dean invoice", "Dean's invoice DN-44 for the kitchen is attached as a PDF."),

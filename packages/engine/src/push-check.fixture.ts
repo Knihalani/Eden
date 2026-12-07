@@ -18,6 +18,8 @@ export const item = (id: string, title: string, text: string, ageH = 30, sourceI
   updatedAt: NOW - ageH * 3_600_000,
 });
 
+export const hourOldItem = (id: string, title: string, text: string): ContextItem => item(id, title, text, 1);
+
 /** The pool's item numbers (1-based) the prompt gave each id, read back from the user turn. */
 export const promptNumbers = (req: ChatRequest): Map<string, number> => {
   const out = new Map<string, number>();

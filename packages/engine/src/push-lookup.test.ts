@@ -10,19 +10,11 @@ import { ContextPartner } from "./partner";
 import { CORE_CONFIG } from "./parts";
 import { PushChecker } from "./push-check";
 import { CANDIDATES_LEAD, LOOKUP_HEAD_LEAD, LOOKUP_LEAD, LOOKUP_QUIET } from "./render";
+import { item, NOW } from "./push-check.fixture";
 
 // `pushLookup` (F11, D1252; rejected, kept off): a push the check left silent hands the pool's records that name the
 // request's anchors, for reference, instead of nothing.
 
-const NOW = Date.parse("2026-10-27T09:00:00Z");
-const item = (id: string, title: string, text: string, ageH: number): ContextItem => ({
-  id: `mail:${id}`,
-  sourceId: "mail",
-  ref: id,
-  title,
-  text,
-  updatedAt: NOW - ageH * 3_600_000,
-});
 // Constraint wording on the first, so the gate hands candidates and the check is asked.
 const ITEMS = [
   item("hold", "Harlow venue", "Payments to Harlow are on hold until the venue deposit dispute ends.", 2),

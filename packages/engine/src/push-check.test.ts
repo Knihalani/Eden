@@ -9,7 +9,7 @@ import { checkEngineConfig } from "./config-check";
 import { DEFAULT_CONFIG } from "./config";
 import { ContextPartner, type PushPoolReport } from "./partner";
 import { CORE_CONFIG } from "./parts";
-import { promptNumbers, saying } from "./push-check.fixture";
+import { item, NOW, promptNumbers, saying } from "./push-check.fixture";
 import { CANDIDATES_LEAD, CHECKED_LEAD, CHECKED_WHY_LEAD, CHECKED_FACTS_LEAD, PACKET_COVERS_LINE } from "./render";
 import { CHECK_SYSTEM, checkKey, checkMessages, itemMark, parseCompare, PushChecker } from "./push-check";
 import type { Trace } from "./trace";
@@ -18,15 +18,6 @@ import type { Trace } from "./trace";
 // change what the agent should do; the candidates are those, in pool order; none named sends no packet; any failure
 // leaves the unchecked candidates.
 
-const NOW = Date.parse("2026-10-27T09:00:00Z");
-const item = (id: string, title: string, text: string, ageH: number): ContextItem => ({
-  id: `mail:${id}`,
-  sourceId: "mail",
-  ref: id,
-  title,
-  text,
-  updatedAt: NOW - ageH * 3_600_000,
-});
 // Constraint wording on the first, so the default's gate hands candidates.
 const ITEMS = [
   item("hold", "Harlow venue", "Payments to Harlow are on hold until the venue deposit dispute ends.", 2),
