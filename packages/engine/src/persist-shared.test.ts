@@ -11,14 +11,16 @@ import { join } from "node:path";
 import { SourceMap } from "@eden/graph";
 import { Budget } from "@eden/llm";
 import { bucketOf, itemId, type AgentEvent, type ContextItem, type Scope } from "@eden/protocol";
-import type { ListPage, SearchQuery, Source } from "@eden/sources";
+import type { Source } from "@eden/sources";
 import { ItemCache } from "./cache";
 import { ContextPartner } from "./partner";
 import { type BlobStore, ShardedBlobStore, SharedFrozenDisk } from "./persist-shared";
 import { termIds } from "./text";
+import { listSourceClass } from "./list-source.fixture";
 
 const HOUR = 3_600_000;
 const T0 = Date.now() - HOUR;
+const ListSource = listSourceClass(T0);
 const KEY = new Uint8Array(32).map((_, i) => i + 7);
 const alice: Scope = { tenantId: "t", userId: "alice" };
 const bob: Scope = { tenantId: "t", userId: "bob" };
@@ -374,39 +376,6 @@ describe("a store shared between machines (D992)", () => {
     expect(dd.local.has(alice)).toBe(true); // the local file stands
   });
 });
-
-/** A connector with a recent-first list call. */
-class ListSource implements Source {
-  readonly kind = "test";
-  readonly description = "test";
-  lists = 0;
-  items: ContextItem[];
-  constructor(
-    readonly id: string,
-    n: number,
-  ) {
-    this.items = Array.from({ length: n }, (_, i) => ({
-      id: itemId(id, `m${i}`),
-      sourceId: id,
-      ref: `m${i}`,
-      title: i === 0 ? "Dana Lee: budget" : `Mail ${i}`,
-      text: i === 0 ? "Dana Lee says the budget review moved to Friday" : `Note ${i} about the quarterly plan`,
-      updatedAt: T0 - i * HOUR,
-    }));
-  }
-  async search(q: SearchQuery): Promise<ContextItem[]> {
-    const words = q.text.toLowerCase().split(/\W+/).filter(Boolean);
-    return this.items.filter((i) => words.some((w) => `${i.title} ${i.text}`.toLowerCase().includes(w)));
-  }
-  async list(_scope: Scope, cursor: string | undefined, limit: number): Promise<ListPage> {
-    this.lists++;
-    const at = cursor ? Number(cursor) : 0;
-    return {
-      items: this.items.slice(at, at + limit),
-      next: at + limit < this.items.length ? String(at + limit) : null,
-    };
-  }
-}
 
 function partnerOver(src: Source, cache: ItemCache, sourceMap: SourceMap, clock: () => number): ContextPartner {
   return new ContextPartner({

@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { SourceMap } from "@eden/graph";
 import { Budget } from "@eden/llm";
 import { itemId, type AgentEvent, type ContextItem, type Scope } from "@eden/protocol";
-import type { ListPage, SearchQuery, Source } from "@eden/sources";
+import type { ListPage, Source } from "@eden/sources";
 import { ItemCache } from "./cache";
 import { isPacked, packedOf } from "./packed-text";
 import { ContextPartner } from "./partner";
@@ -24,9 +24,11 @@ import {
   type FrozenDisk,
   type PersistEvent,
 } from "./persist";
+import { listSourceClass } from "./list-source.fixture";
 
 const HOUR = 3_600_000;
 const T0 = Date.now() - HOUR; // Wall-clock based: the store dates its blobs on the cache's clock.
+const ListSource = listSourceClass(T0);
 const KEY = new Uint8Array(32).map((_, i) => i + 1);
 const OTHER_KEY = new Uint8Array(32).map((_, i) => 200 - i);
 const alice: Scope = { tenantId: "t", userId: "alice" };
@@ -630,39 +632,6 @@ describe("frozen users on disk (D425)", () => {
     expect(files(dir)).toEqual([]);
   });
 });
-
-/** A connector with a recent-first list call; every call counted. */
-class ListSource implements Source {
-  readonly kind = "test";
-  readonly description = "test";
-  lists = 0;
-  searches = 0;
-  items: ContextItem[];
-  constructor(
-    readonly id: string,
-    n: number,
-  ) {
-    this.items = Array.from({ length: n }, (_, i) => ({
-      id: itemId(id, `m${i}`),
-      sourceId: id,
-      ref: `m${i}`,
-      title: i === 0 ? "Dana Lee: budget" : `Mail ${i}`,
-      text: i === 0 ? "Dana Lee says the budget review moved to Friday" : `Note ${i} about the quarterly plan`,
-      updatedAt: T0 - i * HOUR,
-    }));
-  }
-  async search(q: SearchQuery): Promise<ContextItem[]> {
-    this.searches++;
-    const words = q.text.toLowerCase().split(/\W+/).filter(Boolean);
-    return this.items.filter((i) => words.some((w) => `${i.title} ${i.text}`.toLowerCase().includes(w)));
-  }
-  async list(_scope: Scope, cursor: string | undefined, limit: number): Promise<ListPage> {
-    this.lists++;
-    const sorted = [...this.items].sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
-    const at = cursor ? Number(cursor) : 0;
-    return { items: sorted.slice(at, at + limit), next: at + limit < sorted.length ? String(at + limit) : null };
-  }
-}
 
 function partnerOver(
   src: Source | (() => Source[] | Promise<Source[]>),
