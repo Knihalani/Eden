@@ -317,7 +317,8 @@ export function buildPartner(options: BuildOptions): ContextPartner {
   const budget = () => new Budget(DEFAULT_LIMITS, undefined, tenants);
   // Screen judgments below the uncertain band, shared with dense seating: cosine cannot tell a fact from
   // the noise imitating it, but the screen can — so an imitator loses its near-ties instead of leading them.
-  // Only down-weighting judgments are kept (a clean item weighs 1 by default), keyed per user per item.
+  // Machine judgments are kept only while they down-weight (a clean item weighs 1 by default); reader
+  // verdicts stay even when clean so their protection is bounded and evicted with the judgment itself.
   const noiseJudgments = new Map<string, number>();
   // Keys the extraction reader has verdicted. The reader READ the item; the screen scored a vector, so
   // a verdict is strictly stronger evidence than any prior the sweep can re-report — and re-sweeps after
