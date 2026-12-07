@@ -296,6 +296,8 @@ const SIGNED =
 // Notification footers and links: the item's citation carries its link.
 const BOILERPLATE =
   /^(view (issue|it|in|on|the)|this (message|email) was sent|you are receiving|you('re| are)? received this|unsubscribe|confidentiality notice|join with google meet|join (the )?zoom|invitation from google calendar)/i;
+const DIAL_IN =
+  /^(one tap mobile|join by sip|join zoom meeting|join with google meet|meeting id|passcode|find your local number|dial by your location|join by phone)\b/i;
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 // A weekday, whole or short, before the comma of a date ("Sat, 24 Oct"); not any word that starts like one
 // ("Monitor, 5").
@@ -463,6 +465,9 @@ export function messageParts(
   // long run would make their leading `\s+` rescan it from every start, quadratic on hostile text).
   const lines = text
     .replace(/[ \t\r\f\v]+/g, " ")
+    .replace(/<br\s*\/?\s*>/gi, "\n")
+    .replace(/<\/(?:p|div|tr|li|h[1-6])\s*>/gi, "\n")
+    .replace(/<[^>\n]{0,300}>/g, "")
     .replace(/ ?\n[\n ]*/g, "\n")
     .replace(/\s+(On [^\n]{6,160}? wrote:)\s*/g, "\n$1\n")
     .replace(/[ \t]+((?:>[ \t]?)+)/g, "\n$1")
@@ -474,7 +479,8 @@ export function messageParts(
     // `split`: a nested quote's "On … wrote:" is put on a line of its own, unquoted, by the split above, so it is
     // where the next quoted message starts: the signature of the one before ends there too.
     if (split && !quoted && WROTE.test(line)) signed = false;
-    if (!quoted && !own) continue;
+    const structured = /^(when|where|with):\s/i.test(line);
+    if (!quoted && !own && !structured) continue;
     if (quoted && (WROTE.test(line) || /^from:/i.test(line))) {
       signed = false;
       first = true;
@@ -573,7 +579,10 @@ export function messageParts(
       const header = /^(from|date|subject):/i.test(part) || (sentTo && /^to:/i.test(part));
       part = part.replace(first && !quoted && !header ? SALUTED : GREETED, "");
       if (!quoted && !header) first = false;
-      part = part.replace(URL, "").trim();
+      part = part
+        .replace(URL, "")
+        .replace(/\b\d[\d.]*@[\w.-]+/g, "")
+        .trim();
       if (dense && !header) {
         part = part.replace(TIME_OF_DAY_GREETING, "");
         const footer = part.search(FOOTER);
@@ -581,7 +590,14 @@ export function messageParts(
         if (titleWords.length >= ECHO_RUN) part = withoutEcho(part, titleWords);
         if (COURTESY.test(part)) continue;
       }
-      if (part.length < 3 || PLEASANTRY.test(part) || BOILERPLATE.test(part)) continue;
+      if (
+        part.length < 3 ||
+        PLEASANTRY.test(part) ||
+        BOILERPLATE.test(part) ||
+        DIAL_IN.test(part) ||
+        ((part.match(/\d/g)?.length ?? 0) >= 9 && (part.match(/[\p{L}]/gu)?.length ?? 0) <= 4)
+      )
+        continue;
       const key = part.toLowerCase();
       if (seen.has(key)) continue;
       // Nothing the conversation has not already said (every content word in it): the agent has this part. A sender
