@@ -651,7 +651,7 @@ export class SourceFanout {
   planCalls(source: Source, shared?: SharedCalls): CountedPlanCalls {
     const sourceKey = (q: SearchQuery) => `${scopeKey(q.scope)}|${source.id}`;
     const key = (q: SearchQuery) =>
-      resultKey(sourceKey(q), `plan|${q.limit}|${q.text}` + (q.window ? `|${q.window.start}..${q.window.end}` : ""));
+      resultKey(sourceKey(q), tupleKey(["plan", String(q.limit), q.text, q.window?.start ?? "", q.window?.end ?? ""]));
     const calls: CountedPlanCalls = {
       made: 0,
       expectMs: (q, quantile) => {
