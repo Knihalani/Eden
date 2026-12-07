@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { itemId, type ContextItem, type Scope } from "@eden/protocol";
-import type { ListPage, SearchQuery, Source } from "@eden/sources";
+import { MailSource } from "./mail-source.fixture";
+import { itemId, type ContextItem } from "@eden/protocol";
+import type { SearchQuery } from "@eden/sources";
 import { HOUR, T0, verifySetup } from "./verify-setup.fixture";
 import { ITEM_GONE } from "./partner-verdict";
 
@@ -12,41 +13,20 @@ import { ITEM_GONE } from "./partner-verdict";
 const HOLD = itemId("mail", "hold");
 
 /** A notifying mail source whose fetch fails as scripted (one entry per call: an error message, or null to answer). */
-class Mail implements Source {
-  readonly id = "mail";
-  readonly kind = "test";
-  readonly description = "mail";
-  readonly notifies = true;
-  readonly fetchReportsGone = true;
-  fetches = 0;
+class Mail extends MailSource {
   /** Each fetch takes the next entry: a message to throw, or null to answer from `items`. Past the end: answer. */
   script: (string | null)[] = [];
   /** Thrown by every search (an upstream outage or 429), when set. */
   searchError: string | null = null;
-  items = new Map<string, ContextItem>();
   constructor(readonly withFetch = true) {
+    super();
     if (!withFetch) (this as { fetch?: unknown }).fetch = undefined;
   }
-  add(ref: string, title: string, text: string, at: number): void {
-    this.items.set(ref, { id: itemId(this.id, ref), sourceId: this.id, ref, title, text, updatedAt: at });
-  }
-  async search(q: SearchQuery): Promise<ContextItem[]> {
+  override async search(q: SearchQuery): Promise<ContextItem[]> {
     if (this.searchError) throw new Error(this.searchError);
-    const words = q.text
-      .toLowerCase()
-      .split(/\W+/)
-      .filter((w) => w.length > 3);
-    // An index that lags the mailbox: it never shows HOLD, so only the synced copy or a fetch can answer for it.
-    return [...this.items.values()].filter(
-      (i) => i.ref !== "hold" && words.some((w) => `${i.title} ${i.text}`.toLowerCase().includes(w)),
-    );
+    return super.search(q);
   }
-  async list(_scope: Scope, cursor: string | undefined, limit: number): Promise<ListPage> {
-    const sorted = [...this.items.values()].sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
-    const at = cursor ? Number(cursor) : 0;
-    return { items: sorted.slice(at, at + limit), next: at + limit < sorted.length ? String(at + limit) : null };
-  }
-  async fetch(ref: string): Promise<ContextItem | null> {
+  override async fetch(ref: string): Promise<ContextItem | null> {
     this.fetches++;
     const next = this.script.shift();
     if (typeof next === "string") throw new Error(next);

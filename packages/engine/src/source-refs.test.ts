@@ -1,8 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { SourceMap } from "@eden/graph";
 import { Budget } from "@eden/llm";
+import { MailSource } from "./mail-source.fixture";
 import { itemId, type ContextItem, type Scope } from "@eden/protocol";
-import type { ListPage, SearchQuery, Source } from "@eden/sources";
+import type { ListPage } from "@eden/sources";
 import { ItemCache, sanitizedId } from "./cache";
 import { ContextPartner } from "./partner";
 import { CORE_CONFIG } from "./parts";
@@ -26,44 +27,22 @@ const syncConfig = () => ({
   verifyDelivery: true,
 });
 
-class Mail implements Source {
-  readonly id = "mail";
-  readonly kind = "test";
-  readonly description = "mail";
-  readonly notifies = true;
-  readonly fetchReportsGone = true;
-  fetches = 0;
+class Mail extends MailSource {
   lists = 0;
   /** Each fetch takes this long (ms). */
   fetchDelayMs = 0;
   /** The next fetches throw this, while set. */
   fetchError: string | null = null;
-  items = new Map<string, ContextItem>();
-  add(ref: string, title: string, text: string, at: number): void {
-    this.items.set(ref, { id: itemId(this.id, ref), sourceId: this.id, ref, title, text, updatedAt: at });
-  }
-  async search(q: SearchQuery): Promise<ContextItem[]> {
-    const words = q.text
-      .toLowerCase()
-      .split(/\W+/)
-      .filter((w) => w.length > 3);
-    // An index that lags the mailbox: only the synced copy or a fetch answers for HOLD.
-    return [...this.items.values()].filter(
-      (i) => i.ref !== "hold" && words.some((w) => `${i.title} ${i.text}`.toLowerCase().includes(w)),
-    );
-  }
-  async list(_scope: Scope, cursor: string | undefined, limit: number): Promise<ListPage> {
-    this.lists++;
-    const sorted = [...this.items.values()].sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
-    const at = cursor ? Number(cursor) : 0;
-    return { items: sorted.slice(at, at + limit), next: at + limit < sorted.length ? String(at + limit) : null };
-  }
   /** Per ref: a delay (ms) and errors to throw, one per fetch, before answering. */
   refDelayMs = new Map<string, number>();
   refErrors = new Map<string, string[]>();
   /** Per ref: a gate the fetch waits on after reading the item (what the source said, held on the wire). */
   refGate = new Map<string, Promise<void>>();
-  async fetch(ref: string): Promise<ContextItem | null> {
+  override async list(scope: Scope, cursor: string | undefined, limit: number): Promise<ListPage> {
+    this.lists++;
+    return super.list(scope, cursor, limit);
+  }
+  override async fetch(ref: string): Promise<ContextItem | null> {
     this.fetches++;
     const delay = this.refDelayMs.get(ref) ?? this.fetchDelayMs;
     if (delay > 0) await Bun.sleep(delay);

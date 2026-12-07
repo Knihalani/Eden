@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { SourceMap } from "@eden/graph";
 import { Budget } from "@eden/llm";
-import { itemId, type AgentEvent, type ContextItem, type Injection, type Scope } from "@eden/protocol";
+import { MailSource } from "./mail-source.fixture";
+import { itemId, type AgentEvent, type ContextItem, type Injection } from "@eden/protocol";
 import type { ListPage, SearchQuery, Source } from "@eden/sources";
 import { ItemCache } from "./cache";
 import { ContextPartner } from "./partner";
@@ -18,19 +19,9 @@ const T0 = Date.UTC(2026, 10, 2, 9);
 const HOLD = itemId("mail", "hold");
 const cited = (xs: Injection[]) => xs.flatMap((x) => x.citations.map((c) => c.itemId));
 /** A notifying mail source whose fetch can be held open. */
-class Mail implements Source {
-  readonly id = "mail";
-  readonly kind = "test";
-  readonly description = "mail";
-  readonly notifies = true;
-  readonly fetchReportsGone = true;
-  fetches = 0;
-  items = new Map<string, ContextItem>();
+class Mail extends MailSource {
   private held: Promise<void> | null = null;
   private free: (() => void) | null = null;
-  add(ref: string, title: string, text: string, at: number): void {
-    this.items.set(ref, { id: itemId(this.id, ref), sourceId: this.id, ref, title, text, updatedAt: at });
-  }
   hold(): void {
     this.held = new Promise((r) => (this.free = r));
   }
@@ -38,22 +29,7 @@ class Mail implements Source {
     this.free?.();
     this.held = null;
   }
-  async search(q: SearchQuery): Promise<ContextItem[]> {
-    const words = q.text
-      .toLowerCase()
-      .split(/\W+/)
-      .filter((w) => w.length > 3);
-    // An index that lags the mailbox: it answers with nothing new, so only the held copy or a fetch can answer.
-    return [...this.items.values()].filter(
-      (i) => i.ref !== "hold" && words.some((w) => `${i.title} ${i.text}`.toLowerCase().includes(w)),
-    );
-  }
-  async list(_scope: Scope, cursor: string | undefined, limit: number): Promise<ListPage> {
-    const sorted = [...this.items.values()].sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
-    const at = cursor ? Number(cursor) : 0;
-    return { items: sorted.slice(at, at + limit), next: at + limit < sorted.length ? String(at + limit) : null };
-  }
-  async fetch(ref: string): Promise<ContextItem | null> {
+  override async fetch(ref: string): Promise<ContextItem | null> {
     this.fetches++;
     if (this.held) await this.held;
     return this.items.get(ref) ?? null;
