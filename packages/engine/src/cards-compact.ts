@@ -225,10 +225,14 @@ ${list}
   // The compact maker is the local mode's maker — every eden-local deployment. Without the verdict
   // pass the screen's prior is the last word there, and the reader-correction layer (#867) never
   // fires where most users run. Same prompt, same parse, same fail-open as the full maker's.
-  async verdict(items: Parameters<NonNullable<CardMaker["verdict"]>>[0], signal: AbortSignal): Promise<VerdictBatch> {
+  async verdict(
+    items: Parameters<NonNullable<CardMaker["verdict"]>>[0],
+    signal: AbortSignal,
+    ownerHint?: string,
+  ): Promise<VerdictBatch> {
     try {
       const res = await this.model.chat({
-        messages: verdictMessages(items),
+        messages: verdictMessages(items, ownerHint),
         maxTokens: VERDICT_MAX_TOKENS,
         json: true,
         signal,
