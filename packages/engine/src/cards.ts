@@ -2061,7 +2061,7 @@ export class CardEnricher {
         .sort((a, b) => b[1] - a[1])
         .slice(0, 10);
       if (candidates.length === 0) return;
-      const items = candidates.map(([hash]) => {
+      const sweepItem = (hash: string) => {
         const t = u.verdictTexts.get(hash)!;
         return {
           id: hash,
@@ -2071,7 +2071,8 @@ export class CardEnricher {
           text: t.text,
           ...(t.meta !== undefined ? { meta: t.meta } : {}),
         };
-      });
+      };
+      const items = candidates.map(([hash]) => sweepItem(hash));
       const res = this.deps.budget.reserve(key, session, this.limits.estimatedCallUsd);
       this.deps.budget.endSession(session);
       if (!res) return;
@@ -2081,9 +2082,14 @@ export class CardEnricher {
         v = await this.deps.maker.verdict(
           items,
           u.abort.signal,
-          // Candidates are never queue members (candidacy excludes them), so the two evidence sets
-          // are disjoint by construction and no recipient votes twice.
-          inferMailboxOwners([...u.queue.map((q) => q.item), ...items]),
+          // Candidates are never queue members (candidacy excludes them), so the evidence sets are
+          // disjoint by construction and no recipient votes twice. The evidence is everything captured,
+          // not the thin batch alone: ten items of one mailing list would crown the list's own address
+          // where the corpus's delivery headers — or its wider recipient spread — never would.
+          inferMailboxOwners([
+            ...u.queue.map((q) => q.item),
+            ...[...u.verdictTexts.keys()].map((hash) => sweepItem(hash)),
+          ]),
         );
       } catch {
         // A failed pass un-marks nothing — verdicted means asked — but the budget settles and the next
