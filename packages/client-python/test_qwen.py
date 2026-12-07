@@ -10,54 +10,13 @@ import unittest
 from pathlib import Path
 
 from eden_client import held_result
+from adapter_fixture import PACKET, FakeClient, kinds, make_plugin
 from eden_client.qwen import EdenQwen, dispatch
 
-PACKET = {"text": "packet-text"}
-
-
-class FakeClient:
-    made = []
-    all_events = []
-    fail_all = False
-
-    def __init__(self, **kw):
-        self.kw = kw
-        self.events = FakeClient.all_events
-        self.check_answer = {"verdict": "proceed", "finding": None}
-        self.inject_kinds = set()
-        self.fail = FakeClient.fail_all
-        FakeClient.made.append(self)
-
-    def observe(self, event, wait_ms=None):
-        if self.fail:
-            raise RuntimeError("down")
-        self.events.append((event, wait_ms))
-        kinds = {"user_message"} | self.inject_kinds
-        packet = PACKET if event.get("kind") in kinds else None
-        return {"injection": packet, "pending": False}
-
-    def collect(self, injection):
-        return [injection] if injection else []
-
-    def pending(self):
-        return []
-
-    def check(self, tool, data):
-        if self.fail:
-            raise RuntimeError("down")
-        return self.check_answer
 
 
 def plugin(env=None, home=None):
-    FakeClient.made = []
-    tmp = home or tempfile.mkdtemp()
-    return EdenQwen(env={"EDEN_USER_ID": "alice@x.com", "EDEN_URL": "http://eden:8790",
-                         "EDEN_CHECK_TOOLS": "*", **(env or {})},
-                    client_factory=FakeClient, home=tmp)
-
-
-def kinds(events):
-    return [e[0]["kind"] for e in events]
+    return make_plugin(EdenQwen, env, home)
 
 
 class EdenQwenTests(unittest.TestCase):

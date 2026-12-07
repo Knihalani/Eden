@@ -7,38 +7,11 @@ import tempfile
 import unittest
 
 from eden_client import held_result
+from adapter_fixture import PACKET, FakeClient as AdapterFakeClient
 from eden_client.windsurf import EdenWindsurf, dispatch
 
-PACKET = {"text": "packet-text"}
 
-
-class FakeClient:
-    made = []
-    all_events = []
-    fail_all = False
-
-    def __init__(self, **kw):
-        self.kw = kw
-        self.events = FakeClient.all_events
-        self.check_answer = {"verdict": "proceed", "finding": None}
-        self.inject_kinds = set()
-        self.fail = FakeClient.fail_all
-        FakeClient.made.append(self)
-
-    def observe(self, event, wait_ms=None):
-        if self.fail:
-            raise RuntimeError("down")
-        self.events.append((event, wait_ms))
-        kinds = {"user_message"} | self.inject_kinds
-        packet = PACKET if event.get("kind") in kinds else None
-        return {"injection": packet, "pending": False}
-
-    def collect(self, injection):
-        return [injection] if injection else []
-
-    def pending(self):
-        return []
-
+class FakeClient(AdapterFakeClient):
     def check(self, tool, args):
         self.events.append(({"kind": "check", "tool": tool}, 0))
         return self.check_answer
