@@ -510,8 +510,7 @@ describe("syncKick (D751)", () => {
     const flight = { now: 0, max: 0, users: new Set<string>(), maxUsers: 0 };
     const a = new Listing("a", 30, 1, flight);
     const b = new Listing("b", 30, 1, flight);
-    let open!: () => void;
-    const gate = new Promise<void>((r) => (open = r));
+    const { promise: gate, resolve: open } = Promise.withResolvers<void>();
     a.gate = gate;
     b.gate = gate;
     const { partner, sync, settle } = build({ syncKick: true }, [a, b]);

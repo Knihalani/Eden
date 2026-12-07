@@ -44,8 +44,7 @@ function make(extra: Partial<PartnerDeps> = {}, sources: Source[] = [crm, calend
 
 /** A source that answers only when released, to hold a lookup in flight. */
 function gated(items: ContextItem[]) {
-  let release!: () => void;
-  const gate = new Promise<void>((r) => (release = r));
+  const { promise: gate, resolve: release } = Promise.withResolvers<void>();
   const source: Source = {
     id: "slow",
     kind: "test",

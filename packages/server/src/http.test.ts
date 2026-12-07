@@ -670,8 +670,7 @@ describe("ref notices (D347): the refs a source changed, read by Eden", () => {
     const many = Array.from({ length: 101 }, (_, i) => `r${i}`);
     expect((await post("/v1/sources/refs", { userId: "u1", sourceId: "crm", refs: many })).status).toBe(400);
     let fetched = 0;
-    let release!: () => void;
-    const wire = new Promise<void>((r) => (release = r));
+    const { promise: wire, resolve: release } = Promise.withResolvers<void>();
     const mail = {
       id: "mail",
       kind: "test",

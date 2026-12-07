@@ -622,8 +622,7 @@ describe("query planner wiring", () => {
 
   test("a shadow lookup's errors never touch serving, and forget mid-shadow leaves no learning", async () => {
     let shadowPhase = false;
-    let release!: () => void;
-    const gate = new Promise<void>((r) => (release = r));
+    const { promise: gate, resolve: release } = Promise.withResolvers<void>();
     const flaky: Source = {
       id: "crm",
       kind: "test",
@@ -845,8 +844,7 @@ describe("no-model fallback (D36)", () => {
   });
 
   test("a model call aborted by session_end delivers nothing, not the fallback (D41)", async () => {
-    let started!: () => void;
-    const inFlight = new Promise<void>((r) => (started = r));
+    const { promise: inFlight, resolve: started } = Promise.withResolvers<void>();
     const hanging = {
       id: "hanging",
       chat: (req: { signal?: AbortSignal }) =>

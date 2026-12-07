@@ -248,8 +248,7 @@ describe("SourceFanout.planCalls (the query planner's calls)", () => {
 
   test("a planner call still running when its user is forgotten holds nothing afterwards", async () => {
     for (const abort of [true, false]) {
-      let release!: () => void;
-      const gate = new Promise<void>((r) => (release = r));
+      const { promise: gate, resolve: release } = Promise.withResolvers<void>();
       // A connector that ignores the abort and answers late, as a slow server may.
       const src: Source = { id: "s", kind: "t", description: "", search: async () => (await gate, [item("Dana Lee")]) };
       const f = new SourceFanout({ sanitize: (x) => x });
@@ -285,8 +284,7 @@ describe("SourceFanout.planCalls (the query planner's calls)", () => {
   });
 
   test("a planner call still running when its user is forgotten brings back no state", async () => {
-    let release!: () => void;
-    const gate = new Promise<void>((r) => (release = r));
+    const { promise: gate, resolve: release } = Promise.withResolvers<void>();
     const slow: Source = { id: "s", kind: "t", description: "", search: async () => (await gate, [item("x")]) };
     const f = new SourceFanout({ sanitize: (x) => x });
     await f.search([slow], { ...cue(), text: "warm" }, { timeoutMs: 5 }).catch(() => {});

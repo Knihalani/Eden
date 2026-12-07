@@ -20,8 +20,7 @@ describe("busy burns rate token", () => {
     const now = 0;
     const f = new SourceFanout({ sanitize: (x) => x, cacheBytes: 0, ratePerSec: 0.001, burst: 3, now: () => now });
     let calls = 0;
-    let release!: () => void;
-    const gate = new Promise<void>((r) => (release = r));
+    const { promise: gate, resolve: release } = Promise.withResolvers<void>();
     const src = { id: "s", kind: "t", description: "", search: async () => (calls++, await gate, [item]) };
     const q = (text: string) => ({ scope, text, entities: [], limit: 5 });
     const p1 = f.search([src], q("a"), { timeoutMs: 1_000 });
@@ -44,8 +43,7 @@ describe("forget during search writes back", () => {
   test("a search still running when its user is forgotten does not cache its result afterwards", async () => {
     const f = new SourceFanout({ sanitize: (x) => x });
     let calls = 0;
-    let release!: () => void;
-    const gate = new Promise<void>((r) => (release = r));
+    const { promise: gate, resolve: release } = Promise.withResolvers<void>();
     const src = { id: "s", kind: "t", description: "", search: async () => (calls++, await gate, [item]) };
     const q = { scope, text: "q", entities: [], limit: 5 };
     const running = f.search([src], q, { timeoutMs: 1_000 });
@@ -405,8 +403,7 @@ describe("results cache: real bytes, group drops, drops across state eviction", 
     // Before the fix the drop was counted on the evicted state: lost, and the in-flight page was written back.
     const f = new SourceFanout({ sanitize: (x) => x, maxStates: 8, ratePerSec: 1_000, burst: 1_000 });
     const a = { tenantId: "t", userId: "a" };
-    let release!: () => void;
-    const gate = new Promise<void>((r) => (release = r));
+    const { promise: gate, resolve: release } = Promise.withResolvers<void>();
     let text = "old";
     const slow = src("s", async () => {
       const seen = text;
@@ -427,8 +424,7 @@ describe("results cache: real bytes, group drops, drops across state eviction", 
     expect(after!.status).not.toBe("cached");
     expect(after!.items[0]!.text).toBe("new");
     // The same through the planner's calls, whose pair may have no state at all.
-    let releasePlan!: () => void;
-    const planGate = new Promise<void>((r) => (releasePlan = r));
+    const { promise: planGate, resolve: releasePlan } = Promise.withResolvers<void>();
     let planText = "old";
     const planSrc = src("p", async () => {
       const seen = planText;
@@ -448,8 +444,7 @@ describe("results cache: real bytes, group drops, drops across state eviction", 
   test("isolation: one user's drops never stop another user's in-flight call from holding its page", async () => {
     const f = new SourceFanout({ sanitize: (x) => x, maxStates: 4, ratePerSec: 1_000, burst: 1_000 });
     const a = { tenantId: "t", userId: "a" };
-    let release!: () => void;
-    const gate = new Promise<void>((r) => (release = r));
+    const { promise: gate, resolve: release } = Promise.withResolvers<void>();
     const slow = src("s", async () => (await gate, [item("a's page")]));
     const running = f.search([slow], q(a, "renewal"), { timeoutMs: 5_000 });
     const plan = f.planCalls(slow);

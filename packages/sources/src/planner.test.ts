@@ -207,8 +207,7 @@ describe("QueryPlanner", () => {
 
   test("concurrent lookups for different users never touch each other's choices or learning", async () => {
     const planner = new QueryPlanner({ seed: 2 });
-    let release!: () => void;
-    const gate = new Promise<void>((r) => (release = r));
+    const { promise: gate, resolve: release } = Promise.withResolvers<void>();
     // A's connector answers nothing, after B's lookup has run: A's cascade happens after B changed its own choices.
     const slowEmpty: Source = { id: "x", kind: "t", description: "", search: async () => (await gate, []) };
     const aScope = { tenantId: "t", userId: "a" };
@@ -271,8 +270,7 @@ describe("QueryPlanner", () => {
     const rows: PlannerArm[] = [];
     const store: PlannerStore = { loadArms: () => [], saveArms: (_s, _id, arms) => void rows.push(...arms) };
     const planner = new QueryPlanner({ seed: 1, store });
-    let release!: () => void;
-    const gate = new Promise<void>((r) => (release = r));
+    const { promise: gate, resolve: release } = Promise.withResolvers<void>();
     // The connector ignores the abort and answers anyway, after the user was forgotten.
     const late: Source = {
       id: "s",

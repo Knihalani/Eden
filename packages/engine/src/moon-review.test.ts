@@ -315,8 +315,7 @@ describe("cards: reach, anchoring, retention and day (D59)", () => {
   });
 
   test("a card landing after its item left the cache is not kept", async () => {
-    let release!: () => void;
-    const gate = new Promise<void>((r) => (release = r));
+    const { promise: gate, resolve: release } = Promise.withResolvers<void>();
     const slow: CardMaker = {
       make: async (items, today, signal) => {
         await gate;
