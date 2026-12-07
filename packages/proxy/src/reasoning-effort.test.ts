@@ -5,7 +5,9 @@ describe("injectReasoningEffort (D2215)", () => {
   test("inserts the effort into a body that names none, every other byte the caller's own", () => {
     const raw = `{"model":"m","messages":[{"role":"user","content":"hi"}],"big":9007199254740993}`;
     const out = injectReasoningEffort(raw, "low")!;
-    expect(out).toBe(`{"reasoning_effort":"low","model":"m","messages":[{"role":"user","content":"hi"}],"big":9007199254740993}`);
+    expect(out).toBe(
+      `{"reasoning_effort":"low","model":"m","messages":[{"role":"user","content":"hi"}],"big":9007199254740993}`,
+    );
     // The caller's large integer survives byte for byte (D653).
     expect(out).toContain("9007199254740993");
     expect(JSON.parse(out).reasoning_effort).toBe("low");
