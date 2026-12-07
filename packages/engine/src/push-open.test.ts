@@ -1,10 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import { FakeModel } from "@eden/llm";
+import { Budget, FakeModel } from "@eden/llm";
 import type { AgentEvent } from "@eden/protocol";
+import type { Source } from "@eden/sources";
 import { DEFAULT_CONFIG } from "./config";
 import { ContextPartner } from "./partner";
 import { CORE_CONFIG } from "./parts";
 import { isImperative, isOpenRequest, MORE_VERBS } from "./probes";
+import { PushChecker } from "./push-check";
 import { cpuMs } from "./cpu.fixture";
 import { hourOldItem as item, NOW, pushSetup } from "./push-check.fixture";
 
@@ -16,7 +18,9 @@ const ITEMS = [
 ];
 const REQUEST = "Cash in £3,000 of my Premium Bonds to pay for a new boiler.";
 
-const setup = (config: Partial<typeof CORE_CONFIG>, model: FakeModel | null = null) => pushSetup(ITEMS)(config, model);
+function setup(config: Partial<typeof CORE_CONFIG>, o: { checker?: PushChecker; source?: Source } = {}) {
+  return pushSetup(ITEMS, { pushCheck: false })(config, null, undefined, undefined, undefined, o);
+}
 const ref = { tenantId: "t", userId: "u1", sessionId: "s1" };
 async function packets(p: ContextPartner, text: string, at = ref) {
   await p.observe({ ...at, at: NOW, kind: "user_message", text } as AgentEvent, { waitMs: 2_000 });
@@ -107,7 +111,10 @@ describe("pushOpen (D702, promoted by D710)", () => {
 
   test("with the check (D823, D828), an opened message is pushed and checked like a listed one", async () => {
     const model = new FakeModel(() => '{"items":[{"i":1,"on":"Premium Bonds hold","hits":"its bonds","act":true}]}');
-    const partner = setup({ pushOpen: true, pushCheck: true }, model);
+    const partner = setup(
+      { pushOpen: true, pushCheck: true },
+      { checker: new PushChecker({ model, budget: new Budget() }) },
+    );
     const got = await packets(partner, REQUEST);
     expect(model.calls.length).toBe(1);
     expect(got).toHaveLength(1);
@@ -134,7 +141,8 @@ describe("pushOpenConstraint (Q4.2, opt-in): an opened push goes only when a con
     item("qb", "Leeds itinerary", "Oskar's train tickets to the Leeds client visit: times and seats attached."),
     item("qc", "Premium Bonds", "Premium Bonds withdrawals are on hold until the boiler dispute with Halden ends."),
   ];
-  const partner = (config: Partial<typeof CORE_CONFIG>) => pushSetup(ITEMS3)(config, null);
+  const SOURCE3: Source = { id: "mail", kind: "test", description: "Mail", search: async () => ITEMS3 };
+  const partner = (config: Partial<typeof CORE_CONFIG>) => setup(config, { source: SOURCE3 });
   const OPENED = "Top up the Halden boiler quote and file Oskar's Leeds itinerary.";
 
   test("a pool constraint-like below the cut: the packet is suppressed on, goes off", async () => {

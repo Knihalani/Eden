@@ -106,7 +106,7 @@ describe("indirectRest and pushStart (D820)", () => {
   });
 });
 
-const setup = pushSetup(ITEMS);
+const setup = pushSetup(ITEMS, { pushCheck: false, pushOpen: true });
 async function packets(p: ContextPartner, text: string, user = "u1") {
   const at = { tenantId: "t", userId: user, sessionId: "s1" };
   await p.observe({ ...at, at: NOW, kind: "user_message", text } as AgentEvent, { waitMs: 2_000 });
