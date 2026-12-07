@@ -224,6 +224,13 @@ class LangChainTests(unittest.TestCase):
         middleware.wrap_tool_call(ToolRequest(), lambda request: ToolMessage("read", "read1", "read_file"))
         self.assertEqual(self.client.checks, [("read_file", {"path": "x"})])
 
+    def test_answer_copy_counts_are_bounded_oldest_first(self):
+        for i in range(4_001):
+            self.middleware._report_result(AIMessage(f"answer {i}"))
+        self.assertEqual(len(self.middleware._answer_copies), 4_000)
+        first = next(iter(self.middleware._answer_copies))
+        self.assertNotEqual(first, self.module._key_of(AIMessage("answer 0")))
+
     def test_ask_context_formats_answer_and_sanitizes_citations(self):
         tool = self.middleware.tools[0]
         self.assertEqual(tool.name, "ask_context")
