@@ -78,6 +78,34 @@ function fakeFilter(capture: { intent?: string; tool?: string; args?: string; ou
 }
 
 describe("read-tool output filtering", () => {
+  test("memoized verdicts stay scoped to their filter instance", () => {
+    const makeFilter = (chosen: string) => {
+      let calls = 0;
+      const filter = {
+        filter() {
+          calls++;
+          return {
+            lines: [1],
+            text: chosen,
+            utility: new Float64Array(80),
+            support: new Float64Array(80),
+            inputBytes: longOutput.length,
+            outputBytes: chosen.length,
+          };
+        },
+      } as unknown as ToolFilter;
+      return { calls: () => calls, filter };
+    };
+    const first = makeFilter("first filter choice");
+    const second = makeFilter("second filter choice");
+    const messages = mkRead(1);
+    expect(toolOutputDecisions(messages, first.filter, 1_000)[0]!.text).toContain("first filter choice");
+    expect(toolOutputDecisions(messages, first.filter, 1_000)[0]!.text).toContain("first filter choice");
+    expect(toolOutputDecisions(messages, second.filter, 1_000)[0]!.text).toContain("second filter choice");
+    expect(first.calls()).toBe(1);
+    expect(second.calls()).toBe(1);
+  });
+
   test("selects large outputs of read-shaped tools and preserves all other messages", () => {
     const capture: { intent?: string; tool?: string; args?: string } = {};
     const messages: Message[] = mkRead(1);

@@ -7,9 +7,7 @@
  * strings; `toolfilter-parity.test.ts` compares exported PyTorch logits with this forward pass.
  */
 
-import { capOldest, escapeRegExp, reinsert } from "@eden/primitives";
-import { tupleKey } from "@eden/protocol";
-import { createHash } from "node:crypto";
+import { escapeRegExp } from "@eden/primitives";
 import { readFileSync } from "node:fs";
 
 const FEATN = 62;
@@ -747,7 +745,6 @@ export class ToolFilter {
   private readonly h2: Float64Array;
   private readonly fmean: Float64Array;
   private readonly qfeat: Float64Array;
-  private readonly resultCache = new Map<string, Map<string, ToolFilterVerdict>>();
 
   constructor(bytes: Uint8Array) {
     // The embedding table is deliberately high-capacity but extremely low-entropy after int4 quantisation. Keep the
@@ -1509,19 +1506,6 @@ export class ToolFilter {
     maxBytes = this.h.maxBytes,
   ): ToolFilterVerdict {
     intent = intentWithoutContextBlocks(intent);
-    // Hermes-style cumulative conversations repeat the same tool result on every later request. The exact selector
-    // is deterministic, so memoise a small bounded set keyed by hashes of the output and query context. Hashes avoid
-    // retaining raw tool text, prompts or arguments after the request ends.
-    const outputHash = createHash("sha256").update(output).digest("hex");
-    const cacheKey = createHash("sha256")
-      .update(tupleKey([intent, tool, args, String(maxLines), String(maxBytes)]))
-      .digest("hex");
-    let byOutput = this.resultCache.get(outputHash);
-    const cached = byOutput?.get(cacheKey);
-    if (cached) {
-      reinsert(this.resultCache, outputHash, byOutput!);
-      return cached;
-    }
     const lines = outputLines(output);
     const normOf = memoizedNorms(lines);
     let utility: Float64Array;
@@ -6573,15 +6557,6 @@ export class ToolFilter {
       confidentNull: selected.length === 0 && !unboundSubject && !treeLikeOutput && (lexicalNull || lowUtilityNull),
       nullPenalty,
     };
-    if (!byOutput) {
-      byOutput = new Map();
-      this.resultCache.set(outputHash, byOutput);
-    } else {
-      reinsert(this.resultCache, outputHash, byOutput);
-    }
-    reinsert(byOutput, cacheKey, verdict);
-    capOldest(byOutput, 4);
-    capOldest(this.resultCache, 12);
     return verdict;
   }
 }
