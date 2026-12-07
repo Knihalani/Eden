@@ -54,6 +54,31 @@ const until = async (cond: () => boolean, turns = 1_000) => {
   }
 };
 
+const readerFor = (maker: ReaderMaker, budget = new Budget()) => new AskReader({ maker, budget, now: () => NOW });
+
+const partnerFor = (
+  reader: AskReader,
+  config: Partial<typeof CORE_CONFIG>,
+  o: {
+    source: () => Source;
+    onReader?: (report: ReaderReport) => void;
+    onTrace?: (trace: Trace) => void;
+  },
+) => {
+  const { source, ...hooks } = o;
+  return new ContextPartner({
+    sources: async () => [source()],
+    sourceMap: new SourceMap(),
+    cache: new ItemCache(),
+    budget: new Budget(),
+    model: null,
+    now: () => NOW,
+    config: { ...CORE_CONFIG, ...config },
+    reader,
+    ...hooks,
+  });
+};
+
 /**
  * A reading held until the test releases it: the test orders "the call is in flight", "the session closes" and "the
  * reading lands" by awaits rather than by sleeping past a delay. Only the tests of a wait bound use real delays.
@@ -430,7 +455,7 @@ describe("the verdict cache (AskReader)", () => {
 
   test("cached per user and session: never shared across users, tenants or sessions", async () => {
     const maker = new ScriptedReader(() => [{ i: 0, kind: "blocks", why: "x" }]);
-    const r = new AskReader({ maker, budget: new Budget(), now: () => NOW });
+    const r = readerFor(maker);
     const a = input();
     expect((await r.verdictFor(u1, "s1", a, signal()))!.bears[0]!.id).toBe("mail:m0");
     await r.verdictFor(u1, "s1", a, signal());
@@ -467,7 +492,7 @@ describe("the verdict cache (AskReader)", () => {
 
   test("forget drops a user's verdicts and aborts their call in flight, whose answer is never kept", async () => {
     const maker = new ScriptedReader(() => [{ i: 0, kind: "blocks", why: "x" }], { delayMs: 30 });
-    const r = new AskReader({ maker, budget: new Budget(), now: () => NOW });
+    const r = readerFor(maker);
     const a = input();
     await r.verdictFor(u1, "s1", a, signal());
     expect(r.peek(u1, "s1", a)).toBeDefined();
@@ -557,18 +582,15 @@ describe("the reader in the engine (config.askReader)", () => {
     const traces: Trace[] = [];
     // What the connector itself received, against what the traces say was sent.
     const sent = { searches: 0 };
-    const p = new ContextPartner({
-      sources: async () => [source(sent)],
-      sourceMap: new SourceMap(),
-      cache: new ItemCache(),
-      budget: new Budget(),
-      model: null,
-      now: () => clock,
-      config: { ...CORE_CONFIG, askReaderWaitMs: 200, ...config },
+    const p = partnerFor(
       reader,
-      onReader: (r) => reports.push(r),
-      onTrace: (t) => traces.push(t),
-    });
+      { askReaderWaitMs: 200, ...config },
+      {
+        source: () => source(sent),
+        onReader: (r) => reports.push(r),
+        onTrace: (t) => traces.push(t),
+      },
+    );
     const answers: Record<string, { answer: string; ids: string[]; costUsd: number; usedModel: boolean }[]> = {};
     let observed: { pending: boolean } | undefined;
     for (const userId of opts.users ?? ["u1"]) {
@@ -685,16 +707,7 @@ describe("the reader in the engine (config.askReader)", () => {
     const clock = NOW;
     const mk = async (config: Partial<typeof CORE_CONFIG>) => {
       const maker = new ScriptedReader(flags("mail:hold"));
-      const p = new ContextPartner({
-        sources: async () => [source()],
-        sourceMap: new SourceMap(),
-        cache: new ItemCache(),
-        budget: new Budget(),
-        model: null,
-        now: () => clock,
-        config: { ...CORE_CONFIG, askReader: true, ...config },
-        reader: new AskReader({ maker, budget: new Budget(), now: () => clock }),
-      });
+      const p = partnerFor(readerFor(maker), { askReader: true, ...config }, { source });
       await p.ask({ tenantId: "t", userId: "u1", sessionId: "s1", question });
       return maker.calls.length;
     };
@@ -1015,17 +1028,11 @@ describe("the reader in the engine (config.askReader)", () => {
   test('a session past its budget\'s 20 calls reports the reader\'s outcome as "budget", not "none"', async () => {
     const maker = new ScriptedReader(flags("mail:hold"));
     const reports: ReaderReport[] = [];
-    const p = new ContextPartner({
-      sources: async () => [source()],
-      sourceMap: new SourceMap(),
-      cache: new ItemCache(),
-      budget: new Budget(),
-      model: null,
-      now: () => NOW,
-      config: { ...CORE_CONFIG, askReader: true, askReaderWaitMs: 200 },
-      reader: new AskReader({ maker, budget: new Budget(), now: () => NOW }),
-      onReader: (r) => reports.push(r),
-    });
+    const p = partnerFor(
+      readerFor(maker),
+      { askReader: true, askReaderWaitMs: 200 },
+      { source, onReader: (r) => reports.push(r) },
+    );
     const scope = { tenantId: "t", userId: "u1", sessionId: "s1" };
     for (let n = 0; n < 22; n++) await p.ask({ ...scope, question: `Pay the Harlow invoice number ${n} today.` });
     expect(maker.calls.length).toBe(20);
@@ -1046,16 +1053,7 @@ describe("the reader in the engine (config.askReader)", () => {
   test("the reader's budget ends each session with the partner's: 100 sessions leave no session tally", async () => {
     const maker = new ScriptedReader(flags("mail:hold"));
     const budget = new Budget();
-    const p = new ContextPartner({
-      sources: async () => [source()],
-      sourceMap: new SourceMap(),
-      cache: new ItemCache(),
-      budget: new Budget(),
-      model: null,
-      now: () => NOW,
-      config: { ...CORE_CONFIG, askReader: true, readerPush: true },
-      reader: new AskReader({ maker, budget, now: () => NOW }),
-    });
+    const p = partnerFor(readerFor(maker, budget), { askReader: true, readerPush: true }, { source });
     for (let n = 0; n < 100; n++) {
       const e = { tenantId: "t", userId: `u${n % 10}`, sessionId: `s${n}`, at: NOW };
       await p.observe({ ...e, kind: "user_message", text: REQUEST } as AgentEvent, { waitMs: 1_000 });
@@ -1067,16 +1065,11 @@ describe("the reader in the engine (config.askReader)", () => {
 
   test("the reader's model request carries the user's sticky cache key; two users get different keys", async () => {
     const model = new FakeModel(() => '{"bears":[]}');
-    const p = new ContextPartner({
-      sources: async () => [source()],
-      sourceMap: new SourceMap(),
-      cache: new ItemCache(),
-      budget: new Budget(),
-      model: null,
-      now: () => NOW,
-      config: { ...CORE_CONFIG, askReader: true, askReaderWaitMs: 1_000 },
-      reader: new AskReader({ maker: new ModelReaderMaker(model), budget: new Budget(), now: () => NOW }),
-    });
+    const p = partnerFor(
+      readerFor(new ModelReaderMaker(model)),
+      { askReader: true, askReaderWaitMs: 1_000 },
+      { source },
+    );
     const u1 = { tenantId: "t", userId: "u1" };
     const u2 = { tenantId: "t", userId: "u2" };
     for (const scope of [u1, u2]) await p.ask({ ...scope, sessionId: "s1", question: REQUEST });
@@ -1091,16 +1084,11 @@ describe("the reader in the engine (config.askReader)", () => {
   test("readerStopEarly (D240): the engine asks for the stop with the switch on, and not by default", async () => {
     const model = new FakeModel(() => '{"bears":[]}');
     const make = (readerStopEarly: boolean) =>
-      new ContextPartner({
-        sources: async () => [source()],
-        sourceMap: new SourceMap(),
-        cache: new ItemCache(),
-        budget: new Budget(),
-        model: null,
-        now: () => NOW,
-        config: { ...CORE_CONFIG, askReader: true, askReaderWaitMs: 1_000, readerStopEarly },
-        reader: new AskReader({ maker: new ModelReaderMaker(model), budget: new Budget(), now: () => NOW }),
-      });
+      partnerFor(
+        readerFor(new ModelReaderMaker(model)),
+        { askReader: true, askReaderWaitMs: 1_000, readerStopEarly },
+        { source },
+      );
     await make(true).ask({ tenantId: "t", userId: "u", sessionId: "s", question: REQUEST });
     await make(false).ask({ tenantId: "t", userId: "u", sessionId: "s", question: REQUEST });
     expect(model.calls.length).toBe(2);
@@ -1123,17 +1111,14 @@ describe("readerGateVisits (D124, R3-19): an arranged visit opens readerGate", (
   const run = async (config: Partial<typeof CORE_CONFIG>) => {
     const maker = new ScriptedReader(flags("mail:landlord"));
     const reports: ReaderReport[] = [];
-    const p = new ContextPartner({
-      sources: async () => [{ id: "mail", kind: "test", description: "Mail", search: async () => items }],
-      sourceMap: new SourceMap(),
-      cache: new ItemCache(),
-      budget: new Budget(),
-      model: null,
-      now: () => NOW,
-      config: { ...CORE_CONFIG, askReader: true, askReaderWaitMs: 200, readerGate: true, ...config },
-      reader: new AskReader({ maker, budget: new Budget(), now: () => NOW }),
-      onReader: (r) => reports.push(r),
-    });
+    const p = partnerFor(
+      readerFor(maker),
+      { askReader: true, askReaderWaitMs: 200, readerGate: true, ...config },
+      {
+        source: () => ({ id: "mail", kind: "test", description: "Mail", search: async () => items }),
+        onReader: (r) => reports.push(r),
+      },
+    );
     const a = await p.ask({ tenantId: "t", userId: "u1", sessionId: "s1", question: REQUEST, maxItems: 3 });
     return {
       calls: maker.calls.length,
