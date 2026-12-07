@@ -36,6 +36,9 @@ const cpuMs = () => {
   return (u.user + u.system) / 1000;
 };
 
+const scope = { tenantId: "t", userId: "u" };
+const at = Date.parse("2026-10-27T09:00:00Z");
+
 const item = (text: string, meta?: Record<string, string>): ContextItem => ({
   id: `x:${text.slice(0, 8)}`,
   sourceId: "x",
@@ -273,8 +276,6 @@ describe("probes: what a request implies", () => {
 });
 
 describe("probes in the engine (config.probes)", () => {
-  const scope = { tenantId: "t", userId: "u" };
-  const at = Date.parse("2026-10-27T09:00:00Z");
   const calendar = (start: string) =>
     new StaticSource("calendar", "Calendar", [
       { ref: "pe", title: "Parents' evening", text: "Hall B", meta: { start } },
@@ -419,7 +420,6 @@ describe("probes in the engine (config.probes)", () => {
 });
 
 describe("probe state is the session's own (isolation)", () => {
-  const at = Date.parse("2026-10-27T09:00:00Z");
   const notes = new StaticSource("drive", "Notes", [
     { ref: "n1", title: "People notes", text: "Dana Lee: severe nut allergy" },
     { ref: "n2", title: "Dana Lee intro", text: "Met Dana Lee at the offsite" },
@@ -558,8 +558,6 @@ describe("probe state, review round (D46)", () => {
 });
 
 describe("probes beside the lookup", () => {
-  const scope = { tenantId: "t", userId: "u" };
-  const at = Date.parse("2026-10-27T09:00:00Z");
   const notes = new StaticSource("drive", "Notes", [
     { ref: "n1", title: "Notes", text: "Dana Lee is vegetarian; a quiet table suits her best" },
   ]);
@@ -594,8 +592,6 @@ describe("probes beside the lookup", () => {
 });
 
 describe("the confident path with a model", () => {
-  const scope = { tenantId: "t", userId: "u" };
-  const at = Date.parse("2026-10-27T09:00:00Z");
   const text =
     "Invite Dana Lee to the team offsite and book a table for six at an Italian restaurant in Soho on Friday evening";
   const notes = new StaticSource("drive", "Notes", [
@@ -635,8 +631,6 @@ describe("the confident path with a model", () => {
 });
 
 describe("an absence on the day a request names (groundAway)", () => {
-  const scope = { tenantId: "t", userId: "u" };
-  const at = Date.parse("2026-10-27T09:00:00Z");
   const notes = (text: string) =>
     new StaticSource("gmail", "Mail", [
       { ref: "m1", title: "Next weekend", text, meta: { people: "Jamie Fox <j@x.example>" } },
@@ -671,8 +665,6 @@ describe("an absence on the day a request names (groundAway)", () => {
 });
 
 describe("fewer probe calls", () => {
-  const scope = { tenantId: "t", userId: "u" };
-  const at = Date.parse("2026-10-27T09:00:00Z");
   const sent = async (config: Partial<typeof CORE_CONFIG>, text: string) => {
     const queries: string[] = [];
     const notes = new StaticSource("drive", "Notes", [
@@ -701,8 +693,6 @@ describe("fewer probe calls", () => {
 });
 
 describe("the fallback for a request that asks about something it names (fallbackAsks)", () => {
-  const scope = { tenantId: "t", userId: "u" };
-  const at = Date.parse("2026-10-27T09:00:00Z");
   const notes = new StaticSource("drive", "Notes", [
     { ref: "n1", title: "People notes", text: "Dana Lee prefers a quiet table, never before 7" },
     { ref: "n2", title: "Weekly digest", text: "A good week for the team: back pain clinic opens on Friday" },
@@ -735,8 +725,6 @@ describe("the fallback for a request that asks about something it names (fallbac
 });
 
 describe("more of D48's settings, through the engine", () => {
-  const scope = { tenantId: "t", userId: "u" };
-  const at = Date.parse("2026-10-27T09:00:00Z");
   const engine = (
     sources: Source[],
     config: Partial<typeof CORE_CONFIG>,
