@@ -7,43 +7,14 @@
  * sync tests' reviews ask). The clock and timers are the test's own.
  */
 import { describe, expect, test } from "bun:test";
+import { manual, T0 } from "./sync-manual.fixture";
 import { itemId, type ContextItem, type Scope } from "@eden/protocol";
 import type { ListPage, Source, SourceFanout } from "@eden/sources";
 import { ItemCache } from "./cache";
 import { FIRST_VALUE_LE, SyncManager, type SyncOptions } from "./sync";
 
-const T0 = Date.UTC(2026, 10, 10, 9);
 const U1: Scope = { tenantId: "t1", userId: "u1" };
 const U = (tenantId: string, userId: string): Scope => ({ tenantId, userId });
-
-/** A clock and a timer that move only when told (the `sync-kick.test.ts` shape). */
-function manual() {
-  let t = T0;
-  const timers: { at: number; fn: () => void; live: boolean }[] = [];
-  const live = () => timers.filter((x) => x.live).sort((a, b) => a.at - b.at);
-  return {
-    now: () => t,
-    set t(v: number) {
-      t = v;
-    },
-    after: (ms: number, fn: () => void) => {
-      const timer = { at: t + ms, fn, live: true };
-      timers.push(timer);
-      return () => void (timer.live = false);
-    },
-    /** Moves the clock `ms` on, firing each timer due on the way at its own time; `settle` runs after each. */
-    async advance(ms: number, settle: () => Promise<void>) {
-      const end = t + ms;
-      for (let next = live()[0]; next && next.at <= end; next = live()[0]) {
-        t = next.at;
-        next.live = false;
-        next.fn();
-        await settle();
-      }
-      t = end;
-    },
-  };
-}
 
 /** A listing source of `count` items in pages of `pageSize`; `gate` holds each call until opened. */
 class Listing implements Source {

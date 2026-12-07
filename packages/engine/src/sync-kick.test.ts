@@ -7,6 +7,7 @@
  * with that mechanism removed (checked by mutation, o4-new-user-review.md).
  */
 import { describe, expect, test } from "bun:test";
+import { manual, T0 } from "./sync-manual.fixture";
 import { SourceMap } from "@eden/graph";
 import { Budget } from "@eden/llm";
 import { itemId, type AgentEvent, type ContextItem, type Scope } from "@eden/protocol";
@@ -18,41 +19,10 @@ import { ContextPartner } from "./partner";
 import type { FrozenDisk } from "./persist";
 import { SyncManager, type SyncOptions } from "./sync";
 
-const T0 = Date.UTC(2026, 10, 10, 9);
 /** `KICK_RESUMES`, `KICK_RESUME_MS` and `KICKS_AT_ONCE` (sync.ts). */
 const RESUMES = 128;
 const RESUME_MS = 500;
 const AT_ONCE = 4;
-
-/** A clock and a timer that move only when told. */
-function manual() {
-  let t = T0;
-  const timers: { at: number; fn: () => void; live: boolean }[] = [];
-  const live = () => timers.filter((x) => x.live).sort((a, b) => a.at - b.at);
-  return {
-    now: () => t,
-    after: (ms: number, fn: () => void) => {
-      const timer = { at: t + ms, fn, live: true };
-      timers.push(timer);
-      return () => void (timer.live = false);
-    },
-    /** Timers set and not yet fired or cancelled: how long from now each is due. */
-    waits: () => live().map((x) => x.at - t),
-    /** Timers ever set. */
-    set: () => timers.length,
-    /** Moves the clock `ms` on, firing each timer due on the way at its own time; `settle` runs after each. */
-    async advance(ms: number, settle: () => Promise<void>) {
-      const end = t + ms;
-      for (let next = live()[0]; next && next.at <= end; next = live()[0]) {
-        t = next.at;
-        next.live = false;
-        next.fn();
-        await settle();
-      }
-      t = end;
-    },
-  };
-}
 
 /**
  * A listing source of `count` items a user, in the pages asked. It counts its calls by user, notes each (user,
