@@ -6,7 +6,7 @@
 import { describe, expect, test } from "bun:test";
 import { SourceMap } from "@eden/graph";
 import { itemId, type ContextItem, type Scope } from "@eden/protocol";
-import type { ListPage, SearchQuery, Source } from "@eden/sources";
+import type { ListPage, SearchQuery, Source, SourceFanout } from "@eden/sources";
 import { pageOf } from "./page.fixture";
 import { corePartner } from "./core-partner.fixture";
 import { ItemCache } from "./cache";
@@ -278,11 +278,8 @@ describe("audit A5, connector calls: sync", () => {
   });
 });
 
-test("a listing that never answers (its signal ignored) times out without holding sync state", async () => {
+test("a listing that never answers is abandoned by the sync watchdog without holding sync state", async () => {
   const src = new Counted("mail", 4);
-  let hang = false;
-  const list = src.list.bind(src);
-  src.list = (sc, cursor, limit) => (hang ? new Promise<ListPage>(() => {}) : list(sc, cursor, limit));
   let clock = T0;
   const partner = partnerFor(src, () => clock, {
     syncOnDemand: true,
@@ -290,6 +287,11 @@ test("a listing that never answers (its signal ignored) times out without holdin
     syncCallsPerMin: 600,
     sourceTimeoutMs: 20,
   });
+  let hang = false;
+  const fanout = (partner as unknown as { fanout: SourceFanout }).fanout;
+  const list = fanout.list.bind(fanout);
+  fanout.list = (source, sc, cursor, limit, options) =>
+    hang ? new Promise<Awaited<ReturnType<SourceFanout["list"]>>>(() => {}) : list(source, sc, cursor, limit, options);
   partner.sync!.track(scope);
   while (!partner.sync!.warm(scope)) await partner.sync!.tick();
   (partner.sync as unknown as { o: { timeoutMs: number } }).o.timeoutMs = 20;
@@ -299,6 +301,7 @@ test("a listing that never answers (its signal ignored) times out without holdin
   hang = true;
   clock += 7 * HOUR;
   await partner.ask({ ...scope, sessionId: "s1", question: "quarterly plan note?" });
+  expect(s.busy).not.toBeNull();
   for (let p = partner.sync!.pending(); p; p = partner.sync!.pending()) await p;
   expect(s.busy).toBeNull();
   expect(partner.sync!.pending()).toBeNull();
