@@ -1074,22 +1074,36 @@ export abstract class PartnerDelivery extends PartnerCore {
     // the dense deadline measures all of dense retrieval, and the ask path pays nothing extra beyond it.
     const allFacts =
       this.config.memorySeats > 0 && this.config.cards && this.deps.cards ? this.deps.cards.memoryFacts(s.scope) : [];
-    // The cap is a cost bound, never a silent drop of the relevant: at scale the fact count exceeds it,
-    // and slicing in extraction order would exclude facts by age alone. Lexical pre-ranking costs nothing
-    // — no embeddings yet — and keeps the 128 embedded facts the plausible ones, so a fact whose words the
-    // request shares always competes for its seat no matter how large the memory grows. Facts the pre-rank
-    // ties on order among themselves as they always have; only extraction-age exclusion is gone.
-    let facts = allFacts;
-    if (allFacts.length > 128) {
+    // Embedded facts are the lane-eligible ones only: a clearance or an out-of-window fact seats nothing
+    // (`memorySeatLane` discards both), so embedding one spends the cap's budget exactly where it cannot
+    // surface. Statement dedupe ahead of the cap for the same reason — provenance copies render identically
+    // and the lane seats one — and the cap itself is generous because facts are short texts sharing the
+    // dense wait: paraphrase recall (the "home cover" class, no shared words) is the lane's reason to
+    // exist, and a cap the corpus crosses silently unbridges it. Lexical pre-ranking orders whatever still
+    // exceeds it so the embedded set is the plausible ones at any memory size.
+    const FACT_EMBED_CAP = 512;
+    const day = new Date(this.now()).toISOString().slice(0, 10);
+    const seen = new Set<string>();
+    const eligible = allFacts.filter((fact) => {
+      if (fact.predicate === "clearance") return false;
+      if (fact.validFrom && fact.validFrom > day) return false;
+      if (fact.validTo && fact.validTo < day) return false;
+      const key = `${fact.subject} ${fact.object ?? ""}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+    let facts = eligible;
+    if (eligible.length > FACT_EMBED_CAP) {
       const preWords = new Set(contentWords(cue.text).filter((w) => w.length >= 4));
-      const ranked = allFacts.map((fact, i) => {
+      const ranked = eligible.map((fact, i) => {
         const factWords = new Set(contentWords(`${fact.subject} ${fact.object ?? ""}`));
         let overlap = 0;
         for (const w of preWords) if (factWords.has(w)) overlap++;
         return { fact, overlap, i };
       });
       ranked.sort((a, b) => b.overlap - a.overlap || a.i - b.i);
-      facts = ranked.slice(0, 128).map((r) => r.fact);
+      facts = ranked.slice(0, FACT_EMBED_CAP).map((r) => r.fact);
     }
     const denseLive = this.deps.cache.liveItems(s.scope, this.now());
     const dense = await within(
