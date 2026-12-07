@@ -1,5 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
 import type { ContextItem } from "@eden/protocol";
 import {
   analyse,
@@ -20,6 +19,7 @@ import { mentionsAny, mentionsAnyByText } from "./probes";
 import * as fast from "./render";
 import * as ref from "./render.reference";
 import { rng } from "./rng.fixture";
+import { scenarioItems } from "./scenario-items.fixture";
 
 /*
  * The fourth low-level round, on the ask path (docs/research/opt-round4-ask.md): each rewrite against the code it
@@ -27,31 +27,6 @@ import { rng } from "./rng.fixture";
  */
 
 const pick = <T>(r: () => number, xs: readonly T[]): T => xs[Math.floor(r() * xs.length)]!;
-
-/** Every item (an object with a string title and text) in the eval's scenarios. */
-function scenarioItems(): ContextItem[] {
-  const dir = new URL("../../eval/scenarios/", import.meta.url).pathname;
-  const out: ContextItem[] = [];
-  const walk = (v: unknown) => {
-    if (Array.isArray(v)) for (const x of v) walk(x);
-    else if (v && typeof v === "object") {
-      const o = v as Record<string, unknown>;
-      if (typeof o.title === "string" && typeof o.text === "string") {
-        out.push({
-          id: String(o.id ?? "x"),
-          sourceId: String(o.sourceId ?? "s"),
-          ref: "r",
-          title: o.title,
-          text: o.text,
-          ...(typeof o.updatedAt === "number" ? { updatedAt: o.updatedAt } : {}),
-        });
-      }
-      for (const x of Object.values(o)) walk(x);
-    }
-  };
-  for (const f of new Bun.Glob("**/*.json").scanSync(dir)) walk(JSON.parse(readFileSync(`${dir}${f}`, "utf8")));
-  return out;
-}
 
 describe("D1932: a statement's date patterns read once, its days worked out per request", () => {
   /** Date shapes and near misses for every pattern and date word `datesOf` reads. */
@@ -151,7 +126,7 @@ describe("D1932: a statement's date patterns read once, its days worked out per 
 
   test("the eval's sentences read the same", () => {
     const r = rng(19321);
-    for (const it of scenarioItems()) {
+    for (const it of scenarioItems({ keepSourceId: true, keepUpdatedAt: true })) {
       for (const s of `${it.title}. ${it.text}`.toLowerCase().split(/[.!?;\n]+\s|\n+/)) {
         for (const vocab of [false, true]) {
           const now = Date.UTC(2026, Math.floor(r() * 12), 1 + Math.floor(r() * 28));
@@ -165,7 +140,7 @@ describe("D1932: a statement's date patterns read once, its days worked out per 
 
 describe("D1930: the conflict analysis's entry never reads a packed item's text to check it", () => {
   // The eval's texts are short: several joined make texts long enough to pack (`MIN_PACK_CHARS`).
-  const all = scenarioItems().map((x) => x.text);
+  const all = scenarioItems({ keepSourceId: true, keepUpdatedAt: true }).map((x) => x.text);
   const r0 = rng(1930);
   const texts = Array.from({ length: 300 }, () =>
     Array.from({ length: 3 + Math.floor(r0() * 5) }, () => pick(r0, all)).join(r0() < 0.5 ? "\n" : " "),
@@ -211,7 +186,7 @@ describe("D1930: the conflict analysis's entry never reads a packed item's text 
 });
 
 describe("D1931: a packet compacts only the items its size loop reaches", () => {
-  const items = scenarioItems();
+  const items = scenarioItems({ keepSourceId: true, keepUpdatedAt: true });
   const FOCI = [new Set(["freeze", "supplier", "nov"]), new Set(["budget", "q3", "hire"]), new Set<string>()];
 
   test("the lab's parts dump is told every item, in order, as when all were compacted first", () => {
@@ -347,7 +322,7 @@ describe("D1950: assess reads only the statements that can move its verdict", ()
 
   test("its verdict equals reading every statement, for 120,000 request and item pairs", () => {
     const r = rng(1935);
-    const base = scenarioItems();
+    const base = scenarioItems({ keepSourceId: true, keepUpdatedAt: true });
     // Long items: several of the eval's texts joined, so most statements carry no mark.
     const items = Array.from({ length: 400 }, (_, k) => {
       const parts = Array.from({ length: 1 + Math.floor(r() * 8) }, () => pick(r, base));

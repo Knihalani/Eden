@@ -1,5 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
 import type { ContextItem } from "@eden/protocol";
 import { ItemCache, sanitizeItem } from "./cache";
 import {
@@ -13,6 +12,7 @@ import {
   mayConstrain,
 } from "./conflict";
 import { rng } from "./rng.fixture";
+import { scenarioItems } from "./scenario-items.fixture";
 
 /*
  * D1722: a lookup re-stores every item it finds, and `put` replaced the held object even when the copy was equal in
@@ -159,31 +159,6 @@ describe("an equal copy keeps the held object (D1722)", () => {
  * one of the lists does. Checked on the eval's item texts and on fuzzed sentences built from the lists' own words.
  */
 
-/** Every item (an object with a string title and text) in the eval's scenarios. */
-function scenarioItems(): ContextItem[] {
-  const dir = new URL("../../eval/scenarios/", import.meta.url).pathname;
-  const out: ContextItem[] = [];
-  const walk = (v: unknown) => {
-    if (Array.isArray(v)) for (const x of v) walk(x);
-    else if (v && typeof v === "object") {
-      const o = v as Record<string, unknown>;
-      if (typeof o.title === "string" && typeof o.text === "string") {
-        out.push({
-          id: String(o.id ?? "x"),
-          sourceId: "s",
-          ref: "r",
-          title: o.title,
-          text: o.text,
-          ...(typeof o.updatedAt === "number" ? { updatedAt: o.updatedAt } : {}),
-        });
-      }
-      for (const x of Object.values(o)) walk(x);
-    }
-  };
-  for (const f of new Bun.Glob("**/*.json").scanSync(dir)) walk(JSON.parse(readFileSync(`${dir}${f}`, "utf8")));
-  return out;
-}
-
 /** The literal words of the mark lists' sources, so fuzzed sentences hit them, their negations and their edges. */
 const LIST_WORDS = [
   ...new Set(
@@ -219,7 +194,7 @@ describe("the mark lists' union (D1723)", () => {
     MARK_LISTS[vocab ? 1 : 0].some((re) => new RegExp(re.source, re.flags.replace("g", "")).test(s));
 
   test("the union matches a sentence exactly when one of the lists does: eval sentences and 60,000 fuzzed", () => {
-    const sentences = scenarioItems().flatMap((x) =>
+    const sentences = scenarioItems({ keepUpdatedAt: true }).flatMap((x) =>
       `${x.title}. ${x.text}`.toLowerCase().split(/[.!?;\n]+\s|\n+|,? but /),
     );
     expect(sentences.length).toBeGreaterThan(500);
@@ -239,7 +214,7 @@ describe("the mark lists' union (D1723)", () => {
   });
 
   test("analyses with the prefilter equal analyses without it: every eval item and fuzzed texts", () => {
-    const items = scenarioItems();
+    const items = scenarioItems({ keepUpdatedAt: true });
     const r = rng(17230);
     for (let i = 0; i < 3_000; i++) {
       const text = Array.from({ length: 1 + Math.floor(r() * 6) }, () => fuzzSentence(r)).join(r() < 0.5 ? ". " : "\n");
@@ -262,7 +237,7 @@ describe("the reader gate's reading, once per item (D1880)", () => {
   };
 
   test("gateOf answers as the per-call test, read first with or without visits, and again from its memo", () => {
-    const items = scenarioItems();
+    const items = scenarioItems({ keepUpdatedAt: true });
     const r = rng(1880);
     for (let i = 0; i < 3_000; i++) {
       const text = Array.from({ length: 1 + Math.floor(r() * 6) }, () => fuzzSentence(r)).join(r() < 0.5 ? ". " : "\n");
@@ -357,7 +332,7 @@ describe("the dates' month prefilter (D1883)", () => {
   });
 
   test("the eval's item sentences read the same with and without it", () => {
-    for (const it of scenarioItems()) {
+    for (const it of scenarioItems({ keepUpdatedAt: true })) {
       for (const s of `${it.title}. ${it.text}`.toLowerCase().split(/[.!?;\n]+\s|\n+/)) {
         for (const vocab of [false, true]) {
           expect(datesFor(s, NOW, vocab, NOW, true)).toEqual(datesFor(s, NOW, vocab, NOW, false));

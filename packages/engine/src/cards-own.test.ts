@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
 import type { ContextItem } from "@eden/protocol";
 import { createHash } from "node:crypto";
 import { DEONTIC, ownText, sentenceKey, strictOwnText, worthCardingStrict } from "./cards";
 import { packItem } from "./packed-text";
 import { rng } from "./rng.fixture";
+import { scenarioItems } from "./scenario-items.fixture";
 
 /*
  * D1915: the card queue's strict prefilter and sentence key read the item's own text once
@@ -56,23 +56,6 @@ function sentenceKeyReference(item: ContextItem): string | undefined {
     )
     .digest("hex")
     .slice(0, 32);
-}
-
-function scenarioItems(): ContextItem[] {
-  const dir = new URL("../../eval/scenarios/", import.meta.url).pathname;
-  const out: ContextItem[] = [];
-  const walk = (v: unknown) => {
-    if (Array.isArray(v)) for (const x of v) walk(x);
-    else if (v && typeof v === "object") {
-      const o = v as Record<string, unknown>;
-      if (typeof o.title === "string" && typeof o.text === "string") {
-        out.push({ id: String(o.id ?? "x"), sourceId: "s", ref: "r", title: o.title, text: o.text });
-      }
-      for (const x of Object.values(o)) walk(x);
-    }
-  };
-  for (const f of new Bun.Glob("**/*.json").scanSync(dir)) walk(JSON.parse(readFileSync(`${dir}${f}`, "utf8")));
-  return out;
 }
 
 const PIECES = [
