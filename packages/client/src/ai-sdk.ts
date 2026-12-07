@@ -29,6 +29,7 @@
  * sources' webhooks are outside the agent's loop: forward them with `eden.sourceChanged(sourceId, { refs })`
  * from the webhook handler.
  */
+import { tupleKey } from "@eden/protocol";
 import { ASK_CONTEXT_DESCRIPTION, askContextSchema, guardTool, withSources, type EdenClient } from "./index.ts";
 import { hashText, observeConversation, observeSessionStart, PacketPlacements, parseJsonText } from "./conversation.ts";
 import {
@@ -74,7 +75,7 @@ function keyOf(m: Message): string {
   const ids = Array.isArray(m.content)
     ? (m.content as { toolCallId?: string }[]).map((p) => p.toolCallId ?? "").join(",")
     : "";
-  return hashText(`${m.role}\u0000${textOf(m)}\u0000${ids}`);
+  return hashText(tupleKey([m.role, textOf(m), ids]));
 }
 
 /** A tool result's output as text, for Eden's `tool_result` event. */

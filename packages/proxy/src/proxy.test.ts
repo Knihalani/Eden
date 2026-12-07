@@ -138,6 +138,17 @@ describe("the proxy (D280)", () => {
     expect(events).toContain("tool_result");
   });
 
+  test("separator bytes inside a tool result cannot alias a different result as already reported", async () => {
+    const proxy = proxyFor();
+    const h = { "x-eden-user-id": "u-keys", "x-eden-session-id": "s-keys" };
+    const first = { role: "tool", tool_call_id: "b", content: "a\0x" };
+    const second = { role: "tool", tool_call_id: "x\0b", content: "a" };
+    await chat(proxy, { model: "m", messages: [first] }, h);
+    await chat(proxy, { model: "m", messages: [first, second] }, h);
+    const events = (await explain("u-keys", "s-keys")).map((d) => d.event);
+    expect(events.filter((e) => e === "tool_result").length).toBe(2);
+  });
+
   test("a conversation without a session header is keyed by its opening, stable as it grows", async () => {
     const proxy = proxyFor();
     const first = [

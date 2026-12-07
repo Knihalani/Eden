@@ -26,7 +26,7 @@
 import { capOldest, reinsert } from "@eden/primitives";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { DEFAULT_WAIT_MS, EdenClient, edenId, withContext } from "@eden/client";
-import { keylessOriginAllowed, MAX_TEXT_CHARS, type Injection } from "@eden/protocol";
+import { keylessOriginAllowed, MAX_TEXT_CHARS, tupleKey, type Injection } from "@eden/protocol";
 import {
   ASK_LOOP_MS,
   MAX_ASK_ROUNDS,
@@ -462,7 +462,7 @@ function hashOf(m: Message): string {
   // canonicalized: applying the same stripping to a user or assistant message quoting the instructions could
   // hash-collide an edited resubmission with its original and skip Eden's lookup for it.
   const text = m.role === "tool" || m.role === "function" ? canonicalToolText(textOf(m.content)) : textOf(m.content);
-  return sha256Key(`${String(m.role)}\u0000${text}\u0000${id}\u0000${calls}`);
+  return sha256Key(tupleKey([String(m.role), text, id, calls]));
 }
 
 // The envelope-references pass rewrites a result's instruction paragraph into a hash-anchored reference when a

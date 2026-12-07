@@ -35,6 +35,16 @@ describe("CanonicalMemory", () => {
     expect(m.all().find((f) => f.id === old.id)?.status).toBe("superseded");
   });
 
+  test("separator bytes in one field cannot merge a different subject/predicate pair", () => {
+    const m = new CanonicalMemory(() => 1_000);
+    const first = m.ingest({ subject: "a\0x", predicate: "b", object: "one", source: source("mail:a", 100) });
+    const second = m.ingest({ subject: "a", predicate: "x\0b", object: "two", source: source("mail:b", 200) });
+    expect(m.fact(first.id)?.status).toBe("active");
+    expect(m.fact(second.id)?.status).toBe("active");
+    expect(m.query({ subjects: ["a\0x"] }).map((f) => f.id)).toEqual([first.id]);
+    expect(m.query({ subjects: ["a"] }).map((f) => f.id)).toEqual([second.id]);
+  });
+
   test("multi predicates coexist, aliases canonicalise subjects, and validity filters", () => {
     const m = new CanonicalMemory(() => 1_000);
     m.alias("Mum", "Meera Nihalani");

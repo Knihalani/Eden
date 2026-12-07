@@ -1,5 +1,6 @@
 export * from "./types";
 export { BUCKETS, bucketOf, newId, itemId, scopeKey } from "./ids";
+export { tupleKey } from "./keys";
 export { edenHome } from "./home";
 export { LOCAL_MODEL_ENV } from "./local-env";
 export {
