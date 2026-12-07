@@ -445,15 +445,11 @@ describe("cardsScreen: the embedding screen at extraction admission", () => {
     } as never);
     // Deferred items are never extraction's read: scored and captured but not queued, they are exactly
     // the sweep's candidacy under extraction-first — the piggyback path never sees them.
-    e.enqueue(scope, [
-      item("v1", "Petting zoo day", FACTOID),
-      item("v2", "Petting zoo visit", FACTOID),
-    ], () => true);
+    e.enqueue(scope, [item("v1", "Petting zoo day", FACTOID), item("v2", "Petting zoo visit", FACTOID)], () => true);
     await e.idle();
     await new Promise((r) => setTimeout(r, 80));
     expect(shapes.some((n) => n === 2)).toBe(true);
     expect(shapes.filter((n) => n === 1).length).toBe(2);
     expect([...judged.values()].filter((s) => s === 0.02).length).toBe(2);
   });
-
 });

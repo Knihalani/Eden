@@ -213,7 +213,17 @@ export class SemanticIndex {
     const key = scopeKey(scope);
     let u = this.users.get(key);
     if (!u) {
-      u = { scope, entries: new Map(), dim: 0, working: null, queued: new Map(), dead: false, batchNow: this.batchSize, retryAt: 0, forgets: 0 };
+      u = {
+        scope,
+        entries: new Map(),
+        dim: 0,
+        working: null,
+        queued: new Map(),
+        dead: false,
+        batchNow: this.batchSize,
+        retryAt: 0,
+        forgets: 0,
+      };
       this.users.set(key, u);
     }
     // Most recently used last; one tenant's cold users cannot hold unbounded vector memory.

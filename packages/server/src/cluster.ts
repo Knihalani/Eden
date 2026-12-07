@@ -34,7 +34,7 @@ import { Gcra, OwnerTable, BUCKETS } from "@eden/primitives";
 import { bucketOf, keylessOriginAllowed } from "@eden/protocol";
 import { keyOf, tenantOf } from "./auth";
 import { buildBlobStore, storeConfig } from "./blob-store";
-import { DEFAULT_MAX_BODY_BYTES, type ServerConfig } from "./config";
+import { DEFAULT_MAX_BODY_BYTES, observeIdleTimeoutSeconds, routedForwardTimeoutMs, type ServerConfig } from "./config";
 import { sumMetrics } from "./ops";
 import { forwardFetch, readRoutedBody, sumUsage, usageParts, userOf } from "./router";
 
@@ -213,8 +213,9 @@ export interface ClusterOptions {
   /** How long a request is retried while its node refuses connections (a restart); default 5 s. */
   retryRefusedMs?: number;
   /**
-   * How long a forwarded request may take before the router answers 503 (default 60 s, R1): a node that accepts
-   * connections and hangs must not hold the router's requests open for ever. Well above an event's 5 s wait.
+   * How long a forwarded request may take before the router answers 503 (at least 60 s, and the operator's observe cap
+   * plus slack when longer): a node that accepts connections and hangs must not hold the router's requests open for
+   * ever, and a configured long observe must not be cut at the first hop.
    */
   forwardTimeoutMs?: number;
   /**
@@ -269,7 +270,7 @@ export async function startCluster(options: ClusterOptions): Promise<ClusterRout
   /** Users each node last reported holding — on every probe and every membership answer (S1-P6). */
   const heldBy = new Map<string, number>();
   const retryRefusedMs = options.retryRefusedMs ?? 5_000;
-  const forwardTimeoutMs = options.forwardTimeoutMs ?? 60_000;
+  const forwardTimeoutMs = options.forwardTimeoutMs ?? routedForwardTimeoutMs();
   const grace = config.shutdownGraceMs ?? 10_000;
   const clusterKey = config.cluster?.key ?? "";
   if (clusterKey === "") throw new Error("a cluster router needs EDEN_CLUSTER_KEY (the same on every node)");
@@ -606,6 +607,7 @@ export async function startCluster(options: ClusterOptions): Promise<ClusterRout
     port: config.port,
     hostname: config.host,
     maxRequestBodySize: maxBodyBytes,
+    idleTimeout: observeIdleTimeoutSeconds(),
     async fetch(req) {
       const url = new URL(req.url);
       if (req.method === "GET" && url.pathname === "/healthz") {
@@ -817,7 +819,7 @@ export interface EdgeOptions {
       Pick<ServerConfig, "maxBodyBytes" | "tenantRatePerSec" | "tenantBurst" | "shutdownGraceMs" | "drainDelayMs">
     >;
   ranges: TopRange[];
-  /** A forwarded request's bound (default 60 s, as the cluster router's). */
+  /** A forwarded request's bound (at least 60 s, covering the observe cap as the cluster router's does). */
   forwardTimeoutMs?: number;
   /** How long a request is retried while the cell's LB refuses connections (a rollout); default 5 s. */
   retryRefusedMs?: number;
@@ -830,7 +832,7 @@ export interface Edge {
 
 export async function startEdge(options: EdgeOptions): Promise<Edge> {
   const { config, ranges } = options;
-  const forwardTimeoutMs = options.forwardTimeoutMs ?? 60_000;
+  const forwardTimeoutMs = options.forwardTimeoutMs ?? routedForwardTimeoutMs();
   const retryRefusedMs = options.retryRefusedMs ?? 5_000;
   const maxBodyBytes = config.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES;
   const limiter = new Gcra({ ratePerSec: config.tenantRatePerSec ?? 200, burst: config.tenantBurst ?? 400 });
@@ -864,6 +866,7 @@ export async function startEdge(options: EdgeOptions): Promise<Edge> {
     port: config.port,
     hostname: config.host,
     maxRequestBodySize: maxBodyBytes,
+    idleTimeout: observeIdleTimeoutSeconds(),
     async fetch(req) {
       const url = new URL(req.url);
       if (req.method === "GET" && url.pathname === "/healthz") return Response.json({ ok: true, cells: cells.length });

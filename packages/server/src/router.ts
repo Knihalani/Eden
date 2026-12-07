@@ -43,7 +43,15 @@ import { SourceMap } from "@eden/graph";
 import { childTable, Gcra } from "@eden/primitives";
 import { BODY_MAX_DEPTH, BODY_MAX_VALUES, bodyShapeUnder, bucketOf, keylessOriginAllowed } from "@eden/protocol";
 import { keyOf, tenantOf } from "./auth";
-import { childSourceMapPath, DEFAULT_MAX_BODY_BYTES, FANOUT_COPY, MAX_PROCESSES, type ServerConfig } from "./config";
+import {
+  childSourceMapPath,
+  DEFAULT_MAX_BODY_BYTES,
+  FANOUT_COPY,
+  MAX_PROCESSES,
+  observeIdleTimeoutSeconds,
+  routedForwardTimeoutMs,
+  type ServerConfig,
+} from "./config";
 import { clusterKeyMatches, sumMetrics } from "./ops";
 import { prunePersistDirs } from "./persist";
 
@@ -600,9 +608,9 @@ export interface RouterOptions {
    */
   startTimeoutMs?: number;
   /**
-   * How long a request forwarded to a child may take before the router answers 503 (default 60 s — R1's bound in
-   * cluster.ts, the same hole here): a child that accepts the connection and hangs must not hold the router's
-   * request open for ever.
+   * How long a request forwarded to a child may take before the router answers 503 (at least 60 s, and the operator's
+   * observe cap plus slack when that is longer): a child that accepts the connection and hangs must not hold the
+   * router's request open for ever, and a configured long observe must not be cut at the first hop.
    */
   forwardTimeoutMs?: number;
   /** Receives each child's stdout (tests, the bench); unset, children write to the router's stdout. */
@@ -646,7 +654,7 @@ export async function startRouter(options: RouterOptions): Promise<Router> {
   const entry = options.entry ?? fileURLToPath(new URL("./main.ts", import.meta.url));
   const baseRestartMs = options.restartMs ?? 1_000;
   const startTimeoutMs = options.startTimeoutMs ?? 30_000;
-  const forwardTimeoutMs = options.forwardTimeoutMs ?? 60_000;
+  const forwardTimeoutMs = options.forwardTimeoutMs ?? routedForwardTimeoutMs();
   const log = options.log ?? console.error;
   const maxBodyBytes = config.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES;
   let stopping = false;
@@ -959,6 +967,7 @@ export async function startRouter(options: RouterOptions): Promise<Router> {
       hostname: config.host,
       // The same cap as each child's (D100): a chunked body past it is refused before it is buffered here.
       maxRequestBodySize: maxBodyBytes,
+      idleTimeout: observeIdleTimeoutSeconds(),
       async fetch(req) {
         const url = new URL(req.url);
         if (req.method === "GET" && url.pathname === "/readyz") {

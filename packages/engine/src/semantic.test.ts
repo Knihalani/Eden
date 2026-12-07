@@ -504,5 +504,4 @@ describe("the upgrade fallback: pre-addressing judgments still reach addressed c
     expect(index.stats.embedded).toBe(4);
     expect(widths).toContain(1);
   });
-
 });
