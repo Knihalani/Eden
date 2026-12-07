@@ -400,6 +400,48 @@ describe("cardsScreen: the embedding screen at extraction admission", () => {
     expect(askOrder).toContain("Queued noise");
   });
 
+  test("a seating-priority item is embedded ahead of the insertion order", async () => {
+    // The second prioritization gap: the verdict sweep's candidates need screen scores, but the
+    // screen sweep embedded in insertion order — an hour-deep pass at boot. What the user sees is
+    // embedded first.
+    const maker = new TableMaker();
+    maker.verdict = async (items: unknown[]) => ({ verdicts: items.map(() => true as boolean | null), costUsd: 0 });
+    const embedded: string[] = [];
+    let release: () => void = () => {};
+    const gate = new Promise<void>((r) => (release = r));
+    let opened = false;
+    const tracking = screenWith(async (texts: string[]) => {
+      if (!opened) await gate;
+      embedded.push(...texts.map((t) => t.slice(-6)));
+      return texts.map(() => [0, 0]);
+    });
+    const e = new CardEnricher(
+      {
+        maker: maker as never,
+        budget: new Budget(),
+        now: () => NOW,
+        screen: tracking,
+        judge: () => {},
+        extractionYield: () => true,
+      },
+      { maxQueue: 4 },
+    );
+    e.enqueue(
+      scope,
+      Array.from({ length: 300 }, (_, i) => item("s" + i, "Noise " + i, CONSTRAINT + " " + i)),
+    );
+    // The first embed batch is held at the gate while the priority lands, so every round after it
+    // is sorted with the priority in place: s299 — insertion order's very last — must embed ahead
+    // of the unmarked mass.
+    e.prioritizeVerdicts(scope, ["chat:s299"]);
+    opened = true;
+    release();
+    await new Promise((r) => setTimeout(r, 1_500));
+    const at = embedded.findIndex((t) => t.endsWith("299"));
+    expect(at).toBeGreaterThanOrEqual(0);
+    expect(at).toBeLessThan(100);
+  });
+
   test("a failed embed fails open: extraction decides, as without the screen", async () => {
     const maker = new TableMaker();
     const failing = screenWith(async () => {
