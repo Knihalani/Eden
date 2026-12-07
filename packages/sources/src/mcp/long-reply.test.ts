@@ -385,22 +385,6 @@ describe("the long-reply path stays linear", () => {
     }
   });
 
-  /** Least CPU ms of `f` over runs taken in turn with `g`'s, so load hits both alike. The minimum, not the
-   * median: a few-millisecond run's median swings with GC the way its minimum does not. */
-  function minimums(f: () => unknown, g: () => unknown, runs: number): [number, number] {
-    const a: number[] = [];
-    const b: number[] = [];
-    for (let k = 0; k < runs; k++) {
-      let t = cpuMs();
-      f();
-      a.push(cpuMs() - t);
-      t = cpuMs();
-      g();
-      b.push(cpuMs() - t);
-    }
-    return [Math.min(...a), Math.min(...b)];
-  }
-
   test("short number arrays cost what the plain path costs (D1900's review: a reader call for each was 2.7-4x)", () => {
     const shapes = [
       JSON.stringify({ result: Array.from({ length: 60_000 }, (_, i) => [i % 100, 2, 3]) }),
@@ -413,7 +397,7 @@ describe("the long-reply path stays linear", () => {
         LONG_REPLY.body = DEFAULTS.body;
       };
       for (let k = 0; k < 3; k++) [parseJsonText(text), plain()];
-      const [long, short] = minimums(() => parseJsonText(text), plain, 9);
+      const [long, short] = settledMinimums(() => parseJsonText(text), plain, 9);
       // About 1.0 here; 2.7-4 with a reader call for every `[` before a digit.
       expect(long).toBeLessThan(short * 1.5 + 2);
     }
@@ -486,7 +470,7 @@ describe("the long-reply path stays linear", () => {
     const flood = encoder.encode(`[${"1,".repeat(2_000_000)}1]`);
     expect(parseJsonBytes(flood)).toBeUndefined();
     for (let k = 0; k < 2; k++) bodyShapeWithin(flood, 1_008, 1_010_000);
-    const [ours, scan] = minimums(
+    const [ours, scan] = settledMinimums(
       () => parseJsonBytes(flood),
       () => bodyShapeWithin(flood, 1_008, 1_010_000),
       7,
