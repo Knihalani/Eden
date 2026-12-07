@@ -244,7 +244,9 @@ export function runProxy(): void {
         // what is in hand (D2213): on-device model runtimes answer a push check in tens of seconds, and the
         // client's 3 s default was measured to expire before any check can fire. Operators who want the judged
         // path on-device raise it here; everyone else keeps a fast first token.
-        ...(Number(process.env.EDEN_PROXY_WAIT_MS ?? "0") > 0 ? { waitMs: Number(process.env.EDEN_PROXY_WAIT_MS) } : {}),
+        ...(Number(process.env.EDEN_PROXY_WAIT_MS ?? "0") > 0
+          ? { waitMs: Number(process.env.EDEN_PROXY_WAIT_MS) }
+          : {}),
         ...(process.env.EDEN_PROXY_KEEP_PACKETS === "0" ? { keepPackets: false } : {}),
         ...(contextTokens > 0 ? { context: { budgetTokens: contextTokens } } : {}),
         // Opt-in lossy schema pruning (R2): EDEN_PROXY_SCHEMA_PRUNE_TURNS sets the user-turn depth after which
