@@ -75,6 +75,13 @@ class ToolUse:
 
 
 class Gptme(unittest.TestCase):
+    def test_message_key_tuple_fields_cannot_alias(self):
+        from eden_client.gptme import _key_of
+
+        first = type("M", (), {"role": "a\0x", "content": "b"})()
+        second = type("M", (), {"role": "a", "content": "x\0b"})()
+        self.assertNotEqual(_key_of(first), _key_of(second))
+
     def setUp(self):
         FakeClient.made = []
 

@@ -30,6 +30,7 @@ try:
 except ImportError:  # Windows: hooks degrade to unlocked read-modify-write, as before
     fcntl = None
 
+from .keys import hash_parts
 from . import held_result
 from .hermes import ASK_HINT, QUESTION, EdenHermes, _is_ask, _joined
 
@@ -179,7 +180,7 @@ class EdenClaude(EdenHermes):
             if c is None:
                 return None
             with self._locked_state(session_id) as state:
-                uid = str(tool_use_id or _key(f"{tool_name}:{tool_input}"))
+                uid = str(tool_use_id or hash_parts([str(tool_name), str(tool_input)]))
                 if uid not in state["reported"]:
                     state["reported"].append(uid)
                     res = c.observe({"kind": "tool_call", "tool": tool_name, "input": tool_input or {}},
@@ -207,7 +208,7 @@ class EdenClaude(EdenHermes):
             if c is None:
                 return None
             with self._locked_state(session_id) as state:
-                uid = f"result:{tool_use_id or _key(str(result))}"
+                uid = f"result:{tool_use_id or hash_parts([str(tool_name), str(result)])}"
                 if uid in state["reported"]:
                     return None
                 state["reported"].append(uid)
