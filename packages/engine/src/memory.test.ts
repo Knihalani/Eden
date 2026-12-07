@@ -1,7 +1,14 @@
 import { describe, expect, test } from "bun:test";
-import { CanonicalMemory } from "./memory";
+import { CanonicalMemory, type MemoryFactInput } from "./memory";
 
 const source = (itemId: string, at: number) => ({ itemId, sourceId: "mail", at });
+
+const dietary = (subject: string, object: string, itemId: string, at: number): MemoryFactInput => ({
+  subject,
+  predicate: "dietary-restriction",
+  object,
+  source: source(itemId, at),
+});
 
 describe("CanonicalMemory", () => {
   test("a newer functional value supersedes the overlapping older value", () => {
@@ -32,24 +39,18 @@ describe("CanonicalMemory", () => {
     const m = new CanonicalMemory(() => 1_000);
     m.alias("Mum", "Meera Nihalani");
     const a = m.ingest({
-      subject: "mum",
-      predicate: "dietary-restriction",
-      object: "no peanuts",
+      ...dietary("mum", "no peanuts", "mail:a", 100),
       action: "book-food",
       multi: true,
       validFrom: "2026-01-01",
       validTo: "2026-12-31",
-      source: source("mail:a", 100),
     });
     const b = m.ingest({
-      subject: "Meera Nihalani",
-      predicate: "dietary-restriction",
-      object: "vegetarian",
+      ...dietary("Meera Nihalani", "vegetarian", "mail:b", 200),
       action: "book-food",
       multi: true,
       validFrom: "2026-01-01",
       validTo: "2026-12-31",
-      source: source("mail:b", 200),
     });
     expect(m.query({ subjects: ["Mum"], actions: ["book-food"], at: "2026-06-01" }).map((f) => f.id)).toEqual([
       b.id,
@@ -81,22 +82,10 @@ describe("CanonicalMemory", () => {
 
   test("a late alias canonicalises existing facts for lookup and later supersession", () => {
     const m = new CanonicalMemory(() => 1_000);
-    const old = m.ingest({
-      subject: "Mum",
-      predicate: "dietary-restriction",
-      object: "no peanuts",
-      action: "book-food",
-      source: source("mail:old", 100),
-    });
+    const old = m.ingest({ ...dietary("Mum", "no peanuts", "mail:old", 100), action: "book-food" });
     m.alias("Mum", "Meera Nihalani");
     expect(m.query({ subjects: ["Meera Nihalani"] }).map((f) => f.id)).toEqual([old.id]);
-    const next = m.ingest({
-      subject: "Meera Nihalani",
-      predicate: "dietary-restriction",
-      object: "no nuts",
-      action: "book-food",
-      source: source("mail:new", 200),
-    });
+    const next = m.ingest({ ...dietary("Meera Nihalani", "no nuts", "mail:new", 200), action: "book-food" });
     expect(m.all().find((f) => f.id === old.id)?.status).toBe("superseded");
     expect(m.query({ subjects: ["Mum"] }).map((f) => f.id)).toEqual([next.id]);
   });
@@ -150,18 +139,8 @@ describe("CanonicalMemory", () => {
 
   test("merging alias subjects keeps only the newest overlapping functional value", () => {
     const m = new CanonicalMemory(() => 1_000);
-    const older = m.ingest({
-      subject: "Mum",
-      predicate: "dietary-restriction",
-      object: "no peanuts",
-      source: source("mail:old", 100),
-    });
-    const newer = m.ingest({
-      subject: "Meera Nihalani",
-      predicate: "dietary-restriction",
-      object: "no nuts",
-      source: source("mail:new", 200),
-    });
+    const older = m.ingest(dietary("Mum", "no peanuts", "mail:old", 100));
+    const newer = m.ingest(dietary("Meera Nihalani", "no nuts", "mail:new", 200));
     m.alias("Mum", "Meera Nihalani");
     expect(m.query({ subjects: ["Meera Nihalani"] }).map((f) => f.id)).toEqual([newer.id]);
     expect(m.all().find((f) => f.id === older.id)?.status).toBe("superseded");
@@ -170,12 +149,7 @@ describe("CanonicalMemory", () => {
   test("correcting an alias retargets facts written under the original name", () => {
     const m = new CanonicalMemory(() => 1_000);
     m.alias("Mum", "Meera Nihalani");
-    const fact = m.ingest({
-      subject: "Mum",
-      predicate: "dietary-restriction",
-      object: "no nuts",
-      source: source("mail:a", 100),
-    });
+    const fact = m.ingest(dietary("Mum", "no nuts", "mail:a", 100));
     m.alias("Mum", "Mary Nihalani");
     expect(m.query({ subjects: ["Mary Nihalani"] }).map((f) => f.id)).toEqual([fact.id]);
     expect(m.query({ subjects: ["Meera Nihalani"] })).toEqual([]);
@@ -184,18 +158,8 @@ describe("CanonicalMemory", () => {
   test("correcting a mistaken alias merge reactivates facts it only appeared to supersede", () => {
     const m = new CanonicalMemory(() => 1_000);
     m.alias("Mum", "Meera Nihalani");
-    const old = m.ingest({
-      subject: "Mum",
-      predicate: "dietary-restriction",
-      object: "no peanuts",
-      source: source("mail:old", 100),
-    });
-    const newer = m.ingest({
-      subject: "Meera Nihalani",
-      predicate: "dietary-restriction",
-      object: "no nuts",
-      source: source("mail:new", 200),
-    });
+    const old = m.ingest(dietary("Mum", "no peanuts", "mail:old", 100));
+    const newer = m.ingest(dietary("Meera Nihalani", "no nuts", "mail:new", 200));
     expect(m.all().find((f) => f.id === old.id)?.status).toBe("superseded");
     m.alias("Mum", "Mary Nihalani");
     expect(m.query({ subjects: ["Mary Nihalani"] }).map((f) => f.id)).toEqual([old.id]);
