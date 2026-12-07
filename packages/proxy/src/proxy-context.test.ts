@@ -305,12 +305,13 @@ describe("schema pruning (opt-in)", () => {
     { type: "function", function: { name: "write_file", description: "writes", parameters: {} } },
     { type: "function", function: { name: "deploy", description: "deploys", parameters: {} } },
   ];
-  const pruneProxy = (schemaPruneTurns: number) =>
+  const pruneProxy = (schemaPruneTurns: number, maxSessions?: number) =>
     createProxy({
       upstream: `http://localhost:${upstream.port}`,
       edenUrl: `http://localhost:${eden.port}`,
       edenApiKey: KEY,
       schemaPruneTurns,
+      ...(maxSessions === undefined ? {} : { maxSessions }),
     });
   const resetPrune = (turns = 3) => {
     seen.length = 0;
@@ -478,6 +479,30 @@ describe("schema pruning (opt-in)", () => {
       { role: "user", content: "and now?" },
     ];
     await postWithTools(proxy as any, second, tools(), "freeze-user");
+    expect(seen.at(-1)!.body.tools.map((t: any) => t.function.name)).not.toContain("write_file");
+  });
+  test("an active frozen prune is not evicted before its session", async () => {
+    const proxy = pruneProxy(3, 3);
+    const first = mkMessages(5);
+    await postWithTools(proxy as any, first, tools(), "freeze-user");
+    expect(seen.at(-1)!.body.tools.map((t: any) => t.function.name)).not.toContain("write_file");
+    await postWithTools(proxy as any, mkMessages(5), tools(), "other-a");
+    const usedWrite = [
+      ...first,
+      {
+        role: "assistant",
+        content: "writing",
+        tool_calls: [{ id: "w1", type: "function", function: { name: "write_file", arguments: "{}" } }],
+      },
+      { role: "tool", tool_call_id: "w1", content: "ok" },
+      { role: "user", content: "and now?" },
+    ];
+    // The active conversation is refreshed before enough other sessions arrive to evict its frozen decision's
+    // insertion-order entry. If the freeze is not refreshed too, recomputation now sees write_file in use.
+    await postWithTools(proxy as any, usedWrite, tools(), "freeze-user");
+    await postWithTools(proxy as any, mkMessages(5), tools(), "other-b");
+    await postWithTools(proxy as any, mkMessages(5), tools(), "other-c");
+    await postWithTools(proxy as any, usedWrite, tools(), "freeze-user");
     expect(seen.at(-1)!.body.tools.map((t: any) => t.function.name)).not.toContain("write_file");
   });
   test("frozen decisions apply even when visible turns drop below the threshold", async () => {

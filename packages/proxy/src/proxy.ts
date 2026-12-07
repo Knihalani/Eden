@@ -1536,6 +1536,10 @@ export function createProxy(options: ProxyOptions): (req: Request) => Promise<Re
     }
     const pruneKey = tupleKey([pruneUser, pruneDiscriminator]);
     const frozenPrune = options.schemaPruneTurns && !options.shadow ? frozenPrunes.get(pruneKey) : undefined;
+    // The freeze's lifetime is the active session's: hits are least-recently-used too. Leaving insertion order
+    // untouched evicts a busy long-running session before idle ones, after which recomputation can rewrite the
+    // tools array again — the provider-cache churn freezing exists to prevent.
+    if (frozenPrune !== undefined) reinsert(frozenPrunes, pruneKey, frozenPrune);
     if (
       options.schemaPruneTurns &&
       !options.shadow &&
