@@ -1,8 +1,7 @@
-import { hashString } from "@eden/primitives";
 import { describe, expect, test } from "bun:test";
 import { itemId, type AgentEvent, type Scope } from "@eden/protocol";
 import type { Ledger } from "./ledger";
-import { ContextPartner } from "./partner";
+import { ContextPartner, versionOf } from "./partner";
 import { HOUR, NEW, HOLD, REQUEST, cited, say, setup, until, user, type SlowListSource } from "./push-behind.fixture";
 
 // `readerPushBehind` (audit 2026-11-03b, lat-push-read-waits-poll): under `syncPollBehind` the push's own lookup no
@@ -351,9 +350,7 @@ describe("revisionNotice beside the push's second reading (wave-1 review)", () =
     // The session watches for revisions (it was handed a copy of something else).
     const P = p as any;
     const n0 = P.deps.cache.get(user, N0, now());
-    P.watchCopies(P.sessions.get("t1/u1#s1"), [
-      { id: N0, sourceId: "mail", version: hashString(`${n0.title}\n${n0.text}`, 0) },
-    ]);
+    P.watchCopies(P.sessions.get("t1/u1#s1"), [{ id: N0, sourceId: "mail", version: versionOf(n0) }]);
     advance(5 * HOUR);
     src.items = src.items.filter((i) => i.ref !== "hold");
     src.add(

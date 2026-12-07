@@ -33,6 +33,7 @@ import { sanitizeForStore } from "@eden/redact";
 import { hashString, capOldest, reinsert, Vocab } from "@eden/primitives";
 import { type Source } from "@eden/sources";
 import { sanitizedId, type Sketch } from "./cache";
+import { tupleFingerprint52 } from "./fingerprint";
 import { cardNames, CLEARED_STATES, type CardNames, type CardStats } from "./cards";
 import { type ReaderVerdict } from "./reader";
 import { type PushCheckRead } from "./push-check";
@@ -1985,7 +1986,13 @@ export const shownReadings = {
 }; /** An item's words as the ledger records them (`Ledger.revised`): a copy edited at its source hashes otherwise. */
 export function versionOf(item: ContextItem): number {
   const r = readingOf(item);
-  return (r.version ??= hashString(`${item.title}\n${item.text}`, 0));
+  return (r.version ??= tupleFingerprint52([item.title, item.text]));
+}
+
+/** The pre-upgrade version hash, read only when a frozen pre-upgrade ledger is compared against the item. */
+export function legacyVersionOf(item: ContextItem): number {
+  const r = readingOf(item);
+  return (r.legacyVersion ??= hashString(`${item.title}\n${item.text}`, 0));
 } /** `timesOf` an item, read once per item object (`readingOf`); the array is shared, and never changed by a reader. */
 export function timesOfItem(item: ContextItem): string[] {
   const r = readingOf(item);
@@ -2004,6 +2011,7 @@ export interface Reading {
   text: string | null;
   title: string;
   version?: number;
+  legacyVersion?: number;
   times?: string[];
   settled?: boolean;
 } /**

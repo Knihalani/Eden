@@ -109,10 +109,12 @@ export class Ledger {
     return this.versions.has(itemId);
   }
 
-  /** Delivered within the cooldown with a recorded version other than `version`: the agent holds an older copy. */
-  revised(itemId: string, version: number, turn: number): boolean {
+  /** Delivered within the cooldown with a recorded version other than `version`: the agent holds an older copy.
+   * `legacyVersion` is the pre-upgrade hash of the same words, so a frozen ledger does not call every unchanged item
+   * revised once after an upgrade. */
+  revised(itemId: string, version: number, turn: number, legacyVersion?: number): boolean {
     const was = this.versions.get(itemId);
-    return was !== undefined && was !== version && !this.isFresh(itemId, turn);
+    return was !== undefined && was !== version && was !== legacyVersion && !this.isFresh(itemId, turn);
   }
 
   mark(itemIds: string[], turn: number, versions?: readonly number[]): void {
@@ -182,9 +184,9 @@ export class Ledger {
   }
 
   /** The agent was handed another version of the item than `version`: what it holds is superseded. */
-  superseded(itemId: string, version: number): boolean {
+  superseded(itemId: string, version: number, legacyVersion?: number): boolean {
     const was = this.shown.get(itemId);
-    return was !== undefined && was.version !== version;
+    return was !== undefined && was.version !== version && was.version !== legacyVersion;
   }
 
   /** The copies the agent was handed, least recently shown first. */

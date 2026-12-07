@@ -27,10 +27,10 @@
  * Neither ever adds a call: they only skip calls the probes would have made. All state is per user (tenant/user
  * scope key), bounded, and dropped with the user (`forget`). Nothing here reads item text beyond a hash of it.
  */
-import { scopeKey, tupleKey, type ContextItem, type Scope } from "@eden/protocol";
+import { scopeKey, type ContextItem, type Scope } from "@eden/protocol";
 import { betaIncInv, capOldest, decrementCount, reinsert } from "@eden/primitives";
-import { createHash } from "node:crypto";
 import { hasWord } from "./consequence";
+import { tupleFingerprint52 } from "./fingerprint";
 
 /**
  * What a probe asks for: a request's first or second person, an organisation, its topic, a role, a day's listing,
@@ -123,17 +123,9 @@ const recordOf = (u: UserEconomy, key: string) => u.asked.get(key) ?? u.side.get
 /** A query's key at one source: the source first, so a source's keys can be dropped with it. */
 const queryKey = (sourceId: string, query: string) => `${sourceId}\u0000${query}`;
 const armKey = (kind: ProbeKind, sourceId: string) => `${sourceId}\u0000${kind}`;
-// Cryptographic tuple fingerprints, 52 bits so the persisted numeric form stays exact: item ids, titles and text
-// all carry newlines, and a 32-bit or delimiter-joined print can call two different answers identical, suppressing
-// the very change signal the economy exists to learn.
-const printOf = (item: ContextItem) =>
-  Number.parseInt(
-    createHash("sha256")
-      .update(tupleKey([item.id, item.title, item.text]))
-      .digest("hex")
-      .slice(0, 13),
-    16,
-  );
+// Cryptographic tuple fingerprints: item ids, titles and text all carry newlines, and a 32-bit or delimiter-joined
+// print can call two different answers identical, suppressing the very change signal the economy exists to learn.
+const printOf = (item: ContextItem) => tupleFingerprint52([item.id, item.title, item.text]);
 
 export class ProbeEconomy {
   private readonly users = new Map<string, UserEconomy>();
