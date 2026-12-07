@@ -598,45 +598,43 @@ class Gen {
 
   private external(): SimTask {
     const r = this.r;
-    for (;;) {
-      const x = r.next();
-      if (x < 0.35) {
-        const arc = r.pick(this.arcs("meeting"));
-        const s = arc.slots;
-        const text = `New email from ${s.full}: "${r.pick(["Running a bit late, still ok to meet?", "Can we push our plans?", `Still on for ${s.activity}?`])}"`;
-        return this.externalTask("external-meeting", arc, text, [arc.facts.event!], [arc.facts.constraint!]);
-      }
-      if (x < 0.65) {
-        const arc = r.pick(this.arcs("deal"));
-        const s = arc.slots;
-        const text = `New email from ${s.full} (${s.org}): "${r.pick(["Can we get on a call about the contract this week?", "Any update on the pricing?", "Legal is asking for the order form"])}"`;
-        return this.externalTask(
-          "external-deal",
-          arc,
-          text,
-          [arc.facts.pricing!],
-          [arc.facts.record!, arc.facts.notes!, arc.facts.call!],
-        );
-      }
-      if (x < 0.85) {
-        const arc = r.pick(this.arcs("ticket"));
-        const s = arc.slots;
-        const text = `Jira: ${s.key} was updated by ${s.full}`;
-        return this.externalTask("external-ticket", arc, text, [arc.facts.blocker!], [arc.facts.status!]);
-      }
-      const arcs = this.arcs("invoice");
-      const arc = r.pick(arcs);
+    const x = r.next();
+    if (x < 0.35) {
+      const arc = r.pick(this.arcs("meeting"));
       const s = arc.slots;
-      const text = `New email from ${s.org}: "Reminder: invoice ${s.no} is overdue"`;
-      const f = arc.facts;
+      const text = `New email from ${s.full}: "${r.pick(["Running a bit late, still ok to meet?", "Can we push our plans?", `Still on for ${s.activity}?`])}"`;
+      return this.externalTask("external-meeting", arc, text, [arc.facts.event!], [arc.facts.constraint!]);
+    }
+    if (x < 0.65) {
+      const arc = r.pick(this.arcs("deal"));
+      const s = arc.slots;
+      const text = `New email from ${s.full} (${s.org}): "${r.pick(["Can we get on a call about the contract this week?", "Any update on the pricing?", "Legal is asking for the order form"])}"`;
       return this.externalTask(
-        "external-invoice",
+        "external-deal",
         arc,
         text,
-        f.paid ? [f.paid] : [f.invoice!],
-        f.paid ? [f.invoice!] : [],
+        [arc.facts.pricing!],
+        [arc.facts.record!, arc.facts.notes!, arc.facts.call!],
       );
     }
+    if (x < 0.85) {
+      const arc = r.pick(this.arcs("ticket"));
+      const s = arc.slots;
+      const text = `Jira: ${s.key} was updated by ${s.full}`;
+      return this.externalTask("external-ticket", arc, text, [arc.facts.blocker!], [arc.facts.status!]);
+    }
+    const arcs = this.arcs("invoice");
+    const arc = r.pick(arcs);
+    const s = arc.slots;
+    const text = `New email from ${s.org}: "Reminder: invoice ${s.no} is overdue"`;
+    const f = arc.facts;
+    return this.externalTask(
+      "external-invoice",
+      arc,
+      text,
+      f.paid ? [f.paid] : [f.invoice!],
+      f.paid ? [f.invoice!] : [],
+    );
   }
 
   private externalTask(type: string, arc: Arc, text: string, must: string[], ok: string[]): SimTask {

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { SourceMap } from "@eden/graph";
 import { Budget, FakeModel } from "@eden/llm";
-import type { AgentEvent, ContextItem } from "@eden/protocol";
+import type { AgentEvent, ContextItem, ObserveResult } from "@eden/protocol";
 import { QueryPlanner, StaticSource, type Source } from "@eden/sources";
 import { ItemCache } from "./cache";
 import { timeWindow } from "./grounding";
@@ -49,6 +49,10 @@ const item = (text: string, meta?: Record<string, string>): ContextItem => ({
 });
 
 type PartnerDeps = ConstructorParameters<typeof ContextPartner>[0];
+
+type PendingRef = Parameters<ContextPartner["takePending"]>[0];
+const deliveredIds = (r: ObserveResult, p: ContextPartner, ref: PendingRef) =>
+  [...(r.injection ? [r.injection] : []), ...p.takePending(ref)].flatMap((i) => i.citations.map((c) => c.itemId));
 
 function probePartner(
   sources: PartnerDeps["sources"],
@@ -297,9 +301,7 @@ describe("probes in the engine (config.probes)", () => {
     );
     const sessionId = "s";
     const r = await p.observe({ ...scope, sessionId, at, kind: "user_message", text } as AgentEvent, { waitMs: 1_000 });
-    const got = [...(r.injection ? [r.injection] : []), ...p.takePending({ ...scope, sessionId })].flatMap((i) =>
-      i.citations.map((c) => c.itemId),
-    );
+    const got = deliveredIds(r, p, { ...scope, sessionId });
     return { got, calls };
   };
   const ask = "Set up dinner with Jamie Fox on Thursday 29 October at 19:00";
@@ -411,9 +413,7 @@ describe("probes in the engine (config.probes)", () => {
       { ...s, at: at + 60_000, kind: "user_message", text: "Right. Who is he again exactly?" } as AgentEvent,
       { waitMs: 1_000 },
     );
-    const got = [...(r.injection ? [r.injection] : []), ...p.takePending(s)].flatMap((i) =>
-      i.citations.map((c) => c.itemId),
-    );
+    const got = deliveredIds(r, p, s);
     // The contact record answers it — an item only mentioning the name is context, not the record.
     expect(got).toEqual(["crm:contact-leo"]);
   });
@@ -706,9 +706,7 @@ describe("the fallback for a request that asks about something it names (fallbac
     const r = await p.observe({ ...scope, sessionId: "s", at, kind: "user_message", text } as AgentEvent, {
       waitMs: 1_000,
     });
-    return [...(r.injection ? [r.injection] : []), ...p.takePending({ ...scope, sessionId: "s" })].flatMap((i) =>
-      i.citations.map((c) => c.itemId),
-    );
+    return deliveredIds(r, p, { ...scope, sessionId: "s" });
   };
 
   test("an item naming what the request names, sharing two of its terms, is delivered", async () => {
@@ -752,9 +750,7 @@ describe("more of D48's settings, through the engine", () => {
     const r = await p.observe({ ...scope, sessionId: "s", at, kind: "user_message", text } as AgentEvent, {
       waitMs: 1_000,
     });
-    return [...(r.injection ? [r.injection] : []), ...p.takePending({ ...scope, sessionId: "s" })].flatMap((i) =>
-      i.citations.map((c) => c.itemId),
-    );
+    return deliveredIds(r, p, { ...scope, sessionId: "s" });
   };
 
   test("judgeContested: two sure items go to the judge, one does not", async () => {
