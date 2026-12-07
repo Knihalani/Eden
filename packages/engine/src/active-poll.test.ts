@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { SourceMap } from "@eden/graph";
-import { itemId, type ContextItem, type Scope } from "@eden/protocol";
-import type { ListPage, SearchQuery, Source } from "@eden/sources";
-import { pageOf } from "./page.fixture";
+import { itemId, type Scope } from "@eden/protocol";
+import type { ListPage } from "@eden/sources";
 import { corePartner } from "./core-partner.fixture";
+import { MappedSource } from "./mapped-source.fixture";
 import { ItemCache } from "./cache";
 
 // F3 (`syncActivePollMs`, trial; D1131): a quiet source is trusted for up to `syncMaxStaleMs` (6 h) by its learned
@@ -14,29 +14,16 @@ import { ItemCache } from "./cache";
 const MIN = 60_000;
 const T0 = Date.UTC(2026, 10, 2, 9);
 
-class Notes implements Source {
-  readonly kind = "test";
-  readonly description = "notes";
-  docs = new Map<string, { text: string; at: number }>();
-  lists = 0;
+class Notes extends MappedSource {
   /** A listing at this cursor throws once (a connector's transient failure mid-poll). */
   failOnceAt: string | undefined;
-  constructor(readonly id: string) {}
-  item(ref: string): ContextItem {
-    const d = this.docs.get(ref)!;
-    return { id: itemId(this.id, ref), sourceId: this.id, ref, title: ref, text: d.text, updatedAt: d.at };
-  }
-  async search(_q: SearchQuery): Promise<ContextItem[]> {
-    return [];
-  }
-  async list(_s: Scope, cursor: string | undefined, limit: number): Promise<ListPage> {
-    this.lists++;
+  override list(_s: Scope, cursor: string | undefined, limit: number): Promise<ListPage> {
     if (cursor !== undefined && cursor === this.failOnceAt) {
+      this.lists++;
       this.failOnceAt = undefined;
-      throw new Error("connector hiccup");
+      return Promise.reject(new Error("connector hiccup"));
     }
-    const all = [...this.docs.keys()].map((r) => this.item(r)).sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
-    return pageOf(all, cursor, limit);
+    return super.list(_s, cursor, limit);
   }
 }
 
