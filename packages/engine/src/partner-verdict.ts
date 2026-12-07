@@ -1238,7 +1238,8 @@ export abstract class PartnerVerdict extends PartnerCheck {
       // when something does. `cosine <= maxCosine` always, so a high-standing best fact tightens the
       // window onto its own shoulders, and a flat memory admits exactly what the floor alone admitted.
       const cosineOnlyAdmits = cosine >= 0.3 && cosine >= maxCosine - COSINE_MARGIN;
-      if (logit !== undefined ? logit >= 0 : matched >= 1 || entityHit || cosineOnlyAdmits) scored.push({ fact, score });
+      if (logit !== undefined ? logit >= 0 : matched >= 1 || entityHit || cosineOnlyAdmits)
+        scored.push({ fact, score });
     }
     scored.sort((a, b) => b.score - a.score);
     const out: Scored[] = [];
