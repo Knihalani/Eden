@@ -50,6 +50,13 @@ const card = (c: Partial<Card>): Card => ({
   statement: "Kestrel frozen",
   ...c,
 });
+const kestrelDeployFreeze = () =>
+  card({
+    entities: ["Kestrel"],
+    start: "2026-11-04",
+    end: "2026-11-09",
+    statement: "Kestrel deploys are frozen from 4 to 9 November.",
+  });
 
 describe("the prefilter (worthCarding)", () => {
   test("constraint language passes; bulk mail, invitations and small talk do not", () => {
@@ -527,12 +534,7 @@ describe("the enricher (CardEnricher)", () => {
       updatedAt: NOW - HOUR,
     };
     const maker = new TableMaker({
-      "Freeze notice": card({
-        entities: ["Kestrel"],
-        start: "2026-11-04",
-        end: "2026-11-09",
-        statement: "Kestrel deploys are frozen from 4 to 9 November.",
-      }),
+      "Freeze notice": kestrelDeployFreeze(),
       "Freeze update": card({
         entities: ["Kestrel"],
         start: "2026-11-06",
@@ -591,13 +593,7 @@ describe("the enricher (CardEnricher)", () => {
       updatedAt: NOW - HOUR,
     };
     const maker = new TableMaker({
-      "Deploy freeze": card({
-        actions: ["deploy"],
-        entities: ["Kestrel"],
-        start: "2026-11-04",
-        end: "2026-11-09",
-        statement: "Kestrel deploys are frozen from 4 to 9 November.",
-      }),
+      "Deploy freeze": kestrelDeployFreeze(),
       "Meeting moved": card({
         kind: "status-change",
         actions: ["schedule"],
@@ -624,12 +620,7 @@ describe("the enricher (CardEnricher)", () => {
       updatedAt: NOW - HOUR,
     };
     const maker = new TableMaker({
-      "Original freeze": card({
-        entities: ["Kestrel"],
-        start: "2026-11-04",
-        end: "2026-11-09",
-        statement: "Kestrel deploys are frozen from 4 to 9 November.",
-      }),
+      "Original freeze": kestrelDeployFreeze(),
       "Moved freeze": card({
         kind: "status-change",
         entities: ["Kestrel"],
@@ -702,13 +693,7 @@ describe("the enricher (CardEnricher)", () => {
       updatedAt: NOW - HOUR,
     };
     const maker = new TableMaker({
-      "Deploy freeze": card({
-        actions: ["deploy"],
-        entities: ["Kestrel"],
-        start: "2026-11-04",
-        end: "2026-11-09",
-        statement: "Kestrel deploys are frozen from 4 to 9 November.",
-      }),
+      "Deploy freeze": kestrelDeployFreeze(),
       "Travel freeze": card({
         actions: ["travel"],
         entities: ["Kestrel"],
@@ -813,13 +798,7 @@ describe("the enricher (CardEnricher)", () => {
       id: "mail:copy-b",
     };
     const maker = new TableMaker({
-      "Deploy freeze": card({
-        actions: ["deploy"],
-        entities: ["Kestrel"],
-        start: "2026-11-04",
-        end: "2026-11-09",
-        statement: "Kestrel deploys are frozen from 4 to 9 November.",
-      }),
+      "Deploy freeze": kestrelDeployFreeze(),
     });
     const e = new CardEnricher({ maker, budget: new Budget(), now: () => NOW });
     e.enqueue(scope, [first, second]);
