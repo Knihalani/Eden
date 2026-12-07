@@ -821,6 +821,7 @@ export class ModelCardMaker implements CardMaker {
         maxTokens: this.options.maxTokens ?? Math.max(INTENT_MAX_TOKENS, INTENT_TOKENS_PER_ITEM * items.length),
         json: true,
         signal,
+        timeoutMs: EXTRACTION_TIMEOUT_MS,
       });
       return {
         cards: items.map(() => null),
@@ -838,6 +839,7 @@ export class ModelCardMaker implements CardMaker {
           : Math.max(CARD_MAX_TOKENS, CARD_TOKENS_PER_ITEM * items.length)),
       json: true,
       signal,
+      timeoutMs: EXTRACTION_TIMEOUT_MS,
     });
     // A batch cut off at the cap is unreadable past the cut: what parsed stands, the rest is uncovered. The enricher
     // reads `truncated` to send the batch again.
@@ -866,6 +868,11 @@ export const VERDICT_MAX_TOKENS = 8_192;
  *  with extraction measured 178s against the 120s wall every pass died at — silently, fail-open, the sweep
  *  consuming items it never read. Background work can wait; interactive calls keep their own deadline. */
 export const VERDICT_TIMEOUT_MS = 480_000;
+/** Extraction's own calls are the same shape of background batch work as the verdict pass: ten items of
+ *  reasoning-model deliberation on a contended endpoint measure past the interactive default, and a call
+ *  that dies at the wall costs its whole batch silently — the fail-open catch reads it as a model failure,
+ *  the batch's items requeue, and the burn is invisible in everything but pace. */
+export const EXTRACTION_TIMEOUT_MS = 480_000;
 
 /** The verdict pass's prompt: the same items the extraction just read, one judgment each. */
 export function verdictMessages(items: ContextItem[], owners?: string[]): ChatMessage[] {
