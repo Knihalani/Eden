@@ -6,8 +6,8 @@ import { Vocab } from "@eden/primitives";
 import { QueryPlanner, StaticSource, type Source } from "@eden/sources";
 import { ItemCache } from "./cache";
 import { ContextPartner, type PartnerDeps } from "./partner";
-import { CORE_CONFIG } from "./parts";
-import type { ShadowRecord, Trace } from "./trace";
+import type { ShadowRecord } from "./trace";
+import { tracePartner } from "./trace-partner.fixture";
 
 /**
  * A partner's sessions as JSON, each session's vocabulary as its terms: since D998 a `Vocab` holds its terms as bytes,
@@ -39,19 +39,7 @@ const calendar = new StaticSource("calendar", "The user's calendar", [
 ]);
 
 function partner(extra: Partial<PartnerDeps> = {}, sources: Source[] = [crm, calendar]) {
-  const traces: Trace[] = [];
-  const p = new ContextPartner({
-    sources: async () => sources,
-    sourceMap: new SourceMap(),
-    cache: new ItemCache(),
-    budget: new Budget(),
-    model: null,
-    onTrace: (t) => traces.push(t),
-    ...extra,
-    // The core (D112): these tests check one mechanism each, so every part not named in a test is out.
-    config: { ...CORE_CONFIG, ...extra.config },
-  });
-  return { p, traces };
+  return tracePartner(sources, extra);
 }
 
 describe("observe", () => {
