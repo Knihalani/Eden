@@ -97,7 +97,12 @@ class EdenGptme(EdenHermes):
             seen = OrderedDict()
             self._seen[sid] = seen
             while len(self._seen) > 64:
-                self._seen.popitem(last=False)
+                old, _ = self._seen.popitem(last=False)
+                # The auxiliary maps are the same per-session lifetime: keeping them after the session's
+                # dedupe state evicts makes many logdirs grow the plugin forever without preserving identity.
+                self._first.pop(old, None)
+                self._delivered.pop(old, None)
+                self._persisted.pop(old, None)
         return seen
 
     @staticmethod
