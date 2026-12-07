@@ -234,8 +234,10 @@ export async function trainAdapter(
     const negs = pick(negatives, negPer);
     const hardXs: (readonly number[])[] = [];
     for (let h = 0; h < hardPer && pairs.length > 1; h++) {
-      let idx = Math.floor(random() * pairs.length);
-      if (idx === pairIdx) idx = (idx + 1) % pairs.length;
+      // Uniform over the eligible indices: sampling all and swapping a collision to the next index
+      // would draw that neighbour twice as often as every other positive.
+      let idx = Math.floor(random() * (pairs.length - 1));
+      if (idx >= pairIdx) idx += 1;
       hardXs.push(pairs[idx]!.positive);
     }
     const anchorPositives = pick(
