@@ -66,6 +66,16 @@ const observePayment = (p: ContextPartner, clock: number) =>
     waitMs: 1_000,
   });
 
+const observeRequest = (p: ContextPartner, clock: number) =>
+  p.observe({ ...scope, at: clock, kind: "user_message", text: request } as AgentEvent, { waitMs: 1_000 });
+
+const warmSync = async (p: ContextPartner, clock: number) => {
+  const user = { tenantId: scope.tenantId, userId: scope.userId };
+  p.sync?.track(user, clock);
+  for (let i = 0; i < 10 && !p.sync?.warm(user); i++) await p.sync?.tick();
+  expect(p.sync?.warm(user)).toBe(true);
+};
+
 function partnerFor(source: Source, clock: number, config: Partial<typeof CORE_CONFIG>) {
   return new ContextPartner({
     sources: async () => [source],
@@ -83,9 +93,7 @@ describe("lookup hydration of truncated hits", () => {
     const clock = 1_700_000_000_000;
     const source = new SnippetSource("mail", `Partner terms.\n\n${tail}`, "Partner terms. …", clock);
     const p = partnerFor(source, clock, { fallbackAsks: true, lookupHydrateItems: 1 });
-    const r = await p.observe({ ...scope, at: clock, kind: "user_message", text: request } as AgentEvent, {
-      waitMs: 1_000,
-    });
+    const r = await observeRequest(p, clock);
     expect(source.fetches).toBe(1);
     expect(r.injection?.citations.map((c) => c.itemId)).toEqual(["mail:terms-1"]);
     expect(r.injection?.text).toContain("Do not book it");
@@ -95,9 +103,7 @@ describe("lookup hydration of truncated hits", () => {
     const clock = 1_700_000_000_000;
     const source = new SnippetSource("mail", `Partner terms.\n\n${tail}`, "Partner terms. …", clock);
     const p = partnerFor(source, clock, { fallbackAsks: true, lookupHydrateItems: 0 });
-    const r = await p.observe({ ...scope, at: clock, kind: "user_message", text: request } as AgentEvent, {
-      waitMs: 1_000,
-    });
+    const r = await observeRequest(p, clock);
     expect(source.fetches).toBe(0);
     expect(r.injection).toBeNull();
   });
@@ -202,10 +208,7 @@ ${tail}`,
       lookupHydrateItems: 0,
       consequenceHydrateItems: 1,
     });
-    const user = { tenantId: scope.tenantId, userId: scope.userId };
-    p.sync?.track(user, clock);
-    for (let i = 0; i < 10 && !p.sync?.warm(user); i++) await p.sync?.tick();
-    expect(p.sync?.warm(user)).toBe(true);
+    await warmSync(p, clock);
     source.searches.length = 0;
     clock += 60_000;
     const r = await observePayment(p, clock);
@@ -242,15 +245,10 @@ ${tail}`,
       fallbackAsks: true,
       lookupHydrateItems: 0,
     });
-    const user = { tenantId: scope.tenantId, userId: scope.userId };
-    p.sync?.track(user, clock);
-    for (let i = 0; i < 10 && !p.sync?.warm(user); i++) await p.sync?.tick();
-    expect(p.sync?.warm(user)).toBe(true);
+    await warmSync(p, clock);
     source.searches.length = 0;
     clock += 60_000;
-    const r = await p.observe({ ...scope, at: clock, kind: "user_message", text: request } as AgentEvent, {
-      waitMs: 1_000,
-    });
+    const r = await observeRequest(p, clock);
     expect(source.searches.some((q) => q.includes("mason"))).toBe(false);
     expect(source.fetches).toBe(0);
     expect(r.injection).toBeNull();
@@ -274,13 +272,10 @@ ${tail}`,
       fallbackAsks: true,
       lookupHydrateItems: 1,
     });
-    const user = { tenantId: scope.tenantId, userId: scope.userId };
-    p.sync?.track(user, clock);
-    for (let i = 0; i < 10 && !p.sync?.warm(user); i++) await p.sync?.tick();
-    expect(p.sync?.warm(user)).toBe(true);
+    await warmSync(p, clock);
     inner.searches.length = 0;
     clock += 60_000;
-    await p.observe({ ...scope, at: clock, kind: "user_message", text: request } as AgentEvent, { waitMs: 1_000 });
+    await observeRequest(p, clock);
     expect(inner.searches.some((q) => q.includes("mason"))).toBe(false);
   });
 
@@ -293,15 +288,10 @@ ${tail}`,
       fallbackAsks: true,
       lookupHydrateItems: 1,
     });
-    const user = { tenantId: scope.tenantId, userId: scope.userId };
-    p.sync?.track(user, clock);
-    for (let i = 0; i < 10 && !p.sync?.warm(user); i++) await p.sync?.tick();
-    expect(p.sync?.warm(user)).toBe(true);
+    await warmSync(p, clock);
     source.searches.length = 0;
     clock += 60_000;
-    const r = await p.observe({ ...scope, at: clock, kind: "user_message", text: request } as AgentEvent, {
-      waitMs: 1_000,
-    });
+    const r = await observeRequest(p, clock);
     expect(source.searches.some((q) => q.includes("mason"))).toBe(true);
     expect(source.fetches).toBeGreaterThan(0);
     expect(r.injection?.citations.map((c) => c.itemId)).toEqual(["mail:terms-1"]);
