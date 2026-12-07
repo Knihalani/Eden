@@ -5,9 +5,16 @@ export function newId(prefix: string, now = Date.now()): string {
   return `${prefix}_${now.toString(36)}${randomBytes(6).toString("hex")}`;
 }
 
-/** The stable id of a source's item. */
+/**
+ * The stable id of a source's item. Source ids are validated (`isId`: `[A-Za-z0-9._:@-]`, never `|`) but may
+ * contain `:`, while refs are the connector's own arbitrary strings — so plain `${sourceId}:${ref}` is not
+ * injective: source `a` ref `b:c` and source `a:b` ref `c` both read `a:b:c`, and two items would share one
+ * cache entry, one embedding and one judgment. A source id without a colon keeps the historical form exactly
+ * (every persisted id is stable across this change); one with a colon is pipe-delimited, which no historical
+ * id can start with, since a valid source id never begins with `|` — the two forms can never coincide.
+ */
 export function itemId(sourceId: string, ref: string): string {
-  return `${sourceId}:${ref}`;
+  return sourceId.includes(":") ? `|${sourceId}|${ref}` : `${sourceId}:${ref}`;
 }
 
 /** One key per (tenant, user): everything learned or cached is partitioned by it. */
