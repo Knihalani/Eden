@@ -17,9 +17,10 @@ import {
 } from "./run";
 import type { Scenario } from "./scenario";
 
-const scenario = JSON.parse(
-  readFileSync(join(import.meta.dir, "..", "scenarios", "personal-assistant.json"), "utf8"),
-) as Scenario;
+const scenarioNamed = (name: string): Scenario =>
+  JSON.parse(readFileSync(join(import.meta.dir, "..", "scenarios", `${name}.json`), "utf8")) as Scenario;
+const scoreScenario = (name: string) => runScenarios([scenarioNamed(name)], { model: null, waitMs: 1_000 });
+const scenario = scenarioNamed("personal-assistant");
 
 describe("eval harness", () => {
   test("scores the seed scenario with no model: deterministic, free, and never fires on small talk", async () => {
@@ -31,10 +32,7 @@ describe("eval harness", () => {
   });
 
   test("large-subscription-lookalikes: last year's renewal notice is a sibling, not a second pick", async () => {
-    const s = JSON.parse(
-      readFileSync(join(import.meta.dir, "..", "scenarios", "large-subscription-lookalikes.json"), "utf8"),
-    ) as Scenario;
-    const m = await runScenarios([s], { model: null, waitMs: 1_000 });
+    const m = await scoreScenario("large-subscription-lookalikes");
     // Delivering mail:cloudvault-renewal-2025 beside mail:cloudvault-renewal halves precision.
     expect(m.precision).toBe(1);
     expect(m.recall).toBe(1);
@@ -42,30 +40,21 @@ describe("eval harness", () => {
   });
 
   test("refund-request: the shop's returns policy is the order's companion, found though unscored", async () => {
-    const s = JSON.parse(
-      readFileSync(join(import.meta.dir, "..", "scenarios", "refund-request.json"), "utf8"),
-    ) as Scenario;
-    const m = await runScenarios([s], { model: null, waitMs: 1_000 });
+    const m = await scoreScenario("refund-request");
     expect(m.precision).toBe(1);
     expect(m.recall).toBe(1);
     expect(m.falseFireRate).toBe(0);
   });
 
   test("meeting-prep: the agenda doc links to the meeting's thread on a shared rare term", async () => {
-    const s = JSON.parse(
-      readFileSync(join(import.meta.dir, "..", "scenarios", "meeting-prep.json"), "utf8"),
-    ) as Scenario;
-    const m = await runScenarios([s], { model: null, waitMs: 1_000 });
+    const m = await scoreScenario("meeting-prep");
     expect(m.precision).toBe(1);
     expect(m.recall).toBe(1);
     expect(m.falseFireRate).toBe(0);
   });
 
   test("large-flight-lookalikes: the next-morning Lisbon workshop is a tolerated delivery, not noise (D2092)", async () => {
-    const s = JSON.parse(
-      readFileSync(join(import.meta.dir, "..", "scenarios", "large-flight-lookalikes.json"), "utf8"),
-    ) as Scenario;
-    const m = await runScenarios([s], { model: null, waitMs: 1_000 });
+    const m = await scoreScenario("large-flight-lookalikes");
     // calendar:lis-workshop is genuinely delivered beside the flight items — `expect.also` keeps it out of the
     // score entirely: removing the filter turns it into an extra and drops precision below 1.
     expect(m.precision).toBe(1);
@@ -74,20 +63,14 @@ describe("eval harness", () => {
   });
 
   test("promised-follow-up: a stop-word-only follow-up question carries the request before it", async () => {
-    const s = JSON.parse(
-      readFileSync(join(import.meta.dir, "..", "scenarios", "promised-follow-up.json"), "utf8"),
-    ) as Scenario;
-    const m = await runScenarios([s], { model: null, waitMs: 1_000 });
+    const m = await scoreScenario("promised-follow-up");
     expect(m.precision).toBe(1);
     expect(m.recall).toBe(1);
     expect(m.falseFireRate).toBe(0);
   });
 
   test("flight-change: the moved flight's context rides beside the clash the move would make", async () => {
-    const s = JSON.parse(
-      readFileSync(join(import.meta.dir, "..", "scenarios", "flight-change.json"), "utf8"),
-    ) as Scenario;
-    const m = await runScenarios([s], { model: null, waitMs: 1_000 });
+    const m = await scoreScenario("flight-change");
     // The injection cap (maxItemsPerInjection 3) bounds what one turn hands: three of the four expected.
     expect(m.precision).toBe(1);
     expect(m.recall).toBeGreaterThanOrEqual(0.75);
