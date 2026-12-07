@@ -649,6 +649,26 @@ describe("usage measurement", () => {
       edenApiKey: KEY,
       onUsage: (r) => usageSeen.push(r),
     });
+  const usageRequest = (kind: "messages" | "responses", userId: string, sessionId: string, body: unknown) =>
+    new Request(`http://proxy/v1/${kind}`, {
+      method: "POST",
+      headers:
+        kind === "messages"
+          ? {
+              "x-api-key": "k",
+              "anthropic-version": "2023-06-01",
+              "content-type": "application/json",
+              "x-eden-user-id": userId,
+              "x-eden-session-id": sessionId,
+            }
+          : {
+              authorization: "Bearer k",
+              "content-type": "application/json",
+              "x-eden-user-id": userId,
+              "x-eden-session-id": sessionId,
+            },
+      body: JSON.stringify(body),
+    });
   test("anthropic non-streaming usage reports cache read and write tokens", async () => {
     const usageSeen: any[] = [];
     const usageUpstream = Bun.serve({
@@ -668,16 +688,10 @@ describe("usage measurement", () => {
     try {
       const proxy = usageProxy(usageUpstream.port, usageSeen);
       const res = await proxy(
-        new Request("http://proxy/v1/messages", {
-          method: "POST",
-          headers: {
-            "x-api-key": "k",
-            "anthropic-version": "2023-06-01",
-            "content-type": "application/json",
-            "x-eden-user-id": "u1",
-            "x-eden-session-id": "s1",
-          },
-          body: JSON.stringify({ model: "m", max_tokens: 8, messages: [{ role: "user", content: "hi" }] }),
+        usageRequest("messages", "u1", "s1", {
+          model: "m",
+          max_tokens: 8,
+          messages: [{ role: "user", content: "hi" }],
         }),
       );
       await res.text();
@@ -752,16 +766,10 @@ describe("usage measurement", () => {
     try {
       const proxy = usageProxy(exactUpstream.port, usageSeen);
       const res = await proxy(
-        new Request("http://proxy/v1/messages", {
-          method: "POST",
-          headers: {
-            "x-api-key": "k",
-            "anthropic-version": "2023-06-01",
-            "content-type": "application/json",
-            "x-eden-user-id": "u3",
-            "x-eden-session-id": "s3",
-          },
-          body: JSON.stringify({ model: "m", max_tokens: 8, messages: [{ role: "user", content: "hi" }] }),
+        usageRequest("messages", "u3", "s3", {
+          model: "m",
+          max_tokens: 8,
+          messages: [{ role: "user", content: "hi" }],
         }),
       );
       expect(await res.text()).toBe(exact);
@@ -821,21 +829,11 @@ describe("usage measurement", () => {
     try {
       const proxy = usageProxy(u.port, usageSeen);
       const res = await proxy(
-        new Request("http://proxy/v1/messages", {
-          method: "POST",
-          headers: {
-            "x-api-key": "k",
-            "anthropic-version": "2023-06-01",
-            "content-type": "application/json",
-            "x-eden-user-id": "u9",
-            "x-eden-session-id": "s9",
-          },
-          body: JSON.stringify({
-            model: "m",
-            max_tokens: 8,
-            stream: true,
-            messages: [{ role: "user", content: "hi" }],
-          }),
+        usageRequest("messages", "u9", "s9", {
+          model: "m",
+          max_tokens: 8,
+          stream: true,
+          messages: [{ role: "user", content: "hi" }],
         }),
       );
       await res.text();
@@ -870,21 +868,11 @@ describe("usage measurement", () => {
     try {
       const proxy = usageProxy(u.port, usageSeen);
       const res = await proxy(
-        new Request("http://proxy/v1/messages", {
-          method: "POST",
-          headers: {
-            "x-api-key": "k",
-            "anthropic-version": "2023-06-01",
-            "content-type": "application/json",
-            "x-eden-user-id": "ue",
-            "x-eden-session-id": "se",
-          },
-          body: JSON.stringify({
-            model: "m",
-            max_tokens: 8,
-            stream: true,
-            messages: [{ role: "user", content: "hi" }],
-          }),
+        usageRequest("messages", "ue", "se", {
+          model: "m",
+          max_tokens: 8,
+          stream: true,
+          messages: [{ role: "user", content: "hi" }],
         }),
       );
       await res.text();
@@ -927,18 +915,7 @@ describe("usage measurement", () => {
     });
     try {
       const proxy = usageProxy(u.port, usageSeen);
-      const res = await proxy(
-        new Request("http://proxy/v1/responses", {
-          method: "POST",
-          headers: {
-            authorization: "Bearer k",
-            "content-type": "application/json",
-            "x-eden-user-id": "ub",
-            "x-eden-session-id": "sb",
-          },
-          body: JSON.stringify({ model: "m", stream: true, input: "hi" }),
-        }),
-      );
+      const res = await proxy(usageRequest("responses", "ub", "sb", { model: "m", stream: true, input: "hi" }));
       const text = await res.text();
       expect(text.length).toBeGreaterThan(1_200_000);
       expect(usageSeen).toHaveLength(1);
