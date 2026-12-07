@@ -45,6 +45,22 @@ const chat = (proxy: (r: Request) => Promise<Response>, body: unknown, headers: 
       body: JSON.stringify(body),
     }),
   );
+
+const retryTurn =
+  (proxy: Parameters<typeof chat>[0], h: Record<string, string>, role: "system" | "developer") => (stamp: string) =>
+    chat(
+      proxy,
+      {
+        model: "m",
+        messages: [
+          { role, content: `You are helpful. It is ${stamp}.` },
+          { role: "user", content: "hello" },
+          { role: "assistant", content: "Hi!" },
+          { role: "user", content: "What time is lunch with Priya Raman?" },
+        ],
+      },
+      h,
+    );
 const explain = async (userId: string, sessionId: string) =>
   (
     (await (
@@ -55,6 +71,9 @@ const explain = async (userId: string, sessionId: string) =>
       })
     ).json()) as { decisions: { event: string; turn: number; decision: string }[] }
   ).decisions;
+
+const userMessageEvents = async (userId: string, sessionId: string) =>
+  (await explain(userId, sessionId)).filter((d) => d.event === "user_message" && d.decision !== "reader-push");
 
 describe("audit A5: proxy (D280)", () => {
   test("a user message repeated verbatim in a later turn is reported; the same request again is a retry", async () => {
@@ -67,63 +86,31 @@ describe("audit A5: proxy (D280)", () => {
     await say("Is the Globex renewal signed?");
     await say("continue"); // a new turn: was dropped as already seen
     await say("continue"); // the same request again: a retry, indistinguishable from a repeat, so not reported
-    const userEvents = (await explain("ua", "sa")).filter(
-      (d) => d.event === "user_message" && d.decision !== "reader-push",
-    );
+    const userEvents = await userMessageEvents("ua", "sa");
     expect(userEvents.length).toBe(4);
   });
 
   test("a retry whose system prompt changed (today's time in it) is still a retry: reported once, packets kept", async () => {
     const proxy = proxyFor();
     const h = { "x-eden-user-id": "ue", "x-eden-session-id": "se" };
-    const turn = (stamp: string) =>
-      chat(
-        proxy,
-        {
-          model: "m",
-          messages: [
-            { role: "system", content: `You are helpful. It is ${stamp}.` },
-            { role: "user", content: "hello" },
-            { role: "assistant", content: "Hi!" },
-            { role: "user", content: "What time is lunch with Priya Raman?" },
-          ],
-        },
-        h,
-      );
+    const turn = retryTurn(proxy, h, "system");
     await turn("09:00:01");
     expect(JSON.stringify(seen.at(-1).messages)).toContain("Dishoom");
     await turn("09:00:07"); // the same request retried a few seconds later
     expect(JSON.stringify(seen.at(-1).messages)).toContain("Dishoom"); // the turn's packet is kept
-    const userEvents = (await explain("ue", "se")).filter(
-      (d) => d.event === "user_message" && d.decision !== "reader-push",
-    );
+    const userEvents = await userMessageEvents("ue", "se");
     expect(userEvents.length).toBe(1);
   });
 
   test("a retry whose developer message changed (today's time in it) is still a retry (D1940): reported once, packets kept", async () => {
     const proxy = proxyFor();
     const h = { "x-eden-user-id": "udev", "x-eden-session-id": "sdev" };
-    const turn = (stamp: string) =>
-      chat(
-        proxy,
-        {
-          model: "m",
-          messages: [
-            { role: "developer", content: `You are helpful. It is ${stamp}.` },
-            { role: "user", content: "hello" },
-            { role: "assistant", content: "Hi!" },
-            { role: "user", content: "What time is lunch with Priya Raman?" },
-          ],
-        },
-        h,
-      );
+    const turn = retryTurn(proxy, h, "developer");
     await turn("09:00:01");
     expect(JSON.stringify(seen.at(-1).messages)).toContain("Dishoom");
     await turn("09:00:07"); // the same request retried a few seconds later
     expect(JSON.stringify(seen.at(-1).messages)).toContain("Dishoom"); // the turn's packet is kept
-    const userEvents = (await explain("udev", "sdev")).filter(
-      (d) => d.event === "user_message" && d.decision !== "reader-push",
-    );
+    const userEvents = await userMessageEvents("udev", "sdev");
     expect(userEvents.length).toBe(1);
   });
 
