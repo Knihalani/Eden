@@ -4,7 +4,6 @@ import type { ContextItem } from "@eden/protocol";
 import { StaticSource } from "@eden/sources";
 import { createHash } from "node:crypto";
 import { corePartner } from "./core-partner.fixture";
-import { sayingWhere } from "./push-check.fixture";
 import { ItemCache } from "./cache";
 import { ContextPartner, type CandidateDump } from "./partner";
 import { CORE_CONFIG } from "./parts";
@@ -254,14 +253,27 @@ describe("semantic push seats", () => {
       ["motorbike", [1, 0]],
     ]);
     const { PushChecker } = await import("./push-check");
-    const model = sayingWhere((title) => title === "Roadworthiness result");
+    const { FakeModel, Budget: LLMBudget } = await import("@eden/llm");
+    const numbers = (req: { messages: { content: string }[] }): Map<string, number> => {
+      const out = new Map<string, number>();
+      for (const m of req.messages.at(-1)!.content.matchAll(/<item n="(\d+)"[^>]*>([^:]*):/g))
+        out.set(m[2]!, Number(m[1]));
+      return out;
+    };
+    const model = new FakeModel((req: { messages: { content: string }[] }) => {
+      const n = numbers(req);
+      const entries = n.has("Roadworthiness result")
+        ? `{"i":${n.get("Roadworthiness result")},"on":"Roadworthiness result","hits":"the request","act":true}`
+        : "";
+      return `{"items":[${entries}]}`;
+    });
     const cache = new ItemCache();
     cache.put(scope, [target, ...noise], NOW);
     const { SemanticIndex } = await import("./semantic");
     const p = semanticPartner(cache, embedder, {
-      budget: new Budget(),
+      budget: new LLMBudget(),
       now: () => NOW,
-      checker: new PushChecker({ model, budget: new Budget() }),
+      checker: new PushChecker({ model, budget: new LLMBudget() }),
       config: {
         askReader: true,
         readerPush: true,

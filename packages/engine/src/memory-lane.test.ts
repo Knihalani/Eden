@@ -352,13 +352,20 @@ describe("the asymmetric seat-capped lane (verdict coverage pin)", () => {
 
     const { cardKey } = await import("./cards");
     const { PushChecker } = await import("./push-check");
+    const { FakeModel, Budget: LLMBudget } = await import("@eden/llm");
     const unit = (x: number, y: number): number[] => {
       const len = Math.hypot(x, y);
       return [x / len, y / len];
     };
     // One deterministic lane run under given per-copy weights: same fixtures, same seeds, no clocks but NOW.
     const runLane = async (weights: Map<string, number>): Promise<string[]> => {
-      const model = sayingWhere((t) => t.includes("Account update") || t.includes("allowance"));
+      const model = new FakeModel((req: { messages: { content: string }[] }) => {
+        const n = new Map<string, number>();
+        for (const m of req.messages.at(-1)!.content.matchAll(/<item n="(\d+)"[^>]*>([^:]*):/g))
+          n.set(m[2]!, Number(m[1]));
+        const hit = [...n.keys()].find((t) => t.includes("Account update") || t.includes("allowance"));
+        return `{"items":[${hit ? `{"i":${n.get(hit)},"on":"${hit}","hits":"the request","act":true}` : ""}]}`;
+      });
       const cache = new ItemCache();
       cache.put(scope, [foreign, mine, ...noise], NOW);
       const embedder = {
@@ -380,7 +387,7 @@ describe("the asymmetric seat-capped lane (verdict coverage pin)", () => {
         semantic: new SemanticIndex(embedder, {
           noiseWeight: (_s: Scope, hash: string) => weights.get(hash),
         }),
-        checker: new PushChecker({ model, budget: new Budget() }),
+        checker: new PushChecker({ model, budget: new LLMBudget() }),
         config: {
           cards: true,
           semanticRecall: true,
