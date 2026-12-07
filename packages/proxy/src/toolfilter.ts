@@ -723,6 +723,90 @@ const ACTIVATIONS: Record<"relu" | "tanh" | "none", (x: number) => number> = {
   none: (x) => x,
 };
 
+/** The inputs of one output's explicit-stale scan, computed once rather than per line. */
+interface StaleScan {
+  lines: readonly string[];
+  diffRemoved: ReadonlySet<number>;
+  wantsHistorical: boolean;
+  wantsResolution: boolean;
+  wantsBackup: boolean;
+}
+
+/** Whether an ancillary-cleared line states outright that its arrangement is superseded or no longer current. */
+function staleArrangementStatement(ancillaryCleared: string, wantsResolution: boolean): boolean {
+  return (
+    /\b(this (?:was|is) the (?:previous|old) arrangement|(?:was|is|has been) superseded|has since been superseded|superseded by|no longer applies|no longer current)\b|\(?:superseded\)|\barchived fixture\b/.test(
+      ancillaryCleared,
+    ) ||
+    (!wantsResolution && /\bno longer affects\b/.test(ancillaryCleared))
+  );
+}
+
+/** Whether a lowercased line's bullet or heading title is worded as the stale one of its set ("old", "previous"). */
+function staleItemTitle(quickLow: string): boolean {
+  const itemTitle =
+    /^\s*-\s*\[[^\]]+\]\s*(.{0,160})/.exec(quickLow)?.[1]?.split(":", 1)[0] ??
+    /^\s*(?:[-*]\s+|#{1,3}\s+|\d+[.)]\s+)\s*(.{0,160})/.exec(quickLow)?.[1]?.split(":", 1)[0] ??
+    "";
+  const ageWording = /\b\d+\s+(?:years?|months?|weeks?|days?)\s+old\b/.test(itemTitle);
+  return ageWording
+    ? /\b(older|previous|alternative|archived)\b/.test(itemTitle)
+    : /\b(older|old|previous|alternative|archived)\b/.test(itemTitle);
+}
+
+/** Whether a line carries a typed value worded as the old one ("old rate", "previous deadline", "OLD-12"). */
+function staleTypedValue(ancillaryCleared: string, line: string): boolean {
+  return (
+    /\b(?:old|previous)(?: premium)? (?:rate|price|cost|date|time|deadline)\b/.test(ancillaryCleared) ||
+    /\bOLD-\d/.test(line)
+  );
+}
+
+/** Whether a line's `backup/x` path is shadowed: another line names x outside any backup path, and the question
+ * is not about backups — the live answer exists elsewhere, so the backup's copy is stale evidence. */
+function backupShadowedAmong(lines: readonly string[], i: number, trimmed: string, wantsBackup: boolean): boolean {
+  const backupMatch = /\bbackup\/([a-z0-9_./-]+)/.exec(trimmed);
+  if (!backupMatch || wantsBackup) return false;
+  const suffix = backupMatch[1]!.split(/\s|:/)[0]!;
+  for (let j = 0; j < lines.length; j++) {
+    if (j === i) continue;
+    const other = lines[j]!.trim().toLowerCase();
+    if (!/\bbackup\//.test(other) && other.includes(suffix)) return true;
+  }
+  return false;
+}
+
+/**
+ * Whether a line's only answer is explicitly stale — a superseded arrangement, an archived or backup copy, an
+ * old typed value, a diff removal — so it must be dropped rather than cover the question. A correction line can
+ * mention the superseded arrangement and the replacement in one item; those are kept. `low` is the line's
+ * normalized text (`memoizedNorms`).
+ */
+function explicitStaleLine(scan: StaleScan, i: number, low: string): boolean {
+  if (scan.wantsHistorical) return false;
+  const line = scan.lines[i]!;
+  const quickLow = line.toLowerCase();
+  if (
+    !scan.diffRemoved.has(i) &&
+    !/(old|previous|alternative|archiv|superseded|no[ _-]+longer|deprecated|backup\/)/.test(quickLow)
+  )
+    return false;
+  const ancillaryCleared = staleTextIgnoringAncillary(line);
+  const trimmed = line.trim().toLowerCase();
+  const signals = [
+    staleArrangementStatement(ancillaryCleared, scan.wantsResolution),
+    staleItemTitle(quickLow),
+    /^(?:\.\/|~\/|(?:[a-z0-9_.-]+\/)*)(?:archive|archived|old|deprecated)(?:\/|-)/.test(trimmed),
+    backupShadowedAmong(scan.lines, i, trimmed, scan.wantsBackup),
+    staleTypedValue(ancillaryCleared, line),
+    scan.diffRemoved.has(i),
+  ];
+  if (!signals.some(Boolean)) return false;
+  // A correction line can mention the superseded arrangement and the replacement in one item. Keep those; drop
+  // lines whose only answer is explicitly stale.
+  return !/\b(now|currently|instead|replacement|new arrangement)\b/.test(low);
+}
+
 export class ToolFilter {
   private readonly h: Header;
   private readonly emb: Int8Array | Uint8Array;
@@ -1643,60 +1727,19 @@ export class ToolFilter {
         if (diffNewLeft > 0) diffNewLeft--;
       } else if (!line.startsWith("\\")) inDiffHunk = false;
     }
-    const explicitStaleRaw = (i: number): boolean => {
-      if (wantsHistorical) return false;
-      const quickLow = lines[i]!.toLowerCase();
-      if (
-        !diffRemovedLines.has(i) &&
-        !/(old|previous|alternative|archiv|superseded|no[ _-]+longer|deprecated|backup\/)/.test(quickLow)
-      )
-        return false;
-      const low = normOf(i);
-      const ancillaryCleared = staleTextIgnoringAncillary(lines[i]!);
-      const staleStatement =
-        /\b(this (?:was|is) the (?:previous|old) arrangement|(?:was|is|has been) superseded|has since been superseded|superseded by|no longer applies|no longer current)\b|\(?:superseded\)|\barchived fixture\b/.test(
-          ancillaryCleared,
-        ) ||
-        (!wantsResolution && /\bno longer affects\b/.test(ancillaryCleared));
-      const itemTitle =
-        /^\s*-\s*\[[^\]]+\]\s*(.{0,160})/.exec(lines[i]!.toLowerCase())?.[1]?.split(":", 1)[0] ??
-        /^\s*(?:[-*]\s+|#{1,3}\s+|\d+[.)]\s+)\s*(.{0,160})/.exec(lines[i]!.toLowerCase())?.[1]?.split(":", 1)[0] ??
-        "";
-      const ageWording = /\b\d+\s+(?:years?|months?|weeks?|days?)\s+old\b/.test(itemTitle);
-      const staleTitle = ageWording
-        ? /\b(older|previous|alternative|archived)\b/.test(itemTitle)
-        : /\b(older|old|previous|alternative|archived)\b/.test(itemTitle);
-      const trimmed = lines[i]!.trim().toLowerCase();
-      const stalePath = /^(?:\.\/|~\/|(?:[a-z0-9_.-]+\/)*)(?:archive|archived|old|deprecated)(?:\/|-)/.test(trimmed);
-      const staleTypedValue =
-        /\b(?:old|previous)(?: premium)? (?:rate|price|cost|date|time|deadline)\b/.test(ancillaryCleared) ||
-        /\bOLD-\d/.test(lines[i]!);
-      const backupMatch = /\bbackup\/([a-z0-9_./-]+)/.exec(trimmed);
-      const wantsBackup = /\bbackup\b/.test(normText(`${intent} ${args}`));
-      let backupShadowed = false;
-      if (backupMatch && !wantsBackup) {
-        const suffix = backupMatch[1]!.split(/\s|:/)[0]!;
-        for (let j = 0; j < lines.length; j++) {
-          if (j === i) continue;
-          const other = lines[j]!.trim().toLowerCase();
-          if (!/\bbackup\//.test(other) && other.includes(suffix)) {
-            backupShadowed = true;
-            break;
-          }
-        }
-      }
-      const diffRemoved = diffRemovedLines.has(i);
-      if (!staleStatement && !staleTitle && !stalePath && !backupShadowed && !staleTypedValue && !diffRemoved)
-        return false;
-      // A correction line can mention the superseded arrangement and the replacement in one item. Keep those; drop
-      // lines whose only answer is explicitly stale.
-      return !/\b(now|currently|instead|replacement|new arrangement)\b/.test(low);
+    const staleScan: StaleScan = {
+      lines,
+      diffRemoved: diffRemovedLines,
+      wantsHistorical,
+      wantsResolution,
+      // Line-independent: the backup question is read once for the whole output, not once a line.
+      wantsBackup: /\bbackup\b/.test(normText(`${intent} ${args}`)),
     };
     const staleCache = new Map<number, boolean>();
     const explicitStale = (i: number): boolean => {
       let v = staleCache.get(i);
       if (v === undefined) {
-        v = explicitStaleRaw(i);
+        v = explicitStaleLine(staleScan, i, normOf(i));
         staleCache.set(i, v);
       }
       return v;
