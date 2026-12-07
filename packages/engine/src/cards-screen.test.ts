@@ -145,6 +145,23 @@ describe("cardsScreen: the embedding screen at extraction admission", () => {
     expect(judged.some(([, s]) => s === 0.02)).toBe(true);
   });
 
+  test("a clean verdict re-reports the hash as confident signal through the judge channel", async () => {
+    // The symmetric correction: the reader read what the screen only embedded, so its clean verdict
+    // overrides a false demotion back up — judged at 0.98, which the store reads as no noise judgment.
+    const maker = new TableMaker();
+    maker.verdict = async (items: unknown[]) => ({ verdicts: items.map(() => false as boolean | null), costUsd: 0 });
+    const judged: [string, number][] = [];
+    const deps = screen([0, 0]);
+    const e = cardEnricher(maker, {
+      screen: deps,
+      judge: (_scope: Scope, hash: string, score: number) => judged.push([hash, score]),
+    });
+    e.enqueue(scope, [item("v1", "Petting zoo day", FACTOID)]);
+    await e.idle();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(judged.some(([, s]) => s === 0.98)).toBe(true);
+  });
+
   test("a failed embed fails open: extraction decides, as without the screen", async () => {
     const maker = new TableMaker();
     const failing = screenWith(async () => {
