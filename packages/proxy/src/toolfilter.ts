@@ -472,6 +472,93 @@ function directObjectFields(lines: string[], ranges: JsonRanges, start: number, 
   return fields;
 }
 
+// Structural label starts inside a dense line: dash bullets, numbered items and Title-case labels.
+// `14 Nov 2026` is one date, not a structural label starting at Nov — never split inside it.
+function labelCuts(body: string): number[] {
+  const cuts: number[] = [];
+  if (body.length < 180) return cuts;
+  const boundary =
+    /\s+(?=(?:[-–—]\s+|\d{1,2}\.\s+|[A-Z][A-Za-z0-9 /]{1,32}:\s*|(?:Notes?|Status|Owner|Decision needed|Applies to)\b))/g;
+  for (const match of body.matchAll(boundary)) {
+    let cut = match.index! + 1;
+    while (cut < body.length && /\s/.test(body[cut]!)) cut++;
+    const before = body.slice(Math.max(0, cut - 12), cut).trim();
+    const monthStart = /^(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\w*\b/i.test(body.slice(cut));
+    if (monthStart && /\b\d{1,2}$/.test(before)) continue;
+    if (cut > 0 && cut < body.length) cuts.push(cut);
+  }
+  return cuts;
+}
+
+// Sentence ends: terminal punctuation followed by whitespace. Numbered-list markers are structural
+// starts, not sentence ends — "1. Reporting" is one evidence span.
+function sentenceEndCuts(body: string): number[] {
+  const cuts: number[] = [];
+  for (let i = 0; i < body.length - 1; i++) {
+    if (!/[.!?]/.test(body[i]!) || !/\s/.test(body[i + 1]!)) continue;
+    const before = body.slice(Math.max(0, i - 12), i + 1);
+    if (/(?:^|\s)\d+\.$/.test(before)) continue;
+    let cut = i + 1;
+    while (cut < body.length && /\s/.test(body[cut]!)) cut++;
+    if (cut < body.length) cuts.push(cut);
+  }
+  return cuts;
+}
+
+function sliceAtCuts(body: string, cuts: readonly number[]): string[] {
+  const raw: string[] = [];
+  let cursor = 0;
+  for (const cut of cuts) {
+    if (cut - cursor >= 2) raw.push(body.slice(cursor, cut).trim());
+    cursor = cut;
+  }
+  if (body.length - cursor >= 2) raw.push(body.slice(cursor).trim());
+  return raw;
+}
+
+// A short fragment attaches to the span before it when there is one, or pends for the span it introduces.
+function appendShortFragment(spans: string[], pending: string, part: string): string {
+  if (spans.length) {
+    spans[spans.length - 1] += ` ${part}`;
+    return pending;
+  }
+  return pending ? `${pending} ${part}` : part;
+}
+
+// A bare date or time tail belongs to the sentence it ends, and a fragment too short to stand alone
+// attaches to the span it introduces rather than scoring as evidence by itself.
+function mergeSpanFragments(raw: string[]): string[] {
+  const spans: string[] = [];
+  let pendingPrefix = "";
+  for (let part of raw) {
+    const dateTail =
+      /^(?:\d{4}|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\w*\s+\d{4})(?:\s+at\s+\d{1,2}:\d{2})?[.!?]?$/i.test(
+        part,
+      );
+    if (dateTail && spans.length) {
+      spans[spans.length - 1] += ` ${part}`;
+      continue;
+    }
+    if (part.length < 24 && !/[.!?…]$/.test(part)) {
+      pendingPrefix = appendShortFragment(spans, pendingPrefix, part);
+      continue;
+    }
+    if (pendingPrefix) {
+      part = `${pendingPrefix} ${part}`;
+      pendingPrefix = "";
+    }
+    spans.push(part);
+  }
+  if (pendingPrefix && spans.length) spans[spans.length - 1] += ` ${pendingPrefix}`;
+  return spans.length > 1 ? spans : [];
+}
+
+function rescueThreshold(threshold: number, type: string, overlap: number, critical: boolean): number {
+  if (type === "owner" || type === "status") return threshold - 8;
+  if ((type === "error" || type === "blocked") && overlap >= 2) return threshold - (critical ? 20 : 16);
+  return threshold;
+}
+
 function fillEmptyFields(fields: RecordFields, direct: RecordFields): void {
   if (!fields.status) fields.status = direct.status;
   if (!fields.subject) fields.subject = direct.subject;
@@ -1800,62 +1887,10 @@ export class ToolFilter {
     // Retrieval items often begin with a source/title prefix on the same physical line. Keep that metadata out of
     // span scoring: it repeats query terms and would otherwise make a filler first sentence beat the factual one.
     const body = line.replace(/^(\s*-\s*\[[^\]]+\]\s*[^:]{3,120}:\s*)/, "");
-    const boundary =
-      /\s+(?=(?:[-–—]\s+|\d{1,2}\.\s+|[A-Z][A-Za-z0-9 /]{1,32}:\s*|(?:Notes?|Status|Owner|Decision needed|Applies to)\b))/g;
-    const cuts = new Set<number>();
-    if (body.length >= 180) {
-      for (const match of body.matchAll(boundary)) {
-        let cut = match.index! + 1;
-        while (cut < body.length && /\s/.test(body[cut]!)) cut++;
-        const before = body.slice(Math.max(0, cut - 12), cut).trim();
-        const monthStart = /^(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\w*\b/i.test(body.slice(cut));
-        // `14 Nov 2026` is one date, not a structural label starting at Nov. Do not split inside it.
-        if (monthStart && /\b\d{1,2}$/.test(before)) continue;
-        if (cut > 0 && cut < body.length) cuts.add(cut);
-      }
-    }
-    for (let i = 0; i < body.length - 1; i++) {
-      if (!/[.!?]/.test(body[i]!) || !/\s/.test(body[i + 1]!)) continue;
-      const before = body.slice(Math.max(0, i - 12), i + 1);
-      // Numbered-list markers are structural starts, not sentence ends: "1. Reporting" is one evidence span.
-      if (/(?:^|\s)\d+\.$/.test(before)) continue;
-      let cut = i + 1;
-      while (cut < body.length && /\s/.test(body[cut]!)) cut++;
-      if (cut < body.length) cuts.add(cut);
-    }
-    const raw: string[] = [];
-    let cursor = 0;
-    for (const cut of [...cuts].sort((a, b) => a - b)) {
-      if (cut - cursor >= 2) raw.push(body.slice(cursor, cut).trim());
-      cursor = cut;
-    }
-    if (body.length - cursor >= 2) raw.push(body.slice(cursor).trim());
-
+    const cuts = [...labelCuts(body), ...sentenceEndCuts(body)].sort((a, b) => a - b);
+    const raw = sliceAtCuts(body, cuts);
     if (raw.length < 2) return [];
-    const spans: string[] = [];
-    let pendingPrefix = "";
-    for (let part of raw) {
-      const dateTail =
-        /^(?:\d{4}|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\w*\s+\d{4})(?:\s+at\s+\d{1,2}:\d{2})?[.!?]?$/i.test(
-          part,
-        );
-      if (dateTail && spans.length) {
-        spans[spans.length - 1] += ` ${part}`;
-        continue;
-      }
-      if (part.length < 24 && !/[.!?…]$/.test(part)) {
-        if (spans.length) spans[spans.length - 1] += ` ${part}`;
-        else pendingPrefix = pendingPrefix ? `${pendingPrefix} ${part}` : part;
-        continue;
-      }
-      if (pendingPrefix) {
-        part = `${pendingPrefix} ${part}`;
-        pendingPrefix = "";
-      }
-      spans.push(part);
-    }
-    if (pendingPrefix && spans.length) spans[spans.length - 1] += ` ${pendingPrefix}`;
-    return spans.length > 1 ? spans : [];
+    return mergeSpanFragments(raw);
   }
 
   /** Re-score spans of a selected dense line and keep decisive sentence(s), not surrounding small talk. */
@@ -1865,7 +1900,9 @@ export class ToolFilter {
     let scoringArgs = args;
     try {
       const parsed = JSON.parse(args) as { query?: unknown; q?: unknown; question?: unknown };
-      const retrieval = typeof parsed.query === "string" ? parsed.query : typeof parsed.q === "string" ? parsed.q : "";
+      let retrieval = "";
+      if (typeof parsed.query === "string") retrieval = parsed.query;
+      else if (typeof parsed.q === "string") retrieval = parsed.q;
       if (/\bsearch\b|search_/.test(tool) && retrieval) {
         // Search arguments mix two kinds of information: title locators ("Family library loans tracker") and
         // inferred evidence terms ("Mount Pleasant"). Locator tokens repeat in the item title and crowd out the
@@ -2194,11 +2231,9 @@ export class ToolFilter {
       const title = lines[i]!.toLowerCase();
       const ageWording = /\b\d+\s+(?:years?|months?|weeks?|days?)\s+old\b/.test(title);
       const correctionWording = /\b(?:now|new|updated|latest)\b/.test(title);
-      staleRetrievalTitle[i] = correctionWording
-        ? false
-        : ageWording
-          ? /\b(older|alternative|previous|archived)\b/.test(title)
-          : /\b(older|old|alternative|previous|archived)\b/.test(title);
+      staleRetrievalTitle[i] = /\b(older|old|alternative|previous|archived)\b/.test(title);
+      if (correctionWording) staleRetrievalTitle[i] = false;
+      else if (ageWording) staleRetrievalTitle[i] = /\b(older|alternative|previous|archived)\b/.test(title);
     }
     const staleParent = (i: number): boolean => {
       if (wantsHistorical) return false;
@@ -3224,12 +3259,7 @@ export class ToolFilter {
         if (
           chosen.has(i) ||
           unusableEvidence(i) ||
-          utility[i]! <
-            (type === "owner" || type === "status"
-              ? this.h.threshold - 8
-              : (type === "error" || type === "blocked") && rescueOverlapCount(lines[i]!) >= 2
-                ? this.h.threshold - (actionCriticalFailure ? 20 : 16)
-                : this.h.threshold) ||
+          utility[i]! < rescueThreshold(this.h.threshold, type, rescueOverlapCount(lines[i]!), actionCriticalFailure) ||
           (type === "status"
             ? (() => {
                 const overlapTokens = [...rescueTokens].filter((x) => selectionTokenSet(lines[i]!).has(x));
@@ -6468,7 +6498,9 @@ export class ToolFilter {
     // DENY rows exactly, and the header certifies the table shape.
     {
       if (/\b(denied|deny|blocked|dropped|reject|rejected)\b/.test(queryNorm)) {
-        const fwVerdict = /\bdrop/.test(queryNorm) ? "DROP" : /\breject/.test(queryNorm) ? "REJECT" : "DENY";
+        let fwVerdict = "DENY";
+        if (/\bdrop/.test(queryNorm)) fwVerdict = "DROP";
+        else if (/\breject/.test(queryNorm)) fwVerdict = "REJECT";
         let fwHeader = -1;
         for (let i = 0; i < Math.min(lines.length, 8); i++) {
           if (/^To\s+Action\s+From/.test((lines[i] ?? "").trim()) || /^target\s+prot/i.test((lines[i] ?? "").trim())) {
