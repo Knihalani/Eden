@@ -7,6 +7,12 @@ import { ArgumentMappingError, McpSource, ReadOnlyViolation, structureOf, toItem
 import { FetchErrorResult } from "./source";
 import { StaticSource } from "./static-source";
 
+const inMemoryTransport = (server: McpServer) => () => {
+  const [client, serverSide] = InMemoryTransport.createLinkedPair();
+  void server.connect(serverSide);
+  return client;
+};
+
 /** A connector-like MCP server: one read tool, one write tool. */
 function connector() {
   const server = new McpServer({ name: "notes", version: "1" });
@@ -27,11 +33,7 @@ function source(tool: string, trusted: string[] = []) {
   return new McpSource({
     id: "notes",
     description: "the user's notes",
-    transport: () => {
-      const [client, serverSide] = InMemoryTransport.createLinkedPair();
-      void server.connect(serverSide);
-      return client;
-    },
+    transport: inMemoryTransport(server),
     searchTool: { name: tool, args: (q) => ({ query: q.text }) },
     trustedReadTools: trusted,
   });
@@ -98,11 +100,7 @@ describe("McpSource", () => {
       new McpSource({
         id: "docs",
         description: "",
-        transport: () => {
-          const [client, serverSide] = InMemoryTransport.createLinkedPair();
-          void server.connect(serverSide);
-          return client;
-        },
+        transport: inMemoryTransport(server),
         searchTool: { name: "query_documents", fixed },
       });
     // collection_name is required and nothing says which: refused, not guessed.
@@ -152,11 +150,7 @@ describe("McpSource fetch", () => {
     new McpSource({
       id: "notes",
       description: "the user's notes",
-      transport: () => {
-        const [client, serverSide] = InMemoryTransport.createLinkedPair();
-        void server.connect(serverSide);
-        return client;
-      },
+      transport: inMemoryTransport(server),
       searchTool: { name: "search_notes" },
       fetchTool,
       trustedReadTools,
@@ -366,11 +360,7 @@ describe("McpSource list: server-paged pages are kept whole", () => {
     new McpSource({
       id: "mail",
       description: "mail",
-      transport: () => {
-        const [client, serverSide] = InMemoryTransport.createLinkedPair();
-        void server.connect(serverSide);
-        return client;
-      },
+      transport: inMemoryTransport(server),
       searchTool: { name: "search_mail" },
       listTool,
     });
@@ -426,11 +416,7 @@ describe("McpSource.fetch: a record that wraps rows (D294)", () => {
     return new McpSource({
       id: "mail",
       description: "mail",
-      transport: () => {
-        const [client, serverSide] = InMemoryTransport.createLinkedPair();
-        void server.connect(serverSide);
-        return client;
-      },
+      transport: inMemoryTransport(server),
       searchTool: { name: "search_threads" },
       fetchTool: { name: "get_thread" },
     });
@@ -468,11 +454,7 @@ describe("McpSource.fetch: the record where the reply puts it (D294)", () => {
     return new McpSource({
       id: "mail",
       description: "mail",
-      transport: () => {
-        const [client, serverSide] = InMemoryTransport.createLinkedPair();
-        void server.connect(serverSide);
-        return client;
-      },
+      transport: inMemoryTransport(server),
       searchTool: { name: "search_threads" },
       fetchTool: { name: "get_thread" },
     });
