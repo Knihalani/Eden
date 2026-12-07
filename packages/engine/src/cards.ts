@@ -856,9 +856,12 @@ export class ModelCardMaker implements CardMaker {
 
 /** One verdict call's output cap: a word an item is plenty, and a cut batch parses as far as it read. */
 // Reasoning models think first: a budget that fits only the answer leaves none for the thinking, the reply
-// truncates mid-reasoning, and every verdict parses null — the chain silently never fires. Sized like the
-// extraction budget, which was measured against the same failure.
-export const VERDICT_MAX_TOKENS = 2500;
+// truncates mid-reasoning, and every verdict parses null — the chain silently never fires. Measured on the
+// live sweep at 2,500: a five-item batch straddles the cap stochastically — the same shape truncating one
+// pass and completing the next — because deliberation length is heavy-tailed on exactly the adversarial
+// items the pass exists for, and a truncated pass wastes every token it spent. 8,192 is completion headroom
+// for the tail (the hardest single item measured 1,051); the split-retry stays the backstop past it.
+export const VERDICT_MAX_TOKENS = 8_192;
 /** A verdict pass's deadline, far past the interactive default: ten items of deliberation on a GPU shared
  *  with extraction measured 178s against the 120s wall every pass died at — silently, fail-open, the sweep
  *  consuming items it never read. Background work can wait; interactive calls keep their own deadline. */
@@ -2528,7 +2531,7 @@ export class CardEnricher {
               this.stats.costUsd += v.costUsd;
               // A null parse fails open silently — the verdict chain once never fired for twenty minutes
               // on the XL server and nothing said so. The behaviour still fails open; the count says so.
-              if (v.truncated === true) this.stats.verdictTruncated++;
+    if (v.truncated === true) this.stats.verdictTruncated++;
               if (v.verdicts.every((x) => x === null)) this.stats.verdictUnread++;
               if (!u.abort.signal.aborted && this.users.get(key) === u) {
                 for (let i = 0; i < asking.length; i++) {
