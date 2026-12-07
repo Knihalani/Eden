@@ -27,44 +27,6 @@ const echoFilter = {
   },
 } as unknown as Parameters<typeof toolOutputDecisions>[1];
 
-const mkAsk = (turn: number, content: string, user = "q?"): Message[] => [
-  { role: "user", content: user },
-  {
-    role: "assistant",
-    content: null,
-    tool_calls: [
-      {
-        id: `call-${turn}`,
-        type: "function",
-        function: { name: "ask_context", arguments: `{"question":"q${turn}"}` },
-      },
-    ],
-  },
-  { role: "tool", tool_call_id: `call-${turn}`, content },
-];
-
-const readCall = (id: string, path = "ops.log") =>
-  ({
-    id,
-    type: "function",
-    function: { name: "read_file", arguments: `{"path":"${path}"}` },
-  }) as const;
-
-const mkRead = (
-  turn: string | number,
-  content = longOutput,
-  path = "ops.log",
-  user = "Which deadline applies to billing?",
-): Message[] => [
-  { role: "user", content: user },
-  {
-    role: "assistant",
-    content: null,
-    tool_calls: [readCall(`call-${turn}`, path)],
-  },
-  { role: "tool", tool_call_id: `call-${turn}`, content },
-];
-
 type ToolExchangeCall = { id: string; name: string; args: string; content: Message["content"] };
 
 const toolExchange = (user: string, ...calls: ToolExchangeCall[]): Message[] => [
@@ -76,6 +38,16 @@ const toolExchange = (user: string, ...calls: ToolExchangeCall[]): Message[] => 
   },
   ...calls.map(({ id, content }) => ({ role: "tool", tool_call_id: id, content })),
 ];
+
+const mkAsk = (turn: number, content: string, user = "q?"): Message[] =>
+  toolExchange(user, { id: `call-${turn}`, name: "ask_context", args: `{"question":"q${turn}"}`, content });
+
+const mkRead = (
+  turn: string | number,
+  content = longOutput,
+  path = "ops.log",
+  user = "Which deadline applies to billing?",
+): Message[] => toolExchange(user, { id: `call-${turn}`, name: "read_file", args: `{"path":"${path}"}`, content });
 
 const filteringProxy = (upstream: string) =>
   createProxy({
@@ -237,23 +209,14 @@ describe("read-tool output filtering", () => {
 
   test("mixed-media results never anchor or lose envelope instructions", () => {
     const mk = (turn: number, content: string, mixed = false): Message[] => {
-      const tool: Message = { role: "tool", tool_call_id: `call-${turn}`, content };
-      if (mixed) (tool as { mixedMedia?: boolean }).mixedMedia = true;
-      return [
-        { role: "user", content: "q?" },
-        {
-          role: "assistant",
-          content: null,
-          tool_calls: [
-            {
-              id: `call-${turn}`,
-              type: "function",
-              function: { name: "ask_context", arguments: `{"question":"q${turn}x"}` },
-            },
-          ],
-        },
-        tool,
-      ];
+      const messages = toolExchange("q?", {
+        id: `call-${turn}`,
+        name: "ask_context",
+        args: `{"question":"q${turn}x"}`,
+        content,
+      });
+      if (mixed) (messages[2] as { mixedMedia?: boolean }).mixedMedia = true;
+      return messages;
     };
     // newest copy is mixed-media: it cannot be rewritten, so it must not anchor references
     const messages: Message[] = [
@@ -276,21 +239,7 @@ describe("read-tool output filtering", () => {
       "A completely different preamble the compressor does not know.\n\n" +
       JSON.stringify({ result: inner }) +
       "\n</untrusted_tool_result>";
-    const mk = (turn: number): Message[] => [
-      { role: "user", content: "Which deadline applies to billing?" },
-      {
-        role: "assistant",
-        content: null,
-        tool_calls: [
-          {
-            id: `call-${turn}`,
-            type: "function",
-            function: { name: "ask_context", arguments: `{"question":"q${turn}"}` },
-          },
-        ],
-      },
-      { role: "tool", tool_call_id: `call-${turn}`, content: env(big) },
-    ];
+    const mk = (turn: number): Message[] => mkAsk(turn, env(big), "Which deadline applies to billing?");
     const messages: Message[] = [...mk(1), ...mk(2)];
     const on = toolOutputDecisions(messages, fakeFilter(capture), 1_000, true);
     expect(on.every((d) => !d.text.includes("[untrusted-data handling"))).toBe(true);
@@ -298,25 +247,12 @@ describe("read-tool output filtering", () => {
 
   test("mixed-media annotations from converted views never anchor a collapse group", () => {
     const capture: { intent?: string } = {};
-    const mixed: Message = {
-      role: "tool",
-      tool_call_id: "call-a",
-      content: longOutput,
-    };
-    (mixed as { mixedMedia?: boolean }).mixedMedia = true;
-    const messages: Message[] = [
-      { role: "user", content: "Which deadline applies to billing?" },
-      {
-        role: "assistant",
-        content: null,
-        tool_calls: [
-          { id: "call-a", type: "function", function: { name: "read_file", arguments: '{"path":"ops.log"}' } },
-          { id: "call-b", type: "function", function: { name: "read_file", arguments: '{"path":"ops.log"}' } },
-        ],
-      },
-      mixed,
-      { role: "tool", tool_call_id: "call-b", content: longOutput },
-    ];
+    const messages = toolExchange(
+      "Which deadline applies to billing?",
+      { id: "call-a", name: "read_file", args: '{"path":"ops.log"}', content: longOutput },
+      { id: "call-b", name: "read_file", args: '{"path":"ops.log"}', content: longOutput },
+    );
+    (messages[2] as { mixedMedia?: boolean }).mixedMedia = true;
     const decisions = toolOutputDecisions(messages, fakeFilter(capture), 1_000);
     expect(decisions).toHaveLength(2);
     expect(decisions[0]!.text).toBe("chosen line");
@@ -329,19 +265,11 @@ describe("read-tool output filtering", () => {
       { type: "text", text: longOutput },
       { type: "image", data: "x" },
     ] as unknown as Message["content"];
-    const messages: Message[] = [
-      { role: "user", content: "Which deadline applies to billing?" },
-      {
-        role: "assistant",
-        content: null,
-        tool_calls: [
-          { id: "call-a", type: "function", function: { name: "read_file", arguments: '{"path":"ops.log"}' } },
-          { id: "call-b", type: "function", function: { name: "read_file", arguments: '{"path":"ops.log"}' } },
-        ],
-      },
-      { role: "tool", tool_call_id: "call-a", content: arrayContent },
-      { role: "tool", tool_call_id: "call-b", content: longOutput },
-    ];
+    const messages = toolExchange(
+      "Which deadline applies to billing?",
+      { id: "call-a", name: "read_file", args: '{"path":"ops.log"}', content: arrayContent },
+      { id: "call-b", name: "read_file", args: '{"path":"ops.log"}', content: longOutput },
+    );
     const decisions = toolOutputDecisions(messages, fakeFilter(capture), 1_000);
     expect(decisions).toHaveLength(2);
     expect(decisions[0]!.text).toBe("chosen line");
@@ -425,26 +353,16 @@ describe("read-tool output filtering", () => {
   });
 
   test("direct item reads and broad summary intents are not compressed", () => {
-    const base: Message[] = [
-      { role: "user", content: "Summarize CONTRIBUTING.md" },
+    const base = toolExchange(
+      "Summarize CONTRIBUTING.md",
+      { id: "sum", name: "read_file", args: '{"path":"CONTRIBUTING.md"}', content: longOutput },
       {
-        role: "assistant",
-        content: null,
-        tool_calls: [
-          { id: "sum", type: "function", function: { name: "read_file", arguments: '{"path":"CONTRIBUTING.md"}' } },
-          {
-            id: "item",
-            type: "function",
-            function: {
-              name: "mcp__eden__ask_context",
-              arguments: '{"item":"[item: gmail:1]","question":"exact figures"}',
-            },
-          },
-        ],
+        id: "item",
+        name: "mcp__eden__ask_context",
+        args: '{"item":"[item: gmail:1]","question":"exact figures"}',
+        content: longOutput,
       },
-      { role: "tool", tool_call_id: "sum", content: longOutput },
-      { role: "tool", tool_call_id: "item", content: longOutput },
-    ];
+    );
     expect(toolOutputDecisions(base, fakeFilter({}), 1_000)).toHaveLength(0);
   });
 
@@ -513,15 +431,12 @@ describe("read-tool output filtering", () => {
           headers: { "content-type": "application/json" },
           body: JSON.stringify({
             model: "m",
-            messages: [
-              { role: "user", content: "Which deadline applies?" },
-              {
-                role: "assistant",
-                content: null,
-                tool_calls: [{ id: "call-1", type: "function", function: { name: "read_file", arguments: "{}" } }],
-              },
-              { role: "tool", tool_call_id: "call-1", content: longOutput },
-            ],
+            messages: toolExchange("Which deadline applies?", {
+              id: "call-1",
+              name: "read_file",
+              args: "{}",
+              content: longOutput,
+            }),
           }),
         }),
       );
