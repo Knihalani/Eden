@@ -21,21 +21,13 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
-import re
 from typing import Any, Dict, Iterable, List, Optional, Set
 
 from . import ASK_CONTEXT_DESCRIPTION, held_result, with_sources
+from .checks import ACTING, ASK_TOOL, check_policy, selected_for_check as tool_selected
 
 MAX_SEEN = 4_000
 MAX_KEPT_BYTES = 64_000
-ASK_TOOL = "ask_context"
-# The Hermes adapter's acting-verb default: a read-only tool gains nothing from a party check and would send its
-# arguments to Eden for nothing. Camel-case is split through the separator/adjacent-capital shape these names use.
-ACTING = re.compile(
-    r"(?:^|[_\-.])(send|reply|forward|share|invite|invites|book|schedule|pay|transfer|grant|post|purchase|order"
-    r"|create|update|add|respond|deploy)(?=$|[_\-.])",
-    re.I,
-)
 
 
 def _text_of(message: Any) -> str:
@@ -110,29 +102,7 @@ def eden_middleware(eden: Any, check_tools: Any = None) -> Any:
         ) from e
 
     client = getattr(eden, "sync", eden)
-    if check_tools is None:
-        check_mode = "acting"
-        check_names: Set[str] = set()
-    elif check_tools == "*":
-        check_mode = "all"
-        check_names = set()
-    else:
-        check_mode = "list"
-        if isinstance(check_tools, str):
-            check_names = {x.strip() for x in check_tools.split(",") if x.strip()}
-        else:
-            check_names = {str(x) for x in check_tools}
-
-    def selected_for_check(name: str) -> bool:
-        if not name or name == ASK_TOOL:
-            return False
-        if check_mode == "all":
-            return True
-        if check_mode == "acting":
-            # camelCase acting verbs too (`sendEmail`): insert the separator shape the regex reads.
-            snake = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", name)
-            return ACTING.search(snake) is not None
-        return name in check_names
+    check_mode, check_names = check_policy(check_tools)
 
     class EdenLangChainMiddleware(AgentMiddleware):  # type: ignore[misc]
         """One conversation's reporting, packet placement, ask tool and party checks."""
@@ -302,7 +272,7 @@ def eden_middleware(eden: Any, check_tools: Any = None) -> Any:
                 pass
 
         def _finding(self, tool_name: str, tool_input: Any) -> Optional[Dict[str, Any]]:
-            if not selected_for_check(tool_name):
+            if not tool_selected(tool_name, check_mode, check_names):
                 return None
             try:
                 answer = client.check(tool_name, tool_input)

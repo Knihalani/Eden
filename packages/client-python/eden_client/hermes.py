@@ -61,21 +61,13 @@ from pathlib import Path
 from typing import Any, Callable, Dict, Optional
 
 from . import ASK_CONTEXT_DESCRIPTION, EdenClient, eden_id, held_result
+from .checks import ACTING, ASK_TOOL, CheckMode, selected_for_check as tool_selected
 from .local import LocalEden
 
-#: Eden's own tool. Its answers are Eden's, so they are neither checked nor reported back.
-ASK_TOOL = "ask_context"
 #: The Hermes toolset the ask tool is registered in; give the agent this one in place of the source toolsets.
 TOOLSET = "eden"
 #: Hermes sessions with a live client; the least recent is dropped past this.
 MAX_SESSIONS = 256
-#: The default ``EDEN_CHECK_TOOLS``: a tool whose name carries one of these verbs as a word acts on someone's behalf.
-ACTING = re.compile(
-    r"(?:^|[_\-.])(send|reply|forward|share|invite|invites|book|schedule|pay|transfer|grant|post|purchase|order"
-    r"|create|update|add|respond|deploy)(?=$|[_\-.])",
-    re.I,
-)
-
 #: `pushAsk`'s question shape, kept beside the engine's (`partner.ts` `QUESTION`): a leading wh- or yes/no
 #: word, or a closing question mark.
 QUESTION = re.compile(
@@ -200,7 +192,7 @@ class EdenHermes:
         # ``EDEN_ASK_HINT``: the question-turn nudge; only "0" turns it off.
         self.ask_hint = (env.get("EDEN_ASK_HINT") or "").strip() != "0"
         # None: the acting-verb default; "*": every tool; otherwise exactly the names listed (empty: none).
-        self.check_mode = "acting" if tools is None else "all" if tools.strip() == "*" else "list"
+        self.check_mode: CheckMode = "acting" if tools is None else "all" if tools.strip() == "*" else "list"
         self.check_tools = {t.strip() for t in (tools or "").split(",") if t.strip()}
         self._factory = client_factory or EdenClient
         self._clients: "OrderedDict[str, Any]" = OrderedDict()
@@ -260,12 +252,7 @@ class EdenHermes:
     def checks(self, tool_name: Any) -> bool:
         if not _is_tool(tool_name) or _is_ask(tool_name):
             return False
-        if self.check_mode == "all":
-            return True
-        if self.check_mode == "list":
-            return tool_name in self.check_tools
-        # camelCase as words: sendEmail -> send_Email, chat.postMessage -> chat.post_Message.
-        return ACTING.search(re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", tool_name)) is not None
+        return tool_selected(tool_name, self.check_mode, self.check_tools)
 
     # -- hooks (each returns None on anything unexpected: fail open) ------------------------------------------------
 
