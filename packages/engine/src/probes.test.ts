@@ -45,6 +45,25 @@ const item = (text: string, meta?: Record<string, string>): ContextItem => ({
   ...(meta ? { meta } : {}),
 });
 
+type PartnerDeps = ConstructorParameters<typeof ContextPartner>[0];
+
+function probePartner(
+  sources: PartnerDeps["sources"],
+  now: () => number,
+  config: Partial<typeof CORE_CONFIG>,
+  o: { cache?: ItemCache; model?: PartnerDeps["model"] } = {},
+) {
+  return new ContextPartner({
+    sources,
+    sourceMap: new SourceMap(),
+    cache: o.cache ?? new ItemCache(),
+    budget: new Budget(),
+    model: o.model ?? null,
+    now,
+    config: { ...CORE_CONFIG, ...config },
+  });
+}
+
 describe("probes: what a request implies", () => {
   test("a sentence's leading verb is not part of the name it starts; possessives are dropped", () => {
     expect(cleanEntities(["Send Rose Kimura", "Offer Globex", "Sam's", "Ask"])).toEqual([
@@ -270,15 +289,11 @@ describe("probes in the engine (config.probes)", () => {
       listsByTime: source.listsByTime,
       search: (q) => (calls++, source.search(q)),
     };
-    const p = new ContextPartner({
-      sources: async () => [counted],
-      sourceMap: new SourceMap(),
-      cache: new ItemCache(),
-      budget: new Budget(),
-      model: null,
-      now: () => at,
-      config: { ...CORE_CONFIG, probes, ...config },
-    });
+    const p = probePartner(
+      async () => [counted],
+      () => at,
+      { probes, ...config },
+    );
     const sessionId = "s";
     const r = await p.observe({ ...scope, sessionId, at, kind: "user_message", text } as AgentEvent, { waitMs: 1_000 });
     const got = [...(r.injection ? [r.injection] : []), ...p.takePending({ ...scope, sessionId })].flatMap((i) =>
@@ -375,15 +390,11 @@ describe("probes in the engine (config.probes)", () => {
         { ref: "contact-leo", title: "Leo Park", text: "Partner at Seedcamp. Last contact 3 weeks ago." },
       ]),
     ];
-    const p = new ContextPartner({
-      sources: async () => sources,
-      sourceMap: new SourceMap(),
-      cache: new ItemCache(),
-      budget: new Budget(),
-      model: null,
-      now: () => at,
-      config: { ...CORE_CONFIG, probes: true },
-    });
+    const p = probePartner(
+      async () => sources,
+      () => at,
+      { probes: true },
+    );
     const s = { ...scope, sessionId: "s" };
     await p.observe(
       {
@@ -422,15 +433,12 @@ describe("probe state is the session's own (isolation)", () => {
       search: (q) => (calls++, notes.search(q)),
     };
     const cache = new ItemCache();
-    const p = new ContextPartner({
-      sources: async () => [counted],
-      sourceMap: new SourceMap(),
-      cache,
-      budget: new Budget(),
-      model: null,
-      now: () => at,
-      config: { ...CORE_CONFIG, probes: true },
-    });
+    const p = probePartner(
+      async () => [counted],
+      () => at,
+      { probes: true },
+      { cache },
+    );
     const say = async (userId: string, sessionId: string, turn: number, text: string) => {
       await p.observe({ tenantId: "t", userId, sessionId, at: at + turn, kind: "user_message", text } as AgentEvent, {
         waitMs: 1_000,
@@ -465,15 +473,12 @@ describe("probe state, review round (D46)", () => {
     ]);
   const setup = (config: Partial<typeof CORE_CONFIG>, sources: Source[], model: FakeModel | null = null) => {
     let clock = t0;
-    const p = new ContextPartner({
-      sources: async () => sources,
-      sourceMap: new SourceMap(),
-      cache: new ItemCache(),
-      budget: new Budget(),
-      model,
-      now: () => clock,
-      config: { ...CORE_CONFIG, probes: true, ...config },
-    });
+    const p = probePartner(
+      async () => sources,
+      () => clock,
+      { probes: true, ...config },
+      { model },
+    );
     const say = async (sessionId: string, minutes: number, text: string) => {
       clock = t0 + minutes * 60_000;
       await p.observe({ tenantId: "t", userId: "u", sessionId, at: clock, kind: "user_message", text } as AgentEvent, {
@@ -493,15 +498,11 @@ describe("probe state, review round (D46)", () => {
     const log: string[] = [];
     // No confident fast-path answer, so every turn looks up and probes (the cached note would answer otherwise).
     let clock = t0;
-    const p = new ContextPartner({
-      sources: async () => [counting(notes(), log)],
-      sourceMap: new SourceMap(),
-      cache: new ItemCache(),
-      budget: new Budget(),
-      model: null,
-      now: () => clock,
-      config: { ...CORE_CONFIG, probes: true, confidentScore: 99 },
-    });
+    const p = probePartner(
+      async () => [counting(notes(), log)],
+      () => clock,
+      { probes: true, confidentScore: 99 },
+    );
     const say = async (userId: string, sessionId: string, minutes: number, text: string) => {
       clock = t0 + minutes * 60_000;
       await p.observe({ tenantId: "t", userId, sessionId, at: clock, kind: "user_message", text } as AgentEvent, {
@@ -573,15 +574,11 @@ describe("probes beside the lookup", () => {
         return notes.search(q);
       },
     };
-    return new ContextPartner({
-      sources: async () => [slow],
-      sourceMap: new SourceMap(),
-      cache: new ItemCache(),
-      budget: new Budget(),
-      model: null,
-      now: () => at,
-      config: { ...CORE_CONFIG, probes: true, ...config },
-    });
+    return probePartner(
+      async () => [slow],
+      () => at,
+      { probes: true, ...config },
+    );
   };
 
   test("a slow probe holds the lookup up for at most probeGraceMs, and still caches what it finds", async () => {
@@ -610,15 +607,12 @@ describe("the confident path with a model", () => {
   ]);
   const run = async (config: Partial<typeof CORE_CONFIG>, reply: () => string) => {
     const model = new FakeModel(reply);
-    const p = new ContextPartner({
-      sources: async () => [notes],
-      sourceMap: new SourceMap(),
-      cache: new ItemCache(),
-      budget: new Budget(),
-      model,
-      now: () => at,
-      config: { ...CORE_CONFIG, probes: true, probeGraceMs: 1_000, ...config },
-    });
+    const p = probePartner(
+      async () => [notes],
+      () => at,
+      { probes: true, probeGraceMs: 1_000, ...config },
+      { model },
+    );
     const r = await p.observe({ ...scope, sessionId: "s", at, kind: "user_message", text } as AgentEvent, {
       waitMs: 1_000,
     });
@@ -648,23 +642,17 @@ describe("an absence on the day a request names (groundAway)", () => {
       { ref: "m1", title: "Next weekend", text, meta: { people: "Jamie Fox <j@x.example>" } },
     ]);
   const run = async (source: StaticSource, groundAway: boolean) => {
-    const p = new ContextPartner({
-      sources: async () => [source],
-      sourceMap: new SourceMap(),
-      cache: new ItemCache(),
-      budget: new Budget(),
-      model: null,
-      now: () => at,
-      // Nothing is sure on its words alone, and the plain fallback is off: only grounding can deliver.
-      config: {
-        ...CORE_CONFIG,
+    const p = probePartner(
+      async () => [source],
+      () => at,
+      {
         probes: true,
         probeGraceMs: 1_000,
         groundAway,
         confidentScore: 99,
         fallbackMatchedTerms: 0,
       },
-    });
+    );
     const text = "Ask Jamie Fox if they can feed the cat on Saturday 7 November";
     const r = await p.observe({ ...scope, sessionId: "s", at, kind: "user_message", text } as AgentEvent, {
       waitMs: 1_000,
@@ -696,15 +684,11 @@ describe("fewer probe calls", () => {
       kind: "test",
       search: (q) => (queries.push(q.text), notes.search(q)),
     };
-    const p = new ContextPartner({
-      sources: async () => [logged],
-      sourceMap: new SourceMap(),
-      cache: new ItemCache(),
-      budget: new Budget(),
-      model: null,
-      now: () => at,
-      config: { ...CORE_CONFIG, probes: true, probeGraceMs: 1_000, ...config },
-    });
+    const p = probePartner(
+      async () => [logged],
+      () => at,
+      { probes: true, probeGraceMs: 1_000, ...config },
+    );
     await p.observe({ ...scope, sessionId: "s", at, kind: "user_message", text } as AgentEvent, { waitMs: 1_000 });
     return queries;
   };
@@ -724,17 +708,11 @@ describe("the fallback for a request that asks about something it names (fallbac
     { ref: "n2", title: "Weekly digest", text: "A good week for the team: back pain clinic opens on Friday" },
   ]);
   const got = async (fallbackAsks: boolean, text: string) => {
-    const p = new ContextPartner({
-      sources: async () => [notes],
-      sourceMap: new SourceMap(),
-      cache: new ItemCache(),
-      budget: new Budget(),
-      model: null,
-      now: () => at,
-      // Nothing is sure on its words alone, and the plain fallback wants more terms than either item shares: only
-      // the rule under test can deliver.
-      config: { ...CORE_CONFIG, fallbackAsks, confidentScore: 99, fallbackMatchedTerms: 5 },
-    });
+    const p = probePartner(
+      async () => [notes],
+      () => at,
+      { fallbackAsks, confidentScore: 99, fallbackMatchedTerms: 5 },
+    );
     const r = await p.observe({ ...scope, sessionId: "s", at, kind: "user_message", text } as AgentEvent, {
       waitMs: 1_000,
     });
