@@ -19,6 +19,15 @@ export function rememberSeen(seen: Map<string, number>, key: string): boolean {
   return true;
 }
 
+/** `key`'s next copy number in a bounded least-recently-used count map. */
+export function nextCopy(copies: Map<string, number>, key: string): number {
+  const n = (copies.get(key) ?? 0) + 1;
+  copies.delete(key);
+  copies.set(key, n);
+  if (copies.size > MAX_SEEN) copies.delete(copies.keys().next().value!);
+  return n;
+}
+
 /** Mutable scan state for one conversation: what was reported, and whether this is its first model call. */
 export type ConversationScanState = { readonly seen: Map<string, number>; firstCall: boolean };
 
