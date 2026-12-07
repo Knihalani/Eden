@@ -298,7 +298,7 @@ const QUESTION =
  * `pushStart` alone would (fail open).
  */
 function asksQuestion(said: string, verdict: { kind?: string } | null): boolean {
-  if (verdict?.kind === "chatter" && extractEntities(said).length === 0) return false;
+  if (verdict?.kind === "chatter") return false;
   return verdict?.kind === "ask" || verdict?.kind === "qact" || QUESTION.test(said);
 }
 
