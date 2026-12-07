@@ -2050,9 +2050,13 @@ export class CardEnricher {
           u.abort.signal,
           // Dedupe by content: a candidate still waiting in the queue would otherwise vote its addresses
           // twice — and duplicated delivery votes can crown a minority address the mailbox owner.
-          inferMailboxOwner(
-            [...new Map([...u.queue.map((q) => q.item), ...items].map((it) => [it.title + "\n" + it.text.slice(0, 200), it])).values()],
-          ),
+          inferMailboxOwner([
+            // Candidates join the queue's evidence only where they are not already in it: queued entries
+            // carry their hashes, and content-dedupe by prefix would collapse distinct mail sharing a
+            // subject and opening into one vote — a minority address could win the inference either way.
+            ...u.queue.map((q) => q.item),
+            ...items.filter((it) => !u.queued.has(it.id)),
+          ]),
         );
       } catch {
         // A failed pass un-marks nothing — verdicted means asked — but the budget settles and the next
