@@ -2068,8 +2068,16 @@ export class CardEnricher {
       const candidates = [...u.scores.entries()]
         // Queued content is extraction's own next read: the piggyback pass verdicts it with the batch
         // at no added input cost, and sweeping it too would pay the same input twice.
+        // The queue exclusion yields to seating priority: a queued item is the piggyback's read only
+        // because extraction reaches it soon — but at boot extraction is hours away from anything,
+        // and noise the user is looking at cannot wait for it. The piggyback skips verdicted hashes,
+        // so a swept verdict is never paid twice; only the rare mid-flight race overlaps.
         .filter(
-          ([hash]) => !u.verdicted.has(hash) && !u.queued.has(hash) && u.holders.has(hash) && u.verdictTexts.has(hash),
+          ([hash]) =>
+            !u.verdicted.has(hash) &&
+            u.holders.has(hash) &&
+            u.verdictTexts.has(hash) &&
+            (!u.queued.has(hash) || u.verdictPriority.has(hash)),
         )
         // Seating first: a noise item the user is looking at outranks every deeper item in the
         // queue, however confidently the screen scored it — visibility is the damage.
