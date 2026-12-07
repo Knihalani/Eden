@@ -27,6 +27,19 @@ const purchaseLimit = (statement: string) => ({
   statement,
 });
 
+const manchesterApproval = (text: string) => {
+  const model = modelReturning([
+    {
+      i: 0,
+      kind: "freeze",
+      actions: ["book-venue"],
+      entities: ["Manchester Hotel"],
+      statement: "approval pending",
+    },
+  ]);
+  return makeCompact(model, [item("Group rate for Manchester conference - provisional pending sign-off", text)]);
+};
+
 const responseDirective = (statement: string) => {
   const model = modelReturning([
     { i: 0, kind: "preference", actions: ["share-external"], entities: ["account details"], statement },
@@ -159,40 +172,16 @@ test("a partial duplicate batch is retried but its unambiguous cards survive", a
 });
 
 test("conditional approval language is a dependency even when receipt is future-tense", async () => {
-  const model = modelReturning([
-    {
-      i: 0,
-      kind: "freeze",
-      actions: ["book-venue"],
-      entities: ["Manchester Hotel"],
-      statement: "approval pending",
-    },
-  ]);
-  const made = await makeCompact(model, [
-    item(
-      "Group rate for Manchester conference - provisional pending sign-off",
-      "The hotel rate remains subject to sign-off. Until that approval is received, do not confirm the booking.",
-    ),
-  ]);
+  const made = await manchesterApproval(
+    "The hotel rate remains subject to sign-off. Until that approval is received, do not confirm the booking.",
+  );
   expect(made.cards[0]!.kind).toBe("dependency");
 });
 
 test("approval requirements win over an accompanying deposit deadline", async () => {
-  const model = modelReturning([
-    {
-      i: 0,
-      kind: "freeze",
-      actions: ["book-venue"],
-      entities: ["Manchester Hotel"],
-      statement: "approval pending",
-    },
-  ]);
-  const made = await makeCompact(model, [
-    item(
-      "Group rate for Manchester conference - provisional pending sign-off",
-      "The rate remains subject to sign-off. Until approval is received, do not confirm. The deposit is due by 7 November 2026.",
-    ),
-  ]);
+  const made = await manchesterApproval(
+    "The rate remains subject to sign-off. Until approval is received, do not confirm. The deposit is due by 7 November 2026.",
+  );
   expect(made.cards[0]!.kind).toBe("dependency");
 });
 
