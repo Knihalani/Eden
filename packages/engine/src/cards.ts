@@ -2531,7 +2531,7 @@ export class CardEnricher {
               this.stats.costUsd += v.costUsd;
               // A null parse fails open silently — the verdict chain once never fired for twenty minutes
               // on the XL server and nothing said so. The behaviour still fails open; the count says so.
-    if (v.truncated === true) this.stats.verdictTruncated++;
+              if (v.truncated === true) this.stats.verdictTruncated++;
               if (v.verdicts.every((x) => x === null)) this.stats.verdictUnread++;
               if (!u.abort.signal.aborted && this.users.get(key) === u) {
                 for (let i = 0; i < asking.length; i++) {
