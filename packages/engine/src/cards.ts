@@ -2204,13 +2204,15 @@ export class CardEnricher {
     // so abandoning the retry loses nothing the pre-split design would have kept.
     const inBatch = new Set(items.map((it) => it.id));
     if (!verdictPriorityReady(u, inBatch)) {
+      if (u.making.size > 0) return true;
+      if (u.queue.length > 0 && u.yieldSince === undefined) return true;
     }
     const res = this.deps.budget.reserve(key, session, this.limits.estimatedCallUsd);
     this.deps.budget.endSession(session);
     if (!res) return false;
     let v;
     try {
-    v = await this.deps.maker.verdict!(held, u.abort.signal, owners);
+      v = await this.deps.maker.verdict!(held, u.abort.signal, owners);
     } catch {
       // A failed pass un-marks nothing — verdicted means asked — but the budget settles and the next
       // generation of arrivals re-forms a batch without these. Fail open: the screen's priors stand.
