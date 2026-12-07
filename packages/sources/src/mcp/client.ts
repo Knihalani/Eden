@@ -9,7 +9,7 @@
  * server's sampling, roots or elicitation requests sets a handler for each (`setRequestHandler`) and declares the
  * capability (`capabilities`, D1875); Eden sets none, so every such request is dropped as before.
  */
-import { deadlines, type Deadline } from "./deadlines";
+import { deadlines } from "./deadlines";
 import {
   ErrorCode,
   isNotification,
@@ -200,10 +200,9 @@ export class McpClient {
       const { signal } = options;
       if (signal?.aborted) return reject(signal.reason);
       const id = this.nextId++;
-      let deadline: Deadline | undefined;
       const done = () => {
         this.pending.delete(id);
-        if (deadline) deadlines.cancel(deadline);
+        deadlines.cancel(deadline);
         signal?.removeEventListener("abort", onAbort);
       };
       // Given up on our side: the server is told, so it can stop work no one will read.
@@ -226,7 +225,7 @@ export class McpClient {
       });
       signal?.addEventListener("abort", onAbort, { once: true });
       const timeoutMs = options.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
-      deadline = deadlines.add(timeoutMs, () =>
+      const deadline = deadlines.add(timeoutMs, () =>
         cancel(new McpError(ErrorCode.RequestTimeout, "Request timed out", { timeout: timeoutMs })),
       );
       const message: JsonRpcRequest = { jsonrpc: "2.0", id, method, ...(params ? { params } : {}) };

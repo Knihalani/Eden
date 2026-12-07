@@ -38,7 +38,6 @@ async function sdkAuth() {
   app.use(mcpAuthRouter({ provider, issuerUrl: issuer, scopesSupported: ["mcp:tools"] }));
 
   const seen: { auth: string | null; path: string }[] = [];
-  let mcpUrl!: URL;
   const make = async () => {
     const server = new McpServer({ name: "secured", version: "1" });
     server.registerTool("whoami", { annotations: { readOnlyHint: true } }, async (extra) => ({
@@ -72,7 +71,7 @@ async function sdkAuth() {
     },
   });
   stops.push(() => void http.stop(true));
-  mcpUrl = new URL(`http://127.0.0.1:${http.port}/mcp`);
+  const mcpUrl = new URL(`http://127.0.0.1:${http.port}/mcp`);
   return { issuer, mcpUrl, seen };
 }
 

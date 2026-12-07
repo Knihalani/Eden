@@ -62,14 +62,13 @@ describe("Deadlines", () => {
   test("a deadline may add and cancel others as it fires", async () => {
     const d = new Deadlines();
     const fired: string[] = [];
-    let later: ReturnType<Deadlines["add"]> | undefined;
     d.add(5, () => {
       fired.push("first");
-      if (later) d.cancel(later);
+      d.cancel(later);
       d.add(5, () => fired.push("added"));
     });
     d.add(5, () => fired.push("second"));
-    later = d.add(8, () => fired.push("cancelled"));
+    const later = d.add(8, () => fired.push("cancelled"));
     // Until "added" fires, not a fixed 40 ms, which a loaded machine overran (D1965). It is due 5 ms after "first"
     // fired, so at least 10 ms in: "cancelled" (8 ms) would have fired before it had the cancel not held.
     for (let i = 0; i < 400 && fired.length < 3; i++) await sleep(5);
