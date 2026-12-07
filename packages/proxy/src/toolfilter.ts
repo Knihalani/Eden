@@ -807,6 +807,80 @@ function explicitStaleLine(scan: StaleScan, i: number, low: string): boolean {
   return !/\b(now|currently|instead|replacement|new arrangement)\b/.test(low);
 }
 
+/** Operational failure vocabulary, cased per token as the tools print it (see the pass below). */
+const STRONG_FAIL =
+  /\b(CrashLoopBackOff|ImagePullBackOff|ErrImagePull|OOMKilled|Evicted|BackOff|Failed\w*|FAILED|FAILURE|Error|ERROR|ERR|FAIL|Exited\s*\([1-9]\d*|exited\s*\([1-9]\d*|unhealthy|dead|fatal|FATAL)\b|\[(?:emerg|crit|alert)\]|\b[Pp]ermission denied\b|\btimed out\b|\bConnection refused\b|"level"\s*:\s*"(?:error|fatal|critical|panic)"|\blevel=(?:error|fatal|critical|panic)\b|^\s*[✕✗×]\s|^\s*●\s/;
+/** A line that counts its failures as none ("no errors", "0 failures"): prose-level suppression, never shape-level. */
+const NEGATED_FAILURES =
+  /\b(no|zero|without|resolved|fixed|cleared)\s+(errors?|failures?|crashes?)\b|^\s*0\s+(errors?|failures?)\b/i;
+/** A level word that is itself a failure severity. */
+const ERROR_LEVEL = /^(?:error|fatal|critical|panic)$/;
+
+/** Whether a line opens an error whose stack follows it (a status row quoting FATAL with no frames is not one). */
+function logErrorLine(l: string): boolean {
+  return (
+    /\b(FATAL|CRITICAL|panic:|panic\b|Exception|Traceback|crashed)\b/.test(l) ||
+    /\bERROR\b.*\b(exception|failed|fatal|crash)/i.test(l)
+  );
+}
+
+/** Whether the lines after `idx` are a stack trace: frames within four lines, nothing unindented meanwhile. */
+function logFrameAhead(lines: readonly string[], idx: number): boolean {
+  for (let j = idx + 1; j < lines.length && j <= idx + 4; j++) {
+    const t = lines[j] ?? "";
+    if (!t.trim()) return false;
+    if (/^\s*(at |File "|\.\.\.|Caused by|During handling|Traceback|Suppressed:)/.test(t)) return true;
+    if (!/^\s/.test(t)) return false;
+  }
+  return false;
+}
+
+/**
+ * A row's own severity: its SHALLOWEST unescaped level field (payload quoted inside a message is
+ * backslash-escaped, which never certifies, and a nested field loses to the shallower one; first wins among
+ * equals). "" when the row declares none.
+ */
+function ownLogLevel(l: string): string {
+  let best = "";
+  let bestDepth = Infinity;
+  for (const m of l.matchAll(/(?<!\\)"level"\s*:\s*"(\w+)"|\blevel=(\w+)\b/g)) {
+    const before = l.slice(0, m.index ?? 0);
+    const depth = (before.match(/[{[]/g) ?? []).length - (before.match(/[}\]]/g) ?? []).length;
+    if (depth < bestDepth) {
+      bestDepth = depth;
+      best = (m[1] ?? m[2] ?? "").toLowerCase();
+    }
+  }
+  return best;
+}
+
+/**
+ * Whether a row is failure-certified by shape alone: a jsonl level field, a unicode failure mark or a bracketed
+ * severity — whatever its message text says, so message-level negation can never void it.
+ */
+function shapeCertifiedFailure(l: string): boolean {
+  return ERROR_LEVEL.test(ownLogLevel(l)) || /^\s*[✕✗×]\s|^\s*●\s|\[(?:emerg|crit|alert)\]/.test(l);
+}
+
+/**
+ * Whether a line is failure evidence for a sparse-failure question: its own level decides where it declares
+ * one (certifying either way), strong operational vocabulary otherwise, joined by the lifecycle states a
+ * not-running question asks about. A negated failure count suppresses it unless shape certifies it, and a line
+ * the backtrace pass owns (an error whose frames follow) is never this pass's row.
+ */
+function failureVocabularyRow(l: string, nonRunning: RegExp | null): boolean {
+  const level = ownLogLevel(l);
+  const owned = level !== "" ? ERROR_LEVEL.test(level) : STRONG_FAIL.test(l) || /^\s*[✕✗×]\s|^\s*●\s/.test(l);
+  return owned || (nonRunning?.test(l) ?? false);
+}
+
+/** A sparse failure row: failure vocabulary that prose negation does not void and the backtrace pass does not own. */
+function sparseFailureRow(l: string, nonRunning: RegExp | null, backtraceOwned: boolean): boolean {
+  if (!failureVocabularyRow(l, nonRunning)) return false;
+  if (NEGATED_FAILURES.test(l) && !shapeCertifiedFailure(l)) return false;
+  return !backtraceOwned;
+}
+
 export class ToolFilter {
   private readonly h: Header;
   private readonly emb: Int8Array | Uint8Array;
@@ -3967,26 +4041,11 @@ export class ToolFilter {
         // lowercase `exited (1)`, and prose "failed" without operational casing stays out of the vocabulary.
         // Structured log vocabulary binds by shape, not prose: a `"level":"error"` jsonl row or `level=fatal`
         // pair is a failure row however the message reads, and the casing lottery never gets a vote.
-        const strongFail =
-          /\b(CrashLoopBackOff|ImagePullBackOff|ErrImagePull|OOMKilled|Evicted|BackOff|Failed\w*|FAILED|FAILURE|Error|ERROR|ERR|FAIL|Exited\s*\([1-9]\d*|exited\s*\([1-9]\d*|unhealthy|dead|fatal|FATAL)\b|\[(?:emerg|crit|alert)\]|\b[Pp]ermission denied\b|\btimed out\b|\bConnection refused\b|"level"\s*:\s*"(?:error|fatal|critical|panic)"|\blevel=(?:error|fatal|critical|panic)\b|^\s*[✕✗×]\s|^\s*●\s/;
-        const negated =
-          /\b(no|zero|without|resolved|fixed|cleared)\s+(errors?|failures?|crashes?)\b|^\s*0\s+(errors?|failures?)\b/i;
         // Lines the backtrace pass owns — an error line that actually carries a stack beneath it — are not
         // this pass's rows. Ownership requires the trace, not the keyword: a bare FATAL status line with no
         // frames following is a status row, and excluding it here while the backtrace gate sleeps on the
         // question's phrasing strands the only fatal error behind "no relevant lines found".
-        const errorLine = (l: string): boolean =>
-          /\b(FATAL|CRITICAL|panic:|panic\b|Exception|Traceback|crashed)\b/.test(l ?? "") ||
-          /\bERROR\b.*\b(exception|failed|fatal|crash)/i.test(l ?? "");
-        const frameAhead = (idx: number): boolean => {
-          for (let j = idx + 1; j < lines.length && j <= idx + 4; j++) {
-            const t = lines[j] ?? "";
-            if (!t.trim()) return false;
-            if (/^\s*(at |File "|\.\.\.|Caused by|During handling|Traceback|Suppressed:)/.test(t)) return true;
-            if (!/^\s/.test(t)) return false;
-          }
-          return false;
-        };
+
         // Shape-certified rows — a jsonl level field, a unicode failure mark, a bracketed severity — are
         // failure rows whatever their message text says: `level:error` with a message quoting "no errors"
         // from another operation is still an error row, and message-level negation can never void the level.
@@ -3996,23 +4055,7 @@ export class ToolFilter {
         // A row's own severity is its SHALLOWEST unescaped level field: payload quoted inside a message is
         // backslash-escaped (`\"level\"`), which never certifies, and metadata nested deeper than the row's
         // own field loses to the shallower one. First-wins among equals.
-        const ownLevel = (l: string): string => {
-          let best = "";
-          let bestDepth = Infinity;
-          for (const m of l.matchAll(/(?<!\\)"level"\s*:\s*"(\w+)"|\blevel=(\w+)\b/g)) {
-            const before = l.slice(0, m.index ?? 0);
-            const depth = (before.match(/[{[]/g) ?? []).length - (before.match(/[}\]]/g) ?? []).length;
-            if (depth < bestDepth) {
-              bestDepth = depth;
-              best = (m[1] ?? m[2] ?? "").toLowerCase();
-            }
-          }
-          return best;
-        };
-        const firstLevelIsError = (l: string): boolean => /^(?:error|fatal|critical|panic)$/.test(ownLevel(l));
-        const shapeCertified = (l: string): boolean =>
-          firstLevelIsError(l) || /^\s*[✕✗×]\s|^\s*●\s|\[(?:emerg|crit|alert)\]/.test(l);
-        const backtraceOwned = lines.map((l, i) => errorLine(l ?? "") && frameAhead(i));
+        const backtraceOwned = lines.map((l, i) => logErrorLine(l ?? "") && logFrameAhead(lines, i));
         // When a row declares any level of its own, the level is decisive both ways: an error level certifies
         // however the message reads, and a non-error level suppresses keyword vocabulary in the message — the
         // row's own structure outranks its prose. Rows without level structure match keywords as before.
@@ -4022,13 +4065,7 @@ export class ToolFilter {
         const nonRunning = /\bnot\s+(running|up)\b/.test(queryNorm)
           ? /\b(Pending|ContainerCreating|Terminating|ImagePullBackOff|CrashLoopBackOff|ErrImagePull)\b/
           : null;
-        const failRows = lines.map((l, i) => {
-          const level = ownLevel(l ?? "");
-          const failureRow =
-            (level ? firstLevelIsError(l ?? "") : strongFail.test(l ?? "") || /^\s*[✕✗×]\s|^\s*●\s/.test(l ?? "")) ||
-            (nonRunning?.test(l ?? "") ?? false);
-          return failureRow && !(negated.test(l ?? "") && !shapeCertified(l ?? "")) && !backtraceOwned[i];
-        });
+        const failRows = lines.map((l, i) => sparseFailureRow(l ?? "", nonRunning, backtraceOwned[i] === true));
         const count = failRows.filter(Boolean).length;
         // Sparse failure rows in a larger output are exactly the needle a failure question asks for; dense
         // failure output is already uniform evidence the other passes or the model cover.
