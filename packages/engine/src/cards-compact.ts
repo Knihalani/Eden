@@ -237,7 +237,11 @@ ${list}
         json: true,
         signal,
       });
-      return { verdicts: parseVerdicts(res.text, items.length), costUsd: res.costUsd };
+      return {
+        verdicts: parseVerdicts(res.text, items.length),
+        costUsd: res.costUsd,
+        truncated: res.truncated === true,
+      };
     } catch {
       // No verdict is the screen's verdict standing — fail open, never wrong.
       return { verdicts: items.map(() => null), costUsd: 0 };
