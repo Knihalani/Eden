@@ -386,13 +386,11 @@ export function buildPartner(options: BuildOptions): ContextPartner {
     }
   };
   const noiseWeight = (scope: Scope, hash: string): number | undefined => {
-    const judged = noiseJudgments.get(judgmentKey(scope, hash));
+    const key = judgmentKey(scope, hash);
+    const judged = noiseJudgments.get(key);
     // Undefined, not one: absence of a judgment must stay distinguishable for the legacy-key fallback.
     if (judged === undefined) return undefined;
-    // Continuous evidence, not step bands: the screen's own logit is the demotion strength, so a
-    // 0.29 judgment shades gently while a 0.02 verdict sinks hard — no cliff at the band edge where
-    // near-identical items used to get different treatment. Floored: demote, never banish.
-    return noiseWeightFrom(judged, verdictedKeys.has(judgmentKey(scope, hash)));
+    return noiseWeightFrom(judged, verdictedKeys.has(key));
   };
   const cards: CardEnricher | undefined =
     models.cards && config.cards

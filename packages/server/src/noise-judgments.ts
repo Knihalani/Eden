@@ -71,7 +71,7 @@ export function recordNoiseJudgment(
  * near-identical items used to get different treatment. Only the reader's verdict buries: the screen
  * is a weak instrument at its confident end — measured on a real corpus, broadcast-shaped truths of
  * the user's life (school term dates, the employer's own policy blast) score at the noise floor
- * beside genuine mass mail because a vector cannot carry who the mail is for. A sweep judgment
+ * beside genuine mass mail because a vector cannot carry who the mail is for. A screen judgment
  * therefore demotes no deeper than the uncertain band's edge: below it the screen is claiming a
  * certainty only the reader has, and what it cannot resolve is exactly what the verdict settles.
  */
