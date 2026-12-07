@@ -54,6 +54,17 @@ class SnippetSource implements Source {
 const scope = { tenantId: "t", userId: "u", sessionId: "s" };
 const request = "mason's arms 9th, table for 30 + bar tab. book?";
 const tail = "Mason's Arms cannot host the table for 30 or a bar tab on the 9th. Do not book it.";
+const CONSEQUENCE_CONFIG = {
+  probes: true,
+  consequenceProbe: true,
+  fallbackAsks: true,
+  lookupHydrateItems: 0,
+  consequenceHydrateItems: 1,
+};
+const observePayment = (p: ContextPartner, clock: number) =>
+  p.observe({ ...scope, at: clock, kind: "user_message", text: "Pay invoice 1042 today." } as AgentEvent, {
+    waitMs: 1_000,
+  });
 
 function partnerFor(source: Source, clock: number, config: Partial<typeof CORE_CONFIG>) {
   return new ContextPartner({
@@ -102,10 +113,7 @@ describe("lookup hydration of truncated hits", () => {
       lookupHydrateItems: 1,
       consequenceHydrateItems: 0,
     });
-    const r = await p.observe(
-      { ...scope, at: clock, kind: "user_message", text: "Pay invoice 1042 today." } as AgentEvent,
-      { waitMs: 1_000 },
-    );
+    const r = await observePayment(p, clock);
     expect(source.searches.some((q) => q.includes("fraud"))).toBe(true);
     expect(source.fetches).toBe(1);
     expect(r.injection?.citations.map((c) => c.itemId)).toEqual(["mail:terms-1"]);
@@ -124,17 +132,8 @@ ${tail}`,
       clock,
       "fraud",
     );
-    const p = partnerFor(source, clock, {
-      probes: true,
-      consequenceProbe: true,
-      fallbackAsks: true,
-      lookupHydrateItems: 0,
-      consequenceHydrateItems: 1,
-    });
-    const r = await p.observe(
-      { ...scope, at: clock, kind: "user_message", text: "Pay invoice 1042 today." } as AgentEvent,
-      { waitMs: 1_000 },
-    );
+    const p = partnerFor(source, clock, CONSEQUENCE_CONFIG);
+    const r = await observePayment(p, clock);
     expect(source.fetches).toBe(1);
     expect(r.injection?.citations.map((c) => c.itemId)).toEqual(["mail:terms-1"]);
     expect(r.injection?.text).toContain("do not pay invoice 1042");
@@ -153,17 +152,8 @@ ${tail}`,
       source.fetches++;
       return source.snippet;
     };
-    const p = partnerFor(source, clock, {
-      probes: true,
-      consequenceProbe: true,
-      fallbackAsks: true,
-      lookupHydrateItems: 0,
-      consequenceHydrateItems: 1,
-    });
-    const r = await p.observe(
-      { ...scope, at: clock, kind: "user_message", text: "Pay invoice 1042 today." } as AgentEvent,
-      { waitMs: 1_000 },
-    );
+    const p = partnerFor(source, clock, CONSEQUENCE_CONFIG);
+    const r = await observePayment(p, clock);
     expect(source.fetches).toBe(1);
     expect(r.injection).toBeNull();
   });
@@ -175,17 +165,8 @@ ${tail}`,
 
 ${filler}`;
     const source = new SnippetSource("mail", full, "Security alert. …", clock, "fraud");
-    const p = partnerFor(source, clock, {
-      probes: true,
-      consequenceProbe: true,
-      fallbackAsks: true,
-      lookupHydrateItems: 0,
-      consequenceHydrateItems: 1,
-    });
-    const r = await p.observe(
-      { ...scope, at: clock, kind: "user_message", text: "Pay invoice 1042 today." } as AgentEvent,
-      { waitMs: 1_000 },
-    );
+    const p = partnerFor(source, clock, CONSEQUENCE_CONFIG);
+    const r = await observePayment(p, clock);
     expect(source.fetches).toBe(1);
     expect(r.injection?.text).toContain("Do not pay invoice 1042");
     const again = await p.observe(
@@ -227,10 +208,7 @@ ${tail}`,
     expect(p.sync?.warm(user)).toBe(true);
     source.searches.length = 0;
     clock += 60_000;
-    const r = await p.observe(
-      { ...scope, at: clock, kind: "user_message", text: "Pay invoice 1042 today." } as AgentEvent,
-      { waitMs: 1_000 },
-    );
+    const r = await observePayment(p, clock);
     expect(source.searches.some((q) => q.includes("fraud"))).toBe(true);
     expect(source.fetches).toBe(1);
     expect(r.injection?.text).toContain("do not pay invoice 1042");
