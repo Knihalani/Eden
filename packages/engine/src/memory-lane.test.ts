@@ -248,4 +248,78 @@ describe("memory seat lane", () => {
     });
     expect(ids.some((id) => id === target.id || id.startsWith("memory:"))).toBe(true);
   });
+
+  test("past the embedding cap the pre-rank keeps the request's fact however old, never the newest noise", async () => {
+    // The scale failure the pre-rank fixes: 513 newer noise facts fill the cap's extraction-order slice
+    // whole, and the target — the oldest fact of all — sits at position 514, dropped before embedding by
+    // memory order alone. Only the lexical pre-rank's overlap with the request pulls it inside the cap.
+    const target: ContextItem = {
+      ...mk(
+        "preranktarget",
+        "Zebra policy",
+        "Zebra policy terms: you must not exceed the zebra transfer ceiling of two thousand.",
+      ),
+      updatedAt: NOW - 3_600_000,
+    };
+    const noise = Array.from({ length: 513 }, (_, i) => ({
+      ...mk(`prenoise${i}`, `Prenoise ${i}`, `Prenoise document: you must not exceed prenoise limit number ${i}.`),
+      updatedAt: NOW - 60_000 + i,
+    }));
+    const maker: CardMaker = {
+      async make(items: ContextItem[]): Promise<CardBatch> {
+        return {
+          cards: items.map((it) =>
+            it.id === target.id
+              ? {
+                  kind: "limit",
+                  actions: ["pay"],
+                  entities: ["ZebraCorp"],
+                  statement: "you must not exceed the zebra transfer ceiling of two thousand",
+                }
+              : {
+                  kind: "limit",
+                  actions: ["pay"],
+                  entities: [`Pren${it.ref}`],
+                  statement: `you must not exceed prenoise limit number ${it.ref}`,
+                },
+          ),
+          costUsd: 0,
+        } as CardBatch;
+      },
+    };
+    // The queue's own bound would drop the oldest before extraction, which is not the scale this test measures.
+    const cards = new CardEnricher({ maker, budget: new Budget(), now: () => NOW }, { maxQueue: 600 });
+    cards.enqueue(scope, [target, ...noise]);
+    await cards.idle();
+    expect(cards.memoryFacts(scope).length).toBeGreaterThan(512);
+
+    const embedded: string[] = [];
+    const embedder = {
+      id: "spy",
+      async embed(texts: string[]): Promise<number[][]> {
+        embedded.push(...texts);
+        return texts.map(() => [0.6, 0.8]);
+      },
+    };
+    const cache = new ItemCache();
+    cache.put(scope, [target, ...noise], NOW);
+    const p = new ContextPartner({
+      sources: async () => [new StaticSource("mail", "Mail", [])],
+      sourceMap: new SourceMap(),
+      cache,
+      budget: new Budget(),
+      model: null,
+      now: () => NOW,
+      cards,
+      semantic: new SemanticIndex(embedder),
+      config: { ...CORE_CONFIG, cards: true, semanticRecall: true },
+    });
+    await p.observe({ ...scope, at: NOW, kind: "user_message", text: "What is my zebra allowance?" } as never, {
+      waitMs: 2_000,
+    });
+    expect(embedded.some((t) => t.includes("zebra transfer ceiling"))).toBe(true);
+    // And the cap still holds: noise beyond it is never embedded, so the spy saw hundreds fewer statements
+    // than the memory holds.
+    expect(embedded.filter((t) => t.startsWith("Prenprenoise")).length).toBeLessThan(512);
+  });
 });
