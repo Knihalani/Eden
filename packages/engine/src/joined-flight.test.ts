@@ -46,6 +46,7 @@ class Held implements Source {
       [...this.docs.keys()].map((r) => this.item(r)!),
       q,
       4,
+      null,
     );
     if (this.hold) await new Promise<void>((r) => this.gates.push(r));
     return found;

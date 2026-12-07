@@ -34,6 +34,7 @@ export class ListedSource implements Source {
       [...this.docs.keys()].map((r) => this.item(r)),
       q,
       4,
+      null,
     );
   }
   async fetch(ref: string): Promise<ContextItem | null> {

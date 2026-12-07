@@ -36,7 +36,7 @@ class ListSource implements Source {
   }
   async search(q: SearchQuery): Promise<ContextItem[]> {
     this.searches++;
-    return matchingItems(this.items, q);
+    return matchingItems(this.items, q, 1, null);
   }
   async list(_scope: Scope, cursor: string | undefined, limit: number): Promise<ListPage> {
     this.lists++;

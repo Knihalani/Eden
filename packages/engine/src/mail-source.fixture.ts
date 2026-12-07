@@ -23,6 +23,7 @@ export class MailSource implements Source {
       [...this.items.values()].filter((i) => !this.hidden(i.ref)),
       q,
       4,
+      null,
     );
   }
   async list(_scope: Scope, cursor: string | undefined, limit: number): Promise<ListPage> {
