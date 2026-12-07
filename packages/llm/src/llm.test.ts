@@ -294,6 +294,13 @@ describe("OpenRouterModel", () => {
     expect(sent[1].provider).toMatchObject({ data_collection: "allow", zdr: false });
   });
 
+  const anthropicModel = (fake: typeof fetch) =>
+    new OpenRouterModel({
+      apiKey: "k",
+      model: "anthropic/claude-haiku-5.5",
+      fetch: fake,
+      anthropicCache: true,
+    });
   const capture = () => {
     const sent: any[] = [];
     const fake = (async (_url: string, init: RequestInit) => {
@@ -341,12 +348,7 @@ describe("OpenRouterModel", () => {
 
   test("the cached prefix is byte-identical across calls whose requests differ (D1196, D1790)", async () => {
     const { sent, fake } = capture();
-    const model = new OpenRouterModel({
-      apiKey: "k",
-      model: "anthropic/claude-haiku-5.5",
-      fetch: fake,
-      anthropicCache: true,
-    });
+    const model = anthropicModel(fake);
     const ask = (request: string) =>
       model.chat({
         messages: [
@@ -382,12 +384,7 @@ describe("OpenRouterModel", () => {
 
   test("an anthropic/* model gets cache_control on the last system message and on marked messages", async () => {
     const { sent, fake } = capture();
-    await new OpenRouterModel({
-      apiKey: "k",
-      model: "anthropic/claude-haiku-5.5",
-      fetch: fake,
-      anthropicCache: true,
-    }).chat(cachedRequest);
+    await anthropicModel(fake).chat(cachedRequest);
     const ephemeral = { type: "ephemeral" };
     expect(sent[0].messages).toEqual([
       { role: "system", content: "rules" },
@@ -403,12 +400,7 @@ describe("OpenRouterModel", () => {
 
   test("an anthropic/* request with a message asking a 1-hour TTL sends every breakpoint at 1 hour (D1197)", async () => {
     const { sent, fake } = capture();
-    const model = new OpenRouterModel({
-      apiKey: "k",
-      model: "anthropic/claude-haiku-5.5",
-      fetch: fake,
-      anthropicCache: true,
-    });
+    const model = anthropicModel(fake);
     const hourly = {
       ...cachedRequest,
       messages: cachedRequest.messages.map((m) => (m.cache ? { ...m, cacheTtl: "1h" as const } : m)),
@@ -432,12 +424,7 @@ describe("OpenRouterModel", () => {
   test("an anthropic/* request has at most 4 breakpoints: the last system message, then the latest marked", async () => {
     const { sent, fake } = capture();
     const marked = (i: number) => ({ role: "user" as const, content: `prefix ${i}`, cache: true });
-    await new OpenRouterModel({
-      apiKey: "k",
-      model: "anthropic/claude-haiku-5.5",
-      fetch: fake,
-      anthropicCache: true,
-    }).chat({
+    await anthropicModel(fake).chat({
       messages: [{ role: "system", content: "rules" }, ...[0, 1, 2, 3, 4].map(marked), { role: "user", content: "q" }],
       maxTokens: 5,
     });
@@ -451,12 +438,7 @@ describe("OpenRouterModel", () => {
 
   test("an anthropic/* request never puts cache_control on empty text", async () => {
     const { sent, fake } = capture();
-    await new OpenRouterModel({
-      apiKey: "k",
-      model: "anthropic/claude-haiku-5.5",
-      fetch: fake,
-      anthropicCache: true,
-    }).chat({
+    await anthropicModel(fake).chat({
       messages: [
         { role: "system", content: "rules" },
         { role: "system", content: "" },
@@ -476,12 +458,7 @@ describe("OpenRouterModel", () => {
 
   test("an anthropic/* request with no system message and no marker sends plain string content", async () => {
     const { sent, fake } = capture();
-    await new OpenRouterModel({
-      apiKey: "k",
-      model: "anthropic/claude-haiku-5.5",
-      fetch: fake,
-      anthropicCache: true,
-    }).chat({
+    await anthropicModel(fake).chat({
       messages: [{ role: "user", content: "hi" }],
       maxTokens: 5,
     });
@@ -514,12 +491,7 @@ describe("OpenRouterModel", () => {
 
   test("D1790: a route refusing cache_control gets every call, and after two refusals the model stops sending it", async () => {
     const { sent, fake } = refusing(hasControl);
-    const model = new OpenRouterModel({
-      apiKey: "k",
-      model: "anthropic/claude-haiku-5.5",
-      fetch: fake,
-      anthropicCache: true,
-    });
+    const model = anthropicModel(fake);
     expect((await model.chat(cachedRequest)).text).toBe("ok");
     expect(sent.map(hasControl)).toEqual([true, false]);
     // One refusal is not enough: a stray 400 must not turn the caching off for the process.
@@ -535,12 +507,7 @@ describe("OpenRouterModel", () => {
   test("D1790: a call answered at its own level resets the count of refusals", async () => {
     let refuse = true;
     const { sent, fake } = refusing((body) => refuse && hasControl(body));
-    const model = new OpenRouterModel({
-      apiKey: "k",
-      model: "anthropic/claude-haiku-5.5",
-      fetch: fake,
-      anthropicCache: true,
-    });
+    const model = anthropicModel(fake);
     await model.chat(cachedRequest);
     refuse = false;
     await model.chat(cachedRequest);
@@ -552,12 +519,7 @@ describe("OpenRouterModel", () => {
 
   test("D1790: a route refusing only the hour's TTL keeps the system prefix's breakpoint and drops the hour's", async () => {
     const { sent, fake } = refusing(hasHour);
-    const model = new OpenRouterModel({
-      apiKey: "k",
-      model: "anthropic/claude-haiku-5.5",
-      fetch: fake,
-      anthropicCache: true,
-    });
+    const model = anthropicModel(fake);
     expect((await model.chat(hourRequest)).text).toBe("ok");
     expect(sent.map(hasHour)).toEqual([true, false]);
     // Level 1: the system message keeps its five-minute breakpoint; the sheet (which asked for an hour) has none, since
@@ -570,12 +532,7 @@ describe("OpenRouterModel", () => {
 
   test("D1790: a 400 for another reason throws and leaves the caching as it was", async () => {
     const { sent, fake } = refusing(() => true);
-    const model = new OpenRouterModel({
-      apiKey: "k",
-      model: "anthropic/claude-haiku-5.5",
-      fetch: fake,
-      anthropicCache: true,
-    });
+    const model = anthropicModel(fake);
     await expect(model.chat(hourRequest)).rejects.toThrow(/openrouter 400/);
     // Tried at each level once: hour TTL, five minutes, none.
     expect(sent.length).toBe(3);
@@ -592,12 +549,7 @@ describe("OpenRouterModel", () => {
       calls++;
       return new Response("busy", { status: 503 });
     }) as unknown as typeof fetch;
-    const model = new OpenRouterModel({
-      apiKey: "k",
-      model: "anthropic/claude-haiku-5.5",
-      fetch: fake,
-      anthropicCache: true,
-    });
+    const model = anthropicModel(fake);
     await expect(model.chat(cachedRequest)).rejects.toThrow(/openrouter 503/);
     expect(calls).toBe(1);
     expect(model.cacheLevel).toBe(2);
