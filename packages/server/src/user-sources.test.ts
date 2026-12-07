@@ -71,6 +71,12 @@ async function texts(sources: Source[], scope: Scope): Promise<string[]> {
 }
 
 describe("UserSources: per-user sources and connections (D108)", () => {
+  test("a negative user cap normalizes to zero instead of hanging eviction", async () => {
+    const us = userSources(() => [], { maxUsersPerTenant: -1 });
+    await us.resolver(alice);
+    expect(us.size).toBe(0);
+  });
+
   test("two users with the same source id reach only their own server, over their own connection", async () => {
     const servers = { alice: mailServer("alice"), bob: mailServer("bob") };
     const us = userSources((scope) => [mcpSpec(servers[scope.userId as "alice" | "bob"].transport)]);

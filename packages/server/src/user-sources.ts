@@ -22,6 +22,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync, statSync } from "node:fs";
 import { dirname, resolve } from "node:path";
+import { capLimit } from "@eden/primitives";
 import { isId, scopeKey, type Scope } from "@eden/protocol";
 import { expandPreset } from "./connector-presets";
 import {
@@ -198,7 +199,7 @@ export class UserSources {
   constructor(private readonly o: UserSourcesOptions) {
     this.idleMs = o.idleMs ?? DEFAULT_IDLE_MS;
     this.specTtlMs = o.specTtlMs ?? DEFAULT_SPEC_TTL_MS;
-    this.maxUsersPerTenant = o.maxUsersPerTenant ?? DEFAULT_MAX_USERS_PER_TENANT;
+    this.maxUsersPerTenant = capLimit(o.maxUsersPerTenant ?? DEFAULT_MAX_USERS_PER_TENANT);
     this.directoryTimeoutMs = o.directoryTimeoutMs ?? DEFAULT_DIRECTORY_TIMEOUT_MS;
     this.now = o.now ?? Date.now;
     this.log = o.log ?? ((m) => console.error(m));

@@ -840,6 +840,20 @@ describe("the enricher (CardEnricher)", () => {
     expect(e.userCount).toBe(2);
   });
 
+  test("invalid count limits normalize instead of hanging eviction or drains", async () => {
+    const maker = new TableMaker(table);
+    const invalidBatch = enricher(maker, { batch: -1 });
+    invalidBatch.lanes(NaN);
+    invalidBatch.enqueue(scope, [frozen(0)]);
+    await invalidBatch.idle();
+    expect(maker.calls).toEqual([1]);
+
+    const noCards = enricher(new TableMaker(table), { maxCardsPerUser: -1, maxQueue: NaN });
+    noCards.enqueue(scope, [frozen(0)]);
+    await noCards.idle();
+    expect(noCards.carded(scope)).toEqual([]);
+  });
+
   test("a card that shares no word with its item (a batch's indexes crossed) is dropped, not kept", async () => {
     const crossed = { "Ops 0": card({ statement: "Commercial owner for Globex changed", entities: ["Tamsin"] }) };
     const e = enricher(new TableMaker(crossed));
