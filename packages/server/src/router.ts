@@ -711,8 +711,6 @@ export async function startRouter(options: RouterOptions): Promise<Router> {
       });
       let ready = false;
       let timedOut = false;
-      // Assigned just below, before any IPC message or exit can be delivered (both arrive on later ticks).
-      let deadline: ReturnType<typeof setTimeout> | undefined;
       const proc = Bun.spawn([process.execPath, entry], {
         env: childEnv,
         stdin: "ignore",
@@ -739,7 +737,8 @@ export async function startRouter(options: RouterOptions): Promise<Router> {
       });
       c.proc = proc;
       c.pid = proc.pid;
-      deadline = setTimeout(() => {
+      // Assigned before any IPC message or exit can be delivered (both arrive on later ticks).
+      const deadline = setTimeout(() => {
         if (ready || c.proc !== proc) return;
         timedOut = true;
         log(

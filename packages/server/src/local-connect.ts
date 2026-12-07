@@ -128,9 +128,8 @@ async function googleFlow(client: { id: string; secret: string }): Promise<{
   const state = randomBytes(12).toString("hex");
   let redirectUri = "";
   const code = await new Promise<string>((resolve, reject) => {
-    let timeout: ReturnType<typeof setTimeout> | undefined;
     const stopSoon = () => {
-      if (timeout) clearTimeout(timeout);
+      clearTimeout(timeout);
       const closer = setTimeout(() => server.stop(true), 100);
       (closer as { unref?: () => void }).unref?.();
     };
@@ -190,7 +189,7 @@ async function googleFlow(client: { id: string; secret: string }): Promise<{
     } catch {
       /* No opener: the user pastes the URL. */
     }
-    timeout = setTimeout(() => {
+    const timeout = setTimeout(() => {
       server.stop(true);
       reject(new Error("timed out after 5 minutes waiting for the browser"));
     }, 300_000);

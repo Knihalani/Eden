@@ -122,7 +122,6 @@ export class McpClient {
       const { signal } = options;
       if (signal?.aborted) return reject(signal.reason);
       const id = this.nextId++;
-      let timer: ReturnType<typeof setTimeout> | undefined;
       const done = () => {
         this.pending.delete(id);
         clearTimeout(timer);
@@ -148,7 +147,7 @@ export class McpClient {
       });
       signal?.addEventListener("abort", onAbort, { once: true });
       const timeoutMs = options.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
-      timer = setTimeout(
+      const timer = setTimeout(
         () => cancel(new McpError(ErrorCode.RequestTimeout, "Request timed out", { timeout: timeoutMs })),
         timeoutMs,
       );
