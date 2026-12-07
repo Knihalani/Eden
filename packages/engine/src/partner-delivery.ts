@@ -1095,7 +1095,9 @@ export abstract class PartnerDelivery extends PartnerCore {
     });
     let facts = eligible;
     if (eligible.length > FACT_EMBED_CAP) {
-      const preWords = new Set(contentWords(cue.text).filter((w) => w.length >= 4));
+      // The pre-rank reads the same expanded query the embedding does: a fact naming the entity by an
+      // alias the request only implies overlaps exactly as the dense cosine would score it.
+      const preWords = new Set(contentWords(query).filter((w) => w.length >= 4));
       const ranked = eligible.map((fact, i) => {
         const factWords = new Set(contentWords(`${fact.subject} ${fact.object ?? ""}`));
         let overlap = 0;
