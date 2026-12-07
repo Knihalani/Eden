@@ -319,6 +319,12 @@ export function buildPartner(options: BuildOptions): ContextPartner {
   // the noise imitating it, but the screen can — so an imitator loses its near-ties instead of leading them.
   // Only down-weighting judgments are kept (a clean item weighs 1 by default), keyed per user per item.
   const noiseJudgments = new Map<string, number>();
+  // Keys the extraction reader has verdicted. The reader READ the item; the screen scored a vector, so
+  // a verdict is strictly stronger evidence than any prior the sweep can re-report — and re-sweeps after
+  // restarts are exactly when unprotected verdicts died, the screen's guess overwriting the reader's
+  // correction in the journal's last-write-wins order. Screen judgments for a verdicted key are dropped;
+  // verdicts themselves always apply, and an account-wide forget clears the protection with everything else.
+  const verdictedKeys = new Set<string>();
   // JSON keying: no concatenated tuple can collide across tenant, user, or hash boundaries.
   const judgmentKey = (scope: Scope, hash: string) => JSON.stringify([scope.tenantId, scope.userId, hash]);
   // Bounded like every other derived store: past the cap the oldest judgments drop first — noise recent
@@ -341,7 +347,11 @@ export function buildPartner(options: BuildOptions): ContextPartner {
       for (const line of lines) {
         if (!line) continue;
         try {
-          const [key, score] = JSON.parse(line) as [string, number];
+          const [key, score, prov] = JSON.parse(line) as [string, number, string?];
+          if (prov === "v") verdictedKeys.add(key);
+          // A non-verdict line after a verdict one is only ever a forget tombstone — runtime never
+          // writes screen lines for verdicted keys — so it lifts the protection with the demotion.
+          else verdictedKeys.delete(key);
           if (score < 0.5) reinsert(noiseJudgments, key, score);
           else noiseJudgments.delete(key);
         } catch {
@@ -357,10 +367,10 @@ export function buildPartner(options: BuildOptions): ContextPartner {
       // Absent or unreadable is a cold start, never an error: the sweep repopulates.
     }
   }
-  const persistJudgment = (key: string, score: number) => {
+  const persistJudgment = (key: string, score: number, verdict = false) => {
     if (!judgmentsPath) return;
     try {
-      appendFileSync(judgmentsPath, JSON.stringify([key, score]) + "\n");
+      appendFileSync(judgmentsPath, JSON.stringify(verdict ? [key, score, "v"] : [key, score]) + "\n");
     } catch {
       // A lost append loses one judgment, never correctness: the in-memory map is the truth of the moment.
     }
@@ -406,10 +416,16 @@ export function buildPartner(options: BuildOptions): ContextPartner {
                     admitAbove: 0.3,
                     rejectBelow: 0.15,
                   },
-                  judge: (scope: Scope, hash: string, score: number) => {
+                  judge: (scope: Scope, hash: string, score: number, provenance?: "screen" | "verdict") => {
                     // The cards hash and the dense hash are the one sha256 of the same content at
                     // different truncations (32 and 24 hex); the judgment store keys on the dense side's.
                     const key = judgmentKey(scope, hash.slice(0, 24));
+                    const isVerdict = provenance === "verdict";
+                    // A screen prior never overwrites the reader's verdict: the posterior was measured
+                    // on the item's full text, the prior on a vector of it, and re-sweeps after restarts
+                    // would otherwise erase every correction the reader ever made.
+                    if (!isVerdict && verdictedKeys.has(key)) return;
+                    if (isVerdict) verdictedKeys.add(key);
                     // Continuous fusion is seamless at the even-odds point: weight(0.5) is exactly 1,
                     // so keeping every judgment below it costs nothing at the boundary — no score exists
                     // where a hair's difference in judgment becomes a cliff in treatment.
@@ -418,7 +434,7 @@ export function buildPartner(options: BuildOptions): ContextPartner {
                       while (noiseJudgments.size > NOISE_JUDGMENT_CAP)
                         noiseJudgments.delete(noiseJudgments.keys().next().value as string);
                     } else noiseJudgments.delete(key);
-                    persistJudgment(key, score);
+                    persistJudgment(key, score, isVerdict);
                   },
                 }
               : {}),
@@ -460,7 +476,11 @@ export function buildPartner(options: BuildOptions): ContextPartner {
           ...(cards ? { pinned: (scope) => cards.memoryFacts(scope).map((fact) => fact.source.itemId) } : {}),
           noiseWeight,
           onNoiseForget: (scope: Scope) => {
-            for (const key of [...noiseJudgments.keys()]) {
+            // The union of both stores: a clean verdict deleted its noise entry but keeps its verdict
+            // protection, and a forget that missed it would reload the protection — and the fingerprint
+            // of what was verdicted — at the next boot.
+            const keys = new Set([...noiseJudgments.keys(), ...verdictedKeys]);
+            for (const key of keys) {
               try {
                 const [tenantId, userId] = JSON.parse(key) as [string, string, string];
                 if (tenantId !== scope.tenantId || userId !== scope.userId) continue;
@@ -468,6 +488,7 @@ export function buildPartner(options: BuildOptions): ContextPartner {
                 continue;
               }
               noiseJudgments.delete(key);
+              verdictedKeys.delete(key);
               // The tombstone matters: a forget that only erased memory would reload the demotion at
               // the next boot, resurrecting fingerprints of the forgotten account's items.
               persistJudgment(key, 1);
