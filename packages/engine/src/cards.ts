@@ -2055,7 +2055,7 @@ export class CardEnricher {
           u.abort.signal,
           // Dedupe by content: a candidate still waiting in the queue would otherwise vote its addresses
           // twice — and duplicated delivery votes can crown a minority address the mailbox owner.
-          inferMailboxOwner([
+          inferMailboxOwners([
             // Candidates join the queue's evidence only where they are not already in it: queued entries
             // carry their hashes, and content-dedupe by prefix would collapse distinct mail sharing a
             // subject and opening into one vote — a minority address could win the inference either way.
@@ -2071,6 +2071,10 @@ export class CardEnricher {
       }
       this.deps.budget.settle(res, v.costUsd);
       this.stats.costUsd += v.costUsd;
+      // The truncation counts mirror the piggyback path: a null-parse sweep fails open just as silently,
+      // and the sweep consuming the verdict must not hide what the piggyback would have surfaced.
+      if (v.truncated === true) this.stats.verdictTruncated++;
+      if (v.verdicts.every((x) => x === null)) this.stats.verdictUnread++;
       if (u.abort.signal.aborted || this.users.get(key) !== u) return;
       for (let i = 0; i < candidates.length; i++) {
         const hash = candidates[i]![0];
