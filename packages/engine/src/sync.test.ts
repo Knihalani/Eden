@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { SourceMap } from "@eden/graph";
 import { Budget } from "@eden/llm";
-import { itemId, type AgentEvent, type ContextItem, type Scope } from "@eden/protocol";
+import { itemId, type AgentEvent, type ContextItem, type ObserveResult, type Scope } from "@eden/protocol";
 import { StaticSource, type ListPage, type SearchQuery, type Source, type SourceFanout } from "@eden/sources";
 import { ItemCache } from "./cache";
 import { ContextPartner } from "./partner";
@@ -74,6 +74,10 @@ const scope = { tenantId: "t1", userId: "u1" };
 const say = (p: ContextPartner, text: string, s: Scope = scope, sessionId = "s1", at = T0) =>
   p.observe({ ...s, sessionId, at, kind: "user_message", text } as AgentEvent, { waitMs: 2_000 });
 
+type PendingRef = Parameters<ContextPartner["takePending"]>[0];
+const deliveredIds = (r: ObserveResult, p: ContextPartner, ref: PendingRef) =>
+  [r.injection, ...p.takePending(ref)].flatMap((x) => x?.citations.map((c) => c.itemId) ?? []);
+
 function mail(n: number, base = T0) {
   return Array.from({ length: n }, (_, i) => ({
     ref: `m${i}`,
@@ -135,9 +139,7 @@ describe("background sync (D57)", () => {
     while (!partner.sync!.warm(scope)) await partner.sync!.tick();
     const lists = src.lists;
     const r = await say(partner, "Dana Lee budget review: when is it?");
-    const got = [r.injection, ...partner.takePending({ ...scope, sessionId: "s1" })].flatMap(
-      (x) => x?.citations.map((c) => c.itemId) ?? [],
-    );
+    const got = deliveredIds(r, partner, { ...scope, sessionId: "s1" });
     expect(src.searches).toBe(0);
     expect(src.lists).toBe(lists);
     expect(got).toContain(itemId("mail", "a"));
@@ -164,9 +166,7 @@ describe("background sync (D57)", () => {
     expect(partner.sync!.current(scope, "mail")).toBe(false);
     const lists = src.lists;
     const r = await say(partner, "Did Zed Quinn sign the contract renewal?", scope, "s1", now());
-    const got = [r.injection, ...partner.takePending({ ...scope, sessionId: "s1" })].flatMap(
-      (x) => x?.citations.map((c) => c.itemId) ?? [],
-    );
+    const got = deliveredIds(r, partner, { ...scope, sessionId: "s1" });
     expect(src.lists - lists).toBe(1);
     expect(src.searches).toBe(0);
     expect(got).toContain(itemId("mail", "new"));
@@ -228,9 +228,7 @@ describe("background sync (D57)", () => {
       expect(calls).toEqual([5]);
       expect(partner.sync!.stats.demandItems).toBe(5);
       expect(partner.sync!.current(scope, "mail")).toBe(true);
-      const got = [r.injection, ...partner.takePending({ ...scope, sessionId: "s1" })].flatMap(
-        (x) => x?.citations.map((c) => c.itemId) ?? [],
-      );
+      const got = deliveredIds(r, partner, { ...scope, sessionId: "s1" });
       expect(got.some((id) => id.startsWith("mail:new"))).toBe(true);
     });
 
@@ -628,9 +626,7 @@ describe("syncPush: a source that notifies is polled when told it changed", () =
     const lists = src.lists;
     const r = await say(partner, "Did Zed Quinn sign the contract renewal?", scope, "s1", now());
     expect(src.lists - lists).toBe(1);
-    const got = [r.injection, ...partner.takePending({ ...scope, sessionId: "s1" })].flatMap(
-      (x) => x?.citations.map((c) => c.itemId) ?? [],
-    );
+    const got = deliveredIds(r, partner, { ...scope, sessionId: "s1" });
     expect(got).toContain(itemId("mail", "new"));
     expect(partner.sync!.current(scope, "mail")).toBe(true);
     // Another lookup with no notification since: no call.
