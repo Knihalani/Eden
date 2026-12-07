@@ -859,6 +859,10 @@ export class ModelCardMaker implements CardMaker {
 // truncates mid-reasoning, and every verdict parses null — the chain silently never fires. Sized like the
 // extraction budget, which was measured against the same failure.
 export const VERDICT_MAX_TOKENS = 2500;
+/** A verdict pass's deadline, far past the interactive default: ten items of deliberation on a GPU shared
+ *  with extraction measured 178s against the 120s wall every pass died at — silently, fail-open, the sweep
+ *  consuming items it never read. Background work can wait; interactive calls keep their own deadline. */
+export const VERDICT_TIMEOUT_MS = 480_000;
 
 /** The verdict pass's prompt: the same items the extraction just read, one judgment each. */
 export function verdictMessages(items: ContextItem[], owners?: string[]): ChatMessage[] {
@@ -937,6 +941,7 @@ export async function readVerdicts(
     const res = await model.chat({
       messages: verdictMessages(items, owners),
       maxTokens: VERDICT_MAX_TOKENS,
+      timeoutMs: VERDICT_TIMEOUT_MS,
       json: true,
       signal,
     });
