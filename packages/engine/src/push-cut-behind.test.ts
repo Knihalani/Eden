@@ -8,6 +8,7 @@ import { SourceMap } from "@eden/graph";
 import { Budget } from "@eden/llm";
 import { itemId, type AgentEvent, type ContextItem, type Injection, type Scope } from "@eden/protocol";
 import type { ListPage, SearchQuery, Source } from "@eden/sources";
+import { matchingItems } from "./matching-items.fixture";
 import { pageOf } from "./page.fixture";
 import { ItemCache } from "./cache";
 import { ContextPartner } from "./partner";
@@ -55,13 +56,7 @@ class SlowSearch implements Source {
     await (searchesHeld ?? Bun.sleep(SEARCH_MS)).finally(() => this.out.delete(mine));
     this.answered++;
     this.clock.last = performance.now();
-    const words = q.text
-      .toLowerCase()
-      .split(/\W+/)
-      .filter((w) => w.length > 3);
-    return this.items
-      .filter((i) => words.some((w) => `${i.title} ${i.text}`.toLowerCase().includes(w)))
-      .slice(0, q.limit);
+    return matchingItems(this.items, q, 4);
   }
   async list(_scope: Scope, cursor: string | undefined, limit: number): Promise<ListPage> {
     const sorted = [...this.items].sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));

@@ -3,6 +3,7 @@ import { SourceMap } from "@eden/graph";
 import { Budget } from "@eden/llm";
 import { itemId, type AgentEvent, type ContextItem, type Injection, type Scope } from "@eden/protocol";
 import type { ListPage, SearchQuery, Source } from "@eden/sources";
+import { matchingItems } from "./matching-items.fixture";
 import { pageOf } from "./page.fixture";
 import { corePartner } from "./core-partner.fixture";
 import { AskReader, type ReaderInput, type ReaderMaker } from "./reader";
@@ -47,8 +48,7 @@ class Mail implements Source {
     this.fetchHeld = null;
   }
   async search(q: SearchQuery): Promise<ContextItem[]> {
-    const words = q.text.toLowerCase().split(/\W+/).filter(Boolean);
-    return this.items.filter((i) => words.some((w) => `${i.title} ${i.text}`.toLowerCase().includes(w)));
+    return matchingItems(this.items, q);
   }
   async list(_scope: Scope, cursor: string | undefined, limit: number): Promise<ListPage> {
     if (this.listHeld) await this.listHeld;

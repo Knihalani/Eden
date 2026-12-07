@@ -1,3 +1,4 @@
+import { matchingItems } from "./matching-items.fixture";
 import { pageOf } from "./page.fixture";
 import { itemId, type ContextItem, type Scope } from "@eden/protocol";
 import type { SearchQuery, Source } from "@eden/sources";
@@ -29,13 +30,11 @@ export class ListedSource implements Source {
   }
   async search(q: SearchQuery): Promise<ContextItem[]> {
     this.searches++;
-    const words = q.text
-      .toLowerCase()
-      .split(/\W+/)
-      .filter((w) => w.length > 3);
-    return [...this.docs.keys()]
-      .map((r) => this.item(r))
-      .filter((i) => words.some((w) => `${i.title} ${i.text}`.toLowerCase().includes(w)));
+    return matchingItems(
+      [...this.docs.keys()].map((r) => this.item(r)),
+      q,
+      4,
+    );
   }
   async fetch(ref: string): Promise<ContextItem | null> {
     this.fetches++;

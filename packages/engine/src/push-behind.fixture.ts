@@ -2,6 +2,7 @@ import { SourceMap } from "@eden/graph";
 import { Budget } from "@eden/llm";
 import { itemId, type AgentEvent, type ContextItem, type Injection, type Scope } from "@eden/protocol";
 import type { ListPage, SearchQuery, Source } from "@eden/sources";
+import { matchingItems } from "./matching-items.fixture";
 import { pageOf } from "./page.fixture";
 import { ItemCache } from "./cache";
 import { ContextPartner } from "./partner";
@@ -43,8 +44,7 @@ export class SlowListSource implements Source {
   }
   async search(q: SearchQuery): Promise<ContextItem[]> {
     this.searches++;
-    const words = q.text.toLowerCase().split(/\W+/).filter(Boolean);
-    return this.items.filter((i) => words.some((w) => `${i.title} ${i.text}`.toLowerCase().includes(w)));
+    return matchingItems(this.items, q);
   }
   async list(_scope: Scope, cursor: string | undefined, limit: number): Promise<ListPage> {
     this.lists++;

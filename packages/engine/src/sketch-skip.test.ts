@@ -16,6 +16,7 @@ import { SourceMap } from "@eden/graph";
 import { Budget } from "@eden/llm";
 import { itemId, type AgentEvent, type ContextItem, type Scope } from "@eden/protocol";
 import type { ListPage, SearchQuery, Source } from "@eden/sources";
+import { matchingItems } from "./matching-items.fixture";
 import { pageOf } from "./page.fixture";
 import { ItemCache } from "./cache";
 import { ContextPartner } from "./partner";
@@ -38,8 +39,7 @@ class Mutable implements Source {
   items: ContextItem[] = [];
   constructor(readonly id: string) {}
   async search(q: SearchQuery): Promise<ContextItem[]> {
-    const words = q.text.toLowerCase().split(/\W+/).filter(Boolean);
-    return this.items.filter((i) => words.some((w) => `${i.title} ${i.text}`.toLowerCase().includes(w))).slice(0, 5);
+    return matchingItems(this.items, q, 1, 5);
   }
   async list(_scope: Scope, cursor: string | undefined, limit: number): Promise<ListPage> {
     const sorted = [...this.items].sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));

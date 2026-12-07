@@ -8,6 +8,7 @@ import { SourceMap } from "@eden/graph";
 import { Budget } from "@eden/llm";
 import { itemId, type ContextItem, type Injection, type Scope } from "@eden/protocol";
 import type { ListPage, SearchQuery, Source } from "@eden/sources";
+import { matchingItems } from "./matching-items.fixture";
 import { pageOf } from "./page.fixture";
 import { corePartner } from "./core-partner.fixture";
 import { ItemCache } from "./cache";
@@ -51,13 +52,7 @@ class SlowSearch implements Source {
     this.out.add(mine);
     await (searchesHeld ?? Bun.sleep(SEARCH_MS)).finally(() => this.out.delete(mine));
     if (this.down) throw new Error("503 upstream down");
-    const words = q.text
-      .toLowerCase()
-      .split(/\W+/)
-      .filter((w) => w.length > 3);
-    return this.items
-      .filter((i) => words.some((w) => `${i.title} ${i.text}`.toLowerCase().includes(w)))
-      .slice(0, q.limit);
+    return matchingItems(this.items, q, 4);
   }
   async fetch(ref: string): Promise<ContextItem | null> {
     if (this.down) throw new Error("503 upstream down");

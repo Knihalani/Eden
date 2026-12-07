@@ -1,3 +1,4 @@
+import { matchingItems } from "./matching-items.fixture";
 import { pageOf } from "./page.fixture";
 import { itemId, type ContextItem, type Scope } from "@eden/protocol";
 import type { ListPage, SearchQuery, Source } from "@eden/sources";
@@ -26,8 +27,7 @@ export function listSourceClass(T0: number) {
     }
     async search(q: SearchQuery): Promise<ContextItem[]> {
       this.searches++;
-      const words = q.text.toLowerCase().split(/\W+/).filter(Boolean);
-      return this.items.filter((i) => words.some((w) => `${i.title} ${i.text}`.toLowerCase().includes(w)));
+      return matchingItems(this.items, q);
     }
     async list(_scope: Scope, cursor: string | undefined, limit: number): Promise<ListPage> {
       this.lists++;

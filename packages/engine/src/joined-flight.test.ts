@@ -7,6 +7,7 @@ import { describe, expect, test } from "bun:test";
 import { SourceMap } from "@eden/graph";
 import { itemId, type AgentEvent, type ContextItem, type Scope } from "@eden/protocol";
 import type { SearchQuery, Source } from "@eden/sources";
+import { matchingItems } from "./matching-items.fixture";
 import { pageOf } from "./page.fixture";
 import { corePartner } from "./core-partner.fixture";
 
@@ -41,13 +42,11 @@ class Held implements Source {
   async search(q: SearchQuery): Promise<ContextItem[]> {
     this.searches++;
     if (this.failSearch) throw new Error("503 Service Unavailable");
-    const words = q.text
-      .toLowerCase()
-      .split(/\W+/)
-      .filter((w) => w.length > 3);
-    const found = [...this.docs.keys()]
-      .map((r) => this.item(r)!)
-      .filter((i) => words.some((w) => `${i.title} ${i.text}`.toLowerCase().includes(w)));
+    const found = matchingItems(
+      [...this.docs.keys()].map((r) => this.item(r)!),
+      q,
+      4,
+    );
     if (this.hold) await new Promise<void>((r) => this.gates.push(r));
     return found;
   }
