@@ -35,6 +35,22 @@ const ITEMS = [
 ];
 const REQUEST = "Pay the Harlow venue deposit invoice, key AKIAIOSFODNN7EXAMPLE.";
 
+const warmInput = () => ({
+  request: REQUEST,
+  today: "2026-10-27",
+  items: [
+    {
+      id: "warm",
+      source: "mail",
+      date: "",
+      from: "",
+      hash: "warm",
+      title: "Harlow deposit",
+      text: "Hold the deposit.",
+    },
+  ],
+});
+
 /** The pool's item numbers (1-based) the prompt gave each id, read back from the user turn. */
 function numbers(req: ChatRequest): Map<string, number> {
   const user = req.messages.at(-1)!.content;
@@ -490,21 +506,7 @@ describe("pushCheck (I3, D500): one model call picks the push's candidates", () 
           pools,
         );
         expect(checker!.expectedLatencyMs()).toBe(0);
-        const input = {
-          request: REQUEST,
-          today: "2026-10-27",
-          items: [
-            {
-              id: "warm",
-              source: "mail",
-              date: "",
-              from: "",
-              hash: "warm",
-              title: "Harlow deposit",
-              text: "Hold the deposit.",
-            },
-          ],
-        };
+        const input = warmInput();
         if (warm) for (let i = 0; i < 3; i++) await checker!.check(ref, "warm", input, new AbortController().signal);
         expect(checker!.expectedLatencyMs()).toBe(warm ? 420 : 0);
         const check = checker!.check.bind(checker);
@@ -628,21 +630,7 @@ describe("pushCheck (I3, D500): one model call picks the push's candidates", () 
       model,
       budget: new Budget({ callsPerSession: 100, usdPerSession: 1, usdPerUserDay: 1 }),
     });
-    const input = {
-      request: REQUEST,
-      today: "2026-10-27",
-      items: [
-        {
-          id: "warm",
-          source: "mail",
-          date: "",
-          from: "",
-          hash: "warm",
-          title: "Harlow deposit",
-          text: "Hold the deposit.",
-        },
-      ],
-    };
+    const input = warmInput();
     const signal = new AbortController().signal;
     await checker.check(ref, "samples", { ...input, items: [] }, signal);
     fail = true;
