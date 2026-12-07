@@ -26,6 +26,13 @@ const KEY = "k_acme_0123456789abcdef";
 const CLUSTER_KEY = "cluster-key-0123456789abcdef";
 const PERSIST_KEY = "0f1e2d3c4b5a69788796a5b4c3d2e1f00112233445566778899aabbccddeeff0";
 const MAIN = join(import.meta.dir, "main.ts");
+const clusterConfig = (size: number) => ({
+  port: 0,
+  host: "127.0.0.1",
+  keys: new Map([[KEY, "acme"]]),
+  dev: false,
+  cluster: { key: CLUSTER_KEY, size },
+});
 const root = mkdtempSync(join(tmpdir(), "eden-cluster-"));
 const s3 = fakeS3("eden-frozen");
 const procs: ReturnType<typeof Bun.spawn>[] = [];
@@ -168,13 +175,7 @@ describe("the cluster router over three machines (D992)", () => {
   test("placement, a node added, a node killed, a node removed, forget", async () => {
     const [a, b, c] = await Promise.all([machine("a", 1), machine("b", 2), machine("c", 1)]);
     cluster = await startCluster({
-      config: {
-        port: 0,
-        host: "127.0.0.1",
-        keys: new Map([[KEY, "acme"]]),
-        dev: false,
-        cluster: { key: CLUSTER_KEY, size: 3 },
-      },
+      config: clusterConfig(3),
       nodes: [a, b, c].map(({ id, url }) => ({ id, url })),
       healthEveryMs: 0,
       failAfter: 2,
@@ -267,13 +268,7 @@ describe("fencing (review of D992)", () => {
       machine("fc", 1, { EDEN_DRAIN_DELAY_MS: "3000" }),
     ]);
     const cluster = await startCluster({
-      config: {
-        port: 0,
-        host: "127.0.0.1",
-        keys: new Map([[KEY, "acme"]]),
-        dev: false,
-        cluster: { key: CLUSTER_KEY, size: 3 },
-      },
+      config: clusterConfig(3),
       nodes: [
         { id: "fa", url: a.url },
         { id: "fb", url: b.url },
@@ -339,13 +334,7 @@ test("a node that takes a request and never answers gets the caller a 503 after 
     },
   });
   const router = await startCluster({
-    config: {
-      port: 0,
-      host: "127.0.0.1",
-      keys: new Map([[KEY, "acme"]]),
-      dev: false,
-      cluster: { key: CLUSTER_KEY, size: 1 },
-    },
+    config: clusterConfig(1),
     nodes: [{ id: "h", url: `http://127.0.0.1:${hung.port}` }],
     healthEveryMs: 0,
     forwardTimeoutMs: 200,
@@ -388,13 +377,7 @@ test("a node's release bound scales with the users it is expected to move (S1-P6
   const n2 = await stub("n2", 3_000);
   const n3 = await stub("n3", 0);
   const router = await startCluster({
-    config: {
-      port: 0,
-      host: "127.0.0.1",
-      keys: new Map([[KEY, "acme"]]),
-      dev: false,
-      cluster: { key: CLUSTER_KEY, size: 3 },
-    },
+    config: clusterConfig(3),
     nodes: [n1, n2].map(({ id, url }) => ({ id, url })),
     healthEveryMs: 0,
     rebalanceMs: 1_000,
@@ -556,13 +539,7 @@ test("health rounds run one at a time: concurrent checkHealth calls share the ro
     },
   });
   const router = await startCluster({
-    config: {
-      port: 0,
-      host: "127.0.0.1",
-      keys: new Map([[KEY, "acme"]]),
-      dev: false,
-      cluster: { key: CLUSTER_KEY, size: 1 },
-    },
+    config: clusterConfig(1),
     nodes: [{ id: "s", url: `http://127.0.0.1:${stub.port}` }],
     healthEveryMs: 0,
     log: () => {},
@@ -591,13 +568,7 @@ test("a cell'd router labels its own metrics with the cell (S1-P8)", async () =>
   });
   const make = (cell?: string) =>
     startCluster({
-      config: {
-        port: 0,
-        host: "127.0.0.1",
-        keys: new Map([[KEY, "acme"]]),
-        dev: false,
-        cluster: { key: CLUSTER_KEY, size: 1 },
-      },
+      config: clusterConfig(1),
       nodes: [{ id: "s", url: `http://127.0.0.1:${stub.port}` }],
       healthEveryMs: 0,
       recoverAfter: 1,
