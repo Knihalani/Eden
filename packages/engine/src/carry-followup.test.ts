@@ -1,11 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { SourceMap } from "@eden/graph";
-import { Budget } from "@eden/llm";
-import type { AgentEvent, ContextItem, Injection, ObserveResult } from "@eden/protocol";
-import type { Source } from "@eden/sources";
-import { ItemCache } from "./cache";
-import { ContextPartner } from "./partner";
-import { DEFAULT_CONFIG } from "./config";
+import type { ContextPartner } from "./partner";
+import { ids, querySetup, ref, say, timedItem } from "./timed-query.fixture";
 
 /*
  * D1973 probes: `carry` widens a question-shaped sparse follow-up with the previous request's topic; `wd` facts make
@@ -16,48 +11,8 @@ import { DEFAULT_CONFIG } from "./config";
  * that pulls the fixture in, then drops anything it pushed.
  */
 
-/** Wednesday 18 November 2026, 09:00 UTC. */
-const NOW = Date.parse("2026-11-18T09:00:00Z");
-const HOUR = 3_600_000;
-
-const item = (id: string, title: string, text: string, ageH = 24, start?: string): ContextItem => ({
-  id: `mail:${id}`,
-  sourceId: "mail",
-  ref: id,
-  title,
-  text,
-  updatedAt: NOW - ageH * HOUR,
-  ...(start ? { meta: { start } } : {}),
-});
-
-function setup(items: ContextItem[], config: Record<string, unknown> = {}) {
-  const source: Source = {
-    id: "mail",
-    kind: "test",
-    description: "Mail",
-    search: async () => items,
-  };
-  return new ContextPartner({
-    sources: async () => [source],
-    sourceMap: new SourceMap(),
-    cache: new ItemCache(),
-    budget: new Budget(),
-    model: null,
-    now: () => NOW,
-    config: { ...DEFAULT_CONFIG, ...config },
-  });
-}
-
-const ref = (sessionId = "s1") => ({ tenantId: "t", userId: "u1", sessionId });
-const say = (p: ContextPartner, text: string, sessionId = "s1") =>
-  p.observe({ ...ref(sessionId), at: NOW, kind: "user_message", text } as AgentEvent, { waitMs: 2_000 });
-// A delivery comes back on the observe result's `injection`; work left in flight queues packets on takePending.
-const ids = (p: ContextPartner, result: ObserveResult, sessionId = "s1") => {
-  const all: Injection[] = result.injection
-    ? [result.injection, ...p.takePending(ref(sessionId))]
-    : p.takePending(ref(sessionId));
-  return all.flatMap((x) => x.citations.map((c) => c.itemId));
-};
+const item = timedItem("mail");
+const setup = querySetup("mail", "Mail");
 const drain = (p: ContextPartner) => p.takePending(ref());
 
 const O881 = item("o881", "Order 881: keyboard", "Your order 881 (keyboard) has shipped and arrives Friday.", 2);
