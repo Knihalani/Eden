@@ -14,6 +14,7 @@ const CLIENT_FILES = [
   "__init__.py",
   "aio.py",
   "claude.py",
+  "checks.py",
   "cursor.py",
   "devincli.py",
   "gemini.py",

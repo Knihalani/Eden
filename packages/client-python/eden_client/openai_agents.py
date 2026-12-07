@@ -10,13 +10,12 @@ import asyncio
 import hashlib
 import inspect
 import json
-import re
 from dataclasses import is_dataclass, replace
 from typing import Any, Dict, Iterable, List, Set
 
 from . import ASK_CONTEXT_DESCRIPTION, held_result, with_sources
+from .checks import ACTING, ASK_TOOL, check_policy, selected_for_check as tool_selected
 
-ASK_TOOL = "ask_context"
 MAX_PACKET_BYTES = 64_000
 MAX_SEEN = 4_000
 
@@ -29,14 +28,6 @@ def _remember(seen: Dict[str, bool], key: str) -> bool:
     if len(seen) > MAX_SEEN:
         seen.pop(next(iter(seen)))
     return True
-
-# The same acting-verb default as the other adapters (D376, D420): a name carrying one of these verbs as
-# a word acts on someone's behalf. camelCase is split before matching.
-ACTING = re.compile(
-    r"(?:^|[_\-.])(send|reply|forward|share|invite|invites|book|schedule|pay|transfer|grant|post|purchase|order"
-    r"|create|update|add|respond|deploy)(?=$|[_\-.])",
-    re.I,
-)
 
 
 def _jsonable(value: Any) -> Any:
@@ -131,28 +122,7 @@ def eden_openai_agents(eden: Any, check_tools: Any = None) -> Any:
             "application (the base eden-client package stays dependency-free)"
         ) from e
 
-    if check_tools is None:
-        check_mode = "acting"
-        check_names: Set[str] = set()
-    elif check_tools == "*":
-        check_mode = "all"
-        check_names = set()
-    else:
-        check_mode = "list"
-        if isinstance(check_tools, str):
-            check_names = {x.strip() for x in check_tools.split(",") if x.strip()}
-        else:
-            check_names = {str(x) for x in check_tools}
-
-    def selected_for_check(name: str) -> bool:
-        if not name or name == ASK_TOOL:
-            return False
-        if check_mode == "all":
-            return True
-        if check_mode == "acting":
-            snake = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", name)
-            return ACTING.search(snake) is not None
-        return name in check_names
+    check_mode, check_names = check_policy(check_tools)
 
     class EdenOpenAIAgentsSession:
         """One conversation's observation, packet injection, ask tool and acting-tool guardrails."""
@@ -438,7 +408,7 @@ def eden_openai_agents(eden: Any, check_tools: Any = None) -> Any:
         async def _guardrail(self, data: Any) -> Any:
             try:
                 name = str(getattr(data.context, "tool_name", "") or getattr(getattr(data, "tool", None), "name", ""))
-                if not selected_for_check(name):
+                if not tool_selected(name, check_mode, check_names):
                     return ToolGuardrailFunctionOutput.allow()
                 raw = getattr(data.context, "tool_arguments", "") or "{}"
                 try:
@@ -459,7 +429,7 @@ def eden_openai_agents(eden: Any, check_tools: Any = None) -> Any:
 
         def _guard(self, tool: Any) -> Any:
             name = str(getattr(tool, "name", "") or "")
-            if not selected_for_check(name) or not is_dataclass(tool):
+            if not tool_selected(name, check_mode, check_names) or not is_dataclass(tool):
                 return tool
             existing = list(getattr(tool, "tool_input_guardrails", None) or [])
             if any(getattr(guard, "name", None) == "eden_check" for guard in existing):
