@@ -44,6 +44,15 @@ describe("probe economy: has the answer changed? (probeFresh)", () => {
     expect(e.lastIds(alice, "mail", "Dana Lee")).toEqual(["m1"]);
   });
 
+  test("newline-bearing item fields cannot alias one answer into another", () => {
+    const e = new ProbeEconomy();
+    const first: ContextItem = { id: "a", sourceId: "mail", ref: "a", title: "x\ny", text: "z" };
+    const second: ContextItem = { id: "a\nx", sourceId: "mail", ref: "a2", title: "y", text: "z" };
+    for (let k = 0; k <= FRESH_WARMUP; k++)
+      e.answered(alice, "mail", "Dana Lee", [k % 2 === 0 ? first : second], k * MIN);
+    expect(e.changeChance(alice, "mail", "Dana Lee", FRESH_WARMUP * MIN + MIN)).toBeGreaterThan(0.5);
+  });
+
   test("an answer that shrank changed: an event cancelled or a mail deleted is a change", () => {
     const e = new ProbeEconomy();
     let at = 0;
