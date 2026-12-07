@@ -8,8 +8,8 @@ import { SourceMap } from "@eden/graph";
 import { Budget } from "@eden/llm";
 import { itemId, type ContextItem, type Scope } from "@eden/protocol";
 import type { ListPage, SearchQuery, Source } from "@eden/sources";
+import { RecentSource } from "./array-source.fixture";
 import { matchingItems } from "./matching-items.fixture";
-import { pageOf } from "./page.fixture";
 import { corePartner } from "./core-partner.fixture";
 import { ItemCache } from "./cache";
 import { CardEnricher, type Card, type CardMaker } from "./cards";
@@ -24,21 +24,14 @@ const bob = { tenantId: "t1", userId: "bob" };
 const NONE: Card = { kind: "none", actions: [], entities: [], statement: "" };
 
 /** A newest-first listing source that counts its calls; its items can be replaced. */
-class ListSource implements Source {
-  readonly kind = "test";
-  readonly description = "test";
+class ListSource extends RecentSource {
   lists = 0;
-  constructor(
-    readonly id: string,
-    public items: ContextItem[],
-  ) {}
-  async search(q: SearchQuery): Promise<ContextItem[]> {
+  override async search(q: SearchQuery): Promise<ContextItem[]> {
     return matchingItems(this.items, q);
   }
-  async list(_scope: Scope, cursor: string | undefined, limit: number): Promise<ListPage> {
+  override list(_scope: Scope, cursor: string | undefined, limit: number): Promise<ListPage> {
     this.lists++;
-    const sorted = [...this.items].sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
-    return pageOf(sorted, cursor, limit);
+    return super.list(_scope, cursor, limit);
   }
 }
 

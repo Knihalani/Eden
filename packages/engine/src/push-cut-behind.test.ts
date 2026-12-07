@@ -6,10 +6,10 @@
 import { describe, expect, test } from "bun:test";
 import { SourceMap } from "@eden/graph";
 import { Budget } from "@eden/llm";
-import { itemId, type AgentEvent, type ContextItem, type Injection, type Scope } from "@eden/protocol";
-import type { ListPage, SearchQuery, Source } from "@eden/sources";
+import { itemId, type AgentEvent, type ContextItem, type Injection } from "@eden/protocol";
+import type { SearchQuery } from "@eden/sources";
+import { RecentSource } from "./array-source.fixture";
 import { matchingItems } from "./matching-items.fixture";
-import { pageOf } from "./page.fixture";
 import { ItemCache } from "./cache";
 import { ContextPartner } from "./partner";
 import type { Trace } from "./trace";
@@ -30,23 +30,23 @@ let searchesHeld: Promise<void> | null = null;
 const HOLD_MS = 3_000;
 
 /** A recent-first listing source whose searches take `SEARCH_MS`, as a connector's do. */
-class SlowSearch implements Source {
-  readonly kind = "test";
-  readonly description = "test";
+class SlowSearch extends RecentSource {
   searches = 0;
   /** Searches that have answered. */
   answered = 0;
   /** The signals of the searches still out: neither answered nor failed. */
   readonly out = new Set<AbortSignal | undefined>();
   constructor(
-    readonly id: string,
-    readonly items: ContextItem[],
+    id: string,
+    items: ContextItem[],
     /** Every search any source of the run received, as "source query", in the order sent. */
     readonly log: string[],
     /** When any source of the run last started a search (`performance.now()`). */
     readonly clock: { last: number },
-  ) {}
-  async search(q: SearchQuery, signal?: AbortSignal): Promise<ContextItem[]> {
+  ) {
+    super(id, items);
+  }
+  override async search(q: SearchQuery, signal?: AbortSignal): Promise<ContextItem[]> {
     this.searches++;
     this.log.push(`${this.id} ${q.text}`);
     this.clock.last = performance.now();
@@ -57,10 +57,6 @@ class SlowSearch implements Source {
     this.answered++;
     this.clock.last = performance.now();
     return matchingItems(this.items, q, 4);
-  }
-  async list(_scope: Scope, cursor: string | undefined, limit: number): Promise<ListPage> {
-    const sorted = [...this.items].sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
-    return pageOf(sorted, cursor, limit);
   }
 }
 

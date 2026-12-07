@@ -8,9 +8,9 @@ import { describe, expect, test } from "bun:test";
 import { SourceMap } from "@eden/graph";
 import { Budget } from "@eden/llm";
 import { itemId, type AgentEvent, type ContextItem, type Scope } from "@eden/protocol";
-import type { ListPage, SearchQuery, Source } from "@eden/sources";
+import type { ListPage, SearchQuery } from "@eden/sources";
+import { RecentSource } from "./array-source.fixture";
 import { matchingItems } from "./matching-items.fixture";
-import { pageOf } from "./page.fixture";
 import { ItemCache } from "./cache";
 import { ContextPartner } from "./partner";
 import { sketchTerms, termHashes } from "./sketch";
@@ -22,26 +22,19 @@ const u1 = { tenantId: "t1", userId: "u1" };
 const u2 = { tenantId: "t1", userId: "u2" };
 
 /** A recent-first listing source that counts its searches and matches any word of the query. */
-class Counting implements Source {
-  readonly kind = "test";
-  readonly description = "test";
+class Counting extends RecentSource {
   searches = 0;
   lists = 0;
   /** An outage: every search fails. */
   down = false;
-  constructor(
-    readonly id: string,
-    readonly items: ContextItem[],
-  ) {}
-  async search(q: SearchQuery): Promise<ContextItem[]> {
+  override async search(q: SearchQuery): Promise<ContextItem[]> {
     this.searches++;
     if (this.down) throw new Error("down");
     return matchingItems(this.items, q, 4);
   }
-  async list(_scope: Scope, cursor: string | undefined, limit: number): Promise<ListPage> {
+  override list(_scope: Scope, cursor: string | undefined, limit: number): Promise<ListPage> {
     this.lists++;
-    const sorted = [...this.items].sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
-    return pageOf(sorted, cursor, limit);
+    return super.list(_scope, cursor, limit);
   }
 }
 

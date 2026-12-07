@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { itemId, type ContextItem, type Scope } from "@eden/protocol";
 import { REDACTED } from "@eden/redact";
-import { SourceFanout, type ListPage, type Source } from "@eden/sources";
-import { pageOf } from "./page.fixture";
+import { SourceFanout } from "@eden/sources";
+import { ArraySource } from "./array-source.fixture";
 import { ItemCache, sanitizeItem } from "./cache";
 import { pooledSanitizer } from "./gate";
 import { SyncManager, type SyncOptions } from "./sync";
@@ -14,20 +14,7 @@ const alice = { tenantId: "t", userId: "alice" };
 const bob = { tenantId: "t", userId: "bob" };
 
 /** A connector that lists its items as they are now (newest first is not needed here). */
-class ListSource implements Source {
-  readonly kind = "test";
-  readonly description = "test";
-  constructor(
-    readonly id: string,
-    public items: ContextItem[],
-  ) {}
-  async search(): Promise<ContextItem[]> {
-    return [];
-  }
-  async list(_scope: Scope, cursor: string | undefined, limit: number): Promise<ListPage> {
-    return pageOf(this.items, cursor, limit);
-  }
-}
+class ListSource extends ArraySource {}
 
 const mail = (ref: string, text: string, meta?: Record<string, string>): ContextItem => ({
   id: itemId("mail", ref),

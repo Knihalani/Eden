@@ -7,8 +7,8 @@ import { describe, expect, test } from "bun:test";
 import { SourceMap } from "@eden/graph";
 import { itemId, type ContextItem, type Scope } from "@eden/protocol";
 import type { ListPage, SearchQuery, Source } from "@eden/sources";
+import { RecentSource } from "./array-source.fixture";
 import { matchingItems } from "./matching-items.fixture";
-import { pageOf } from "./page.fixture";
 import { corePartner } from "./core-partner.fixture";
 import { ItemCache } from "./cache";
 import { CORE_CONFIG } from "./parts";
@@ -22,29 +22,27 @@ const alice = { tenantId: "t1", userId: "alice" };
 const bob = { tenantId: "t1", userId: "bob" };
 
 /** A newest-first listing source that counts its calls and fetches; items can be deleted at the source. */
-class FetchSource implements Source {
-  readonly kind = "test";
-  readonly description = "test";
+class FetchSource extends RecentSource {
   lists = 0;
   fetches = 0;
   /** Whether `fetch` can find an item at all (false: an MCP source with no get tool, which answers null to all). */
   readonly fetchesById: boolean;
   constructor(
-    readonly id: string,
-    public items: ContextItem[],
+    id: string,
+    items: ContextItem[],
     readonly fetchReportsGone: boolean,
     withFetch: boolean | "null" = true,
   ) {
+    super(id, items);
     if (!withFetch) (this as { fetch?: unknown }).fetch = undefined;
     this.fetchesById = withFetch === true;
   }
-  async search(q: SearchQuery): Promise<ContextItem[]> {
+  override async search(q: SearchQuery): Promise<ContextItem[]> {
     return matchingItems(this.items, q);
   }
-  async list(_scope: Scope, cursor: string | undefined, limit: number): Promise<ListPage> {
+  override list(_scope: Scope, cursor: string | undefined, limit: number): Promise<ListPage> {
     this.lists++;
-    const sorted = [...this.items].sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
-    return pageOf(sorted, cursor, limit);
+    return super.list(_scope, cursor, limit);
   }
   async fetch(ref: string): Promise<ContextItem | null> {
     if (!this.fetchesById) return null;

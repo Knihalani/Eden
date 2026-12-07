@@ -5,9 +5,9 @@
 import { describe, expect, test } from "bun:test";
 import { SourceMap } from "@eden/graph";
 import { Budget, FakeModel } from "@eden/llm";
-import { itemId, type AgentEvent, type ContextItem, type Scope } from "@eden/protocol";
-import type { ListPage, SearchQuery, Source } from "@eden/sources";
-import { pageOf } from "./page.fixture";
+import { itemId, type AgentEvent, type ContextItem } from "@eden/protocol";
+import type { Source } from "@eden/sources";
+import { RecentSource } from "./array-source.fixture";
 import { corePartner } from "./core-partner.fixture";
 import { ItemCache } from "./cache";
 import {
@@ -28,25 +28,13 @@ const T0 = Date.UTC(2026, 9, 20, 9);
 const scope = { tenantId: "t1", userId: "u1" };
 
 /** A listing ordered newest first, read by offset cursors (as `McpSource.listPage` pages). */
-class ListSource implements Source {
-  readonly kind = "test";
-  readonly description = "test";
-  items: ContextItem[];
-  constructor(
-    readonly id: string,
-    n: number,
-  ) {
+class ListSource extends RecentSource {
+  constructor(id: string, n: number) {
+    super(id);
     this.items = Array.from({ length: n }, (_, i) => this.make(`m${i}`, `Mail ${i}`, `Note ${i} plan`, T0 - i * HOUR));
   }
   make(ref: string, title: string, text: string, at: number): ContextItem {
     return { id: itemId(this.id, ref), sourceId: this.id, ref, title, text, updatedAt: at };
-  }
-  async search(_q: SearchQuery): Promise<ContextItem[]> {
-    return [];
-  }
-  async list(_scope: Scope, cursor: string | undefined, limit: number): Promise<ListPage> {
-    const sorted = [...this.items].sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
-    return pageOf(sorted, cursor, limit);
   }
 }
 
