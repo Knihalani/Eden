@@ -119,6 +119,16 @@ async function say(p: ContextPartner, text: string, sessionId: string, at: numbe
 const plans = (got: Injection[]) => got.filter((i) => i.reason.startsWith("plan:"));
 const CANCEL_ID = itemId("notes", "c1");
 
+const cancelNoneBatch = (items: ContextItem[]) =>
+  ({
+    cards: items.map((it) =>
+      it.id === CANCEL_ID
+        ? { kind: "none", actions: [], entities: [], statement: "quarterly offsite cancelled", state: "lifted" }
+        : null,
+    ),
+    costUsd: 0,
+  }) as CardBatch;
+
 describe("planConflict (A9): a new item that bears on an earlier acting request is sent at the next take", () => {
   test("on in the default (D301); off in the core: nothing", async () => {
     expect(DEFAULT_CONFIG.planConflict).toBe(true);
@@ -165,14 +175,7 @@ describe("planConflict (A9): a new item that bears on an earlier acting request 
       async make(items: ContextItem[]) {
         started++;
         await gate;
-        return {
-          cards: items.map((it) =>
-            it.id === CANCEL_ID
-              ? { kind: "none", actions: [], entities: [], statement: "quarterly offsite cancelled", state: "lifted" }
-              : null,
-          ),
-          costUsd: 0,
-        } as CardBatch;
+        return cancelNoneBatch(items);
       },
     };
     const cards = new CardEnricher({ maker, budget: new Budget(), now: () => T0 });
@@ -200,14 +203,7 @@ describe("planConflict (A9): a new item that bears on an earlier acting request 
     // The cancellation stands in for a clearance here: its card says none, lifted, about its item.
     const maker: CardMaker = {
       async make(items: ContextItem[]) {
-        return {
-          cards: items.map((it) =>
-            it.id === CANCEL_ID
-              ? { kind: "none", actions: [], entities: [], statement: "quarterly offsite cancelled", state: "lifted" }
-              : null,
-          ),
-          costUsd: 0,
-        } as CardBatch;
+        return cancelNoneBatch(items);
       },
     };
     const run = async (filter: boolean) => {
