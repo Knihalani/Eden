@@ -30,7 +30,7 @@ import {
   type SourceChangedResult,
 } from "@eden/protocol";
 import { sanitizeForStore } from "@eden/redact";
-import { capOldest, reinsert, Vocab } from "@eden/primitives";
+import { hashString, capOldest, reinsert, Vocab } from "@eden/primitives";
 import { type Source } from "@eden/sources";
 import { sanitizedId, type Sketch } from "./cache";
 import { tupleFingerprint52 } from "./fingerprint";
@@ -1987,6 +1987,12 @@ export const shownReadings = {
 export function versionOf(item: ContextItem): number {
   const r = readingOf(item);
   return (r.version ??= tupleFingerprint52([item.title, item.text]));
+}
+
+/** The pre-upgrade version hash, read only when a frozen pre-upgrade ledger is compared against the item. */
+export function legacyVersionOf(item: ContextItem): number {
+  const r = readingOf(item);
+  return (r.legacyVersion ??= hashString(`${item.title}\n${item.text}`, 0));
 } /** `timesOf` an item, read once per item object (`readingOf`); the array is shared, and never changed by a reader. */
 export function timesOfItem(item: ContextItem): string[] {
   const r = readingOf(item);
@@ -2005,6 +2011,7 @@ export interface Reading {
   text: string | null;
   title: string;
   version?: number;
+  legacyVersion?: number;
   times?: string[];
   settled?: boolean;
 } /**

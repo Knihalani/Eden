@@ -407,6 +407,7 @@ describe("Ledger: shown copies", () => {
     l.noteShown("a", 1, "src");
     expect(l.superseded("a", 1)).toBe(false);
     expect(l.superseded("a", 2)).toBe(true);
+    expect(l.superseded("a", 999, 1)).toBe(false); // a frozen pre-upgrade copy of the same words
     expect(l.superseded("b", 2)).toBe(false);
     for (let i = 0; i < 300; i++) l.noteShown(`x${i}`, i, "src");
     expect(l.superseded("a", 2)).toBe(false);

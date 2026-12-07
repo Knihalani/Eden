@@ -29,6 +29,7 @@ import {
   focusOf,
   rebuildVocab,
   renderedCount,
+  legacyVersionOf,
   versionOf,
   within,
   type Cue,
@@ -592,7 +593,8 @@ export abstract class PartnerAsk extends PartnerVerdict {
         (x) =>
           withdrawn.has(x.item.id) ||
           s.ledger.isFresh(x.item.id, s.turn) ||
-          (internal.again !== undefined && s.ledger.revised(x.item.id, versionOf(x.item), s.turn)),
+          (internal.again !== undefined &&
+            s.ledger.revised(x.item.id, versionOf(x.item), s.turn, legacyVersionOf(x.item))),
       );
       // The re-reads come first (`verifyItems`, which may wait on a connector), then the delivery, so a user message
       // that arrives meanwhile still keeps the packet out: nothing is marked delivered that is not queued.
@@ -652,7 +654,7 @@ export abstract class PartnerAsk extends PartnerVerdict {
             (x) =>
               !withdrawn.has(x.item.id) ||
               s.ledger.isFresh(x.item.id, s.turn) ||
-              s.ledger.revised(x.item.id, versionOf(x.item), s.turn),
+              s.ledger.revised(x.item.id, versionOf(x.item), s.turn, legacyVersionOf(x.item)),
           );
         }
       }

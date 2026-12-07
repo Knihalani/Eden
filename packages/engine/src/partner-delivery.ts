@@ -46,6 +46,7 @@ import {
   sameEntry,
   sameRef,
   sessionKey,
+  legacyVersionOf,
   versionOf,
   within,
 } from "./partner";
@@ -1027,7 +1028,11 @@ export abstract class PartnerDelivery extends PartnerCore {
       this.config.syncPollBehind
         ? found
             // Only an item the ledger holds a version of can be revised: the others' words are not hashed (D1885).
-            .filter((h) => s.ledger.holdsVersion(h.item.id) && s.ledger.revised(h.item.id, versionOf(h.item), s.turn))
+            .filter(
+              (h) =>
+                s.ledger.holdsVersion(h.item.id) &&
+                s.ledger.revised(h.item.id, versionOf(h.item), s.turn, legacyVersionOf(h.item)),
+            )
             .map((h) => h.item.id)
         : [],
     );

@@ -19,6 +19,8 @@ describe("Ledger", () => {
     expect(l.revised("z", 1, 2)).toBe(false);
     // Past the cooldown it is fresh anyway: not a revision.
     expect(l.revised("a", 11, 4)).toBe(false);
+    // A frozen pre-upgrade ledger holds the legacy hash: the same words are not a revision across the upgrade.
+    expect(l.revised("a", 999, 2, 10)).toBe(false);
     // Marked again without versions: the old version no longer counts.
     l.mark(["b"], 2);
     expect(l.revised("b", 21, 3)).toBe(false);

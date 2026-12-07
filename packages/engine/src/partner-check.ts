@@ -30,6 +30,7 @@ import {
   renderedCount,
   sessionKey,
   timesOf,
+  legacyVersionOf,
   versionOf,
 } from "./partner";
 
@@ -70,7 +71,7 @@ export abstract class PartnerCheck extends PartnerDelivery {
     if (!sessions) return;
     for (const s of sessions) {
       if (s.closed) continue;
-      const changed = items.filter((it) => s.ledger.superseded(it.id, versionOf(it)));
+      const changed = items.filter((it) => s.ledger.superseded(it.id, versionOf(it), legacyVersionOf(it)));
       this.queueUpdates(s, changed);
     }
   }
