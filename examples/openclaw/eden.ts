@@ -34,6 +34,8 @@ import {
   edenId,
   envOf,
   heldResult,
+  rememberCopyCount,
+  rememberReported,
   textOf,
   withSources,
   type Injection,
@@ -210,7 +212,7 @@ const entry = {
           const ck = contentKey(m);
           const cn = (contentCopies.get(ck) ?? 0) + 1;
           contentCopies.set(ck, cn);
-          s.copyCounts.set(ck, cn);
+          rememberCopyCount(s.copyCounts, ck, cn);
           return `${k}#${n}`;
         });
         const lastUser = messages.map((m) => m.role).lastIndexOf("user");
@@ -233,7 +235,7 @@ const entry = {
             const { injection } = await s.eden.observe(ev, w ? {} : { waitMs: 0 });
             if (injection) got.push(injection);
           }
-          if (m.role === "toolResult" && m.toolCallId) s.reportedResults.add(m.toolCallId);
+          if (m.role === "toolResult" && m.toolCallId) rememberReported(s.reportedResults, m.toolCallId);
         }
         s.firstCall = false;
         got.push(...(await s.eden.pending()), ...s.queued.splice(0));
@@ -267,7 +269,7 @@ const entry = {
           if (check.verdict !== "finding" || !check.finding) return undefined;
           const held = heldResult(event.toolName ?? "tool", check.finding);
           if (event.toolCallId) {
-            s.reportedResults.add(event.toolCallId);
+            rememberReported(s.reportedResults, event.toolCallId);
             s.reported = s.reported.then(async () => {
               const { injection } = await client.observe(
                 { kind: "tool_result", tool: event.toolName ?? "tool", output: held },
@@ -290,7 +292,7 @@ const entry = {
           if (event.toolName === ASK || !event.toolCallId) return;
           const s = await sessionFor(sessionKey(ctx));
           if (!s || s.reportedResults.has(event.toolCallId)) return;
-          s.reportedResults.add(event.toolCallId);
+          rememberReported(s.reportedResults, event.toolCallId);
           const client = await liveClient(s);
           if (!client) return;
           const payload = event.result;
@@ -325,7 +327,7 @@ const entry = {
         const hash = contentKey({ role: "assistant", content: text });
         const key = `${hash}#${copy ?? (s.copyCounts.get(hash) ?? 0) + 1}`;
         if (surface.dedupe(s, key)) return;
-        s.reportedAssistant.add(hash);
+        rememberReported(s.reportedAssistant, hash);
         const client = await liveClient(s);
         if (!client) return;
         s.reported = s.reported.then(async () => {

@@ -25,6 +25,8 @@ export {
   envOf,
   MAX_KEPT_BYTES,
   MAX_SEEN,
+  rememberCopyCount,
+  rememberReported,
   textOf,
   type LocalSurface,
   type LocalSurfaceOptions,
