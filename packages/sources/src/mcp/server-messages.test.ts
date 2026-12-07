@@ -15,6 +15,13 @@ import {
 } from "@modelcontextprotocol/sdk/types.js";
 import { McpClient } from "./client";
 import { StreamableHttpTransport, type StreamableHttpOptions } from "./http";
+
+const initializeResponse = (id: number | undefined) => {
+  const result = { protocolVersion: "2025-11-25", capabilities: {}, serverInfo: { name: "f", version: "1" } };
+  return new Response(JSON.stringify({ jsonrpc: "2.0", id, result }), {
+    headers: { "content-type": "application/json" },
+  });
+};
 import { McpError, type JsonRpcNotification } from "./types";
 
 const servers: { stop(force?: boolean): unknown }[] = [];
@@ -115,12 +122,7 @@ describe("SSE resumption (resume, D1873)", () => {
         return get(h.get("last-event-id"), gets.length);
       }
       const msg = JSON.parse(String(init?.body)) as { id?: number; method?: string };
-      if (msg.method === "initialize") {
-        const result = { protocolVersion: "2025-11-25", capabilities: {}, serverInfo: { name: "f", version: "1" } };
-        return new Response(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result }), {
-          headers: { "content-type": "application/json" },
-        });
-      }
+      if (msg.method === "initialize") return initializeResponse(msg.id);
       if (msg.id === undefined) return new Response(null, { status: 202 });
       return post(msg.id);
     }) as typeof fetch;
@@ -239,12 +241,7 @@ describe("the GET stream (openServerStream, D1873)", () => {
         return body();
       }
       const msg = JSON.parse(String(init?.body)) as { id?: number; method?: string };
-      if (msg.method === "initialize") {
-        const result = { protocolVersion: "2025-11-25", capabilities: {}, serverInfo: { name: "f", version: "1" } };
-        return new Response(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result }), {
-          headers: { "content-type": "application/json" },
-        });
-      }
+      if (msg.method === "initialize") return initializeResponse(msg.id);
       if (!msg.method) answers++;
       return new Response(null, { status: 202 });
     }) as typeof fetch;
@@ -348,12 +345,7 @@ describe("the GET stream (openServerStream, D1873)", () => {
         );
       }
       const msg = JSON.parse(String(init?.body)) as { id?: number; method?: string };
-      const result = { protocolVersion: "2025-11-25", capabilities: {}, serverInfo: { name: "f", version: "1" } };
-      if (msg.method === "initialize") {
-        return new Response(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result }), {
-          headers: { "content-type": "application/json" },
-        });
-      }
+      if (msg.method === "initialize") return initializeResponse(msg.id);
       return new Response(null, { status: 202 });
     }) as typeof fetch;
     const transport = new StreamableHttpTransport(new URL("http://mcp.test/mcp"), { fetch: fetchFn, timeoutMs: 100 });
@@ -504,12 +496,7 @@ describe("reply budgets (limits, D1872)", () => {
     const enc = new TextEncoder();
     const fetchFn = (async (_u: URL | string, init?: RequestInit) => {
       const msg = JSON.parse(String(init?.body)) as { id?: number; method?: string };
-      if (msg.method === "initialize") {
-        const result = { protocolVersion: "2025-11-25", capabilities: {}, serverInfo: { name: "f", version: "1" } };
-        return new Response(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result }), {
-          headers: { "content-type": "application/json" },
-        });
-      }
+      if (msg.method === "initialize") return initializeResponse(msg.id);
       if (msg.id === undefined || !msg.method) return new Response(null, { status: 202 });
       const id = msg.id;
       let i = 0;
