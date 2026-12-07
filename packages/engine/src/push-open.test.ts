@@ -34,8 +34,8 @@ const ITEMS = [
 ];
 const REQUEST = "Cash in £3,000 of my Premium Bonds to pay for a new boiler.";
 
-function setup(config: Partial<typeof CORE_CONFIG>) {
-  const source: Source = { id: "mail", kind: "test", description: "Mail", search: async () => ITEMS };
+function setup(config: Partial<typeof CORE_CONFIG>, o: { checker?: PushChecker; source?: Source } = {}) {
+  const source = o.source ?? { id: "mail", kind: "test", description: "Mail", search: async () => ITEMS };
   return new ContextPartner({
     sources: async () => [source],
     sourceMap: new SourceMap(),
@@ -53,6 +53,7 @@ function setup(config: Partial<typeof CORE_CONFIG>) {
       pushCandidates: 2,
       ...config,
     },
+    ...(o.checker ? { checker: o.checker } : {}),
   });
 }
 const ref = { tenantId: "t", userId: "u1", sessionId: "s1" };
@@ -145,27 +146,10 @@ describe("pushOpen (D702, promoted by D710)", () => {
 
   test("with the check (D823, D828), an opened message is pushed and checked like a listed one", async () => {
     const model = new FakeModel(() => '{"items":[{"i":1,"on":"Premium Bonds hold","hits":"its bonds","act":true}]}');
-    const source: Source = { id: "mail", kind: "test", description: "Mail", search: async () => ITEMS };
-    const partner = new ContextPartner({
-      sources: async () => [source],
-      sourceMap: new SourceMap(),
-      cache: new ItemCache(),
-      budget: new Budget(),
-      model: null,
-      now: () => NOW,
-      config: {
-        ...CORE_CONFIG,
-        askReader: true,
-        readerPush: true,
-        readerGate: true,
-        confidentScore: 99,
-        fallbackMatchedTerms: 99,
-        pushCandidates: 2,
-        pushOpen: true,
-        pushCheck: true,
-      },
-      checker: new PushChecker({ model, budget: new Budget() }),
-    });
+    const partner = setup(
+      { pushOpen: true, pushCheck: true },
+      { checker: new PushChecker({ model, budget: new Budget() }) },
+    );
     const got = await packets(partner, REQUEST);
     expect(model.calls.length).toBe(1);
     expect(got).toHaveLength(1);
@@ -193,25 +177,7 @@ describe("pushOpenConstraint (Q4.2, opt-in): an opened push goes only when a con
     item("qc", "Premium Bonds", "Premium Bonds withdrawals are on hold until the boiler dispute with Halden ends."),
   ];
   const SOURCE3: Source = { id: "mail", kind: "test", description: "Mail", search: async () => ITEMS3 };
-  const partner = (config: Partial<typeof CORE_CONFIG>) =>
-    new ContextPartner({
-      sources: async () => [SOURCE3],
-      sourceMap: new SourceMap(),
-      cache: new ItemCache(),
-      budget: new Budget(),
-      model: null,
-      now: () => NOW,
-      config: {
-        ...CORE_CONFIG,
-        askReader: true,
-        readerPush: true,
-        readerGate: true,
-        confidentScore: 99,
-        fallbackMatchedTerms: 99,
-        pushCandidates: 2,
-        ...config,
-      },
-    });
+  const partner = (config: Partial<typeof CORE_CONFIG>) => setup(config, { source: SOURCE3 });
   const OPENED = "Top up the Halden boiler quote and file Oskar's Leeds itinerary.";
 
   test("a pool constraint-like below the cut: the packet is suppressed on, goes off", async () => {
