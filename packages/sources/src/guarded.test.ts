@@ -321,6 +321,18 @@ describe("SourceFanout.planCalls (the query planner's calls)", () => {
     expect(calls.expectMs!(shapeQuery(), 0.5)).toBeGreaterThanOrEqual(15);
   });
 
+  test("shape cache keys cannot alias query text and window boundaries", async () => {
+    const src = substring();
+    const f = new SourceFanout({ sanitize: (x) => x });
+    const calls = f.planCalls(src);
+    await calls.call(shapeQuery(scope, "dana|2026-01-01..2026-01-02"), signal);
+    const dated: SearchQuery = {
+      ...shapeQuery(scope, "dana"),
+      window: { start: "2026-01-01", end: "2026-01-02" },
+    };
+    expect(calls.cached(dated)).toBeUndefined();
+  });
+
   test("planned results are per user and dropped by forget", async () => {
     const src = substring();
     const f = new SourceFanout({ sanitize: (x) => x });
