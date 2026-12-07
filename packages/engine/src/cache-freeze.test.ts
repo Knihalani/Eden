@@ -132,6 +132,36 @@ function snapshot(cache: ItemCache, scope: Scope, now: number) {
   return out;
 }
 
+/** A frozen user with enough packed items that their thaw takes several slices. */
+function frozenSession() {
+  const w = buildWorkload({ itemsPerSource: 120, events: 12, seed: 3 });
+  const clock = w.events[0]!.at;
+  const cache = manual({ freezeIdleMs: 1, expireEveryMs: 1 });
+  const partner = freezePartner(w.sources, cache, () => clock);
+  const r = rng(11);
+  cache.put(
+    w.scope,
+    Array.from({ length: 4_000 }, (_, i) => makeItem(r, i, w.scope.userId)),
+    clock,
+  );
+  cache.expireIdle(clock);
+  cache.expireIdle(clock);
+  expect(cache.frozenCount).toBe(1);
+  return { w, clock, cache, partner };
+}
+
+/** Records the texts `observeEvent` runs, in order. */
+function eventOrder(partner: ContextPartner): string[] {
+  const order: string[] = [];
+  const inner = partner as unknown as { observeEvent: (e: { text?: string }, o: unknown) => Promise<unknown> };
+  const real = inner.observeEvent.bind(partner);
+  inner.observeEvent = (e, o) => {
+    order.push(e.text!);
+    return real(e, o);
+  };
+  return order;
+}
+
 describe("idle users frozen (D325)", () => {
   for (const warm of [false, true]) {
     test(`a frozen user thaws to exactly the same answers, through churn, expiry and eviction${warm ? " (frozen warm, D862)" : ""}`, () => {
@@ -754,27 +784,9 @@ describe("idle users frozen (D325), continued", () => {
     // store, a pending take) or a forget then ended the frozen state, and a later event of the same session, finding
     // nothing frozen, ran first. Later callers wait on a thaw still queued.
     for (const end of ["read", "forget"] as const) {
-      const w = buildWorkload({ itemsPerSource: 120, events: 12, seed: 3 });
-      const clock = w.events[0]!.at;
-      const cache = manual({ freezeIdleMs: 1, expireEveryMs: 1 });
-      const partner = freezePartner(w.sources, cache, () => clock);
       // Enough items that the thaw takes several slices.
-      const r = rng(11);
-      cache.put(
-        w.scope,
-        Array.from({ length: 4_000 }, (_, i) => makeItem(r, i, w.scope.userId)),
-        clock,
-      );
-      cache.expireIdle(clock);
-      cache.expireIdle(clock);
-      expect(cache.frozenCount).toBe(1);
-      const order: string[] = [];
-      const inner = partner as unknown as { observeEvent: (e: { text?: string }, o: unknown) => Promise<unknown> };
-      const real = inner.observeEvent.bind(partner);
-      inner.observeEvent = (e, o) => {
-        order.push(e.text!);
-        return real(e, o);
-      };
+      const { w, clock, cache, partner } = frozenSession();
+      const order = eventOrder(partner);
       const first = partner.observe({ ...w.scope, sessionId: "s", kind: "user_message", text: "first", at: clock });
       await new Promise((res) => setImmediate(res)); // The next event arrives in a later turn, the thaw in slices.
       expect(cache.frozenCount).toBe(1);
@@ -791,19 +803,7 @@ describe("idle users frozen (D325), continued", () => {
     // Review of A24: they read no item, so they no longer start a thaw (a lone one leaves the user frozen), but one
     // that skipped the queue altogether ran before the earlier message and closed the session under it.
     for (const kind of ["session_end", "draft"] as const) {
-      const w = buildWorkload({ itemsPerSource: 120, events: 12, seed: 3 });
-      const clock = w.events[0]!.at;
-      const cache = manual({ freezeIdleMs: 1, expireEveryMs: 1 });
-      const partner = freezePartner(w.sources, cache, () => clock);
-      const r = rng(11);
-      cache.put(
-        w.scope,
-        Array.from({ length: 4_000 }, (_, i) => makeItem(r, i, w.scope.userId)),
-        clock,
-      );
-      cache.expireIdle(clock);
-      cache.expireIdle(clock);
-      expect(cache.frozenCount).toBe(1);
+      const { w, clock, cache, partner } = frozenSession();
       const later = (at: number) =>
         kind === "session_end"
           ? { ...w.scope, sessionId: "s", kind: "session_end" as const, text: "later", at }
@@ -811,13 +811,7 @@ describe("idle users frozen (D325), continued", () => {
       // Alone, it reads nothing and leaves the user frozen.
       await partner.observe(later(clock));
       expect(cache.frozenCount).toBe(1);
-      const order: string[] = [];
-      const inner = partner as unknown as { observeEvent: (e: { text?: string }, o: unknown) => Promise<unknown> };
-      const real = inner.observeEvent.bind(partner);
-      inner.observeEvent = (e, o) => {
-        order.push(e.text!);
-        return real(e, o);
-      };
+      const order = eventOrder(partner);
       const first = partner.observe({ ...w.scope, sessionId: "s", kind: "user_message", text: "first", at: clock });
       await new Promise((res) => setImmediate(res)); // The later event arrives in a later turn, the thaw in slices.
       expect(cache.frozenCount).toBe(1);
