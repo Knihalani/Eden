@@ -22,18 +22,10 @@ import { ContextPartner } from "./partner";
 import { cleanEntities } from "./probes";
 import { extractEntities } from "./text";
 import { CORE_CONFIG } from "./parts";
+import { anySource, item } from "./chat-item.fixture";
+import { HOUR, NOW } from "./mail-item.fixture";
 import { cpuMs } from "./cpu.fixture";
 
-/** Tuesday 27 October 2026, 09:00 UTC. */
-const NOW = Date.parse("2026-10-27T09:00:00Z");
-const HOUR = 3_600_000;
-const item = (id: string, title: string, text: string, sourceId = "chat"): ContextItem => ({
-  id: `${sourceId}:${id}`,
-  sourceId,
-  ref: id,
-  title,
-  text,
-});
 const frame = (request: string) =>
   frameOf(request, timeWindow(request, NOW)?.days ?? null, NOW, cleanEntities(extractEntities(request)));
 const card = (c: Partial<Card>): Card => ({
@@ -1083,16 +1075,6 @@ describe("the enricher (CardEnricher)", () => {
 });
 
 describe("cards in the engine (config.cards)", () => {
-  // A source that answers any query with every item holding one of its words.
-  const anySource = (items: ContextItem[]): Source => ({
-    id: "chat",
-    kind: "test",
-    description: "Team chat",
-    search: async (q) => {
-      const words = q.text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
-      return items.filter((i) => words.some((w) => `${i.title} ${i.text}`.toLowerCase().includes(w)));
-    },
-  });
   // No word of the deploy request, and none of the lexical conflict test's: only a card can bridge them.
   const kestrel = (span: string) =>
     item("k1", "Kestrel snapshot", `Kestrel cluster stays read-only ${span} for the auditors' snapshot.`);
