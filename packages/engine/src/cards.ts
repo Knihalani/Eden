@@ -2916,8 +2916,7 @@ export class CardEnricher {
     }
     while (u.verdictPriority.size > 200) u.verdictPriority.delete(u.verdictPriority.keys().next().value as string);
     if (!touched) return;
-    if (u.verdictSweeping === null)
-      u.verdictSweeping = this.verdictSweep(u).finally(() => (u.verdictSweeping = null));
+    if (u.verdictSweeping === null) u.verdictSweeping = this.verdictSweep(u).finally(() => (u.verdictSweeping = null));
   }
 
   /** The ids of the user's items with a constraint card, newest last; `cardsOf` decides which state is live. */
