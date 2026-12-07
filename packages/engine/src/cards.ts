@@ -1819,10 +1819,8 @@ export class CardEnricher {
     // nothing unscored remains, so a sweep fired by a page's first capture still covers the rest of the
     // page — the snapshot-only version left them unscored whenever no extraction drain ever ran.
     for (;;) {
-      const pending: [string, string][] = [];
-      for (const [hash, text] of u.sweepTexts) {
-        if (!u.scores.has(hash) && u.holders.has(hash)) pending.push([hash, text]);
-      }
+      // Captures are live and unscored by construction: link precedes capture; scoring and unlink both delete.
+      const pending = [...u.sweepTexts];
       if (pending.length === 0) return;
       let stopped = true;
       for (let i = 0; i < pending.length && !u.abort.signal.aborted; i += 32) {
@@ -1835,12 +1833,12 @@ export class CardEnricher {
             u.abort.signal,
           );
           let wrongWidth = false;
-          for (let j = 0; j < part.length; j++) {
+          for (const [j, [hash]] of part.entries()) {
             const vector = vectors[j];
             // A missing vector is no reading at all: the capture is dropped like an evicted one —
             // coverage the next enqueue re-captures — or the re-collect loop re-embeds it forever.
             if (vector === undefined) {
-              u.sweepTexts.delete(part[j]![0]);
+              u.sweepTexts.delete(hash);
               continue;
             }
             if (vector.length !== screen.weights.dim) {
@@ -1848,13 +1846,13 @@ export class CardEnricher {
               continue;
             }
             const score = screenScore(screen.weights, vector);
-            u.sweepTexts.delete(part[j]![0]);
+            u.sweepTexts.delete(hash);
             // The capture-time kick runs this sweep beside an extraction batch's own embed: the batch
             // may have scored the same content while this embed was in flight. Its judgment stands —
             // a second report of the same hash would double-count in the journal.
-            if (u.scores.has(part[j]![0])) continue;
-            u.scores.set(part[j]![0], score);
-            this.deps.judge?.(u.scope, part[j]![0], score);
+            if (u.scores.has(hash)) continue;
+            u.scores.set(hash, score);
+            this.deps.judge?.(u.scope, hash, score);
             // New evidence wants a re-sort: the next batch reads the queue in the light of it.
             u.queueDirty = true;
           }
