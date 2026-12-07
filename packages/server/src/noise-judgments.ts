@@ -64,3 +64,18 @@ export function recordNoiseJudgment(
   if (capNow) capNoiseJudgments(store);
   return true;
 }
+
+/**
+ * Continuous evidence, not step bands: the judgment's own odds are the demotion strength, so a 0.29
+ * judgment shades gently while a 0.02 verdict sinks hard — no cliff at the band edge where
+ * near-identical items used to get different treatment. Only the reader's verdict buries: the screen
+ * is a weak instrument at its confident end — measured on a real corpus, broadcast-shaped truths of
+ * the user's life (school term dates, the employer's own policy blast) score at the noise floor
+ * beside genuine mass mail because a vector cannot carry who the mail is for. A sweep judgment
+ * therefore demotes no deeper than the uncertain band's edge: below it the screen is claiming a
+ * certainty only the reader has, and what it cannot resolve is exactly what the verdict settles.
+ */
+export function noiseWeightFrom(score: number, verdicted: boolean): number {
+  const p = Math.min(0.999, Math.max(0.001, score));
+  return Math.max(verdicted ? 0.05 : 0.25, Math.min(1, (p / (1 - p)) ** 0.75));
+}

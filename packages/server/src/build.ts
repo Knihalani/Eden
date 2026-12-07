@@ -18,7 +18,7 @@ import {
   type UsageSink,
 } from "@eden/engine";
 import { SourceMap } from "@eden/graph";
-import { capNoiseJudgments, noiseJudgmentStore, recordNoiseJudgment } from "./noise-judgments";
+import { capNoiseJudgments, noiseJudgmentStore, noiseWeightFrom, recordNoiseJudgment } from "./noise-judgments";
 import { appendFileSync, readFileSync } from "node:fs";
 import type { CardScreenDeps, EmbeddingAdapter } from "@eden/engine";
 import type { Scope } from "@eden/protocol";
@@ -392,8 +392,7 @@ export function buildPartner(options: BuildOptions): ContextPartner {
     // Continuous evidence, not step bands: the screen's own logit is the demotion strength, so a
     // 0.29 judgment shades gently while a 0.02 verdict sinks hard — no cliff at the band edge where
     // near-identical items used to get different treatment. Floored: demote, never banish.
-    const p = Math.min(0.999, Math.max(0.001, judged));
-    return Math.max(0.05, Math.min(1, (p / (1 - p)) ** 0.75));
+    return noiseWeightFrom(judged, verdictedKeys.has(judgmentKey(scope, hash)));
   };
   const cards: CardEnricher | undefined =
     models.cards && config.cards
