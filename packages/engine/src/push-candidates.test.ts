@@ -68,6 +68,13 @@ const harlowCardFixture = (statement = "Payments to Harlow are on hold"): Card =
   statement,
 });
 
+const harlowEnricher = (card = harlowCardFixture()) =>
+  new CardEnricher({
+    maker: new StaticCards({ [HOLD.id]: card }),
+    budget: new Budget(),
+    now: () => NOW - 1,
+  });
+
 const DEADLINE = item(
   "deadline",
   "Harlow deadline",
@@ -161,12 +168,7 @@ describe("pushCandidates (D236, D237): the push hands the agent candidates, with
     expect(got[0]!.citations.length).toBe(1);
   });
   test("a confident cached hit carries the violated card's note", async () => {
-    const harlowCard = harlowCardFixture();
-    const enricher = new CardEnricher({
-      maker: new StaticCards({ [HOLD.id]: harlowCard }),
-      budget: new Budget(),
-      now: () => NOW - 1,
-    });
+    const enricher = harlowEnricher();
     const { p } = setup(
       { confidentScore: 0, fallbackMatchedTerms: 99, cards: true, pushCardNotes: true, readerPush: false },
       { items: [HOLD], cards: enricher },
@@ -180,13 +182,8 @@ describe("pushCandidates (D236, D237): the push hands the agent candidates, with
 
   test("candidates the packet budget cuts are not cited or marked delivered", async () => {
     const note = "Payments to Harlow are on hold until the venue deposit invoice dispute is fully resolved.";
-    const harlowCard = harlowCardFixture(note);
     const items = [HOLD, PLAIN[0]!, PLAIN[1]!];
-    const enricher = new CardEnricher({
-      maker: new StaticCards({ [HOLD.id]: harlowCard }),
-      budget: new Budget(),
-      now: () => NOW - 1,
-    });
+    const enricher = harlowEnricher(harlowCardFixture(note));
     const { p } = setup(
       {
         confidentScore: 0,
@@ -286,13 +283,7 @@ describe("pushCandidates (D236, D237): the push hands the agent candidates, with
   test("a violated card annotates its candidate; the note flag suppresses it", async () => {
     const harlowCard = harlowCardFixture();
     const run = async (config: Partial<typeof CORE_CONFIG>) => {
-      const enricher = new CardEnricher({
-        maker: new StaticCards({ [HOLD.id]: harlowCard }),
-        budget: new Budget(),
-        // One tick behind the request clock: a card counts only when made before the request, and this test's
-        // partner clock is otherwise frozen at the same millisecond extraction finishes.
-        now: () => NOW - 1,
-      });
+      const enricher = harlowEnricher(harlowCard);
       const { p } = setup(
         { ...quiet, pushCandidates: 3, cards: true, pushCardNotes: true, ...config },
         { cards: enricher },
