@@ -2,7 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { buildPartner, createHandler } from "@eden/server";
 import { StaticSource } from "@eden/sources";
-import { createProxy, eventsOf } from "./proxy";
+import { createProxy, eventsOf, type ProxyOptions } from "./proxy";
 
 // D280: Eden as an OpenAI-compatible proxy. A fake upstream records what reached the model; Eden is the real handler
 // in process (no model key: its no-model path and the candidates, D276).
@@ -50,13 +50,13 @@ afterAll(() => {
   partner.stopSync();
 });
 
-const proxyFor = (edenUrl = eden.url.href, onError?: (e: unknown) => void) =>
+const proxyFor = (options: Partial<ProxyOptions> = {}) =>
   createProxy({
     upstream: `${upstream.url.href}v1`,
-    edenUrl,
+    edenUrl: eden.url.href,
     edenApiKey: KEY,
     waitMs: 1_000,
-    ...(onError ? { onError } : {}),
+    ...options,
   });
 const chat = (proxy: (r: Request) => Promise<Response>, body: unknown, headers: Record<string, string> = {}) =>
   proxy(
@@ -171,7 +171,7 @@ describe("the proxy (D280)", () => {
 
   test("fails open: with Eden down, or no user id, the request goes upstream as it came", async () => {
     const errors: unknown[] = [];
-    const down = proxyFor("http://127.0.0.1:9", (e) => errors.push(e));
+    const down = proxyFor({ edenUrl: "http://127.0.0.1:9", onError: (e) => errors.push(e) });
     const body = { model: "m", messages: [{ role: "user", content: "What time is lunch with Priya Raman?" }] };
     const res = await chat(down, { ...body, user: "u5" });
     expect(res.status).toBe(200);
@@ -187,13 +187,7 @@ describe("the proxy (D280)", () => {
   });
 
   test("defaultUser: an unnamed request is the default user's, with Eden's context (D2186)", async () => {
-    const proxy = createProxy({
-      upstream: `${upstream.url.href}v1`,
-      edenUrl: eden.url.href,
-      edenApiKey: KEY,
-      waitMs: 1_000,
-      defaultUser: "local",
-    });
+    const proxy = proxyFor({ defaultUser: "local" });
     const body = { model: "m", messages: [{ role: "user", content: "What time is lunch with Priya Raman?" }] };
     // No user header, no body field: the turn is the default user's — reported to Eden and injected on first sight.
     await chat(proxy, body, { "x-eden-session-id": "s-def" });
@@ -206,14 +200,7 @@ describe("the proxy (D280)", () => {
 
   test("shadow mode: Eden decides, the request goes upstream unchanged, onShadow gets ids only", async () => {
     const records: { packets: number; itemIds: string[] }[] = [];
-    const proxy = createProxy({
-      upstream: `${upstream.url.href}v1`,
-      edenUrl: eden.url.href,
-      edenApiKey: KEY,
-      waitMs: 1_000,
-      shadow: true,
-      onShadow: (r) => records.push(r),
-    });
+    const proxy = proxyFor({ shadow: true, onShadow: (r) => records.push(r) });
     const body = { model: "m", messages: [{ role: "user", content: "What time is lunch with Priya Raman?" }] };
     await chat(proxy, body, { "x-eden-user-id": "u6", "x-eden-session-id": "s6" });
     expect(seen.at(-1)!.body).toEqual(body);
@@ -277,13 +264,7 @@ describe("the proxy (D280)", () => {
   });
 
   test("conversations past maxSessions are dropped, least recent first", async () => {
-    const proxy = createProxy({
-      upstream: `${upstream.url.href}v1`,
-      edenUrl: eden.url.href,
-      edenApiKey: KEY,
-      waitMs: 500,
-      maxSessions: 1,
-    });
+    const proxy = proxyFor({ waitMs: 500, maxSessions: 1 });
     const h = (s: string) => ({ "x-eden-user-id": "u11", "x-eden-session-id": s });
     const q = [
       { role: "user", content: "hello there" },
