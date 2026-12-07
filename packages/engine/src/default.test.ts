@@ -318,6 +318,7 @@ describe("the default after D227 and D228", () => {
     const friday = cue("Move lunch with Dana Lee to Friday");
     expect(thursday.key).not.toBe(friday.key);
     expect(cue("Move lunch with Dana Lee to 3pm").key).not.toBe(cue("Move lunch with Dana Lee to 4pm").key);
+    expect(cue('"aaa|bb" "ccc"').key).not.toBe(cue('"aaa" "bb|ccc"').key);
     expect(cue("Move lunch with Dana Lee to Thursday").key).toBe(thursday.key);
   });
 
