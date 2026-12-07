@@ -10,23 +10,11 @@ import { ContextPartner, type PushPoolReport, type ReaderReport } from "./partne
 import { CORE_CONFIG } from "./parts";
 import { AskReader, type ReaderInput, type ReaderMaker } from "./reader";
 import { CANDIDATES_LEAD, shownText } from "./render";
+import { HOUR, item, NOW } from "./mail-item.fixture";
 
 // CL6 (docs/research/cl-cl6.md, D236, D237): "the agent is the reader". The push makes no reader call; it hands the
 // agent the top of the pool the reader would have read, framed as candidates to check against the request. Unit tests
 // start from the core (`pushCandidates` 0, the reader's push) and turn it on.
-
-/** Tuesday 27 October 2026, 09:00 UTC. */
-const NOW = Date.parse("2026-10-27T09:00:00Z");
-const HOUR = 3_600_000;
-
-const item = (id: string, title: string, text: string, ageH = 24): ContextItem => ({
-  id: `mail:${id}`,
-  sourceId: "mail",
-  ref: id,
-  title,
-  text,
-  updatedAt: NOW - ageH * HOUR,
-});
 
 /** Flags nothing; counts its calls. */
 class Reader implements ReaderMaker {

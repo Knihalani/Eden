@@ -20,23 +20,13 @@ import { checkEngineConfig } from "./config-check";
 import { DEFAULT_CONFIG } from "./config";
 import { ContextPartner } from "./partner";
 import { CORE_CONFIG } from "./parts";
+import { HOUR, item, NOW } from "./mail-item.fixture";
 
 // `cardsState` and `pushStateFilter` (F2, D1193, on in the default; docs/research/f2-card-state.md): the card model
 // says whether an item's constraint is in force, lifted, met or superseded, and the push's pool leaves out an item
 // carded none because a constraint was lifted, met or superseded.
 
-const NOW = Date.parse("2026-10-27T09:00:00Z");
-const HOUR = 3_600_000;
 const scope = { tenantId: "t", userId: "u1" };
-
-const item = (id: string, title: string, text: string, ageH = 24): ContextItem => ({
-  id: `mail:${id}`,
-  sourceId: "mail",
-  ref: id,
-  title,
-  text,
-  updatedAt: NOW - ageH * HOUR,
-});
 
 describe("the card's state", () => {
   test("parseCards reads a known state and ignores any other", () => {

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { SourceMap } from "@eden/graph";
 import { Budget, FakeModel, type Model } from "@eden/llm";
-import type { AgentEvent, ContextItem } from "@eden/protocol";
+import type { AgentEvent } from "@eden/protocol";
 import type { Source } from "@eden/sources";
 import { ItemCache } from "./cache";
 import { ContextPartner, type ReaderReport, userCacheKey } from "./partner";
@@ -29,20 +29,9 @@ import { shownText } from "./render";
 import type { Trace } from "./trace";
 import { CORE_CONFIG } from "./parts";
 import { tick, until } from "./async.fixture";
+import { HOUR, item, NOW } from "./mail-item.fixture";
 
-/** Tuesday 27 October 2026, 09:00 UTC. */
-const NOW = Date.parse("2026-10-27T09:00:00Z");
-const HOUR = 3_600_000;
 const AWS = "AKIAIOSFODNN7EXAMPLE";
-
-const item = (id: string, title: string, text: string, ageH = 24): ContextItem => ({
-  id: `mail:${id}`,
-  sourceId: "mail",
-  ref: id,
-  title,
-  text,
-  updatedAt: NOW - ageH * HOUR,
-});
 
 const readerFor = (maker: ReaderMaker, budget = new Budget()) => new AskReader({ maker, budget, now: () => NOW });
 

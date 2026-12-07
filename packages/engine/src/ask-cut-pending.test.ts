@@ -1,26 +1,16 @@
 import { describe, expect, test } from "bun:test";
 import { SourceMap } from "@eden/graph";
 import { Budget } from "@eden/llm";
-import type { AgentEvent, ContextItem } from "@eden/protocol";
+import type { AgentEvent } from "@eden/protocol";
 import type { Source } from "@eden/sources";
 import { ItemCache } from "./cache";
 import { ContextPartner } from "./partner";
 import { CORE_CONFIG } from "./parts";
 import { AskReader, type ReaderInput, type ReaderMaker } from "./reader";
+import { item, NOW } from "./mail-item.fixture";
 
 // Repro: an ask drops a queued candidates packet whose every item it CITES, though the answer's 4,000-byte cut left
 // the item's line out of the answer text. The agent then never sees the item: not in the answer, not in the packet.
-
-const NOW = Date.parse("2026-10-27T09:00:00Z");
-const HOUR = 3_600_000;
-const item = (id: string, title: string, text: string, ageH = 24): ContextItem => ({
-  id: `mail:${id}`,
-  sourceId: "mail",
-  ref: id,
-  title,
-  text,
-  updatedAt: NOW - ageH * HOUR,
-});
 
 class Reader implements ReaderMaker {
   calls: ReaderInput[] = [];
