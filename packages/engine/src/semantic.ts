@@ -35,6 +35,8 @@ export interface SemanticIndexOptions {
   maxPinnedItemsPerUser?: number;
   /** Texts embedded per endpoint call. Default 16. */
   batchSize?: number;
+  /** Backoff between failed backfill batches. Default 10_000; tests shrink it. */
+  retryMs?: number;
   /** Most item characters embedded (title plus body). Default 1600. */
   itemChars?: number;
   /** Most users with live embedding state. Default 256. */
@@ -96,6 +98,12 @@ interface UserSemantic {
   working: Promise<void> | null;
   queued: Map<string, ContextItem>;
   dead: boolean;
+  /** Adaptive backfill batch width: shrinks on failure toward 1, regrows on success toward `batchSize`. */
+  batchNow: number;
+  /** Earliest time the next backfill batch may leave: a down or slow endpoint is probed, never hot-looped. */
+  retryAt: number;
+  /** Bumped by every item-level forget: a batch in flight across one requeues nothing — erased text never re-sends. */
+  forgets: number;
 }
 
 const clampInt16 = (x: number) => Math.max(-32767, Math.min(32767, Math.round(x)));
@@ -138,6 +146,7 @@ export class SemanticIndex {
   private readonly pinned?: (scope: Scope) => readonly string[];
   private readonly maxPinned: number;
   private readonly batchSize: number;
+  private readonly retryMs: number;
   private readonly itemChars: number;
   private readonly maxUsers: number;
   readonly stats = { embedded: 0, searches: 0, failures: 0, evicted: 0 };
@@ -172,6 +181,7 @@ export class SemanticIndex {
     const requestedPins = options.maxPinnedItemsPerUser ?? Math.floor(this.maxItems / 2);
     this.maxPinned = Math.max(0, Math.min(Math.floor(requestedPins), Math.max(0, this.maxItems - 1)));
     this.batchSize = options.batchSize ?? 16;
+    this.retryMs = options.retryMs ?? 10_000;
     this.itemChars = options.itemChars ?? 1600;
     this.maxUsers = options.maxUsers ?? 256;
     this.adapter = options.adapter;
@@ -203,7 +213,7 @@ export class SemanticIndex {
     const key = scopeKey(scope);
     let u = this.users.get(key);
     if (!u) {
-      u = { scope, entries: new Map(), dim: 0, working: null, queued: new Map(), dead: false };
+      u = { scope, entries: new Map(), dim: 0, working: null, queued: new Map(), dead: false, batchNow: this.batchSize, retryAt: 0, forgets: 0 };
       this.users.set(key, u);
     }
     // Most recently used last; one tenant's cold users cannot hold unbounded vector memory.
@@ -313,15 +323,20 @@ export class SemanticIndex {
     if (u.working) return;
     u.working = this.drain(u).finally(() => {
       u.working = null;
-      // More items may have arrived while the last batch was on the wire.
-      if (u.queued.size > 0) this.kick(u);
+      // More items may have arrived while the last batch was on the wire. A retired index is never
+      // restarted: its queue exits unconsumed by design, and a kick here would spin empty drains forever.
+      if (!u.dead && u.queued.size > 0) this.kick(u);
     });
   }
 
   private async drain(u: UserSemantic): Promise<void> {
     while (u.queued.size > 0 && !u.dead) {
-      const batch = [...u.queued.values()].slice(0, this.batchSize);
+      const wait = u.retryAt - Date.now();
+      if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+      if (u.dead) return;
+      const batch = [...u.queued.values()].slice(0, Math.max(1, Math.min(u.batchNow, this.batchSize)));
       for (const item of batch) u.queued.delete(item.id);
+      const forgets = u.forgets;
       try {
         const vectors = await this.embedder.embed(batch.map((item) => textOf(item, this.itemChars)));
         if (u.dead) return;
@@ -346,10 +361,25 @@ export class SemanticIndex {
         while (u.entries.size > this.maxItems) {
           this.evictOldest(u);
         }
+        // Success widens again toward the configured width: one casualty must not narrow the pipe forever.
+        u.batchNow = Math.min(this.batchSize, u.batchNow + 1);
+        u.retryAt = 0;
       } catch {
         this.stats.failures++;
-        // Do not hot-loop a down endpoint. Later stores or searches may try again.
-        u.queued.clear();
+        // A batch that never comes back — measured live: 16 items at 50s+ on a contended CPU embedder dies at
+        // the client timeout every time, and clearing the queue made boot-scale coverage freeze exactly where
+        // it stood — is a batch-width problem before it is an endpoint problem. The items go back, the width
+        // halves toward what the endpoint can answer in time, and a backoff probes rather than hot-loops.
+        // A dead index drops its batch instead: requeueing into it would re-kick a retired user's drain
+        // forever — the loop exits on `dead` without consuming, the finally re-kicks, and the server spins.
+        if (!u.dead) {
+          // A forget crossing the flight is binding on the retry too: the first send already happened,
+          // but no second one carries what the user erased. Those items rejoin only if a later store or
+          // search legitimately holds them again — exactly the recovery the design always relied on.
+          if (u.forgets === forgets) for (const item of batch) u.queued.set(item.id, item);
+          u.batchNow = Math.max(1, Math.floor(u.batchNow / 2));
+          u.retryAt = Date.now() + this.retryMs;
+        }
         return;
       }
     }
@@ -624,6 +654,7 @@ export class SemanticIndex {
     }
     const u = this.users.get(key);
     if (!u) return;
+    u.forgets++;
     for (const id of ids) {
       // Memory hygiene only: a stale vector resurrected by an embed racing this forget is never scored,
       // because hits are filtered against the live corpus at read time.
