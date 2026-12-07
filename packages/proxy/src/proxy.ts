@@ -324,16 +324,18 @@ const scanJsonValue = (s: string, i: number): number => {
 };
 
 /**
- * The raw request text with a top-level `reasoning_effort` inserted, or null when the body already names one
- * (the caller's own wins) or the text does not scan as one JSON object — any scanner doubt fails open. The
- * insertion is the one splice, so every other byte is the caller's own (D653).
+ * The top-level entries of one JSON object body — each key with its value's span — or null when the text does not
+ * scan as one object. Any scanner doubt fails open. Shared by the byte-preserving injections below, so the scan's
+ * rules (strings, escapes, nesting depth) exist once.
  */
-export function injectReasoningEffort(raw: string, effort: string): string | null {
+function scanObjectEntries(
+  raw: string,
+): { open: number; entries: { key: string; start: number; end: number }[] } | null {
   let i = skipJsonWs(raw, 0);
   if (raw[i] !== "{") return null;
   const open = i;
   i++;
-  let empty = true;
+  const entries: { key: string; start: number; end: number }[] = [];
   while (i < raw.length) {
     i = skipJsonWs(raw, i);
     if (raw[i] === "}") break;
@@ -341,25 +343,43 @@ export function injectReasoningEffort(raw: string, effort: string): string | nul
       i++;
       continue;
     }
-    if (raw[i] !== '"') return null;
-    empty = false;
-    const keyEnd = scanJsonString(raw, i);
-    if (keyEnd < 0) return null;
-    let key: string;
-    try {
-      key = JSON.parse(raw.slice(i, keyEnd)) as string;
-    } catch {
-      return null;
-    }
-    if (key === "reasoning_effort") return null;
-    i = skipJsonWs(raw, keyEnd);
-    if (raw[i] !== ":") return null;
-    const vEnd = scanJsonValue(raw, skipJsonWs(raw, i + 1));
-    if (vEnd < 0) return null;
-    i = vEnd;
+    const entry = scanObjectEntry(raw, i);
+    if (entry === null) return null;
+    entries.push({ key: entry.key, start: entry.start, end: entry.end });
+    i = entry.next;
   }
-  const insert = `"reasoning_effort":${JSON.stringify(effort)}${empty ? "" : ","}`;
-  return raw.slice(0, open + 1) + insert + raw.slice(open + 1);
+  return { open, entries };
+}
+
+/** One `"key": value` pair of a JSON object at `i`, or null on any scanner doubt. */
+function scanObjectEntry(raw: string, i: number): { key: string; start: number; end: number; next: number } | null {
+  if (raw[i] !== '"') return null;
+  const keyEnd = scanJsonString(raw, i);
+  if (keyEnd < 0) return null;
+  let key: string;
+  try {
+    key = JSON.parse(raw.slice(i, keyEnd)) as string;
+  } catch {
+    return null;
+  }
+  const colon = skipJsonWs(raw, keyEnd);
+  if (raw[colon] !== ":") return null;
+  const vStart = skipJsonWs(raw, colon + 1);
+  const vEnd = scanJsonValue(raw, vStart);
+  if (vEnd < 0) return null;
+  return { key, start: vStart, end: vEnd, next: vEnd };
+}
+
+/**
+ * The raw request text with a top-level `reasoning_effort` inserted, or null when the body already names one
+ * (the caller's own wins) or the text does not scan as one JSON object — any scanner doubt fails open. The
+ * insertion is the one splice, so every other byte is the caller's own (D653).
+ */
+export function injectReasoningEffort(raw: string, effort: string): string | null {
+  const scanned = scanObjectEntries(raw);
+  if (scanned === null || scanned.entries.some((e) => e.key === "reasoning_effort")) return null;
+  const insert = `"reasoning_effort":${JSON.stringify(effort)}${scanned.entries.length === 0 ? "" : ","}`;
+  return raw.slice(0, scanned.open + 1) + insert + raw.slice(scanned.open + 1);
 }
 
 /**
@@ -370,90 +390,87 @@ export function injectReasoningEffort(raw: string, effort: string): string | nul
  * as one JSON object; any scanner doubt fails open the same way.
  */
 export function injectAnthropicBreakpoints(raw: string): string | null {
-  let i = skipJsonWs(raw, 0);
-  if (raw[i] !== "{") return null;
-  i++;
+  const scanned = scanObjectEntries(raw);
+  if (scanned === null) return null;
+  // The last occurrence of a duplicated key wins, as the scan loop's overwrite had it.
   const spans: Record<string, { start: number; end: number }> = {};
-  while (i < raw.length) {
-    i = skipJsonWs(raw, i);
-    if (raw[i] === "}") break;
-    if (raw[i] === ",") {
-      i++;
-      continue;
-    }
-    if (raw[i] !== '"') return null;
-    const keyEnd = scanJsonString(raw, i);
-    if (keyEnd < 0) return null;
-    let key: string;
-    try {
-      key = JSON.parse(raw.slice(i, keyEnd)) as string;
-    } catch {
-      return null;
-    }
-    i = skipJsonWs(raw, keyEnd);
-    if (raw[i] !== ":") return null;
-    const vStart = skipJsonWs(raw, i + 1);
-    const vEnd = scanJsonValue(raw, vStart);
-    if (vEnd < 0) return null;
-    if (key === "tools" || key === "system") spans[key] = { start: vStart, end: vEnd };
-    i = vEnd;
-  }
-  const MARK = ',"cache_control":{"type":"ephemeral"}';
-  // The position of an object value's closing brace inside [start, end), or -1 when the value is no object.
-  const closeBrace = (start: number, end: number): number => {
-    if (raw[skipJsonWs(raw, start)] !== "{") return -1;
-    let j = end - 1;
-    while (j > start && JSON_WS.includes(raw[j]!)) j--;
-    return raw[j] === "}" ? j : -1;
-  };
-  // The last element span of the array value at [start, end), or null when it is no array or empty.
-  const lastElement = (start: number, end: number): { start: number; end: number } | null => {
-    if (raw[skipJsonWs(raw, start)] !== "[") return null;
-    let j = skipJsonWs(raw, start) + 1;
-    let last: { start: number; end: number } | null = null;
-    while (j < end) {
-      j = skipJsonWs(raw, j);
-      if (raw[j] === "]") break;
-      if (raw[j] === ",") {
-        j++;
-        continue;
-      }
-      const elEnd = scanJsonValue(raw, j);
-      if (elEnd < 0) return null;
-      last = { start: j, end: elEnd };
-      j = elEnd;
-    }
-    return last;
-  };
+  for (const e of scanned.entries)
+    if (e.key === "tools" || e.key === "system") spans[e.key] = { start: e.start, end: e.end };
   const edits: { pos: number; end: number; text: string }[] = [];
-  const tools = spans.tools;
-  if (tools) {
-    const last = lastElement(tools.start, tools.end);
-    const close = last ? closeBrace(last.start, last.end) : -1;
-    if (close >= 0) edits.push({ pos: close, end: close, text: MARK });
+  if (spans.tools !== undefined) {
+    // A tools value is only ever an array of objects: a string tools is no more markable than a missing one.
+    const edit = closingMarkEdit(raw, spans.tools.start, spans.tools.end);
+    if (edit !== null) edits.push(edit);
   }
-  const system = spans.system;
-  if (system) {
-    if (raw[skipJsonWs(raw, system.start)] === '"' && system.end - system.start > 2) {
-      // A string system prompt rewraps as one marked block; the string literal itself is copied byte for byte.
-      // An empty one does not: Anthropic rejects a marked empty text block, so it stays exactly as sent.
-      const literal = raw.slice(system.start, system.end);
-      edits.push({
-        pos: system.start,
-        end: system.end,
-        text: `[{"type":"text","text":${literal},"cache_control":{"type":"ephemeral"}}]`,
-      });
-    } else {
-      const last = lastElement(system.start, system.end);
-      const close = last ? closeBrace(last.start, last.end) : -1;
-      if (close >= 0) edits.push({ pos: close, end: close, text: MARK });
-    }
+  if (spans.system !== undefined) {
+    const edit = systemBreakpointEdit(raw, spans.system);
+    if (edit !== null) edits.push(edit);
   }
   if (!edits.length) return null;
+  return applySplices(raw, edits);
+}
+
+/** Edits applied to `raw` right to left, each splice at its own position: every other byte is the caller's own. */
+function applySplices(raw: string, edits: { pos: number; end: number; text: string }[]): string {
   edits.sort((a, b) => b.pos - a.pos);
   let out = raw;
   for (const e of edits) out = out.slice(0, e.pos) + e.text + out.slice(e.end);
   return out;
+}
+
+const BREAKPOINT_MARK = ',"cache_control":{"type":"ephemeral"}';
+
+/** The position of an object value's closing brace inside [start, end), or -1 when the value is no object. */
+function objectCloseBrace(raw: string, start: number, end: number): number {
+  if (raw[skipJsonWs(raw, start)] !== "{") return -1;
+  let j = end - 1;
+  while (j > start && JSON_WS.includes(raw[j]!)) j--;
+  return raw[j] === "}" ? j : -1;
+}
+
+/** The last element span of the array value at [start, end), or null when it is no array or empty. */
+function lastArrayElement(raw: string, start: number, end: number): { start: number; end: number } | null {
+  if (raw[skipJsonWs(raw, start)] !== "[") return null;
+  let j = skipJsonWs(raw, start) + 1;
+  let last: { start: number; end: number } | null = null;
+  while (j < end) {
+    j = skipJsonWs(raw, j);
+    if (raw[j] === "]") break;
+    if (raw[j] === ",") {
+      j++;
+      continue;
+    }
+    const elEnd = scanJsonValue(raw, j);
+    if (elEnd < 0) return null;
+    last = { start: j, end: elEnd };
+    j = elEnd;
+  }
+  return last;
+}
+
+/** The ephemeral-mark edit inside the last object of an array span, when there is one. */
+function closingMarkEdit(raw: string, start: number, end: number): { pos: number; end: number; text: string } | null {
+  const last = lastArrayElement(raw, start, end);
+  const close = last ? objectCloseBrace(raw, last.start, last.end) : -1;
+  return close >= 0 ? { pos: close, end: close, text: BREAKPOINT_MARK } : null;
+}
+
+/** The mark for the system span: a string prompt rewrapped as one marked block, anything else marked in its
+ * last element's object. A string literal is copied byte for byte; an empty one stays exactly as
+ * sent (Anthropic rejects a marked empty text block). */
+function systemBreakpointEdit(
+  raw: string,
+  span: { start: number; end: number },
+): { pos: number; end: number; text: string } | null {
+  if (raw[skipJsonWs(raw, span.start)] === '"' && span.end - span.start > 2) {
+    const literal = raw.slice(span.start, span.end);
+    return {
+      pos: span.start,
+      end: span.end,
+      text: `[{"type":"text","text":${literal},"cache_control":{"type":"ephemeral"}}]`,
+    };
+  }
+  return closingMarkEdit(raw, span.start, span.end);
 }
 
 /**
