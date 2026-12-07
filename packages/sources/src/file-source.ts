@@ -339,7 +339,7 @@ function fileMeta(path: string, size: number, mtimeMs: number, text: string): Re
     if (hops.length > 0) {
       let joined = "";
       for (const hop of hops) {
-        const next = joined === "" ? hop : `${joined}, ${hop}`;
+        const next = joined === "" ? hop : `${joined},${hop}`;
         if (next.length > 500) break;
         joined = next;
       }
