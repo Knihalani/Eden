@@ -1,43 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { SourceMap } from "@eden/graph";
-import { Budget } from "@eden/llm";
-import type { AgentEvent } from "@eden/protocol";
-import { StaticSource } from "@eden/sources";
-import { ItemCache } from "./cache";
-import { CORE_CONFIG } from "./parts";
-import { ContextPartner } from "./partner";
-import type { UsageRecord } from "./trace";
+import { delivered, ev, ref, setup, usagePartner } from "./usage.fixture";
 
 // D293: `onUsage` reports, content-free, whether the agent used each injection (inferred, D18; or explicit feedback,
 // D13), so an integrator's digest can say how often Eden's context was used. Ids, counts and source ids only.
-
-const DOC = {
-  ref: "d1",
-  title: "Globex renewal",
-  text: "Dana Lee wants 12% off the Globex renewal, signed by 2026-11-20",
-};
-const setup = () => {
-  const got: UsageRecord[] = [];
-  const p = new ContextPartner({
-    sources: async () => [new StaticSource("crm", "deals", [DOC])],
-    sourceMap: new SourceMap(),
-    cache: new ItemCache(),
-    budget: new Budget(),
-    model: null,
-    config: CORE_CONFIG,
-    onUsage: (u) => got.push(u),
-  });
-  return { p, got };
-};
-const ref = { tenantId: "t", userId: "u", sessionId: "s" };
-const ev = (e: Record<string, unknown>) => ({ ...ref, at: Date.UTC(2026, 10, 7), ...e }) as AgentEvent;
-
-async function delivered(p: ContextPartner): Promise<string> {
-  const r = await p.observe(ev({ kind: "user_message", text: "Globex renewal with Dana Lee" }), { waitMs: 1_000 });
-  const inj = r.injection ?? p.takePending(ref)[0];
-  if (!inj) throw new Error("nothing delivered");
-  return inj.id;
-}
 
 describe("onUsage (D293)", () => {
   test("inferred use: the agent repeats the injection's distinctive terms", async () => {
@@ -91,13 +56,7 @@ describe("onUsage (D293)", () => {
         injectionBytes: expect.any(Number),
       },
     ]);
-    const bad = new ContextPartner({
-      sources: async () => [new StaticSource("crm", "deals", [DOC])],
-      sourceMap: new SourceMap(),
-      cache: new ItemCache(),
-      budget: new Budget(),
-      model: null,
-      config: CORE_CONFIG,
+    const bad = usagePartner({
       onUsage: () => {
         throw new Error("sink down");
       },
