@@ -137,8 +137,7 @@ describe("SemanticIndex", () => {
   });
 
   test("corpus overflow past the inline cap backfills instead of blocking the search", async () => {
-    let release!: () => void;
-    const gate = new Promise<void>((r) => (release = r));
+    const { promise: gate, resolve: release } = Promise.withResolvers<void>();
     const embedder: Embedder = {
       id: "partial",
       async embed(texts) {
@@ -164,8 +163,7 @@ describe("SemanticIndex", () => {
   });
 
   test("idle waits for queued backfill without a search", async () => {
-    let release!: () => void;
-    const gate = new Promise<void>((r) => (release = r));
+    const { promise: gate, resolve: release } = Promise.withResolvers<void>();
     const embedder: Embedder = {
       id: "slow",
       async embed(texts) {
@@ -194,8 +192,7 @@ describe("SemanticIndex", () => {
 
   test("forget stops queued batches that have not reached the endpoint", async () => {
     const sent: string[] = [];
-    let release!: () => void;
-    const gate = new Promise<void>((r) => (release = r));
+    const { promise: gate, resolve: release } = Promise.withResolvers<void>();
     let calls = 0;
     const embedder: Embedder = {
       id: "slow",

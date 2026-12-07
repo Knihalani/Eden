@@ -1022,10 +1022,8 @@ describe("the enricher (CardEnricher)", () => {
 
   test("an unreadable batch is not retried after its source is forgotten", async () => {
     let calls = 0;
-    let began!: () => void;
-    let release!: () => void;
-    const beganPromise = new Promise<void>((r) => (began = r));
-    const gate = new Promise<void>((r) => (release = r));
+    const { promise: beganPromise, resolve: began } = Promise.withResolvers<void>();
+    const { promise: gate, resolve: release } = Promise.withResolvers<void>();
     const maker: CardMaker = {
       make: async (items) => {
         calls++;
@@ -1047,10 +1045,8 @@ describe("the enricher (CardEnricher)", () => {
   test("a forgotten item is not resent while a surviving batchmate is retried", async () => {
     const inner = new TableMaker(table);
     let calls = 0;
-    let began!: () => void;
-    let release!: () => void;
-    const beganPromise = new Promise<void>((r) => (began = r));
-    const gate = new Promise<void>((r) => (release = r));
+    const { promise: beganPromise, resolve: began } = Promise.withResolvers<void>();
+    const { promise: gate, resolve: release } = Promise.withResolvers<void>();
     const maker: CardMaker = {
       make: async (items) => {
         calls++;
@@ -1077,10 +1073,8 @@ describe("the enricher (CardEnricher)", () => {
 
   test("a failed batch is not retried after its source is forgotten", async () => {
     let calls = 0;
-    let began!: () => void;
-    let release!: () => void;
-    const beganPromise = new Promise<void>((r) => (began = r));
-    const gate = new Promise<void>((r) => (release = r));
+    const { promise: beganPromise, resolve: began } = Promise.withResolvers<void>();
+    const { promise: gate, resolve: release } = Promise.withResolvers<void>();
     const maker: CardMaker = {
       make: async () => {
         calls++;
