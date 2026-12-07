@@ -733,7 +733,7 @@ export function toolOutputDecisions(
   const groups = new Map<string, ToolOutputDecision[]>();
   for (const d of out) {
     if (!d.plain) continue;
-    const key = `${d.tool}\0${d.text}`;
+    const key = tupleKey([d.tool, d.text]);
     const group = groups.get(key);
     if (group) group.push(d);
     else groups.set(key, [d]);
