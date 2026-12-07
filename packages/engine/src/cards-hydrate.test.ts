@@ -7,6 +7,7 @@ import { ItemCache } from "./cache";
 import { CardEnricher, cardHydrationRank, type CardMaker } from "./cards";
 import { ContextPartner } from "./partner";
 import { CORE_CONFIG } from "./parts";
+import { tick, until } from "./async.fixture";
 
 class SnippetSource implements Source {
   readonly kind = "test";
@@ -56,13 +57,6 @@ class SnippetSource implements Source {
 
 const scope = { tenantId: "t", userId: "u" };
 const tail = "Mason's Arms cannot host the table for 30 or a bar tab on the 9th. Do not book it.";
-const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
-const until = async (cond: () => boolean, turns = 1_000) => {
-  for (let n = 0; !cond(); n++) {
-    if (n >= turns) throw new Error("condition never held");
-    await tick();
-  }
-};
 
 function setup(
   clock: number,

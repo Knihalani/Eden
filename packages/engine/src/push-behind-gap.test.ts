@@ -8,6 +8,7 @@ import { ContextPartner } from "./partner";
 import { CORE_CONFIG } from "./parts";
 import { AskReader, type ReaderInput, type ReaderMaker } from "./reader";
 import type { Trace } from "./trace";
+import { until } from "./async.fixture";
 
 // Repro: `readerPushBehind`'s second pass (pushCandidates) withdraws the untaken first packet BEFORE it awaits
 // `verifyItems`. A take during that re-read finds neither packet: the push's context misses the agent's next request.
@@ -15,13 +16,6 @@ import type { Trace } from "./trace";
 const HOUR = 3_600_000;
 const T0 = Date.UTC(2026, 9, 27, 9);
 const REQUEST = "Pay the Harlow invoice today";
-const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
-const until = async (cond: () => boolean, turns = 4_000) => {
-  for (let n = 0; !cond(); n++) {
-    if (n >= turns) throw new Error("condition never held");
-    await tick();
-  }
-};
 const cited = (xs: Injection[]) => xs.flatMap((x) => x.citations.map((c) => c.itemId));
 
 class Mail implements Source {
@@ -131,7 +125,7 @@ describe("audit A5: candidates second pass leaves a gap", () => {
     await p.observe({ ...user, sessionId: "s1", at: clock, kind: "user_message", text: REQUEST } as AgentEvent, {
       waitMs: 2_000,
     });
-    await until(() => traces.filter((t) => t.decision === "reader-push").length >= 1);
+    await until(() => traces.filter((t) => t.decision === "reader-push").length >= 1, 4_000);
     const firstFetches = src.fetches;
     // The first pass queued HOLD (untaken).
     expect(traces.find((t) => t.decision === "reader-push")!.itemIds).toContain(HOLD);
@@ -139,11 +133,11 @@ describe("audit A5: candidates second pass leaves a gap", () => {
     p.sourceNotice(user, "mail");
     src.holdFetch();
     src.releaseList();
-    await until(() => src.fetches > firstFetches);
+    await until(() => src.fetches > firstFetches, 4_000);
     // The agent's next model request takes its pending context now, while the second pass waits on the re-read.
     const taken = p.takePending({ ...user, sessionId: "s1" });
     src.releaseFetch();
-    await until(() => traces.filter((t) => t.decision === "reader-push").length >= 2);
+    await until(() => traces.filter((t) => t.decision === "reader-push").length >= 2, 4_000);
     const later = p.takePending({ ...user, sessionId: "s1" });
     // Sanity: the push did deliver HOLD, one take late.
     expect(cited(later).concat(cited(taken))).toContain(HOLD);

@@ -28,6 +28,7 @@ import {
 import { shownText } from "./render";
 import type { Trace } from "./trace";
 import { CORE_CONFIG } from "./parts";
+import { tick, until } from "./async.fixture";
 
 /** Tuesday 27 October 2026, 09:00 UTC. */
 const NOW = Date.parse("2026-10-27T09:00:00Z");
@@ -42,17 +43,6 @@ const item = (id: string, title: string, text: string, ageH = 24): ContextItem =
   text,
   updatedAt: NOW - ageH * HOUR,
 });
-
-/** One macrotask turn: every promise continuation already queued (a landed reading's delivery and traces) has run. */
-const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
-
-/** Turns until `cond` holds; throws rather than hang when it never does. */
-const until = async (cond: () => boolean, turns = 1_000) => {
-  for (let n = 0; !cond(); n++) {
-    if (n >= turns) throw new Error("condition never held");
-    await tick();
-  }
-};
 
 const readerFor = (maker: ReaderMaker, budget = new Budget()) => new AskReader({ maker, budget, now: () => NOW });
 
