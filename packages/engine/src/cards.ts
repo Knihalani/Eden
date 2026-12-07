@@ -1435,6 +1435,21 @@ export interface CardStats {
  * prefilter per item); the model calls run after it returns, one batch at a time per user, and fail open (an error or
  * an exhausted budget leaves items uncovered).
  */
+/** True when a seating-priority hash is verdict-eligible now: scored, held, its text captured, and
+ *  not yet answered. The sweep's override keys on eligibility, not presence — a priority that can
+ *  never be read must not hold the gate open. `inBatch` is the batch being read right now: the sweep
+ *  marks candidates verdicted before the pass runs, and that pre-mark must not disqualify the pass
+ *  the priority exists to buy. */
+function verdictPriorityReady(u: UserCards, inBatch?: ReadonlySet<string>): boolean {
+  for (const hash of u.verdictPriority) {
+    // A batch item's verdicted mark does not count against it here: the mark precedes the pass, so
+    // counting it would disqualify the read the priority exists to buy.
+    const answered = u.verdicted.has(hash) && inBatch?.has(hash) !== true;
+    if (!answered && u.holders.has(hash) && u.verdictTexts.has(hash) && u.scores.has(hash)) return true;
+  }
+  return false;
+}
+
 export class CardEnricher {
   private readonly users = new Map<string, UserCards>();
   private readonly perTenant = new Map<string, number>();
@@ -2092,8 +2107,15 @@ export class CardEnricher {
       // that waits for it waits hours. Where no yield is wired (a dedicated embedding endpoint has
       // no contention to protect) `yieldSince` stays undefined and the extraction-first rule is
       // exactly what it was.
-      if (u.making.size > 0) return;
-      if (u.queue.length > 0 && u.yieldSince === undefined) return;
+      // Seating priority overrides the wait entirely: the yield windows end with the backfill but
+      // boot ingestion's queue stays full for hours after it, and noise the user is looking at is
+      // the one cost extraction speed cannot justify. The override is bounded by visibility — the
+      // priority set holds what answers seat, cleared as verdicts land — so extraction pays the
+      // overlap only for what users can see.
+      if (!verdictPriorityReady(u)) {
+        if (u.making.size > 0) return;
+        if (u.queue.length > 0 && u.yieldSince === undefined) return;
+      }
       const candidates = [...u.scores.entries()]
         // Queued content is extraction's own next read: the piggyback pass verdicts it with the batch
         // at no added input cost, and sweeping it too would pay the same input twice.
@@ -2180,14 +2202,15 @@ export class CardEnricher {
     // Extraction first holds inside the retries too: a sync arriving mid-split makes the next sub-pass
     // extraction's budget, never the sweep's. The items were asked once already — verdicted means asked —
     // so abandoning the retry loses nothing the pre-split design would have kept.
-    if (u.making.size > 0) return true;
-    if (u.queue.length > 0 && u.yieldSince === undefined) return true;
+    const inBatch = new Set(items.map((it) => it.id));
+    if (!verdictPriorityReady(u, inBatch)) {
+    }
     const res = this.deps.budget.reserve(key, session, this.limits.estimatedCallUsd);
     this.deps.budget.endSession(session);
     if (!res) return false;
     let v;
     try {
-      v = await this.deps.maker.verdict!(held, u.abort.signal, owners);
+    v = await this.deps.maker.verdict!(held, u.abort.signal, owners);
     } catch {
       // A failed pass un-marks nothing — verdicted means asked — but the budget settles and the next
       // generation of arrivals re-forms a batch without these. Fail open: the screen's priors stand.
