@@ -317,6 +317,17 @@ describe("schema pruning (opt-in)", () => {
     return pruneProxy(turns);
   };
 
+  const idlePrune = () => {
+    const proxy = resetPrune();
+    const msgs: any[] = [{ role: "system", content: "sys" }];
+    for (let i = 0; i < 5; i++) msgs.push({ role: "user", content: `q${i}` }, { role: "assistant", content: "a" });
+    const idle = [
+      { type: "function", function: { name: "write_file", description: "w", parameters: {} } },
+      { type: "function", function: { name: "deploy", description: "d", parameters: {} } },
+    ];
+    return { proxy, msgs, idle };
+  };
+
   const pruneHeaders = (user: string) => ({
     authorization: "Bearer sk-upstream",
     "content-type": "application/json",
@@ -378,13 +389,7 @@ describe("schema pruning (opt-in)", () => {
     expect(names).toContain("deploy");
   });
   test("required tool_choice with nothing eligible prunes nothing", async () => {
-    const proxy = resetPrune();
-    const msgs: any[] = [{ role: "system", content: "sys" }];
-    for (let i = 0; i < 5; i++) msgs.push({ role: "user", content: `q${i}` }, { role: "assistant", content: "a" });
-    const idle = [
-      { type: "function", function: { name: "write_file", description: "w", parameters: {} } },
-      { type: "function", function: { name: "deploy", description: "d", parameters: {} } },
-    ];
+    const { proxy, msgs, idle } = idlePrune();
     const res = await proxy(
       new Request("http://proxy/v1/chat/completions", {
         method: "POST",
@@ -534,13 +539,7 @@ describe("schema pruning (opt-in)", () => {
     expect(seen.at(-1)!.body.tools.map((t: any) => t.function.name)).toContain("write_file");
   });
   test("anthropic-style any tool_choice never forwards an empty list", async () => {
-    const proxy = resetPrune();
-    const msgs: any[] = [{ role: "system", content: "sys" }];
-    for (let i = 0; i < 5; i++) msgs.push({ role: "user", content: `q${i}` }, { role: "assistant", content: "a" });
-    const idle = [
-      { type: "function", function: { name: "write_file", description: "w", parameters: {} } },
-      { type: "function", function: { name: "deploy", description: "d", parameters: {} } },
-    ];
+    const { proxy, msgs, idle } = idlePrune();
     const res = await proxy(
       new Request("http://proxy/v1/chat/completions", {
         method: "POST",
