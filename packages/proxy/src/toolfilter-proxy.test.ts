@@ -43,6 +43,28 @@ const mkAsk = (turn: number, content: string, user = "q?"): Message[] => [
   { role: "tool", tool_call_id: `call-${turn}`, content },
 ];
 
+const readCall = (id: string, path = "ops.log") =>
+  ({
+    id,
+    type: "function",
+    function: { name: "read_file", arguments: `{"path":"${path}"}` },
+  }) as const;
+
+const mkRead = (
+  turn: string | number,
+  content = longOutput,
+  path = "ops.log",
+  user = "Which deadline applies to billing?",
+): Message[] => [
+  { role: "user", content: user },
+  {
+    role: "assistant",
+    content: null,
+    tool_calls: [readCall(`call-${turn}`, path)],
+  },
+  { role: "tool", tool_call_id: `call-${turn}`, content },
+];
+
 function fakeFilter(capture: { intent?: string; tool?: string; args?: string; output?: string }): ToolFilter {
   return {
     filter(intent: string, tool: string, args: string, output: string) {
@@ -65,17 +87,7 @@ function fakeFilter(capture: { intent?: string; tool?: string; args?: string; ou
 describe("read-tool output filtering", () => {
   test("selects large outputs of read-shaped tools and preserves all other messages", () => {
     const capture: { intent?: string; tool?: string; args?: string } = {};
-    const messages: Message[] = [
-      { role: "user", content: "Which deadline applies to billing?" },
-      {
-        role: "assistant",
-        content: null,
-        tool_calls: [
-          { id: "call-1", type: "function", function: { name: "read_file", arguments: '{"path":"ops.log"}' } },
-        ],
-      },
-      { role: "tool", tool_call_id: "call-1", content: longOutput },
-    ];
+    const messages: Message[] = mkRead(1);
     const decisions = toolOutputDecisions(messages, fakeFilter(capture), 1_000);
     expect(decisions).toHaveLength(1);
     expect(capture.intent).toBe("Which deadline applies to billing?");
@@ -89,18 +101,7 @@ describe("read-tool output filtering", () => {
 
   test("identical repeated outputs collapse to a pointer after the first compressed copy", () => {
     const capture: { intent?: string } = {};
-    const mk = (turn: number): Message[] => [
-      { role: "user", content: "Which deadline applies to billing?" },
-      {
-        role: "assistant",
-        content: null,
-        tool_calls: [
-          { id: `call-${turn}`, type: "function", function: { name: "read_file", arguments: '{"path":"ops.log"}' } },
-        ],
-      },
-      { role: "tool", tool_call_id: `call-${turn}`, content: longOutput },
-    ];
-    const messages: Message[] = [...mk(1), ...mk(2), ...mk(3)];
+    const messages: Message[] = [...mkRead(1), ...mkRead(2), ...mkRead(3)];
     const decisions = toolOutputDecisions(messages, fakeFilter(capture), 1_000);
     expect(decisions).toHaveLength(3);
     expect(decisions[0]!.text).toContain("identical to compressed result");
@@ -114,17 +115,7 @@ describe("read-tool output filtering", () => {
 
   test("identical compressed output collapses even when call arguments differ", () => {
     const capture: { intent?: string } = {};
-    const mk = (turn: number, path: string): Message[] => [
-      { role: "user", content: "Which deadline applies to billing?" },
-      {
-        role: "assistant",
-        content: null,
-        tool_calls: [
-          { id: `call-${turn}`, type: "function", function: { name: "read_file", arguments: `{"path":"${path}"}` } },
-        ],
-      },
-      { role: "tool", tool_call_id: `call-${turn}`, content: longOutput },
-    ];
+    const mk = (turn: number, path: string) => mkRead(turn, longOutput, path);
     const messages: Message[] = [...mk(1, "ops.log"), ...mk(2, "other.log")];
     const decisions = toolOutputDecisions(messages, fakeFilter(capture), 1_000);
     expect(decisions).toHaveLength(2);
@@ -147,29 +138,8 @@ describe("read-tool output filtering", () => {
         };
       },
     } as unknown as Parameters<typeof toolOutputDecisions>[1];
-    const mk = (turn: number): Message[] => [
-      { role: "user", content: "Which deadline applies to billing?" },
-      {
-        role: "assistant",
-        content: null,
-        tool_calls: [
-          { id: `call-${turn}`, type: "function", function: { name: "read_file", arguments: '{"path":"ops.log"}' } },
-        ],
-      },
-      { role: "tool", tool_call_id: `call-${turn}`, content: longOutput },
-    ];
     // The outputs drift so each filtering is a distinct input; a pure filter may then select differently.
-    const mkDrift = (turn: number, content: string): Message[] => [
-      { role: "user", content: "Which deadline applies to billing?" },
-      {
-        role: "assistant",
-        content: null,
-        tool_calls: [
-          { id: `call-${turn}`, type: "function", function: { name: "read_file", arguments: '{"path":"ops.log"}' } },
-        ],
-      },
-      { role: "tool", tool_call_id: `call-${turn}`, content },
-    ];
+    const mkDrift = (turn: number, content: string) => mkRead(turn, content);
     const uniqueOutput = longOutput + "\nunrepeatable noise zqx";
     const messages: Message[] = [...mkDrift(1, uniqueOutput), ...mkDrift(2, uniqueOutput + "\nextra noise line")];
     const decisions = toolOutputDecisions(messages, altFilter, 1_000);
@@ -180,17 +150,7 @@ describe("read-tool output filtering", () => {
 
   test("re-reads of the same file collapse even when unchanged evidence comes from drifted output", () => {
     const capture: { intent?: string } = {};
-    const mk = (turn: number, content: string): Message[] => [
-      { role: "user", content: "Which deadline applies to billing?" },
-      {
-        role: "assistant",
-        content: null,
-        tool_calls: [
-          { id: `call-${turn}`, type: "function", function: { name: "read_file", arguments: '{"path":"ops.log"}' } },
-        ],
-      },
-      { role: "tool", tool_call_id: `call-${turn}`, content },
-    ];
+    const mk = (turn: number, content: string) => mkRead(turn, content);
     const messages: Message[] = [...mk(1, longOutput), ...mk(2, longOutput + "\nextra noise line")];
     const decisions = toolOutputDecisions(messages, fakeFilter(capture), 1_000);
     expect(decisions).toHaveLength(2);
