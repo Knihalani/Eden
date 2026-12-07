@@ -111,7 +111,12 @@ describe("ItemCache bounds (branch review)", () => {
     expect(cache.put(alice, [a], 0).map((i) => i.id)).toEqual(["mail:1"]);
     expect(cache.put(alice, [{ ...a, meta: {} }], 50)).toEqual([]);
     expect(cache.put(alice, [{ ...a, url: "https://mail.example/1?v=2", updatedAt: 9 }], 100)).toEqual([]);
-    const addressed = { ...a, meta: { to: "user@example.com", "delivered-to": "user@example.com" } };
+    const addressed = {
+      ...a,
+      url: "https://mail.example/1?v=2",
+      updatedAt: 9,
+      meta: { to: "user@example.com", "delivered-to": "user@example.com" },
+    };
     const changed = cache.put(alice, [addressed], 200);
     expect(changed.map((i) => i.id)).toEqual(["mail:1"]);
     expect(changed[0]?.meta?.["delivered-to"]).toBe("user@example.com");
