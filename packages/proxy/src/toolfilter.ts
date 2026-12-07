@@ -100,14 +100,64 @@ function wordsOf(t: string): string[] {
 }
 
 /** train.py's ngram_ids: deterministic query-aware priority packing of unique word, bigram and trigram hashes. */
-export function toolNgrams(
-  text: string,
-  bits: number,
-  cap = 32,
-  cache?: Map<string, number>,
-  qtokens?: ReadonlySet<string>,
-  qtypes?: ReadonlySet<string>,
-): number[] {
+const NUMERIC_BOOST_TYPES = ["cost", "deadline", "reference", "version", "threshold"];
+const NUMERIC_WORD_RE = /^(?:\$?\d[\d,]*(?:\.\d+)?|\d{1,2}(?::\d{2})?(?:am|pm)?|\d+x)$/i;
+
+function membershipBoost(w: string, qtokens: ReadonlySet<string> | undefined): number {
+  const parts = w.match(/[a-z0-9]+/g) ?? [];
+  return qtokens?.has(w) || parts.some((part) => qtokens?.has(part)) ? 100 : 0;
+}
+
+function numericWordBoost(w: string, numericBoost: boolean): number {
+  return numericBoost && (/\d/.test(w) || NUMERIC_WORD_RE.test(w)) ? 60 : 0;
+}
+
+function typeBoost(w: string, qtypes: ReadonlySet<string> | undefined): number {
+  if (!qtypes) return 0;
+  for (const [kind, re] of TYPE_PATTERNS) {
+    if (qtypes.has(kind) && has(re, w)) return 40;
+  }
+  return 0;
+}
+
+// Per-word ngram weight: query membership dominates, numerals matter for numeric questions, and a word
+// carrying the asked evidence type scores over one that does not. Memoised per call — words repeat across
+// the unigram, bigram and trigram passes.
+function makeNgramBoost(
+  qtokens: ReadonlySet<string> | undefined,
+  qtypes: ReadonlySet<string> | undefined,
+): (w: string) => number {
+  const numericBoost = !!qtypes && NUMERIC_BOOST_TYPES.some((x) => qtypes.has(x));
+  const memo = new Map<string, number>();
+  return (w: string): number => {
+    const hit = memo.get(w);
+    if (hit !== undefined) return hit;
+    const score = membershipBoost(w, qtokens) + numericWordBoost(w, numericBoost) + typeBoost(w, qtypes);
+    memo.set(w, score);
+    return score;
+  };
+}
+
+interface NgramEntry {
+  id: number;
+  score: number;
+  order: number;
+}
+
+// Highest-scoring ngrams survive the cap, ties broken by emission order so the selection is deterministic.
+function capNgramEntries(entries: NgramEntry[], cap: number): NgramEntry[] {
+  return entries.length > cap ? entries.sort((a, b) => b.score - a.score || a.order - b.order).slice(0, cap) : entries;
+}
+
+export interface NgramOptions {
+  cap?: number;
+  cache?: Map<string, number>;
+  qtokens?: ReadonlySet<string>;
+  qtypes?: ReadonlySet<string>;
+}
+
+export function toolNgrams(text: string, bits: number, options: NgramOptions = {}): number[] {
+  const { cap = 32, cache, qtokens, qtypes } = options;
   const t = normText(text).slice(0, 600);
   // Subject-invariant masking, mirrored exactly with train.py: a query token without evidence-type semantics
   // (a name, project or place) is canonicalized to a per-query placeholder before hashing in both the query and
@@ -117,29 +167,9 @@ export function toolNgrams(
     qtokens?.has(w) && evidenceTypes(w).size === 0 ? `qxw${qsorted.indexOf(w)}` : w;
   const rawWords = wordsOf(t).slice(0, 72);
   const words = rawWords.map(canon);
-  const entries: { id: number; score: number; order: number }[] = [];
+  const entries: NgramEntry[] = [];
   const seen = new Set<number>();
-  const numericBoost = !!qtypes && ["cost", "deadline", "reference", "version", "threshold"].some((x) => qtypes.has(x));
-  const numericWord = /^(?:\$?\d[\d,]*(?:\.\d+)?|\d{1,2}(?::\d{2})?(?:am|pm)?|\d+x)$/i;
-  const boostMemo = new Map<string, number>();
-  const boostWord = (w: string): number => {
-    const memo = boostMemo.get(w);
-    if (memo !== undefined) return memo;
-    let score = 0;
-    const parts = w.match(/[a-z0-9]+/g) ?? [];
-    if (qtokens?.has(w) || parts.some((part) => qtokens?.has(part))) score += 100;
-    if (numericBoost && (/\d/.test(w) || numericWord.test(w))) score += 60;
-    if (qtypes) {
-      for (const [kind, re] of TYPE_PATTERNS) {
-        if (qtypes.has(kind) && has(re, w)) {
-          score += 40;
-          break;
-        }
-      }
-    }
-    boostMemo.set(w, score);
-    return score;
-  };
+  const boostWord = makeNgramBoost(qtokens, qtypes);
   const add = (id: number, score: number): void => {
     if (!seen.has(id)) {
       seen.add(id);
@@ -160,9 +190,7 @@ export function toolNgrams(
     }
   }
   if (!entries.length) return [1];
-  const picked =
-    entries.length > cap ? entries.sort((a, b) => b.score - a.score || a.order - b.order).slice(0, cap) : entries;
-  return picked.map((x) => x.id);
+  return capNgramEntries(entries, cap).map((x) => x.id);
 }
 
 function uniqueStrings(xs: readonly string[]): string[] {
@@ -444,6 +472,12 @@ function directObjectFields(lines: string[], ranges: JsonRanges, start: number, 
   return fields;
 }
 
+function fillEmptyFields(fields: RecordFields, direct: RecordFields): void {
+  if (!fields.status) fields.status = direct.status;
+  if (!fields.subject) fields.subject = direct.subject;
+  if (!fields.account) fields.account = direct.account;
+}
+
 // A candidate nested inside metadata walks the ancestor chain outward, because the enclosing record's
 // status, account and subject still govern its eligibility.
 function recordFieldsAt(lines: string[], ranges: JsonRanges, range: { start: number; end: number }): RecordFields {
@@ -451,12 +485,7 @@ function recordFieldsAt(lines: string[], ranges: JsonRanges, range: { start: num
   let obj = range.start;
   for (let depth = 0; obj >= 0 && depth < 8; depth++) {
     const end = ranges.endByStart.get(obj);
-    if (end !== undefined) {
-      const direct = directObjectFields(lines, ranges, obj, end);
-      if (!fields.status) fields.status = direct.status;
-      if (!fields.subject) fields.subject = direct.subject;
-      if (!fields.account) fields.account = direct.account;
-    }
+    if (end !== undefined) fillEmptyFields(fields, directObjectFields(lines, ranges, obj, end));
     obj = ranges.inner[obj] ?? -1;
   }
   return fields;
@@ -496,29 +525,40 @@ function compoundTermMatches(text: string, term: string): boolean {
   return new RegExp(`(?<![a-z0-9-])${escaped}(?![a-z0-9-])`, "i").test(text);
 }
 
+const NEGATED_FAILURE_CLAUSE_RE =
+  /\b(?:no|zero|without)\s+(?:failure|error|issue|incident|outage|problem|exception)s?\b|\b(?:failure|error|issue|incident|outage|problem|exception)s?\s+(?:classification\s+)?(?:was\s+|is\s+|were\s+|are\s+)?(?:not applicable|not detected|absent|none)\b/;
+const FAILURE_CONTINUATION_RE = /^(?:or\s+)?(?:failure|error|issue|incident|outage|problem|exception)s?\b$/;
+
+function negatedFailureClause(clause: string): boolean {
+  return NEGATED_FAILURE_CLAUSE_RE.test(clause);
+}
+
+// One clause of the failure scan: a negated failure enumerates ("no failures, errors or exceptions"),
+// continuing across commas but never across a sentence boundary; an unnegated failure word ends the scan.
+function failureClauseScan(
+  clause: string,
+  separator: string,
+  negatedList: boolean,
+  failureWord: RegExp,
+): { negatedList: boolean; failed: boolean } {
+  let list = negatedList;
+  if (separator === "." || separator === ";") list = false;
+  if (negatedFailureClause(clause)) return { negatedList: true, failed: false };
+  if (list && FAILURE_CONTINUATION_RE.test(clause)) return { negatedList: list, failed: false };
+  return { negatedList: false, failed: failureWord.test(clause) };
+}
+
 function negatedFailureText(low: string): boolean {
   const failureWord =
     /\b(?:error|fail\w*|fatal|exception|breakage|problem|fault|outage|quota exceeded|escalation required|requires escalation)\b/;
   if (!failureWord.test(low)) return false;
-  const negatedClause = (clause: string): boolean =>
-    /\b(?:no|zero|without)\s+(?:failure|error|issue|incident|outage|problem|exception)s?\b/.test(clause) ||
-    /\b(?:failure|error|issue|incident|outage|problem|exception)s?\s+(?:classification\s+)?(?:was\s+|is\s+|were\s+|are\s+)?(?:not applicable|not detected|absent|none)\b/.test(
-      clause,
-    );
-  let negatedList = false;
   const parts = low.split(/([.,;])\s*/);
+  let negatedList = false;
   for (let partIndex = 0; partIndex < parts.length; partIndex += 2) {
-    const clause = parts[partIndex]!;
-    const separator = partIndex > 0 ? parts[partIndex - 1] : "";
-    if (separator === "." || separator === ";") negatedList = false;
-    const continuation = /^(?:or\s+)?(?:failure|error|issue|incident|outage|problem|exception)s?\b$/.test(clause);
-    if (negatedClause(clause)) {
-      negatedList = true;
-      continue;
-    }
-    if (negatedList && continuation) continue;
-    negatedList = false;
-    if (failureWord.test(clause)) return false;
+    const separator = (partIndex > 0 ? parts[partIndex - 1] : "") ?? "";
+    const scan = failureClauseScan(parts[partIndex]!, separator, negatedList, failureWord);
+    negatedList = scan.negatedList;
+    if (scan.failed) return false;
   }
   return true;
 }
@@ -531,6 +571,18 @@ function intentEvidenceTypes(text: string): Set<string> {
   return types;
 }
 
+// The sentence span around a stale-word hit: extended outward to the nearest sentence boundaries within
+// 160 characters each way, so the excision removes the whole claim rather than its middle.
+function sentenceSpanAround(low: string, start: number, end: number): [number, number] {
+  const before = low.slice(Math.max(0, start - 160), start);
+  const beforeBoundary = Math.max(before.lastIndexOf("."), before.lastIndexOf("!"), before.lastIndexOf("?"));
+  const outStart = beforeBoundary >= 0 ? Math.max(0, start - 160) + beforeBoundary + 1 : start;
+  const after = low.slice(end, Math.min(low.length, end + 160));
+  const afterBoundary = after.search(/[.!?]/);
+  const outEnd = afterBoundary >= 0 ? end + afterBoundary + 1 : end;
+  return [outStart, outEnd];
+}
+
 function staleTextIgnoringAncillary(text: string): string {
   const low = normText(text);
   const trigger = /\b(?:booking form|form|attachment|document|copy|file|photo|scan)\b/g;
@@ -540,15 +592,7 @@ function staleTextIgnoringAncillary(text: string): string {
     const window = low.slice(match.index, windowEnd);
     const stale = /(?:superseded|archived)/.exec(window);
     if (!stale) continue;
-    let start = match.index;
-    let end = match.index + stale.index + stale[0].length;
-    const before = low.slice(Math.max(0, start - 160), start);
-    const beforeBoundary = Math.max(before.lastIndexOf("."), before.lastIndexOf("!"), before.lastIndexOf("?"));
-    if (beforeBoundary >= 0) start = Math.max(0, start - 160) + beforeBoundary + 1;
-    const after = low.slice(end, Math.min(low.length, end + 160));
-    const afterBoundary = after.search(/[.!?]/);
-    if (afterBoundary >= 0) end += afterBoundary + 1;
-    ranges.push([start, end]);
+    ranges.push(sentenceSpanAround(low, match.index, match.index + stale.index + stale[0].length));
   }
   if (!ranges.length) return low;
   const parts: string[] = [];
@@ -563,22 +607,24 @@ function staleTextIgnoringAncillary(text: string): string {
 }
 
 /** Whether a line carries a concrete value for a type, rather than merely naming the topic. */
+const TYPE_VALUE_PATTERNS: Record<string, RegExp> = {
+  cost: /[$£€]\d[\d,]*(?:\.\d+)?|\b\d+(?:\.\d+)?x\b|\b(?:double time|time and a half|premium rate|base rate|standard rate|pay rate|hourly rate)\b/gi,
+  reference: /\b[A-Z]{1,8}-[A-Z0-9-]{3,}\b|\b[A-Z0-9]{6,}\b/g,
+  version: /\b\d+\.\d+\.\d+\b/g,
+  deadline:
+    /\b\d{4}-\d{2}-\d{2}\b|\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\w*\s+\d{1,2}(?:\s+\d{4})?\b|\b\d{1,2}\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\w*(?:\s+\d{4})?\b/gi,
+  owner: /\b[A-Z][a-z]+\s+[A-Z][a-z]+\b/g,
+};
+const CURRENCY_AMOUNT_RE = /[$£€]\d[\d,]*(?:\.\d+)?/g;
+
+/** Whether a line carries a concrete value for a type, rather than merely naming the topic. */
 function typeValues(type: string, text: string): string[] {
-  let values: string[] = [];
-  if (type === "cost")
-    values =
-      text.match(
-        /[$£€]\d[\d,]*(?:\.\d+)?|\b\d+(?:\.\d+)?x\b|\b(?:double time|time and a half|premium rate|base rate|standard rate|pay rate|hourly rate)\b/gi,
-      ) ?? [];
-  else if (type === "reference") values = text.match(/\b[A-Z]{1,8}-[A-Z0-9-]{3,}\b|\b[A-Z0-9]{6,}\b/g) ?? [];
-  else if (type === "version") values = text.replace(/[$£€]\d[\d,]*(?:\.\d+)?/g, " ").match(/\b\d+\.\d+\.\d+\b/g) ?? [];
-  else if (type === "deadline")
-    values =
-      text.match(
-        /\b\d{4}-\d{2}-\d{2}\b|\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\w*\s+\d{1,2}(?:\s+\d{4})?\b|\b\d{1,2}\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\w*(?:\s+\d{4})?\b/gi,
-      ) ?? [];
-  else if (type === "owner") values = text.match(/\b[A-Z][a-z]+\s+[A-Z][a-z]+\b/g) ?? [];
-  return values.map((x) => x.toLowerCase());
+  const re = TYPE_VALUE_PATTERNS[type];
+  if (!re) return [];
+  // Version scans strip currency amounts first: £12.99 is a price, not a version number.
+  const source = type === "version" ? text.replace(CURRENCY_AMOUNT_RE, " ") : text;
+  re.lastIndex = 0;
+  return (source.match(re) ?? []).map((x) => x.toLowerCase());
 }
 
 function repeatedTypeValues(type: string, text: string): Set<string> {
@@ -596,51 +642,48 @@ function repeatedTypeValue(type: string, text: string): boolean {
   return repeatedTypeValues(type, text).size > 0;
 }
 
+const DEADLINE_TIME_RE =
+  /\b\d{1,2}:\d{2}\b|\b\d{1,2}(?:am|pm)\b|\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\w*\s+\d{1,2}\b|\b\d{1,2}\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\w*\b|\b(today|tomorrow|tonight)\b/;
+const COST_VALUE_RE =
+  /[$£€]|\b\d+(?:\.\d+)?x\b|\b(?:double time|time and a half|premium rate|base rate|standard rate|pay rate|hourly rate)\b/i;
+const REFERENCE_VALUE_RE = /\b[A-Z]{1,8}-[A-Z0-9-]{3,}\b|\b[A-Z0-9]{6,}\b/;
+const VERSION_VALUE_RE = /\b\d+(?:\.\d+)+\b/;
+const OWNER_NAME_RE = /\b[A-Z][a-z]+\s+[A-Z][a-z]+\b/;
+const EMAIL_VALUE_RE = /[\w.+-]+@[\w-]+\.[\w.-]+/;
+const LOCATION_VALUE_RE = /(?:\b[\w.-]+\/)+[\w.-]+|\b(?:at|in|venue|location)\s+(?:the\s+)?[A-Za-z][A-Za-z0-9'-]+/;
+const CONFIG_VALUE_RE =
+  /process\.env\.|\bexport const\b|\b[A-Z][A-Z0-9_]{2,}\s*[=:]\s*\S+|\b[a-z][\w.-]*\.(?:ts|tsx|js|json|yaml|yml|toml)\b/;
+const STATUS_VALUE_RE =
+  /\b(active|current|confirmed|cancelled|paid|unpaid|complete|completed|pending|expired|superseded|resolved|missing|unsigned)\b/i;
+const PAYMENT_RECEIVED_RE =
+  /\b(?:payment|transfer)\b[^\n]{0,60}\breceived\b|\breceived\b[^\n]{0,30}\b(?:payment|transfer)\b/i;
+const PASS_LINE_RE = /^\s*(?:pass\b|✓)|\b(?:completed|passed|finished)\b/;
+const PAREN_TIMING_RE = /\(\d+(?:\.\d+)?\s*(?:ms|s|m)\)/g;
+
+function thresholdConcreteValue(low: string): boolean {
+  // Parenthesized elapsed timings ("(0 ms)") are test-runner decoration, not configured limits — but only in
+  // the pass/completion lines that produce them; "Default: (500 ms)" is a configured value in parentheses.
+  const passLike = PASS_LINE_RE.test(low);
+  const stripped = passLike ? low.replace(PAREN_TIMING_RE, " ") : low;
+  return /\d/.test(stripped);
+}
+
+const CONCRETE_TYPE_TESTS: Record<string, (text: string, low: string) => boolean> = {
+  deadline: (text, low) => /\b\d{4}-\d{2}-\d{2}\b/.test(text) || DEADLINE_TIME_RE.test(low),
+  cost: (text) => COST_VALUE_RE.test(text),
+  reference: (text) => REFERENCE_VALUE_RE.test(text),
+  version: (_text, low) => VERSION_VALUE_RE.test(low.replace(CURRENCY_AMOUNT_RE, " ")),
+  threshold: (_text, low) => thresholdConcreteValue(low),
+  owner: (text) => OWNER_NAME_RE.test(text) || (text.includes("@") && EMAIL_VALUE_RE.test(text)),
+  location: (text) => LOCATION_VALUE_RE.test(text),
+  config: (text) => CONFIG_VALUE_RE.test(text),
+  status: (text) => STATUS_VALUE_RE.test(text) || PAYMENT_RECEIVED_RE.test(text),
+};
+
 function concreteTypeValue(type: string, text: string): boolean {
   const low = normText(text);
-  switch (type) {
-    case "deadline":
-      return (
-        /\b\d{4}-\d{2}-\d{2}\b/.test(text) ||
-        /\b\d{1,2}:\d{2}\b|\b\d{1,2}(?:am|pm)\b|\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\w*\s+\d{1,2}\b|\b\d{1,2}\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\w*\b|\b(today|tomorrow|tonight)\b/.test(
-          low,
-        )
-      );
-    case "cost":
-      return /[$£€]|\b\d+(?:\.\d+)?x\b|\b(?:double time|time and a half|premium rate|base rate|standard rate|pay rate|hourly rate)\b/i.test(
-        text,
-      );
-    case "reference":
-      return /\b[A-Z]{1,8}-[A-Z0-9-]{3,}\b|\b[A-Z0-9]{6,}\b/.test(text);
-    case "version":
-      return /\b\d+(?:\.\d+)+\b/.test(low.replace(/[$£€]\d[\d,]*(?:\.\d+)?/g, " "));
-    case "threshold": {
-      // Parenthesized elapsed timings ("(0 ms)") are test-runner decoration, not configured limits — but only in
-      // the pass/completion lines that produce them; "Default: (500 ms)" is a configured value in parentheses.
-      const passLike = /^\s*(?:pass\b|✓)|\b(?:completed|passed|finished)\b/.test(low);
-      const stripped = passLike ? low.replace(/\(\d+(?:\.\d+)?\s*(?:ms|s|m)\)/g, " ") : low;
-      return /\d/.test(stripped);
-    }
-    case "owner":
-      return (
-        /\b[A-Z][a-z]+\s+[A-Z][a-z]+\b/.test(text) || (text.includes("@") && /[\w.+-]+@[\w-]+\.[\w.-]+/.test(text))
-      );
-    case "location":
-      return /(?:\b[\w.-]+\/)+[\w.-]+|\b(?:at|in|venue|location)\s+(?:the\s+)?[A-Za-z][A-Za-z0-9'-]+/.test(text);
-    case "config":
-      return /process\.env\.|\bexport const\b|\b[A-Z][A-Z0-9_]{2,}\s*[=:]\s*\S+|\b[a-z][\w.-]*\.(?:ts|tsx|js|json|yaml|yml|toml)\b/.test(
-        text,
-      );
-    case "status":
-      return (
-        /\b(active|current|confirmed|cancelled|paid|unpaid|complete|completed|pending|expired|superseded|resolved|missing|unsigned)\b/i.test(
-          text,
-        ) ||
-        /\b(?:payment|transfer)\b[^\n]{0,60}\breceived\b|\breceived\b[^\n]{0,30}\b(?:payment|transfer)\b/i.test(text)
-      );
-    default:
-      return true;
-  }
+  const test = CONCRETE_TYPE_TESTS[type];
+  return test ? test(text, low) : true;
 }
 
 const FUNCTION_WORDS = new Set([
@@ -1476,7 +1519,7 @@ export class ToolFilter {
     const qcap = this.h.qcap ?? 48;
     const qtokens0 = overlapTokenSet(`${intent} ${args}`);
     const qtypes0 = intentEvidenceTypes(intent);
-    const qids = toolNgrams(`${intent}\n${tool} ${args}`, bits, qcap, undefined, qtokens0, qtypes0);
+    const qids = toolNgrams(`${intent}\n${tool} ${args}`, bits, { cap: qcap, qtokens: qtokens0, qtypes: qtypes0 });
     this.embedMean(qids, this.q0);
     this.linear(this.h1, this.arr.get("qproj.0.weight")!, this.arr.get("qproj.0.bias")!, this.q0, "tanh");
     this.linear(this.q, this.arr.get("qproj.2.weight")!, this.arr.get("qproj.2.bias")!, this.h1, "none");
@@ -1490,7 +1533,9 @@ export class ToolFilter {
     const qnums = numsOf(`${intent} ${args}`);
     const qtypes = intentEvidenceTypes(intent);
     const hashCache = new Map<string, number>();
-    const qgrams = new Set(toolNgrams(`${intent}\n${tool} ${args}`, bits, qcap, hashCache, qtokens, qtypes));
+    const qgrams = new Set(
+      toolNgrams(`${intent}\n${tool} ${args}`, bits, { cap: qcap, cache: hashCache, qtokens, qtypes }),
+    );
     // Normalisation is lazy in cascade mode: only exact-comparator candidates, their three-line structural
     // neighbourhoods and the null-gate sample pay for it. The cheap scan has already read every line once, so
     // eagerly normalising all 10,000 lines here would duplicate most of the cascade's cost.
@@ -1509,7 +1554,8 @@ export class ToolFilter {
       const need = !candidates || candidates.has(i) || inMean;
       if (!need) continue;
       for (let j = Math.max(0, i - 3); j <= Math.min(lines.length - 1, i + 3); j++) normAt(j);
-      if (!linegrams[i]) linegrams[i] = toolNgrams(normAt(i), bits, this.h.cap, hashCache, qtokens, qtypes);
+      if (!linegrams[i])
+        linegrams[i] = toolNgrams(normAt(i), bits, { cap: this.h.cap, cache: hashCache, qtokens, qtypes });
       allFeats[i] = toolLineFeatures({
         line: lines[i]!,
         qtokens,
