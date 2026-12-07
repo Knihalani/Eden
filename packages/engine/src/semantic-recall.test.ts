@@ -11,6 +11,20 @@ import { SemanticIndex } from "./semantic";
 
 const scope = { tenantId: "t", userId: "u", sessionId: "s" };
 
+const mk = (ref: string, title: string, text = `${title} body.`): ContextItem => ({
+  id: `mail:${ref}`,
+  sourceId: "mail",
+  ref,
+  title,
+  text,
+});
+
+const unit = (x: number, y?: number): number[] => {
+  if (y === undefined) return [x, Math.sqrt(1 - x ** 2)];
+  const len = Math.hypot(x, y);
+  return [x / len, y / len];
+};
+
 class MapEmbedder implements Embedder {
   readonly id = "map";
   constructor(private readonly rows: [string, number[]][]) {}
@@ -93,10 +107,6 @@ describe("semantic recall", () => {
     cache.put(scope, [target, noise], Date.now());
     // Cosines against the query's [1, 0]: the target leads at .40 — under the fixed .45 bar — noise tails at .30,
     // past the .05 margin. Rank-relative admission seats exactly the leader.
-    const unit = (x: number, y: number): number[] => {
-      const len = Math.hypot(x, y);
-      return [x / len, y / len];
-    };
     const embedder = new MapEmbedder([
       ["roadworthiness", [1, 0]],
       ["certificate", unit(0.4, Math.sqrt(1 - 0.16))],
@@ -112,13 +122,6 @@ describe("semantic recall", () => {
 
   test("raw admission fills the seating budget before weighted order, however far noise demotes the match", async () => {
     const cache = new ItemCache();
-    const mk = (ref: string, title: string, text: string): ContextItem => ({
-      id: `mail:${ref}`,
-      sourceId: "mail",
-      ref,
-      title,
-      text,
-    });
     const target = mk(
       "target",
       "Certificate result",
@@ -128,7 +131,6 @@ describe("semantic recall", () => {
       mk(`filler-${i}`, `Filler ${i}`, `Routine filler notice ${i}.`),
     );
     cache.put(scope, [target, ...fillers], Date.now());
-    const unit = (x: number): number[] => [x, Math.sqrt(1 - x ** 2)];
     const embedder = new MapEmbedder([
       ["zzquery", [1, 0]],
       ["certificate", unit(0.85)],
@@ -179,17 +181,9 @@ describe("semantic recall", () => {
 
   test("a fractional dense candidacy budget keeps slice semantics", async () => {
     const cache = new ItemCache();
-    const mk = (ref: string, title: string): ContextItem => ({
-      id: `mail:${ref}`,
-      sourceId: "mail",
-      ref,
-      title,
-      text: `${title} body.`,
-    });
     const first = mk("first", "alpha certificate");
     const second = mk("second", "beta lodgement");
     cache.put(scope, [first, second], Date.now());
-    const unit = (x: number): number[] => [x, Math.sqrt(1 - x ** 2)];
     const embedder = new MapEmbedder([
       ["zzquery", [1, 0]],
       ["alpha", unit(0.8)],
@@ -206,13 +200,6 @@ describe("semantic recall", () => {
 
   test("dense-band score ordering keeps a self-stale copy behind the current record", async () => {
     const cache = new ItemCache();
-    const mk = (ref: string, title: string, text: string): ContextItem => ({
-      id: `mail:${ref}`,
-      sourceId: "mail",
-      ref,
-      title,
-      text,
-    });
     const current = mk(
       "monzo-oct",
       "Monzo statement — October 2026",
@@ -224,10 +211,6 @@ describe("semantic recall", () => {
       "Your Monzo statement for September 2026. Balance 3,800 GBP.",
     );
     cache.put(scope, [current, stale], Date.now());
-    const unit = (x: number, y: number): number[] => {
-      const len = Math.hypot(x, y);
-      return [x / len, y / len];
-    };
     const embedder = new MapEmbedder([
       ["balance", [1, 0]],
       ["September", unit(0.95, Math.sqrt(1 - 0.95 ** 2))],
@@ -246,10 +229,6 @@ describe("semantic push seats", () => {
     // The train1 mot slice measured live: the roadworthiness target led the dense ranking while the push pool
     // filled with lexical noise, because the pool's own order never reaches a no-shared-term item.
     const NOW = Date.parse("2026-10-27T09:00:00Z");
-    const unit = (x: number, y: number): number[] => {
-      const len = Math.hypot(x, y);
-      return [x / len, y / len];
-    };
     const mk = (id: string, title: string, text: string): ContextItem => ({
       id: `mail:${id}`,
       sourceId: "mail",
