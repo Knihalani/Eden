@@ -133,12 +133,11 @@ export function contentDigest(item: ContextItem): string {
   const h = createHash("sha256").update(item.title).update("\n").update(item.text);
   for (const k of ["to", "cc", "delivered-to"]) {
     const v = item.meta?.[k];
-    // Normalized — the same recipients in another order or case are the same copy; only different
-    // recipients make a different item.
+    // Normalized case-insensitively. To/Cc are sets, while Delivered-To stays ordered: its first hop is
+    // the final delivery the owner inference reads, so the same addresses in another order are another copy.
     if (v) {
-      const addrs = [
-        ...new Set((v.match(/[\w.+-]{1,64}@[\w-]{1,63}(?:\.[\w-]{1,63}){1,4}/g) ?? []).map((a) => a.toLowerCase())),
-      ].sort();
+      const found = (v.match(/[\w.+-]{1,64}@[\w-]{1,63}(?:\.[\w-]{1,63}){1,4}/g) ?? []).map((a) => a.toLowerCase());
+      const addrs = k === "delivered-to" ? found : [...new Set(found)].sort();
       if (addrs.length > 0) h.update(`\n${k}: ${addrs.join(",")}`);
     }
   }

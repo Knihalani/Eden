@@ -97,6 +97,13 @@ describe("cardKey carries addressing: recipient-differing copies are different i
     const b = item("y", "T", TEXT, { to: "B@x.co,a@x.co" });
     expect(cardKey(a)).toBe(cardKey(b));
   });
+  test("delivered-to hops stay ordered because the first hop is the final delivery", () => {
+    const a = item("x", "T", TEXT, { "delivered-to": "user@x.co, forwarder@x.co" });
+    const b = item("y", "T", TEXT, { "delivered-to": "forwarder@x.co, user@x.co" });
+    const c = item("z", "T", TEXT, { "delivered-to": "USER@x.co,forwarder@x.co" });
+    expect(cardKey(a)).not.toBe(cardKey(b));
+    expect(cardKey(a)).toBe(cardKey(c));
+  });
   test("an item with no addressing keeps the content-only key it always had", () => {
     const plain = item("x", "T", TEXT);
     const metaNoAddr = item("y", "T", TEXT, { subject: "hello" });
