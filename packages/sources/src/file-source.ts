@@ -301,6 +301,25 @@ function fileMeta(path: string, size: number, mtimeMs: number, text: string): Re
   // `meta.day` is the instant the file belongs to day-wise (its mtime), resolved at the user's offset by the
   // readers that seat it — a day stamped here at the daemon's zone would sit a day off when they differ.
   if (dayFactsOf(basename(path), text) === 0) meta.day = new Date(mtimeMs).toISOString();
+  // Mail landed in a mailbox once: its headers are the delivery evidence the verdict's governing-vs-foreign
+  // discrimination reads. Without them a broadcast-shaped truth judges blind — measured live: school-term
+  // dates and a gym membership noise-verdicted because the reader could not see they were the user's own.
+  // The first blank line ends the head; recipients cap against archival header dumps.
+  if (extname(path) === ".eml") {
+    const head = text.slice(0, 8_000).split(/\r?\n\r?\n/, 1)[0] ?? "";
+    const hops: string[] = [];
+    for (const line of head.split(/\r?\n/)) {
+      if (line.startsWith(" ") || line.startsWith("\t")) continue; // folded continuations stay unread
+      const m = /^(to|cc|from|delivered-to)\s*:\s*(.+)$/i.exec(line);
+      if (!m) continue;
+      const key = m[1]!.toLowerCase();
+      const value = m[2]!.trim().slice(0, 300);
+      if (key === "delivered-to") hops.push(value);
+      else if (meta[key] === undefined) meta[key] = value;
+    }
+    // Servers prepend: the first hop in head order is the final delivery, the strongest owner evidence.
+    if (hops.length > 0) meta["delivered-to"] = hops.join(", ").slice(0, 500);
+  }
   return meta;
 }
 
