@@ -99,6 +99,11 @@ function hash(parts: readonly string[]): string {
  * One user's canonical memory. Bounded neither by content nor time here: callers bind it to the item cache
  * lifecycle.
  */
+/** One exact statement identity for read-path dedupe; provenance copies of it render as the same words. */
+export function memoryStatementKey(fact: Pick<MemoryFact, "subject" | "object">): string {
+  return tupleKey([fact.subject, fact.object ?? ""]);
+}
+
 export class CanonicalMemory {
   private readonly facts = new Map<string, MemoryFact>();
   private readonly byKey = new Map<string, Set<string>>();
