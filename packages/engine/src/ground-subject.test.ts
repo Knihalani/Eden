@@ -1,30 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { SourceMap } from "@eden/graph";
-import { Budget } from "@eden/llm";
 import type { AgentEvent } from "@eden/protocol";
-import { StaticSource, type Source } from "@eden/sources";
-import { ItemCache } from "./cache";
-import { ContextPartner, type PartnerDeps } from "./partner";
-import { CORE_CONFIG } from "./parts";
-import type { Trace } from "./trace";
+import { StaticSource } from "@eden/sources";
+import { type PartnerDeps } from "./partner";
+import { tracePartner as partner } from "./trace-partner.fixture";
 
 const scope = { tenantId: "acme-assistant", userId: "u1", sessionId: "s1" };
 let clock = 1_700_000_000_000;
-
-function partner(sources: Source[], extra: Partial<PartnerDeps> = {}) {
-  const traces: Trace[] = [];
-  const p = new ContextPartner({
-    sources: async () => sources,
-    sourceMap: new SourceMap(),
-    cache: new ItemCache(),
-    budget: new Budget(),
-    model: null,
-    onTrace: (t) => traces.push(t),
-    ...extra,
-    config: { ...CORE_CONFIG, ...extra.config },
-  });
-  return { p, traces };
-}
 
 describe("groundSubject: a request about a subject it names gets the context around it", () => {
   // Wednesday 11 November 2026, noon UTC.
