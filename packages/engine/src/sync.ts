@@ -1156,7 +1156,7 @@ export class SyncManager {
       u.people.delete(n);
       u.people.add(n);
     }
-    while (u.people.size > MAX_PEOPLE) u.people.delete(u.people.values().next().value as string);
+    capOldest(u.people, MAX_PEOPLE);
   }
 
   /** The names `notePeople` holds for the user (live: read, do not keep). */

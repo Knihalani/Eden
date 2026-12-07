@@ -23,7 +23,7 @@
  * they describe (an item leaving the cache unlinks its card: `forgetItems`), with a revoked source's items, and after
  * `ttlMs` unseen.
  */
-import { decrementCount, reinsert } from "@eden/primitives";
+import { capOldest, decrementCount, reinsert } from "@eden/primitives";
 import { createHash } from "node:crypto";
 import type { Budget, ChatMessage, Embedder, Model } from "@eden/llm";
 import { scopeKey, type ContextItem, type Scope } from "@eden/protocol";
@@ -1675,7 +1675,7 @@ export class CardEnricher {
       if (known) known.seenAt = now;
       if (this.deps.screen !== undefined && !u.scores.has(hash)) {
         reinsert(u.sweepTexts, hash, item.text.slice(0, 1500));
-        while (u.sweepTexts.size > 4_000) u.sweepTexts.delete(u.sweepTexts.keys().next().value as string);
+        capOldest(u.sweepTexts, 4_000);
         // The sweep cannot live only inside the extraction drain: sync deferring every item leaves the
         // queue empty, the loop never runs, and captured texts would wait unscored until extraction work
         // arrives. Fire it here too — `sweeping` already serializes per user, so the drain's own kick is
