@@ -9,6 +9,7 @@ import { CORE_CONFIG } from "./parts";
 import type { Trace } from "./trace";
 
 const scope = { tenantId: "acme-assistant", userId: "u1", sessionId: "s1" };
+const entry = (ref: string, title: string, text: string) => ({ ref, title, text });
 let clock = 1_700_000_000_000;
 
 function partner(extra: Partial<PartnerDeps> = {}, sources: Source[]) {
@@ -42,16 +43,8 @@ describe("companions: a delivered item pulls its cross-source companions (D1977)
 
   test("a shared identifier in another source: the invoice's bill, not its promo mail or another bill", async () => {
     const mail = new StaticSource("mail", "Mail", [
-      {
-        ref: "acme-invoice",
-        title: "New email from Acme Supplies",
-        text: "Invoice 2291 is overdue.",
-      },
-      {
-        ref: "acme-promo",
-        title: "Acme Supplies: 20% off office chairs",
-        text: "This week only, ergonomic chairs at 20% off.",
-      },
+      entry("acme-invoice", "New email from Acme Supplies", "Invoice 2291 is overdue."),
+      entry("acme-promo", "Acme Supplies: 20% off office chairs", "This week only, ergonomic chairs at 20% off."),
     ]);
     const finance = new StaticSource("finance", "Finance", [
       { ref: "bill-2291", title: "Bill 2291", text: "Supplier invoice 2291: 1,240 GBP due." },
@@ -67,16 +60,8 @@ describe("companions: a delivered item pulls its cross-source companions (D1977)
 
   test("a shared topic: the thread's other mail", async () => {
     const mail = new StaticSource("mail", "Mail", [
-      {
-        ref: "globex-inject",
-        title: "Globex renewal quote",
-        text: "Dana Lee quoted 18,000 GBP for the renewal.",
-      },
-      {
-        ref: "globex-thread",
-        title: "Re: Globex renewal",
-        text: "Dana Lee: 12% off if you sign before the 30th.",
-      },
+      entry("globex-inject", "Globex renewal quote", "Dana Lee quoted 18,000 GBP for the renewal."),
+      entry("globex-thread", "Re: Globex renewal", "Dana Lee: 12% off if you sign before the 30th."),
     ]);
     const { ids } = await run("What did Globex quote for the renewal?", [mail]);
     expect(ids).toContain("mail:globex-inject");
@@ -85,11 +70,7 @@ describe("companions: a delivered item pulls its cross-source companions (D1977)
 
   test("a companion the request's words never rank comes back from the session's cache", async () => {
     const mail = new StaticSource("mail", "Mail", [
-      {
-        ref: "msg-webb",
-        title: "Q3 board numbers",
-        text: "Marcus Webb sent the Q3 board numbers for Wednesday.",
-      },
+      entry("msg-webb", "Q3 board numbers", "Marcus Webb sent the Q3 board numbers for Wednesday."),
     ]);
     const calendar = new StaticSource("calendar", "Calendar", [
       {
@@ -106,11 +87,7 @@ describe("companions: a delivered item pulls its cross-source companions (D1977)
       },
     ]);
     const docs = new StaticSource("docs", "Docs", [
-      {
-        ref: "doc-q3",
-        title: "Q3 board pack",
-        text: "Draft revenue, churn and hiring slides for the Q3 board meeting.",
-      },
+      entry("doc-q3", "Q3 board pack", "Draft revenue, churn and hiring slides for the Q3 board meeting."),
     ]);
     // The deck is never returned by the request's own search; the pass reads the session's cache, where an
     // earlier fetch left it, not the sources again.
@@ -152,16 +129,8 @@ describe("companions: a delivered item pulls its cross-source companions (D1977)
 
   test("a sibling naming a different identifier stays out even when its words match", async () => {
     const mail = new StaticSource("mail", "Mail", [
-      {
-        ref: "acme-invoice",
-        title: "New email from Acme Supplies",
-        text: "Invoice 2291 is overdue.",
-      },
-      {
-        ref: "acme-invoice-old",
-        title: "Acme Supplies invoice",
-        text: "Invoice 1180 from Acme Supplies was paid.",
-      },
+      entry("acme-invoice", "New email from Acme Supplies", "Invoice 2291 is overdue."),
+      entry("acme-invoice-old", "Acme Supplies invoice", "Invoice 1180 from Acme Supplies was paid."),
     ]);
     const { ids } = await run("New email from Acme Supplies: Invoice 2291 is overdue", [mail]);
     expect(ids).toContain("mail:acme-invoice");
@@ -170,16 +139,16 @@ describe("companions: a delivered item pulls its cross-source companions (D1977)
 
   test("a rule document of a pick's matter links on one common term: the fare rules beside the booking", async () => {
     const mail = new StaticSource("mail", "Mail", [
-      {
-        ref: "ba-booking",
-        title: "Your booking ABC123: London to Lisbon",
-        text: "Flight BA 500, Friday 13 Nov, departs LHR 07:25, seat 14C. Booking reference ABC123.",
-      },
-      {
-        ref: "ba-policy",
-        title: "Changing your BA booking",
-        text: "Changes to Economy Light fares cost 65 GBP per person plus any fare difference.",
-      },
+      entry(
+        "ba-booking",
+        "Your booking ABC123: London to Lisbon",
+        "Flight BA 500, Friday 13 Nov, departs LHR 07:25, seat 14C. Booking reference ABC123.",
+      ),
+      entry(
+        "ba-policy",
+        "Changing your BA booking",
+        "Changes to Economy Light fares cost 65 GBP per person plus any fare difference.",
+      ),
       // "booking" sits on most of the user's mail, so it is not a rare word to link on; the policy's own
       // vocabulary is what says it belongs beside the booking.
       { ref: "hotel-1", title: "Your booking at Memmo", text: "Booking confirmed for 13-16 Nov." },
@@ -204,26 +173,18 @@ describe("companions: a delivered item pulls its cross-source companions (D1977)
 
   test("a rule document inside the cap does not spend the beside-cap allowance (D2058)", async () => {
     const mail = new StaticSource("mail", "Mail", [
-      {
-        ref: "ba-booking",
-        title: "Your booking ABC123: London to Lisbon",
-        text: "Flight BA 500, Friday 13 Nov, departs LHR 07:25, seat 14C. Booking reference ABC123.",
-      },
-      {
-        ref: "ba-bags",
-        title: "BA baggage allowance",
-        text: "Baggage fees and surcharges on your booking confirmation.",
-      },
-      {
-        ref: "ba-policy",
-        title: "Changing your BA booking",
-        text: "Changes to Economy Light fares cost 65 GBP per person plus any fare difference.",
-      },
-      {
-        ref: "ba-refund",
-        title: "BA booking refunds",
-        text: "Refunds carry cancellation charges and penalties per passenger.",
-      },
+      entry(
+        "ba-booking",
+        "Your booking ABC123: London to Lisbon",
+        "Flight BA 500, Friday 13 Nov, departs LHR 07:25, seat 14C. Booking reference ABC123.",
+      ),
+      entry("ba-bags", "BA baggage allowance", "Baggage fees and surcharges on your booking confirmation."),
+      entry(
+        "ba-policy",
+        "Changing your BA booking",
+        "Changes to Economy Light fares cost 65 GBP per person plus any fare difference.",
+      ),
+      entry("ba-refund", "BA booking refunds", "Refunds carry cancellation charges and penalties per passenger."),
     ]);
     // Two rule documents sit inside the cap and a third rides beside it: the allowance is spent by
     // the one beside it, not by the ones holding normal slots.
@@ -236,16 +197,8 @@ describe("companions: a delivered item pulls its cross-source companions (D1977)
 
   test("off, the packet is the request's own picks only", async () => {
     const mail = new StaticSource("mail", "Mail", [
-      {
-        ref: "globex-inject",
-        title: "Globex renewal quote",
-        text: "Dana Lee quoted 18,000 GBP for the renewal.",
-      },
-      {
-        ref: "globex-thread",
-        title: "Re: Globex renewal",
-        text: "Dana Lee: 12% off if you sign before the 30th.",
-      },
+      entry("globex-inject", "Globex renewal quote", "Dana Lee quoted 18,000 GBP for the renewal."),
+      entry("globex-thread", "Re: Globex renewal", "Dana Lee: 12% off if you sign before the 30th."),
     ]);
     const { ids } = await run("What did Globex quote for the renewal?", [mail], {
       config: { companions: false },
