@@ -35,6 +35,15 @@ describe("toolfilter evidence behavior", () => {
       '{"sql":"select * from pyralis_records limit 200"}',
       output,
     );
+  const filterSundayCover = (output: string) =>
+    filter.filter("Should I accept the Sunday cover? I need the schedule and pay rate.", "ask_context", "{}", output);
+  const filterSearchFailure = (output: string) =>
+    filter.filter(
+      "Why is search-api failing?",
+      "query_db",
+      '{"sql": "select * from search-api_records where account=\'Aldervain\' limit 200"}',
+      output,
+    );
   const filterHavocrestOwner = (output: string) =>
     filter.filter(
       "Who should I contact about pyralis?",
@@ -94,12 +103,7 @@ describe("toolfilter evidence behavior", () => {
       "[0] gmail: Sunday cover update [item: gmail:one]",
       "[1] calendar: Sunday cover appointment [item: calendar:two]",
     ].join("\n");
-    const got = filter.filter(
-      "Should I accept the Sunday cover? I need the schedule and pay rate.",
-      "ask_context",
-      "{}",
-      output,
-    );
+    const got = filterSundayCover(output);
     expect(got.text).toContain("1.25x");
     expect(got.text).toContain("07:00");
     expect(got.text).toContain("[0] gmail [item: gmail:one]");
@@ -120,12 +124,7 @@ describe("toolfilter evidence behavior", () => {
       `- [gmail] Sunday cover update: ${boiler}Shifts in the Sunday cover are paid at a revised premium rate of 1.25x base rate. ${boiler}`,
       `- [calendar] Charity fundraiser: ${boiler}The charity fundraiser runs from 07:00 to 15:00 on Sunday. ${boiler}`,
     ].join("\n");
-    const got = filter.filter(
-      "Should I accept the Sunday cover? I need the schedule and pay rate.",
-      "ask_context",
-      "{}",
-      output,
-    );
+    const got = filterSundayCover(output);
     expect(got.text).toContain("1.25x");
     expect(got.text).not.toContain("fundraiser runs");
   });
@@ -145,12 +144,7 @@ describe("toolfilter evidence behavior", () => {
       `- [gmail] Sunday cover update: ${boiler}Shifts in the Sunday cover are paid at a revised premium rate of 1.25x base rate. ${boiler}`,
       `- [calendar] Cover appointment: ${boiler}The cover on Sunday runs from 07:00 to 15:00. ${boiler}`,
     ].join("\n");
-    const got = filter.filter(
-      "Should I accept the Sunday cover? I need the schedule and pay rate.",
-      "ask_context",
-      "{}",
-      output,
-    );
+    const got = filterSundayCover(output);
     expect(got.text).toContain("07:00");
   });
 
@@ -1248,12 +1242,7 @@ describe("toolfilter evidence behavior", () => {
     const { output } = alignedIncidentRows(
       "image-search   active    Luca Kumar        2026-06-28  null-reference in production requires escalation for Aldervain",
     );
-    const got = filter.filter(
-      "Why is search-api failing?",
-      "query_db",
-      '{"sql": "select * from search-api_records where account=\'Aldervain\' limit 200"}',
-      output,
-    );
+    const got = filterSearchFailure(output);
     expect(got.lines).toEqual([]);
   });
 
@@ -1261,12 +1250,7 @@ describe("toolfilter evidence behavior", () => {
     const { output } = alignedIncidentRows(
       "search-api     active    Luca Kumar        2026-06-28  health check passed; no failure detected",
     );
-    const got = filter.filter(
-      "Why is search-api failing?",
-      "query_db",
-      '{"sql": "select * from search-api_records where account=\'Aldervain\' limit 200"}',
-      output,
-    );
+    const got = filterSearchFailure(output);
     expect(got.lines).toEqual([]);
   });
 
@@ -1274,12 +1258,7 @@ describe("toolfilter evidence behavior", () => {
     const { output, incidentIndex } = alignedIncidentRows(
       "search-api     active    Luca Kumar        2026-06-28  workaround: not applicable; null-reference in production requires escalation for Aldervain",
     );
-    const got = filter.filter(
-      "Why is search-api failing?",
-      "query_db",
-      '{"sql": "select * from search-api_records where account=\'Aldervain\' limit 200"}',
-      output,
-    );
+    const got = filterSearchFailure(output);
     expect(got.lines).toContain(incidentIndex);
   });
 
