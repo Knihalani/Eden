@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { buildPartner, createHandler } from "@eden/server";
 import { StaticSource } from "@eden/sources";
-import { compileContextMessages } from "./context-compiler";
+import { compileContextMessages, type MessageLike } from "./context-compiler";
 import { createProxy, fromAnthropic, fromResponses, toAnthropic, toResponses } from "./proxy";
 
 // D2194: the proxy compacts bulky old tool output before upstream while keeping the active turn whole.
@@ -42,6 +42,13 @@ const post = async (proxy: (r: Request) => Promise<Response>, messages: unknown[
 describe("proxy context compilation (D2194)", () => {
   const keyOf = (m: { role?: unknown; content?: unknown; tool_call_id?: unknown }) =>
     `${String(m.role)}:${String(m.tool_call_id)}:${String(m.content)}`;
+  const compile50 = (messages: readonly MessageLike[]) =>
+    compileContextMessages(
+      messages,
+      { budgetTokens: 50, toolChars: 400, protectMessages: 0 },
+      { rewrites: new Map() },
+      keyOf,
+    );
   test("Anthropic signed-thinking replies are never compacted, however long their text", () => {
     const long = `analysis ${"r".repeat(5_000)}`;
     const messages = [
@@ -137,13 +144,7 @@ describe("proxy context compilation (D2194)", () => {
       { type: "message", role: "user", content: "what now?" },
     ];
     const view = fromResponses(items)!;
-    const state = { rewrites: new Map() };
-    const compiled = compileContextMessages(
-      view.messages,
-      { budgetTokens: 50, toolChars: 400, protectMessages: 0 },
-      state,
-      keyOf,
-    );
+    const compiled = compile50(view.messages);
     expect(compiled.changed).toBe(true);
     const out = toResponses(view, compiled.messages) as Record<string, unknown>[];
     expect(out[1]).toMatchObject({ type: "function_call_output", call_id: "call_1" });
@@ -158,13 +159,7 @@ describe("proxy context compilation (D2194)", () => {
       { role: "user", content: "what now?" },
     ];
     const view = fromAnthropic(original);
-    const state = { rewrites: new Map() };
-    const compiled = compileContextMessages(
-      view.messages,
-      { budgetTokens: 50, toolChars: 400, protectMessages: 0 },
-      state,
-      keyOf,
-    );
+    const compiled = compile50(view.messages);
     expect(compiled.changed).toBe(true);
     const out = toAnthropic(original, view, compiled.messages) as { content: Record<string, unknown>[] }[];
     expect(out).not.toBeNull();
@@ -187,12 +182,7 @@ describe("proxy context compilation (D2194)", () => {
       { role: "user", content: "what do you see?" },
     ];
     const view = fromAnthropic(original);
-    const compiled = compileContextMessages(
-      view.messages,
-      { budgetTokens: 50, toolChars: 400, protectMessages: 0 },
-      { rewrites: new Map() },
-      keyOf,
-    );
+    const compiled = compile50(view.messages);
     expect(compiled.compacted).toBe(1);
     const out = toAnthropic(original, view, compiled.messages) as typeof original;
     const inner = (out[2]!.content as Record<string, unknown>[])[0]!.content as Record<string, unknown>[];
@@ -223,12 +213,7 @@ describe("proxy context compilation (D2194)", () => {
       { role: "user", content: "what now?" },
     ];
     const view = fromAnthropic(original);
-    const compiled = compileContextMessages(
-      view.messages,
-      { budgetTokens: 50, toolChars: 400, protectMessages: 0 },
-      { rewrites: new Map() },
-      keyOf,
-    );
+    const compiled = compile50(view.messages);
     expect(compiled.compacted).toBe(2);
     const out = toAnthropic(original, view, compiled.messages) as typeof original;
     const results = (out[2]!.content as Record<string, unknown>[]).filter((b) => b.type === "tool_result");
@@ -253,13 +238,7 @@ describe("proxy context compilation (D2194)", () => {
       { role: "user", content: "continue" },
     ];
     const view = fromAnthropic(original);
-    const state = { rewrites: new Map() };
-    const compiled = compileContextMessages(
-      view.messages,
-      { budgetTokens: 50, toolChars: 400, protectMessages: 0 },
-      state,
-      keyOf,
-    );
+    const compiled = compile50(view.messages);
     expect(compiled.changed).toBe(true);
     const out = toAnthropic(original, view, compiled.messages) as typeof original;
     expect(out[1]!.content[0]).toEqual(thinking1);
