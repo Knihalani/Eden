@@ -8,13 +8,7 @@ import { anchorsOf, foldEchoes } from "./fold";
 import { ContextPartner } from "./partner";
 import { compactText, messageParts } from "./render";
 import { CORE_CONFIG } from "./parts";
-
-// A bound on work, not on waiting: process CPU time, so a loaded machine (four test files at once) does not
-// fail it the way wall time did (weak-points-1111.md R1).
-const cpuMs = () => {
-  const u = process.cpuUsage();
-  return (u.user + u.system) / 1000;
-};
+import { cpuMs } from "./cpu.fixture";
 
 const item = (id: string, sourceId: string, title: string, text: string): ContextItem => ({
   id,
