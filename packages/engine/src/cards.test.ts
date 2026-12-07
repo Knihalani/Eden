@@ -1135,21 +1135,35 @@ describe("cards in the engine (config.cards)", () => {
   const cardFor = (start: string, end: string): Record<string, Card> => ({
     "Kestrel snapshot": card({ entities: ["Kestrel cluster"], start, end }),
   });
+  type PartnerDeps = ConstructorParameters<typeof ContextPartner>[0];
+  const partnerFor = (
+    sources: PartnerDeps["sources"],
+    cards: CardEnricher,
+    now: () => number,
+    config: Partial<typeof CORE_CONFIG> = {},
+  ) =>
+    new ContextPartner({
+      sources,
+      sourceMap: new SourceMap(),
+      cache: new ItemCache(),
+      budget: new Budget(),
+      model: null,
+      now,
+      config: { ...CORE_CONFIG, ...config },
+      cards,
+    });
+  const grounded = { confidentScore: 99, fallbackMatchedTerms: 0, groundConflict: true };
 
   const run = async (config: Partial<typeof CORE_CONFIG>, table: Record<string, Card>, users = ["u1"]) => {
     let clock = NOW;
     const maker = new TableMaker(table);
     const cards = new CardEnricher({ maker, budget: new Budget(), now: () => clock });
-    const p = new ContextPartner({
-      sources: async () => [anySource([kestrel("from 4 Nov until 9 Nov")])],
-      sourceMap: new SourceMap(),
-      cache: new ItemCache(),
-      budget: new Budget(),
-      model: null,
-      now: () => clock,
-      config: { ...CORE_CONFIG, confidentScore: 99, fallbackMatchedTerms: 0, groundConflict: true, ...config },
+    const p = partnerFor(
+      async () => [anySource([kestrel("from 4 Nov until 9 Nov")])],
       cards,
-    });
+      () => clock,
+      { ...grounded, ...config },
+    );
     const out: Record<string, string[]> = {};
     const texts: Record<string, string[]> = {};
     for (const userId of users) {
@@ -1221,23 +1235,16 @@ describe("cards in the engine (config.cards)", () => {
       }),
     };
     const cards = new CardEnricher({ maker: new TableMaker(table), budget: new Budget(), now: () => clock });
-    const p = new ContextPartner({
-      sources: async () => [anySource([oldNotice, movedNotice])],
-      sourceMap: new SourceMap(),
-      cache: new ItemCache(),
-      budget: new Budget(),
-      model: null,
-      now: () => clock,
-      config: {
-        ...CORE_CONFIG,
-        confidentScore: 99,
-        fallbackMatchedTerms: 0,
-        groundConflict: true,
+    const p = partnerFor(
+      async () => [anySource([oldNotice, movedNotice])],
+      cards,
+      () => clock,
+      {
+        ...grounded,
         cards: true,
         cardsState: true,
       },
-      cards,
-    });
+    );
     const scope = { tenantId: "t", userId: "u1" };
     await p.observe(
       {
@@ -1276,16 +1283,12 @@ describe("cards in the engine (config.cards)", () => {
     });
     const mail: Source = { id: "mail", kind: "test", description: "Mail", search: async () => [] };
     let sources: Source[] = [anySource([kestrel("from 4 Nov until 9 Nov")]), mail];
-    const p = new ContextPartner({
-      sources: async () => sources,
-      sourceMap: new SourceMap(),
-      cache: new ItemCache(),
-      budget: new Budget(),
-      model: null,
-      now: () => clock,
-      config: { ...CORE_CONFIG, confidentScore: 99, fallbackMatchedTerms: 0, groundConflict: true, cards: true },
+    const p = partnerFor(
+      async () => sources,
       cards,
-    });
+      () => clock,
+      { ...grounded, cards: true },
+    );
     const scope = { tenantId: "t", userId: "u1" };
     const say = async (text: string, sessionId: string) => {
       const ev = { ...scope, sessionId, at: clock - lag, kind: "user_message", text } as AgentEvent;
@@ -1327,16 +1330,11 @@ describe("cards in the engine (config.cards)", () => {
   test("taking pending packets is foreground work for card extraction", () => {
     let foreground = 0;
     const cards = { foreground: () => foreground++ } as unknown as CardEnricher;
-    const p = new ContextPartner({
-      sources: async () => [],
-      sourceMap: new SourceMap(),
-      cache: new ItemCache(),
-      budget: new Budget(),
-      model: null,
-      now: () => NOW,
-      config: CORE_CONFIG,
+    const p = partnerFor(
+      async () => [],
       cards,
-    });
+      () => NOW,
+    );
     expect(p.takePending({ tenantId: "t", userId: "u1", sessionId: "s1" })).toEqual([]);
     expect(foreground).toBe(1);
     expect(p.takePending({ tenantId: "t", userId: "u1", sessionId: "s1" }, { shadow: true })).toEqual([]);
@@ -1350,16 +1348,11 @@ describe("cards in the engine (config.cards)", () => {
       foreground: () => foreground++,
       foregroundEnd: () => foregroundEnd++,
     } as unknown as CardEnricher;
-    const p = new ContextPartner({
-      sources: async () => [],
-      sourceMap: new SourceMap(),
-      cache: new ItemCache(),
-      budget: new Budget(),
-      model: null,
-      now: () => NOW,
-      config: CORE_CONFIG,
+    const p = partnerFor(
+      async () => [],
       cards,
-    });
+      () => NOW,
+    );
     const at = { tenantId: "t", userId: "u1", sessionId: "s1", at: NOW };
     await p.observe({ ...at, kind: "user_message", text: "hi" });
     expect([foreground, foregroundEnd]).toEqual([1, 0]);
