@@ -234,6 +234,144 @@ const TYPE_PATTERNS: [string, RegExp][] = [
 ];
 
 /** The coarse evidence types a query or line talks about; the comparator learns type agreement, not string overlap. */
+const FILE_TLDS = new Set([
+  "sh",
+  "ts",
+  "tsx",
+  "js",
+  "jsx",
+  "json",
+  "md",
+  "py",
+  "yaml",
+  "yml",
+  "toml",
+  "txt",
+  "csv",
+  "log",
+  "xml",
+  "html",
+  "css",
+  "sql",
+  "go",
+  "rs",
+  "java",
+  "c",
+  "h",
+  "cpp",
+]);
+const HOST_RE = /\b[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+\b/g;
+
+function hostNameLike(x: string): boolean {
+  const tld = x.split(".").pop() ?? "";
+  return /^[a-z]{2,}$/.test(tld) && !FILE_TLDS.has(tld) && !/^\d+(?:\.\d+)?x$/.test(x);
+}
+
+// Bare one-dot names are usually filenames or code identifiers in operational output. Accept them only when
+// their suffix is not a file extension; multi-dot names are host-shaped on their own. Pay-rate multipliers
+// like 1.5x only borrow the dotted shape; treating them as hosts makes a rate question mismatch its own answer.
+function bareHostAccepted(host: string): boolean {
+  if (host === "process.env") return false;
+  if (/^\d+(?:\.\d+)?x$/.test(host)) return false;
+  return hostNameLike(host) && (host.split(".").length > 2 || !FILE_TLDS.has(host.split(".").pop()!));
+}
+
+function extractHosts(text: string): Set<string> {
+  const lowered = text.toLowerCase();
+  const low = lowered.includes("@") ? lowered.replace(/[\w.+-]{1,64}@[\w-]{1,63}(?:\.[\w-]{1,63})+/g, " ") : lowered;
+  const out = new Set<string>();
+  for (const match of low.matchAll(/(?:https?:\/\/|www\.)[a-z0-9.-]+/g)) {
+    const host = match[0]
+      .replace(/^https?:\/\//, "")
+      .replace(/^www\./, "")
+      .split(/[/?#\s]/)[0]!;
+    if (hostNameLike(host)) out.add(host);
+  }
+  for (const host of low.match(HOST_RE) ?? []) {
+    if (bareHostAccepted(host)) out.add(host);
+  }
+  return out;
+}
+
+// The clause preceding position `index`: negation distributes inside a clause but never across a clause
+// boundary ("not closed; inactive" leaves inactive asserted).
+function clauseBefore(low: string, index: number): string {
+  const before = low.slice(0, index);
+  const boundary = Math.max(
+    before.lastIndexOf(";"),
+    before.lastIndexOf("."),
+    before.lastIndexOf(","),
+    before.lastIndexOf(" but "),
+  );
+  return boundary < 0 ? before : before.slice(boundary + 1);
+}
+
+// Negation applies within its own conjunct and distributes across or/nor, but never across
+// and/but: "not closed or inactive" negates both, "not renewed and isn't closed" negates closed
+// through the second conjunct's own negation, "not renewed and now closed" leaves closed asserted.
+function clauseNegated(clause: string): boolean {
+  const neg = /(?:\bnot\b|\bnever\b|\bisn't\b|\bisn\u2019t\b|\bno\s+longer\b)(?!.*\b(?:not|never)\b)/.exec(clause);
+  let negated = false;
+  if (neg !== null) {
+    const afterNeg = clause.slice(neg.index + neg[0].length);
+    const coord = /\b(?:and|but)\b/.exec(afterNeg);
+    negated = !coord || coord.index + coord[0].length >= afterNeg.length - 1;
+  }
+  // A conjunct after and/but stands on its own: it negates its stale word only when it carries
+  // its own negation.
+  const conjunctSplit = /\b(?:and|but)\b/.exec(clause);
+  if (conjunctSplit) {
+    const own = clause.slice(conjunctSplit.index + conjunctSplit[0].length);
+    if (/\b(?:not|never|isn't|isn\u2019t)\b/.test(own) || /\bno\s+longer\b/.test(own)) negated = true;
+    else if (conjunctSplit.index < clause.length) negated = false;
+  }
+  return negated;
+}
+
+// A status is stale when any stale word appears non-negated: "not closed" is open, but "still closed"
+// is closed, and in "not closed; inactive" the negation of one word must not mask the other.
+function staleRecordStatus(status: string): boolean {
+  const low = status.toLowerCase();
+  for (const m of low.matchAll(/\b(?:historical|inactive|resolved|closed)\b/g)) {
+    if (!clauseNegated(clauseBefore(low, m.index))) return true;
+  }
+  return false;
+}
+
+function deadlineEvidence(line: string): boolean {
+  const explicitDate =
+    /\b\d{4}-\d{2}-\d{2}\b/.test(line) ||
+    /\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\w*\s+\d{1,2}\b|\b\d{1,2}\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\w*\b/i.test(
+      line,
+    );
+  return (
+    explicitDate &&
+    /\b(?:deadline|due|expiry|expires|expire|cutoff|renewal|lapses?|complete by|finish by|starts?|ends?)\b/i.test(line)
+  );
+}
+
+const OWNER_WORD = "(?:owner|maintainer|contact|responsible|point person|organis\\w*|organizer|sent by)";
+const PERSON_NAME = "[A-Z][a-z]+\\s+[A-Z][a-z]+";
+const OWNER_THEN_PERSON = new RegExp(`\\b${OWNER_WORD}\\b[^\\n]{0,60}\\b${PERSON_NAME}\\b`, "i");
+const PERSON_THEN_OWNER = new RegExp(`\\b${PERSON_NAME}\\b[^\\n]{0,40}\\b${OWNER_WORD}\\b`, "i");
+const OWNER_WORD_RE = /\b(?:owner|maintainer|contact|responsible|point person|organis\w*|organizer|sent by)\b/i;
+const EMAIL_RE = /[\w.+-]+@[\w-]+\.[\w.-]+/;
+
+function ownerEvidence(text: string): boolean {
+  return (
+    OWNER_THEN_PERSON.test(text) || PERSON_THEN_OWNER.test(text) || (OWNER_WORD_RE.test(text) && EMAIL_RE.test(text))
+  );
+}
+
+function responsiveType(type: string, low: string, text: string): boolean {
+  if (type === "error" || type === "blocked" || type === "config") return evidenceTypes(text).has(type);
+  if (type === "owner") return ownerEvidence(text);
+  if (type === "deadline") return deadlineEvidence(text);
+  if (type === "cost" || type === "reference") return concreteTypeValue(type, text);
+  if (type === "version") return /\b\d+\.\d+\.\d+\b/.test(low);
+  return false;
+}
+
 function evidenceTypesNormalized(low: string): Set<string> {
   return new Set(TYPE_PATTERNS.filter(([, re]) => has(re, low)).map(([k]) => k));
 }
@@ -2064,19 +2202,6 @@ export class ToolFilter {
       for (const q of rescueTokens) if (!TYPE_WORDS.has(q) && lt.has(q)) n++;
       return n;
     };
-    const deadlineEvidence = (line: string): boolean => {
-      const explicitDate =
-        /\b\d{4}-\d{2}-\d{2}\b/.test(line) ||
-        /\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\w*\s+\d{1,2}\b|\b\d{1,2}\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\w*\b/i.test(
-          line,
-        );
-      return (
-        explicitDate &&
-        /\b(?:deadline|due|expiry|expires|expire|cutoff|renewal|lapses?|complete by|finish by|starts?|ends?)\b/i.test(
-          line,
-        )
-      );
-    };
     // Object extents come from one linear pass over the output with string literals stripped, so braces are
     // counted depth-aware and the shared record text is joined once per object rather than once per property.
     // Rescanning naively would be quadratic on large JSON results and a forward scan that stops at the first
@@ -2146,45 +2271,6 @@ export class ToolFilter {
       objectFieldMemo.set(start, fields);
       return fields;
     };
-    const staleRecordStatus = (status: string): boolean => {
-      const low = status.toLowerCase();
-      // A status is stale when any stale word appears non-negated: "not closed" is open, but "still closed"
-      // is closed, and in "not closed; inactive" the negation of one word must not mask the other.
-      for (const m of low.matchAll(/\b(?:historical|inactive|resolved|closed)\b/g)) {
-        // Negation distributes inside a clause ("not closed or inactive" negates both) but never across a
-        // clause boundary ("not closed; inactive" leaves inactive asserted).
-        const before = low.slice(0, m.index);
-        const boundary = Math.max(
-          before.lastIndexOf(";"),
-          before.lastIndexOf("."),
-          before.lastIndexOf(","),
-          before.lastIndexOf(" but "),
-        );
-        const clause = boundary < 0 ? before : before.slice(boundary + 1);
-        const neg = /(?:\bnot\b|\bnever\b|\bisn't\b|\bisn\u2019t\b|\bno\s+longer\b)(?!.*\b(?:not|never)\b)/.exec(
-          clause,
-        );
-        // Negation applies within its own conjunct and distributes across or/nor, but never across
-        // and/but: "not closed or inactive" negates both, "not renewed and isn't closed" negates closed
-        // through the second conjunct's own negation, "not renewed and now closed" leaves closed asserted.
-        let negated = false;
-        if (neg !== null) {
-          const afterNeg = clause.slice(neg.index + neg[0].length);
-          const coord = /\b(?:and|but)\b/.exec(afterNeg);
-          negated = !coord || coord.index + coord[0].length >= afterNeg.length - 1;
-        }
-        // A conjunct after and/but stands on its own: it negates its stale word only when it carries
-        // its own negation.
-        const conjunctSplit = /\b(?:and|but)\b/.exec(clause);
-        if (conjunctSplit) {
-          const own = clause.slice(conjunctSplit.index + conjunctSplit[0].length);
-          if (/\b(?:not|never|isn't|isn\u2019t)\b/.test(own) || /\bno\s+longer\b/.test(own)) negated = true;
-          else if (conjunctSplit.index < clause.length) negated = false;
-        }
-        if (!negated) return true;
-      }
-      return false;
-    };
     const recordFieldsAt = (i: number, range: { start: number; end: number }) => {
       const fields = { status: "", subject: "", account: "" };
       const inner = jsonRanges!.inner;
@@ -2201,25 +2287,6 @@ export class ToolFilter {
       }
       return fields;
     };
-    const responsiveType = (i: number, type: string, low: string, text = lines[i]!): boolean => {
-      const types = evidenceTypes(text);
-      if (type === "error" || type === "blocked" || type === "config") return types.has(type);
-      if (type === "owner") {
-        const ownerWord = "(?:owner|maintainer|contact|responsible|point person|organis\\w*|organizer|sent by)";
-        const person = "[A-Z][a-z]+\\s+[A-Z][a-z]+";
-        return (
-          new RegExp(`\\b${ownerWord}\\b[^\\n]{0,60}\\b${person}\\b`, "i").test(text) ||
-          new RegExp(`\\b${person}\\b[^\\n]{0,40}\\b${ownerWord}\\b`, "i").test(text) ||
-          (/\b(?:owner|maintainer|contact|responsible|point person|organis\w*|organizer|sent by)\b/i.test(text) &&
-            /[\w.+-]+@[\w-]+\.[\w.-]+/.test(text))
-        );
-      }
-      if (type === "deadline") return deadlineEvidence(text);
-      if (type === "cost" || type === "reference") return concreteTypeValue(type, text);
-      if (type === "version") return /\b\d+\.\d+\.\d+\b/.test(low);
-      return false;
-    };
-
     const negatedVersion = (line: string, low: string): boolean => {
       const cells = line.split(/[,|]/);
       if (cells.some((cell) => /^(?:not applicable|n\/a)$/.test(cell.trim().toLowerCase()))) return true;
@@ -2239,7 +2306,7 @@ export class ToolFilter {
     // evidence, so it cannot satisfy a compound question whether the model or the scan surfaced it.
     const validCover = (li: number, type: string): boolean => {
       const low = normText(lines[li]!);
-      if (!responsiveType(li, type, low) || !lineEligible(li, low)) return false;
+      if (!responsiveType(type, low, lines[li]!) || !lineEligible(li, low)) return false;
       const range = jsonRecordRange(li);
       if (!range) return true;
       const fields = recordFieldsAt(li, range);
@@ -2264,60 +2331,6 @@ export class ToolFilter {
         if (queryBigrams.has(`${lt[i - 1]} ${lt[i]}`) || queryBigrams.has(`${lt[i]} ${lt[i - 1]}`)) return true;
       }
       return false;
-    };
-    const hostRe = /\b[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+\b/g;
-    const fileTlds = new Set([
-      "sh",
-      "ts",
-      "tsx",
-      "js",
-      "jsx",
-      "json",
-      "md",
-      "py",
-      "yaml",
-      "yml",
-      "toml",
-      "txt",
-      "csv",
-      "log",
-      "xml",
-      "html",
-      "css",
-      "sql",
-      "go",
-      "rs",
-      "java",
-      "c",
-      "h",
-      "cpp",
-    ]);
-    const hostLike = (x: string): boolean => {
-      const tld = x.split(".").pop() ?? "";
-      return /^[a-z]{2,}$/.test(tld) && !fileTlds.has(tld) && !/^\d+(?:\.\d+)?x$/.test(x);
-    };
-    const extractHosts = (text: string): Set<string> => {
-      const lowered = text.toLowerCase();
-      const low = lowered.includes("@")
-        ? lowered.replace(/[\w.+-]{1,64}@[\w-]{1,63}(?:\.[\w-]{1,63})+/g, " ")
-        : lowered;
-      const out = new Set<string>();
-      for (const match of low.matchAll(/(?:https?:\/\/|www\.)[a-z0-9.-]+/g)) {
-        const host = match[0]
-          .replace(/^https?:\/\//, "")
-          .replace(/^www\./, "")
-          .split(/[/?#\s]/)[0]!;
-        if (hostLike(host)) out.add(host);
-      }
-      for (const host of low.match(hostRe) ?? []) {
-        // Bare one-dot names are usually filenames or code identifiers in operational output. Accept them only when
-        // their suffix is not a file extension; multi-dot names are host-shaped on their own. Pay-rate multipliers
-        // like 1.5x only borrow the dotted shape; treating them as hosts makes a rate question mismatch its own answer.
-        if (host === "process.env") continue;
-        if (/^\d+(?:\.\d+)?x$/.test(host)) continue;
-        if (hostLike(host) && (host.split(".").length > 2 || !fileTlds.has(host.split(".").pop()!))) out.add(host);
-      }
-      return out;
     };
     // Environment names are binding constraints like hosts: an owner or status on staging does not answer a
     // production question. Canonicalise the usual aliases and treat mismatch as evidence-killing, but only when
@@ -2622,7 +2635,7 @@ export class ToolFilter {
           (lines[i]!.match(/,/g)?.length ?? 0) >= 4 ||
           (lines[i]!.match(/\|/g)?.length ?? 0) >= 3 ||
           (lines[i]!.match(/\S\s{2,}\S/g)?.length ?? 0) >= 3;
-        const responsive = structuredRecord && statusTypes.some((type) => responsiveType(i, type, low));
+        const responsive = structuredRecord && statusTypes.some((type) => responsiveType(type, low, lines[i]!));
         if (responsive) matches.push(i);
       }
       // Uniqueness binds at record granularity, not line granularity: a compound JSON answer naturally matches
@@ -2705,7 +2718,7 @@ export class ToolFilter {
           if (range) {
             for (let li = range.start + 1; li < range.end; li++) {
               const coverLow = normText(lines[li]!);
-              if (!responsiveType(li, type, coverLow) || !lineEligible(li, coverLow)) continue;
+              if (!responsiveType(type, coverLow, lines[li]!) || !lineEligible(li, coverLow)) continue;
               const coverRange = jsonRecordRange(li);
               if (!coverRange) continue;
               // The scan range spans nested arrays too, but a deadline inside an arrayed sub-record belongs
@@ -2745,7 +2758,7 @@ export class ToolFilter {
         for (const x of [...chosen]) {
           const xlow = normOf(x);
           if (
-            statusTypes.some((type) => responsiveType(x, type, xlow)) &&
+            statusTypes.some((type) => responsiveType(type, xlow, lines[x]!)) &&
             !statusTypes.some((type) => validCover(x, type))
           ) {
             remove(x);
