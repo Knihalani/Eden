@@ -1683,7 +1683,10 @@ export class CardEnricher {
         reinsert(u.sweepTexts, hash, item.text.slice(0, 1500));
         reinsert(u.verdictTexts, hash, {
           title: item.title,
-          text: item.text.slice(0, 1500),
+// `ownText` never reads past READ_CHARS * 3 raw characters of any item, so this window is the
+          // verdict's whole input whatever the item's length: the sweep's read is the extraction read,
+          // headers and boilerplate stripped before the cut exactly as the piggyback pass reads them.
+          text: item.text.slice(0, READ_CHARS * 3),
           // Addressing is the discrimination content cannot make: the sweep's synthetic items must carry
           // it or every governing broadcast reads like its foreign copy.
           ...(item.meta
