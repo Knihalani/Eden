@@ -69,13 +69,13 @@ export interface Built {
   items: { sourceId: string; id: string }[];
   text: string;
   /**
-   * With `askDedup`: the items and the text the agent is shown, noted as shown (`noteShown`) when the injection is
+   * The items and the text the agent is shown, noted as shown (`noteShown`) when the injection is
    * handed out, not when it is built: a queued packet the agent has not taken was shown nothing, and an ask before
    * the agent takes it says its items in full (deep audit 2026-11-05 `ask-shown-before-handed-out`). Cleared once
    * noted.
    */
   shown?: { items: readonly ContextItem[]; text: string; lines?: ItemLines };
-  /** With `revisionNotice`: each item's version the agent holds once this is handed out (`noteShown`). */
+  /** Each item's version the agent holds once this is handed out (`noteShown`). */
   copies?: { id: string; sourceId: string; version: number }[];
 }
 
@@ -333,12 +333,14 @@ export abstract class PartnerDelivery extends PartnerCore {
    */
   protected dropHandedPending(s: Session): void {
     if (s.pending.length === 0 || !s.shown || s.shown.size === 0) return;
-    const handed = new Set<string>();
-    for (const key of s.shown.keys()) handed.add(key.slice(0, key.indexOf("\u0000")));
     for (let k = s.pending.length - 1; k >= 0; k--) {
       const packet = s.pending[k]!;
-      if (packet.reason.startsWith(UPDATED)) continue;
-      if (packet.citations.length > 0 && packet.citations.every((c) => handed.has(c.itemId))) s.pending.splice(k, 1);
+      // An update carries the item's new version; a plan alert's repeats are its purpose.
+      if (packet.reason.startsWith(UPDATED) || packet.reason.startsWith("plan:")) continue;
+      const copies = this.built.get(packet)?.copies;
+      // Version-aware: a copy whose version was never shown is new content (a correction), whatever its id.
+      if (copies && copies.length > 0 && copies.every((c) => s.shown!.has(`${c.id}\u0000${c.version}`)))
+        s.pending.splice(k, 1);
     }
   }
 

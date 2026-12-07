@@ -1779,7 +1779,7 @@ export class ContextPartner extends PartnerAsk {
     // The text the agent is shown, split once for the three readers of its lines below (D1920).
     const said = shown ?? injection.text;
     const all = said.split("\n");
-    const lines = this.config.askDedup || this.config.revisionNotice ? itemLinesOf(all) : undefined;
+    const lines = itemLinesOf(all);
     this.built.set(injection, {
       sourceIds: [...new Set(deliveredItems.map((i) => i.sourceId))],
       situation: cue.situation ?? s.situation,
@@ -1788,18 +1788,12 @@ export class ContextPartner extends PartnerAsk {
       text: shownTextOfLines(all),
       // What the agent will have been shown of each item once it is handed out (`markShown`): an answer's lines are
       // its items' in order (not folded); a model's composed answer has no item lines and is attributed to none.
-      ...(this.config.askDedup
-        ? { shown: { items: shown === undefined ? deliveredItems : scored.map((x) => x.item), text: said, lines } }
-        : {}),
-      ...(this.config.revisionNotice
-        ? {
-            copies: renderedCopies(
-              shown === undefined ? items : scored.map((x) => x.item),
-              lines!,
-              this.config.revisionDiff,
-            ),
-          }
-        : {}),
+      shown: { items: shown === undefined ? deliveredItems : scored.map((x) => x.item), text: said, lines },
+      copies: renderedCopies(
+        shown === undefined ? items : scored.map((x) => x.item),
+        lines!,
+        this.config.revisionDiff,
+      ),
     });
     return injection;
   }
