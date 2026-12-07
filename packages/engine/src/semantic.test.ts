@@ -6,6 +6,12 @@ import { SemanticIndex, adaptVector, type EmbeddingAdapter } from "./semantic";
 
 const scope: Scope = { tenantId: "t", userId: "u" };
 const item = (id: string, text: string): ContextItem => ({ id, sourceId: "s", ref: id, title: id, text });
+const uniformEmbedder = (): Embedder => ({
+  id: "count",
+  async embed(texts: string[]) {
+    return texts.map(() => [1, 0]);
+  },
+});
 
 class FakeEmbedder implements Embedder {
   readonly id = "fake";
@@ -217,12 +223,7 @@ describe("SemanticIndex", () => {
   test("the default cap covers the item cache's own window, so early items stay visible", async () => {
     // Measured in the train1 hidden benchmark: a 1,541-item corpus against the old 768 cap evicted the
     // pre-seeded items before the first search — dense recall structurally could not find them.
-    const embedder: Embedder = {
-      id: "count",
-      async embed(texts: string[]) {
-        return texts.map(() => [1, 0]);
-      },
-    };
+    const embedder = uniformEmbedder();
     const x = new SemanticIndex(embedder);
     const live = Array.from({ length: 800 }, (_, i) => item(`i${i}`, `text ${i}`));
     x.prepare(scope, live);
@@ -235,15 +236,7 @@ describe("SemanticIndex", () => {
     // Ingestion reads sources newest-first, so at cold scale the newest items embed first and the
     // oldest last: insertion-order eviction would drop the user's newest items exactly when the cap
     // binds. The cap must evict by the item's own age instead.
-    const x = new SemanticIndex(
-      {
-        id: "count",
-        async embed(texts: string[]) {
-          return texts.map(() => [1, 0]);
-        },
-      },
-      { maxItemsPerUser: 2, batchSize: 3 },
-    );
+    const x = new SemanticIndex(uniformEmbedder(), { maxItemsPerUser: 2, batchSize: 3 });
     const fresh = { ...item("new", "new text"), updatedAt: 3_000 };
     const mid = { ...item("mid", "mid text"), updatedAt: 2_000 };
     const stale = { ...item("old", "old text"), updatedAt: 1_000 };
@@ -259,15 +252,7 @@ describe("SemanticIndex", () => {
     // Sources that publish no timestamp (MCP records) tie at 0. The cache holds entries oldest-first,
     // so a stable sort alone would pin the first-cached rows in the window and shut every newer record
     // out of dense recall forever.
-    const x = new SemanticIndex(
-      {
-        id: "count",
-        async embed(texts: string[]) {
-          return texts.map(() => [1, 0]);
-        },
-      },
-      { maxItemsPerUser: 2, batchSize: 4 },
-    );
+    const x = new SemanticIndex(uniformEmbedder(), { maxItemsPerUser: 2, batchSize: 4 });
     // No updatedAt anywhere: cache order is the only recency signal.
     const items = [item("first", "first text"), item("second", "second text"), item("third", "third text")];
     x.prepare(scope, items);
@@ -281,15 +266,7 @@ describe("SemanticIndex", () => {
     // A poll reorders unchanged untimestamped records without re-embedding them. Filling the gap the
     // reorder opens must not evict a vector the window still covers: the next search would re-embed
     // the victim and evict another eligible vector in turn.
-    const x = new SemanticIndex(
-      {
-        id: "count",
-        async embed(texts: string[]) {
-          return texts.map(() => [1, 0]);
-        },
-      },
-      { maxItemsPerUser: 2, batchSize: 4 },
-    );
+    const x = new SemanticIndex(uniformEmbedder(), { maxItemsPerUser: 2, batchSize: 4 });
     const a = item("a", "a text");
     const b = item("b", "b text");
     const c = item("c", "c text");
@@ -330,15 +307,7 @@ describe("SemanticIndex", () => {
   test("a pinned item keeps its dense lane while unpinned noise evicts", async () => {
     // Memory-fact-bearing items are the user's actual life; at the cap, noise must go first even
     // when the fact is the older content.
-    const x = new SemanticIndex(
-      {
-        id: "count",
-        async embed(texts: string[]) {
-          return texts.map(() => [1, 0]);
-        },
-      },
-      { maxItemsPerUser: 2, batchSize: 4, pinned: () => ["fact"] },
-    );
+    const x = new SemanticIndex(uniformEmbedder(), { maxItemsPerUser: 2, batchSize: 4, pinned: () => ["fact"] });
     const fact = { ...item("fact", "the user's own record"), updatedAt: 1_000 };
     const n1 = { ...item("n1", "noise one"), updatedAt: 2_000 };
     const n2 = { ...item("n2", "noise two"), updatedAt: 3_000 };
@@ -350,15 +319,11 @@ describe("SemanticIndex", () => {
   });
 
   test("pinned items are a bounded rescue lane, never the whole window", async () => {
-    const x = new SemanticIndex(
-      {
-        id: "count",
-        async embed(texts: string[]) {
-          return texts.map(() => [1, 0]);
-        },
-      },
-      { maxItemsPerUser: 4, batchSize: 8, pinned: () => ["p1", "p2", "p3"] },
-    );
+    const x = new SemanticIndex(uniformEmbedder(), {
+      maxItemsPerUser: 4,
+      batchSize: 8,
+      pinned: () => ["p1", "p2", "p3"],
+    });
     const items = [
       { ...item("p1", "pin one"), updatedAt: 1_000 },
       { ...item("p2", "pin two"), updatedAt: 2_000 },
@@ -375,15 +340,11 @@ describe("SemanticIndex", () => {
   });
 
   test("eviction still makes progress when every entry is pinned", async () => {
-    const x = new SemanticIndex(
-      {
-        id: "count",
-        async embed(texts: string[]) {
-          return texts.map(() => [1, 0]);
-        },
-      },
-      { maxItemsPerUser: 2, batchSize: 4, pinned: () => ["p1", "p2", "p3"] },
-    );
+    const x = new SemanticIndex(uniformEmbedder(), {
+      maxItemsPerUser: 2,
+      batchSize: 4,
+      pinned: () => ["p1", "p2", "p3"],
+    });
     const items = [
       { ...item("p1", "pin one"), updatedAt: 1_000 },
       { ...item("p2", "pin two"), updatedAt: 2_000 },
@@ -398,19 +359,11 @@ describe("SemanticIndex", () => {
   });
 
   test("pins are scoped to the user they were extracted for", async () => {
-    const x = new SemanticIndex(
-      {
-        id: "count",
-        async embed(texts: string[]) {
-          return texts.map(() => [1, 0]);
-        },
-      },
-      {
-        maxItemsPerUser: 2,
-        batchSize: 4,
-        pinned: (s) => (s.userId === "u" ? ["fact"] : []),
-      },
-    );
+    const x = new SemanticIndex(uniformEmbedder(), {
+      maxItemsPerUser: 2,
+      batchSize: 4,
+      pinned: (s) => (s.userId === "u" ? ["fact"] : []),
+    });
     const fact = { ...item("fact", "fact text"), updatedAt: 1_000 };
     const n1 = { ...item("n1", "noise one"), updatedAt: 2_000 };
     const n2 = { ...item("n2", "noise two"), updatedAt: 3_000 };
@@ -427,15 +380,7 @@ describe("SemanticIndex", () => {
   test("a pinned oldest entry does not make tied eviction drop an eligible vector", async () => {
     // The pinned fallback keeps the same tie discipline as the primary scan: among equal timestamps an
     // excluded vector leaves before one the reordered window covers, or every search reopens the hole.
-    const x = new SemanticIndex(
-      {
-        id: "count",
-        async embed(texts: string[]) {
-          return texts.map(() => [1, 0]);
-        },
-      },
-      { maxItemsPerUser: 3, batchSize: 4, pinned: () => ["p"] },
-    );
+    const x = new SemanticIndex(uniformEmbedder(), { maxItemsPerUser: 3, batchSize: 4, pinned: () => ["p"] });
     const p = item("p", "p text");
     const a = item("a", "a text");
     const b = item("b", "b text");
