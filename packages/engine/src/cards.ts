@@ -1335,6 +1335,12 @@ class UserCards {
    * not wait on what extraction pacing admits. Bounded like the card memory; eviction drops coverage,
    * never correctness — the entry re-captures on the copy's next enqueue. */
   readonly sweepTexts = new Map<string, string>();
+  /** Title+text of scored-but-unverdicted content: the verdict sweep's input, captured at enqueue because
+   * the queue trims and extraction pace must not gate seating correctness. Bounded; eviction drops coverage,
+   * never correctness. */
+  readonly verdictTexts = new Map<string, { title: string; text: string }>();
+  /** Verdict sweep in flight: reader passes decoupled from extraction pace, one at a time per user. */
+  verdictSweeping: Promise<void> | null = null;
   /** Hashes the extraction verdict already judged: asked once per content, not per batch it survives. */
   readonly verdicted = new Set<string>();
   sweeping: Promise<void> | null = null;
@@ -1675,12 +1681,15 @@ export class CardEnricher {
       if (known) known.seenAt = now;
       if (this.deps.screen !== undefined && !u.scores.has(hash)) {
         reinsert(u.sweepTexts, hash, item.text.slice(0, 1500));
+        reinsert(u.verdictTexts, hash, { title: item.title, text: item.text.slice(0, 1500) });
+        capOldest(u.verdictTexts, 4_000);
         capOldest(u.sweepTexts, 4_000);
         // The sweep cannot live only inside the extraction drain: sync deferring every item leaves the
         // queue empty, the loop never runs, and captured texts would wait unscored until extraction work
         // arrives. Fire it here too — `sweeping` already serializes per user, so the drain's own kick is
         // a no-op while this one runs.
         if (u.sweeping === null) u.sweeping = this.sweep(u).finally(() => (u.sweeping = null));
+        if (u.verdictSweeping === null) u.verdictSweeping = this.verdictSweep(u).finally(() => (u.verdictSweeping = null));
       }
       // A duplicate is another provenance copy of the same statement. Extraction is reused, but canonical memory is
       // not: forgetting one copy must not retire the constraint while another cached copy still says it.
@@ -2002,6 +2011,51 @@ export class CardEnricher {
     }
   }
 
+  /** Reader verdicts decoupled from extraction pace: scored content is read in score order — confident
+   * first, because a confident false positive costs seating most — batched tens, independent of which
+   * extraction batch ever reaches the item. The piggyback path stays for what extraction reads anyway;
+   * this pays the input tokens only for what seating correctness cannot wait on. */
+  private async verdictSweep(u: UserCards): Promise<void> {
+    if (this.deps.maker.verdict === undefined || this.deps.judge === undefined) return;
+    const key = scopeKey(u.scope);
+    const session = `cards:${key}`;
+    for (;;) {
+      if (u.abort.signal.aborted) return;
+      const candidates = [...u.scores.entries()]
+        .filter(([hash]) => !u.verdicted.has(hash) && u.holders.has(hash) && u.verdictTexts.has(hash))
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 10);
+      if (candidates.length === 0) return;
+      const items = candidates.map(([hash]) => {
+        const t = u.verdictTexts.get(hash)!;
+        return { id: hash, sourceId: "sweep", ref: hash, title: t.title, text: t.text };
+      });
+      const res = this.deps.budget.reserve(key, session, this.limits.estimatedCallUsd);
+      this.deps.budget.endSession(session);
+      if (!res) return;
+      for (const [hash] of candidates) u.verdicted.add(hash);
+      let v;
+      try {
+        v = await this.deps.maker.verdict(items, u.abort.signal, inferMailboxOwner(u.queue.map((q) => q.item)));
+      } catch {
+        // A failed pass un-marks nothing — verdicted means asked — but the budget settles and the next
+        // generation of arrivals re-forms a batch without these. Fail open: the screen's priors stand.
+        this.deps.budget.settle(res, this.limits.estimatedCallUsd);
+        return;
+      }
+      this.deps.budget.settle(res, v.costUsd);
+      this.stats.costUsd += v.costUsd;
+      if (u.abort.signal.aborted || this.users.get(key) !== u) return;
+      for (let i = 0; i < candidates.length; i++) {
+        const hash = candidates[i]![0];
+        if (!u.holders.has(hash)) continue;
+        if (v.verdicts[i] === true) this.deps.judge(u.scope, hash, 0.02, "verdict");
+        else if (v.verdicts[i] === false) this.deps.judge(u.scope, hash, 0.98, "verdict");
+        if (v.verdicts[i] !== null) u.verdictTexts.delete(hash);
+      }
+    }
+  }
+
   private async drain(scope: Scope, u: UserCards): Promise<void> {
     const key = scopeKey(scope);
     const session = `cards:${key}`;
@@ -2013,6 +2067,7 @@ export class CardEnricher {
       // cache hits — only the new remainder costs embeddings.
       if (u.sweeping === null) u.sweeping = this.sweep(u).finally(() => (u.sweeping = null));
       await u.sweeping;
+      if (u.verdictSweeping === null) u.verdictSweeping = this.verdictSweep(u).finally(() => (u.verdictSweeping = null));
       // The sweep — embeddings itself, but small — has its say first; the model-heavy extraction batch
       // is what yields. Wall-clock cap per user, not accumulated waits: parallel lanes would otherwise
       // burn the budget at lane-count speed. A backfill that never finishes must not mean never read.
@@ -2790,6 +2845,7 @@ function unlink(u: UserCards, id: string): void {
   u.holders.delete(hash);
   u.scores.delete(hash);
   u.sweepTexts.delete(hash);
+  u.verdictTexts.delete(hash);
   u.verdicted.delete(hash);
   dropCard(u, hash);
 }
