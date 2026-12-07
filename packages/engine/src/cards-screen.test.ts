@@ -337,6 +337,39 @@ describe("cardsScreen: the embedding screen at extraction admission", () => {
     expect(judged.some(([, s]) => s === 0.02)).toBe(true);
   });
 
+  test("a seating item jumps the verdict sweep's queue", async () => {
+    // Visibility is the damage: the items an answer seats are where noise costs the user, however
+    // deep they sit in the screen's score order. The sweep reads them first.
+    const maker = new TableMaker();
+    const askOrder: string[] = [];
+    maker.verdict = async (items: unknown[]) => {
+      askOrder.push(...(items as { title: string }[]).map((i) => i.title));
+      return { verdicts: items.map(() => true as boolean | null), costUsd: 0 };
+    };
+    const e = new CardEnricher(
+      {
+        maker: maker as never,
+        budget: new Budget(),
+        now: () => NOW,
+        screen: screen([0, 0]),
+        judge: () => {},
+        // Extraction held in its yield: the queue never drains, the piggyback never fires, and the
+        // sweep's ordering is the only path a verdict can take — exactly the boot-scale condition
+        // the priority exists for.
+        extractionYield: () => true,
+      },
+      { maxQueue: 2 },
+    );
+    const items = Array.from({ length: 4 }, (_, i) => item("s" + i, "Noise " + i, CONSTRAINT + " " + i));
+    e.enqueue(scope, items);
+    // s0 was trimmed out of the bounded queue first: nothing reads it for hours, exactly the deep
+    // item the sweep exists for. Seating it in an answer pulls its verdict ahead of every other tail.
+    e.prioritizeVerdicts(scope, ["chat:s0"]);
+    await new Promise((r) => setTimeout(r, 2_500));
+    expect(askOrder.length).toBeGreaterThan(0);
+    expect(askOrder[0]).toBe("Noise 0");
+  });
+
   test("a failed embed fails open: extraction decides, as without the screen", async () => {
     const maker = new TableMaker();
     const failing = screenWith(async () => {
