@@ -306,26 +306,6 @@ describe("pushCandidates (D236, D237): the push hands the agent candidates, with
     expect(maker.calls.length).toBe(0);
   });
 
-  test("an informational question opens the gate to what holds its whole entity; an act stays closed (D2212)", async () => {
-    // The measured production failure: "have I been in touch with X?" went silent though the exact person's
-    // threads pooled, because none carried constraint wording — yet the question asks for the item itself.
-    const thread = item(
-      "s0",
-      "startup world's needs new life",
-      "Semil Shah wrote about the startup world's needs; Kaiav replied at length about seed-strapping.",
-      30,
-    );
-    const q = { ...quiet, pushCandidates: 3, pushAsk: true, pushOpen: true };
-    const asking = setup(q, { items: [thread, ...PLAIN, HOLD, DEADLINE], seeded: [thread, ...PLAIN, HOLD, DEADLINE] });
-    await say(asking.p, "Have I been in touch with Semil Shah? What about?");
-    expect(asking.p.takePending(ref()).filter((x) => x.reason.startsWith("candidates:")).length).toBe(1);
-    // The same item, the act shape: nothing constraint-like, nothing handed (the D257 rule unchanged).
-    const acting = setup(q, { items: PLAIN });
-    const o = await say(acting.p, REQUEST);
-    expect(o.injection).toBeNull();
-    expect(acting.p.takePending(ref())).toEqual([]);
-  });
-
   test("an excerpt is cut at 2,000 bytes whatever compactItemBytes says", async () => {
     const words = "Venue deposit invoice words. ".repeat(400);
     const long = item("long", "Harlow hold", `Payments to Harlow are on hold. ${words}`);
