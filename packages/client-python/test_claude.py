@@ -9,48 +9,19 @@ import unittest
 from pathlib import Path
 
 from eden_client import held_result
+from adapter_fixture import PACKET, FakeClient as AdapterFakeClient, make_plugin
 from eden_client.claude import EdenClaude, latest_session_id
 
-PACKET = {"text": "packet-text"}
 
-
-class FakeClient:
-    made = []
-
+class FakeClient(AdapterFakeClient):
     def __init__(self, **kw):
-        self.kw = kw
+        super().__init__(**kw)
         self.events = []
-        self.check_answer = {"verdict": "proceed", "finding": None}
-        self.inject_kinds = set()  # extra event kinds an observe answers with a packet
         self.fail = False
-        FakeClient.made.append(self)
-
-    def observe(self, event, wait_ms=None):
-        if self.fail:
-            raise RuntimeError("down")
-        self.events.append((event, wait_ms))
-        kinds = {"user_message"} | self.inject_kinds
-        packet = PACKET if event.get("kind") in kinds else None
-        return {"injection": packet, "pending": False}
-
-    def collect(self, injection):
-        return [injection] if injection else []
-
-    def pending(self):
-        return []
-
-    def check(self, tool, data):
-        if self.fail:
-            raise RuntimeError("down")
-        return self.check_answer
 
 
 def plugin(env=None, home=None):
-    FakeClient.made = []
-    tmp = home or tempfile.mkdtemp()
-    return EdenClaude(env={"EDEN_USER_ID": "alice@x.com", "EDEN_URL": "http://eden:8790",
-                           "EDEN_CHECK_TOOLS": "*", **(env or {})},
-                      client_factory=FakeClient, home=tmp)
+    return make_plugin(EdenClaude, env, home, client=FakeClient)
 
 
 def kinds(c):
