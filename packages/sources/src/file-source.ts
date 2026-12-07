@@ -305,20 +305,34 @@ function fileMeta(path: string, size: number, mtimeMs: number, text: string): Re
   // discrimination reads. Without them a broadcast-shaped truth judges blind — measured live: school-term
   // dates and a gym membership noise-verdicted because the reader could not see they were the user's own.
   // The first blank line ends the head; recipients cap against archival header dumps.
-  if (extname(path) === ".eml") {
+  if (extname(path).toLowerCase() === ".eml") {
     const head = text.slice(0, 8_000).split(/\r?\n\r?\n/, 1)[0] ?? "";
     const hops: string[] = [];
+    // A cap must never cut through an address: the fragment would read as a different recipient, and the
+    // owner inference trusts structured meta over the intact header in the text. Truncation ends at the
+    // last whole recipient inside the cap — dropping evidence is safe, inventing it is not.
+    const capped = (v: string, cap: number): string => {
+      const t = v.trim();
+      if (t.length <= cap) return t;
+      const cut = t.slice(0, cap);
+      const last = cut.lastIndexOf(",");
+      return (last > 0 ? cut.slice(0, last) : "").trim();
+    };
     for (const line of head.split(/\r?\n/)) {
       if (line.startsWith(" ") || line.startsWith("\t")) continue; // folded continuations stay unread
       const m = /^(to|cc|from|delivered-to)\s*:\s*(.+)$/i.exec(line);
       if (!m) continue;
       const key = m[1]!.toLowerCase();
-      const value = m[2]!.trim().slice(0, 300);
+      const value = capped(m[2]!, 300);
+      if (value === "") continue;
       if (key === "delivered-to") hops.push(value);
       else if (meta[key] === undefined) meta[key] = value;
     }
     // Servers prepend: the first hop in head order is the final delivery, the strongest owner evidence.
-    if (hops.length > 0) meta["delivered-to"] = hops.join(", ").slice(0, 500);
+    if (hops.length > 0) {
+      const joined = hops.join(", ");
+      meta["delivered-to"] = joined.length <= 500 ? joined : hops[0]!;
+    }
   }
   return meta;
 }
