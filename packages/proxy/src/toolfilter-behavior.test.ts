@@ -64,6 +64,23 @@ describe("toolfilter evidence behavior", () => {
       "  }",
       "]",
     ].join("\n");
+  const pyralisAccountRecord = (beforeContact: string[], dates: string[]) =>
+    [
+      "[",
+      "  {",
+      '    "subject": "pyralis",',
+      '    "account": "Havocrest",',
+      ...beforeContact,
+      '    "contact_info": {',
+      '      "owner": "pyralis owner for escalations: Ruby Kumar"',
+      "    },",
+      '    "dates": {',
+      ...dates,
+      "    }",
+      "  }",
+      "]",
+    ].join("\n");
+
   const pyralisStatus = (status: string) =>
     pyralisRecord('    "dates": {', `      "status": "${status}",`, '      "note": "complete by 15 Apr 2026"', "    }");
 
@@ -1543,21 +1560,10 @@ describe("toolfilter evidence behavior", () => {
   });
 
   test("json compound rescue rejects capitalized historical status", () => {
-    const output = [
-      "[",
-      "  {",
-      '    "subject": "pyralis",',
-      '    "account": "Havocrest",',
-      '    "contact_info": {',
-      '      "owner": "pyralis owner for escalations: Ruby Kumar"',
-      "    },",
-      '    "dates": {',
-      '      "status": "Historical",',
-      '      "note": "complete by 15 Apr 2026"',
-      "    }",
-      "  }",
-      "]",
-    ].join("\n");
+    const output = pyralisAccountRecord(
+      [],
+      ['      "status": "Historical",', '      "note": "complete by 15 Apr 2026"'],
+    );
     const got = filter.filter(
       "Who should I contact about pyralis and when is the renewal due?",
       "query_db",
@@ -1568,21 +1574,7 @@ describe("toolfilter evidence behavior", () => {
   });
 
   test("json compound rescue matches accounts case-insensitively", () => {
-    const output = [
-      "[",
-      "  {",
-      '    "subject": "pyralis",',
-      '    "account": "Havocrest",',
-      '    "status": "current",',
-      '    "contact_info": {',
-      '      "owner": "pyralis owner for escalations: Ruby Kumar"',
-      "    },",
-      '    "dates": {',
-      '      "note": "complete by 15 Apr 2026"',
-      "    }",
-      "  }",
-      "]",
-    ].join("\n");
+    const output = pyralisAccountRecord(['    "status": "current",'], ['      "note": "complete by 15 Apr 2026"']);
     const got = filter.filter(
       "Who should I contact about pyralis and when is the renewal due?",
       "query_db",
