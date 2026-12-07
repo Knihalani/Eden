@@ -58,6 +58,10 @@ const kestrelDeployFreeze = () =>
     statement: "Kestrel deploys are frozen from 4 to 9 November.",
   });
 
+type EnricherOptions = ConstructorParameters<typeof CardEnricher>[1];
+const enricher = (maker: CardMaker, options?: EnricherOptions, now: () => number = () => NOW, budget = new Budget()) =>
+  new CardEnricher({ maker, budget, now }, options);
+
 describe("the prefilter (worthCarding)", () => {
   test("constraint language passes; bulk mail, invitations and small talk do not", () => {
     expect(worthCarding(item("a", "Ops", "The Kestrel cluster is frozen from 4 to 9 November."))).toBe(true);
@@ -408,7 +412,7 @@ describe("the enricher (CardEnricher)", () => {
 
   test("batches of ten, in the background; the prefilter and the content hash save calls", async () => {
     const maker = new TableMaker(table);
-    const e = new CardEnricher({ maker, budget: new Budget(), now: () => NOW });
+    const e = enricher(maker);
     const items = Array.from({ length: 25 }, (_, n) => frozen(n));
     e.enqueue(scope, [...items, item("chat", "Catching up", "Fancy drinks next week?")]);
     // Nothing is made on the caller's path.
@@ -427,7 +431,7 @@ describe("the enricher (CardEnricher)", () => {
     // Ten pages of three items, one stored per turn of the event loop, as `syncIngestTurns` stores them.
     const run = async (gather: boolean) => {
       const maker = new TableMaker(table);
-      const e = new CardEnricher({ maker, budget: new Budget(), now: () => NOW });
+      const e = enricher(maker);
       let left = 10;
       let tail: Promise<void> = Promise.resolve();
       if (gather) e.gather = () => (left > 0 ? tail : null);
@@ -460,7 +464,7 @@ describe("the enricher (CardEnricher)", () => {
     // Ten pages of three items, 40 ms apart: 400 ms of stores, longer than the cut.
     const run = async (gatherMs: number) => {
       const maker = new TableMaker(table);
-      const e = new CardEnricher({ maker, budget: new Budget(), now: () => NOW }, { gatherMs });
+      const e = enricher(maker, { gatherMs });
       let left = 10;
       let tail: Promise<void> = Promise.resolve();
       e.gather = () => (left > 0 ? tail : null);
@@ -489,21 +493,13 @@ describe("the enricher (CardEnricher)", () => {
     expect(uncut.calls).toEqual([10, 10, 10]);
     // A value that is not a positive number would never cut (`now >= NaN` is false): refused at construction.
     for (const bad of [NaN, 0, -1, "x" as unknown as number]) {
-      expect(
-        () =>
-          new CardEnricher(
-            { maker: new TableMaker(table), budget: new Budget(), now: () => NOW },
-            {
-              gatherMs: bad,
-            },
-          ),
-      ).toThrow("gatherMs must be a positive number");
+      expect(() => enricher(new TableMaker(table), { gatherMs: bad })).toThrow("gatherMs must be a positive number");
     }
   });
 
   test("gather (D370): a forgotten user's drain stops waiting at once, with no call", async () => {
     const maker = new TableMaker(table);
-    const e = new CardEnricher({ maker, budget: new Budget(), now: () => NOW });
+    const e = enricher(maker);
     // Stores that never get their turn: only the deadline (250 ms) or the forget ends the wait.
     e.gather = () => new Promise<void>(() => {});
     e.enqueue(scope, [frozen(0), frozen(1)]);
@@ -517,7 +513,7 @@ describe("the enricher (CardEnricher)", () => {
   });
 
   test("a card is used only by requests that arrive after it was made", async () => {
-    const e = new CardEnricher({ maker: new TableMaker(table), budget: new Budget(), now: () => NOW });
+    const e = enricher(new TableMaker(table));
     e.enqueue(scope, [frozen(0)]);
     await e.idle();
     expect(e.cardsOf(scope, ["chat:f0"], NOW).size).toBe(0);
@@ -542,7 +538,7 @@ describe("the enricher (CardEnricher)", () => {
         statement: "The Kestrel deploy freeze runs from 6 to 10 November.",
       }),
     });
-    const e = new CardEnricher({ maker, budget: new Budget(), now: () => NOW });
+    const e = enricher(maker);
     e.enqueue(scope, [oldItem, newItem]);
     await e.idle();
     const got = e.cardsOf(scope, [oldItem.id, newItem.id], NOW + 1);
@@ -575,7 +571,7 @@ describe("the enricher (CardEnricher)", () => {
         statement: "The Kestrel deploy freeze now runs from 6 to 10 November.",
       }),
     });
-    const e = new CardEnricher({ maker, budget: new Budget(), now: () => NOW });
+    const e = enricher(maker);
     e.enqueue(scope, [broadItem, deployItem]);
     await e.idle();
     const got = e.cardsOf(scope, [broadItem.id, deployItem.id], NOW + 1);
@@ -602,7 +598,7 @@ describe("the enricher (CardEnricher)", () => {
         statement: "The Kestrel planning meeting moves to 20 November.",
       }),
     });
-    const e = new CardEnricher({ maker, budget: new Budget(), now: () => NOW });
+    const e = enricher(maker);
     e.enqueue(scope, [freezeItem, meetingItem]);
     await e.idle();
     const got = e.cardsOf(scope, [freezeItem.id, meetingItem.id], NOW + 1);
@@ -629,7 +625,7 @@ describe("the enricher (CardEnricher)", () => {
         statement: "The Kestrel deploy freeze moves to 20 to 25 November.",
       }),
     });
-    const e = new CardEnricher({ maker, budget: new Budget(), now: () => NOW });
+    const e = enricher(maker);
     // Extraction order is not source time: the replacement is read first here and must still win.
     e.enqueue(scope, [moved, original]);
     await e.idle();
@@ -668,7 +664,7 @@ describe("the enricher (CardEnricher)", () => {
         "2026-11-10",
       ),
     });
-    const e = new CardEnricher({ maker, budget: new Budget(), now: () => NOW });
+    const e = enricher(maker);
     e.askState();
     // The lift is queued before the hold it clears: extraction order must not become temporal truth.
     e.enqueue(scope, [lift, first, again]);
@@ -709,7 +705,7 @@ describe("the enricher (CardEnricher)", () => {
         state: "lifted",
       },
     });
-    const e = new CardEnricher({ maker, budget: new Budget(), now: () => NOW });
+    const e = enricher(maker);
     e.askState();
     e.enqueue(scope, [deployFreeze, travelFreeze, lift]);
     await e.idle();
@@ -745,7 +741,7 @@ describe("the enricher (CardEnricher)", () => {
         statement: "The Kestrel deploy freeze moves to 20 November.",
       }),
     });
-    const e = new CardEnricher({ maker, budget: new Budget(), now: () => NOW });
+    const e = enricher(maker);
     e.askState();
     e.enqueue(scope, [payFreeze, deployFreeze, lift]);
     await e.idle();
@@ -782,7 +778,7 @@ describe("the enricher (CardEnricher)", () => {
         statement: "hotel cap changes",
       });
     const maker = new TableMaker({ "Hotel cap": capCard(180), "Hotel cap update": capCard(210) });
-    const e = new CardEnricher({ maker, budget: new Budget(), now: () => NOW });
+    const e = enricher(maker);
     e.askState();
     e.enqueue(scope, [oldCap, newCap]);
     await e.idle();
@@ -800,7 +796,7 @@ describe("the enricher (CardEnricher)", () => {
     const maker = new TableMaker({
       "Deploy freeze": kestrelDeployFreeze(),
     });
-    const e = new CardEnricher({ maker, budget: new Budget(), now: () => NOW });
+    const e = enricher(maker);
     e.enqueue(scope, [first, second]);
     await e.idle();
     expect(e.cardsOf(scope, [first.id, second.id], NOW + 1).size).toBe(2);
@@ -814,7 +810,7 @@ describe("the enricher (CardEnricher)", () => {
   });
 
   test("users are isolated, and forget drops one user's cards and stops their enrichment", async () => {
-    const e = new CardEnricher({ maker: new TableMaker(table), budget: new Budget(), now: () => NOW });
+    const e = enricher(new TableMaker(table));
     const a = { tenantId: "t", userId: "a" };
     const b = { tenantId: "t", userId: "b" };
     e.enqueue(a, [frozen(1)]);
@@ -832,9 +828,11 @@ describe("the enricher (CardEnricher)", () => {
 
   test("bounded: cards per user, users per tenant, the queue; the budget stops calls", async () => {
     const maker = new TableMaker(table);
-    const e = new CardEnricher(
-      { maker, budget: new Budget({ callsPerSession: 99, usdPerSession: 99, usdPerUserDay: 0.004 }), now: () => NOW },
+    const e = enricher(
+      maker,
       { maxCardsPerUser: 5, maxUsersPerTenant: 2, maxQueue: 12, estimatedCallUsd: 0.002 },
+      () => NOW,
+      new Budget({ callsPerSession: 99, usdPerSession: 99, usdPerUserDay: 0.004 }),
     );
     e.enqueue(
       scope,
@@ -859,7 +857,7 @@ describe("the enricher (CardEnricher)", () => {
 
   test("a card that shares no word with its item (a batch's indexes crossed) is dropped, not kept", async () => {
     const crossed = { "Ops 0": card({ statement: "Commercial owner for Globex changed", entities: ["Tamsin"] }) };
-    const e = new CardEnricher({ maker: new TableMaker(crossed), budget: new Budget(), now: () => NOW });
+    const e = enricher(new TableMaker(crossed));
     e.enqueue(scope, [frozen(0)]);
     await e.idle();
     expect(e.stats.unanchored).toBe(1);
@@ -869,7 +867,7 @@ describe("the enricher (CardEnricher)", () => {
 
   test("a failing model gets one bounded retry, then fails open", async () => {
     const maker = new TableMaker(table, true);
-    const e = new CardEnricher({ maker, budget: new Budget(), now: () => NOW });
+    const e = enricher(maker);
     e.enqueue(scope, [frozen(0)]);
     await e.idle();
     expect(maker.calls).toEqual([1, 1]);
@@ -880,7 +878,7 @@ describe("the enricher (CardEnricher)", () => {
   test("foreground quiet holds queued card batches until the engine clock passes it", async () => {
     let now = NOW;
     const maker = new TableMaker(table);
-    const e = new CardEnricher({ maker, budget: new Budget(), now: () => now }, { foregroundQuietMs: 1_000 });
+    const e = enricher(maker, { foregroundQuietMs: 1_000 }, () => now);
     e.foreground();
     e.enqueue(scope, [frozen(0)]);
     await Bun.sleep(10);
@@ -892,7 +890,7 @@ describe("the enricher (CardEnricher)", () => {
 
   test("a completed model step releases foreground quiet for inter-turn extraction", async () => {
     const maker = new TableMaker(table);
-    const e = new CardEnricher({ maker, budget: new Budget(), now: () => NOW }, { foregroundQuietMs: 60_000 });
+    const e = enricher(maker, { foregroundQuietMs: 60_000 });
     e.foreground();
     e.enqueue(scope, [frozen(0)]);
     await Bun.sleep(10);
@@ -904,7 +902,7 @@ describe("the enricher (CardEnricher)", () => {
 
   test("one session's completed model step does not release another session's foreground window", async () => {
     const maker = new TableMaker(table);
-    const e = new CardEnricher({ maker, budget: new Budget(), now: () => NOW }, { foregroundQuietMs: 60_000 });
+    const e = enricher(maker, { foregroundQuietMs: 60_000 });
     const s1 = { ...scope, sessionId: "s1" };
     const s2 = { ...scope, sessionId: "s2" };
     e.foreground(s1);
@@ -922,7 +920,7 @@ describe("the enricher (CardEnricher)", () => {
     let now = NOW;
     const release: (() => void)[] = [];
     const maker = new TableMaker(table);
-    const e = new CardEnricher({ maker, budget: new Budget(), now: () => now }, { foregroundQuietMs: 1_000 });
+    const e = enricher(maker, { foregroundQuietMs: 1_000 }, () => now);
     e.gather = () =>
       new Promise<void>((resolve) => {
         release.push(resolve);
@@ -949,7 +947,7 @@ describe("the enricher (CardEnricher)", () => {
         return inner.make(items);
       },
     };
-    const e = new CardEnricher({ maker, budget: new Budget(), now: () => NOW });
+    const e = enricher(maker);
     e.enqueue(scope, [frozen(0)]);
     await e.idle();
     expect(calls).toBe(2);
@@ -970,7 +968,7 @@ describe("the enricher (CardEnricher)", () => {
         return inner.make(items);
       },
     };
-    const e = new CardEnricher({ maker, budget: new Budget(), now: () => NOW }, { batch: 2 });
+    const e = enricher(maker, { batch: 2 });
     e.enqueue(scope, [frozen(0), frozen(1)]);
     await e.idle();
     expect(seen).toEqual([["Ops 0", "Ops 1"], ["Ops 0"]]);
@@ -991,7 +989,7 @@ describe("the enricher (CardEnricher)", () => {
         return inner.make(items);
       },
     };
-    const e = new CardEnricher({ maker, budget: new Budget(), now: () => NOW });
+    const e = enricher(maker);
     e.enqueue(scope, [frozen(0)]);
     await e.idle();
     expect(inner.calls).toEqual([1]);
@@ -1011,7 +1009,7 @@ describe("the enricher (CardEnricher)", () => {
         return { cards: items.map(() => null), costUsd: 0.0015, unreadable: true };
       },
     };
-    const e = new CardEnricher({ maker, budget: new Budget(), now: () => NOW });
+    const e = enricher(maker);
     e.enqueue(scope, [frozen(0)]);
     await beganPromise;
     e.forget(scope, "chat");
@@ -1039,7 +1037,7 @@ describe("the enricher (CardEnricher)", () => {
         return inner.make(items);
       },
     };
-    const e = new CardEnricher({ maker, budget: new Budget(), now: () => NOW }, { batch: 2 });
+    const e = enricher(maker, { batch: 2 });
     const gone = { ...frozen(0), id: "gone:0", sourceId: "gone" };
     e.enqueue(scope, [gone, frozen(1)]);
     await beganPromise;
@@ -1062,7 +1060,7 @@ describe("the enricher (CardEnricher)", () => {
         throw new Error("model timeout");
       },
     };
-    const e = new CardEnricher({ maker, budget: new Budget(), now: () => NOW });
+    const e = enricher(maker);
     e.enqueue(scope, [frozen(0)]);
     await beganPromise;
     e.forget(scope, "chat");
@@ -1130,7 +1128,7 @@ describe("cards in the engine (config.cards)", () => {
   const run = async (config: Partial<typeof CORE_CONFIG>, table: Record<string, Card>, users = ["u1"]) => {
     let clock = NOW;
     const maker = new TableMaker(table);
-    const cards = new CardEnricher({ maker, budget: new Budget(), now: () => clock });
+    const cards = enricher(maker, undefined, () => clock);
     const p = partnerFor(
       async () => [anySource([kestrel("from 4 Nov until 9 Nov")])],
       cards,
@@ -1207,7 +1205,7 @@ describe("cards in the engine (config.cards)", () => {
         statement: "Kestrel cluster is read-only from 20 to 25 November.",
       }),
     };
-    const cards = new CardEnricher({ maker: new TableMaker(table), budget: new Budget(), now: () => clock });
+    const cards = enricher(new TableMaker(table), undefined, () => clock);
     const p = partnerFor(
       async () => [anySource([oldNotice, movedNotice])],
       cards,
@@ -1249,11 +1247,7 @@ describe("cards in the engine (config.cards)", () => {
   // the caller's clock runs behind the engine's.
   const revokeOrLag = async (revoke: boolean, lag: number) => {
     let clock = NOW;
-    const cards = new CardEnricher({
-      maker: new TableMaker(cardFor("2026-11-04", "2026-11-09")),
-      budget: new Budget(),
-      now: () => clock,
-    });
+    const cards = enricher(new TableMaker(cardFor("2026-11-04", "2026-11-09")), undefined, () => clock);
     const mail: Source = { id: "mail", kind: "test", description: "Mail", search: async () => [] };
     let sources: Source[] = [anySource([kestrel("from 4 Nov until 9 Nov")]), mail];
     const p = partnerFor(
