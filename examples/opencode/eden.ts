@@ -33,6 +33,8 @@ import {
   envOf,
   heldResult,
   MAX_KEPT_BYTES,
+  rememberCopyCount,
+  rememberReported,
   textOf,
   withSources,
   type Injection,
@@ -158,7 +160,7 @@ async function transform(output: { messages: HookMessage[] }): Promise<void> {
     const ck = contentKey({ role: m.info.role, text: textOf(m.parts.map((p) => ({ type: p.type, text: p.text }))) });
     const cn = (contentCopies.get(ck) ?? 0) + 1;
     contentCopies.set(ck, cn);
-    s.copyCounts.set(ck, cn);
+    rememberCopyCount(s.copyCounts, ck, cn);
     return `${k}#${n}`;
   });
   const lastUser = messages.map((m) => m.info.role).lastIndexOf("user");
@@ -187,7 +189,7 @@ async function transform(output: { messages: HookMessage[] }): Promise<void> {
     for (const p of m.parts) {
       if (p.type !== "tool" || !p.callID || p.tool === ASK) continue;
       if (!s.reportedCalls.has(p.callID)) {
-        s.reportedCalls.add(p.callID);
+        rememberReported(s.reportedCalls, p.callID);
         const { injection } = await s.eden.observe(
           { kind: "tool_call", tool: p.tool ?? "tool", input: p.state?.input ?? {} },
           { waitMs: 0 },
@@ -195,7 +197,7 @@ async function transform(output: { messages: HookMessage[] }): Promise<void> {
         if (injection) got.push(injection);
       }
       if ((p.state?.status === "completed" || p.state?.status === "error") && !s.reportedResults.has(p.callID)) {
-        s.reportedResults.add(p.callID);
+        rememberReported(s.reportedResults, p.callID);
         const text = p.state.status === "error" ? (p.state.error ?? "") : (p.state.output ?? "");
         const { injection } = await s.eden.observe(
           {
@@ -263,7 +265,7 @@ async function reportAssistant(text: string | undefined, sid: string | undefined
     const hash = contentKey({ role: "assistant", text });
     const key = `${hash}#${(s.copyCounts.get(hash) ?? 0) + 1}`;
     if (surface.dedupe(s, key)) return;
-    s.reportedAssistant.add(hash);
+    rememberReported(s.reportedAssistant, hash);
     const client = await liveClient(s);
     if (!client) return;
     s.reported = s.reported.then(async () => {
@@ -300,7 +302,7 @@ export const Eden = async (ctx: {
       const client = s ? await liveClient(s) : null;
       if (!s || !client) return;
       if (input.callID && !s.reportedCalls.has(input.callID)) {
-        s.reportedCalls.add(input.callID);
+        rememberReported(s.reportedCalls, input.callID);
         const { injection } = await client.observe(
           { kind: "tool_call", tool: input.tool ?? "tool", input: output.args ?? {} },
           { waitMs: 0 },
@@ -311,7 +313,7 @@ export const Eden = async (ctx: {
       if (check.verdict !== "finding" || !check.finding) return;
       const held = heldResult(input.tool ?? "tool", check.finding);
       if (input.callID) {
-        s.reportedResults.add(input.callID);
+        rememberReported(s.reportedResults, input.callID);
         s.reported = s.reported.then(async () => {
           const { injection } = await client.observe(
             { kind: "tool_result", tool: input.tool ?? "tool", output: held },
@@ -335,7 +337,7 @@ export const Eden = async (ctx: {
       if (input.tool === ASK || !input.callID) return;
       const s = await sessionFor(sessionKey(input.sessionID));
       if (!s || s.reportedResults.has(input.callID)) return;
-      s.reportedResults.add(input.callID);
+      rememberReported(s.reportedResults, input.callID);
       const client = await liveClient(s);
       if (!client) return;
       const text =

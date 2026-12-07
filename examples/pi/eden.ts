@@ -29,6 +29,7 @@ import {
   createLocalSurface,
   edenId,
   heldResult,
+  rememberReported,
   textOf,
   withSources,
   type Injection,
@@ -194,7 +195,7 @@ export default function eden(pi: Pi): void {
           const { injection } = await s.eden.observe(ev, w ? {} : { waitMs: 0 });
           if (injection) got.push(injection);
         }
-        if (m.role === "toolResult" && m.toolCallId) s.reportedResults.add(m.toolCallId);
+        if (m.role === "toolResult" && m.toolCallId) rememberReported(s.reportedResults, m.toolCallId);
       }
       s.firstCall = false;
       got.push(...(await s.eden.pending()), ...s.queued.splice(0));
@@ -235,7 +236,7 @@ export default function eden(pi: Pi): void {
       if (check.verdict !== "finding" || !check.finding) return undefined;
       const held = heldResult(event.toolName ?? "tool", check.finding);
       if (event.toolCallId) {
-        s.reportedResults.add(event.toolCallId);
+        rememberReported(s.reportedResults, event.toolCallId);
         s.reported = s.reported.then(async () => {
           const { injection } = await client.observe(
             { kind: "tool_result", tool: event.toolName ?? "tool", output: held },
@@ -265,7 +266,7 @@ export default function eden(pi: Pi): void {
       if (event.toolName === ASK || !event.toolCallId) return;
       const s = await sessionFor(sessionKey(ctx));
       if (!s || s.reportedResults.has(event.toolCallId)) return;
-      s.reportedResults.add(event.toolCallId);
+      rememberReported(s.reportedResults, event.toolCallId);
       const client = await liveClient(s);
       if (!client) return;
       const payload = event.content ?? event.result;

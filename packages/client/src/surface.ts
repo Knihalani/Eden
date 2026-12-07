@@ -18,6 +18,21 @@ export const MAX_KEPT_BYTES = 64_000;
 /** A session's seen-dedup bound: the oldest entries go once it is passed. */
 export const MAX_SEEN = 4_000;
 
+/** Records a hook/reporting key in insertion order, bounded oldest-first; false when it was already present. */
+export function rememberReported(seen: Set<string>, key: string): boolean {
+  if (seen.has(key)) return false;
+  seen.add(key);
+  if (seen.size > MAX_SEEN) seen.delete(seen.values().next().value!);
+  return true;
+}
+
+/** Records a content key's transcript copy count in a bounded least-recently-updated map. */
+export function rememberCopyCount(copies: Map<string, number>, key: string, count: number): void {
+  copies.delete(key);
+  copies.set(key, count);
+  if (copies.size > MAX_SEEN) copies.delete(copies.keys().next().value!);
+}
+
 /** A text-bearing content block, the shape every agent's message union shares. */
 export interface TextBlock {
   type?: string;
