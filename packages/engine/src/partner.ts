@@ -639,6 +639,7 @@ export class ContextPartner extends PartnerAsk {
     };
 
     this.dropRemovedPending(s);
+    this.dropHandedPending(s);
     const queued = s.pending.shift() ?? null;
     const lookup =
       wantsLookup(event, text, terms, s.vocab) ||

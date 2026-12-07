@@ -35,6 +35,7 @@ import {
   PLAN_SENT,
   READER_POOL_CAP,
   TIME_WORD,
+  UPDATED,
   bulkMail,
   docYears,
   docSpan,
@@ -245,6 +246,7 @@ export abstract class PartnerDelivery extends PartnerCore {
     // that renders the current copy is dropped. Queue order holds otherwise.
     this.dropRemovedPending(s);
     this.dropCheckedOut(s);
+    this.dropHandedPending(s);
     const out = this.currentLast(s, this.withoutCoveredUpdates(s.pending.splice(0)));
     // A stream-triggered drain is not itself generation context collection: only a packet worth answering pauses
     // background extraction for the model step that may follow it.
@@ -319,6 +321,24 @@ export abstract class PartnerDelivery extends PartnerCore {
       if (!packet.citations.some((c) => this.deps.cache.isHeldGone(s.scope, c.itemId, now))) continue;
       s.pending.splice(k, 1);
       this.withdraw(s, packet);
+    }
+  }
+
+  /**
+   * Drops a queued packet whose every item the agent was already handed through another path (D2214): the
+   * synchronous reply to the very request the push was still settling for, or an ask's answer. The measured
+   * benchmark waste was exactly this — one packet handed in the reply and again in the pending poll. `shown`
+   * holds only what a handed packet actually rendered, so an item its budget cut never counts as seen. An
+   * `updated:` packet still goes: it carries the item's new version.
+   */
+  protected dropHandedPending(s: Session): void {
+    if (s.pending.length === 0 || !s.shown || s.shown.size === 0) return;
+    const handed = new Set<string>();
+    for (const key of s.shown.keys()) handed.add(key.slice(0, key.indexOf("\u0000")));
+    for (let k = s.pending.length - 1; k >= 0; k--) {
+      const packet = s.pending[k]!;
+      if (packet.reason.startsWith(UPDATED)) continue;
+      if (packet.citations.length > 0 && packet.citations.every((c) => handed.has(c.itemId))) s.pending.splice(k, 1);
     }
   }
 
