@@ -669,6 +669,22 @@ describe("usage measurement", () => {
             },
       body: JSON.stringify(body),
     });
+  const sseUpstream = (write: (send: (chunk: string) => void) => void, contentType = "text/event-stream") =>
+    Bun.serve({
+      port: 0,
+      async fetch() {
+        const enc = new TextEncoder();
+        return new Response(
+          new ReadableStream({
+            start(c) {
+              write((chunk) => c.enqueue(enc.encode(chunk)));
+              c.close();
+            },
+          }),
+          { headers: { "content-type": contentType } },
+        );
+      },
+    });
   test("anthropic non-streaming usage reports cache read and write tokens", async () => {
     const usageSeen: any[] = [];
     const usageUpstream = Bun.serve({
@@ -711,27 +727,13 @@ describe("usage measurement", () => {
   });
   test("openai streaming usage rides the final chunk", async () => {
     const usageSeen: any[] = [];
-    const streamUpstream = Bun.serve({
-      port: 0,
-      async fetch() {
-        const enc = new TextEncoder();
-        return new Response(
-          new ReadableStream({
-            start(c) {
-              c.enqueue(enc.encode('data: {"choices":[{"delta":{"content":"hi"}}]}\n\n'));
-              c.enqueue(
-                enc.encode(
-                  'data: {"usage":{"prompt_tokens":500,"completion_tokens":20,"prompt_tokens_details":{"cached_tokens":400}}}\n\n',
-                ),
-              );
-              c.enqueue(enc.encode("data: [DONE]\n\n"));
-              c.close();
-            },
-          }),
-          { headers: { "content-type": "Text/Event-Stream; charset=utf-8" } },
-        );
-      },
-    });
+    const streamUpstream = sseUpstream((send) => {
+      send('data: {"choices":[{"delta":{"content":"hi"}}]}\n\n');
+      send(
+        'data: {"usage":{"prompt_tokens":500,"completion_tokens":20,"prompt_tokens_details":{"cached_tokens":400}}}\n\n',
+      );
+      send("data: [DONE]\n\n");
+    }, "Text/Event-Stream; charset=utf-8");
     try {
       const proxy = usageProxy(streamUpstream.port, usageSeen);
       const res = await proxy(
@@ -803,28 +805,12 @@ describe("usage measurement", () => {
   });
   test("a stream longer than the tap's memory still reports its final usage", async () => {
     const usageSeen: any[] = [];
-    const u = Bun.serve({
-      port: 0,
-      async fetch() {
-        const enc = new TextEncoder();
-        return new Response(
-          new ReadableStream({
-            start(c) {
-              c.enqueue(
-                enc.encode(
-                  'data: {"type":"message_start","message":{"usage":{"input_tokens":900,"cache_read_input_tokens":700}}}\n\n',
-                ),
-              );
-              // Two megabytes of content push the flat prefix past any cap; the output count rides the end.
-              const filler = `data: ${JSON.stringify({ type: "content_block_delta", delta: { text: "x".repeat(100_000) } })}\n\n`;
-              for (let i = 0; i < 22; i++) c.enqueue(enc.encode(filler));
-              c.enqueue(enc.encode('data: {"type":"message_delta","usage":{"output_tokens":321}}\n\n'));
-              c.close();
-            },
-          }),
-          { headers: { "content-type": "text/event-stream" } },
-        );
-      },
+    const u = sseUpstream((send) => {
+      send('data: {"type":"message_start","message":{"usage":{"input_tokens":900,"cache_read_input_tokens":700}}}\n\n');
+      // Two megabytes of content push the flat prefix past any cap; the output count rides the end.
+      const filler = `data: ${JSON.stringify({ type: "content_block_delta", delta: { text: "x".repeat(100_000) } })}\n\n`;
+      for (let i = 0; i < 22; i++) send(filler);
+      send('data: {"type":"message_delta","usage":{"output_tokens":321}}\n\n');
     });
     try {
       const proxy = usageProxy(u.port, usageSeen);
@@ -845,25 +831,9 @@ describe("usage measurement", () => {
   });
   test("an in-stream anthropic error reports no usage", async () => {
     const usageSeen: any[] = [];
-    const u = Bun.serve({
-      port: 0,
-      async fetch() {
-        const enc = new TextEncoder();
-        return new Response(
-          new ReadableStream({
-            start(c) {
-              c.enqueue(
-                enc.encode(
-                  'data: {"type":"message_start","message":{"usage":{"input_tokens":500,"cache_read_input_tokens":100}}}\n\n',
-                ),
-              );
-              c.enqueue(enc.encode('data: {"type":"error","error":{"type":"overloaded_error","message":"x"}}\n\n'));
-              c.close();
-            },
-          }),
-          { headers: { "content-type": "text/event-stream" } },
-        );
-      },
+    const u = sseUpstream((send) => {
+      send('data: {"type":"message_start","message":{"usage":{"input_tokens":500,"cache_read_input_tokens":100}}}\n\n');
+      send('data: {"type":"error","error":{"type":"overloaded_error","message":"x"}}\n\n');
     });
     try {
       const proxy = usageProxy(u.port, usageSeen);
@@ -884,34 +854,18 @@ describe("usage measurement", () => {
   test("a terminal event larger than any window still reports, and the bytes pass through whole", async () => {
     const usageSeen: any[] = [];
     const imageText = "x".repeat(1_200_000);
-    const u = Bun.serve({
-      port: 0,
-      async fetch() {
-        const enc = new TextEncoder();
-        return new Response(
-          new ReadableStream({
-            start(c) {
-              // One giant terminal event, its opening long past the first megabyte.
-              for (let i = 0; i < 15; i++)
-                c.enqueue(
-                  enc.encode(
-                    `data: ${JSON.stringify({ type: "response.output_item.done", item: { text: imageText } })}\n\n`,
-                  ),
-                );
-              const completed = {
-                type: "response.completed",
-                response: {
-                  output: imageText,
-                  usage: { input_tokens: 2000, output_tokens: 400, input_tokens_details: { cached_tokens: 1500 } },
-                },
-              };
-              c.enqueue(enc.encode(`data: ${JSON.stringify(completed)}\n\n`));
-              c.close();
-            },
-          }),
-          { headers: { "content-type": "text/event-stream" } },
-        );
-      },
+    const u = sseUpstream((send) => {
+      // One giant terminal event, its opening long past the first megabyte.
+      for (let i = 0; i < 15; i++)
+        send(`data: ${JSON.stringify({ type: "response.output_item.done", item: { text: imageText } })}\n\n`);
+      const completed = {
+        type: "response.completed",
+        response: {
+          output: imageText,
+          usage: { input_tokens: 2000, output_tokens: 400, input_tokens_details: { cached_tokens: 1500 } },
+        },
+      };
+      send(`data: ${JSON.stringify(completed)}\n\n`);
     });
     try {
       const proxy = usageProxy(u.port, usageSeen);
