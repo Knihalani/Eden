@@ -118,6 +118,7 @@ export abstract class PartnerCheck extends PartnerDelivery {
     this.built.set(injection, {
       sourceIds: [...new Set(said.map((i) => i.sourceId))],
       items: said.map((i) => ({ sourceId: i.sourceId, id: i.id })),
+      handedIds: said.map((i) => i.id),
       text: shownText(text),
       ...(this.config.askDedup ? { shown: { items: said, text } } : {}),
       copies: copiesOf(said, this.config.revisionDiff),

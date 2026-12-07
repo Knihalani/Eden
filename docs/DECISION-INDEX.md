@@ -22,6 +22,7 @@ Statuses are read from the text by heuristics, so read the row before relying on
 | D2211 | 2026-12-07 | Adopted: compaction reads HTML line breaks and drops dial-in noise. | adopted |
 | D2212 | 2026-12-07 | Adopted: the turn gate's chatter veto yields to a question carrying a typed entity. | adopted |
 | D2213 | 2026-12-07 | Adopted: the wait for Eden's lookup is configurable end to end (`EDEN_PROXY_WAIT_MS`, `EDEN_MAX_WAIT_MS`, the client's `maxWaitMs`). | adopted |
+| D2214 | 2026-12-07 | Adopted: a queued pending packet whose every item the agent was already handed is dropped at drain time. | adopted |
 | D2120 | 2026-11-28 | Adopted: `agent-ab` exposes the user-message wait as `--wait-ms` (default 3,000, bounded 0–5,000). | adopted |
 | D2118 | 2026-11-28 | Adopted: `regrade.ts` uses the same local-endpoint key discipline as `agent-ab`. | adopted |
 | D2119 | 2026-11-28 | Adopted: the embedded personal-agent example preflights loopback model endpoints before its loop. | adopted |

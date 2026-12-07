@@ -23,6 +23,8 @@ export interface FrozenSession {
   /** The saved session's turn at write: `Ledger.seed` re-anchors by it so elapsed cooldown turns still count. */
   turn: number;
   ledger: LedgerSnapshot;
+  /** Items the session's handed packets actually rendered (`Session.handed`), least recently handed first. */
+  handed?: string[];
   delivered: {
     sketch: Sketch | null;
     refs: string[];
@@ -61,6 +63,7 @@ export function isFrozenSession(x: unknown): x is FrozenSession {
     Array.isArray(s.ledger.delivered) &&
     Array.isArray(s.ledger.versions) &&
     Array.isArray(s.ledger.shown) &&
+    (s.handed === undefined || (Array.isArray(s.handed) && s.handed.every((id) => typeof id === "string"))) &&
     Array.isArray(s.delivered) &&
     typeof s.sessionId === "string" &&
     typeof s.turn === "number" &&
@@ -149,7 +152,9 @@ export function freezeSession(s: Session): FrozenSession | null {
       years: [...d.years],
       span: d.span === undefined ? undefined : ([...d.span] as [number, number]),
     }));
-  if (ledger.delivered.length === 0 && ledger.shown.length === 0 && delivered.length === 0) return null;
+  if (ledger.delivered.length === 0 && ledger.shown.length === 0 && delivered.length === 0 && s.handed.size === 0)
+    return null;
+  const handed = s.handed.size > 0 ? [...s.handed] : undefined;
   const outstanding = [...s.outstanding.values()].map((o) => ({
     injectionId: o.injectionId,
     sourceIds: [...o.sourceIds],
@@ -159,7 +164,7 @@ export function freezeSession(s: Session): FrozenSession | null {
     bytes: o.bytes,
     warning: o.warning,
   }));
-  return { sessionId: s.id, turn: s.turn, ledger, delivered, outstanding };
+  return { sessionId: s.id, turn: s.turn, ledger, handed, delivered, outstanding };
 }
 
 /**
