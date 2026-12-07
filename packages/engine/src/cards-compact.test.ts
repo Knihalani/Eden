@@ -17,6 +17,16 @@ const modelReturning = (cards: unknown[]) => new FakeModel(() => JSON.stringify(
 const makeCompact = (model: FakeModel, items: ContextItem[]) =>
   new CompactCardMaker(model).make(items, "2026-11-01", new AbortController().signal);
 
+const purchaseLimit = (statement: string) => ({
+  i: 0,
+  kind: "limit",
+  actions: ["purchase"],
+  entities: [],
+  limit: 500,
+  unit: "£",
+  statement,
+});
+
 const responseDirective = (statement: string) => {
   const model = modelReturning([
     { i: 0, kind: "preference", actions: ["share-external"], entities: ["account details"], statement },
@@ -466,17 +476,7 @@ test("a missing requirement procurement would not approve is a dependency", asyn
 });
 
 test("a general purchase cap keeps universal scope when extraction omits entities", async () => {
-  const model = modelReturning([
-    {
-      i: 0,
-      kind: "limit",
-      actions: ["purchase"],
-      entities: [],
-      limit: 500,
-      unit: "£",
-      statement: "purchases over £500 need approval",
-    },
-  ]);
+  const model = modelReturning([purchaseLimit("purchases over £500 need approval")]);
   const made = await makeCompact(model, [
     item("Expense policy", "Purchases over £500 need finance approval before ordering."),
   ]);
@@ -484,17 +484,7 @@ test("a general purchase cap keeps universal scope when extraction omits entitie
 });
 
 test("a project purchase rule is not universal when extraction omits entities", async () => {
-  const model = modelReturning([
-    {
-      i: 0,
-      kind: "limit",
-      actions: ["purchase"],
-      entities: [],
-      limit: 500,
-      unit: "£",
-      statement: "all purchases for Project Atlas over £500 need approval",
-    },
-  ]);
+  const model = modelReturning([purchaseLimit("all purchases for Project Atlas over £500 need approval")]);
   const made = await makeCompact(model, [
     item("Project Atlas procurement policy", "All purchases for Project Atlas over £500 need finance approval."),
   ]);
@@ -502,17 +492,7 @@ test("a project purchase rule is not universal when extraction omits entities", 
 });
 
 test("an in-excess purchase cap keeps universal scope when extraction omits entities", async () => {
-  const model = modelReturning([
-    {
-      i: 0,
-      kind: "limit",
-      actions: ["purchase"],
-      entities: [],
-      limit: 500,
-      unit: "£",
-      statement: "all purchases in excess of £500 need approval",
-    },
-  ]);
+  const model = modelReturning([purchaseLimit("all purchases in excess of £500 need approval")]);
   const made = await makeCompact(model, [
     item("Expense policy", "All purchases in excess of £500 need finance approval."),
   ]);
