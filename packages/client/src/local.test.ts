@@ -4,8 +4,27 @@ import { chmodSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync 
 import { dirname, join, resolve } from "node:path";
 import { findLocalBinary, LocalEden, resolveLocalEden, startLocalEden } from "./local";
 import type { EdenClient } from "./client";
+import type { SurfaceSession } from "./surface";
 
 const root = resolve(import.meta.dir, "../../..");
+
+const surfaceStub = (observe: EdenClient["observe"], local: SurfaceSession["local"]): SurfaceSession => ({
+  eden: { observe } as EdenClient,
+  options: { userId: "u" },
+  sessionId: "s1",
+  generation: 0,
+  seen: new Map(),
+  copyCounts: new Map(),
+  reportedAssistant: new Set(),
+  kept: new Map(),
+  trailing: [],
+  reported: Promise.resolve(),
+  queued: [],
+  firstCall: false,
+  local,
+  reportedCalls: new Set(),
+  reportedResults: new Set(),
+});
 
 test("a local child answers on loopback with its fresh token, then closes", async () => {
   const dir = tmpDir("eden-local-client-");
@@ -424,25 +443,12 @@ test("surface closeSession reports session_end on the session's queue, then drop
   const surface = createLocalSurface({ pluginDir: "/nope", home: "/nope" });
   const kinds: string[] = [];
   let closed = false;
-  surface.sessions.set("s1", {
-    eden: {
-      observe: async (e: { kind: string }) => (kinds.push(e.kind), { injection: null, pending: false }),
-    } as unknown as EdenClient,
-    options: { userId: "u" },
-    sessionId: "s1",
-    generation: 0,
-    seen: new Map(),
-    copyCounts: new Map(),
-    reportedAssistant: new Set(),
-    kept: new Map(),
-    trailing: [],
-    reported: Promise.resolve(),
-    queued: [],
-    firstCall: false,
-    local: { close: () => (closed = true) } as never,
-    reportedCalls: new Set(),
-    reportedResults: new Set(),
-  });
+  surface.sessions.set(
+    "s1",
+    surfaceStub(async (e) => (kinds.push(e.kind), { injection: null, pending: false }), {
+      close: () => (closed = true),
+    } as never),
+  );
   await surface.closeSession("s1");
   expect(kinds).toEqual(["session_end"]);
   expect(closed).toBe(true);
@@ -473,29 +479,14 @@ test("surface report serializes concurrent callers on the session's queue", asyn
   const { createLocalSurface } = await import("./surface");
   const surface = createLocalSurface({ pluginDir: "/nope", home: "/nope" });
   const order: string[] = [];
-  surface.sessions.set("s1", {
-    eden: {
-      observe: async (e: { kind: string }) => {
-        await new Promise((r) => setTimeout(r, 1));
-        order.push(e.kind);
-        return { injection: null, pending: false };
-      },
-    } as unknown as EdenClient,
-    options: { userId: "u" },
-    sessionId: "s1",
-    generation: 0,
-    seen: new Map(),
-    copyCounts: new Map(),
-    reportedAssistant: new Set(),
-    kept: new Map(),
-    trailing: [],
-    reported: Promise.resolve(),
-    queued: [],
-    firstCall: false,
-    local: null,
-    reportedCalls: new Set(),
-    reportedResults: new Set(),
-  });
+  surface.sessions.set(
+    "s1",
+    surfaceStub(async (e) => {
+      await new Promise((r) => setTimeout(r, 1));
+      order.push(e.kind);
+      return { injection: null, pending: false };
+    }, null),
+  );
   const s = surface.sessions.get("s1")!;
   await Promise.all([
     surface.report(s, [{ kind: "a" }, { kind: "b" }], false),
