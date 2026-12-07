@@ -316,7 +316,9 @@ function fileMeta(path: string, size: number, mtimeMs: number, text: string): Re
       if (t.length <= cap) return t;
       let out = "";
       for (const part of t.split(",")) {
-        const next = out === "" ? part.trim() : `${out}, ${part.trim()}`;
+        // Compact join: the cap is for evidence, not typography — spaces added here would cost whole
+        // recipients their place in it.
+        const next = out === "" ? part.trim() : `${out},${part.trim()}`;
         if (next.length > cap) break;
         out = next;
       }
