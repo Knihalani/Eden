@@ -266,7 +266,12 @@ export function createHandler(
         const checked = checkEvent(body, chars);
         if (!checked.ok) return fail(400, checked.error);
         const query = queryOf(url);
-        const waitMs = Math.max(0, Math.min(5_000, Number(query.get("waitMs") ?? 0) || 0));
+        // The cap is the operator's (`EDEN_MAX_WAIT_MS`): hosted, 5 s bounds a connection the caller holds open;
+        // on-device, a tiny local runtime answers a push check in tens of seconds and the judged path needs the
+        // longer window (D2213). `EDEN_PROXY_WAIT_MS` counts too: the proxy spawns this server with its operator's
+        // environment, so one setting covers the pair.
+        const maxWaitMs = Number(process.env.EDEN_MAX_WAIT_MS ?? process.env.EDEN_PROXY_WAIT_MS ?? 5_000) || 5_000;
+        const waitMs = Math.max(0, Math.min(maxWaitMs, Number(query.get("waitMs") ?? 0) || 0));
         // `?shadow=1`: an integration trying Eden without injecting (the proxy's shadow mode): nothing is learned.
         const shadow = query.get("shadow") === "1";
         const observed = await partner.observe(checked.value, { waitMs, ...(shadow ? { shadow } : {}) });
