@@ -2036,7 +2036,7 @@ export class CardEnricher {
       for (const [hash] of candidates) u.verdicted.add(hash);
       let v;
       try {
-        v = await this.deps.maker.verdict(items, u.abort.signal, inferMailboxOwner(u.queue.map((q) => q.item)));
+        v = await this.deps.maker.verdict(items, u.abort.signal, inferMailboxOwner([...u.queue.map((q) => q.item), ...items]));
       } catch {
         // A failed pass un-marks nothing — verdicted means asked — but the budget settles and the next
         // generation of arrivals re-forms a batch without these. Fail open: the screen's priors stand.
