@@ -17,11 +17,11 @@ const T0 = Date.UTC(2026, 10, 2, 9);
 class Notes extends MappedSource {
   /** A listing at this cursor throws once (a connector's transient failure mid-poll). */
   failOnceAt: string | undefined;
-  override list(_s: Scope, cursor: string | undefined, limit: number): Promise<ListPage> {
+  override async list(_s: Scope, cursor: string | undefined, limit: number): Promise<ListPage> {
     if (cursor !== undefined && cursor === this.failOnceAt) {
       this.lists++;
       this.failOnceAt = undefined;
-      return Promise.reject(new Error("connector hiccup"));
+      throw new Error("connector hiccup");
     }
     return super.list(_s, cursor, limit);
   }
