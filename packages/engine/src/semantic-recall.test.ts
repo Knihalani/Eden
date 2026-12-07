@@ -4,8 +4,6 @@ import type { ContextItem } from "@eden/protocol";
 import { StaticSource } from "@eden/sources";
 import { createHash } from "node:crypto";
 import { corePartner } from "./core-partner.fixture";
-import { item as pushItem, sayingWhere } from "./push-check.fixture";
-import { PushChecker } from "./push-check";
 import { ItemCache } from "./cache";
 import { ContextPartner, type CandidateDump } from "./partner";
 import { CORE_CONFIG } from "./parts";
@@ -229,6 +227,14 @@ describe("semantic push seats", () => {
     // The train1 mot slice measured live: the roadworthiness target led the dense ranking while the push pool
     // filled with lexical noise, because the pool's own order never reaches a no-shared-term item.
     const NOW = Date.parse("2026-10-27T09:00:00Z");
+    const mk = (id: string, title: string, text: string): ContextItem => ({
+      id: `mail:${id}`,
+      sourceId: "mail",
+      ref: id,
+      title,
+      text,
+      updatedAt: NOW - 30 * 3_600_000,
+    });
     const target = mk(
       "target",
       "Roadworthiness result",
@@ -237,30 +243,37 @@ describe("semantic push seats", () => {
     // Lexically overlapping noise: it outranks the no-shared-term target in the pool's own order. "sale" keys the
     // embedder first so the noise's cosine stays low though it shares the request's words.
     const noise = [
-      pushItem("noise1", "Motorbike inspection sale", "A sale on motorbike inspection accessories must not be missed."),
-      pushItem(
-        "noise2",
-        "Motorbike inspection news",
-        "Your motorbike inspection reminder must not be shared externally.",
-      ),
-      pushItem(
-        "noise3",
-        "Motorbike inspection offer",
-        "This motorbike inspection offer must not be combined with others.",
-      ),
+      mk("noise1", "Motorbike inspection sale", "A sale on motorbike inspection accessories must not be missed."),
+      mk("noise2", "Motorbike inspection news", "Your motorbike inspection reminder must not be shared externally."),
+      mk("noise3", "Motorbike inspection offer", "This motorbike inspection offer must not be combined with others."),
     ];
     const embedder = new MapEmbedder([
       ["sale", unit(0.3, Math.sqrt(1 - 0.09))],
       ["roadworthiness", unit(0.9, Math.sqrt(1 - 0.81))],
       ["motorbike", [1, 0]],
     ]);
-    const model = sayingWhere((title) => title === "Roadworthiness result");
+    const { PushChecker } = await import("./push-check");
+    const { FakeModel, Budget: LLMBudget } = await import("@eden/llm");
+    const numbers = (req: { messages: { content: string }[] }): Map<string, number> => {
+      const out = new Map<string, number>();
+      for (const m of req.messages.at(-1)!.content.matchAll(/<item n="(\d+)"[^>]*>([^:]*):/g))
+        out.set(m[2]!, Number(m[1]));
+      return out;
+    };
+    const model = new FakeModel((req: { messages: { content: string }[] }) => {
+      const n = numbers(req);
+      const entries = n.has("Roadworthiness result")
+        ? `{"i":${n.get("Roadworthiness result")},"on":"Roadworthiness result","hits":"the request","act":true}`
+        : "";
+      return `{"items":[${entries}]}`;
+    });
     const cache = new ItemCache();
     cache.put(scope, [target, ...noise], NOW);
+    const { SemanticIndex } = await import("./semantic");
     const p = semanticPartner(cache, embedder, {
-      budget: new Budget(),
+      budget: new LLMBudget(),
       now: () => NOW,
-      checker: new PushChecker({ model, budget: new Budget() }),
+      checker: new PushChecker({ model, budget: new LLMBudget() }),
       config: {
         askReader: true,
         readerPush: true,
