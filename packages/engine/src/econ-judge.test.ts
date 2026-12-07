@@ -1,53 +1,18 @@
 import { describe, expect, test } from "bun:test";
 import { SourceMap } from "@eden/graph";
 import { Budget, FakeModel, type Model } from "@eden/llm";
-import { itemId, type AgentEvent, type ContextItem, type Injection, type Scope } from "@eden/protocol";
-import type { ListPage, SearchQuery, Source } from "@eden/sources";
+import { itemId, type AgentEvent, type Injection, type Scope } from "@eden/protocol";
 import { ItemCache } from "./cache";
 import { ContextPartner } from "./partner";
 import type { Trace } from "./trace";
 import { CORE_CONFIG } from "./parts";
+import { HOUR, SlowListSource } from "./push-behind.fixture";
 
 // docs/research/econ-judge.md: a lookup that does not wait for the sync's on-demand poll (`syncPollBehind`).
 
-const HOUR = 3_600_000;
 const T0 = Date.UTC(2026, 9, 20, 9);
 const scope = { tenantId: "t1", userId: "u1" };
 const ids = (xs: (Injection | null)[]) => xs.flatMap((x) => x?.citations.map((c) => c.itemId) ?? []);
-
-/** A connector with a recent-first list call that can be held open (`hold`), to see what a lookup waits for. */
-class SlowListSource implements Source {
-  readonly kind = "test";
-  readonly description = "test";
-  lists = 0;
-  searches = 0;
-  items: ContextItem[] = [];
-  private held: Promise<void> | null = null;
-  private free: (() => void) | null = null;
-  constructor(readonly id: string) {}
-  add(ref: string, title: string, text: string, at: number): void {
-    this.items.push({ id: itemId(this.id, ref), sourceId: this.id, ref, title, text, updatedAt: at });
-  }
-  hold(): void {
-    this.held = new Promise((r) => (this.free = r));
-  }
-  release(): void {
-    this.free?.();
-    this.held = null;
-  }
-  async search(q: SearchQuery): Promise<ContextItem[]> {
-    this.searches++;
-    const words = q.text.toLowerCase().split(/\W+/).filter(Boolean);
-    return this.items.filter((i) => words.some((w) => `${i.title} ${i.text}`.toLowerCase().includes(w)));
-  }
-  async list(_scope: Scope, cursor: string | undefined, limit: number): Promise<ListPage> {
-    this.lists++;
-    if (this.held) await this.held;
-    const sorted = [...this.items].sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
-    const at = cursor ? Number(cursor) : 0;
-    return { items: sorted.slice(at, at + limit), next: at + limit < sorted.length ? String(at + limit) : null };
-  }
-}
 
 function syncFixture(o: { config?: Partial<typeof CORE_CONFIG>; model?: Model | null; trace?: boolean } = {}) {
   let clock = T0;

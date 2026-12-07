@@ -25,6 +25,7 @@ export class SlowListSource implements Source {
   readonly kind = "test";
   readonly description = "test";
   lists = 0;
+  searches = 0;
   items: ContextItem[] = [];
   private held: Promise<void> | null = null;
   private free: (() => void) | null = null;
@@ -40,6 +41,7 @@ export class SlowListSource implements Source {
     this.held = null;
   }
   async search(q: SearchQuery): Promise<ContextItem[]> {
+    this.searches++;
     const words = q.text.toLowerCase().split(/\W+/).filter(Boolean);
     return this.items.filter((i) => words.some((w) => `${i.title} ${i.text}`.toLowerCase().includes(w)));
   }
