@@ -224,7 +224,9 @@ export abstract class PartnerCore {
         if (ids) deps.cards.forgetItems(scope, ids);
         else deps.cards.forget(scope);
       }
-      deps.semantic?.forget(scope, ids ?? undefined);
+      // Cache expiry is memory pressure, not account deletion: vectors drop with the cache, while
+      // non-recomputable judgment fingerprints erase only on ContextPartner.forget's account-wide path.
+      deps.semantic?.forget(scope, ids ?? undefined, false);
     });
     if (deps.cards && this.config.cards) {
       const cards = deps.cards;

@@ -18,7 +18,7 @@ import {
   type UsageSink,
 } from "@eden/engine";
 import { SourceMap } from "@eden/graph";
-import { reinsert } from "@eden/primitives";
+import { capNoiseJudgments, noiseJudgmentStore, recordNoiseJudgment } from "./noise-judgments";
 import { appendFileSync, readFileSync } from "node:fs";
 import type { CardScreenDeps, EmbeddingAdapter } from "@eden/engine";
 import type { Scope } from "@eden/protocol";
@@ -317,19 +317,18 @@ export function buildPartner(options: BuildOptions): ContextPartner {
   const budget = () => new Budget(DEFAULT_LIMITS, undefined, tenants);
   // Screen judgments below the uncertain band, shared with dense seating: cosine cannot tell a fact from
   // the noise imitating it, but the screen can — so an imitator loses its near-ties instead of leading them.
-  // Only down-weighting judgments are kept (a clean item weighs 1 by default), keyed per user per item.
-  const noiseJudgments = new Map<string, number>();
+  // Machine judgments are kept only while they down-weight (a clean item weighs 1 by default); reader
+  // verdicts stay even when clean so their protection is bounded and evicted with the judgment itself.
+  const judgmentStore = noiseJudgmentStore();
+  const noiseJudgments = judgmentStore.judgments;
   // Keys the extraction reader has verdicted. The reader READ the item; the screen scored a vector, so
   // a verdict is strictly stronger evidence than any prior the sweep can re-report — and re-sweeps after
   // restarts are exactly when unprotected verdicts died, the screen's guess overwriting the reader's
   // correction in the journal's last-write-wins order. Screen judgments for a verdicted key are dropped;
   // verdicts themselves always apply, and an account-wide forget clears the protection with everything else.
-  const verdictedKeys = new Set<string>();
+  const verdictedKeys = judgmentStore.verdicted;
   // JSON keying: no concatenated tuple can collide across tenant, user, or hash boundaries.
   const judgmentKey = (scope: Scope, hash: string) => JSON.stringify([scope.tenantId, scope.userId, hash]);
-  // Bounded like every other derived store: past the cap the oldest judgments drop first — noise recent
-  // enough to matter is noise recent enough to have been screened lately.
-  const NOISE_JUDGMENT_CAP = 50_000;
   // Verdict judgments are expensive reader output that nothing recomputes — extraction state survives a
   // restart, so the read never happens again and the verdict is lost unless it persists. Screen judgments
   // ride along (they would re-sweep to the same values in minutes anyway). Hashes and scores only: no
@@ -349,9 +348,7 @@ export function buildPartner(options: BuildOptions): ContextPartner {
         try {
           const [key, score, prov] = JSON.parse(line) as [string, number, string?];
           if (prov === "v") {
-            verdictedKeys.add(key);
-            if (score < 0.5) reinsert(noiseJudgments, key, score);
-            else noiseJudgments.delete(key);
+            recordNoiseJudgment(judgmentStore, key, score, true, false);
             continue;
           }
           // The journal is multi-writer: a sibling process that has not seen the verdict appends its
@@ -363,22 +360,16 @@ export function buildPartner(options: BuildOptions): ContextPartner {
             if (score === 1) {
               verdictedKeys.delete(key);
               noiseJudgments.delete(key);
+              judgmentStore.machineKeys.delete(key);
             }
             continue;
           }
-          if (score < 0.5) reinsert(noiseJudgments, key, score);
-          else noiseJudgments.delete(key);
+          recordNoiseJudgment(judgmentStore, key, score, false, false);
         } catch {
           // A torn final line from a crash mid-append is the only corrupt shape: skip it, keep the rest.
         }
       }
-      while (noiseJudgments.size > NOISE_JUDGMENT_CAP) {
-        const evicted = noiseJudgments.keys().next().value as string;
-        noiseJudgments.delete(evicted);
-        // Protection without its judgment is the worst state: full weight, yet re-screening blocked.
-        // Eviction chose to forget the judgment, so the verdict's protection goes with it.
-        verdictedKeys.delete(evicted);
-      }
+      capNoiseJudgments(judgmentStore);
       // Never compacted back: sibling processes (router children, a restarted worker's survivors) append
       // to the same file, and truncating it under them loses verdicts nothing ever recomputes. Growth is
       // bounded by judgment events, not by restarts — a line is written only when an item is judged.
@@ -443,19 +434,10 @@ export function buildPartner(options: BuildOptions): ContextPartner {
                     // A screen prior never overwrites the reader's verdict: the posterior was measured
                     // on the item's full text, the prior on a vector of it, and re-sweeps after restarts
                     // would otherwise erase every correction the reader ever made.
-                    if (!isVerdict && verdictedKeys.has(key)) return;
-                    if (isVerdict) verdictedKeys.add(key);
                     // Continuous fusion is seamless at the even-odds point: weight(0.5) is exactly 1,
                     // so keeping every judgment below it costs nothing at the boundary — no score exists
                     // where a hair's difference in judgment becomes a cliff in treatment.
-                    if (score < 0.5) {
-                      reinsert(noiseJudgments, key, score);
-                      while (noiseJudgments.size > NOISE_JUDGMENT_CAP) {
-                        const evicted = noiseJudgments.keys().next().value as string;
-                        noiseJudgments.delete(evicted);
-                        verdictedKeys.delete(evicted);
-                      }
-                    } else noiseJudgments.delete(key);
+                    if (!recordNoiseJudgment(judgmentStore, key, score, isVerdict)) return;
                     persistJudgment(key, score, isVerdict);
                   },
                 }
@@ -498,10 +480,25 @@ export function buildPartner(options: BuildOptions): ContextPartner {
           ...(cards ? { pinned: (scope) => cards.memoryFacts(scope).map((fact) => fact.source.itemId) } : {}),
           noiseWeight,
           onNoiseForget: (scope: Scope) => {
-            // The union of both stores: a clean verdict deleted its noise entry but keeps its verdict
-            // protection, and a forget that missed it would reload the protection — and the fingerprint
-            // of what was verdicted — at the next boot.
+            // Memory alone is not enough: eviction may already have dropped this user's entries, while
+            // the append-only journal still holds them and repartitioning can make them fit again. Scan
+            // it as well so every historical fingerprint gets a tombstone. Judgment and protection normally
+            // move together, but a legacy or interrupted state can still hold one without the other.
             const keys = new Set([...noiseJudgments.keys(), ...verdictedKeys]);
+            if (judgmentsPath) {
+              try {
+                for (const line of readFileSync(judgmentsPath, "utf8").split("\n")) {
+                  if (!line) continue;
+                  try {
+                    keys.add(JSON.parse(line)[0] as string);
+                  } catch {
+                    // A torn final line has no key to forget.
+                  }
+                }
+              } catch {
+                // An unreadable journal cannot resurrect what memory no longer holds.
+              }
+            }
             for (const key of keys) {
               try {
                 const [tenantId, userId] = JSON.parse(key) as [string, string, string];
@@ -511,6 +508,7 @@ export function buildPartner(options: BuildOptions): ContextPartner {
               }
               noiseJudgments.delete(key);
               verdictedKeys.delete(key);
+              judgmentStore.machineKeys.delete(key);
               // The tombstone matters: a forget that only erased memory would reload the demotion at
               // the next boot, resurrecting fingerprints of the forgotten account's items.
               persistJudgment(key, 1);
