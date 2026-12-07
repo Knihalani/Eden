@@ -5,12 +5,16 @@ export function reinsert<K, V>(map: Map<K, V>, key: K, value: V): void {
 }
 
 /**
- * Drops oldest-first entries until `map` holds at most `max`. Fractional caps act as their floor; negative or NaN caps
- * mean no entries (a bad numeric option must neither hang the loop nor silently disable the bound). Positive Infinity
- * is an explicit uncapped bound.
+ * The count `max` means as a capacity: fractional caps act as their floor; negative or NaN caps mean no entries (a bad
+ * numeric option must neither hang an eviction loop nor silently disable the bound). Positive Infinity is uncapped.
  */
+export function capLimit(max: number): number {
+  return max === Infinity ? Infinity : Number.isFinite(max) ? Math.max(0, Math.floor(max)) : 0;
+}
+
+/** Drops oldest-first entries until `map` holds at most `max`, interpreted by `capLimit`. */
 export function capOldest<K, V>(map: Map<K, V> | Set<K>, max: number): void {
-  const cap = max === Infinity ? Infinity : Number.isFinite(max) ? Math.max(0, Math.floor(max)) : 0;
+  const cap = capLimit(max);
   while (map.size > cap) map.delete(map.keys().next().value as K);
 }
 

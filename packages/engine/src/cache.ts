@@ -24,6 +24,7 @@
  */
 import { createHash } from "node:crypto";
 import {
+  capLimit,
   clearTermMemo,
   reinsert,
   decrementCount,
@@ -1090,6 +1091,9 @@ export class ItemCache {
 
   constructor(limits: Partial<CacheLimits> = {}) {
     this.limits = { ...DEFAULT_CACHE_LIMITS, ...limits };
+    this.limits.maxItemsPerUser = capLimit(this.limits.maxItemsPerUser);
+    this.limits.maxUsersPerTenant = capLimit(this.limits.maxUsersPerTenant);
+    this.limits.maxSyncedPerUser = capLimit(this.limits.maxSyncedPerUser);
   }
 
   /**
