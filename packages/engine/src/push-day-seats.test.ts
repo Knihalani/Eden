@@ -1,29 +1,18 @@
 import { describe, expect, test } from "bun:test";
-import { SourceMap } from "@eden/graph";
-import { Budget, FakeModel, type ChatRequest, type Model } from "@eden/llm";
-import type { AgentEvent, ContextItem } from "@eden/protocol";
-import type { Source } from "@eden/sources";
-import { ItemCache } from "./cache";
+import { FakeModel } from "@eden/llm";
+import type { AgentEvent } from "@eden/protocol";
 import { checkEngineConfig } from "./config-check";
 import { DEFAULT_CONFIG } from "./config";
-import { ContextPartner, type PushPoolReport } from "./partner";
+import { ItemCache } from "./cache";
 import { CORE_CONFIG } from "./parts";
-import { PushChecker } from "./push-check";
+import type { PushPoolReport } from "./partner";
+import { handedWith, item, NOW, pushSetup, ref, saying } from "./push-check.fixture";
 
 // `pushDaySeats` (G1, D1400, in the default since D1402): a plan with a day is an action on that day. Items on a day
 // the request names take seats in the push's pool where the check reads them, whatever their words; a turn that
 // names a coming day starts the push; the request's days are read past `timeWindow`.
 
 // Tuesday 27 October 2026.
-const NOW = Date.parse("2026-10-27T09:00:00Z");
-const item = (id: string, title: string, text: string, ageH = 30, sourceId = "mail"): ContextItem => ({
-  id: `${sourceId}:${id}`,
-  sourceId,
-  ref: id,
-  title,
-  text,
-  updatedAt: NOW - ageH * 3_600_000,
-});
 const ITEMS = [
   // Shares the request's words and is constraint-worded: it opens the gate.
   item("hold", "Sofa delivery", "The sofa delivery must not be left in the lobby: bring it straight up."),
@@ -39,53 +28,9 @@ const ITEMS = [
   item("later", "Boiler service", "Engineer booked for Thu 19 Nov, 09:00-12:00."),
 ];
 const REQUEST = "Arrange the sofa delivery for Saturday.";
-
-function numbers(req: ChatRequest): Map<string, number> {
-  const out = new Map<string, number>();
-  for (const m of req.messages.at(-1)!.content.matchAll(/<item n="(\d+)"[^>]*>([^:]*):/g)) out.set(m[2]!, Number(m[1]));
-  return out;
-}
-const says = (yes: string[]) =>
-  new FakeModel((req) => {
-    const n = numbers(req);
-    const entries = yes
-      .filter((t) => n.has(t))
-      .map((t) => `{"i":${n.get(t)},"on":"${t}","hits":"the delivery on Saturday","act":true}`);
-    return `{"items":[${entries.join(",")}]}`;
-  });
-
-function setup(config: Partial<typeof CORE_CONFIG>, model: Model | null, pools: PushPoolReport[] = [], items = ITEMS) {
-  const source: Source = { id: "mail", kind: "test", description: "Mail", search: async () => items };
-  const checker = model ? new PushChecker({ model, budget: new Budget() }) : undefined;
-  return new ContextPartner({
-    sources: async () => [source],
-    sourceMap: new SourceMap(),
-    cache: new ItemCache(),
-    budget: new Budget(),
-    model: null,
-    now: () => NOW,
-    config: {
-      ...CORE_CONFIG,
-      askReader: true,
-      readerPush: true,
-      readerGate: true,
-      confidentScore: 99,
-      fallbackMatchedTerms: 99,
-      pushCandidates: 2,
-      pushCheck: true,
-      ...config,
-    },
-    ...(checker ? { checker } : {}),
-    onPushPool: (r) => pools.push(r),
-  });
-}
-
-const ref = { tenantId: "t", userId: "u1", sessionId: "s1" };
-async function handed(p: ContextPartner, text = REQUEST, at = ref): Promise<string[]> {
-  await p.observe({ ...at, at: NOW, kind: "user_message", text } as AgentEvent, { waitMs: 2_000 });
-  const got = p.takePending(at).find((x) => x.reason.startsWith("candidates:"));
-  return got ? got.citations.map((c) => c.itemId) : [];
-}
+const says = (yes: string[]) => saying(yes, "the delivery on Saturday");
+const setup = pushSetup(ITEMS);
+const handed = handedWith(REQUEST);
 
 describe("pushDaySeats (G1, D1400): items on the request's day are seated where the check reads them", () => {
   test("3 in the default (D1402), out with the part `days`; the config check knows its range", () => {
