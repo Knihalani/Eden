@@ -1072,12 +1072,39 @@ export abstract class PartnerDelivery extends PartnerCore {
     // lexical answer can rank. The search continues behind the timeout and warms later turns.
     // Fact statements ride the same deadline in the same wait, never serially past it (`memorySeats`):
     // the dense deadline measures all of dense retrieval, and the ask path pays nothing extra beyond it.
-    const facts =
-      this.config.memorySeats > 0 && this.config.cards && this.deps.cards
-        ? // Generous bound, not a silent drop: memory facts are extraction-filtered constraints, tens per
-          // user in practice, and the lane exists precisely for the oldest buried ones.
-          this.deps.cards.memoryFacts(s.scope).slice(0, 128)
-        : [];
+    const allFacts =
+      this.config.memorySeats > 0 && this.config.cards && this.deps.cards ? this.deps.cards.memoryFacts(s.scope) : [];
+    // Embedded facts are the lane-eligible ones only: a clearance or an out-of-window fact seats nothing
+    // (`memorySeatLane` discards both), so embedding one spends the cap's budget exactly where it cannot
+    // surface. Statement dedupe ahead of the cap for the same reason — provenance copies render identically
+    // and the lane seats one — and the cap itself is generous because facts are short texts sharing the
+    // dense wait: paraphrase recall (the "home cover" class, no shared words) is the lane's reason to
+    // exist, and a cap the corpus crosses silently unbridges it. Lexical pre-ranking orders whatever still
+    // exceeds it so the embedded set is the plausible ones at any memory size.
+    const FACT_EMBED_CAP = 512;
+    const day = new Date(this.now()).toISOString().slice(0, 10);
+    const seen = new Set<string>();
+    const eligible = allFacts.filter((fact) => {
+      if (fact.predicate === "clearance") return false;
+      if (fact.validFrom && fact.validFrom > day) return false;
+      if (fact.validTo && fact.validTo < day) return false;
+      const key = `${fact.subject} ${fact.object ?? ""}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+    let facts = eligible;
+    if (eligible.length > FACT_EMBED_CAP) {
+      const preWords = new Set(contentWords(cue.text).filter((w) => w.length >= 4));
+      const ranked = eligible.map((fact, i) => {
+        const factWords = new Set(contentWords(`${fact.subject} ${fact.object ?? ""}`));
+        let overlap = 0;
+        for (const w of preWords) if (factWords.has(w)) overlap++;
+        return { fact, overlap, i };
+      });
+      ranked.sort((a, b) => b.overlap - a.overlap || a.i - b.i);
+      facts = ranked.slice(0, FACT_EMBED_CAP).map((r) => r.fact);
+    }
     const denseLive = this.deps.cache.liveItems(s.scope, this.now());
     const dense = await within(
       Promise.all([
@@ -1180,6 +1207,13 @@ export abstract class PartnerDelivery extends PartnerCore {
     }
     if (factEmbedded?.vectors.length) {
       s.memoryDense = new Map();
+      const copiesByStatement = new Map<string, typeof allFacts>();
+      for (const f of allFacts) {
+        const key = `${f.subject} ${f.object ?? ""}`;
+        const list = copiesByStatement.get(key);
+        if (list) list.push(f);
+        else copiesByStatement.set(key, [f]);
+      }
       const rerank = this.deps.reranker ? new Map<string, number>() : undefined;
       const qvec = factEmbedded.query;
       const qWords = new Set(contentWords(query).filter((w) => w.length >= 4));
@@ -1198,14 +1232,25 @@ export abstract class PartnerDelivery extends PartnerCore {
         const cosine = cos / (Math.sqrt(qn) * Math.sqrt(cn) + 1e-9);
         // Raw cosine here: it is admission evidence in the memory lane, and admission never reads the
         // noise weight — the judgment demotes ordering (`memorySeatLane`), it never bans a sole match.
-        s.memoryDense!.set(f.id, cosine);
+        // Every provenance copy of the statement scores with it: the copies dedupe out of the embedding
+        // budget because they render identically, but the lane seats one copy by its source's standing,
+        // and a copy carrying no cosine cannot be that seat no matter how clean its source is.
+        for (const copy of copiesByStatement.get(`${f.subject} ${f.object ?? ""}`) ?? [f]) {
+          s.memoryDense!.set(copy.id, cosine);
+        }
         if (rerank) {
           const statement = `${f.subject} ${f.object ?? ""}`;
           const fWords = new Set(contentWords(statement));
           let shared = 0;
           for (const w of qWords) if (fWords.has(w)) shared++;
-          const ageDays = f.source.at ? Math.max(0, (nowMs - f.source.at) / 86_400_000) : 0;
-          rerank.set(f.id, rerankerScore(this.deps.reranker!, qvec, vec, shared, ageDays));
+          // The logit rides the copies with the cosine: a copy left without it falls back to plain
+          // cosine admission in the lane, bypassing the reranker rejection its embedded twin received.
+          // The statement is identical so the interaction evidence is shared; only age differs per copy,
+          // and the reranker reads it — each copy scores with its own.
+          for (const copy of copiesByStatement.get(statement) ?? [f]) {
+            const copyAge = copy.source.at ? Math.max(0, (nowMs - copy.source.at) / 86_400_000) : 0;
+            rerank.set(copy.id, rerankerScore(this.deps.reranker!, qvec, vec, shared, copyAge));
+          }
         }
       });
       if (rerank?.size) s.memoryRerank = rerank;
