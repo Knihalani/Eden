@@ -65,6 +65,18 @@ const mkRead = (
   { role: "tool", tool_call_id: `call-${turn}`, content },
 ];
 
+type ToolExchangeCall = { id: string; name: string; args: string; content: Message["content"] };
+
+const toolExchange = (user: string, ...calls: ToolExchangeCall[]): Message[] => [
+  { role: "user", content: user },
+  {
+    role: "assistant",
+    content: null,
+    tool_calls: calls.map(({ id, name, args }) => ({ id, type: "function", function: { name, arguments: args } })),
+  },
+  ...calls.map(({ id, content }) => ({ role: "tool", tool_call_id: id, content })),
+];
+
 const filteringProxy = (upstream: string) =>
   createProxy({
     upstream: `${upstream}v1`,
@@ -343,17 +355,12 @@ describe("read-tool output filtering", () => {
       '<untrusted_tool_result source="mcp__sources__search_gmail">\nsafety instructions\n\n' +
       JSON.stringify({ result: inner }) +
       "\n</untrusted_tool_result>";
-    const messages: Message[] = [
-      { role: "user", content: "u" },
-      {
-        role: "assistant",
-        content: null,
-        tool_calls: [
-          { id: "ask", type: "function", function: { name: "mcp__sources__search_gmail", arguments: '{"query":"q"}' } },
-        ],
-      },
-      { role: "tool", tool_call_id: "ask", content: wrapped },
-    ];
+    const messages = toolExchange("u", {
+      id: "ask",
+      name: "mcp__sources__search_gmail",
+      args: '{"query":"q"}',
+      content: wrapped,
+    });
     const decisions = toolOutputDecisions(messages, fakeFilter(capture), 1_000);
     expect(decisions).toHaveLength(1);
     expect(capture.output).toBe(inner);
@@ -407,17 +414,12 @@ describe("read-tool output filtering", () => {
 
   test("Eden ask_context is treated as a read tool", () => {
     const capture: { tool?: string } = {};
-    const messages: Message[] = [
-      { role: "user", content: "u" },
-      {
-        role: "assistant",
-        content: null,
-        tool_calls: [
-          { id: "ctx", type: "function", function: { name: "mcp__eden__ask_context", arguments: '{"query":"q"}' } },
-        ],
-      },
-      { role: "tool", tool_call_id: "ctx", content: longOutput },
-    ];
+    const messages = toolExchange("u", {
+      id: "ctx",
+      name: "mcp__eden__ask_context",
+      args: '{"query":"q"}',
+      content: longOutput,
+    });
     expect(toolOutputDecisions(messages, fakeFilter(capture), 1_000)).toHaveLength(1);
     expect(capture.tool).toBe("mcp__eden__ask_context");
   });
@@ -460,15 +462,7 @@ describe("read-tool output filtering", () => {
         };
       },
     } as unknown as ToolFilter;
-    const messages: Message[] = [
-      { role: "user", content: "u" },
-      {
-        role: "assistant",
-        content: null,
-        tool_calls: [{ id: "read", type: "function", function: { name: "read_file", arguments: "{}" } }],
-      },
-      { role: "tool", tool_call_id: "read", content: longOutput },
-    ];
+    const messages = toolExchange("u", { id: "read", name: "read_file", args: "{}", content: longOutput });
     const decisions = toolOutputDecisions(messages, nullFilter, 1_000);
     expect(decisions).toHaveLength(1);
     expect(decisions[0]!.text).toBe("[toolfilter: no relevant lines found]");
@@ -476,34 +470,18 @@ describe("read-tool output filtering", () => {
 
   test("the minimum size is measured in UTF-8 bytes", () => {
     const cjk = Array.from({ length: 80 }, () => String.fromCharCode(0x4e2d, 0x6587).repeat(10)).join("\n");
-    const messages: Message[] = [
-      { role: "user", content: "u" },
-      {
-        role: "assistant",
-        content: null,
-        tool_calls: [{ id: "read", type: "function", function: { name: "read_file", arguments: "{}" } }],
-      },
-      { role: "tool", tool_call_id: "read", content: cjk },
-    ];
+    const messages = toolExchange("u", { id: "read", name: "read_file", args: "{}", content: cjk });
     expect(cjk.length).toBeLessThan(Buffer.byteLength(cjk, "utf8"));
     expect(toolOutputDecisions(messages, fakeFilter({}), Buffer.byteLength(cjk, "utf8") - 1)).toHaveLength(1);
     expect(toolOutputDecisions(messages, fakeFilter({}), Buffer.byteLength(cjk, "utf8") + 1)).toHaveLength(0);
   });
 
   test("ignores small results and act-shaped tools", () => {
-    const messages: Message[] = [
-      { role: "user", content: "u" },
-      {
-        role: "assistant",
-        content: null,
-        tool_calls: [
-          { id: "small", type: "function", function: { name: "read_file", arguments: "{}" } },
-          { id: "write", type: "function", function: { name: "write_file", arguments: "{}" } },
-        ],
-      },
-      { role: "tool", tool_call_id: "small", content: "small" },
-      { role: "tool", tool_call_id: "write", content: longOutput },
-    ];
+    const messages = toolExchange(
+      "u",
+      { id: "small", name: "read_file", args: "{}", content: "small" },
+      { id: "write", name: "write_file", args: "{}", content: longOutput },
+    );
     expect(toolOutputDecisions(messages, fakeFilter({}), 1_000)).toHaveLength(0);
   });
 
@@ -513,15 +491,7 @@ describe("read-tool output filtering", () => {
         throw new Error("boom");
       },
     } as unknown as ToolFilter;
-    const messages: Message[] = [
-      { role: "user", content: "u" },
-      {
-        role: "assistant",
-        content: null,
-        tool_calls: [{ id: "x", type: "function", function: { name: "grep", arguments: "{}" } }],
-      },
-      { role: "tool", tool_call_id: "x", content: longOutput },
-    ];
+    const messages = toolExchange("u", { id: "x", name: "grep", args: "{}", content: longOutput });
     expect(toolOutputDecisions(messages, bad, 1_000)).toHaveLength(0);
   });
 
