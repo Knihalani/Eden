@@ -538,6 +538,42 @@ describe("schema pruning (opt-in)", () => {
     );
     expect(seen.at(-1)!.body.tools.map((t: any) => t.function.name)).toContain("write_file");
   });
+  test("separator bytes in user or session never alias a frozen prune", async () => {
+    const proxy = resetPrune();
+    const post = async (user: string, session: string, messages: unknown[]) => {
+      const res = await proxy(
+        new Request("http://proxy/v1/chat/completions", {
+          method: "POST",
+          headers: {
+            authorization: "Bearer sk-upstream",
+            "content-type": "application/json",
+            "x-eden-user-id": user,
+            "x-eden-session-id": session,
+          },
+          body: JSON.stringify({ model: "m", messages, tools: tools() }),
+        }),
+      );
+      expect(res.status).toBe(200);
+    };
+    await post("alice#carol", "session", mkMessages(5));
+    expect(seen.at(-1)!.body.tools.map((t: any) => t.function.name)).not.toContain("write_file");
+
+    // `alice#carol` + `session` and `alice` + `carol#session` encode the same flat `user#session` string. They are
+    // different sessions: the second actively uses write_file and must not inherit the first one's frozen drop.
+    const usesWrite: any[] = [{ role: "system", content: "sys" }];
+    for (let i = 0; i < 5; i++) {
+      usesWrite.push({ role: "user", content: `write question ${i}` });
+      usesWrite.push({
+        role: "assistant",
+        content: "ans",
+        tool_calls: [{ id: `w${i}`, type: "function", function: { name: "write_file", arguments: "{}" } }],
+      });
+      usesWrite.push({ role: "tool", tool_call_id: `w${i}`, content: "ok" });
+    }
+    await post("alice", "carol#session", usesWrite);
+    expect(seen.at(-1)!.body.tools.map((t: any) => t.function.name)).toContain("write_file");
+  });
+
   test("anthropic-style any tool_choice never forwards an empty list", async () => {
     const { proxy, msgs, idle } = idlePrune();
     const res = await proxy(
