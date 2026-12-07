@@ -37,6 +37,16 @@ class EdenClaudeTests(unittest.TestCase):
         self.assertEqual(kinds(c), ["user_message"])
         self.assertIsNone(c.events[0][1])  # the user message waits (default wait)
 
+    def test_fallback_tool_id_fields_and_result_tool_cannot_alias(self):
+        p = plugin()
+        p.pre_tool("a", "bc", None, "s1")
+        p.pre_tool("ab", "c", None, "s1")
+        p.post_tool("first", "same result", None, "s1")
+        p.post_tool("second", "same result", None, "s1")
+        events = FakeClient.made[0].events
+        self.assertEqual([e[0]["kind"] for e in events].count("tool_call"), 2)
+        self.assertEqual([e[0]["kind"] for e in events].count("tool_result"), 2)
+
     def test_repeated_identical_prompt_reports_again(self):
         p = plugin()
         p.prompt("s1", "same text")

@@ -20,11 +20,11 @@ synchronous client in worker threads so both sync and async hooks share exactly 
 from __future__ import annotations
 
 import asyncio
-import hashlib
 from typing import Any, Dict, Iterable, List, Optional, Set
 
 from . import ASK_CONTEXT_DESCRIPTION, held_result, with_sources
 from .checks import ACTING, ASK_TOOL, check_policy, selected_for_check as tool_selected
+from .keys import hash_parts
 
 MAX_SEEN = 4_000
 MAX_KEPT_BYTES = 64_000
@@ -55,13 +55,13 @@ def _type_of(message: Any) -> str:
 
 
 def _key_of(message: Any) -> str:
-    ids = ""
-    if _type_of(message) == "ai":
-        ids = ",".join(str(c.get("id") or "") for c in (getattr(message, "tool_calls", None) or []) if isinstance(c, dict))
-    elif _type_of(message) == "tool":
-        ids = str(getattr(message, "tool_call_id", "") or "")
-    raw = f"{_type_of(message)}\0{_text_of(message)}\0{ids}".encode("utf-8", "surrogatepass")
-    return hashlib.sha256(raw).hexdigest()[:32]
+    kind = _type_of(message)
+    parts = [kind, _text_of(message)]
+    if kind == "ai":
+        parts.extend(str(c.get("id") or "") for c in (getattr(message, "tool_calls", None) or []) if isinstance(c, dict))
+    elif kind == "tool":
+        parts.append(str(getattr(message, "tool_call_id", "") or ""))
+    return hash_parts(parts)
 
 
 def _events_of(message: Any) -> List[Dict[str, Any]]:

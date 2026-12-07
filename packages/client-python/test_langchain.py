@@ -231,6 +231,11 @@ class LangChainTests(unittest.TestCase):
         first = next(iter(self.middleware._answer_copies))
         self.assertNotEqual(first, self.module._key_of(AIMessage("answer 0")))
 
+    def test_message_key_tuple_fields_cannot_alias(self):
+        first = AIMessage("a\0x", tool_calls=[{"id": "b"}])
+        second = AIMessage("a", tool_calls=[{"id": "x\0b"}])
+        self.assertNotEqual(self.module._key_of(first), self.module._key_of(second))
+
     def test_ask_context_formats_answer_and_sanitizes_citations(self):
         tool = self.middleware.tools[0]
         self.assertEqual(tool.name, "ask_context")

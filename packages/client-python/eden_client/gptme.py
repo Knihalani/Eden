@@ -28,7 +28,6 @@ or erroring never stops gptme — hooks yield nothing, a failed check runs the t
 
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import re
@@ -38,6 +37,7 @@ from typing import Any, Dict, List, Optional
 
 from . import ASK_CONTEXT_DESCRIPTION, held_result
 from .hermes import ASK_SCHEMA, ASK_TOOL, EdenHermes, _is_ask, _is_tool, _warn
+from .keys import hash_parts
 
 #: Fresh-message keys retained per session before the oldest drop (same bound as the TS adapters).
 MAX_SEEN = 4_000
@@ -70,10 +70,7 @@ def _message_text(message: Any) -> str:
 
 
 def _key_of(message: Any) -> str:
-    role = getattr(message, "role", "")
-    h = hashlib.sha256()
-    h.update(f"{role}\0{_message_text(message)}".encode())
-    return h.hexdigest()[:32]
+    return hash_parts([str(getattr(message, "role", "")), _message_text(message)])
 
 
 class EdenGptme(EdenHermes):

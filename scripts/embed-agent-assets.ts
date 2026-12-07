@@ -20,6 +20,7 @@ const CLIENT_FILES = [
   "gemini.py",
   "gptme.py",
   "hermes.py",
+  "keys.py",
   "langchain.py",
   "local.py",
   "model_probe.py",

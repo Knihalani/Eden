@@ -23,6 +23,7 @@ from __future__ import annotations
 from typing import Any, Dict, Optional
 
 from .claude import EdenClaude, _key
+from .keys import hash_parts
 
 
 class EdenGemini(EdenClaude):
@@ -34,7 +35,7 @@ class EdenGemini(EdenClaude):
         # still report as its own event, so the dedup uid counts prior copies from the state file.
         if tool_use_id is None:
             try:
-                base = _key(f"{tool_name}:{tool_input}")
+                base = hash_parts([str(tool_name), str(tool_input)])
                 state = self._load(session_id)
                 n = sum(1 for r in state.get("reported", [])
                         if isinstance(r, str) and r.split("#")[0] == base)

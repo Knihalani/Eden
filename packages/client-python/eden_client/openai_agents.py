@@ -14,6 +14,7 @@ from dataclasses import is_dataclass, replace
 from typing import Any, Dict, Iterable, List, Set
 
 from . import ASK_CONTEXT_DESCRIPTION, held_result, with_sources
+from .keys import hash_parts
 from .checks import ACTING, ASK_TOOL, check_policy, selected_for_check as tool_selected
 
 MAX_PACKET_BYTES = 64_000
@@ -191,7 +192,7 @@ def eden_openai_agents(eden: Any, check_tools: Any = None) -> Any:
         async def _report_tool_call(self, name: str, tool_input: Any, call_id: str = "") -> List[Dict[str, Any]]:
             if not name or name == ASK_TOOL:
                 return []
-            key = call_id or hashlib.sha256((name + _render(tool_input)).encode("utf-8")).hexdigest()
+            key = call_id or hash_parts([name, _render(tool_input)], chars=64)
             if not _remember(self._reported_tool_calls, key):
                 return []
             return await self._observe({"kind": "tool_call", "tool": name, "input": tool_input})
@@ -199,7 +200,7 @@ def eden_openai_agents(eden: Any, check_tools: Any = None) -> Any:
         async def _report_tool_result(self, name: str, output: Any, call_id: str = "") -> List[Dict[str, Any]]:
             if not name or name == ASK_TOOL:
                 return []
-            key = call_id or hashlib.sha256((name + _render(output)).encode("utf-8")).hexdigest()
+            key = call_id or hash_parts([name, _render(output)], chars=64)
             if not _remember(self._reported_tool_results, key):
                 return []
             return await self._observe({"kind": "tool_result", "tool": name, "output": _render(output)})
