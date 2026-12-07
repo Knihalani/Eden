@@ -2073,45 +2073,65 @@ export class CardEnricher {
         };
       };
       const items = candidates.map(([hash]) => sweepItem(hash));
-      const res = this.deps.budget.reserve(key, session, this.limits.estimatedCallUsd);
-      this.deps.budget.endSession(session);
-      if (!res) return;
+      // Candidates are never queue members (candidacy excludes them), so the evidence sets are disjoint
+      // by construction and no recipient votes twice. The evidence is everything captured, not the thin
+      // batch alone: ten items of one mailing list would crown the list's own address where the corpus's
+      // delivery headers — or its wider recipient spread — never would.
+      const owners = inferMailboxOwners([
+        ...u.queue.map((q) => q.item),
+        ...[...u.verdictTexts.keys()].map((hash) => sweepItem(hash)),
+      ]);
       for (const [hash] of candidates) u.verdicted.add(hash);
-      let v;
-      try {
-        v = await this.deps.maker.verdict(
-          items,
-          u.abort.signal,
-          // Candidates are never queue members (candidacy excludes them), so the evidence sets are
-          // disjoint by construction and no recipient votes twice. The evidence is everything captured,
-          // not the thin batch alone: ten items of one mailing list would crown the list's own address
-          // where the corpus's delivery headers — or its wider recipient spread — never would.
-          inferMailboxOwners([
-            ...u.queue.map((q) => q.item),
-            ...[...u.verdictTexts.keys()].map((hash) => sweepItem(hash)),
-          ]),
-        );
-      } catch {
-        // A failed pass un-marks nothing — verdicted means asked — but the budget settles and the next
-        // generation of arrivals re-forms a batch without these. Fail open: the screen's priors stand.
-        this.deps.budget.settle(res, this.limits.estimatedCallUsd);
-        return;
-      }
-      this.deps.budget.settle(res, v.costUsd);
-      this.stats.costUsd += v.costUsd;
-      // The truncation counts mirror the piggyback path: a null-parse sweep fails open just as silently,
-      // and the sweep consuming the verdict must not hide what the piggyback would have surfaced.
-      if (v.truncated === true) this.stats.verdictTruncated++;
-      if (v.verdicts.every((x) => x === null)) this.stats.verdictUnread++;
-      if (u.abort.signal.aborted || this.users.get(key) !== u) return;
-      for (let i = 0; i < candidates.length; i++) {
-        const hash = candidates[i]![0];
-        if (!u.holders.has(hash)) continue;
-        if (v.verdicts[i] === true) this.deps.judge(u.scope, hash, 0.02, "verdict");
-        else if (v.verdicts[i] === false) this.deps.judge(u.scope, hash, 0.98, "verdict");
-        if (v.verdicts[i] !== null) u.verdictTexts.delete(hash);
-      }
+      if (!(await this.verdictBatch(u, key, session, items, owners))) return;
     }
+  }
+
+  /**
+   * One verdict pass over a batch, splitting on truncation. A reasoning model deliberates longest on exactly
+   * the batches that most need verdicts — the confident-band noise ties sort together — and a truncated pass
+   * is a total loss: every verdict parses null. Halving shortens the deliberation faster than linearly (the
+   * hardest item dominates it), so the retry completes where the whole batch could not. A lone item that still
+   * truncates is accepted as asked: retrying it forever would burn the budget for nothing.
+   */
+  private async verdictBatch(
+    u: UserCards,
+    key: string,
+    session: string,
+    items: { id: string; sourceId: string; ref: string; title: string; text: string; meta?: Record<string, string> }[],
+    owners: string[],
+  ): Promise<boolean> {
+    const res = this.deps.budget.reserve(key, session, this.limits.estimatedCallUsd);
+    this.deps.budget.endSession(session);
+    if (!res) return false;
+    let v;
+    try {
+      v = await this.deps.maker.verdict!(items, u.abort.signal, owners);
+    } catch {
+      // A failed pass un-marks nothing — verdicted means asked — but the budget settles and the next
+      // generation of arrivals re-forms a batch without these. Fail open: the screen's priors stand.
+      this.deps.budget.settle(res, this.limits.estimatedCallUsd);
+      return false;
+    }
+    this.deps.budget.settle(res, v.costUsd);
+    this.stats.costUsd += v.costUsd;
+    // The truncation counts mirror the piggyback path: a null-parse sweep fails open just as silently,
+    // and the sweep consuming the verdict must not hide what the piggyback would have surfaced.
+    if (v.truncated === true) this.stats.verdictTruncated++;
+    if (v.verdicts.every((x) => x === null)) this.stats.verdictUnread++;
+    if (u.abort.signal.aborted || this.users.get(key) !== u) return false;
+    if (v.truncated === true && v.verdicts.every((x) => x === null) && items.length > 1) {
+      const mid = Math.floor(items.length / 2);
+      if (!(await this.verdictBatch(u, key, session, items.slice(0, mid), owners))) return false;
+      return this.verdictBatch(u, key, session, items.slice(mid), owners);
+    }
+    for (let i = 0; i < items.length; i++) {
+      const hash = items[i]!.id;
+      if (!u.holders.has(hash)) continue;
+      if (v.verdicts[i] === true) this.deps.judge!(u.scope, hash, 0.02, "verdict");
+      else if (v.verdicts[i] === false) this.deps.judge!(u.scope, hash, 0.98, "verdict");
+      if (v.verdicts[i] !== null) u.verdictTexts.delete(hash);
+    }
+    return true;
   }
 
   private async drain(scope: Scope, u: UserCards): Promise<void> {
