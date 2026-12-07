@@ -198,6 +198,26 @@ class Gptme(unittest.TestCase):
         self.assertIsNone(p.tool_confirm(tool_use))
         self.assertTrue(any(e["kind"] == "tool_result" and e["output"] == held for e, _ in c.events))
 
+    def test_a_held_result_pins_its_tool_use_against_id_recycling(self):
+        import gc
+        import weakref
+
+        p = plugin()
+        p.generation([Msg("user", "hi")], "/tmp/logs/1")
+        c = FakeClient.made[0]
+        c.check_answer = {"verdict": "finding", "finding": {"text": "this looks off"}}
+        tool_use = ToolUse("shell", content="rm -rf /")
+        held = p.tool_pre(tool_use, "/tmp/logs/1")
+        self.assertIsNotNone(held)
+        ref = weakref.ref(tool_use)
+        del tool_use
+        gc.collect()
+        # Keyed by the object's id, the entry must pin it: a recycled address would otherwise answer a
+        # later, unrelated call with this call's held finding.
+        self.assertIsNotNone(ref())
+        other = ToolUse("shell", content="ls")
+        self.assertIsNone(p.tool_confirm(other))
+
     def test_fail_open(self):
         p = plugin()
         p.generation([Msg("user", "hi")], "/tmp/logs/1")
