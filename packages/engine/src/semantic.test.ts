@@ -438,3 +438,43 @@ describe("EmbeddingAdapter", () => {
     expect(adaptedScore).not.toBeCloseTo(baseScore, 2);
   });
 });
+
+describe("the upgrade fallback: pre-addressing judgments still reach addressed copies", () => {
+  const legacyKey = (it: ContextItem): string =>
+    createHash("sha256").update(it.title).update("\n").update(it.text).digest("hex").slice(0, 24);
+
+  test("a judgment written under the pre-upgrade content-only key still weights the addressed copy", async () => {
+    // The journal-replay pin: existing installs persisted judgments keyed on the plain content hash.
+    // After the upgrade the item's digest carries addressing, and the old key is unrecoverable by
+    // recompute — but lookup falls back to it, so reader corrections and verdicts survive.
+    const addressed: ContextItem = { ...item("m1", "travel policy text"), meta: { to: "user@example.com" } };
+    const judgments = new Map([[legacyKey(addressed), 0.6]]);
+    const index = new SemanticIndex(uniformEmbedder(), {
+      noiseWeight: (_s: Scope, hash: string) => judgments.get(hash),
+    });
+    index.prepare(scope, [addressed]);
+    await index.idle(scope);
+    expect(index.noiseWeightOf(scope, "m1")).toBe(0.6);
+  });
+
+  test("a per-copy judgment under the new key overrides the legacy one", async () => {
+    const addressed: ContextItem = { ...item("m2", "travel policy text"), meta: { to: "user@example.com" } };
+    const { contentDigest } = await import("./cards");
+    const judgments = new Map([
+      [legacyKey(addressed), 0.1],
+      [contentDigest(addressed).slice(0, 24), 0.9],
+    ]);
+    const index = new SemanticIndex(uniformEmbedder(), {
+      noiseWeight: (_s: Scope, hash: string) => judgments.get(hash),
+    });
+    index.prepare(scope, [addressed]);
+    await index.idle(scope);
+    expect(index.noiseWeightOf(scope, "m2")).toBe(0.9);
+  });
+
+  test("an unaddressed item keeps the one key it always had — no fallback needed", async () => {
+    const plain = item("p1", "plain text");
+    const { contentDigest } = await import("./cards");
+    expect(contentDigest(plain).slice(0, 24)).toBe(legacyKey(plain));
+  });
+});

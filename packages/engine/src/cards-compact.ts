@@ -228,11 +228,11 @@ ${list}
   async verdict(
     items: Parameters<NonNullable<CardMaker["verdict"]>>[0],
     signal: AbortSignal,
-    ownerHint?: string,
+    owners?: string[],
   ): Promise<VerdictBatch> {
     try {
       const res = await this.model.chat({
-        messages: verdictMessages(items, ownerHint),
+        messages: verdictMessages(items, owners),
         maxTokens: VERDICT_MAX_TOKENS,
         json: true,
         signal,

@@ -385,9 +385,10 @@ export function buildPartner(options: BuildOptions): ContextPartner {
       // A lost append loses one judgment, never correctness: the in-memory map is the truth of the moment.
     }
   };
-  const noiseWeight = (scope: Scope, hash: string): number => {
+  const noiseWeight = (scope: Scope, hash: string): number | undefined => {
     const judged = noiseJudgments.get(judgmentKey(scope, hash));
-    if (judged === undefined) return 1;
+    // Undefined, not one: absence of a judgment must stay distinguishable for the legacy-key fallback.
+    if (judged === undefined) return undefined;
     // Continuous evidence, not step bands: the screen's own logit is the demotion strength, so a
     // 0.29 judgment shades gently while a 0.02 verdict sinks hard — no cliff at the band edge where
     // near-identical items used to get different treatment. Floored: demote, never banish.

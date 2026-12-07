@@ -126,8 +126,30 @@ const MAX_ENTITY_CHARS = 60;
 const MAX_STATEMENT_CHARS = 160;
 
 /** The key a card is cached under: a hash of the item's redacted title and text (its id is not its content). */
+/** The one content digest of an item: title, text, and normalized addressing. The cards hash (32 hex) and
+ * the dense hash (24 hex) are truncations of this same digest, so a judgment keyed on one side always
+ * resolves on the other — addressing included, since recipient-differing copies are different items. */
+export function contentDigest(item: ContextItem): string {
+  const h = createHash("sha256").update(item.title).update("\n").update(item.text);
+  for (const k of ["to", "cc", "delivered-to"]) {
+    const v = item.meta?.[k];
+    // Normalized — the same recipients in another order or case are the same copy; only different
+    // recipients make a different item.
+    if (v) {
+      const addrs = [
+        ...new Set((v.match(/[\w.+-]{1,64}@[\w-]{1,63}(?:\.[\w-]{1,63}){1,4}/g) ?? []).map((a) => a.toLowerCase())),
+      ].sort();
+      if (addrs.length > 0) h.update(`\n${k}: ${addrs.join(",")}`);
+    }
+  }
+  return h.digest("hex");
+}
+
 export function cardKey(item: ContextItem): string {
-  return createHash("sha256").update(item.title).update("\n").update(item.text).digest("hex").slice(0, 32);
+  // Addressing is identity: two copies of the same words to different recipients are different items
+  // (the governing one and the foreign one), each owed its own reading and verdict. Same-recipient
+  // copies keep the one key they always had — dedup and the 50k bound are unchanged.
+  return contentDigest(item).slice(0, 32);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -327,10 +349,14 @@ export function sentenceKey(item: ContextItem, own = strictOwnText(item)): strin
       /\b(?:\d{4}-\d{2}-\d{2}|\d{1,2}(?:st|nd|rd|th)?\s+(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s+\d{4}|(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s+\d{1,2}(?:st|nd|rd|th)?,?\s+\d{4})\b/gi,
     ),
   ].map((m) => m[0].replace(/,/g, "").replace(/\s+/g, " ").toLowerCase());
+  const recipients = ["to", "cc", "delivered-to"].flatMap((k) =>
+    (item.meta?.[k]?.match(/[\w.+-]{1,64}@[\w-]{1,63}(?:\.[\w-]{1,63}){1,4}/g) ?? []).map((a) => a.toLowerCase()),
+  );
   return createHash("sha256")
     .update(
       [
         title.trim().replace(/\s+/g, " ").toLowerCase(),
+        ...[...new Set(recipients)].sort(),
         ...[...new Set(held)].sort(),
         ...[...new Set(dates)].sort(),
       ].join("\n"),
@@ -719,7 +745,7 @@ export interface CardMaker {
    * reading the text, and it corrects the prior's false admits — noise shaped enough like personal life to pass
    * the screen cannot usually fool a reader. Optional: makers without it leave the screen's verdict standing.
    */
-  verdict?(items: ContextItem[], signal: AbortSignal, ownerHint?: string): Promise<VerdictBatch>;
+  verdict?(items: ContextItem[], signal: AbortSignal, owners?: string[]): Promise<VerdictBatch>;
 }
 
 /** What a verdict call returns: index-aligned noise flags, null where unread, and its cost for the budget. */
@@ -821,10 +847,10 @@ export class ModelCardMaker implements CardMaker {
     };
   }
 
-  async verdict(items: ContextItem[], signal: AbortSignal, ownerHint?: string): Promise<VerdictBatch> {
+  async verdict(items: ContextItem[], signal: AbortSignal, owners?: string[]): Promise<VerdictBatch> {
     try {
       const res = await this.model.chat({
-        messages: verdictMessages(items, ownerHint),
+        messages: verdictMessages(items, owners),
         maxTokens: VERDICT_MAX_TOKENS,
         json: true,
         signal,
@@ -841,7 +867,7 @@ export class ModelCardMaker implements CardMaker {
 export const VERDICT_MAX_TOKENS = 600;
 
 /** The verdict pass's prompt: the same items the extraction just read, one judgment each. */
-export function verdictMessages(items: ContextItem[], ownerHint?: string): ChatMessage[] {
+export function verdictMessages(items: ContextItem[], owners?: string[]): ChatMessage[] {
   const list = items.map((it, i) => {
     const title = inert(sanitizeForStore(it.title.slice(0, 160)));
     const text = inert(sanitizeForStore(ownText(it)));
@@ -868,10 +894,21 @@ ${text}
         "A policy or announcement addressed to the user that governs them — their own employer's rules, their " +
         "school's dates, their building's notices — is part of their life, not noise, however broadcast its shape; " +
         "the same words not addressed to them are noise. Use the addressing line, when present, to tell the two apart. " +
-        (ownerHint !== undefined ? `The user's own address is ${ownerHint}. ` : "") +
+        (owners?.length ? "The user's own address, or each of their own addresses, is marked in the input. " : "") +
         'Reply with JSON only: {"verdicts":[{"i":0,"noise":true}]}, one entry per item.',
     },
-    { role: "user", content: `<items>\n${list.join("\n")}\n</items>` },
+    {
+      role: "user",
+      // The owner marking is data like the addressing lines: validated to a strict mailbox shape, inert and
+      // sanitized, never in the system line where an attacker-shaped header could reach the instructions.
+      content:
+        (owners?.length
+          ? owners
+              .filter((a) => ORDER_ADDRESS_STRICT.test(a))
+              .map((a) => `[the user's own address] ${inert(sanitizeForStore(a))}`)
+              .join("\n") + "\n"
+          : "") + `<items>\n${list.join("\n")}\n</items>`,
+    },
   ];
 }
 
@@ -1126,47 +1163,65 @@ const ORDER_WORDED = 4;
 /** The mailbox owner, inferred the way the queue ordering reads them: the address most of the user's mail
  * is from or to. The verdict needs it to use addressing at all — "addressed to the user" means nothing
  * without knowing which address the user is. */
-export function inferMailboxOwner(items: readonly ContextItem[]): string | undefined {
-  const heads = items.map((item) => {
+/** A strict mailbox shape: what inference extracted already, revalidated before it reaches any prompt. */
+const ORDER_ADDRESS_STRICT = /^[\w.+-]{1,64}@[\w-]{1,63}(?:\.[\w-]{1,63}){1,4}$/;
+
+export function inferMailboxOwners(items: readonly ContextItem[]): string[] {
+  // Recipients only: the user is who their mail is TO. Counting senders would crown the noisiest
+  // newsletter in a thin queue — a sender is never the owner by evidence of sending.
+  const perItem = items.map((item) => {
     const head = item.text.slice(0, 600);
     const blank = head.search(/\n[ \t]*\n/);
     const block = blank >= 0 ? head.slice(0, blank) : head;
-    const given = item.meta?.from ?? item.meta?.sender;
-    const from = (typeof given === "string" ? given : ORDER_FROM.exec(block)?.[1])?.toLowerCase();
-    // Structured addressing first — gmail rides it in meta and the text carries only From after a blank
+    // Structured addressing first — gmail rides it in meta and the text can carry only From after a blank
     // line, so header parsing alone misses every recipient. Text headers are the fallback for sources
-    // without meta. Delivery hops count: forwarded mail is still the user's mail.
-    const metaTo = ["to", "cc", "delivered-to"].flatMap((k) =>
+    // without meta.
+    const metaTo = ["to", "cc"].flatMap((k) =>
       (item.meta?.[k]?.match(ORDER_ADDRESS) ?? []).map((a) => a.toLowerCase()),
     );
+    const textTo = (block.match(ORDER_TO) ?? [])
+      .flatMap((l) => l.match(ORDER_ADDRESS) ?? [])
+      .map((a) => a.toLowerCase());
+    const recipients = metaTo.length > 0 ? metaTo : textTo;
     // Delivered-To is the strongest owner evidence there is: it names the mailbox the mail was delivered
-    // to, where a To line can be a list the user merely receives through it.
+    // to, where a To line can be a list the user merely receives through it. Receiving servers prepend
+    // each new delivery, so the FIRST hop in header order is the final destination; later entries are
+    // forwarders, and counting them ties the forwarder with the owner on every forwarded item.
     const hops = (item.meta?.["delivered-to"]?.match(ORDER_ADDRESS) ?? []).map((a) => a.toLowerCase());
-    // Receiving servers prepend each new delivery, so the FIRST hop in header order is the final
-    // destination mailbox; later entries are forwarders the mail passed through, and counting them ties
-    // the forwarder with the owner on every forwarded item.
-    const delivered = hops.length > 0 ? [hops[0]!] : [];
-    const to =
-      metaTo.length > 0
-        ? metaTo
-        : (block.match(ORDER_TO) ?? []).flatMap((l) => l.match(ORDER_ADDRESS) ?? []).map((a) => a.toLowerCase());
-    return { from: from?.match(ORDER_ADDRESS)?.[0] ?? from, to, delivered };
+    return {
+      recipients: new Set(recipients.filter((a) => ORDER_ADDRESS_STRICT.test(a))),
+      delivered: hops.length > 0 && ORDER_ADDRESS_STRICT.test(hops[0]!) ? hops[0]! : undefined,
+    };
   });
+  const evidenced = perItem.filter((s) => s.recipients.size > 0 || s.delivered !== undefined);
+  // Confident or silent: fewer than four evidenced items is a thin queue, and no inference is always
+  // safer than a wrong one — silence keeps the prompt byte-identical to its unassisted form.
+  if (evidenced.length < 4) return [];
   // Delivery evidence outranks receipt evidence: a mailing list can tie the user's own address in To-line
-  // frequency, but it is never the mailbox the mail was delivered to. Fallback to the from/to frequency
-  // only where no hop metadata exists at all.
-  const hops = new Map<string, number>();
-  for (const h of heads) for (const a of new Set(h.delivered)) hops.set(a, (hops.get(a) ?? 0) + 1);
-  if (hops.size > 0) {
-    let owner: string | undefined;
-    for (const [a, n] of hops) if (owner === undefined || n > hops.get(owner)!) owner = a;
-    return owner;
+  // frequency, but it is never the mailbox the mail was delivered to. Where any hop metadata exists the
+  // owners are the confident destinations; the recipient fallback serves sources without it.
+  const hopItems = evidenced.filter((s) => s.delivered !== undefined);
+  if (hopItems.length >= 4) {
+    const hops = new Map<string, number>();
+    for (const s of hopItems) hops.set(s.delivered!, (hops.get(s.delivered!) ?? 0) + 1);
+    const owners = confident(hops, hopItems.length);
+    if (owners.length > 0) return owners;
   }
-  const seen = new Map<string, number>();
-  for (const h of heads) for (const a of new Set([h.from, ...h.to])) if (a) seen.set(a, (seen.get(a) ?? 0) + 1);
-  let user: string | undefined;
-  for (const [a, n] of seen) if (user === undefined || n > seen.get(user)!) user = a;
-  return user;
+  const recItems = evidenced.filter((s) => s.recipients.size > 0);
+  if (recItems.length < 4) return [];
+  const counts = new Map<string, number>();
+  for (const s of recItems) for (const a of s.recipients) counts.set(a, (counts.get(a) ?? 0) + 1);
+  return confident(counts, recItems.length);
+}
+
+/** Aliases are the user's several addresses, each heavily used: anything reaching two in five items is
+ * the user's own, capped at three, most-used first. Anything below is someone else's mail and silent. */
+function confident(counts: Map<string, number>, total: number): string[] {
+  return [...counts.entries()]
+    .filter(([, n]) => n * 5 >= total * 2)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 3)
+    .map(([a]) => a);
 }
 
 export function orderQueue<Q extends { item: ContextItem; only?: true; hash?: string }>(
@@ -2188,7 +2243,7 @@ export class CardEnricher {
                 u.abort.signal,
                 // The batch's own items are out of the queue already: without them a one-batch sync infers
                 // from nothing, and the very evidence agreeing on the owner's address never reaches the verdict.
-                inferMailboxOwner([...u.queue.map((q) => q.item), ...asking.map((q) => q.item)]),
+                inferMailboxOwners([...u.queue.map((q) => q.item), ...asking.map((q) => q.item)]),
               );
               this.deps.budget.settle(vres, v.costUsd);
               this.stats.costUsd += v.costUsd;

@@ -12,6 +12,7 @@ import { reinsert } from "@eden/primitives";
 import { createHash } from "node:crypto";
 import { scopeKey, type ContextItem, type Scope } from "@eden/protocol";
 import type { Embedder } from "@eden/llm";
+import { contentDigest } from "./cards";
 
 export interface SemanticHit {
   /** The unweighted cosine, when a noise weight reduced `score`: relevance admission reads this, so a
@@ -45,7 +46,7 @@ export interface SemanticIndexOptions {
    * noise as confidently impersonal, and cosine cannot tell it from the fact it imitates — similarity was
    * never the whole question. The weight loses near-ties decisively but never excludes: an item that is
    * genuinely the only match still surfaces. Missing judgments weigh 1. */
-  noiseWeight?: (scope: Scope, hash: string) => number;
+  noiseWeight?: (scope: Scope, hash: string) => number | undefined;
   /** A user's whole judgment state goes with the rest of their derived data on a full forget: the
    * fingerprints the judgments are keyed by are theirs, and account deletion means deletion. */
   onNoiseForget?: (scope: Scope) => void;
@@ -82,6 +83,8 @@ export function adaptVector(vector: readonly number[], U: number[][], V: number[
 
 interface Entry {
   hash: string;
+  /** The pre-addressing content hash, for judgments written before addressing entered the digest. */
+  legacyHash: string;
   vector: Int16Array;
   at: number;
 }
@@ -114,6 +117,13 @@ function dot(a: Int16Array, b: Int16Array): number {
 }
 
 function hashOf(item: ContextItem): string {
+  // The dense side of the one content digest (`contentDigest` in cards.ts) at 24 hex against cards' 32.
+  return contentDigest(item).slice(0, 24);
+}
+
+/** The content hash exactly as before addressing entered the digest: judgments persisted in existing
+ * installs are keyed on it, and reader corrections especially must survive the upgrade. */
+function legacyHashOf(item: ContextItem): string {
   return createHash("sha256").update(item.title).update("\n").update(item.text).digest("hex").slice(0, 24);
 }
 
@@ -132,7 +142,7 @@ export class SemanticIndex {
   private readonly maxUsers: number;
   readonly stats = { embedded: 0, searches: 0, failures: 0, evicted: 0 };
   private readonly coverage = new Map<string, number>();
-  private noiseWeight?: (scope: Scope, hash: string) => number;
+  private noiseWeight?: (scope: Scope, hash: string) => number | undefined;
   private onNoiseForget?: (scope: Scope) => void;
 
   /** Fraction of the dense window carrying valid embeddings for this scope, 1 once warm —
@@ -325,7 +335,12 @@ export class SemanticIndex {
             u.entries.clear();
             u.dim = vector.length;
           }
-          reinsert(u.entries, item.id, { hash: hashOf(item), vector, at: item.updatedAt ?? 0 });
+          reinsert(u.entries, item.id, {
+            hash: hashOf(item),
+            legacyHash: legacyHashOf(item),
+            vector,
+            at: item.updatedAt ?? 0,
+          });
           this.stats.embedded++;
         }
         while (u.entries.size > this.maxItems) {
@@ -457,7 +472,12 @@ export class SemanticIndex {
         u.entries.clear();
         u.dim = qv.length;
       }
-      reinsert(u.entries, item.id, { hash: hashOf(item), vector: qv, at: item.updatedAt ?? 0 });
+      reinsert(u.entries, item.id, {
+        hash: hashOf(item),
+        legacyHash: legacyHashOf(item),
+        vector: qv,
+        at: item.updatedAt ?? 0,
+      });
       u.queued.delete(item.id);
       this.stats.embedded++;
     }
@@ -511,7 +531,9 @@ export class SemanticIndex {
     const u = this.users.get(scopeKey(scope));
     const entry = u?.entries.get(itemId);
     if (!entry || !this.noiseWeight) return 1;
-    return this.noiseWeight(scope, entry.hash);
+    // The new key first; a judgment written before addressing entered the digest still applies to every
+    // copy of its content, exactly as it did then — unless a per-copy judgment exists to override it.
+    return this.noiseWeight(scope, entry.hash) ?? this.noiseWeight(scope, entry.legacyHash) ?? 1;
   }
 
   /**
