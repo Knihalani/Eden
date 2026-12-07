@@ -200,6 +200,16 @@ function writeText(path: string, text: string): void {
   renameSync(tmp, target);
 }
 
+function readLines(path: string): string[] {
+  try {
+    const lines = readFileSync(path, "utf8").split("\n");
+    if (lines.length && lines[lines.length - 1] === "") lines.pop();
+    return lines;
+  } catch {
+    return [];
+  }
+}
+
 function writeJson(path: string, data: unknown): void {
   writeText(path, JSON.stringify(data, null, 2) + "\n");
 }
@@ -267,13 +277,7 @@ function mergeJsonConfig(
  * duplicate the key.
  */
 function mergeGoose(path: string, mcpPy: string, env: Record<string, string>, remove: boolean): boolean {
-  let lines: string[] = [];
-  try {
-    lines = readFileSync(path, "utf8").split("\n");
-    if (lines.length && lines[lines.length - 1] === "") lines.pop();
-  } catch {
-    lines = [];
-  }
+  const lines = readLines(path);
   const indent = (l: string) => l.length - l.trimStart().length;
   const extRe = /^\s*extensions\s*:\s*(#.*)?$/;
   const extI = lines.findIndex((l) => extRe.test(l));
@@ -464,13 +468,7 @@ const isEdenTable = (path: string[]) => path[0] === "mcp_servers" && path[1] ===
 
 /** Rewrite `[mcp_servers.eden]` in config.toml: the old table's lines drop; the fresh table appends. */
 function mergeCodex(path: string, mcpPy: string, env: Record<string, string>, remove: boolean): boolean {
-  let lines: string[] = [];
-  try {
-    lines = readFileSync(path, "utf8").split("\n");
-    if (lines.length && lines[lines.length - 1] === "") lines.pop();
-  } catch {
-    lines = [];
-  }
+  const lines = readLines(path);
   const out: string[] = [];
   let skipping = false;
   let multiline: string | null = null;
