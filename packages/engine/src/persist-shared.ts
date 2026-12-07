@@ -330,7 +330,7 @@ export class SharedFrozenDisk implements FrozenDisk {
       const marker = await this.store.get(this.prefix + KEY_MARK);
       let sampled = 0;
       let foreign = 0;
-      let theirs = false;
+      let theirs: boolean;
       if (marker !== null) theirs = !sameBytes(marker, mine);
       else {
         for await (const { key, store } of this.store.list(this.prefix)) {

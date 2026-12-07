@@ -87,7 +87,7 @@ function audit(test: string, slot: number): Promise<Finding> {
         if (path !== ROOT && !path.startsWith(ROOT + sep)) continue;
         const rel = relative(ROOT, path);
         if (c.tree && (c.docs || !isProse(rel))) continue; // Keyed on the tree: every file of it is covered.
-        let isDir = false;
+        let isDir: boolean;
         try {
           isDir = statSync(path).isDirectory();
         } catch {

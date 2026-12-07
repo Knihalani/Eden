@@ -426,7 +426,7 @@ export function rehomeSourceMaps(base: string, n: number, log: (line: string) =>
   const stranded = candidates.filter((f) => !owned.includes(f) && existsSync(f));
   for (const file of stranded) {
     const src = new Database(file);
-    let users = 0;
+    let users: number;
     try {
       src.exec("PRAGMA busy_timeout = 2000");
       const tables = new Set(

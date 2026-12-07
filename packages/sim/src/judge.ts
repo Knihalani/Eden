@@ -63,7 +63,7 @@ export class OracleJudge implements Model {
     const delay = this.rng.lognormal(this.o.latencyMs, 0.4) * this.o.timeScale;
     if (delay > 0) await Bun.sleep(delay);
     if (request.signal?.aborted) throw request.signal.reason;
-    let text = "";
+    let text: string;
     if (system.includes('{"pick"')) {
       this.stats.judgeCalls++;
       const picks: number[] = [];

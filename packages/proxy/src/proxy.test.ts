@@ -21,7 +21,7 @@ const upstream = Bun.serve({
   async fetch(req) {
     const url = new URL(req.url);
     const text = req.method === "POST" ? await req.text() : "";
-    let body: any = null;
+    let body: any;
     try {
       body = text ? JSON.parse(text) : null;
     } catch {

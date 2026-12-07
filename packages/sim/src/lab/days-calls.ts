@@ -275,7 +275,7 @@ export async function daysCalls(seed: number, o: DaysCallsOptions): Promise<Days
   if (causes) for (const s of eden) causes.watchSource(s);
   let clock = world.now;
   /** The current request's candidates pass, when it ran (`onPlanted`). */
-  let pooled: PushPoolReport | null = null;
+  let pooled: PushPoolReport | null;
   const cards = o.cards ? new CardEnricher({ maker: o.cards, budget: new Budget(), now: () => clock }) : undefined;
   const cache = new ItemCache();
   // EDEN_EMBED_MODEL + EDEN_MODEL_BASE_URL wire the dense lane as agent-ab does (A8); EDEN_RERANKER weights

@@ -389,7 +389,7 @@ export function g3World(index: number): SynthWorld | undefined {
     const fmt = rng.pick(FMT_FOR[source] ?? ["note"]);
     const whoEmail = `${who.split(" ")[0]}.${who.split(" ")[1] ?? "x"}@example.org`.toLowerCase();
     const when = new Date(at).toUTCString().replace(" GMT", "");
-    let text = body;
+    let text: string;
     if (fmt === "mail")
       text = `From: ${who} <${whoEmail}>\nTo: ${me.first} ${me.last} <${email}>\nDate: ${when}\nSubject: ${title}\n\nHi ${me.first},\n\n${body}\n\nBest,\n${who.split(" ")[0]}`;
     else if (fmt === "fwd")

@@ -609,7 +609,7 @@ export class StreamableHttpTransport implements Transport {
       if (res.status < 300 || res.status >= 400 || res.status === 304) return res;
       await res.body?.cancel().catch(() => {});
       const location = res.headers.get("location");
-      let target: URL | null = null;
+      let target: URL | null;
       try {
         target = location ? new URL(location, url) : null;
       } catch {

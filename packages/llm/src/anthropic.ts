@@ -318,7 +318,6 @@ function usageOf(s: StreamState): AnthropicUsage {
 /** Reads a server-sent-event stream and hands each event's JSON data to `onEvent`. */
 export async function readSse(body: ReadableStream<Uint8Array>, onEvent: (e: Record<string, unknown>) => void) {
   const decoder = new TextDecoder();
-  let buffer = "";
   const flush = (chunk: string) => {
     for (const line of chunk.split("\n")) {
       if (!line.startsWith("data:")) continue;
@@ -354,7 +353,6 @@ export async function readSse(body: ReadableStream<Uint8Array>, onEvent: (e: Rec
     // Only text still held can begin an end that straddles the next boundary.
     lastNewline = start < s.length && s.endsWith("\n");
   }
-  buffer = held.join("");
-  buffer += decoder.decode();
+  const buffer = held.join("") + decoder.decode();
   if (buffer.trim()) flush(buffer);
 }

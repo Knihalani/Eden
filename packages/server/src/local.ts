@@ -121,7 +121,7 @@ function localState(dir: string | undefined): {
     return null; // An unwritable home stays volatile rather than stopping the daemon.
   }
   const keyPath = join(dir, "persist.key");
-  let key: Uint8Array | null = null;
+  let key: Uint8Array | null;
   try {
     const raw = readFileSync(keyPath, "utf8").trim();
     key = raw.length === 64 ? Buffer.from(raw, "hex") : Buffer.from(raw, "base64");
