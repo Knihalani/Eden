@@ -43,7 +43,7 @@
     "example:local": "bun examples/personal-agent/agent.ts",
     "publish": "bun scripts/publish.ts",
     "lint": "eslint packages scripts",
-    "lint:quiet": "eslint packages scripts --quiet"
+    "lint:quiet": "./scripts/lint.sh"
   },
   "devDependencies": {
     "@types/bun": "^1.3.14",
