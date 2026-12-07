@@ -1804,45 +1804,53 @@ export class CardEnricher {
     const screen = this.deps.screen;
     if (screen === undefined || u.sweepDead) return;
     if (this.deps.now() < u.sweepRetryAt) return;
-    const pending: [string, string][] = [];
-    for (const [hash, text] of u.sweepTexts) {
-      if (!u.scores.has(hash) && u.holders.has(hash)) pending.push([hash, text]);
-    }
-    if (pending.length === 0) return;
-    for (let i = 0; i < pending.length && !u.abort.signal.aborted; i += 32) {
-      // Forget can land mid-sweep: revalidate before the text leaves for the embedder.
-      const part = pending.slice(i, i + 32).filter(([hash]) => u.holders.has(hash));
-      if (part.length === 0) continue;
-      try {
-        const vectors = await screen.embedder.embed(
-          part.map(([, text]) => text),
-          u.abort.signal,
-        );
-        let wrongWidth = false;
-        for (let j = 0; j < part.length; j++) {
-          const vector = vectors[j];
-          if (vector === undefined) continue;
-          if (vector.length !== screen.weights.dim) {
-            wrongWidth = true;
-            continue;
+    // Arrivals during the pass are a new generation, not a missed one: the outer loop re-collects until
+    // nothing unscored remains, so a sweep fired by a page's first capture still covers the rest of the
+    // page — the snapshot-only version left them unscored whenever no extraction drain ever ran.
+    for (;;) {
+      const pending: [string, string][] = [];
+      for (const [hash, text] of u.sweepTexts) {
+        if (!u.scores.has(hash) && u.holders.has(hash)) pending.push([hash, text]);
+      }
+      if (pending.length === 0) return;
+      let stopped = true;
+      for (let i = 0; i < pending.length && !u.abort.signal.aborted; i += 32) {
+        // Forget can land mid-sweep: revalidate before the text leaves for the embedder.
+        const part = pending.slice(i, i + 32).filter(([hash]) => u.holders.has(hash));
+        if (part.length === 0) continue;
+        try {
+          const vectors = await screen.embedder.embed(
+            part.map(([, text]) => text),
+            u.abort.signal,
+          );
+          let wrongWidth = false;
+          for (let j = 0; j < part.length; j++) {
+            const vector = vectors[j];
+            if (vector === undefined) continue;
+            if (vector.length !== screen.weights.dim) {
+              wrongWidth = true;
+              continue;
+            }
+            const score = screenScore(screen.weights, vector);
+            u.scores.set(part[j]![0], score);
+            u.sweepTexts.delete(part[j]![0]);
+            this.deps.judge?.(u.scope, part[j]![0], score);
+            // New evidence wants a re-sort: the next batch reads the queue in the light of it.
+            u.queueDirty = true;
           }
-          const score = screenScore(screen.weights, vector);
-          u.scores.set(part[j]![0], score);
-          u.sweepTexts.delete(part[j]![0]);
-          this.deps.judge?.(u.scope, part[j]![0], score);
-          // New evidence wants a re-sort: the next batch reads the queue in the light of it.
-          u.queueDirty = true;
-        }
-        if (wrongWidth) {
-          // A changed embedding model, not a transient gap: the sweep is over, scoring fail-open.
-          u.sweepDead = true;
+          if (wrongWidth) {
+            // A changed embedding model, not a transient gap: the sweep is over, scoring fail-open.
+            u.sweepDead = true;
+            return;
+          }
+        } catch {
+          // The endpoint owes a later batch the rest — minutes, not the next batch's seconds.
+          u.sweepRetryAt = this.deps.now() + 60_000;
           return;
         }
-      } catch {
-        // The endpoint owes a later batch the rest — minutes, not the next batch's seconds.
-        u.sweepRetryAt = this.deps.now() + 60_000;
-        return;
+        if (i + 32 >= pending.length) stopped = false;
       }
+      if (stopped || u.abort.signal.aborted) return;
     }
   }
 
