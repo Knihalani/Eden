@@ -1,11 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { SourceMap } from "@eden/graph";
-import { Budget } from "@eden/llm";
-import type { AgentEvent, ContextItem, Injection, ObserveResult } from "@eden/protocol";
-import type { Source } from "@eden/sources";
-import { ItemCache } from "./cache";
-import { ContextPartner } from "./partner";
-import { DEFAULT_CONFIG } from "./config";
+import { hear, ids, querySetup, say, timedItem } from "./timed-query.fixture";
 
 /*
  * D1978: the lookup seats the day's items too — `rank` took its day candidates from `timed` (an item's `meta.start`
@@ -17,47 +11,8 @@ import { DEFAULT_CONFIG } from "./config";
  * that pulls the fixture in, then drops anything it pushed.
  */
 
-/** Wednesday 18 November 2026, 09:00 UTC. */
-const NOW = Date.parse("2026-11-18T09:00:00Z");
-const HOUR = 3_600_000;
-
-const item = (id: string, title: string, text: string, ageH = 24, start?: string): ContextItem => ({
-  id: `cal:${id}`,
-  sourceId: "cal",
-  ref: id,
-  title,
-  text,
-  updatedAt: NOW - ageH * HOUR,
-  ...(start ? { meta: { start } } : {}),
-});
-
-function setup(items: ContextItem[], config: Record<string, unknown> = {}) {
-  const source: Source = {
-    id: "cal",
-    kind: "test",
-    description: "Calendar",
-    search: async () => items,
-  };
-  return new ContextPartner({
-    sources: async () => [source],
-    sourceMap: new SourceMap(),
-    cache: new ItemCache(),
-    budget: new Budget(),
-    model: null,
-    now: () => NOW,
-    config: { ...DEFAULT_CONFIG, ...config },
-  });
-}
-
-const ref = (sessionId = "s1") => ({ tenantId: "t", userId: "u1", sessionId });
-const say = (p: ContextPartner, text: string, sessionId = "s1") =>
-  p.observe({ ...ref(sessionId), at: NOW, kind: "user_message", text } as AgentEvent, { waitMs: 2_000 });
-const ids = (p: ContextPartner, result: ObserveResult, sessionId = "s1") => {
-  const all: Injection[] = result.injection
-    ? [result.injection, ...p.takePending(ref(sessionId))]
-    : p.takePending(ref(sessionId));
-  return all.flatMap((x) => x.citations.map((c) => c.itemId));
-};
+const item = timedItem("cal");
+const setup = querySetup("cal", "Calendar");
 
 /** A repeating morning standup whose day exists only in its text: no `meta.start`, no named date. */
 const STANDUP = item("standup", "Standup", "Team standup, every weekday 9:30-9:45.");
@@ -92,9 +47,6 @@ describe("day seats (D1978): the lookup seats the items a named day holds", () =
     expect(ids(p, o)).toHaveLength(0);
   });
 });
-
-const hear = (p: ContextPartner, text: string, sessionId = "s1") =>
-  p.observe({ ...ref(sessionId), at: NOW, kind: "agent_message", text } as AgentEvent, { waitMs: 2_000 });
 
 /** The recurring weekday pickup that named 16:30 in the last turn — not itself the clash. */
 const PICKUP = item(
