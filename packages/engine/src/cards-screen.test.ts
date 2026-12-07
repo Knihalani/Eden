@@ -26,16 +26,13 @@ class TableMaker {
 
 /** Weights of dim 2: the score is sigmoid(first component). admitAbove 0.3, rejectBelow 0.15. */
 const weights = { dim: 2, intercept: 0, coef: [1, 0] };
-const embedder = (vector: number[]) => ({
-  id: "fake",
-  embed: async (texts: string[]) => texts.map(() => [...vector]),
-});
-const screen = (vector: number[]): CardScreenDeps => ({
-  embedder: embedder(vector),
+const screenWith = (embed: (texts: string[]) => Promise<number[][]>): CardScreenDeps => ({
+  embedder: { id: "fake", embed },
   weights,
   admitAbove: 0.3,
   rejectBelow: 0.15,
 });
+const screen = (vector: number[]) => screenWith(async (texts) => texts.map(() => [...vector]));
 type EnricherDeps = ConstructorParameters<typeof CardEnricher>[0];
 const cardEnricher = (maker: TableMaker, deps: Partial<Omit<EnricherDeps, "maker" | "budget" | "now">> = {}) =>
   new CardEnricher({ maker: maker as never, budget: new Budget(), now: () => NOW, ...deps });
@@ -150,17 +147,9 @@ describe("cardsScreen: the embedding screen at extraction admission", () => {
 
   test("a failed embed fails open: extraction decides, as without the screen", async () => {
     const maker = new TableMaker();
-    const failing = {
-      embedder: {
-        id: "fake",
-        embed: async () => {
-          throw new Error("endpoint down");
-        },
-      },
-      weights,
-      admitAbove: 0.3,
-      rejectBelow: 0.15,
-    };
+    const failing = screenWith(async () => {
+      throw new Error("endpoint down");
+    });
     const e = cardEnricher(maker, { screen: failing });
     e.enqueue(scope, [item("ops", "Freeze notice", CONSTRAINT)]);
     await e.idle();
@@ -237,18 +226,10 @@ describe("cardsScreen: the embedding screen at extraction admission", () => {
   test("an item forgotten while its embed is in flight is never sent to the model", async () => {
     const maker = new TableMaker();
     let enricher!: CardEnricher;
-    const forgetting = {
-      embedder: {
-        id: "fake",
-        embed: async (texts: string[]) => {
-          enricher.forget(scope, "chat");
-          return texts.map(() => [2, 0]);
-        },
-      },
-      weights,
-      admitAbove: 0.3,
-      rejectBelow: 0.15,
-    };
+    const forgetting = screenWith(async (texts) => {
+      enricher.forget(scope, "chat");
+      return texts.map(() => [2, 0]);
+    });
     enricher = cardEnricher(maker, { screen: forgetting });
     enricher.enqueue(scope, [item("ops", "Freeze notice", CONSTRAINT)]);
     await enricher.idle();
@@ -258,18 +239,10 @@ describe("cardsScreen: the embedding screen at extraction admission", () => {
   test("a copy forgotten while its embed fails open is never sent to the model", async () => {
     const maker = new TableMaker();
     let enricher!: CardEnricher;
-    const forgetting = {
-      embedder: {
-        id: "fake",
-        embed: async () => {
-          enricher.forget(scope, "chat");
-          throw new Error("endpoint down");
-        },
-      },
-      weights,
-      admitAbove: 0.3,
-      rejectBelow: 0.15,
-    };
+    const forgetting = screenWith(async () => {
+      enricher.forget(scope, "chat");
+      throw new Error("endpoint down");
+    });
     enricher = cardEnricher(maker, { screen: forgetting });
     enricher.enqueue(scope, [item("ops", "Freeze notice", CONSTRAINT)]);
     await enricher.idle();
@@ -282,18 +255,10 @@ describe("cardsScreen: the embedding screen at extraction admission", () => {
     // The same content arrives from two sources; the enqueued copy's source is forgotten during the embed,
     // but the surviving copy means the content is still held and still worth its card.
     const surviving = { ...item("ops", "Freeze notice", CONSTRAINT), id: "other:ops", sourceId: "other" };
-    const forgettingOne = {
-      embedder: {
-        id: "fake",
-        embed: async (texts: string[]) => {
-          enricher.forget(scope, "chat");
-          return texts.map(() => [1, 0]);
-        },
-      },
-      weights,
-      admitAbove: 0.3,
-      rejectBelow: 0.15,
-    };
+    const forgettingOne = screenWith(async (texts) => {
+      enricher.forget(scope, "chat");
+      return texts.map(() => [1, 0]);
+    });
     enricher = cardEnricher(maker, { screen: forgettingOne });
     enricher.enqueue(scope, [item("ops", "Freeze notice", CONSTRAINT)]);
     enricher.enqueue(scope, [surviving]);
@@ -304,18 +269,12 @@ describe("cardsScreen: the embedding screen at extraction admission", () => {
   test("an item counts as pending continuously through the screen's embed", async () => {
     const maker = new TableMaker();
     let release!: () => void;
-    const blocked = {
-      embedder: {
-        id: "fake",
-        embed: async (texts: string[]) =>
-          new Promise<number[][]>((resolve) => {
-            release = () => resolve(texts.map(() => [1, 0]));
-          }),
-      },
-      weights,
-      admitAbove: 0.3,
-      rejectBelow: 0.15,
-    };
+    const blocked = screenWith(
+      async (texts) =>
+        new Promise<number[][]>((resolve) => {
+          release = () => resolve(texts.map(() => [1, 0]));
+        }),
+    );
     const e = cardEnricher(maker, { screen: blocked });
     const ops = item("ops", "Freeze notice", CONSTRAINT);
     e.enqueue(scope, [ops]);
