@@ -51,6 +51,14 @@ describe("toolfilter evidence behavior", () => {
       '{"sql":"select * from pyralis_records where account=\'Havocrest\' limit 200"}',
       output,
     );
+  const filterPyralisAccount = (output: string) =>
+    filter.filter(
+      "Who should I contact about pyralis and when is the renewal due?",
+      "query_db",
+      '{"sql":"select * from pyralis_records where account = \'havocrest\'"}',
+      output,
+    );
+
   const pyralisRecord = (...tail: string[]) =>
     [
       "[",
@@ -1564,23 +1572,13 @@ describe("toolfilter evidence behavior", () => {
       [],
       ['      "status": "Historical",', '      "note": "complete by 15 Apr 2026"'],
     );
-    const got = filter.filter(
-      "Who should I contact about pyralis and when is the renewal due?",
-      "query_db",
-      '{"sql":"select * from pyralis_records where account = \'havocrest\'"}',
-      output,
-    );
+    const got = filterPyralisAccount(output);
     expect(got.text).not.toContain("15 Apr 2026");
   });
 
   test("json compound rescue matches accounts case-insensitively", () => {
     const output = pyralisAccountRecord(['    "status": "current",'], ['      "note": "complete by 15 Apr 2026"']);
-    const got = filter.filter(
-      "Who should I contact about pyralis and when is the renewal due?",
-      "query_db",
-      '{"sql":"select * from pyralis_records where account = \'havocrest\'"}',
-      output,
-    );
+    const got = filterPyralisAccount(output);
     expect(got.text).toContain("Ruby Kumar");
     expect(got.text).toContain("15 Apr 2026");
   });
