@@ -2077,13 +2077,16 @@ export class CardEnricher {
         // screen's prior, re-reported through the same judge channel so seating reads the stronger evidence.
         // Asked once per content, only where a copy still holds it — and only after any retry or re-ask had its
         // own claim on the day's allowance: the verdict is evidence refinement, never worth a card unrecovered.
+        // Coverage is every scored item, confident ones included: the measured failure of a confident-only
+        // screen is same-genre noise (a foreign travel policy reads exactly like the governing one and screens
+        // 0.98+) — the reader is the only layer that can catch it, and the marginal cost of its verdict is the
+        // output tokens alone since the input is the batch already paid for.
         // Awaited as this lane's own work, so concurrency stays the lane count; a failed reserve or call leaves
         // the screen's prior standing.
         if (this.deps.maker.verdict !== undefined && this.deps.judge !== undefined) {
           const asking = batch.filter((q) => {
             if (u.verdicted.has(q.hash) || !u.holders.has(q.hash)) return false;
-            const s = u.scores.get(q.hash);
-            return s !== undefined && s < 0.7;
+            return u.scores.has(q.hash);
           });
           if (asking.length > 0) {
             // Same reserve as the extraction it follows: the verdict's input is the same items, and a
