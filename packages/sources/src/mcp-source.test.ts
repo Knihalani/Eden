@@ -13,6 +13,22 @@ const inMemoryTransport = (server: McpServer) => () => {
   return client;
 };
 
+type FetchReply = { content: { type: "text"; text: string }[]; structuredContent?: Record<string, unknown> };
+
+const mailFetchSource = (reply: () => FetchReply) => {
+  const server = new McpServer({ name: "mail", version: "1" });
+  const ro = { annotations: { readOnlyHint: true } };
+  server.registerTool("search_threads", { inputSchema: { query: z.string() }, ...ro }, async () => ({ content: [] }));
+  server.registerTool("get_thread", { inputSchema: { threadId: z.string() }, ...ro }, async () => reply());
+  return new McpSource({
+    id: "mail",
+    description: "mail",
+    transport: inMemoryTransport(server),
+    searchTool: { name: "search_threads" },
+    fetchTool: { name: "get_thread" },
+  });
+};
+
 /** A connector-like MCP server: one read tool, one write tool. */
 function connector() {
   const server = new McpServer({ name: "notes", version: "1" });
@@ -406,21 +422,8 @@ describe("McpSource list: server-paged pages are kept whole", () => {
 describe("McpSource.fetch: a record that wraps rows (D294)", () => {
   // Gmail's get_thread answers `{id, messages: [...]}`: the rows are messages with their own ids, so matching rows
   // alone never found the thread and every re-read came back null.
-  const thread = (reply: unknown) => {
-    const server = new McpServer({ name: "mail", version: "1" });
-    const ro = { annotations: { readOnlyHint: true } };
-    server.registerTool("search_threads", { inputSchema: { query: z.string() }, ...ro }, async () => ({ content: [] }));
-    server.registerTool("get_thread", { inputSchema: { threadId: z.string() }, ...ro }, async () => ({
-      content: [{ type: "text", text: JSON.stringify(reply) }],
-    }));
-    return new McpSource({
-      id: "mail",
-      description: "mail",
-      transport: inMemoryTransport(server),
-      searchTool: { name: "search_threads" },
-      fetchTool: { name: "get_thread" },
-    });
-  };
+  const thread = (reply: unknown) =>
+    mailFetchSource(() => ({ content: [{ type: "text", text: JSON.stringify(reply) }] }));
   const scope = { tenantId: "t", userId: "u" };
 
   test("the record whose own id is the ref is the item", async () => {
@@ -445,20 +448,7 @@ describe("McpSource.fetch: the record where the reply puts it (D294)", () => {
   // Rows were looked for in structuredContent and then the text blocks, the record only at the top of
   // structuredContent: a thread in a text block beside a structuredContent that is not it (FastMCP's
   // `{result: "<text>"}` for a tool typed `-> str`), or inside an envelope (`{data: {...}}`), came back null.
-  type Reply = { content: { type: "text"; text: string }[]; structuredContent?: Record<string, unknown> };
-  const fetching = (reply: Reply) => {
-    const server = new McpServer({ name: "mail", version: "1" });
-    const ro = { annotations: { readOnlyHint: true } };
-    server.registerTool("search_threads", { inputSchema: { query: z.string() }, ...ro }, async () => ({ content: [] }));
-    server.registerTool("get_thread", { inputSchema: { threadId: z.string() }, ...ro }, async () => reply);
-    return new McpSource({
-      id: "mail",
-      description: "mail",
-      transport: inMemoryTransport(server),
-      searchTool: { name: "search_threads" },
-      fetchTool: { name: "get_thread" },
-    });
-  };
+  const fetching = (reply: FetchReply) => mailFetchSource(() => reply);
   const scope = { tenantId: "t", userId: "u" };
   const record = { id: "t1", messages: [{ id: "m1", subject: "heads up", snippet: "ring me first" }] };
 
