@@ -1142,9 +1142,10 @@ export function inferMailboxOwner(items: readonly ContextItem[]): string | undef
     // Delivered-To is the strongest owner evidence there is: it names the mailbox the mail was delivered
     // to, where a To line can be a list the user merely receives through it.
     const hops = (item.meta?.["delivered-to"]?.match(ORDER_ADDRESS) ?? []).map((a) => a.toLowerCase());
-    // The final hop names the destination mailbox; earlier hops are forwarders the mail passed through,
-    // and counting them would tie the forwarder with the owner on every forwarded item.
-    const delivered = hops.length > 0 ? [hops[hops.length - 1]!] : [];
+    // Receiving servers prepend each new delivery, so the FIRST hop in header order is the final
+    // destination mailbox; later entries are forwarders the mail passed through, and counting them ties
+    // the forwarder with the owner on every forwarded item.
+    const delivered = hops.length > 0 ? [hops[0]!] : [];
     const to =
       metaTo.length > 0
         ? metaTo
