@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { Budget, FakeModel, type Model } from "@eden/llm";
 import type { AgentEvent, ContextItem } from "@eden/protocol";
 import { corePartner } from "./core-partner.fixture";
+import { promptNumbers } from "./push-check.fixture";
 import { ItemCache } from "./cache";
 import { checkEngineConfig } from "./config-check";
 import { DEFAULT_CONFIG } from "./config";
@@ -39,11 +40,10 @@ const items = [
 
 function judge(): Model {
   return new FakeModel((req) => {
-    const ns = [...req.messages.at(-1)!.content.matchAll(/<item n="(\d+)"[^>]*>([^:]*):/g)];
     return JSON.stringify({
-      items: ns
-        .filter((m) => m[2]!.startsWith("Legal"))
-        .map((m) => ({ i: +m[1]!, on: m[2], hits: "commitment approval", act: true })),
+      items: [...promptNumbers(req).entries()]
+        .filter(([on]) => on.startsWith("Legal"))
+        .map(([on, i]) => ({ i, on, hits: "commitment approval", act: true })),
     });
   });
 }
