@@ -2100,8 +2100,14 @@ export class CardEnricher {
               this.stats.costUsd += v.costUsd;
               if (!u.abort.signal.aborted && this.users.get(key) === u) {
                 for (let i = 0; i < asking.length; i++) {
-                  if (v.verdicts[i] === true && u.holders.has(asking[i]!.hash))
-                    this.deps.judge(u.scope, asking[i]!.hash, 0.02);
+                  if (!u.holders.has(asking[i]!.hash)) continue;
+                  // The posterior overrides the prior in BOTH directions: a noise verdict sinks the
+                  // item to 0.02, and a clean verdict corrects the screen's false demotion back up —
+                  // the reader just read the item, which the screen never did, so its disagreement
+                  // with the prior is the evidence, whichever way it cuts. Unread items (null) leave
+                  // the screen's judgment standing.
+                  if (v.verdicts[i] === true) this.deps.judge(u.scope, asking[i]!.hash, 0.02);
+                  else if (v.verdicts[i] === false) this.deps.judge(u.scope, asking[i]!.hash, 0.98);
                 }
               }
             }
