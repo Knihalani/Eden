@@ -54,6 +54,16 @@ function says(yes: string[], extra = "") {
   });
 }
 
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const slowSays = (yes: string[], delayMs = 60, before?: () => void): Model => ({
+  id: "slow",
+  chat: async (req) => {
+    before?.();
+    await sleep(delayMs);
+    return says(yes).chat(req);
+  },
+});
+
 function setup(
   config: Partial<typeof CORE_CONFIG>,
   model: Model | null,
@@ -713,13 +723,7 @@ describe("pushCheck (I3, D500): one model call picks the push's candidates", () 
     };
     const prose = new FakeModel(() => "The deposit is on hold.");
     const cut = new FakeModel(() => ({ text: '{"items":[{"i":1,"why":"hold', truncated: true }));
-    const slow: Model = {
-      id: "slow",
-      chat: async (r) => {
-        await new Promise((done) => setTimeout(done, 150));
-        return says([]).chat(r);
-      },
-    };
+    const slow = slowSays([], 150);
     for (const model of [throwing, prose, cut, slow]) {
       const pools: PushPoolReport[] = [];
       const { partner } = setup({ pushCheck: true, pushCheckWaitMs: 50 }, model, pools);
@@ -737,14 +741,7 @@ describe("pushCheck (I3, D500): one model call picks the push's candidates", () 
 
   test("a late check is kept: the session's next pass over the same pool reads it with no call", async () => {
     let calls = 0;
-    const slow: Model = {
-      id: "slow",
-      chat: async (r) => {
-        calls++;
-        await new Promise((done) => setTimeout(done, 80));
-        return says(["Harlow deposit"]).chat(r);
-      },
-    };
+    const slow = slowSays(["Harlow deposit"], 80, () => calls++);
     const { partner } = setup({ pushCheck: true, pushCheckWaitMs: 10 }, slow);
     expect((await handed(partner)).length).toBe(2);
     await new Promise((done) => setTimeout(done, 120));
@@ -917,7 +914,6 @@ describe("packetHeedsCheck (G2, D1450): a rule path's packet the request's check
     expect(await run({ packetHeedsCheck: true }, new FakeModel(() => "not json"))).toContain("fallback");
   });
 
-  const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
   const say = (partner: ContextPartner, text: string, waitMs: number) =>
     partner.observe({ ...ref, at: NOW, kind: "user_message", text } as AgentEvent, { waitMs });
   const HELD = { pushCheck: true, fallbackMatchedTerms: 2, packetHeedsCheck: true };
@@ -951,13 +947,7 @@ describe("packetHeedsCheck (G2, D1450): a rule path's packet the request's check
   });
 
   test("a late check's yes items the packet did not carry are queued for the next take (D2082)", async () => {
-    const slow: Model = {
-      id: "slow",
-      chat: async (req) => {
-        await sleep(60);
-        return says(["Harlow deposit", "Invoice archive"]).chat(req);
-      },
-    };
+    const slow = slowSays(["Harlow deposit", "Invoice archive"]);
     const { partner } = setup({ pushCheck: true, pushCheckWaitMs: 10 }, slow);
     expect(await handed(partner)).toEqual(["mail:plain", "mail:dated"]);
     await sleep(120);
@@ -989,13 +979,7 @@ describe("packetHeedsCheck (G2, D1450): a rule path's packet the request's check
   });
 
   test("a late check naming only delivered items queues nothing (D2082)", async () => {
-    const slow: Model = {
-      id: "slow",
-      chat: async (req) => {
-        await sleep(60);
-        return says(["Harlow invoice", "Harlow deposit"]).chat(req);
-      },
-    };
+    const slow = slowSays(["Harlow invoice", "Harlow deposit"]);
     const { partner } = setup({ pushCheck: true, pushCheckWaitMs: 10 }, slow);
     expect(await handed(partner)).toEqual(["mail:plain", "mail:dated"]);
     await sleep(120);
@@ -1003,13 +987,7 @@ describe("packetHeedsCheck (G2, D1450): a rule path's packet the request's check
   });
 
   test("a late check settled after a newer request queues nothing (D2082)", async () => {
-    const slow: Model = {
-      id: "slow",
-      chat: async (req) => {
-        await sleep(60);
-        return says(["Invoice archive"]).chat(req);
-      },
-    };
+    const slow = slowSays(["Invoice archive"]);
     const { partner } = setup({ pushCheck: true, pushCheckWaitMs: 10 }, slow);
     expect(await handed(partner)).toEqual(["mail:plain", "mail:dated"]);
     await partner.observe(
@@ -1022,13 +1000,7 @@ describe("packetHeedsCheck (G2, D1450): a rule path's packet the request's check
 
   test("a late check's named look-alike stays out, as the in-time push's rules keep it out (review, D2082)", async () => {
     const dead = item("dead", "Cancelled: Harlow venue booking", "The Harlow venue booking was cancelled.", 1);
-    const slow: Model = {
-      id: "slow",
-      chat: async (req) => {
-        await sleep(60);
-        return says(["Cancelled: Harlow venue booking", "Harlow venue"]).chat(req);
-      },
-    };
+    const slow = slowSays(["Cancelled: Harlow venue booking", "Harlow venue"]);
     const { partner } = setup({ pushCheck: true, pushCheckWaitMs: 10 }, slow, [], [...ITEMS, dead]);
     expect(await handed(partner)).toEqual(["mail:plain", "mail:other"]);
     await sleep(120);
@@ -1040,13 +1012,7 @@ describe("packetHeedsCheck (G2, D1450): a rule path's packet the request's check
   });
 
   test("a discarded late packet leaves its items deliverable to the next request (review, D2082)", async () => {
-    const slow: Model = {
-      id: "slow",
-      chat: async (req) => {
-        await sleep(60);
-        return says(["Invoice archive"]).chat(req);
-      },
-    };
+    const slow = slowSays(["Invoice archive"]);
     const { partner } = setup({ pushCheck: true, pushCheckWaitMs: 10, cueCooldownTurns: 0 }, slow);
     await handed(partner);
     // The request moves on before the first check settles: its late packet is discarded — and must not mark
@@ -1063,13 +1029,7 @@ describe("packetHeedsCheck (G2, D1450): a rule path's packet the request's check
   });
 
   test("a check that answers late does not take back the candidates it failed open to (review)", async () => {
-    const slow: Model = {
-      id: "slow",
-      chat: async (req) => {
-        await sleep(60);
-        return says([]).chat(req);
-      },
-    };
+    const slow = slowSays([]);
     const { partner } = setup({ ...HELD, fallbackMatchedTerms: 99, pushCheckWaitMs: 10 }, slow);
     await say(partner, REQUEST, 2_000);
     await sleep(120);
