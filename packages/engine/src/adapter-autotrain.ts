@@ -166,5 +166,9 @@ export async function autoTrainAdapter(
     query: queryVecs[i]!,
     positive: itemVecs[i]!,
   }));
-  return await trainAdapter(pairs, negVecs, { steps: options.steps ?? 1500, seed, hardPerStep: options.hardPerStep ?? 4 });
+  return await trainAdapter(pairs, negVecs, {
+    steps: options.steps ?? 1500,
+    seed,
+    hardPerStep: options.hardPerStep ?? 4,
+  });
 }

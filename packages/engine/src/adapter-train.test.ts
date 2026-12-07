@@ -121,7 +121,10 @@ describe("trainAdapter hard negatives", () => {
     return { pairs, negatives };
   }
 
-  function correctFirst(adapter: { Uq: number[][]; Vq: number[][]; Ui: number[][]; Vi: number[][] }, pairs: TrainingPair[]) {
+  function correctFirst(
+    adapter: { Uq: number[][]; Vq: number[][]; Ui: number[][]; Vi: number[][] },
+    pairs: TrainingPair[],
+  ) {
     let wins = 0;
     for (const p of pairs) {
       const qa = norm(adaptVector(p.query, adapter.Uq, adapter.Vq));
