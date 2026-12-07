@@ -24,23 +24,20 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Xoshiro128 } from "@eden/primitives";
 import { scopeKey } from "@eden/protocol";
-import { MIGRATE_BUSY_MS, migrateLayout, SourceMap } from "./source-map";
+import { migrateLayout, SourceMap } from "./source-map";
 import { differential, SCOPES } from "./source-map.fuzz";
 import { SourceMap as ReferenceMap } from "./source-map.reference";
+import {
+  answersAsReference,
+  copyDb,
+  dump,
+  fileOf,
+  layout,
+  oldFile,
+  rowsOf,
+  TABLES,
+} from "./source-map-migrate.fixture";
 
-const dir = mkdtempSync(join(tmpdir(), "eden-map-migrate-"));
-let files = 0;
-const fileOf = () => join(dir, `m${files++}.db`);
-
-/** Byte copy of a WAL-mode file for a read-only open: the -shm/-wal a readonly connection needs must come along
- * (a bare main-file copy reads CANTOPEN on macOS). */
-const copyDb = (src: string, dst: string) => {
-  copyFileSync(src, dst);
-  for (const ext of ["-shm", "-wal"]) if (existsSync(`${src}${ext}`)) copyFileSync(`${src}${ext}`, `${dst}${ext}`);
-};
-
-const TABLES = ["mention", "utility", "planner_arm"] as const;
-const KEYS = { mention: 3, utility: 3, planner_arm: 4 };
 const STEPS = [
   "begin",
   ...TABLES.flatMap((t) => [`${t}:create`, `${t}:copy`, `${t}:drop`, `${t}:rename`]),
@@ -55,83 +52,6 @@ beforeEach(() => {
   spy = spyOn(console, "error").mockImplementation((...args: unknown[]) => void logged.push(args.join(" ")));
 });
 afterEach(() => spy?.mockRestore());
-
-/** An old-layout file: the map before D1936 made it, a random stream of every call filled it, `extra` raw rows more. */
-function oldFile(seed: number, extra: number): string {
-  const path = fileOf();
-  const opts = { seed, mentionFlushMs: 60_000 };
-  const made = new ReferenceMap(path, opts);
-  differential(
-    seed,
-    400,
-    () => made,
-    () => new ReferenceMap(":memory:", opts),
-  );
-  const db = new Database(path);
-  const rng = new Xoshiro128(seed);
-  const scope = () =>
-    rng.uniform() < 0.5 ? scopeKey(SCOPES[rng.below(SCOPES.length)]!) : `t${rng.below(4)}/u${rng.below(50)}`;
-  const m = db.query("INSERT OR IGNORE INTO mention (scope, entity, source_id, count, last_seen) VALUES (?,?,?,?,?)");
-  const u = db.query("INSERT OR IGNORE INTO utility (scope, situation, source_id, shown, used) VALUES (?,?,?,?,?)");
-  const a = db.query("INSERT OR IGNORE INTO planner_arm VALUES (?,?,?,?,?,?)");
-  db.transaction(() => {
-    for (let i = 0; i < extra; i++) {
-      const r = rng.uniform();
-      if (r < 0.85) m.run(scope(), `name ${rng.below(1e6).toString(36)} é李`, `src${rng.below(9)}`, rng.below(99), i);
-      else if (r < 0.97) u.run(scope(), `situation ${rng.below(30)}`, `src${rng.below(9)}`, 1 + rng.below(9), 0);
-      else a.run(scope(), `src${rng.below(9)}`, rng.below(4), "and", 1 + rng.uniform(), 1 + rng.uniform());
-    }
-    // Values at the edges: a count past 2^31 and at 2^53, a real where an integer is declared, empty and astral text.
-    m.run("edge/u", "", "s", 2 ** 53, -1);
-    m.run("edge/u", "😀 zoë", "s", 2 ** 31 + 7, 0);
-    m.run("edge/u", "real", "s", 2.5, 1.25);
-    a.run("edge/u", "s", 0, "", 0.1 + 0.2, Number.MAX_VALUE);
-  })();
-  db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
-  db.close();
-  expect(layout(path)).toEqual(["rowid", "rowid", "rowid"]);
-  return path;
-}
-
-/** Each map table's layout, from `PRAGMA table_list`. */
-function layout(path: string): string[] {
-  const db = new Database(path, { readonly: true });
-  const wr = new Map(
-    (db.query("PRAGMA table_list").values() as [string, string, string, number, number][]).map((r) => [r[1], r[4]]),
-  );
-  db.close();
-  return TABLES.map((t) => (wr.get(t) === 1 ? "without rowid" : wr.get(t) === 0 ? "rowid" : "missing"));
-}
-
-/** Every row of every table in key order, each value `quote`d (so 2 and 2.0 differ), and the file's integrity. */
-function dump(path: string): string[] {
-  const db = new Database(path, { readonly: true });
-  const out = [String(db.query("PRAGMA integrity_check").values()[0]![0])];
-  const names = db.query("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").values().flat();
-  out.push(names.join());
-  for (const t of TABLES) {
-    const cols = (db.query(`PRAGMA table_info(${t})`).values() as [number, string][]).map((r) => r[1]);
-    const order = cols.slice(0, KEYS[t]).join(", ");
-    const sql = `SELECT ${cols.map((c) => `quote(${c})`).join(" || ',' || ")} FROM ${t} ORDER BY ${order}`;
-    for (const r of db.query(sql).values()) out.push(`${t}:${r[0]}`);
-  }
-  db.close();
-  return out;
-}
-
-const rowsOf = (d: string[]) => d.length - 2;
-
-/** The new map on `path` against the map before D1935 on a copy made now, over a random stream of every call. */
-function answersAsReference(
-  path: string,
-  seed: number,
-  steps = 500,
-  open = () => new SourceMap(path, { seed, mentionFlushMs: 60_000 }),
-) {
-  const copy = fileOf();
-  copyFileSync(path, copy);
-  differential(seed, steps, open, () => new ReferenceMap(copy, { seed, mentionFlushMs: 60_000 }));
-}
 
 describe("migrateLayout (D1960)", () => {
   test("old-layout files of several sizes move at open with every row and value, and answer as the old map", () => {
@@ -324,29 +244,6 @@ describe("migrateLayout (D1960)", () => {
       expect(layout(path)).toEqual(Array(3).fill("without rowid"));
     }
   }, 60_000);
-
-  test("a file locked by another connection keeps its layout after a bounded wait, answers as the old map, and moves later", () => {
-    const path = oldFile(9, 500);
-    const before = dump(path);
-    const holder = new Database(path);
-    holder.exec(`PRAGMA busy_timeout = 0; BEGIN IMMEDIATE`);
-    const started = performance.now();
-    const map = new SourceMap(path, { seed: 9, mentionFlushMs: 60_000 });
-    const waited = performance.now() - started;
-    expect(waited).toBeGreaterThanOrEqual(MIGRATE_BUSY_MS * 0.9);
-    expect(waited).toBeLessThan(MIGRATE_BUSY_MS + 1_500);
-    holder.exec("ROLLBACK");
-    holder.close();
-    expect(logged).toHaveLength(1);
-    expect(logged[0]).toContain("keeps its rowid layout (D1960; it works as before): database is locked");
-    expect(layout(path)).toEqual(["rowid", "rowid", "rowid"]);
-    expect(dump(path)).toEqual(before);
-    // The old layout served by the new map, against the old map on a copy (D1936's guarantee, still needed).
-    answersAsReference(path, 9, 500, () => map);
-    expect(layout(path)).toEqual(["rowid", "rowid", "rowid"]);
-    new SourceMap(path).close();
-    expect(layout(path)).toEqual(["without rowid", "without rowid", "without rowid"]);
-  });
 
   test("read-only, full and damaged files are kept as they were, with one line and no throw", () => {
     // Read-only (a connection that cannot write: the file's mode does not stop root, so the open says so).

@@ -244,10 +244,8 @@ describe("background sync (D57)", () => {
       // The source holds 70 items (40 + 30): the 5 and the other 65.
       expect(partner.sync!.stats.demandItems).toBe(70);
       // The store's slices yield between them (STORE_SLICE_MS): the lookup's answer may land while the poll's last
-      // slice is still being stored; waiting for `current` waits the poll out before the check.
-      for (let i = 0; i < 200 && !partner.sync!.current(scope, "mail"); i++) {
-        await new Promise((r) => setTimeout(r, 1));
-      }
+      // slice is still being stored. Drain the reads and stores themselves; a wall-clock allowance is scheduler load.
+      for (let p = partner.sync!.pending(); p; p = partner.sync!.pending()) await p;
       for (let i = 0; i < 30; i++) expect(cache.isSynced(scope, itemId("mail", `new${i}`))).toBe(true);
       expect(partner.sync!.current(scope, "mail")).toBe(true);
     });
@@ -266,13 +264,13 @@ describe("background sync (D57)", () => {
           return n;
         };
         // The store's slices yield between them (STORE_SLICE_MS): a slice may still be landing when the lookup
-        // answers, so "held at the answer" is the count once the poll's pages it waited for have stored.
-        for (let i = 0; i < 200 && heldNow() < 200; i++) await new Promise((r) => setTimeout(r, 1));
+        // answers. One loop turn lets the background continuation start, then drain the reads and stores themselves;
+        // a wall-clock allowance is scheduler load, not evidence the sync finished or failed.
+        await new Promise((resolve) => setImmediate(resolve));
+        for (let p = partner.sync!.pending(); p; p = partner.sync!.pending()) await p;
         const held = heldNow();
         // The rest is read in the background, from where the lookup's poll stopped (audit A5: it restarted from the
         // top, met what the lookup had just stored, and marked the source current with 50 changes never read).
-        for (let i = 0; i < 500 && (heldNow() < 250 || !partner.sync!.current(scope, "mail")); i++)
-          await new Promise((r) => setTimeout(r, 1));
         const settled = { all: heldNow(), current: partner.sync!.current(scope, "mail") };
         return { limits: src.limits.slice(before, before + 3), calls: stats.demandCalls - calls0, held, settled };
       };
