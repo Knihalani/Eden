@@ -19,7 +19,7 @@ function zipf(): { docs: Uint32Array[]; queries: Uint32Array[] } {
   const types = 30_000;
   const cdf = new Float64Array(types);
   let sum = 0;
-  for (let r = 0; r < types; r++) cdf[r] = sum += 1 / Math.pow(r + 1, 1.07);
+  for (let r = 0; r < types; r++) cdf[r] = sum += 1 / (r + 1) ** 1.07;
   let x = 9;
   const rnd = () => (x = (Math.imul(x, 1103515245) + 12345) >>> 0) / 4294967296;
   const draw = () => {

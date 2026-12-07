@@ -328,7 +328,7 @@ export function popcount32(x: number): number {
  * 1 − (1 − s^rows)^bands. For choosing bands and rows.
  */
 export function lshCandidateProbability(s: number, bands: number, rows: number): number {
-  return 1 - Math.pow(1 - Math.pow(s, rows), bands);
+  return 1 - (1 - s ** rows) ** bands;
 }
 
 /**

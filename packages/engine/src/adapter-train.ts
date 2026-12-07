@@ -169,8 +169,8 @@ function adamStep(p: Param, lr: number, t: number): void {
   const b1 = 0.9;
   const b2 = 0.999;
   const eps = 1e-8;
-  const bc1 = 1 - Math.pow(b1, t);
-  const bc2 = 1 - Math.pow(b2, t);
+  const bc1 = 1 - b1 ** t;
+  const bc2 = 1 - b2 ** t;
   for (let r = 0; r < p.value.length; r++) {
     const val = p.value[r]!;
     const g = p.grad[r]!;

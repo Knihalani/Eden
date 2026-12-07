@@ -81,7 +81,7 @@ export class BetaBandit {
   /** Discounts every arm's evidence (posterior minus prior) by γ^steps. */
   decay(steps: number): void {
     if (!(steps > 0) || this.gamma >= 1) return;
-    const f = Math.pow(this.gamma, steps);
+    const f = this.gamma ** steps;
     const a = this.alpha;
     const b = this.beta;
     const a0 = this.alpha0;
@@ -100,7 +100,7 @@ export class BetaBandit {
    */
   decayArm(arm: number, steps: number): void {
     if (!(steps > 0) || this.gamma >= 1 || arm < 0 || arm >= this.arms) return;
-    const f = Math.pow(this.gamma, steps);
+    const f = this.gamma ** steps;
     this.alpha[arm] = this.alpha0[arm]! + (this.alpha[arm]! - this.alpha0[arm]!) * f;
     this.beta[arm] = this.beta0[arm]! + (this.beta[arm]! - this.beta0[arm]!) * f;
   }

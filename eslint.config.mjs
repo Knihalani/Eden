@@ -16,6 +16,7 @@ const architectureRules = {
   "no-unneeded-ternary": "error",
   "object-shorthand": "error",
   "prefer-const": "error",
+  "prefer-exponentiation-operator": "error",
   "no-useless-backreference": "error",
   "no-useless-call": "error",
   "no-useless-computed-key": "error",
