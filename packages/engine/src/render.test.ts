@@ -33,6 +33,28 @@ const REPLY =
   "> > Cheers, > Sam > -- > Sam Ortiz Director of IT | Globex";
 
 describe("compactText", () => {
+  test("an HTML invite's dial-in noise goes and its structured tail survives the quoted thread (D2211)", () => {
+    // The measured failure: a Zoom invite flattened with its <br> tags in was one unsplittable block whose phone
+    // numbers and meeting ids ranked as value-bearing numbers, and once lines split, the body quoting a thread
+    // ended the message before the connector's own When/Where/With tail.
+    const invite =
+      "Event: Zoom audio: Robin Carter <> Dana Lee<br><br>Join Zoom Meeting<br>" +
+      '<a href="https://zoom.us/j/95608955631">https://zoom.us/j/95608955631</a><br>Meeting ID: 956 0895 5631<br>' +
+      "Passcode: 313428<br><br>One tap mobile<br>+15642172000,,95608955631#,,,,*313428# (US)<br><br>" +
+      "Find your local number: https://zoom.us/u/aMkA6z73J<br><br>Join by SIP<br>95608955631@zoomcrc.com<br><br>" +
+      "Hi Robin,<br><br>Looking forward to our chat.<br><br>On Fri, Nov 13, 2026 at 11:53 PM Dana Lee wrote:<br>" +
+      "> does Tuesday work for you?<br><br>Please be advised that during this Zoom meeting we may utilize note " +
+      "transcription.</p>\n\nWhen: 2026-11-18T18:30:00Z to 2026-11-18T18:45:00Z\n" +
+      "Where: Zoom (instructions in description)\nWith: robin@x.com, dana@y.com";
+    const out = compactText(invite, new Set(["meeting", "when"]), 400);
+    expect(out).toContain("When: 2026-11-18T18:30:00Z");
+    expect(out).not.toContain("One tap mobile");
+    expect(out).not.toContain("Passcode");
+    expect(out).not.toContain("15642172000");
+    expect(out).not.toContain("<br>");
+    expect(out).not.toContain("zoomcrc");
+  });
+
   test("an opening thank-you is a courtesy, not the sign-off: the body it introduces survives", () => {
     // Confirmation mail almost always opens "Thank you. We've received your…": sentence-splitting divorced the
     // courtesy from its sentence and the sign-off test ended the message there, so exactly the items that carry

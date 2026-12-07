@@ -37,8 +37,14 @@ interface TermIndex {
   days: string[];
   /** Per-document day facts (`dayFactsOf`): a window also lists what covers, names or recurs on its days. */
   facts: (DayFacts | undefined)[];
+  /** Documents holding each term (its row), for idf (D2210). */
+  df: Uint32Array;
+  /** Documents in the index: the idf normalizer. */
+  nDocs: number;
   /** Per-search scratch, one slot per document; zero between searches (search has no await). */
   hits: Uint32Array;
+  /** Per-search scratch parallel to `hits`: the idf-weighted score each document has collected. */
+  scores: Float64Array;
   dated: Uint8Array;
 }
 
@@ -69,24 +75,36 @@ export class StaticSource implements Source {
   }
 
   /**
-   * Documents ranked by how many distinct query terms they contain; with a window, what starts in it comes first,
-   * matched words or not (a calendar listed by time). Ties keep document order. Cost is the query terms' postings
-   * plus the dated documents, not the whole corpus.
+   * Documents ranked by the idf-weighted share of the query's terms they hold (D2210): a rare term — the vendor,
+   * the person — outweighs any handful of common ones, so a receipt naming the asked company beats every receipt
+   * that merely says "payment" and "amount" more ways. With a window, what starts in it comes first, matched words
+   * or not (a calendar listed by time). Ties keep document order. Cost is the query terms' postings plus the dated
+   * documents, not the whole corpus.
    */
   async search(query: SearchQuery): Promise<ContextItem[]> {
     const terms = new Set([...words(query.text), ...query.entities.flatMap(words)]);
+    const entityTerms = new Set(query.entities.flatMap(words));
     const w = query.window;
     if (terms.size === 0 && !w) return [];
     const ix = (this.index ??= this.build());
-    const { hits, dated } = ix;
+    const { hits, scores, dated } = ix;
     const found: number[] = [];
     for (const t of terms) {
       const row = ix.ids.get(t);
       if (row === undefined) continue;
+      const df = ix.df[row]!;
+      // BM25's idf, positive for every df: ln(1 + (N - df + 0.5) / (df + 0.5)). A term in half the corpus still
+      // counts a little; one in a thousand documents outweighs dozens of common-term matches. Entity terms weigh
+      // threefold (D2210): idf is additive, so a long document matching many middling terms otherwise outscores
+      // the short one that actually names the asked-for vendor or person, and the measured failure was exactly
+      // that — every receipt saying "payment" beating the DigitalOcean one.
+      let idf = Math.log(1 + (ix.nDocs - df + 0.5) / (df + 0.5));
+      if (entityTerms.has(t)) idf *= 3;
       for (let p = ix.starts[row]!, end = ix.starts[row + 1]!; p < end; p++) {
         const d = ix.docs[p]!;
         const h = hits[d]!;
         hits[d] = h + 1;
+        scores[d] = scores[d]! + idf;
         if (h === 0) found.push(d);
       }
     }
@@ -117,11 +135,14 @@ export class StaticSource implements Source {
         }
       }
     }
-    // Dated first, then more hits, then document order: what the stable sort over all documents gave.
-    found.sort((a, b) => dated[b]! - dated[a]! || hits[b]! - hits[a]! || a - b);
+    // Dated first, then the idf-weighted score, then the matched-term count, then document order (D2210). The
+    // count stays as the score's tiebreak: between two documents holding the same rare term, the one holding more
+    // of the rest of the query still wins, exactly as before.
+    found.sort((a, b) => dated[b]! - dated[a]! || scores[b]! - scores[a]! || hits[b]! - hits[a]! || a - b);
     const out = found.slice(0, query.limit).map((d) => this.items[d]!);
     for (const d of found) {
       hits[d] = 0;
+      scores[d] = 0;
       dated[d] = 0;
     }
     return out;
@@ -151,17 +172,25 @@ export class StaticSource implements Source {
     for (let d = 0; d < n; d++) {
       const item = this.items[d]!;
       for (const t of words(`${item.title} ${item.text}`)) {
-        let row = ids.get(t);
-        if (row === undefined) {
-          row = counts.length;
-          ids.set(t, row);
-          counts.push(0);
-          last.push(-1);
+        // A joined term also posts its long alphabetic parts (D2210): mail spells people as they appear in
+        // addresses and handles — "vovy.ai", "kaiav.nihalani@gmail.com" — and a query naming the bare person
+        // otherwise matches nothing at all. Short parts stay unindexed ("v2.1" gives nothing, "ops-142" only
+        // "ops"): they are near-universally common and would just pay postings for noise.
+        const parts =
+          t.includes(".") || t.includes("_") || t.includes("-") ? t.split(/[._-]+/).filter((p) => p.length >= 3) : [];
+        for (const term of parts.length > 0 ? [t, ...parts] : [t]) {
+          let row = ids.get(term);
+          if (row === undefined) {
+            row = counts.length;
+            ids.set(term, row);
+            counts.push(0);
+            last.push(-1);
+          }
+          if (last[row] === d) continue;
+          last[row] = d;
+          counts[row]!++;
+          rows.push(row);
         }
-        if (last[row] === d) continue;
-        last[row] = d;
-        counts[row]!++;
-        rows.push(row);
       }
       ends[d] = rows.length;
     }
@@ -189,7 +218,10 @@ export class StaticSource implements Source {
       datedDocs: Uint32Array.from(dated),
       days,
       facts,
+      df: Uint32Array.from(counts),
+      nDocs: n,
       hits: new Uint32Array(n),
+      scores: new Float64Array(n),
       dated: new Uint8Array(n),
     };
   }

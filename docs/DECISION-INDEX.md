@@ -18,6 +18,8 @@ Statuses are read from the text by heuristics, so read the row before relying on
 | # | Date | Decision | Status |
 |---|---|---|---|
 | D2209 | 2026-12-06 | Adopted: a personal `eden-local` is its own OAuth host; embedded products still own consent. | adopted |
+| D2210 | 2026-12-07 | Adopted: source ranking is idf-weighted, entity-first, and joined-term aware. | adopted |
+| D2211 | 2026-12-07 | Adopted: compaction reads HTML line breaks and drops dial-in noise. | adopted |
 | D2120 | 2026-11-28 | Adopted: `agent-ab` exposes the user-message wait as `--wait-ms` (default 3,000, bounded 0–5,000). | adopted |
 | D2118 | 2026-11-28 | Adopted: `regrade.ts` uses the same local-endpoint key discipline as `agent-ab`. | adopted |
 | D2119 | 2026-11-28 | Adopted: the embedded personal-agent example preflights loopback model endpoints before its loop. | adopted |

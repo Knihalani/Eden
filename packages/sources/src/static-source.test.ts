@@ -1,4 +1,4 @@
-/** StaticSource's index (D175) against the algorithm it replaced, kept here unchanged as the oracle. */
+/** StaticSource's index (D175) against a naive re-tokenizing implementation of the ranking spec (D2210). */
 import { describe, expect, test } from "bun:test";
 import { Xoshiro128 } from "@eden/primitives";
 import type { ContextItem } from "@eden/protocol";
@@ -7,24 +7,51 @@ import { StaticSource, type StaticDoc } from "./static-source";
 
 const words = (s: string) => s.toLowerCase().match(/[\p{L}\p{N}][\p{L}\p{N}]*(?:[._-]+[\p{L}\p{N}]+)*/gu) ?? [];
 
-/** StaticSource.search before D175: every document re-tokenized on every call. */
+/** A term plus the long alphabetic parts a joined term also posts (D2210). */
+function termSet(s: string): Set<string> {
+  const out = new Set<string>();
+  for (const t of words(s)) {
+    out.add(t);
+    if (t.includes(".") || t.includes("_") || t.includes("-")) {
+      for (const p of t.split(/[._-]+/)) if (p.length >= 3) out.add(p);
+    }
+  }
+  return out;
+}
+
+/** The D2210 ranking spec written plainly: re-tokenize every document on every call. */
 function oracleSearch(items: ContextItem[], query: SearchQuery): ContextItem[] {
   const terms = new Set([...words(query.text), ...query.entities.flatMap(words)]);
+  const entityTerms = new Set(query.entities.flatMap(words));
   const w = query.window;
   const inWindow = (item: ContextItem) => {
     const day = item.meta?.start?.slice(0, 10);
     return !!w && !!day && day >= w.start && day < w.end;
   };
   if (terms.size === 0 && !w) return [];
+  const n = items.length;
+  const hays = items.map((item) => termSet(`${item.title} ${item.text}`));
+  const df = new Map<string, number>();
+  for (const t of terms) {
+    let c = 0;
+    for (const hay of hays) if (hay.has(t)) c++;
+    df.set(t, c);
+  }
   return items
-    .map((item) => {
-      const hay = new Set(words(`${item.title} ${item.text}`));
+    .map((item, i) => {
+      const hay = hays[i]!;
       let hits = 0;
-      for (const t of terms) if (hay.has(t)) hits++;
-      return { item, hits, dated: inWindow(item) };
+      let score = 0;
+      for (const t of terms) {
+        if (!hay.has(t)) continue;
+        hits++;
+        const d = df.get(t)!;
+        score += Math.log(1 + (n - d + 0.5) / (d + 0.5)) * (entityTerms.has(t) ? 3 : 1);
+      }
+      return { item, hits, score, dated: inWindow(item) };
     })
     .filter((x) => x.hits > 0 || x.dated)
-    .sort((a, b) => Number(b.dated) - Number(a.dated) || b.hits - a.hits)
+    .sort((a, b) => Number(b.dated) - Number(a.dated) || b.score - a.score || b.hits - a.hits)
     .slice(0, query.limit)
     .map((x) => x.item);
 }
@@ -181,5 +208,32 @@ describe("StaticSource index (D175)", () => {
     expect((await a.search(q)).map((i) => i.ref)).toEqual(["x"]);
     expect((await b.search(q)).map((i) => i.ref)).toEqual(["y"]);
     expect(await a.fetch("y")).toBeNull();
+  });
+
+  test("the rare entity beats breadth of common terms, and joined spellings match the bare name (D2210)", async () => {
+    // The measured production failure: asking "what did I last pay DigitalOcean Support" returned other vendors'
+    // receipts because they matched more of the query's middling terms, and "Vovy Stein" matched nothing because
+    // the corpus only ever spelled the joined "vovy.ai".
+    const noise = "the and a for with your you this that have has been will would about into from";
+    const docs: StaticDoc[] = [];
+    for (let i = 0; i < 20; i++) {
+      docs.push({
+        ref: `noise${i}`,
+        title: `receipt ${i}`,
+        text: `payment amount last give support receipt total paid ${noise}`,
+      });
+    }
+    docs.push({ ref: "rare", title: "invoice", text: "[DigitalOcean] Your invoice is available" });
+    docs.push({ ref: "joined", title: "invite", text: "Kaiav and Vovy.ai Team — Founder Chat" });
+    const s = new StaticSource("mail", "mail", docs);
+    const q = { scope: { tenantId: "t", userId: "u" }, limit: 5 };
+    const pay = await s.search({
+      ...q,
+      text: "what did i last pay digitalocean support give the amount",
+      entities: ["DigitalOcean Support"],
+    });
+    expect(pay[0]!.ref).toBe("rare");
+    const vovy = await s.search({ ...q, text: "when is my meeting with vovy stein", entities: ["Vovy Stein"] });
+    expect(vovy[0]!.ref).toBe("joined");
   });
 });
