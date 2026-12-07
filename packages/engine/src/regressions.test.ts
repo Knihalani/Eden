@@ -11,6 +11,28 @@ import { ContextPartner } from "./partner";
 import { renderPacket } from "./render";
 import type { Trace } from "./trace";
 
+type PartnerDeps = ConstructorParameters<typeof ContextPartner>[0];
+
+function regressionPartner(
+  source: StaticSource,
+  o: {
+    config?: PartnerDeps["config"];
+    model?: PartnerDeps["model"];
+    budget?: Budget;
+    onTrace?: (trace: Trace) => void;
+  } = {},
+) {
+  return new ContextPartner({
+    sources: async () => [source],
+    sourceMap: new SourceMap(),
+    cache: new ItemCache(),
+    budget: o.budget ?? new Budget(),
+    model: o.model ?? null,
+    ...(o.config ? { config: o.config } : {}),
+    ...(o.onTrace ? { onTrace: o.onTrace } : {}),
+  });
+}
+
 describe("ask-only sessions", () => {
   // The MCP server (packages/server/src/mcp-stdio.ts) drives one session for the process's life with ask() only.
   const who = { tenantId: "t", userId: "u", sessionId: "mcp-1" };
@@ -19,15 +41,7 @@ describe("ask-only sessions", () => {
   ]);
 
   test("an ask-only session keeps its outstanding injections and its vocabulary bounded", async () => {
-    const sourceMap = new SourceMap();
-    const p = new ContextPartner({
-      sources: async () => [crm],
-      sourceMap,
-      cache: new ItemCache(),
-      budget: new Budget(),
-      model: null,
-      config: { usageWindowTurns: 6, maxSessionTerms: 300 },
-    });
+    const p = regressionPartner(crm, { config: { usageWindowTurns: 6, maxSessionTerms: 300 } });
     for (let i = 0; i < 200; i++) {
       await p.ask({ ...who, question: `Globex renewal for Dana Lee, note w${i}x${i * 7919}q zz${i}yy` });
     }
@@ -64,12 +78,9 @@ describe("budget", () => {
       }),
     };
     const budget = new Budget({ callsPerSession: 1, usdPerSession: 1, usdPerUserDay: 1 });
-    const p = new ContextPartner({
-      sources: async () => [crm],
-      sourceMap: new SourceMap(),
-      cache: new ItemCache(),
-      budget,
+    const p = regressionPartner(crm, {
       model,
+      budget,
       config: { confidentScore: 5, fallbackMatchedTerms: 0 }, // every candidate goes to the judge
     });
     await p.observe(ev({ kind: "user_message", text: "anything on the renewal?" }));
@@ -127,14 +138,7 @@ describe("repeat cues", () => {
       { ref: "i1", title: "Dana Lee invoice", text: "Dana Lee invoice total 4,200 USD, payment due net 30" },
     ]);
     const traces: Trace[] = [];
-    const p = new ContextPartner({
-      sources: async () => [src],
-      sourceMap: new SourceMap(),
-      cache: new ItemCache(),
-      budget: new Budget(),
-      model: null,
-      onTrace: (t) => traces.push(t),
-    });
+    const p = regressionPartner(src, { onTrace: (t) => traces.push(t) });
     const say = (text: string) => p.observe({ ...who, at: at++, kind: "user_message", text } as any, { waitMs: 1_000 });
     const first = await say("When does the flight of Dana Lee land?");
     expect(first.injection?.citations.map((c) => c.itemId)).toEqual(["mail:f1"]);
@@ -190,13 +194,7 @@ describe("recorded outcomes", () => {
     const crm = new StaticSource("crm", "Deals", [
       { ref: "deal-9", title: "Globex renewal", text: "Globex renewal due 2026-11-30, Dana Lee is the champion" },
     ]);
-    const p = new ContextPartner({
-      sources: async () => [crm],
-      sourceMap: new SourceMap(),
-      cache: new ItemCache(),
-      budget: new Budget(),
-      model: null,
-    });
+    const p = regressionPartner(crm);
     const b = { tenantId: "tenant-b", userId: "u", sessionId: "s" };
     const res = await p.ask({ ...b, question: "Globex renewal for Dana Lee?" });
     const injectionId = [...(p as any).sessions.get("tenant-b/u#s").outstanding.keys()][0] as string;
@@ -237,13 +235,7 @@ describe("stopword entities", () => {
       { ref: "n1", title: "Pricing", text: "We decided what the renewal pricing discount would be: 12% for 2027" },
     ]);
     const model = new FakeModel(() => '{"pick": []}'); // the judge would say: none
-    const p = new ContextPartner({
-      sources: async () => [notes],
-      sourceMap: new SourceMap(),
-      cache: new ItemCache(),
-      budget: new Budget(),
-      model,
-    });
+    const p = regressionPartner(notes, { model });
     const r = await p.observe(
       { tenantId: "t", userId: "u", sessionId: `s${at}`, at: at++, kind: "user_message", text } as any,
       {
@@ -279,13 +271,7 @@ describe("usage evidence", () => {
         text: `Globex renewal with Dana Lee. ${filler} Approved under PO 778123.`,
       },
     ]);
-    const p = new ContextPartner({
-      sources: async () => [crm],
-      sourceMap: new SourceMap(),
-      cache: new ItemCache(),
-      budget: new Budget(),
-      model: null,
-    });
+    const p = regressionPartner(crm);
     const res = await p.ask({ ...who, question: "Globex renewal for Dana Lee?" });
     expect(res.citations.length).toBe(1);
     expect(res.answer).not.toContain("778123"); // The agent never got this term.
