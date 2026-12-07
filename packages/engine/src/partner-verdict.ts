@@ -1182,6 +1182,24 @@ export abstract class PartnerVerdict extends PartnerCheck {
     const day = new Date(at).toISOString().slice(0, 10);
     const names = cueNames(cue).names.map((n) => n.toLowerCase());
     const byId = new Map(ranked.map((x) => [x.item.id, x] as const));
+    // The dense admission margin is relative, not absolute: in a corpus whose facts are topically
+    // uniform everything cosines above any absolute floor against everything, and the lane seats
+    // cross-contamination query-insensitively. What separates the relevant fact is standing out from
+    // the memory's own best — so cosine-only admission requires being within a margin of it. Lexical
+    // and entity admission are precise signals and never read the margin. Measured on the aged-corpus
+    // benchmark: 0.15 drops the cross-fact seats while multi-fact requests keep every genuine one.
+    const COSINE_MARGIN = 0.15;
+    // The bar is the best ELIGIBLE fact only: an expired, future-dated or clearance fact cannot take a
+    // seat, and letting its cosine set the cutoff would hide a current constraint behind a fact that
+    // can never surface — the margin would protect exactly the wrong memory.
+    let maxCosine = 0;
+    for (const fact of facts) {
+      if (fact.validFrom && fact.validFrom > day) continue;
+      if (fact.validTo && fact.validTo < day) continue;
+      if (fact.predicate === "clearance") continue;
+      const c = s.memoryDense?.get(fact.id) ?? 0;
+      if (c > maxCosine) maxCosine = c;
+    }
     const scored: { fact: MemoryFact; score: number }[] = [];
     for (const fact of facts) {
       if (fact.validFrom && fact.validFrom > day) continue;
@@ -1216,7 +1234,12 @@ export abstract class PartnerVerdict extends PartnerCheck {
         logit !== undefined
           ? logit + fact.confidence + Math.log(noise)
           : matched + (entityHit ? 2 : 0) + fact.confidence + (cosine > 0 ? cosine * noise : cosine) * 3;
-      if (logit !== undefined ? logit >= 0 : matched >= 1 || entityHit || cosine >= 0.3) scored.push({ fact, score });
+      // The floor keeps noise out when nothing separates; the margin keeps cross-contamination out
+      // when something does. `cosine <= maxCosine` always, so a high-standing best fact tightens the
+      // window onto its own shoulders, and a flat memory admits exactly what the floor alone admitted.
+      const cosineOnlyAdmits = cosine >= 0.3 && cosine >= maxCosine - COSINE_MARGIN;
+      if (logit !== undefined ? logit >= 0 : matched >= 1 || entityHit || cosineOnlyAdmits)
+        scored.push({ fact, score });
     }
     scored.sort((a, b) => b.score - a.score);
     const out: Scored[] = [];
