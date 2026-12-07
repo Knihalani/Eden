@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test";
 import { SourceMap } from "@eden/graph";
 import { Budget } from "@eden/llm";
 import { itemId, type AgentEvent, type ContextItem, type Injection, type Scope } from "@eden/protocol";
-import type { SearchQuery, Source } from "@eden/sources";
 import { ItemCache } from "./cache";
 import { CardEnricher, type CardBatch, type CardMaker } from "./cards";
 import { checkEngineConfig } from "./config-check";
@@ -10,6 +9,7 @@ import { DEFAULT_CONFIG } from "./config";
 import { ContextPartner } from "./partner";
 import { CORE_CONFIG } from "./parts";
 import { PLAN_LEAD } from "./render";
+import { ListedSource as Listed } from "./listed-source.fixture";
 
 // A9 (docs/research/a9-ahead.md): plan-conflict proactivity. With `planConflict`, a new item that would have been
 // among an earlier acting request's candidates, and reads as a constraint, is sent to the agent at its next take,
@@ -17,36 +17,6 @@ import { PLAN_LEAD } from "./render";
 
 const MIN = 60_000;
 const T0 = Date.UTC(2026, 10, 2, 9);
-
-/** A connector that lists and notifies. */
-class Listed implements Source {
-  readonly kind = "test";
-  readonly description = "notes";
-  readonly notifies = true;
-  docs = new Map<string, { title: string; text: string }>();
-  constructor(readonly id: string) {}
-  item(ref: string): ContextItem {
-    const d = this.docs.get(ref)!;
-    return { id: itemId(this.id, ref), sourceId: this.id, ref, title: d.title, text: d.text };
-  }
-  async search(q: SearchQuery): Promise<ContextItem[]> {
-    const words = q.text
-      .toLowerCase()
-      .split(/\W+/)
-      .filter((w) => w.length > 3);
-    return [...this.docs.keys()]
-      .map((r) => this.item(r))
-      .filter((i) => words.some((w) => `${i.title} ${i.text}`.toLowerCase().includes(w)));
-  }
-  async fetch(ref: string): Promise<ContextItem | null> {
-    return this.docs.has(ref) ? this.item(ref) : null;
-  }
-  async list(_s: Scope, cursor: string | undefined, limit: number) {
-    const all = [...this.docs.keys()].map((r) => this.item(r));
-    const at = cursor ? Number(cursor) : 0;
-    return { items: all.slice(at, at + limit), next: at + limit < all.length ? String(at + limit) : null };
-  }
-}
 
 const scope: Scope = { tenantId: "t", userId: "u" };
 const other: Scope = { tenantId: "t", userId: "u2" };
