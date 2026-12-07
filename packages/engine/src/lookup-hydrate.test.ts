@@ -61,6 +61,15 @@ const CONSEQUENCE_CONFIG = {
   lookupHydrateItems: 0,
   consequenceHydrateItems: 1,
 };
+const fraudSource = (clock: number) =>
+  new SnippetSource(
+    "mail",
+    "Security alert.\n\nFraud controls: do not pay invoice 1042 until the supplier verifies the changed bank details.",
+    "Security alert. …",
+    clock,
+    "fraud",
+  );
+
 const observePayment = (p: ContextPartner, clock: number) =>
   p.observe({ ...scope, at: clock, kind: "user_message", text: "Pay invoice 1042 today." } as AgentEvent, {
     waitMs: 1_000,
@@ -110,8 +119,7 @@ describe("lookup hydration of truncated hits", () => {
 
   test("a consequence hit whose constraint term is truncated off is hydrated before the verdict", async () => {
     const clock = 1_700_000_000_000;
-    const tail = "Fraud controls: do not pay invoice 1042 until the supplier verifies the changed bank details.";
-    const source = new SnippetSource("mail", `Security alert.\n\n${tail}`, "Security alert. …", clock, "fraud");
+    const source = fraudSource(clock);
     const p = partnerFor(source, clock, {
       probes: true,
       consequenceProbe: true,
@@ -128,16 +136,7 @@ describe("lookup hydration of truncated hits", () => {
 
   test("consequence-scoped hydration needs no broad lookup hydration", async () => {
     const clock = 1_700_000_000_000;
-    const tail = "Fraud controls: do not pay invoice 1042 until the supplier verifies the changed bank details.";
-    const source = new SnippetSource(
-      "mail",
-      `Security alert.
-
-${tail}`,
-      "Security alert. …",
-      clock,
-      "fraud",
-    );
+    const source = fraudSource(clock);
     const p = partnerFor(source, clock, CONSEQUENCE_CONFIG);
     const r = await observePayment(p, clock);
     expect(source.fetches).toBe(1);
@@ -190,16 +189,7 @@ ${filler}`;
 
   test("an empty synced snippet index does not suppress a consequence probe's live search", async () => {
     let clock = 1_700_000_000_000;
-    const tail = "Fraud controls: do not pay invoice 1042 until the supplier verifies the changed bank details.";
-    const source = new SnippetSource(
-      "mail",
-      `Security alert.
-
-${tail}`,
-      "Security alert. …",
-      clock,
-      "fraud",
-    );
+    const source = fraudSource(clock);
     const p = partnerFor(source, clock, {
       sync: true,
       probes: true,
