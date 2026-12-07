@@ -8,6 +8,26 @@ const all = (m: MultiMatcher | ReferenceMatcher, text: string) => {
   return out;
 };
 
+const cappedScan = (m: MultiMatcher, text: string, keep: Uint8Array, model: Uint8Array, cap: number) => {
+  const count = new Int32Array(m.patterns.length);
+  const kept: [number, number][] = [];
+  const hits = new Uint8Array(m.patterns.length);
+  const distinct = m.scan(text, hits, new Int32Array(m.patterns.length), keep, {
+    add: (p, start) => {
+      kept.push([p, start]);
+      if (++count[p]! > cap) keep[p] = 0;
+    },
+  });
+  const starts: [number, number][] = [];
+  const seen = new Int32Array(m.patterns.length);
+  m.forEach(text, (p, start) => {
+    if (model[p] !== 1) return;
+    starts.push([p, start]);
+    if (++seen[p]! > cap) model[p] = 0;
+  });
+  return { distinct, hits, kept, starts };
+};
+
 describe("MultiMatcher", () => {
   test("finds overlapping patterns (the classic he/she/his/hers case) with offsets", () => {
     const m = new MultiMatcher(["he", "she", "his", "hers"]);
@@ -144,21 +164,7 @@ describe("MultiMatcher against the reference, and scan", () => {
         const keep = fresh();
         const model = Uint8Array.from(keep);
         // As the gate's `Occurrences` does: past `cap` occurrences, a pattern leaves `keep` for the rest of the text.
-        const count = new Int32Array(patterns.length);
-        const kept: [number, number][] = [];
-        m.scan(text, new Uint8Array(patterns.length), new Int32Array(patterns.length), keep, {
-          add: (p, start) => {
-            kept.push([p, start]);
-            if (++count[p]! > cap) keep[p] = 0;
-          },
-        });
-        const starts: [number, number][] = [];
-        const seen = new Int32Array(patterns.length);
-        m.forEach(text, (p, start) => {
-          if (model[p] !== 1) return;
-          starts.push([p, start]);
-          if (++seen[p]! > cap) model[p] = 0;
-        });
+        const { kept, starts } = cappedScan(m, text, keep, model, cap);
         expect(kept).toEqual(starts);
       }
     }
@@ -187,25 +193,10 @@ describe("MultiMatcher against the reference, and scan", () => {
         const keep = Uint8Array.from(patterns, () => (rnd(4) === 0 ? 0 : 1));
         const model = Uint8Array.from(keep);
         const cap = rnd(2) === 0 ? 1 << 20 : rnd(20);
-        const count = new Int32Array(patterns.length);
-        const kept: [number, number][] = [];
-        const hits = new Uint8Array(patterns.length);
-        const distinct = m.scan(text, hits, new Int32Array(patterns.length), keep, {
-          add: (p, start) => {
-            kept.push([p, start]);
-            if (++count[p]! > cap) keep[p] = 0;
-          },
-        });
+        const { distinct, hits, kept, starts } = cappedScan(m, text, keep, model, cap);
         const expected = new Uint8Array(patterns.length);
         expect(distinct).toBe(m.markHits(text, expected));
         expect([...hits]).toEqual([...expected]);
-        const starts: [number, number][] = [];
-        const seen = new Int32Array(patterns.length);
-        m.forEach(text, (p, start) => {
-          if (model[p] !== 1) return;
-          starts.push([p, start]);
-          if (++seen[p]! > cap) model[p] = 0;
-        });
         expect(kept).toEqual(starts);
       }
     }
