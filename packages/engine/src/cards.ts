@@ -1139,12 +1139,28 @@ export function inferMailboxOwner(items: readonly ContextItem[]): string | undef
     const metaTo = ["to", "cc", "delivered-to"].flatMap((k) =>
       (item.meta?.[k]?.match(ORDER_ADDRESS) ?? []).map((a) => a.toLowerCase()),
     );
+    // Delivered-To is the strongest owner evidence there is: it names the mailbox the mail was delivered
+    // to, where a To line can be a list the user merely receives through it.
+    const hops = (item.meta?.["delivered-to"]?.match(ORDER_ADDRESS) ?? []).map((a) => a.toLowerCase());
+    // The final hop names the destination mailbox; earlier hops are forwarders the mail passed through,
+    // and counting them would tie the forwarder with the owner on every forwarded item.
+    const delivered = hops.length > 0 ? [hops[hops.length - 1]!] : [];
     const to =
       metaTo.length > 0
         ? metaTo
         : (block.match(ORDER_TO) ?? []).flatMap((l) => l.match(ORDER_ADDRESS) ?? []).map((a) => a.toLowerCase());
-    return { from: from?.match(ORDER_ADDRESS)?.[0] ?? from, to };
+    return { from: from?.match(ORDER_ADDRESS)?.[0] ?? from, to, delivered };
   });
+  // Delivery evidence outranks receipt evidence: a mailing list can tie the user's own address in To-line
+  // frequency, but it is never the mailbox the mail was delivered to. Fallback to the from/to frequency
+  // only where no hop metadata exists at all.
+  const hops = new Map<string, number>();
+  for (const h of heads) for (const a of new Set(h.delivered)) hops.set(a, (hops.get(a) ?? 0) + 1);
+  if (hops.size > 0) {
+    let owner: string | undefined;
+    for (const [a, n] of hops) if (owner === undefined || n > hops.get(owner)!) owner = a;
+    return owner;
+  }
   const seen = new Map<string, number>();
   for (const h of heads) for (const a of new Set([h.from, ...h.to])) if (a) seen.set(a, (seen.get(a) ?? 0) + 1);
   let user: string | undefined;
