@@ -370,6 +370,36 @@ describe("cardsScreen: the embedding screen at extraction admission", () => {
     expect(askOrder[0]).toBe("Noise 0");
   });
 
+  test("seating priority reaches a queued item the piggyback would read hours from now", async () => {
+    // The prioritization hole: the visible noise item is top-scored, which puts it IN the extraction
+    // queue — and the sweep's queue exclusion exists for extraction's soon-ness, which boot scale
+    // inverts. Priority carries the item through the exclusion; extraction's own skip of verdicted
+    // hashes keeps the input unpaid twice.
+    const maker = new TableMaker();
+    const askOrder: string[] = [];
+    maker.verdict = async (items: unknown[]) => {
+      askOrder.push(...(items as { title: string }[]).map((i) => i.title));
+      return { verdicts: items.map(() => true as boolean | null), costUsd: 0 };
+    };
+    const e = new CardEnricher(
+      {
+        maker: maker as never,
+        budget: new Budget(),
+        now: () => NOW,
+        screen: screen([0, 0]),
+        judge: () => {},
+        extractionYield: () => true,
+      },
+      { maxQueue: 4 },
+    );
+    e.enqueue(scope, [item("q1", "Queued noise", CONSTRAINT)]);
+    // q1 is inside the queue — the piggyback's by the old rule — but it is also what the user sees.
+    await new Promise((r) => setTimeout(r, 300));
+    e.prioritizeVerdicts(scope, ["chat:q1"]);
+    await new Promise((r) => setTimeout(r, 2_500));
+    expect(askOrder).toContain("Queued noise");
+  });
+
   test("a failed embed fails open: extraction decides, as without the screen", async () => {
     const maker = new TableMaker();
     const failing = screenWith(async () => {
