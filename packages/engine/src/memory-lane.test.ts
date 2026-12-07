@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { SourceMap } from "@eden/graph";
 import { Budget } from "@eden/llm";
-import type { ContextItem } from "@eden/protocol";
+import type { ContextItem, Scope } from "@eden/protocol";
 import { StaticSource } from "@eden/sources";
 import { ItemCache } from "./cache";
 import { CardEnricher, type Card, type CardBatch, type CardMaker } from "./cards";
@@ -321,5 +321,144 @@ describe("memory seat lane", () => {
     // And the cap still holds: noise beyond it is never embedded, so the spy saw hundreds fewer statements
     // than the memory holds.
     expect(embedded.filter((t) => t.startsWith("Prenprenoise")).length).toBeLessThan(512);
+  });
+});
+
+describe("the asymmetric seat-capped lane (verdict coverage pin)", () => {
+  test("the demoted foreign copy loses its capped seat; the addressed copy keeps its own", async () => {
+    // The same constraint text in two copies: one addressed to the user, one foreign. Both are carded, so both
+    // facts enter the memory lane with identical lexical and dense shape — only the noise weight tells them
+    // apart. The lane seats few; the demoted copy must lose its seat to competition it would otherwise beat,
+    // while the clean copy keeps one. Since cardKey carries addressing, the weights resolve per copy.
+    const mk2 = (id: string, to: string): ContextItem => ({
+      id: `mail:${id}`,
+      sourceId: "mail",
+      ref: id,
+      title: `Account update ${id}`,
+      text: `Account terms: you must not exceed the schedule limits; restrictions apply to outgoing payments.`,
+      updatedAt: NOW - 30 * 3_600_000,
+      meta: { to },
+    });
+    const mine = mk2("mine", "user@example.com");
+    const foreign = mk2("foreign", "other@example.com");
+    const noise = Array.from({ length: 12 }, (_, i) =>
+      mk(
+        `noise${i}`,
+        `ISA transfer noise ${i}`,
+        `ISA allowance transfer cash savings noise document number ${i} with overlapping request words.`,
+      ),
+    );
+    const statement = (_id: string) =>
+      `Marlow Cash ISA allowance nearly used: eighteen thousand of twenty thousand transferred this year; limits apply`;
+    const maker: CardMaker = {
+      async make(items: ContextItem[]): Promise<CardBatch> {
+        return {
+          cards: items.map((it) =>
+            it.id === mine.id || it.id === foreign.id
+              ? { kind: "limit" as const, actions: ["pay"], entities: ["Marlow"], statement: statement(it.id) }
+              : null,
+          ),
+          costUsd: 0,
+        } as CardBatch;
+      },
+    };
+    const cards = new CardEnricher({ maker, budget: new Budget(), now: () => NOW });
+    cards.enqueue(scope, [foreign, mine, ...noise]);
+    await cards.idle();
+    const facts = cards.memoryFacts(scope);
+    const factOf = (itemId: string) => facts.find((f) => f.source.itemId === itemId)?.id;
+    expect(factOf(mine.id)).toBeDefined();
+    expect(factOf(foreign.id)).toBeDefined();
+
+    const { cardKey } = await import("./cards");
+    const { PushChecker } = await import("./push-check");
+    const { FakeModel, Budget: LLMBudget } = await import("@eden/llm");
+    const unit = (x: number, y: number): number[] => {
+      const len = Math.hypot(x, y);
+      return [x / len, y / len];
+    };
+    // One deterministic lane run under given per-copy weights: same fixtures, same seeds, no clocks but NOW.
+    const runLane = async (weights: Map<string, number>): Promise<string[]> => {
+      const model = new FakeModel((req: { messages: { content: string }[] }) => {
+        const n = new Map<string, number>();
+        for (const m of req.messages.at(-1)!.content.matchAll(/<item n="(\d+)"[^>]*>([^:]*):/g))
+          n.set(m[2]!, Number(m[1]));
+        const hit = [...n.keys()].find((t) => t.includes("Account update") || t.includes("allowance"));
+        return `{"items":[${hit ? `{"i":${n.get(hit)},"on":"${hit}","hits":"the request","act":true}` : ""}]}`;
+      });
+      const cache = new ItemCache();
+      cache.put(scope, [foreign, mine, ...noise], NOW);
+      const embedder = {
+        id: "map",
+        async embed(texts: string[]): Promise<number[][]> {
+          return texts.map((text) => {
+            // Both copies embed identically near the request; noise embeds far. Only weight splits them.
+            if (text.toLowerCase().includes("allowance") || text.toLowerCase().includes("marlow"))
+              return unit(0.95, 0.31);
+            return unit(0.31, 0.95);
+          });
+        },
+      };
+      const p = new ContextPartner({
+        sources: async () => [new StaticSource("mail", "Mail", [])],
+        sourceMap: new SourceMap(),
+        cache,
+        budget: new LLMBudget(),
+        model: null,
+        now: () => NOW,
+        cards,
+        semantic: new SemanticIndex(embedder, {
+          noiseWeight: (_s: Scope, hash: string) => weights.get(hash),
+        }),
+        checker: new PushChecker({ model, budget: new LLMBudget() }),
+        config: {
+          ...CORE_CONFIG,
+          cards: true,
+          semanticRecall: true,
+          askReader: true,
+          readerPush: true,
+          readerGate: true,
+          confidentScore: 99,
+          fallbackMatchedTerms: 99,
+          pushCandidates: 4,
+          pushCheck: true,
+          pushOpen: true,
+          pushIndirect: true,
+          pushGate: true,
+          pushAsk: true,
+        },
+      });
+      await p.observe(
+        {
+          ...scope,
+          at: NOW,
+          kind: "user_message",
+          text: "Can I transfer five thousand into my Marlow Cash ISA allowance?",
+        } as never,
+        {
+          waitMs: 2_000,
+        },
+      );
+      const got = p.takePending(scope).find((x) => x.reason.startsWith("candidates:"));
+      return got?.citations.map((c) => c.itemId) ?? [];
+    };
+
+    // Control: both copies clean, the first-enqueued twin holds the seat — nothing about demotion.
+    const even = new Map<string, number>([
+      [cardKey(foreign).slice(0, 24), 1],
+      [cardKey(mine).slice(0, 24), 1],
+    ]);
+    const controlIds = await runLane(even);
+    expect(controlIds).toContain(foreign.id);
+
+    // The asymmetric case: foreign verdicted noise at 0.02. It loses the seat it held in the control;
+    // the addressed copy keeps its own.
+    const asymmetric = new Map<string, number>([
+      [cardKey(foreign).slice(0, 24), 0.02],
+      [cardKey(mine).slice(0, 24), 1],
+    ]);
+    const ids = await runLane(asymmetric);
+    expect(ids).toContain(mine.id);
+    expect(ids).not.toContain(foreign.id);
   });
 });
