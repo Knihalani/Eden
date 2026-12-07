@@ -34,6 +34,18 @@ test("local configuration scrubs capabilities and consumes the token", () => {
   }
 });
 
+test("local mode keeps the wait window settings the spawned server inherits (D2213)", () => {
+  const env = {
+    EDEN_LOCAL: "1",
+    EDEN_LOCAL_TOKEN: token,
+    EDEN_PROXY_WAIT_MS: "35000",
+    EDEN_MAX_WAIT_MS: "40000",
+  };
+  expect(localConfig(env)).not.toBeNull();
+  expect(env.EDEN_PROXY_WAIT_MS).toBe("35000");
+  expect(env.EDEN_MAX_WAIT_MS).toBe("40000");
+});
+
 test("EDEN_HOME is the local daemon's state dir too (a LocalEden's `home`)", () => {
   const dir = mkdtempSync(join(tmpdir(), "eden-home-state-"));
   const env = { EDEN_LOCAL: "1", EDEN_LOCAL_TOKEN: token, EDEN_HOME: dir };

@@ -9,6 +9,8 @@
  *   EDEN_URL             Eden's HTTP API, default http://127.0.0.1:8790; EDEN_API_KEY its tenant key
  *   PROXY_PORT, PROXY_HOST  default 8791 on 127.0.0.1
  *   EDEN_PROXY_KEY       a secret callers send as x-eden-proxy-key; required unless PROXY_HOST is loopback
+ *   EDEN_PROXY_WAIT_MS=n  let a user message's observe wait up to n ms for Eden's lookup (D2213; unset keeps
+ *                                the client's 3,000 ms default). A spawned local Eden inherits it as its cap.
  *   EDEN_PROXY_KEEP_PACKETS=0  insert only the current turn's packets (D336's default keeps earlier ones in place)
  *   EDEN_PROXY_SHADOW=1  report to Eden but inject nothing; one JSON line per request Eden would have changed
  *   EDEN_PROXY_CONTEXT_TOKENS=n  compile bulky old tool text past an estimated n-token prompt (D2194;
@@ -184,6 +186,10 @@ export function runProxy(): void {
   if (speculateEnv && !SPECULATE_OFF && !["1", "true", "on"].includes(speculateEnv)) {
     console.error(`eden proxy: EDEN_PROXY_SPECULATE=${speculateEnv} is not 0/1 (or off/on): speculate stays on`);
   }
+  const proxyWaitMs = Number(process.env.EDEN_PROXY_WAIT_MS ?? "0");
+  if (process.env.EDEN_PROXY_WAIT_MS && (!Number.isFinite(proxyWaitMs) || proxyWaitMs < 0)) {
+    console.error("eden proxy: EDEN_PROXY_WAIT_MS is not a non-negative number; the client's 3 s default stands");
+  }
   const contextTokens = Number(process.env.EDEN_PROXY_CONTEXT_TOKENS ?? "16000");
   if (process.env.EDEN_PROXY_CONTEXT_TOKENS && (!Number.isFinite(contextTokens) || contextTokens < 0)) {
     console.error("eden proxy: EDEN_PROXY_CONTEXT_TOKENS is not a non-negative number; context compilation stays off");
@@ -244,7 +250,7 @@ export function runProxy(): void {
         // what is in hand (D2213): on-device model runtimes answer a push check in tens of seconds, and the
         // client's 3 s default was measured to expire before any check can fire. Operators who want the judged
         // path on-device raise it here; everyone else keeps a fast first token.
-        ...(Number(process.env.EDEN_PROXY_WAIT_MS ?? "0") > 0 ? { waitMs: Number(process.env.EDEN_PROXY_WAIT_MS) } : {}),
+        ...(Number.isFinite(proxyWaitMs) && proxyWaitMs > 0 ? { waitMs: proxyWaitMs } : {}),
         ...(process.env.EDEN_PROXY_KEEP_PACKETS === "0" ? { keepPackets: false } : {}),
         ...(contextTokens > 0 ? { context: { budgetTokens: contextTokens } } : {}),
         // Opt-in lossy schema pruning (R2): EDEN_PROXY_SCHEMA_PRUNE_TURNS sets the user-turn depth after which

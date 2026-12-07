@@ -5,7 +5,7 @@ import type { Trace } from "@eden/engine";
 import { SourceMap } from "@eden/graph";
 import { StaticSource } from "@eden/sources";
 import { buildPartner, startGatePool } from "./build";
-import { loadConfig } from "./config";
+import { loadConfig, maxObserveWaitMs, observeIdleTimeoutSeconds } from "./config";
 import { createHandler } from "./http";
 
 const key = "k_acme_0123456789abcdef";
@@ -36,6 +36,17 @@ describe("HTTP API", () => {
       expect(res.status).toBe(400);
       expect(((await res.json()) as { error: string }).error.length).toBeGreaterThan(0);
     }
+  });
+
+  test("the observe wait cap is operator-configurable, with invalid values and unset byte-identical at 5 s", () => {
+    expect(maxObserveWaitMs({})).toBe(5_000);
+    expect(observeIdleTimeoutSeconds({})).toBe(10);
+    expect(maxObserveWaitMs({ EDEN_PROXY_WAIT_MS: "35000" })).toBe(35_000);
+    expect(observeIdleTimeoutSeconds({ EDEN_PROXY_WAIT_MS: "35000" })).toBe(40);
+    expect(maxObserveWaitMs({ EDEN_PROXY_WAIT_MS: "35000", EDEN_MAX_WAIT_MS: "12000" })).toBe(12_000);
+    for (const bad of ["", "abc", "NaN", "Infinity", "-1", "0"])
+      expect(maxObserveWaitMs({ EDEN_MAX_WAIT_MS: bad, EDEN_PROXY_WAIT_MS: "35000" })).toBe(5_000);
+    expect(maxObserveWaitMs({ EDEN_MAX_WAIT_MS: "abc" })).toBe(5_000);
   });
 
   test("an event can wait for the slow path and returns its injection", async () => {

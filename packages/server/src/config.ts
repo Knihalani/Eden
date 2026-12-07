@@ -27,6 +27,8 @@
  *                    read and checked at startup by `sourcesFromEnv`, not here.
  * EDEN_MAX_BODY_BYTES largest request body the HTTP API reads, default 8 MB (8,388,608, D100): above the ~6 MB worst
  *                    case of a valid event, far below Bun's 128 MB default. Larger bodies get 413.
+ * EDEN_MAX_WAIT_MS  the cap on an observe's waitMs, default 5,000 (D2213). EDEN_PROXY_WAIT_MS is the fallback so
+ *                    the proxy-and-local-server pair takes one setting; clients need the matching `maxWaitMs`.
  * EDEN_PROCESSES     server processes behind the router (router.ts, D113, D163), 1-64; default the core count
  *                    (`machineCores`: `os.availableParallelism()`, lowered to a cgroup v2 CPU quota, capped at 64;
  *                    D172's gate passed, D178), which is 1, one process and no router, on a one-core machine. 1
@@ -64,6 +66,24 @@ import { availableParallelism, totalmem } from "node:os";
 import { join } from "node:path";
 import { edenHome, isId, scopeKey } from "@eden/protocol";
 import { type StoreConfig, storeConfig } from "./blob-store";
+
+/**
+ * The cap an observe's `waitMs` is clamped to — the operator's (`EDEN_MAX_WAIT_MS`): hosted, 5 s bounds a connection
+ * the caller holds open; on-device, a tiny local runtime answers a push check in tens of seconds and the judged path
+ * needs the longer window (D2213). `EDEN_PROXY_WAIT_MS` counts too: the proxy spawns this server with its operator's
+ * environment, so one setting covers the pair. An invalid value is no opt-in: the default cap stands.
+ */
+export function maxObserveWaitMs(env: Record<string, string | undefined> = process.env): number {
+  const raw = env.EDEN_MAX_WAIT_MS ?? env.EDEN_PROXY_WAIT_MS;
+  if (raw === undefined) return 5_000;
+  const ms = Number(raw);
+  return Number.isFinite(ms) && ms > 0 ? ms : 5_000;
+}
+
+/** Bun's idle timeout that covers the observe cap plus response slack, never below its 10 s default. */
+export function observeIdleTimeoutSeconds(env: Record<string, string | undefined> = process.env): number {
+  return Math.min(255, Math.max(10, Math.ceil(maxObserveWaitMs(env) / 1_000) + 5));
+}
 
 export interface ServerConfig {
   port: number;

@@ -43,7 +43,14 @@ import { SourceMap } from "@eden/graph";
 import { childTable, Gcra } from "@eden/primitives";
 import { BODY_MAX_DEPTH, BODY_MAX_VALUES, bodyShapeUnder, bucketOf, keylessOriginAllowed } from "@eden/protocol";
 import { keyOf, tenantOf } from "./auth";
-import { childSourceMapPath, DEFAULT_MAX_BODY_BYTES, FANOUT_COPY, MAX_PROCESSES, type ServerConfig } from "./config";
+import {
+  childSourceMapPath,
+  DEFAULT_MAX_BODY_BYTES,
+  FANOUT_COPY,
+  MAX_PROCESSES,
+  observeIdleTimeoutSeconds,
+  type ServerConfig,
+} from "./config";
 import { clusterKeyMatches, sumMetrics } from "./ops";
 import { prunePersistDirs } from "./persist";
 
@@ -959,6 +966,7 @@ export async function startRouter(options: RouterOptions): Promise<Router> {
       hostname: config.host,
       // The same cap as each child's (D100): a chunked body past it is refused before it is buffered here.
       maxRequestBodySize: maxBodyBytes,
+      idleTimeout: observeIdleTimeoutSeconds(),
       async fetch(req) {
         const url = new URL(req.url);
         if (req.method === "GET" && url.pathname === "/readyz") {

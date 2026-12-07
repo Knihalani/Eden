@@ -49,7 +49,7 @@ import {
   keylessOriginAllowed,
 } from "@eden/protocol";
 import type { TenantSpend } from "@eden/llm";
-import { DEFAULT_MAX_BODY_BYTES, FANOUT_COPY, type ServerConfig } from "./config";
+import { DEFAULT_MAX_BODY_BYTES, FANOUT_COPY, maxObserveWaitMs, type ServerConfig } from "./config";
 import { keyOf } from "./auth";
 import { IntegrationStats } from "./integration-stats";
 import type { UserSources } from "./user-sources";
@@ -109,17 +109,6 @@ export function pathOf(url: string): string {
  * parsed by URLSearchParams directly when it holds nothing the URL parser strips or rewrites first (white space,
  * control characters, a backslash); otherwise the whole URL is parsed. None when there is no `?`.
  */
-/**
- * The cap an observe's `waitMs` is clamped to — the operator's (`EDEN_MAX_WAIT_MS`): hosted, 5 s bounds a connection
- * the caller holds open; on-device, a tiny local runtime answers a push check in tens of seconds and the judged path
- * needs the longer window (D2213). `EDEN_PROXY_WAIT_MS` counts too: the proxy spawns this server with its operator's
- * environment, so one setting covers the pair. The server's idle timeout reads it too (`main.ts`): a connection held
- * for a slow lookup must not be cut mid-answer.
- */
-export function maxObserveWaitMs(): number {
-  return Number(process.env.EDEN_MAX_WAIT_MS ?? process.env.EDEN_PROXY_WAIT_MS ?? 5_000) || 5_000;
-}
-
 export function queryOf(url: string): URLSearchParams {
   const q = url.indexOf("?");
   const f = url.indexOf("#");

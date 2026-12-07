@@ -14,12 +14,12 @@ import {
 } from "@eden/engine";
 import { SourceMap } from "@eden/graph";
 import { warmGate } from "@eden/redact";
-import { loadConfig, type ServerConfig } from "./config";
+import { loadConfig, observeIdleTimeoutSeconds, type ServerConfig } from "./config";
 import { buildBlobStore } from "./blob-store";
 import { sourcesOrExit, wireFileSourceNotices } from "./connectors";
 import { buildPartner, startGatePool, tenantSpendFor, turnGateNotice } from "./build";
 import { engineConfig } from "./engine-config";
-import { createHandler, maxObserveWaitMs } from "./http";
+import { createHandler } from "./http";
 import { loopbackModelBase, modelRolesFromEnv } from "./models";
 import { localBoundary, localConfig, redirectLocalConsole, stdinIsLifetimePipe, watchLocalInput } from "./local";
 import { Ops, serveError } from "./ops";
@@ -226,7 +226,7 @@ async function serve(config: ServerConfig): Promise<void> {
     maxRequestBodySize: config.maxBodyBytes,
     // Bun's 10 s idle default would cut an observe held for a slow lookup (D2213): the operator's window plus
     // slack, never below the default's coverage of the unconfigured 5 s cap.
-    idleTimeout: Math.min(255, Math.max(10, Math.ceil(maxObserveWaitMs() / 1_000) + 5)),
+    idleTimeout: observeIdleTimeoutSeconds(),
     fetch,
     // `Ops.wrap` answers a throw itself; this is the backstop for anything Bun raises around it (never a 500, R1).
     error: serveError,

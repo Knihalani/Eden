@@ -136,7 +136,9 @@ for an actionable comparison with the same tools. Measure uptake, false concerns
 `observe` takes a `waitMs` option: how long the server may hold the user message's observe for a fresher answer
 before it replies. The client sends 3,000 ms on each sent user message by default (`DEFAULT_WAIT_MS`, D112) and none on
 other events; `defaultWaitMs` changes it and `defaultWaitMs: 0` opts out. The server treats a missing value as 0 and
-caps it at 5,000 ms.
+caps it at 5,000 ms unless the server operator raised `EDEN_MAX_WAIT_MS` (D2213); the client then needs the matching
+`maxWaitMs`, since its own cap stays 5,000 ms by default. The proxy's `EDEN_PROXY_WAIT_MS` sets both for the local
+proxy-and-server pair.
 The client's own timeout for that request is 800 ms plus `waitMs`, so a long wait does not make the SDK give up early.
 Work still running when the wait ends arrives later through `pending`/`collect`, as above.
 

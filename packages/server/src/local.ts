@@ -35,6 +35,10 @@ const ALLOWED = new Set([
   "EDEN_HOME",
   "EDEN_SOURCES_FILE",
   "EDEN_USER_SOURCES_FILE",
+  // Latency-only operator settings, never credentials or model capabilities: the proxy's wait is the spawned
+  // server's fallback cap (D2213), so local mode must not scrub the pair it is documented to inherit.
+  "EDEN_PROXY_WAIT_MS",
+  "EDEN_MAX_WAIT_MS",
   // A sidecar's model roles run only on an OpenAI-compatible endpoint the embedder names (D2109): these are the
   // only model env a spawned Eden sees, so roles stay off unless the embedder opted in. OPENROUTER_API_KEY stays
   // scrubbed — a local Eden must not make paid calls a sidecar's owner never asked for.

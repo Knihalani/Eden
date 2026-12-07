@@ -34,7 +34,7 @@ import { Gcra, OwnerTable, BUCKETS } from "@eden/primitives";
 import { bucketOf, keylessOriginAllowed } from "@eden/protocol";
 import { keyOf, tenantOf } from "./auth";
 import { buildBlobStore, storeConfig } from "./blob-store";
-import { DEFAULT_MAX_BODY_BYTES, type ServerConfig } from "./config";
+import { DEFAULT_MAX_BODY_BYTES, observeIdleTimeoutSeconds, type ServerConfig } from "./config";
 import { sumMetrics } from "./ops";
 import { forwardFetch, readRoutedBody, sumUsage, usageParts, userOf } from "./router";
 
@@ -606,6 +606,7 @@ export async function startCluster(options: ClusterOptions): Promise<ClusterRout
     port: config.port,
     hostname: config.host,
     maxRequestBodySize: maxBodyBytes,
+    idleTimeout: observeIdleTimeoutSeconds(),
     async fetch(req) {
       const url = new URL(req.url);
       if (req.method === "GET" && url.pathname === "/healthz") {
@@ -864,6 +865,7 @@ export async function startEdge(options: EdgeOptions): Promise<Edge> {
     port: config.port,
     hostname: config.host,
     maxRequestBodySize: maxBodyBytes,
+    idleTimeout: observeIdleTimeoutSeconds(),
     async fetch(req) {
       const url = new URL(req.url);
       if (req.method === "GET" && url.pathname === "/healthz") return Response.json({ ok: true, cells: cells.length });

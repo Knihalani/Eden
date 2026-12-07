@@ -785,6 +785,31 @@ test("a waitMs that is not a finite non-negative number still sends the event (c
   expect(urls.map((u) => new URL(u).search)).toEqual(["?waitMs=5000", "", "", "?waitMs=5000", ""]);
 });
 
+test("maxWaitMs raises one client's clamp; unset keeps the server's 5,000 ms default", async () => {
+  const urls: string[] = [];
+  const fake = (async (url: string) => {
+    urls.push(url);
+    return Response.json({ injection: null, pending: false });
+  }) as unknown as typeof fetch;
+  const raised = new EdenClient({ userId: "u", sessionId: "s", fetch: fake, maxWaitMs: 20_000 });
+  await raised.observe({ kind: "user_message", text: "x" }, { waitMs: 12_000 });
+  await raised.observe({ kind: "user_message", text: "x" }, { waitMs: 60_000 });
+  await new EdenClient({ userId: "u", sessionId: "s", fetch: fake }).observe(
+    { kind: "user_message", text: "x" },
+    { waitMs: 60_000 },
+  );
+  await new EdenClient({ userId: "u", sessionId: "s", fetch: fake, maxWaitMs: Infinity }).observe(
+    { kind: "user_message", text: "x" },
+    { waitMs: 60_000 },
+  );
+  expect(urls.map((u) => new URL(u).search)).toEqual([
+    "?waitMs=12000",
+    "?waitMs=20000",
+    "?waitMs=5000",
+    "?waitMs=5000",
+  ]);
+});
+
 test("forget posts the user without the session, optionally one source, and fails open", async () => {
   const seen: Array<{ path: string; body: any }> = [];
   const fake = (async (url: string, init: RequestInit) => {

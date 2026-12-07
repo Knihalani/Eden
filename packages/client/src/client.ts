@@ -351,7 +351,9 @@ export class EdenClient {
     const asked = options.waitMs ?? (sent ? (this.options.defaultWaitMs ?? DEFAULT_WAIT_MS) : 0);
     // Clamped to the server's own range: an Infinity, a negative or a NaN would otherwise make the request's timeout
     // invalid, so every observe would fail before it was sent. NaN > 0 is false, so it waits 0 like a negative.
-    const waitMs = asked > 0 ? Math.min(this.options.maxWaitMs ?? MAX_WAIT_MS, asked) : 0;
+    const configured = this.options.maxWaitMs;
+    const cap = configured !== undefined && Number.isFinite(configured) && configured > 0 ? configured : MAX_WAIT_MS;
+    const waitMs = asked > 0 ? Math.min(cap, asked) : 0;
     const query = [...(waitMs ? [`waitMs=${waitMs}`] : []), ...(this.options.shadow ? ["shadow=1"] : [])];
     const wait = query.length ? `?${query.join("&")}` : "";
     const timeout = (this.options.timeoutMs ?? 800) + waitMs;
