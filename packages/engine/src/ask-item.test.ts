@@ -1,11 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { SourceMap } from "@eden/graph";
-import { Budget } from "@eden/llm";
 import { StaticSource } from "@eden/sources";
-import { ItemCache } from "./cache";
-import { ContextPartner } from "./partner";
+import { corePartner } from "./core-partner.fixture";
 import { ITEM_GONE } from "./partner-verdict";
-import { CORE_CONFIG } from "./parts";
 
 // A2 (D2022): an `itemId` ask returns the cited item's parts bearing on the question in full — an ordinary
 // answer's excerpts stop at `askItemBytes`, and the agent had no way to ask for the rest. The cache is the only
@@ -13,14 +9,10 @@ import { CORE_CONFIG } from "./parts";
 
 const NOW = Date.parse("2026-10-27T09:00:00Z");
 const partner = (items: { ref: string; title: string; text: string }[]) =>
-  new ContextPartner({
+  corePartner({
     sources: async () => [new StaticSource("mail", "mail", items)],
-    sourceMap: new SourceMap(),
-    cache: new ItemCache(),
-    budget: new Budget(),
-    model: null,
     now: () => NOW,
-    config: { ...CORE_CONFIG, confidentScore: 99, fallbackMatchedTerms: 99, compactAsk: true },
+    config: { confidentScore: 99, fallbackMatchedTerms: 99, compactAsk: true },
   });
 const ref = { tenantId: "t", userId: "u", sessionId: "s" };
 
@@ -51,14 +43,10 @@ describe("A2: the `item` ask returns a cited item in full", () => {
   test("the item ask reads the cache alone: no connector list, no search, nothing charged", async () => {
     const mail = new StaticSource("mail", "mail", [{ ref: "m1", title: "Harlow", text: "Harlow invoice" }]);
     let sourcesCalls = 0;
-    const p = new ContextPartner({
+    const p = corePartner({
       sources: async () => (sourcesCalls++, [mail]),
-      sourceMap: new SourceMap(),
-      cache: new ItemCache(),
-      budget: new Budget(),
-      model: null,
       now: () => NOW,
-      config: { ...CORE_CONFIG, confidentScore: 99, fallbackMatchedTerms: 99, compactAsk: true },
+      config: { confidentScore: 99, fallbackMatchedTerms: 99, compactAsk: true },
     });
     await p.ask({ ...ref, question: "Harlow" });
     const calls = sourcesCalls;

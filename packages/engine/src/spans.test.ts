@@ -1,11 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { SourceMap } from "@eden/graph";
-import { Budget, FakeModel } from "@eden/llm";
+import { FakeModel } from "@eden/llm";
 import type { AgentEvent } from "@eden/protocol";
 import { QueryPlanner, StaticSource, type Source } from "@eden/sources";
-import { ItemCache } from "./cache";
+import { corePartner } from "./core-partner.fixture";
 import { ContextPartner, type PartnerDeps } from "./partner";
-import { CORE_CONFIG } from "./parts";
 import { SPAN_NAMES, SpanStats, Tracer, type Span } from "./spans";
 import type { Trace } from "./trace";
 
@@ -29,19 +28,16 @@ const sources = (): Source[] => [
 
 function partner(extra: Partial<PartnerDeps> = {}) {
   const traces: Trace[] = [];
-  const p = new ContextPartner({
+  const p = corePartner({
     sources: async () => sources(),
     // Seeded: an unseeded map draws its routing (Thompson sampling, seeded from Math.random) differently each run, and
     // the order the sources are asked in decides whether a probe's page joins the lookup's own search or is stored on
     // its own: one `cache.put` span more or less per run, and five expect() calls in the test below.
     sourceMap: new SourceMap(":memory:", { seed: 1 }),
-    cache: new ItemCache(),
-    budget: new Budget(),
-    model: null,
     onTrace: (t) => traces.push(t),
     ...extra,
     // The core (D112): these tests check one mechanism each, so every part not named in a test is out.
-    config: { ...CORE_CONFIG, ...extra.config },
+    config: { ...extra.config },
   });
   return { p, traces };
 }

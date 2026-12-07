@@ -1,11 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { SourceMap } from "@eden/graph";
 import { Budget } from "@eden/llm";
 import { itemId, type ContextItem, type Scope } from "@eden/protocol";
 import type { SearchQuery, Source } from "@eden/sources";
-import { ItemCache } from "./cache";
+import { corePartner } from "./core-partner.fixture";
 import { CardEnricher, cardHydrationRank, type CardMaker } from "./cards";
-import { ContextPartner } from "./partner";
 import { CORE_CONFIG } from "./parts";
 import { tick, until } from "./async.fixture";
 
@@ -73,15 +71,11 @@ function setup(
     },
   };
   const cards = new CardEnricher({ maker, budget: new Budget(), now: () => clock }, { batch: 1 });
-  const partner = new ContextPartner({
+  const partner = corePartner({
     sources: async () => [source],
-    sourceMap: new SourceMap(),
-    cache: new ItemCache(),
-    budget: new Budget(),
-    model: null,
     cards,
     now: () => clock,
-    config: { ...CORE_CONFIG, sync: true, cards: true, cardHydrateItems, ...config },
+    config: { sync: true, cards: true, cardHydrateItems, ...config },
   });
   return { source, seen, cards, partner };
 }

@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { SourceMap } from "@eden/graph";
-import { Budget, FakeModel } from "@eden/llm";
+import { FakeModel } from "@eden/llm";
 import type { AgentEvent } from "@eden/protocol";
 import { StaticSource } from "@eden/sources";
+import { corePartner } from "./core-partner.fixture";
 import { ItemCache } from "./cache";
 import { ContextPartner } from "./partner";
 import { CORE_CONFIG } from "./parts";
@@ -28,15 +28,13 @@ describe("judgeTied", () => {
       docs.map((d) => ({ id: `gmail:${d.ref}`, sourceId: "gmail", ...d })),
       at,
     );
-    return new ContextPartner({
+    return corePartner({
       sources: async () => [new StaticSource("gmail", "Mail", docs)],
-      sourceMap: new SourceMap(),
       cache,
-      budget: new Budget(),
       model,
       now: () => at,
       // Nothing is sure on its words alone: every candidate goes to the judge unless the rule under test stops it.
-      config: { ...CORE_CONFIG, confidentScore: 99, ...config },
+      config: { confidentScore: 99, ...config },
     });
   };
   const say = async (p: ContextPartner, text: string, who = scope, sessionId = "s") => {

@@ -5,14 +5,12 @@
  * start that carries a non-zero offset is on its own day, whatever the user's offset.
  */
 import { describe, expect, test } from "bun:test";
-import { SourceMap } from "@eden/graph";
-import { Budget } from "@eden/llm";
 import type { ContextItem } from "@eden/protocol";
 import { StaticSource } from "@eden/sources";
+import { corePartner } from "./core-partner.fixture";
 import { ItemCache } from "./cache";
 import { startDay } from "./grounding";
-import { CORE_CONFIG, PARTS } from "./parts";
-import { ContextPartner } from "./partner";
+import { PARTS } from "./parts";
 
 // Thursday 5 November 2026, 10:00 UTC (11:00 at +01:00).
 const NOW = Date.parse("2026-11-05T10:00:00Z");
@@ -35,14 +33,11 @@ const LOCAL = [
 async function cited(docs: Doc[], question: string, userId = "u1"): Promise<string[]> {
   const cache = new ItemCache();
   const scope = { tenantId: "t", userId };
-  const p = new ContextPartner({
+  const p = corePartner({
     sources: async () => [new StaticSource("cal", "Calendar", docs)],
-    sourceMap: new SourceMap(),
     cache,
-    budget: new Budget(),
-    model: null,
     now: () => NOW,
-    config: { ...CORE_CONFIG, ...GROUNDS },
+    config: { ...GROUNDS },
   });
   // The calendar is already synced: the user's offset comes from what the cache holds.
   cache.put(

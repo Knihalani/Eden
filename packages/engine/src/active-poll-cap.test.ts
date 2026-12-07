@@ -1,12 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { SourceMap } from "@eden/graph";
-import { Budget } from "@eden/llm";
 import { itemId, type ContextItem, type Scope } from "@eden/protocol";
 import type { ListPage, SearchQuery, Source } from "@eden/sources";
+import { corePartner } from "./core-partner.fixture";
 import { ItemCache } from "./cache";
 import { checkEngineConfig } from "./config-check";
-import { ContextPartner } from "./partner";
-import { CORE_CONFIG } from "./parts";
 
 // `syncActivePollCap` (D1747): the freshness floor (D1131) polls every first-party source of an active user;
 // at a thousand connectors that was about a thousand calls an active day (call-causes, D1746). With the cap the used
@@ -58,15 +56,12 @@ async function setup(cap: number, n: number, ageH: (k: number) => number = () =>
   const thaws = { n: 0 };
   const ready = cache.ready.bind(cache);
   cache.ready = (scope: Scope) => (thaws.n++, ready(scope));
-  const partner = new ContextPartner({
+  const partner = corePartner({
     sources: async (scope) => (scope.userId === "a" ? src.a : src.b),
     sourceMap: new SourceMap(":memory:", { seed: 1 }),
     cache,
-    budget: new Budget(),
-    model: null,
     now: () => clock.now,
     config: {
-      ...CORE_CONFIG,
       sync: true,
       syncPageSize: 10,
       syncActivePollMs: 10 * MIN,

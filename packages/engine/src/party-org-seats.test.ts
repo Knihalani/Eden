@@ -1,12 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { SourceMap } from "@eden/graph";
 import { Budget, FakeModel, type Model } from "@eden/llm";
 import type { AgentEvent, ContextItem } from "@eden/protocol";
+import { corePartner } from "./core-partner.fixture";
 import { ItemCache } from "./cache";
 import { checkEngineConfig } from "./config-check";
 import { DEFAULT_CONFIG } from "./config";
-import { ContextPartner, type PushPoolReport } from "./partner";
-import { CORE_CONFIG } from "./parts";
+import { type PushPoolReport } from "./partner";
 import { checkKey, checkMessages, PushChecker, type PushCheckInput } from "./push-check";
 import { readerItem } from "./reader";
 
@@ -69,7 +68,7 @@ async function run(
   const pools: PushPoolReport[] = [];
   const model = options.model === undefined ? judge() : options.model;
   const checker = model ? new PushChecker({ model, budget: new Budget() }) : undefined;
-  const partner = new ContextPartner({
+  const partner = corePartner({
     sources: async () => [
       {
         id: "mail",
@@ -78,13 +77,9 @@ async function run(
         search: async () => (options.empty ? [] : (options.contents ?? items)),
       },
     ],
-    sourceMap: new SourceMap(),
     cache,
-    budget: new Budget(),
-    model: null,
     now: () => NOW,
     config: {
-      ...CORE_CONFIG,
       askReader: true,
       readerPush: true,
       readerGate: true,

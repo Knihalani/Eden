@@ -1,10 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { SourceMap } from "@eden/graph";
 import { Budget, FakeModel, type Model } from "@eden/llm";
 import type { AgentEvent } from "@eden/protocol";
 import type { Source } from "@eden/sources";
-import { ItemCache } from "./cache";
-import { ContextPartner, type ReaderReport, userCacheKey } from "./partner";
+import { corePartner } from "./core-partner.fixture";
+import { type ReaderReport, userCacheKey } from "./partner";
 import {
   AskReader,
   closeStopped,
@@ -45,14 +44,10 @@ const partnerFor = (
   },
 ) => {
   const { source, ...hooks } = o;
-  return new ContextPartner({
+  return corePartner({
     sources: async () => [source()],
-    sourceMap: new SourceMap(),
-    cache: new ItemCache(),
-    budget: new Budget(),
-    model: null,
     now: () => NOW,
-    config: { ...CORE_CONFIG, ...config },
+    config,
     reader,
     ...hooks,
   });

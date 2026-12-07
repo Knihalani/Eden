@@ -7,10 +7,9 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { SourceMap } from "@eden/graph";
-import { Budget } from "@eden/llm";
 import { itemId, type AgentEvent, type ContextItem, type Scope } from "@eden/protocol";
 import { StaticSource, type Source } from "@eden/sources";
+import { corePartner } from "./core-partner.fixture";
 import { ItemCache } from "./cache";
 import { ContextPartner } from "./partner";
 import { CORE_CONFIG } from "./parts";
@@ -44,13 +43,10 @@ function partner(
 ): ContextPartner {
   const cache = new ItemCache();
   cache.persist(new EncryptedFrozenDisk({ dir, key: KEY, maxBytes: 64 << 20, maxAgeMs: 7 * 24 * HOUR }));
-  return new ContextPartner({
+  return corePartner({
     sources: async () => [crm],
-    sourceMap: new SourceMap(),
     cache,
-    budget: new Budget(),
-    model: null,
-    config: { ...CORE_CONFIG, ...(idleMs === undefined ? {} : { sessionIdleMs: idleMs }), ...cfg },
+    config: { ...(idleMs === undefined ? {} : { sessionIdleMs: idleMs }), ...cfg },
     onUsage,
   });
 }
@@ -243,14 +239,10 @@ describe("session knowledge carried with a frozen user", () => {
     const make = () => {
       const cache = new ItemCache();
       cache.persist(new EncryptedFrozenDisk({ dir, key: KEY, maxBytes: 64 << 20, maxAgeMs: 7 * 24 * HOUR }));
-      return new ContextPartner({
+      return corePartner({
         sources: async () => [mail],
-        sourceMap: new SourceMap(),
         cache,
-        budget: new Budget(),
-        model: null,
         config: {
-          ...CORE_CONFIG,
           verifyDelivery: true,
           sync: true,
           syncPush: true,

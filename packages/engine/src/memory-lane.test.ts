@@ -1,12 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { SourceMap } from "@eden/graph";
 import { Budget } from "@eden/llm";
 import type { ContextItem, Scope } from "@eden/protocol";
 import { StaticSource } from "@eden/sources";
+import { corePartner } from "./core-partner.fixture";
 import { ItemCache } from "./cache";
 import { CardEnricher, type Card, type CardBatch, type CardMaker } from "./cards";
-import { ContextPartner } from "./partner";
-import { CORE_CONFIG } from "./parts";
 import { SemanticIndex } from "./semantic";
 
 const scope = { tenantId: "t", userId: "u", sessionId: "s" };
@@ -58,18 +56,14 @@ async function seatedIds(o: {
   });
   const cache = new ItemCache();
   cache.put(scope, [o.target, ...o.noise], NOW);
-  const p = new ContextPartner({
+  const p = corePartner({
     sources: async () => [new StaticSource("mail", "Mail", [])],
-    sourceMap: new SourceMap(),
     cache,
-    budget: new LLMBudget(),
-    model: null,
     now: () => NOW,
     cards,
     ...(o.embedder ? { semantic: new SemanticIndex(o.embedder) } : {}),
     checker: new PushChecker({ model, budget: new LLMBudget() }),
     config: {
-      ...CORE_CONFIG,
       cards: true,
       ...(o.embedder ? { semanticRecall: true } : {}),
       askReader: true,
@@ -303,16 +297,13 @@ describe("memory seat lane", () => {
     };
     const cache = new ItemCache();
     cache.put(scope, [target, ...noise], NOW);
-    const p = new ContextPartner({
+    const p = corePartner({
       sources: async () => [new StaticSource("mail", "Mail", [])],
-      sourceMap: new SourceMap(),
       cache,
-      budget: new Budget(),
-      model: null,
       now: () => NOW,
       cards,
       semantic: new SemanticIndex(embedder),
-      config: { ...CORE_CONFIG, cards: true, semanticRecall: true },
+      config: { cards: true, semanticRecall: true },
     });
     await p.observe({ ...scope, at: NOW, kind: "user_message", text: "What is my zebra allowance?" } as never, {
       waitMs: 2_000,
@@ -399,12 +390,9 @@ describe("the asymmetric seat-capped lane (verdict coverage pin)", () => {
           });
         },
       };
-      const p = new ContextPartner({
+      const p = corePartner({
         sources: async () => [new StaticSource("mail", "Mail", [])],
-        sourceMap: new SourceMap(),
         cache,
-        budget: new LLMBudget(),
-        model: null,
         now: () => NOW,
         cards,
         semantic: new SemanticIndex(embedder, {
@@ -412,7 +400,6 @@ describe("the asymmetric seat-capped lane (verdict coverage pin)", () => {
         }),
         checker: new PushChecker({ model, budget: new LLMBudget() }),
         config: {
-          ...CORE_CONFIG,
           cards: true,
           semanticRecall: true,
           askReader: true,

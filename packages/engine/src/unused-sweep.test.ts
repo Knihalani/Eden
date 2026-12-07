@@ -5,9 +5,9 @@
  */
 import { describe, expect, test } from "bun:test";
 import { SourceMap } from "@eden/graph";
-import { Budget } from "@eden/llm";
 import { itemId, type ContextItem, type Scope } from "@eden/protocol";
 import type { ListPage, SearchQuery, Source } from "@eden/sources";
+import { corePartner } from "./core-partner.fixture";
 import { ItemCache } from "./cache";
 import { CORE_CONFIG } from "./parts";
 import { ContextPartner } from "./partner";
@@ -86,15 +86,12 @@ const REF = `i${ASKED}`;
 function setup(byUser: Map<string, Source[]>, config: Partial<typeof CORE_CONFIG>) {
   let clock = T0;
   const cache = new ItemCache();
-  const partner = new ContextPartner({
+  const partner = corePartner({
     sources: async (scope) => byUser.get(scope.userId) ?? [],
     sourceMap: new SourceMap(":memory:", { seed: 1 }),
     cache,
-    budget: new Budget(),
-    model: null,
     now: () => clock,
     config: {
-      ...CORE_CONFIG,
       sync: true,
       syncOnDemand: true,
       verifyDelivery: true,

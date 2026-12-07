@@ -1,11 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { SourceMap } from "@eden/graph";
-import { Budget } from "@eden/llm";
 import type { AgentEvent, ContextItem } from "@eden/protocol";
 import { StaticSource, type Source } from "@eden/sources";
-import { ItemCache } from "./cache";
+import { corePartner } from "./core-partner.fixture";
 import { FRESH_WARMUP, ProbeEconomy, YIELD_WARMUP } from "./economy";
-import { ContextPartner } from "./partner";
 import { CORE_CONFIG } from "./parts";
 
 const alice = { tenantId: "t", userId: "alice" };
@@ -146,15 +143,11 @@ describe("the probe economy in the engine", () => {
   });
   const engine = (sources: Source[], config: Partial<typeof CORE_CONFIG>) => {
     let clock = t0;
-    const p = new ContextPartner({
+    const p = corePartner({
       sources: async () => sources,
-      sourceMap: new SourceMap(),
-      cache: new ItemCache(),
-      budget: new Budget(),
-      model: null,
       now: () => clock,
       // No confident fast-path answer and no 10-minute memo: every turn looks up and probes afresh.
-      config: { ...CORE_CONFIG, probes: true, confidentScore: 99, probeMemoMs: 0, ...config },
+      config: { probes: true, confidentScore: 99, probeMemoMs: 0, ...config },
     });
     const say = async (userId: string, minutes: number, text: string) => {
       clock = t0 + minutes * MIN;

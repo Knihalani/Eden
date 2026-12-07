@@ -5,12 +5,9 @@
  */
 import { describe, expect, test } from "bun:test";
 import { SourceMap } from "@eden/graph";
-import { Budget } from "@eden/llm";
 import { itemId, type AgentEvent, type ContextItem, type Scope } from "@eden/protocol";
 import type { SearchQuery, Source } from "@eden/sources";
-import { ItemCache } from "./cache";
-import { ContextPartner } from "./partner";
-import { CORE_CONFIG } from "./parts";
+import { corePartner } from "./core-partner.fixture";
 
 const MIN = 60_000;
 const T0 = Date.UTC(2026, 10, 2, 9);
@@ -71,15 +68,11 @@ const PORTO = { title: "Quarterly offsite", text: "The quarterly offsite moved t
 /** A partner whose sync has read `src` once, then sees its listing fail and a first signal: the copy is behind. */
 async function behind(src: Held) {
   let clock = T0;
-  const partner = new ContextPartner({
+  const partner = corePartner({
     sources: async () => [src],
     sourceMap: new SourceMap(":memory:", { seed: 1 }),
-    cache: new ItemCache(),
-    budget: new Budget(),
-    model: null,
     now: () => clock,
     config: {
-      ...CORE_CONFIG,
       confidentScore: 0.1,
       minMatchedTerms: 1,
       sync: true,

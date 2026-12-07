@@ -1,9 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { SourceMap } from "@eden/graph";
-import { Budget } from "@eden/llm";
 import type { AgentEvent, ContextItem } from "@eden/protocol";
 import type { Source } from "@eden/sources";
-import { ItemCache } from "./cache";
+import { corePartner } from "./core-partner.fixture";
 import { ContextPartner } from "./partner";
 import { CORE_CONFIG } from "./parts";
 import { hourOldItem as item, NOW } from "./push-check.fixture";
@@ -25,16 +23,11 @@ const weak = (id: string, tail: string) => item(id, tail, `${SOME} — ${tail}`)
 
 function partner(items: ContextItem[], config: Partial<typeof CORE_CONFIG> = {}, hows: string[] = []) {
   const source: Source = { id: "mail", kind: "test", description: "Mail", search: async () => items };
-  return new ContextPartner({
+  return corePartner({
     sources: async () => [source],
-    sourceMap: new SourceMap(),
-    cache: new ItemCache(),
-    budget: new Budget(),
-    model: null,
     now: () => NOW,
     onCandidates: (d: { how: string }) => hows.push(d.how),
     config: {
-      ...CORE_CONFIG,
       confidentScore: 0.4,
       minMatchedTerms: 1,
       quietNameOnly: false,

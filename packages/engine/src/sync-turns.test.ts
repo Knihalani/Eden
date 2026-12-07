@@ -4,14 +4,12 @@
  * requests is measured by `bench/storm.bench.ts`); the card drain gathers what waits its turn (D370).
  */
 import { describe, expect, test } from "bun:test";
-import { SourceMap } from "@eden/graph";
 import { Budget } from "@eden/llm";
 import type { ContextItem, Scope } from "@eden/protocol";
 import type { ListPage, Source } from "@eden/sources";
+import { corePartner } from "./core-partner.fixture";
 import { ItemCache } from "./cache";
 import { CardEnricher, type CardMaker } from "./cards";
-import { ContextPartner } from "./partner";
-import { CORE_CONFIG } from "./parts";
 
 const T0 = Date.UTC(2026, 10, 7, 9);
 
@@ -55,14 +53,11 @@ function sources(user: string, says = "About the budget review"): Source[] {
 async function syncUsers(turns: boolean, users: string[]) {
   const cache = new ItemCache();
   cache.close();
-  const partner = new ContextPartner({
+  const partner = corePartner({
     sources: async (s) => sources(s.userId),
-    sourceMap: new SourceMap(),
     cache,
-    budget: new Budget(),
-    model: null,
     now: () => T0,
-    config: { ...CORE_CONFIG, sync: true, syncBackfillLanes: 8, syncIngestTurns: turns, syncCallsPerMin: 1e6 },
+    config: { sync: true, syncBackfillLanes: 8, syncIngestTurns: turns, syncCallsPerMin: 1e6 },
   });
   for (const u of users) partner.sync!.track({ tenantId: "t", userId: u }, T0);
   for (let i = 0; i < 200; i++) {
@@ -104,16 +99,12 @@ describe("syncIngestTurns (D328)", () => {
       const cards = new CardEnricher({ maker, budget: new Budget(), now: () => clock });
       const cache = new ItemCache();
       cache.close();
-      const partner = new ContextPartner({
+      const partner = corePartner({
         sources: async (s) => sources(s.userId, "You must not pay invoice"),
-        sourceMap: new SourceMap(),
         cache,
-        budget: new Budget(),
-        model: null,
         cards,
         now: () => clock,
         config: {
-          ...CORE_CONFIG,
           cards: true,
           sync: true,
           syncBackfillLanes: 8,

@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { SourceMap } from "@eden/graph";
 import { Budget } from "@eden/llm";
 import { itemId, type AgentEvent, type ContextItem, type Injection, type Scope } from "@eden/protocol";
-import { ItemCache } from "./cache";
+import { corePartner } from "./core-partner.fixture";
 import { CardEnricher, type CardBatch, type CardMaker } from "./cards";
 import { checkEngineConfig } from "./config-check";
 import { DEFAULT_CONFIG } from "./config";
@@ -43,16 +43,12 @@ async function setup(config: Partial<typeof CORE_CONFIG> = {}, scopes: Scope[] =
     seed(src);
     srcs.set(sc.userId, src);
   }
-  const partner = new ContextPartner({
+  const partner = corePartner({
     sources: async (sc) => [srcs.get(sc.userId)!],
     sourceMap: new SourceMap(":memory:", { seed: 1 }),
-    cache: new ItemCache(),
-    budget: new Budget(),
-    model: null,
     now: () => clock,
     ...(cards ? { cards } : {}),
     config: {
-      ...CORE_CONFIG,
       sync: true,
       syncPush: true,
       syncPageSize: 100,

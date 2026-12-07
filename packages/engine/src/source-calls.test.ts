@@ -1,10 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { SourceMap } from "@eden/graph";
 import { Budget } from "@eden/llm";
 import type { AgentEvent, ContextItem } from "@eden/protocol";
 import { QueryPlanner, reachedSource, SourceFanout, type Source } from "@eden/sources";
-import { ItemCache } from "./cache";
-import { ContextPartner } from "./partner";
+import { corePartner } from "./core-partner.fixture";
 import { AskReader, type ReaderMaker } from "./reader";
 import type { Trace } from "./trace";
 import { CORE_CONFIG } from "./parts";
@@ -84,14 +82,10 @@ async function run(
   const flights: Flights = { n: 0 };
   const sources = SOURCES.map((id) => counting(id, sent, opts.delayMs ?? 20, flights));
   const traces: Trace[] = [];
-  const p = new ContextPartner({
+  const p = corePartner({
     sources: async () => sources,
-    sourceMap: new SourceMap(),
-    cache: new ItemCache(),
-    budget: new Budget(),
-    model: null,
     now: () => NOW,
-    config: { ...CORE_CONFIG, askReader: true, askReaderWaitMs: 1_000, ...config },
+    config: { askReader: true, askReaderWaitMs: 1_000, ...config },
     reader: new AskReader({ maker: quiet, budget: new Budget(), now: () => NOW }),
     ...(opts.planner ? { planner: new QueryPlanner({ seed: 7 }) } : {}),
     onTrace: (t) => traces.push(t),

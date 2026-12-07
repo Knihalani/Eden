@@ -1,11 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { SourceMap } from "@eden/graph";
 import { Budget, type ChatRequest, type ChatResponse, type Model } from "@eden/llm";
 import type { ContextItem } from "@eden/protocol";
 import type { Source } from "@eden/sources";
-import { ItemCache } from "./cache";
-import { ContextPartner } from "./partner";
-import { CORE_CONFIG } from "./parts";
+import { corePartner } from "./core-partner.fixture";
 import { AskReader, ModelReaderMaker, type ReaderInput } from "./reader";
 
 /**
@@ -134,14 +131,10 @@ describe("reader failures are told to the embedder and still fail open", () => {
     const run = async (model: Model | null) => {
       const seen: unknown[] = [];
       const reader = model ? readerWith(model, (e) => seen.push(e)) : undefined;
-      const partner = new ContextPartner({
+      const partner = corePartner({
         sources: async () => [source],
-        sourceMap: new SourceMap(),
-        cache: new ItemCache(),
-        budget: new Budget(),
-        model: null,
         now: () => NOW,
-        config: { ...CORE_CONFIG, askReader: !!reader, askReaderWaitMs: 500 },
+        config: { askReader: !!reader, askReaderWaitMs: 500 },
         ...(reader ? { reader } : {}),
       });
       const a = await partner.ask({ ...scope, sessionId: "s1", question: "Pay the Harlow venue deposit invoice" });

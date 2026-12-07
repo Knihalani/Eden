@@ -1,11 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { SourceMap } from "@eden/graph";
-import { Budget } from "@eden/llm";
 import type { AgentEvent, ContextItem } from "@eden/protocol";
 import type { Source } from "@eden/sources";
-import { ItemCache } from "./cache";
-import { CORE_CONFIG } from "./parts";
-import { ContextPartner } from "./partner";
+import { corePartner } from "./core-partner.fixture";
 import type { Trace } from "./trace";
 
 // Audit A11: a push's trace names the turn of the request it read, not whatever turn the session reached by the time
@@ -35,15 +31,11 @@ const slow = (delayMs: number): Source => ({
 describe("a push's trace turn (audit A11)", () => {
   test("is its request's turn when the agent's events moved the session on during its lookup", async () => {
     const traces: Trace[] = [];
-    const p = new ContextPartner({
+    const p = corePartner({
       sources: async () => [slow(60)],
-      sourceMap: new SourceMap(),
-      cache: new ItemCache(),
-      budget: new Budget(),
-      model: null,
       now: () => NOW,
       // The candidates push (D237): no reader dependency, the default's push.
-      config: { ...CORE_CONFIG, askReader: true, readerPush: true, pushCandidates: 5 },
+      config: { askReader: true, readerPush: true, pushCandidates: 5 },
       onTrace: (t) => traces.push(t),
     });
     const ref = { tenantId: "t", userId: "u", sessionId: "s" };

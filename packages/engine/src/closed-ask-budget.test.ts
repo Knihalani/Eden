@@ -1,11 +1,8 @@
 import { expect, test } from "bun:test";
-import { SourceMap } from "@eden/graph";
 import { Budget } from "@eden/llm";
 import type { AgentEvent } from "@eden/protocol";
 import type { Source } from "@eden/sources";
-import { ItemCache } from "./cache";
-import { ContextPartner } from "./partner";
-import { CORE_CONFIG } from "./parts";
+import { corePartner } from "./core-partner.fixture";
 import { AskReader, type ReaderInput, type ReaderKind, type ReaderMaker } from "./reader";
 import { item, NOW } from "./mail-item.fixture";
 
@@ -36,14 +33,10 @@ test("a closed session leaves no tally on the reader's Budget", async () => {
   const maker = new SignalReader();
   const readerBudget = new Budget();
   const reader = new AskReader({ maker, budget: readerBudget, now: () => NOW });
-  const p = new ContextPartner({
+  const p = corePartner({
     sources: async () => [source],
-    sourceMap: new SourceMap(),
-    cache: new ItemCache(),
-    budget: new Budget(),
-    model: null,
     now: () => NOW,
-    config: { ...CORE_CONFIG, askReader: true, askReaderWaitMs: 2_000, readerPush: true, readerReuse: true },
+    config: { askReader: true, askReaderWaitMs: 2_000, readerPush: true, readerReuse: true },
     reader,
   });
   const who = { tenantId: "t", userId: "u1", sessionId: "s1" };

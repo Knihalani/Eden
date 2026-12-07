@@ -1,9 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { SourceMap } from "@eden/graph";
 import { Budget } from "@eden/llm";
 import type { AgentEvent } from "@eden/protocol";
 import type { Source } from "@eden/sources";
-import { ItemCache } from "./cache";
+import { corePartner } from "./core-partner.fixture";
 import { ContextPartner, type ReaderReport } from "./partner";
 import { CORE_CONFIG } from "./parts";
 import { AskReader, type ReaderInput, type ReaderKind, type ReaderMaker } from "./reader";
@@ -52,14 +51,10 @@ function partner(config: Partial<typeof CORE_CONFIG>, maker: Reader) {
   const reports: ReaderReport[] = [];
   const traces: Trace[] = [];
   const reader = new AskReader({ maker, budget: new Budget(), now: () => NOW });
-  const p = new ContextPartner({
+  const p = corePartner({
     sources: async () => [source],
-    sourceMap: new SourceMap(),
-    cache: new ItemCache(),
-    budget: new Budget(),
-    model: null,
     now: () => NOW,
-    config: { ...CORE_CONFIG, askReader: true, askReaderWaitMs: 2_000, ...config },
+    config: { askReader: true, askReaderWaitMs: 2_000, ...config },
     reader,
     onReader: (r) => reports.push(r),
     onTrace: (t) => traces.push(t),

@@ -6,7 +6,7 @@ import { describe, expect, test } from "bun:test";
 import { SourceMap } from "@eden/graph";
 import { Budget, OpenRouterModel, type ChatRequest, type Model } from "@eden/llm";
 import type { ContextItem, Scope } from "@eden/protocol";
-import { ItemCache } from "./cache";
+import { corePartner } from "./core-partner.fixture";
 import {
   CardEnricher,
   cardMessages,
@@ -19,7 +19,6 @@ import {
   type CardMaker,
 } from "./cards";
 import { DEFAULT_CONFIG } from "./config";
-import { ContextPartner } from "./partner";
 import { CORE_CONFIG } from "./parts";
 
 const NOW = Date.parse("2026-10-27T09:00:00Z");
@@ -228,14 +227,11 @@ describe("the enricher's economy preset", () => {
       const cards = new CardEnricher({ maker: new PolicyMaker(), budget: new Budget(), now: () => NOW });
       let economized = false;
       cards.economize = () => void (economized = true);
-      new ContextPartner({
+      corePartner({
         sources: async () => [],
         sourceMap: new SourceMap(":memory:", { seed: 1 }),
-        cache: new ItemCache(),
-        budget: new Budget(),
-        model: null,
         cards,
-        config: { ...CORE_CONFIG, cards: true, cardsEconomy: on },
+        config: { cards: true, cardsEconomy: on },
       });
       expect(economized).toBe(on);
     }

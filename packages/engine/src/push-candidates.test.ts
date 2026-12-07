@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { SourceMap } from "@eden/graph";
 import { Budget } from "@eden/llm";
 import type { AgentEvent, ContextItem } from "@eden/protocol";
 import type { Source } from "@eden/sources";
+import { corePartner } from "./core-partner.fixture";
 import { ItemCache } from "./cache";
 import { CardEnricher, type Card, type CardMaker } from "./cards";
 import { checkEngineConfig } from "./config-check";
@@ -95,15 +95,11 @@ function setup(
   };
   const cache = new ItemCache();
   if (opts.seeded) cache.put({ tenantId: "t", userId: "u1" }, opts.seeded, NOW - HOUR);
-  const p = new ContextPartner({
+  const p = corePartner({
     sources: async () => [source],
-    sourceMap: new SourceMap(),
     cache,
-    budget: new Budget(),
-    model: null,
     now: () => NOW,
     config: {
-      ...CORE_CONFIG,
       askReader: true,
       askReaderWaitMs: 2_000,
       readerPush: true,

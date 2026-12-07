@@ -5,13 +5,10 @@
  * where before this the sweep never ran for a notifying source at all.
  */
 import { expect, test } from "bun:test";
-import { SourceMap } from "@eden/graph";
-import { Budget } from "@eden/llm";
 import type { ContextItem, Scope } from "@eden/protocol";
 import type { ListPage, Source } from "@eden/sources";
+import { corePartner } from "./core-partner.fixture";
 import { ItemCache } from "./cache";
-import { ContextPartner } from "./partner";
-import { CORE_CONFIG } from "./parts";
 
 const T0 = Date.UTC(2026, 10, 7, 9);
 const scope: Scope = { tenantId: "t", userId: "u" };
@@ -38,14 +35,11 @@ async function setup() {
   const cache = new ItemCache();
   cache.close();
   const source = new MutableSource();
-  const partner = new ContextPartner({
+  const partner = corePartner({
     sources: async () => [source],
-    sourceMap: new SourceMap(),
     cache,
-    budget: new Budget(),
-    model: null,
     now: () => T0,
-    config: { ...CORE_CONFIG, sync: true, syncPush: true, syncBackfillLanes: 4, syncCallsPerMin: 1e6 },
+    config: { sync: true, syncPush: true, syncBackfillLanes: 4, syncCallsPerMin: 1e6 },
   });
   partner.sync!.track(scope, T0);
   const item = (id: string, updatedAt: number): ContextItem => ({

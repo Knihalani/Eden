@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { SourceMap } from "@eden/graph";
 import { Budget, type Embedder } from "@eden/llm";
 import type { ContextItem } from "@eden/protocol";
 import { StaticSource } from "@eden/sources";
 import { createHash } from "node:crypto";
+import { corePartner } from "./core-partner.fixture";
 import { ItemCache } from "./cache";
 import { ContextPartner, type CandidateDump } from "./partner";
 import { CORE_CONFIG } from "./parts";
@@ -48,17 +48,15 @@ function semanticPartner(
   } = {},
 ) {
   const dumps = o.dumps;
-  return new ContextPartner({
+  return corePartner({
     sources: async () => [new StaticSource("mail", "Mail", [])],
-    sourceMap: new SourceMap(),
     cache,
     budget: o.budget ?? new Budget(),
-    model: null,
     semantic: new SemanticIndex(embedder, o.semantic),
     ...(dumps ? { onCandidates: (dump: CandidateDump) => dumps.push(dump) } : {}),
     ...(o.now ? { now: o.now } : {}),
     ...(o.checker ? { checker: o.checker } : {}),
-    config: { ...CORE_CONFIG, semanticRecall: true, ...o.config },
+    config: { semanticRecall: true, ...o.config },
   });
 }
 

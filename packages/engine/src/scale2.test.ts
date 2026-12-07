@@ -8,6 +8,7 @@ import { SourceMap } from "@eden/graph";
 import { Budget } from "@eden/llm";
 import { itemId, type ContextItem, type Scope } from "@eden/protocol";
 import type { ListPage, SearchQuery, Source } from "@eden/sources";
+import { corePartner } from "./core-partner.fixture";
 import { ItemCache } from "./cache";
 import { CardEnricher, type Card, type CardMaker } from "./cards";
 import { sketchTerms, termHashes, TermSketch } from "./sketch";
@@ -79,16 +80,13 @@ function setup(byUser: Map<string, Source[]>, config: Partial<typeof CORE_CONFIG
   const cards = new CardEnricher({ maker, budget: new Budget(), now: () => clock });
   cards.intend();
   const cache = new ItemCache();
-  const partner = new ContextPartner({
+  const partner = corePartner({
     sources: async (scope) => byUser.get(scope.userId) ?? [],
     sourceMap: new SourceMap(":memory:", { seed: 1 }),
     cache,
-    budget: new Budget(),
-    model: null,
     cards,
     now: () => clock,
     config: {
-      ...CORE_CONFIG,
       sync: true,
       syncOnDemand: true,
       cards: true,

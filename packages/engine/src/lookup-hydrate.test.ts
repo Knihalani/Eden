@@ -1,9 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { SourceMap } from "@eden/graph";
-import { Budget } from "@eden/llm";
 import { itemId, type AgentEvent, type ContextItem, type Scope } from "@eden/protocol";
 import type { SearchQuery, Source } from "@eden/sources";
-import { ItemCache } from "./cache";
+import { corePartner } from "./core-partner.fixture";
 import { ContextPartner } from "./partner";
 import { CORE_CONFIG } from "./parts";
 
@@ -86,14 +84,10 @@ const warmSync = async (p: ContextPartner, clock: number) => {
 };
 
 function partnerFor(source: Source, clock: number, config: Partial<typeof CORE_CONFIG>) {
-  return new ContextPartner({
+  return corePartner({
     sources: async () => [source],
-    sourceMap: new SourceMap(),
-    cache: new ItemCache(),
-    budget: new Budget(),
-    model: null,
     now: () => clock,
-    config: { ...CORE_CONFIG, ...config },
+    config,
   });
 }
 

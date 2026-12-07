@@ -1,10 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { SourceMap } from "@eden/graph";
-import { Budget } from "@eden/llm";
 import { StaticSource, type StaticDoc } from "@eden/sources";
-import { ItemCache } from "./cache";
-import { ContextPartner } from "./partner";
-import { CORE_CONFIG } from "./parts";
+import { corePartner } from "./core-partner.fixture";
 
 /** Tuesday 27 October 2026, 09:00 UTC. */
 const NOW = Date.parse("2026-10-27T09:00:00Z");
@@ -24,14 +20,10 @@ const DOCS: StaticDoc[] = [
 ];
 
 async function cited(question: string, requestGloss: boolean): Promise<string[]> {
-  const p = new ContextPartner({
+  const p = corePartner({
     sources: async () => [new StaticSource("mail", "Mail", DOCS)],
-    sourceMap: new SourceMap(),
-    cache: new ItemCache(),
-    budget: new Budget(),
-    model: null,
     now: () => NOW,
-    config: { ...CORE_CONFIG, requestGloss },
+    config: { requestGloss },
   });
   const r = await p.ask({ tenantId: "t", userId: "u", sessionId: "s", question });
   return r.citations.map((c) => c.itemId);

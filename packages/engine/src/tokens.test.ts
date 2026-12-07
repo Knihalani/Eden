@@ -1,8 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { SourceMap } from "@eden/graph";
-import { Budget } from "@eden/llm";
 import type { AgentEvent, ContextItem, Injection } from "@eden/protocol";
 import { StaticSource } from "@eden/sources";
+import { corePartner } from "./core-partner.fixture";
 import { ItemCache } from "./cache";
 import { DEFAULT_CONFIG } from "./config";
 import { ContextPartner } from "./partner";
@@ -133,15 +132,10 @@ describe("compactAsk and askDedup through the engine", () => {
   };
   const po = "Raise a PO for the Aperture Labs licence renewal, £48k, and route it to the CFO";
   const partner = (config: Partial<typeof CORE_CONFIG>, item = short) =>
-    new ContextPartner({
+    corePartner({
       sources: async () => [new StaticSource("drive", "Notes", [item])],
-      sourceMap: new SourceMap(),
-      cache: new ItemCache(),
-      budget: new Budget(),
-      model: null,
       now: () => at,
       config: {
-        ...CORE_CONFIG,
         probes: true,
         probeGraceMs: 1_000,
         compactInjection: true,
@@ -243,14 +237,11 @@ describe("compactAsk and askDedup through the engine", () => {
     // are in the cache (as a sync puts them) and no source is asked.
     const cache = new ItemCache();
     cache.put(scope, [short], at);
-    const p = new ContextPartner({
+    const p = corePartner({
       sources: async () => [],
-      sourceMap: new SourceMap(),
       cache,
-      budget: new Budget(),
-      model: null,
       now: () => at,
-      config: { ...CORE_CONFIG, compactAsk: true, askDedup: true },
+      config: { compactAsk: true, askDedup: true },
     });
     const first = await p.ask({ ...scope, sessionId: "v", question: po });
     expect(first.answer).toContain("CFO sign-off");

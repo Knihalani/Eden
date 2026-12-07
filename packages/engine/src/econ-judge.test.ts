@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { SourceMap } from "@eden/graph";
-import { Budget, FakeModel, type Model } from "@eden/llm";
+import { FakeModel, type Model } from "@eden/llm";
 import { itemId, type AgentEvent, type Injection, type Scope } from "@eden/protocol";
-import { ItemCache } from "./cache";
+import { corePartner } from "./core-partner.fixture";
 import { ContextPartner } from "./partner";
 import type { Trace } from "./trace";
 import { CORE_CONFIG } from "./parts";
@@ -20,16 +20,13 @@ function syncFixture(o: { config?: Partial<typeof CORE_CONFIG>; model?: Model | 
   src.add("old", "Dana Lee: budget", "Dana Lee says the budget review moved to Friday", T0 - 2 * HOUR);
   for (let i = 0; i < 4; i++) src.add(`n${i}`, `Note ${i}`, `Note ${i} about lunch orders`, T0 - (3 + i) * HOUR);
   const traces: Trace[] = [];
-  const p = new ContextPartner({
+  const p = corePartner({
     sources: async () => [src],
     sourceMap: new SourceMap(":memory:", { seed: 1 }),
-    cache: new ItemCache(),
-    budget: new Budget(),
     model: o.model ?? null,
     now: () => clock,
     ...(o.trace ? { onTrace: (t: Trace) => traces.push(t) } : {}),
     config: {
-      ...CORE_CONFIG,
       sync: true,
       syncPageSize: 2,
       syncCallsPerMin: 600,
