@@ -269,6 +269,9 @@ describe("CanonicalMemory", () => {
     expect(() => m.ingest({ subject: "a", predicate: "p", validFrom: "tomorrow", source: source("i", 1) })).toThrow(
       "YYYY-MM-DD",
     );
+    expect(() => m.ingest({ subject: "a", predicate: "p", validFrom: "2026-02-31", source: source("i", 1) })).toThrow(
+      "YYYY-MM-DD",
+    );
     expect(() =>
       m.ingest({
         subject: "a",
@@ -278,5 +281,13 @@ describe("CanonicalMemory", () => {
         source: source("i", 1),
       }),
     ).toThrow("must not follow");
+  });
+
+  test("rejects non-finite or out-of-range confidence instead of sorting it as a number", () => {
+    const m = new CanonicalMemory();
+    for (const confidence of [Number.NaN, Infinity, -Infinity, -0.1, 1.1]) {
+      expect(() => m.ingest({ subject: "a", predicate: "p", confidence, source: source("i", 1) })).toThrow("in [0, 1]");
+    }
+    expect(m.ingest({ subject: "a", predicate: "p", confidence: 1, source: source("i", 1) }).confidence).toBe(1);
   });
 });
