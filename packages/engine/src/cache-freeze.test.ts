@@ -27,6 +27,26 @@ function manual(limits: ConstructorParameters<typeof ItemCache>[0]): ItemCache {
   return cache;
 }
 
+type PartnerDeps = ConstructorParameters<typeof ContextPartner>[0];
+
+function freezePartner(
+  sources: Source[] | (() => Source[]),
+  cache: ItemCache,
+  now: () => number,
+  config?: PartnerDeps["config"],
+) {
+  const list = typeof sources === "function" ? sources : () => sources;
+  return new ContextPartner({
+    sources: async () => list(),
+    sourceMap: new SourceMap(),
+    cache,
+    budget: new Budget(),
+    model: null,
+    now,
+    ...(config ? { config } : {}),
+  });
+}
+
 /** A small deterministic generator, so the churn is the same for both caches and every run. */
 function rng(seed: number): () => number {
   let s = seed >>> 0;
@@ -574,14 +594,7 @@ describe("idle users frozen (D325), continued", () => {
     let clock = w.events[0]!.at;
     const cache = manual({ freezeIdleMs: 1, expireEveryMs: 1 });
     const spy = spyReady(cache);
-    const partner = new ContextPartner({
-      sources: async () => w.sources,
-      sourceMap: new SourceMap(),
-      cache,
-      budget: new Budget(),
-      model: null,
-      now: () => clock,
-    });
+    const partner = freezePartner(w.sources, cache, () => clock);
     const freeze = () => {
       cache.expireIdle(clock);
       cache.expireIdle(clock);
@@ -640,15 +653,7 @@ describe("idle users frozen (D325), continued", () => {
     };
     const cache = manual({ freezeIdleMs: 1, expireEveryMs: 1 });
     const spy = spyReady(cache);
-    const partner = new ContextPartner({
-      sources: async () => [mail],
-      sourceMap: new SourceMap(),
-      cache,
-      budget: new Budget(),
-      model: null,
-      now: () => clock,
-      config: { syncCallsPerMin: 1e6 },
-    });
+    const partner = freezePartner([mail], cache, () => clock, { syncCallsPerMin: 1e6 });
     const sync = partner.sync!;
     sync.track(alice, clock);
     for (let i = 0; i < 20 && cache.syncedCount(alice) < 40; i++) await sync.tick();
@@ -686,15 +691,17 @@ describe("idle users frozen (D325), continued", () => {
     };
     const state = { sources: [listed("mail"), listed("docs")] };
     const cache = manual({ freezeIdleMs: 1, expireEveryMs: 1 });
-    const partner = new ContextPartner({
-      sources: async () => state.sources,
-      sourceMap: new SourceMap(),
+    const partner = freezePartner(
+      () => state.sources,
       cache,
-      budget: new Budget(),
-      model: null,
-      now: () => clock,
-      config: { syncCallsPerMin: 1e6, syncMaxItems: maxItems, syncPageSize: 5, syncKeepCut: true },
-    });
+      () => clock,
+      {
+        syncCallsPerMin: 1e6,
+        syncMaxItems: maxItems,
+        syncPageSize: 5,
+        syncKeepCut: true,
+      },
+    );
     const sync = partner.sync!;
     sync.track(alice, clock);
     for (let i = 0; i < 20 && !sync.warm(alice); i++) await sync.tick();
@@ -750,14 +757,7 @@ describe("idle users frozen (D325), continued", () => {
       const w = buildWorkload({ itemsPerSource: 120, events: 12, seed: 3 });
       const clock = w.events[0]!.at;
       const cache = manual({ freezeIdleMs: 1, expireEveryMs: 1 });
-      const partner = new ContextPartner({
-        sources: async () => w.sources,
-        sourceMap: new SourceMap(),
-        cache,
-        budget: new Budget(),
-        model: null,
-        now: () => clock,
-      });
+      const partner = freezePartner(w.sources, cache, () => clock);
       // Enough items that the thaw takes several slices.
       const r = rng(11);
       cache.put(
@@ -794,14 +794,7 @@ describe("idle users frozen (D325), continued", () => {
       const w = buildWorkload({ itemsPerSource: 120, events: 12, seed: 3 });
       const clock = w.events[0]!.at;
       const cache = manual({ freezeIdleMs: 1, expireEveryMs: 1 });
-      const partner = new ContextPartner({
-        sources: async () => w.sources,
-        sourceMap: new SourceMap(),
-        cache,
-        budget: new Budget(),
-        model: null,
-        now: () => clock,
-      });
+      const partner = freezePartner(w.sources, cache, () => clock);
       const r = rng(11);
       cache.put(
         w.scope,
