@@ -372,6 +372,96 @@ function responsiveType(type: string, low: string, text: string): boolean {
   return false;
 }
 
+interface RecordFields {
+  status: string;
+  subject: string;
+  account: string;
+}
+
+interface JsonRanges {
+  inner: Int32Array;
+  endByStart: Map<number, number>;
+  arrayDepth: Map<number, number>;
+  textByStart: Map<number, string>;
+  fieldsByStart: Map<number, RecordFields>;
+}
+
+// One character pass over a string-stripped line updates the object stack: an opening brace pushes its
+// line, a closing brace records the object's extent once, and brackets only track array depth.
+interface BraceScan {
+  stack: number[];
+  endByStart: Map<number, number>;
+  arrayDepth: Map<number, number>;
+  brackets: number;
+}
+
+function scanBraceChars(bare: string, li: number, scan: BraceScan): void {
+  for (const ch of bare) {
+    if (ch === "{") {
+      scan.stack.push(li);
+      scan.arrayDepth.set(li, scan.brackets);
+    } else if (ch === "}" && scan.stack.length) {
+      const opened = scan.stack.pop()!;
+      if (!scan.endByStart.has(opened)) scan.endByStart.set(opened, li);
+    } else if (ch === "[") scan.brackets++;
+    else if (ch === "]") scan.brackets = Math.max(0, scan.brackets - 1);
+  }
+}
+
+// Object extents come from one linear pass over the output with string literals stripped, so braces are
+// counted depth-aware and the shared record text is joined once per object rather than once per property.
+// Rescanning naively would be quadratic on large JSON results and a forward scan that stops at the first
+// closing brace truncates records whose nested objects close before the outer status line.
+function computeJsonRanges(lines: string[]): JsonRanges {
+  const inner = new Int32Array(lines.length).fill(-1);
+  const endByStart = new Map<number, number>();
+  const arrayDepth = new Map<number, number>();
+  const scan: BraceScan = { stack: [], endByStart, arrayDepth, brackets: 0 };
+  for (let li = 0; li < lines.length; li++) {
+    inner[li] = scan.stack.length ? scan.stack[scan.stack.length - 1]! : -1;
+    const bare = lines[li]!.replace(/"(?:[^"\\]|\\.)*"/g, '""');
+    scanBraceChars(bare, li, scan);
+  }
+  return { inner, endByStart, arrayDepth, textByStart: new Map<number, string>(), fieldsByStart: new Map() };
+}
+
+const RECORD_FIELD_RE = /^\s*"(status|subject|account)"\s*:\s*"([^"]+)"/;
+
+// Direct children of an object are exactly the lines whose innermost object is that object, so layout
+// variations and values sharing a closing-brace line cannot hide them. The closing line is inclusive:
+// compact layouts put a final property on the same line as the brace. Memoised in the ranges, one scan
+// per object, keeping large records linear overall.
+function directObjectFields(lines: string[], ranges: JsonRanges, start: number, end: number): RecordFields {
+  const memo = ranges.fieldsByStart.get(start);
+  if (memo) return memo;
+  const fields: RecordFields = { status: "", subject: "", account: "" };
+  for (let li = start + 1; li <= end; li++) {
+    if (ranges.inner[li] !== start) continue;
+    const match = RECORD_FIELD_RE.exec(lines[li]!);
+    if (match && !fields[match[1] as keyof RecordFields]) fields[match[1] as keyof RecordFields] = match[2]!;
+  }
+  ranges.fieldsByStart.set(start, fields);
+  return fields;
+}
+
+// A candidate nested inside metadata walks the ancestor chain outward, because the enclosing record's
+// status, account and subject still govern its eligibility.
+function recordFieldsAt(lines: string[], ranges: JsonRanges, range: { start: number; end: number }): RecordFields {
+  const fields: RecordFields = { status: "", subject: "", account: "" };
+  let obj = range.start;
+  for (let depth = 0; obj >= 0 && depth < 8; depth++) {
+    const end = ranges.endByStart.get(obj);
+    if (end !== undefined) {
+      const direct = directObjectFields(lines, ranges, obj, end);
+      if (!fields.status) fields.status = direct.status;
+      if (!fields.subject) fields.subject = direct.subject;
+      if (!fields.account) fields.account = direct.account;
+    }
+    obj = ranges.inner[obj] ?? -1;
+  }
+  return fields;
+}
+
 function evidenceTypesNormalized(low: string): Set<string> {
   return new Set(TYPE_PATTERNS.filter(([, re]) => has(re, low)).map(([k]) => k));
 }
@@ -2206,39 +2296,12 @@ export class ToolFilter {
     // counted depth-aware and the shared record text is joined once per object rather than once per property.
     // Rescanning naively would be quadratic on large JSON results and a forward scan that stops at the first
     // closing brace truncates records whose nested objects close before the outer status line.
-    let jsonRanges: {
-      inner: Int32Array;
-      endByStart: Map<number, number>;
-      arrayDepth: Map<number, number>;
-      textByStart: Map<number, string>;
-    } | null = null;
-    const computeJsonRanges = () => {
-      const inner = new Int32Array(lines.length).fill(-1);
-      const endByStart = new Map<number, number>();
-      const arrayDepth = new Map<number, number>();
-      const stack: number[] = [];
-      let brackets = 0;
-      for (let li = 0; li < lines.length; li++) {
-        inner[li] = stack.length ? stack[stack.length - 1]! : -1;
-        const bare = lines[li]!.replace(/"(?:[^"\\]|\\.)*"/g, '""');
-        for (const ch of bare) {
-          if (ch === "{") {
-            stack.push(li);
-            arrayDepth.set(li, brackets);
-          } else if (ch === "}" && stack.length) {
-            const opened = stack.pop()!;
-            if (!endByStart.has(opened)) endByStart.set(opened, li);
-          } else if (ch === "[") brackets++;
-          else if (ch === "]") brackets = Math.max(0, brackets - 1);
-        }
-      }
-      return { inner, endByStart, arrayDepth, textByStart: new Map<number, string>() };
-    };
+    let jsonRanges: JsonRanges | null = null;
     const jsonRecordRange = (i: number): { text: string; start: number; end: number } | null => {
       // Property lines and bare string entries of arrays are record members; structural lines (braces,
       // brackets) are not, even when the depth pass would place them inside an enclosing object.
       if (!/^\s*"[^"]+"\s*:/.test(lines[i]!) && !/^\s*"[^"]*"\s*,?\s*$/.test(lines[i]!)) return null;
-      if (!jsonRanges) jsonRanges = computeJsonRanges();
+      if (!jsonRanges) jsonRanges = computeJsonRanges(lines);
       const start = jsonRanges.inner[i]!;
       if (start < 0) return null;
       const end = jsonRanges.endByStart.get(start);
@@ -2255,38 +2318,6 @@ export class ToolFilter {
     // hide them. A candidate nested inside metadata walks the ancestor chain outward, because the enclosing
     // record's status, account and subject still govern its eligibility. Extraction is one memoised scan per
     // object, keeping large records linear overall.
-    const objectFieldMemo = new Map<number, { status: string; subject: string; account: string }>();
-    const directFields = (start: number, end: number) => {
-      const memo = objectFieldMemo.get(start);
-      if (memo) return memo;
-      const fields = { status: "", subject: "", account: "" };
-      const re = /^\s*"(status|subject|account)"\s*:\s*"([^"]+)"/;
-      const inner = jsonRanges!.inner;
-      // The closing line is inclusive: compact layouts put a final property on the same line as the brace.
-      for (let li = start + 1; li <= end; li++) {
-        if (inner[li] !== start) continue;
-        const match = re.exec(lines[li]!);
-        if (match && !fields[match[1] as keyof typeof fields]) fields[match[1] as keyof typeof fields] = match[2]!;
-      }
-      objectFieldMemo.set(start, fields);
-      return fields;
-    };
-    const recordFieldsAt = (i: number, range: { start: number; end: number }) => {
-      const fields = { status: "", subject: "", account: "" };
-      const inner = jsonRanges!.inner;
-      let obj = range.start;
-      for (let depth = 0; obj >= 0 && depth < 8; depth++) {
-        const end = jsonRanges!.endByStart.get(obj);
-        if (end !== undefined) {
-          const direct = directFields(obj, end);
-          if (!fields.status) fields.status = direct.status;
-          if (!fields.subject) fields.subject = direct.subject;
-          if (!fields.account) fields.account = direct.account;
-        }
-        obj = inner[obj] ?? -1;
-      }
-      return fields;
-    };
     const negatedVersion = (line: string, low: string): boolean => {
       const cells = line.split(/[,|]/);
       if (cells.some((cell) => /^(?:not applicable|n\/a)$/.test(cell.trim().toLowerCase()))) return true;
@@ -2304,18 +2335,23 @@ export class ToolFilter {
       !(!wantsResolution && /\b(inactive|resolved|closed)\b|no longer affects/.test(low));
     // Coverage means a valid answer, not just a responsive string: a closed or historical deadline is rejected
     // evidence, so it cannot satisfy a compound question whether the model or the scan surfaced it.
+    // A record that explicitly names another subject cannot cover this query even when it sits inside the
+    // same response envelope: the renewals array of a pyralis record holds other-service deadlines, and the
+    // ancestor-chain subject is the binding evidence, not the envelope's.
+    const namesOtherSubject = (li: number, fields: RecordFields): boolean =>
+      fields.subject !== "" && strictOverlapCount(lines[li]!) < 1 && strictOverlapCount(fields.subject) < 1;
+    const staleForQuery = (fields: RecordFields): boolean => !wantsResolution && staleRecordStatus(fields.status);
+    const accountMismatch = (fields: RecordFields): boolean =>
+      requiredAccount !== "" && fields.account !== "" && fields.account.toLowerCase() !== requiredAccount;
     const validCover = (li: number, type: string): boolean => {
       const low = normText(lines[li]!);
       if (!responsiveType(type, low, lines[li]!) || !lineEligible(li, low)) return false;
       const range = jsonRecordRange(li);
       if (!range) return true;
-      const fields = recordFieldsAt(li, range);
-      // A record that explicitly names another subject cannot cover this query even when it sits inside the
-      // same response envelope: the renewals array of a pyralis record holds other-service deadlines, and the
-      // ancestor-chain subject is the binding evidence, not the envelope's.
-      if (fields.subject && strictOverlapCount(lines[li]!) < 1 && strictOverlapCount(fields.subject) < 1) return false;
-      if (!wantsResolution && staleRecordStatus(fields.status)) return false;
-      if (requiredAccount && fields.account && fields.account.toLowerCase() !== requiredAccount) return false;
+      const fields = recordFieldsAt(lines, jsonRanges!, range);
+      if (namesOtherSubject(li, fields)) return false;
+      if (staleForQuery(fields)) return false;
+      if (accountMismatch(fields)) return false;
       return true;
     };
 
@@ -2615,7 +2651,9 @@ export class ToolFilter {
         const range = jsonRecordRange(i);
         const recordText = range?.text ?? "";
         const evidenceText = recordText || lines[i]!;
-        const recordFields = range ? recordFieldsAt(i, range) : { status: "", subject: "", account: "" };
+        const recordFields = range
+          ? recordFieldsAt(lines, jsonRanges!, range)
+          : { status: "", subject: "", account: "" };
         const recordStatus = recordFields.status.toLowerCase();
         const recordSubject = recordFields.subject;
         const recordAccount = recordFields.account.toLowerCase();
@@ -2724,7 +2762,7 @@ export class ToolFilter {
               // The scan range spans nested arrays too, but a deadline inside an arrayed sub-record belongs
               // to that sub-record, not to the group record — apply the same array-boundary rule as grouping.
               if (groupKey >= 0 && mergeKey(coverRange.start, groupKey) < 0) continue;
-              const coverFields = recordFieldsAt(li, coverRange);
+              const coverFields = recordFieldsAt(lines, jsonRanges!, coverRange);
               if (!wantsResolution && staleRecordStatus(coverFields.status)) continue;
               if (requiredAccount && coverFields.account && coverFields.account.toLowerCase() !== requiredAccount)
                 continue;
@@ -2788,7 +2826,7 @@ export class ToolFilter {
       for (const x of [...chosen]) {
         const range = jsonRecordRange(x);
         if (!range) continue;
-        const fields = recordFieldsAt(x, range);
+        const fields = recordFieldsAt(lines, jsonRanges!, range);
         if (fields.subject && strictOverlapCount(lines[x]!) < 1 && strictOverlapCount(fields.subject) < 1) {
           remove(x);
           suppressed.add(x);
