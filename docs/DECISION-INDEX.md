@@ -20,6 +20,7 @@ Statuses are read from the text by heuristics, so read the row before relying on
 | D2209 | 2026-12-06 | Adopted: a personal `eden-local` is its own OAuth host; embedded products still own consent. | adopted |
 | D2210 | 2026-12-07 | Adopted: source ranking is idf-weighted, entity-first, and joined-term aware. | adopted |
 | D2211 | 2026-12-07 | Adopted: compaction reads HTML line breaks and drops dial-in noise. | adopted |
+| D2213 | 2026-12-07 | Adopted: a failed dense backfill batch requeues and halves its width instead of dropping the queue. | adopted |
 | D2212 | 2026-12-07 | Adopted: the turn gate's chatter veto yields to a question carrying a typed entity. | adopted |
 | D2120 | 2026-11-28 | Adopted: `agent-ab` exposes the user-message wait as `--wait-ms` (default 3,000, bounded 0–5,000). | adopted |
 | D2118 | 2026-11-28 | Adopted: `regrade.ts` uses the same local-endpoint key discipline as `agent-ab`. | adopted |

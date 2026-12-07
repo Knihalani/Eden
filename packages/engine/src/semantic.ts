@@ -211,7 +211,16 @@ export class SemanticIndex {
     const key = scopeKey(scope);
     let u = this.users.get(key);
     if (!u) {
-      u = { scope, entries: new Map(), dim: 0, working: null, queued: new Map(), dead: false, batchNow: this.batchSize, retryAt: 0 };
+      u = {
+        scope,
+        entries: new Map(),
+        dim: 0,
+        working: null,
+        queued: new Map(),
+        dead: false,
+        batchNow: this.batchSize,
+        retryAt: 0,
+      };
       this.users.set(key, u);
     }
     // Most recently used last; one tenant's cold users cannot hold unbounded vector memory.
@@ -366,7 +375,11 @@ export class SemanticIndex {
         // the client timeout every time, and clearing the queue made boot-scale coverage freeze exactly where
         // it stood — is a batch-width problem before it is an endpoint problem. The items go back, the width
         // halves toward what the endpoint can answer in time, and a backoff probes rather than hot-loops.
-        for (const item of batch) u.queued.set(item.id, item);
+        // A newer copy queued while this batch was on the wire stays queued: recovery must not overwrite it
+        // with the stale copy the endpoint just failed on.
+        for (const item of batch) {
+          if (!u.queued.has(item.id)) u.queued.set(item.id, item);
+        }
         u.batchNow = Math.max(1, Math.floor(u.batchNow / 2));
         u.retryAt = Date.now() + this.retryMs;
         return;

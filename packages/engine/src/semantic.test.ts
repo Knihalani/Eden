@@ -396,6 +396,62 @@ describe("SemanticIndex", () => {
     expect(again.map((h) => h.id).sort()).toEqual(["a", "b", "p"]);
     expect(x.coverageOf(scope)).toBe(1);
   });
+
+  test("a failed backfill batch requeues, halves its width, and completes when the endpoint recovers", async () => {
+    // Measured live on the XL corpus: a 16-wide batch at 50s+ on a contended CPU embedder dies at the client
+    // timeout every time; dropping the queue froze boot-scale coverage exactly where it stood. The items must
+    // go back, the width must shrink to what the endpoint can answer, and recovery must complete the backlog.
+    let down = true;
+    const widths: number[] = [];
+    const embedder: Embedder = {
+      id: "flaky",
+      async embed(texts: string[]) {
+        widths.push(texts.length);
+        if (down) throw new Error("timeout");
+        return texts.map(() => [1, 0]);
+      },
+    };
+    const index = new SemanticIndex(embedder, { batchSize: 2, retryMs: 1 });
+    const live = [1, 2, 3, 4].map((n) => item(`i${n}`, `text ${n}`));
+    index.prepare(scope, live);
+    await Promise.resolve();
+    expect(index.stats.embedded).toBe(0);
+    expect(widths[0]).toBe(2);
+    const failedCalls = widths.length;
+    down = false;
+    await index.idle(scope);
+    // Recovery completes every item — nothing was dropped — narrowing first, then widening one step.
+    expect(index.stats.embedded).toBe(4);
+    expect(widths[failedCalls]).toBe(1);
+    expect(widths.slice(failedCalls)).toContain(2);
+  });
+
+  test("a failed batch does not overwrite an update queued while it was on the wire", async () => {
+    let rejectFirst: ((reason: Error) => void) | undefined;
+    let first = true;
+    const batches: string[][] = [];
+    const embedder: Embedder = {
+      id: "flaky",
+      embed(texts: string[]) {
+        batches.push([...texts]);
+        if (first) {
+          first = false;
+          return new Promise((_, reject) => {
+            rejectFirst = reject;
+          });
+        }
+        return Promise.resolve(texts.map(() => [1, 0]));
+      },
+    };
+    const index = new SemanticIndex(embedder, { batchSize: 2, retryMs: 1 });
+    index.prepare(scope, [item("a", "old text"), item("b", "bee text")]);
+    expect(batches).toHaveLength(1);
+    index.prepare(scope, [item("a", "fresh text")]);
+    rejectFirst?.(new Error("timeout"));
+    await index.idle(scope);
+    expect(batches[1]).toEqual(["a\nfresh text"]);
+    expect(index.stats.embedded).toBe(2);
+  });
 });
 
 describe("EmbeddingAdapter", () => {
@@ -477,32 +533,4 @@ describe("the upgrade fallback: pre-addressing judgments still reach addressed c
     const { contentDigest } = await import("./cards");
     expect(contentDigest(plain).slice(0, 24)).toBe(legacyKey(plain));
   });
-
-  test("a failed backfill batch requeues, halves its width, and completes when the endpoint recovers", async () => {
-    // Measured live on the XL corpus: a 16-wide batch at 50s+ on a contended CPU embedder dies at the client
-    // timeout every time; dropping the queue froze boot-scale coverage exactly where it stood. The items must
-    // go back, the width must shrink to what the endpoint can answer, and recovery must complete the backlog.
-    let down = true;
-    const widths: number[] = [];
-    const embedder: Embedder = {
-      id: "flaky",
-      async embed(texts: string[]) {
-        widths.push(texts.length);
-        if (down) throw new Error("timeout");
-        return texts.map(() => [1, 0]);
-      },
-    };
-    const index = new SemanticIndex(embedder, { batchSize: 2, retryMs: 5 });
-    const live = [1, 2, 3, 4].map((n) => item(`i${n}`, `text ${n}`));
-    index.prepare(scope, live);
-    await new Promise((r) => setTimeout(r, 60));
-    expect(index.stats.embedded).toBe(0);
-    expect(widths[0]).toBe(2);
-    down = false;
-    await index.idle(scope);
-    // recovery completes every item — nothing was dropped — through narrower batches
-    expect(index.stats.embedded).toBe(4);
-    expect(widths).toContain(1);
-  });
-
 });
