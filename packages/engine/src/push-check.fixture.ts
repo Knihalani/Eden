@@ -44,16 +44,17 @@ export const sayingWhere = (hit: (title: string) => boolean, hits = "the request
   });
 
 export const pushSetup =
-  (defaults: ContextItem[]) =>
+  (defaults: ContextItem[], base: Partial<typeof CORE_CONFIG> = { pushCheck: true }) =>
   (
     config: Partial<typeof CORE_CONFIG>,
     model: Model | null = null,
-    pools: PushPoolReport[] = [],
+    pools?: PushPoolReport[],
     items = defaults,
     gate?: TurnGate | null,
+    overrides: { checker?: PushChecker; source?: Source } = {},
   ) => {
-    const source: Source = { id: "mail", kind: "test", description: "Mail", search: async () => items };
-    const checker = model ? new PushChecker({ model, budget: new Budget() }) : undefined;
+    const source = overrides.source ?? { id: "mail", kind: "test", description: "Mail", search: async () => items };
+    const checker = overrides.checker ?? (model ? new PushChecker({ model, budget: new Budget() }) : undefined);
     return new ContextPartner({
       sources: async () => [source],
       sourceMap: new SourceMap(),
@@ -69,12 +70,12 @@ export const pushSetup =
         confidentScore: 99,
         fallbackMatchedTerms: 99,
         pushCandidates: 2,
-        pushCheck: true,
+        ...base,
         ...config,
       },
       ...(checker ? { checker } : {}),
       ...(gate !== undefined ? { turnGate: gate } : {}),
-      onPushPool: (r) => pools.push(r),
+      ...(pools ? { onPushPool: (r: PushPoolReport) => pools.push(r) } : {}),
     });
   };
 
