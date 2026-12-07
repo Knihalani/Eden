@@ -1535,6 +1535,11 @@ export class CardEnricher {
       if (this.deps.screen !== undefined && !u.scores.has(hash)) {
         reinsert(u.sweepTexts, hash, item.text.slice(0, 1500));
         while (u.sweepTexts.size > 4_000) u.sweepTexts.delete(u.sweepTexts.keys().next().value as string);
+        // The sweep cannot live only inside the extraction drain: sync deferring every item leaves the
+        // queue empty, the loop never runs, and captured texts would wait unscored until extraction work
+        // arrives. Fire it here too — `sweeping` already serializes per user, so the drain's own kick is
+        // a no-op while this one runs.
+        if (u.sweeping === null) u.sweeping = this.sweep(u).finally(() => (u.sweeping = null));
       }
       // A duplicate is another provenance copy of the same statement. Extraction is reused, but canonical memory is
       // not: forgetting one copy must not retire the constraint while another cached copy still says it.
