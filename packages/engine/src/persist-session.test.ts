@@ -55,14 +55,22 @@ function partner(
   });
 }
 
+async function globexSession(cfg?: Partial<typeof CORE_CONFIG>) {
+  const dir = mkdtempSync(join(tmpdir(), "eden-sess-"));
+  dirs.push(dir);
+  const a = partner(dir, undefined, undefined, cfg);
+  const got = await a.observe(ev({ kind: "user_message", text: "What about the Globex renewal?" }), {
+    waitMs: 2_000,
+  });
+  return { dir, a, got };
+}
+
+const explicitFeedback = (p: ContextPartner, injectionId: string) =>
+  p.feedback({ tenantId: "t", userId: "u1", sessionId: "a", injectionId, used: true, how: "explicit" });
+
 describe("session knowledge carried with a frozen user", () => {
   test("a restored user's new session is not handed what the released one delivered", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "eden-sess-"));
-    dirs.push(dir);
-    const a = partner(dir);
-    const got = await a.observe(ev({ kind: "user_message", text: "What about the Globex renewal?" }), {
-      waitMs: 2_000,
-    });
+    const { dir, a, got } = await globexSession();
     expect(got.injection?.citations.map((c) => c.itemId)).toContain("crm:deal-9");
     expect(a.release(user)).toBe(true);
 
@@ -82,12 +90,7 @@ describe("session knowledge carried with a frozen user", () => {
   });
 
   test("an injection still awaiting a use verdict survives the respawn", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "eden-sess-"));
-    dirs.push(dir);
-    const a = partner(dir);
-    const got = await a.observe(ev({ kind: "user_message", text: "What about the Globex renewal?" }), {
-      waitMs: 2_000,
-    });
+    const { dir, a, got } = await globexSession();
     const injectionId = got.injection?.id;
     expect(injectionId).toBeTruthy();
     expect(a.release(user)).toBe(true);
@@ -97,25 +100,11 @@ describe("session knowledge carried with a frozen user", () => {
       waitMs: 2_000,
     });
     // Outstanding rode the blob: explicit feedback still reaches the use verdict for `crm`.
-    expect(
-      b.feedback({
-        tenantId: "t",
-        userId: "u1",
-        sessionId: "a",
-        injectionId: injectionId!,
-        used: true,
-        how: "explicit",
-      }),
-    ).toBe(true);
+    expect(explicitFeedback(b, injectionId!)).toBe(true);
   });
 
   test("a judged injection is not re-seeded when the session is evicted and reopened", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "eden-sess-"));
-    dirs.push(dir);
-    const a = partner(dir);
-    const got = await a.observe(ev({ kind: "user_message", text: "What about the Globex renewal?" }), {
-      waitMs: 2_000,
-    });
+    const { dir, a, got } = await globexSession();
     const injectionId = got.injection?.id;
     expect(injectionId).toBeTruthy();
     expect(a.release(user)).toBe(true);
@@ -129,16 +118,7 @@ describe("session knowledge carried with a frozen user", () => {
       0,
     );
     await b.observe(ev({ kind: "user_message", sessionId: "a", text: "back again" }), { waitMs: 2_000 });
-    expect(
-      b.feedback({
-        tenantId: "t",
-        userId: "u1",
-        sessionId: "a",
-        injectionId: injectionId!,
-        used: true,
-        how: "explicit",
-      }),
-    ).toBe(true);
+    expect(explicitFeedback(b, injectionId!)).toBe(true);
     expect(records).toHaveLength(1);
 
     // `sessionIdleMs: 0`: creating session "x" evicts "a" without learning; the user then returns to it before
@@ -146,15 +126,12 @@ describe("session knowledge carried with a frozen user", () => {
     await b.observe(ev({ kind: "user_message", sessionId: "x", text: "unrelated" }), { waitMs: 0 });
     await b.observe(ev({ kind: "user_message", sessionId: "a", text: "and again" }), { waitMs: 0 });
     // The judged injection must not come back as outstanding: a second verdict would count it twice.
-    b.feedback({ tenantId: "t", userId: "u1", sessionId: "a", injectionId: injectionId!, used: true, how: "explicit" });
+    explicitFeedback(b, injectionId!);
     expect(records).toHaveLength(1);
   });
 
   test("a restored user keeps the probe economy it learned (D2001)", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "eden-sess-"));
-    dirs.push(dir);
-    const a = partner(dir);
-    await a.observe(ev({ kind: "user_message", text: "What about the Globex renewal?" }), { waitMs: 2_000 });
+    const { dir, a } = await globexSession();
     const econ = (p: ContextPartner) => (p as unknown as { economy: import("./economy").ProbeEconomy }).economy;
     const items = [{ id: "deal-9", sourceId: "crm", ref: "deal-9", title: "Globex renewal", text: "the renewal" }];
     // Six re-asks past FRESH_WARMUP: the answer's change chance is a learned number under the never-asked 1.
@@ -177,10 +154,7 @@ describe("session knowledge carried with a frozen user", () => {
   });
 
   test("a restored user keeps what each source earned it (D2002)", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "eden-sess-"));
-    dirs.push(dir);
-    const a = partner(dir, undefined, undefined, { sourceYield: true });
-    await a.observe(ev({ kind: "user_message", text: "What about the Globex renewal?" }), { waitMs: 2_000 });
+    const { dir, a } = await globexSession({ sourceYield: true });
     const yields = (p: ContextPartner) =>
       (p as unknown as { yields: import("./source-yield").SourceYield | null }).yields!;
     // crm has been read twice with nothing used, and a second source earned its reads already.
@@ -199,12 +173,7 @@ describe("session knowledge carried with a frozen user", () => {
   });
 
   test("a restored user still corrects an ended session's verdict", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "eden-sess-"));
-    dirs.push(dir);
-    const a = partner(dir);
-    const got = await a.observe(ev({ kind: "user_message", text: "What about the Globex renewal?" }), {
-      waitMs: 2_000,
-    });
+    const { dir, a, got } = await globexSession();
     const injectionId = got.injection!.id;
     // session_end learns the outstanding injection "ended" (unused) into `recorded`.
     await a.observe(ev({ kind: "session_end" }));
