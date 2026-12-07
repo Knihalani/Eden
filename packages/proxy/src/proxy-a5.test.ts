@@ -2,7 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { SourceMap } from "@eden/graph";
 import { buildPartner, createHandler } from "@eden/server";
 import { StaticSource } from "@eden/sources";
-import { createProxy } from "./proxy";
+import { createProxy, type ProxyOptions } from "./proxy";
 
 // Audit A5 on A4's proxy (D280): each test states what D280 and packages/proxy/CLAUDE.md promise; each failed
 // before its fix.
@@ -29,6 +29,14 @@ afterAll(() => {
   partner.stopSync();
 });
 
+const proxyFor = (options: Partial<ProxyOptions> = {}) =>
+  createProxy({
+    upstream: `${upstream.url.href}v1`,
+    edenUrl: eden.url.href,
+    edenApiKey: KEY,
+    waitMs: 500,
+    ...options,
+  });
 const chat = (proxy: (r: Request) => Promise<Response>, body: unknown, headers: Record<string, string>) =>
   proxy(
     new Request("http://proxy/v1/chat/completions", {
@@ -50,12 +58,7 @@ const explain = async (userId: string, sessionId: string) =>
 
 describe("audit A5: proxy (D280)", () => {
   test("a user message repeated verbatim in a later turn is reported; the same request again is a retry", async () => {
-    const proxy = createProxy({
-      upstream: `${upstream.url.href}v1`,
-      edenUrl: eden.url.href,
-      edenApiKey: KEY,
-      waitMs: 500,
-    });
+    const proxy = proxyFor();
     const h = { "x-eden-user-id": "ua", "x-eden-session-id": "sa" };
     // An agent that sends each turn alone (or whose window slid past the first "continue").
     const say = (content: string) => chat(proxy, { model: "m", messages: [{ role: "user", content }] }, h);
@@ -71,12 +74,7 @@ describe("audit A5: proxy (D280)", () => {
   });
 
   test("a retry whose system prompt changed (today's time in it) is still a retry: reported once, packets kept", async () => {
-    const proxy = createProxy({
-      upstream: `${upstream.url.href}v1`,
-      edenUrl: eden.url.href,
-      edenApiKey: KEY,
-      waitMs: 500,
-    });
+    const proxy = proxyFor();
     const h = { "x-eden-user-id": "ue", "x-eden-session-id": "se" };
     const turn = (stamp: string) =>
       chat(
@@ -103,12 +101,7 @@ describe("audit A5: proxy (D280)", () => {
   });
 
   test("a retry whose developer message changed (today's time in it) is still a retry (D1940): reported once, packets kept", async () => {
-    const proxy = createProxy({
-      upstream: `${upstream.url.href}v1`,
-      edenUrl: eden.url.href,
-      edenApiKey: KEY,
-      waitMs: 500,
-    });
+    const proxy = proxyFor();
     const h = { "x-eden-user-id": "udev", "x-eden-session-id": "sdev" };
     const turn = (stamp: string) =>
       chat(
@@ -135,12 +128,7 @@ describe("audit A5: proxy (D280)", () => {
   });
 
   test("a stateless repeat does not carry the previous turn's packet into the new turn", async () => {
-    const proxy = createProxy({
-      upstream: `${upstream.url.href}v1`,
-      edenUrl: eden.url.href,
-      edenApiKey: KEY,
-      waitMs: 500,
-    });
+    const proxy = proxyFor();
     const h = { "x-eden-user-id": "ub", "x-eden-session-id": "sb" };
     await chat(proxy, { model: "m", messages: [{ role: "user", content: "yes" }] }, h);
     await chat(proxy, { model: "m", messages: [{ role: "user", content: "What time is lunch with Priya Raman?" }] }, h);
@@ -152,14 +140,7 @@ describe("audit A5: proxy (D280)", () => {
   });
 
   test("shadow mode leaves Eden's learned source utility untouched (a no-risk trial, D280)", async () => {
-    const proxy = createProxy({
-      upstream: `${upstream.url.href}v1`,
-      edenUrl: eden.url.href,
-      edenApiKey: KEY,
-      waitMs: 1_000,
-      shadow: true,
-      onShadow: () => {},
-    });
+    const proxy = proxyFor({ waitMs: 1_000, shadow: true, onShadow: () => {} });
     const h = { "x-eden-user-id": "uc", "x-eden-session-id": "sc" };
     const msgs: { role: string; content: string }[] = [
       { role: "user", content: "What time is lunch with Priya Raman?" },
@@ -191,12 +172,7 @@ describe("audit A5: proxy re-serialises the body when it injects", () => {
       },
     });
     try {
-      const proxy = createProxy({
-        upstream: `${up.url.href}v1`,
-        edenUrl: eden.url.href,
-        edenApiKey: KEY,
-        waitMs: 1_000,
-      });
+      const proxy = proxyFor({ upstream: `${up.url.href}v1`, waitMs: 1_000 });
       const body =
         '{"model":"m","seed":12345678901234567890,"messages":[{"role":"user","content":"What time is lunch with Priya Raman?"}]}';
       await proxy(
