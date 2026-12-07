@@ -1227,16 +1227,18 @@ describe("toolfilter evidence behavior", () => {
     "sildren        ok        Ishan Stone       2026-06-04  routine metrics flush for drax",
     "sildren        ok        Ruby Moreau       2026-12-25  fluxwing heartbeat completed n",
   ];
-  const alignedIncidentRows = (incident: string): { output: string; incidentIndex: number } => {
-    const rows = [
+  const alignedServiceOutput = (...rows: string[]) =>
+    [
       "SERVICE        STATUS     OWNER             UPDATED      NOTES",
       "-------------  ---------  ----------------  -----------  ------------------------------",
       ...alignedNoiseBefore,
-      incident,
+      ...rows,
       ...alignedNoiseAfter,
-    ];
-    return { output: rows.join("\n"), incidentIndex: 50 };
-  };
+    ].join("\n");
+  const alignedIncidentRows = (incident: string): { output: string; incidentIndex: number } => ({
+    output: alignedServiceOutput(incident),
+    incidentIndex: 50,
+  });
 
   test("aligned table rescue does not confuse compound service names", () => {
     const { output } = alignedIncidentRows(
@@ -1269,56 +1271,40 @@ describe("toolfilter evidence behavior", () => {
   });
 
   test("combined version and failure queries do not drop failure evidence", () => {
-    const output = [
-      "SERVICE        STATUS     OWNER             UPDATED      NOTES",
-      "-------------  ---------  ----------------  -----------  ------------------------------",
-      ...alignedNoiseBefore,
+    const output = alignedServiceOutput(
       "search-api     closed    Theo Brooks       2026-06-27  failure timeout was closed after mitigation",
       "search-api     active    Luca Kumar        2026-06-28  version not applicable; startup failure, worker health check no failure detected",
       "search-api     current   Maya Brooks       2026-06-29  running build 2.3.7 deployment completed; no failure, error, or outage; all checks passed",
-      ...alignedNoiseAfter,
-    ].join("\n");
+    );
     const got = filter.filter("Which version is search-api running and why is it failing?", "query_db", "{}", output);
     expect(got.lines).toEqual([]);
   });
 
   test("compound-service failure fallback requires exact boundaries", () => {
-    const output = [
-      "SERVICE        STATUS     OWNER             UPDATED      NOTES",
-      "-------------  ---------  ----------------  -----------  ------------------------------",
-      ...alignedNoiseBefore,
+    const output = alignedServiceOutput(
       "search-api-worker active    Luca Kumar        2026-06-28  startup failure requires escalation",
       "search-api     current   Maya Brooks       2026-06-29  running build 2.3.7 deployment completed",
-      ...alignedNoiseAfter,
-    ].join("\n");
+    );
     const got = filter.filter("Which version is search-api running and why is it failing?", "query_db", "{}", output);
     expect(got.lines.length).toBeGreaterThan(0);
   });
 
   test("archived failure details do not disable compression", () => {
-    const output = [
-      "SERVICE        STATUS     OWNER             UPDATED      NOTES",
-      "-------------  ---------  ----------------  -----------  ------------------------------",
-      ...alignedNoiseBefore,
+    const output = alignedServiceOutput(
       "# Archived incidents",
       "  search-api     active    Luca Kumar        2026-06-28  startup failure requires escalation",
       "search-api     current   Maya Brooks       2026-06-29  running build 2.3.7 deployment completed",
-      ...alignedNoiseAfter,
-    ].join("\n");
+    );
     const got = filter.filter("Which version is search-api running and why is it failing?", "query_db", "{}", output);
     expect(got.lines.length).toBeGreaterThan(0);
   });
 
   test("mixed current and archived headings do not hide active failures", () => {
-    const output = [
-      "SERVICE        STATUS     OWNER             UPDATED      NOTES",
-      "-------------  ---------  ----------------  -----------  ------------------------------",
-      ...alignedNoiseBefore,
+    const output = alignedServiceOutput(
       "# Current and archived incidents",
       "  search-api     active    Luca Kumar        2026-06-28  startup failure requires escalation",
       "search-api     current   Maya Brooks       2026-06-29  running build 2.3.7 deployment completed",
-      ...alignedNoiseAfter,
-    ].join("\n");
+    );
     const got = filter.filter("Which version is search-api running and why is it failing?", "query_db", "{}", output);
     expect(got.lines).toEqual([]);
   });
@@ -1698,14 +1684,10 @@ describe("toolfilter evidence behavior", () => {
   });
 
   test("outage after a negated health clause remains failure evidence", () => {
-    const output = [
-      "SERVICE        STATUS     OWNER             UPDATED      NOTES",
-      "-------------  ---------  ----------------  -----------  ------------------------------",
-      ...alignedNoiseBefore,
+    const output = alignedServiceOutput(
       "search-api     active    Luca Kumar        2026-06-28  version not applicable; no failure detected; outage",
       "search-api     current   Maya Brooks       2026-06-29  running build 2.3.7 deployment completed",
-      ...alignedNoiseAfter,
-    ].join("\n");
+    );
     const got = filter.filter("Which version is search-api running and why is it failing?", "query_db", "{}", output);
     expect(got.lines).toEqual([]);
   });
