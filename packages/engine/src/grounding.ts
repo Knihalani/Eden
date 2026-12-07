@@ -83,11 +83,11 @@ export function timeWindow(text: string, now: number, offsetMinutes = 0): TimeWi
     if (
       new RegExp(
         String.raw`^,?\s+(?:(?:the\s+)?\d{1,2}(?:st|nd|rd|th)\b|\d{1,2}(st|nd|rd|th)?(\s+of)?\s+${MONTH}|${MONTH}\s+\d{1,2}\b)`,
-      ).test(t.slice(m.index! + m[0].length))
+      ).test(t.slice(m.index + m[0].length))
     ) {
       continue;
     }
-    const before = t.slice(0, m.index! + m[0].length - m[2]!.length);
+    const before = t.slice(0, m.index + m[0].length - m[2]!.length);
     const ago = m[1] === "last" || m[1] === "past" || m[1] === "previous";
     if (ago || (m[1] !== "next" && m[1] !== "coming" && PAST_BEFORE.test(before))) {
       // The last such day before today ("last Friday", "we met on Monday").
@@ -119,13 +119,13 @@ export function timeWindow(text: string, now: number, offsetMinutes = 0): TimeWi
       year: m[6],
       firm: !!(m[1] || m[3] || m[4]),
       dayFirst: true,
-      index: m.index!,
+      index: m.index,
     })),
     ...[
       ...rest.matchAll(
         new RegExp(String.raw`\b(on |by |from |until )?${MONTH}\s+(\d{1,2})(st|nd|rd|th)?\b${YEAR}`, "g"),
       ),
-    ].map((m) => ({ day: m[3]!, month: m[2]!, year: m[5], firm: !!(m[1] || m[4]), dayFirst: false, index: m.index! })),
+    ].map((m) => ({ day: m[3]!, month: m[2]!, year: m[5], firm: !!(m[1] || m[4]), dayFirst: false, index: m.index })),
   ];
   interface Mention {
     index: number;
@@ -194,15 +194,15 @@ export function timeWindow(text: string, now: number, offsetMinutes = 0): TimeWi
     if (day < 1 || day > 31) continue;
     const weekdayWord = new RegExp(String.raw`^(${WEEKDAY})`).exec(m[0])?.[1];
     const weekdayWanted = weekdayWord ? WEEKDAYS.findIndex((w) => w.startsWith(weekdayWord.slice(0, 3))) : undefined;
-    const beforeMention = t.slice(Math.max(0, m.index! - 80), m.index);
+    const beforeMention = t.slice(Math.max(0, m.index - 80), m.index);
     const endpoint =
-      DEPART_NEAR.test(t.slice(Math.max(0, m.index! - 80), m.index)) ||
-      RETURN_NEAR.test(t.slice(Math.max(0, m.index! - 80), m.index));
+      DEPART_NEAR.test(t.slice(Math.max(0, m.index - 80), m.index)) ||
+      RETURN_NEAR.test(t.slice(Math.max(0, m.index - 80), m.index));
     const lastWanted = /\blast\s+(?:on\s+)?$/.test(beforeMention);
     // Tense does not cross a sentence boundary: “I called Sam. Can we meet on the 15th?” is a future meeting.
-    const rawBefore = text.slice(Math.max(0, m.index! - 80), m.index);
+    const rawBefore = text.slice(Math.max(0, m.index - 80), m.index);
     let sentenceAt = 0;
-    for (const x of rawBefore.matchAll(/[.!?](?=\s+[A-Z])|\n/g)) sentenceAt = x.index! + 1;
+    for (const x of rawBefore.matchAll(/[.!?](?=\s+[A-Z])|\n/g)) sentenceAt = x.index + 1;
     const tenseText = beforeMention.slice(sentenceAt);
     const lastAt = (re: RegExp) => {
       let at = -1;
@@ -223,7 +223,7 @@ export function timeWindow(text: string, now: number, offsetMinutes = 0): TimeWi
     const at = past ? bareBefore(day, today, weekdayWanted) : bareAfter(day, today, weekdayWanted);
     if (at === null) continue;
     mentions.push({
-      index: m.index!,
+      index: m.index,
       at,
       day,
       bare: true,
@@ -460,7 +460,7 @@ function dayRanges(text: string, today: number): { ranges: { start: number; n: n
     const parts: string[] = [];
     let last = 0;
     for (const m of t.matchAll(shape.re)) {
-      const at = m.index!;
+      const at = m.index;
       const end = at + m[0].length;
       const r = shape.read(m);
       if (!readsAsRange(r, t, at, end)) continue;
