@@ -432,17 +432,18 @@ describe("the long-reply path stays linear", () => {
     };
     expect(same(parseJsonText(text), plainText(text, 1_008, 1_010_000))).toBe(true);
     for (let k = 0; k < 2; k++) [parseJsonText(text), plain()];
-    const [long, short] = minimums(() => parseJsonText(text), plain, 7);
+    const [long, short] = settledMinimums(() => parseJsonText(text), plain, 7);
     // About 1.0 here; 4-6x at this size when every level counted to the innermost `]`.
     expect(long).toBeLessThan(short * 1.5 + 2);
   });
 
   /**
-   * `minimums` with a full collection before each timed call, so neither side pays for garbage the other (or the fuzz
-   * tests before it) left: without it this ratio read 0.87 against 0.85 once in a loaded gate (D1965). The process
-   * clock, not `process.threadCpuUsage()`: on Bun 1.4.4 that steps by up to 4 ms and under-reads, and with D1919's
-   * regression planted it let the ratio through (D1965's review); with the process clock and the collections the
-   * regression reads 0.96-1.47 and the reader 0.48-0.72.
+   * `minimums` with a full collection before each timed call, so neither side pays for garbage the other, the fuzz
+   * tests before it, or an earlier file in the same parallel worker left: without it the nested-candidates ratio flaked
+   * in a cold gate, and the gap ratio read 0.87 against 0.85 once in a loaded gate (D1965). The process clock, not
+   * `process.threadCpuUsage()`: on Bun 1.4.4 that steps by up to 4 ms and under-reads, and with D1919's regression
+   * planted it let the ratio through (D1965's review); with the process clock and the collections the regression reads
+   * 0.96-1.47 and the reader 0.48-0.72.
    */
   function settledMinimums(f: () => unknown, g: () => unknown, runs: number): [number, number] {
     const a: number[] = [];
