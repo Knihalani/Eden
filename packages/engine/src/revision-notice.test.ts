@@ -1,68 +1,18 @@
 import { describe, expect, test } from "bun:test";
 import { SourceMap } from "@eden/graph";
 import { Budget } from "@eden/llm";
-import { itemId, type AgentEvent, type ContextItem, type Injection, type Scope } from "@eden/protocol";
-import type { SearchQuery, Source } from "@eden/sources";
+import { itemId, type AgentEvent, type Injection, type Scope } from "@eden/protocol";
 import { ItemCache } from "./cache";
 import { Ledger } from "./ledger";
 import { ContextPartner } from "./partner";
 import { CORE_CONFIG } from "./parts";
+import { ListedSource as Listed } from "./listed-source.fixture";
 
 // `revisionNotice` (D205, on in the default): an item a session was handed that changes at its source is sent
 // again, once per revision, as an "updated:" packet before the agent's next model call.
 
 const MIN = 60_000;
 const T0 = Date.UTC(2026, 10, 2, 9);
-
-/** A connector that lists and notifies; its items can change between calls. */
-class Listed implements Source {
-  readonly kind = "test";
-  readonly description = "notes";
-  readonly notifies = true;
-  searches = 0;
-  lists = 0;
-  fetches = 0;
-  /** Listing answers with nothing (an index that has not caught up): no failure, no breaker. */
-  blind = false;
-  /** When set, a listing waits for it (a call still on the wire). */
-  gate: Promise<void> | null = null;
-  docs = new Map<string, { title: string; text: string; meta?: Record<string, string> }>();
-  constructor(readonly id: string) {}
-  item(ref: string): ContextItem | null {
-    const d = this.docs.get(ref);
-    if (!d) return null;
-    return {
-      id: itemId(this.id, ref),
-      sourceId: this.id,
-      ref,
-      title: d.title,
-      text: d.text,
-      ...(d.meta ? { meta: d.meta } : {}),
-    };
-  }
-  async search(q: SearchQuery): Promise<ContextItem[]> {
-    this.searches++;
-    const words = q.text
-      .toLowerCase()
-      .split(/\W+/)
-      .filter((w) => w.length > 3);
-    return [...this.docs.keys()]
-      .map((r) => this.item(r)!)
-      .filter((i) => words.some((w) => `${i.title} ${i.text}`.toLowerCase().includes(w)));
-  }
-  async fetch(ref: string): Promise<ContextItem | null> {
-    this.fetches++;
-    return this.item(ref);
-  }
-  async list(_s: Scope, cursor: string | undefined, limit: number) {
-    this.lists++;
-    if (this.gate) await this.gate;
-    if (this.blind) return { items: [], next: null };
-    const all = [...this.docs.keys()].map((r) => this.item(r)!);
-    const at = cursor ? Number(cursor) : 0;
-    return { items: all.slice(at, at + limit), next: at + limit < all.length ? String(at + limit) : null };
-  }
-}
 
 const scope: Scope = { tenantId: "t", userId: "u" };
 const other: Scope = { tenantId: "t", userId: "u2" };
