@@ -33,7 +33,7 @@ import os
 import re
 from collections import OrderedDict
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from . import ASK_CONTEXT_DESCRIPTION, held_result
 from .hermes import ASK_SCHEMA, ASK_TOOL, EdenHermes, _is_ask, _is_tool, _warn
@@ -85,7 +85,9 @@ class EdenGptme(EdenHermes):
         self._current = DEFAULT_SESSION
         self._delivered: Dict[str, List[str]] = {}
         self._persisted: Dict[str, set] = {}
-        self._held: Dict[int, str] = {}
+        # Values pin their tool_use: keyed by the object's id, the entry must keep the object alive or a
+        # recycled memory address could answer a later, unrelated call with this call's held finding.
+        self._held: Dict[int, Tuple[Any, str]] = {}
 
     def _in_scope(self) -> bool:
         # gptme runs the plugin in its own process; there is no separate launch home to mismatch.
@@ -283,7 +285,7 @@ class EdenGptme(EdenHermes):
                 return None
             held = held_result(tool_name, finding)
             c.observe({"kind": "tool_result", "tool": tool_name, "output": held}, wait_ms=0)
-            self._held[id(tool_use)] = held
+            self._held[id(tool_use)] = (tool_use, held)
             return held
         except Exception as e:  # noqa: BLE001
             _warn(f"tool_pre: {e}")
@@ -292,7 +294,8 @@ class EdenGptme(EdenHermes):
     def tool_confirm(self, tool_use: Any) -> Optional[str]:
         """``TOOL_CONFIRM``: the held result for this call's stashed finding (else ``None``)."""
         try:
-            return self._held.pop(id(tool_use), None)
+            entry = self._held.pop(id(tool_use), None)
+            return entry[1] if entry is not None else None
         except Exception:  # noqa: BLE001
             return None
 
