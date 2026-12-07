@@ -1207,6 +1207,13 @@ export abstract class PartnerDelivery extends PartnerCore {
     }
     if (factEmbedded?.vectors.length) {
       s.memoryDense = new Map();
+      const copiesByStatement = new Map<string, string[]>();
+      for (const f of allFacts) {
+        const key = `${f.subject} ${f.object ?? ""}`;
+        const list = copiesByStatement.get(key);
+        if (list) list.push(f.id);
+        else copiesByStatement.set(key, [f.id]);
+      }
       const rerank = this.deps.reranker ? new Map<string, number>() : undefined;
       const qvec = factEmbedded.query;
       const qWords = new Set(contentWords(query).filter((w) => w.length >= 4));
@@ -1225,7 +1232,12 @@ export abstract class PartnerDelivery extends PartnerCore {
         const cosine = cos / (Math.sqrt(qn) * Math.sqrt(cn) + 1e-9);
         // Raw cosine here: it is admission evidence in the memory lane, and admission never reads the
         // noise weight — the judgment demotes ordering (`memorySeatLane`), it never bans a sole match.
-        s.memoryDense!.set(f.id, cosine);
+        // Every provenance copy of the statement scores with it: the copies dedupe out of the embedding
+        // budget because they render identically, but the lane seats one copy by its source's standing,
+        // and a copy carrying no cosine cannot be that seat no matter how clean its source is.
+        for (const copy of copiesByStatement.get(`${f.subject} ${f.object ?? ""}`) ?? [f.id]) {
+          s.memoryDense!.set(copy, cosine);
+        }
         if (rerank) {
           const statement = `${f.subject} ${f.object ?? ""}`;
           const fWords = new Set(contentWords(statement));
