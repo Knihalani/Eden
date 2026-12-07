@@ -1,9 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { SourceMap } from "@eden/graph";
-import { itemId, type ContextItem, type Scope } from "@eden/protocol";
-import type { ListPage, SearchQuery, Source } from "@eden/sources";
-import { pageOf } from "./page.fixture";
+import { itemId, type Scope } from "@eden/protocol";
 import { corePartner } from "./core-partner.fixture";
+import { MappedSource } from "./mapped-source.fixture";
 import { ItemCache } from "./cache";
 import { checkEngineConfig } from "./config-check";
 
@@ -14,25 +13,8 @@ import { checkEngineConfig } from "./config-check";
 const MIN = 60_000;
 const T0 = Date.UTC(2026, 10, 2, 9);
 
-class Notes implements Source {
-  readonly kind = "test";
-  readonly description = "notes";
+class Notes extends MappedSource {
   readonly callPriced = false;
-  docs = new Map<string, { text: string; at: number }>();
-  lists = 0;
-  constructor(readonly id: string) {}
-  item(ref: string): ContextItem {
-    const d = this.docs.get(ref)!;
-    return { id: itemId(this.id, ref), sourceId: this.id, ref, title: ref, text: d.text, updatedAt: d.at };
-  }
-  async search(_q: SearchQuery): Promise<ContextItem[]> {
-    return [];
-  }
-  async list(_s: Scope, cursor: string | undefined, limit: number): Promise<ListPage> {
-    this.lists++;
-    const all = [...this.docs.keys()].map((r) => this.item(r)).sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
-    return pageOf(all, cursor, limit);
-  }
 }
 
 const A: Scope = { tenantId: "t", userId: "a" };
