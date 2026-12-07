@@ -126,6 +126,16 @@ function world(routes: Record<string, (req: Request) => Response | Promise<Respo
 
 const MCP = "https://mcp.example/mcp";
 const ISSUER = "https://as.example";
+
+const expiredTokens = (accessToken = "AT0", refreshToken = "RT"): StoredTokens => ({
+  accessToken,
+  refreshToken,
+  expiresAt: Date.now() - 1,
+  issuer: ISSUER,
+  tokenEndpoint: `${ISSUER}/token`,
+  resource: MCP,
+  clientId: "c1",
+});
 const prm = (over: Record<string, unknown> = {}) =>
   Response.json({ resource: MCP, authorization_servers: [ISSUER], ...over });
 const asMeta = (over: Record<string, unknown> = {}) =>
@@ -283,15 +293,7 @@ describe("adversarial", () => {
       "https://as.example/token": () =>
         Response.json({ error: "invalid_grant AT-SECRET", error_description: "AT-SECRET" }, { status: 400 }),
     });
-    await p.store.set(`tokens ${MCP}`, {
-      accessToken: "AT-SECRET",
-      refreshToken: "RT-SECRET",
-      expiresAt: Date.now() - 1,
-      issuer: ISSUER,
-      tokenEndpoint: `${ISSUER}/token`,
-      resource: MCP,
-      clientId: "c1",
-    } satisfies StoredTokens);
+    await p.store.set(`tokens ${MCP}`, expiredTokens("AT-SECRET", "RT-SECRET"));
     // Another origin, another path: no token.
     expect(await p.oauth.authorization(new URL("https://evil.example/mcp"))).toBeUndefined();
     expect(await p.oauth.authorization(new URL("https://mcp.example/other"))).toBeUndefined();
@@ -332,15 +334,7 @@ describe("adversarial", () => {
         return Response.json({ access_token: `AT${refreshes}`, token_type: "bearer", expires_in: 3600 });
       },
     });
-    await p.store.set(`tokens ${MCP}`, {
-      accessToken: "AT0",
-      refreshToken: "RT",
-      expiresAt: Date.now() - 1,
-      issuer: ISSUER,
-      tokenEndpoint: `${ISSUER}/token`,
-      resource: MCP,
-      clientId: "c1",
-    } satisfies StoredTokens);
+    await p.store.set(`tokens ${MCP}`, expiredTokens());
     const got = await Promise.all(Array.from({ length: 20 }, () => p.oauth.authorization(new URL(MCP))));
     expect(refreshes).toBe(1);
     expect(new Set(got)).toEqual(new Set(["Bearer AT1"]));
@@ -452,15 +446,7 @@ describe("refresh and the callback (review findings 3 and 4)", () => {
         return Response.json({ access_token: "AT1", token_type: "bearer", expires_in: 3600 });
       },
     });
-    await p.store.set(`tokens ${MCP}`, {
-      accessToken: "AT0",
-      refreshToken: "RT",
-      expiresAt: Date.now() - 1,
-      issuer: ISSUER,
-      tokenEndpoint: `${ISSUER}/token`,
-      resource: MCP,
-      clientId: "c1",
-    } satisfies StoredTokens);
+    await p.store.set(`tokens ${MCP}`, expiredTokens());
     const first = new AbortController();
     const quitter = p.oauth.authorization(new URL(MCP), first.signal);
     const others = Array.from({ length: 5 }, () => p.oauth.authorization(new URL(MCP), new AbortController().signal));
