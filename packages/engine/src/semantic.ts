@@ -102,6 +102,8 @@ interface UserSemantic {
   batchNow: number;
   /** Earliest time the next backfill batch may leave: a down or slow endpoint is probed, never hot-looped. */
   retryAt: number;
+  /** Bumped by every item-level forget: a batch in flight across one requeues nothing — erased text never re-sends. */
+  forgets: number;
 }
 
 const clampInt16 = (x: number) => Math.max(-32767, Math.min(32767, Math.round(x)));
@@ -211,7 +213,7 @@ export class SemanticIndex {
     const key = scopeKey(scope);
     let u = this.users.get(key);
     if (!u) {
-      u = { scope, entries: new Map(), dim: 0, working: null, queued: new Map(), dead: false, batchNow: this.batchSize, retryAt: 0 };
+      u = { scope, entries: new Map(), dim: 0, working: null, queued: new Map(), dead: false, batchNow: this.batchSize, retryAt: 0, forgets: 0 };
       this.users.set(key, u);
     }
     // Most recently used last; one tenant's cold users cannot hold unbounded vector memory.
@@ -334,6 +336,7 @@ export class SemanticIndex {
       if (u.dead) return;
       const batch = [...u.queued.values()].slice(0, Math.max(1, Math.min(u.batchNow, this.batchSize)));
       for (const item of batch) u.queued.delete(item.id);
+      const forgets = u.forgets;
       try {
         const vectors = await this.embedder.embed(batch.map((item) => textOf(item, this.itemChars)));
         if (u.dead) return;
@@ -370,7 +373,10 @@ export class SemanticIndex {
         // A dead index drops its batch instead: requeueing into it would re-kick a retired user's drain
         // forever — the loop exits on `dead` without consuming, the finally re-kicks, and the server spins.
         if (!u.dead) {
-          for (const item of batch) u.queued.set(item.id, item);
+          // A forget crossing the flight is binding on the retry too: the first send already happened,
+          // but no second one carries what the user erased. Those items rejoin only if a later store or
+          // search legitimately holds them again — exactly the recovery the design always relied on.
+          if (u.forgets === forgets) for (const item of batch) u.queued.set(item.id, item);
           u.batchNow = Math.max(1, Math.floor(u.batchNow / 2));
           u.retryAt = Date.now() + this.retryMs;
         }
@@ -648,6 +654,7 @@ export class SemanticIndex {
     }
     const u = this.users.get(key);
     if (!u) return;
+    u.forgets++;
     for (const id of ids) {
       // Memory hygiene only: a stale vector resurrected by an embed racing this forget is never scored,
       // because hits are filtered against the live corpus at read time.
