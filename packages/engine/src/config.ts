@@ -117,7 +117,7 @@ export interface EngineConfig {
    */
   maxSessionTerms: number;
   /**
-   * Probes (docs/research/probes.md, PoC, off by default): send a request's people, their organisations, its topic
+   * Probes (docs/research/probes.md): send a request's people, their organisations, its topic
    * and, for an action on a named day, that day's listing, as short queries besides the request itself; ground a
    * clash with the requested time with no model; give the probes' finds seats among the judge's candidates.
    */
@@ -736,7 +736,7 @@ export interface EngineConfig {
    * With `askReader`: a user request that acts is also read by the reader, as an ask of the engine's own over the
    * request, and the items it flags are queued as a proactive packet (an agent that never calls `ask_context` still
    * gets the reading). The observe waits for it within its own wait; later, it is taken before the next model request.
-   * One reader call per acting request, budgeted and cached as an ask's; off by default.
+   * One reader call per acting request, budgeted and cached as an ask's.
    */
   readerPush: boolean;
   /** The characters of each item's most relevant parts the reader reads (`READER_ITEM_CHARS`, 400, is the most). */
