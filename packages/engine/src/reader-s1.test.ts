@@ -8,6 +8,7 @@ import { ContextPartner, type ReaderReport } from "./partner";
 import { CORE_CONFIG } from "./parts";
 import { AskReader, type ReaderInput, type ReaderKind, type ReaderMaker } from "./reader";
 import type { Trace } from "./trace";
+import { tick, until } from "./async.fixture";
 
 // The S1 reader trials (docs/research/fix-s1-reader.md): the ask reusing the push's reading (D193); re-reads after the
 // reader names an item (D192) are tested in freshness-push.test.ts. The evidence gate (D190), the observe not waiting
@@ -25,14 +26,6 @@ const item = (id: string, title: string, text: string, ageH = 24): ContextItem =
   text,
   updatedAt: NOW - ageH * HOUR,
 });
-
-const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
-const until = async (cond: () => boolean, turns = 1_000) => {
-  for (let n = 0; !cond(); n++) {
-    if (n >= turns) throw new Error("condition never held");
-    await tick();
-  }
-};
 
 /** Flags `mail:hold` whenever its pool holds it; counts calls; can be held until released. */
 class Reader implements ReaderMaker {

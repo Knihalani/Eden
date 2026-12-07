@@ -7,6 +7,7 @@ import { ItemCache } from "./cache";
 import { ContextPartner } from "./partner";
 import { CORE_CONFIG } from "./parts";
 import { AskReader, type ReaderInput, type ReaderMaker } from "./reader";
+import { tick } from "./async.fixture";
 
 // D126 on the reader's push, with `readerVerifyAfter` off (these tests build on CORE_CONFIG): the reader's likely picks
 // are re-read beside its call (`checkAhead`), the delivery shares that re-read, and a packet whose re-read outlasts a
@@ -16,8 +17,6 @@ const HOUR = 3_600_000;
 const T0 = Date.UTC(2026, 10, 2, 9);
 const HOLD = itemId("mail", "hold");
 const cited = (xs: Injection[]) => xs.flatMap((x) => x.citations.map((c) => c.itemId));
-const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
-
 /** A notifying mail source whose fetch can be held open. */
 class Mail implements Source {
   readonly id = "mail";
