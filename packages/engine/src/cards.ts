@@ -1338,7 +1338,7 @@ class UserCards {
   /** Title+text of scored-but-unverdicted content: the verdict sweep's input, captured at enqueue because
    * the queue trims and extraction pace must not gate seating correctness. Bounded; eviction drops coverage,
    * never correctness. */
-  readonly verdictTexts = new Map<string, { title: string; text: string }>();
+  readonly verdictTexts = new Map<string, { title: string; text: string; meta?: Record<string, string> }>();
   /** Verdict sweep in flight: reader passes decoupled from extraction pace, one at a time per user. */
   verdictSweeping: Promise<void> | null = null;
   /** Hashes the extraction verdict already judged: asked once per content, not per batch it survives. */
@@ -1681,7 +1681,16 @@ export class CardEnricher {
       if (known) known.seenAt = now;
       if (this.deps.screen !== undefined && !u.scores.has(hash)) {
         reinsert(u.sweepTexts, hash, item.text.slice(0, 1500));
-        reinsert(u.verdictTexts, hash, { title: item.title, text: item.text.slice(0, 1500) });
+        reinsert(u.verdictTexts, hash, {
+          title: item.title,
+          text: item.text.slice(0, 1500),
+          // Addressing is the verdict's only channel for governing-vs-foreign discrimination: sweep-built
+          // items must carry it or the reader judges blind — and the shared verdicted set would bar the
+          // extraction piggyback from ever re-asking with the evidence intact.
+          ...(item.meta !== undefined
+            ? { meta: Object.fromEntries(["to", "cc", "delivered-to", "from"].filter((k) => item.meta![k]).map((k) => [k, item.meta![k]!])) }
+            : {}),
+        });
         capOldest(u.verdictTexts, 4_000);
         capOldest(u.sweepTexts, 4_000);
         // The sweep cannot live only inside the extraction drain: sync deferring every item leaves the
@@ -2028,7 +2037,7 @@ export class CardEnricher {
       if (candidates.length === 0) return;
       const items = candidates.map(([hash]) => {
         const t = u.verdictTexts.get(hash)!;
-        return { id: hash, sourceId: "sweep", ref: hash, title: t.title, text: t.text };
+        return { id: hash, sourceId: "sweep", ref: hash, title: t.title, text: t.text, ...(t.meta !== undefined ? { meta: t.meta } : {}) };
       });
       const res = this.deps.budget.reserve(key, session, this.limits.estimatedCallUsd);
       this.deps.budget.endSession(session);
