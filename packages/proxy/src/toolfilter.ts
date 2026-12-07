@@ -705,36 +705,82 @@ const PUNCT = new Uint8Array(128);
 for (const c of "{}[](),:;") PUNCT[c.charCodeAt(0)] = 1;
 
 /** train.py's line_features, in exactly its order. */
-export function toolLineFeatures(
-  line: string,
-  qtokens: ReadonlySet<string>,
-  qnums: ReadonlySet<string>,
-  pos: number,
-  count: number,
-  lines: readonly string[] = [line],
-  qtypes: ReadonlySet<string> = new Set(),
-  normLines?: readonly string[],
-  qgrams: ReadonlySet<number> = new Set(),
-  linegrams: readonly number[] = [],
-): Float64Array {
-  const t = line.trim();
-  const low = normLines?.[pos] ?? normText(t);
+interface FeatureQuery {
+  qtokens: ReadonlySet<string>;
+  qnums: ReadonlySet<string>;
+  qtypes: ReadonlySet<string>;
+  qgrams: ReadonlySet<number>;
+}
+
+interface OverlapFeatures {
+  toks: Set<string>;
+  inter: number;
+  cover: number;
+  nnums: string[];
+  nmatch: number;
+  ltypes: Set<string>;
+  typeOverlap: boolean;
+  typeMismatch: boolean;
+  goverlap: number;
+}
+
+// The query-overlap counts: shared tokens, shared numerals, evidence-type overlap and shared character
+// ngrams, each one pass over its own set.
+function countOverlap<T>(xs: Iterable<T>, q: ReadonlySet<T>): number {
+  let n = 0;
+  for (const x of xs) if (q.has(x)) n++;
+  return n;
+}
+
+function overlapFeatures(low: string, t: string, q: FeatureQuery, linegrams: readonly number[]): OverlapFeatures {
   const toks = overlapTokenSet(low);
-  let inter = 0;
-  for (const x of toks) if (qtokens.has(x)) inter++;
-  const cover = inter / Math.max(1, qtokens.size);
+  const inter = countOverlap(toks, q.qtokens);
+  const cover = inter / Math.max(1, q.qtokens.size);
   NUM.lastIndex = 0;
   const nnums = uniqueStrings(t.match(NUM) ?? []);
-  let nmatch = 0;
-  for (const x of nnums) if (qnums.has(x)) nmatch++;
+  const nmatch = countOverlap(nnums, q.qnums);
   const ltypes = evidenceTypesNormalized(low);
-  let typeOverlap = false;
-  for (const x of ltypes) if (qtypes.has(x)) typeOverlap = true;
-  let goverlap = 0;
-  for (const x of linegrams) if (qgrams.has(x)) goverlap++;
-  let indent = 0;
-  while (indent < line.length && line.charCodeAt(indent) === 32) indent++;
-  let punctCount = 0;
+  const typeOverlap = [...ltypes].some((x) => q.qtypes.has(x));
+  const goverlap = countOverlap(linegrams, q.qgrams);
+  const typeMismatch = ltypes.size > 0 && q.qtypes.size > 0 && !typeOverlap;
+  return { toks, inter, cover, nnums, nmatch, ltypes, typeOverlap, typeMismatch, goverlap };
+}
+
+interface ContextWindows {
+  tail: string;
+  head: string;
+  tailHasStatus: boolean;
+  headHasStatus: boolean;
+  tailCurrent: boolean;
+  tailStale: boolean;
+  headCurrent: boolean;
+  headStale: boolean;
+  aroundCurrent: boolean;
+  aroundStale: boolean;
+}
+
+interface StatusDirection {
+  hasStatus: boolean;
+  current: boolean;
+  stale: boolean;
+}
+
+function statusDirection(text: string): StatusDirection {
+  const hasStatus = text.includes("status") || text.includes("state");
+  return {
+    hasStatus,
+    current: hasStatus && has(/\b(?:status|state)\b.{0,48}\b(current|active)\b/, text),
+    stale: hasStatus && has(/\b(?:status|state)\b.{0,48}\b(historical|inactive|closed|resolved)\b/, text),
+  };
+}
+
+// The three-line window on each side, joined for status-direction scans: a status word in the window with
+// a current or stale value nearby colours the line even when the line itself says neither.
+function contextWindows(
+  lines: readonly string[],
+  pos: number,
+  normLines: readonly string[] | undefined,
+): ContextWindows {
   const tail = normLines
     ? normLines.slice(pos + 1, pos + 4).join(" ")
     : lines
@@ -747,33 +793,70 @@ export function toolLineFeatures(
         .slice(Math.max(0, pos - 3), pos)
         .map((x) => normText(x))
         .join(" ");
-  const broadNegative = has(
-    /\b(not|no longer|resolved|cleared|cancelled|inactive|archiv|legacy|superseded|old)\b/,
-    low,
-  );
+  const tailDir = statusDirection(tail);
+  const headDir = statusDirection(head);
+  return {
+    tail,
+    head,
+    tailHasStatus: tailDir.hasStatus,
+    headHasStatus: headDir.hasStatus,
+    tailCurrent: tailDir.current,
+    tailStale: tailDir.stale,
+    headCurrent: headDir.current,
+    headStale: headDir.stale,
+    aroundCurrent: tailDir.current || headDir.current,
+    aroundStale: tailDir.stale || headDir.stale,
+  };
+}
+
+interface LinePrefixes {
+  plus: boolean;
+  minus: boolean;
+  quote: boolean;
+  diffish: boolean;
+}
+
+function linePrefixes(t: string): LinePrefixes {
+  return {
+    plus: t.startsWith("+") && !t.startsWith("+++"),
+    minus: t.startsWith("-") && !t.startsWith("---"),
+    quote: t.startsWith(">"),
+    diffish: t.startsWith("diff ") || t.startsWith("@@") || t.startsWith("---") || t.startsWith("+++"),
+  };
+}
+
+interface StatusSignals {
+  activeCurrent: boolean;
+  resolvedClosed: boolean;
+  stale: boolean;
+  negated: boolean;
+  required: boolean;
+  structuralCurrent: boolean;
+  structuralStale: boolean;
+}
+
+// Diff and quote prefixes are structural evidence of direction: an added line is current, a removed or
+// quoted-superseded one stale, whatever the vocabulary says.
+function statusSignals(low: string, prefixes: LinePrefixes, windows: ContextWindows): StatusSignals {
   const activeCurrent = has(/\b(active|current)\b/, low);
-  const resolvedClosed = has(/\b(resolved|cleared|closed)\b/, low);
   const stale = has(/\b(historical|archiv\w*|legacy|superseded|old)\b|rolled back/, low);
-  const negated = has(/\b(not|no longer|never)\b/, low);
-  const required = has(/escalation required|must be|\brequired\b/, low);
-  const plus = t.startsWith("+") && !t.startsWith("+++");
-  const minus = t.startsWith("-") && !t.startsWith("---");
-  const quote = t.startsWith(">");
-  const statusKey = has(/['"]?(?:status|state)['"]?\s*[:=]/, low);
-  const tailHasStatus = tail.includes("status") || tail.includes("state");
-  const headHasStatus = head.includes("status") || head.includes("state");
-  const tailCurrent = tailHasStatus && has(/\b(?:status|state)\b.{0,48}\b(current|active)\b/, tail);
-  const tailStale = tailHasStatus && has(/\b(?:status|state)\b.{0,48}\b(historical|inactive|closed|resolved)\b/, tail);
-  const headCurrent = headHasStatus && has(/\b(?:status|state)\b.{0,48}\b(current|active)\b/, head);
-  const headStale = headHasStatus && has(/\b(?:status|state)\b.{0,48}\b(historical|inactive|closed|resolved)\b/, head);
-  const aroundCurrent = tailCurrent || headCurrent;
-  const aroundStale = tailStale || headStale;
-  const structuralCurrent = activeCurrent || aroundCurrent || plus;
-  const structuralStale = stale || aroundStale || minus || (quote && low.includes("superseded"));
-  const typeMismatch = ltypes.size > 0 && qtypes.size > 0 && !typeOverlap;
-  const flags = [
-    has(/\b(error|fail|fatal|exception|blocked|hold|deadline|owner|cost|version|reference)\b/, low),
-    broadNegative,
+  const structuralCurrent = activeCurrent || windows.aroundCurrent || prefixes.plus;
+  const structuralStale =
+    stale || windows.aroundStale || prefixes.minus || (prefixes.quote && low.includes("superseded"));
+  return {
+    activeCurrent,
+    resolvedClosed: has(/\b(resolved|cleared|closed)\b/, low),
+    stale,
+    negated: has(/\b(not|no longer|never)\b/, low),
+    required: has(/escalation required|must be|\brequired\b/, low),
+    structuralCurrent,
+    structuralStale,
+  };
+}
+
+// Header-shaped lines: comment or mail/diff headers, all-caps headings, bare braces, JSON properties.
+function headerShapeFlags(t: string): boolean[] {
+  return [
     t.startsWith("#") ||
       t.startsWith("diff ") ||
       t.startsWith("@@") ||
@@ -783,62 +866,47 @@ export function toolLineFeatures(
     has(/^[A-Z][A-Z _-]{5,}\s*$/, t),
     has(/^\s*[{}\[\]],?$/, t),
     has(/^\s*['"][^'"]+['"]\s*:/, t),
+  ];
+}
+
+// Table-shaped lines: pipe or comma records, ISO timestamps, file paths, diff/quote prefixes.
+function tableShapeFlags(t: string): boolean[] {
+  return [
     t.includes("|") || (t.includes(",") && t.split(",").length >= 4),
     has(/^\d{4}-\d{2}-\d{2}T/, t),
     t.includes("/") && has(/\.\w{1,5}\b/, t),
     t.startsWith(">") || t.startsWith("+") || t.startsWith("-"),
-    has(/\b(true|false|null|none)\b/, low),
-    has(/\b(active|current|production|required|must|escalation)\b/, low),
-    activeCurrent,
-    resolvedClosed,
-    stale,
-    negated,
-    required,
-    plus,
-    minus,
-    quote,
-    t.startsWith("diff ") || t.startsWith("@@") || t.startsWith("---") || t.startsWith("+++"),
-    statusKey,
-    tailCurrent,
-    tailStale,
-    headCurrent,
-    headStale,
-    has(/\b(blocking issue|deadline|owner|cost|version|reference|config|setting)\b/, low),
-    has(/\b(active|current)\b/, low) ||
-      has(/\b(?:status|state)\b.{0,48}\b(current|active)\b/, `${tail} ${head}`) ||
-      (t.startsWith("+") && !t.startsWith("+++")),
-    has(/\b(historical|archiv\w*|legacy|superseded|old)\b|rolled back/, low) ||
-      has(/\b(?:status|state)\b.{0,48}\b(historical|inactive|closed|resolved)\b/, `${tail} ${head}`) ||
-      (t.startsWith("-") && !t.startsWith("---")) ||
-      (t.startsWith(">") && low.includes("superseded")),
-    typeOverlap,
-    typeMismatch,
-    ltypes.size > 0,
-    qtypes.size > 0,
-    typeOverlap && structuralCurrent,
-    typeOverlap && structuralStale,
-    typeMismatch && structuralCurrent,
-    typeMismatch && structuralStale,
-    has(/^\s*(\d+[.)]|[-*]\s+\*\*)/, t),
-    t.includes("**"),
+  ];
+}
+
+// Code-shaped lines: environment or constant declarations, package paths, check invocations.
+function codeShapeFlags(t: string): boolean[] {
+  return [
     t.includes("process.env") || t.startsWith("export const") || t.startsWith("const "),
     has(/(?:packages|src|docs)\/[\w./-]+\.(?:ts|tsx|js|md|py|json)\b/, t),
     has(/\b(?:check|verify|test|lint|eval|proxy)[\w:.-]{0,60}\s*[:=]\s*[\"']/, t) ||
       t.includes("bun run") ||
       t.includes(".sh"),
   ];
+}
+
+function typeStructuralFlags(overlap: OverlapFeatures, status: StatusSignals): boolean[] {
+  return [
+    overlap.typeOverlap && status.structuralCurrent,
+    overlap.typeOverlap && status.structuralStale,
+    overlap.typeMismatch && status.structuralCurrent,
+    overlap.typeMismatch && status.structuralStale,
+  ];
+}
+
+function charProfile(t: string): { unique: number; punctCount: number } {
   const masks = [0, 0, 0, 0];
   const seenChars: Record<number, 1> = {};
   let unique = 0;
-  for (let ci = 0; ci < t.length; ci++) {
-    let cc = t.charCodeAt(ci);
-    if (cc >= 0xd800 && cc <= 0xdbff && ci + 1 < t.length) {
-      const lo = t.charCodeAt(ci + 1);
-      if (lo >= 0xdc00 && lo <= 0xdfff) {
-        cc = 0x10000 + ((cc - 0xd800) << 10) + lo - 0xdc00;
-        ci++;
-      }
-    }
+  let punctCount = 0;
+  // Iterating a string yields code points, so astral characters count once without manual surrogate pairing.
+  for (const ch of t) {
+    const cc = ch.codePointAt(0)!;
     if (cc < 128) {
       if (PUNCT[cc]) punctCount++;
       const bit = 1 << (cc & 31);
@@ -852,31 +920,132 @@ export function toolLineFeatures(
       unique++;
     }
   }
-  const punct = punctCount / Math.max(1, t.length);
-  const vals = [
-    Math.min(1, t.length / 240),
-    pos / Math.max(1, count - 1),
-    Math.min(1, indent / 24),
-    Math.min(1, toks.size / 30),
-    Math.min(1, punct * 3),
-    inter / 8,
-    cover,
-    Math.min(1, nmatch / 2),
-    Math.min(1, nnums.length / 4),
-    /\d/.test(t) ? 1 : 0,
-    t.length < 8 ? 1 : 0,
-    t.length > 180 ? 1 : 0,
-    Math.min(1, unique / 60),
-    t === "" ? 1 : 0,
-    inter === 0 ? 1 : 0,
-    Math.min(1, qtokens.size / 30),
-    Math.min(1, goverlap / 8),
-    goverlap / Math.max(1, linegrams.length),
-    goverlap / Math.max(1, qgrams.size),
+  return { unique, punctCount };
+}
+
+function currentEvidenceAnywhere(t: string, low: string, tailhead: string): boolean {
+  return (
+    has(/\b(active|current)\b/, low) ||
+    has(/\b(?:status|state)\b.{0,48}\b(current|active)\b/, tailhead) ||
+    (t.startsWith("+") && !t.startsWith("+++"))
+  );
+}
+
+function staleEvidenceAnywhere(t: string, low: string, tailhead: string): boolean {
+  return (
+    has(/\b(historical|archiv\w*|legacy|superseded|old)\b|rolled back/, low) ||
+    has(/\b(?:status|state)\b.{0,48}\b(historical|inactive|closed|resolved)\b/, tailhead) ||
+    (t.startsWith("-") && !t.startsWith("---")) ||
+    (t.startsWith(">") && low.includes("superseded"))
+  );
+}
+
+export interface LineFeatureInput {
+  line: string;
+  qtokens: ReadonlySet<string>;
+  qnums: ReadonlySet<string>;
+  pos: number;
+  count: number;
+  lines: readonly string[];
+  qtypes: ReadonlySet<string>;
+  normLines: readonly string[];
+  qgrams: ReadonlySet<number>;
+  linegrams: readonly number[];
+}
+
+interface LineShapeScalars {
+  t: string;
+  indent: number;
+  pos: number;
+  count: number;
+  unique: number;
+  punctCount: number;
+}
+
+function numericVals(
+  shape: LineShapeScalars,
+  overlap: OverlapFeatures,
+  q: FeatureQuery,
+  linegrams: readonly number[],
+): number[] {
+  return [
+    Math.min(1, shape.t.length / 240),
+    shape.pos / Math.max(1, shape.count - 1),
+    Math.min(1, shape.indent / 24),
+    Math.min(1, overlap.toks.size / 30),
+    Math.min(1, (shape.punctCount / Math.max(1, shape.t.length)) * 3),
+    overlap.inter / 8,
+    overlap.cover,
+    Math.min(1, overlap.nmatch / 2),
+    Math.min(1, overlap.nnums.length / 4),
+    Number(/\d/.test(shape.t)),
+    Number(shape.t.length < 8),
+    Number(shape.t.length > 180),
+    Math.min(1, shape.unique / 60),
+    Number(shape.t === ""),
+    Number(overlap.inter === 0),
+    Math.min(1, q.qtokens.size / 30),
+    Math.min(1, overlap.goverlap / 8),
+    overlap.goverlap / Math.max(1, linegrams.length),
+    overlap.goverlap / Math.max(1, q.qgrams.size),
   ];
+}
+
+export function toolLineFeatures(input: LineFeatureInput): Float64Array {
+  const { line, qtokens, qnums, pos, count, lines, qtypes, normLines, qgrams, linegrams } = input;
+  const t = line.trim();
+  const low = normLines?.[pos] ?? normText(t);
+  const q: FeatureQuery = { qtokens, qnums, qtypes, qgrams };
+  const overlap = overlapFeatures(low, t, q, linegrams);
+  const windows = contextWindows(lines, pos, normLines);
+  const prefixes = linePrefixes(t);
+  const status = statusSignals(low, prefixes, windows);
+  const { unique, punctCount } = charProfile(t);
+  let indent = 0;
+  while (indent < line.length && line.charCodeAt(indent) === 32) indent++;
+  const broadNegative = has(
+    /\b(not|no longer|resolved|cleared|cancelled|inactive|archiv|legacy|superseded|old)\b/,
+    low,
+  );
+  const statusKey = has(/['"]?(?:status|state)['"]?\s*[:=]/, low);
+  const tailhead = `${windows.tail} ${windows.head}`;
+  const flags = [
+    has(/\b(error|fail|fatal|exception|blocked|hold|deadline|owner|cost|version|reference)\b/, low),
+    broadNegative,
+    ...headerShapeFlags(t),
+    ...tableShapeFlags(t),
+    has(/\b(true|false|null|none)\b/, low),
+    has(/\b(active|current|production|required|must|escalation)\b/, low),
+    status.activeCurrent,
+    status.resolvedClosed,
+    status.stale,
+    status.negated,
+    status.required,
+    prefixes.plus,
+    prefixes.minus,
+    prefixes.quote,
+    prefixes.diffish,
+    statusKey,
+    windows.tailCurrent,
+    windows.tailStale,
+    windows.headCurrent,
+    windows.headStale,
+    has(/\b(blocking issue|deadline|owner|cost|version|reference|config|setting)\b/, low),
+    currentEvidenceAnywhere(t, low, tailhead),
+    staleEvidenceAnywhere(t, low, tailhead),
+    overlap.typeOverlap,
+    overlap.typeMismatch,
+    overlap.ltypes.size > 0,
+    qtypes.size > 0,
+    ...typeStructuralFlags(overlap, status),
+    has(/^\s*(\d+[.)]|[-*]\s+\*\*)/, t),
+    t.includes("**"),
+    ...codeShapeFlags(t),
+  ];
+  const vals = numericVals({ t, indent, pos, count, unique, punctCount }, overlap, q, linegrams);
   const out = new Float64Array(FEATN);
   for (let i = 0; i < vals.length; i++) out[i] = vals[i]!;
-  for (let i = 0; i < flags.length; i++) out[vals.length + i] = flags[i] ? 1 : 0;
+  for (let i = 0; i < flags.length; i++) out[vals.length + i] = Number(flags[i]);
   return out;
 }
 
@@ -1341,18 +1510,18 @@ export class ToolFilter {
       if (!need) continue;
       for (let j = Math.max(0, i - 3); j <= Math.min(lines.length - 1, i + 3); j++) normAt(j);
       if (!linegrams[i]) linegrams[i] = toolNgrams(normAt(i), bits, this.h.cap, hashCache, qtokens, qtypes);
-      allFeats[i] = toolLineFeatures(
-        lines[i]!,
+      allFeats[i] = toolLineFeatures({
+        line: lines[i]!,
         qtokens,
         qnums,
-        i,
-        lines.length,
+        pos: i,
+        count: lines.length,
         lines,
         qtypes,
-        normLines as readonly string[],
+        normLines: normLines as readonly string[],
         qgrams,
-        linegrams[i]!,
-      );
+        linegrams: linegrams[i]!,
+      });
       if (inMean) {
         meanCount++;
         for (let f = 0; f < FEATN; f++) this.fmean[f]! += allFeats[i]![f]!;
