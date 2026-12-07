@@ -10,12 +10,7 @@ import { ProbeEconomy } from "./economy";
 import { ContextPartner } from "./partner";
 import { CORE_CONFIG } from "./parts";
 
-// A bound on work, not on waiting: process CPU time, so a loaded machine (four test files at once) does not
-// fail it the way wall time did (weak-points-1111.md R1).
-const cpuMs = () => {
-  const u = process.cpuUsage();
-  return (u.user + u.system) / 1000;
-};
+import { cpuMs } from "./cpu.fixture";
 
 /** Friday 30 October 2026, 09:00 UTC. */
 const NOW = Date.parse("2026-10-30T09:00:00Z");
