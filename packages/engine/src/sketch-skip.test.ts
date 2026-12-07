@@ -21,35 +21,14 @@ import { ContextPartner } from "./partner";
 import { EncryptedFrozenDisk } from "./persist";
 import { RareTerms } from "./rare-terms";
 import { secondHash, termHash, termHashes, TermSketch } from "./sketch";
+import { DAY, HOUR, rng, word } from "./sketch-fuzz.fixture";
 
-const HOUR = 3_600_000;
-const DAY = 24 * HOUR;
 const KEY = new Uint8Array(32).map((_, i) => i + 7);
 
 const dirs: string[] = [];
 afterEach(() => {
   for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
 });
-
-function rng(seed: number): () => number {
-  let x = seed >>> 0 || 1;
-  return () => {
-    x ^= x << 13;
-    x ^= x >>> 17;
-    x ^= x << 5;
-    return (x >>> 0) / 2 ** 32;
-  };
-}
-
-/** A word of letters only (the sketch keeps no word with a figure), never a stopword: a `q` and a `z` in each. */
-function word(n: number): string {
-  let s = "";
-  do {
-    s += String.fromCharCode(97 + (n % 26));
-    n = Math.floor(n / 26);
-  } while (n > 0);
-  return `qz${s}`;
-}
 
 /** A connector listing newest first; its items change between calls as the test edits them. */
 class Mutable implements Source {
