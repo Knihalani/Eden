@@ -1296,8 +1296,11 @@ floor.
 Eden's job is the whole context a model receives, not only the facts absent from it. The proxy therefore has an
 opt-in context compiler (`context`, `EDEN_PROXY_CONTEXT_TOKENS`): past an estimated prompt budget, oversized older
 tool text is replaced by a deterministic head/salient-lines/tail form that says how much of the middle was omitted.
-User, system, developer and assistant messages are never rewritten, and the newest tail is left whole so the active turn keeps
-its immediate tool output. A rewrite is remembered per conversation and reapplied by message identity; after the one
+User, system and developer messages are never rewritten, and the newest tail is left whole so the active turn keeps
+its immediate tool output. **Amended for assistant text:** an assistant message whose content is plain text compacts
+past 2,000 characters by default once consumed — reasoning is denser than tool noise, so its threshold sits higher —
+but any thinking, reasoning or signature part excludes the message entirely, since those blocks can be signed or
+provider-verified, and the conversation's active anchor is never compacted. A rewrite is remembered per conversation and reapplied by message identity; after the one
 turn that compacts a message, later requests keep the same compacted prefix instead of churning the provider cache.
 
 This first compiler is deliberately structural, not model-written: it cannot invent a summary, it never drops a tool
