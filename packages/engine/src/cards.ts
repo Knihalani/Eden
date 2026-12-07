@@ -1683,12 +1683,19 @@ export class CardEnricher {
         reinsert(u.sweepTexts, hash, item.text.slice(0, 1500));
         reinsert(u.verdictTexts, hash, {
           title: item.title,
-          text: item.text.slice(0, 1500),
+          // `ownText` never reads past READ_CHARS * 3 raw characters of any item, so this window is the
+          // verdict's whole input whatever the item's length: the sweep's read is the extraction read,
+          // headers and boilerplate stripped before the cut exactly as the piggyback pass reads them.
+          text: item.text.slice(0, READ_CHARS * 3),
           // Addressing is the verdict's only channel for governing-vs-foreign discrimination: sweep-built
           // items must carry it or the reader judges blind — and the shared verdicted set would bar the
           // extraction piggyback from ever re-asking with the evidence intact.
           ...(item.meta !== undefined
-            ? { meta: Object.fromEntries(["to", "cc", "delivered-to", "from"].filter((k) => item.meta![k]).map((k) => [k, item.meta![k]!])) }
+            ? {
+                meta: Object.fromEntries(
+                  ["to", "cc", "delivered-to", "from"].filter((k) => item.meta![k]).map((k) => [k, item.meta![k]!]),
+                ),
+              }
             : {}),
         });
         capOldest(u.verdictTexts, 4_000);
@@ -1698,7 +1705,8 @@ export class CardEnricher {
         // arrives. Fire it here too — `sweeping` already serializes per user, so the drain's own kick is
         // a no-op while this one runs.
         if (u.sweeping === null) u.sweeping = this.sweep(u).finally(() => (u.sweeping = null));
-        if (u.verdictSweeping === null) u.verdictSweeping = this.verdictSweep(u).finally(() => (u.verdictSweeping = null));
+        if (u.verdictSweeping === null)
+          u.verdictSweeping = this.verdictSweep(u).finally(() => (u.verdictSweeping = null));
       }
       // A duplicate is another provenance copy of the same statement. Extraction is reused, but canonical memory is
       // not: forgetting one copy must not retire the constraint while another cached copy still says it.
@@ -1972,7 +1980,8 @@ export class CardEnricher {
       if (pending.length === 0) {
         // Scores are the verdict sweep's input, and the capture-time kick fires before any exist:
         // deferred pages would otherwise keep screen priors forever. Completion is when they exist.
-        if (u.verdictSweeping === null) u.verdictSweeping = this.verdictSweep(u).finally(() => (u.verdictSweeping = null));
+        if (u.verdictSweeping === null)
+          u.verdictSweeping = this.verdictSweep(u).finally(() => (u.verdictSweeping = null));
         return;
       }
       let stopped = true;
@@ -2035,14 +2044,31 @@ export class CardEnricher {
     const session = `cards:${key}`;
     for (;;) {
       if (u.abort.signal.aborted) return;
+      // Extraction first, always: a verdict batch takes its reservation from the same budget, and a
+      // refused reservation costs extraction its whole queue — cards never made — where a verdict
+      // refused is only a correction delayed. The sweep reads what extraction is not reading anyway;
+      // while extraction has work the sweep waits, and its coverage is still strictly more than the
+      // piggyback-only pass, which never reads what extraction never reaches.
+      if (u.queue.length > 0) return;
       const candidates = [...u.scores.entries()]
-        .filter(([hash]) => !u.verdicted.has(hash) && u.holders.has(hash) && u.verdictTexts.has(hash))
+        // Queued content is extraction's own next read: the piggyback pass verdicts it with the batch
+        // at no added input cost, and sweeping it too would pay the same input twice.
+        .filter(
+          ([hash]) => !u.verdicted.has(hash) && !u.queued.has(hash) && u.holders.has(hash) && u.verdictTexts.has(hash),
+        )
         .sort((a, b) => b[1] - a[1])
         .slice(0, 10);
       if (candidates.length === 0) return;
       const items = candidates.map(([hash]) => {
         const t = u.verdictTexts.get(hash)!;
-        return { id: hash, sourceId: "sweep", ref: hash, title: t.title, text: t.text, ...(t.meta !== undefined ? { meta: t.meta } : {}) };
+        return {
+          id: hash,
+          sourceId: "sweep",
+          ref: hash,
+          title: t.title,
+          text: t.text,
+          ...(t.meta !== undefined ? { meta: t.meta } : {}),
+        };
       });
       const res = this.deps.budget.reserve(key, session, this.limits.estimatedCallUsd);
       this.deps.budget.endSession(session);
@@ -2050,18 +2076,14 @@ export class CardEnricher {
       for (const [hash] of candidates) u.verdicted.add(hash);
       let v;
       try {
-                v = await this.deps.maker.verdict(
+        v = await this.deps.maker.verdict(
           items,
           u.abort.signal,
           // Dedupe by content: a candidate still waiting in the queue would otherwise vote its addresses
           // twice — and duplicated delivery votes can crown a minority address the mailbox owner.
-          inferMailboxOwners([
-            // Candidates join the queue's evidence only where they are not already in it: queued entries
-            // carry their hashes, and content-dedupe by prefix would collapse distinct mail sharing a
-            // subject and opening into one vote — a minority address could win the inference either way.
-            ...u.queue.map((q) => q.item),
-            ...items.filter((it) => !u.queued.has(it.id)),
-          ]),
+          // Candidates are never queue members (candidacy excludes them), so the two evidence sets
+          // are disjoint by construction and no recipient votes twice.
+          inferMailboxOwners([...u.queue.map((q) => q.item), ...items]),
         );
       } catch {
         // A failed pass un-marks nothing — verdicted means asked — but the budget settles and the next
@@ -2097,7 +2119,6 @@ export class CardEnricher {
       // cache hits — only the new remainder costs embeddings.
       if (u.sweeping === null) u.sweeping = this.sweep(u).finally(() => (u.sweeping = null));
       await u.sweeping;
-      if (u.verdictSweeping === null) u.verdictSweeping = this.verdictSweep(u).finally(() => (u.verdictSweeping = null));
       // The sweep — embeddings itself, but small — has its say first; the model-heavy extraction batch
       // is what yields. Wall-clock cap per user, not accumulated waits: parallel lanes would otherwise
       // burn the budget at lane-count speed. A backfill that never finishes must not mean never read.
@@ -2467,6 +2488,10 @@ export class CardEnricher {
           decrementCount(u.making, q.hash);
         }
       }
+    }
+    // The queue just drained: extraction is idle, and the sweep reads what extraction never reached.
+    if (!u.abort.signal.aborted && u.verdictSweeping === null) {
+      u.verdictSweeping = this.verdictSweep(u).finally(() => (u.verdictSweeping = null));
     }
   }
 

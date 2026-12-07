@@ -224,6 +224,63 @@ describe("cardsScreen: the embedding screen at extraction admission", () => {
     expect(e.stats.verdictUnread).toBe(0);
   });
 
+  test("the verdict sweep reads what extraction never reaches: a false demotion is restored", async () => {
+    // The decoupling's core case: the screen DROPS this factoid (score under rejectBelow), so no extraction
+    // batch ever reads it and the piggyback pass never sees it. Only the sweep can correct the false
+    // demotion — a clean verdict re-reports the hash at 0.98.
+    const maker = new TableMaker();
+    maker.verdict = async (items: unknown[]) => ({ verdicts: items.map(() => false as boolean | null), costUsd: 0 });
+    const judged: [string, number][] = [];
+    const e = cardEnricher(maker, {
+      screen: screen([-2, 0]),
+      judge: (_scope: Scope, hash: string, score: number) => judged.push([hash, score]),
+    });
+    e.enqueue(scope, [item("v1", "Vet appointment", FACTOID)]);
+    await e.idle();
+    await new Promise((r) => setTimeout(r, 400));
+    expect(maker.calls).toEqual([]);
+    expect(judged.some(([, s]) => s === 0.98)).toBe(true);
+  });
+
+  test("no content is verdicted twice across the sweep and the piggyback pass", async () => {
+    const maker = new TableMaker();
+    const askedTitles: string[] = [];
+    maker.verdict = async (items: unknown[]) => {
+      askedTitles.push(...(items as { title: string }[]).map((i) => i.title));
+      return { verdicts: items.map(() => true as boolean | null), costUsd: 0 };
+    };
+    const e = cardEnricher(maker, {
+      screen: screen([0, 0]),
+      judge: () => {},
+    });
+    e.enqueue(scope, [item("c1", "Freeze notice", CONSTRAINT), item("v1", "Vet appointment", FACTOID)]);
+    await e.idle();
+    await new Promise((r) => setTimeout(r, 500));
+    expect(new Set(askedTitles).size).toBe(askedTitles.length);
+  });
+
+  test("queued content is the piggyback's read, not the sweep's", async () => {
+    // Extraction priority: while the constraint waits in the extraction queue the sweep leaves it to the
+    // piggyback pass — its verdict, when it comes, rides the extraction batch (sourceId of the copy, not
+    // the sweep's synthetic item), so the input tokens are not paid twice.
+    const maker = new TableMaker();
+    const sweepTitles: string[] = [];
+    maker.verdict = async (items: unknown[]) => {
+      for (const it of items as { sourceId: string; title: string }[]) {
+        if (it.sourceId === "sweep") sweepTitles.push(it.title);
+      }
+      return { verdicts: items.map(() => true as boolean | null), costUsd: 0 };
+    };
+    const e = cardEnricher(maker, {
+      screen: screen([0, 0]),
+      judge: () => {},
+    });
+    e.enqueue(scope, [item("c1", "Freeze notice", CONSTRAINT)]);
+    await e.idle();
+    await new Promise((r) => setTimeout(r, 500));
+    expect(sweepTitles).not.toContain("Freeze notice");
+  });
+
   test("a failed embed fails open: extraction decides, as without the screen", async () => {
     const maker = new TableMaker();
     const failing = screenWith(async () => {
