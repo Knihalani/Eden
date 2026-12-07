@@ -180,6 +180,12 @@ export interface EdenClientOptions {
    * request's timeout grows by the wait, as for an explicit one.
    */
   defaultWaitMs?: number;
+  /**
+   * The cap `observe`'s `waitMs` is clamped to (default 5,000, the server's own cap). A deployment whose server
+   * answers slower lookups — an on-device runtime whose push check takes tens of seconds — raises both together
+   * (the server's `EDEN_MAX_WAIT_MS`, D2213); past it a longer ask is cut before it is sent.
+   */
+  maxWaitMs?: number;
 }
 
 /** One item a change notification carried, as the source gives it (`/v1/sources/items`). */
@@ -345,7 +351,7 @@ export class EdenClient {
     const asked = options.waitMs ?? (sent ? (this.options.defaultWaitMs ?? DEFAULT_WAIT_MS) : 0);
     // Clamped to the server's own range: an Infinity, a negative or a NaN would otherwise make the request's timeout
     // invalid, so every observe would fail before it was sent. NaN > 0 is false, so it waits 0 like a negative.
-    const waitMs = asked > 0 ? Math.min(MAX_WAIT_MS, asked) : 0;
+    const waitMs = asked > 0 ? Math.min(this.options.maxWaitMs ?? MAX_WAIT_MS, asked) : 0;
     const query = [...(waitMs ? [`waitMs=${waitMs}`] : []), ...(this.options.shadow ? ["shadow=1"] : [])];
     const wait = query.length ? `?${query.join("&")}` : "";
     const timeout = (this.options.timeoutMs ?? 800) + waitMs;

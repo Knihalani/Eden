@@ -1232,7 +1232,7 @@ export function createProxy(options: ProxyOptions): (req: Request) => Promise<Re
       onError: report,
       // Shadow: Eden decides as it would, and learns nothing from packets the agent never sees (audit A5).
       ...(options.shadow ? { shadow: true } : {}),
-      ...(options.waitMs !== undefined ? { defaultWaitMs: options.waitMs } : {}),
+      ...(options.waitMs !== undefined ? { defaultWaitMs: options.waitMs, maxWaitMs: options.waitMs } : {}),
     });
     clients.set(req, eden);
     const keep = (got: Injection[]) => {
