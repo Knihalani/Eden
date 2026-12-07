@@ -12,7 +12,7 @@ const scope = { tenantId: "acme-assistant", userId: "u1", sessionId: "s1" };
 const entry = (ref: string, title: string, text: string) => ({ ref, title, text });
 let clock = 1_700_000_000_000;
 
-function partner(extra: Partial<PartnerDeps> = {}, sources: Source[]) {
+function partner(sources: Source[], extra: Partial<PartnerDeps> = {}) {
   const traces: Trace[] = [];
   const p = new ContextPartner({
     sources: async () => sources,
@@ -31,7 +31,7 @@ describe("companions: a delivered item pulls its cross-source companions (D1977)
   // Wednesday 11 November 2026, noon UTC.
   const at = Date.parse("2026-11-11T12:00:00Z");
   const run = async (text: string, sources: Source[], extra: Partial<PartnerDeps> = {}) => {
-    const { p, traces } = partner(extra, sources);
+    const { p, traces } = partner(sources, extra);
     const sessionId = `c${clock++}`;
     const event = { ...scope, sessionId, at, kind: "user_message", text };
     const r = await p.observe(event as AgentEvent, { waitMs: 1_000 });
@@ -92,7 +92,7 @@ describe("companions: a delivered item pulls its cross-source companions (D1977)
     // The deck is never returned by the request's own search; the pass reads the session's cache, where an
     // earlier fetch left it, not the sources again.
     const cache = new ItemCache();
-    const { p } = partner({ cache }, [mail, calendar, docs]);
+    const { p } = partner([mail, calendar, docs], { cache });
     const sessionId = `c${clock++}`;
     const sscope = { ...scope, sessionId };
     cache.put(

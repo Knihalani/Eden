@@ -225,12 +225,11 @@ describe("cardsScreen: the embedding screen at extraction admission", () => {
 
   test("an item forgotten while its embed is in flight is never sent to the model", async () => {
     const maker = new TableMaker();
-    let enricher!: CardEnricher;
     const forgetting = screenWith(async (texts) => {
       enricher.forget(scope, "chat");
       return texts.map(() => [2, 0]);
     });
-    enricher = cardEnricher(maker, { screen: forgetting });
+    const enricher = cardEnricher(maker, { screen: forgetting });
     enricher.enqueue(scope, [item("ops", "Freeze notice", CONSTRAINT)]);
     await enricher.idle();
     expect(maker.calls).toEqual([]);
@@ -238,12 +237,11 @@ describe("cardsScreen: the embedding screen at extraction admission", () => {
 
   test("a copy forgotten while its embed fails open is never sent to the model", async () => {
     const maker = new TableMaker();
-    let enricher!: CardEnricher;
     const forgetting = screenWith(async () => {
       enricher.forget(scope, "chat");
       throw new Error("endpoint down");
     });
-    enricher = cardEnricher(maker, { screen: forgetting });
+    const enricher = cardEnricher(maker, { screen: forgetting });
     enricher.enqueue(scope, [item("ops", "Freeze notice", CONSTRAINT)]);
     await enricher.idle();
     expect(maker.calls).toEqual([]);
@@ -251,7 +249,6 @@ describe("cardsScreen: the embedding screen at extraction admission", () => {
 
   test("extraction proceeds when a copy survives though the enqueued copy was forgotten mid-embed", async () => {
     const maker = new TableMaker();
-    let enricher!: CardEnricher;
     // The same content arrives from two sources; the enqueued copy's source is forgotten during the embed,
     // but the surviving copy means the content is still held and still worth its card.
     const surviving = { ...item("ops", "Freeze notice", CONSTRAINT), id: "other:ops", sourceId: "other" };
@@ -259,7 +256,7 @@ describe("cardsScreen: the embedding screen at extraction admission", () => {
       enricher.forget(scope, "chat");
       return texts.map(() => [1, 0]);
     });
-    enricher = cardEnricher(maker, { screen: forgettingOne });
+    const enricher = cardEnricher(maker, { screen: forgettingOne });
     enricher.enqueue(scope, [item("ops", "Freeze notice", CONSTRAINT)]);
     enricher.enqueue(scope, [surviving]);
     await enricher.idle();

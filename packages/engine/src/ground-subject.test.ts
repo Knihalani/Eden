@@ -11,7 +11,7 @@ import type { Trace } from "./trace";
 const scope = { tenantId: "acme-assistant", userId: "u1", sessionId: "s1" };
 let clock = 1_700_000_000_000;
 
-function partner(extra: Partial<PartnerDeps> = {}, sources: Source[]) {
+function partner(sources: Source[], extra: Partial<PartnerDeps> = {}) {
   const traces: Trace[] = [];
   const p = new ContextPartner({
     sources: async () => sources,
@@ -50,7 +50,7 @@ describe("groundSubject: a request about a subject it names gets the context aro
     { ref: "evt-lisbon", title: "Lisbon trip", text: "Flight out Friday 13 Nov, back Sunday 15 Nov." },
   ]);
   const run = async (text: string, extra: Partial<PartnerDeps> = {}, sources = [mail, calendar]) => {
-    const { p, traces } = partner(extra, sources);
+    const { p, traces } = partner(sources, extra);
     const sessionId = `g${clock++}`;
     const event = { ...scope, sessionId, at, kind: "user_message", text };
     const r = await p.observe(event as AgentEvent, { waitMs: 1_000 });
