@@ -137,6 +137,15 @@ export interface ProxyOptions {
    */
   cacheBreakpoints?: boolean;
   /**
+   * A `reasoning_effort` value injected into chat/completions bodies that name none (D2215): a small runtime's
+   * unbounded thinking can starve the answer itself — inkling-2-mini was measured to burn its whole completion
+   * budget reasoning and return empty answers, and `low` converted those cells with no hit regressions (the
+   * measured benchmark: exhaustion 5/19 to 0, hits 8/19 to 11/19, wall 128 s to 53 s). The caller's own value
+   * always wins; unset injects nothing. Surgical insertion like `injectAnthropicBreakpoints` — a reserialized
+   * body would round the caller's large integers (D653).
+   */
+  reasoningEffort?: string;
+  /**
    * Cache and token measurement: called once per client-visible upstream answer with the usage the provider
    * billed — input/output tokens plus cache read/write tokens where the provider reports them. The tap is
    * passive (response bytes pass through untouched), fires for the answer the client actually receives on
@@ -313,6 +322,45 @@ const scanJsonValue = (s: string, i: number): number => {
   while (i < s.length && !",}]\t\n\r ".includes(s[i]!)) i++;
   return i;
 };
+
+/**
+ * The raw request text with a top-level `reasoning_effort` inserted, or null when the body already names one
+ * (the caller's own wins) or the text does not scan as one JSON object — any scanner doubt fails open. The
+ * insertion is the one splice, so every other byte is the caller's own (D653).
+ */
+export function injectReasoningEffort(raw: string, effort: string): string | null {
+  let i = skipJsonWs(raw, 0);
+  if (raw[i] !== "{") return null;
+  const open = i;
+  i++;
+  let empty = true;
+  while (i < raw.length) {
+    i = skipJsonWs(raw, i);
+    if (raw[i] === "}") break;
+    if (raw[i] === ",") {
+      i++;
+      continue;
+    }
+    if (raw[i] !== '"') return null;
+    empty = false;
+    const keyEnd = scanJsonString(raw, i);
+    if (keyEnd < 0) return null;
+    let key: string;
+    try {
+      key = JSON.parse(raw.slice(i, keyEnd)) as string;
+    } catch {
+      return null;
+    }
+    if (key === "reasoning_effort") return null;
+    i = skipJsonWs(raw, keyEnd);
+    if (raw[i] !== ":") return null;
+    const vEnd = scanJsonValue(raw, skipJsonWs(raw, i + 1));
+    if (vEnd < 0) return null;
+    i = vEnd;
+  }
+  const insert = `"reasoning_effort":${JSON.stringify(effort)}${empty ? "" : ","}`;
+  return raw.slice(0, open + 1) + insert + raw.slice(open + 1);
+}
 
 /**
  * The raw request text with `cache_control: ephemeral` inserted into the last tool object and the last system
@@ -1098,6 +1146,13 @@ export function createProxy(options: ProxyOptions): (req: Request) => Promise<Re
     body: string | ArrayBuffer | null,
     signal: AbortSignal = req.signal,
   ): Promise<Response> => {
+    if (typeof body === "string" && options.reasoningEffort && path.includes("chat/completions")) {
+      try {
+        body = injectReasoningEffort(body, options.reasoningEffort) ?? body;
+      } catch {
+        // The caller's body goes upstream as it came.
+      }
+    }
     const headers = new Headers(req.headers);
     // Headers the client's own Connection header names are for this hop only, like the fixed list.
     for (const h of (req.headers.get("connection") ?? "").split(",")) if (h.trim()) headers.delete(h.trim());

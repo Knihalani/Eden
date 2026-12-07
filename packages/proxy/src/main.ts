@@ -9,6 +9,7 @@
  *   EDEN_URL             Eden's HTTP API, default http://127.0.0.1:8790; EDEN_API_KEY its tenant key
  *   PROXY_PORT, PROXY_HOST  default 8791 on 127.0.0.1
  *   EDEN_PROXY_KEY       a secret callers send as x-eden-proxy-key; required unless PROXY_HOST is loopback
+ *   EDEN_REASONING_EFFORT=low|medium|high  inject a reasoning_effort into chat bodies that name none (D2215)
  *   EDEN_PROXY_WAIT_MS=n  let a user message's observe wait up to n ms for Eden's lookup (D2213; unset keeps
  *                                the client's 3,000 ms default). A spawned local Eden inherits it as its cap.
  *   EDEN_PROXY_KEEP_PACKETS=0  insert only the current turn's packets (D336's default keeps earlier ones in place)
@@ -270,6 +271,9 @@ export function runProxy(): void {
         // F10 (D1273, on by default; `EDEN_PROXY_SPECULATE=0`, `false` or `off` turns it off): send the turn upstream
         // during Eden's wait and keep the answer when Eden adds nothing new.
         ...(SPECULATE_OFF ? { speculate: false } : {}),
+        // Reasoning-effort injection (D2215): a small runtime's unbounded thinking was measured to starve the
+        // answer itself. Opt-in; the caller's own reasoning_effort always wins.
+        ...(process.env.EDEN_REASONING_EFFORT ? { reasoningEffort: process.env.EDEN_REASONING_EFFORT } : {}),
         ...(process.env.EDEN_PROXY_SHADOW === "1"
           ? { shadow: true, onShadow: (r) => console.log(JSON.stringify({ shadow: true, ...r })) }
           : {}),
