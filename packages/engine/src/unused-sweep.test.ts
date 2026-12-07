@@ -7,6 +7,8 @@ import { describe, expect, test } from "bun:test";
 import { SourceMap } from "@eden/graph";
 import { itemId, type ContextItem, type Scope } from "@eden/protocol";
 import type { ListPage, SearchQuery, Source } from "@eden/sources";
+import { matchingItems } from "./matching-items.fixture";
+import { pageOf } from "./page.fixture";
 import { corePartner } from "./core-partner.fixture";
 import { ItemCache } from "./cache";
 import { CORE_CONFIG } from "./parts";
@@ -37,16 +39,12 @@ class FetchSource implements Source {
     this.fetchesById = withFetch === true;
   }
   async search(q: SearchQuery): Promise<ContextItem[]> {
-    const words = q.text.toLowerCase().split(/\W+/).filter(Boolean);
-    return this.items
-      .filter((i) => words.some((w) => `${i.title} ${i.text}`.toLowerCase().includes(w)))
-      .slice(0, q.limit);
+    return matchingItems(this.items, q);
   }
   async list(_scope: Scope, cursor: string | undefined, limit: number): Promise<ListPage> {
     this.lists++;
     const sorted = [...this.items].sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
-    const at = cursor ? Number(cursor) : 0;
-    return { items: sorted.slice(at, at + limit), next: at + limit < sorted.length ? String(at + limit) : null };
+    return pageOf(sorted, cursor, limit);
   }
   async fetch(ref: string): Promise<ContextItem | null> {
     if (!this.fetchesById) return null;

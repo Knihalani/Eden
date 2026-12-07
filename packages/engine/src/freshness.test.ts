@@ -3,6 +3,8 @@ import { SourceMap } from "@eden/graph";
 import { Budget } from "@eden/llm";
 import { itemId, type AgentEvent, type ContextItem, type Injection, type Scope } from "@eden/protocol";
 import type { SearchQuery, Source } from "@eden/sources";
+import { matchingItems } from "./matching-items.fixture";
+import { pageOf } from "./page.fixture";
 import { corePartner } from "./core-partner.fixture";
 import { ItemCache, sanitizedId, sanitizeItem } from "./cache";
 import { ContextPartner, type PartnerDeps, type ReaderReport } from "./partner";
@@ -35,13 +37,12 @@ class Mutable implements Source {
     this.searches++;
     if (this.failSearch) throw new Error("503 Service Unavailable");
     if (this.blind) return [];
-    const words = q.text
-      .toLowerCase()
-      .split(/\W+/)
-      .filter((w) => w.length > 3);
-    return [...this.docs.keys()]
-      .map((r) => this.item(r)!)
-      .filter((i) => words.some((w) => `${i.title} ${i.text}`.toLowerCase().includes(w)));
+    return matchingItems(
+      [...this.docs.keys()].map((r) => this.item(r)!),
+      q,
+      4,
+      null,
+    );
   }
   async fetch(ref: string): Promise<ContextItem | null> {
     this.fetches++;
@@ -78,8 +79,7 @@ class Listed extends Mutable {
     if (this.failSearch) throw new Error("503 Service Unavailable");
     if (this.blind) return { items: [], next: null };
     const all = [...this.docs.keys()].map((r) => this.item(r)!);
-    const at = cursor ? Number(cursor) : 0;
-    return { items: all.slice(at, at + limit), next: at + limit < all.length ? String(at + limit) : null };
+    return pageOf(all, cursor, limit);
   }
 }
 

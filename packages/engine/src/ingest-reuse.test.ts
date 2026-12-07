@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { itemId, type ContextItem, type Scope } from "@eden/protocol";
 import { REDACTED } from "@eden/redact";
 import { SourceFanout, type ListPage, type Source } from "@eden/sources";
+import { pageOf } from "./page.fixture";
 import { ItemCache, sanitizeItem } from "./cache";
 import { pooledSanitizer } from "./gate";
 import { SyncManager, type SyncOptions } from "./sync";
@@ -24,11 +25,7 @@ class ListSource implements Source {
     return [];
   }
   async list(_scope: Scope, cursor: string | undefined, limit: number): Promise<ListPage> {
-    const at = cursor ? Number(cursor) : 0;
-    return {
-      items: this.items.slice(at, at + limit),
-      next: at + limit < this.items.length ? String(at + limit) : null,
-    };
+    return pageOf(this.items, cursor, limit);
   }
 }
 

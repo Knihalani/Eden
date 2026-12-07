@@ -3,6 +3,7 @@ import { SourceMap } from "@eden/graph";
 import { Budget } from "@eden/llm";
 import { itemId, type ContextItem, type Scope } from "@eden/protocol";
 import type { ListPage, SearchQuery, Source } from "@eden/sources";
+import { pageOf } from "./page.fixture";
 import { corePartner } from "./core-partner.fixture";
 import { CORE_CONFIG } from "./parts";
 import { AskReader, type ReaderMaker } from "./reader";
@@ -49,11 +50,7 @@ class Hanging implements Source {
   async list(_s: Scope, cursor: string | undefined, limit: number, signal?: AbortSignal): Promise<ListPage> {
     this.lists++;
     if (this.hang) return this.never(signal);
-    const at = cursor ? Number(cursor) : 0;
-    return {
-      items: this.items.slice(at, at + limit),
-      next: at + limit < this.items.length ? String(at + limit) : null,
-    };
+    return pageOf(this.items, cursor, limit);
   }
   async search(q: SearchQuery, signal?: AbortSignal): Promise<ContextItem[]> {
     this.searches++;

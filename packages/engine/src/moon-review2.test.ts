@@ -3,6 +3,7 @@ import { SourceMap } from "@eden/graph";
 import { Budget } from "@eden/llm";
 import { itemId, type ContextItem, type Scope } from "@eden/protocol";
 import type { ListPage, SearchQuery, Source } from "@eden/sources";
+import { pageOf } from "./page.fixture";
 import { ItemCache } from "./cache";
 import { CardEnricher, cardVerdict, plausible, type Card, type CardMaker } from "./cards";
 import type { Frame } from "./conflict";
@@ -49,11 +50,7 @@ class ListSource implements Source {
     return [];
   }
   async list(_scope: Scope, cursor: string | undefined, limit: number): Promise<ListPage> {
-    const at = cursor ? Number(cursor) : 0;
-    return {
-      items: this.items.slice(at, at + limit),
-      next: at + limit < this.items.length ? String(at + limit) : null,
-    };
+    return pageOf(this.items, cursor, limit);
   }
 }
 
