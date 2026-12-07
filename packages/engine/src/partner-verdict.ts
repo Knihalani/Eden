@@ -1031,6 +1031,19 @@ export const localNow = (cue: Cue) => cue.at + cue.offset * 60_000;
 export const ASKS_BLOCKERS =
   /\b(?:block(?:s|ed|ing|er|ers)?|constrain(?:s|t|ts)?|rules?|limits?|holds?|approvals?|policy|policies|availab(?:le|ility)|allowed|permitted|conflicts?|clash(?:es)?|freezes?|frozen|restrictions?|ok(?:ay)? to|safe to|fine to|go ahead)\b/i;
 
+/**
+ * Whether a request asks for information rather than commissioning an act (D2212): a wh-question, an auxiliary-led
+ * one ("have I been in touch with…"), a trailing question mark, or an imperative that is itself a lookup ("find my
+ * last receipt", "tell me about…"). "Pay the invoice today" matches none — the act's gate stays the constraint bar.
+ */
+export function informationalCue(raw: string): boolean {
+  const t = raw.trim();
+  if (t.endsWith("?")) return true;
+  return /^(?:what|when|who|whom|whose|where|which|why|how|have|has|had|do|does|did|is|are|was|were|am|can|could|tell|show|find|list|search|look up|summari[sz]e)\b/i.test(
+    t,
+  );
+}
+
 /** The most candidates an ask's reader reads, whatever `askReaderPool` says. */
 export const READER_POOL_CAP = READER_MAX_ITEMS;
 
@@ -1818,7 +1831,15 @@ export abstract class PartnerVerdict extends PartnerCheck {
     // When the reranker scored this pass, a strongly positive score IS the tie the gate always asked for:
     // the item is evidence the request's answer exists, which is what a proactive push is for.
     const strong = (x: Scored): boolean => this.deps.reranker !== undefined && (x.semantic ?? 0) >= 0.88;
-    const gated = (gate.unchecked ?? like.some(Boolean)) || current.some(strong);
+    // An informational question — not an act — widens the gate to entity-anchored items (D2212): the constraint
+    // test exists because a push interrupts an action and only what changes it earns the attention, but "have I
+    // been in touch with X?", "what did I last pay Y?" ask for the item itself, and the measured production
+    // failure was exactly these going silent while the named person's or vendor's items sat in the pool. An item
+    // holding the request's whole entity is on-topic by construction — it is the answer or the evidence of
+    // absence — while imperative requests keep the constraint bar, since paying an invoice is not helped by a
+    // look-alike of it.
+    const answersIt = informationalCue(cue.raw) && current.some((x) => x.entity === true);
+    const gated = (gate.unchecked ?? like.some(Boolean)) || current.some(strong) || answersIt;
     const named = [...current.filter((x) => yes?.has(x.item.id) || precleared(x)), ...ruled];
     if (this.config.pushCheckedWhy && check?.changes) {
       const order = new Map([...check.changes.keys()].map((id, i) => [id, i]));

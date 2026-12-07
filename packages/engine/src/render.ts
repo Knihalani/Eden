@@ -407,6 +407,12 @@ const SIGNED =
 // Notification footers and links: the item's citation carries its link.
 const BOILERPLATE =
   /^(view (issue|it|in|on|the)|this (message|email) was sent|you are receiving|you('re| are)? received this|unsubscribe|confidentiality notice|join with google meet|join (the )?zoom|invitation from google calendar)/i;
+// Dial-in noise a calendar invite carries (D2211): meeting ids, passcodes and phone menus are numbers, and a
+// number otherwise ranks a part as value-bearing — the invite's own time lost to its dial-in block in the measured
+// corpus. A line that is only a phone number or id (digits and telephone punctuation, 9+ digits, no letters)
+// is dropped by the same test below.
+const DIAL_IN =
+  /^(one tap mobile|join by sip|join zoom meeting|join with google meet|meeting id|passcode|find your local number|dial by your location|join by phone)\b/i;
 // A weekday, whole or short, before the comma of a date ("Sat, 24 Oct"); not any word that starts like one
 // ("Monitor, 5").
 const WEEKDAY_COMMA =
@@ -841,6 +847,12 @@ function allParts(
   // Each pass runs only where the text holds what it must match (exact tests, D1881): on an item of plain prose every
   // one of them was a scan of the whole text for nothing.
   let flat = spacedOut(text) ? text.replace(/[ \t\r\f\v]+/g, " ") : text;
+  // Connectors flatten HTML mail and invites with the tags still in (D2211): a `<br>` is the line break it
+  // renders as — without this a whole Zoom dial-in block is one unsplittable part — and the remaining tags
+  // are markup noise in every sentence.
+  if (flat.includes("<br")) flat = flat.replace(/<br\s*\/?\s*>/gi, "\n");
+  if (flat.includes("</")) flat = flat.replace(/<\/(?:p|div|tr|li|h[1-6])\s*>/gi, "\n");
+  if (flat.includes("<")) flat = flat.replace(/<[^>\n]{0,300}>/g, "");
   if (flat.includes("\n")) flat = flat.replace(/ ?\n[\n ]*/g, "\n");
   if (flat.includes(" wrote:")) flat = flat.replace(/\s+(On [^\n]{6,160}? wrote:)\s*/g, "\n$1\n");
   if (flat.includes(">")) flat = flat.replace(/[ \t]+((?:>[ \t]?)+)/g, "\n$1");
@@ -854,7 +866,11 @@ function allParts(
     // `split`: a nested quote's "On … wrote:" is put on a line of its own, unquoted, by the split above, so it is
     // where the next quoted message starts: the signature of the one before ends there too.
     if (split && !quoted && WROTE.test(line)) signed = false;
-    if (!quoted && !own) continue;
+    // A connector's structured tail ("When: …", "Where: …", "With: …") is metadata appended after the body,
+    // not thread content: an HTML invite whose body quotes a thread sets `own` false mid-item, and the invite's
+    // own time was dropped with the thread in the measured corpus (D2211).
+    const structured = /^(when|where|with):\s/i.test(line);
+    if (!quoted && !own && !structured) continue;
     if (quoted && (WROTE.test(line) || /^from:/i.test(line))) {
       signed = false;
       first = true;
@@ -957,6 +973,8 @@ function allParts(
       part = part.replace(first && !quoted && !header ? SALUTED : GREETED, "");
       if (!quoted && !header) first = false;
       if (part.includes("http")) part = part.replace(URL, "");
+      // A digit-only local part is a dial-in address, never a person (D2211): strip it like the URLs.
+      if (part.includes("@")) part = part.replace(/\b\d[\d.]*@[\w.-]+/g, "");
       part = part.trim();
       if (dense && !header) {
         part = part.replace(TIME_OF_DAY_GREETING, "");
@@ -965,7 +983,14 @@ function allParts(
         if (titleWords.length >= ECHO_RUN) part = withoutEcho(part, titleWords);
         if (COURTESY.test(part)) continue;
       }
-      if (part.length < 3 || PLEASANTRY.test(part) || BOILERPLATE.test(part)) continue;
+      if (
+        part.length < 3 ||
+        PLEASANTRY.test(part) ||
+        BOILERPLATE.test(part) ||
+        DIAL_IN.test(part) ||
+        ((part.match(/\d/g)?.length ?? 0) >= 9 && (part.match(/[\p{L}]/gu)?.length ?? 0) <= 4)
+      )
+        continue;
       const key = part.toLowerCase();
       if (seen.has(key)) continue;
       seen.add(key);
