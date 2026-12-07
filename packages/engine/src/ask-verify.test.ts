@@ -1,20 +1,14 @@
 import { describe, expect, test } from "bun:test";
-import { SourceMap } from "@eden/graph";
-import { Budget } from "@eden/llm";
 import { itemId, type ContextItem, type Scope } from "@eden/protocol";
 import type { ListPage, SearchQuery, Source } from "@eden/sources";
-import { ItemCache } from "./cache";
-import { ContextPartner } from "./partner";
+import { HOUR, T0, verifySetup } from "./verify-setup.fixture";
 import { ITEM_GONE } from "./partner-verdict";
-import { CORE_CONFIG } from "./parts";
 
 // D211: an ask's citations a change signal put in doubt are re-read (`verifyItems`, as deliveries are) and a doubted
 // item whose re-read could not confirm it is left out and named, never cited as held. RealUse-1 part D found one ask in
 // 360 citing a deleted item: its re-read failed (a transient connector error) and the doubted copy was kept.
 // D212: an upstream 429 is "throttled" in the fan-out and reads "rate-limited" in the ask's answer, not "failed".
 
-const HOUR = 3_600_000;
-const T0 = Date.UTC(2026, 10, 2, 9);
 const HOLD = itemId("mail", "hold");
 
 /** A notifying mail source whose fetch fails as scripted (one entry per call: an error message, or null to answer). */
@@ -74,7 +68,6 @@ const addHarlowInvoices = (src: Mail) => {
 };
 
 async function setup(src = new Mail()) {
-  let clock = T0;
   // The oldest item, so a poll's newest page does not list it again: only a fetch can tell it is gone.
   src.add(
     "hold",
@@ -83,38 +76,12 @@ async function setup(src = new Mail()) {
     T0 - 9 * HOUR,
   );
   for (let i = 0; i < 3; i++) src.add(`n${i}`, `Note ${i}`, `Note ${i} about lunch orders`, T0 - (1 + i) * HOUR);
-  const p = new ContextPartner({
-    sources: async () => [src],
-    sourceMap: new SourceMap(":memory:", { seed: 1 }),
-    cache: new ItemCache(),
-    budget: new Budget(),
-    model: null,
-    now: () => clock,
-    config: {
-      ...CORE_CONFIG,
-      sync: true,
-      syncPush: true,
-      syncOnDemand: true,
-      syncPageSize: 1,
-      syncPollPageSize: 1,
-      syncCallsPerMin: 600,
-      verifyDelivery: true,
-    },
-  });
-  const user = { tenantId: "t1", userId: "u1" };
-  p.sync!.track(user, clock);
-  // A second a tick: the fan-out's rate limit (a burst of 10, two kept for serving) refills between backfill pages.
-  while (!p.sync!.warm(user)) {
-    clock += 1_000;
-    await p.sync!.tick();
-  }
-  clock += 10 * 60_000;
-  const ask = () => p.ask({ ...user, sessionId: "s1", question: "Is the Harlow invoice on hold?" });
+  const { p, user, ask, advance } = await verifySetup(src);
   /** The source deletes HOLD and says only that it changed (a signal, D131). */
   const deleteBySignal = () => {
     src.items.delete("hold");
     expect(p.sourceChanged(user, "mail")).toBe(true);
-    clock += 60_000;
+    advance(60_000);
   };
   return { p, src, user, ask, deleteBySignal };
 }
