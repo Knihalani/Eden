@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { SourceMap } from "@eden/graph";
 import { Budget, FakeModel } from "@eden/llm";
-import type { AgentEvent, ContextItem } from "@eden/protocol";
+import type { AgentEvent } from "@eden/protocol";
 import type { Source } from "@eden/sources";
 import { ItemCache } from "./cache";
 import { DEFAULT_CONFIG } from "./config";
@@ -10,18 +10,10 @@ import { CORE_CONFIG } from "./parts";
 import { isImperative, isOpenRequest, MORE_VERBS } from "./probes";
 import { PushChecker } from "./push-check";
 import { cpuMs } from "./cpu.fixture";
+import { hourOldItem as item, NOW } from "./push-check.fixture";
 
 // O3 (D702): `pushOpen` starts the candidates' push for a request whose verb is on no list.
 
-const NOW = Date.parse("2026-10-27T09:00:00Z");
-const item = (id: string, title: string, text: string): ContextItem => ({
-  id: `mail:${id}`,
-  sourceId: "mail",
-  ref: id,
-  title,
-  text,
-  updatedAt: NOW - 3_600_000,
-});
 const ITEMS = [
   item("hold", "Premium Bonds", "Premium Bonds withdrawals are on hold until the boiler dispute with Halden ends."),
   item("plain", "Boiler quote", "The boiler quote from Halden for the Premium Bonds money: the PDF is attached."),
