@@ -1198,6 +1198,11 @@ class UserCards {
   /** The screen's cached score per content hash, swept ahead of extraction: judgments reach seating in
    * minutes whatever extraction costs, instead of trailing it by hours. */
   readonly scores = new Map<string, number>();
+  /** Unscored content's embedding input, captured at enqueue: the extraction queue trims at its bound,
+   * and a sweep that reads only the queue never covers the corpus — judgments for everything held must
+   * not wait on what extraction pacing admits. Bounded like the card memory; eviction drops coverage,
+   * never correctness — the entry re-captures on the copy's next enqueue. */
+  readonly sweepTexts = new Map<string, string>();
   /** Hashes the extraction verdict already judged: asked once per content, not per batch it survives. */
   readonly verdicted = new Set<string>();
   sweeping: Promise<void> | null = null;
@@ -1527,6 +1532,15 @@ export class CardEnricher {
       }
       const known = u.byHash.get(hash);
       if (known) known.seenAt = now;
+      if (this.deps.screen !== undefined && !u.scores.has(hash)) {
+        reinsert(u.sweepTexts, hash, item.text.slice(0, 1500));
+        while (u.sweepTexts.size > 4_000) u.sweepTexts.delete(u.sweepTexts.keys().next().value as string);
+        // The sweep cannot live only inside the extraction drain: sync deferring every item leaves the
+        // queue empty, the loop never runs, and captured texts would wait unscored until extraction work
+        // arrives. Fire it here too — `sweeping` already serializes per user, so the drain's own kick is
+        // a no-op while this one runs.
+        if (u.sweeping === null) u.sweeping = this.sweep(u).finally(() => (u.sweeping = null));
+      }
       // A duplicate is another provenance copy of the same statement. Extraction is reused, but canonical memory is
       // not: forgetting one copy must not retire the constraint while another cached copy still says it.
       if (known?.card) this.rememberCard(u, hash, item);
@@ -1790,45 +1804,53 @@ export class CardEnricher {
     const screen = this.deps.screen;
     if (screen === undefined || u.sweepDead) return;
     if (this.deps.now() < u.sweepRetryAt) return;
-    const pending = new Map<string, Queued>();
-    for (const q of u.queue) {
-      if (!u.scores.has(q.hash) && u.holders.has(q.hash) && !pending.has(q.hash)) pending.set(q.hash, q);
-    }
-    if (pending.size === 0) return;
-    const arr = [...pending.values()];
-    for (let i = 0; i < arr.length && !u.abort.signal.aborted; i += 32) {
-      // Forget can land mid-sweep: revalidate before the text leaves for the embedder.
-      const part = arr.slice(i, i + 32).filter((q) => u.holders.has(q.hash));
-      if (part.length === 0) continue;
-      try {
-        const vectors = await screen.embedder.embed(
-          part.map((q) => q.item.text.slice(0, 1500)),
-          u.abort.signal,
-        );
-        let wrongWidth = false;
-        for (let j = 0; j < part.length; j++) {
-          const vector = vectors[j];
-          if (vector === undefined) continue;
-          if (vector.length !== screen.weights.dim) {
-            wrongWidth = true;
-            continue;
+    // Arrivals during the pass are a new generation, not a missed one: the outer loop re-collects until
+    // nothing unscored remains, so a sweep fired by a page's first capture still covers the rest of the
+    // page — the snapshot-only version left them unscored whenever no extraction drain ever ran.
+    for (;;) {
+      const pending: [string, string][] = [];
+      for (const [hash, text] of u.sweepTexts) {
+        if (!u.scores.has(hash) && u.holders.has(hash)) pending.push([hash, text]);
+      }
+      if (pending.length === 0) return;
+      let stopped = true;
+      for (let i = 0; i < pending.length && !u.abort.signal.aborted; i += 32) {
+        // Forget can land mid-sweep: revalidate before the text leaves for the embedder.
+        const part = pending.slice(i, i + 32).filter(([hash]) => u.holders.has(hash));
+        if (part.length === 0) continue;
+        try {
+          const vectors = await screen.embedder.embed(
+            part.map(([, text]) => text),
+            u.abort.signal,
+          );
+          let wrongWidth = false;
+          for (let j = 0; j < part.length; j++) {
+            const vector = vectors[j];
+            if (vector === undefined) continue;
+            if (vector.length !== screen.weights.dim) {
+              wrongWidth = true;
+              continue;
+            }
+            const score = screenScore(screen.weights, vector);
+            u.scores.set(part[j]![0], score);
+            u.sweepTexts.delete(part[j]![0]);
+            this.deps.judge?.(u.scope, part[j]![0], score);
+            // New evidence wants a re-sort: the next batch reads the queue in the light of it.
+            u.queueDirty = true;
           }
-          const score = screenScore(screen.weights, vector);
-          u.scores.set(part[j]!.hash, score);
-          this.deps.judge?.(u.scope, part[j]!.hash, score);
-          // New evidence wants a re-sort: the next batch reads the queue in the light of it.
-          u.queueDirty = true;
-        }
-        if (wrongWidth) {
-          // A changed embedding model, not a transient gap: the sweep is over, scoring fail-open.
-          u.sweepDead = true;
+          if (wrongWidth) {
+            // A changed embedding model, not a transient gap: the sweep is over, scoring fail-open.
+            u.sweepDead = true;
+            return;
+          }
+        } catch {
+          // The endpoint owes a later batch the rest — minutes, not the next batch's seconds.
+          u.sweepRetryAt = this.deps.now() + 60_000;
           return;
         }
-      } catch {
-        // The endpoint owes a later batch the rest — minutes, not the next batch's seconds.
-        u.sweepRetryAt = this.deps.now() + 60_000;
-        return;
+        if (i + 32 >= pending.length) stopped = false;
       }
+      if (stopped || u.abort.signal.aborted) return;
     }
   }
 
@@ -1975,6 +1997,7 @@ export class CardEnricher {
           const score = cached ?? (fresh ? screenScore(screen.weights, vector) : 1);
           if (cached === undefined && fresh) {
             u.scores.set(q.hash, score);
+            u.sweepTexts.delete(q.hash);
             this.deps.judge?.(u.scope, q.hash, score);
           }
           if (q.screened === true) {
@@ -2611,6 +2634,7 @@ function unlink(u: UserCards, id: string): void {
   } else if (ids !== undefined && ids !== id) return;
   u.holders.delete(hash);
   u.scores.delete(hash);
+  u.sweepTexts.delete(hash);
   u.verdicted.delete(hash);
   dropCard(u, hash);
 }
