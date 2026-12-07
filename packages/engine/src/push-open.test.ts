@@ -1,16 +1,14 @@
 import { describe, expect, test } from "bun:test";
-import { SourceMap } from "@eden/graph";
 import { Budget, FakeModel } from "@eden/llm";
 import type { AgentEvent } from "@eden/protocol";
 import type { Source } from "@eden/sources";
-import { ItemCache } from "./cache";
 import { DEFAULT_CONFIG } from "./config";
 import { ContextPartner } from "./partner";
 import { CORE_CONFIG } from "./parts";
 import { isImperative, isOpenRequest, MORE_VERBS } from "./probes";
 import { PushChecker } from "./push-check";
 import { cpuMs } from "./cpu.fixture";
-import { hourOldItem as item, NOW } from "./push-check.fixture";
+import { hourOldItem as item, NOW, pushSetup } from "./push-check.fixture";
 
 // O3 (D702): `pushOpen` starts the candidates' push for a request whose verb is on no list.
 
@@ -21,26 +19,7 @@ const ITEMS = [
 const REQUEST = "Cash in £3,000 of my Premium Bonds to pay for a new boiler.";
 
 function setup(config: Partial<typeof CORE_CONFIG>, o: { checker?: PushChecker; source?: Source } = {}) {
-  const source = o.source ?? { id: "mail", kind: "test", description: "Mail", search: async () => ITEMS };
-  return new ContextPartner({
-    sources: async () => [source],
-    sourceMap: new SourceMap(),
-    cache: new ItemCache(),
-    budget: new Budget(),
-    model: null,
-    now: () => NOW,
-    config: {
-      ...CORE_CONFIG,
-      askReader: true,
-      readerPush: true,
-      readerGate: true,
-      confidentScore: 99,
-      fallbackMatchedTerms: 99,
-      pushCandidates: 2,
-      ...config,
-    },
-    ...(o.checker ? { checker: o.checker } : {}),
-  });
+  return pushSetup(ITEMS)(config, null, undefined, undefined, undefined, o);
 }
 const ref = { tenantId: "t", userId: "u1", sessionId: "s1" };
 async function packets(p: ContextPartner, text: string, at = ref) {

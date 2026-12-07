@@ -38,13 +38,14 @@ export const pushSetup =
   (defaults: ContextItem[]) =>
   (
     config: Partial<typeof CORE_CONFIG>,
-    model: Model | null,
+    model: Model | null = null,
     pools: PushPoolReport[] = [],
     items = defaults,
     gate?: TurnGate | null,
+    overrides: { checker?: PushChecker; source?: Source } = {},
   ) => {
-    const source: Source = { id: "mail", kind: "test", description: "Mail", search: async () => items };
-    const checker = model ? new PushChecker({ model, budget: new Budget() }) : undefined;
+    const source = overrides.source ?? { id: "mail", kind: "test", description: "Mail", search: async () => items };
+    const checker = overrides.checker ?? (model ? new PushChecker({ model, budget: new Budget() }) : undefined);
     return new ContextPartner({
       sources: async () => [source],
       sourceMap: new SourceMap(),

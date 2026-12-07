@@ -1,13 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { SourceMap } from "@eden/graph";
-import { Budget } from "@eden/llm";
 import type { AgentEvent } from "@eden/protocol";
-import type { Source } from "@eden/sources";
-import { ItemCache } from "./cache";
 import { ContextPartner } from "./partner";
-import { CORE_CONFIG } from "./parts";
 import { indirectRest, isOpenRequest, pushStart } from "./probes";
-import { hourOldItem as item, NOW } from "./push-check.fixture";
+import { hourOldItem as item, NOW, pushSetup } from "./push-check.fixture";
 
 // P2 (D820): `pushIndirect` reads a need, plan, wish or question about acting as its imperative, and the open shape
 // refuses pasted log lines and chatter.
@@ -111,28 +106,7 @@ describe("indirectRest and pushStart (D820)", () => {
   });
 });
 
-function setup(config: Partial<typeof CORE_CONFIG>) {
-  const source: Source = { id: "mail", kind: "test", description: "Mail", search: async () => ITEMS };
-  return new ContextPartner({
-    sources: async () => [source],
-    sourceMap: new SourceMap(),
-    cache: new ItemCache(),
-    budget: new Budget(),
-    model: null,
-    now: () => NOW,
-    config: {
-      ...CORE_CONFIG,
-      askReader: true,
-      readerPush: true,
-      readerGate: true,
-      confidentScore: 99,
-      fallbackMatchedTerms: 99,
-      pushCandidates: 2,
-      pushOpen: true,
-      ...config,
-    },
-  });
-}
+const setup = pushSetup(ITEMS);
 async function packets(p: ContextPartner, text: string, user = "u1") {
   const at = { tenantId: "t", userId: user, sessionId: "s1" };
   await p.observe({ ...at, at: NOW, kind: "user_message", text } as AgentEvent, { waitMs: 2_000 });
