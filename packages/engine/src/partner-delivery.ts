@@ -1207,12 +1207,12 @@ export abstract class PartnerDelivery extends PartnerCore {
     }
     if (factEmbedded?.vectors.length) {
       s.memoryDense = new Map();
-      const copiesByStatement = new Map<string, string[]>();
+      const copiesByStatement = new Map<string, typeof allFacts>();
       for (const f of allFacts) {
         const key = `${f.subject} ${f.object ?? ""}`;
         const list = copiesByStatement.get(key);
-        if (list) list.push(f.id);
-        else copiesByStatement.set(key, [f.id]);
+        if (list) list.push(f);
+        else copiesByStatement.set(key, [f]);
       }
       const rerank = this.deps.reranker ? new Map<string, number>() : undefined;
       const qvec = factEmbedded.query;
@@ -1235,16 +1235,22 @@ export abstract class PartnerDelivery extends PartnerCore {
         // Every provenance copy of the statement scores with it: the copies dedupe out of the embedding
         // budget because they render identically, but the lane seats one copy by its source's standing,
         // and a copy carrying no cosine cannot be that seat no matter how clean its source is.
-        for (const copy of copiesByStatement.get(`${f.subject} ${f.object ?? ""}`) ?? [f.id]) {
-          s.memoryDense!.set(copy, cosine);
+        for (const copy of copiesByStatement.get(`${f.subject} ${f.object ?? ""}`) ?? [f]) {
+          s.memoryDense!.set(copy.id, cosine);
         }
         if (rerank) {
           const statement = `${f.subject} ${f.object ?? ""}`;
           const fWords = new Set(contentWords(statement));
           let shared = 0;
           for (const w of qWords) if (fWords.has(w)) shared++;
-          const ageDays = f.source.at ? Math.max(0, (nowMs - f.source.at) / 86_400_000) : 0;
-          rerank.set(f.id, rerankerScore(this.deps.reranker!, qvec, vec, shared, ageDays));
+          // The logit rides the copies with the cosine: a copy left without it falls back to plain
+          // cosine admission in the lane, bypassing the reranker rejection its embedded twin received.
+          // The statement is identical so the interaction evidence is shared; only age differs per copy,
+          // and the reranker reads it — each copy scores with its own.
+          for (const copy of copiesByStatement.get(statement) ?? [f]) {
+            const copyAge = copy.source.at ? Math.max(0, (nowMs - copy.source.at) / 86_400_000) : 0;
+            rerank.set(copy.id, rerankerScore(this.deps.reranker!, qvec, vec, shared, copyAge));
+          }
         }
       });
       if (rerank?.size) s.memoryRerank = rerank;
