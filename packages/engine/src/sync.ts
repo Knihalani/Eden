@@ -2407,18 +2407,17 @@ export class SyncManager {
       while (s.busy) await s.busy;
       const reading = { stored: 0 };
       s.reading = reading;
-      const p = work()
-        .catch(() => {})
-        .then(() => reading.stored);
-      // What waiters see: settles with the read, or when the watchdog below lets the source go.
+      // What this read and its waiters see: it settles with the work, or when the watchdog below lets the source go.
       let free!: (stored: number) => void;
       const busy = new Promise<number>((r) => (free = r));
-      void p.then(free);
+      void work()
+        .catch(() => {})
+        .then(() => free(reading.stored));
       s.busy = busy;
       // A listing that ignores its signal and never answers would hold the source busy for good (every later read
       // and lookup waits on it; the review). Past the longest a read that honours its timeouts can take, the source
-      // is let go; the stuck read, if it ever settles, changes nothing it no longer owns. A timer, not a race: one
-      // more await on the listing path moves the card drain's timing (a5-bugs.md).
+      // is let go; the stuck read, if it ever settles, changes nothing it no longer owns. The read itself is
+      // abandoned too: awaiting the work past the watchdog would keep `reads` and therefore `pending()` stuck.
       const release = () => {
         free(reading.stored);
         if (s.busy === busy) s.busy = null;
@@ -2427,7 +2426,7 @@ export class SyncManager {
       const watchdog = setTimeout(release, (MAX_POLL_PAGES + 1) * this.o.timeoutMs);
       (watchdog as { unref?: () => void }).unref?.();
       try {
-        return await p;
+        return await busy;
       } finally {
         clearTimeout(watchdog);
         release();

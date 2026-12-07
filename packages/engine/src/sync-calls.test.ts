@@ -278,31 +278,28 @@ describe("audit A5, connector calls: sync", () => {
   });
 });
 
-test("a listing that never answers (its signal ignored) does not hold the source busy for good (the review)", async () => {
+test("a listing that never answers (its signal ignored) times out without holding sync state", async () => {
   const src = new Counted("mail", 4);
   let hang = false;
   const list = src.list.bind(src);
   src.list = (sc, cursor, limit) => (hang ? new Promise<ListPage>(() => {}) : list(sc, cursor, limit));
   let clock = T0;
-  const partner = partnerFor(src, () => clock, { syncOnDemand: true, syncPageSize: 10, syncCallsPerMin: 600 });
+  const partner = partnerFor(src, () => clock, {
+    syncOnDemand: true,
+    syncPageSize: 10,
+    syncCallsPerMin: 600,
+    sourceTimeoutMs: 20,
+  });
   partner.sync!.track(scope);
   while (!partner.sync!.warm(scope)) await partner.sync!.tick();
+  (partner.sync as unknown as { o: { timeoutMs: number } }).o.timeoutMs = 20;
   const s = (partner.sync as unknown as { users: Map<string, { sources: Map<string, { busy: unknown }> }> }).users
     .get("t1/u1")!
     .sources.get("mail")!;
   hang = true;
   clock += 7 * HOUR;
-  const realTimeout = globalThis.setTimeout;
-  const timers: (() => void)[] = [];
-  // The watchdog's timer fires at once here (its delay is 105 s of real time); every other timer runs as usual.
-  globalThis.setTimeout = ((fn: () => void, ms?: number) =>
-    ms !== undefined && ms >= 100_000 ? (timers.push(fn), 0) : realTimeout(fn, ms)) as typeof setTimeout;
-  try {
-    await partner.ask({ ...scope, sessionId: "s1", question: "quarterly plan note?" });
-  } finally {
-    globalThis.setTimeout = realTimeout;
-  }
-  expect(s.busy).not.toBeNull(); // the hung listing holds it
-  for (const fn of timers) fn();
+  await partner.ask({ ...scope, sessionId: "s1", question: "quarterly plan note?" });
+  for (let p = partner.sync!.pending(); p; p = partner.sync!.pending()) await p;
   expect(s.busy).toBeNull();
+  expect(partner.sync!.pending()).toBeNull();
 });
