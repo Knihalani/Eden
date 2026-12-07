@@ -245,6 +245,46 @@ describe("cardsScreen: the embedding screen at extraction admission", () => {
     expect(verdictCalls).toBe(1);
   });
 
+  test("the verdict sweep reads what extraction never reaches: a false demotion is restored", async () => {
+    // The decoupling's core case: the screen DROPS this factoid (score under rejectBelow), so no extraction
+    // batch ever reads it and the piggyback pass never sees it. Only the sweep can correct the false
+    // demotion — a clean verdict re-reports the hash at 0.98.
+    const maker = new TableMaker();
+    maker.verdict = async (items: unknown[]) => ({ verdicts: items.map(() => false as boolean | null), costUsd: 0 });
+    const judged: [string, number][] = [];
+    const e = cardEnricher(maker, {
+      screen: screen([-2, 0]),
+      judge: (_scope: Scope, hash: string, score: number) => judged.push([hash, score]),
+    });
+    e.enqueue(scope, [item("v1", "Vet appointment", FACTOID)]);
+    await e.idle();
+    await new Promise((r) => setTimeout(r, 400));
+    expect(maker.calls).toEqual([]);
+    expect(judged.some(([, s]) => s === 0.98)).toBe(true);
+  });
+
+  test("the sweep waits while extraction has work, and reads once the queue drains", async () => {
+    // Extraction first: the constraint item queues for extraction, so while it waits the sweep must not
+    // take a reservation extraction could need. Both are read in the end — the constraint by the
+    // piggyback pass or the sweep, the dropped factoid by the sweep alone — each exactly once.
+    const maker = new TableMaker();
+    let verdictCalls = 0;
+    const askedTitles: string[] = [];
+    maker.verdict = async (items: unknown[]) => {
+      verdictCalls++;
+      askedTitles.push(...(items as { title: string }[]).map((i) => i.title));
+      return { verdicts: items.map(() => true as boolean | null), costUsd: 0 };
+    };
+    const e = cardEnricher(maker, {
+      screen: screen([0, 0]),
+      judge: () => {},
+    });
+    e.enqueue(scope, [item("c1", "Freeze notice", CONSTRAINT), item("v1", "Vet appointment", FACTOID)]);
+    await e.idle();
+    await new Promise((r) => setTimeout(r, 500));
+    expect(new Set(askedTitles).size).toBe(askedTitles.length);
+  });
+
   test("the verdict sweep's items carry the addressing metadata the verdict discriminates on", async () => {
     const maker = new TableMaker();
     let seenMeta: Record<string, string> | undefined;

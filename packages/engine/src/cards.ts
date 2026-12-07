@@ -2043,8 +2043,19 @@ export class CardEnricher {
     const session = `cards:${key}`;
     for (;;) {
       if (u.abort.signal.aborted) return;
+      // Extraction first, always: a verdict batch takes its reservation from the same budget, and a
+      // refused reservation costs extraction its whole queue — cards never made — where a verdict
+      // refused is only a correction delayed. The sweep reads what extraction is not reading anyway;
+      // while extraction has work, the sweep waits, and its coverage is still strictly more than the
+      // piggyback-only pass, which never reads what extraction never reaches.
+      if (u.queue.length > 0) return;
       const candidates = [...u.scores.entries()]
-        .filter(([hash]) => !u.verdicted.has(hash) && u.holders.has(hash) && u.verdictTexts.has(hash))
+        // Queued content is extraction's own next read: the piggyback pass verdicts it with the batch
+        // at no added input cost, and counting it here too would pay the input twice and count it
+        // twice in the owner inference.
+        .filter(
+          ([hash]) => !u.verdicted.has(hash) && !u.queued.has(hash) && u.holders.has(hash) && u.verdictTexts.has(hash),
+        )
         .sort((a, b) => b[1] - a[1])
         .slice(0, 10);
       if (candidates.length === 0) return;
@@ -2105,8 +2116,6 @@ export class CardEnricher {
       // cache hits — only the new remainder costs embeddings.
       if (u.sweeping === null) u.sweeping = this.sweep(u).finally(() => (u.sweeping = null));
       await u.sweeping;
-      if (u.verdictSweeping === null)
-        u.verdictSweeping = this.verdictSweep(u).finally(() => (u.verdictSweeping = null));
       // The sweep — embeddings itself, but small — has its say first; the model-heavy extraction batch
       // is what yields. Wall-clock cap per user, not accumulated waits: parallel lanes would otherwise
       // burn the budget at lane-count speed. A backfill that never finishes must not mean never read.
@@ -2476,6 +2485,10 @@ export class CardEnricher {
           decrementCount(u.making, q.hash);
         }
       }
+    }
+    // The queue just drained: extraction is idle, and the sweep reads what extraction never reached.
+    if (!u.abort.signal.aborted && u.verdictSweeping === null) {
+      u.verdictSweeping = this.verdictSweep(u).finally(() => (u.verdictSweeping = null));
     }
   }
 
