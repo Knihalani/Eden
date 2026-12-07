@@ -23,8 +23,8 @@ export interface FrozenSession {
   /** The saved session's turn at write: `Ledger.seed` re-anchors by it so elapsed cooldown turns still count. */
   turn: number;
   ledger: LedgerSnapshot;
-  /** Items the session's handed packets actually rendered (`Session.handed`), least recently handed first. */
-  handed?: string[];
+  /** Item copies the session's handed packets actually rendered (`Session.handed`), least recently handed first. */
+  handed?: [string, number][];
   delivered: {
     sketch: Sketch | null;
     refs: string[];
@@ -63,7 +63,11 @@ export function isFrozenSession(x: unknown): x is FrozenSession {
     Array.isArray(s.ledger.delivered) &&
     Array.isArray(s.ledger.versions) &&
     Array.isArray(s.ledger.shown) &&
-    (s.handed === undefined || (Array.isArray(s.handed) && s.handed.every((id) => typeof id === "string"))) &&
+    (s.handed === undefined ||
+      (Array.isArray(s.handed) &&
+        s.handed.every(
+          (row) => Array.isArray(row) && row.length === 2 && typeof row[0] === "string" && typeof row[1] === "number",
+        ))) &&
     Array.isArray(s.delivered) &&
     typeof s.sessionId === "string" &&
     typeof s.turn === "number" &&

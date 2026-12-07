@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { AgentEvent, Injection } from "@eden/protocol";
+import type { AgentEvent } from "@eden/protocol";
 import type { Source } from "@eden/sources";
 import { ItemCache } from "./cache";
 import { corePartner } from "./core-partner.fixture";
@@ -13,21 +13,6 @@ const HOLD = item(
   20,
 );
 const OTHER = item("other", "Catering notes", "The catering tasting notes are attached.", 3);
-
-const packet = (
-  ref: { tenantId: string; userId: string; sessionId: string },
-  id: string,
-  itemIds: string[],
-): Injection => ({
-  ...ref,
-  id,
-  mode: "proactive",
-  text: "<context>queued candidates</context>",
-  citations: itemIds.map((itemId) => ({ itemId, sourceId: "mail", title: itemId })),
-  reason: "candidates:test",
-  score: 1,
-  createdAt: NOW,
-});
 
 describe("pending dedupe (D2214)", () => {
   test("a queued packet whose every item was already handed is not polled out again", async () => {
@@ -53,11 +38,26 @@ describe("pending dedupe (D2214)", () => {
     expect(r.injection?.citations.map((c) => c.itemId)).toContain(HOLD.id);
 
     // The race this pins is a candidates packet queued before or beside the reply above, still untaken
-    // when the agent polls. One packet is wholly covered by what the reply handed; the other still carries news.
+    // when the agent polls. One packet is wholly covered by what the reply handed; the others still carry news:
+    // a second item, a corrected copy of the same item, or a plan alert whose one repeat is intentional (D2010).
     const session = [...(p as unknown as { sessions: Map<string, Session> }).sessions.values()][0]!;
-    session.pending.push(packet(ref, "inj_covered", [HOLD.id]), packet(ref, "inj_partly_new", [HOLD.id, OTHER.id]));
+    const P = p as any;
+    const cue = { raw: "harlow", terms: new Uint32Array(0), entities: [], span: 0 };
+    const built = (items: (typeof HOLD)[], reason = "candidates:test") =>
+      P.build(
+        session,
+        items.map((it) => ({ item: it, score: 1 })),
+        "proactive",
+        reason,
+        cue,
+        0,
+      );
+    const corrected = { ...HOLD, text: `${HOLD.text} The deposit dispute escalated today.` };
+    session.pending.push(built([HOLD]), built([HOLD, OTHER]), built([corrected]), built([HOLD], "plan:test"));
 
     const pending = p.takePending(ref);
-    expect(pending.map((x) => x.id)).toEqual(["inj_partly_new"]);
+    expect(pending.map((x) => x.reason)).toEqual(["candidates:test", "candidates:test", "plan:test"]);
+    expect(pending[0]!.citations.map((c) => c.itemId)).toEqual([HOLD.id, OTHER.id]);
+    expect(pending[1]!.text).toContain("escalated today");
   });
 });

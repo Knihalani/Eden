@@ -140,10 +140,10 @@ export interface Session {
   seen: Set<number>;
   ledger: Ledger;
   /**
-   * Items this session's handed packets and answers actually rendered (bounded, least recently handed first).
-   * Build-time delivery marks cannot say this: a packet still queued was shown nothing.
+   * Items this session's handed packets and answers actually rendered, by the copy's version (bounded, least
+   * recently handed first). Build-time delivery marks cannot say this: a packet still queued was shown nothing.
    */
-  handed: Set<string>;
+  handed: Map<string, number>;
   /**
    * Sketches and identifier numbers of items delivered in this session (bounded): a near-duplicate of one is not
    * delivered again, unless its own identifiers say it is a different thing ("order 874" beside "order 881").
@@ -1790,8 +1790,8 @@ export class ContextPartner extends PartnerAsk {
     this.built.set(injection, {
       sourceIds: [...new Set(deliveredItems.map((i) => i.sourceId))],
       situation: cue.situation ?? s.situation,
-      items: deliveredItems.map((i) => ({ sourceId: i.sourceId, id: i.id })),
-      handedIds: handedItems.map((i) => i.id),
+      items: deliveredItems.map((i) => ({ sourceId: i.sourceId, id: i.id, version: versionOf(i) })),
+      handedItems: handedItems.map((i) => ({ id: i.id, version: versionOf(i) })),
       // Only the words the agent received: an item's text past the packet's cut is not evidence of use.
       text: shownTextOfLines(all),
       // What the agent will have been shown of each item once it is handed out (`markShown`): an answer's lines are

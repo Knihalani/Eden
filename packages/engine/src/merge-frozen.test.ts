@@ -67,6 +67,7 @@ describe("freezeSession", () => {
       pending: [],
       ledger: { snapshot: () => ({ delivered: [["i1", 1]], versions: [], shown: [["x", 1]] }) },
       delivered: [],
+      handed: new Map(),
       outstanding: new Map([
         [
           "i1",
