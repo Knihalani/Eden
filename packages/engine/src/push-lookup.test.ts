@@ -1,16 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { SourceMap } from "@eden/graph";
-import { Budget, FakeModel, type Model } from "@eden/llm";
+import { FakeModel } from "@eden/llm";
 import type { AgentEvent, ContextItem } from "@eden/protocol";
-import type { Source } from "@eden/sources";
-import { ItemCache } from "./cache";
 import { checkEngineConfig } from "./config-check";
 import { DEFAULT_CONFIG } from "./config";
 import { ContextPartner } from "./partner";
-import { CORE_CONFIG } from "./parts";
-import { PushChecker } from "./push-check";
 import { CANDIDATES_LEAD, LOOKUP_HEAD_LEAD, LOOKUP_LEAD, LOOKUP_QUIET } from "./render";
-import { item, NOW } from "./push-check.fixture";
+import { item, NOW, pushSetup } from "./push-check.fixture";
 
 // `pushLookup` (F11, D1252; rejected, kept off): a push the check left silent hands the pool's records that name the
 // request's anchors, for reference, instead of nothing.
@@ -30,29 +25,7 @@ const ref = { tenantId: "t", userId: "u1", sessionId: "s1" };
 const silent = () => new FakeModel(() => `{"items":[]}`);
 const broken = () => new FakeModel(() => "not json");
 
-function partner(config: Partial<typeof CORE_CONFIG>, model: Model | null) {
-  const source: Source = { id: "mail", kind: "test", description: "Mail", search: async () => ITEMS };
-  return new ContextPartner({
-    sources: async () => [source],
-    sourceMap: new SourceMap(),
-    cache: new ItemCache(),
-    budget: new Budget(),
-    model: null,
-    now: () => NOW,
-    config: {
-      ...CORE_CONFIG,
-      askReader: true,
-      readerPush: true,
-      readerGate: true,
-      confidentScore: 99,
-      fallbackMatchedTerms: 99,
-      pushCandidates: 2,
-      pushCheck: true,
-      ...config,
-    },
-    ...(model ? { checker: new PushChecker({ model, budget: new Budget() }) } : {}),
-  });
-}
+const partner = pushSetup(ITEMS);
 
 async function taken(p: ContextPartner, text = REQUEST) {
   await p.observe({ ...ref, at: NOW, kind: "user_message", text } as AgentEvent, { waitMs: 2_000 });
