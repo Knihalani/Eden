@@ -2,40 +2,16 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { SourceMap } from "@eden/graph";
-import { Budget } from "@eden/llm";
 import type { AgentEvent, Scope } from "@eden/protocol";
-import { StaticSource } from "@eden/sources";
 import { ItemCache } from "./cache";
 import { CORE_CONFIG } from "./parts";
-import { ContextPartner } from "./partner";
 import { EncryptedFrozenDisk } from "./persist";
 import type { UsageRecord } from "./trace";
+import { delivered, ev, QUESTION, ref, setup, usagePartner } from "./usage.fixture";
 
 // A3/D2006: `context_reset` — the agent compacted or replaced its transcript, so the session's shown marks clear
 // and a later delivery of the same item is news again, not a repeat. The session itself stays open.
 
-const DOC = {
-  ref: "d1",
-  title: "Globex renewal",
-  text: "Dana Lee wants 12% off the Globex renewal, signed by 2026-11-20",
-};
-const setup = () => {
-  const got: UsageRecord[] = [];
-  const p = new ContextPartner({
-    sources: async () => [new StaticSource("crm", "deals", [DOC])],
-    sourceMap: new SourceMap(),
-    cache: new ItemCache(),
-    budget: new Budget(),
-    model: null,
-    config: CORE_CONFIG,
-    onUsage: (u) => got.push(u),
-  });
-  return { p, got };
-};
-const ref = { tenantId: "t", userId: "u", sessionId: "s" };
-const ev = (e: Record<string, unknown>) => ({ ...ref, at: Date.UTC(2026, 10, 7), ...e }) as AgentEvent;
-const QUESTION = "Globex renewal with Dana Lee";
 const usage = (injectionId: string, used: boolean, how: UsageRecord["how"]) => ({
   sessionId: "s",
   injectionId,
@@ -44,13 +20,6 @@ const usage = (injectionId: string, used: boolean, how: UsageRecord["how"]) => (
   sourceIds: ["crm"],
   injectionBytes: expect.any(Number),
 });
-
-async function delivered(p: ContextPartner): Promise<string> {
-  const r = await p.observe(ev({ kind: "user_message", text: QUESTION }), { waitMs: 1_000 });
-  const inj = r.injection ?? p.takePending(ref)[0];
-  if (!inj) throw new Error("nothing delivered");
-  return inj.id;
-}
 
 describe("context_reset (D2006)", () => {
   test("a compacted session may be shown the same item again", async () => {
@@ -94,18 +63,10 @@ afterEach(() => {
   for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
 });
 
-function diskPartner(dir: string, onUsage?: (record: UsageRecord) => void): ContextPartner {
+function diskPartner(dir: string, onUsage?: (record: UsageRecord) => void) {
   const cache = new ItemCache();
   cache.persist(new EncryptedFrozenDisk({ dir, key: KEY, maxBytes: 64 << 20, maxAgeMs: 7 * 24 * 3_600_000 }));
-  return new ContextPartner({
-    sources: async () => [new StaticSource("crm", "deals", [DOC])],
-    sourceMap: new SourceMap(),
-    cache,
-    budget: new Budget(),
-    model: null,
-    config: CORE_CONFIG,
-    onUsage,
-  });
+  return usagePartner({ onUsage, cache });
 }
 
 describe("context_reset on a cold or evicted session", () => {
@@ -126,15 +87,7 @@ describe("context_reset on a cold or evicted session", () => {
 
   test("an evicted session's reset keeps pre-reset feedback answerable", async () => {
     const got: UsageRecord[] = [];
-    const p = new ContextPartner({
-      sources: async () => [new StaticSource("crm", "deals", [DOC])],
-      sourceMap: new SourceMap(),
-      cache: new ItemCache(),
-      budget: new Budget(),
-      model: null,
-      config: { ...CORE_CONFIG, sessionIdleMs: 0 },
-      onUsage: (u) => got.push(u),
-    });
+    const p = usagePartner({ onUsage: (u) => got.push(u), config: { ...CORE_CONFIG, sessionIdleMs: 0 } });
     const id = await delivered(p);
     // `sessionIdleMs: 0`: another session's first event evicts this one into `restoredSessions`.
     await p.observe(
