@@ -3,6 +3,7 @@ import { SourceMap } from "@eden/graph";
 import { Budget } from "@eden/llm";
 import { itemId, type AgentEvent, type ContextItem, type Injection, type Scope } from "@eden/protocol";
 import type { ListPage, SearchQuery, Source } from "@eden/sources";
+import { pageOf } from "./page.fixture";
 import { corePartner } from "./core-partner.fixture";
 import { AskReader, type ReaderInput, type ReaderMaker } from "./reader";
 import type { Trace } from "./trace";
@@ -52,8 +53,7 @@ class Mail implements Source {
   async list(_scope: Scope, cursor: string | undefined, limit: number): Promise<ListPage> {
     if (this.listHeld) await this.listHeld;
     const sorted = [...this.items].sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
-    const at = cursor ? Number(cursor) : 0;
-    return { items: sorted.slice(at, at + limit), next: at + limit < sorted.length ? String(at + limit) : null };
+    return pageOf(sorted, cursor, limit);
   }
   async fetch(ref: string): Promise<ContextItem | null> {
     this.fetches++;

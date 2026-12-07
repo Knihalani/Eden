@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { SourceMap } from "@eden/graph";
 import { itemId, type ContextItem, type Scope } from "@eden/protocol";
 import type { ListPage, SearchQuery, Source } from "@eden/sources";
+import { pageOf } from "./page.fixture";
 import { corePartner } from "./core-partner.fixture";
 import { ItemCache } from "./cache";
 import { checkEngineConfig } from "./config-check";
@@ -30,8 +31,7 @@ class Notes implements Source {
   async list(_s: Scope, cursor: string | undefined, limit: number): Promise<ListPage> {
     this.lists++;
     const all = [...this.docs.keys()].map((r) => this.item(r)).sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
-    const at = cursor ? Number(cursor) : 0;
-    return { items: all.slice(at, at + limit), next: at + limit < all.length ? String(at + limit) : null };
+    return pageOf(all, cursor, limit);
   }
 }
 

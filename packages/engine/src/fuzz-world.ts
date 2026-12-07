@@ -9,6 +9,7 @@ import {
   type Scope,
 } from "@eden/protocol";
 import type { ListPage, SearchQuery, Source } from "@eden/sources";
+import { pageOf } from "./page.fixture";
 import { ItemCache } from "./cache";
 import type { EngineConfig } from "./config";
 import { ContextPartner } from "./partner";
@@ -213,8 +214,7 @@ export class FakeSource implements Source {
     const sorted = [...this.docs.keys()]
       .map((r) => this.item(r)!)
       .sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
-    const at = cursor ? Number(cursor) : 0;
-    return { items: sorted.slice(at, at + limit), next: at + limit < sorted.length ? String(at + limit) : null };
+    return pageOf(sorted, cursor, limit);
   }
 }
 

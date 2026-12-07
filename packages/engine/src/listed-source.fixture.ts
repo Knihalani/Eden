@@ -1,3 +1,4 @@
+import { pageOf } from "./page.fixture";
 import { itemId, type ContextItem, type Scope } from "@eden/protocol";
 import type { SearchQuery, Source } from "@eden/sources";
 
@@ -45,7 +46,6 @@ export class ListedSource implements Source {
     if (this.gate) await this.gate;
     if (this.blind) return { items: [], next: null };
     const all = [...this.docs.keys()].map((r) => this.item(r));
-    const at = cursor ? Number(cursor) : 0;
-    return { items: all.slice(at, at + limit), next: at + limit < all.length ? String(at + limit) : null };
+    return pageOf(all, cursor, limit);
   }
 }

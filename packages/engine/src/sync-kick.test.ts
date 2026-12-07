@@ -7,6 +7,7 @@
  * with that mechanism removed (checked by mutation, o4-new-user-review.md).
  */
 import { describe, expect, test } from "bun:test";
+import { pageOf } from "./page.fixture";
 import { corePartner } from "./core-partner.fixture";
 import { manual, T0 } from "./sync-manual.fixture";
 import { SourceMap } from "@eden/graph";
@@ -59,7 +60,6 @@ class Listing implements Source {
       f.now--;
       f.users.delete(scope.userId);
     }
-    const at = cursor ? Number(cursor) : 0;
     const all = Array.from({ length: this.count }, (_, i) => ({
       id: itemId(this.id, `${scope.userId}-${i}`),
       sourceId: this.id,
@@ -68,7 +68,7 @@ class Listing implements Source {
       text: `words for ${scope.userId} note ${i}`,
       updatedAt: T0 - i * 3_600_000,
     }));
-    return { items: all.slice(at, at + limit), next: at + limit < all.length ? String(at + limit) : null };
+    return pageOf(all, cursor, limit);
   }
 }
 

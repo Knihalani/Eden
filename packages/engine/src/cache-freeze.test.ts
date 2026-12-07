@@ -6,6 +6,7 @@ import { describe, expect, test } from "bun:test";
 import type { ContextItem, Scope } from "@eden/protocol";
 import { SourceMap } from "@eden/graph";
 import { Budget } from "@eden/llm";
+import { pageOf } from "./page.fixture";
 import { buildWorkload } from "../bench/workload";
 import type { ListPage, Source } from "@eden/sources";
 import { ItemCache, type CacheHit } from "./cache";
@@ -677,8 +678,7 @@ describe("idle users frozen (D325), continued", () => {
       description: "mail",
       search: async () => [],
       list: async (_s: Scope, cursor: string | undefined, limit: number): Promise<ListPage> => {
-        const at = cursor ? Number(cursor) : 0;
-        return { items: items.slice(at, at + limit), next: at + limit < items.length ? String(at + limit) : null };
+        return pageOf(items, cursor, limit);
       },
     };
     const cache = manual({ freezeIdleMs: 1, expireEveryMs: 1 });
@@ -714,8 +714,7 @@ describe("idle users frozen (D325), continued", () => {
         description: id,
         search: async () => [],
         list: async (_s: Scope, cursor: string | undefined, limit: number): Promise<ListPage> => {
-          const at = cursor ? Number(cursor) : 0;
-          return { items: items.slice(at, at + limit), next: at + limit < items.length ? String(at + limit) : null };
+          return pageOf(items, cursor, limit);
         },
       };
     };

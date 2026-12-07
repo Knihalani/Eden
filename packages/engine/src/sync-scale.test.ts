@@ -8,6 +8,7 @@ import { SourceMap } from "@eden/graph";
 import { Budget } from "@eden/llm";
 import { itemId, type ContextItem, type Scope } from "@eden/protocol";
 import type { ListPage, SearchQuery, Source } from "@eden/sources";
+import { pageOf } from "./page.fixture";
 import { ItemCache } from "./cache";
 import { ContextPartner } from "./partner";
 
@@ -54,8 +55,7 @@ class ListSource implements Source {
     await Bun.sleep(1);
     ListSource.inFlight--;
     const sorted = [...this.items].sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
-    const at = cursor ? Number(cursor) : 0;
-    return { items: sorted.slice(at, at + limit), next: at + limit < sorted.length ? String(at + limit) : null };
+    return pageOf(sorted, cursor, limit);
   }
 }
 

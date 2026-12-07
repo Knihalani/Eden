@@ -7,6 +7,7 @@ import { describe, expect, test } from "bun:test";
 import { Budget } from "@eden/llm";
 import type { ContextItem, Scope } from "@eden/protocol";
 import type { ListPage, Source } from "@eden/sources";
+import { pageOf } from "./page.fixture";
 import { corePartner } from "./core-partner.fixture";
 import { ItemCache } from "./cache";
 import { CardEnricher, type CardMaker } from "./cards";
@@ -25,11 +26,7 @@ class ListSource implements Source {
   }
   async list(_s: Scope, cursor: string | undefined, limit: number): Promise<ListPage> {
     await Bun.sleep(1);
-    const at = cursor ? Number(cursor) : 0;
-    return {
-      items: this.items.slice(at, at + limit),
-      next: at + limit < this.items.length ? String(at + limit) : null,
-    };
+    return pageOf(this.items, cursor, limit);
   }
 }
 

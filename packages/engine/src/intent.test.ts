@@ -3,6 +3,7 @@ import { SourceMap } from "@eden/graph";
 import { Budget, FakeModel } from "@eden/llm";
 import type { AgentEvent, ContextItem } from "@eden/protocol";
 import type { Source } from "@eden/sources";
+import { pageOf } from "./page.fixture";
 import { corePartner } from "./core-partner.fixture";
 import {
   automated,
@@ -441,8 +442,7 @@ describe("an item steering its own requests (anchoredIntents)", () => {
     description: "Mail",
     search: async () => [],
     list: async (_scope, cursor, limit) => {
-      const at = cursor ? Number(cursor) : 0;
-      return { items: items.slice(at, at + limit), next: at + limit < items.length ? String(at + limit) : null };
+      return pageOf(items, cursor, limit);
     },
   });
 

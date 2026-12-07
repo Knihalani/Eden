@@ -3,6 +3,7 @@ import { SourceMap } from "@eden/graph";
 import { Budget } from "@eden/llm";
 import { itemId, type AgentEvent, type ContextItem, type ObserveResult, type Scope } from "@eden/protocol";
 import { StaticSource, type ListPage, type SearchQuery, type Source, type SourceFanout } from "@eden/sources";
+import { pageOf } from "./page.fixture";
 import { ItemCache } from "./cache";
 import { ContextPartner } from "./partner";
 import { SyncManager, type SyncOptions } from "./sync";
@@ -43,8 +44,7 @@ class ListSource implements Source {
     if (this.gate) await this.gate;
     if (this.failLists) throw new Error("500 Internal Server Error");
     const sorted = [...this.items].sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
-    const at = cursor ? Number(cursor) : 0;
-    return { items: sorted.slice(at, at + limit), next: at + limit < sorted.length ? String(at + limit) : null };
+    return pageOf(sorted, cursor, limit);
   }
 }
 

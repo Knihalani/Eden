@@ -7,6 +7,7 @@
  * sync tests' reviews ask). The clock and timers are the test's own.
  */
 import { describe, expect, test } from "bun:test";
+import { pageOf } from "./page.fixture";
 import { manual, T0 } from "./sync-manual.fixture";
 import { itemId, type ContextItem, type Scope } from "@eden/protocol";
 import type { ListPage, Source, SourceFanout } from "@eden/sources";
@@ -30,7 +31,6 @@ class Listing implements Source {
   }
   async list(scope: Scope, cursor: string | undefined, limit: number): Promise<ListPage> {
     if (this.gate) await this.gate;
-    const at = cursor ? Number(cursor) : 0;
     const all = Array.from({ length: this.count }, (_, i) => ({
       id: itemId(this.id, `${scope.userId}-${i}`),
       sourceId: this.id,
@@ -39,7 +39,7 @@ class Listing implements Source {
       text: `words for ${scope.userId} note ${i}`,
       updatedAt: T0 - i * 3_600_000,
     }));
-    return { items: all.slice(at, at + limit), next: at + limit < all.length ? String(at + limit) : null };
+    return pageOf(all, cursor, limit);
   }
 }
 

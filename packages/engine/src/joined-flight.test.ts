@@ -7,6 +7,7 @@ import { describe, expect, test } from "bun:test";
 import { SourceMap } from "@eden/graph";
 import { itemId, type AgentEvent, type ContextItem, type Scope } from "@eden/protocol";
 import type { SearchQuery, Source } from "@eden/sources";
+import { pageOf } from "./page.fixture";
 import { corePartner } from "./core-partner.fixture";
 
 const MIN = 60_000;
@@ -57,8 +58,7 @@ class Held implements Source {
   async list(_s: Scope, cursor: string | undefined, limit: number) {
     if (this.failList) throw new Error("503 Service Unavailable");
     const all = [...this.docs.keys()].map((r) => this.item(r)!);
-    const at = cursor ? Number(cursor) : 0;
-    return { items: all.slice(at, at + limit), next: at + limit < all.length ? String(at + limit) : null };
+    return pageOf(all, cursor, limit);
   }
 }
 

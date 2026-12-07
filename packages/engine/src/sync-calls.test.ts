@@ -7,6 +7,7 @@ import { describe, expect, test } from "bun:test";
 import { SourceMap } from "@eden/graph";
 import { itemId, type ContextItem, type Scope } from "@eden/protocol";
 import type { ListPage, SearchQuery, Source } from "@eden/sources";
+import { pageOf } from "./page.fixture";
 import { corePartner } from "./core-partner.fixture";
 import { ItemCache } from "./cache";
 import type { Trace } from "./trace";
@@ -44,11 +45,7 @@ class Counted implements Source {
   async list(_s: Scope, cursor: string | undefined, limit: number, _signal?: AbortSignal): Promise<ListPage> {
     this.lists++;
     if (this.failLists) throw new Error("500 Internal Server Error");
-    const at = cursor ? Number(cursor) : 0;
-    return {
-      items: this.items.slice(at, at + limit),
-      next: at + limit < this.items.length ? String(at + limit) : null,
-    };
+    return pageOf(this.items, cursor, limit);
   }
 }
 

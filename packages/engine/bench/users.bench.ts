@@ -34,6 +34,7 @@ import type { ContextItem, Scope } from "@eden/protocol";
 import { SourceMap } from "@eden/graph";
 import { Budget, DEFAULT_LIMITS } from "@eden/llm";
 import type { ListPage, Source } from "@eden/sources";
+import { pageOf } from "../src/page.fixture";
 import { ItemCache } from "../src/cache";
 import type { EngineConfig } from "../src/config";
 import { ContextPartner } from "../src/partner";
@@ -96,11 +97,7 @@ class ListSource implements Source {
     return [];
   }
   async list(_scope: Scope, cursor: string | undefined, limit: number): Promise<ListPage> {
-    const at = cursor ? Number(cursor) : 0;
-    return {
-      items: this.items.slice(at, at + limit),
-      next: at + limit < this.items.length ? String(at + limit) : null,
-    };
+    return pageOf(this.items, cursor, limit);
   }
 }
 
