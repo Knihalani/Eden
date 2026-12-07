@@ -309,7 +309,17 @@ function fileMeta(path: string, size: number, mtimeMs: number, text: string): Re
   // dates and a gym membership noise-verdicted because the reader could not see they were the user's own.
   // The first blank line ends the head; recipients cap against archival header dumps.
   if (extname(path).toLowerCase() === ".eml") {
-    const head = text.slice(0, 8_000).split(/\r?\n\r?\n/, 1)[0] ?? "";
+    const bounded = text.slice(0, 8_000);
+    const separator = bounded.search(/\r?\n\r?\n/);
+    const truncated = bounded.length === 8_000 && text.length > bounded.length;
+    const complete = truncated ? bounded.slice(0, bounded.lastIndexOf("\n")) : bounded;
+    const finalLine = truncated ? bounded.slice(bounded.lastIndexOf("\n") + 1) : "";
+    const head =
+      separator >= 0
+        ? bounded.slice(0, separator)
+        : finalLine.startsWith(" ") || finalLine.startsWith("\t")
+          ? complete.slice(0, complete.lastIndexOf("\n"))
+          : complete;
     const hops: string[] = [];
     // A cap must never cut through an address: the fragment would read as a different recipient, and the
     // owner inference trusts structured meta over the intact header in the text. Whole recipients join

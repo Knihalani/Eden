@@ -328,3 +328,17 @@ test("an uppercase .EML unfolds folded recipients and keeps every delivery hop i
     expect(eml?.meta?.to).toBe("all-staff@company.example, Priya Raman <priya@company.example>");
     expect(eml?.meta?.["delivered-to"]).toBe("user@example.com,forwarder@example.com");
   }));
+
+test("an .eml header cap drops an incomplete folded address", () =>
+  withDir(async (dir) => {
+    const prefix = "X-Archive: ${";
+    const filler = "x".repeat(7_970 - prefix.length);
+    writeFileSync(
+      join(dir, "truncated.eml"),
+      `${prefix}${filler}\nTo: user@example.com,\n\tpartial@example.com\n\nBody`,
+    );
+    const s = new FileSource("docs", "local docs", { paths: [dir] });
+    const page = await s.list(scope, undefined, 10, signal);
+    const eml = page.items.find((i) => i.title === "truncated.eml");
+    expect(eml?.meta?.to).toBeUndefined();
+  }));
