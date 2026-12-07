@@ -32,7 +32,7 @@ class Counting extends RecentSource {
     if (this.down) throw new Error("down");
     return matchingItems(this.items, q, 4);
   }
-  override list(_scope: Scope, cursor: string | undefined, limit: number): Promise<ListPage> {
+  override async list(_scope: Scope, cursor: string | undefined, limit: number): Promise<ListPage> {
     this.lists++;
     return super.list(_scope, cursor, limit);
   }

@@ -40,7 +40,7 @@ class FetchSource extends RecentSource {
   override async search(q: SearchQuery): Promise<ContextItem[]> {
     return matchingItems(this.items, q);
   }
-  override list(_scope: Scope, cursor: string | undefined, limit: number): Promise<ListPage> {
+  override async list(_scope: Scope, cursor: string | undefined, limit: number): Promise<ListPage> {
     this.lists++;
     return super.list(_scope, cursor, limit);
   }

@@ -6,10 +6,13 @@ import { pageOf } from "./page.fixture";
 export class ArraySource implements Source {
   readonly kind = "test";
   readonly description = "test";
-  constructor(
-    readonly id: string,
-    public items: ContextItem[] = [],
-  ) {}
+  readonly id: string;
+  public items: ContextItem[];
+  constructor(id: string, items: ContextItem[] = []) {
+    this.id = id;
+    // A test may keep or reuse the array it passed: the source owns its own mutable copy.
+    this.items = [...items];
+  }
   async search(_q: SearchQuery, _signal: AbortSignal): Promise<ContextItem[]> {
     return [];
   }
