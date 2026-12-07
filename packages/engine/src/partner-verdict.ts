@@ -1189,8 +1189,17 @@ export abstract class PartnerVerdict extends PartnerCheck {
     // and entity admission are precise signals and never read the margin. Measured on the aged-corpus
     // benchmark: 0.15 drops the cross-fact seats while multi-fact requests keep every genuine one.
     const COSINE_MARGIN = 0.15;
+    // The bar is the best ELIGIBLE fact only: an expired, future-dated or clearance fact cannot take a
+    // seat, and letting its cosine set the cutoff would hide a current constraint behind a fact that
+    // can never surface — the margin would protect exactly the wrong memory.
     let maxCosine = 0;
-    if (s.memoryDense) for (const c of s.memoryDense.values()) if (c > maxCosine) maxCosine = c;
+    for (const fact of facts) {
+      if (fact.validFrom && fact.validFrom > day) continue;
+      if (fact.validTo && fact.validTo < day) continue;
+      if (fact.predicate === "clearance") continue;
+      const c = s.memoryDense?.get(fact.id) ?? 0;
+      if (c > maxCosine) maxCosine = c;
+    }
     const scored: { fact: MemoryFact; score: number }[] = [];
     for (const fact of facts) {
       if (fact.validFrom && fact.validFrom > day) continue;
