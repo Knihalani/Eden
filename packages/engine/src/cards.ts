@@ -2000,14 +2000,25 @@ export class CardEnricher {
     // page — the snapshot-only version left them unscored whenever no extraction drain ever ran.
     for (;;) {
       // Captures are live and unscored by construction: link precedes capture; scoring and unlink both delete.
-      const pending = [...u.sweepTexts];
-      if (pending.length === 0) {
+      const rest = [...u.sweepTexts];
+      if (rest.length === 0) {
         // Scores are the verdict sweep's input, and the capture-time kick fires before any exist:
         // deferred pages would otherwise keep screen priors forever. Completion is when they exist.
         if (u.verdictSweeping === null)
           u.verdictSweeping = this.verdictSweep(u).finally(() => (u.verdictSweeping = null));
         return;
       }
+      // Seating priority reaches the screen sweep too: a verdict candidate is no candidate at all
+      // until it is scored, and an insertion-ordered pass over a boot corpus takes the better part
+      // of an hour on a contended embedder — noise the user is looking at cannot wait it out.
+      // Rounds are bounded so a priority arriving mid-pass is picked up within a round, not a pass.
+      const pending = rest
+        .sort((a, b) => {
+          const pa = u.verdictPriority.has(a[0]) ? 1 : 0;
+          const pb = u.verdictPriority.has(b[0]) ? 1 : 0;
+          return pb - pa;
+        })
+        .slice(0, 256);
       let stopped = true;
       for (let i = 0; i < pending.length && !u.abort.signal.aborted; i += 32) {
         // Forget can land mid-sweep: revalidate before the text leaves for the embedder.
