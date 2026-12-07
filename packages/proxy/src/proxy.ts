@@ -1534,7 +1534,7 @@ export function createProxy(options: ProxyOptions): (req: Request) => Promise<Re
         pruneUser = typeof bf === "string" && bf !== "" ? bf : (options.defaultUser ?? "");
       }
     }
-    const pruneKey = `${pruneUser}#${pruneDiscriminator}`;
+    const pruneKey = tupleKey([pruneUser, pruneDiscriminator]);
     const frozenPrune = options.schemaPruneTurns && !options.shadow ? frozenPrunes.get(pruneKey) : undefined;
     if (
       options.schemaPruneTurns &&
