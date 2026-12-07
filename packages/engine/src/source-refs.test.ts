@@ -15,6 +15,17 @@ const HOUR = 3_600_000;
 const T0 = Date.UTC(2026, 10, 2, 9);
 const HOLD = itemId("mail", "hold");
 
+const syncConfig = () => ({
+  ...CORE_CONFIG,
+  sync: true,
+  syncPush: true,
+  syncOnDemand: true,
+  syncPageSize: 1,
+  syncPollPageSize: 1,
+  syncCallsPerMin: 600,
+  verifyDelivery: true,
+});
+
 class Mail implements Source {
   readonly id = "mail";
   readonly kind = "test";
@@ -88,16 +99,7 @@ async function setup(cache = new ItemCache()) {
     budget: new Budget(),
     model: null,
     now: () => clock,
-    config: {
-      ...CORE_CONFIG,
-      sync: true,
-      syncPush: true,
-      syncOnDemand: true,
-      syncPageSize: 1,
-      syncPollPageSize: 1,
-      syncCallsPerMin: 600,
-      verifyDelivery: true,
-    },
+    config: syncConfig(),
   });
   for (const u of [user, user2]) {
     p.sync!.track(u, clock);
@@ -356,16 +358,7 @@ describe("sourceRefs (D347): a notice naming its changed refs", () => {
       budget: new Budget(),
       model: null,
       now: () => clock,
-      config: {
-        ...CORE_CONFIG,
-        sync: true,
-        syncPush: true,
-        syncOnDemand: true,
-        syncPageSize: 1,
-        syncPollPageSize: 1,
-        syncCallsPerMin: 600,
-        verifyDelivery: true,
-      },
+      config: syncConfig(),
     });
     p.sync!.track(user, clock);
     while (!p.sync!.warm(user)) {

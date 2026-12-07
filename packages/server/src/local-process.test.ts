@@ -6,6 +6,19 @@ import { join, resolve } from "node:path";
 const root = resolve(import.meta.dir, "../../..");
 const token = "local_" + "a".repeat(37);
 
+const readReady = async (stdout: ReadableStream<Uint8Array>) => {
+  const reader = stdout.getReader();
+  const first = await Promise.race([
+    reader.read(),
+    Bun.sleep(15000).then(() => {
+      throw new Error("ready timeout");
+    }),
+  ]);
+  const ready = new TextDecoder().decode(first.value);
+  expect(ready).toMatch(/^EDEN_LOCAL_READY [0-9]+\n$/);
+  return { port: Number(ready.trim().split(" ")[1]), reader };
+};
+
 async function exercise(compiled: boolean) {
   const dir = mkdtempSync(join(tmpdir(), "eden-local-"));
   const buildDir = compiled ? mkdtempSync(join(tmpdir(), "eden-local-build-")) : null;
@@ -83,16 +96,7 @@ async function exercise(compiled: boolean) {
       },
     });
     const stderr = new Response(child.stderr as ReadableStream<Uint8Array>).text();
-    const reader = (child.stdout as ReadableStream<Uint8Array>).getReader();
-    const first = await Promise.race([
-      reader.read(),
-      Bun.sleep(15000).then(() => {
-        throw new Error("ready timeout");
-      }),
-    ]);
-    const ready = new TextDecoder().decode(first.value);
-    expect(ready).toMatch(/^EDEN_LOCAL_READY [0-9]+\n$/);
-    const port = Number(ready.trim().split(" ")[1]);
+    const { port, reader } = await readReady(child.stdout as ReadableStream<Uint8Array>);
     expect(port).toBeGreaterThan(1024);
     if (process.platform === "linux") {
       expect(readFileSync(`/proc/${child.pid}/task/${child.pid}/children`, "utf8").trim()).toBe("");
@@ -185,16 +189,7 @@ test("standalone serve survives without a stdin pipe", async () => {
     },
   });
   try {
-    const reader = (child.stdout as ReadableStream<Uint8Array>).getReader();
-    const first = await Promise.race([
-      reader.read(),
-      Bun.sleep(15000).then(() => {
-        throw new Error("ready timeout");
-      }),
-    ]);
-    const ready = new TextDecoder().decode(first.value);
-    expect(ready).toMatch(/^EDEN_LOCAL_READY [0-9]+\n$/);
-    const port = Number(ready.trim().split(" ")[1]);
+    const { port } = await readReady(child.stdout as ReadableStream<Uint8Array>);
     await Bun.sleep(500);
     expect(child.exitCode).toBeNull();
     const health = await fetch(`http://127.0.0.1:${port}/healthz`);
