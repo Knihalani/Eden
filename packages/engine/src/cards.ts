@@ -1837,14 +1837,23 @@ export class CardEnricher {
           let wrongWidth = false;
           for (let j = 0; j < part.length; j++) {
             const vector = vectors[j];
-            if (vector === undefined) continue;
+            // A missing vector is no reading at all: the capture is dropped like an evicted one —
+            // coverage the next enqueue re-captures — or the re-collect loop re-embeds it forever.
+            if (vector === undefined) {
+              u.sweepTexts.delete(part[j]![0]);
+              continue;
+            }
             if (vector.length !== screen.weights.dim) {
               wrongWidth = true;
               continue;
             }
             const score = screenScore(screen.weights, vector);
-            u.scores.set(part[j]![0], score);
             u.sweepTexts.delete(part[j]![0]);
+            // The capture-time kick runs this sweep beside an extraction batch's own embed: the batch
+            // may have scored the same content while this embed was in flight. Its judgment stands —
+            // a second report of the same hash would double-count in the journal.
+            if (u.scores.has(part[j]![0])) continue;
+            u.scores.set(part[j]![0], score);
             this.deps.judge?.(u.scope, part[j]![0], score);
             // New evidence wants a re-sort: the next batch reads the queue in the light of it.
             u.queueDirty = true;

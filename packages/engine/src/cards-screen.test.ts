@@ -108,6 +108,31 @@ describe("cardsScreen: the embedding screen at extraction admission", () => {
     expect(judged.length).toBe(30);
   });
 
+  test("the sweep covers what the extraction queue trims, and judges no content twice", async () => {
+    // The defect the coverage fix answers: the queue trims at maxQueue, so a sweep reading the queue
+    // judged at most maxQueue items — here 5 of 20. Reading the capture instead, every held item is
+    // judged exactly once whichever path (sweep or extraction admission) scores it first.
+    const maker = new TableMaker();
+    const judged: string[] = [];
+    const e = new CardEnricher(
+      {
+        maker: maker as never,
+        budget: new Budget(),
+        now: () => NOW,
+        screen: screen([0, 0]),
+        judge: (_scope: Scope, hash: string) => judged.push(hash),
+      },
+      { maxQueue: 5 },
+    );
+    e.enqueue(
+      scope,
+      Array.from({ length: 20 }, (_, i) => item("s" + i, "Noise " + i, FACTOID + " " + i)),
+    );
+    await e.idle();
+    expect(judged.length).toBe(20);
+    expect(new Set(judged).size).toBe(20);
+  });
+
   test("parseVerdicts reads index-aligned noise flags and fails open on garbage", async () => {
     const { parseVerdicts } = await import("./cards");
     expect(parseVerdicts('{"verdicts":[{"i":0,"noise":true},{"i":2,"noise":false}]}', 3)).toEqual([true, null, false]);
