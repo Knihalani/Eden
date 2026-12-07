@@ -365,8 +365,6 @@ export function buildPartner(options: BuildOptions): ContextPartner {
       // A lost append loses one judgment, never correctness: the in-memory map is the truth of the moment.
     }
   };
-  // Assigned once the dense lane exists: extraction reads its coverage to yield during backfill.
-  let semanticForYield: SemanticIndex | undefined;
   const noiseWeight = (scope: Scope, hash: string): number => {
     const judged = noiseJudgments.get(judgmentKey(scope, hash));
     if (judged === undefined) return 1;
@@ -376,7 +374,7 @@ export function buildPartner(options: BuildOptions): ContextPartner {
     const p = Math.min(0.999, Math.max(0.001, judged));
     return Math.max(0.05, Math.min(1, Math.pow(p / (1 - p), 0.75)));
   };
-  const cards =
+  const cards: CardEnricher | undefined =
     models.cards && config.cards
       ? new CardEnricher(
           {
@@ -396,7 +394,7 @@ export function buildPartner(options: BuildOptions): ContextPartner {
             // endpoint has no contention to protect, so the yield is wired only for the shared case.
             extractionYield:
               embedBase === "" || embedBase === modelBase
-                ? (scope: Scope) => semanticForYield?.backfillPending(scope) === true
+                ? (scope: Scope): boolean => semantic?.backfillPending(scope) === true
                 : undefined,
             // EDEN_SCREEN + the embedding endpoint: prefilter-rejected factoids are rescued and
             // constraint-worded noise is refused, for one batched embedding call per extraction batch.
@@ -451,7 +449,7 @@ export function buildPartner(options: BuildOptions): ContextPartner {
           ),
         })
       : undefined;
-  const semantic =
+  const semantic: SemanticIndex | undefined =
     models.semantic && config.semanticRecall
       ? new SemanticIndex(models.semantic, {
           ...(adapter() ? { adapter: adapter()! } : {}),
@@ -477,7 +475,6 @@ export function buildPartner(options: BuildOptions): ContextPartner {
           },
         })
       : undefined;
-  semanticForYield = semantic;
   const cache = new ItemCache();
   // Before the partner is built: it wires the sync's state into what a persisted user carries.
   if (options.persist) cache.persist(options.persist);
