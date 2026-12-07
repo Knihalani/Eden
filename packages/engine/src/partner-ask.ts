@@ -831,6 +831,12 @@ ${told}`
     // the object when incompleteness already emits it: a demoted corpus is a permanent healthy state,
     // never a signal the index is still settling, so it never gates the object's presence itself.
     const noiseJudged = this.deps.semantic?.noiseJudged(s.scope) ?? 0;
+    // What seats is what needs verifying: noise the user can see outranks every deeper item in the
+    // verdict queue. The top of the seating is the visible part — beyond it the citations thin out.
+    this.deps.cards?.prioritizeVerdicts(
+      s.scope,
+      items.slice(0, 10).map((i) => i.id),
+    );
     return {
       answer,
       citations: this.cited(items),

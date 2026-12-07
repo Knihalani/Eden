@@ -1346,6 +1346,9 @@ class UserCards {
   /** Null-verdict retries per content hash, capped: a pass that reads nothing back has asked nothing,
    *  but an item that never parses must not spend the reader's budget forever. */
   readonly verdictTries = new Map<string, number>();
+  /** Content hashes seating in answers, most recently first: the verdict budget is the scarcest
+   *  resource in the pipeline, and what the user can see is where it pays. */
+  readonly verdictPriority = new Set<string>();
   sweeping: Promise<void> | null = null;
   /** Wall-clock start of the current backfill yield, capped: extraction matters too (`extractionYield`). */
   yieldSince?: number;
@@ -2068,7 +2071,13 @@ export class CardEnricher {
         .filter(
           ([hash]) => !u.verdicted.has(hash) && !u.queued.has(hash) && u.holders.has(hash) && u.verdictTexts.has(hash),
         )
-        .sort((a, b) => b[1] - a[1])
+        // Seating first: a noise item the user is looking at outranks every deeper item in the
+        // queue, however confidently the screen scored it — visibility is the damage.
+        .sort((a, b) => {
+          const pa = u.verdictPriority.has(a[0]) ? 1 : 0;
+          const pb = u.verdictPriority.has(b[0]) ? 1 : 0;
+          return pb - pa || b[1] - a[1];
+        })
         .slice(0, 10);
       if (candidates.length === 0) return;
       const sweepItem = (hash: string) => {
@@ -2165,8 +2174,10 @@ export class CardEnricher {
       if (!u.holders.has(hash)) continue;
       if (v.verdicts[i] === true) this.deps.judge!(u.scope, hash, 0.02, "verdict");
       else if (v.verdicts[i] === false) this.deps.judge!(u.scope, hash, 0.98, "verdict");
-      if (v.verdicts[i] !== null) u.verdictTexts.delete(hash);
-      else {
+      if (v.verdicts[i] !== null) {
+        u.verdictTexts.delete(hash);
+        u.verdictPriority.delete(hash);
+      } else {
         const tries = (u.verdictTries.get(hash) ?? 0) + 1;
         u.verdictTries.set(hash, tries);
         if (tries < 3) u.verdicted.delete(hash);
@@ -2885,6 +2896,30 @@ export class CardEnricher {
     return u !== undefined && (u.queue.length > 0 || u.draining !== null || u.preparing.size > 0);
   }
 
+  /**
+   * Marks the items an answer just seated for priority verdicts. Verification is the scarcest
+   * budget in the pipeline: thousands of items outrank one another by screen score, but the
+   * handful the user is looking at are where noise does its damage — a seating item jumps the
+   * sweep's queue ahead of every deeper confident score. Bounded and recency-ordered; a hash
+   * leaves the set when its verdict lands or its content is forgotten.
+   */
+  prioritizeVerdicts(scope: Scope, itemIds: readonly string[]): void {
+    const u = this.users.get(scopeKey(scope));
+    if (u === undefined || this.deps.maker.verdict === undefined) return;
+    let touched = false;
+    for (const id of itemIds) {
+      const hash = u.byItem.get(id);
+      if (hash === undefined || u.verdicted.has(hash) || !u.verdictTexts.has(hash)) continue;
+      u.verdictPriority.delete(hash);
+      u.verdictPriority.add(hash);
+      touched = true;
+    }
+    while (u.verdictPriority.size > 200) u.verdictPriority.delete(u.verdictPriority.keys().next().value as string);
+    if (!touched) return;
+    if (u.verdictSweeping === null)
+      u.verdictSweeping = this.verdictSweep(u).finally(() => (u.verdictSweeping = null));
+  }
+
   /** The ids of the user's items with a constraint card, newest last; `cardsOf` decides which state is live. */
   carded(scope: Scope): string[] {
     const u = this.users.get(scopeKey(scope));
@@ -2979,6 +3014,7 @@ function unlink(u: UserCards, id: string): void {
   u.verdictTexts.delete(hash);
   u.verdicted.delete(hash);
   u.verdictTries.delete(hash);
+  u.verdictPriority.delete(hash);
   dropCard(u, hash);
 }
 
