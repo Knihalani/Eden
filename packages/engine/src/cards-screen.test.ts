@@ -187,6 +187,43 @@ describe("cardsScreen: the embedding screen at extraction admission", () => {
     expect(judged.some(([, s]) => s === 0.98)).toBe(true);
   });
 
+  test("a truncated verdict reply is counted, and the fail-open still stands", async () => {
+    // The XL failure mode: the reply is cut at the output cap and every verdict parses null — the
+    // chain never fires, and before the count nothing said so. Behaviour is unchanged (no override),
+    // but the operator's counters move.
+    const maker = new TableMaker();
+    maker.verdict = async (items: unknown[]) => ({
+      verdicts: items.map(() => null),
+      costUsd: 0,
+      truncated: true,
+    });
+    const judged: [string, number][] = [];
+    const e = cardEnricher(maker, {
+      screen: screen([0, 0]),
+      judge: (_scope: Scope, hash: string, score: number) => judged.push([hash, score]),
+    });
+    e.enqueue(scope, [item("v1", "Petting zoo day", FACTOID)]);
+    await e.idle();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(e.stats.verdictTruncated).toBe(1);
+    expect(e.stats.verdictUnread).toBe(1);
+    expect(judged.some(([, s]) => s === 0.02 || s === 0.98)).toBe(false);
+  });
+
+  test("a verdict reply that reads is neither truncated nor unread", async () => {
+    const maker = new TableMaker();
+    maker.verdict = async (items: unknown[]) => ({ verdicts: items.map(() => true as boolean | null), costUsd: 0 });
+    const e = cardEnricher(maker, {
+      screen: screen([0, 0]),
+      judge: () => {},
+    });
+    e.enqueue(scope, [item("v1", "Petting zoo day", FACTOID)]);
+    await e.idle();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(e.stats.verdictTruncated).toBe(0);
+    expect(e.stats.verdictUnread).toBe(0);
+  });
+
   test("a failed embed fails open: extraction decides, as without the screen", async () => {
     const maker = new TableMaker();
     const failing = screenWith(async () => {

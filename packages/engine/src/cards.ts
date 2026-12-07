@@ -752,6 +752,8 @@ export interface CardMaker {
 export interface VerdictBatch {
   verdicts: (boolean | null)[];
   costUsd: number;
+  /** The reply hit the output cap (`finish_reason` "length"): what parsed stands, but the budget may be short. */
+  truncated?: boolean;
 }
 
 /** What a maker returns for a batch. */
@@ -855,7 +857,11 @@ export class ModelCardMaker implements CardMaker {
         json: true,
         signal,
       });
-      return { verdicts: parseVerdicts(res.text, items.length), costUsd: res.costUsd };
+      return {
+        verdicts: parseVerdicts(res.text, items.length),
+        costUsd: res.costUsd,
+        truncated: res.truncated === true,
+      };
     } catch {
       // No verdict is the screen's verdict standing — fail open, never wrong.
       return { verdicts: items.map(() => null), costUsd: 0 };
@@ -1382,6 +1388,10 @@ export interface CardStats {
   requested: number;
   /** `cardsRequestsFix`: batches whose reply left the requests list out, asked again for requests only. */
   reasked: number;
+  /** Verdict replies cut at the output cap: the chain may be reading nothing, and it never says so itself. */
+  verdictTruncated: number;
+  /** Verdict calls that yielded not one verdict (an unreadable reply, or the call never answered): fail-open is silent, the count is not. */
+  verdictUnread: number;
   /**
    * `cardsSourceAware`: items left unread because their source is one of many the user's lookups have not used and
    * they name none of the user's people (read once a lookup uses the source: `enqueue` again).
@@ -1423,6 +1433,8 @@ export class CardEnricher {
     requested: 0,
     deferred: 0,
     reasked: 0,
+    verdictTruncated: 0,
+    verdictUnread: 0,
   };
   /**
    * Span tracing (`spans.ts`): each enrichment call is a `cards.make` span (counts only, D19). The partner sets it
@@ -2250,6 +2262,10 @@ export class CardEnricher {
               );
               this.deps.budget.settle(vres, v.costUsd);
               this.stats.costUsd += v.costUsd;
+              // A null parse fails open silently — the verdict chain once never fired for twenty minutes
+              // on the XL server and nothing said so. The behaviour still fails open; the count says so.
+              if (v.truncated === true) this.stats.verdictTruncated++;
+              if (v.verdicts.every((x) => x === null)) this.stats.verdictUnread++;
               if (!u.abort.signal.aborted && this.users.get(key) === u) {
                 for (let i = 0; i < asking.length; i++) {
                   if (!u.holders.has(asking[i]!.hash)) continue;
