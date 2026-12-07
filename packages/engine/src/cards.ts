@@ -1390,7 +1390,10 @@ export interface CardStats {
   reasked: number;
   /** Verdict replies cut at the output cap: the chain may be reading nothing, and it never says so itself. */
   verdictTruncated: number;
-  /** Verdict calls that yielded not one verdict (an unreadable reply, or the call never answered): fail-open is silent, the count is not. */
+  /**
+   * Verdict calls that yielded not one verdict (an unreadable reply, or the call never answered): fail-open is
+   * silent, the count is not.
+   */
   verdictUnread: number;
   /**
    * `cardsSourceAware`: items left unread because their source is one of many the user's lookups have not used and
