@@ -674,4 +674,3 @@ describe("cardsScreen: the embedding screen at extraction admission", () => {
     expect(unionAddressing(both, { to: "a@x.com" })!.to).toBe(both!.to);
   });
 });
-
