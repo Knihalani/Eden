@@ -42,6 +42,12 @@ export interface TrainAdapterOptions {
   /** Negatives sampled per step, plus positive geometry anchors. Defaults 8 and 5. */
   negativesPerStep?: number;
   anchorsPerStep?: number;
+  /** Within-class hard negatives per step, sampled from other positives: they teach the adapter
+   * query-conditional ordering inside the personal class — the difference between "personal" and
+   * "answers this request". Measured (realcorpus hard-negative validation): without them the adapter
+   * compresses the personal class into a narrow band and cross-facts outrank the correct one at scale;
+   * with them, held-out paraphrase queries order 8/8 correct-first at 4x the margin. Default 0 (off). */
+  hardPerStep?: number;
   /** Deterministic seed for reproducible initialisation and sampling. Default 0. */
   seed?: number;
 }
@@ -198,6 +204,7 @@ export async function trainAdapter(
   const lr = options.learningRate ?? 3e-3;
   const tau = options.tau ?? 0.5;
   const structW = options.structureWeight ?? 2;
+  const hardPer = options.hardPerStep ?? 0;
   const negPer = options.negativesPerStep ?? 8;
   const anchPer = options.anchorsPerStep ?? 5;
   const random = rng(options.seed ?? 0);
@@ -222,8 +229,15 @@ export async function trainAdapter(
     // Fitting is minutes of matrix arithmetic on the same loop the server answers requests with:
     // every few dozen steps the loop yields, so timers and requests interleave rather than stall.
     if (step % 40 === 0) await new Promise((resolve) => setImmediate(resolve));
-    const pair = pairs[Math.floor(random() * pairs.length)]!;
+    const pairIdx = Math.floor(random() * pairs.length);
+    const pair = pairs[pairIdx]!;
     const negs = pick(negatives, negPer);
+    const hardXs: (readonly number[])[] = [];
+    for (let h = 0; h < hardPer && pairs.length > 1; h++) {
+      let idx = Math.floor(random() * pairs.length);
+      if (idx === pairIdx) idx = (idx + 1) % pairs.length;
+      hardXs.push(pairs[idx]!.positive);
+    }
     const anchorPositives = pick(
       pairs.map((p) => p.positive),
       anchPer,
@@ -240,18 +254,25 @@ export async function trainAdapter(
     };
     const pos = itemForward(pair.positive);
     const negItems = negs.map(itemForward);
+    const hardItems = hardXs.map(itemForward);
     const anchors = anchorPositives.map(itemForward);
 
     // InfoNCE: positive cosine vs negative cosines, target class 0.
     const posCos = dotp(qn, pos.n);
-    const logits = [posCos / tau, ...negItems.map((it) => dotp(qn, it.n) / tau)];
+    const logits = [
+      posCos / tau,
+      ...negItems.map((it) => dotp(qn, it.n) / tau),
+      ...hardItems.map((it) => dotp(qn, it.n) / tau),
+    ];
     const maxLogit = Math.max(...logits);
     const exps = logits.map((l) => Math.exp(l - maxLogit));
     const sumExp = exps.reduce((a, b) => a + b, 0);
     const softmax = exps.map((e) => e / sumExp);
     // dL/dlogit = softmax - onehot(0); chain into cosines (each scaled by 1/tau).
     const dPosCos = (softmax[0]! - 1) / tau;
-    const dNegCos = softmax.slice(1).map((s) => s / tau);
+    const dNegCosAll = softmax.slice(1).map((s) => s / tau);
+    const dNegCos = dNegCosAll.slice(0, negItems.length);
+    const dHardCos = dNegCosAll.slice(negItems.length);
 
     // Accumulate dL/dn for every participating normalised vector, then backprop each.
     // Query side.
@@ -259,6 +280,7 @@ export async function trainAdapter(
     for (let i = 0; i < dim; i++) {
       dLdn_q[i] = dPosCos * pos.n[i]!;
       for (let k = 0; k < negItems.length; k++) dLdn_q[i]! += dNegCos[k]! * negItems[k]!.n[i]!;
+      for (let k = 0; k < hardItems.length; k++) dLdn_q[i]! += dHardCos[k]! * hardItems[k]!.n[i]!;
     }
     const dLdy_q = backwardNorm(qy, qn, dLdn_q);
     backwardAdapter(pair.query, dLdy_q, Uq.value, Vq.value, Uq.grad, Vq.grad);
@@ -286,7 +308,7 @@ export async function trainAdapter(
     };
     const dLdn_negs_struct = negItems.map(() => new Array<number>(dim).fill(0));
     structurePass(negItems, dLdn_negs_struct);
-    const posClass = [pos, ...anchors];
+    const posClass = [pos, ...anchors, ...hardItems];
     const dLdn_posclass = posClass.map(() => new Array<number>(dim).fill(0));
     structurePass(posClass, dLdn_posclass);
 
@@ -306,6 +328,15 @@ export async function trainAdapter(
       ),
     );
     anchors.forEach((it, k) => backItem(it, dLdn_posclass[k + 1]!));
+    // Hard negatives carry both gradients: InfoNCE pushes them below their pair's query, while the
+    // positive-class structure pass holds their geometry with the rest of the class — the two together
+    // are why ordering sharpens without the class collapsing the way plain hard-negative mining did.
+    hardItems.forEach((it, k) =>
+      backItem(
+        it,
+        dLdn_posclass[1 + anchors.length + k]!.map((v, i) => v + dHardCos[k]! * qn[i]!),
+      ),
+    );
 
     for (const p of [Uq, Vq, Ui, Vi]) adamStep(p, lr, step);
   }

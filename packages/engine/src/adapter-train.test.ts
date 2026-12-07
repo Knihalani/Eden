@@ -101,3 +101,48 @@ describe("MASS_DISTRIBUTION", () => {
     expect(MASS_DISTRIBUTION.test("your dental plan renews in March")).toBe(false);
   });
 });
+
+describe("trainAdapter hard negatives", () => {
+  // Within-class-confusable fixture: every fact shares the personal-class direction and differs only
+  // in a small unique component — the measured real-corpus shape that compresses under mass-dist-only
+  // training. Queries sit near their fact's unique component.
+  const dim = 16;
+  function confusableFixture() {
+    const personal = Array.from({ length: dim }, (_, i) => (i < 6 ? 0.8 : 0.02));
+    const pairs: TrainingPair[] = [];
+    for (let f = 0; f < 4; f++) {
+      const dir = personal.map((v, i) => v + (i === 6 + f ? 0.9 : 0));
+      const positive = norm(makeVec(dir, 0.08, f * 7 + 1));
+      const query = norm(makeVec(dir, 0.3, f * 13 + 2));
+      pairs.push({ query, positive });
+    }
+    const noiseDir = Array.from({ length: dim }, (_, i) => (i >= 12 ? 0.6 : 0.02));
+    const negatives = Array.from({ length: 10 }, (_, k) => norm(makeVec(noiseDir, 0.2, k * 3 + 5)));
+    return { pairs, negatives };
+  }
+
+  function correctFirst(adapter: { Uq: number[][]; Vq: number[][]; Ui: number[][]; Vi: number[][] }, pairs: TrainingPair[]) {
+    let wins = 0;
+    for (const p of pairs) {
+      const qa = norm(adaptVector(p.query, adapter.Uq, adapter.Vq));
+      const paired = cos(qa, norm(adaptVector(p.positive, adapter.Ui, adapter.Vi)));
+      let best = -2;
+      for (const other of pairs) {
+        if (other === p) continue;
+        best = Math.max(best, cos(qa, norm(adaptVector(other.positive, adapter.Ui, adapter.Vi))));
+      }
+      if (paired > best) wins++;
+    }
+    return wins;
+  }
+
+  test("within-class hard negatives sharpen query-conditional ordering", async () => {
+    const { pairs, negatives } = confusableFixture();
+    const plain = await trainAdapter(pairs, negatives, { rank: 4, steps: 400, seed: 1 });
+    const hard = await trainAdapter(pairs, negatives, { rank: 4, steps: 400, seed: 1, hardPerStep: 3 });
+    const plainWins = correctFirst(plain, pairs);
+    const hardWins = correctFirst(hard, pairs);
+    expect(hardWins).toBeGreaterThanOrEqual(plainWins);
+    expect(hardWins).toBe(pairs.length);
+  });
+});

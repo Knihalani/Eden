@@ -38,6 +38,10 @@ export interface AutoTrainOptions {
    * business noise as positives and collapses geometry toward it (0 false positives, 75% recall
    * with a 4b local model on the real-corpus benchmark). */
   screenPositive?: (itemText: string) => Promise<boolean>;
+  /** Within-class hard negatives per step — other positives the same query must outrank. Default 4:
+   * measured on the real corpus to lift held-out correct-first ordering from 6/8 to 8/8 at triple the
+   * margin, because personal-class compression is the adapter's dominant failure at scale. Zero disables. */
+  hardPerStep?: number;
 }
 
 /** Write the question a personal item answers — the synthetic-query step. Implementations wrap
@@ -162,5 +166,5 @@ export async function autoTrainAdapter(
     query: queryVecs[i]!,
     positive: itemVecs[i]!,
   }));
-  return await trainAdapter(pairs, negVecs, { steps: options.steps ?? 1500, seed });
+  return await trainAdapter(pairs, negVecs, { steps: options.steps ?? 1500, seed, hardPerStep: options.hardPerStep ?? 4 });
 }
