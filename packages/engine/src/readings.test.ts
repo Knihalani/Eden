@@ -3,22 +3,12 @@ import { hashString } from "@eden/primitives";
 import type { ContextItem } from "@eden/protocol";
 import { isPacked, packItem } from "./packed-text";
 import { itemReadings, timesOf } from "./partner";
+import { rng } from "./rng.fixture";
 
 /*
  * D1885: an item's version (its title and text hashed) and its times (`timesOf`) are read once per item object, and
  * again when a plain item's text or title changes in place. Every answer must be what reading it afresh gives.
  */
-
-function rng(seed: number) {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
 
 const PIECES = ["Lunch moved to 3pm", "on 4 Oct", "Tuesday 9:30", "the freeze holds", "Zoë signs on Friday", "12 Nov"];
 const text = (r: () => number, n: number) =>

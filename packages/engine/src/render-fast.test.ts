@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import type { ContextItem } from "@eden/protocol";
 import * as fast from "./render";
 import * as ref from "./render.reference";
+import { rng } from "./rng.fixture";
 
 /*
  * D1881: the packet's compaction runs its whole-text passes only where the text holds what they match, reads words by
@@ -11,17 +12,6 @@ import * as ref from "./render.reference";
  * from the shapes each pass and precheck reads (quotes, sign-offs, URLs, tabs and runs of spaces, years, the user's
  * name, tables, attendees, characters past Latin-1 and past the BMP).
  */
-
-function rng(seed: number) {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
 
 /** Every item (an object with a string title and text) in the eval's scenarios. */
 function scenarioItems(): ContextItem[] {

@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { monthDays } from "./day-facts";
 import { spanHinted } from "./days";
+import { rng } from "./rng.fixture";
 
 /*
  * D1916: `SPAN_HINT`'s month alternative and `MONTH_DAY` are tried only where a month's three letters start (at a
@@ -24,17 +25,6 @@ const MONTH_DAY = new RegExp(String.raw`\b${MONTH3}[a-z]*\s+(\d{1,2})(?:st|nd|rd
 const spanHintedByPattern = (lower: string) => SPAN_HINT.test(lower);
 const monthDaysByPattern = (lower: string): [string, string][] =>
   [...lower.matchAll(MONTH_DAY)].map((m) => [m[1]!, m[2]!]);
-
-function rng(seed: number) {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
 
 function scenarioTexts(): string[] {
   const dir = new URL("../../eval/scenarios/", import.meta.url).pathname;

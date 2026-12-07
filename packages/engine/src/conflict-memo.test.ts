@@ -12,6 +12,7 @@ import {
   MARK_LISTS,
   mayConstrain,
 } from "./conflict";
+import { rng } from "./rng.fixture";
 
 /*
  * D1722: a lookup re-stores every item it finds, and `put` replaced the held object even when the copy was equal in
@@ -33,17 +34,6 @@ const item = (ref: string, text: string, extra: Partial<ContextItem> = {}): Cont
 });
 
 /** Mulberry32, so a failing sequence reproduces. */
-function rng(seed: number) {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
 /** Every own field of an item as plain data (a packed item's text getter read). */
 const fields = (x: ContextItem) =>
   JSON.stringify(

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { focusCount, focusWordsOf, wordsIn } from "./render";
 import { readWordUnit, WORD_UNITS } from "./text";
+import { rng } from "./rng.fixture";
 
 /*
  * D1910: `pick`'s focus count searches each focus word with `indexOf` and checks its neighbours, where D1884 scanned
@@ -37,17 +38,6 @@ function focusCountScan(s: string, focus: readonly string[]): number {
     }
   }
   return n;
-}
-
-function rng(seed: number) {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
 }
 
 const WORDS = [

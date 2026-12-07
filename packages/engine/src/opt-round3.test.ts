@@ -7,23 +7,13 @@ import { itemReadings, shownReadings } from "./partner";
 import { mentions, mentionsAny, mentionText, mentionWords, settled } from "./probes";
 import { type Anchors, anchorsOf, namesEntity, namesRequestDay } from "./settle";
 import { extractTypedEntities, PERSISTABLE_KINDS } from "./text";
+import { rng } from "./rng.fixture";
 
 /*
  * D1920, the third low-level round (docs/research/opt-round3.md): each rewrite against the code it replaced, on fuzzed
  * items (surrogates, combining marks, regex metacharacters, odd spacing; packed and plain; plain ones edited in
  * place between reads, so every memo is checked against a fresh reading).
  */
-
-function rng(seed: number) {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
 
 const pick = <T>(r: () => number, xs: readonly T[]): T => xs[Math.floor(r() * xs.length)]!;
 

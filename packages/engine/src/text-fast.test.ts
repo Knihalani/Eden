@@ -11,6 +11,7 @@ import {
   stopwordAt,
   type Entity,
 } from "./text";
+import { rng } from "./rng.fixture";
 
 /*
  * D1886: the sync's per-item readings by code unit. `sketchTerms` scans the lower-cased text once (the split is kept as
@@ -18,17 +19,6 @@ import {
  * (the pattern reading is kept as `isCalendarByPattern`); `extractTypedEntities` runs a pattern only where the text
  * holds the character it needs (its reading before is copied below). Each must give its reference's output.
  */
-
-function rng(seed: number) {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
 
 /** `extractTypedEntities` before D1886, unchanged but for the shared `isCalendarByPattern` and stopword test. */
 function entitiesBefore(text: string): Entity[] {
