@@ -621,15 +621,18 @@ describe("the tenant's pace per connector (S1-P1)", () => {
   });
   const at = (tenantId: string, userId: string) => ({ tenantId, userId });
 
-  test("background listings share the tenant's pace; a lookup's own call is never held", async () => {
-    let now = 0;
-    const f = new SourceFanout({
+  const pacedFanout = (now: () => number) =>
+    new SourceFanout({
       sanitize: (x) => x,
       cacheBytes: 0,
       tenantRatePerSec: 0.5, // one call per 2 s
       tenantBurst: 1,
-      now: () => now,
+      now,
     });
+
+  test("background listings share the tenant's pace; a lookup's own call is never held", async () => {
+    let now = 0;
+    const f = pacedFanout(() => now);
     const s = listing();
     const bg = { timeoutMs: 1_000, reserve: 2 };
     // User A's background listing takes the tenant's one burst token.
@@ -660,13 +663,7 @@ describe("the tenant's pace per connector (S1-P1)", () => {
 
   test("a demand call that goes anyway still charges the tenant's pace", async () => {
     let now = 0;
-    const f = new SourceFanout({
-      sanitize: (x) => x,
-      cacheBytes: 0,
-      tenantRatePerSec: 0.5, // one call per 2 s
-      tenantBurst: 1,
-      now: () => now,
-    });
+    const f = pacedFanout(() => now);
     const s = listing();
     const scope = at("t1", "u1");
     const bg = { timeoutMs: 1_000, reserve: 2 };
