@@ -28,6 +28,12 @@ export interface ChatRequest {
   jsonSchema?: Record<string, unknown>;
   signal?: AbortSignal;
   /**
+   * This call's own deadline in ms, overriding the adapter default: background batch work on a contended
+   * endpoint can need minutes where an interactive call wants a minute. The caller's `signal` still binds
+   * alongside it — the deadline widens patience, never looseness about cancellation.
+   */
+  timeoutMs?: number;
+  /**
    * A stable, opaque key for the caller (e.g. a hash of tenant/user): providers that support it route repeat calls
    * to the same endpoint so the prompt-cache prefix is reused. Never put content or raw ids in it.
    */

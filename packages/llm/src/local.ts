@@ -70,7 +70,7 @@ export class LocalModel implements Model {
 
   async chat(request: ChatRequest): Promise<ChatResponse> {
     const t0 = performance.now();
-    const timeout = AbortSignal.timeout(this.options.timeoutMs ?? LOCAL_TIMEOUT_MS);
+    const timeout = AbortSignal.timeout(request.timeoutMs ?? this.options.timeoutMs ?? LOCAL_TIMEOUT_MS);
     const signal = request.signal ? AbortSignal.any([request.signal, timeout]) : timeout;
     const hold = this.options.rateHold;
     if (hold?.held()) {

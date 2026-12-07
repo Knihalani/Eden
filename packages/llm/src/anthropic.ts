@@ -234,7 +234,7 @@ export class AnthropicModel implements Model {
     const ttl = requestTtl(this.options, request);
     const promptChars = request.messages.reduce((n, m) => n + m.content.length, 0);
     this.options.meter?.reserve(anthropicWorstCase(this.id, promptChars, request.maxTokens));
-    const timeout = AbortSignal.timeout(this.options.timeoutMs ?? 60_000);
+    const timeout = AbortSignal.timeout(request.timeoutMs ?? this.options.timeoutMs ?? 60_000);
     const signal = request.signal ? AbortSignal.any([request.signal, timeout]) : timeout;
     const state: StreamState = {
       text: "",

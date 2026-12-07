@@ -121,7 +121,7 @@ export class OpenRouterModel implements Model {
 
   async chat(request: ChatRequest): Promise<ChatResponse> {
     const t0 = performance.now();
-    const timeout = AbortSignal.timeout(this.options.timeoutMs ?? 20_000);
+    const timeout = AbortSignal.timeout(request.timeoutMs ?? this.options.timeoutMs ?? 20_000);
     const signal = request.signal ? AbortSignal.any([request.signal, timeout]) : timeout;
     const hold = this.options.rateHold;
     if (hold?.held()) {
