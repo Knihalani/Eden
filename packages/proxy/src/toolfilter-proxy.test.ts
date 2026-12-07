@@ -134,6 +134,30 @@ describe("read-tool output filtering", () => {
     expect(filtered[8]!.content).toContain("chosen line");
   });
 
+  test("separator bytes inside tool output tuples cannot alias distinct results", () => {
+    const tail = `\n${longOutput}`;
+    const identity = {
+      filter(_intent: string, _tool: string, _args: string, output: string) {
+        return {
+          lines: [1],
+          text: output,
+          utility: new Float64Array(80),
+          support: new Float64Array(80),
+          inputBytes: output.length,
+          outputBytes: output.length,
+        };
+      },
+    } as unknown as Parameters<typeof toolOutputDecisions>[1];
+    const messages: Message[] = [
+      ...toolExchange("q?", { id: "one", name: "read_a\0x", args: "{}", content: `b${tail}` }),
+      ...toolExchange("q?", { id: "two", name: "read_a", args: "{}", content: `x\0b${tail}` }),
+    ];
+    const decisions = toolOutputDecisions(messages, identity, 1_000);
+    expect(decisions).toHaveLength(2);
+    expect(decisions[0]!.text).not.toContain("identical to compressed result");
+    expect(decisions[1]!.text).not.toContain("identical to compressed result");
+  });
+
   test("identical compressed output collapses even when call arguments differ", () => {
     const capture: { intent?: string } = {};
     const mk = (turn: number, path: string) => mkRead(turn, longOutput, path);
