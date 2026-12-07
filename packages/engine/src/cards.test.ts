@@ -915,6 +915,22 @@ describe("the enricher (CardEnricher)", () => {
     expect(maker.calls).toEqual([1]);
   });
 
+  test("a colon in one id cannot alias another session's foreground window", async () => {
+    const maker = new TableMaker(table);
+    const e = enricher(maker, { foregroundQuietMs: 60_000 });
+    // Both pair to `t/u:a:b` if the composite key were plain concatenation: ids may contain colons.
+    const s1 = { tenantId: "t", userId: "u", sessionId: "a:b" };
+    const s2 = { tenantId: "t", userId: "u:a", sessionId: "b" };
+    e.foreground(s1);
+    e.enqueue(scope, [frozen(0)]);
+    e.foregroundEnd(s2);
+    await Bun.sleep(10);
+    expect(maker.calls).toEqual([]);
+    e.foregroundEnd(s1);
+    await e.idle();
+    expect(maker.calls).toEqual([1]);
+  });
+
   test("a foreground request during the gather keeps its batch queued", async () => {
     let now = NOW;
     const release: (() => void)[] = [];

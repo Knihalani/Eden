@@ -26,7 +26,7 @@
 import { capLimit, capOldest, decrementCount, reinsert } from "@eden/primitives";
 import { createHash } from "node:crypto";
 import type { Budget, ChatMessage, Embedder, Model } from "@eden/llm";
-import { scopeKey, type ContextItem, type Scope } from "@eden/protocol";
+import { scopeKey, tupleKey, type ContextItem, type Scope } from "@eden/protocol";
 import { sanitizeForStore } from "@eden/redact";
 import type { Frame } from "./conflict";
 import { CLASSES, hasWord } from "./consequence";
@@ -1617,14 +1617,14 @@ export class CardEnricher {
   foreground(scope?: Scope & { sessionId?: string }): void {
     const ms = this.limits.foregroundQuietMs ?? 0;
     if (ms <= 0) return;
-    const key = scope ? `${scopeKey(scope)}:${scope.sessionId ?? ""}` : "";
+    const key = scope ? tupleKey([scopeKey(scope), scope.sessionId ?? ""]) : "";
     this.foregroundWindows.set(key, this.deps.now() + ms);
     this.resetQuiet();
   }
 
   /** One session's completed model step; another session's still-open foreground window stays in force. */
   foregroundEnd(scope?: Scope & { sessionId?: string }): void {
-    const key = scope ? `${scopeKey(scope)}:${scope.sessionId ?? ""}` : "";
+    const key = scope ? tupleKey([scopeKey(scope), scope.sessionId ?? ""]) : "";
     if (!this.foregroundWindows.delete(key)) return;
     this.resetQuiet();
     if (!this.paused()) this.startQueued();
