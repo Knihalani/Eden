@@ -11,6 +11,7 @@ import { ContextPartner, type PushPoolReport } from "./partner";
 import { CORE_CONFIG } from "./parts";
 import { CANDIDATES_LEAD, CHECKED_LEAD, CHECKED_WHY_LEAD, CHECKED_FACTS_LEAD, PACKET_COVERS_LINE } from "./render";
 import { CHECK_SYSTEM, checkKey, checkMessages, itemMark, parseCompare, PushChecker } from "./push-check";
+import type { Trace } from "./trace";
 
 // The push check (I3, D500; in the default since D828). One model call over the push's pool names the items that
 // change what the agent should do; the candidates are those, in pool order; none named sends no packet; any failure
@@ -86,6 +87,33 @@ function setup(
     },
   });
   return { partner, checker, reported: reported.promise };
+}
+
+function checkedPartner(
+  checker: PushChecker,
+  config: Partial<typeof CORE_CONFIG> = {},
+  onTrace?: (trace: Trace) => void,
+) {
+  return new ContextPartner({
+    sources: async () => [{ id: "mail", kind: "test", description: "Mail", search: async () => ITEMS }],
+    sourceMap: new SourceMap(),
+    cache: new ItemCache(),
+    budget: new Budget(),
+    model: null,
+    now: () => NOW,
+    config: {
+      ...CORE_CONFIG,
+      askReader: true,
+      readerPush: true,
+      confidentScore: 99,
+      fallbackMatchedTerms: 99,
+      pushCandidates: 2,
+      pushCheck: true,
+      ...config,
+    },
+    checker,
+    ...(onTrace ? { onTrace } : {}),
+  });
 }
 
 const ref = { tenantId: "t", userId: "u1", sessionId: "s1" };
@@ -702,24 +730,7 @@ describe("pushCheck (I3, D500): one model call picks the push's candidates", () 
       model: says([]),
       budget: new Budget({ callsPerSession: 0, usdPerSession: 0, usdPerUserDay: 0 }),
     });
-    const p = new ContextPartner({
-      sources: async () => [{ id: "mail", kind: "test", description: "Mail", search: async () => ITEMS }],
-      sourceMap: new SourceMap(),
-      cache: new ItemCache(),
-      budget: new Budget(),
-      model: null,
-      now: () => NOW,
-      config: {
-        ...CORE_CONFIG,
-        askReader: true,
-        readerPush: true,
-        confidentScore: 99,
-        fallbackMatchedTerms: 99,
-        pushCandidates: 2,
-        pushCheck: true,
-      },
-      checker: poor,
-    });
+    const p = checkedPartner(poor);
     expect(await handed(p)).toEqual(plain);
     expect(poor.stats.overBudget).toBe(1);
   });
@@ -760,26 +771,9 @@ describe("pushCheck (I3, D500): one model call picks the push's candidates", () 
         return { ...(await says([]).chat(r)), costUsd: 0.0002 };
       },
     };
-    const p = new ContextPartner({
-      sources: async () => [{ id: "mail", kind: "test", description: "Mail", search: async () => ITEMS }],
-      sourceMap: new SourceMap(),
-      cache: new ItemCache(),
-      budget: new Budget(),
-      model: null,
-      now: () => NOW,
-      config: {
-        ...CORE_CONFIG,
-        askReader: true,
-        readerPush: true,
-        confidentScore: 99,
-        fallbackMatchedTerms: 99,
-        pushCandidates: 2,
-        pushCheck: true,
-        pushCheckWaitMs: 5,
-      },
-      checker: new PushChecker({ model: slow, budget: new Budget() }),
-      onTrace: (t) => traces.push(t),
-    });
+    const p = checkedPartner(new PushChecker({ model: slow, budget: new Budget() }), { pushCheckWaitMs: 5 }, (t) =>
+      traces.push(t),
+    );
     await handed(p);
     await new Promise((done) => setTimeout(done, 120));
     const late = traces.filter((t) => t.decision === "check-late");
