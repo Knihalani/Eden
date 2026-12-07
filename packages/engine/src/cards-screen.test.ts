@@ -205,8 +205,10 @@ describe("cardsScreen: the embedding screen at extraction admission", () => {
     e.enqueue(scope, [item("v1", "Petting zoo day", FACTOID)]);
     await e.idle();
     await new Promise((r) => setTimeout(r, 50));
-    expect(e.stats.verdictTruncated).toBe(1);
-    expect(e.stats.verdictUnread).toBe(1);
+    // Null verdicts are re-asked now (the lost-verdict fix), so a stubbornly truncating reply counts
+    // more than once — the behavior that matters is unchanged: nothing overrides the screen.
+    expect(e.stats.verdictTruncated).toBeGreaterThanOrEqual(1);
+    expect(e.stats.verdictUnread).toBeGreaterThanOrEqual(1);
     expect(judged.some(([, s]) => s === 0.02 || s === 0.98)).toBe(false);
   });
 
@@ -279,6 +281,60 @@ describe("cardsScreen: the embedding screen at extraction admission", () => {
     await e.idle();
     await new Promise((r) => setTimeout(r, 500));
     expect(sweepTitles).not.toContain("Freeze notice");
+  });
+
+  test("a null verdict is re-asked, not lost: the cap stops a never-answerable item", async () => {
+    // The lost-verdict defect: a pass that reads nothing back had still marked its items asked, and
+    // neither the sweep nor any batch would ever read them again. Now a null unmarks — capped, so an
+    // item the model never answers cannot spend the reader's budget forever.
+    const maker = new TableMaker();
+    const askCounts = new Map<string, number>();
+    maker.verdict = async (items: unknown[]) => {
+      for (const it of items as { title: string }[]) askCounts.set(it.title, (askCounts.get(it.title) ?? 0) + 1);
+      return { verdicts: items.map(() => null), costUsd: 0 };
+    };
+    const e = cardEnricher(maker, {
+      screen: screen([-2, 0]),
+      judge: () => {},
+    });
+    e.enqueue(scope, [item("v1", "Vet appointment", FACTOID)]);
+    await e.idle();
+    await new Promise((r) => setTimeout(r, 1_500));
+    const at = askCounts.get("Vet appointment") ?? 0;
+    expect(at).toBeGreaterThan(1);
+    expect(at).toBeLessThanOrEqual(3);
+    await new Promise((r) => setTimeout(r, 1_000));
+    expect(askCounts.get("Vet appointment") ?? 0).toBeLessThanOrEqual(3);
+  });
+
+  test("the verdict sweep fires in the extraction yield window despite a non-empty queue", async () => {
+    // Boot-scale starvation: the extraction queue is non-empty for the whole of a large ingestion,
+    // and a sweep that waits for it waits hours — zero verdicts measured in the first fifty minutes
+    // of the XL boot. The yield pauses extraction with the GPU otherwise idle; the sweep's reader
+    // passes belong exactly there. The queue's own items stay the piggyback's (candidacy excludes
+    // them); the trimmed tail, which nothing else will read for hours, is the sweep's.
+    const maker = new TableMaker();
+    maker.verdict = async (items: unknown[]) => ({ verdicts: items.map(() => true as boolean | null), costUsd: 0 });
+    const judged: [string, number][] = [];
+    const e = new CardEnricher(
+      {
+        maker: maker as never,
+        budget: new Budget(),
+        now: () => NOW,
+        screen: screen([0, 0]),
+        judge: (_scope: Scope, hash: string, score: number) => judged.push([hash, score]),
+        extractionYield: () => true,
+      },
+      { maxQueue: 3 },
+    );
+    e.enqueue(
+      scope,
+      Array.from({ length: 6 }, (_, i) => item("s" + i, "Noise " + i, CONSTRAINT + " " + i)),
+    );
+    await new Promise((r) => setTimeout(r, 2_500));
+    // extraction never read (the yield holds it), yet verdicts fired for the trimmed tail
+    expect(maker.calls).toEqual([]);
+    expect(judged.some(([, s]) => s === 0.02)).toBe(true);
   });
 
   test("a failed embed fails open: extraction decides, as without the screen", async () => {
