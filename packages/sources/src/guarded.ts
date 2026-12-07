@@ -26,7 +26,7 @@ import {
   Singleflight,
   type BreakerOptions,
 } from "@eden/primitives";
-import { scopeKey, type ContextItem, type Scope } from "@eden/protocol";
+import { scopeKey, tupleKey, type ContextItem, type Scope } from "@eden/protocol";
 import { PlannedSource, type PlanCalls } from "./planner";
 import { untilAborted } from "./abort";
 import { FetchErrorResult, type ListPage, type SearchQuery, type Source } from "./source";
@@ -41,7 +41,7 @@ export type SharedCalls = Map<string, Promise<ContextItem[] | null>>;
 export function sharedKey(sourceId: string, q: SearchQuery): string {
   // Quotes kept: a phrase query ("Dana Lee" in quotes) and the same words loose may find different items.
   const text = q.text.toLowerCase().replace(/\s+/g, " ").trim();
-  return `${sourceId}|${text}|${q.window ? `${q.window.start}..${q.window.end}` : ""}`;
+  return tupleKey([sourceId, text, q.window?.start ?? "", q.window?.end ?? ""]);
 }
 
 /**
@@ -233,10 +233,9 @@ function resultKey(pair: string, rest: string): string {
  * cache-only read can never build a key the search did not.
  */
 function pageKey(scope: Scope, sourceId: string, query: SearchQuery): string {
-  const span = query.window ? `|${query.window.start}..${query.window.end}` : "";
   return resultKey(
     `${scopeKey(scope)}|${sourceId}`,
-    `${query.limit}|${query.text}|${query.entities.join("\u0001")}${span}`,
+    tupleKey([String(query.limit), query.text, ...query.entities, query.window?.start ?? "", query.window?.end ?? ""]),
   );
 }
 

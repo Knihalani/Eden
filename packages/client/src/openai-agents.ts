@@ -18,6 +18,7 @@ import {
   type AgentInputItem,
   type CallModelInputFilter,
 } from "@openai/agents";
+import { tupleKey } from "@eden/protocol";
 import { ASK_CONTEXT_DESCRIPTION, heldResult, withSources, type EdenClient, type Injection } from "./index.ts";
 import { hashText, parseJsonText } from "./conversation.ts";
 
@@ -61,7 +62,7 @@ function outputText(output: unknown): string {
 function keyOf(item: AgentInputItem): string {
   const it = item as Record<string, any>;
   const ids = [it.callId, it.call_id, it.id].filter(Boolean).join(",");
-  return hashText(`${it.type ?? "message"}\0${it.role ?? ""}\0${textOf(item)}\0${ids}`);
+  return hashText(tupleKey([String(it.type ?? "message"), String(it.role ?? ""), textOf(item), ids]));
 }
 
 type EventInput = Parameters<EdenClient["observe"]>[0];

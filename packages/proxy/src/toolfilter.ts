@@ -8,6 +8,7 @@
  */
 
 import { capOldest, escapeRegExp, reinsert } from "@eden/primitives";
+import { tupleKey } from "@eden/protocol";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 
@@ -1513,7 +1514,7 @@ export class ToolFilter {
     // retaining raw tool text, prompts or arguments after the request ends.
     const outputHash = createHash("sha256").update(output).digest("hex");
     const cacheKey = createHash("sha256")
-      .update(`${intent}\u0000${tool}\u0000${args}\u0000${maxLines}\u0000${maxBytes}`)
+      .update(tupleKey([intent, tool, args, String(maxLines), String(maxBytes)]))
       .digest("hex");
     let byOutput = this.resultCache.get(outputHash);
     const cached = byOutput?.get(cacheKey);

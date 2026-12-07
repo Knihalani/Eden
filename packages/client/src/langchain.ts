@@ -32,6 +32,7 @@
  * Only the client package and `langchain` are imported. Change notices from your sources' webhooks are outside the
  * agent's loop: forward them with `eden.sourceChanged(sourceId, { refs })` from the webhook handler.
  */
+import { tupleKey } from "@eden/protocol";
 import {
   ASK_CONTEXT_DESCRIPTION,
   askContextSchema,
@@ -53,7 +54,7 @@ function keyOf(m: BaseMessage): string {
   let ids = "";
   if (m instanceof AIMessage) ids = (m.tool_calls ?? []).map((c) => c.id ?? "").join(",");
   else if (m instanceof ToolMessage) ids = m.tool_call_id ?? "";
-  return hashText(`${m.getType()}\u0000${textOf(m)}\u0000${ids}`);
+  return hashText(tupleKey([m.getType(), textOf(m), ids]));
 }
 
 type EventInput = Parameters<EdenClient["observe"]>[0];

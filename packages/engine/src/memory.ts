@@ -9,6 +9,7 @@
  * the old one, while `multi` predicates (several simultaneous constraints or relationships) coexist. Explicit
  * `supersedes` wins when an extractor knows the replacement relation even across a renamed entity or predicate.
  */
+import { tupleKey } from "@eden/protocol";
 import { createHash } from "node:crypto";
 
 export type MemoryStatus = "active" | "superseded" | "retracted";
@@ -85,7 +86,7 @@ function overlaps(a: MemoryFact, b: MemoryFact): boolean {
 }
 
 function hash(parts: readonly string[]): string {
-  return createHash("sha256").update(parts.join("\u0000")).digest("hex").slice(0, 24);
+  return createHash("sha256").update(tupleKey(parts)).digest("hex").slice(0, 24);
 }
 
 /**
@@ -140,7 +141,7 @@ export class CanonicalMemory {
   }
 
   private key(subject: string, predicate: string, action?: string): string {
-    return `${subject}\u0000${norm(predicate)}\u0000${action ? norm(action) : ""}`;
+    return tupleKey([subject, norm(predicate), action ? norm(action) : ""]);
   }
 
   private addIndex<T>(map: Map<T, Set<string>>, key: T, id: string): void {
