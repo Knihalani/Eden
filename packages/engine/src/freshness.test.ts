@@ -97,6 +97,16 @@ async function synced(src: Listed, config: Partial<typeof CORE_CONFIG> = {}, dep
 const seed = (src: Mutable) =>
   src.docs.set("q1", { title: "Quarterly offsite", text: "The quarterly offsite is in Lisbon on 12 November." });
 
+const movedOffsite = async () => {
+  const src = new Listed("notes");
+  seed(src);
+  const t = await synced(src);
+  t.advance(5 * MIN);
+  src.docs.set("q1", { title: "Quarterly offsite", text: "The quarterly offsite moved to Porto on 19 November." });
+  t.partner.sourceChanged(scope, "notes");
+  return { src, ...t };
+};
+
 describe("verifyDelivery: a copy read before its source signalled a change is re-read before it is delivered", () => {
   test("changed at the source, and the source is down for search and listing: the re-read brings the current copy", async () => {
     const src = new Listed("notes");
@@ -280,12 +290,7 @@ describe("review regressions (D126)", () => {
   });
 
   test("a second signal after a re-read is read again, not answered from the first", async () => {
-    const src = new Listed("notes");
-    seed(src);
-    const { partner, advance, now } = await synced(src);
-    advance(5 * MIN);
-    src.docs.set("q1", { title: "Quarterly offsite", text: "The quarterly offsite moved to Porto on 19 November." });
-    partner.sourceChanged(scope, "notes");
+    const { src, partner, advance, now } = await movedOffsite();
     src.blind = true;
     advance(MIN);
     const first = await say(partner, "Remind me where the quarterly offsite is", "s2", now());
@@ -301,12 +306,7 @@ describe("review regressions (D126)", () => {
   });
 
   test("a failed re-read is not reused: the next delivery tries again", async () => {
-    const src = new Listed("notes");
-    seed(src);
-    const { partner, advance, now } = await synced(src);
-    advance(5 * MIN);
-    src.docs.set("q1", { title: "Quarterly offsite", text: "The quarterly offsite moved to Porto on 19 November." });
-    partner.sourceChanged(scope, "notes");
+    const { src, partner, advance, now } = await movedOffsite();
     src.blind = true;
     src.failFetch = true;
     advance(MIN);
@@ -425,12 +425,8 @@ describe("D133: a signal that lands while a read is on the wire doubts the copy 
   });
 
   test("items a notification carried are not re-read at the next delivery", async () => {
-    const src = new Listed("notes");
-    seed(src);
-    const { partner, advance, now } = await synced(src);
-    advance(5 * MIN);
-    src.docs.set("q1", { title: "Quarterly offsite", text: "The quarterly offsite moved to Porto on 19 November." });
-    partner.sourceChanged(scope, "notes"); // The signal and the items it carried, at the same instant.
+    // The signal and the items it carried, at the same instant.
+    const { src, partner, advance, now } = await movedOffsite();
     await partner.sourceItems(scope, "notes", [src.item("q1")!]);
     src.failSearch = true;
     advance(MIN);
@@ -441,12 +437,7 @@ describe("D133: a signal that lands while a read is on the wire doubts the copy 
   });
 
   test("copies the poll a signal causes stores within the next moments are not re-read", async () => {
-    const src = new Listed("notes");
-    seed(src);
-    const { partner, advance, now } = await synced(src);
-    advance(5 * MIN);
-    src.docs.set("q1", { title: "Quarterly offsite", text: "The quarterly offsite moved to Porto on 19 November." });
-    partner.sourceChanged(scope, "notes");
+    const { src, partner, advance, now } = await movedOffsite();
     advance(200); // A lookup 200 ms after the signal polls the source and stores the new copy.
     await say(partner, "Remind me where the quarterly offsite is", "s1", now());
     const before = src.fetches;
