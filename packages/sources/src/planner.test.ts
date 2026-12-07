@@ -46,6 +46,20 @@ const anyWord = () =>
       .some((w) => hay(d).includes(w)),
   );
 
+const slowGlobex = () => {
+  let clock = 0;
+  const source: Source = {
+    id: "slow",
+    kind: "t",
+    description: "",
+    search: async (q) => (
+      await Promise.resolve((clock += 40)),
+      q.text === "Globex" ? [{ id: "slow:2", sourceId: "slow", ...DOCS[1]! }] : []
+    ),
+  };
+  return { source, now: () => clock, at: (ms: number) => clock + ms };
+};
+
 const query = (text: string, entities: string[], scope = alice): SearchQuery => ({ scope, text, entities, limit: 5 });
 const cues = [
   query("dinner jamie fox", ["Jamie Fox"]),
@@ -362,34 +376,24 @@ describe("QueryPlanner", () => {
     // A slow substring connector: the cue's terms find nothing, so the cascade (one call per entity) would follow.
     // Each call takes 40 ms on the planner's clock, a fake one the call advances: no real wait, so a busy machine
     // cannot move a call past the deadline.
-    let clock = 0;
-    const now = () => clock;
-    const slow: Source = {
-      id: "slow",
-      kind: "t",
-      description: "",
-      search: async (q) => (
-        await Promise.resolve((clock += 40)),
-        q.text === "Globex" ? [{ id: "slow:2", sourceId: "slow", ...DOCS[1]! }] : []
-      ),
-    };
+    const { source: slow, now, at } = slowGlobex();
     const rows: PlannerArm[] = [];
     const store: PlannerStore = { loadArms: () => [], saveArms: (_s, _id, arms) => void rows.push(...arms) };
     const q = query("globex renewal sam ortiz", ["Globex", "Sam Ortiz"]);
     // A 60 ms deadline: after a 40 ms call 20 ms are left, and a second call needs 80 (40 ms times the margin, 2).
     const tight = new QueryPlanner({ seed: 1, epsilon: 0, cascadeMin: 0, store, now });
-    const r = await tight.search(slow, q, signal, undefined, undefined, clock + 60);
+    const r = await tight.search(slow, q, signal, undefined, undefined, at(60));
     expect(r.calls).toBe(1);
     expect(rows.filter((x) => x.shape === "cascade")).toEqual([]);
     // The margin decides: with 110 ms, 70 are left after the first call. Margin 1 needs 40, so it sends the
     // next call; the default (2) needs 80, so it does not.
     const loose = new QueryPlanner({ seed: 1, epsilon: 0, cascadeMin: 0, deadlineMargin: 1, now });
-    expect((await loose.search(slow, q, signal, undefined, undefined, clock + 110)).calls).toBe(2);
+    expect((await loose.search(slow, q, signal, undefined, undefined, at(110))).calls).toBe(2);
     const strict = new QueryPlanner({ seed: 1, epsilon: 0, cascadeMin: 0, now });
-    expect((await strict.search(slow, q, signal, undefined, undefined, clock + 110)).calls).toBe(1);
+    expect((await strict.search(slow, q, signal, undefined, undefined, at(110))).calls).toBe(1);
     // With time to spare, the cascade runs as before.
     const roomy = new QueryPlanner({ seed: 1, epsilon: 0, cascadeMin: 0, now });
-    expect((await roomy.search(slow, q, signal, undefined, undefined, clock + 5_000)).calls).toBeGreaterThan(1);
+    expect((await roomy.search(slow, q, signal, undefined, undefined, at(5_000))).calls).toBeGreaterThan(1);
     // No deadline: no cut.
     expect(
       (await new QueryPlanner({ seed: 1, epsilon: 0, cascadeMin: 0, now }).search(slow, q, signal)).calls,
@@ -421,17 +425,7 @@ describe("QueryPlanner", () => {
   });
 
   test("a shape cut short by the deadline partway keeps its items but is not credited", async () => {
-    let clock = 0;
-    const now = () => clock;
-    const slow: Source = {
-      id: "slow",
-      kind: "t",
-      description: "",
-      search: async (q) => (
-        await Promise.resolve((clock += 40)),
-        q.text === "Globex" ? [{ id: "slow:2", sourceId: "slow", ...DOCS[1]! }] : []
-      ),
-    };
+    const { source: slow, now, at } = slowGlobex();
     const rows: PlannerArm[] = [];
     const store: PlannerStore = { loadArms: () => [], saveArms: (_s, _id, arms) => void rows.push(...arms) };
     // One call per entity leads: "Globex" is sent, then "Sam Ortiz" would not answer before the deadline.
@@ -443,7 +437,7 @@ describe("QueryPlanner", () => {
       incumbent: { shape: "each-entity", mean: 0.99, strength: 100 },
     });
     const q = query("globex renewal sam ortiz", ["Globex", "Sam Ortiz"]);
-    const r = await planner.search(slow, q, signal, undefined, undefined, clock + 60);
+    const r = await planner.search(slow, q, signal, undefined, undefined, at(60));
     expect(r.shapes).toEqual(["each-entity"]);
     expect(r.calls).toBe(1);
     expect(r.items.map((i) => i.id)).toEqual(["slow:2"]);
@@ -454,7 +448,7 @@ describe("QueryPlanner", () => {
       new QueryPlanner({ seed: 1, epsilon: 0, cascadeMin: 0, now }),
       undefined,
       undefined,
-      clock + 60,
+      at(60),
     );
     await p.search(q, signal);
     expect(p.last!.calls).toBe(1);
