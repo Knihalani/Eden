@@ -427,4 +427,33 @@ describe("cardsScreen: the embedding screen at extraction admission", () => {
     expect(maker.calls).toEqual([]);
     expect(e.stats.prefiltered).toBe(1);
   });
+
+  test("a truncated verdict batch splits until the items read", async () => {
+    // The reasoning model deliberates longest on exactly the confident-band ties that most need verdicts;
+    // a truncated batch is a total loss. The split must recover every item the whole batch lost.
+    const maker = new TableMaker();
+    const shapes: number[] = [];
+    maker.verdict = async (items: unknown[]) => {
+      shapes.push(items.length);
+      if (items.length > 1) return { verdicts: items.map(() => null), costUsd: 0, truncated: true };
+      return { verdicts: [true], costUsd: 0 };
+    };
+    const judged = new Map<string, number>();
+    const e = cardEnricher(maker, {
+      screen: screen([0, 0]),
+      judge: (_s: Scope, hash: string, score: number) => void judged.set(hash, score),
+    } as never);
+    // Deferred items are never extraction's read: scored and captured but not queued, they are exactly
+    // the sweep's candidacy under extraction-first — the piggyback path never sees them.
+    e.enqueue(scope, [
+      item("v1", "Petting zoo day", FACTOID),
+      item("v2", "Petting zoo visit", FACTOID),
+    ], () => true);
+    await e.idle();
+    await new Promise((r) => setTimeout(r, 80));
+    expect(shapes.some((n) => n === 2)).toBe(true);
+    expect(shapes.filter((n) => n === 1).length).toBe(2);
+    expect([...judged.values()].filter((s) => s === 0.02).length).toBe(2);
+  });
+
 });
