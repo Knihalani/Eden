@@ -38,7 +38,7 @@ export const pushSetup =
   (defaults: ContextItem[]) =>
   (
     config: Partial<typeof CORE_CONFIG>,
-    model: Model | null,
+    model: Model | null = null,
     pools: PushPoolReport[] = [],
     items = defaults,
     gate?: TurnGate | null,
