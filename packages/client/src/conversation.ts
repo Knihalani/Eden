@@ -1,6 +1,6 @@
 /** Conversation plumbing shared by the client integrations: scanning, packet placement, seen keys and parsing. */
 import { createHash } from "node:crypto";
-import type { Injection } from "@eden/protocol";
+import { tupleKey, type Injection } from "@eden/protocol";
 
 import type { EdenClient, EventInput } from "./client.ts";
 
@@ -10,6 +10,9 @@ const MAX_KEPT_BYTES = 64_000;
 const MAX_SEEN = 4_000;
 
 export const hashText = (s: string): string => createHash("sha256").update(s).digest("hex").slice(0, 32);
+
+/** Hash of an exact tuple of strings: separators inside a field cannot move a boundary and alias two tuples. */
+export const hashParts = (parts: readonly string[]): string => hashText(tupleKey(parts));
 
 /** Records `key` in insertion order, bounded oldest-first; false when it was already present. */
 export function rememberSeen(seen: Map<string, number>, key: string): boolean {
