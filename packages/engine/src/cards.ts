@@ -719,7 +719,7 @@ export interface CardMaker {
    * reading the text, and it corrects the prior's false admits — noise shaped enough like personal life to pass
    * the screen cannot usually fool a reader. Optional: makers without it leave the screen's verdict standing.
    */
-  verdict?(items: ContextItem[], signal: AbortSignal): Promise<VerdictBatch>;
+  verdict?(items: ContextItem[], signal: AbortSignal, ownerHint?: string): Promise<VerdictBatch>;
 }
 
 /** What a verdict call returns: index-aligned noise flags, null where unread, and its cost for the budget. */
@@ -821,10 +821,10 @@ export class ModelCardMaker implements CardMaker {
     };
   }
 
-  async verdict(items: ContextItem[], signal: AbortSignal): Promise<VerdictBatch> {
+  async verdict(items: ContextItem[], signal: AbortSignal, ownerHint?: string): Promise<VerdictBatch> {
     try {
       const res = await this.model.chat({
-        messages: verdictMessages(items),
+        messages: verdictMessages(items, ownerHint),
         maxTokens: VERDICT_MAX_TOKENS,
         json: true,
         signal,
@@ -841,7 +841,7 @@ export class ModelCardMaker implements CardMaker {
 export const VERDICT_MAX_TOKENS = 600;
 
 /** The verdict pass's prompt: the same items the extraction just read, one judgment each. */
-export function verdictMessages(items: ContextItem[]): ChatMessage[] {
+export function verdictMessages(items: ContextItem[], ownerHint?: string): ChatMessage[] {
   const list = items.map((it, i) => {
     const title = inert(sanitizeForStore(it.title.slice(0, 160)));
     const text = inert(sanitizeForStore(ownText(it)));
@@ -868,6 +868,7 @@ ${text}
         "A policy or announcement addressed to the user that governs them — their own employer's rules, their " +
         "school's dates, their building's notices — is part of their life, not noise, however broadcast its shape; " +
         "the same words not addressed to them are noise. Use the addressing line, when present, to tell the two apart. " +
+        (ownerHint !== undefined ? `The user's own address is ${ownerHint}. ` : "") +
         'Reply with JSON only: {"verdicts":[{"i":0,"noise":true}]}, one entry per item.',
     },
     { role: "user", content: `<items>\n${list.join("\n")}\n</items>` },
@@ -1122,6 +1123,26 @@ const ORDER_WORDED = 4;
  * days (an event ahead is dated by its start, so it counts for that too). More counts first, then the newer date,
  * then the order the items came in. No model; reads each item's first 600 characters once.
  */
+/** The mailbox owner, inferred the way the queue ordering reads them: the address most of the user's mail
+ * is from or to. The verdict needs it to use addressing at all — "addressed to the user" means nothing
+ * without knowing which address the user is. */
+export function inferMailboxOwner(items: readonly ContextItem[]): string | undefined {
+  const heads = items.map((item) => {
+    const head = item.text.slice(0, 600);
+    const blank = head.search(/\n[ \t]*\n/);
+    const block = blank >= 0 ? head.slice(0, blank) : head;
+    const given = item.meta?.from ?? item.meta?.sender;
+    const from = (typeof given === "string" ? given : ORDER_FROM.exec(block)?.[1])?.toLowerCase();
+    const to = (block.match(ORDER_TO) ?? []).flatMap((l) => l.match(ORDER_ADDRESS) ?? []).map((a) => a.toLowerCase());
+    return { from: from?.match(ORDER_ADDRESS)?.[0] ?? from, to };
+  });
+  const seen = new Map<string, number>();
+  for (const h of heads) for (const a of new Set([h.from, ...h.to])) if (a) seen.set(a, (seen.get(a) ?? 0) + 1);
+  let user: string | undefined;
+  for (const [a, n] of seen) if (user === undefined || n > seen.get(user)!) user = a;
+  return user;
+}
+
 export function orderQueue<Q extends { item: ContextItem; only?: true; hash?: string }>(
   queue: readonly Q[],
   now: number,
@@ -2132,6 +2153,7 @@ export class CardEnricher {
               const v = await this.deps.maker.verdict(
                 asking.map((q) => q.item),
                 u.abort.signal,
+                inferMailboxOwner(u.queue.map((q) => q.item)),
               );
               this.deps.budget.settle(vres, v.costUsd);
               this.stats.costUsd += v.costUsd;
