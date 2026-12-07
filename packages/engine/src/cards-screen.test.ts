@@ -442,6 +442,37 @@ describe("cardsScreen: the embedding screen at extraction admission", () => {
     expect(at).toBeLessThan(100);
   });
 
+  test("seating priority verdicts even while extraction is mid-batch", async () => {
+    // Post-backfill boot: extraction's queue never empties and the yield windows are gone, so a
+    // sweep that waits is piggyback-paced for hours. What answers seat overrides the wait — the
+    // overlap cost is bounded by visibility.
+    const maker = new TableMaker();
+    const askOrder: string[] = [];
+    maker.verdict = async (items: unknown[]) => {
+      askOrder.push(...(items as { title: string }[]).map((i) => i.title));
+      return { verdicts: items.map(() => true as boolean | null), costUsd: 0 };
+    };
+    // The maker hangs on its first extraction read: extraction is genuinely mid-batch, making
+    // non-empty, the strict extraction-first world in which the sweep never fired.
+    let releaseMake: () => void = () => {};
+    const makeGate = new Promise<void>((r) => (releaseMake = r));
+    const realMake = maker.make.bind(maker);
+    maker.make = async (items: ContextItem[], today: string, opts: object, request: ChatRequest) => {
+      await makeGate;
+      return realMake(items, today, opts, request);
+    };
+    const e = cardEnricher(maker, {
+      screen: screen([0, 0]),
+      judge: () => {},
+    });
+    e.enqueue(scope, [item("q1", "Queued noise", CONSTRAINT)]);
+    await new Promise((r) => setTimeout(r, 400));
+    e.prioritizeVerdicts(scope, ["chat:q1"]);
+    await new Promise((r) => setTimeout(r, 2_000));
+    expect(askOrder).toContain("Queued noise");
+    releaseMake();
+  });
+
   test("a failed embed fails open: extraction decides, as without the screen", async () => {
     const maker = new TableMaker();
     const failing = screenWith(async () => {
