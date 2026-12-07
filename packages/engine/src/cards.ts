@@ -1343,6 +1343,9 @@ class UserCards {
   verdictSweeping: Promise<void> | null = null;
   /** Hashes the extraction verdict already judged: asked once per content, not per batch it survives. */
   readonly verdicted = new Set<string>();
+  /** Null-verdict retries per content hash, capped: a pass that reads nothing back has asked nothing,
+   *  but an item that never parses must not spend the reader's budget forever. */
+  readonly verdictTries = new Map<string, number>();
   sweeping: Promise<void> | null = null;
   /** Wall-clock start of the current backfill yield, capped: extraction matters too (`extractionYield`). */
   yieldSince?: number;
@@ -2051,7 +2054,14 @@ export class CardEnricher {
       // piggyback-only pass, which never reads what extraction never reaches.
       // In flight counts as work too: a batch is out of the queue while it runs, and its retry — the
       // read that recovers a cut batch — reserves from the same budget the sweep would take first.
-      if (u.queue.length > 0 || u.making.size > 0) return;
+      // The yield window is the sweep's opening: extraction pauses for the backfill with the GPU
+      // otherwise idle, and a verdict pass there costs extraction nothing. Queue length alone must
+      // not close the window — the queue is non-empty for the whole of boot ingestion, and a sweep
+      // that waits for it waits hours. Where no yield is wired (a dedicated embedding endpoint has
+      // no contention to protect) `yieldSince` stays undefined and the extraction-first rule is
+      // exactly what it was.
+      if (u.making.size > 0) return;
+      if (u.queue.length > 0 && u.yieldSince === undefined) return;
       const candidates = [...u.scores.entries()]
         // Queued content is extraction's own next read: the piggyback pass verdicts it with the batch
         // at no added input cost, and sweeping it too would pay the same input twice.
@@ -2124,7 +2134,8 @@ export class CardEnricher {
     // Extraction first holds inside the retries too: a sync arriving mid-split makes the next sub-pass
     // extraction's budget, never the sweep's. The items were asked once already — verdicted means asked —
     // so abandoning the retry loses nothing the pre-split design would have kept.
-    if (u.queue.length > 0 || u.making.size > 0) return true;
+    if (u.making.size > 0) return true;
+    if (u.queue.length > 0 && u.yieldSince === undefined) return true;
     const res = this.deps.budget.reserve(key, session, this.limits.estimatedCallUsd);
     this.deps.budget.endSession(session);
     if (!res) return false;
@@ -2155,6 +2166,11 @@ export class CardEnricher {
       if (v.verdicts[i] === true) this.deps.judge!(u.scope, hash, 0.02, "verdict");
       else if (v.verdicts[i] === false) this.deps.judge!(u.scope, hash, 0.98, "verdict");
       if (v.verdicts[i] !== null) u.verdictTexts.delete(hash);
+      else {
+        const tries = (u.verdictTries.get(hash) ?? 0) + 1;
+        u.verdictTries.set(hash, tries);
+        if (tries < 3) u.verdicted.delete(hash);
+      }
     }
     return true;
   }
@@ -2438,6 +2454,15 @@ export class CardEnricher {
               if (v.verdicts.every((x) => x === null)) this.stats.verdictUnread++;
               if (!u.abort.signal.aborted && this.users.get(key) === u) {
                 for (let i = 0; i < asking.length; i++) {
+                  // Null is no verdict — a truncated or unreadable pass. Marking it asked anyway
+                  // loses the verdict forever: the sweep skips verdicted hashes and no batch reads
+                  // the item again. Unmark so a later batch or the sweep re-asks — capped, or an
+                  // item the model never answers would spend the reader's budget forever.
+                  if (v.verdicts[i] === null) {
+                    const tries = (u.verdictTries.get(asking[i]!.hash) ?? 0) + 1;
+                    u.verdictTries.set(asking[i]!.hash, tries);
+                    if (tries < 3) u.verdicted.delete(asking[i]!.hash);
+                  }
                   if (!u.holders.has(asking[i]!.hash)) continue;
                   // The posterior overrides the prior in BOTH directions: a noise verdict sinks the
                   // item to 0.02, and a clean verdict corrects the screen's false demotion back up —
@@ -2953,6 +2978,7 @@ function unlink(u: UserCards, id: string): void {
   u.sweepTexts.delete(hash);
   u.verdictTexts.delete(hash);
   u.verdicted.delete(hash);
+  u.verdictTries.delete(hash);
   dropCard(u, hash);
 }
 
