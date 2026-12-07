@@ -1133,7 +1133,16 @@ export function inferMailboxOwner(items: readonly ContextItem[]): string | undef
     const block = blank >= 0 ? head.slice(0, blank) : head;
     const given = item.meta?.from ?? item.meta?.sender;
     const from = (typeof given === "string" ? given : ORDER_FROM.exec(block)?.[1])?.toLowerCase();
-    const to = (block.match(ORDER_TO) ?? []).flatMap((l) => l.match(ORDER_ADDRESS) ?? []).map((a) => a.toLowerCase());
+    // Structured addressing first — gmail rides it in meta and the text carries only From after a blank
+    // line, so header parsing alone misses every recipient. Text headers are the fallback for sources
+    // without meta. Delivery hops count: forwarded mail is still the user's mail.
+    const metaTo = ["to", "cc", "delivered-to"].flatMap((k) =>
+      (item.meta?.[k]?.match(ORDER_ADDRESS) ?? []).map((a) => a.toLowerCase()),
+    );
+    const to =
+      metaTo.length > 0
+        ? metaTo
+        : (block.match(ORDER_TO) ?? []).flatMap((l) => l.match(ORDER_ADDRESS) ?? []).map((a) => a.toLowerCase());
     return { from: from?.match(ORDER_ADDRESS)?.[0] ?? from, to };
   });
   const seen = new Map<string, number>();
@@ -2153,7 +2162,9 @@ export class CardEnricher {
               const v = await this.deps.maker.verdict(
                 asking.map((q) => q.item),
                 u.abort.signal,
-                inferMailboxOwner(u.queue.map((q) => q.item)),
+                // The batch's own items are out of the queue already: without them a one-batch sync infers
+                // from nothing, and the very evidence agreeing on the owner's address never reaches the verdict.
+                inferMailboxOwner([...u.queue.map((q) => q.item), ...asking.map((q) => q.item)]),
               );
               this.deps.budget.settle(vres, v.costUsd);
               this.stats.costUsd += v.costUsd;
