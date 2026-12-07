@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { SourceMap } from "@eden/graph";
 import { Budget } from "@eden/llm";
-import type { AgentEvent, ContextItem } from "@eden/protocol";
+import type { AgentEvent } from "@eden/protocol";
 import type { Source } from "@eden/sources";
 import { ItemCache } from "./cache";
 import { ContextPartner, type ReaderReport } from "./partner";
@@ -9,23 +9,11 @@ import { CORE_CONFIG } from "./parts";
 import { AskReader, type ReaderInput, type ReaderKind, type ReaderMaker } from "./reader";
 import type { Trace } from "./trace";
 import { tick, until } from "./async.fixture";
+import { item, NOW } from "./mail-item.fixture";
 
 // The S1 reader trials (docs/research/fix-s1-reader.md): the ask reusing the push's reading (D193); re-reads after the
 // reader names an item (D192) are tested in freshness-push.test.ts. The evidence gate (D190), the observe not waiting
 // on a weak pool (D191) and the short output schema (D194) were measured and deleted.
-
-/** Tuesday 27 October 2026, 09:00 UTC. */
-const NOW = Date.parse("2026-10-27T09:00:00Z");
-const HOUR = 3_600_000;
-
-const item = (id: string, title: string, text: string, ageH = 24): ContextItem => ({
-  id: `mail:${id}`,
-  sourceId: "mail",
-  ref: id,
-  title,
-  text,
-  updatedAt: NOW - ageH * HOUR,
-});
 
 /** Flags `mail:hold` whenever its pool holds it; counts calls; can be held until released. */
 class Reader implements ReaderMaker {

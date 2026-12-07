@@ -1,27 +1,18 @@
 import { expect, test } from "bun:test";
 import { SourceMap } from "@eden/graph";
 import { Budget } from "@eden/llm";
-import type { AgentEvent, ContextItem } from "@eden/protocol";
+import type { AgentEvent } from "@eden/protocol";
 import type { Source } from "@eden/sources";
 import { ItemCache } from "./cache";
 import { ContextPartner } from "./partner";
 import { CORE_CONFIG } from "./parts";
 import { AskReader, type ReaderInput, type ReaderKind, type ReaderMaker } from "./reader";
+import { item, NOW } from "./mail-item.fixture";
 
 // Audit A5 (long-running leak, fixed): an ask waiting on the push's verdict (`reusePush`) when its session closes goes
 // on to `reader.read` for the closed session, which reserves on the reader's Budget under the closed session key. The
 // partner's `close` already called `reader.endSession`, so that tally is never deleted.
 
-const NOW = Date.parse("2026-10-27T09:00:00Z");
-const HOUR = 3_600_000;
-const item = (id: string, title: string, text: string, ageH = 24): ContextItem => ({
-  id: `mail:${id}`,
-  sourceId: "mail",
-  ref: id,
-  title,
-  text,
-  updatedAt: NOW - ageH * HOUR,
-});
 const ITEMS = [
   item("n0", "Harlow invoice one", "Harlow invoice for the venue deposit: the PDF is attached, reference HV-1042.", 2),
   item("hold", "Harlow venue", "Payments to Harlow are on hold until the dispute over their numbers ends.", 200),

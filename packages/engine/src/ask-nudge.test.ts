@@ -10,23 +10,11 @@ import { ContextPartner, type PushPoolReport } from "./partner";
 import { CORE_CONFIG } from "./parts";
 import { ASK_NUDGE, CANDIDATES_LEAD } from "./render";
 import { anchored, anchorsOf, namedDays, namesDay, settledCut, settles } from "./settle";
+import { item, NOW } from "./mail-item.fixture";
 
 // A12 (docs/research/a12-quality.md, D316): `askNudge`. When no candidate the push hands holds every kind of anchor the
 // request names (a person or thing, and a day when it names one), the packet's fixed line asks the agent to call
 // ask_context; an ask in that request also lists the pool's anchored items past those handed.
-
-/** Tuesday 27 October 2026, 09:00 UTC. */
-const NOW = Date.parse("2026-10-27T09:00:00Z");
-const HOUR = 3_600_000;
-
-const item = (id: string, title: string, text: string, ageH = 24): ContextItem => ({
-  id: `mail:${id}`,
-  sourceId: "mail",
-  ref: id,
-  title,
-  text,
-  updatedAt: NOW - ageH * HOUR,
-});
 
 // Constraint wording (`readerGate`'s test) so the pool hands candidates.
 const HOLD = item("hold", "Harlow venue", "Payments to Harlow are on hold until the venue deposit dispute ends.", 2);
