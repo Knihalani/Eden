@@ -32,9 +32,11 @@ import {
   HELD_CHARS,
   MAX_CANDIDATE_BYTES,
   MAX_RECORDED_USERS,
+  MAX_SHOWN,
   PLAN_SENT,
   READER_POOL_CAP,
   TIME_WORD,
+  UPDATED,
   bulkMail,
   docYears,
   docSpan,
@@ -65,7 +67,9 @@ export interface Built {
   /** A requesting turn's situation, when this packet answers one; updates use the activity they are handed into. */
   situation?: string;
   /** The delivered items, for the planner's delivery credit when the injection is handed out (D39). */
-  items: { sourceId: string; id: string }[];
+  items: { sourceId: string; id: string; version: number }[];
+  /** The item copies the agent is actually shown once handed out: an answer's size cut leaves the rest uncredited. */
+  handedItems: { id: string; version: number }[];
   text: string;
   /**
    * With `askDedup`: the items and the text the agent is shown, noted as shown (`noteShown`) when the injection is
@@ -245,6 +249,7 @@ export abstract class PartnerDelivery extends PartnerCore {
     // that renders the current copy is dropped. Queue order holds otherwise.
     this.dropRemovedPending(s);
     this.dropCheckedOut(s);
+    this.dropHandedPending(s);
     const out = this.currentLast(s, this.withoutCoveredUpdates(s.pending.splice(0)));
     // A stream-triggered drain is not itself generation context collection: only a packet worth answering pauses
     // background extraction for the model step that may follow it.
@@ -319,6 +324,31 @@ export abstract class PartnerDelivery extends PartnerCore {
       if (!packet.citations.some((c) => this.deps.cache.isHeldGone(s.scope, c.itemId, now))) continue;
       s.pending.splice(k, 1);
       this.withdraw(s, packet);
+    }
+  }
+
+  /**
+   * Drops a queued packet whose every item the agent was already handed through another path (D2214): the
+   * synchronous reply to the very request the push was still settling for, or an ask's answer. The measured
+   * benchmark waste was exactly this — one packet handed in the reply and again in the pending poll. `s.handed`
+   * holds only what a handed packet actually rendered, so an item its budget cut never counts as seen. Only the
+   * same copy is covered: a packet built from a corrected version still goes. So do `updated:` packets and
+   * `plan:` alerts, whose one repeat is intentional (D2010).
+   */
+  protected dropHandedPending(s: Session): void {
+    if (s.pending.length === 0 || s.handed.size === 0) return;
+    for (let k = s.pending.length - 1; k >= 0; k--) {
+      const packet = s.pending[k]!;
+      if (packet.reason.startsWith(UPDATED) || packet.reason.startsWith("plan:")) continue;
+      const versions = new Map((this.built.get(packet)?.items ?? []).map((i) => [i.id, i.version]));
+      if (
+        packet.citations.length > 0 &&
+        packet.citations.every((c) => {
+          const handed = s.handed.get(c.itemId);
+          return handed !== undefined && (!versions.has(c.itemId) || versions.get(c.itemId) === handed);
+        })
+      )
+        s.pending.splice(k, 1);
     }
   }
 
@@ -643,6 +673,7 @@ export abstract class PartnerDelivery extends PartnerCore {
       vocab: new Vocab(256),
       seen: new Set(),
       ledger: new Ledger(this.config.ledgerCooldownTurns),
+      handed: new Map(),
       delivered: [],
       outstanding: new Map(),
       pending: [],
@@ -669,6 +700,8 @@ export abstract class PartnerDelivery extends PartnerCore {
         for (const d of f.delivered) {
           s.delivered.push({ ...d, refs: new Set(d.refs), terms: [...d.terms], years: [...d.years], turn: 0 });
         }
+        for (const [id, version] of f.handed ?? []) s.handed.set(id, version);
+        capOldest(s.handed, MAX_SHOWN);
         // Injections still awaiting a use verdict ride along: the agent may still act on them, and the source
         // map's learning must not lose the deliveries a respawn interrupted. Turn re-anchored like the ledger's.
         // Seeding consumes them: the live session owns the verdicts now, and a stale copy kept in `restoredSessions`
@@ -710,6 +743,7 @@ export abstract class PartnerDelivery extends PartnerCore {
    */
   protected resetContext(s: Session): void {
     s.ledger.reset();
+    s.handed.clear();
     s.cues.clear();
     s.delivered = [];
     s.agentHas = [];
@@ -767,6 +801,13 @@ export abstract class PartnerDelivery extends PartnerCore {
     }
     // Every path that gives the agent an injection comes through here: what it was shown is noted first, before the
     // usage tracking's early returns (an injection already tracked or recorded was still shown).
+    if (built) {
+      for (const { id, version } of built.handedItems) {
+        s.handed.delete(id);
+        s.handed.set(id, version);
+      }
+      capOldest(s.handed, MAX_SHOWN);
+    }
     if (built?.shown) {
       this.noteShown(s, built.shown.items, built.shown.lines ?? itemLinesOf(built.shown.text.split("\n")));
       built.shown = undefined;
