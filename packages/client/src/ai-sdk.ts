@@ -31,7 +31,14 @@
  */
 import { tupleKey } from "@eden/protocol";
 import { ASK_CONTEXT_DESCRIPTION, askContextSchema, guardTool, withSources, type EdenClient } from "./index.ts";
-import { hashText, observeConversation, observeSessionStart, PacketPlacements, parseJsonText } from "./conversation.ts";
+import {
+  hashText,
+  observeConversation,
+  observeSessionStart,
+  PacketPlacements,
+  parseJsonText,
+  rememberSeen,
+} from "./conversation.ts";
 import {
   jsonSchema,
   tool,
@@ -142,8 +149,7 @@ export function edenSession(eden: EdenClient): EdenSession {
         const answer = { role: "assistant", content } as Message;
         const k = keyOf(answer);
         const key = `${k}#${params.prompt.filter((m) => keyOf(m) === k).length + 1}`;
-        if (!scan.seen.has(key)) {
-          scan.seen.set(key, 1);
+        if (rememberSeen(scan.seen, key)) {
           const events = eventsOf(answer);
           reported = reported.then(async () => {
             for (const ev of events) await eden.observe(ev, { waitMs: 0 });

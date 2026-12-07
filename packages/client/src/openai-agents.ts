@@ -20,7 +20,7 @@ import {
 } from "@openai/agents";
 import { tupleKey } from "@eden/protocol";
 import { ASK_CONTEXT_DESCRIPTION, heldResult, withSources, type EdenClient, type Injection } from "./index.ts";
-import { hashText, parseJsonText } from "./conversation.ts";
+import { hashText, parseJsonText, rememberSeen } from "./conversation.ts";
 
 const ASK_TOOL = "ask_context";
 const MAX_PACKET_BYTES = 64_000;
@@ -105,15 +105,15 @@ export function edenOpenAIAgents(eden: EdenClient, checkTools?: "*" | Iterable<s
     if (checkTools === "*") return true;
     return checkTools ? checkNames.has(name) : ACTING.test(snake(name));
   };
-  const alreadyReported = (set: Set<string>, id: string, name: string, kind: "tool_call" | "tool_result") =>
-    set.has(`${id}:${kind}`) || set.has(`${id}:${name}:${kind}`);
+  const alreadyReported = (seen: Map<string, number>, id: string, name: string, kind: "tool_call" | "tool_result") =>
+    seen.has(`${id}:${kind}`) || seen.has(`${id}:${name}:${kind}`);
 
   const packetTexts: string[] = [];
   const direct: Injection[] = [];
   const seen = new Map<string, number>();
-  const reportedToolCalls = new Set<string>();
-  const reportedToolResults = new Set<string>();
-  const reportedAgentTexts = new Set<string>();
+  const reportedToolCalls = new Map<string, number>();
+  const reportedToolResults = new Map<string, number>();
+  const reportedAgentTexts = new Map<string, number>();
   let first = true;
   let runSerial = 0;
   let activeRun = 0;
@@ -206,7 +206,8 @@ export function edenOpenAIAgents(eden: EdenClient, checkTools?: "*" | Iterable<s
           const raw = item as Record<string, any>;
           const id = String(raw.callId ?? raw.call_id ?? "");
           const name = String(raw.name ?? "");
-          if (event.kind === "agent_message" && reportedAgentTexts.has(event.text)) continue;
+          const agentTextKey = event.kind === "agent_message" ? hashText(event.text) : "";
+          if (event.kind === "agent_message" && reportedAgentTexts.has(agentTextKey)) continue;
           if (event.kind === "tool_call" && id && alreadyReported(reportedToolCalls, id, name, "tool_call")) {
             continue;
           }
@@ -215,9 +216,9 @@ export function edenOpenAIAgents(eden: EdenClient, checkTools?: "*" | Iterable<s
           }
           const waits = event.kind === "user_message" && index === lastUser;
           got.push(...(await observe(event, waits)));
-          if (event.kind === "agent_message") reportedAgentTexts.add(event.text);
-          if (event.kind === "tool_call" && id) reportedToolCalls.add(`${id}:tool_call`);
-          if (event.kind === "tool_result" && id) reportedToolResults.add(`${id}:tool_result`);
+          if (event.kind === "agent_message") rememberSeen(reportedAgentTexts, agentTextKey);
+          if (event.kind === "tool_call" && id) rememberSeen(reportedToolCalls, `${id}:tool_call`);
+          if (event.kind === "tool_result" && id) rememberSeen(reportedToolResults, `${id}:tool_result`);
         }
       }
       try {
@@ -263,7 +264,7 @@ export function edenOpenAIAgents(eden: EdenClient, checkTools?: "*" | Iterable<s
     const id = toolId(details);
     const key = `${id}:${name}:tool_call`;
     if (alreadyReported(reportedToolCalls, id, name, "tool_call")) return;
-    reportedToolCalls.add(key);
+    rememberSeen(reportedToolCalls, key);
     void report({
       kind: "tool_call",
       tool: name,
@@ -276,14 +277,15 @@ export function edenOpenAIAgents(eden: EdenClient, checkTools?: "*" | Iterable<s
     const id = toolId(details);
     const key = `${id}:${name}:tool_result`;
     if (alreadyReported(reportedToolResults, id, name, "tool_result")) return;
-    reportedToolResults.add(key);
+    rememberSeen(reportedToolResults, key);
     void report({ kind: "tool_result", tool: name, output: String(result ?? "") });
   });
   runner.on("agent_end", (_context, _agent, output) => {
-    if (typeof output === "string" && output.trim() && !reportedAgentTexts.has(output)) {
-      reportedAgentTexts.add(output);
-      void report({ kind: "agent_message", text: output });
-    }
+    if (typeof output !== "string" || !output.trim()) return;
+    const key = hashText(output);
+    if (reportedAgentTexts.has(key)) return;
+    rememberSeen(reportedAgentTexts, key);
+    void report({ kind: "agent_message", text: output });
   });
 
   const askTool = tool({

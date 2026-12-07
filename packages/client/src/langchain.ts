@@ -41,7 +41,14 @@ import {
   type EdenClient,
   type Injection,
 } from "./index.ts";
-import { hashText, observeConversation, observeSessionStart, PacketPlacements, rememberSeen } from "./conversation.ts";
+import {
+  hashText,
+  nextCopy,
+  observeConversation,
+  observeSessionStart,
+  PacketPlacements,
+  rememberSeen,
+} from "./conversation.ts";
 import { AIMessage, BaseMessage, HumanMessage, ToolMessage, createMiddleware, tool } from "langchain";
 
 /** The text of a message's text blocks (`BaseMessage.text` joins them). */
@@ -121,8 +128,7 @@ export function edenMiddleware(eden: EdenClient) {
       }
       for (const m of out) {
         const k = keyOf(m);
-        const n = (answerCopies.get(k) ?? 0) + 1;
-        answerCopies.set(k, n);
+        const n = nextCopy(answerCopies, k);
         const ck = `${k}#${n}`;
         if (!rememberSeen(scan.seen, ck)) continue;
         const events = eventsOf(m);
