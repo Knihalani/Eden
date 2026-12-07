@@ -2045,7 +2045,15 @@ export class CardEnricher {
       for (const [hash] of candidates) u.verdicted.add(hash);
       let v;
       try {
-        v = await this.deps.maker.verdict(items, u.abort.signal, inferMailboxOwner([...u.queue.map((q) => q.item), ...items]));
+                v = await this.deps.maker.verdict(
+          items,
+          u.abort.signal,
+          // Dedupe by content: a candidate still waiting in the queue would otherwise vote its addresses
+          // twice — and duplicated delivery votes can crown a minority address the mailbox owner.
+          inferMailboxOwner(
+            [...new Map([...u.queue.map((q) => q.item), ...items].map((it) => [it.title + "\n" + it.text.slice(0, 200), it])).values()],
+          ),
+        );
       } catch {
         // A failed pass un-marks nothing — verdicted means asked — but the budget settles and the next
         // generation of arrivals re-forms a batch without these. Fail open: the screen's priors stand.
