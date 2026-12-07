@@ -17,6 +17,7 @@ import { Ledger, type LedgerEntry } from "./ledger";
 import type { FrozenRecorded, FrozenSession, FrozenUnverifiable } from "./partner-freeze";
 import { MAX_FROZEN_SESSIONS, MAX_RECORDED, freezeSession } from "./partner-freeze";
 import { citationsOf, PLAN_LEAD } from "./render";
+import { memoryStatementKey } from "./memory";
 import { contentWords } from "./partner-verdict";
 import { priorScore, rerankerScore } from "./tiny-reranker";
 import { MAX_PACKET_PARTIES, partiesIn, partyKey } from "./parties";
@@ -1134,7 +1135,7 @@ export abstract class PartnerDelivery extends PartnerCore {
       if (fact.predicate === "clearance") return false;
       if (fact.validFrom && fact.validFrom > day) return false;
       if (fact.validTo && fact.validTo < day) return false;
-      const key = `${fact.subject} ${fact.object ?? ""}`;
+      const key = memoryStatementKey(fact);
       if (seen.has(key)) return false;
       seen.add(key);
       return true;
@@ -1257,7 +1258,7 @@ export abstract class PartnerDelivery extends PartnerCore {
       s.memoryDense = new Map();
       const copiesByStatement = new Map<string, typeof allFacts>();
       for (const f of allFacts) {
-        const key = `${f.subject} ${f.object ?? ""}`;
+        const key = memoryStatementKey(f);
         const list = copiesByStatement.get(key);
         if (list) list.push(f);
         else copiesByStatement.set(key, [f]);
@@ -1283,7 +1284,7 @@ export abstract class PartnerDelivery extends PartnerCore {
         // Every provenance copy of the statement scores with it: the copies dedupe out of the embedding
         // budget because they render identically, but the lane seats one copy by its source's standing,
         // and a copy carrying no cosine cannot be that seat no matter how clean its source is.
-        for (const copy of copiesByStatement.get(`${f.subject} ${f.object ?? ""}`) ?? [f]) {
+        for (const copy of copiesByStatement.get(memoryStatementKey(f)) ?? [f]) {
           s.memoryDense!.set(copy.id, cosine);
         }
         if (rerank) {
@@ -1295,7 +1296,7 @@ export abstract class PartnerDelivery extends PartnerCore {
           // cosine admission in the lane, bypassing the reranker rejection its embedded twin received.
           // The statement is identical so the interaction evidence is shared; only age differs per copy,
           // and the reranker reads it — each copy scores with its own.
-          for (const copy of copiesByStatement.get(statement) ?? [f]) {
+          for (const copy of copiesByStatement.get(memoryStatementKey(f)) ?? [f]) {
             const copyAge = copy.source.at ? Math.max(0, (nowMs - copy.source.at) / 86_400_000) : 0;
             rerank.set(copy.id, rerankerScore(this.deps.reranker!, qvec, vec, shared, copyAge));
           }

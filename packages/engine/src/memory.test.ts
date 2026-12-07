@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { CanonicalMemory, type MemoryFactInput } from "./memory";
+import { CanonicalMemory, memoryStatementKey, type MemoryFactInput } from "./memory";
 
 const source = (itemId: string, at: number) => ({ itemId, sourceId: "mail", at });
 
@@ -43,6 +43,15 @@ describe("CanonicalMemory", () => {
     expect(m.fact(second.id)?.status).toBe("active");
     expect(m.query({ subjects: ["a\0x"] }).map((f) => f.id)).toEqual([first.id]);
     expect(m.query({ subjects: ["a"] }).map((f) => f.id)).toEqual([second.id]);
+  });
+
+  test("statement keys exactly encode subject and object tuples", () => {
+    const first = { subject: "a|b", object: "c" };
+    const second = { subject: "a", object: "b|c" };
+    expect(memoryStatementKey(first)).not.toBe(memoryStatementKey(second));
+    expect(memoryStatementKey({ subject: "same", object: "tuple" })).toBe(
+      memoryStatementKey({ subject: "same", object: "tuple" }),
+    );
   });
 
   test("multi predicates coexist, aliases canonicalise subjects, and validity filters", () => {

@@ -29,6 +29,7 @@ import {
 } from "@eden/protocol";
 import { sanitizeForStore } from "@eden/redact";
 import { capOldest, escapeRegExp, reinsert, type WorkerPool } from "@eden/primitives";
+import { memoryStatementKey } from "./memory";
 import {
   PlanError,
   PlannedSource,
@@ -1252,7 +1253,7 @@ export abstract class PartnerVerdict extends PartnerCheck {
       // multi-action card writes several facts that render identically, and seating each spends seats on
       // the same words while another constraint never reaches the check. Action is supersession
       // metadata — it changes what the fact retires, not what its seat says.
-      const statementKey = `${fact.subject}|${fact.object ?? ""}`;
+      const statementKey = memoryStatementKey(fact);
       if (seated.has(statementKey)) continue;
       // Coverage already in the pool counts only when it survives downstream filtering: a held copy that
       // is bulk mail is discarded by candidatesOf after this lane has run, so treating it as the
