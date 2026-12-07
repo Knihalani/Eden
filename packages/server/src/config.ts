@@ -85,6 +85,11 @@ export function observeIdleTimeoutSeconds(env: Record<string, string | undefined
   return Math.min(255, Math.max(10, Math.ceil(maxObserveWaitMs(env) / 1_000) + 5));
 }
 
+/** A routed hop's forwarding timeout: the historical minute, or the operator's observe cap plus slack when longer. */
+export function routedForwardTimeoutMs(env: Record<string, string | undefined> = process.env): number {
+  return Math.max(60_000, maxObserveWaitMs(env) + 5_000);
+}
+
 export interface ServerConfig {
   port: number;
   host: string;

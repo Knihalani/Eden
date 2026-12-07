@@ -5,7 +5,7 @@ import type { Trace } from "@eden/engine";
 import { SourceMap } from "@eden/graph";
 import { StaticSource } from "@eden/sources";
 import { buildPartner, startGatePool } from "./build";
-import { loadConfig, maxObserveWaitMs, observeIdleTimeoutSeconds } from "./config";
+import { loadConfig, maxObserveWaitMs, observeIdleTimeoutSeconds, routedForwardTimeoutMs } from "./config";
 import { createHandler } from "./http";
 
 const key = "k_acme_0123456789abcdef";
@@ -47,6 +47,9 @@ describe("HTTP API", () => {
     for (const bad of ["", "abc", "NaN", "Infinity", "-1", "0"])
       expect(maxObserveWaitMs({ EDEN_MAX_WAIT_MS: bad, EDEN_PROXY_WAIT_MS: "35000" })).toBe(5_000);
     expect(maxObserveWaitMs({ EDEN_MAX_WAIT_MS: "abc" })).toBe(5_000);
+    expect(routedForwardTimeoutMs({})).toBe(60_000);
+    expect(routedForwardTimeoutMs({ EDEN_PROXY_WAIT_MS: "35000" })).toBe(60_000);
+    expect(routedForwardTimeoutMs({ EDEN_MAX_WAIT_MS: "70000" })).toBe(75_000);
   });
 
   test("an event can wait for the slow path and returns its injection", async () => {
