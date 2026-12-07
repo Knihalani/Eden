@@ -1,21 +1,23 @@
 import { describe, expect, test } from "bun:test";
 import { MAX_PUSHED_ITEMS, isId, type ActionCheck, type Citation, type Injection } from "@eden/protocol";
-import { DEFAULT_WAIT_MS, EdenClient, edenId, redactUrls } from "./client";
+import { DEFAULT_WAIT_MS, EdenClient, edenId, redactUrls, type EdenClientOptions } from "./client";
 import { heldResult, withContext, withSources } from "./messages";
 
 const inj = (text: string) => ({ id: "inj_1", text }) as Injection;
 
+const unreachableClient = (options: Partial<EdenClientOptions> = {}) =>
+  new EdenClient({
+    userId: "u",
+    sessionId: "s",
+    baseUrl: "http://127.0.0.1:9",
+    timeoutMs: 200,
+    ...options,
+  });
+
 describe("EdenClient", () => {
   test("fails open: a dead server means no context, not an exception", async () => {
     const errors: unknown[] = [];
-    const eden = new EdenClient({
-      apiKey: "k",
-      userId: "u",
-      sessionId: "s",
-      baseUrl: "http://127.0.0.1:9",
-      timeoutMs: 200,
-      onError: (e) => errors.push(e),
-    });
+    const eden = unreachableClient({ apiKey: "k", onError: (e) => errors.push(e) });
     expect(await eden.observe({ kind: "user_message", text: "hi" })).toEqual({ injection: null, pending: false });
     expect(await eden.ask("x")).toBeNull();
     expect(await eden.pending()).toEqual([]);
@@ -344,13 +346,7 @@ describe("misconfiguration is visible through onError", () => {
 
   test("an id the server would refuse is reported once at construction, and no call throws", async () => {
     const errors: Error[] = [];
-    const eden = new EdenClient({
-      userId: "alice+work@x.com",
-      sessionId: "s",
-      baseUrl: "http://127.0.0.1:9",
-      timeoutMs: 200,
-      onError: (e) => errors.push(e as Error),
-    });
+    const eden = unreachableClient({ userId: "alice+work@x.com", onError: (e) => errors.push(e as Error) });
     expect(errors.length).toBe(1);
     expect(errors[0]!.message).toContain("userId must be 1-128 characters of [A-Za-z0-9._:@-]");
     expect(errors[0]!.message).not.toContain("alice"); // The id itself may be personal data.
@@ -380,7 +376,7 @@ describe("misconfiguration is visible through onError", () => {
   });
 
   test("health() reports an unreachable server as ok:false without throwing", async () => {
-    const eden = new EdenClient({ userId: "u", sessionId: "s", baseUrl: "http://127.0.0.1:9", timeoutMs: 200 });
+    const eden = unreachableClient();
     const h = await eden.health();
     expect(h.ok).toBe(false);
     expect(typeof h.error).toBe("string");
@@ -438,13 +434,7 @@ describe("explain (D277)", () => {
   test("never throws: unreachable, a non-2xx and a wrong shape are [] and reach onError", async () => {
     const errors: unknown[] = [];
     const onError = (e: unknown) => errors.push(e);
-    const down = new EdenClient({
-      userId: "u",
-      sessionId: "s",
-      baseUrl: "http://127.0.0.1:9",
-      timeoutMs: 200,
-      onError,
-    });
+    const down = unreachableClient({ onError });
     expect(await down.explain()).toEqual([]);
     // It says where it was sending (D365), not only the runtime's "Unable to connect".
     expect(String(errors[0])).toStartWith("Error: eden /v1/explain: cannot reach http://127.0.0.1:9 (");
@@ -598,13 +588,7 @@ describe("change notifications", () => {
 
   test("unreachable or an error status: sourceNotice null, sourceChanged false, reported to onError", async () => {
     const errors: unknown[] = [];
-    const down = new EdenClient({
-      userId: "u",
-      sessionId: "s",
-      baseUrl: "http://127.0.0.1:9",
-      timeoutMs: 200,
-      onError: (e) => errors.push(e),
-    });
+    const down = unreachableClient({ onError: (e) => errors.push(e) });
     expect(await down.sourceNotice("mail")).toBeNull();
     expect(await down.sourceChanged("mail")).toBe(false);
     const bad = new EdenClient({
@@ -713,13 +697,7 @@ describe("sourceChanged with the changed items (payload notices, D210)", () => {
 
   test("unreachable: false, no throw", async () => {
     const errors: unknown[] = [];
-    const eden = new EdenClient({
-      userId: "u",
-      sessionId: "s",
-      baseUrl: "http://127.0.0.1:9",
-      timeoutMs: 200,
-      onError: (e) => errors.push(e),
-    });
+    const eden = unreachableClient({ onError: (e) => errors.push(e) });
     expect(await eden.sourceChanged("mail", { items: [item(1)], removed: ["m0"] })).toBe(false);
     expect(errors.length).toBeGreaterThan(0);
   });
@@ -820,13 +798,7 @@ test("forget posts the user without the session, optionally one source, and fail
     { path: "/v1/forget", body: { tenantId: "t", userId: "u" } },
     { path: "/v1/forget", body: { tenantId: "t", userId: "u", sourceId: "mail" } },
   ]);
-  const down = new EdenClient({
-    userId: "u",
-    sessionId: "s",
-    baseUrl: "http://127.0.0.1:9",
-    timeoutMs: 100,
-    onError: null,
-  });
+  const down = unreachableClient({ timeoutMs: 100, onError: null });
   expect(await down.forget()).toBe(false);
 });
 
@@ -857,13 +829,7 @@ test("usage returns the tenant counters object and fails open", async () => {
   });
   expect(await eden.usage()).toEqual(body);
   expect(sent).toEqual({});
-  const down = new EdenClient({
-    userId: "u",
-    sessionId: "s",
-    baseUrl: "http://127.0.0.1:9",
-    timeoutMs: 100,
-    onError: null,
-  });
+  const down = unreachableClient({ timeoutMs: 100, onError: null });
   expect(await down.usage()).toBeNull();
 });
 
