@@ -6,25 +6,17 @@
  */
 import { expect, test } from "bun:test";
 import type { ContextItem, Scope } from "@eden/protocol";
-import type { ListPage, Source } from "@eden/sources";
-import { pageOf } from "./page.fixture";
+import { ArraySource } from "./array-source.fixture";
 import { corePartner } from "./core-partner.fixture";
 import { ItemCache } from "./cache";
 
 const T0 = Date.UTC(2026, 10, 7, 9);
 const scope: Scope = { tenantId: "t", userId: "u" };
 
-class MutableSource implements Source {
-  readonly kind = "test";
-  readonly description = "test";
+class MutableSource extends ArraySource {
   readonly notifies = true;
-  readonly id = "files";
-  items: ContextItem[] = [];
-  async search(): Promise<ContextItem[]> {
-    return [];
-  }
-  async list(_s: Scope, cursor: string | undefined, limit: number): Promise<ListPage> {
-    return pageOf(this.items, cursor, limit);
+  constructor() {
+    super("files");
   }
 }
 

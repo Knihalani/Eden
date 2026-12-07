@@ -15,9 +15,9 @@ import { join } from "node:path";
 import { SourceMap } from "@eden/graph";
 import { Budget } from "@eden/llm";
 import { itemId, type AgentEvent, type ContextItem, type Scope } from "@eden/protocol";
-import type { ListPage, SearchQuery, Source } from "@eden/sources";
+import type { SearchQuery } from "@eden/sources";
+import { RecentSource } from "./array-source.fixture";
 import { matchingItems } from "./matching-items.fixture";
-import { pageOf } from "./page.fixture";
 import { ItemCache } from "./cache";
 import { ContextPartner } from "./partner";
 import { EncryptedFrozenDisk } from "./persist";
@@ -33,17 +33,9 @@ afterEach(() => {
 });
 
 /** A connector listing newest first; its items change between calls as the test edits them. */
-class Mutable implements Source {
-  readonly kind = "test";
-  readonly description = "test";
-  items: ContextItem[] = [];
-  constructor(readonly id: string) {}
-  async search(q: SearchQuery): Promise<ContextItem[]> {
+class Mutable extends RecentSource {
+  override async search(q: SearchQuery): Promise<ContextItem[]> {
     return matchingItems(this.items, q, 1, 5);
-  }
-  async list(_scope: Scope, cursor: string | undefined, limit: number): Promise<ListPage> {
-    const sorted = [...this.items].sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
-    return pageOf(sorted, cursor, limit);
   }
 }
 

@@ -1,9 +1,8 @@
 import { expect, test } from "bun:test";
 import { SourceMap } from "@eden/graph";
 import { Budget } from "@eden/llm";
-import { itemId, type ContextItem, type Scope } from "@eden/protocol";
-import type { ListPage, SearchQuery, Source } from "@eden/sources";
-import { pageOf } from "./page.fixture";
+import { itemId, type ContextItem } from "@eden/protocol";
+import { ArraySource } from "./array-source.fixture";
 import { ItemCache } from "./cache";
 import { CardEnricher, cardVerdict, plausible, type Card, type CardMaker } from "./cards";
 import type { Frame } from "./conflict";
@@ -39,20 +38,7 @@ test("a card with one open end holds for at most a year past its other end", () 
   expect(cardVerdict(card, { ...frame, days: ["2026-12-01"] }, new Set(["deploy"]))?.violated).toBe(true);
 });
 
-class ListSource implements Source {
-  readonly kind = "test";
-  readonly description = "test";
-  constructor(
-    readonly id: string,
-    public items: ContextItem[],
-  ) {}
-  async search(_q: SearchQuery): Promise<ContextItem[]> {
-    return [];
-  }
-  async list(_scope: Scope, cursor: string | undefined, limit: number): Promise<ListPage> {
-    return pageOf(this.items, cursor, limit);
-  }
-}
+class ListSource extends ArraySource {}
 
 test("a synced item still held and unchanged after 8 days keeps its card", async () => {
   let clock = T0;
