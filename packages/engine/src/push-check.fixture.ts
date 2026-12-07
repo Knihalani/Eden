@@ -34,6 +34,15 @@ export const saying = (yes: string[], hits: string, extra = "") =>
     return `{"items":[${entries.join(",")}${extra}]}`;
   });
 
+/** A check that names the first prompt item satisfying `hit`. */
+export const sayingWhere = (hit: (title: string) => boolean, hits = "the request") =>
+  new FakeModel((req) => {
+    const n = promptNumbers(req);
+    const title = [...n.keys()].find(hit);
+    const entries = title ? `{"i":${n.get(title)},"on":"${title}","hits":"${hits}","act":true}` : "";
+    return `{"items":[${entries}]}`;
+  });
+
 export const pushSetup =
   (defaults: ContextItem[]) =>
   (
