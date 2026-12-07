@@ -342,3 +342,17 @@ test("an .eml header cap drops an incomplete folded address", () =>
     const eml = page.items.find((i) => i.title === "truncated.eml");
     expect(eml?.meta?.to).toBeUndefined();
   }));
+
+test("an .eml cap keeps a complete CRLF header before a cut line", () =>
+  withDir(async (dir) => {
+    const prefix = "X-Archive: ${";
+    const filler = "x".repeat(7_970 - prefix.length);
+    writeFileSync(
+      join(dir, "crlf-truncated.eml"),
+      `${prefix}${filler}\r\nTo: user@example.com\r\nX-Cut: partial\r\n\r\nBody`,
+    );
+    const s = new FileSource("docs", "local docs", { paths: [dir] });
+    const page = await s.list(scope, undefined, 10, signal);
+    const eml = page.items.find((i) => i.title === "crlf-truncated.eml");
+    expect(eml?.meta?.to).toBe("user@example.com");
+  }));

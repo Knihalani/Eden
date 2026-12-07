@@ -312,8 +312,9 @@ function fileMeta(path: string, size: number, mtimeMs: number, text: string): Re
     const bounded = text.slice(0, 8_000);
     const separator = bounded.search(/\r?\n\r?\n/);
     const truncated = bounded.length === 8_000 && text.length > bounded.length;
-    const complete = truncated ? bounded.slice(0, bounded.lastIndexOf("\n")) : bounded;
-    const finalLine = truncated ? bounded.slice(bounded.lastIndexOf("\n") + 1) : "";
+    const completeEnd = bounded.lastIndexOf("\n");
+    const complete = truncated ? (completeEnd >= 0 ? bounded.slice(0, completeEnd).replace(/\r$/, "") : "") : bounded;
+    const finalLine = truncated && completeEnd >= 0 ? bounded.slice(completeEnd + 1) : bounded;
     const head =
       separator >= 0
         ? bounded.slice(0, separator)
