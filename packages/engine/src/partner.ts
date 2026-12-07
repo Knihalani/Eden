@@ -1105,8 +1105,7 @@ export class ContextPartner extends PartnerAsk {
   /** Writes a user's frozen list, most recently written last, dropping the oldest over `MAX_FROZEN_USERS`. */
   protected putFrozenSessions(user: string, list: FrozenSession[]): void {
     reinsert(this.restoredSessions, user, list); // Re-insert: least recently written user first.
-    while (this.restoredSessions.size > MAX_FROZEN_USERS)
-      this.restoredSessions.delete(this.restoredSessions.keys().next().value as string);
+    capOldest(this.restoredSessions, MAX_FROZEN_USERS);
   }
 
   /** How many users this process holds, live or frozen (the router's base for estimating a move's size, S1-P6). */
@@ -1512,7 +1511,7 @@ export class ContextPartner extends PartnerAsk {
       s.seen.delete(id); // Re-insert so Set order is least recently seen first.
       s.seen.add(id);
     }
-    while (s.seen.size > this.config.maxSeenTokens) s.seen.delete(s.seen.values().next().value as number);
+    capOldest(s.seen, this.config.maxSeenTokens);
   }
 
   private markCue(s: Session, cue: Cue): void {
@@ -1561,8 +1560,7 @@ export class ContextPartner extends PartnerAsk {
       mine.set(id, { mark: this.deps.cache.readMark(scope, id) ?? this.sync?.mark() ?? 0, at: r.at });
     }
     reinsert(this.unverifiable, key, mine); // Re-insert: least recently noted user first.
-    while (this.unverifiable.size > MAX_UNVERIFIABLE_USERS)
-      this.unverifiable.delete(this.unverifiable.keys().next().value as string);
+    capOldest(this.unverifiable, MAX_UNVERIFIABLE_USERS);
   }
 
   /** The people a request names: its names that someone in the user's items goes by (`ItemCache.isPerson`). */

@@ -234,7 +234,7 @@ export abstract class PartnerCheck extends PartnerDelivery {
     const checked = (s.checked ??= new Set());
     if (checked.has(informed)) return null;
     checked.add(informed);
-    while (checked.size > MAX_CHECKED) checked.delete(checked.values().next().value as string);
+    capOldest(checked, MAX_CHECKED);
     const items = [...ids]
       .map((id) => this.deps.cache.get(s.scope, id, this.now()))
       .filter((i): i is ContextItem => i !== null);
@@ -324,8 +324,7 @@ export abstract class PartnerCheck extends PartnerDelivery {
     this.unverifiable.set(key, user);
     reinsert(user, id, { mark: readMark, at: this.now() });
     capOldest(user, MAX_UNVERIFIABLE);
-    while (this.unverifiable.size > MAX_UNVERIFIABLE_USERS)
-      this.unverifiable.delete(this.unverifiable.keys().next().value as string);
+    capOldest(this.unverifiable, MAX_UNVERIFIABLE_USERS);
   }
 
   /**
