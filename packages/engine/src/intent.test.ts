@@ -18,18 +18,10 @@ import {
 import { cleanRequests, IntentIndex, intentTerms, MAX_REQUEST_CHARS, MAX_REQUESTS, stemWord } from "./intent";
 import { DEFAULT_CONFIG } from "./config";
 import { CORE_CONFIG } from "./parts";
+import { anySource, item } from "./chat-item.fixture";
+import { HOUR, NOW } from "./mail-item.fixture";
 import { AskReader, type ReaderInput, type ReaderMaker } from "./reader";
 
-/** Tuesday 27 October 2026, 09:00 UTC. */
-const NOW = Date.parse("2026-10-27T09:00:00Z");
-const HOUR = 3_600_000;
-const item = (id: string, title: string, text: string, sourceId = "chat"): ContextItem => ({
-  id: `${sourceId}:${id}`,
-  sourceId,
-  ref: id,
-  title,
-  text,
-});
 const NONE: Card = { kind: "none", actions: [], entities: [], statement: "" };
 
 /** A maker answering from tables by item title: a card (else none) and, when asked, requests (else none). */
@@ -240,16 +232,6 @@ describe("the enricher with intent", () => {
 });
 
 describe("intent in the engine (config.intent)", () => {
-  // A source that answers any query with every item holding one of its words.
-  const anySource = (items: ContextItem[]): Source => ({
-    id: "chat",
-    kind: "test",
-    description: "Team chat",
-    search: async (q) => {
-      const words = q.text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
-      return items.filter((i) => words.some((w) => `${i.title} ${i.text}`.toLowerCase().includes(w)));
-    },
-  });
   // No word of the request: only its requests bridge them.
   const policy = item("p", "Finance policy", "Spend over £5,000 needs a second signature from Dana.");
   const REQUEST = "Approve the laptop order for the design team";
