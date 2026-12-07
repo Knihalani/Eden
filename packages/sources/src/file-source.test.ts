@@ -270,3 +270,22 @@ test("watchChanges: a glob's first-ever match fires in its static base tree (D21
     expect(notices).toBeGreaterThan(0);
     await s.close();
   }));
+
+test("an .eml file carries its delivery headers in meta; a plain file carries none", () =>
+  withDir(async (dir) => {
+    writeFileSync(
+      join(dir, "policy.eml"),
+      "Subject: Updated travel policy\nFrom: Priya Raman <priya@company.example>\nTo: all-staff@company.example\nDelivered-To: user@example.com\n\nForwarding the policy.",
+    );
+    writeFileSync(join(dir, "notes.md"), "To: nobody in particular\n\nnot mail at all");
+    const s = new FileSource("docs", "local docs", { paths: [dir] });
+    const page = await s.list(scope, undefined, 10, signal);
+    const eml = page.items.find((i) => i.title === "policy.eml");
+    // The verdict's governing-vs-foreign discrimination reads exactly these: who it came from, who it
+    // reached, and the final delivery hop — a broadcast-shaped truth must not judge blind.
+    expect(eml?.meta?.from).toBe("Priya Raman <priya@company.example>");
+    expect(eml?.meta?.to).toBe("all-staff@company.example");
+    expect(eml?.meta?.["delivered-to"]).toBe("user@example.com");
+    const md = page.items.find((i) => i.title === "notes.md");
+    expect(md?.meta?.to).toBeUndefined();
+  }));
