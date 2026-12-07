@@ -23,7 +23,7 @@
  * they describe (an item leaving the cache unlinks its card: `forgetItems`), with a revoked source's items, and after
  * `ttlMs` unseen.
  */
-import { capOldest, decrementCount, reinsert } from "@eden/primitives";
+import { capLimit, capOldest, decrementCount, reinsert } from "@eden/primitives";
 import { createHash } from "node:crypto";
 import type { Budget, ChatMessage, Embedder, Model } from "@eden/llm";
 import { scopeKey, type ContextItem, type Scope } from "@eden/protocol";
@@ -1029,6 +1029,12 @@ export const COMPACT_CARD_LIMITS: Partial<CardLimits> = {
   sentenceReuse: true,
 };
 
+/** A positive count option: invalid, fractional or nonpositive input becomes one, Infinity stays uncapped. */
+function positiveCapLimit(max: number): number {
+  const cap = capLimit(max);
+  return cap === Infinity ? Infinity : Math.max(1, cap);
+}
+
 export const DEFAULT_CARD_LIMITS: CardLimits = {
   maxCardsPerUser: 4_000,
   maxUsersPerTenant: 10_000,
@@ -1500,6 +1506,7 @@ export class CardEnricher {
     private readonly given: Partial<CardLimits> = {},
   ) {
     this.limits = { ...DEFAULT_CARD_LIMITS, ...given };
+    this.normalizeLimits();
     // NaN or a non-number would act as no cut at all (`performance.now() >= NaN` is never true).
     const ms = given.gatherMs;
     if (ms !== undefined && !(typeof ms === "number" && ms > 0)) {
@@ -1521,6 +1528,7 @@ export class CardEnricher {
       intent,
       ...(intent ? { maxQueue } : {}),
     };
+    this.normalizeLimits();
   }
 
   /**
@@ -1531,6 +1539,7 @@ export class CardEnricher {
     // Every item is read now, not the prefilter's 11–15%: a backfill's items would overrun the card queue's bound
     // (oldest dropped, uncovered). The queue holds references to cached items, so a longer one costs little.
     this.limits = { ...this.limits, intent: true, maxQueue: this.given.maxQueue ?? INTENT_MAX_QUEUE };
+    this.normalizeLimits();
   }
 
   /**
@@ -1558,7 +1567,16 @@ export class CardEnricher {
 
   /** `cardsLanes` (N4, D521, D522): up to `n` model calls in flight for one user. */
   lanes(n: number): void {
-    this.limits = { ...this.limits, lanes: Math.max(1, Math.floor(n)) };
+    this.limits = { ...this.limits, lanes: positiveCapLimit(n) };
+  }
+
+  /** Numeric count limits cannot hang or disable their eviction and drain loops. */
+  private normalizeLimits(): void {
+    this.limits.maxCardsPerUser = capLimit(this.limits.maxCardsPerUser);
+    this.limits.maxUsersPerTenant = capLimit(this.limits.maxUsersPerTenant);
+    this.limits.maxQueue = capLimit(this.limits.maxQueue);
+    this.limits.batch = positiveCapLimit(this.limits.batch);
+    this.limits.lanes = positiveCapLimit(this.limits.lanes);
   }
 
   private user(scope: Scope): UserCards {
