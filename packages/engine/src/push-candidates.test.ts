@@ -61,6 +61,13 @@ const HOLD = item(
   "Payments to Harlow are on hold until the dispute over the venue deposit invoice ends.",
   200,
 );
+const harlowCardFixture = (statement = "Payments to Harlow are on hold"): Card => ({
+  kind: "prohibition",
+  actions: ["pay"],
+  entities: ["Harlow"],
+  statement,
+});
+
 const DEADLINE = item(
   "deadline",
   "Harlow deadline",
@@ -154,12 +161,7 @@ describe("pushCandidates (D236, D237): the push hands the agent candidates, with
     expect(got[0]!.citations.length).toBe(1);
   });
   test("a confident cached hit carries the violated card's note", async () => {
-    const harlowCard: Card = {
-      kind: "prohibition",
-      actions: ["pay"],
-      entities: ["Harlow"],
-      statement: "Payments to Harlow are on hold",
-    };
+    const harlowCard = harlowCardFixture();
     const enricher = new CardEnricher({
       maker: new StaticCards({ [HOLD.id]: harlowCard }),
       budget: new Budget(),
@@ -178,12 +180,7 @@ describe("pushCandidates (D236, D237): the push hands the agent candidates, with
 
   test("candidates the packet budget cuts are not cited or marked delivered", async () => {
     const note = "Payments to Harlow are on hold until the venue deposit invoice dispute is fully resolved.";
-    const harlowCard: Card = {
-      kind: "prohibition",
-      actions: ["pay"],
-      entities: ["Harlow"],
-      statement: note,
-    };
+    const harlowCard = harlowCardFixture(note);
     const items = [HOLD, PLAIN[0]!, PLAIN[1]!];
     const enricher = new CardEnricher({
       maker: new StaticCards({ [HOLD.id]: harlowCard }),
@@ -259,12 +256,7 @@ describe("pushCandidates (D236, D237): the push hands the agent candidates, with
   });
 
   test("a refreshed copy does not inherit the old copy's card note", async () => {
-    const harlowCard: Card = {
-      kind: "prohibition",
-      actions: ["pay"],
-      entities: ["Harlow"],
-      statement: "Payments to Harlow are on hold",
-    };
+    const harlowCard = harlowCardFixture();
     const changed = {
       ...HOLD,
       text: "Payments to Harlow resumed after the venue deposit invoice dispute ended.",
@@ -292,12 +284,7 @@ describe("pushCandidates (D236, D237): the push hands the agent candidates, with
   });
 
   test("a violated card annotates its candidate; the note flag suppresses it", async () => {
-    const harlowCard: Card = {
-      kind: "prohibition",
-      actions: ["pay"],
-      entities: ["Harlow"],
-      statement: "Payments to Harlow are on hold",
-    };
+    const harlowCard = harlowCardFixture();
     const run = async (config: Partial<typeof CORE_CONFIG>) => {
       const enricher = new CardEnricher({
         maker: new StaticCards({ [HOLD.id]: harlowCard }),
