@@ -3,6 +3,7 @@ import type { ContextItem } from "@eden/protocol";
 import { ItemCache } from "./cache";
 import { dayFactsClass, dayFactsOf, DATED_CHARS } from "./day-facts";
 import { dayKeys } from "./days";
+import { rng } from "./rng.fixture";
 
 /*
  * D1721: `ItemCache.dated` reads each item's date facts (`day-facts.ts`) where it read the text with `coversDay` and
@@ -126,17 +127,6 @@ const factsClass = (title: string, body: string, days: ReadonlySet<string>, upda
   dayFactsClass(dayFactsOf(title, body), days, dayKeys(days), updatedAt);
 
 /** A small seeded generator (mulberry32), so a failure reproduces. */
-function rng(seed: number) {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
 /** Text dense in date-like tokens, near-misses and the joints the regexes read (boundaries, suffixes, separators). */
 function fuzzText(r: () => number): string {
   const pick = <T>(xs: readonly T[]) => xs[Math.floor(r() * xs.length)]!;
