@@ -477,9 +477,9 @@ export function buildPartner(options: BuildOptions): ContextPartner {
           ...(cards ? { pinned: (scope) => cards.memoryFacts(scope).map((fact) => fact.source.itemId) } : {}),
           noiseWeight,
           onNoiseForget: (scope: Scope) => {
-            // The union of both stores: a clean verdict deleted its noise entry but keeps its verdict
-            // protection, and a forget that missed it would reload the protection — and the fingerprint
-            // of what was verdicted — at the next boot.
+            // The union of both stores: judgment and protection normally move together, but a legacy
+            // or interrupted state can still hold one without the other, and a forget that missed either
+            // would reload it — and the fingerprint of what was verdicted — at the next boot.
             const keys = new Set([...noiseJudgments.keys(), ...verdictedKeys]);
             for (const key of keys) {
               try {
