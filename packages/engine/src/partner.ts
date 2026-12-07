@@ -1784,9 +1784,11 @@ export class ContextPartner extends PartnerAsk {
     // The text the agent is shown, split once for the three readers of its lines below (D1920).
     const said = shown ?? injection.text;
     const all = said.split("\n");
-    const lines = itemLinesOf(all);
+    const lines =
+      shown !== undefined || this.config.askDedup || this.config.revisionNotice ? itemLinesOf(all) : undefined;
     const answerItems = shown === undefined ? null : scored.map((x) => x.item);
-    const handedItems = answerItems === null ? deliveredItems : answerItems.slice(0, renderedCount(answerItems, lines));
+    const handedItems =
+      answerItems === null ? deliveredItems : answerItems.slice(0, renderedCount(answerItems, lines!));
     this.built.set(injection, {
       sourceIds: [...new Set(deliveredItems.map((i) => i.sourceId))],
       situation: cue.situation ?? s.situation,
@@ -1803,7 +1805,7 @@ export class ContextPartner extends PartnerAsk {
         ? {
             copies: renderedCopies(
               shown === undefined ? items : scored.map((x) => x.item),
-              lines,
+              lines!,
               this.config.revisionDiff,
             ),
           }
