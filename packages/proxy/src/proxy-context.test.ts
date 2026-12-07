@@ -312,6 +312,11 @@ describe("schema pruning (opt-in)", () => {
       edenApiKey: KEY,
       schemaPruneTurns,
     });
+  const resetPrune = (turns = 3) => {
+    seen.length = 0;
+    return pruneProxy(turns);
+  };
+
   const pruneHeaders = (user: string) => ({
     authorization: "Bearer sk-upstream",
     "content-type": "application/json",
@@ -334,8 +339,7 @@ describe("schema pruning (opt-in)", () => {
     expect(res.status).toBe(200);
   };
   test("never-called tools drop past the turn threshold, called and named ones stay", async () => {
-    seen.length = 0;
-    const proxy = pruneProxy(3);
+    const proxy = resetPrune();
     const msgs = mkMessages(5);
     msgs.push({ role: "user", content: "now use deploy please" });
     await postWithTools(proxy as any, msgs, tools());
@@ -345,21 +349,18 @@ describe("schema pruning (opt-in)", () => {
     expect(names).not.toContain("write_file");
   });
   test("nothing prunes below the turn threshold", async () => {
-    seen.length = 0;
-    const proxy = pruneProxy(30);
+    const proxy = resetPrune(30);
     await postWithTools(proxy as any, mkMessages(5), tools());
     expect(seen.at(-1)!.body.tools).toHaveLength(3);
   });
   test("provider-run tools are never pruned", async () => {
-    seen.length = 0;
-    const proxy = pruneProxy(3);
+    const proxy = resetPrune();
     await postWithTools(proxy as any, mkMessages(5), [...tools(), { type: "web_search" }]);
     const types = seen.at(-1)!.body.tools.map((t: any) => t.type);
     expect(types).toContain("web_search");
   });
   test("a forced tool_choice keeps its target even when never called", async () => {
-    seen.length = 0;
-    const proxy = pruneProxy(3);
+    const proxy = resetPrune();
     const res = await proxy(
       new Request("http://proxy/v1/chat/completions", {
         method: "POST",
@@ -377,8 +378,7 @@ describe("schema pruning (opt-in)", () => {
     expect(names).toContain("deploy");
   });
   test("required tool_choice with nothing eligible prunes nothing", async () => {
-    seen.length = 0;
-    const proxy = pruneProxy(3);
+    const proxy = resetPrune();
     const msgs: any[] = [{ role: "system", content: "sys" }];
     for (let i = 0; i < 5; i++) msgs.push({ role: "user", content: `q${i}` }, { role: "assistant", content: "a" });
     const idle = [
@@ -396,8 +396,7 @@ describe("schema pruning (opt-in)", () => {
     expect(seen.at(-1)!.body.tools).toHaveLength(2);
   });
   test("Anthropic format: trailing tool_result user messages do not hide the user's own words", async () => {
-    seen.length = 0;
-    const proxy = pruneProxy(2);
+    const proxy = resetPrune(2);
     const messages = [
       { role: "user", content: "question one" },
       { role: "user", content: "please use deploy for this" },
@@ -426,8 +425,7 @@ describe("schema pruning (opt-in)", () => {
     expect(names).not.toContain("write_file");
   });
   test("Responses format: user-named and custom-called tools survive, never-called drop", async () => {
-    seen.length = 0;
-    const proxy = pruneProxy(3);
+    const proxy = resetPrune();
     const input = [
       { role: "user", content: [{ type: "input_text", text: "first question" }] },
       { type: "function_call", call_id: "c1", name: "read_file", arguments: "{}" },
@@ -458,8 +456,7 @@ describe("schema pruning (opt-in)", () => {
     expect(names).not.toContain("write_file");
   });
   test("a frozen prune never churns: re-admitted evidence does not restore the tool", async () => {
-    seen.length = 0;
-    const proxy = pruneProxy(3);
+    const proxy = resetPrune();
     const first = mkMessages(5);
     await postWithTools(proxy as any, first, tools(), "freeze-user");
     expect(seen.at(-1)!.body.tools.map((t: any) => t.function.name)).not.toContain("write_file");
@@ -479,8 +476,7 @@ describe("schema pruning (opt-in)", () => {
     expect(seen.at(-1)!.body.tools.map((t: any) => t.function.name)).not.toContain("write_file");
   });
   test("frozen decisions apply even when visible turns drop below the threshold", async () => {
-    seen.length = 0;
-    const proxy = pruneProxy(3);
+    const proxy = resetPrune();
     await postWithTools(proxy as any, mkMessages(5), tools(), "slide-user");
     expect(seen.at(-1)!.body.tools).toHaveLength(1);
     // The client compacts its history down to one visible user turn. The frozen decision still applies:
@@ -497,8 +493,7 @@ describe("schema pruning (opt-in)", () => {
     expect(seen.at(-1)!.body.tools).toHaveLength(1);
   });
   test("headerless sessions with different openings never share a freeze", async () => {
-    seen.length = 0;
-    const proxy = pruneProxy(3);
+    const proxy = resetPrune();
     // First conversation freezes write_file away. No session header at all.
     const convoA = mkMessages(5);
     const res1 = await proxy(
@@ -539,8 +534,7 @@ describe("schema pruning (opt-in)", () => {
     expect(seen.at(-1)!.body.tools.map((t: any) => t.function.name)).toContain("write_file");
   });
   test("anthropic-style any tool_choice never forwards an empty list", async () => {
-    seen.length = 0;
-    const proxy = pruneProxy(3);
+    const proxy = resetPrune();
     const msgs: any[] = [{ role: "system", content: "sys" }];
     for (let i = 0; i < 5; i++) msgs.push({ role: "user", content: `q${i}` }, { role: "assistant", content: "a" });
     const idle = [
@@ -563,8 +557,7 @@ describe("schema pruning (opt-in)", () => {
     expect(seen.at(-1)!.body.tools).toHaveLength(2);
   });
   test("a tool the user names returns from the freeze, once and permanently", async () => {
-    seen.length = 0;
-    const proxy = pruneProxy(3);
+    const proxy = resetPrune();
     await postWithTools(proxy as any, mkMessages(5), tools(), "named-user");
     expect(seen.at(-1)!.body.tools.map((t: any) => t.function.name)).not.toContain("write_file");
     // The user explicitly asks for the pruned tool: correctness outranks cache stability, so it returns.
@@ -578,8 +571,7 @@ describe("schema pruning (opt-in)", () => {
     expect(last).not.toContain("deploy");
   });
   test("Responses string input names a frozen tool back into the list", async () => {
-    seen.length = 0;
-    const proxy = pruneProxy(2);
+    const proxy = resetPrune(2);
     const rTools = [
       { type: "function", name: "read_file", description: "reads", parameters: {} },
       { type: "function", name: "write_file", description: "writes", parameters: {} },
