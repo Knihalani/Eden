@@ -3,8 +3,7 @@ import { SourceMap } from "@eden/graph";
 import { Budget } from "@eden/llm";
 import { itemId, type ContextItem, type Scope } from "@eden/protocol";
 import type { ListPage, SearchQuery, Source } from "@eden/sources";
-import { ItemCache } from "./cache";
-import { ContextPartner } from "./partner";
+import { corePartner } from "./core-partner.fixture";
 import { CORE_CONFIG } from "./parts";
 import { AskReader, type ReaderMaker } from "./reader";
 
@@ -76,16 +75,12 @@ async function setup(config: Partial<typeof CORE_CONFIG> = {}) {
       return { bears: [], costUsd: 0, usage: { inputTokens: 1, outputTokens: 1, cachedInputTokens: 0 } };
     },
   };
-  const partner = new ContextPartner({
+  const partner = corePartner({
     sources: async () => [src],
     sourceMap: new SourceMap(":memory:", { seed: 1 }),
-    cache: new ItemCache(),
-    budget: new Budget(),
-    model: null,
     now,
     reader: new AskReader({ maker, budget: new Budget(), now }),
     config: {
-      ...CORE_CONFIG,
       sync: true,
       syncPush: true,
       syncOnDemand: true,

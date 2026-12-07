@@ -1,9 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { SourceMap } from "@eden/graph";
-import { Budget } from "@eden/llm";
 import type { AgentEvent, ContextItem } from "@eden/protocol";
 import type { Source } from "@eden/sources";
-import { ItemCache } from "./cache";
+import { corePartner } from "./core-partner.fixture";
 import { ContextPartner } from "./partner";
 import { CORE_CONFIG } from "./parts";
 import { pushStart } from "./probes";
@@ -112,16 +110,11 @@ const ITEMS: ContextItem[] = [
 
 function setup(config: Partial<typeof CORE_CONFIG>, gate?: null) {
   const source: Source = { id: "mail", kind: "test", description: "Mail", search: async () => ITEMS };
-  return new ContextPartner({
+  return corePartner({
     sources: async () => [source],
-    sourceMap: new SourceMap(),
-    cache: new ItemCache(),
-    budget: new Budget(),
-    model: null,
     now: () => NOW,
     ...(gate === null ? { turnGate: null } : {}),
     config: {
-      ...CORE_CONFIG,
       askReader: true,
       readerPush: true,
       readerGate: true,

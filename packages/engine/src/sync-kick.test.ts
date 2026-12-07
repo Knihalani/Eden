@@ -7,15 +7,13 @@
  * with that mechanism removed (checked by mutation, o4-new-user-review.md).
  */
 import { describe, expect, test } from "bun:test";
+import { corePartner } from "./core-partner.fixture";
 import { manual, T0 } from "./sync-manual.fixture";
 import { SourceMap } from "@eden/graph";
-import { Budget } from "@eden/llm";
 import { itemId, type AgentEvent, type ContextItem, type Scope } from "@eden/protocol";
 import type { ListPage, Source, SourceFanout } from "@eden/sources";
 import { ItemCache } from "./cache";
 import type { EngineConfig } from "./config";
-import { CORE_CONFIG } from "./parts";
-import { ContextPartner } from "./partner";
 import type { FrozenDisk } from "./persist";
 import { SyncManager, type SyncOptions } from "./sync";
 
@@ -80,18 +78,16 @@ function build(config: Partial<EngineConfig>, sources?: Listing[]) {
   const clock = manual();
   const cache = new ItemCache();
   let resolved = 0;
-  const partner = new ContextPartner({
+  const partner = corePartner({
     sources: async () => {
       resolved++;
       return srcs;
     },
     sourceMap: new SourceMap(":memory:", { seed: 1 }),
     cache,
-    budget: new Budget(),
-    model: null,
     now: clock.now,
     after: clock.after,
-    config: { ...CORE_CONFIG, sync: true, syncPageSize: 10, syncCallsPerMin: 6_000, ...config },
+    config: { sync: true, syncPageSize: 10, syncCallsPerMin: 6_000, ...config },
   });
   const sync = partner.sync!;
   const lists = (userId: string) => srcs.reduce((n, s) => n + (s.lists.get(userId) ?? 0), 0);

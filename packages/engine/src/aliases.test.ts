@@ -1,8 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { SourceMap } from "@eden/graph";
-import { Budget } from "@eden/llm";
 import type { AgentEvent, ContextItem } from "@eden/protocol";
 import type { Source } from "@eden/sources";
+import { corePartner } from "./core-partner.fixture";
 import { ItemCache } from "./cache";
 import { ContextPartner, type PushPoolReport } from "./partner";
 import { CORE_CONFIG } from "./parts";
@@ -137,15 +136,11 @@ describe("partner wiring (D2009): requests anchor through the table", () => {
   function setup(config: Partial<typeof CORE_CONFIG>, onPushPool?: (r: PushPoolReport) => void) {
     CACHE = new ItemCache();
     const source: Source = { id: "mail", kind: "test", description: "Mail", search: async () => ITEMS };
-    return new ContextPartner({
+    return corePartner({
       sources: async () => [source],
-      sourceMap: new SourceMap(),
       cache: CACHE,
-      budget: new Budget(),
-      model: null,
       now: () => NOW,
       config: {
-        ...CORE_CONFIG,
         askReader: true,
         readerPush: true,
         readerGate: true,

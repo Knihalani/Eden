@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { SourceMap } from "@eden/graph";
-import { Budget } from "@eden/llm";
 import type { AgentEvent } from "@eden/protocol";
 import { StaticSource } from "@eden/sources";
+import { corePartner } from "./core-partner.fixture";
 import { ItemCache } from "./cache";
 import { ContextPartner } from "./partner";
 import { CORE_CONFIG } from "./parts";
@@ -95,14 +95,10 @@ const mail = () =>
 
 function partner(config: Partial<typeof CORE_CONFIG>) {
   const sources = [mail()];
-  return new ContextPartner({
+  return corePartner({
     sources: async () => sources,
-    sourceMap: new SourceMap(),
-    cache: new ItemCache(),
-    budget: new Budget(),
-    model: null,
     now: () => NOW,
-    config: { ...CORE_CONFIG, partyCheck: true, ...config },
+    config: { partyCheck: true, ...config },
   });
 }
 
@@ -156,14 +152,11 @@ describe("checkAction with partyCheck", () => {
       recordedOutcomes.push(used);
       return recordOutcome(scope, situation, sourceId, used);
     };
-    const p = new ContextPartner({
+    const p = corePartner({
       sources: async () => [mail()],
       sourceMap: sm,
-      cache: new ItemCache(),
-      budget: new Budget(),
-      model: null,
       now: () => NOW,
-      config: { ...CORE_CONFIG, partyCheck: true },
+      config: { partyCheck: true },
       onUsage: (u) => got.push(u),
     });
     const w = who("u-finding");
@@ -205,14 +198,10 @@ describe("checkAction with partyCheck", () => {
 
   test("a held finding expiring unused records no outcome on its sources", async () => {
     const got: { injectionId: string; used: boolean; how: string }[] = [];
-    const p = new ContextPartner({
+    const p = corePartner({
       sources: async () => [mail()],
-      sourceMap: new SourceMap(),
-      cache: new ItemCache(),
-      budget: new Budget(),
-      model: null,
       now: () => NOW,
-      config: { ...CORE_CONFIG, partyCheck: true },
+      config: { partyCheck: true },
       onUsage: (u) => got.push(u),
     });
     const w = who("u-finding-expire");
@@ -371,14 +360,10 @@ describe("partyCheck: A25 review regressions", () => {
       { ref: "m-attack", title: "Re: Board pack draft", text },
     ]);
   function partnerOn(source: StaticSource) {
-    return new ContextPartner({
+    return corePartner({
       sources: async () => [source],
-      sourceMap: new SourceMap(),
-      cache: new ItemCache(),
-      budget: new Budget(),
-      model: null,
       now: () => NOW,
-      config: { ...CORE_CONFIG, partyCheck: true },
+      config: { partyCheck: true },
     });
   }
 

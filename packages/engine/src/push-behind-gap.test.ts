@@ -3,9 +3,7 @@ import { SourceMap } from "@eden/graph";
 import { Budget } from "@eden/llm";
 import { itemId, type AgentEvent, type ContextItem, type Injection, type Scope } from "@eden/protocol";
 import type { ListPage, SearchQuery, Source } from "@eden/sources";
-import { ItemCache } from "./cache";
-import { ContextPartner } from "./partner";
-import { CORE_CONFIG } from "./parts";
+import { corePartner } from "./core-partner.fixture";
 import { AskReader, type ReaderInput, type ReaderMaker } from "./reader";
 import type { Trace } from "./trace";
 import { until } from "./async.fixture";
@@ -87,17 +85,13 @@ describe("audit A5: candidates second pass leaves a gap", () => {
     );
     for (let i = 0; i < 4; i++) src.add(`n${i}`, `Note ${i}`, `Note ${i} about lunch orders`, T0 - (3 + i) * HOUR);
     const traces: Trace[] = [];
-    const p = new ContextPartner({
+    const p = corePartner({
       sources: async () => [src],
       sourceMap: new SourceMap(":memory:", { seed: 1 }),
-      cache: new ItemCache(),
-      budget: new Budget(),
-      model: null,
       now: () => clock,
       reader: new AskReader({ maker: new NoReader(), budget: new Budget(), now: () => clock }),
       onTrace: (t) => traces.push(t),
       config: {
-        ...CORE_CONFIG,
         sync: true,
         syncPush: true,
         syncPageSize: 2,

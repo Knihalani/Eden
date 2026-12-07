@@ -1,11 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { SourceMap } from "@eden/graph";
-import { Budget } from "@eden/llm";
 import { itemId, type ContextItem, type Scope } from "@eden/protocol";
 import type { ListPage, SearchQuery, Source } from "@eden/sources";
-import { ItemCache } from "./cache";
-import { ContextPartner } from "./partner";
-import { CORE_CONFIG } from "./parts";
+import { corePartner } from "./core-partner.fixture";
 
 // D140 with a held page: an ask whose on-demand poll uses up the lookup's deadline has no time left to search, so no
 // call goes out; a source whose page for the same query the fan-out still holds answers from it ("cached" while fresh,
@@ -63,15 +60,11 @@ async function setup() {
   const mail = new Mail();
   let skew = 0;
   const now = () => Date.now() + skew;
-  const partner = new ContextPartner({
+  const partner = corePartner({
     sources: async () => [notes, mail],
     sourceMap: new SourceMap(":memory:", { seed: 1 }),
-    cache: new ItemCache(),
-    budget: new Budget(),
-    model: null,
     now,
     config: {
-      ...CORE_CONFIG,
       sync: true,
       syncPush: true,
       syncOnDemand: true,

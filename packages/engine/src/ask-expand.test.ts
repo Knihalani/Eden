@@ -1,10 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { SourceMap } from "@eden/graph";
-import { Budget } from "@eden/llm";
 import type { AgentEvent } from "@eden/protocol";
 import { StaticSource, type Source } from "@eden/sources";
-import { ItemCache } from "./cache";
-import { ContextPartner, type PartnerDeps } from "./partner";
+import { corePartner } from "./core-partner.fixture";
+import { type PartnerDeps } from "./partner";
 import { CORE_CONFIG } from "./parts";
 
 // Thursday 19 November 2026, noon UTC.
@@ -35,15 +33,11 @@ const docs = new StaticSource("docs", "the user's documents", [
 ]);
 
 async function warm(sources: Source[], extra: Partial<PartnerDeps> = {}) {
-  const p = new ContextPartner({
+  const p = corePartner({
     sources: async () => sources,
-    sourceMap: new SourceMap(),
-    cache: new ItemCache(),
-    budget: new Budget(),
-    model: null,
     now: () => AT,
     ...extra,
-    config: { ...CORE_CONFIG, askExpand: true, ...extra.config },
+    config: { askExpand: true, ...extra.config },
   });
   const sessionId = "s1";
   await p.observe({ ...scope, sessionId, at: AT, kind: "session_start" } as AgentEvent, { waitMs: 50 });

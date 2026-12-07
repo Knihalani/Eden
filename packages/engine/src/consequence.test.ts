@@ -1,13 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { SourceMap } from "@eden/graph";
-import { Budget, FakeModel } from "@eden/llm";
+import { FakeModel } from "@eden/llm";
 import type { AgentEvent, ContextItem } from "@eden/protocol";
 import type { Source } from "@eden/sources";
-import { ItemCache } from "./cache";
+import { corePartner } from "./core-partner.fixture";
 import { assess, frameOf } from "./conflict";
 import { actionClass, CLASSES, classTies, hasWord, matchesClass } from "./consequence";
 import { ProbeEconomy } from "./economy";
-import { ContextPartner } from "./partner";
 import { CORE_CONFIG } from "./parts";
 import { cpuMs } from "./cpu.fixture";
 
@@ -170,15 +168,10 @@ describe("the consequence probe in the engine (consequenceProbe)", () => {
     users = ["u1"],
   ) => {
     const log: string[] = [];
-    const p = new ContextPartner({
+    const p = corePartner({
       sources: async () => [andSource("chat", items, log)],
-      sourceMap: new SourceMap(),
-      cache: new ItemCache(),
-      budget: new Budget(),
-      model: null,
       now: () => NOW,
       config: {
-        ...CORE_CONFIG,
         probes: true,
         probeGraceMs: 1_000,
         confidentScore: 99,
@@ -322,15 +315,11 @@ describe("the consequence probe with a judge (judgeTied) and with questions", ()
   });
   const run = async (config: Partial<typeof CORE_CONFIG>, model: FakeModel | null, text: string) => {
     const log: string[] = [];
-    const p = new ContextPartner({
+    const p = corePartner({
       sources: async () => [strict([freeze], log)],
-      sourceMap: new SourceMap(),
-      cache: new ItemCache(),
-      budget: new Budget(),
       model,
       now: () => NOW,
       config: {
-        ...CORE_CONFIG,
         probes: true,
         probeGraceMs: 1_000,
         confidentScore: 99,

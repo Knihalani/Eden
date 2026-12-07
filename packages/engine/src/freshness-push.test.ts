@@ -1,11 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { SourceMap } from "@eden/graph";
 import { Budget } from "@eden/llm";
+import { corePartner } from "./core-partner.fixture";
 import { MailSource } from "./mail-source.fixture";
 import { itemId, type AgentEvent, type ContextItem, type Injection } from "@eden/protocol";
 import type { ListPage, SearchQuery, Source } from "@eden/sources";
-import { ItemCache } from "./cache";
-import { ContextPartner } from "./partner";
 import { CORE_CONFIG } from "./parts";
 import { AskReader, type ReaderInput, type ReaderMaker } from "./reader";
 import { tick } from "./async.fixture";
@@ -64,16 +63,12 @@ async function setup(
     T0 - 9 * HOUR,
   );
   for (let i = 0; i < 3; i++) src.add(`n${i}`, `Note ${i}`, `Note ${i} about lunch orders`, T0 - (1 + i) * HOUR);
-  const p = new ContextPartner({
+  const p = corePartner({
     sources: async () => [src],
     sourceMap: new SourceMap(":memory:", { seed: 1 }),
-    cache: new ItemCache(),
-    budget: new Budget(),
-    model: null,
     now: () => clock,
     reader: new AskReader({ maker, budget: new Budget(), now: () => clock }),
     config: {
-      ...CORE_CONFIG,
       sync: true,
       syncPush: true,
       syncPageSize: 1,
@@ -161,14 +156,11 @@ class Quiet extends Notes {
 function notesPartner(config: Partial<typeof CORE_CONFIG> = {}) {
   let clock = T0;
   const src = new Notes();
-  const p = new ContextPartner({
+  const p = corePartner({
     sources: async () => [src, new Quiet()],
     sourceMap: new SourceMap(":memory:", { seed: 1 }),
-    cache: new ItemCache(),
-    budget: new Budget(),
-    model: null,
     now: () => clock,
-    config: { ...CORE_CONFIG, sync: true, syncPush: true, ...config },
+    config: { sync: true, syncPush: true, ...config },
   });
   const user = { tenantId: "t1", userId: "u1" };
   const ask = (sessionId: string) => p.ask({ ...user, sessionId, question: "Can I pay the Harlow invoice?" });

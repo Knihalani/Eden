@@ -1,8 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { SourceMap } from "@eden/graph";
-import { Budget } from "@eden/llm";
 import type { AgentEvent, ContextItem } from "@eden/protocol";
 import type { Source } from "@eden/sources";
+import { corePartner } from "./core-partner.fixture";
 import { ItemCache } from "./cache";
 import { checkEngineConfig } from "./config-check";
 import { DEFAULT_CONFIG } from "./config";
@@ -43,15 +42,11 @@ function setup(config: Partial<typeof CORE_CONFIG>, onPushPool?: (r: PushPoolRep
     description: "Mail",
     search: async () => ITEMS,
   };
-  return new ContextPartner({
+  return corePartner({
     sources: async () => [source],
-    sourceMap: new SourceMap(),
     cache: CACHE,
-    budget: new Budget(),
-    model: null,
     now: () => NOW,
     config: {
-      ...CORE_CONFIG,
       askReader: true,
       readerPush: true,
       readerGate: true,

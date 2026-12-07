@@ -1,11 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { SourceMap } from "@eden/graph";
 import { Budget } from "@eden/llm";
 import type { AgentEvent } from "@eden/protocol";
 import type { Source } from "@eden/sources";
-import { ItemCache } from "./cache";
-import { ContextPartner } from "./partner";
-import { CORE_CONFIG } from "./parts";
+import { corePartner } from "./core-partner.fixture";
 import { AskReader, type ReaderInput, type ReaderMaker } from "./reader";
 import { item, NOW } from "./mail-item.fixture";
 
@@ -48,18 +45,13 @@ describe("audit A5: ask removes a pending packet whose item it cut", () => {
       search: async () => [HOLD, ...FILLER],
     };
     const pushed: string[] = [];
-    const p = new ContextPartner({
+    const p = corePartner({
       onTrace: (t) => {
         if (t.decision === "reader-push") pushed.push(...t.itemIds);
       },
       sources: async () => [source],
-      sourceMap: new SourceMap(),
-      cache: new ItemCache(),
-      budget: new Budget(),
-      model: null,
       now: () => NOW,
       config: {
-        ...CORE_CONFIG,
         askReader: true,
         askReaderWaitMs: 2_000,
         readerPush: true,

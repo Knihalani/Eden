@@ -7,6 +7,7 @@ import { SourceMap } from "@eden/graph";
 import { Budget, FakeModel } from "@eden/llm";
 import { itemId, type AgentEvent, type ContextItem, type Scope } from "@eden/protocol";
 import type { ListPage, SearchQuery, Source } from "@eden/sources";
+import { corePartner } from "./core-partner.fixture";
 import { ItemCache } from "./cache";
 import {
   anchored,
@@ -17,7 +18,6 @@ import {
   type Card,
   type CardMaker,
 } from "./cards";
-import { ContextPartner } from "./partner";
 import type { Span } from "./spans";
 import { CORE_CONFIG } from "./parts";
 
@@ -55,14 +55,12 @@ async function synced(extra: Partial<typeof CORE_CONFIG> = {}) {
   let clock = T0;
   const src = new ListSource("mail", 60);
   const cache = new ItemCache();
-  const p = new ContextPartner({
+  const p = corePartner({
     sources: async () => [src],
     sourceMap: new SourceMap(":memory:", { seed: 1 }),
     cache,
-    budget: new Budget(),
-    model: null,
     now: () => clock,
-    config: { ...CORE_CONFIG, sync: true, syncPageSize: 2, syncCallsPerMin: 6000, syncSweepMs: 24 * HOUR, ...extra },
+    config: { sync: true, syncPageSize: 2, syncCallsPerMin: 6000, syncSweepMs: 24 * HOUR, ...extra },
   });
   const sync = p.sync!;
   sync.track(scope);
@@ -125,15 +123,12 @@ const ev = { tenantId: "t1", userId: "u1", sessionId: "s", at: T0 };
 describe("spans of a draft (D56)", () => {
   test("a draft's root span closes", async () => {
     const spans: Span[] = [];
-    const p = new ContextPartner({
+    const p = corePartner({
       sources: async () => [],
       sourceMap: new SourceMap(":memory:", { seed: 1 }),
-      cache: new ItemCache(),
-      budget: new Budget(),
-      model: null,
       now: () => T0,
       onSpan: (x) => spans.push(x),
-      config: { ...CORE_CONFIG, spans: true },
+      config: { spans: true },
     });
     const draft = { ...ev, kind: "user_message", text: "Ask Jamie", draft: true };
     await p.observe(draft as AgentEvent);
@@ -212,14 +207,10 @@ describe("cards: reach, anchoring, retention and day (D59)", () => {
       obeys(["book-food", "send-gift", "purchase", "contact"], "2026-10-27", "2026-11-30"),
     ]) {
       const cards = new CardEnricher({ maker: new ModelCardMaker(model), budget: new Budget(), now: () => clock });
-      const p = new ContextPartner({
+      const p = corePartner({
         sources: async () => [src],
-        sourceMap: new SourceMap(),
-        cache: new ItemCache(),
-        budget: new Budget(),
-        model: null,
         now: () => clock,
-        config: { ...CORE_CONFIG, cards: true, groundConflict: true, probes: true },
+        config: { cards: true, groundConflict: true, probes: true },
         cards,
       });
       const say = async (text: string, sessionId: string) => {

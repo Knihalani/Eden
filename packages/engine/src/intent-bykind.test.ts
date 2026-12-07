@@ -3,16 +3,14 @@
  * own coverage floor and places past the `intentHits` cut.
  */
 import { describe, expect, test } from "bun:test";
-import { SourceMap } from "@eden/graph";
 import { Budget } from "@eden/llm";
 import type { ContextItem } from "@eden/protocol";
 import type { Source } from "@eden/sources";
-import { ItemCache } from "./cache";
+import { corePartner } from "./core-partner.fixture";
 import { CardEnricher, type Card, type CardMaker } from "./cards";
 import { checkEngineConfig } from "./config-check";
 import { DEFAULT_CONFIG } from "./config";
 import { intentCut, intentReach, keepIntents, type IntentCut, type IntentRow } from "./intent";
-import { ContextPartner } from "./partner";
 import { CORE_CONFIG } from "./parts";
 import { AskReader, type ReaderInput, type ReaderMaker } from "./reader";
 
@@ -151,16 +149,11 @@ describe("intentByKind in the partner: a carded weak hit reaches the reader's po
     );
     const cards = new CardEnricher({ maker, budget: new Budget(), now: () => clock });
     const reader = new PoolReader();
-    const p = new ContextPartner({
+    const p = corePartner({
       sources: async () => [source],
-      sourceMap: new SourceMap(),
-      cache: new ItemCache(),
-      budget: new Budget(),
-      model: null,
       now: () => clock,
       // A shared floor no one-word hit on this long request clears: only the carded floor can let one in.
       config: {
-        ...CORE_CONFIG,
         cards: true,
         intent: true,
         askReader: true,

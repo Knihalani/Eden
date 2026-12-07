@@ -1,10 +1,9 @@
 import { describe, expect, jest, test } from "bun:test";
-import { SourceMap } from "@eden/graph";
 import { Budget, FakeModel, type Model } from "@eden/llm";
 import type { AgentEvent, ContextItem } from "@eden/protocol";
 import { sanitizeForStore } from "@eden/redact";
 import type { Source } from "@eden/sources";
-import { ItemCache } from "./cache";
+import { corePartner } from "./core-partner.fixture";
 import { checkEngineConfig } from "./config-check";
 import { DEFAULT_CONFIG } from "./config";
 import { ContextPartner, type PushPoolReport } from "./partner";
@@ -64,15 +63,10 @@ function setup(
   const source: Source = { id: "mail", kind: "test", description: "Mail", search: async () => items };
   const checker = model ? new PushChecker({ model, budget: new Budget() }) : undefined;
   const reported = Promise.withResolvers<PushPoolReport>();
-  const partner = new ContextPartner({
+  const partner = corePartner({
     sources: async () => [source],
-    sourceMap: new SourceMap(),
-    cache: new ItemCache(),
-    budget: new Budget(),
-    model: null,
     now: () => NOW,
     config: {
-      ...CORE_CONFIG,
       askReader: true,
       readerPush: true,
       readerGate: true,
@@ -95,15 +89,10 @@ function checkedPartner(
   config: Partial<typeof CORE_CONFIG> = {},
   onTrace?: (trace: Trace) => void,
 ) {
-  return new ContextPartner({
+  return corePartner({
     sources: async () => [{ id: "mail", kind: "test", description: "Mail", search: async () => ITEMS }],
-    sourceMap: new SourceMap(),
-    cache: new ItemCache(),
-    budget: new Budget(),
-    model: null,
     now: () => NOW,
     config: {
-      ...CORE_CONFIG,
       askReader: true,
       readerPush: true,
       confidentScore: 99,
@@ -661,14 +650,10 @@ describe("pushCheck (I3, D500): one model call picks the push's candidates", () 
       search: async () => [item("a", "Harlow invoice", "Harlow invoice for the venue: the PDF is attached.", 3)],
     };
     const m2 = says(["Harlow invoice"]);
-    const p2 = new ContextPartner({
+    const p2 = corePartner({
       sources: async () => [quiet],
-      sourceMap: new SourceMap(),
-      cache: new ItemCache(),
-      budget: new Budget(),
-      model: null,
       now: () => NOW,
-      config: { ...CORE_CONFIG, askReader: true, readerPush: true, pushCandidates: 2, pushCheck: true },
+      config: { askReader: true, readerPush: true, pushCandidates: 2, pushCheck: true },
       checker: new PushChecker({ model: m2, budget: new Budget() }),
     });
     expect(await handed(p2)).toEqual([]);

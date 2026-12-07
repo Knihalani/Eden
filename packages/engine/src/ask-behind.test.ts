@@ -8,6 +8,7 @@ import { SourceMap } from "@eden/graph";
 import { Budget } from "@eden/llm";
 import { itemId, type ContextItem, type Injection, type Scope } from "@eden/protocol";
 import type { ListPage, SearchQuery, Source } from "@eden/sources";
+import { corePartner } from "./core-partner.fixture";
 import { ItemCache } from "./cache";
 import { DEFAULT_CONFIG } from "./config";
 import { CORE_CONFIG, PARTS } from "./parts";
@@ -125,17 +126,14 @@ async function partnerFor(
   if (prep) for (const w of worlds.values()) prep(w);
   const cache = new ItemCache();
   const traces: Trace[] = [];
-  const partner = new ContextPartner({
+  const partner = corePartner({
     sources: async (scope) => worlds.get(scope.userId)!.sources,
     sourceMap: new SourceMap(":memory:", { seed: 1 }),
     cache,
-    budget: new Budget(),
-    model: null,
     now: () => clockAt,
     onTrace: (t) => traces.push(t),
     ...(maker ? { reader: new AskReader({ maker, budget: new Budget(), now: () => T0 }) } : {}),
     config: {
-      ...CORE_CONFIG,
       // The core plus the default's `sync` part, which this trial belongs to (with the core's sync, copies come whole).
       ...SYNC_PART,
       // These tests are about an ask whose cut copies ARE searched; the earn rule (D603) reads none of a new

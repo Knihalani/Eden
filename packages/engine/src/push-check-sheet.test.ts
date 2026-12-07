@@ -3,15 +3,14 @@
  * constraint cards as a rule sheet, a cached block of its own, and a rule it names brings its item into the packet.
  */
 import { describe, expect, test } from "bun:test";
-import { SourceMap } from "@eden/graph";
 import { Budget, FakeModel, type ChatRequest } from "@eden/llm";
 import type { AgentEvent, ContextItem } from "@eden/protocol";
 import type { Source } from "@eden/sources";
+import { corePartner } from "./core-partner.fixture";
 import { ItemCache } from "./cache";
 import { CardEnricher, type Card, type CardMaker } from "./cards";
 import { checkEngineConfig } from "./config-check";
 import { DEFAULT_CONFIG } from "./config";
-import { ContextPartner } from "./partner";
 import { CORE_CONFIG } from "./parts";
 import {
   CHECK_SYSTEM,
@@ -131,15 +130,11 @@ function setup(config: Partial<typeof CORE_CONFIG>, model: FakeModel) {
   const cards = new CardEnricher({ maker: new TableMaker(), budget: new Budget(), now: () => clock });
   const checker = new PushChecker({ model, budget: new Budget() });
   const cache = new ItemCache();
-  const partner = new ContextPartner({
+  const partner = corePartner({
     sources: async () => [source],
-    sourceMap: new SourceMap(),
     cache,
-    budget: new Budget(),
-    model: null,
     now: () => clock,
     config: {
-      ...CORE_CONFIG,
       cards: true,
       askReader: true,
       readerPush: true,

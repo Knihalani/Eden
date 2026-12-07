@@ -1,9 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { SourceMap } from "@eden/graph";
 import { Budget, FakeModel } from "@eden/llm";
-import { ItemCache } from "./cache";
-import { ContextPartner } from "./partner";
-import { CORE_CONFIG } from "./parts";
+import { corePartner } from "./core-partner.fixture";
 import { checkMessages, PushChecker, type PushCheckInput, type SheetCard } from "./push-check";
 import { SHEET_REUSE_WEIGHT, SHEET_TTL_MS, SheetCachePolicy, SystemTtlPolicy } from "./sheet-cache";
 
@@ -182,14 +179,10 @@ describe("PushChecker follows the policy per user (D1800)", () => {
 
   test("the partner's forget and release drop the user's state", async () => {
     const checker = new PushChecker({ model: ok(), budget: new Budget(), now: () => T0 });
-    const partner = new ContextPartner({
+    const partner = corePartner({
       sources: async () => [],
-      sourceMap: new SourceMap(),
-      cache: new ItemCache(),
-      budget: new Budget(),
-      model: null,
       now: () => T0,
-      config: { ...CORE_CONFIG },
+      config: {},
       checker,
     });
     await checker.check(u1, "s1", INPUT, signal);

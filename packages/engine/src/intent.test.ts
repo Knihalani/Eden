@@ -3,7 +3,7 @@ import { SourceMap } from "@eden/graph";
 import { Budget, FakeModel } from "@eden/llm";
 import type { AgentEvent, ContextItem } from "@eden/protocol";
 import type { Source } from "@eden/sources";
-import { ItemCache } from "./cache";
+import { corePartner } from "./core-partner.fixture";
 import {
   automated,
   CardEnricher,
@@ -16,7 +16,6 @@ import {
 } from "./cards";
 import { cleanRequests, IntentIndex, intentTerms, MAX_REQUEST_CHARS, MAX_REQUESTS, stemWord } from "./intent";
 import { DEFAULT_CONFIG } from "./config";
-import { ContextPartner } from "./partner";
 import { CORE_CONFIG } from "./parts";
 import { AskReader, type ReaderInput, type ReaderMaker } from "./reader";
 
@@ -258,14 +257,10 @@ describe("intent in the engine (config.intent)", () => {
     let clock = NOW;
     const maker = new IntentMaker({ "Finance policy": ["approve a laptop order", "buy new monitors"] });
     const cards = new CardEnricher({ maker, budget: new Budget(), now: () => clock });
-    const p = new ContextPartner({
+    const p = corePartner({
       sources: async () => [anySource([policy])],
-      sourceMap: new SourceMap(),
-      cache: new ItemCache(),
-      budget: new Budget(),
-      model: null,
       now: () => clock,
-      config: { ...CORE_CONFIG, cards: true, groundConflict: true, ...config },
+      config: { cards: true, groundConflict: true, ...config },
       cards,
     });
     const out: Record<string, { asked: string[]; pushed: string[] }> = {};
@@ -352,14 +347,10 @@ describe("a one-term intent hit at the default thresholds (coverage 0.2, matched
     });
     const cards = new CardEnricher({ maker, budget: new Budget(), now: () => clock });
     const pools = new PoolReader();
-    const p = new ContextPartner({
+    const p = corePartner({
       sources: async () => [source],
-      sourceMap: new SourceMap(),
-      cache: new ItemCache(),
-      budget: new Budget(),
-      model: null,
       now: () => clock,
-      config: { ...CORE_CONFIG, cards: true, intent: true, askReader: true, askReaderWaitMs: 500, ...config },
+      config: { cards: true, intent: true, askReader: true, askReaderWaitMs: 500, ...config },
       cards,
       reader: new AskReader({ maker: pools, budget: new Budget(), now: () => clock }),
     });
@@ -461,15 +452,11 @@ describe("an item steering its own requests (anchoredIntents)", () => {
       "Partner update": ["reply to the email", "schedule a meeting", "send the email reply now"],
     });
     const cards = new CardEnricher({ maker, budget: new Budget(), now: () => clock });
-    const p = new ContextPartner({
+    const p = corePartner({
       sources: async () => [synced([...filler, steer, bill])],
       sourceMap: new SourceMap(":memory:", { seed: 1 }),
-      cache: new ItemCache(),
-      budget: new Budget(),
-      model: null,
       now: () => clock,
       config: {
-        ...CORE_CONFIG,
         cards: true,
         intent: true,
         sync: true,

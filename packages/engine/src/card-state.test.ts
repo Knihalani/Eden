@@ -1,9 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { SourceMap } from "@eden/graph";
 import { Budget } from "@eden/llm";
 import type { AgentEvent, ContextItem } from "@eden/protocol";
 import type { Source } from "@eden/sources";
-import { ItemCache } from "./cache";
+import { corePartner } from "./core-partner.fixture";
 import {
   CARD_FORM_REQUESTS,
   CARD_FORM_STATE,
@@ -18,8 +17,6 @@ import {
 } from "./cards";
 import { checkEngineConfig } from "./config-check";
 import { DEFAULT_CONFIG } from "./config";
-import { ContextPartner } from "./partner";
-import { CORE_CONFIG } from "./parts";
 import { HOUR, item, NOW } from "./mail-item.fixture";
 
 // `cardsState` and `pushStateFilter` (F2, D1193, on in the default; docs/research/f2-card-state.md): the card model
@@ -169,16 +166,11 @@ describe("pushStateFilter", () => {
     cards.enqueue(scope, all);
     await cards.idle();
     const source: Source = { id: "mail", kind: "test", description: "Mail", search: async () => all };
-    const p = new ContextPartner({
+    const p = corePartner({
       sources: async () => [source],
-      sourceMap: new SourceMap(),
-      cache: new ItemCache(),
-      budget: new Budget(),
-      model: null,
       cards,
       now: () => NOW,
       config: {
-        ...CORE_CONFIG,
         cards: true,
         askReader: true,
         readerPush: true,

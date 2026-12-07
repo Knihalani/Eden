@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { SourceMap } from "@eden/graph";
-import { Budget } from "@eden/llm";
 import type { AgentEvent, ContextItem } from "@eden/protocol";
 import { StaticSource } from "@eden/sources";
+import { corePartner } from "./core-partner.fixture";
 import { ItemCache } from "./cache";
 import { anchorsOf, foldEchoes } from "./fold";
 import { ContextPartner } from "./partner";
@@ -162,14 +162,11 @@ describe("the engine (densePacket, groundOccasion)", () => {
   const scope = { tenantId: "t", userId: "u" };
   const at = Date.parse("2026-10-27T09:00:00Z");
   const partner = (sources: StaticSource[], config: Partial<typeof CORE_CONFIG>, sourceMap = new SourceMap()) =>
-    new ContextPartner({
+    corePartner({
       sources: async () => sources,
       sourceMap,
-      cache: new ItemCache(),
-      budget: new Budget(),
-      model: null,
       now: () => at,
-      config: { ...CORE_CONFIG, probes: true, probeGraceMs: 1_000, ...config },
+      config: { probes: true, probeGraceMs: 1_000, ...config },
     });
   const ask = async (p: ContextPartner, text: string, who = scope, kind = "user_message") => {
     const r = await p.observe({ ...who, sessionId: "s", at, kind, text } as AgentEvent, { waitMs: 1_000 });

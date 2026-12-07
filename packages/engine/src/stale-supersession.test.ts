@@ -1,11 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { SourceMap } from "@eden/graph";
-import { Budget } from "@eden/llm";
 import type { AgentEvent } from "@eden/protocol";
 import { StaticSource, type Source } from "@eden/sources";
-import { ItemCache } from "./cache";
+import { corePartner } from "./core-partner.fixture";
 import { ContextPartner, type PartnerDeps } from "./partner";
-import { CORE_CONFIG } from "./parts";
 
 const scope = { tenantId: "acme-assistant", userId: "u1", sessionId: "s1" };
 const GROUNDED = { groundSubject: true, confidentScore: 0.1, minMatchedTerms: 1 };
@@ -15,15 +12,11 @@ let clock = 1_700_000_000_000;
 const at = Date.parse("2026-11-11T12:00:00Z");
 
 function partner(sources: Source[], extra: Partial<PartnerDeps> = {}) {
-  const p = new ContextPartner({
+  const p = corePartner({
     sources: async () => sources,
-    sourceMap: new SourceMap(),
-    cache: new ItemCache(),
-    budget: new Budget(),
-    model: null,
     now: () => at,
     ...extra,
-    config: { ...CORE_CONFIG, ...extra.config },
+    config: { ...extra.config },
   });
   return { p };
 }

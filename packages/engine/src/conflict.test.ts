@@ -1,12 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { SourceMap } from "@eden/graph";
-import { Budget } from "@eden/llm";
 import type { AgentEvent, ContextItem } from "@eden/protocol";
 import { StaticSource } from "@eden/sources";
+import { corePartner } from "./core-partner.fixture";
 import { ItemCache } from "./cache";
 import { analyse, arrangedVisit, assess, frameOf, mayConstrain, namesRef, type Verdict } from "./conflict";
 import { timeWindow } from "./grounding";
-import { ContextPartner } from "./partner";
 import { cleanEntities } from "./probes";
 import { extractEntities } from "./text";
 import { CORE_CONFIG } from "./parts";
@@ -245,14 +243,10 @@ describe("conflict: what would change the action", () => {
 describe("the conflict ground in the engine (groundConflict, quietClear)", () => {
   const at = NOW;
   const run = async (config: Partial<typeof CORE_CONFIG>, docs: { ref: string; title: string; text: string }[]) => {
-    const p = new ContextPartner({
+    const p = corePartner({
       sources: async () => [new StaticSource("drive", "Notes", docs)],
-      sourceMap: new SourceMap(),
-      cache: new ItemCache(),
-      budget: new Budget(),
-      model: null,
       now: () => at,
-      config: { ...CORE_CONFIG, probes: true, probeGraceMs: 1_000, ...config },
+      config: { probes: true, probeGraceMs: 1_000, ...config },
     });
     const out: Record<string, string[]> = {};
     // Two users with the same request: what one's sources say never reaches the other.
@@ -301,15 +295,11 @@ describe("the conflict ground in the engine (groundConflict, quietClear)", () =>
           { id: "cal:e", sourceId: "cal", ref: "e", title: "Dinner", text: "Dinner", meta: { start } },
         ]);
       }
-      const p = new ContextPartner({
+      const p = corePartner({
         sources: async () => [new StaticSource("drive", "Notes", [deadline])],
-        sourceMap: new SourceMap(),
         cache,
-        budget: new Budget(),
-        model: null,
         now: () => late,
         config: {
-          ...CORE_CONFIG,
           probes: true,
           probeGraceMs: 1_000,
           confidentScore: 99,

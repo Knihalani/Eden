@@ -1,12 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { SourceMap } from "@eden/graph";
-import { Budget } from "@eden/llm";
+import { corePartner } from "./core-partner.fixture";
 import { MailSource } from "./mail-source.fixture";
 import { itemId, type ContextItem, type Scope } from "@eden/protocol";
 import { FetchErrorResult } from "@eden/sources";
-import { ItemCache } from "./cache";
-import { ContextPartner } from "./partner";
-import { CORE_CONFIG } from "./parts";
 
 // A8 (A5's lead): a re-read whose null proves nothing (an MCP source, `fetchReportsGone` false) is "unverifiable" and
 // the item is cited as held (D126, D211). Before the fix its copy stayed doubted, so every later ask or delivery past
@@ -47,15 +44,11 @@ async function setup() {
     T0 - 9 * HOUR,
   );
   for (let i = 0; i < 3; i++) src.add(`n${i}`, `Note ${i}`, `Note ${i} about lunch orders`, T0 - (1 + i) * HOUR);
-  const p = new ContextPartner({
+  const p = corePartner({
     sources: async () => [src],
     sourceMap: new SourceMap(":memory:", { seed: 1 }),
-    cache: new ItemCache(),
-    budget: new Budget(),
-    model: null,
     now: () => clock,
     config: {
-      ...CORE_CONFIG,
       sync: true,
       syncPush: true,
       syncOnDemand: true,

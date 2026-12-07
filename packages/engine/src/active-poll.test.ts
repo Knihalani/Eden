@@ -1,11 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { SourceMap } from "@eden/graph";
-import { Budget } from "@eden/llm";
 import { itemId, type ContextItem, type Scope } from "@eden/protocol";
 import type { ListPage, SearchQuery, Source } from "@eden/sources";
+import { corePartner } from "./core-partner.fixture";
 import { ItemCache } from "./cache";
-import { ContextPartner } from "./partner";
-import { CORE_CONFIG } from "./parts";
 
 // F3 (`syncActivePollMs`, trial; D1131): a quiet source is trusted for up to `syncMaxStaleMs` (6 h) by its learned
 // rate, so a silent edit there is handed as the pre-edit copy (D1126). With the floor, an active user's sources whose
@@ -62,15 +60,12 @@ async function setup(
   for (const s of [src.a, src.b])
     for (let k = 0; k < n; k++) s.docs.set(`n${k}`, { text: `note ${k} unchanged`, at: T0 - (k + 1) * 60 * MIN });
   const cache = new ItemCache();
-  const partner = new ContextPartner({
+  const partner = corePartner({
     sources: async (scope) => [scope.userId === "a" ? src.a : src.b],
     sourceMap: new SourceMap(":memory:", { seed: 1 }),
     cache,
-    budget: new Budget(),
-    model: null,
     now: () => clock.now,
     config: {
-      ...CORE_CONFIG,
       sync: true,
       syncPush: notifies,
       syncPageSize: 10,

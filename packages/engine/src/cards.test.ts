@@ -1,9 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { SourceMap } from "@eden/graph";
 import { Budget, FakeModel, type ChatRequest } from "@eden/llm";
 import type { AgentEvent, ContextItem } from "@eden/protocol";
 import type { Source } from "@eden/sources";
-import { ItemCache } from "./cache";
+import { corePartner } from "./core-partner.fixture";
 import {
   anchored,
   CardEnricher,
@@ -1107,14 +1106,10 @@ describe("cards in the engine (config.cards)", () => {
     now: () => number,
     config: Partial<typeof CORE_CONFIG> = {},
   ) =>
-    new ContextPartner({
+    corePartner({
       sources,
-      sourceMap: new SourceMap(),
-      cache: new ItemCache(),
-      budget: new Budget(),
-      model: null,
       now,
-      config: { ...CORE_CONFIG, ...config },
+      config,
       cards,
     });
   const grounded = { confidentScore: 99, fallbackMatchedTerms: 0, groundConflict: true };

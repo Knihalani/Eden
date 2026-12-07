@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { SourceMap } from "@eden/graph";
-import { Budget, FakeModel } from "@eden/llm";
+import { FakeModel } from "@eden/llm";
 import type { AgentEvent, ContextItem, ObserveResult } from "@eden/protocol";
 import { QueryPlanner, StaticSource, type Source } from "@eden/sources";
+import { corePartner } from "./core-partner.fixture";
 import { ItemCache } from "./cache";
 import { timeWindow } from "./grounding";
 import { ContextPartner } from "./partner";
@@ -54,14 +54,12 @@ function probePartner(
   config: Partial<typeof CORE_CONFIG>,
   o: { cache?: ItemCache; model?: PartnerDeps["model"] } = {},
 ) {
-  return new ContextPartner({
+  return corePartner({
     sources,
-    sourceMap: new SourceMap(),
     cache: o.cache ?? new ItemCache(),
-    budget: new Budget(),
     model: o.model ?? null,
     now,
-    config: { ...CORE_CONFIG, ...config },
+    config,
   });
 }
 
@@ -723,18 +721,15 @@ describe("more of D48's settings, through the engine", () => {
     model: FakeModel | null = null,
     planner?: QueryPlanner,
   ) =>
-    new ContextPartner({
+    corePartner({
       sources: async () => sources,
-      sourceMap: new SourceMap(),
-      cache: new ItemCache(),
-      budget: new Budget(),
       model,
       now: () => at,
       ...(planner ? { planner } : {}),
       // A generous source deadline: the static sources answer at once, and under a loaded parallel run the default
       // 1.5 s deadline cut the search, so nothing reached the judge (judgeItemBytes read an empty `model.calls`; a
       // 1 ms deadline reproduces it).
-      config: { ...CORE_CONFIG, probeGraceMs: 1_000, sourceTimeoutMs: 30_000, ...config },
+      config: { probeGraceMs: 1_000, sourceTimeoutMs: 30_000, ...config },
     });
   const logged = (id: string, items: { ref: string; title: string; text: string }[], log: string[]): Source => {
     const s = new StaticSource(id, id, items);

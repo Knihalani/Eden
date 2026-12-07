@@ -3,6 +3,7 @@ import { SourceMap } from "@eden/graph";
 import { Budget } from "@eden/llm";
 import { itemId, type AgentEvent, type ContextItem, type Injection, type Scope } from "@eden/protocol";
 import type { SearchQuery, Source } from "@eden/sources";
+import { corePartner } from "./core-partner.fixture";
 import { ItemCache, sanitizedId, sanitizeItem } from "./cache";
 import { ContextPartner, type PartnerDeps, type ReaderReport } from "./partner";
 import { CORE_CONFIG } from "./parts";
@@ -53,14 +54,12 @@ function setup(source: Source, config: Partial<typeof CORE_CONFIG> = {}, deps: P
   let clock = T0;
   const cache = new ItemCache();
   const traces: { decision: string; sourceCalls: number }[] = [];
-  const partner = new ContextPartner({
+  const partner = corePartner({
     sources: async () => [source],
     sourceMap: new SourceMap(":memory:", { seed: 1 }),
     cache,
-    budget: new Budget(),
-    model: null,
     now: () => clock,
-    config: { ...CORE_CONFIG, confidentScore: 0.1, minMatchedTerms: 1, ...config },
+    config: { confidentScore: 0.1, minMatchedTerms: 1, ...config },
     onTrace: (t) => traces.push(t),
     ...deps,
   });
@@ -492,17 +491,13 @@ describe("checkAhead waits for the reader's gate (D134)", () => {
       },
     };
     const clock = T0;
-    const partner = new ContextPartner({
+    const partner = corePartner({
       sources: async () => [cal, notes],
       sourceMap: new SourceMap(":memory:", { seed: 1 }),
-      cache: new ItemCache(),
-      budget: new Budget(),
-      model: null,
       now: () => clock,
       reader: new AskReader({ maker, budget: new Budget(), now: () => clock }),
       onReader: (r) => reports.push(r),
       config: {
-        ...CORE_CONFIG,
         ...PUSH,
         confidentScore: 0.1,
         minMatchedTerms: 1,
