@@ -255,8 +255,10 @@ def eden_middleware(eden: Any, check_tools: Any = None) -> Any:
             try:
                 for message in self._result_messages(result):
                     base = _key_of(message)
-                    n = self._answer_copies.get(base, 0) + 1
+                    n = self._answer_copies.pop(base, 0) + 1
                     self._answer_copies[base] = n
+                    if len(self._answer_copies) > MAX_SEEN:
+                        self._answer_copies.pop(next(iter(self._answer_copies)))
                     key = f"{base}#{n}"
                     if not self._remember(key):
                         continue
