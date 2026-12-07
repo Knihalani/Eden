@@ -1,6 +1,6 @@
 import { describe, expect, jest, test } from "bun:test";
 import { SourceMap } from "@eden/graph";
-import { Budget, FakeModel, type ChatRequest, type Model } from "@eden/llm";
+import { Budget, FakeModel, type Model } from "@eden/llm";
 import type { AgentEvent, ContextItem } from "@eden/protocol";
 import { sanitizeForStore } from "@eden/redact";
 import type { Source } from "@eden/sources";
@@ -9,6 +9,7 @@ import { checkEngineConfig } from "./config-check";
 import { DEFAULT_CONFIG } from "./config";
 import { ContextPartner, type PushPoolReport } from "./partner";
 import { CORE_CONFIG } from "./parts";
+import { promptNumbers, saying } from "./push-check.fixture";
 import { CANDIDATES_LEAD, CHECKED_LEAD, CHECKED_WHY_LEAD, CHECKED_FACTS_LEAD, PACKET_COVERS_LINE } from "./render";
 import { CHECK_SYSTEM, checkKey, checkMessages, itemMark, parseCompare, PushChecker } from "./push-check";
 import type { Trace } from "./trace";
@@ -51,24 +52,7 @@ const warmInput = () => ({
   ],
 });
 
-/** The pool's item numbers (1-based) the prompt gave each id, read back from the user turn. */
-function numbers(req: ChatRequest): Map<string, number> {
-  const user = req.messages.at(-1)!.content;
-  const out = new Map<string, number>();
-  for (const m of user.matchAll(/<item n="(\d+)"[^>]*>([^:]*):/g)) out.set(m[2]!, Number(m[1]));
-  return out;
-}
-
-/** A model that says yes to the items whose titles are in `yes`, as the prompt's format asks. */
-function says(yes: string[], extra = "") {
-  return new FakeModel((req) => {
-    const n = numbers(req);
-    const entries = yes
-      .filter((t) => n.has(t))
-      .map((t) => `{"i":${n.get(t)},"on":"${t}","hits":"the Harlow deposit","act":true}`);
-    return `{"items":[${entries.join(",")}${extra}]}`;
-  });
-}
+const says = (yes: string[], extra = "") => saying(yes, "the Harlow deposit", extra);
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const slowSays = (yes: string[], delayMs = 60, before?: () => void): Model => ({
@@ -156,7 +140,7 @@ describe("pushCheck (I3, D500): one model call picks the push's candidates", () 
         id: "facts",
         async chat(req) {
           if (late) await new Promise((resolve) => setTimeout(resolve, 60));
-          const n = numbers(req).get(late ? "Invoice archive" : "Harlow deposit");
+          const n = promptNumbers(req).get(late ? "Invoice archive" : "Harlow deposit");
           return new FakeModel(() =>
             JSON.stringify({
               items: n ? [{ i: n, on: "Harlow", hits: "deposit", says: ITEMS[late ? 3 : 2]!.text, act: true }] : [],
@@ -419,7 +403,7 @@ describe("pushCheck (I3, D500): one model call picks the push's candidates", () 
 
   test("checked why uses the reply's actionability explanation", async () => {
     const model = new FakeModel((req) => {
-      const n = numbers(req).get("Harlow deposit")!;
+      const n = promptNumbers(req).get("Harlow deposit")!;
       return JSON.stringify({
         items: [
           {
@@ -816,7 +800,7 @@ describe("the compare-first reply (N5, D527)", () => {
   /** A model that answers in the compare-first format: `yes` land on the request, `other` are about another one. */
   const compares = (yes: string[], other: string[] = []) =>
     new FakeModel((req) => {
-      const n = numbers(req);
+      const n = promptNumbers(req);
       const entry = (t: string, hits: string, act: boolean) =>
         `{"i":${n.get(t)},"on":"${t}","hits":"${hits}","act":${act}}`;
       const entries = [
@@ -1032,7 +1016,7 @@ describe("packetHeedsCheck (G2, D1450): a rule path's packet the request's check
       item("c", "Harlow keys", "Keys for the Harlow venue are handed over once the deposit invoice clears.", 7),
     ];
     const model = new FakeModel((req) => {
-      const yes = [...numbers(req).entries()].filter(([t]) => t !== "Harlow invoice").slice(0, 5);
+      const yes = [...promptNumbers(req).entries()].filter(([t]) => t !== "Harlow invoice").slice(0, 5);
       return `{"items":[${yes.map(([t, i]) => `{"i":${i},"on":"${t}","hits":"x","act":true}`).join(",")}]}`;
     });
     const { partner } = setup(
