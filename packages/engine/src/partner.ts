@@ -21,6 +21,7 @@ import {
   MAX_QUESTION_CHARS,
   newId,
   scopeKey,
+  tupleKey,
   type AgentEvent,
   type ContextItem,
   type Injection,
@@ -2150,7 +2151,7 @@ export function buildCue(
   if (window) parts.push(`@time:${[...window.days].sort().join(",")}:${window.next ? "next" : "day"}`);
   const span = requestedSpan(text);
   if (span) parts.push(`@clock:${span.from}-${span.to}`);
-  const rawKey = parts.sort().join("|");
+  const rawKey = tupleKey(parts.sort());
   // Long windows and long names must not truncate the entity half of the key away: past the memory cap,
   // the key is the bounded digest of the whole need rather than a collision-prone prefix of it.
   const key = rawKey.length <= 200 ? rawKey : `hash:${createHash("sha256").update(rawKey).digest("hex").slice(0, 48)}`;
