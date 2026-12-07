@@ -15,6 +15,17 @@ const otherTenant = { tenantId: "t2", userId: "alice" };
 const MODULE = JSON.stringify(join(import.meta.dir, "source-map.ts"));
 
 const fileOf = () => join(tmpDir("eden-sm-batch-"), "map.db");
+
+const busyTransactions = (map: SourceMap, message = "SQLITE_BUSY") => {
+  const db = (map as unknown as { db: { transaction: (f: () => void) => () => void } }).db;
+  const real = db.transaction.bind(db);
+  db.transaction = () => () => {
+    throw new Error(message);
+  };
+  return () => {
+    db.transaction = real;
+  };
+};
 /** What another connection (another process) reads from the file: written rows only. */
 const onDisk = (path: string) => {
   const db = new Database(path, { readonly: true });
@@ -169,11 +180,7 @@ describe("SourceMap mentions written behind (D1780)", () => {
 
   test("a write the timer cannot make is counted and logged, never thrown, kept and retried until it lands", async () => {
     const map = new SourceMap(":memory:", { explore: false, mentionFlushMs: 5 });
-    const db = (map as unknown as { db: { transaction: (f: () => void) => () => void } }).db;
-    const real = db.transaction.bind(db);
-    db.transaction = () => () => {
-      throw new Error("SQLITE_BUSY");
-    };
+    const restoreTransactions = busyTransactions(map);
     const log = console.error;
     const logged: unknown[][] = [];
     console.error = (...args: unknown[]) => logged.push(args);
@@ -182,7 +189,7 @@ describe("SourceMap mentions written behind (D1780)", () => {
       await Bun.sleep(40);
     } finally {
       console.error = log;
-      db.transaction = real;
+      restoreTransactions();
     }
     // Retried at the timer's interval while the lock held: every try failed and was counted.
     expect(map.failedFlushes).toBeGreaterThanOrEqual(1);
@@ -283,11 +290,7 @@ describe("SourceMap mentions written behind (D1780)", () => {
     // probes/cap-busy.ts: the 4,096-row write threw SQLITE_BUSY into the caller's lookup and lost every user's rows.
     const map = new SourceMap(":memory:", { explore: false, mentionFlushMs: 60_000 });
     map.recordMentions(bob, "crm", ["Dana Lee"], 1);
-    const db = (map as unknown as { db: { transaction: (f: () => void) => () => void } }).db;
-    const real = db.transaction.bind(db);
-    db.transaction = () => () => {
-      throw new Error("SQLITE_BUSY: database is locked");
-    };
+    const restoreTransactions = busyTransactions(map, "SQLITE_BUSY: database is locked");
     const log = console.error;
     const logged: unknown[][] = [];
     console.error = (...args: unknown[]) => logged.push(args);
@@ -304,7 +307,7 @@ describe("SourceMap mentions written behind (D1780)", () => {
       expect(map.failedFlushes).toBe(1);
     } finally {
       console.error = log;
-      db.transaction = real;
+      restoreTransactions();
     }
     expect(JSON.stringify(logged)).not.toContain("alice");
     expect(JSON.stringify(logged)).not.toContain("dana");
@@ -317,10 +320,7 @@ describe("SourceMap mentions written behind (D1780)", () => {
 
   test("a lock that never clears drops batches past the retention bound, counted, and memory stays bounded", () => {
     const map = new SourceMap(":memory:", { explore: false, mentionFlushMs: 60_000 });
-    const db = (map as unknown as { db: { transaction: (f: () => void) => () => void } }).db;
-    db.transaction = () => () => {
-      throw new Error("SQLITE_BUSY: database is locked");
-    };
+    busyTransactions(map, "SQLITE_BUSY: database is locked");
     const log = console.error;
     console.error = () => {};
     try {
@@ -483,11 +483,7 @@ describe("SourceMap planner arms written behind (D1967)", () => {
   test("a refused write restores arms without replacing newer saves or logging rows", async () => {
     const path = fileOf();
     const map = new SourceMap(path, { explore: false, mentionFlushMs: 5 });
-    const db = (map as unknown as { db: { transaction: (f: () => void) => () => void } }).db;
-    const real = db.transaction.bind(db);
-    db.transaction = () => () => {
-      throw new Error("SQLITE_BUSY");
-    };
+    const restoreTransactions = busyTransactions(map);
     const log = console.error;
     const logged: unknown[][] = [];
     console.error = (...args: unknown[]) => logged.push(args);
@@ -500,7 +496,7 @@ describe("SourceMap planner arms written behind (D1967)", () => {
       expect(() => map.saveArms(alice, "crm", [{ bucket: 0, shape: "each-entity", alpha: 4, beta: 5 }])).not.toThrow();
     } finally {
       console.error = log;
-      db.transaction = real;
+      restoreTransactions();
     }
     map.flush();
     expect(map.loadArms(alice, "crm")).toEqual([
@@ -513,11 +509,7 @@ describe("SourceMap planner arms written behind (D1967)", () => {
 
   test("refused arm rows past the retention cap leave no empty scope or source maps", () => {
     const map = new SourceMap(fileOf(), { explore: false, mentionFlushMs: 60_000 });
-    const db = (map as unknown as { db: { transaction: (f: () => void) => () => void } }).db;
-    const real = db.transaction.bind(db);
-    db.transaction = () => () => {
-      throw new Error("SQLITE_BUSY");
-    };
+    const restoreTransactions = busyTransactions(map);
     const log = console.error;
     console.error = () => {};
     const emptyScope = { tenantId: "t", userId: "empty" };
@@ -548,7 +540,7 @@ describe("SourceMap planner arms written behind (D1967)", () => {
       }
     } finally {
       console.error = log;
-      db.transaction = real;
+      restoreTransactions();
       map.close();
     }
   });
