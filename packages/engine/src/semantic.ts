@@ -321,8 +321,9 @@ export class SemanticIndex {
     if (u.working) return;
     u.working = this.drain(u).finally(() => {
       u.working = null;
-      // More items may have arrived while the last batch was on the wire.
-      if (u.queued.size > 0) this.kick(u);
+      // More items may have arrived while the last batch was on the wire. A retired index is never
+      // restarted: its queue exits unconsumed by design, and a kick here would spin empty drains forever.
+      if (!u.dead && u.queued.size > 0) this.kick(u);
     });
   }
 
@@ -366,9 +367,13 @@ export class SemanticIndex {
         // the client timeout every time, and clearing the queue made boot-scale coverage freeze exactly where
         // it stood — is a batch-width problem before it is an endpoint problem. The items go back, the width
         // halves toward what the endpoint can answer in time, and a backoff probes rather than hot-loops.
-        for (const item of batch) u.queued.set(item.id, item);
-        u.batchNow = Math.max(1, Math.floor(u.batchNow / 2));
-        u.retryAt = Date.now() + this.retryMs;
+        // A dead index drops its batch instead: requeueing into it would re-kick a retired user's drain
+        // forever — the loop exits on `dead` without consuming, the finally re-kicks, and the server spins.
+        if (!u.dead) {
+          for (const item of batch) u.queued.set(item.id, item);
+          u.batchNow = Math.max(1, Math.floor(u.batchNow / 2));
+          u.retryAt = Date.now() + this.retryMs;
+        }
         return;
       }
     }
