@@ -284,23 +284,23 @@ describe("the default after D227 and D228", () => {
   const at = Date.UTC(2026, 9, 20, 9);
   // The push's candidates (D237) run with no reader since D276 and search the request at observe; these tests are
   // about the event's own lookup, so they take the push out.
-  const build = (source: Source, traces: Trace[]) =>
+  const build = (source: Source, o: { traces?: Trace[]; cache?: ItemCache } = {}) =>
     new ContextPartner({
       config: { pushCandidates: 0 },
       sources: async () => [source],
       sourceMap: new SourceMap(":memory:", { seed: 1 }),
-      cache: new ItemCache(),
+      cache: o.cache ?? new ItemCache(),
       budget: new Budget(),
       model: null,
       now: () => at,
-      onTrace: (t) => traces.push(t),
+      ...(o.traces ? { onTrace: (t: Trace) => o.traces!.push(t) } : {}),
     });
 
   test("a draft the user is still typing is ignored: no source call, no trace, no session", async () => {
     const traces: Trace[] = [];
     const notes = new GatedSource("notes");
     notes.release();
-    const p = build(notes, traces);
+    const p = build(notes, { traces });
     const draft = { ...scope, at, kind: "user_message", text: "Ask Dana Lee about the Globex renewal", draft: true };
     const r = await p.observe(draft as AgentEvent);
     expect(r.injection).toBeNull();
@@ -324,7 +324,7 @@ describe("the default after D227 and D228", () => {
   test("a request that finds the slow path busy is queued and looked up later", async () => {
     const traces: Trace[] = [];
     const notes = new GatedSource("notes");
-    const p = build(notes, traces);
+    const p = build(notes, { traces });
     const ev = (text: string, n: number) => ({ ...scope, at: at + n, kind: "user_message", text }) as AgentEvent;
     await p.observe(ev("Prep me for the Globex renewal with Dana Lee", 0));
     const busy = await p.observe(ev("Book the Lisbon flights for the Acme offsite", 1));
@@ -356,15 +356,7 @@ describe("the default after D227 and D228", () => {
       at,
       true,
     );
-    const p = new ContextPartner({
-      config: { pushCandidates: 0 },
-      sources: async () => [notes],
-      sourceMap: new SourceMap(":memory:", { seed: 1 }),
-      cache,
-      budget: new Budget(),
-      model: null,
-      now: () => at,
-    });
+    const p = build(notes, { cache });
     const ev = (text: string, n: number) => ({ ...scope, at: at + n, kind: "user_message", text }) as AgentEvent;
     await p.observe(ev("schedule what was the outcome of the quarterly marketing budget review", 0));
     // This turn changes the live session's situation before the first lookup can finish. The packet the first
@@ -401,16 +393,7 @@ describe("the default after D227 and D228", () => {
       at,
       true,
     );
-    const p = new ContextPartner({
-      config: { pushCandidates: 0 },
-      sources: async () => [notes],
-      sourceMap: new SourceMap(":memory:", { seed: 1 }),
-      cache,
-      budget: new Budget(),
-      model: null,
-      now: () => at,
-      onTrace: (t) => traces.push(t),
-    });
+    const p = build(notes, { cache, traces });
     const ev = (text: string, n: number) => ({ ...scope, at: at + n, kind: "user_message", text }) as AgentEvent;
     await p.observe(ev("Lunch with Dana Lee is at 10:00 on Thursday", 0));
     await p.observe(ev("Is there a clash at that time?", 1));
