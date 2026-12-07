@@ -309,14 +309,18 @@ function fileMeta(path: string, size: number, mtimeMs: number, text: string): Re
     const head = text.slice(0, 8_000).split(/\r?\n\r?\n/, 1)[0] ?? "";
     const hops: string[] = [];
     // A cap must never cut through an address: the fragment would read as a different recipient, and the
-    // owner inference trusts structured meta over the intact header in the text. Truncation ends at the
-    // last whole recipient inside the cap — dropping evidence is safe, inventing it is not.
+    // owner inference trusts structured meta over the intact header in the text. Whole recipients join
+    // greedily up to the cap — dropping evidence is safe, inventing or mangling it is not.
     const capped = (v: string, cap: number): string => {
       const t = v.trim();
       if (t.length <= cap) return t;
-      const cut = t.slice(0, cap);
-      const last = cut.lastIndexOf(",");
-      return (last > 0 ? cut.slice(0, last) : "").trim();
+      let out = "";
+      for (const part of t.split(",")) {
+        const next = out === "" ? part.trim() : `${out}, ${part.trim()}`;
+        if (next.length > cap) break;
+        out = next;
+      }
+      return out;
     };
     for (const line of head.split(/\r?\n/)) {
       if (line.startsWith(" ") || line.startsWith("\t")) continue; // folded continuations stay unread
@@ -329,9 +333,15 @@ function fileMeta(path: string, size: number, mtimeMs: number, text: string): Re
       else if (meta[key] === undefined) meta[key] = value;
     }
     // Servers prepend: the first hop in head order is the final delivery, the strongest owner evidence.
+    // Hops join greedily: an overflow drops what does not fit, never what does.
     if (hops.length > 0) {
-      const joined = hops.join(", ");
-      meta["delivered-to"] = joined.length <= 500 ? joined : hops[0]!;
+      let joined = "";
+      for (const hop of hops) {
+        const next = joined === "" ? hop : `${joined}, ${hop}`;
+        if (next.length > 500) break;
+        joined = next;
+      }
+      if (joined !== "") meta["delivered-to"] = joined;
     }
   }
   return meta;
