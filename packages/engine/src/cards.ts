@@ -1335,7 +1335,7 @@ export class CardEnricher {
       /** The screen's per-item judgment, reported for every scored item so retrieval seating can weigh it:
        * a factoid-noise item the screen reads through is noise whether or not extraction ever sees it.
        * Keyed by content hash: identical content shares one judgment, however many copies ingest. */
-      judge?: (scope: Scope, hash: string, screenScore: number) => void;
+      judge?: (scope: Scope, hash: string, screenScore: number, provenance?: "screen" | "verdict") => void;
       /**
        * `extractionBackfillYield` (trial): while the dense lane is still embedding a user's backfill,
        * extraction yields between batches. One model serves both lanes; continuous extraction generation
@@ -1826,14 +1826,23 @@ export class CardEnricher {
           let wrongWidth = false;
           for (let j = 0; j < part.length; j++) {
             const vector = vectors[j];
-            if (vector === undefined) continue;
+            // A missing vector is no reading at all: the capture is dropped like an evicted one —
+            // coverage the next enqueue re-captures — or the re-collect loop re-embeds it forever.
+            if (vector === undefined) {
+              u.sweepTexts.delete(part[j]![0]);
+              continue;
+            }
             if (vector.length !== screen.weights.dim) {
               wrongWidth = true;
               continue;
             }
             const score = screenScore(screen.weights, vector);
-            u.scores.set(part[j]![0], score);
             u.sweepTexts.delete(part[j]![0]);
+            // The capture-time kick runs this sweep beside an extraction batch's own embed: the batch
+            // may have scored the same content while this embed was in flight. Its judgment stands —
+            // a second report of the same hash would double-count in the journal.
+            if (u.scores.has(part[j]![0])) continue;
+            u.scores.set(part[j]![0], score);
             this.deps.judge?.(u.scope, part[j]![0], score);
             // New evidence wants a re-sort: the next batch reads the queue in the light of it.
             u.queueDirty = true;
@@ -2129,8 +2138,8 @@ export class CardEnricher {
                   // the reader just read the item, which the screen never did, so its disagreement
                   // with the prior is the evidence, whichever way it cuts. Unread items (null) leave
                   // the screen's judgment standing.
-                  if (v.verdicts[i] === true) this.deps.judge(u.scope, asking[i]!.hash, 0.02);
-                  else if (v.verdicts[i] === false) this.deps.judge(u.scope, asking[i]!.hash, 0.98);
+                  if (v.verdicts[i] === true) this.deps.judge(u.scope, asking[i]!.hash, 0.02, "verdict");
+                  else if (v.verdicts[i] === false) this.deps.judge(u.scope, asking[i]!.hash, 0.98, "verdict");
                 }
               }
             }
