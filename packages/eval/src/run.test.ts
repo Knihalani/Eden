@@ -14,6 +14,8 @@ import {
   proxyOf,
   runScenarios,
   unwiredFlags,
+  type LiveWiring,
+  type RunOptions,
 } from "./run";
 import type { Scenario } from "./scenario";
 
@@ -304,6 +306,14 @@ describe("eval harness: --live wires what ships (D128)", () => {
   const freeze = load("large-vendor-freeze");
   // The reader's system prompt, as ModelReaderMaker sends it.
   const readerSystem = readerMessages({ request: "x", items: [], today: "2026-10-01" })[0]!.content;
+  const liveRun = (live: LiveWiring, options: Partial<RunOptions> = {}) =>
+    runScenarios([freeze], {
+      model: null,
+      waitMs: 1_000,
+      readerModel: live.readerModel,
+      spend: live.spend,
+      ...options,
+    });
 
   test("shipped: no judge, and the reader is ModelReaderMaker on the servers' role model and routing", async () => {
     const { made, make } = factory();
@@ -315,24 +325,13 @@ describe("eval harness: --live wires what ships (D128)", () => {
     expect(made[0]!.options).toMatchObject({ model: DEFAULT_ROLE_MODEL, sort: "throughput", zdr: true });
     expect(live.readerModel).toBe(made[0]!);
     // The shipped default (D237) makes no reader call: the push hands the agent candidates.
-    const shipped = await runScenarios([freeze], {
-      model: live.model,
-      waitMs: 1_000,
-      readerModel: live.readerModel,
-      spend: live.spend,
-    });
+    const shipped = await liveRun(live);
     // The shipped default (D828) makes no reader call; its only calls are the push check's, on the same role model,
     // as `buildPartner` wires it (this fake's reply is not a check's, so each push fails open to its candidates).
     for (const c of made[0]!.calls) expect(c.messages[0]!.content).toBe(CHECK_SYSTEM);
     expect(shipped.decisions["reader-push"]).toBeGreaterThan(0);
     const checks = made[0]!.calls.length;
-    const m = await runScenarios([freeze], {
-      model: live.model,
-      waitMs: 1_000,
-      readerModel: live.readerModel,
-      spend: live.spend,
-      config: READS,
-    });
+    const m = await liveRun(live, { config: READS });
     const calls = made[0]!.calls.slice(checks).filter((c) => c.messages[0]!.content !== CHECK_SYSTEM);
     expect(calls.length).toBeGreaterThan(0);
     // Every call is the reader's, made as ModelReaderMaker makes it: its prompt, JSON, no reasoning (D144); no judge.
@@ -409,14 +408,7 @@ describe("eval harness: --live wires what ships (D128)", () => {
     const refused = factory({ throws: "openrouter 403: violation of provider Terms Of Service" });
     const live = liveWiring({ judge: false, usdCap: 1, env: KEYED, make: refused.make })!;
     const told: unknown[] = [];
-    const m = await runScenarios([freeze], {
-      model: null,
-      waitMs: 1_000,
-      readerModel: live.readerModel,
-      spend: live.spend,
-      onReaderFailure: (e) => told.push(e),
-      config: READS,
-    });
+    const m = await liveRun(live, { onReaderFailure: (e) => told.push(e), config: READS });
     const calls = refused.made[0]!.calls.length;
     expect(calls).toBeGreaterThan(0);
     expect(m.readerPool).toMatchObject({ calls, failures: calls });
@@ -432,13 +424,7 @@ describe("eval harness: --live wires what ships (D128)", () => {
     const refused = factory({ throws: "openrouter 403: This model is not available in your region." });
     const live = liveWiring({ judge: false, usdCap: 1, env: KEYED, make: refused.make })!;
     const told: unknown[] = [];
-    const m = await runScenarios([freeze], {
-      model: null,
-      waitMs: 1_000,
-      readerModel: live.readerModel,
-      spend: live.spend,
-      onCheckFailure: (e) => told.push(e),
-    });
+    const m = await liveRun(live, { onCheckFailure: (e) => told.push(e) });
     const calls = refused.made[0]!.calls.length;
     expect(calls).toBeGreaterThan(0);
     for (const c of refused.made[0]!.calls) expect(c.messages[0]!.content).toBe(CHECK_SYSTEM);
@@ -500,12 +486,7 @@ describe("eval harness: --live wires what ships (D128)", () => {
     // Under the check's estimate: every check is refused by the budget before a call.
     const paid = factory({ costUsd: 0.002 });
     const capped = liveWiring({ judge: false, usdCap: 0.0001, env: KEYED, make: paid.make })!;
-    const m = await runScenarios([freeze], {
-      model: null,
-      waitMs: 1_000,
-      readerModel: capped.readerModel,
-      spend: capped.spend,
-    });
+    const m = await liveRun(capped);
     expect(paid.made[0]!.calls.length).toBe(0);
     expect(m.pushCheck!.calls).toBe(0);
     expect(m.pushCheck!.asked).toBeGreaterThan(0);
