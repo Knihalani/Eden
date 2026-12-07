@@ -110,6 +110,12 @@ describe("TenantSpend", () => {
 });
 
 describe("OpenRouterModel", () => {
+  const captureFetch = (capture: (body: Record<string, unknown>) => void, content = "ok") =>
+    (async (_url: string, init: RequestInit) => {
+      capture(JSON.parse(String(init.body)) as Record<string, unknown>);
+      return Response.json({ choices: [{ message: { content } }], usage: {} });
+    }) as unknown as typeof fetch;
+
   test("sends the no-retention provider preferences and reads usage and cost", async () => {
     let sent: any;
     const fake = (async (_url: string, init: RequestInit) => {
@@ -141,10 +147,7 @@ describe("OpenRouterModel", () => {
 
   test("an Anthropic model asked for no effort gets no reasoning field, so it does not think (D144, D155)", async () => {
     let sent: any;
-    const fake = (async (_url: string, init: RequestInit) => {
-      sent = JSON.parse(String(init.body));
-      return Response.json({ choices: [{ message: { content: "ok" } }], usage: {} });
-    }) as unknown as typeof fetch;
+    const fake = captureFetch((body) => (sent = body));
     const model = new OpenRouterModel({ apiKey: "k", model: "anthropic/claude-haiku-5.5", fetch: fake });
     await model.chat({ messages: [{ role: "user", content: "hi" }], maxTokens: 50 });
     expect("reasoning" in sent).toBe(false);
@@ -154,10 +157,7 @@ describe("OpenRouterModel", () => {
 
   test("sends stop sequences only when asked", async () => {
     let sent: any;
-    const fake = (async (_url: string, init: RequestInit) => {
-      sent = JSON.parse(String(init.body));
-      return Response.json({ choices: [{ message: { content: "ok" } }], usage: {} });
-    }) as unknown as typeof fetch;
+    const fake = captureFetch((body) => (sent = body));
     const model = new OpenRouterModel({ apiKey: "k", model: "anthropic/claude-haiku-5.5", fetch: fake });
     await model.chat({ messages: [{ role: "user", content: "hi" }], maxTokens: 50 });
     expect("stop" in sent).toBe(false);
@@ -191,10 +191,7 @@ describe("OpenRouterModel", () => {
 
   test("data collection is denied unless the caller (the lab, on free models) explicitly allows it", async () => {
     const sent: any[] = [];
-    const fake = (async (_url: string, init: RequestInit) => {
-      sent.push(JSON.parse(String(init.body)));
-      return Response.json({ choices: [{ message: { content: "ok" } }], usage: {} });
-    }) as unknown as typeof fetch;
+    const fake = captureFetch((body) => sent.push(body));
     const req = { messages: [{ role: "user" as const, content: "hi" }], maxTokens: 5 };
     await new OpenRouterModel({ apiKey: "k", model: "m", fetch: fake }).chat(req);
     await new OpenRouterModel({ apiKey: "k", model: "m:free", fetch: fake, allowLogging: true }).chat(req);
@@ -280,10 +277,7 @@ describe("OpenRouterModel", () => {
 
   test("fromEnv denies data collection whatever the environment says; only the lab's explicit option allows it", async () => {
     const sent: any[] = [];
-    const fake = (async (_url: string, init: RequestInit) => {
-      sent.push(JSON.parse(String(init.body)));
-      return Response.json({ choices: [{ message: { content: "{}" } }], usage: {} });
-    }) as unknown as typeof fetch;
+    const fake = captureFetch((body) => sent.push(body), "{}");
     const env = { OPENROUTER_API_KEY: "k", EDEN_MODEL_ZDR: "off", EDEN_LAB_DATA_COLLECTION: "allow" };
     const prod = OpenRouterModel.fromEnv(env)!;
     (prod as unknown as { options: { fetch: typeof fetch } }).options.fetch = fake;
@@ -303,10 +297,7 @@ describe("OpenRouterModel", () => {
     });
   const capture = () => {
     const sent: any[] = [];
-    const fake = (async (_url: string, init: RequestInit) => {
-      sent.push(JSON.parse(String(init.body)));
-      return Response.json({ choices: [{ message: { content: "{}" } }], usage: {} });
-    }) as unknown as typeof fetch;
+    const fake = captureFetch((body) => sent.push(body), "{}");
     return { sent, fake };
   };
   const cachedRequest = {
