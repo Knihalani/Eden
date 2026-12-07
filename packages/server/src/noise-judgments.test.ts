@@ -1,10 +1,5 @@
 import { expect, test } from "bun:test";
-import {
-  capNoiseJudgments,
-  NOISE_JUDGMENT_CAP,
-  noiseJudgmentStore,
-  recordNoiseJudgment,
-} from "./noise-judgments";
+import { capNoiseJudgments, NOISE_JUDGMENT_CAP, noiseJudgmentStore, recordNoiseJudgment } from "./noise-judgments";
 
 const key = (prefix: string, i: number) => `${prefix}-${i}`;
 
