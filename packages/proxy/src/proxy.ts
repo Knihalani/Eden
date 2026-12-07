@@ -615,48 +615,51 @@ function toolArgsOf(call: unknown): string {
 
 type FilterVerdict = { lines: number[]; text: string; confidentNull?: boolean };
 
-/** Cross-request memo for the pure but expensive per-output selection. Without it every request re-filters every
+/** Per-filter memo for the pure but expensive per-output selection. Without it every request re-filters every
  * historical tool output in the transcript, so latency grows linearly with session length — measured past one
  * second per request by turn twenty on two-thousand-line outputs. Keys hash the full input tuple, values are the
- * slim verdict shape `toolOutputDecisions` actually reads; the large per-line utility arrays never enter the cache. */
-const filterMemo = new Map<string, FilterVerdict>();
+ * slim verdict shape `toolOutputDecisions` actually reads; the large per-line utility arrays never enter the cache.
+ * The weak owner is the filter itself: differently weighted filters can never alias, and cache lifetime follows the
+ * filter's lifetime. */
 const FILTER_MEMO_MAX = 500;
 // Bytes, not just entries: a pathological selection can carry one very long line, and entry count alone would
 // let the cache retain hundreds of megabytes. Large verdicts never enter the cache at all.
 const FILTER_MEMO_BYTES = 4_000_000;
 const FILTER_MEMO_ENTRY_MAX = 8_000;
-let filterMemoBytes = 0;
+const filterMemos = new WeakMap<ToolFilter, { entries: Map<string, FilterVerdict>; bytes: number }>();
 
 function memoKey(intent: string, tool: string, args: string, input: string): string {
-  let h1 = 0x811c9dc5 >>> 0;
-  let h2 = 0x9e3779b9 >>> 0;
-  const src = `${intent}\0${tool}\0${args}\0${input}`;
-  for (let i = 0; i < src.length; i++) {
-    const c = src.charCodeAt(i);
-    h1 = Math.imul(h1 ^ c, 0x01000193) >>> 0;
-    h2 = (Math.imul(h2 + c, 0x85ebca6b) + (i & 7)) >>> 0;
+  // Stream the canonical length-prefixed tuple into SHA-256: no whole-input copy and no homemade collision budget.
+  const hash = createHash("sha256");
+  for (const part of [intent, tool, args, input]) {
+    hash.update(`${part.length}:`);
+    hash.update(part);
   }
-  // Every field length joins the key: separator bytes embedded in the fields themselves can never alias two
-  // different input tuples onto one verdict.
-  return `${src.length}:${intent.length}:${tool.length}:${args.length}:${h1.toString(16)}:${h2.toString(16)}`;
+  return hash.digest("hex");
 }
 
 function filterMemoized(filter: ToolFilter, intent: string, tool: string, args: string, input: string): FilterVerdict {
+  let memo = filterMemos.get(filter);
+  if (!memo) {
+    memo = { entries: new Map(), bytes: 0 };
+    filterMemos.set(filter, memo);
+  }
   const key = memoKey(intent, tool, args, input);
-  const hit = filterMemo.get(key);
+  const hit = memo.entries.get(key);
   if (hit) {
-    reinsert(filterMemo, key, hit);
+    reinsert(memo.entries, key, hit);
     return hit;
   }
   const got = filter.filter(intent, tool, args, input);
   const slim: FilterVerdict = { lines: got.lines, text: got.text, confidentNull: got.confidentNull };
-  if (slim.text.length <= FILTER_MEMO_ENTRY_MAX) {
-    filterMemo.set(key, slim);
-    filterMemoBytes += slim.text.length;
-    while (filterMemo.size > FILTER_MEMO_MAX || filterMemoBytes > FILTER_MEMO_BYTES) {
-      const oldest = filterMemo.keys().next().value!;
-      filterMemoBytes -= filterMemo.get(oldest)?.text.length ?? 0;
-      filterMemo.delete(oldest);
+  const slimBytes = Buffer.byteLength(slim.text, "utf8");
+  if (slimBytes <= FILTER_MEMO_ENTRY_MAX) {
+    memo.entries.set(key, slim);
+    memo.bytes += slimBytes;
+    while (memo.entries.size > FILTER_MEMO_MAX || memo.bytes > FILTER_MEMO_BYTES) {
+      const oldest = memo.entries.keys().next().value!;
+      memo.bytes -= Buffer.byteLength(memo.entries.get(oldest)?.text ?? "", "utf8");
+      memo.entries.delete(oldest);
     }
   }
   return slim;
