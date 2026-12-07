@@ -1,7 +1,10 @@
 /**
  * A built-in source over local files (A3): directories and glob patterns become items — one config
  * line in a sources file, no connector to run. Each `list`/`search` rescans paths and re-reads only
- * files whose mtime or size changed; a deleted file reports gone by ref.
+ * files whose mtime or size changed; a deleted file reports gone by ref. Once watching is armed the scan
+ * itself is reused for `verifyScanMs`: the watchers dirty it on any event, and the short window bounds how
+ * long a platform-dropped event can hide a change. The scan stays synchronous — its atomicity on the event
+ * loop is what keeps a reader from ever observing a half-applied generation.
  */
 import {
   closeSync,
@@ -406,6 +409,8 @@ export class FileSource implements Source {
     this.onChange = onChange;
     if (this.watching) return;
     this.watching = true;
+    // Arming itself dirties the scan state: a clean pre-watch scan built no watchers.
+    this.scanVersion++;
     // Armed after the first scan (the wiring order is not the integrator's to know): rescan so the watch set is
     // built from the tree as it is — a rewatch of empty sets would watch nothing, silently.
     if (this.inner) this.scan();
@@ -436,6 +441,8 @@ export class FileSource implements Source {
   }
 
   private notice(): void {
+    // Dirty at event time, not when the debounce settles: a read in between must not reuse the pre-edit scan.
+    this.scanVersion++;
     if (this.noticeTimer) clearTimeout(this.noticeTimer);
     this.noticeTimer = setTimeout(() => {
       this.noticeTimer = undefined;
@@ -449,7 +456,18 @@ export class FileSource implements Source {
    * *newest* matches — cutting the scan order would keep whichever files sort first and never drop
    * held entries past it. Rebuilds the term index.
    */
+  private scanVersion = 0;
+  private scannedVersion = -1;
+  private scannedAt = 0;
+  /** Watched scans are verified even if the platform drops an event: past this age the next read rescans. */
+  private readonly verifyScanMs = 5_000;
+
   private scan(): void {
+    // Unwatched there is no change channel, so every read rescans as it always has. Watched, a scan no event
+    // has dirtied is reused inside the verification window instead of walking the same tree on every lookup.
+    if (this.watching && this.scannedVersion === this.scanVersion && Date.now() - this.scannedAt < this.verifyScanMs)
+      return;
+    const version = ++this.scanVersion;
     const matched = new Set<string>();
     const dirs = new Set<string>();
     for (const e of this.entries)
@@ -504,6 +522,8 @@ export class FileSource implements Source {
         .map((h) => h.doc);
       this.inner = new StaticSource(this.id, this.description, docs);
     }
+    this.scannedVersion = version;
+    this.scannedAt = Date.now();
   }
 
   get listsByTime(): boolean {
