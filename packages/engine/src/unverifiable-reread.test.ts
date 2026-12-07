@@ -1,8 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { SourceMap } from "@eden/graph";
 import { Budget } from "@eden/llm";
+import { MailSource } from "./mail-source.fixture";
 import { itemId, type ContextItem, type Scope } from "@eden/protocol";
-import { FetchErrorResult, type ListPage, type SearchQuery, type Source } from "@eden/sources";
+import { FetchErrorResult } from "@eden/sources";
 import { ItemCache } from "./cache";
 import { ContextPartner } from "./partner";
 import { CORE_CONFIG } from "./parts";
@@ -16,38 +17,14 @@ const HOUR = 3_600_000;
 const T0 = Date.UTC(2026, 10, 2, 9);
 const HOLD = itemId("mail", "hold");
 
-class McpMail implements Source {
-  readonly id = "mail";
-  readonly kind = "test";
-  readonly description = "mail";
-  readonly notifies = true;
-  readonly fetchReportsGone = false;
-  fetches = 0;
+class McpMail extends MailSource {
+  override readonly fetchReportsGone = false;
   /** The next fetches answer with an MCP error result (`isError`: a 5xx, a quota message) instead of the record. */
   errorNext = 0;
   /** Called when a fetch starts; the fetch waits on `release` when set (a signal lands while it is on the wire). */
   onFetch: (() => void) | null = null;
   release: Promise<void> | null = null;
-  items = new Map<string, ContextItem>();
-  add(ref: string, title: string, text: string, at: number): void {
-    this.items.set(ref, { id: itemId(this.id, ref), sourceId: this.id, ref, title, text, updatedAt: at });
-  }
-  async search(q: SearchQuery): Promise<ContextItem[]> {
-    const words = q.text
-      .toLowerCase()
-      .split(/\W+/)
-      .filter((w) => w.length > 3);
-    // An index that lags the mailbox: it never shows HOLD, so only the synced copy or a fetch can answer for it.
-    return [...this.items.values()].filter(
-      (i) => i.ref !== "hold" && words.some((w) => `${i.title} ${i.text}`.toLowerCase().includes(w)),
-    );
-  }
-  async list(_scope: Scope, cursor: string | undefined, limit: number): Promise<ListPage> {
-    const sorted = [...this.items.values()].sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
-    const at = cursor ? Number(cursor) : 0;
-    return { items: sorted.slice(at, at + limit), next: at + limit < sorted.length ? String(at + limit) : null };
-  }
-  async fetch(ref: string): Promise<ContextItem | null> {
+  override async fetch(ref: string): Promise<ContextItem | null> {
     this.fetches++;
     this.onFetch?.();
     if (this.release) await this.release;

@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
-import { itemId, type ContextItem, type Scope } from "@eden/protocol";
-import type { ListPage, SearchQuery, Source } from "@eden/sources";
+import { MailSource } from "./mail-source.fixture";
+import { itemId, type ContextItem } from "@eden/protocol";
 import { ItemCache } from "./cache";
 import { ContextPartner } from "./partner";
 import { HOUR, T0, verifySetup } from "./verify-setup.fixture";
@@ -12,35 +12,15 @@ import { HOUR, T0, verifySetup } from "./verify-setup.fixture";
 
 const A = itemId("mail", "holdA");
 
-class Mail implements Source {
-  readonly id = "mail";
-  readonly kind = "test";
-  readonly description = "mail";
-  readonly notifies = true;
-  readonly fetchReportsGone = true;
-  items = new Map<string, ContextItem>();
+class Mail extends MailSource {
   /** A fetch of this ref waits for `release`. */
   slowRef: string | null = null;
   release: (() => void) | null = null;
   onSlow: (() => void) | null = null;
-  add(ref: string, title: string, text: string, at: number): void {
-    this.items.set(ref, { id: itemId(this.id, ref), sourceId: this.id, ref, title, text, updatedAt: at });
+  override hidden(ref: string): boolean {
+    return ref.startsWith("hold");
   }
-  async search(q: SearchQuery): Promise<ContextItem[]> {
-    const words = q.text
-      .toLowerCase()
-      .split(/\W+/)
-      .filter((w) => w.length > 3);
-    return [...this.items.values()].filter(
-      (i) => !i.ref.startsWith("hold") && words.some((w) => `${i.title} ${i.text}`.toLowerCase().includes(w)),
-    );
-  }
-  async list(_scope: Scope, cursor: string | undefined, limit: number): Promise<ListPage> {
-    const sorted = [...this.items.values()].sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
-    const at = cursor ? Number(cursor) : 0;
-    return { items: sorted.slice(at, at + limit), next: at + limit < sorted.length ? String(at + limit) : null };
-  }
-  async fetch(ref: string): Promise<ContextItem | null> {
+  override async fetch(ref: string): Promise<ContextItem | null> {
     if (ref === this.slowRef) {
       this.onSlow?.();
       await new Promise<void>((r) => (this.release = r));
