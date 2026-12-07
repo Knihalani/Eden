@@ -18,12 +18,12 @@ class Notes extends MappedSource {
   /** A listing at this cursor throws once (a connector's transient failure mid-poll). */
   failOnceAt: string | undefined;
   override async list(_s: Scope, cursor: string | undefined, limit: number): Promise<ListPage> {
+    this.lists++;
     if (cursor !== undefined && cursor === this.failOnceAt) {
-      this.lists++;
       this.failOnceAt = undefined;
       throw new Error("connector hiccup");
     }
-    return super.list(_s, cursor, limit);
+    return this.page(cursor, limit);
   }
 }
 

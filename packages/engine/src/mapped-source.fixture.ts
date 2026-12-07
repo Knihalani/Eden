@@ -18,6 +18,9 @@ export class MappedSource implements Source {
   }
   async list(_s: Scope, cursor: string | undefined, limit: number): Promise<ListPage> {
     this.lists++;
+    return this.page(cursor, limit);
+  }
+  protected page(cursor: string | undefined, limit: number): ListPage {
     const all = [...this.docs.keys()].map((r) => this.item(r)).sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
     return pageOf(all, cursor, limit);
   }
