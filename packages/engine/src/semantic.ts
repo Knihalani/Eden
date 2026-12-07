@@ -8,7 +8,7 @@
  * serve a small embedding model continuously while the larger chat model is unloaded; a hosted deployment
  * can omit the dependency and the engine keeps its lexical/structural path unchanged.
  */
-import { reinsert } from "@eden/primitives";
+import { capLimit, reinsert } from "@eden/primitives";
 import { createHash } from "node:crypto";
 import { scopeKey, type ContextItem, type Scope } from "@eden/protocol";
 import type { Embedder } from "@eden/llm";
@@ -176,14 +176,14 @@ export class SemanticIndex {
     readonly embedder: Embedder,
     options: SemanticIndexOptions = {},
   ) {
-    this.maxItems = options.maxItemsPerUser ?? 2_000;
+    this.maxItems = capLimit(options.maxItemsPerUser ?? 2_000);
     this.pinned = options.pinned;
     const requestedPins = options.maxPinnedItemsPerUser ?? Math.floor(this.maxItems / 2);
     this.maxPinned = Math.max(0, Math.min(Math.floor(requestedPins), Math.max(0, this.maxItems - 1)));
     this.batchSize = options.batchSize ?? 16;
     this.retryMs = options.retryMs ?? 10_000;
     this.itemChars = options.itemChars ?? 1600;
-    this.maxUsers = options.maxUsers ?? 256;
+    this.maxUsers = capLimit(options.maxUsers ?? 256);
     this.adapter = options.adapter;
     this.noiseWeight = options.noiseWeight;
     this.onNoiseForget = options.onNoiseForget;

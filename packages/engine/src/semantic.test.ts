@@ -27,6 +27,13 @@ class FakeEmbedder implements Embedder {
 }
 
 describe("SemanticIndex", () => {
+  test("negative user and item caps normalize to zero instead of hanging eviction", async () => {
+    const index = new SemanticIndex(uniformEmbedder(), { maxUsers: -1, maxItemsPerUser: -1 });
+    index.prepare(scope, [item("x", "x")]);
+    await index.idle(scope);
+    expect(index.stats.embedded).toBe(0);
+  });
+
   test("setAdapter drops stored vectors and resets coverage for re-embedding", async () => {
     const embedder = new FakeEmbedder({ travel: [1, 0], query: [1, 0] });
     const index = new SemanticIndex(embedder, { batchSize: 2 });

@@ -1,5 +1,14 @@
 import { describe, expect, test } from "bun:test";
-import { capOldest } from "./maps";
+import { capLimit, capOldest } from "./maps";
+
+describe("capLimit", () => {
+  test("normalizes fractional, negative, NaN and infinite caps without disabling Infinity", () => {
+    expect(capLimit(2.9)).toBe(2);
+    expect(capLimit(-1)).toBe(0);
+    expect(capLimit(NaN)).toBe(0);
+    expect(capLimit(Infinity)).toBe(Infinity);
+  });
+});
 
 describe("capOldest", () => {
   const filled = () => new Map(Array.from({ length: 4 }, (_, i) => [`k${i}`, i]));

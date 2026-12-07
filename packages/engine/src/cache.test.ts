@@ -15,6 +15,12 @@ const item = (sourceId: string, ref: string, text: string): ContextItem => ({
 });
 
 describe("ItemCache bounds (branch review)", () => {
+  test("negative eviction caps normalize to zero instead of hanging eviction", () => {
+    const cache = new ItemCache({ maxItemsPerUser: -1, expireEveryMs: 0 });
+    cache.put(alice, [{ id: "s:1", sourceId: "s", ref: "1", title: "t", text: "x" }], 1);
+    expect(cache.get(alice, "s:1", 1)).toBeNull();
+  });
+
   test("forgetting a source leaves none of its terms in the user's vocabulary", () => {
     const cache = new ItemCache();
     cache.put(alice, [item("crm", "1", "Quentavious renewal notes"), item("mail", "2", "Globex renewal call")]);

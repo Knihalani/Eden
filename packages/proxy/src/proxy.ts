@@ -1168,7 +1168,7 @@ export function createProxy(options: ProxyOptions): (req: Request) => Promise<Re
     const known = conversations.get(key);
     const conv: Conversation = known ?? { seen: new Map(), turn: 0, packets: [] };
     reinsert(conversations, key, conv);
-    if (conversations.size > maxSessions) conversations.delete(conversations.keys().next().value!);
+    capOldest(conversations, maxSessions);
 
     // Which messages are new, by content (see `Conversation.seen`). On first sight of a conversation (a restart, an
     // eviction) only the latest user message and what follows it are reported: a long history is not replayed.
