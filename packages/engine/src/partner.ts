@@ -290,11 +290,16 @@ const QUESTION =
 
 /**
  * Whether a turn that started no push asks a question: the gate reads it `ask` or `qact`, or it has a
- * question's shape. A turn the gate reads as chatter is left alone even with a question mark ("you ok?"); with
+ * question's shape. A turn the gate reads as chatter is left alone even with a question mark ("you ok?") —
+ * unless it names someone or something (D2212): the tiny gate reads relational questions ("have I been in
+ * touch with Semil Shah?") as chatter at logit −6, and the measured production failure was exactly those
+ * going silent while the named person's threads sat unretrieved. Banter does not name typed entities;
+ * a question that does is one the user's data may answer. The start only opens the ask's own path — the
+ * candidates' constraint gate is unchanged, so silence stays the default where nothing answers it. With
  * no gate the shape alone decides, as `pushStart` alone would (fail open).
  */
 function asksQuestion(said: string, verdict: { kind?: string } | null): boolean {
-  if (verdict?.kind === "chatter") return false;
+  if (verdict?.kind === "chatter" && extractEntities(said).length === 0) return false;
   return verdict?.kind === "ask" || verdict?.kind === "qact" || QUESTION.test(said);
 }
 

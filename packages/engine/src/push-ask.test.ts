@@ -75,6 +75,18 @@ describe("pushAsk (D1985): a turn that asks starts an opened push", () => {
     expect(pools.length).toBe(0);
   });
 
+  test("the chatter reading yields to a question naming a typed entity (D2212)", async () => {
+    // The measured production failure: the tiny gate reads "Have I been in touch with Semil Shah?" as chatter at
+    // logit −6, and the veto refused the question's shape — no retrieval at all while the person's threads sat
+    // unretrieved. Banter names no typed entity, so "you ok?" stays held back (the test above).
+    const pools: PushPoolReport[] = [];
+    await handed(
+      setup({ ...gated, pushAsk: true }, says(["Wifi"]), pools, ITEMS, fakeGate("chatter")),
+      "Have I been in touch with Semil Shah about the wifi password?",
+    );
+    expect(pools.length).toBeGreaterThan(0);
+  });
+
   test("the gate's ask reading starts one where the shape lacks a mark", async () => {
     const pools: PushPoolReport[] = [];
     const ids = await handed(
