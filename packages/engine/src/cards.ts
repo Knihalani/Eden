@@ -1969,7 +1969,12 @@ export class CardEnricher {
     for (;;) {
       // Captures are live and unscored by construction: link precedes capture; scoring and unlink both delete.
       const pending = [...u.sweepTexts];
-      if (pending.length === 0) return;
+      if (pending.length === 0) {
+        // Scores are the verdict sweep's input, and the capture-time kick fires before any exist:
+        // deferred pages would otherwise keep screen priors forever. Completion is when they exist.
+        if (u.verdictSweeping === null) u.verdictSweeping = this.verdictSweep(u).finally(() => (u.verdictSweeping = null));
+        return;
+      }
       let stopped = true;
       for (let i = 0; i < pending.length && !u.abort.signal.aborted; i += 32) {
         // Forget can land mid-sweep: revalidate before the text leaves for the embedder.
