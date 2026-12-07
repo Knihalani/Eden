@@ -7,6 +7,22 @@ import type { EdenClient } from "./client";
 
 const root = resolve(import.meta.dir, "../../..");
 
+const daemonFixture = (prefix: string) => {
+  const dir = tmpDir(prefix);
+  const share = join(dir, "eden", "local-endpoint.json");
+  const sourcesFile = join(dir, "sources.json");
+  writeFileSync(sourcesFile, JSON.stringify({ sources: [] }));
+  const command = [process.execPath, join(root, "packages/server/src/main.ts")];
+  const opts = {
+    home: join(dir, "data"),
+    sourcesFile,
+    env: { HOME: dir, PATH: process.env.PATH },
+    readyTimeoutMs: 10_000,
+    warn: () => {},
+  };
+  return { dir, share, sourcesFile, command, opts };
+};
+
 test("a local child answers on loopback with its fresh token, then closes", async () => {
   const dir = tmpDir("eden-local-client-");
   const eden = new LocalEden([process.execPath, join(root, "packages/server/src/main.ts")], {
@@ -155,18 +171,7 @@ test("sharePath: a second owner attaches to the recorded daemon, which outlives 
 });
 
 test("sharePath: a daemon recorded with other model settings is replaced (D2109)", async () => {
-  const dir = tmpDir("eden-local-model-share-");
-  const share = join(dir, "eden", "local-endpoint.json");
-  const sourcesFile = join(dir, "sources.json");
-  writeFileSync(sourcesFile, JSON.stringify({ sources: [] }));
-  const command = [process.execPath, join(root, "packages/server/src/main.ts")];
-  const opts = {
-    home: join(dir, "data"),
-    sourcesFile,
-    env: { HOME: dir, PATH: process.env.PATH },
-    readyTimeoutMs: 10_000,
-    warn: () => {},
-  };
+  const { dir, share, command, opts } = daemonFixture("eden-local-model-share-");
   let daemonPid: number | null = null;
   try {
     const first = new LocalEden(command, { ...opts, sharePath: share });
@@ -203,18 +208,7 @@ test("sharePath: a daemon recorded with other model settings is replaced (D2109)
 });
 
 test("sharePath: a daemon recorded before the sources changed is replaced, a dead one is dropped", async () => {
-  const dir = tmpDir("eden-local-stale-");
-  const share = join(dir, "eden", "local-endpoint.json");
-  const sourcesFile = join(dir, "sources.json");
-  writeFileSync(sourcesFile, JSON.stringify({ sources: [] }));
-  const command = [process.execPath, join(root, "packages/server/src/main.ts")];
-  const opts = {
-    home: join(dir, "data"),
-    sourcesFile,
-    env: { HOME: dir, PATH: process.env.PATH },
-    readyTimeoutMs: 10_000,
-    warn: () => {},
-  };
+  const { dir, share, sourcesFile, command, opts } = daemonFixture("eden-local-stale-");
   const first = new LocalEden(command, { ...opts, sharePath: share });
   try {
     const got = await first.endpoint();
