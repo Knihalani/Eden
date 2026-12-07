@@ -9,13 +9,7 @@ import { ContextPartner } from "./partner";
 import { CORE_CONFIG } from "./parts";
 import { isImperative, isOpenRequest, MORE_VERBS } from "./probes";
 import { PushChecker } from "./push-check";
-
-// A bound on work, not on waiting: process CPU time, so a loaded machine (four test files at once) does not
-// fail it the way wall time did (weak-points-1111.md R1).
-const cpuMs = () => {
-  const u = process.cpuUsage();
-  return (u.user + u.system) / 1000;
-};
+import { cpuMs } from "./cpu.fixture";
 
 // O3 (D702): `pushOpen` starts the candidates' push for a request whose verb is on no list.
 
