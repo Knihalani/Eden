@@ -2100,12 +2100,37 @@ export class CardEnricher {
     items: { id: string; sourceId: string; ref: string; title: string; text: string; meta?: Record<string, string> }[],
     owners: string[],
   ): Promise<boolean> {
+    // A forget mid-flight is binding on every retry: the first pass may already have gone out, but no
+    // retry re-sends what the user erased while it ran. The owner list is recomputed for the same reason —
+    // evidence built partly from forgotten mail is itself a residue of it.
+    const held = items.filter((it) => u.holders.has(it.id));
+    if (held.length === 0) return true;
+    if (held.length < items.length) {
+      owners = inferMailboxOwners([
+        ...u.queue.map((q) => q.item),
+        ...[...u.verdictTexts.keys()].map((hash) => {
+          const t = u.verdictTexts.get(hash)!;
+          return {
+            id: hash,
+            sourceId: "sweep",
+            ref: hash,
+            title: t.title,
+            text: t.text,
+            ...(t.meta !== undefined ? { meta: t.meta } : {}),
+          };
+        }),
+      ]);
+    }
+    // Extraction first holds inside the retries too: a sync arriving mid-split makes the next sub-pass
+    // extraction's budget, never the sweep's. The items were asked once already — verdicted means asked —
+    // so abandoning the retry loses nothing the pre-split design would have kept.
+    if (u.queue.length > 0 || u.making.size > 0) return true;
     const res = this.deps.budget.reserve(key, session, this.limits.estimatedCallUsd);
     this.deps.budget.endSession(session);
     if (!res) return false;
     let v;
     try {
-      v = await this.deps.maker.verdict!(items, u.abort.signal, owners);
+      v = await this.deps.maker.verdict!(held, u.abort.signal, owners);
     } catch {
       // A failed pass un-marks nothing — verdicted means asked — but the budget settles and the next
       // generation of arrivals re-forms a batch without these. Fail open: the screen's priors stand.
@@ -2119,13 +2144,13 @@ export class CardEnricher {
     if (v.truncated === true) this.stats.verdictTruncated++;
     if (v.verdicts.every((x) => x === null)) this.stats.verdictUnread++;
     if (u.abort.signal.aborted || this.users.get(key) !== u) return false;
-    if (v.truncated === true && v.verdicts.every((x) => x === null) && items.length > 1) {
-      const mid = Math.floor(items.length / 2);
-      if (!(await this.verdictBatch(u, key, session, items.slice(0, mid), owners))) return false;
-      return this.verdictBatch(u, key, session, items.slice(mid), owners);
+    if (v.truncated === true && v.verdicts.every((x) => x === null) && held.length > 1) {
+      const mid = Math.floor(held.length / 2);
+      if (!(await this.verdictBatch(u, key, session, held.slice(0, mid), owners))) return false;
+      return this.verdictBatch(u, key, session, held.slice(mid), owners);
     }
-    for (let i = 0; i < items.length; i++) {
-      const hash = items[i]!.id;
+    for (let i = 0; i < held.length; i++) {
+      const hash = held[i]!.id;
       if (!u.holders.has(hash)) continue;
       if (v.verdicts[i] === true) this.deps.judge!(u.scope, hash, 0.02, "verdict");
       else if (v.verdicts[i] === false) this.deps.judge!(u.scope, hash, 0.98, "verdict");
