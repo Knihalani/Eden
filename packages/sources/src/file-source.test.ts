@@ -43,6 +43,32 @@ test("a directory's files are listed, searched and fetched; mtime rescan picks u
     expect(await s.fetch(join(dir, "plumber.txt"), scope, signal)).toBeNull();
   }));
 
+test("a watched clean scan is reused in its verification window; a filesystem notice dirties it", () =>
+  withDir(async (dir) => {
+    writeFileSync(join(dir, "note.md"), "alpha");
+    const s = new FileSource("docs", "local docs", { paths: [dir] });
+    s.watchChanges(() => {});
+    // rewatch runs once per scan body while watching, so counting it counts the tree walks themselves.
+    const priv = s as unknown as { rewatch: (dirs: Set<string>, files: Set<string>) => void; notice: () => void };
+    const inner = priv.rewatch;
+    let scans = 0;
+    priv.rewatch = (dirs, files) => {
+      scans++;
+      inner.call(s, dirs, files);
+    };
+    await s.list(scope, undefined, 10, signal);
+    expect(scans).toBe(1);
+    // Nothing fired: the clean watched scan answers the next reads instead of walking the same tree again.
+    await s.list(scope, undefined, 10, signal);
+    await s.search({ scope, text: "alpha", entities: [], limit: 10 }, signal);
+    expect(scans).toBe(1);
+    // A filesystem notice dirties the generation: the next read walks again even inside the window.
+    priv.notice();
+    await s.list(scope, undefined, 10, signal);
+    expect(scans).toBe(2);
+    await s.close();
+  }));
+
 test("recursive scans prune generated dependency directories but explicit files can still be watched", () =>
   withDir(async (dir) => {
     mkdirSync(join(dir, "node_modules", "pkg"), { recursive: true });
