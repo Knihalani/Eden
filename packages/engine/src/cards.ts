@@ -850,22 +850,7 @@ export class ModelCardMaker implements CardMaker {
   }
 
   async verdict(items: ContextItem[], signal: AbortSignal, owners?: string[]): Promise<VerdictBatch> {
-    try {
-      const res = await this.model.chat({
-        messages: verdictMessages(items, owners),
-        maxTokens: VERDICT_MAX_TOKENS,
-        json: true,
-        signal,
-      });
-      return {
-        verdicts: parseVerdicts(res.text, items.length),
-        costUsd: res.costUsd,
-        truncated: res.truncated === true,
-      };
-    } catch {
-      // No verdict is the screen's verdict standing — fail open, never wrong.
-      return { verdicts: items.map(() => null), costUsd: 0 };
-    }
+    return readVerdicts(this.model, items, signal, owners);
   }
 }
 
@@ -939,6 +924,31 @@ export function parseVerdicts(text: string, count: number): (boolean | null)[] {
     // An unreadable reply is no verdicts, never wrong ones.
   }
   return out;
+}
+
+/** One fail-open verdict batch from a maker's model. */
+export async function readVerdicts(
+  model: Model,
+  items: ContextItem[],
+  signal: AbortSignal,
+  owners?: string[],
+): Promise<VerdictBatch> {
+  try {
+    const res = await model.chat({
+      messages: verdictMessages(items, owners),
+      maxTokens: VERDICT_MAX_TOKENS,
+      json: true,
+      signal,
+    });
+    return {
+      verdicts: parseVerdicts(res.text, items.length),
+      costUsd: res.costUsd,
+      truncated: res.truncated === true,
+    };
+  } catch {
+    // No verdict is the screen's verdict standing — fail open, never wrong.
+    return { verdicts: items.map(() => null), costUsd: 0 };
+  }
 }
 
 // ---------------------------------------------------------------------------------------------------------------

@@ -3,16 +3,7 @@
  * match `ModelCardMaker`; the shorter schema-only prompt avoids copying the production examples small models echo.
  * Deterministic repair below uses only the item's own text for fields small extractors systematically omit.
  */
-import {
-  ACTIONS,
-  CARD_KINDS,
-  parseCards,
-  parseVerdicts,
-  VERDICT_MAX_TOKENS,
-  verdictMessages,
-  type CardMaker,
-  type VerdictBatch,
-} from "./cards";
+import { ACTIONS, CARD_KINDS, parseCards, readVerdicts, type CardMaker, type VerdictBatch } from "./cards";
 import { inert } from "./render";
 import type { Model } from "@eden/llm";
 import { sanitizeForStore } from "@eden/redact";
@@ -230,21 +221,6 @@ ${list}
     signal: AbortSignal,
     owners?: string[],
   ): Promise<VerdictBatch> {
-    try {
-      const res = await this.model.chat({
-        messages: verdictMessages(items, owners),
-        maxTokens: VERDICT_MAX_TOKENS,
-        json: true,
-        signal,
-      });
-      return {
-        verdicts: parseVerdicts(res.text, items.length),
-        costUsd: res.costUsd,
-        truncated: res.truncated === true,
-      };
-    } catch {
-      // No verdict is the screen's verdict standing — fail open, never wrong.
-      return { verdicts: items.map(() => null), costUsd: 0 };
-    }
+    return readVerdicts(this.model, items, signal, owners);
   }
 }
