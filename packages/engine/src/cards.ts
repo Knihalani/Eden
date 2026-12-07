@@ -838,7 +838,10 @@ export class ModelCardMaker implements CardMaker {
 }
 
 /** One verdict call's output cap: a word an item is plenty, and a cut batch parses as far as it read. */
-export const VERDICT_MAX_TOKENS = 600;
+// Reasoning models think first: a budget that fits only the answer leaves none for the thinking, the reply
+// truncates mid-reasoning, and every verdict parses null — the chain silently never fires. Sized like the
+// extraction budget, which was measured against the same failure.
+export const VERDICT_MAX_TOKENS = 2500;
 
 /** The verdict pass's prompt: the same items the extraction just read, one judgment each. */
 export function verdictMessages(items: ContextItem[], ownerHint?: string): ChatMessage[] {
