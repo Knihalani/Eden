@@ -10,6 +10,7 @@ export {
   type PushedItem,
   type SourceChange,
 } from "./client";
+export { hashParts } from "./conversation";
 export { defaultOnError, edenEnv, fixFor, type EdenEnv } from "./on-error";
 export {
   findLocalBinary,

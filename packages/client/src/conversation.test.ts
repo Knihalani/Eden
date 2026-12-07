@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { nextCopy, rememberSeen } from "./conversation";
+import { hashParts, nextCopy, rememberSeen } from "./conversation";
 
 describe("bounded conversation keys", () => {
   test("rememberSeen drops the oldest key past its bound", () => {
@@ -18,5 +18,12 @@ describe("bounded conversation keys", () => {
     for (let i = 0; i < 4_000; i++) nextCopy(copies, `k${i}`);
     expect(copies.size).toBe(4_000);
     expect(copies.has("same")).toBe(false);
+  });
+});
+
+describe("tuple message keys", () => {
+  test("separator bytes inside fields cannot alias two tuples", () => {
+    expect(hashParts(["a\0x", "b"])).not.toBe(hashParts(["a", "x\0b"]));
+    expect(hashParts(["same", "tuple"])).toBe(hashParts(["same", "tuple"]));
   });
 });

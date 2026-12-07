@@ -20,7 +20,6 @@
  * `EDEN_USER_SOURCES_FILE` for sources (a `~/.pi/eden/sources.json` is picked up automatically).
  */
 
-import { createHash } from "node:crypto";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { homedir } from "node:os";
@@ -28,6 +27,7 @@ import {
   ASK_CONTEXT_DESCRIPTION,
   createLocalSurface,
   edenId,
+  hashParts,
   heldResult,
   rememberReported,
   textOf,
@@ -55,9 +55,9 @@ function keyOf(m: PiMessage): string {
     textOf(m.content),
     m.toolCallId ?? "",
     ...(m.id ? [m.id] : []),
-    ...calls.map((c) => `${c.name ?? ""}:${c.id ?? ""}`),
+    ...calls.flatMap((c) => [c.name ?? "", c.id ?? ""]),
   ];
-  return createHash("sha256").update(parts.join("\0")).digest("hex").slice(0, 32);
+  return hashParts(parts);
 }
 
 function eventsOf(m: PiMessage): {

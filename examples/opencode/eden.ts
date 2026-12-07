@@ -21,7 +21,6 @@
  * `~/.config/opencode/eden/sources.json` is picked up automatically).
  */
 
-import { createHash } from "node:crypto";
 import { join, dirname, basename } from "node:path";
 import { fileURLToPath } from "node:url";
 import { homedir } from "node:os";
@@ -31,6 +30,7 @@ import {
   createLocalSurface,
   edenId,
   envOf,
+  hashParts,
   heldResult,
   MAX_KEPT_BYTES,
   rememberCopyCount,
@@ -57,7 +57,7 @@ type HookMessage = { info: Info; parts: Part[] };
 const ASK = "ask_context";
 
 function hashOf(...parts: string[]): string {
-  return createHash("sha256").update(parts.join("\0")).digest("hex").slice(0, 32);
+  return hashParts(parts);
 }
 
 /** The id given to injected parts: deterministic so a persisting list is not re-injected. */
@@ -73,7 +73,7 @@ function keyOf(m: HookMessage): string {
   if (m.info.id) return `id:${m.info.id}`;
   const parts = [
     m.info.role ?? "?",
-    ...m.parts.map((p) => `${p.id ?? ""}:${p.type ?? ""}:${p.tool ?? ""}:${p.callID ?? ""}:${textOf(p.text)}`),
+    ...m.parts.flatMap((p) => [p.id ?? "", p.type ?? "", p.tool ?? "", p.callID ?? "", textOf(p.text)]),
   ];
   return hashOf(...parts);
 }
