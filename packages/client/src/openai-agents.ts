@@ -106,7 +106,7 @@ export function edenOpenAIAgents(eden: EdenClient, checkTools?: "*" | Iterable<s
     return checkTools ? checkNames.has(name) : ACTING.test(snake(name));
   };
   const alreadyReported = (seen: Map<string, number>, id: string, name: string, kind: "tool_call" | "tool_result") =>
-    seen.has(`${id}:${kind}`) || seen.has(`${id}:${name}:${kind}`);
+    seen.has(tupleKey([id, kind])) || seen.has(tupleKey([id, name, kind]));
 
   const packetTexts: string[] = [];
   const direct: Injection[] = [];
@@ -217,8 +217,8 @@ export function edenOpenAIAgents(eden: EdenClient, checkTools?: "*" | Iterable<s
           const waits = event.kind === "user_message" && index === lastUser;
           got.push(...(await observe(event, waits)));
           if (event.kind === "agent_message") rememberSeen(reportedAgentTexts, agentTextKey);
-          if (event.kind === "tool_call" && id) rememberSeen(reportedToolCalls, `${id}:tool_call`);
-          if (event.kind === "tool_result" && id) rememberSeen(reportedToolResults, `${id}:tool_result`);
+          if (event.kind === "tool_call" && id) rememberSeen(reportedToolCalls, tupleKey([id, "tool_call"]));
+          if (event.kind === "tool_result" && id) rememberSeen(reportedToolResults, tupleKey([id, "tool_result"]));
         }
       }
       try {
@@ -262,7 +262,7 @@ export function edenOpenAIAgents(eden: EdenClient, checkTools?: "*" | Iterable<s
     const name = String((toolObject as any)?.name ?? "");
     if (!name || name === ASK_TOOL) return;
     const id = toolId(details);
-    const key = `${id}:${name}:tool_call`;
+    const key = tupleKey([id, name, "tool_call"]);
     if (alreadyReported(reportedToolCalls, id, name, "tool_call")) return;
     rememberSeen(reportedToolCalls, key);
     void report({
@@ -275,7 +275,7 @@ export function edenOpenAIAgents(eden: EdenClient, checkTools?: "*" | Iterable<s
     const name = String((toolObject as any)?.name ?? "");
     if (!name || name === ASK_TOOL) return;
     const id = toolId(details);
-    const key = `${id}:${name}:tool_result`;
+    const key = tupleKey([id, name, "tool_result"]);
     if (alreadyReported(reportedToolResults, id, name, "tool_result")) return;
     rememberSeen(reportedToolResults, key);
     void report({ kind: "tool_result", tool: name, output: String(result ?? "") });
