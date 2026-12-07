@@ -1335,7 +1335,7 @@ export class CardEnricher {
       /** The screen's per-item judgment, reported for every scored item so retrieval seating can weigh it:
        * a factoid-noise item the screen reads through is noise whether or not extraction ever sees it.
        * Keyed by content hash: identical content shares one judgment, however many copies ingest. */
-      judge?: (scope: Scope, hash: string, screenScore: number) => void;
+      judge?: (scope: Scope, hash: string, screenScore: number, provenance?: "screen" | "verdict") => void;
       /**
        * `extractionBackfillYield` (trial): while the dense lane is still embedding a user's backfill,
        * extraction yields between batches. One model serves both lanes; continuous extraction generation
@@ -2138,8 +2138,8 @@ export class CardEnricher {
                   // the reader just read the item, which the screen never did, so its disagreement
                   // with the prior is the evidence, whichever way it cuts. Unread items (null) leave
                   // the screen's judgment standing.
-                  if (v.verdicts[i] === true) this.deps.judge(u.scope, asking[i]!.hash, 0.02);
-                  else if (v.verdicts[i] === false) this.deps.judge(u.scope, asking[i]!.hash, 0.98);
+                  if (v.verdicts[i] === true) this.deps.judge(u.scope, asking[i]!.hash, 0.02, "verdict");
+                  else if (v.verdicts[i] === false) this.deps.judge(u.scope, asking[i]!.hash, 0.98, "verdict");
                 }
               }
             }

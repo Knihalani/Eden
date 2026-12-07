@@ -157,17 +157,19 @@ describe("cardsScreen: the embedding screen at extraction admission", () => {
   test("a noise verdict re-reports the hash as confident noise through the judge channel", async () => {
     const maker = new TableMaker();
     maker.verdict = async (items: unknown[]) => ({ verdicts: items.map(() => true as boolean | null), costUsd: 0 });
-    const judged: [string, number][] = [];
+    const judged: [string, number, string?][] = [];
     const deps = screen([0, 0]);
     const e = cardEnricher(maker, {
       screen: deps,
-      judge: (_scope: Scope, hash: string, score: number) => judged.push([hash, score]),
+      judge: (_scope: Scope, hash: string, score: number, provenance?: "screen" | "verdict") =>
+        judged.push([hash, score, provenance]),
     });
     e.enqueue(scope, [item("v1", "Petting zoo day", FACTOID)]);
     await e.idle();
     await new Promise((r) => setTimeout(r, 50));
-    // the screen's score first, then the verdict's 0.02 override
-    expect(judged.some(([, s]) => s === 0.02)).toBe(true);
+    // the screen's score first, then the verdict's 0.02 override — marked as the reader's,
+    // or the store cannot tell it from a re-sweep's prior and protection never engages
+    expect(judged.some(([, s, prov]) => s === 0.02 && prov === "verdict")).toBe(true);
   });
 
   test("a clean verdict re-reports the hash as confident signal through the judge channel", async () => {
