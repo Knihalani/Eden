@@ -65,6 +65,15 @@ const mkRead = (
   { role: "tool", tool_call_id: `call-${turn}`, content },
 ];
 
+const filteringProxy = (upstream: string) =>
+  createProxy({
+    upstream: `${upstream}v1`,
+    edenUrl: "http://127.0.0.1:9",
+    edenApiKey: "test",
+    toolFilter: fakeFilter({}),
+    waitMs: 1,
+  });
+
 function fakeFilter(capture: { intent?: string; tool?: string; args?: string; output?: string }): ToolFilter {
   return {
     filter(intent: string, tool: string, args: string, output: string) {
@@ -527,13 +536,7 @@ describe("read-tool output filtering", () => {
       },
     });
     try {
-      const proxy = createProxy({
-        upstream: `${upstream.url.href}v1`,
-        edenUrl: "http://127.0.0.1:9",
-        edenApiKey: "test",
-        toolFilter: fakeFilter({}),
-        waitMs: 1,
-      });
+      const proxy = filteringProxy(upstream.url.href);
       const res = await proxy(
         new Request("http://proxy/v1/chat/completions", {
           method: "POST",
@@ -569,13 +572,7 @@ describe("read-tool output filtering", () => {
       },
     });
     try {
-      const proxy = createProxy({
-        upstream: `${upstream.url.href}v1`,
-        edenUrl: "http://127.0.0.1:9",
-        edenApiKey: "test",
-        toolFilter: fakeFilter({}),
-        waitMs: 1,
-      });
+      const proxy = filteringProxy(upstream.url.href);
       const res = await proxy(
         new Request("http://proxy/v1/messages", {
           method: "POST",
@@ -616,13 +613,7 @@ describe("read-tool output filtering", () => {
       },
     });
     try {
-      const proxy = createProxy({
-        upstream: `${upstream.url.href}v1`,
-        edenUrl: "http://127.0.0.1:9",
-        edenApiKey: "test",
-        toolFilter: fakeFilter({}),
-        waitMs: 1,
-      });
+      const proxy = filteringProxy(upstream.url.href);
       const res = await proxy(
         new Request("http://proxy/v1/responses", {
           method: "POST",
