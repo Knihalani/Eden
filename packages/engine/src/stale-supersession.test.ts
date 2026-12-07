@@ -8,12 +8,13 @@ import { ContextPartner, type PartnerDeps } from "./partner";
 import { CORE_CONFIG } from "./parts";
 
 const scope = { tenantId: "acme-assistant", userId: "u1", sessionId: "s1" };
+const GROUNDED = { groundSubject: true, confidentScore: 0.1, minMatchedTerms: 1 };
 let clock = 1_700_000_000_000;
 
 /** Wednesday 11 November 2026, noon UTC — after every "old" document below, before every current deadline. */
 const at = Date.parse("2026-11-11T12:00:00Z");
 
-function partner(extra: Partial<PartnerDeps> = {}, sources: Source[]) {
+function partner(sources: Source[], extra: Partial<PartnerDeps> = {}) {
   const p = new ContextPartner({
     sources: async () => sources,
     sourceMap: new SourceMap(),
@@ -27,7 +28,7 @@ function partner(extra: Partial<PartnerDeps> = {}, sources: Source[]) {
   return { p };
 }
 
-const say = async (p: ContextPartner, text: string, sources: Source[], extra: Partial<PartnerDeps> = {}) => {
+const say = async (p: ContextPartner, text: string) => {
   const sessionId = `g${clock++}`;
   const event = { ...scope, sessionId, at, kind: "user_message", text };
   const r = await p.observe(event as AgentEvent, { waitMs: 1_000 });
@@ -106,7 +107,7 @@ const tariff = () =>
 
 describe("stale supersession: the current record ranks and hands ahead of the dead copy", () => {
   test("ask: the flagged old statement sorts after the current one", async () => {
-    const { p } = partner({}, [statements()]);
+    const { p } = partner([statements()]);
     const ids = await ask(p, "What was my Monzo balance?");
     expect(ids).toContain("mail:monzo-oct");
     if (ids.includes("mail:monzo-sep"))
@@ -114,33 +115,33 @@ describe("stale supersession: the current record ranks and hands ahead of the de
   });
 
   test("injection: the flagged old statement stays silent beside the current one", async () => {
-    const { p } = partner({ config: { groundSubject: true } }, [statements()]);
-    const ids = await say(p, "What was my Monzo balance?", [statements()], { config: { groundSubject: true } });
+    const { p } = partner([statements()], { config: { groundSubject: true } });
+    const ids = await say(p, "What was my Monzo balance?");
     expect(ids).toContain("mail:monzo-oct");
     expect(ids).not.toContain("mail:monzo-sep");
   });
 
   test("ask: asking for the old statement hands it — the stale copy is then the answer", async () => {
-    const { p } = partner({}, [statements()]);
+    const { p } = partner([statements()]);
     const ids = await ask(p, "What was my balance in the old Monzo statement?");
     expect(ids).toContain("mail:monzo-sep");
   });
 
   test("ask: a request naming the year hands that year's record, stale flag or not", async () => {
-    const { p } = partner({}, [statements()]);
+    const { p } = partner([statements()]);
     const ids = await ask(p, "Show me my Monzo statement for September 2026");
     expect(ids).toContain("mail:monzo-sep");
   });
 
   test("injection: a body-declared superseded summary leaves the pool", async () => {
-    const { p } = partner({ config: { groundSubject: true, confidentScore: 0.1, minMatchedTerms: 1 } }, [terms()]);
-    const ids = await say(p, "What are my pension terms?", [terms()], { config: { groundSubject: true } });
+    const { p } = partner([terms()], { config: GROUNDED });
+    const ids = await say(p, "What are my pension terms?");
     expect(ids).toContain("mail:pension-nov");
     expect(ids).not.toContain("mail:pension-jun");
   });
 
   test("ask: the superseded summary sorts after the November notice", async () => {
-    const { p } = partner({}, [terms()]);
+    const { p } = partner([terms()]);
     const ids = await ask(p, "What are my pension terms?");
     expect(ids).toContain("mail:pension-nov");
     if (ids.includes("mail:pension-jun"))
@@ -148,16 +149,14 @@ describe("stale supersession: the current record ranks and hands ahead of the de
   });
 
   test("injection: the offer whose deadline passed is silent; the open one is handed", async () => {
-    const { p } = partner({ config: { groundSubject: true, confidentScore: 0.1, minMatchedTerms: 1 } }, [offers()]);
-    const ids = await say(p, "Is there a Nationwide saver offer for me?", [offers()], {
-      config: { groundSubject: true },
-    });
+    const { p } = partner([offers()], { config: GROUNDED });
+    const ids = await say(p, "Is there a Nationwide saver offer for me?");
     expect(ids).toContain("mail:nat-jan");
     expect(ids).not.toContain("mail:nat-oct");
   });
 
   test("ask: the expired offer never outranks the open one", async () => {
-    const { p } = partner({}, [offers()]);
+    const { p } = partner([offers()]);
     const ids = await ask(p, "What saver offers does Nationwide have for me?");
     expect(ids).toContain("mail:nat-jan");
     if (ids.includes("mail:nat-oct")) expect(ids.indexOf("mail:nat-jan")).toBeLessThan(ids.indexOf("mail:nat-oct"));
@@ -172,22 +171,20 @@ describe("stale supersession: the current record ranks and hands ahead of the de
         updatedAt: Date.parse("2026-09-01T00:00:00Z"),
       },
     ]);
-    const { p } = partner({}, [expired]);
+    const { p } = partner([expired]);
     const ids = await ask(p, "What saver offers does Nationwide have for me?");
     expect(ids).toContain("mail:nat-oct");
   });
 
   test("injection: the March tariff is the stale sibling of the November revision", async () => {
-    const { p } = partner({ config: { groundSubject: true, confidentScore: 0.1, minMatchedTerms: 1 } }, [tariff()]);
-    const ids = await say(p, "What is my Octopus unit rate?", [tariff()], {
-      config: { groundSubject: true, confidentScore: 0.1, minMatchedTerms: 1 },
-    });
+    const { p } = partner([tariff()], { config: GROUNDED });
+    const ids = await say(p, "What is my Octopus unit rate?");
     expect(ids).toContain("mail:tariff-nov");
     expect(ids).not.toContain("mail:tariff-mar");
   });
 
   test("ask: the March tariff sorts after the November revision", async () => {
-    const { p } = partner({}, [tariff()]);
+    const { p } = partner([tariff()]);
     const ids = await ask(p, "What is my Octopus unit rate?");
     expect(ids).toContain("mail:tariff-nov");
     if (ids.includes("mail:tariff-mar"))
@@ -202,7 +199,7 @@ describe("stale supersession: the current record ranks and hands ahead of the de
         text: "Ferries from Old Portsmouth to Ryde leave every 40 minutes from 06:20.",
       },
     ]);
-    const { p } = partner({}, [ferry]);
+    const { p } = partner([ferry]);
     const ids = await ask(p, "When do ferries leave Old Portsmouth?");
     expect(ids).toContain("mail:ferry-old");
   });
@@ -215,13 +212,13 @@ describe("stale supersession: the current record ranks and hands ahead of the de
         text: "Your MacBook Air battery was replaced free of charge on 2 November 2026 at the Regent Street store.",
       },
     ]);
-    const { p } = partner({}, [repair]);
+    const { p } = partner([repair]);
     const ids = await ask(p, "Was my MacBook battery replacement free?");
     expect(ids).toContain("mail:mac-repair");
   });
 
   test("a 'today' request is no exemption: the stale sibling still loses", async () => {
-    const { p } = partner({}, [statements()]);
+    const { p } = partner([statements()]);
     const ids = await ask(p, "What was my Monzo balance today?");
     expect(ids).toContain("mail:monzo-oct");
     if (ids.includes("mail:monzo-sep"))
@@ -237,7 +234,7 @@ describe("stale supersession: the current record ranks and hands ahead of the de
         updatedAt: Date.parse("2026-10-02T00:00:00Z"),
       },
     ]);
-    const { p } = partner({}, [docs]);
+    const { p } = partner([docs]);
     const ids = await ask(p, "Do I need to renew my passport?");
     expect(ids).toContain("mail:passport-warn");
   });
@@ -258,8 +255,8 @@ describe("stale supersession: the current record ranks and hands ahead of the de
         text: "Your Monzo statement for November 2026. Balance 4,400 GBP.",
       },
     ]);
-    const { p } = partner({ config: { groundSubject: true, confidentScore: 0.1, minMatchedTerms: 1 } }, [docs]);
-    const ids = await say(p, "What was my Monzo balance?", [docs], { config: { groundSubject: true } });
+    const { p } = partner([docs], { config: GROUNDED });
+    const ids = await say(p, "What was my Monzo balance?");
     expect(ids).toContain("mail:monzo-nov2");
     expect(ids).not.toContain("mail:monzo-sep2");
   });
@@ -280,8 +277,8 @@ describe("stale supersession: the current record ranks and hands ahead of the de
         updatedAt: Date.parse("2026-11-02T00:00:00Z"),
       },
     ]);
-    const { p } = partner({ config: { groundSubject: true, confidentScore: 0.1, minMatchedTerms: 1 } }, [docs]);
-    const ids = await say(p, "Is there a saver bonus for me?", [docs], { config: { groundSubject: true } });
+    const { p } = partner([docs], { config: GROUNDED });
+    const ids = await say(p, "Is there a saver bonus for me?");
     expect(ids).toContain("mail:bonus-nov");
     expect(ids).not.toContain("mail:bonus-sep");
   });
@@ -299,8 +296,8 @@ describe("stale supersession: the current record ranks and hands ahead of the de
         text: "Your Monzo statement for November 2026. Balance 4,400 GBP.",
       },
     ]);
-    const { p } = partner({ config: { groundSubject: true, confidentScore: 0.1, minMatchedTerms: 1 } }, [docs]);
-    const ids = await say(p, "Monzo balance on 30 September?", [docs], { config: { groundSubject: true } });
+    const { p } = partner([docs], { config: GROUNDED });
+    const ids = await say(p, "Monzo balance on 30 September?");
     expect(ids).toContain("mail:monzo-sep3");
   });
 
@@ -319,8 +316,8 @@ describe("stale supersession: the current record ranks and hands ahead of the de
         updatedAt: Date.parse("2026-10-25T00:00:00Z"),
       },
     ]);
-    const { p } = partner({ config: { groundSubject: true, confidentScore: 0.1, minMatchedTerms: 1 } }, [docs]);
-    const ids = await say(p, "What is my Octopus unit rate?", [docs], { config: { groundSubject: true } });
+    const { p } = partner([docs], { config: GROUNDED });
+    const ids = await say(p, "What is my Octopus unit rate?");
     expect(ids).toContain("mail:tariff-nov-early");
     expect(ids).not.toContain("mail:tariff-oct");
   });
@@ -339,8 +336,8 @@ describe("stale supersession: the current record ranks and hands ahead of the de
         text: "Your Monzo statement for October 2026. Balance 4,200 GBP.",
       },
     ]);
-    const { p } = partner({ config: { groundSubject: true, confidentScore: 0.1, minMatchedTerms: 1 } }, [docs]);
-    const ids = await say(p, "What was my Monzo balance?", [docs], { config: { groundSubject: true } });
+    const { p } = partner([docs], { config: GROUNDED });
+    const ids = await say(p, "What was my Monzo balance?");
     expect(ids).toContain("mail:may-statement");
     expect(ids).not.toContain("mail:oct-statement");
   });
@@ -359,8 +356,8 @@ describe("stale supersession: the current record ranks and hands ahead of the de
         text: "Flexible Octopus: unit rate 24.50p/kWh.",
       },
     ]);
-    const { p } = partner({ config: { groundSubject: true, confidentScore: 0.1, minMatchedTerms: 1 } }, [docs]);
-    const ids = await say(p, "What is my Octopus unit rate?", [docs], { config: { groundSubject: true } });
+    const { p } = partner([docs], { config: GROUNDED });
+    const ids = await say(p, "What is my Octopus unit rate?");
     expect(ids).toContain("mail:tariff-2026");
     expect(ids).not.toContain("mail:tariff-2025");
   });
@@ -382,10 +379,7 @@ describe("stale supersession: the current record ranks and hands ahead of the de
     ]);
     // Written 10 November, asked about in December: the offer is dead and the current one wins.
     const dec5 = Date.parse("2026-12-05T12:00:00Z");
-    const { p } = partner(
-      { now: () => dec5, config: { groundSubject: true, confidentScore: 0.1, minMatchedTerms: 1 } },
-      [docs],
-    );
+    const { p } = partner([docs], { now: () => dec5, config: GROUNDED });
     const ids = await ask(p, "Is there a saver bonus for me?");
     expect(ids).toContain("mail:offer-dec");
     if (ids.includes("mail:offer-nov"))
