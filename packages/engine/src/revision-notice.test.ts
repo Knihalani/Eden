@@ -120,6 +120,12 @@ async function setup(config: Partial<typeof CORE_CONFIG> = {}, scopes: Scope[] =
   };
 }
 
+type Setup = Awaited<ReturnType<typeof setup>>;
+const settle = (t: Setup, source = "notes", sc: Scope = scope) => {
+  t.partner.sourceChanged(sc, source);
+  return t.partner.revisionsSettled(sc);
+};
+
 async function say(p: ContextPartner, text: string, sessionId: string, at: number, sc: Scope = scope) {
   const r = await p.observe({ ...sc, sessionId, at, kind: "user_message", text } as AgentEvent, { waitMs: 2_000 });
   return [r.injection, ...p.takePending({ ...sc, sessionId })].filter((x): x is Injection => x !== null);
@@ -134,8 +140,7 @@ describe("revisionNotice: a changed item the session was handed is sent again be
     expect(cites(first, OFFSITE)).toBe(true);
     t.advance(5 * MIN);
     move(t.src());
-    t.partner.sourceChanged(scope, "notes");
-    await t.partner.revisionsSettled(scope);
+    await settle(t);
     t.advance(1 * MIN);
     const got = await say(t.partner, "What should I bring to the canteen lunch", "s1", t.now());
     const up = updates(got);
@@ -153,8 +158,7 @@ describe("revisionNotice: a changed item the session was handed is sent again be
     await say(t.partner, "Remind me where the quarterly offsite is", "s1", t.now());
     t.advance(5 * MIN);
     move(t.src());
-    t.partner.sourceChanged(scope, "notes");
-    await t.partner.revisionsSettled(scope);
+    await settle(t);
     t.advance(1 * MIN);
     const got = await say(t.partner, "buy a gift for the canteen lunch", "s1", t.now());
     const up = updates(got);
@@ -170,8 +174,7 @@ describe("revisionNotice: a changed item the session was handed is sent again be
     await say(t.partner, "Remind me where the quarterly offsite is", "s1", t.now());
     t.advance(5 * MIN);
     move(t.src());
-    t.partner.sourceChanged(scope, "notes");
-    await t.partner.revisionsSettled(scope);
+    await settle(t);
     expect(updates(await say(t.partner, "What should I bring to the canteen lunch", "s1", t.now())).length).toBe(1);
     t.advance(5 * MIN);
     t.partner.sourceChanged(scope, "notes"); // A signal with nothing changed at the source.
@@ -179,8 +182,7 @@ describe("revisionNotice: a changed item the session was handed is sent again be
     expect(updates(await say(t.partner, "Anything about the canteen lunch", "s1", t.now())).length).toBe(0);
     t.advance(5 * MIN);
     move(t.src(), "The quarterly offsite is in Porto at 11:30 on 12 November.");
-    t.partner.sourceChanged(scope, "notes");
-    await t.partner.revisionsSettled(scope);
+    await settle(t);
     const again = updates(await say(t.partner, "Is the canteen lunch still on", "s1", t.now()));
     expect(again.length).toBe(1);
     expect(again[0]!.text).toContain("Porto");
@@ -191,8 +193,7 @@ describe("revisionNotice: a changed item the session was handed is sent again be
     await say(t.partner, "Remind me where the quarterly offsite is", "s1", t.now());
     t.advance(5 * MIN);
     move(t.src());
-    t.partner.sourceChanged(scope, "notes");
-    await t.partner.revisionsSettled(scope);
+    await settle(t);
     expect(updates(await say(t.partner, "What should I bring to the canteen lunch", "s1", t.now())).length).toBe(0);
   });
 
@@ -202,8 +203,7 @@ describe("revisionNotice: a changed item the session was handed is sent again be
     t.advance(5 * MIN);
     const d = t.src().docs.get("q1")!;
     t.src().docs.set("q1", { ...d, meta: { labels: "starred" } });
-    t.partner.sourceChanged(scope, "notes");
-    await t.partner.revisionsSettled(scope);
+    await settle(t);
     expect(updates(await say(t.partner, "What should I bring to the canteen lunch", "s1", t.now())).length).toBe(0);
   });
 
@@ -257,8 +257,7 @@ describe("revisionNotice: a changed item the session was handed is sent again be
     const t = await setup();
     await say(t.partner, "What should I bring to the canteen lunch", "s1", t.now());
     const before = t.src().lists;
-    t.partner.sourceChanged(scope, "other-source");
-    await t.partner.revisionsSettled(scope);
+    await settle(t, "other-source");
     expect(t.src().lists).toBe(before);
     const u = await setup();
     const quiet = u.src().lists;
@@ -267,8 +266,7 @@ describe("revisionNotice: a changed item the session was handed is sent again be
     expect(u.src().lists).toBe(quiet);
     await say(u.partner, "Remind me where the quarterly offsite is", "s1", u.now());
     const shown = u.src().lists;
-    u.partner.sourceChanged(scope, "notes");
-    await u.partner.revisionsSettled(scope);
+    await settle(u);
     expect(u.src().lists).toBe(shown + 1);
   });
 
@@ -315,8 +313,7 @@ describe("revisionNotice: review regressions", () => {
     await t.partner.revisionsSettled(scope);
     expect(t.src().lists - before).toBe(1);
     t.advance(31_000);
-    t.partner.sourceChanged(scope, "notes");
-    await t.partner.revisionsSettled(scope);
+    await settle(t);
     expect(t.src().lists - before).toBe(2);
   });
 
@@ -327,8 +324,7 @@ describe("revisionNotice: review regressions", () => {
     t.advance(5 * MIN);
     move(t.src());
     t.src().blind = true; // The notice's poll brings nothing: only the answer's re-read finds the change.
-    t.partner.sourceChanged(scope, "notes");
-    await t.partner.revisionsSettled(scope);
+    await settle(t);
     t.advance(5 * MIN);
     const answer = await t.partner.ask({ ...scope, sessionId: "s1", question: "Where is the quarterly offsite" });
     expect(t.src().fetches).toBeGreaterThanOrEqual(1);
@@ -352,8 +348,7 @@ describe("revisionNotice: review regressions", () => {
     t.advance(5 * MIN);
     move(t.src());
     t.src().docs.set("r1", { title: "Budget review", text: "The budget review with finance is at 16:00 on Friday." });
-    t.partner.sourceChanged(scope, "notes");
-    await t.partner.revisionsSettled(scope);
+    await settle(t);
     const up = updates(t.partner.takePending({ ...scope, sessionId: "s1" }));
     expect(up.flatMap((i) => i.citations.map((c) => c.itemId))).toEqual([offsiteShown ? OFFSITE : REVIEW]);
   });
@@ -382,8 +377,7 @@ describe("revisionNotice: review regressions", () => {
     expect(answer.citations.map((c) => c.itemId)).toContain(OFFSITE);
     t.advance(5 * MIN);
     move(t.src());
-    t.partner.sourceChanged(scope, "notes");
-    await t.partner.revisionsSettled(scope);
+    await settle(t);
     const up = updates(t.partner.takePending({ ...scope, sessionId: "s1" }));
     expect(up.length).toBe(1);
     expect(up[0]!.text).toContain("11:30");
@@ -402,8 +396,7 @@ describe("revisionNotice: second review regressions", () => {
     t.advance(5 * MIN);
     move(t.src());
     t.src().blind = true;
-    t.partner.sourceChanged(scope, "notes");
-    await t.partner.revisionsSettled(scope);
+    await settle(t);
     t.advance(5 * MIN);
     const answer = await t.partner.ask({
       ...scope,
@@ -425,8 +418,7 @@ describe("revisionNotice: second review regressions", () => {
     t.advance(5 * MIN);
     move(t.src());
     t.src().blind = true;
-    t.partner.sourceChanged(scope, "notes");
-    await t.partner.revisionsSettled(scope);
+    await settle(t);
     t.advance(5 * MIN);
     // The ledger holds the offsite as delivered: only its re-read and update can carry the new time.
     const got = await say(t.partner, "Is the quarterly offsite in Lisbon at 11:30", "s1", t.now());
@@ -443,12 +435,10 @@ describe("revisionNotice: second review regressions", () => {
     const freshen = sync.freshen.bind(sync);
     let polls = 0;
     sync.freshen = (...a: Parameters<typeof freshen>) => (polls++, freshen(...a));
-    t.partner.sourceChanged(scope, "notes");
-    await t.partner.revisionsSettled(scope);
+    await settle(t);
     expect(polls).toBe(1);
     t.advance(-60 * MIN);
-    t.partner.sourceChanged(scope, "notes");
-    await t.partner.revisionsSettled(scope);
+    await settle(t);
     expect(polls).toBe(2);
   });
 
