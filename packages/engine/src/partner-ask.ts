@@ -586,7 +586,7 @@ export abstract class PartnerAsk extends PartnerVerdict {
       // re-read was on the wire found neither packet, and the push's context reached the agent a request late (audit
       // A5); a candidates pass with nothing left to deliver keeps it.
       const withdrawn = new Set<string>(
-        replacing && s.pending.includes(prev!) ? prev!.citations.map((c) => c.itemId) : [],
+        replacing && s.pending.includes(prev) ? prev.citations.map((c) => c.itemId) : [],
       );
       const fresh = flagged.filter(
         (x) =>
@@ -641,11 +641,11 @@ export abstract class PartnerAsk extends PartnerVerdict {
           !checked.some((x) => this.constraintLike(x, gate.cards) || approved(x))
         );
       if (replacing && (delivering || !candidates)) {
-        const at = s.pending.indexOf(prev!);
+        const at = s.pending.indexOf(prev);
         if (at >= 0) {
           s.pending.splice(at, 1);
           // The agent never got it: what its delivery marked is undone before this reading delivers.
-          this.withdraw(s, prev!);
+          this.withdraw(s, prev);
         } else if (withdrawn.size > 0) {
           // The agent took it during the re-reads: its items are delivered after all, and go again only if revised.
           checked = checked.filter(

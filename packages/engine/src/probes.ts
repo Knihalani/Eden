@@ -294,7 +294,7 @@ const POLITE_ASK = /^(?:please|pls|can you|could you|would you|will you)\s/i;
 function secondClause(raw: string): number {
   const head = raw.slice(0, OPEN_HEAD_CHARS);
   for (const m of head.matchAll(CLAUSE_BREAK)) {
-    const at = m.index! + m[0].length;
+    const at = m.index + m[0].length;
     const tail = head.slice(at);
     // The polite ask's verb gets the lead-in's tests: "can you believe it?", "please ignore my last message" and
     // "can you hold off on booking" ask for nothing (review of v4).
@@ -537,7 +537,7 @@ export function requestedSpan(raw: string): { from: number; to: number } | null 
 const CLOCK = /\b([01]?\d|2[0-3]):([0-5]\d)(?:\s*([ap])\.?m\.?)?/gi;
 
 /** Minutes from midnight a clock match means: a pm hour under 12 gets twelve added, a 12am hour none. */
-const clockOf = (m: RegExpExecArray | RegExpMatchArray): number => clockMinutes(m[1]!, m[2]!, m[3]?.toLowerCase());
+const clockOf = (m: RegExpExecArray | RegExpMatchArray): number => clockMinutes(m[1]!, m[2], m[3]?.toLowerCase());
 
 /**
  * Minutes from midnight an event ends: the first time its title or text gives after its start ("10:00–11:30",
@@ -757,10 +757,10 @@ const NEGATED =
 export function settled(item: ContextItem): boolean {
   const text = `${item.title}. ${item.text}`;
   for (const m of text.matchAll(SETTLED_ALL)) {
-    if (NEGATED.test(text.slice(Math.max(0, m.index! - 24), m.index!))) continue;
+    if (NEGATED.test(text.slice(Math.max(0, m.index - 24), m.index))) continue;
     // Asked, not said: the sentence it is in ends with a question mark ("Is this resolved?").
-    const end = text.slice(m.index!).search(/[.!?\n]/);
-    if (end >= 0 && text[m.index! + end] === "?") continue;
+    const end = text.slice(m.index).search(/[.!?\n]/);
+    if (end >= 0 && text[m.index + end] === "?") continue;
     return true;
   }
   return false;

@@ -376,7 +376,7 @@ export function checkEngineConfig(value: unknown, options: ConfigCheckOptions = 
     out[key] = given;
   }
   if (options.parents !== false) {
-    const merged = { ...DEFAULT_CONFIG, ...out } as EngineConfig;
+    const merged = { ...DEFAULT_CONFIG, ...out };
     for (const key of Object.keys(out) as Key[]) {
       const parents = PARENTS[key];
       if (!parents || isCore(key, merged[key])) continue;
@@ -397,7 +397,7 @@ export function checkEngineConfig(value: unknown, options: ConfigCheckOptions = 
       );
     }
   }
-  return out as Partial<EngineConfig>;
+  return out;
 }
 
 /** JSON equality with the default: every setting is a boolean, a number, a string or a list of strings. */
@@ -434,14 +434,14 @@ function checkKey(where: string, key: string, given: unknown): void {
       throw new Error(`${where}: "${key}" must be an array of strings`);
     }
     const names = NAMES[key as Key];
-    const unknown = names ? (given as string[]).find((entry) => !names.includes(entry)) : undefined;
+    const unknown = names ? given.find((entry) => !names.includes(entry)) : undefined;
     if (names && unknown !== undefined) {
       throw new Error(`${where}: "${key}" has "${unknown}", which is not one of ${names.join(", ")}`);
     }
     // sourceKindPriorExtra's grammar: malformed entries would throw per ask otherwise (live routing → 503).
     if (key === "sourceKindPriorExtra") {
       try {
-        extraKindRules(given as string[]);
+        extraKindRules(given);
       } catch (error) {
         throw new Error(`${where}: ${(error as Error).message}`);
       }

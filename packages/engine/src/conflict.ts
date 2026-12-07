@@ -328,7 +328,7 @@ export function frameOf(
       .map(stem),
   );
   return {
-    days: named ? [...days!].sort() : [iso(now)],
+    days: named ? [...days].sort() : [iso(now)],
     named,
     amounts: amountsOf(text, true),
     refs,
@@ -867,7 +867,7 @@ const nonEmpty = (words: Set<string>): Set<string> | null => (words.size === 0 ?
 function marks(s: string, re: RegExp, blocking: boolean): number[] {
   const out: number[] = [];
   for (const m of s.matchAll(re)) {
-    const at = m.index!;
+    const at = m.index;
     const self = blocking && /^(?:no|not|never|do|does|don|dont|must|may|can|should|will|won|nobody)\b/.test(m[0]);
     if (!self && NEGATION.test(s.slice(Math.max(0, at - 24), at))) continue;
     // A clearing word in a condition is not a statement: "do not commit dates until the MSA is countersigned".
