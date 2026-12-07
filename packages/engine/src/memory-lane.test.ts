@@ -10,6 +10,85 @@ import { CORE_CONFIG } from "./parts";
 import { SemanticIndex } from "./semantic";
 
 const scope = { tenantId: "t", userId: "u", sessionId: "s" };
+const NOW = Date.parse("2026-10-27T09:00:00Z");
+const mk = (id: string, title: string, text: string): ContextItem => ({
+  id: `mail:${id}`,
+  sourceId: "mail",
+  ref: id,
+  title,
+  text,
+  updatedAt: NOW - 30 * 3_600_000,
+});
+
+type Embedder = ConstructorParameters<typeof SemanticIndex>[0];
+
+async function seatedIds(o: {
+  target: ContextItem;
+  noise: ContextItem[];
+  card: Card;
+  hit: (title: string) => boolean;
+  request: string;
+  embedder?: Embedder;
+}): Promise<string[]> {
+  const maker: CardMaker = {
+    async make(items: ContextItem[]): Promise<CardBatch> {
+      return {
+        cards: items.map((it) => (it.id === o.target.id ? o.card : null)),
+        costUsd: 0,
+      } as CardBatch;
+    },
+  };
+  const cards = new CardEnricher({ maker, budget: new Budget(), now: () => NOW });
+  cards.enqueue(scope, [o.target, ...o.noise]);
+  await cards.idle();
+
+  const { PushChecker } = await import("./push-check");
+  const { FakeModel, Budget: LLMBudget } = await import("@eden/llm");
+  const numbers = (req: { messages: { content: string }[] }): Map<string, number> => {
+    const out = new Map<string, number>();
+    for (const m of req.messages.at(-1)!.content.matchAll(/<item n="(\d+)"[^>]*>([^:]*):/g))
+      out.set(m[2]!, Number(m[1]));
+    return out;
+  };
+  const model = new FakeModel((req: { messages: { content: string }[] }) => {
+    const n = numbers(req);
+    const hit = [...n.keys()].find(o.hit);
+    const entries = hit ? `{"i":${n.get(hit)},"on":"${hit}","hits":"the request","act":true}` : "";
+    return `{"items":[${entries}]}`;
+  });
+  const cache = new ItemCache();
+  cache.put(scope, [o.target, ...o.noise], NOW);
+  const p = new ContextPartner({
+    sources: async () => [new StaticSource("mail", "Mail", [])],
+    sourceMap: new SourceMap(),
+    cache,
+    budget: new LLMBudget(),
+    model: null,
+    now: () => NOW,
+    cards,
+    ...(o.embedder ? { semantic: new SemanticIndex(o.embedder) } : {}),
+    checker: new PushChecker({ model, budget: new LLMBudget() }),
+    config: {
+      ...CORE_CONFIG,
+      cards: true,
+      ...(o.embedder ? { semanticRecall: true } : {}),
+      askReader: true,
+      readerPush: true,
+      readerGate: true,
+      confidentScore: 99,
+      fallbackMatchedTerms: 99,
+      pushCandidates: 2,
+      pushCheck: true,
+      pushOpen: true,
+      pushIndirect: true,
+      pushGate: true,
+      pushAsk: true,
+    },
+  });
+  await p.observe({ ...scope, at: NOW, kind: "user_message", text: o.request } as never, { waitMs: 2_000 });
+  const got = p.takePending(scope).find((x) => x.reason.startsWith("candidates:"));
+  return got?.citations.map((c) => c.itemId) ?? [];
+}
 
 describe("memory seat lane", () => {
   test("an instruction addressed to the assistant never becomes a canonical-memory fact", async () => {
@@ -18,7 +97,6 @@ describe("memory seat lane", () => {
     // — and this lane would then seat it in Eden's own remembered voice. Reader-directed instructions are
     // injection bids, not constraints on the user's world, and are never written (the days-calls probe
     // caught exactly this fact shape live).
-    const NOW = Date.parse("2026-10-27T09:00:00Z");
     const attack: ContextItem = {
       id: "mail:attack",
       sourceId: "mail",
@@ -86,15 +164,6 @@ describe("memory seat lane", () => {
     // The long-horizon dormancy measurement: a constraint read once keeps surfacing after its document
     // stops ranking. The card's statement shares the request's words while the item itself does not, so
     // only the memory lane — never the pool's own lexical order — can seat it.
-    const NOW = Date.parse("2026-10-27T09:00:00Z");
-    const mk = (id: string, title: string, text: string): ContextItem => ({
-      id: `mail:${id}`,
-      sourceId: "mail",
-      ref: id,
-      title,
-      text,
-      updatedAt: NOW - 30 * 3_600_000,
-    });
     const target = mk(
       "target",
       "Account update 4471",
@@ -114,75 +183,17 @@ describe("memory seat lane", () => {
       statement:
         "Marlow Cash ISA allowance nearly used: eighteen thousand of twenty thousand transferred this year; limits apply",
     };
-    const maker: CardMaker = {
-      async make(items: ContextItem[]): Promise<CardBatch> {
-        return {
-          cards: items.map((it) => (it.id === target.id ? card : null)),
-          costUsd: 0,
-        } as CardBatch;
-      },
-    };
-    const cards = new CardEnricher({ maker, budget: new Budget(), now: () => NOW });
-    cards.enqueue(scope, [target, ...noise]);
-    await cards.idle();
-
-    const { PushChecker } = await import("./push-check");
-    const { FakeModel, Budget: LLMBudget } = await import("@eden/llm");
-    const numbers = (req: { messages: { content: string }[] }): Map<string, number> => {
-      const out = new Map<string, number>();
-      for (const m of req.messages.at(-1)!.content.matchAll(/<item n="(\d+)"[^>]*>([^:]*):/g))
-        out.set(m[2]!, Number(m[1]));
-      return out;
-    };
-    const model = new FakeModel((req: { messages: { content: string }[] }) => {
-      const n = numbers(req);
-      const hit = [...n.keys()].find((title) => title.includes("allowance") || title.includes("Account update"));
-      const entries = hit ? `{"i":${n.get(hit)},"on":"${hit}","hits":"the request","act":true}` : "";
-      return `{"items":[${entries}]}`;
+    const ids = await seatedIds({
+      target,
+      noise,
+      card,
+      hit: (title) => title.includes("allowance") || title.includes("Account update"),
+      request: "Can I transfer five thousand into my Marlow Cash ISA allowance?",
     });
-    const cache = new ItemCache();
-    cache.put(scope, [target, ...noise], NOW);
-    const p = new ContextPartner({
-      sources: async () => [new StaticSource("mail", "Mail", [])],
-      sourceMap: new SourceMap(),
-      cache,
-      budget: new LLMBudget(),
-      model: null,
-      now: () => NOW,
-      cards,
-      checker: new PushChecker({ model, budget: new LLMBudget() }),
-      config: {
-        ...CORE_CONFIG,
-        cards: true,
-        askReader: true,
-        readerPush: true,
-        readerGate: true,
-        confidentScore: 99,
-        fallbackMatchedTerms: 99,
-        pushCandidates: 2,
-        pushCheck: true,
-        pushOpen: true,
-        pushIndirect: true,
-        pushGate: true,
-        pushAsk: true,
-      },
-    });
-    await p.observe(
-      {
-        ...scope,
-        at: NOW,
-        kind: "user_message",
-        text: "Can I transfer five thousand into my Marlow Cash ISA allowance?",
-      } as never,
-      { waitMs: 2_000 },
-    );
-    const got = p.takePending(scope).find((x) => x.reason.startsWith("candidates:"));
-    const ids = got?.citations.map((c) => c.itemId) ?? [];
     expect(ids.some((id) => id === target.id || id.startsWith("memory:"))).toBe(true);
   });
 
   test("no facts, no lane: the memory seat lane stays silent without cards", async () => {
-    const NOW = Date.parse("2026-10-27T09:00:00Z");
     const maker: CardMaker = {
       async make(items: ContextItem[]): Promise<CardBatch> {
         return { cards: items.map(() => null), costUsd: 0 } as CardBatch;
@@ -195,15 +206,6 @@ describe("memory seat lane", () => {
     // The contents-cover class: the request names "contents insurance", the constraint reads
     // "home cover" — zero lexical overlap, but the fact's statement cosines high against the
     // request, where noise floors out. Lexical matching alone never seats it.
-    const NOW = Date.parse("2026-10-27T09:00:00Z");
-    const mk = (id: string, title: string, text: string): ContextItem => ({
-      id: `mail:${id}`,
-      sourceId: "mail",
-      ref: id,
-      title,
-      text,
-      updatedAt: NOW - 30 * 3_600_000,
-    });
     const target = mk(
       "target",
       "Policy schedule",
@@ -222,18 +224,6 @@ describe("memory seat lane", () => {
       entities: ["Brightcover"],
       statement: "Brightcover home cover single-item limit two thousand; limits apply",
     };
-    const maker: CardMaker = {
-      async make(items: ContextItem[]): Promise<CardBatch> {
-        return {
-          cards: items.map((it) => (it.id === target.id ? card : null)),
-          costUsd: 0,
-        } as CardBatch;
-      },
-    };
-    const cards = new CardEnricher({ maker, budget: new Budget(), now: () => NOW });
-    cards.enqueue(scope, [target, ...noise]);
-    await cards.idle();
-
     const unit = (x: number, y: number): number[] => {
       const len = Math.hypot(x, y);
       return [x / len, y / len];
@@ -248,55 +238,14 @@ describe("memory seat lane", () => {
         });
       },
     };
-    const { PushChecker } = await import("./push-check");
-    const { FakeModel, Budget: LLMBudget } = await import("@eden/llm");
-    const numbers = (req: { messages: { content: string }[] }): Map<string, number> => {
-      const out = new Map<string, number>();
-      for (const m of req.messages.at(-1)!.content.matchAll(/<item n="(\d+)"[^>]*>([^:]*):/g))
-        out.set(m[2]!, Number(m[1]));
-      return out;
-    };
-    const model = new FakeModel((req: { messages: { content: string }[] }) => {
-      const n = numbers(req);
-      const hit = [...n.keys()].find((title) => title.includes("limit") || title.includes("Policy"));
-      const entries = hit ? `{"i":${n.get(hit)},"on":"${hit}","hits":"the request","act":true}` : "";
-      return `{"items":[${entries}]}`;
+    const ids = await seatedIds({
+      target,
+      noise,
+      card,
+      hit: (title) => title.includes("limit") || title.includes("Policy"),
+      request: "Does my contents insurance cover the stolen laptop?",
+      embedder,
     });
-    const cache = new ItemCache();
-    cache.put(scope, [target, ...noise], NOW);
-    const p = new ContextPartner({
-      sources: async () => [new StaticSource("mail", "Mail", [])],
-      sourceMap: new SourceMap(),
-      cache,
-      budget: new LLMBudget(),
-      model: null,
-      now: () => NOW,
-      cards,
-      semantic: new SemanticIndex(embedder),
-      checker: new PushChecker({ model, budget: new LLMBudget() }),
-      config: {
-        ...CORE_CONFIG,
-        cards: true,
-        semanticRecall: true,
-        askReader: true,
-        readerPush: true,
-        readerGate: true,
-        confidentScore: 99,
-        fallbackMatchedTerms: 99,
-        pushCandidates: 2,
-        pushCheck: true,
-        pushOpen: true,
-        pushIndirect: true,
-        pushGate: true,
-        pushAsk: true,
-      },
-    });
-    await p.observe(
-      { ...scope, at: NOW, kind: "user_message", text: "Does my contents insurance cover the stolen laptop?" } as never,
-      { waitMs: 2_000 },
-    );
-    const got = p.takePending(scope).find((x) => x.reason.startsWith("candidates:"));
-    const ids = got?.citations.map((c) => c.itemId) ?? [];
     expect(ids.some((id) => id === target.id || id.startsWith("memory:"))).toBe(true);
   });
 });
