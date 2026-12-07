@@ -2049,7 +2049,9 @@ export class CardEnricher {
       // refused is only a correction delayed. The sweep reads what extraction is not reading anyway;
       // while extraction has work the sweep waits, and its coverage is still strictly more than the
       // piggyback-only pass, which never reads what extraction never reaches.
-      if (u.queue.length > 0) return;
+      // In flight counts as work too: a batch is out of the queue while it runs, and its retry — the
+      // read that recovers a cut batch — reserves from the same budget the sweep would take first.
+      if (u.queue.length > 0 || u.making.size > 0) return;
       const candidates = [...u.scores.entries()]
         // Queued content is extraction's own next read: the piggyback pass verdicts it with the batch
         // at no added input cost, and sweeping it too would pay the same input twice.
@@ -2079,8 +2081,6 @@ export class CardEnricher {
         v = await this.deps.maker.verdict(
           items,
           u.abort.signal,
-          // Dedupe by content: a candidate still waiting in the queue would otherwise vote its addresses
-          // twice — and duplicated delivery votes can crown a minority address the mailbox owner.
           // Candidates are never queue members (candidacy excludes them), so the two evidence sets
           // are disjoint by construction and no recipient votes twice.
           inferMailboxOwners([...u.queue.map((q) => q.item), ...items]),
