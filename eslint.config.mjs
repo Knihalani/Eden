@@ -16,6 +16,7 @@ const architectureRules = {
   "no-unneeded-ternary": "error",
   "object-shorthand": "error",
   "prefer-const": "error",
+  "prefer-exponentiation-operator": "error",
   "sonarjs/cognitive-complexity": ["warn", 12],
   "sonarjs/no-identical-conditions": "error",
   "sonarjs/no-identical-expressions": "error",

@@ -29,7 +29,7 @@ function zipf(keys: number, s: number, n: number, seed = 1): Int32Array {
   const cdf = new Float64Array(keys);
   let sum = 0;
   for (let i = 0; i < keys; i++) {
-    sum += 1 / Math.pow(i + 1, s);
+    sum += 1 / (i + 1) ** s;
     cdf[i] = sum;
   }
   let x = seed;

@@ -126,7 +126,7 @@ export class Xoshiro128 {
   /** Gamma(shape, 1), shape > 0. Shapes below 1 underflow to 0 for tiny shapes; use `logGamma` there. */
   gamma(shape: number): number {
     if (shape >= 1) return this.gammaAtLeastOne(shape);
-    return this.gammaAtLeastOne(shape + 1) * Math.pow(this.uniform(), 1 / shape);
+    return this.gammaAtLeastOne(shape + 1) * this.uniform() ** (1 / shape);
   }
 
   /** log of a Gamma(shape, 1) draw; finite for any shape > 0 (no underflow). */

@@ -372,7 +372,7 @@ export function buildPartner(options: BuildOptions): ContextPartner {
     // 0.29 judgment shades gently while a 0.02 verdict sinks hard — no cliff at the band edge where
     // near-identical items used to get different treatment. Floored: demote, never banish.
     const p = Math.min(0.999, Math.max(0.001, judged));
-    return Math.max(0.05, Math.min(1, Math.pow(p / (1 - p), 0.75)));
+    return Math.max(0.05, Math.min(1, (p / (1 - p)) ** 0.75));
   };
   const cards: CardEnricher | undefined =
     models.cards && config.cards

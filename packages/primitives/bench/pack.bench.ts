@@ -56,7 +56,7 @@ function scaledOnly(x: Instance, budget: number, cap: number, r: number): number
     for (let k = 0; k < x.n; k++) {
       if (!open[k] || x.cost[k]! > budget) continue;
       const gain = x.rel[k]! - pen[k]!;
-      const ratio = gain / Math.pow(x.cost[k]!, r);
+      const ratio = gain / x.cost[k]! ** r;
       if (gain > 0 && ratio > best) ((best = ratio), (bestGain = gain), (pick = k));
     }
     if (pick < 0) break;
@@ -82,7 +82,7 @@ function mmr(x: Instance, budget: number, cap: number, lambda: number, r: number
     for (let k = 0; k < x.n; k++) {
       if (!open[k] || x.cost[k]! > budget) continue;
       const gain = lambda * x.rel[k]! - (1 - lambda) * maxSim[k]!;
-      const ratio = gain / Math.pow(x.cost[k]!, r);
+      const ratio = gain / x.cost[k]! ** r;
       if (gain > 0 && ratio > best) ((best = ratio), (pick = k));
     }
     if (pick < 0) break;

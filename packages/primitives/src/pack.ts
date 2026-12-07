@@ -123,7 +123,7 @@ export class Packer {
         if (open[k] === 0) continue;
         const gain = rel[k]! - redundancy * pen[k]!;
         if (!(gain > 0)) continue;
-        const ratio = r === 0 ? gain : gain / Math.pow(cost[k]!, r);
+        const ratio = r === 0 ? gain : gain / cost[k]! ** r;
         if (ratio > bestRatio) {
           bestRatio = ratio;
           bestGain = gain;
