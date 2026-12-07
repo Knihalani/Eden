@@ -73,8 +73,14 @@ const norm = (s: string) => s.normalize("NFKC").toLowerCase().replace(/\s+/g, " 
 const dayTime = (d: string) => Date.parse(`${d}T00:00:00Z`);
 
 function checkDay(d: string | undefined, name: string): void {
-  if (d !== undefined && (!DAY.test(d) || Number.isNaN(dayTime(d))))
-    throw new Error(`memory ${name} must be YYYY-MM-DD`);
+  // `Date.parse` normalises impossible calendar days (2026-02-31 becomes March 3): validate the round trip so a
+  // malformed validity boundary does not silently become a different day.
+  const valid =
+    d !== undefined &&
+    DAY.test(d) &&
+    !Number.isNaN(dayTime(d)) &&
+    new Date(dayTime(d)).toISOString().slice(0, 10) === d;
+  if (d !== undefined && !valid) throw new Error(`memory ${name} must be YYYY-MM-DD`);
 }
 
 function overlaps(a: MemoryFact, b: MemoryFact): boolean {
@@ -221,7 +227,12 @@ export class CanonicalMemory {
     const object = input.object === undefined ? undefined : norm(input.object);
     if (!subject || !predicate) throw new Error("memory facts need a subject and predicate");
     const key = this.key(subject, predicate, action);
-    const confidence = Math.max(0, Math.min(1, input.confidence ?? 0.5));
+    if (
+      input.confidence !== undefined &&
+      (!Number.isFinite(input.confidence) || input.confidence < 0 || input.confidence > 1)
+    )
+      throw new Error("memory confidence must be in [0, 1]");
+    const confidence = input.confidence ?? 0.5;
     const at = input.source.at ?? this.now();
     // Identity is the statement as written plus its provenance, not the alias-dependent canonical key: learning an
     // alias later must not rename ids a writer may already have used in `supersedes`. Validity is part of identity so
