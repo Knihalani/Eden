@@ -1072,12 +1072,25 @@ export abstract class PartnerDelivery extends PartnerCore {
     // lexical answer can rank. The search continues behind the timeout and warms later turns.
     // Fact statements ride the same deadline in the same wait, never serially past it (`memorySeats`):
     // the dense deadline measures all of dense retrieval, and the ask path pays nothing extra beyond it.
-    const facts =
-      this.config.memorySeats > 0 && this.config.cards && this.deps.cards
-        ? // Generous bound, not a silent drop: memory facts are extraction-filtered constraints, tens per
-          // user in practice, and the lane exists precisely for the oldest buried ones.
-          this.deps.cards.memoryFacts(s.scope).slice(0, 128)
-        : [];
+    const allFacts =
+      this.config.memorySeats > 0 && this.config.cards && this.deps.cards ? this.deps.cards.memoryFacts(s.scope) : [];
+    // The cap is a cost bound, never a silent drop of the relevant: at scale the fact count exceeds it,
+    // and slicing in extraction order would exclude facts by age alone. Lexical pre-ranking costs nothing
+    // — no embeddings yet — and keeps the 128 embedded facts the plausible ones, so a fact whose words the
+    // request shares always competes for its seat no matter how large the memory grows. Facts the pre-rank
+    // ties on order among themselves as they always have; only extraction-age exclusion is gone.
+    let facts = allFacts;
+    if (allFacts.length > 128) {
+      const preWords = new Set(contentWords(cue.text).filter((w) => w.length >= 4));
+      const ranked = allFacts.map((fact, i) => {
+        const factWords = new Set(contentWords(`${fact.subject} ${fact.object ?? ""}`));
+        let overlap = 0;
+        for (const w of preWords) if (factWords.has(w)) overlap++;
+        return { fact, overlap, i };
+      });
+      ranked.sort((a, b) => b.overlap - a.overlap || a.i - b.i);
+      facts = ranked.slice(0, 128).map((r) => r.fact);
+    }
     const denseLive = this.deps.cache.liveItems(s.scope, this.now());
     const dense = await within(
       Promise.all([
