@@ -85,6 +85,19 @@ class Gptme(unittest.TestCase):
     def setUp(self):
         FakeClient.made = []
 
+    def test_evicted_session_drops_its_auxiliary_packet_state(self):
+        p = plugin({"EDEN_API_KEY": "k"})
+        p._first["s0"] = True
+        p._delivered["s0"] = ["packet"]
+        p._persisted["s0"] = {"packet"}
+        for i in range(65):
+            p._seen_for(f"s{i}")
+        self.assertEqual(len(p._seen), 64)
+        self.assertNotIn("s0", p._seen)
+        self.assertNotIn("s0", p._first)
+        self.assertNotIn("s0", p._delivered)
+        self.assertNotIn("s0", p._persisted)
+
     def test_no_user_disables_everything(self):
         p = EdenGptme(env={"EDEN_URL": "http://eden:8790"}, client_factory=FakeClient)
         self.assertEqual(p.generation([Msg("user", "hi")], "/tmp/l/1"), [])
