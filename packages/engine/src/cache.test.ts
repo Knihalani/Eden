@@ -104,6 +104,19 @@ describe("ItemCache bounds (branch review)", () => {
     const q = termIds("december", cache.peekVocab(alice)!, false);
     expect(cache.search(alice, q.ids, q.n, 5, 1_800).map((h) => h.item.id)).toEqual(["crm:1"]);
   });
+
+  test("the same words with changed metadata are reported; a link or source time alone is only a refresh", () => {
+    const cache = new ItemCache();
+    const a = item("mail", "1", "The school term dates are unchanged");
+    expect(cache.put(alice, [a], 0).map((i) => i.id)).toEqual(["mail:1"]);
+    expect(cache.put(alice, [{ ...a, meta: {} }], 50)).toEqual([]);
+    expect(cache.put(alice, [{ ...a, url: "https://mail.example/1?v=2", updatedAt: 9 }], 100)).toEqual([]);
+    const addressed = { ...a, meta: { to: "user@example.com", "delivered-to": "user@example.com" } };
+    const changed = cache.put(alice, [addressed], 200);
+    expect(changed.map((i) => i.id)).toEqual(["mail:1"]);
+    expect(changed[0]?.meta?.["delivered-to"]).toBe("user@example.com");
+    expect(cache.put(alice, [addressed], 300)).toEqual([]);
+  });
 });
 
 describe("selfOf: the user's own name, read from their items", () => {

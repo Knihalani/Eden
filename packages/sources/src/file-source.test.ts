@@ -315,3 +315,16 @@ test("an .eml file carries its delivery headers in meta; a plain file carries no
     const md = page.items.find((i) => i.title === "notes.md");
     expect(md?.meta?.to).toBeUndefined();
   }));
+
+test("an uppercase .EML unfolds folded recipients and keeps every delivery hop in head order", () =>
+  withDir(async (dir) => {
+    writeFileSync(
+      join(dir, "folded.EML"),
+      "Subject: Updated travel policy\r\nTo: all-staff@company.example,\r\n\tPriya Raman <priya@company.example>\r\nDelivered-To: user@example.com\r\nDelivered-To: forwarder@example.com\r\n\r\nForwarding the policy.",
+    );
+    const s = new FileSource("docs", "local docs", { paths: [dir] });
+    const page = await s.list(scope, undefined, 10, signal);
+    const eml = page.items.find((i) => i.title === "folded.EML");
+    expect(eml?.meta?.to).toBe("all-staff@company.example, Priya Raman <priya@company.example>");
+    expect(eml?.meta?.["delivered-to"]).toBe("user@example.com,forwarder@example.com");
+  }));

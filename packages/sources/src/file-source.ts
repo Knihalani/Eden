@@ -327,16 +327,33 @@ function fileMeta(path: string, size: number, mtimeMs: number, text: string): Re
       }
       return out;
     };
+    let key: string | undefined;
+    let value = "";
+    const finishHeader = () => {
+      if (key !== undefined) {
+        const v = capped(value, 300);
+        if (v !== "") {
+          if (key === "delivered-to") hops.push(v);
+          else if (meta[key] === undefined) meta[key] = v;
+        }
+      }
+      key = undefined;
+      value = "";
+    };
     for (const line of head.split(/\r?\n/)) {
-      if (line.startsWith(" ") || line.startsWith("\t")) continue; // folded continuations stay unread
-      const m = /^(to|cc|from|delivered-to)\s*:\s*(.+)$/i.exec(line);
+      // RFC folding continues a header on lines that open with whitespace; unfolding keeps long recipient lists
+      // legible to the verdict rather than dropping the part of the evidence the sender wrapped.
+      if (line.startsWith(" ") || line.startsWith("\t")) {
+        if (key !== undefined) value += ` ${line.trim()}`;
+        continue;
+      }
+      finishHeader();
+      const m = /^(to|cc|from|delivered-to)\s*:\s*(.*)$/i.exec(line);
       if (!m) continue;
-      const key = m[1]!.toLowerCase();
-      const value = capped(m[2]!, 300);
-      if (value === "") continue;
-      if (key === "delivered-to") hops.push(value);
-      else if (meta[key] === undefined) meta[key] = value;
+      key = m[1]!.toLowerCase();
+      value = m[2]!;
     }
+    finishHeader();
     // Servers prepend: the first hop in head order is the final delivery, the strongest owner evidence.
     // Hops join greedily: an overflow drops what does not fit, never what does.
     if (hops.length > 0) {
