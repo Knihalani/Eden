@@ -348,18 +348,37 @@ export function buildPartner(options: BuildOptions): ContextPartner {
         if (!line) continue;
         try {
           const [key, score, prov] = JSON.parse(line) as [string, number, string?];
-          if (prov === "v") verdictedKeys.add(key);
-          // A non-verdict line after a verdict one is only ever a forget tombstone — runtime never
-          // writes screen lines for verdicted keys — so it lifts the protection with the demotion.
-          else verdictedKeys.delete(key);
+          if (prov === "v") {
+            verdictedKeys.add(key);
+            if (score < 0.5) reinsert(noiseJudgments, key, score);
+            else noiseJudgments.delete(key);
+            continue;
+          }
+          // The journal is multi-writer: a sibling process that has not seen the verdict appends its
+          // own screen line for the key, and replay meets it after the verdict. Runtime semantics are
+          // the rule here too — a screen line never touches a verdicted key — with exactly one escape:
+          // the forget tombstone, which is always score exactly 1 (a sigmoid never writes it). Anything
+          // less cannot tell a sibling's stale re-sweep from an erasure, so protection yields only to 1.
+          if (verdictedKeys.has(key)) {
+            if (score === 1) {
+              verdictedKeys.delete(key);
+              noiseJudgments.delete(key);
+            }
+            continue;
+          }
           if (score < 0.5) reinsert(noiseJudgments, key, score);
           else noiseJudgments.delete(key);
         } catch {
           // A torn final line from a crash mid-append is the only corrupt shape: skip it, keep the rest.
         }
       }
-      while (noiseJudgments.size > NOISE_JUDGMENT_CAP)
-        noiseJudgments.delete(noiseJudgments.keys().next().value as string);
+      while (noiseJudgments.size > NOISE_JUDGMENT_CAP) {
+        const evicted = noiseJudgments.keys().next().value as string;
+        noiseJudgments.delete(evicted);
+        // Protection without its judgment is the worst state: full weight, yet re-screening blocked.
+        // Eviction chose to forget the judgment, so the verdict's protection goes with it.
+        verdictedKeys.delete(evicted);
+      }
       // Never compacted back: sibling processes (router children, a restarted worker's survivors) append
       // to the same file, and truncating it under them loses verdicts nothing ever recomputes. Growth is
       // bounded by judgment events, not by restarts — a line is written only when an item is judged.
@@ -431,8 +450,11 @@ export function buildPartner(options: BuildOptions): ContextPartner {
                     // where a hair's difference in judgment becomes a cliff in treatment.
                     if (score < 0.5) {
                       reinsert(noiseJudgments, key, score);
-                      while (noiseJudgments.size > NOISE_JUDGMENT_CAP)
-                        noiseJudgments.delete(noiseJudgments.keys().next().value as string);
+                      while (noiseJudgments.size > NOISE_JUDGMENT_CAP) {
+                        const evicted = noiseJudgments.keys().next().value as string;
+                        noiseJudgments.delete(evicted);
+                        verdictedKeys.delete(evicted);
+                      }
                     } else noiseJudgments.delete(key);
                     persistJudgment(key, score, isVerdict);
                   },
