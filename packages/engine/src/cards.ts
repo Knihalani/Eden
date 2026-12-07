@@ -1335,6 +1335,12 @@ class UserCards {
    * not wait on what extraction pacing admits. Bounded like the card memory; eviction drops coverage,
    * never correctness — the entry re-captures on the copy's next enqueue. */
   readonly sweepTexts = new Map<string, string>();
+  /** Scored-but-unverdicted content's verdict input (title, text and the addressing metadata the verdict
+   * discriminates on), captured at enqueue: the queue trims and extraction pace must not gate seating
+   * correctness. Bounded like the card memory; eviction drops coverage, never correctness. */
+  readonly verdictTexts = new Map<string, { title: string; text: string; meta?: Record<string, string> }>();
+  /** Verdict sweep in flight: reader passes decoupled from extraction pace, one at a time per user. */
+  verdictSweeping: Promise<void> | null = null;
   /** Hashes the extraction verdict already judged: asked once per content, not per batch it survives. */
   readonly verdicted = new Set<string>();
   sweeping: Promise<void> | null = null;
@@ -1675,12 +1681,29 @@ export class CardEnricher {
       if (known) known.seenAt = now;
       if (this.deps.screen !== undefined && !u.scores.has(hash)) {
         reinsert(u.sweepTexts, hash, item.text.slice(0, 1500));
+        reinsert(u.verdictTexts, hash, {
+          title: item.title,
+          text: item.text.slice(0, 1500),
+          // Addressing is the discrimination content cannot make: the sweep's synthetic items must carry
+          // it or every governing broadcast reads like its foreign copy.
+          ...(item.meta
+            ? {
+                meta: Object.fromEntries(
+                  ["to", "cc", "delivered-to"].filter((k) => item.meta![k]).map((k) => [k, item.meta![k]!]),
+                ),
+              }
+            : {}),
+        });
+        capOldest(u.verdictTexts, 4_000);
         capOldest(u.sweepTexts, 4_000);
         // The sweep cannot live only inside the extraction drain: sync deferring every item leaves the
         // queue empty, the loop never runs, and captured texts would wait unscored until extraction work
         // arrives. Fire it here too — `sweeping` already serializes per user, so the drain's own kick is
         // a no-op while this one runs.
         if (u.sweeping === null) u.sweeping = this.sweep(u).finally(() => (u.sweeping = null));
+      }
+      if (this.deps.screen !== undefined && u.verdictSweeping === null) {
+        u.verdictSweeping = this.verdictSweep(u).finally(() => (u.verdictSweeping = null));
       }
       // A duplicate is another provenance copy of the same statement. Extraction is reused, but canonical memory is
       // not: forgetting one copy must not retire the constraint while another cached copy still says it.
@@ -1985,6 +2008,12 @@ export class CardEnricher {
             this.deps.judge?.(u.scope, hash, score);
             // New evidence wants a re-sort: the next batch reads the queue in the light of it.
             u.queueDirty = true;
+            // Scores are the verdict sweep's input, and they did not exist when the capture-time kick
+            // ran it: without this kick a sync whose items never reach an extraction batch is scored
+            // and never read — the decoupling the sweep is for.
+            if (u.verdictSweeping === null) {
+              u.verdictSweeping = this.verdictSweep(u).finally(() => (u.verdictSweeping = null));
+            }
           }
           if (wrongWidth) {
             // A changed embedding model, not a transient gap: the sweep is over, scoring fail-open.
@@ -2002,6 +2031,69 @@ export class CardEnricher {
     }
   }
 
+  /** Reader verdicts decoupled from extraction pace: scored content is read in score order — confident
+   * first, because a confident false positive costs seating most — batched tens, independent of which
+   * extraction batch ever reaches the item. The piggyback path stays for what extraction reads anyway;
+   * this pays the input tokens only for what seating correctness cannot wait on. Once per hash like the
+   * piggyback: `verdicted` is marked before the call, so the two paths never ask twice, and the budget's
+   * reserve bounds the pass rate exactly as it bounds extraction. */
+  private async verdictSweep(u: UserCards): Promise<void> {
+    if (this.deps.maker.verdict === undefined || this.deps.judge === undefined) return;
+    const key = scopeKey(u.scope);
+    const session = `cards:${key}`;
+    for (;;) {
+      if (u.abort.signal.aborted) return;
+      const candidates = [...u.scores.entries()]
+        .filter(([hash]) => !u.verdicted.has(hash) && u.holders.has(hash) && u.verdictTexts.has(hash))
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 10);
+      if (candidates.length === 0) return;
+      const items = candidates.map(([hash]) => {
+        const t = u.verdictTexts.get(hash)!;
+        return {
+          id: hash,
+          sourceId: "sweep",
+          ref: hash,
+          title: t.title,
+          text: t.text,
+          ...(t.meta ? { meta: t.meta } : {}),
+        };
+      });
+      // Same reserve as the extraction it parallels: a reservation that ignores prompt size admits bills
+      // the remaining allowance cannot cover.
+      const res = this.deps.budget.reserve(key, session, this.limits.estimatedCallUsd);
+      this.deps.budget.endSession(session);
+      if (!res) return;
+      // Marked before the call: `verdicted` means asked, so a failed pass never loops on the batch, and
+      // the extraction piggyback — which reads these hashes before asking — never asks a second time.
+      for (const [hash] of candidates) u.verdicted.add(hash);
+      const v = await this.deps.maker.verdict(
+        items,
+        u.abort.signal,
+        // The candidates themselves are the addressing evidence: a queue trimmed or drained away leaves
+        // nothing else to infer from, and the evidence agreeing on the owner's address is what the
+        // verdict reads its mail-shaped items against.
+        inferMailboxOwners([...u.queue.map((q) => q.item), ...items]),
+      );
+      this.deps.budget.settle(res, v.costUsd);
+      this.stats.costUsd += v.costUsd;
+      // Same visibility as the piggyback pass: a cut or unread reply is no verdicts, never wrong ones —
+      // and never silent ones.
+      if (v.truncated === true) this.stats.verdictTruncated++;
+      if (v.verdicts.every((x) => x === null)) this.stats.verdictUnread++;
+      if (u.abort.signal.aborted || this.users.get(key) !== u) return;
+      for (let i = 0; i < candidates.length; i++) {
+        const hash = candidates[i]![0];
+        if (!u.holders.has(hash)) continue;
+        // The posterior overrides the prior in both directions, as in the piggyback pass; unread items
+        // (null) leave the screen's judgment standing.
+        if (v.verdicts[i] === true) this.deps.judge(u.scope, hash, 0.02, "verdict");
+        else if (v.verdicts[i] === false) this.deps.judge(u.scope, hash, 0.98, "verdict");
+        if (v.verdicts[i] !== null) u.verdictTexts.delete(hash);
+      }
+    }
+  }
+
   private async drain(scope: Scope, u: UserCards): Promise<void> {
     const key = scopeKey(scope);
     const session = `cards:${key}`;
@@ -2013,6 +2105,8 @@ export class CardEnricher {
       // cache hits — only the new remainder costs embeddings.
       if (u.sweeping === null) u.sweeping = this.sweep(u).finally(() => (u.sweeping = null));
       await u.sweeping;
+      if (u.verdictSweeping === null)
+        u.verdictSweeping = this.verdictSweep(u).finally(() => (u.verdictSweeping = null));
       // The sweep — embeddings itself, but small — has its say first; the model-heavy extraction batch
       // is what yields. Wall-clock cap per user, not accumulated waits: parallel lanes would otherwise
       // burn the budget at lane-count speed. A backfill that never finishes must not mean never read.
@@ -2790,6 +2884,7 @@ function unlink(u: UserCards, id: string): void {
   u.holders.delete(hash);
   u.scores.delete(hash);
   u.sweepTexts.delete(hash);
+  u.verdictTexts.delete(hash);
   u.verdicted.delete(hash);
   dropCard(u, hash);
 }

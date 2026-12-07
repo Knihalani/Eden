@@ -224,6 +224,45 @@ describe("cardsScreen: the embedding screen at extraction admission", () => {
     expect(e.stats.verdictUnread).toBe(0);
   });
 
+  test("the verdict sweep judges scored content once a hash, whatever extraction pace", async () => {
+    // The decoupling the sweep is for: seating correctness must not wait on the item's own extraction
+    // batch. One content is asked exactly once across the sweep and the piggyback pass together.
+    const maker = new TableMaker();
+    let verdictCalls = 0;
+    maker.verdict = async (items: unknown[]) => {
+      verdictCalls++;
+      return { verdicts: items.map(() => true as boolean | null), costUsd: 0 };
+    };
+    const judged: [string, number][] = [];
+    const e = cardEnricher(maker, {
+      screen: screen([0, 0]),
+      judge: (_scope: Scope, hash: string, score: number) => judged.push([hash, score]),
+    });
+    e.enqueue(scope, [item("v1", "Petting zoo day", FACTOID)]);
+    await e.idle();
+    await new Promise((r) => setTimeout(r, 400));
+    expect(judged.some(([, s]) => s === 0.02)).toBe(true);
+    expect(verdictCalls).toBe(1);
+  });
+
+  test("the verdict sweep's items carry the addressing metadata the verdict discriminates on", async () => {
+    const maker = new TableMaker();
+    let seenMeta: Record<string, string> | undefined;
+    maker.verdict = async (items: unknown[]) => {
+      seenMeta = (items[0] as { meta?: Record<string, string> }).meta;
+      return { verdicts: items.map(() => false as boolean | null), costUsd: 0 };
+    };
+    const e = cardEnricher(maker, {
+      screen: screen([0, 0]),
+      judge: () => {},
+    });
+    const mail = { ...item("m1", "Badge policy update", CONSTRAINT), meta: { to: "ana@example.com" } };
+    e.enqueue(scope, [mail]);
+    await e.idle();
+    await new Promise((r) => setTimeout(r, 400));
+    expect(seenMeta?.to).toBe("ana@example.com");
+  });
+
   test("a failed embed fails open: extraction decides, as without the screen", async () => {
     const maker = new TableMaker();
     const failing = screenWith(async () => {
