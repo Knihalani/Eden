@@ -33,7 +33,7 @@ interface Vendored {
 const RULES = (gitleaks as Vendored).rules.filter((rule) => rule.regex);
 /** Each rule's parse (for samples) and the literal pieces of its source (near misses); a parse that fails is null. */
 const PARSED: { node: RegexNode | null; pieces: string[] }[] = RULES.map((rule) => {
-  let node: RegexNode | null = null;
+  let node: RegexNode | null;
   try {
     node = parseRegex(rule.regex!);
   } catch {

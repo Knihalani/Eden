@@ -262,7 +262,7 @@ class TermSegment {
       const w1 = WEIGHTS[1]! * idf;
       // Find the list: skip the lists before it in its block of 16 by their lengths.
       let p = this.block[t >> 4]!;
-      let len = 0;
+      let len: number;
       for (let skip = t & 15; ; skip--) {
         let b = data[p++]!;
         len = b & 127;

@@ -18,7 +18,7 @@ const upstream = Bun.serve({
   port: 0,
   async fetch(req) {
     const raw = await req.text();
-    let body: any = null;
+    let body: any;
     try {
       body = JSON.parse(raw);
     } catch {

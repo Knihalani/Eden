@@ -203,7 +203,7 @@ export async function runConnector(
   let fallback = 0;
   const worldById = new Map<string, Set<string>>();
   const idsByWorld = new Map<string, Set<string>>();
-  let seedMs = 0;
+  let seedMs: number;
   const source = new McpSource({
     id: c.name,
     description: c.semantics,

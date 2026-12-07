@@ -20,6 +20,7 @@ const architectureRules = {
   "no-throw-literal": "error",
   "no-undef-init": "error",
   "no-useless-return": "error",
+  "no-useless-assignment": "error",
   radix: "error",
   "prefer-exponentiation-operator": "error",
   "no-useless-backreference": "error",

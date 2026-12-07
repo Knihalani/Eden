@@ -35,7 +35,7 @@ async function boot() {
     stdout: "pipe",
     stderr: "inherit",
   });
-  let port = 0;
+  let port: number;
   const reader = child.stdout.getReader();
   const dec = new TextDecoder();
   let buf = "";

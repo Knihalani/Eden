@@ -298,7 +298,7 @@ const SCRUBBED_ENV = /^(EDEN_|OPENROUTER_|ANTHROPIC_|HAIKU_)/;
 
 function connectMcp(args: string[], env: typeof process.env): number {
   const [id, url, ...pairs] = args;
-  let parsed: URL | null = null;
+  let parsed: URL | null;
   try {
     parsed = url ? new URL(url) : null;
   } catch {

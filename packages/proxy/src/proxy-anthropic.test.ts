@@ -22,7 +22,7 @@ const upstream = Bun.serve({
   port: 0,
   async fetch(req) {
     const raw = req.method === "POST" ? await req.text() : "";
-    let body: any = null;
+    let body: any;
     try {
       body = raw ? JSON.parse(raw) : null;
     } catch {
