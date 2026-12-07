@@ -477,4 +477,32 @@ describe("the upgrade fallback: pre-addressing judgments still reach addressed c
     const { contentDigest } = await import("./cards");
     expect(contentDigest(plain).slice(0, 24)).toBe(legacyKey(plain));
   });
+
+  test("a failed backfill batch requeues, halves its width, and completes when the endpoint recovers", async () => {
+    // Measured live on the XL corpus: a 16-wide batch at 50s+ on a contended CPU embedder dies at the client
+    // timeout every time; dropping the queue froze boot-scale coverage exactly where it stood. The items must
+    // go back, the width must shrink to what the endpoint can answer, and recovery must complete the backlog.
+    let down = true;
+    const widths: number[] = [];
+    const embedder: Embedder = {
+      id: "flaky",
+      async embed(texts: string[]) {
+        widths.push(texts.length);
+        if (down) throw new Error("timeout");
+        return texts.map(() => [1, 0]);
+      },
+    };
+    const index = new SemanticIndex(embedder, { batchSize: 2, retryMs: 5 });
+    const live = [1, 2, 3, 4].map((n) => item(`i${n}`, `text ${n}`));
+    index.prepare(scope, live);
+    await new Promise((r) => setTimeout(r, 60));
+    expect(index.stats.embedded).toBe(0);
+    expect(widths[0]).toBe(2);
+    down = false;
+    await index.idle(scope);
+    // recovery completes every item — nothing was dropped — through narrower batches
+    expect(index.stats.embedded).toBe(4);
+    expect(widths).toContain(1);
+  });
+
 });
