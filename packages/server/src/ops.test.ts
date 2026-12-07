@@ -7,16 +7,23 @@ import { clusterKeyMatches, Ops, serveError, sumMetrics } from "./ops";
 
 const KEY = "cluster-key-0123456789abcdef";
 
-function ops() {
-  const cache = new ItemCache();
-  cache.close();
-  const partner = new ContextPartner({
+type PartnerDeps = ConstructorParameters<typeof ContextPartner>[0];
+
+function opsPartner(cache: ItemCache, cards?: PartnerDeps["cards"]) {
+  return new ContextPartner({
     sources: async () => [],
     sourceMap: new SourceMap(":memory:"),
     cache,
     budget: new Budget(),
     model: null,
+    ...(cards ? { cards } : {}),
   });
+}
+
+function ops() {
+  const cache = new ItemCache();
+  cache.close();
+  const partner = opsPartner(cache);
   return new Ops(partner, null, { clusterKey: KEY, child: { index: 0, count: 1 }, releaseMs: 1_000 });
 }
 
@@ -70,14 +77,7 @@ test("card enrichment counters reach /metrics without text, users or tenants", a
   cards.stats.costUsd = 0.25;
   const cache = new ItemCache();
   cache.close();
-  const partner = new ContextPartner({
-    sources: async () => [],
-    sourceMap: new SourceMap(":memory:"),
-    cache,
-    budget: new Budget(),
-    model: null,
-    cards,
-  });
+  const partner = opsPartner(cache, cards);
   const o = new Ops(partner, null, { clusterKey: KEY, child: { index: 0, count: 1 }, releaseMs: 1_000 });
   const text = await (await o.wrap(() => new Response("api"))(new Request("http://x/metrics"))).text();
   expect(text).toContain("eden_cards_sent_total 7");
@@ -137,13 +137,7 @@ test("a membership with more nodes than placement takes is a 400, and a throw in
 test("a release that finishes after a newer drop does not put its older table back (R1)", async () => {
   const cache = new ItemCache();
   cache.close();
-  const partner = new ContextPartner({
-    sources: async () => [],
-    sourceMap: new SourceMap(":memory:"),
-    cache,
-    budget: new Budget(),
-    model: null,
-  });
+  const partner = opsPartner(cache);
   // A shared disk whose hand-offs take a while: the release awaits it while the drop lands.
   const disk = {
     handOff: async () => {},
@@ -223,13 +217,7 @@ test("the router's deadline stretches the node's release budget; the node report
     cache.put({ tenantId: "t", userId: "u1" }, [
       { id: "mail:d1", sourceId: "mail", ref: "d1", title: "t", text: "hello", updatedAt: 0 },
     ]);
-    const partner = new ContextPartner({
-      sources: async () => [],
-      sourceMap: new SourceMap(":memory:"),
-      cache,
-      budget: new Budget(),
-      model: null,
-    });
+    const partner = opsPartner(cache);
     const disk = {
       handOff: async () => {
         await Bun.sleep(200);
