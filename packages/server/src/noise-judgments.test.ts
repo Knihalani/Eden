@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { capNoiseJudgments, NOISE_JUDGMENT_CAP, noiseJudgmentStore, recordNoiseJudgment } from "./noise-judgments";
+import { capNoiseJudgments, NOISE_JUDGMENT_CAP, noiseJudgmentStore, noiseWeightFrom, recordNoiseJudgment } from "./noise-judgments";
 
 const key = (prefix: string, i: number) => `${prefix}-${i}`;
 
@@ -43,4 +43,17 @@ test("journal replay evicts once after tombstones and rewrites", () => {
   expect(store.judgments.size).toBe(1);
   expect(store.judgments.get("reader")).toBe(0.02);
   expect(store.verdicted.has("reader")).toBe(true);
+});
+
+test("screen judgments floor at the uncertain band's edge, verdicts bury", () => {
+  // Deep-noise scores: a verdict sinks to the burial floor, a screen judgment holds at 0.25.
+  expect(noiseWeightFrom(0.001, true)).toBeCloseTo(0.05, 5);
+  expect(noiseWeightFrom(0.001, false)).toBeCloseTo(0.25, 5);
+  expect(noiseWeightFrom(0.02, false)).toBeCloseTo(0.25, 5);
+  // Above the floor the continuous odds rule both: gentle shading near the middle.
+  expect(noiseWeightFrom(0.4, false)).toBeCloseTo((0.4 / 0.6) ** 0.75, 5);
+  expect(noiseWeightFrom(0.4, true)).toBeCloseTo((0.4 / 0.6) ** 0.75, 5);
+  // Seamless at the even-odds point and clamped above it.
+  expect(noiseWeightFrom(0.5, false)).toBeCloseTo(1, 5);
+  expect(noiseWeightFrom(0.98, true)).toBe(1);
 });
