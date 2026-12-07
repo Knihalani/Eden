@@ -36,6 +36,14 @@ const setup = () => {
 const ref = { tenantId: "t", userId: "u", sessionId: "s" };
 const ev = (e: Record<string, unknown>) => ({ ...ref, at: Date.UTC(2026, 10, 7), ...e }) as AgentEvent;
 const QUESTION = "Globex renewal with Dana Lee";
+const usage = (injectionId: string, used: boolean, how: UsageRecord["how"]) => ({
+  sessionId: "s",
+  injectionId,
+  used,
+  how,
+  sourceIds: ["crm"],
+  injectionBytes: expect.any(Number),
+});
 
 async function delivered(p: ContextPartner): Promise<string> {
   const r = await p.observe(ev({ kind: "user_message", text: QUESTION }), { waitMs: 1_000 });
@@ -58,16 +66,7 @@ describe("context_reset (D2006)", () => {
     const { p, got } = setup();
     const id = await delivered(p);
     await p.observe(ev({ kind: "context_reset" }));
-    expect(got).toEqual([
-      {
-        sessionId: "s",
-        injectionId: id,
-        used: false,
-        how: "reset",
-        sourceIds: ["crm"],
-        injectionBytes: expect.any(Number),
-      },
-    ]);
+    expect(got).toEqual([usage(id, false, "reset")]);
   });
 
   test("feedback on a pre-reset delivery still lands: `recorded` is the user's, not the marks'", async () => {
@@ -75,24 +74,7 @@ describe("context_reset (D2006)", () => {
     const id = await delivered(p);
     await p.observe(ev({ kind: "context_reset" }));
     expect(p.feedback({ ...ref, injectionId: id, used: true, how: "explicit" })).toBe(true);
-    expect(got).toEqual([
-      {
-        sessionId: "s",
-        injectionId: id,
-        used: false,
-        how: "reset",
-        sourceIds: ["crm"],
-        injectionBytes: expect.any(Number),
-      },
-      {
-        sessionId: "s",
-        injectionId: id,
-        used: true,
-        how: "explicit",
-        sourceIds: ["crm"],
-        injectionBytes: expect.any(Number),
-      },
-    ]);
+    expect(got).toEqual([usage(id, false, "reset"), usage(id, true, "explicit")]);
   });
 
   test("without the reset the repeat stays blocked", async () => {
@@ -161,23 +143,6 @@ describe("context_reset on a cold or evicted session", () => {
     );
     await p.observe(ev({ kind: "context_reset" }));
     expect(p.feedback({ ...ref, injectionId: id, used: true, how: "explicit" })).toBe(true);
-    expect(got).toEqual([
-      {
-        sessionId: "s",
-        injectionId: id,
-        used: false,
-        how: "reset",
-        sourceIds: ["crm"],
-        injectionBytes: expect.any(Number),
-      },
-      {
-        sessionId: "s",
-        injectionId: id,
-        used: true,
-        how: "explicit",
-        sourceIds: ["crm"],
-        injectionBytes: expect.any(Number),
-      },
-    ]);
+    expect(got).toEqual([usage(id, false, "reset"), usage(id, true, "explicit")]);
   });
 });
