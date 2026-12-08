@@ -15,7 +15,7 @@
  *   `new URL("./x", import.meta.url)` (how workers and child scripts are named), resolved as Bun resolves them.
  *   Imports that land in node_modules are covered by `bun.lock`;
  * - for a file that can read the repository some other way, every file of the repository that git does not ignore,
- *   outside archived/. What decides is the audit's syscall trace, not the source signs (D2219, reversing the sign
+ *   outside archived/. What decides is the audit's syscall trace, not the source signs (D2220, reversing the sign
  *   half of D658): a file the audit traced on these bytes keys on its import closure plus the files the trace saw
  *   read outside it, whatever it spawns or names — strace follows the children, so a sign's worst case is already
  *   the traced case. A directory read keeps the file on the whole tree: a listing is every tracked name in it, not
@@ -390,7 +390,7 @@ export interface Keyed {
 export function keyOf(test: string): Keyed {
   const c = closure(realpathSync(resolve(ROOT, test)));
   const { files, docs } = c;
-  // The syscall trace is the ground truth the signs only guess at (D2219): a test the audit traced on these very
+  // The syscall trace is the ground truth the signs only guess at (D2220): a test the audit traced on these very
   // bytes reading nothing outside its import closure keys on that closure, signs or not — strace follows spawned
   // children, so a sign's worst case is already the traced case. Without the trace a test falls back to the whole
   // tree: the signs are a heuristic that keeps missing forms (`Bun.mmap`, `globalThis.Bun`, a Worker by a built
@@ -401,7 +401,7 @@ export function keyOf(test: string): Keyed {
   h.update(`v3\n${envHash()}\n${test}\n`);
   for (const f of files) h.update(`${relative(ROOT, f)}\0${hashOf(f)}\n`);
   if (traced !== null && tree === null) {
-    // A file the trace saw read outside the closure is an input like any other (D2219): keyed on its bytes, so the
+    // A file the trace saw read outside the closure is an input like any other (D2220): keyed on its bytes, so the
     // test re-runs when it changes and only then. One gone since is a deletion the key cannot hash: the tree covers it.
     for (const rel of traced) {
       const abs = resolve(ROOT, rel);

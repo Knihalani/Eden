@@ -103,7 +103,7 @@ file in the repository as well when it, or a module it reaches:
   `import.meta.require`), reads the working directory, or imports a name made at run time (a variable, a template);
 - reads a path that is not absolute (`readFileSync("x")`, `Bun.file("x")`), or names a repository path in a string: a
   top-level directory and a slash, a root file's name, `join("packages", …)`, anything through docs/ or ending `.md`;
-- or has not been traced by the audit on these bytes (D658, reversed in part by D2219). The trace, not the signs,
+- or has not been traced by the audit on these bytes (D658, reversed in part by D2220). The trace, not the signs,
   decides: a test keeps a narrow key only while `scripts/test-cache-verified.txt` holds it with its closure's hash,
   whatever it spawns or names — strace follows the children, so a sign's worst case is already the traced case.
   Files the trace saw read outside the closure join the key as inputs of their own (keyed on their bytes); only a
