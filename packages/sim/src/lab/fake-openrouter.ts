@@ -21,7 +21,9 @@ type Body = { stream?: boolean; messages?: { role: string; content: unknown }[] 
 const lastUser = (b: Body) => {
   const m = [...(b.messages ?? [])].reverse().find((x) => x.role === "user");
   const c = m?.content;
-  return typeof c === "string" ? c : Array.isArray(c) ? c.map((p) => (p as { text?: string }).text ?? "").join("") : "";
+  if (typeof c === "string") return c;
+  if (Array.isArray(c)) return c.map((p) => (p as { text?: string }).text ?? "").join("");
+  return "";
 };
 
 const sse = (chunks: unknown[]) =>
@@ -30,7 +32,10 @@ const sse = (chunks: unknown[]) =>
   });
 
 globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
-  const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+  let url: string;
+  if (typeof input === "string") url = input;
+  else if (input instanceof URL) url = input.href;
+  else url = input.url;
   if (!url.includes("openrouter.ai")) throw new Error(`fake-openrouter: no network in tests (${url})`);
   const raw = init?.body ?? (input instanceof Request ? await input.text() : "");
   const body = JSON.parse(typeof raw === "string" ? raw : new TextDecoder().decode(raw as ArrayBuffer)) as Body;

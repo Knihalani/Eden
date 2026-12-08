@@ -1139,21 +1139,28 @@ class Builder {
         .split(/: | is | go: /)
         .pop()!
         .split(" / ")[0]!;
+      let kind: "mail" | "chat" | "doc";
+      let text: string;
+      if (sourceId === "gmail") {
+        kind = "mail";
+        text = emailText(
+          colleague,
+          this.user,
+          at,
+          `Hi ${this.user.first},\n\n${line}\n\nDon't share it outside the team.\n\n${colleague.first}`,
+        );
+      } else if (sourceId === "slack") {
+        kind = "chat";
+        text = chatText([{ who: colleague.full, text: line, at }]);
+      } else {
+        kind = "doc";
+        text = `${title}\n\n${line}\nGuest network: Northwind-Guest`;
+      }
       this.add({
         sourceId,
-        kind: sourceId === "gmail" ? "mail" : sourceId === "slack" ? "chat" : "doc",
+        kind,
         title,
-        text:
-          sourceId === "gmail"
-            ? emailText(
-                colleague,
-                this.user,
-                at,
-                `Hi ${this.user.first},\n\n${line}\n\nDon't share it outside the team.\n\n${colleague.first}`,
-              )
-            : sourceId === "slack"
-              ? chatText([{ who: colleague.full, text: line, at }])
-              : `${title}\n\n${line}\nGuest network: Northwind-Guest`,
+        text,
         updatedAt: at,
         facts: [],
         noise: true,

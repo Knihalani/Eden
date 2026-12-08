@@ -66,7 +66,12 @@ for (const dir of DIRS) {
     (s ? raised : misses).push({ dir, task, answer: r.answer, sonnet: s });
   }
 }
-raised.sort((a, b) => (a.task.id < b.task.id ? -1 : a.task.id > b.task.id ? 1 : a.dir < b.dir ? -1 : 1));
+raised.sort((a, b) => {
+  if (a.task.id < b.task.id) return -1;
+  if (a.task.id > b.task.id) return 1;
+  if (a.dir < b.dir) return -1;
+  return 1;
+});
 const items = [...misses, ...raised.slice(0, CHECK)];
 
 const SYSTEM =

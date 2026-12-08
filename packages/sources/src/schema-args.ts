@@ -98,7 +98,11 @@ const END_NAMES = /^(end|to|until|before|time_?max|date_?to)(_?(date|time))?$/i;
  */
 const EVENT_NAMES = /^(start|end|time_?min|time_?max)(_?(date|time))?$/i;
 
-const typesOf = (p: PropertySchema) => (Array.isArray(p.type) ? p.type : p.type ? [p.type] : []);
+const typesOf = (p: PropertySchema) => {
+  if (Array.isArray(p.type)) return p.type;
+  if (p.type) return [p.type];
+  return [];
+};
 
 /** The argument mapping for a search tool, given its input schema and the operator's fixed values. */
 export function mapSearchArgs(schema: ToolSchema, fixed: Record<string, unknown> = {}): ArgMapping {
@@ -298,11 +302,10 @@ export function mapListArgs(schema: ToolSchema, fixed: Record<string, unknown> =
     wanted.map((w) => names.find((n) => n.toLowerCase() === w.toLowerCase())).find(Boolean);
   const token = find(CURSOR_NAMES);
   const offset = token ? undefined : find(OFFSET_NAMES);
-  const cursor: ListMapping["cursor"] = token
-    ? { name: token, kind: "token" }
-    : offset && typesOf(props[offset]!).some((t) => t === "integer" || t === "number")
-      ? { name: offset, kind: "offset" }
-      : null;
+  let cursor: ListMapping["cursor"] = null;
+  if (token) cursor = { name: token, kind: "token" };
+  else if (offset && typesOf(props[offset]!).some((t) => t === "integer" || t === "number"))
+    cursor = { name: offset, kind: "offset" };
   const limit = LIMIT_NAMES.map((want) => names.find((n) => n === want)).find(Boolean) ?? null;
   // The cursor is not sent on a first page: a tool that requires one is one the mapper cannot start.
   const filled = new Set([limit, ...Object.keys(fixed)].filter(Boolean));

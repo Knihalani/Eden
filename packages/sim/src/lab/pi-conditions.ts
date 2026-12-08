@@ -94,7 +94,11 @@ export interface ConditionOptions {
 }
 
 /** A value's type as a setting's is compared: arrays and null apart from other objects. */
-const kind = (v: unknown): string => (v === null ? "null" : Array.isArray(v) ? "array" : typeof v);
+const kind = (v: unknown): string => {
+  if (v === null) return "null";
+  if (Array.isArray(v)) return "array";
+  return typeof v;
+};
 
 export function parseCondition(name: string, options: ConditionOptions): Condition {
   const m = SHAPE.exec(name);
@@ -152,7 +156,10 @@ export function parseCondition(name: string, options: ConditionOptions): Conditi
       if (kind(v) !== want) throw new Error(`condition ${name}: ${k} must be ${want}, got ${JSON.stringify(v)}`);
     }
   }
-  const waitMs = wait === undefined ? 3_000 : wait.startsWith("w") ? Number(wait.slice(1)) : NaN;
+  let waitMs: number;
+  if (wait === undefined) waitMs = 3_000;
+  else if (wait.startsWith("w")) waitMs = Number(wait.slice(1));
+  else waitMs = NaN;
   if (!Number.isFinite(waitMs) || waitMs < 0) throw new Error(`bad wait in ${name}: use @w<ms>`);
   const act = !!options.act;
   const useEden = base !== "none" && base !== "tools" && base !== "hits";

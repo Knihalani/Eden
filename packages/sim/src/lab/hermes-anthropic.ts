@@ -104,14 +104,10 @@ export function toAnthropicBody(body: Json, model: string, maxTokens: number, st
   if (tools.length) tools.at(-1)!.cache_control = EPHEMERAL;
 
   const choice = body.tool_choice;
-  const toolChoice =
-    choice === "none"
-      ? { type: "none" }
-      : choice === "required"
-        ? { type: "any" }
-        : tools.length
-          ? { type: "auto" }
-          : null;
+  let toolChoice: { type: string } | null = null;
+  if (choice === "none") toolChoice = { type: "none" };
+  else if (choice === "required") toolChoice = { type: "any" };
+  else if (tools.length) toolChoice = { type: "auto" };
 
   const asked = typeof body.max_tokens === "number" ? body.max_tokens : maxTokens;
   return {

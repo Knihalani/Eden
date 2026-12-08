@@ -54,8 +54,9 @@ export function quantile(sorted: readonly number[], q: number): number {
 export function rootKind(sp: SpanRec): string {
   if (sp.name === "observe")
     return sp.attrs?.kind === "user_message" && sp.attrs?.decision !== "draft" ? "observe" : "";
-  if (sp.name === "ask")
-    return sp.attrs?.decision === "reader-push" ? "push" : sp.attrs?.decision === "answer" ? "ask" : "";
+  if (sp.name === "ask") if (sp.attrs?.decision === "reader-push") return "push";
+  if (sp.attrs?.decision === "answer") return "ask";
+  return "";
   return "";
 }
 
@@ -132,7 +133,9 @@ export function breakdown(spans: readonly SpanRec[]): Record<string, KindStats> 
 }
 
 function fmt(ms: number): string {
-  return ms >= 100 ? ms.toFixed(0) : ms >= 10 ? ms.toFixed(1) : ms.toFixed(2);
+  if (ms >= 100) return ms.toFixed(0);
+  if (ms >= 10) return ms.toFixed(1);
+  return ms.toFixed(2);
 }
 
 if (import.meta.main) {
