@@ -106,7 +106,7 @@ function audit(test: string, slot: number): Promise<Finding> {
         if (covered.has(rel) || config.has(rel)) continue;
         missed.add(rel);
       }
-      // The trace, not the signs (D2219): a run's reads outside its closure become part of its key, whatever it
+      // The trace, not the signs (D2220): a run's reads outside its closure become part of its key, whatever it
       // spawns or names at run time — strace already followed the children. A directory read is the one input the
       // tree alone covers: its listing is every tracked name in it, not one file's bytes.
       const dirRead = [...missed].some((m) => m.endsWith("/"));
