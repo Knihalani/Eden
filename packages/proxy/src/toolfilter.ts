@@ -973,6 +973,26 @@ const TOKEN_ALIASES: Record<string, string> = {
   usr: "user",
 };
 
+/** Alias-aware membership: the token itself or its canonical alias is in the set. */
+function tokenHit(toks: ReadonlySet<string>, q: string): boolean {
+  return toks.has(q) || (TOKEN_ALIASES[q] !== undefined && toks.has(TOKEN_ALIASES[q]!));
+}
+
+/** Subject-carrying query tokens: rescue tokens minus type vocabulary and the pass's own noise words. */
+function contentTermsOf(rescueTokens: ReadonlySet<string>, noise: ReadonlySet<string>): string[] {
+  return [...rescueTokens].filter((q) => !TYPE_WORDS.has(q) && q.length > 2 && !noise.has(q));
+}
+
+/** How many query tokens hit the set, alias-aware, skipping type vocabulary. */
+function countTokenOverlap(toks: ReadonlySet<string>, queries: ReadonlySet<string>): number {
+  let n = 0;
+  for (const q of queries) {
+    if (TYPE_WORDS.has(q)) continue;
+    if (tokenHit(toks, q)) n++;
+  }
+  return n;
+}
+
 function compoundTermMatches(text: string, term: string): boolean {
   const escaped = escapeRegExp(term);
   return new RegExp(`(?<![a-z0-9-])${escaped}(?![a-z0-9-])`, "i").test(text);
@@ -2250,12 +2270,27 @@ const ENV_ALIASES: Array<[string, string[]]> = [
   ["qa", ["qa", "test"]],
 ];
 
+/** Word-boundary regexes for the alias table, compiled once instead of per detection call. */
+const ENV_ALIAS_RES: Array<[string, RegExp[]]> = ENV_ALIASES.map(([canon, aliases]) => [
+  canon,
+  aliases.map((a) => new RegExp(`\\b${a}\\b`)),
+]);
+
+/** Canonical environments a line names, per the alias table. */
+function lineEnvsOf(low: string): Set<string> {
+  const out = new Set<string>();
+  for (const [canon, res] of ENV_ALIAS_RES) {
+    if (res.some((re) => re.test(low))) out.add(canon);
+  }
+  return out;
+}
+
 /** The environment a text names, canonicalised through the usual aliases — null when it names none.
  *  Test filenames (proxy.test.ts, foo_test.go) are not the qa/test environment; strip them before scanning. */
 function envOf(text: string): string | null {
   const low = ` ${normText(text.replace(/[\w.-]*[._]test\.[a-z0-9]+/gi, " "))} `;
-  for (const [canon, aliases] of ENV_ALIASES) {
-    for (const a of aliases) if (new RegExp(`\\b${a}\\b`).test(low)) return canon;
+  for (const [canon, res] of ENV_ALIAS_RES) {
+    if (res.some((re) => re.test(low))) return canon;
   }
   return null;
 }
@@ -3059,16 +3094,8 @@ function envCoverageGuard(ctx: RescueCtx): void {
   const coveredEnvs = new Set<string>();
   const envLines: number[] = [];
   for (const x of ctx.chosen) {
-    const lineEnvs = new Set<string>();
     const xlow = ` ${normText(ctx.lines[x]!.replace(/[\w.-]*[._]test\.[a-z0-9]+/gi, " "))} `;
-    for (const [canon, aliases] of ENV_ALIASES) {
-      for (const a of aliases) {
-        if (new RegExp(`\\b${a}\\b`).test(xlow)) {
-          lineEnvs.add(canon);
-          break;
-        }
-      }
-    }
+    const lineEnvs = lineEnvsOf(xlow);
     if (!lineEnvs.size) continue;
     envLines.push(x);
     for (const le of lineEnvs) if (ctx.queryEnvs.has(le)) coveredEnvs.add(le);
@@ -3095,34 +3122,30 @@ function keyValueRescue(ctx: RescueCtx): void {
         .split(/[^a-z0-9]+/)
         .filter(Boolean),
     );
-    let keyOverlap = 0;
-    for (const q of ctx.rescueTokens) {
-      if (TYPE_WORDS.has(q)) continue;
-      if (keyTokens.has(q) || (TOKEN_ALIASES[q] && keyTokens.has(TOKEN_ALIASES[q]!))) keyOverlap++;
-    }
+    const keyOverlap = countTokenOverlap(keyTokens, ctx.rescueTokens);
     // Required insertion: the noise lottery otherwise fills the line budget with score-positive junk
     // before the answer key can be added — exactly the failure this pass exists to reverse.
     if (keyOverlap >= 1 && keyTokens.size <= 6) ctx.add(i, true);
   }
 }
 
-/** `filter`'s YAML-mapping rescue. */
-function yamlMappingRescue(ctx: RescueCtx): void {
-  // Keys may be quoted ("cache": is the same mapping as cache:) — an unquoted mapping otherwise absorbs
-  // the quoted sibling's children into its own ancestry. Document separators reset the ancestry stack:
-  // a key in the next document has no parent in this one.
-  const yamlKeyRaw = ctx.lines.map((l) => /^\s*(?:"([^"]+)"|'([^']+)'|([\w.-]+))\s*:/.exec(l ?? ""));
+/** Yaml key/ancestry structure of a predominantly-yaml document, or null when the document is not
+ * yaml-shaped. The scan tracks block scalars, flow collections and document separators so only real
+ * mapping keys bind. */
+function yamlStructure(lines: string[]): {
+  yamlKey: (RegExpExecArray | null)[];
+  ancestors: number[][];
+} | null {
+  const yamlKeyRaw = lines.map((l) => /^\s*(?:"([^"]+)"|'([^']+)'|([\w.-]+))\s*:/.exec(l ?? ""));
   const yamlKey = yamlKeyRaw.map((m) => {
     if (!m) return null;
     return [m[0], m[1] ?? m[2] ?? m[3] ?? ""] as unknown as RegExpExecArray;
   });
-  const nonEmpty = ctx.lines.filter((l) => {
+  const nonEmpty = lines.filter((l) => {
     const t = (l ?? "").trim();
     return t && !t.startsWith("#");
   }).length;
-  const yamlCount = ctx.lines.filter(
-    (l, i) => yamlKey[i] && (l ?? "").trim() && !(l ?? "").trim().startsWith("#"),
-  ).length;
+  const yamlCount = lines.filter((l, i) => yamlKey[i] && (l ?? "").trim() && !(l ?? "").trim().startsWith("#")).length;
   // Pretty-printed JSON is not yaml however much its quoted properties parse as keys: the JSON passes
   // own record binding and subject filtering there, and yaml pruning inside a JSON document can outrank
   // and discard the answer value. Brace structure is the tell — any line that is only brackets means the
@@ -3133,26 +3156,19 @@ function yamlMappingRescue(ctx: RescueCtx): void {
   // Lone brackets, not leading characters: a document opening `[INFO]` line or a wrapped flow mapping's
   // braces are not JSON structure, but HTTP headers in front of a JSON body must not shield the body
   // either. Pretty-printed JSON always has a bracket alone on its line at both ends of the document.
-  const loneOpen = ctx.lines.some((l) => /^\s*[\{\[]\s*$/.test(l ?? ""));
-  const loneClose = ctx.lines.some((l) => /^\s*[\}\]]\s*,?\s*$/.test(l ?? ""));
+  const loneOpen = lines.some((l) => /^\s*[\{\[]\s*$/.test(l ?? ""));
+  const loneClose = lines.some((l) => /^\s*[\}\]]\s*,?\s*$/.test(l ?? ""));
   const jsonShaped = loneOpen && loneClose;
-  if (!(nonEmpty >= 4 && yamlCount / nonEmpty >= 0.5 && !jsonShaped)) return;
-  // Question-only tokens: ctx.rescueTokens folds the tool arguments in, and a filename naming another
-  // mapping (cache-config.yaml) must not credit that mapping with words the question never asked —
-  // the filename's subject relevance is real for retrieval, but inside precise key structure it only
-  // inflates sibling mappings past the requested one.
-  const yamlQuestionTokens = new Set(
-    [...ctx.selectionTokenSet(ctx.intent)].filter((x) => x.length > 3 && !GENERIC_RESCUE_WORDS.has(x)),
-  );
+  if (!(nonEmpty >= 4 && yamlCount / nonEmpty >= 0.5 && !jsonShaped)) return null;
   // Ancestor keys by indentation: a key line at indent d is the parent of deeper keys until the indent
   // returns to d or less.
-  const ancestors: number[][] = ctx.lines.map(() => []);
+  const ancestors: number[][] = lines.map(() => []);
   const stack: { ind: number; line: number }[] = [];
   // Block scalar content is prose, not keys: a `runbook: |` example line `timeout: 999s` inside the
   // scalar is documentation, and treating it as a field both steals the type word's binding and can
   // outrank the live setting. A scalar swallows every deeper-indented line beneath its opener.
   let scalarIndent = -1;
-  // Flow collections inline (`healthcheck: {` wrapping over ctx.lines) are not mapping structure: their
+  // Flow collections inline (`healthcheck: {` wrapping over lines) are not mapping structure: their
   // entries align with the opener and would bind as the outer mapping's own children, so a nested
   // health-check timeout presents as the service's direct timeout. Brace depth closes them out.
   let flowIndent = -1;
@@ -3177,16 +3193,16 @@ function yamlMappingRescue(ctx: RescueCtx): void {
     }
     return d;
   };
-  for (let i = 0; i < ctx.lines.length; i++) {
-    const rawInd = /^ */.exec(ctx.lines[i]!)![0].length;
+  for (let i = 0; i < lines.length; i++) {
+    const rawInd = /^ */.exec(lines[i]!)![0].length;
     if (scalarIndent >= 0) {
-      if ((ctx.lines[i] ?? "").trim() && rawInd > scalarIndent) {
+      if ((lines[i] ?? "").trim() && rawInd > scalarIndent) {
         yamlKey[i] = null;
         continue;
       }
       scalarIndent = -1;
     }
-    if (/^\s*(---|\.\.\.)\s*$/.test(ctx.lines[i] ?? "")) {
+    if (/^\s*(---|\.\.\.)\s*$/.test(lines[i] ?? "")) {
       stack.length = 0;
       yamlKey[i] = null;
       continue;
@@ -3194,10 +3210,10 @@ function yamlMappingRescue(ctx: RescueCtx): void {
     if (flowIndent >= 0) {
       // The closer often shares its line with the final value (`retries: 3}`) — only the bracket
       // balance matters, or the flow state leaks and swallows every mapping key after it.
-      const flowCode = (ctx.lines[i] ?? "").replace(/\s+#.*$/, "");
+      const flowCode = (lines[i] ?? "").replace(/\s+#.*$/, "");
       yamlKey[i] = null;
       flowDepth += bracketDelta(flowCode);
-      if (flowDepth <= 0 || !(ctx.lines[i] ?? "").trim()) {
+      if (flowDepth <= 0 || !(lines[i] ?? "").trim()) {
         flowIndent = -1;
         flowDepth = 0;
       }
@@ -3211,36 +3227,58 @@ function yamlMappingRescue(ctx: RescueCtx): void {
     // The scalar opener is syntax, so it is tested on the line's code part only: a trailing comment
     // that itself ends in `: |` ("payment:  # override: |") is prose about the mapping, and reading it
     // as an opener swallows the mapping's real children into pretend scalar text.
-    const codePart = (ctx.lines[i] ?? "").replace(/\s+#.*$/, "");
+    const codePart = (lines[i] ?? "").replace(/\s+#.*$/, "");
     if (/:\s*[|>][+-]?\s*$/.test(codePart)) scalarIndent = ind;
     else if (/:\s*[\{\[][^\}\]]*$/.test(codePart)) {
       flowIndent = ind;
       flowDepth = bracketDelta(codePart);
     }
   }
+  return { yamlKey, ancestors };
+}
+
+/** `filter`'s YAML-mapping rescue. */
+function yamlMappingRescue(ctx: RescueCtx): void {
+  // Keys may be quoted ("cache": is the same mapping as cache:) — an unquoted mapping otherwise absorbs
+  // the quoted sibling's children into its own ancestry. Document separators reset the ancestry stack:
+  // a key in the next document has no parent in this one.
+  const ys = yamlStructure(ctx.lines);
+  if (!ys) return;
+  const { yamlKey, ancestors } = ys;
+  // Question-only tokens: ctx.rescueTokens folds the tool arguments in, and a filename naming another
+  // mapping (cache-config.yaml) must not credit that mapping with words the question never asked —
+  // the filename's subject relevance is real for retrieval, but inside precise key structure it only
+  // inflates sibling mappings past the requested one.
+  const yamlQuestionTokens = new Set(
+    [...ctx.selectionTokenSet(ctx.intent)].filter((x) => x.length > 3 && !GENERIC_RESCUE_WORDS.has(x)),
+  );
   // Binding completion: any selected field line keeps its ancestor keys with it, so a bare `timeout: 2s`
   // is never disembodied from the `cache:` mapping it answers inside.
   for (const i of [...ctx.chosen]) {
     if (!yamlKey[i]) continue;
     for (const a of ancestors[i]!) ctx.add(a, true);
   }
+  const overlapCount = (i: number): number => {
+    const toks = new Set<string>();
+    for (const j of [i, ...ancestors[i]!]) {
+      for (const tok of (yamlKey[j]![1] ?? "").toLowerCase().split(/[^a-z0-9]+/)) if (tok) toks.add(tok);
+    }
+    let n = 0;
+    for (const q of yamlQuestionTokens) {
+      if (tokenHit(toks, q)) n++;
+    }
+    return n;
+  };
   // Path-aware insertion: a leaf key answers through its full path (`payment` + `timeout`), so overlap
   // counts the ancestor keys' tokens too — the exact structural signal the hash lottery cannot see.
   for (let i = 0; i < ctx.lines.length; i++) {
     if (!yamlKey[i]) continue;
-    const pathTokens = new Set<string>();
-    for (const j of [i, ...ancestors[i]!]) {
-      for (const tok of (yamlKey[j]![1] ?? "").toLowerCase().split(/[^a-z0-9]+/)) if (tok) pathTokens.add(tok);
-    }
     // Type-independent counting, deliberate and scoped to this pass: the question's subject is often
     // itself type vocabulary ("payment" is payment-type), which blinds type-filtered subject matching
     // to exactly the binding that matters. Inside a predominantly-yaml mapping a key path is precise
     // structure, so every question token counts — the noise risk the type filter exists for does not
     // apply to literal key names.
-    let overlap = 0;
-    for (const q of yamlQuestionTokens) {
-      if (pathTokens.has(q) || (TOKEN_ALIASES[q] && pathTokens.has(TOKEN_ALIASES[q]!))) overlap++;
-    }
+    const overlap = overlapCount(i);
     if (overlap >= 2) {
       ctx.add(i, true);
       for (const a of ancestors[i]!) ctx.add(a, true);
@@ -3254,17 +3292,6 @@ function yamlMappingRescue(ctx: RescueCtx): void {
   // the question than the rest, the rest are same-type decoys from other mappings. Removal is strictly
   // conditional on a strictly-better positive match surviving, and the keep set closes under ancestry
   // first because a binding key never carries the leaf's type vocabulary itself.
-  const overlapCount = (i: number): number => {
-    const toks = new Set<string>();
-    for (const j of [i, ...ancestors[i]!]) {
-      for (const tok of (yamlKey[j]![1] ?? "").toLowerCase().split(/[^a-z0-9]+/)) if (tok) toks.add(tok);
-    }
-    let n = 0;
-    for (const q of yamlQuestionTokens) {
-      if (toks.has(q) || (TOKEN_ALIASES[q] && toks.has(TOKEN_ALIASES[q]!))) n++;
-    }
-    return n;
-  };
   // Only value-carrying leaves compete as evidence: a bare mapping key (`payment:`) is binding
   // structure, never a decoy, and pruning it away is exactly the disembodiment this pass exists to fix.
   const selectedFields = [...ctx.chosen].filter(
@@ -3437,48 +3464,49 @@ function numericIdentifierRescue(ctx: RescueCtx): void {
   const perNum = nums.map((num) => ctx.lines.map((l, i) => (wanted(l ?? "", num) ? i : -1)).filter((i) => i >= 0));
   const vocab = /\b(port|pid|listening|listen|owns?|using|process|connect)\b/.test(ctx.queryNorm);
   const allBound = perNum.every((hits) => hits.length >= 1 && hits.length <= 4);
-  if (vocab && allBound) {
-    for (const hits of perNum) {
-      for (const i of hits) {
-        ctx.certifyRequired(i);
-      }
-    }
-    for (let i = 0; i < ctx.lines.length; i++) {
-      if (headerish(ctx.lines[i] ?? "")) {
-        ctx.certifyRequired(i);
-        break;
-      }
-    }
-  }
+  if (!(vocab && allBound)) return;
+  for (const i of perNum.flat()) ctx.certifyRequired(i);
+  const hdrIdx = ctx.lines.findIndex((l) => headerish(l ?? ""));
+  if (hdrIdx >= 0) ctx.certifyRequired(hdrIdx);
 }
 
-/** `filter`'s access-log rescue. */
-function accessLogRescue(ctx: RescueCtx): void {
-  const failIntent2 =
-    /\b(fail|failing|failed|failure|error|errors|erroring|5xx|500|502|503|504|404|4xx|broke|broken|down|timeout)\b/.test(
-      ctx.queryNorm,
-    );
-  if (!failIntent2) return;
-  const stripA = (l: string): string => l.replace(/\x1b\[[0-9;]*m/g, "");
-  // The status is the first numeric field after the request's closing quote — byte counts and durations
-  // sit later in the row, and a quoted user agent never precedes the request itself in the combined
-  // format, so positional parsing never reads a 521-byte length as a 5xx error.
-  const statusOf = (l: string): number => {
-    const m = /"[^"]*"\s+(\d{3})\s/.exec(stripA(l ?? ""));
-    return m ? parseInt(m[1]!, 10) : 0;
-  };
-  const accessCount = ctx.lines.filter((l) => statusOf(l ?? "") >= 100).length;
-  if (!(accessCount >= 3)) return;
-  // The asked codes scope extraction exactly: a 500 question never receives 502s, and a 404 question
-  // is answered by 404 rows however non-server-error they look.
-  const askedCodes = new Set((ctx.queryNorm.match(/\b[45]\d{2}\b/g) ?? []).map((x) => parseInt(x, 10)));
-  // Class phrasing scopes by range: a 4xx question is answered by client errors, and the 5xx default
-  // only applies when the question never says which errors it means.
+/** Access-log query words that never name an endpoint. */
+const ACCESS_NOISE_WORDS = new Set([
+  "error",
+  "errors",
+  "fail",
+  "failed",
+  "failure",
+  "request",
+  "requests",
+  "log",
+  "logs",
+  "endpoint",
+  "api",
+]);
+
+/** ANSI color sequences stripped — access logs are often colorized by the hosting framework. */
+function stripAnsi(l: string): string {
+  return l.replace(/\x1b\[[0-9;]*m/g, "");
+}
+
+/** The status is the first numeric field after the request's closing quote — byte counts and durations
+ * sit later in the row, and a quoted user agent never precedes the request itself in the combined
+ * format, so positional parsing never reads a 521-byte length as a 5xx error. */
+function accessStatusOf(l: string): number {
+  const m = /"[^"]*"\s+(\d{3})\s/.exec(stripAnsi(l ?? ""));
+  return m ? parseInt(m[1]!, 10) : 0;
+}
+
+/** Error classes the question requests, parsed with tight-negation discipline: an immediately
+ * preceding negator excludes the class rather than requesting it ("show 4xx errors, not 5xx" never
+ * receives server-error rows), while absence questions ("were there no 4xx errors?") stay positive. */
+function askedErrorClasses(queryNorm: string): Set<number> {
   const askedClasses = new Set<number>();
   // A negated mention excludes the class rather than requesting it: "show 4xx errors, not 5xx" never
   // receives server-error rows.
-  for (const m of ctx.queryNorm.matchAll(/\b([45])xx\b/g)) {
-    const before = ctx.queryNorm.slice(Math.max(0, (m.index ?? 0) - 30), m.index ?? 0);
+  for (const m of queryNorm.matchAll(/\b([45])xx\b/g)) {
+    const before = queryNorm.slice(Math.max(0, (m.index ?? 0) - 30), m.index ?? 0);
     // Negation must bind tightly to the class: "no more than ten 4xx errors" requests them, where
     // "4xx errors, not 5xx" excludes. Only an immediately preceding negator excludes.
     // "no" before a class is exclusion in directives ("no 4xx errors, just server errors", "show
@@ -3493,8 +3521,26 @@ function accessLogRescue(ctx: RescueCtx): void {
       (!absence && /\bno\s*$/.test(before));
     if (!negated) askedClasses.add(parseInt(m[1]!, 10));
   }
+  return askedClasses;
+}
+
+/** `filter`'s access-log rescue. */
+function accessLogRescue(ctx: RescueCtx): void {
+  const failIntent2 =
+    /\b(fail|failing|failed|failure|error|errors|erroring|5xx|500|502|503|504|404|4xx|broke|broken|down|timeout)\b/.test(
+      ctx.queryNorm,
+    );
+  if (!failIntent2) return;
+  const accessCount = ctx.lines.filter((l) => accessStatusOf(l ?? "") >= 100).length;
+  if (!(accessCount >= 3)) return;
+  // The asked codes scope extraction exactly: a 500 question never receives 502s, and a 404 question
+  // is answered by 404 rows however non-server-error they look.
+  const askedCodes = new Set((ctx.queryNorm.match(/\b[45]\d{2}\b/g) ?? []).map((x) => parseInt(x, 10)));
+  // Class phrasing scopes by range: a 4xx question is answered by client errors, and the 5xx default
+  // only applies when the question never says which errors it means.
+  const askedClasses = askedErrorClasses(ctx.queryNorm);
   const wanted = (i: number): boolean => {
-    const st = statusOf(ctx.lines[i] ?? "");
+    const st = accessStatusOf(ctx.lines[i] ?? "");
     if (!st) return false;
     if (askedCodes.size) return askedCodes.has(st);
     if (askedClasses.size) return askedClasses.has(Math.floor(st / 100));
@@ -3502,18 +3548,12 @@ function accessLogRescue(ctx: RescueCtx): void {
   };
   // Endpoint scoping binds like subjects do elsewhere: a question naming a path is answered by that
   // path's rows whatever their status, and other endpoints' failures beside them are noise.
-  const pathTerms = [...ctx.rescueTokens].filter(
-    (q) =>
-      !TYPE_WORDS.has(q) &&
-      q.length > 2 &&
-      !/^(error|errors|fail|failed|failure|request|requests|log|logs|endpoint|api)$/.test(q),
-  );
-  const rowToks = ctx.lines.map((l) => ctx.selectionTokenSet(stripA(l ?? "")));
+  const pathTerms = contentTermsOf(ctx.rescueTokens, ACCESS_NOISE_WORDS);
   const hit = (i: number): boolean =>
-    pathTerms.some((q) => rowToks[i]!.has(q) || (TOKEN_ALIASES[q] && rowToks[i]!.has(TOKEN_ALIASES[q]!)));
-  const scoped = pathTerms.length > 0 && ctx.lines.some((_, i) => hit(i) && statusOf(ctx.lines[i] ?? "") >= 100);
+    pathTerms.some((q) => tokenHit(ctx.selectionTokenSet(stripAnsi(ctx.lines[i] ?? "")), q));
+  const scoped = pathTerms.length > 0 && ctx.lines.some((_, i) => hit(i) && accessStatusOf(ctx.lines[i] ?? "") >= 100);
   for (let i = 0; i < ctx.lines.length; i++) {
-    if (statusOf(ctx.lines[i] ?? "") < 100) continue;
+    if (accessStatusOf(ctx.lines[i] ?? "") < 100) continue;
     // Scoped questions extract the endpoint's own rows whatever their status — a row of 200s answers
     // "is /api/pay erroring" honestly, where dropping them would invert the answer. Unscoped questions
     // extract the status-matching rows.
@@ -3583,6 +3623,90 @@ function terraformPlanRescue(ctx: RescueCtx): void {
   }
 }
 
+/** Failure/status vocabulary that never names a subject. */
+const FAILURE_NOISE_WORDS = new Set([
+  "fail",
+  "failing",
+  "failed",
+  "failure",
+  "error",
+  "errors",
+  "crash",
+  "crashing",
+  "crashed",
+  "broke",
+  "broken",
+  "down",
+  "exited",
+  "stopped",
+  "unhealthy",
+  "restart",
+  "restarting",
+  "running",
+  "starting",
+  "healthy",
+  "responding",
+  "pod",
+  "pods",
+  "container",
+  "containers",
+  "service",
+  "services",
+  "test",
+  "tests",
+  "build",
+  "job",
+  "jobs",
+  "task",
+  "tasks",
+]);
+
+/** Causal-connective vocabulary is precise enough to carry wherever it sits: these words are how
+ * operational output says why, and a causal question is exactly their owner. */
+const CAUSE_VOCAB =
+  /\b(because|due to|caused by|root cause|reason:|misconfigur\w+|rejected|denied|timed? ?out|timeout|connection refused|unauthorized|forbidden|signature mismatch|out of memory|disk full|permission)\b/i;
+
+/** Carry up to eight causal-explanation lines for a causal failure question — the cause does not
+ * always sit adjacent to the status row. */
+function carryCausalLines(ctx: RescueCtx): void {
+  let carried = 0;
+  for (let i = 0; i < ctx.lines.length && carried < 8; i++) {
+    if (!CAUSE_VOCAB.test(ctx.lines[i] ?? "")) continue;
+    if (ctx.add(i, true)) {
+      ctx.structurallyAdded.add(i);
+      carried++;
+    }
+  }
+}
+
+/** Certify failure rows plus subject-scoped rows whatever their status — a subject question ("is
+ * search-api failing?") is answered by the subject's own row, Running included. Causal questions
+ * carry the adjacent rows: the cause almost always sits next to the failure. */
+function certifyFailureRows(
+  ctx: RescueCtx,
+  failRows: boolean[],
+  subjectTerms: string[],
+  causalPhrasing: boolean,
+): void {
+  const subjectHit = (i: number): boolean =>
+    subjectTerms.some((q) => tokenHit(ctx.selectionTokenSet(ctx.lines[i] ?? ""), q));
+  const anySubjectRow = subjectTerms.length > 0 && ctx.lines.some((_, i) => subjectHit(i));
+  for (let i = 0; i < ctx.lines.length; i++) {
+    const wanted = failRows[i] || (anySubjectRow && subjectHit(i));
+    if (!wanted) continue;
+    ctx.certifyRequired(i);
+    if (causalPhrasing) certifyAdjacentRows(ctx, i);
+  }
+}
+
+/** The nonblank rows immediately beside a failure row — the cause almost always sits adjacent. */
+function certifyAdjacentRows(ctx: RescueCtx, i: number): void {
+  for (const j of [i - 1, i + 1]) {
+    if (j < 0 || j >= ctx.lines.length || !(ctx.lines[j] ?? "").trim()) continue;
+    ctx.certifyRequired(j);
+  }
+}
+
 /** `filter`'s failure-status rescue. */
 function failureStatusRescue(ctx: RescueCtx): void {
   // "Not running"/"not starting" is how ops questions phrase failure without failure vocabulary: "which
@@ -3638,44 +3762,9 @@ function failureStatusRescue(ctx: RescueCtx): void {
     // A subject-scoped question ("is search-api failing?") is answered by the subject's own row whatever
     // its status — Running included. Other services' failures beside it are noise at best, and without
     // the subject row the delivery inverts the answer. The subject rows join the extraction unconditionally.
-    const subjectTerms = [...ctx.rescueTokens].filter(
-      (q) =>
-        !TYPE_WORDS.has(q) &&
-        q.length > 2 &&
-        !/^(fail|failing|failed|failure|error|errors|crash|crashing|crashed|broke|broken|down|exited|stopped|unhealthy|restart|restarting|running|starting|healthy|responding|pod|pods|container|containers|service|services|test|tests|build|job|jobs|task|tasks)$/.test(
-          q,
-        ),
-    );
-    const rowTokens = ctx.lines.map((l) => ctx.selectionTokenSet(l ?? ""));
-    const subjectHit = (i: number): boolean =>
-      subjectTerms.some((q) => rowTokens[i]!.has(q) || (TOKEN_ALIASES[q] && rowTokens[i]!.has(TOKEN_ALIASES[q]!)));
-    const anySubjectRow = subjectTerms.length > 0 && ctx.lines.some((_, i) => subjectHit(i));
-    for (let i = 0; i < ctx.lines.length; i++) {
-      const wanted = failRows[i] || (anySubjectRow && subjectHit(i));
-      if (!wanted) continue;
-      ctx.certifyRequired(i);
-      if (causalPhrasing) {
-        for (const j of [i - 1, i + 1]) {
-          if (j < 0 || j >= ctx.lines.length || !(ctx.lines[j] ?? "").trim()) continue;
-          ctx.certifyRequired(j);
-        }
-      }
-    }
-    if (causalPhrasing) {
-      // The cause does not always sit adjacent — a rejection or timeout explanation can be ctx.lines away
-      // from the status row. Causal-connective vocabulary is precise enough to carry wherever it sits:
-      // these words are how operational output says why, and a causal question is exactly their owner.
-      const causeVocab =
-        /\b(because|due to|caused by|root cause|reason:|misconfigur\w+|rejected|denied|timed? ?out|timeout|connection refused|unauthorized|forbidden|signature mismatch|out of memory|disk full|permission)\b/i;
-      let carried = 0;
-      for (let i = 0; i < ctx.lines.length && carried < 8; i++) {
-        if (!causeVocab.test(ctx.lines[i] ?? "")) continue;
-        if (ctx.add(i, true)) {
-          ctx.structurallyAdded.add(i);
-          carried++;
-        }
-      }
-    }
+    const subjectTerms = contentTermsOf(ctx.rescueTokens, FAILURE_NOISE_WORDS);
+    certifyFailureRows(ctx, failRows, subjectTerms, causalPhrasing);
+    if (causalPhrasing) carryCausalLines(ctx);
   }
 }
 
@@ -3694,82 +3783,92 @@ function backtraceRescue(ctx: RescueCtx): void {
     )
       continue;
     ctx.add(i, true);
-    // The stack belongs to its error line — and the cause is usually at the stack's far end: Python
-    // prints source ctx.lines between its frames and the final `ValueError: msg` at column zero, Java nests
-    // `Caused by:` chains. Frames continue while ctx.lines stay indented beneath the error, and unindented
-    // exception ctx.lines (`Caused by`, `During handling`, a bare `\w+Error:`) continue the chain rather
-    // than end it — a trace without its cause is precisely the wrong answer compressed.
-    // Frame precision matters both ways: too loose and unrelated indented log records pose as frames —
-    // a record naming the requested service can then satisfy the subject check and suppress the actual
-    // cause. The shapes are exact: java frames start with `at`, python frames with `File "`, and a
-    // python source line is admitted only as the single indented line right after its own `File` frame.
-    let fileFrameOpen = false;
-    for (let j = i + 1; j < ctx.lines.length && j <= i + 30; j++) {
-      const t = ctx.lines[j] ?? "";
-      if (!t.trim()) break;
-      const chainLine =
-        /^\s*(at |File "|\.\.\.|Caused by|During handling|Traceback|Suppressed:)/.test(t) ||
-        /^\s*[\w.$]*?(Error|Exception|panic)\b/.test(t);
-      if (chainLine) {
-        ctx.add(j, true);
-        fileFrameOpen = /^\s*File "/.test(t);
-        continue;
-      }
-      // python underlines its source line with a marker row of carets and tildes: it belongs to the
-      // frame and must neither end the scan nor consume the source line's slot.
-      // Marker rows are carets and tildes only — tested on the trimmed line so overlapping whitespace
-      // quantifiers never backtrack against caller-supplied tool text.
-      if (/^[~^]+$/.test(t.trim())) {
-        ctx.add(j, true);
-        continue;
-      }
-      if (fileFrameOpen && /^\s+\S/.test(t)) {
-        ctx.add(j, true);
-        fileFrameOpen = false;
-        continue;
-      }
-      break;
-    }
+    addStackFrames(ctx, i);
   }
 }
 
-/** `filter`'s CSV-table rescue. */
-function csvTableRescue(ctx: RescueCtx): void {
-  const nonEmpty = ctx.lines.filter((l) => (l ?? "").trim()).length;
-  // Commas inside quoted fields are data, not delimiters: a row of quoted text otherwise inflates its
-  // width past the header's and can replace the header in detection or match as a spurious extra column.
-  const commaCount = (l: string) => {
-    let n = 0;
-    let quoted = false;
-    for (let k = 0; k < l.length; k++) {
-      const ch = l[k];
-      if (quoted) {
-        if (ch === '"') {
-          if (l[k + 1] === '"') k++;
-          else quoted = false;
-        }
-      } else if (ch === '"') quoted = true;
-      else if (ch === ",") n++;
+/** Add the stack frames belonging to an error line — and the cause is usually at the stack's far end:
+ * Python prints source lines between its frames and the final `ValueError: msg` at column zero, Java
+ * nests `Caused by:` chains. Frames continue while lines stay indented beneath the error, and
+ * unindented exception lines (`Caused by`, `During handling`, a bare `\w+Error:`) continue the chain
+ * rather than end it — a trace without its cause is precisely the wrong answer compressed.
+ * Frame precision matters both ways: too loose and unrelated indented log records pose as frames —
+ * a record naming the requested service can then satisfy the subject check and suppress the actual
+ * cause. The shapes are exact: java frames start with `at`, python frames with `File "`, and a
+ * python source line is admitted only as the single indented line right after its own `File` frame. */
+function addStackFrames(ctx: RescueCtx, i: number): void {
+  let fileFrameOpen = false;
+  for (let j = i + 1; j < ctx.lines.length && j <= i + 30; j++) {
+    const t = ctx.lines[j] ?? "";
+    if (!t.trim()) break;
+    const chainLine =
+      /^\s*(at |File "|\.\.\.|Caused by|During handling|Traceback|Suppressed:)/.test(t) ||
+      /^\s*[\w.$]*?(Error|Exception|panic)\b/.test(t);
+    if (chainLine) {
+      ctx.add(j, true);
+      fileFrameOpen = /^\s*File "/.test(t);
+      continue;
     }
-    return n;
-  };
-  const consistent = (() => {
-    let best = 0;
-    let bestCount = 0;
-    for (const l of ctx.lines) {
-      const c = commaCount(l ?? "");
-      if (c >= 2) {
-        if (c === best) bestCount++;
-        else if (c > best || bestCount === 0) {
-          if (c !== best) {
-            best = c;
-            bestCount = 1;
-          }
-        }
+    // python underlines its source line with a marker row of carets and tildes: it belongs to the
+    // frame and must neither end the scan nor consume the source line's slot.
+    // Marker rows are carets and tildes only — tested on the trimmed line so overlapping whitespace
+    // quantifiers never backtrack against caller-supplied tool text.
+    if (/^[~^]+$/.test(t.trim())) {
+      ctx.add(j, true);
+      continue;
+    }
+    if (fileFrameOpen && /^\s+\S/.test(t)) {
+      ctx.add(j, true);
+      fileFrameOpen = false;
+      continue;
+    }
+    break;
+  }
+}
+
+/** Commas outside quoted fields — commas inside quoted fields are data, not delimiters: a row of
+ * quoted text otherwise inflates its width past the header's and can match as a spurious extra column. */
+function csvCommaCount(l: string): number {
+  let n = 0;
+  let quoted = false;
+  for (let k = 0; k < l.length; k++) {
+    const ch = l[k];
+    if (quoted) {
+      if (ch === '"') {
+        if (l[k + 1] === '"') k++;
+        else quoted = false;
       }
+    } else if (ch === '"') quoted = true;
+    else if (ch === ",") n++;
+  }
+  return n;
+}
+
+/** Modal comma-width of a CSV-ish document and how many rows share it. */
+function csvShape(lines: string[]): { width: number; count: number } {
+  let best = 0;
+  let bestCount = 0;
+  for (const l of lines) {
+    const c = csvCommaCount(l ?? "");
+    if (c < 2) continue;
+    if (c === best) {
+      bestCount++;
+      continue;
     }
-    return { width: best, count: bestCount };
-  })();
+    if (c > best || bestCount === 0) {
+      best = c;
+      bestCount = 1;
+    }
+  }
+  return { width: best, count: bestCount };
+}
+
+/** Whether a question is causal/diagnostic rather than a factoid cell lookup. Factoid lookups only:
+ * a causal question ("why is search-api failing?") is not answered by the row it names — the row is
+ * context a compressed view must not pass off as the answer. Value-of-column questions are factoid
+ * however the column is flavored, unless causal phrasing itself appears outside quoted title spans. */
+function csvCausalQuestion(intent: string): boolean {
+  const queryNorm = normText(intent);
   // Factoid lookups only: a causal or diagnostic question ("why is search-api failing?") is not answered
   // by the row it names — the row is context a compressed view must not pass off as the answer, so those
   // questions keep the fail-open contract while "what was the q3 revenue" style lookups extract.
@@ -3779,20 +3878,20 @@ function csvTableRescue(ctx: RescueCtx): void {
   // compresses away context, while missing a factoid only fails open.
   const factoidValue =
     /\b(count|rate|number|total|amount|size|value|revenue|cost|price|usage|average|mean|median|max|min|sum)\b/.test(
-      ctx.queryNorm,
-    ) && /^\s*(what|which|how much|how many)\b/.test(ctx.queryNorm);
+      queryNorm,
+    ) && /^\s*(what|which|how much|how many)\b/.test(queryNorm);
   // The factoid bypass yields to causal phrasing itself: "what caused the error rate to spike" names a
   // value column but asks for an explanation, and rows matching the symptom subject are context that must
   // not compress away the rows explaining them.
   // Quoted spans are titles the question names, not the question itself: a lookup for the "Why Search
-  // Failed" video is a factoid however diagnostic the title sounds. The strip runs on the raw ctx.intent —
+  // Failed" video is a factoid however diagnostic the title sounds. The strip runs on the raw intent —
   // normalization removes the quote characters themselves, so stripping after it strips nothing.
   // Quote spans open after a non-word character or at the start: an apostrophe inside "what's" or
   // "search-api's" follows a word character and is punctuation inside the word, while a parenthesized
   // title's quote follows the bracket and still delimits the title.
   // Double quotes never appear inside a word, so they delimit spans unconditionally; single quotes are
   // possessive punctuation inside words ("what's", "Café's") and only open spans after a non-letter boundary.
-  const intentUnquoted = normText(ctx.intent.replace(/"[^"]*"|(?:^|[^\p{L}\p{N}_])'[^']*'/gu, " "));
+  const intentUnquoted = normText(intent.replace(/"[^"]*"|(?:^|[^\p{L}\p{N}_])'[^']*'/gu, " "));
   const causalPhrasing = /\b(why|what caused|what causes|what triggers|what triggered|what happened|what broke)\b/.test(
     intentUnquoted,
   );
@@ -3801,11 +3900,21 @@ function csvTableRescue(ctx: RescueCtx): void {
     /\b(why|cause|caused|causes|reason|failing|failed|failure|broken|wrong|problem|issue|trigger|triggered|outage|incident|down|unavailable|degraded|crash|crashed|alert|timeout|slow)\b/.test(
       intentUnquoted,
     );
+  return causalQuestion;
+}
+
+/** `filter`'s CSV-table rescue. */
+function csvTableRescue(ctx: RescueCtx): void {
+  const nonEmpty = ctx.lines.filter((l) => (l ?? "").trim()).length;
+  // Commas inside quoted fields are data, not delimiters: a row of quoted text otherwise inflates its
+  // width past the header's and can replace the header in detection or match as a spurious extra column.
+  const consistent = csvShape(ctx.lines);
+  const causalQuestion = csvCausalQuestion(ctx.intent);
   if (!(nonEmpty >= 4 && consistent.width >= 2 && consistent.count / nonEmpty >= 0.7 && !causalQuestion)) return;
   // the header is the first max-width line; rows matching the question's non-type tokens bind through it
   let headerIdx = -1;
   for (let i = 0; i < ctx.lines.length; i++) {
-    if (commaCount(ctx.lines[i] ?? "") === consistent.width) {
+    if (csvCommaCount(ctx.lines[i] ?? "") === consistent.width) {
       headerIdx = i;
       break;
     }
@@ -3813,14 +3922,9 @@ function csvTableRescue(ctx: RescueCtx): void {
   if (!(headerIdx >= 0)) return;
   const matched: number[] = [];
   for (let i = headerIdx + 1; i < ctx.lines.length; i++) {
-    if (commaCount(ctx.lines[i] ?? "") !== consistent.width) continue;
+    if (csvCommaCount(ctx.lines[i] ?? "") !== consistent.width) continue;
     const lt = ctx.selectionTokenSet(ctx.lines[i]!);
-    let overlap = 0;
-    for (const q of ctx.rescueTokens) {
-      if (TYPE_WORDS.has(q)) continue;
-      if (lt.has(q) || (TOKEN_ALIASES[q] && lt.has(TOKEN_ALIASES[q]!))) overlap++;
-    }
-    if (overlap >= 1) matched.push(i);
+    if (countTokenOverlap(lt, ctx.rescueTokens) >= 1) matched.push(i);
   }
   // all-or-nothing like the SQL pass: a row count past the cap is left for fail-open rather than
   // delivered partial-as-if-whole, and no match at all means the structure is not the answer here.
@@ -3839,7 +3943,7 @@ function sqlTableRescue(ctx: RescueCtx): void {
     let overlap = 0;
     for (const q of ctx.rescueTokens) {
       if (TYPE_WORDS.has(q)) continue;
-      if (ht.has(q) || (TOKEN_ALIASES[q] && ht.has(TOKEN_ALIASES[q]!))) overlap++;
+      if (tokenHit(ht, q)) overlap++;
     }
     if (!overlap) continue;
     ctx.add(i - 1, true);
@@ -3910,7 +4014,7 @@ function jsonRecordRescue(ctx: RescueCtx): void {
     for (const i of idxs) {
       const lt = ctx.selectionTokenSet(ctx.lines[i]!);
       for (const q of subjectTokens) {
-        if (lt.has(q) || (TOKEN_ALIASES[q] && lt.has(TOKEN_ALIASES[q]!))) {
+        if (tokenHit(lt, q)) {
           match = true;
           break;
         }
@@ -3952,6 +4056,27 @@ function jsonRecordRescue(ctx: RescueCtx): void {
   }
 }
 
+/** Whether a `diff --git` header's file binds the question: a literal basename-with-extension mention
+ * beats every token exclusion — src/main.ts really is a file named main — while a bare git-ref word
+ * never matches one. A rename binds both sides: the question names the file it knew, whichever side
+ * of the arrow that name is on. */
+function diffHeadBinds(ctx: RescueCtx, m: RegExpExecArray | null, fileTerms: string[]): boolean {
+  const basenames = m ? [m[1] ?? "", m[2] ?? ""].map((x) => x.split("/").pop() ?? "") : [""];
+  return (
+    basenames.some(
+      (b) =>
+        b.length > 4 &&
+        // Word characters alone break the literal: sentence punctuation after a filename is normal,
+        // while the x of main.tsx is what proves a different file was meant.
+        new RegExp(`${escapeRegExp(b.toLowerCase())}(?!\\w)`).test(ctx.queryNorm),
+    ) ||
+    basenames.some((b) => {
+      const basenameToks = ctx.selectionTokenSet(b);
+      return fileTerms.some((q) => tokenHit(basenameToks, q));
+    })
+  );
+}
+
 /** `filter`'s diff-output rescue. */
 function diffOutputRescue(ctx: RescueCtx): void {
   const diffRe = /^diff --git a\/(\S+) b\/(\S+)/;
@@ -3971,24 +4096,7 @@ function diffOutputRescue(ctx: RescueCtx): void {
   for (let h = 0; h < heads.length; h++) {
     const start = heads[h]!;
     const end = h + 1 < heads.length ? heads[h + 1]! : ctx.lines.length;
-    const m = diffRe.exec(ctx.lines[start] ?? "");
-    // A rename binds both sides: the question names the file it knew, whichever side of the arrow that
-    // name is on. A literal basename-with-extension mention beats every token exclusion — src/main.ts
-    // really is a file named main — while a bare git-ref word never matches one.
-    const basenames = m ? [m[1] ?? "", m[2] ?? ""].map((x) => x.split("/").pop() ?? "") : [""];
-    const named =
-      basenames.some(
-        (b) =>
-          b.length > 4 &&
-          // Word characters alone break the literal: sentence punctuation after a filename is normal,
-          // while the x of main.tsx is what proves a different file was meant.
-          new RegExp(`${escapeRegExp(b.toLowerCase())}(?!\\w)`).test(ctx.queryNorm),
-      ) ||
-      basenames.some((b) => {
-        const basenameToks = ctx.selectionTokenSet(b);
-        return fileTerms.some((q) => basenameToks.has(q) || (TOKEN_ALIASES[q] && basenameToks.has(TOKEN_ALIASES[q]!)));
-      });
-    if (!named) continue;
+    if (!diffHeadBinds(ctx, diffRe.exec(ctx.lines[start] ?? ""), fileTerms)) continue;
     // The block extracts whole, blank context ctx.lines included: a hunk's blank ctx.lines are its structure,
     // and a deletion of a horizontal rule is exactly the evidence the question asks for.
     for (let i = start; i < end; i++) {
@@ -4014,6 +4122,18 @@ function gitLogRescue(ctx: RescueCtx): void {
   }
 }
 
+/** Certify a build-error head row plus its detail lines up to the next blank/head, within six rows. */
+function certifyBuildErrorBlock(ctx: RescueCtx, h: number): void {
+  ctx.certifyRequired(h);
+  for (let j = h + 1; j < ctx.lines.length && j < h + 7; j++) {
+    const l = ctx.lines[j] ?? "";
+    if (!l.trim() || /^ERROR in\s/.test(l) || /^\s*(FAIL|Failed)\s+\S.*\s-\s/.test(l)) break;
+    if (l.trim().length > 2) {
+      ctx.certifyRequired(j);
+    }
+  }
+}
+
 /** `filter`'s build-output rescue. */
 function buildOutputRescue(ctx: RescueCtx): void {
   const errIntent =
@@ -4025,16 +4145,7 @@ function buildOutputRescue(ctx: RescueCtx): void {
     if (/^ERROR in\s+\S/.test(l ?? "") || /^\s*(FAIL|Failed)\s+\S.*\s-\s/.test(l ?? "")) heads.push(i);
   });
   if (!(errIntent && heads.length >= 1 && heads.length <= 30)) return;
-  for (const h of heads) {
-    ctx.certifyRequired(h);
-    for (let j = h + 1; j < ctx.lines.length && j < h + 7; j++) {
-      const l = ctx.lines[j] ?? "";
-      if (!l.trim() || /^ERROR in\s/.test(l) || /^\s*(FAIL|Failed)\s+\S.*\s-\s/.test(l)) break;
-      if (l.trim().length > 2) {
-        ctx.certifyRequired(j);
-      }
-    }
-  }
+  for (const h of heads) certifyBuildErrorBlock(ctx, h);
   ctx.lines.forEach((l, i) => {
     if (/\bcompiled with\s+\d+\s+errors?\b|\bBUILD FAILED\b|\b\d+\s+errors?\s+and\s+\d+\s+warnings?\b/i.test(l ?? "")) {
       ctx.certifyRequired(i);
@@ -4061,42 +4172,18 @@ function curlVerboseRescue(ctx: RescueCtx): void {
   });
 }
 
-/** `filter`'s extremum-table rescue. */
-function extremumTableRescue(ctx: RescueCtx): void {
-  const norm = ctx.queryNorm;
-  const m = norm.match(
-    /\b(most|highest|largest|biggest|fullest|least|lowest|smallest|fewest|running out|eating|hogging|heaviest|using all|consuming)\b/,
-  );
-  if (!m) return;
-  const wantMax =
-    /^(most|highest|largest|biggest|fullest|running out|eating|hogging|heaviest|using all|using the|consuming|hogging all)$/.test(
-      m[1]!,
-    );
-  // The extremum's target is the resource the question ranks by — the noun nearest after the
-  // extremum word. "Which process uses the most CPU and how much memory" ranks by cpu; memory is
-  // only additional information, however the vocabulary array happens to be ordered.
-  const extPos = norm.indexOf(m[1]!);
-  let hit: [RegExp, RegExp] | undefined;
-  let hitPos = Infinity;
-  for (const entry of EXTREMUM_COLUMN_VOCAB) {
-    const qm = norm.match(entry[0]);
-    if (qm && qm.index !== undefined) {
-      const pos = qm.index >= extPos ? qm.index - extPos : qm.index + 1000;
-      if (pos < hitPos) {
-        hitPos = pos;
-        hit = entry;
-      }
-    }
-  }
-  // Size questions name no resource — "which image is largest" ranks the size column itself.
-  if (!hit && /\b(largest|biggest|most space)\b/.test(norm)) hit = [/\bsize\b/, /^(size|used)$/i];
-  if (!hit) return;
-  const colRe = hit[1];
+/** Locate the whitespace-aligned table whose header carries the resource column, and disambiguate
+ * which of several resource columns the question ranks by. Null when no table or no single column. */
+function extremumTarget(
+  lines: string[],
+  colRe: RegExp,
+  norm: string,
+): { headerIdx: number; cols: string[]; tc: number } | null {
   let headerIdx = -1;
   let cols: string[] = [];
-  for (let i = 0; i < Math.min(ctx.lines.length, 60); i++) {
+  for (let i = 0; i < Math.min(lines.length, 60); i++) {
     // combined captures carry several tables — the asked one may start well past the first
-    const l = ctx.lines[i] ?? "";
+    const l = lines[i] ?? "";
     const parts = l.trim().split(/\s{1,}/);
     // kubectl top tabulates exactly three columns — the resource column certifies the shape,
     // and a fourth column never arrives to rescue it.
@@ -4106,7 +4193,7 @@ function extremumTableRescue(ctx: RescueCtx): void {
       break;
     }
   }
-  if (!(headerIdx >= 0)) return;
+  if (!(headerIdx >= 0)) return null;
   let targetCols = cols.map((c, ci) => (colRe.test(c) ? ci : -1)).filter((ci) => ci >= 0);
   // Several columns can carry the resource — ps prints %MEM beside RSS and VSZ, df prints Used
   // beside Use%. The normalized column (a percent or utilization ratio) is the canonical answer
@@ -4167,8 +4254,44 @@ function extremumTableRescue(ctx: RescueCtx): void {
       }
     }
   }
-  if (!(targetCols.length === 1)) return;
-  const tc = targetCols[0]!;
+  if (!(targetCols.length === 1)) return null;
+  return { headerIdx, cols, tc: targetCols[0]! };
+}
+
+/** `filter`'s extremum-table rescue. */
+function extremumTableRescue(ctx: RescueCtx): void {
+  const norm = ctx.queryNorm;
+  const m = norm.match(
+    /\b(most|highest|largest|biggest|fullest|least|lowest|smallest|fewest|running out|eating|hogging|heaviest|using all|consuming)\b/,
+  );
+  if (!m) return;
+  const wantMax =
+    /^(most|highest|largest|biggest|fullest|running out|eating|hogging|heaviest|using all|using the|consuming|hogging all)$/.test(
+      m[1]!,
+    );
+  // The extremum's target is the resource the question ranks by — the noun nearest after the
+  // extremum word. "Which process uses the most CPU and how much memory" ranks by cpu; memory is
+  // only additional information, however the vocabulary array happens to be ordered.
+  const extPos = norm.indexOf(m[1]!);
+  let hit: [RegExp, RegExp] | undefined;
+  let hitPos = Infinity;
+  for (const entry of EXTREMUM_COLUMN_VOCAB) {
+    const qm = norm.match(entry[0]);
+    if (qm && qm.index !== undefined) {
+      const pos = qm.index >= extPos ? qm.index - extPos : qm.index + 1000;
+      if (pos < hitPos) {
+        hitPos = pos;
+        hit = entry;
+      }
+    }
+  }
+  // Size questions name no resource — "which image is largest" ranks the size column itself.
+  if (!hit && /\b(largest|biggest|most space)\b/.test(norm)) hit = [/\bsize\b/, /^(size|used)$/i];
+  if (!hit) return;
+  const colRe = hit[1];
+  const target = extremumTarget(ctx.lines, colRe, norm);
+  if (!target) return;
+  const { headerIdx, cols, tc } = target;
   // Tables are contiguous blocks: the first line that diverges from the column shape after the
   // rows have started ends the table — otherwise trailing prose noise sharing the column count
   // poisons the parse-ratio guard and the extraction never fires.
@@ -4544,6 +4667,97 @@ function diffstatRescue(ctx: RescueCtx): void {
   }
 }
 
+/** Per-line brace depth of a JSON-ish document, ignoring braces inside double-quoted strings. */
+function braceDepths(lines: string[]): number[] {
+  const depthOf: number[] = [];
+  let depth = 0;
+  let inStr = false;
+  for (let i = 0; i < lines.length; i++) {
+    depthOf[i] = depth;
+    for (const ch of lines[i] ?? "") {
+      if (ch === '"') inStr = !inStr;
+      if (inStr) continue;
+      if (ch === "{" || ch === "[") depth++;
+      if (ch === "}" || ch === "]") depth--;
+    }
+  }
+  return depthOf;
+}
+
+/** Top-level objects of a docker-inspect JSON array with their Name fields: `[start, end, name]`. */
+function dockerObjects(lines: string[], depthOf: number[]): Array<[number, number, string]> {
+  const objEnd = (start: number): number => {
+    for (let i = start + 1; i < lines.length; i++) {
+      // Object-closing lines still start inside the object — depth one above the array — so the end is
+      // the first depth-2 close after the start, not a depth-1 line that would never exist.
+      if (depthOf[i] === 2 && /^\s*\},?\s*$/.test(lines[i] ?? "")) return i;
+    }
+    return lines.length - 1;
+  };
+  const out: Array<[number, number, string]> = [];
+  for (let i = 0; i < lines.length; i++) {
+    if (!(depthOf[i] === 1 && /^\s*\{\s*$/.test(lines[i] ?? ""))) continue;
+    const en = objEnd(i);
+    let name = "";
+    for (let j = i; j <= en; j++) {
+      const m = (lines[j] ?? "").match(/"Name"\s*:\s*"\/?([\w.-]+)"/);
+      if (m) {
+        name = m[1]!.toLowerCase();
+        break;
+      }
+    }
+    out.push([i, en, name]);
+  }
+  return out;
+}
+
+/** Key-bearing lines inside `[st, en]` whose camelCase/underscore words match the query's content words. */
+function dockerKeyLines(lines: string[], st: number, en: number, qw: string[]): number[] {
+  const keyLines: number[] = [];
+  for (let i = st; i <= en; i++) {
+    const keys = [...(lines[i] ?? "").matchAll(/"(\w+)"\s*:/g)].map((m) => m[1]!);
+    if (!keys.length) continue;
+    const keyWords = keys.flatMap((k) =>
+      k
+        .replace(/([a-z])([A-Z])/g, "$1 $2")
+        .toLowerCase()
+        .split(/[\s_]+/),
+    );
+    if (
+      qw.some((w) =>
+        keyWords.some((k) => k === w || (w.length >= 4 && k.startsWith(w)) || (k.length >= 4 && w.startsWith(k))),
+      )
+    ) {
+      keyLines.push(i);
+    }
+  }
+  return keyLines;
+}
+
+/** Certify the named object's Name row plus each key line, carrying object-valued keys' nested rows. */
+function certifyDockerKeys(ctx: RescueCtx, keyLines: number[], depthOf: number[], st: number, en: number): void {
+  for (let i = st; i <= en; i++) {
+    if (/"Name"\s*:/.test(ctx.lines[i] ?? "")) {
+      ctx.certifyRequired(i);
+      break;
+    }
+  }
+  for (const i of keyLines) {
+    ctx.certifyRequired(i);
+    certifyNestedObjectRows(ctx, i, depthOf, en);
+  }
+}
+
+/** object-valued keys carry their nested values — a policy is its Name inside the braces. */
+function certifyNestedObjectRows(ctx: RescueCtx, i: number, depthOf: number[], en: number): void {
+  if (!/\{\s*$/.test(ctx.lines[i] ?? "")) return;
+  const d0 = depthOf[i] ?? 0;
+  for (let j = i + 1; j <= Math.min(en, i + 8); j++) {
+    ctx.certifyRequired(j);
+    if (depthOf[j] === d0 + 1 && /\}/.test(ctx.lines[j] ?? "")) break;
+  }
+}
+
 /** `filter`'s docker-inspect rescue: answers live deep inside one object of a JSON array segmented by brace depth. */
 function dockerInspectRescue(ctx: RescueCtx): void {
   // docker inspect answers live deep inside one object of a JSON array: the restart policy of the worker
@@ -4551,90 +4765,23 @@ function dockerInspectRescue(ctx: RescueCtx): void {
   // containers are decoys. Segment the top-level objects by brace depth; when the question names exactly
   // one of them, its key-path ctx.lines bind inside that object's range and nowhere else. Anything ambiguous
   // — no named object, several matches, no matching key — leaves the output untouched.
-  const depthOf: number[] = [];
-  let depth = 0;
-  let inStr = false;
-  for (let i = 0; i < ctx.lines.length; i++) {
-    depthOf[i] = depth;
-    for (const ch of ctx.lines[i] ?? "") {
-      if (ch === '"') inStr = !inStr;
-      if (inStr) continue;
-      if (ch === "{" || ch === "[") depth++;
-      if (ch === "}" || ch === "]") depth--;
-    }
-  }
-  const objStarts = ctx.scanRows((line, i) => depthOf[i] === 1 && /^\s*\{\s*$/.test(line));
-  if (objStarts.length >= 1 && objStarts.length <= 20) {
-    // Object-closing ctx.lines still start inside the object — depth one above the array — so the end is
-    // the first depth-2 close after the start, not a depth-1 line that would never exist.
-    const objEnd = (start: number): number => {
-      for (let i = start + 1; i < ctx.lines.length; i++) {
-        if (depthOf[i] === 2 && /^\s*\},?\s*$/.test(ctx.lines[i] ?? "")) return i;
-      }
-      return ctx.lines.length - 1;
-    };
-    const named: Array<[number, number]> = [];
-    for (const st of objStarts) {
-      const en = objEnd(st);
-      let name = "";
-      for (let i = st; i <= en; i++) {
-        const m = (ctx.lines[i] ?? "").match(/"Name"\s*:\s*"\/?([\w.-]+)"/);
-        if (m) {
-          name = m[1]!.toLowerCase();
-          break;
-        }
-      }
-      // Names match the raw question — normalizing strips hyphens, turning worker-1 into worker and
-      // binding the wrong sibling container. Hyphenated words carry their own boundaries here.
-      const rawQ = (ctx.intent + " " + ctx.args).toLowerCase();
-      if (name && new RegExp(`(^|[^\\w-])${escapeRegExp(name)}([^\\w-]|$)`).test(rawQ)) {
-        named.push([st, en]);
-      }
-    }
-    if (named.length === 1) {
-      const [st, en] = named[0]!;
-      const qw = ctx.queryNorm.split(/[^a-z]+/).filter((w) => w.length >= 3 && !DOCKER_INSPECT_STOPWORDS.has(w));
-      // Keys hide anywhere in the line — inline objects carry `"HostConfig": { "RestartPolicy": ...`
-      // on one row — so every key occurrence in the line is a candidate, not just the leading one.
-      const keyLines: number[] = [];
-      for (let i = st; i <= en; i++) {
-        const keys = [...(ctx.lines[i] ?? "").matchAll(/"(\w+)"\s*:/g)].map((m) => m[1]!);
-        if (!keys.length) continue;
-        const keyWords = keys.flatMap((k) =>
-          k
-            .replace(/([a-z])([A-Z])/g, "$1 $2")
-            .toLowerCase()
-            .split(/[\s_]+/),
-        );
-        if (
-          qw.some((w) =>
-            keyWords.some((k) => k === w || (w.length >= 4 && k.startsWith(w)) || (k.length >= 4 && w.startsWith(k))),
-          )
-        ) {
-          keyLines.push(i);
-        }
-      }
-      if (keyLines.length >= 1 && keyLines.length <= 8) {
-        for (let i = st; i <= en; i++) {
-          if (/"Name"\s*:/.test(ctx.lines[i] ?? "")) {
-            ctx.certifyRequired(i);
-            break;
-          }
-        }
-        for (const i of keyLines) {
-          ctx.certifyRequired(i);
-          // object-valued keys carry their nested values — a policy is its Name inside the braces
-          if (/\{\s*$/.test(ctx.lines[i] ?? "")) {
-            const d0 = depthOf[i] ?? 0;
-            for (let j = i + 1; j <= Math.min(en, i + 8); j++) {
-              ctx.certifyRequired(j);
-              if (depthOf[j] === d0 + 1 && /\}/.test(ctx.lines[j] ?? "")) break;
-            }
-          }
-        }
-      }
-    }
-  }
+  const depthOf = braceDepths(ctx.lines);
+  const objects = dockerObjects(ctx.lines, depthOf);
+  if (!(objects.length >= 1 && objects.length <= 20)) return;
+  // Names match the raw question — normalizing strips hyphens, turning worker-1 into worker and
+  // binding the wrong sibling container. Hyphenated words carry their own boundaries here.
+  const rawQ = (ctx.intent + " " + ctx.args).toLowerCase();
+  const named = objects.filter(
+    ([, , name]) => name && new RegExp(`(^|[^\\w-])${escapeRegExp(name)}([^\\w-]|$)`).test(rawQ),
+  );
+  if (named.length !== 1) return;
+  const [st, en] = named[0]!;
+  const qw = ctx.queryNorm.split(/[^a-z]+/).filter((w) => w.length >= 3 && !DOCKER_INSPECT_STOPWORDS.has(w));
+  // Keys hide anywhere in the line — inline objects carry `"HostConfig": { "RestartPolicy": ...`
+  // on one row — so every key occurrence in the line is a candidate, not just the leading one.
+  const keyLines = dockerKeyLines(ctx.lines, st, en, qw);
+  if (!(keyLines.length >= 1 && keyLines.length <= 8)) return;
+  certifyDockerKeys(ctx, keyLines, depthOf, st, en);
 }
 
 /** `filter`'s vulnerability-report rescue. */
@@ -4872,25 +5019,28 @@ function gitStatusSectionRescue(ctx: RescueCtx): void {
 
 /** `filter`'s ping-statistics rescue. */
 function pingStatsRescue(ctx: RescueCtx): void {
-  if (/\b(loss|lost|latency|rtt|ping|roundtrip|round trip)\b/.test(ctx.queryNorm)) {
-    // Multiple ping runs each carry their own trailer — pairing is positional: a run's rtt line
-    // is the one within its own statistics block, never a later run's.
-    for (let statIdx = 0; statIdx < ctx.lines.length; statIdx++) {
-      if (!/packets transmitted/.test(ctx.lines[statIdx] ?? "")) continue;
-      ctx.certify(statIdx);
-      // The statistics header names the host — without it the measurements are unattributed.
-      if (statIdx > 0 && /--- .* ping statistics ---/.test(ctx.lines[statIdx - 1] ?? "")) {
-        ctx.chosen.add(statIdx - 1);
-        ctx.structurallyAdded.add(statIdx - 1);
-      }
-      for (let j = statIdx + 1; j <= Math.min(statIdx + 3, ctx.lines.length - 1); j++) {
-        if (/^(rtt|round-trip)\s/.test((ctx.lines[j] ?? "").trim())) {
-          ctx.certify(j);
-          break;
-        }
-        if (/packets transmitted/.test(ctx.lines[j] ?? "")) break;
-      }
+  if (!/\b(loss|lost|latency|rtt|ping|roundtrip|round trip)\b/.test(ctx.queryNorm)) return;
+  // Multiple ping runs each carry their own trailer — pairing is positional: a run's rtt line
+  // is the one within its own statistics block, never a later run's.
+  for (let statIdx = 0; statIdx < ctx.lines.length; statIdx++) {
+    if (/packets transmitted/.test(ctx.lines[statIdx] ?? "")) certifyPingBlock(ctx, statIdx);
+  }
+}
+
+/** Certify one ping run's statistics row, its host-naming header, and its rtt trailer. */
+function certifyPingBlock(ctx: RescueCtx, statIdx: number): void {
+  ctx.certify(statIdx);
+  // The statistics header names the host — without it the measurements are unattributed.
+  if (statIdx > 0 && /--- .* ping statistics ---/.test(ctx.lines[statIdx - 1] ?? "")) {
+    ctx.chosen.add(statIdx - 1);
+    ctx.structurallyAdded.add(statIdx - 1);
+  }
+  for (let j = statIdx + 1; j <= Math.min(statIdx + 3, ctx.lines.length - 1); j++) {
+    if (/^(rtt|round-trip)\s/.test((ctx.lines[j] ?? "").trim())) {
+      ctx.certify(j);
+      break;
     }
+    if (/packets transmitted/.test(ctx.lines[j] ?? "")) break;
   }
 }
 
@@ -4935,18 +5085,25 @@ function loginListingRescue(ctx: RescueCtx): void {
 
 /** `filter`'s outdated-package rescue. */
 function outdatedPackageRescue(ctx: RescueCtx): void {
-  if (/\b(outdated|out of date|upgrade|upgradable|updates available)\b/.test(ctx.queryNorm)) {
-    const hdrIdx = ctx.lines.findIndex(
-      (l) => /^\s*Package\s+/.test(l ?? "") && /\b(Current|Wanted|Latest)\b/.test(l ?? ""),
-    );
-    if (!(hdrIdx >= 0)) return;
-    ctx.certify(hdrIdx);
-    for (let i = hdrIdx + 1; i < ctx.lines.length; i++) {
-      const parts = (ctx.lines[i] ?? "").trim().split(/\s+/);
-      if (parts.length >= 3 && (/\d/.test(parts[1] ?? "") || /^missing$/i.test(parts[1] ?? ""))) {
-        ctx.certify(i);
-      } else if ((ctx.lines[i] ?? "").trim()) break;
+  if (!/\b(outdated|out of date|upgrade|upgradable|updates available)\b/.test(ctx.queryNorm)) return;
+  const hdrIdx = ctx.lines.findIndex(
+    (l) => /^\s*Package\s+/.test(l ?? "") && /\b(Current|Wanted|Latest)\b/.test(l ?? ""),
+  );
+  if (!(hdrIdx >= 0)) return;
+  ctx.certify(hdrIdx);
+  certifyOutdatedRows(ctx, hdrIdx);
+}
+
+/** Certify contiguous package rows beneath the outdated header: three columns whose second is a
+ * version or "missing"; the first divergent nonblank line ends the table. */
+function certifyOutdatedRows(ctx: RescueCtx, hdrIdx: number): void {
+  for (let i = hdrIdx + 1; i < ctx.lines.length; i++) {
+    const parts = (ctx.lines[i] ?? "").trim().split(/\s+/);
+    if (parts.length >= 3 && (/\d/.test(parts[1] ?? "") || /^missing$/i.test(parts[1] ?? ""))) {
+      ctx.certify(i);
+      continue;
     }
+    if ((ctx.lines[i] ?? "").trim()) break;
   }
 }
 
@@ -5398,31 +5555,20 @@ function lsSizeRescue(ctx: RescueCtx): void {
 
 /** `filter`'s firewall-table rescue. */
 function firewallTableRescue(ctx: RescueCtx): void {
-  if (/\b(denied|deny|blocked|dropped|reject|rejected)\b/.test(ctx.queryNorm)) {
-    let fwVerdict = "DENY";
-    if (/\bdrop/.test(ctx.queryNorm)) fwVerdict = "DROP";
-    else if (/\breject/.test(ctx.queryNorm)) fwVerdict = "REJECT";
-    let fwHeader = -1;
-    for (let i = 0; i < Math.min(ctx.lines.length, 8); i++) {
-      if (
-        /^To\s+Action\s+From/.test((ctx.lines[i] ?? "").trim()) ||
-        /^target\s+prot/i.test((ctx.lines[i] ?? "").trim())
-      ) {
-        fwHeader = i;
-        break;
-      }
-    }
-    const fwHits = ctx.scanRows((line) => {
-      const parts = line.trim().split(/\s+/);
-      return parts.length >= 3 && parts.some((c) => c.toUpperCase() === fwVerdict);
-    });
-    if (fwHits.length >= 1 && fwHits.length <= 20) {
-      if (fwHeader >= 0) {
-        ctx.certify(fwHeader);
-      }
-      ctx.certifyRows(fwHits);
-    }
-  }
+  if (!/\b(denied|deny|blocked|dropped|reject|rejected)\b/.test(ctx.queryNorm)) return;
+  let fwVerdict = "DENY";
+  if (/\bdrop/.test(ctx.queryNorm)) fwVerdict = "DROP";
+  else if (/\breject/.test(ctx.queryNorm)) fwVerdict = "REJECT";
+  const fwHeader = ctx.lines
+    .slice(0, 8)
+    .findIndex((l) => /^To\s+Action\s+From/.test((l ?? "").trim()) || /^target\s+prot/i.test((l ?? "").trim()));
+  const fwHits = ctx.scanRows((line) => {
+    const parts = line.trim().split(/\s+/);
+    return parts.length >= 3 && parts.some((c) => c.toUpperCase() === fwVerdict);
+  });
+  if (!(fwHits.length >= 1 && fwHits.length <= 20)) return;
+  if (fwHeader >= 0) ctx.certify(fwHeader);
+  ctx.certifyRows(fwHits);
 }
 
 /** `filter`'s du-size rescue: biggest-directory questions extract the topping size row. */
@@ -5430,19 +5576,24 @@ function duSizeRescue(ctx: RescueCtx): void {
   // du rows are a size and a path with no header at all — the biggest-directory question ranks
   // the suffixed first column exactly like ls ranks its fifth.
   if (
-    /\b(largest|biggest|most space|smallest)\b/.test(ctx.queryNorm) &&
-    /\b(dir|directory|directories|folder|space)\b/.test(ctx.queryNorm)
-  ) {
-    const rows: Array<[number, number]> = [];
-    for (let i = 0; i < ctx.lines.length; i++) {
-      const m3 = /^\s*(\d+(?:\.\d+)?)([KMGT]?)B?\s+\S/.exec((ctx.lines[i] ?? "").trim());
-      if (m3 && (m3[2] || /^\s*\d/.test(ctx.lines[i] ?? ""))) {
-        const num = parseFloat(m3[1] ?? "0") * (DU_SCALE[(m3[2] ?? "").toLowerCase()] ?? 1);
-        rows.push([i, num]);
-      }
+    !/\b(largest|biggest|most space|smallest)\b/.test(ctx.queryNorm) ||
+    !/\b(dir|directory|directories|folder|space)\b/.test(ctx.queryNorm)
+  )
+    return;
+  certifyExtremeRow(ctx, duRows(ctx), /\bsmallest\b/.test(ctx.queryNorm));
+}
+
+/** `[line, scaled size]` rows of a du listing — a suffixed first column and a path, no header. */
+function duRows(ctx: RescueCtx): Array<[number, number]> {
+  const rows: Array<[number, number]> = [];
+  for (let i = 0; i < ctx.lines.length; i++) {
+    const m3 = /^\s*(\d+(?:\.\d+)?)([KMGT]?)B?\s+\S/.exec((ctx.lines[i] ?? "").trim());
+    if (m3 && (m3[2] || /^\s*\d/.test(ctx.lines[i] ?? ""))) {
+      const num = parseFloat(m3[1] ?? "0") * (DU_SCALE[(m3[2] ?? "").toLowerCase()] ?? 1);
+      rows.push([i, num]);
     }
-    certifyExtremeRow(ctx, rows, /\bsmallest\b/.test(ctx.queryNorm));
   }
+  return rows;
 }
 
 /** `filter`'s lowercase-status-table rescue. */
@@ -5694,6 +5845,17 @@ function denseTabularScan(lines: readonly string[]): boolean {
   return Math.max(commaRows, alignedRows, pipeRows) >= Math.min(10, Math.ceil(limit / 3));
 }
 
+/** Whether a PASS/checkmark line itself carries the requested typed value — a deadline, a version, an
+ * amount. Success vocabulary is intrinsic to pass lines, so a status-type match proves nothing; only
+ * value-carrying types (dates, amounts, versions, references) make the wrapper evidence. */
+function passLineCarriesValue(ctx: RescueCtx, i: number): boolean {
+  for (const type of evidenceTypesNormalized(ctx.normOf(i))) {
+    if (type === "status") continue;
+    if (ctx.qtypes.has(type) && concreteTypeValue(type, ctx.lines[i]!)) return true;
+  }
+  return false;
+}
+
 /** Best utility among evidence-shaped lines: shell echoes and valueless pass lines are boilerplate whose
  * residual utility must not veto an otherwise empty output's confident null. */
 function evidenceMaxUtilityScan(ctx: RescueCtx): number {
@@ -5704,20 +5866,7 @@ function evidenceMaxUtilityScan(ctx: RescueCtx): number {
     // amount — is evidence in an unusual wrapper, not boilerplate: a renderer-shifted score must not let the
     // null gate erase it. Only bare echoes and valueless pass ctx.lines are excluded.
     if (/^\s*\$\s/.test(ctx.lines[i]!)) continue;
-    if (/^\s*(?:PASS\b|✓\s)/.test(ctx.lines[i]!)) {
-      const types = evidenceTypesNormalized(ctx.normOf(i));
-      let carriesRequestedValue = false;
-      for (const type of types) {
-        // Success vocabulary is intrinsic to pass ctx.lines, so a status-type match proves nothing; only
-        // value-carrying types (dates, amounts, versions, references) make the wrapper evidence.
-        if (type === "status") continue;
-        if (ctx.qtypes.has(type) && concreteTypeValue(type, ctx.lines[i]!)) {
-          carriesRequestedValue = true;
-          break;
-        }
-      }
-      if (!carriesRequestedValue) continue;
-    }
+    if (/^\s*(?:PASS\b|✓\s)/.test(ctx.lines[i]!) && !passLineCarriesValue(ctx, i)) continue;
     if (ctx.utility[i]! > best) best = ctx.utility[i]!;
   }
   return best;
@@ -5730,7 +5879,7 @@ function attributionUnbound(ctx: RescueCtx, selected: readonly number[]): boolea
   const subjectTermsFinal = [...ctx.rescueTokens].filter((q) => !TYPE_WORDS.has(q) && ctx.standaloneTok(q));
   const carriesSubject = (line: string) => {
     const lt = ctx.selectionTokenSet(line);
-    return subjectTermsFinal.some((q) => lt.has(q) || (TOKEN_ALIASES[q] && lt.has(TOKEN_ALIASES[q]!)));
+    return subjectTermsFinal.some((q) => tokenHit(lt, q));
   };
   const hasLiveSubjectCarrier = () =>
     ctx.lines.some(
@@ -6747,7 +6896,7 @@ export class ToolFilter {
     const rescueOverlapCount = (line: string) => {
       const lt = selectionTokenSet(line);
       let n = 0;
-      for (const q of rescueTokens) if (lt.has(q) || (TOKEN_ALIASES[q] && lt.has(TOKEN_ALIASES[q]!))) n++;
+      for (const q of rescueTokens) if (tokenHit(lt, q)) n++;
       return n;
     };
     // Subject binding is measured on subject tokens alone: every deadline line contains the word "deadline", so
