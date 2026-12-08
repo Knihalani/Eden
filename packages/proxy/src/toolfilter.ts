@@ -3106,23 +3106,23 @@ function keyValueRescue(ctx: RescueCtx): void {
   }
 }
 
-/** `filter`'s YAML-mapping rescue. */
-function yamlMappingRescue(ctx: RescueCtx): void {
-  // Keys may be quoted ("cache": is the same mapping as cache:) — an unquoted mapping otherwise absorbs
-  // the quoted sibling's children into its own ancestry. Document separators reset the ancestry stack:
-  // a key in the next document has no parent in this one.
-  const yamlKeyRaw = ctx.lines.map((l) => /^\s*(?:"([^"]+)"|'([^']+)'|([\w.-]+))\s*:/.exec(l ?? ""));
+/** Yaml key/ancestry structure of a predominantly-yaml document, or null when the document is not
+ * yaml-shaped. The scan tracks block scalars, flow collections and document separators so only real
+ * mapping keys bind. */
+function yamlStructure(lines: string[]): {
+  yamlKey: (RegExpExecArray | null)[];
+  ancestors: number[][];
+} | null {
+  const yamlKeyRaw = lines.map((l) => /^\s*(?:"([^"]+)"|'([^']+)'|([\w.-]+))\s*:/.exec(l ?? ""));
   const yamlKey = yamlKeyRaw.map((m) => {
     if (!m) return null;
     return [m[0], m[1] ?? m[2] ?? m[3] ?? ""] as unknown as RegExpExecArray;
   });
-  const nonEmpty = ctx.lines.filter((l) => {
+  const nonEmpty = lines.filter((l) => {
     const t = (l ?? "").trim();
     return t && !t.startsWith("#");
   }).length;
-  const yamlCount = ctx.lines.filter(
-    (l, i) => yamlKey[i] && (l ?? "").trim() && !(l ?? "").trim().startsWith("#"),
-  ).length;
+  const yamlCount = lines.filter((l, i) => yamlKey[i] && (l ?? "").trim() && !(l ?? "").trim().startsWith("#")).length;
   // Pretty-printed JSON is not yaml however much its quoted properties parse as keys: the JSON passes
   // own record binding and subject filtering there, and yaml pruning inside a JSON document can outrank
   // and discard the answer value. Brace structure is the tell — any line that is only brackets means the
@@ -3133,26 +3133,19 @@ function yamlMappingRescue(ctx: RescueCtx): void {
   // Lone brackets, not leading characters: a document opening `[INFO]` line or a wrapped flow mapping's
   // braces are not JSON structure, but HTTP headers in front of a JSON body must not shield the body
   // either. Pretty-printed JSON always has a bracket alone on its line at both ends of the document.
-  const loneOpen = ctx.lines.some((l) => /^\s*[\{\[]\s*$/.test(l ?? ""));
-  const loneClose = ctx.lines.some((l) => /^\s*[\}\]]\s*,?\s*$/.test(l ?? ""));
+  const loneOpen = lines.some((l) => /^\s*[\{\[]\s*$/.test(l ?? ""));
+  const loneClose = lines.some((l) => /^\s*[\}\]]\s*,?\s*$/.test(l ?? ""));
   const jsonShaped = loneOpen && loneClose;
-  if (!(nonEmpty >= 4 && yamlCount / nonEmpty >= 0.5 && !jsonShaped)) return;
-  // Question-only tokens: ctx.rescueTokens folds the tool arguments in, and a filename naming another
-  // mapping (cache-config.yaml) must not credit that mapping with words the question never asked —
-  // the filename's subject relevance is real for retrieval, but inside precise key structure it only
-  // inflates sibling mappings past the requested one.
-  const yamlQuestionTokens = new Set(
-    [...ctx.selectionTokenSet(ctx.intent)].filter((x) => x.length > 3 && !GENERIC_RESCUE_WORDS.has(x)),
-  );
+  if (!(nonEmpty >= 4 && yamlCount / nonEmpty >= 0.5 && !jsonShaped)) return null;
   // Ancestor keys by indentation: a key line at indent d is the parent of deeper keys until the indent
   // returns to d or less.
-  const ancestors: number[][] = ctx.lines.map(() => []);
+  const ancestors: number[][] = lines.map(() => []);
   const stack: { ind: number; line: number }[] = [];
   // Block scalar content is prose, not keys: a `runbook: |` example line `timeout: 999s` inside the
   // scalar is documentation, and treating it as a field both steals the type word's binding and can
   // outrank the live setting. A scalar swallows every deeper-indented line beneath its opener.
   let scalarIndent = -1;
-  // Flow collections inline (`healthcheck: {` wrapping over ctx.lines) are not mapping structure: their
+  // Flow collections inline (`healthcheck: {` wrapping over lines) are not mapping structure: their
   // entries align with the opener and would bind as the outer mapping's own children, so a nested
   // health-check timeout presents as the service's direct timeout. Brace depth closes them out.
   let flowIndent = -1;
@@ -3177,16 +3170,16 @@ function yamlMappingRescue(ctx: RescueCtx): void {
     }
     return d;
   };
-  for (let i = 0; i < ctx.lines.length; i++) {
-    const rawInd = /^ */.exec(ctx.lines[i]!)![0].length;
+  for (let i = 0; i < lines.length; i++) {
+    const rawInd = /^ */.exec(lines[i]!)![0].length;
     if (scalarIndent >= 0) {
-      if ((ctx.lines[i] ?? "").trim() && rawInd > scalarIndent) {
+      if ((lines[i] ?? "").trim() && rawInd > scalarIndent) {
         yamlKey[i] = null;
         continue;
       }
       scalarIndent = -1;
     }
-    if (/^\s*(---|\.\.\.)\s*$/.test(ctx.lines[i] ?? "")) {
+    if (/^\s*(---|\.\.\.)\s*$/.test(lines[i] ?? "")) {
       stack.length = 0;
       yamlKey[i] = null;
       continue;
@@ -3194,10 +3187,10 @@ function yamlMappingRescue(ctx: RescueCtx): void {
     if (flowIndent >= 0) {
       // The closer often shares its line with the final value (`retries: 3}`) — only the bracket
       // balance matters, or the flow state leaks and swallows every mapping key after it.
-      const flowCode = (ctx.lines[i] ?? "").replace(/\s+#.*$/, "");
+      const flowCode = (lines[i] ?? "").replace(/\s+#.*$/, "");
       yamlKey[i] = null;
       flowDepth += bracketDelta(flowCode);
-      if (flowDepth <= 0 || !(ctx.lines[i] ?? "").trim()) {
+      if (flowDepth <= 0 || !(lines[i] ?? "").trim()) {
         flowIndent = -1;
         flowDepth = 0;
       }
@@ -3211,36 +3204,58 @@ function yamlMappingRescue(ctx: RescueCtx): void {
     // The scalar opener is syntax, so it is tested on the line's code part only: a trailing comment
     // that itself ends in `: |` ("payment:  # override: |") is prose about the mapping, and reading it
     // as an opener swallows the mapping's real children into pretend scalar text.
-    const codePart = (ctx.lines[i] ?? "").replace(/\s+#.*$/, "");
+    const codePart = (lines[i] ?? "").replace(/\s+#.*$/, "");
     if (/:\s*[|>][+-]?\s*$/.test(codePart)) scalarIndent = ind;
     else if (/:\s*[\{\[][^\}\]]*$/.test(codePart)) {
       flowIndent = ind;
       flowDepth = bracketDelta(codePart);
     }
   }
+  return { yamlKey, ancestors };
+}
+
+/** `filter`'s YAML-mapping rescue. */
+function yamlMappingRescue(ctx: RescueCtx): void {
+  // Keys may be quoted ("cache": is the same mapping as cache:) — an unquoted mapping otherwise absorbs
+  // the quoted sibling's children into its own ancestry. Document separators reset the ancestry stack:
+  // a key in the next document has no parent in this one.
+  const ys = yamlStructure(ctx.lines);
+  if (!ys) return;
+  const { yamlKey, ancestors } = ys;
+  // Question-only tokens: ctx.rescueTokens folds the tool arguments in, and a filename naming another
+  // mapping (cache-config.yaml) must not credit that mapping with words the question never asked —
+  // the filename's subject relevance is real for retrieval, but inside precise key structure it only
+  // inflates sibling mappings past the requested one.
+  const yamlQuestionTokens = new Set(
+    [...ctx.selectionTokenSet(ctx.intent)].filter((x) => x.length > 3 && !GENERIC_RESCUE_WORDS.has(x)),
+  );
   // Binding completion: any selected field line keeps its ancestor keys with it, so a bare `timeout: 2s`
   // is never disembodied from the `cache:` mapping it answers inside.
   for (const i of [...ctx.chosen]) {
     if (!yamlKey[i]) continue;
     for (const a of ancestors[i]!) ctx.add(a, true);
   }
+  const overlapCount = (i: number): number => {
+    const toks = new Set<string>();
+    for (const j of [i, ...ancestors[i]!]) {
+      for (const tok of (yamlKey[j]![1] ?? "").toLowerCase().split(/[^a-z0-9]+/)) if (tok) toks.add(tok);
+    }
+    let n = 0;
+    for (const q of yamlQuestionTokens) {
+      if (toks.has(q) || (TOKEN_ALIASES[q] && toks.has(TOKEN_ALIASES[q]!))) n++;
+    }
+    return n;
+  };
   // Path-aware insertion: a leaf key answers through its full path (`payment` + `timeout`), so overlap
   // counts the ancestor keys' tokens too — the exact structural signal the hash lottery cannot see.
   for (let i = 0; i < ctx.lines.length; i++) {
     if (!yamlKey[i]) continue;
-    const pathTokens = new Set<string>();
-    for (const j of [i, ...ancestors[i]!]) {
-      for (const tok of (yamlKey[j]![1] ?? "").toLowerCase().split(/[^a-z0-9]+/)) if (tok) pathTokens.add(tok);
-    }
     // Type-independent counting, deliberate and scoped to this pass: the question's subject is often
     // itself type vocabulary ("payment" is payment-type), which blinds type-filtered subject matching
     // to exactly the binding that matters. Inside a predominantly-yaml mapping a key path is precise
     // structure, so every question token counts — the noise risk the type filter exists for does not
     // apply to literal key names.
-    let overlap = 0;
-    for (const q of yamlQuestionTokens) {
-      if (pathTokens.has(q) || (TOKEN_ALIASES[q] && pathTokens.has(TOKEN_ALIASES[q]!))) overlap++;
-    }
+    const overlap = overlapCount(i);
     if (overlap >= 2) {
       ctx.add(i, true);
       for (const a of ancestors[i]!) ctx.add(a, true);
@@ -3254,17 +3269,6 @@ function yamlMappingRescue(ctx: RescueCtx): void {
   // the question than the rest, the rest are same-type decoys from other mappings. Removal is strictly
   // conditional on a strictly-better positive match surviving, and the keep set closes under ancestry
   // first because a binding key never carries the leaf's type vocabulary itself.
-  const overlapCount = (i: number): number => {
-    const toks = new Set<string>();
-    for (const j of [i, ...ancestors[i]!]) {
-      for (const tok of (yamlKey[j]![1] ?? "").toLowerCase().split(/[^a-z0-9]+/)) if (tok) toks.add(tok);
-    }
-    let n = 0;
-    for (const q of yamlQuestionTokens) {
-      if (toks.has(q) || (TOKEN_ALIASES[q] && toks.has(TOKEN_ALIASES[q]!))) n++;
-    }
-    return n;
-  };
   // Only value-carrying leaves compete as evidence: a bare mapping key (`payment:`) is binding
   // structure, never a decoy, and pruning it away is exactly the disembodiment this pass exists to fix.
   const selectedFields = [...ctx.chosen].filter(
@@ -4544,6 +4548,94 @@ function diffstatRescue(ctx: RescueCtx): void {
   }
 }
 
+/** Per-line brace depth of a JSON-ish document, ignoring braces inside double-quoted strings. */
+function braceDepths(lines: string[]): number[] {
+  const depthOf: number[] = [];
+  let depth = 0;
+  let inStr = false;
+  for (let i = 0; i < lines.length; i++) {
+    depthOf[i] = depth;
+    for (const ch of lines[i] ?? "") {
+      if (ch === '"') inStr = !inStr;
+      if (inStr) continue;
+      if (ch === "{" || ch === "[") depth++;
+      if (ch === "}" || ch === "]") depth--;
+    }
+  }
+  return depthOf;
+}
+
+/** Top-level objects of a docker-inspect JSON array with their Name fields: `[start, end, name]`. */
+function dockerObjects(lines: string[], depthOf: number[]): Array<[number, number, string]> {
+  const objEnd = (start: number): number => {
+    for (let i = start + 1; i < lines.length; i++) {
+      // Object-closing lines still start inside the object — depth one above the array — so the end is
+      // the first depth-2 close after the start, not a depth-1 line that would never exist.
+      if (depthOf[i] === 2 && /^\s*\},?\s*$/.test(lines[i] ?? "")) return i;
+    }
+    return lines.length - 1;
+  };
+  const out: Array<[number, number, string]> = [];
+  for (let i = 0; i < lines.length; i++) {
+    if (!(depthOf[i] === 1 && /^\s*\{\s*$/.test(lines[i] ?? ""))) continue;
+    const en = objEnd(i);
+    let name = "";
+    for (let j = i; j <= en; j++) {
+      const m = (lines[j] ?? "").match(/"Name"\s*:\s*"\/?([\w.-]+)"/);
+      if (m) {
+        name = m[1]!.toLowerCase();
+        break;
+      }
+    }
+    out.push([i, en, name]);
+  }
+  return out;
+}
+
+/** Key-bearing lines inside `[st, en]` whose camelCase/underscore words match the query's content words. */
+function dockerKeyLines(lines: string[], st: number, en: number, qw: string[]): number[] {
+  const keyLines: number[] = [];
+  for (let i = st; i <= en; i++) {
+    const keys = [...(lines[i] ?? "").matchAll(/"(\w+)"\s*:/g)].map((m) => m[1]!);
+    if (!keys.length) continue;
+    const keyWords = keys.flatMap((k) =>
+      k
+        .replace(/([a-z])([A-Z])/g, "$1 $2")
+        .toLowerCase()
+        .split(/[\s_]+/),
+    );
+    if (
+      qw.some((w) =>
+        keyWords.some((k) => k === w || (w.length >= 4 && k.startsWith(w)) || (k.length >= 4 && w.startsWith(k))),
+      )
+    ) {
+      keyLines.push(i);
+    }
+  }
+  return keyLines;
+}
+
+/** Certify the named object's Name row plus each key line, carrying object-valued keys' nested rows. */
+function certifyDockerKeys(ctx: RescueCtx, keyLines: number[], depthOf: number[], st: number, en: number): void {
+  for (let i = st; i <= en; i++) {
+    if (/"Name"\s*:/.test(ctx.lines[i] ?? "")) {
+      ctx.certifyRequired(i);
+      break;
+    }
+  }
+  for (const i of keyLines) {
+    ctx.certifyRequired(i);
+    // object-valued keys carry their nested values — a policy is its Name inside the braces
+    if (/\{\s*$/.test(ctx.lines[i] ?? "")) {
+      const d0 = depthOf[i] ?? 0;
+      for (let j = i + 1; j <= Math.min(en, i + 8); j++) {
+        ctx.certifyRequired(j);
+        if (depthOf[j] === d0 + 1 && /\}/.test(ctx.lines[j] ?? "")) break;
+      }
+    }
+  }
+}
+
 /** `filter`'s docker-inspect rescue: answers live deep inside one object of a JSON array segmented by brace depth. */
 function dockerInspectRescue(ctx: RescueCtx): void {
   // docker inspect answers live deep inside one object of a JSON array: the restart policy of the worker
@@ -4551,90 +4643,23 @@ function dockerInspectRescue(ctx: RescueCtx): void {
   // containers are decoys. Segment the top-level objects by brace depth; when the question names exactly
   // one of them, its key-path ctx.lines bind inside that object's range and nowhere else. Anything ambiguous
   // — no named object, several matches, no matching key — leaves the output untouched.
-  const depthOf: number[] = [];
-  let depth = 0;
-  let inStr = false;
-  for (let i = 0; i < ctx.lines.length; i++) {
-    depthOf[i] = depth;
-    for (const ch of ctx.lines[i] ?? "") {
-      if (ch === '"') inStr = !inStr;
-      if (inStr) continue;
-      if (ch === "{" || ch === "[") depth++;
-      if (ch === "}" || ch === "]") depth--;
-    }
-  }
-  const objStarts = ctx.scanRows((line, i) => depthOf[i] === 1 && /^\s*\{\s*$/.test(line));
-  if (objStarts.length >= 1 && objStarts.length <= 20) {
-    // Object-closing ctx.lines still start inside the object — depth one above the array — so the end is
-    // the first depth-2 close after the start, not a depth-1 line that would never exist.
-    const objEnd = (start: number): number => {
-      for (let i = start + 1; i < ctx.lines.length; i++) {
-        if (depthOf[i] === 2 && /^\s*\},?\s*$/.test(ctx.lines[i] ?? "")) return i;
-      }
-      return ctx.lines.length - 1;
-    };
-    const named: Array<[number, number]> = [];
-    for (const st of objStarts) {
-      const en = objEnd(st);
-      let name = "";
-      for (let i = st; i <= en; i++) {
-        const m = (ctx.lines[i] ?? "").match(/"Name"\s*:\s*"\/?([\w.-]+)"/);
-        if (m) {
-          name = m[1]!.toLowerCase();
-          break;
-        }
-      }
-      // Names match the raw question — normalizing strips hyphens, turning worker-1 into worker and
-      // binding the wrong sibling container. Hyphenated words carry their own boundaries here.
-      const rawQ = (ctx.intent + " " + ctx.args).toLowerCase();
-      if (name && new RegExp(`(^|[^\\w-])${escapeRegExp(name)}([^\\w-]|$)`).test(rawQ)) {
-        named.push([st, en]);
-      }
-    }
-    if (named.length === 1) {
-      const [st, en] = named[0]!;
-      const qw = ctx.queryNorm.split(/[^a-z]+/).filter((w) => w.length >= 3 && !DOCKER_INSPECT_STOPWORDS.has(w));
-      // Keys hide anywhere in the line — inline objects carry `"HostConfig": { "RestartPolicy": ...`
-      // on one row — so every key occurrence in the line is a candidate, not just the leading one.
-      const keyLines: number[] = [];
-      for (let i = st; i <= en; i++) {
-        const keys = [...(ctx.lines[i] ?? "").matchAll(/"(\w+)"\s*:/g)].map((m) => m[1]!);
-        if (!keys.length) continue;
-        const keyWords = keys.flatMap((k) =>
-          k
-            .replace(/([a-z])([A-Z])/g, "$1 $2")
-            .toLowerCase()
-            .split(/[\s_]+/),
-        );
-        if (
-          qw.some((w) =>
-            keyWords.some((k) => k === w || (w.length >= 4 && k.startsWith(w)) || (k.length >= 4 && w.startsWith(k))),
-          )
-        ) {
-          keyLines.push(i);
-        }
-      }
-      if (keyLines.length >= 1 && keyLines.length <= 8) {
-        for (let i = st; i <= en; i++) {
-          if (/"Name"\s*:/.test(ctx.lines[i] ?? "")) {
-            ctx.certifyRequired(i);
-            break;
-          }
-        }
-        for (const i of keyLines) {
-          ctx.certifyRequired(i);
-          // object-valued keys carry their nested values — a policy is its Name inside the braces
-          if (/\{\s*$/.test(ctx.lines[i] ?? "")) {
-            const d0 = depthOf[i] ?? 0;
-            for (let j = i + 1; j <= Math.min(en, i + 8); j++) {
-              ctx.certifyRequired(j);
-              if (depthOf[j] === d0 + 1 && /\}/.test(ctx.lines[j] ?? "")) break;
-            }
-          }
-        }
-      }
-    }
-  }
+  const depthOf = braceDepths(ctx.lines);
+  const objects = dockerObjects(ctx.lines, depthOf);
+  if (!(objects.length >= 1 && objects.length <= 20)) return;
+  // Names match the raw question — normalizing strips hyphens, turning worker-1 into worker and
+  // binding the wrong sibling container. Hyphenated words carry their own boundaries here.
+  const rawQ = (ctx.intent + " " + ctx.args).toLowerCase();
+  const named = objects.filter(
+    ([, , name]) => name && new RegExp(`(^|[^\\w-])${escapeRegExp(name)}([^\\w-]|$)`).test(rawQ),
+  );
+  if (named.length !== 1) return;
+  const [st, en] = named[0]!;
+  const qw = ctx.queryNorm.split(/[^a-z]+/).filter((w) => w.length >= 3 && !DOCKER_INSPECT_STOPWORDS.has(w));
+  // Keys hide anywhere in the line — inline objects carry `"HostConfig": { "RestartPolicy": ...`
+  // on one row — so every key occurrence in the line is a candidate, not just the leading one.
+  const keyLines = dockerKeyLines(ctx.lines, st, en, qw);
+  if (!(keyLines.length >= 1 && keyLines.length <= 8)) return;
+  certifyDockerKeys(ctx, keyLines, depthOf, st, en);
 }
 
 /** `filter`'s vulnerability-report rescue. */
