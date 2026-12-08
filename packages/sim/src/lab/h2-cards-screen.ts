@@ -159,14 +159,7 @@ const SHOW = opt("show", "");
 if (SHOW) {
   const b = chosen.slice(0, 20);
   const day = new Date(now).toISOString().slice(0, 10);
-  const m =
-    SHOW === "K20"
-      ? compactMessages(b, day)
-      : SHOW === "R20" || SHOW === "RK20"
-        ? requestsOnly(b, day, SHOW === "RK20")
-        : SHOW === "B20r"
-          ? withRequestsExample(b, day)
-          : cardMessages(b, day, true);
+  const m = armMessages(SHOW, b, day);
   console.log(m[0]!.content);
   process.exit(0);
 }
@@ -192,16 +185,16 @@ for (let k = 0; k < b20.length; k++) {
   if (ARMS.has("B40") && k % 2 === 0 && b40[k / 2]) jobs.push({ arm: "B40", batch: b40[k / 2]! });
 }
 
+function armMessages(arm: string, batch: Parameters<typeof compactMessages>[0], day: string) {
+  if (arm === "K20") return compactMessages(batch, day);
+  if (arm === "R20" || arm === "RK20") return requestsOnly(batch, day, arm === "RK20");
+  if (arm === "B20r") return withRequestsExample(batch, day);
+  return cardMessages(batch, day, true);
+}
+
 async function run(job: Job): Promise<void> {
   const compact = job.arm === "K20" || job.arm === "RK20";
-  const messages =
-    job.arm === "K20"
-      ? compactMessages(job.batch, today)
-      : job.arm === "R20" || job.arm === "RK20"
-        ? requestsOnly(job.batch, today, job.arm === "RK20")
-        : job.arm === "B20r"
-          ? withRequestsExample(job.batch, today)
-          : cardMessages(job.batch, today, true);
+  const messages = armMessages(job.arm, job.batch, today);
   const t0 = performance.now();
   const res = await model.chat({
     messages,

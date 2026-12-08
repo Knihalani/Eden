@@ -114,7 +114,10 @@ export function keyOf(role: string, body: Body): string {
 export function outputSpecOf(body: Body): OutputSpec {
   const system = textOf(body.system);
   const tools = (body.tools ?? []).map((t) => ({ name: t.name, required: t.input_schema?.required ?? [] }));
-  const kind = tools.length ? "tools" : system.includes(JSON_INSTRUCTION) ? "json" : "text";
+  let kind: "json" | "text" | "tools";
+  if (tools.length) kind = "tools";
+  else if (system.includes(JSON_INSTRUCTION)) kind = "json";
+  else kind = "text";
   return {
     kind,
     ...(body.max_tokens ? { maxTokens: body.max_tokens } : {}),
@@ -199,7 +202,7 @@ export function messageEvents(model: string, answer: Answer, stop?: string[]): R
     events.push({ type: "content_block_stop", index });
     index++;
   }
-  const reason = cut.stopped ? "stop_sequence" : calls.length ? "tool_use" : "end_turn";
+  const reason = stopReasonOf(cut, calls);
   events.push({
     type: "message_delta",
     delta: {
@@ -232,10 +235,16 @@ export function messageJson(model: string, answer: Answer, stop?: string[]): Rec
     role: "assistant",
     model,
     content,
-    stop_reason: cut.stopped ? "stop_sequence" : calls.length ? "tool_use" : "end_turn",
+    stop_reason: stopReasonOf(cut, calls),
     stop_sequence: null,
     usage: { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 },
   };
+}
+
+function stopReasonOf(cut: { stopped: boolean }, calls: unknown[]): string {
+  if (cut.stopped) return "stop_sequence";
+  if (calls.length) return "tool_use";
+  return "end_turn";
 }
 
 const sse = (events: Record<string, unknown>[]) =>
@@ -296,7 +305,10 @@ export function installQueue(dir: string, options: { pollMs?: number; timeoutS?:
   };
 
   globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
-    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    let url: string;
+    if (typeof input === "string") url = input;
+    else if (input instanceof URL) url = input.href;
+    else url = input.url;
     if (!isMessagesUrl(url)) return real(input as Parameters<typeof fetch>[0], init);
     const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
     const raw = init?.body ?? (input instanceof Request ? await input.text() : "");

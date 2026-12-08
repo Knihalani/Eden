@@ -63,8 +63,19 @@ const t: Tally = {
   ageBuckets: {},
   constraintAge: {},
 };
-const bucket = (ageDays: number) =>
-  ageDays < 0 ? "future" : ageDays <= 7 ? "0-7" : ageDays <= 30 ? "8-30" : ageDays <= 90 ? "31-90" : ">90";
+function censusKind(c: { kind: string } | null | undefined): string {
+  if (c === undefined) return "uncovered";
+  if (c === null) return "none";
+  return c.kind;
+}
+
+const bucket = (ageDays: number) => {
+  if (ageDays < 0) return "future";
+  if (ageDays <= 7) return "0-7";
+  if (ageDays <= 30) return "8-30";
+  if (ageDays <= 90) return "31-90";
+  return ">90";
+};
 
 for (const suite of SUITE_LIST) {
   for (const variant of ["hidden", "control"] as const) {
@@ -109,7 +120,7 @@ for (const suite of SUITE_LIST) {
             eager,
             title: it.title.slice(0, 120),
             text: it.text.slice(0, 600),
-            kind: c === undefined ? "uncovered" : c === null ? "none" : c.kind,
+            kind: censusKind(c),
             actions: c ? c.actions : [],
           };
           appendFileSync(DUMP, `${JSON.stringify(line)}\n`);
