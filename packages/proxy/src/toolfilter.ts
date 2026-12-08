@@ -2632,6 +2632,165 @@ interface RescueCtx {
   readonly lineEligible: (i: number, low: string) => boolean;
   readonly jsonRecordRange: (i: number) => { text: string; start: number; end: number } | null;
   readonly ranges: () => JsonRanges | null;
+  readonly queryEnv: string | null;
+  readonly strictOverlapCount: (line: string) => number;
+  readonly denseAll: readonly number[];
+  readonly selectionTokenSet: (text: string) => Set<string>;
+  readonly relevantTypeValue: (type: string, line: string) => boolean;
+}
+
+/** A retrieval call's query text: the `query`, `q`, or `question` argument, when it parses as one. */
+function retrievalQueryOf(args: string): string {
+  try {
+    const parsed = JSON.parse(args) as { query?: unknown; q?: unknown; question?: unknown };
+    if (typeof parsed.query === "string") return parsed.query;
+    if (typeof parsed.q === "string") return parsed.q;
+    if (typeof parsed.question === "string") return parsed.question;
+  } catch {}
+  return "";
+}
+
+/** `filter`'s dense-retrieval rescues: direct-read binding and retrieval-address coverage (see the passes' notes). */
+function denseRetrievalRescues(ctx: RescueCtx): void {
+  const denseAll = ctx.denseAll;
+  // A retrieval argument is a direct address, not just more query text. When the agent searched for a document
+  // title, exact title coverage identifies the intended result even if another item has more repeated filler. Bind
+  // that title to its first evidence-bearing continuation across multi-item search results.
+  const retrievalQuery = retrievalQueryOf(ctx.args);
+  const retrievalTokens = new Set(
+    [...ctx.selectionTokenSet(retrievalQuery)].filter((x) => x.length > 3 && !GENERIC_RESCUE_WORDS.has(x)),
+  );
+  if (retrievalTokens.size && denseAll.length > 1) {
+    const scored: { i: number; coverage: number }[] = [];
+    for (const i of denseAll) {
+      const lt = ctx.selectionTokenSet(ctx.lines[i]!);
+      let coverage = 0;
+      for (const token of retrievalTokens) if (lt.has(token)) coverage++;
+      scored.push({ i, coverage });
+    }
+    scored.sort((a, b) => b.coverage - a.coverage);
+    if (/\"question\"/.test(ctx.args)) {
+      const uncovered = new Set(retrievalTokens);
+      const addedRows: number[] = [];
+      for (const row of scored) {
+        if (row.coverage < 2 || addedRows.length >= 2) break;
+        const lt = ctx.selectionTokenSet(ctx.lines[row.i]!);
+        let novel = 0;
+        for (const token of uncovered) if (lt.has(token)) novel++;
+        if (novel < 2 || ctx.explicitStale(row.i) || ctx.hostMismatchAt(row.i) || ctx.temporalMismatchAt(row.i))
+          continue;
+        ctx.add(row.i);
+        addedRows.push(row.i);
+        for (const token of uncovered) if (lt.has(token)) uncovered.delete(token);
+      }
+      // A retrieval result's indented body is part of the same item even when it uses a reference or synonym
+      // instead of repeating the title. Bind one evidence-bearing continuation without pruning other results:
+      // complementary answers in separate items still survive, unlike a single-item direct read.
+      for (const row of addedRows) {
+        for (let j = row + 1; j < ctx.lines.length && j <= row + 4; j++) {
+          if (!/^\s+\S/.test(ctx.lines[j]!)) break;
+          const typed = [...evidenceTypes(ctx.lines[j]!)].some(
+            (type) => ctx.qtypes.has(type) && ctx.relevantTypeValue(type, ctx.lines[j]!),
+          );
+          if (!ctx.wrongContextOrTime(j) && (ctx.rescueOverlapCount(ctx.lines[j]!) >= 1 || typed)) {
+            ctx.add(j);
+            break;
+          }
+        }
+      }
+    }
+    const best = scored[0]!;
+    const second = scored[1]?.coverage ?? 0;
+    const uniquelyAddressed =
+      best.coverage >= 2 &&
+      best.coverage > second &&
+      (best.coverage >= second + 2 || best.coverage >= retrievalTokens.size - 1);
+    if (
+      !/\"question\"/.test(ctx.args) &&
+      uniquelyAddressed &&
+      !ctx.explicitStale(best.i) &&
+      !ctx.hostMismatchAt(best.i)
+    ) {
+      const ownerOf = (lineIndex: number): number => {
+        for (let j = lineIndex; j >= 0; j--) if (denseAll.includes(j)) return j;
+        return -1;
+      };
+      for (const i of [...ctx.chosen]) {
+        const owner = ownerOf(i);
+        if (owner >= 0 && owner !== best.i) ctx.remove(i);
+      }
+      ctx.add(best.i);
+      for (let j = best.i + 1; j < ctx.lines.length && j <= best.i + 4; j++) {
+        if (!/^\s+\S/.test(ctx.lines[j]!)) break;
+        if (
+          !ctx.staleParent(j) &&
+          !ctx.explicitStale(j) &&
+          !ctx.hostMismatchAt(j) &&
+          (ctx.rescueOverlapCount(ctx.lines[j]!) >= 1 || retrievalTokens.size > 0)
+        ) {
+          ctx.add(j);
+          break;
+        }
+      }
+    }
+  }
+
+  if (denseAll.length === 1) {
+    const i = denseAll[0]!;
+    if (
+      !ctx.chosen.size &&
+      !ctx.explicitStale(i) &&
+      !ctx.hostMismatchAt(i) &&
+      ctx.rescueOverlapCount(ctx.lines[i]!) >= 2
+    )
+      ctx.add(i);
+    // A retrieval title is only a locator. When it is the sole item and clearly matches the request, its immediate
+    // indented body is hierarchical evidence rather than an independent low-overlap line; bind at least the first
+    // evidence-bearing continuation so the answer is not reduced to the title alone.
+    const firstBodyOverlap =
+      i + 1 < ctx.lines.length && /^\s+\S/.test(ctx.lines[i + 1]!) ? ctx.rescueOverlapCount(ctx.lines[i + 1]!) : 0;
+    if (
+      !ctx.explicitStale(i) &&
+      (ctx.rescueOverlapCount(ctx.lines[i]!) >= 2 || ctx.hasQueryBigram(ctx.lines[i]!) || firstBodyOverlap >= 2)
+    ) {
+      for (let j = i + 1; j < ctx.lines.length && j <= i + 4; j++) {
+        if (!/^\s+\S/.test(ctx.lines[j]!)) break;
+        if (
+          !ctx.wrongContextOrTime(j) &&
+          (ctx.rescueOverlapCount(ctx.lines[j]!) >= 1 ||
+            evidenceTypes(ctx.lines[j]!).size > 0 ||
+            /\d/.test(ctx.lines[j]!))
+        ) {
+          ctx.add(j);
+          break;
+        }
+      }
+    }
+  }
+}
+
+/** `filter`'s environment veto: selections naming a different single environment than the query are not its answer. */
+function environmentVeto(ctx: RescueCtx): void {
+  if (!ctx.queryEnv || /\b(compare|comparison|versus|vs\.?|both|each|difference|differs)\b/.test(ctx.queryNorm)) return;
+  for (const x of [...ctx.chosen]) {
+    if (ctx.envMismatchText(ctx.lines[x]!)) {
+      ctx.remove(x);
+      ctx.suppressed.add(x);
+    }
+  }
+}
+
+/** `filter`'s subject veto: a record line explicitly naming a different subject is not this query's evidence. */
+function subjectVeto(ctx: RescueCtx): void {
+  for (const x of [...ctx.chosen]) {
+    const range = ctx.jsonRecordRange(x);
+    if (!range) continue;
+    const fields = recordFieldsAt(ctx.lines, ctx.ranges()!, range);
+    if (fields.subject && ctx.strictOverlapCount(ctx.lines[x]!) < 1 && ctx.strictOverlapCount(fields.subject) < 1) {
+      ctx.remove(x);
+      ctx.suppressed.add(x);
+    }
+  }
 }
 
 /** `filter`'s mechanism rescue: a decisive numbered/bold line when nothing else survived the ordinary threshold. */
@@ -3447,6 +3606,7 @@ export class ToolFilter {
     const statusTypes = ["error", "version", "blocked", "config", "deadline", "cost", "reference", "owner"].filter(
       (x) => qtypes.has(x),
     );
+    const denseAll = lines.flatMap((line, i) => (/^\s*-\s*\[[^\]]+\]/.test(line) ? [i] : []));
     const rescueCtx: RescueCtx = {
       lines,
       intent,
@@ -3481,6 +3641,11 @@ export class ToolFilter {
       lineEligible,
       jsonRecordRange,
       ranges: () => jsonRanges,
+      queryEnv,
+      strictOverlapCount,
+      denseAll,
+      selectionTokenSet,
+      relevantTypeValue,
     };
     // Mechanism evidence often has zero content-word overlap with the question ("what is the stage called?" versus
     // the component name), so its calibrated utility sits below exact-match evidence even when it is clearly dominant.
@@ -3517,143 +3682,21 @@ export class ToolFilter {
     // Environment binding applies to the model's own selections exactly as to rescues: a line that names a
     // different environment than the query cannot be its answer. Comparative questions name several environments
     // deliberately, so the veto only applies to single-environment queries.
-    if (queryEnv && !/\b(compare|comparison|versus|vs\.?|both|each|difference|differs)\b/.test(queryNorm)) {
-      for (const x of [...chosen]) {
-        if (envMismatchText(lines[x]!)) {
-          remove(x);
-          suppressed.add(x);
-        }
-      }
-    }
+    environmentVeto(rescueCtx);
 
     // A line inside a JSON record that explicitly names a different subject is not this query's evidence however
     // strongly its type vocabulary matches: answering with another record's deadline is strictly worse than
     // failing open. Queries without identifiable subject tokens cannot bind, so they do not veto.
     const queryHasSubjectTokens = [...rescueTokens].some((q) => !TYPE_WORDS.has(q) && !GENERIC_RESCUE_WORDS.has(q));
-    if (queryHasSubjectTokens) {
-      for (const x of [...chosen]) {
-        const range = jsonRecordRange(x);
-        if (!range) continue;
-        const fields = recordFieldsAt(lines, jsonRanges!, range);
-        if (fields.subject && strictOverlapCount(lines[x]!) < 1 && strictOverlapCount(fields.subject) < 1) {
-          remove(x);
-          suppressed.add(x);
-        }
-      }
-    }
+    if (queryHasSubjectTokens) subjectVeto(rescueCtx);
 
     // Dense retrieval has two priors a pure line classifier cannot infer from one line alone. First, a direct item
     // read normally contains exactly one item because the agent already chose it from a citation; moderate lexical
     // overlap is therefore enough to preserve it. Second, acceptance/pay questions often require complementary
     // schedule evidence even when the question's explicit type is cost. These rescues are deliberately structural
     // and still bounded by a low utility floor/staleness cues rather than blindly matching keywords.
-    const denseAll = lines.flatMap((line, i) => (/^\s*-\s*\[[^\]]+\]/.test(line) ? [i] : []));
-    // A retrieval argument is a direct address, not just more query text. When the agent searched for a document
-    // title, exact title coverage identifies the intended result even if another item has more repeated filler. Bind
-    // that title to its first evidence-bearing continuation across multi-item search results.
-    let retrievalQuery = "";
-    try {
-      const parsed = JSON.parse(args) as { query?: unknown; q?: unknown; question?: unknown };
-      if (typeof parsed.query === "string") retrievalQuery = parsed.query;
-      else if (typeof parsed.q === "string") retrievalQuery = parsed.q;
-      else if (typeof parsed.question === "string") retrievalQuery = parsed.question;
-    } catch {}
-    const retrievalTokens = new Set(
-      [...selectionTokenSet(retrievalQuery)].filter((x) => x.length > 3 && !GENERIC_RESCUE_WORDS.has(x)),
-    );
-    if (retrievalTokens.size && denseAll.length > 1) {
-      const scored: { i: number; coverage: number }[] = [];
-      for (const i of denseAll) {
-        const lt = selectionTokenSet(lines[i]!);
-        let coverage = 0;
-        for (const token of retrievalTokens) if (lt.has(token)) coverage++;
-        scored.push({ i, coverage });
-      }
-      scored.sort((a, b) => b.coverage - a.coverage);
-      if (/\"question\"/.test(args)) {
-        const uncovered = new Set(retrievalTokens);
-        const addedRows: number[] = [];
-        for (const row of scored) {
-          if (row.coverage < 2 || addedRows.length >= 2) break;
-          const lt = selectionTokenSet(lines[row.i]!);
-          let novel = 0;
-          for (const token of uncovered) if (lt.has(token)) novel++;
-          if (novel < 2 || explicitStale(row.i) || hostMismatchAt(row.i) || temporalMismatchAt(row.i)) continue;
-          add(row.i);
-          addedRows.push(row.i);
-          for (const token of uncovered) if (lt.has(token)) uncovered.delete(token);
-        }
-        // A retrieval result's indented body is part of the same item even when it uses a reference or synonym
-        // instead of repeating the title. Bind one evidence-bearing continuation without pruning other results:
-        // complementary answers in separate items still survive, unlike a single-item direct read.
-        for (const row of addedRows) {
-          for (let j = row + 1; j < lines.length && j <= row + 4; j++) {
-            if (!/^\s+\S/.test(lines[j]!)) break;
-            const typed = [...evidenceTypes(lines[j]!)].some(
-              (type) => qtypes.has(type) && relevantTypeValue(type, lines[j]!),
-            );
-            if (!wrongContextOrTime(j) && (rescueOverlapCount(lines[j]!) >= 1 || typed)) {
-              add(j);
-              break;
-            }
-          }
-        }
-      }
-      const best = scored[0]!;
-      const second = scored[1]?.coverage ?? 0;
-      const uniquelyAddressed =
-        best.coverage >= 2 &&
-        best.coverage > second &&
-        (best.coverage >= second + 2 || best.coverage >= retrievalTokens.size - 1);
-      if (!/\"question\"/.test(args) && uniquelyAddressed && !explicitStale(best.i) && !hostMismatchAt(best.i)) {
-        const ownerOf = (lineIndex: number): number => {
-          for (let j = lineIndex; j >= 0; j--) if (denseAll.includes(j)) return j;
-          return -1;
-        };
-        for (const i of [...chosen]) {
-          const owner = ownerOf(i);
-          if (owner >= 0 && owner !== best.i) remove(i);
-        }
-        add(best.i);
-        for (let j = best.i + 1; j < lines.length && j <= best.i + 4; j++) {
-          if (!/^\s+\S/.test(lines[j]!)) break;
-          if (
-            !staleParent(j) &&
-            !explicitStale(j) &&
-            !hostMismatchAt(j) &&
-            (rescueOverlapCount(lines[j]!) >= 1 || retrievalTokens.size > 0)
-          ) {
-            add(j);
-            break;
-          }
-        }
-      }
-    }
+    denseRetrievalRescues(rescueCtx);
 
-    if (denseAll.length === 1) {
-      const i = denseAll[0]!;
-      if (!chosen.size && !explicitStale(i) && !hostMismatchAt(i) && rescueOverlapCount(lines[i]!) >= 2) add(i);
-      // A retrieval title is only a locator. When it is the sole item and clearly matches the request, its immediate
-      // indented body is hierarchical evidence rather than an independent low-overlap line; bind at least the first
-      // evidence-bearing continuation so the answer is not reduced to the title alone.
-      const firstBodyOverlap =
-        i + 1 < lines.length && /^\s+\S/.test(lines[i + 1]!) ? rescueOverlapCount(lines[i + 1]!) : 0;
-      if (
-        !explicitStale(i) &&
-        (rescueOverlapCount(lines[i]!) >= 2 || hasQueryBigram(lines[i]!) || firstBodyOverlap >= 2)
-      ) {
-        for (let j = i + 1; j < lines.length && j <= i + 4; j++) {
-          if (!/^\s+\S/.test(lines[j]!)) break;
-          if (
-            !wrongContextOrTime(j) &&
-            (rescueOverlapCount(lines[j]!) >= 1 || evidenceTypes(lines[j]!).size > 0 || /\d/.test(lines[j]!))
-          ) {
-            add(j);
-            break;
-          }
-        }
-      }
-    }
     const decisionAboutCost =
       qtypes.has("cost") && /\b(should|accept|commit|say yes|okay|plan|afford|financially|worth)\b/.test(queryNorm);
     if (decisionAboutCost) {
