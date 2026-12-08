@@ -408,7 +408,11 @@ export abstract class PartnerAsk extends PartnerVerdict {
         // outdate the receipt almost always — so a payment ask sorts the payment-shaped entity items ahead,
         // each class newest-first within. Measured on the real corpus: the vendor's newest mail is a sign-in
         // code two days old, its newest invoice weeks behind, and "last pay" means the invoice.
-        if (/\b(pay|paid|payment|payments|cost|invoice|invoices|receipt|receipts|charge|charged|spent|spend|bill|billed|price)\b/i.test(cue.raw)) {
+        if (
+          /\b(pay|paid|payment|payments|cost|invoice|invoices|receipt|receipts|charge|charged|spent|spend|bill|billed|price)\b/i.test(
+            cue.raw,
+          )
+        ) {
           const paymentShape = (x: Scored) => /[£$€]\s?\d/.test(x.item.text ?? "");
           const shaped = entity.filter(paymentShape);
           const plain = entity.filter((x) => !paymentShape(x));
