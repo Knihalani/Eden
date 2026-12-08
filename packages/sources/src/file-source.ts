@@ -301,9 +301,26 @@ function readText(path: string, maxBytes: number): string | null {
  */
 function fileMeta(path: string, size: number, mtimeMs: number, text: string): Record<string, string> {
   const meta: Record<string, string> = { dir: dirname(path), ext: extname(path), size: String(size) };
+  // A file that opens as an event record — an `Event:` line, then a `When:` line naming an ISO instant — IS
+  // the event, not a note touching a day: it takes meta.start (and meta.end) exactly as a calendar connector
+  // reports them, so the day index, agenda lookups and the synthesis enumeration (D2219) answer over calendar
+  // exports and saved invitations. The plain-note refusal above stands: nothing else here writes meta.start,
+  // and a note merely mentioning a time in prose does not match — the shape is the header pair, not the words.
+  if (/^event\s*:/im.test(text.slice(0, 8_000))) {
+    const when = /^when\s*:\s*(.+)$/im.exec(text.slice(0, 8_000));
+    if (when) {
+      const [startRaw, endRaw] = when[1]!.split(/\s+to\s+/i);
+      const start = Date.parse(startRaw!.trim());
+      if (Number.isFinite(start)) {
+        meta.start = new Date(start).toISOString();
+        const end = endRaw ? Date.parse(endRaw.trim()) : Number.NaN;
+        if (Number.isFinite(end)) meta.end = new Date(end).toISOString();
+      }
+    }
+  }
   // `meta.day` is the instant the file belongs to day-wise (its mtime), resolved at the user's offset by the
   // readers that seat it — a day stamped here at the daemon's zone would sit a day off when they differ.
-  if (dayFactsOf(basename(path), text) === 0) meta.day = new Date(mtimeMs).toISOString();
+  if (dayFactsOf(basename(path), text) === 0 && meta.start === undefined) meta.day = new Date(mtimeMs).toISOString();
   // Mail landed in a mailbox once: its headers are the delivery evidence the verdict's governing-vs-foreign
   // discrimination reads. Without them a broadcast-shaped truth judges blind — measured live: school-term
   // dates and a gym membership noise-verdicted because the reader could not see they were the user's own.

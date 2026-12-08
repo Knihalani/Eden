@@ -29,6 +29,7 @@ Statuses are read from the text by heuristics, so read the row before relying on
 | D2220 | 2026-12-08 | Adopted: the syscall trace, not the source signs, decides a narrow test key. | adopted |
 | D2218 | 2026-12-08 | Adopted: a currency amount outranks a bare digit in compaction. | adopted |
 | D2219 | 2026-12-08 | Adopted: a windowed enumeration ask scores the window's own events at a floor above lexical noise (`timedSynthesis`). | adopted |
+| D2220 | 2026-12-08 | Adopted: a file that opens as an event record — an `Event:` line, then a `When:` line naming an ISO instant — takes `meta.start` and… | adopted |
 | D2120 | 2026-11-28 | Adopted: `agent-ab` exposes the user-message wait as `--wait-ms` (default 3,000, bounded 0–5,000). | adopted |
 | D2118 | 2026-11-28 | Adopted: `regrade.ts` uses the same local-endpoint key discipline as `agent-ab`. | adopted |
 | D2119 | 2026-11-28 | Adopted: the embedded personal-agent example preflights loopback model endpoints before its loop. | adopted |

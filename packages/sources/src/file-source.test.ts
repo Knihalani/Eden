@@ -316,6 +316,25 @@ test("an .eml file carries its delivery headers in meta; a plain file carries no
     expect(md?.meta?.to).toBeUndefined();
   }));
 
+test("an event-shaped file carries meta.start and meta.end; a plain note mentioning a time does not", () =>
+  withDir(async (dir) => {
+    writeFileSync(
+      join(dir, "sync.txt"),
+      "Event: 1:1 with Dana Lee\n\nLocation: meet.example/abc\n\nWhen: 2026-10-28T14:00:00Z to 2026-10-28T14:30:00Z\n",
+    );
+    writeFileSync(join(dir, "note.md"), "When: 2026-10-28T14:00:00Z is when I meant\njust a note");
+    const s = new FileSource("docs", "local docs", { paths: [dir] });
+    const page = await s.list(scope, undefined, 10, signal);
+    const ev = page.items.find((i) => i.title === "sync.txt");
+    // The header pair is the shape of an event record: the day index, agenda lookups and the synthesis
+    // enumeration (D2219) read exactly what a calendar connector would have written.
+    expect(ev?.meta?.start).toBe("2026-10-28T14:00:00.000Z");
+    expect(ev?.meta?.end).toBe("2026-10-28T14:30:00.000Z");
+    expect(ev?.meta?.day).toBeUndefined();
+    const note = page.items.find((i) => i.title === "note.md");
+    expect(note?.meta?.start).toBeUndefined();
+  }));
+
 test("an uppercase .EML unfolds folded recipients and keeps every delivery hop in head order", () =>
   withDir(async (dir) => {
     writeFileSync(
