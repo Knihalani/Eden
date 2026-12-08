@@ -175,16 +175,13 @@ async function googleFlow(client: { id: string; secret: string }): Promise<{
     console.log(`eden-local connect: ${authUrl}`);
     // A browser open is a convenience, never a failure: headless machines paste the URL elsewhere.
     try {
-      const argv =
-        process.platform === "darwin"
-          ? ["open", authUrl]
-          : // `start` is a cmd builtin, not an executable; and a missing opener anywhere is a courtesy
-            // lost, never a failed sign-in — the printed URL is the real interface.
-            process.platform === "win32"
-            ? // cmd's own quoting cannot protect the URL's `&` separators through `start`; rundll32's
-              // protocol handler takes the URL as one argument verbatim.
-              ["rundll32", "url.dll,FileProtocolHandler", authUrl]
-            : ["xdg-open", authUrl];
+      // A missing opener anywhere is a courtesy lost, never a failed sign-in — the printed URL is the real
+      // interface. On Windows cmd's own quoting cannot protect the URL's `&` separators through `start`;
+      // rundll32's protocol handler takes the URL as one argument verbatim.
+      let argv: string[];
+      if (process.platform === "darwin") argv = ["open", authUrl];
+      else if (process.platform === "win32") argv = ["rundll32", "url.dll,FileProtocolHandler", authUrl];
+      else argv = ["xdg-open", authUrl];
       Bun.spawn(argv, { stdout: "ignore", stderr: "ignore" }).exited.catch(() => undefined);
     } catch {
       /* No opener: the user pastes the URL. */

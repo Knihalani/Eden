@@ -316,10 +316,13 @@ function lineKey(line: string, suiteAt: Map<string, number>): LineKey {
   }
   if (typeof suite !== "string") return NO_KEY;
   const seedN = Number(seed);
+  let variantN = 2;
+  if (variant === "hidden") variantN = 0;
+  else if (variant === "control") variantN = 1;
   return [
     suiteAt.get(suite) ?? suiteAt.size,
     Number.isFinite(seedN) ? seedN : -1,
-    variant === "hidden" ? 0 : variant === "control" ? 1 : 2,
+    variantN,
     typeof template === "string" ? template : "",
   ];
 }

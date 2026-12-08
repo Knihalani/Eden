@@ -52,7 +52,9 @@ describe("reword.ts and train-rw", () => {
     for (const seed of [41, 42, 43, 44])
       for (const s of parseSuites("train"))
         for (const t of SUITES[s]!(buildWorld({ seed: seed * 1_000 }), seed, "hidden")) {
-          const old = isImperative(t.text, MORE_VERBS) ? "listed" : isOpenRequest(t.text) ? "opened" : null;
+          let old: "listed" | "opened" | null = null;
+          if (isImperative(t.text, MORE_VERBS)) old = "listed";
+          else if (isOpenRequest(t.text)) old = "opened";
           const off = pushStart(t.text, { open: true, indirect: false });
           expect(off?.how ?? null).toBe(old);
           if (off) expect(off.request).toBe(t.text);

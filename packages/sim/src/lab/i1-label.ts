@@ -90,7 +90,9 @@ export function buildGroups(rows: PoolRow[], share = 0.2): PairGroup[] {
     if (group.request !== r.request) throw new Error(`i1: ${g} has two requests`);
     r.pool.forEach((p, at) => {
       const key = `${p.id}#${h(p.title + "\n" + p.text).slice(0, 10)}`;
-      const truth = p.id === r.planted && r.planted ? (r.variant === "hidden" ? "planted" : "decoy") : "other";
+      let truth: "planted" | "decoy" | "other";
+      if (p.id === r.planted && r.planted) truth = r.variant === "hidden" ? "planted" : "decoy";
+      else truth = "other";
       let item = group!.items.find((x) => x.key === key);
       if (!item) group!.items.push((item = { key, id: p.id, title: p.title, text: p.text, truth, seen: [] }));
       else if (truth !== "other") item.truth = truth;

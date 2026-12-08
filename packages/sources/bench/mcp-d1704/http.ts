@@ -162,7 +162,10 @@ export class StreamableHttpTransport implements Transport {
       draining = await this.post(message, id, flight, cap);
     } catch (e) {
       const reason = flight.abort.signal.reason;
-      const error = reason instanceof StreamableHttpError ? reason : e instanceof Error ? e : new Error(String(e));
+      let error: Error;
+      if (reason instanceof StreamableHttpError) error = reason;
+      else if (e instanceof Error) error = e;
+      else error = new Error(String(e));
       // A request we cancelled, or a close, ends its POST with an abort no one needs to hear about.
       const cancelled = flight.abort.signal.aborted && !(reason instanceof StreamableHttpError);
       if (this.state === "open" && !cancelled) this.onerror?.(error);

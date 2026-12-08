@@ -134,7 +134,10 @@ for (const [a, b] of comparisons) {
   ] as const) {
     const d = pairs(a, b, kind, k).map((x) => x * scale);
     const bs = bootstrap(d, () => rng.next());
-    const label = k === "cost" ? "$/1k" : k === "wall" ? "wall s" : k;
+    let label: string;
+    if (k === "cost") label = "$/1k";
+    else if (k === "wall") label = "wall s";
+    else label = k;
     out[`${b}-${a}:${kind}:${k}`] = { n: d.length, ...bs };
     console.log(
       `| ${b} − ${a} | ${kind} ${label} | ${d.length} | ${bs.mean >= 0 ? "+" : ""}${bs.mean.toFixed(3)} (${bs.lo.toFixed(3)}..${bs.hi.toFixed(3)}) |`,

@@ -100,7 +100,10 @@ const askAnswer = (k: number) => render(itemsFrom(k + 200, 2));
 /** One task's two model calls as Hermes sends them in one arm: the first, then after one tool round. */
 function taskCalls(arm: string, k: number): Json[] {
   const system = `${stable}\n\n${volatile(DATE)}\n\n${systemPrompt(world, { lookups: false, data: true })}`;
-  const tools = arm === "hermes" ? searchTools : arm === "hermes-eden" ? [askTool] : [...searchTools, askTool];
+  let tools: Json[];
+  if (arm === "hermes") tools = searchTools;
+  else if (arm === "hermes-eden") tools = [askTool];
+  else tools = [...searchTools, askTool];
   const user = userPrompt(tasks[k]!);
   // pre_llm_call: the packet appended to this turn's user message, the same bytes on every call of the turn.
   const userContent = arm === "hermes" ? user : `${user}\n\n${packet(k)}`;

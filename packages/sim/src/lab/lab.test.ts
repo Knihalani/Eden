@@ -116,7 +116,10 @@ describe("connector lab", () => {
           { inputSchema: { query: z.string() }, annotations: { readOnlyHint: true } },
           async ({ query }) => {
             if (query.includes("boom")) return { content: [{ type: "text", text: "boom" }], isError: true };
-            const keys = query.includes("Jamie Fox") ? [worldKey(event)] : query.includes("dinner") ? noise : [];
+            let keys: string[];
+            if (query.includes("Jamie Fox")) keys = [worldKey(event)];
+            else if (query.includes("dinner")) keys = noise;
+            else keys = [];
             return { content: [{ type: "text", text: JSON.stringify(keys.map((id) => ({ id }))) }] };
           },
         );
