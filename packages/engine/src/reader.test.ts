@@ -254,21 +254,28 @@ describe("the reader's prompt and output (reader.ts)", () => {
     expect(m[1]!.content).toContain("<today>2026-10-27</today>");
   });
 
-  test("the prompt is bounded: at most 40 items of at most 400 characters each, whatever the pool", () => {
-    const huge = "Harlow invoice payment schedule. ".repeat(500);
-    const items = Array.from({ length: 100 }, (_, i) =>
-      readerItem(item(`m${i}`, "T".repeat(5_000), huge), readerFocus("Pay the Harlow invoice")),
-    );
-    for (const it of items) {
-      expect(it.text.length).toBeLessThanOrEqual(READER_ITEM_CHARS);
-      expect(it.title.length).toBeLessThanOrEqual(120);
-    }
-    const msgs = readerMessages({ request: "Pay ".repeat(1_000), items, today: "2026-10-27" });
-    const user = msgs[1]!.content;
-    expect((user.match(/<item /g) ?? []).length).toBe(READER_MAX_ITEMS);
-    // Request ≤ 400, 40 items × (title 120 + text 600 + sender 48 + card 200 + tags): about 40k characters at most.
-    expect(user.length).toBeLessThan(READER_MAX_ITEMS * (READER_ITEM_CHARS + 450) + 1_000);
-  });
+  // The redaction passes over a hundred oversized items are seconds of pure CPU under a cold check's load —
+  // past the default timeout the test fails on starvation, never on the bound it proves (measured: clean main
+  // fails it under `CHECK_COLD`, passes it solo in 6ms). The bound is the point; the clock is not.
+  test(
+    "the prompt is bounded: at most 40 items of at most 400 characters each, whatever the pool",
+    { timeout: 30_000 },
+    () => {
+      const huge = "Harlow invoice payment schedule. ".repeat(500);
+      const items = Array.from({ length: 100 }, (_, i) =>
+        readerItem(item(`m${i}`, "T".repeat(5_000), huge), readerFocus("Pay the Harlow invoice")),
+      );
+      for (const it of items) {
+        expect(it.text.length).toBeLessThanOrEqual(READER_ITEM_CHARS);
+        expect(it.title.length).toBeLessThanOrEqual(120);
+      }
+      const msgs = readerMessages({ request: "Pay ".repeat(1_000), items, today: "2026-10-27" });
+      const user = msgs[1]!.content;
+      expect((user.match(/<item /g) ?? []).length).toBe(READER_MAX_ITEMS);
+      // Request ≤ 400, 40 items × (title 120 + text 600 + sender 48 + card 200 + tags): about 40k characters at most.
+      expect(user.length).toBeLessThan(READER_MAX_ITEMS * (READER_ITEM_CHARS + 450) + 1_000);
+    },
+  );
 
   test("everything sent is redacted and fenced as data; an item cannot close its own fence", () => {
     const evil = item(
