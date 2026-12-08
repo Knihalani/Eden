@@ -1968,7 +1968,17 @@ export class ItemCache {
       if (at === undefined) continue;
       const day = dayOf(new Date(at).toISOString(), offset);
       if (!days.has(day) || !this.alive(e, now)) continue;
-      const text = `${e.item.title ?? ""} ${e.item.text ?? ""}`;
+      // The payment shape a spend enumeration enumerates (D2240): the amount a price list, a prize announcement
+      // and a budget alert all carry is not a payment — measured on the real corpus, "how much did I spend in
+      // November?" seated exactly those because the bare currency shape (D2230) cannot tell an amount a document
+      // is ABOUT from one it mentions. What is a payment names itself one: the document's own title carries the
+      // payment's vocabulary — the receipt, the invoice, the order, the charge — and the amount reads against it.
+      const title = e.item.title ?? "";
+      if (
+        !/\b(receipt|invoice|invoices|payment|payments|charge|charged|order confirmation|billing|bill)\b/i.test(title)
+      )
+        continue;
+      const text = `${title} ${e.item.text ?? ""}`;
       if (!/[£$€]\s?\d/.test(text)) continue;
       out.push({ item: e.item, sketch: null, doc: e.doc, score: 0, coverage: 0, matched: 0, dayCls: 0 });
     }
