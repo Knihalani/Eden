@@ -64,6 +64,12 @@ import { clearSlot, dress } from "./hidden-context";
 import { variantsFor } from "./neutral";
 import { parseSuites, prepareWorld, SUITES } from "./suites";
 
+function requestsOverlap(intent: boolean, qa: string[], qb: string[] | null): number | null {
+  if (!intent) return null;
+  if (qb === null) return null;
+  return overlap(qa, qb);
+}
+
 /** The day `cards-enrich.ts` made every checked-in card and request with: the prompt's "Today is", so its hash. */
 export const DISTILL_TODAY = "2026-10-27";
 /** The funnel's default card replay (funnel.ts merges these in this order, the later line winning). */
@@ -325,7 +331,7 @@ export function scoreBatch(
       span: (rr.start ?? "") === (gg.start ?? "") && (rr.end ?? "") === (gg.end ?? ""),
       limit: (rr.limit ?? null) === (gg.limit ?? null),
       entities: overlap(rr.entities, gg.entities),
-      requests: intent ? (qb === null ? null : overlap(qa, qb)) : null,
+      requests: requestsOverlap(intent, qa, qb),
       carded: carded?.[i] ?? true,
     };
   });
@@ -425,7 +431,10 @@ function main(argv: string[]): void {
     const cardArg = opt("cards", "default");
     const cardFiles = cardArg === "default" ? DEFAULT_CARD_FILES : cardArg.split(",").filter(Boolean);
     const intentArg = opt("intent", "default");
-    const intentFiles = intentArg === "none" ? [] : intentArg === "default" ? [INTENT_PATH] : intentArg.split(",");
+    let intentFiles: string[];
+    if (intentArg === "none") intentFiles = [];
+    else if (intentArg === "default") intentFiles = [INTENT_PATH];
+    else intentFiles = intentArg.split(",");
     for (const f of [...cardFiles, ...intentFiles]) if (!existsSync(f)) throw new Error(`no such file: ${f}`);
     const from = opt("cards-from", "intent");
     if (from !== "intent" && from !== "replay") throw new Error("--cards-from is intent or replay");
