@@ -2990,52 +2990,73 @@ const FILENAME_TYPE_PATTERNS: Record<string, RegExp> = {
 };
 
 /** `filter`'s file-tree evidence pass. */
+/** Type-vocabulary terms an archived-path mention satisfies, per evidence type. */
+const ARCHIVED_TYPE_TERMS: Record<string, string> = {
+  blocked: "blocked|hold|held|stopped|paused|freeze",
+  deadline: "deadline|due|expiry|expires|date",
+  cost: "cost|fee|price|rate|premium",
+  version: "version|revision|release|build",
+  owner: "owner|contact|maintainer",
+  error: "error|bug|issue|incident",
+  config: "config|setting|configuration",
+  reference: "reference|identifier|ticket|ref",
+};
+
+/** Path-shaped lines in archive territory: an archive/old/deprecated path segment or prefix. */
+function archivedPath(line: string): boolean {
+  return /(?:^|\/)(?:archive|archived|old|deprecated)(?:\/|-)/.test(line.trim().toLowerCase());
+}
+
+/** Evidence types the question's archive phrasing covers — `archived deadlines` covers deadline only. */
+function archivedTypesOf(queryLow: string): Set<string> {
+  const out = new Set<string>();
+  for (const [type, terms] of Object.entries(ARCHIVED_TYPE_TERMS)) {
+    const re = new RegExp(`\\b(?:archive|archived)\\b[^.\\n]{0,45}\\b(?:${terms})\\b`);
+    if (re.test(queryLow)) out.add(type);
+  }
+  return out;
+}
+
+/** Subject-matching filename evidence rows for one type pattern, best first. Archive phrasing gates
+ * here: a question asking for archived deadlines accepts archive-path rows only, and one not asking
+ * rejects them unless it wants historical evidence. */
+function filenameTypeMatches(
+  ctx: RescueCtx,
+  re: RegExp,
+  type: string,
+  subjectTokens: ReadonlySet<string>,
+): { i: number; subjects: number }[] {
+  const queryLow = normText(`${ctx.intent} ${ctx.args}`);
+  const wantsArchived = /\b(?:archive|archived)\b/.test(queryLow);
+  const archivedTypes = archivedTypesOf(queryLow);
+  const archiveRequirement = wantsArchived && (archivedTypes.has(type) || archivedTypes.size === 0);
+  const matches: { i: number; subjects: number }[] = [];
+  for (const { line, i } of ctx.pathEvidence) {
+    if (
+      !re.test(line) ||
+      (archiveRequirement ? !archivedPath(line) : (wantsArchived || !ctx.wantsHistorical) && archivedPath(line)) ||
+      ctx.wrongTimeOrHost(i)
+    )
+      continue;
+    const lt = ctx.selectionTokenSet(line);
+    let subjects = 0;
+    for (const token of subjectTokens) if (lt.has(token)) subjects++;
+    if (subjects) matches.push({ i, subjects });
+  }
+  matches.sort((a, b) => b.subjects - a.subjects || ctx.utility[b.i]! - ctx.utility[a.i]!);
+  return matches;
+}
+
 function fileTreeEvidenceRescue(ctx: RescueCtx): void {
   if (!(ctx.pathEvidence.length >= 6)) return;
   const subjectTokens = new Set(
     [...ctx.rescueTokens].filter((x) => !FILETREE_TYPE_VOCABULARY.has(x) && !/^\d+$/.test(x)),
   );
-  const queryLow = normText(`${ctx.intent} ${ctx.args}`);
-  const wantsArchived = /\b(?:archive|archived)\b/.test(queryLow);
-  const archivedPath = (line: string): boolean =>
-    /(?:^|\/)(?:archive|archived|old|deprecated)(?:\/|-)/.test(line.trim().toLowerCase());
-  const archivedTypeTerms: Record<string, string> = {
-    blocked: "blocked|hold|held|stopped|paused|freeze",
-    deadline: "deadline|due|expiry|expires|date",
-    cost: "cost|fee|price|rate|premium",
-    version: "version|revision|release|build",
-    owner: "owner|contact|maintainer",
-    error: "error|bug|issue|incident",
-    config: "config|setting|configuration",
-    reference: "reference|identifier|ticket|ref",
-  };
-  const archivedTypes = new Set<string>();
-  for (const [type, terms] of Object.entries(archivedTypeTerms)) {
-    const re = new RegExp(`\\b(?:archive|archived)\\b[^.\\n]{0,45}\\b(?:${terms})\\b`);
-    if (re.test(queryLow)) archivedTypes.add(type);
-  }
-  const archiveRequirement = (type: string): boolean =>
-    wantsArchived && (archivedTypes.has(type) || archivedTypes.size === 0);
   const filenameWinners = new Set<number>();
   for (const [type, re] of Object.entries(FILENAME_TYPE_PATTERNS)) {
     if (!ctx.qtypes.has(type)) continue;
-    const matches: { i: number; subjects: number }[] = [];
-    for (const { line, i } of ctx.pathEvidence) {
-      if (
-        !re.test(line) ||
-        (archiveRequirement(type)
-          ? !archivedPath(line)
-          : (wantsArchived || !ctx.wantsHistorical) && archivedPath(line)) ||
-        ctx.wrongTimeOrHost(i)
-      )
-        continue;
-      const lt = ctx.selectionTokenSet(line);
-      let subjects = 0;
-      for (const token of subjectTokens) if (lt.has(token)) subjects++;
-      if (subjects) matches.push({ i, subjects });
-    }
+    const matches = filenameTypeMatches(ctx, re, type, subjectTokens);
     if (!matches.length) return;
-    matches.sort((a, b) => b.subjects - a.subjects || ctx.utility[b.i]! - ctx.utility[a.i]!);
     const best = matches[0]!;
     if (best.subjects > (matches[1]?.subjects ?? 0) || matches.length === 1) {
       const pathIndexes = new Set(ctx.pathEvidence.map((x) => x.i));
@@ -5817,74 +5838,88 @@ function stashListingRescue(ctx: RescueCtx): void {
 /** The typed-evidence null-gate scan: plausible evidence is a line carrying the asked type with question
  * overlap; protective evidence is unresolved failure or concrete-typed overlap proofing the output is not
  * confidently empty. The scan only ever widens the veto — never narrows it. */
+/** Inflection stem: suffix-stripped with doubled-consonant repair — "stopped" and "stop" share a stem.
+ * Inflection must not hide multi-facet evidence: "finished cleanly" is the answer to "finish ... clean"
+ * whether or not the suffixes match exactly. */
+function stemToken(t: string): string {
+  if (t.length <= 5) return t;
+  const cut = t.replace(/(?:ing|ed|ly|es|s)$/, "");
+  return /(.)\1$/.test(cut) && cut.length > 3 ? cut.slice(0, -1) : cut;
+}
+
+/** Alias- and stem-aware overlap count: exact tokens, stems, and either form of each alias all count. */
+function stemmedOverlap(lt: ReadonlySet<string>, rescueTokens: ReadonlySet<string>): number {
+  const stems = new Set<string>();
+  for (const tok of lt) stems.add(stemToken(tok));
+  let n = 0;
+  for (const q of rescueTokens)
+    if (
+      lt.has(q) ||
+      stems.has(stemToken(q)) ||
+      (TOKEN_ALIASES[q] && (lt.has(TOKEN_ALIASES[q]!) || stems.has(stemToken(TOKEN_ALIASES[q]!))))
+    )
+      n++;
+  return n;
+}
+
+/** Whether a typed-evidence line vetoes confident-null compression: unresolved failure evidence is
+ * action-critical in any renderer, and any line carrying a concrete value of a requested type — a
+ * deadline for a when-query, a version for a which-query — is proof the output is not confidently
+ * empty: deep-negative scores on such a line mean the shape is alien to the model, and alien shapes
+ * are uncertainty, never a certified null. */
+function typedEvidenceProtective(ctx: RescueCtx, i: number, x: string, overlap: number): boolean {
+  const resolvedEvidence =
+    !ctx.wantsResolution && /\b(inactive|resolved|closed)\b|no longer affects/.test(ctx.normOf(i));
+  if ((x === "error" || x === "blocked") && !resolvedEvidence) return true;
+  return overlap >= 2 && concreteTypeValue(x, ctx.lines[i]!);
+}
+
 function typedEvidenceScan(ctx: RescueCtx): { plausible: boolean; protective: boolean } {
   let plausible = false;
   let protective = false;
-  if (ctx.qtypes.size) {
-    const neededOverlap = 1;
-    // Inflection must not hide multi-facet evidence: "finished cleanly" is the answer to "finish ... clean"
-    // whether or not the suffixes match exactly, and stop questions are answered by ctx.lines that "stopped".
-    // The scan only ever widens the veto — it can turn a wrong confident-null into a fail-open, never back.
-    const stem = (t: string) => {
-      if (t.length <= 5) return t;
-      const cut = t.replace(/(?:ing|ed|ly|es|s)$/, "");
-      return /(.)\1$/.test(cut) && cut.length > 3 ? cut.slice(0, -1) : cut;
-    };
-    const stemmedOverlapTokens = (lt: Set<string>) => {
-      const stems = new Set<string>();
-      for (const tok of lt) stems.add(stem(tok));
-      let n = 0;
-      for (const q of ctx.rescueTokens)
-        if (
-          lt.has(q) ||
-          stems.has(stem(q)) ||
-          (TOKEN_ALIASES[q] && (lt.has(TOKEN_ALIASES[q]!) || stems.has(stem(TOKEN_ALIASES[q]!))))
-        )
-          n++;
-      return n;
-    };
-    // The scan never exits early: the gate it feeds excludes shell echoes while the exit condition did not, so
-    // a dated prompt could end the scan before the protective line, and inflected-only matches must reach the
-    // stemmed test rather than the exact-overlap gate. It is linear and cheap next to scoring itself.
-    for (let i = 0; i < ctx.lines.length && !(plausible && protective); i++) {
-      // Cheap lexical gates run before the expensive freshness checks: the stale/host tests scan the output
-      // per call, so applying them to every line of a large log is quadratic, while overlap filtering first
-      // means they only run on the rare ctx.lines that could possibly matter.
-      const tokenSet = ctx.selectionTokenSet(ctx.lines[i]!);
-      const stemmed = stemmedOverlapTokens(tokenSet);
-      let overlap = 0;
-      for (const q of ctx.rescueTokens) if (tokenSet.has(q)) overlap++;
-      if (stemmed < 2 && overlap < neededOverlap) continue;
-      if (ctx.wrongContext(i)) continue;
-      if (stemmed >= 2) {
-        for (const x of ctx.qtypes) {
-          if (concreteTypeValue(x, ctx.lines[i]!)) {
-            protective = true;
-            break;
-          }
-        }
-      }
-      if (overlap < neededOverlap) continue;
-      const ltypes = ctx.lineTypes(i);
-      for (const x of ctx.qtypes) {
-        if (NUMERIC_TYPES.has(x) ? concreteTypeValue(x, ctx.lines[i]!) || ltypes.has(x) : ltypes.has(x)) {
-          plausible = true;
-          // Unresolved failure/blocking evidence is action-critical even when the renderer makes the
-          // comparator under-confident, so it vetoes low-utility empty-output compression.
-          const resolvedEvidence =
-            !ctx.wantsResolution && /\b(inactive|resolved|closed)\b|no longer affects/.test(ctx.normOf(i));
-          // Unresolved failure evidence is action-critical in any renderer, and any line carrying a concrete
-          // value of a requested type — a deadline for a when-query, a version for a which-query — is proof the
-          // output is not confidently empty: deep-negative scores on such a line mean the shape is alien to the
-          // model, and alien shapes are uncertainty, never a certified null.
-          if ((x === "error" || x === "blocked") && !resolvedEvidence) protective = true;
-          if (overlap >= 2 && concreteTypeValue(x, ctx.lines[i]!)) protective = true;
-          break;
-        }
+  if (!ctx.qtypes.size) return { plausible, protective };
+  // The scan never exits early: the gate it feeds excludes shell echoes while the exit condition did not, so
+  // a dated prompt could end the scan before the protective line, and inflected-only matches must reach the
+  // stemmed test rather than the exact-overlap gate. It is linear and cheap next to scoring itself.
+  for (let i = 0; i < ctx.lines.length && !(plausible && protective); i++) {
+    const hit = typedLineEvidence(ctx, i);
+    plausible ||= hit.plausible;
+    protective ||= hit.protective;
+  }
+  return { plausible, protective };
+}
+
+/** One line's typed-evidence contribution. Cheap lexical gates run before the expensive freshness
+ * checks: the stale/host tests scan the output per call, so applying them to every line of a large
+ * log is quadratic, while overlap filtering first means they only run on the rare lines that could
+ * possibly matter. */
+function typedLineEvidence(ctx: RescueCtx, i: number): { plausible: boolean; protective: boolean } {
+  const none = { plausible: false, protective: false };
+  const neededOverlap = 1;
+  const tokenSet = ctx.selectionTokenSet(ctx.lines[i]!);
+  const stemmed = stemmedOverlap(tokenSet, ctx.rescueTokens);
+  let overlap = 0;
+  for (const q of ctx.rescueTokens) if (tokenSet.has(q)) overlap++;
+  if (stemmed < 2 && overlap < neededOverlap) return none;
+  if (ctx.wrongContext(i)) return none;
+  let protective = false;
+  if (stemmed >= 2) {
+    for (const x of ctx.qtypes) {
+      if (concreteTypeValue(x, ctx.lines[i]!)) {
+        protective = true;
+        break;
       }
     }
   }
-  return { plausible, protective };
+  if (overlap < neededOverlap) return { plausible: false, protective };
+  const ltypes = ctx.lineTypes(i);
+  for (const x of ctx.qtypes) {
+    if (NUMERIC_TYPES.has(x) ? concreteTypeValue(x, ctx.lines[i]!) || ltypes.has(x) : ltypes.has(x)) {
+      if (typedEvidenceProtective(ctx, i, x, overlap)) protective = true;
+      return { plausible: true, protective };
+    }
+  }
+  return { plausible: false, protective };
 }
 
 const QUALIFICATION_SPAN =
