@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { Budget, type ChatRequest } from "@eden/llm";
 import type { ContextItem, Scope } from "@eden/protocol";
-import { CardEnricher, cardKey, inferMailboxOwners, verdictMessages, type CardScreenDeps } from "./cards";
+import { CardEnricher, cardKey, inferGroupLists, inferMailboxOwners, verdictMessages, type CardScreenDeps } from "./cards";
 
 const NOW = Date.parse("2026-10-27T09:00:00Z");
 const scope: Scope = { tenantId: "t1", userId: "u1" };
@@ -149,3 +149,48 @@ describe("cardKey carries addressing: recipient-differing copies are different i
   });
 });
 const TEXT_BODY = "The corporate travel policy applies to all staff booking after November.";
+
+describe("inferGroupLists: the distribution lists the user receives through", () => {
+  const mail = (id: string, to: string, from = "sender@corp-mail.co"): ContextItem => ({
+    id,
+    sourceId: "mail",
+    ref: id,
+    title: "Subject " + id,
+    text: `From: ${from}\nTo: ${to}\n\nbody`,
+  });
+
+  test("a group-shaped recipient recurring across items infers as the user's list", () => {
+    const items = [
+      mail("a", "all-staff@corp-mail.co"),
+      mail("b", "all-staff@corp-mail.co"),
+      mail("c", "user@kaymail.co"),
+      mail("d", "user@kaymail.co"),
+    ];
+    expect(inferGroupLists(items, ["user@kaymail.co"])).toEqual(["all-staff@corp-mail.co"]);
+  });
+
+  test("a person-shaped colleague never infers as a list, however frequent", () => {
+    // The shape test is load-bearing: without it the colleague the user is most often cc'd with
+    // would infer as a list, and mail addressed to them alone would read as user-addressed.
+    const items = [mail("a", "priya.raman@corp-mail.co"), mail("b", "priya.raman@corp-mail.co"), mail("c", "priya.raman@corp-mail.co")];
+    expect(inferGroupLists(items, ["user@kaymail.co"])).toEqual([]);
+  });
+
+  test("a one-off group address is foreign noise, not membership: frequency is the evidence", () => {
+    expect(inferGroupLists([mail("a", "all-staff@foreign-corp.co")], ["user@kaymail.co"])).toEqual([]);
+  });
+
+  test("the user's own group-shaped alias is not doubly marked as a list", () => {
+    const items = [mail("a", "team@kaymail.co"), mail("b", "team@kaymail.co")];
+    expect(inferGroupLists(items, ["team@kaymail.co"])).toEqual([]);
+  });
+
+  test("the verdict prompt carries the group evidence only when groups are inferred", () => {
+    const withGroups = verdictMessages([mail("x", "all-staff@corp-mail.co")], ["user@kaymail.co"], ["all-staff@corp-mail.co"]);
+    expect(withGroups[1]!.content).toContain("[the user receives mail at this group address] all-staff@corp-mail.co");
+    expect(withGroups[0]!.content).toContain("mail to those groups is addressed to the user");
+    const without = verdictMessages([mail("x", "all-staff@corp-mail.co")], ["user@kaymail.co"]);
+    expect(without[1]!.content).not.toContain("group address");
+    expect(without[0]!.content).not.toContain("group");
+  });
+});
