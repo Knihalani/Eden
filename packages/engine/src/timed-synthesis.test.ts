@@ -160,6 +160,15 @@ describe("timedSynthesis forward windows (D2223): 'coming up' enumerates the wee
     }
   });
 
+  test("the bare agenda ask 'what\'s coming up?' enumerates the week ahead", async () => {
+    const p = setup([NOISE, NEXT_WEEK, FRI, WED]);
+    const answer = await p.ask({ ...ref(), question: "What's coming up?" });
+    const cites = answer.citations.map((c) => c.itemId);
+    expect(cites).toContain("mail:ev-wed");
+    expect(cites).toContain("mail:ev-fri");
+    expect(cites).not.toContain("mail:ev-later");
+  });
+
   test("a payment coming up names no event: no window, noise answers as before", async () => {
     const p = setup([NOISE, WED]);
     const answer = await p.ask({ ...ref(), question: "Is the payment coming up soon?" });

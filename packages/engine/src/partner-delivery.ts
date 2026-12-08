@@ -61,7 +61,7 @@ import {
 /** Enumeration-over-a-window asks ("what does my schedule look like this week?"): the window's events answer
  * them, not the mail sharing their words (D2219). */
 export const SYNTHESIS_ASK =
-  /\b(schedule|calendar|agenda|diary|list (?:my |all )?(?:meetings?|events?|calls?)|what (?:meetings?|events?|calls?)\b|what(?:'s| is| does| are)\b[^?]{0,40}\b(?:meetings?|events?|on)\b|how(?:'s| is) my week)\b/i;
+  /\b(schedule|calendar|agenda|diary|list (?:my |all )?(?:meetings?|events?|calls?)|what (?:meetings?|events?|calls?)\b|what(?:'s| is| does| are)\b[^?]{0,40}\b(?:meetings?|events?|on)\b|what(?:'s| is)\b[^?]{0,20}\bcoming up\b|how(?:'s| is) my week)\b/i;
 
 /** Content terms `carry` keeps per delivered item (its title leads, so its most naming terms are kept). */
 const DELIVERED_TERMS = 2;
@@ -1142,9 +1142,7 @@ export abstract class PartnerDelivery extends PartnerCore {
           // floor there), so suspicion-level admission is byte-identical to before.
           const admitW = noise < 0.25 ? noise : 1;
           const denseAdmit =
-            cosine === undefined
-              ? 0
-              : cosine * this.config.semanticScoreWeight + Math.min(coverage, 1) * 0.2 * admitW;
+            cosine === undefined ? 0 : cosine * this.config.semanticScoreWeight + Math.min(coverage, 1) * 0.2 * admitW;
           scored.admit =
             Math.max(coverage * admitW, denseAdmit, timedFloor) + (entityHit ? this.config.entityBonus * admitW : 0);
           if (cosine !== undefined) scored.semantic = cosine;
