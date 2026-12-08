@@ -61,6 +61,18 @@ import { argvFields, argvFiles, codeVersion, envFields, JournalRefused, partialP
 import { parseSuites } from "./suites";
 import { CallCauses } from "./call-causes";
 
+function cardsLabel(cardsLive: string, cardsFile: string): string {
+  if (cardsLive) return `, cards live (${cardsLive}, recorded)`;
+  if (cardsFile) return ", cards replayed";
+  return ", no cards";
+}
+
+function lagBucket(lag: number): "0d" | "1-6d" | "7d+" {
+  if (lag === 0) return "0d";
+  if (lag < 7) return "1-6d";
+  return "7d+";
+}
+
 export type Phase = "backfill" | "tick" | "notice" | "request";
 /** `${phase} ${source} ${op}` → calls. */
 export type Counts = Record<string, number>;
@@ -545,15 +557,12 @@ export async function daysCalls(seed: number, o: DaysCallsOptions): Promise<Days
     // an update not handed by now never is.
     for (const m of recapMoved) {
       const held = cache.get(scope, m.id, clock);
-      const fate: MovedFate = !handedToday.has(m.id)
-        ? "unhanded"
-        : updatedIds.has(m.id)
-          ? "updated"
-          : listsOf(m.source) === m.lists
-            ? "unpolled"
-            : !held || !m.to.every((t) => held.text.includes(t))
-              ? "unseen"
-              : "undelivered";
+      let fate: MovedFate;
+      if (!handedToday.has(m.id)) fate = "unhanded";
+      else if (updatedIds.has(m.id)) fate = "updated";
+      else if (listsOf(m.source) === m.lists) fate = "unpolled";
+      else if (!held || !m.to.every((t) => held.text.includes(t))) fate = "unseen";
+      else fate = "undelivered";
       fates[fate]++;
       if (fate !== "unhanded") owe(m.source, fate === "updated");
     }
@@ -562,14 +571,11 @@ export async function daysCalls(seed: number, o: DaysCallsOptions): Promise<Days
     if (isRecap(task)) {
       for (const m of midMoved) {
         const held = cache.get(scope, m.id, clock);
-        const fate: MovedFate =
-          m.delay !== undefined
-            ? "updated"
-            : listsOf(m.source) === m.lists
-              ? "unpolled"
-              : !held || !m.to.every((t) => held.text.includes(t))
-                ? "unseen"
-                : "undelivered";
+        let fate: MovedFate;
+        if (m.delay !== undefined) fate = "updated";
+        else if (listsOf(m.source) === m.lists) fate = "unpolled";
+        else if (!held || !m.to.every((t) => held.text.includes(t))) fate = "unseen";
+        else fate = "undelivered";
         midFates[fate]++;
         owe(m.source, fate === "updated");
         if (m.delay !== undefined) midDelays.push(m.delay);
@@ -647,7 +653,7 @@ export function scheduleArrivals(
     const day = dayOf[i]! - lag;
     if (day <= 0) return;
     hold.set(t.planted, day);
-    lagOf.set(t.id, lag === 0 ? "0d" : lag < 7 ? "1-6d" : "7d+");
+    lagOf.set(t.id, lagBucket(lag));
   });
   world.items = world.items.filter((it) => {
     const day = hold.get(it.id);
@@ -845,7 +851,7 @@ export async function main(
   const set = Object.keys(o.config!).length ? `, set ${JSON.stringify(o.config)}` : "";
   const label =
     `push ${push}${o.recapSignal ? " (recap: bare signal)" : ""}${o.ask ? ", one ask a request" : ""}` +
-    `${cardsLive ? `, cards live (${cardsLive}, recorded)` : cardsFile ? ", cards replayed" : ", no cards"}, night ${o.nightMs! / 3_600_000} h${set}`;
+    `${cardsLabel(cardsLive, cardsFile)}, night ${o.nightMs! / 3_600_000} h${set}`;
   log(`days-calls: seeds ${seeds.join(",")}, ${o.days} days, ${requests} requests, ${label}`);
   log("phase     source    op       calls   per request  per user-day");
   // With noise connectors, one row for all of them a phase and operation: a thousand rows say nothing more.

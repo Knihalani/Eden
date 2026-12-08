@@ -392,27 +392,23 @@ function registerSilent(name: string): boolean {
  * `reword.ts`), `dev20` (F8's four tuning suites, D1100) or `synth` (the generated train and validation splits);
  * unknown names throw. Deduplicated.
  */
+function expandSuiteName(name: string): string[] {
+  if (name === "all") return [...ALL];
+  if (name === "heldout-all") return [...HELDOUT_ALL];
+  if (name === "train") return [...TRAIN];
+  if (name === "reworded") return [...REWORDED_TRAIN];
+  if (name === "dev20") return [...DEV20];
+  if (name === "synth") return ["synth-train", "synth-val"];
+  if (name === "train-rw") return [...TRAIN_RW];
+  return [name];
+}
+
 export function parseSuites(arg: string): string[] {
   const out: string[] = [];
   for (const raw of arg.split(",")) {
     const name = raw.trim();
     if (!name) continue;
-    const names =
-      name === "all"
-        ? ALL
-        : name === "heldout-all"
-          ? HELDOUT_ALL
-          : name === "train"
-            ? TRAIN
-            : name === "reworded"
-              ? REWORDED_TRAIN
-              : name === "dev20"
-                ? DEV20
-                : name === "synth"
-                  ? ["synth-train", "synth-val"]
-                  : name === "train-rw"
-                    ? TRAIN_RW
-                    : [name];
+    const names = expandSuiteName(name);
     for (const n of names) {
       if (!registerSynth(n) && !registerRevision(n) && !registerSilent(n) && !(n in SUITES))
         throw new Error(
