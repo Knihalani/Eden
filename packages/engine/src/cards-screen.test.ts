@@ -645,6 +645,29 @@ describe("cardsScreen: the embedding screen at extraction admission", () => {
     expect([...judged.values()].filter((s) => s === 0.02).length).toBe(2);
   });
 
+  test("a timed-out verdict batch splits like a truncation: the lane's failure is not the items'", async () => {
+    // Batch generation time is the sum of per-item deliberations; under contention a wide batch outgrows
+    // any fixed deadline. The items were never read, so the timeout must not consume them.
+    const maker = new TableMaker();
+    const shapes: number[] = [];
+    maker.verdict = async (items: unknown[]) => {
+      shapes.push(items.length);
+      if (items.length > 1) throw new DOMException("The operation timed out.", "TimeoutError");
+      return { verdicts: [true], costUsd: 0 };
+    };
+    const judged = new Map<string, number>();
+    const e = cardEnricher(maker, {
+      screen: screen([0, 0]),
+      judge: (_s: Scope, hash: string, score: number) => void judged.set(hash, score),
+    } as never);
+    e.enqueue(scope, [item("v1", "Petting zoo day", FACTOID), item("v2", "Petting zoo visit", FACTOID)], () => true);
+    await e.idle();
+    await new Promise((r) => setTimeout(r, 80));
+    expect(shapes.some((n) => n === 2)).toBe(true);
+    expect(shapes.filter((n) => n === 1).length).toBe(2);
+    expect([...judged.values()].filter((s) => s === 0.02).length).toBe(2);
+  });
+
   test("a lone item that still truncates is re-asked a bounded number of times, never forever", async () => {
     const maker = new TableMaker();
     let verdictCalls = 0;

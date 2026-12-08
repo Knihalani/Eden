@@ -2283,10 +2283,21 @@ export class CardEnricher {
     let v;
     try {
       v = await this.deps.maker.verdict!(held, u.abort.signal, owners);
-    } catch {
-      // A failed pass un-marks nothing — verdicted means asked — but the budget settles and the next
-      // generation of arrivals re-forms a batch without these. Fail open: the screen's priors stand.
+    } catch (e) {
       this.deps.budget.settle(res, this.limits.estimatedCallUsd);
+      // A timeout is not the items' failure — it is the lane's: batch generation time is the sum of
+      // per-item deliberations, and under contention a wide batch outgrows any fixed deadline no matter
+      // how generous. The items were never read, so verdicted-means-asked must not consume them: split
+      // like a truncation, halving the generation the deadline has to fit. A lone item timing out is
+      // genuinely unanswerable at this width — accept it as asked rather than loop.
+      if (held.length > 1 && (e as { name?: string } | undefined)?.name === "TimeoutError") {
+        const mid = Math.floor(held.length / 2);
+        for (const it of held) u.verdicted.delete(it.id);
+        if (!(await this.verdictBatch(u, key, session, held.slice(0, mid), owners))) return false;
+        return this.verdictBatch(u, key, session, held.slice(mid), owners);
+      }
+      // Any other failure un-marks nothing — verdicted means asked — but the budget settles and the next
+      // generation of arrivals re-forms a batch without these. Fail open: the screen's priors stand.
       return false;
     }
     this.deps.budget.settle(res, v.costUsd);
