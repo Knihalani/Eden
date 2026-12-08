@@ -2655,6 +2655,22 @@ interface RescueCtx {
   readonly selectionTokenSet: (text: string) => Set<string>;
   readonly relevantTypeValue: (type: string, line: string) => boolean;
   readonly rescueTokens: ReadonlySet<string>;
+  readonly order: readonly number[];
+  readonly overlapCount: (line: string) => number;
+  readonly parentIndex: readonly number[];
+  readonly queryEnvs: ReadonlySet<string>;
+  readonly citationLine: (i: number) => boolean;
+  readonly wantsHistorical: boolean;
+  readonly standaloneTok: (x: string) => boolean;
+  readonly refinedLine: (i: number) => string;
+  readonly structurallyAdded: Set<number>;
+  readonly certify: (i: number) => void;
+  readonly certifyRows: (rows: Iterable<number>) => void;
+  readonly certifyBounded: (rows: readonly number[], max: number, min?: number) => boolean;
+  readonly certifyRequired: (i: number) => void;
+  readonly scanRows: (test: (line: string, i: number) => boolean, start?: number, end?: number) => number[];
+  readonly pathEvidence: readonly { line: string; i: number }[];
+  readonly wrongTimeOrHost: (i: number) => boolean;
 }
 
 /** A retrieval call's query text: the `query`, `q`, or `question` argument, when it parses as one. */
@@ -2765,6 +2781,2037 @@ function singleDenseRescue(ctx: RescueCtx, i: number): void {
     ) {
       ctx.add(j);
       break;
+    }
+  }
+}
+
+const FILENAME_TYPE_PATTERNS: Record<string, RegExp> = {
+  blocked: /(?:^|[-_.])(blocked|hold|held|stopped|paused|freeze)(?:[-_.]|$)/i,
+  deadline: /(?:^|[-_.])(deadline|due|expiry|expires|date)(?:[-_.]|$)|\b\d{4}[-_.]\d{2}[-_.]\d{2}\b/i,
+  cost: /(?:^|[-_.])(cost|fee|price|rate|premium)(?:[-_.]|$)/i,
+  version: /(?:^|[-_.])(version|revision|release|build|v\d+)(?:[-_.]|$)/i,
+  owner: /(?:^|[-_.])(owner|contact|maintainer)(?:[-_.]|$)/i,
+  error: /(?:^|[-_.])(error|bug|issue|incident)(?:[-_.]|$)/i,
+  config: /(?:^|[-_.])(config|setting|configuration)(?:[-_.]|$)/i,
+  reference: /(?:^|[-_.])(reference|identifier|ticket|ref)(?:[-_.]|$)/i,
+};
+
+/** `filter`'s file-tree evidence pass. */
+function fileTreeEvidenceRescue(ctx: RescueCtx): void {
+  if (ctx.pathEvidence.length >= 6) {
+    const typeVocabulary = new Set([
+      "blocked",
+      "block",
+      "hold",
+      "held",
+      "stopped",
+      "paused",
+      "deadline",
+      "due",
+      "expiry",
+      "expires",
+      "cost",
+      "fee",
+      "price",
+      "rate",
+      "premium",
+      "version",
+      "revision",
+      "release",
+      "build",
+      "owner",
+      "contact",
+      "error",
+      "bug",
+      "issue",
+      "config",
+      "setting",
+      "current",
+      "applies",
+      "apply",
+      "find",
+      "check",
+      "which",
+      "what",
+    ]);
+    const subjectTokens = new Set([...ctx.rescueTokens].filter((x) => !typeVocabulary.has(x) && !/^\d+$/.test(x)));
+    const queryLow = normText(`${ctx.intent} ${ctx.args}`);
+    const wantsArchived = /\b(?:archive|archived)\b/.test(queryLow);
+    const archivedPath = (line: string): boolean =>
+      /(?:^|\/)(?:archive|archived|old|deprecated)(?:\/|-)/.test(line.trim().toLowerCase());
+    const archivedTypeTerms: Record<string, string> = {
+      blocked: "blocked|hold|held|stopped|paused|freeze",
+      deadline: "deadline|due|expiry|expires|date",
+      cost: "cost|fee|price|rate|premium",
+      version: "version|revision|release|build",
+      owner: "owner|contact|maintainer",
+      error: "error|bug|issue|incident",
+      config: "config|setting|configuration",
+      reference: "reference|identifier|ticket|ref",
+    };
+    const archivedTypes = new Set<string>();
+    for (const [type, terms] of Object.entries(archivedTypeTerms)) {
+      const re = new RegExp(`\\b(?:archive|archived)\\b[^.\\n]{0,45}\\b(?:${terms})\\b`);
+      if (re.test(queryLow)) archivedTypes.add(type);
+    }
+    const archiveRequirement = (type: string): boolean =>
+      wantsArchived && (archivedTypes.has(type) || archivedTypes.size === 0);
+    const filenameWinners = new Set<number>();
+    for (const [type, re] of Object.entries(FILENAME_TYPE_PATTERNS)) {
+      if (!ctx.qtypes.has(type)) continue;
+      const matches: { i: number; subjects: number }[] = [];
+      for (const { line, i } of ctx.pathEvidence) {
+        if (
+          !re.test(line) ||
+          (archiveRequirement(type)
+            ? !archivedPath(line)
+            : (wantsArchived || !ctx.wantsHistorical) && archivedPath(line)) ||
+          ctx.wrongTimeOrHost(i)
+        )
+          continue;
+        const lt = ctx.selectionTokenSet(line);
+        let subjects = 0;
+        for (const token of subjectTokens) if (lt.has(token)) subjects++;
+        if (subjects) matches.push({ i, subjects });
+      }
+      if (matches.length) {
+        matches.sort((a, b) => b.subjects - a.subjects || ctx.utility[b.i]! - ctx.utility[a.i]!);
+        const best = matches[0]!;
+        if (best.subjects > (matches[1]?.subjects ?? 0) || matches.length === 1) {
+          const pathIndexes = new Set(ctx.pathEvidence.map((x) => x.i));
+          for (const i of [...ctx.chosen])
+            if (i !== best.i && pathIndexes.has(i) && !filenameWinners.has(i)) ctx.remove(i);
+          ctx.add(best.i);
+          filenameWinners.add(best.i);
+        }
+      }
+    }
+  }
+}
+
+/** `filter`'s tree-veto pass. */
+function treeTypeVeto(ctx: RescueCtx): void {
+  if (ctx.pathEvidence.length >= 6) {
+    const requestedFileTypes = Object.entries(FILENAME_TYPE_PATTERNS).filter(([type]) => ctx.qtypes.has(type));
+    if (requestedFileTypes.length) {
+      const treeLine = (line: string): boolean => /^\s*\/?(?:[\w.-]+\/)+[\w.-]+\/?\s*$/.test(line);
+      const configSubjectRequest = requestedFileTypes.length === 1 && requestedFileTypes[0]![0] === "config";
+      for (const i of [...ctx.chosen]) {
+        if (!treeLine(ctx.lines[i]!)) continue;
+        const typed = requestedFileTypes.some(([, re]) => re.test(ctx.lines[i]!));
+        const configSubject =
+          configSubjectRequest &&
+          /\.[a-z0-9]+\s*$/i.test(ctx.lines[i]!.trim()) &&
+          ctx.rescueOverlapCount(ctx.lines[i]!) >= 1;
+        if (!typed && !configSubject) ctx.remove(i);
+      }
+    }
+  }
+}
+
+/** `filter`'s multipart-failure guard. */
+function multipartFailureGuard(ctx: RescueCtx): void {
+  const multipartFailureQuery =
+    (ctx.qtypes.has("error") || ctx.qtypes.has("blocked")) &&
+    ["deadline", "cost", "reference", "location", "owner", "version", "threshold", "config", "status"].some((x) =>
+      ctx.qtypes.has(x),
+    );
+  if (ctx.chosen.size && multipartFailureQuery) {
+    const compoundSubjects = ctx.intent.toLowerCase().match(/\b[a-z0-9]+(?:-[a-z0-9]+)+\b/g) ?? [];
+    let uncoveredActionableFailure = false;
+    for (let i = 0; i < ctx.lines.length; i++) {
+      const low = ctx.normOf(i);
+      const parent = ctx.parentIndex[i]!;
+      const mixedCurrentArchiveParent =
+        parent >= 0 &&
+        /\bcurrent\b/.test(ctx.lines[parent]!.toLowerCase()) &&
+        /\barchived\b/.test(ctx.lines[parent]!.toLowerCase());
+      const typeMatch =
+        (ctx.qtypes.has("error") && ctx.lineTypes(i).has("error")) ||
+        (ctx.qtypes.has("blocked") && ctx.lineTypes(i).has("blocked"));
+      if (!typeMatch || (ctx.staleParent(i) && !mixedCurrentArchiveParent) || ctx.wrongTimeOrHost(i)) continue;
+      if (
+        (ctx.qtypes.has("error") && negatedFailureText(low)) ||
+        (!ctx.wantsResolution && /\b(inactive|resolved|closed)\b|no longer affects/.test(low))
+      )
+        continue;
+      const exactCompound = compoundSubjects.some(
+        (subject) =>
+          compoundTermMatches(ctx.lines[i]!, subject) || compoundTermMatches(low, subject.replaceAll("-", " ")),
+      );
+      const subjectMatched = exactCompound;
+      if (!subjectMatched) continue;
+      if (ctx.chosen.has(i)) {
+        uncoveredActionableFailure = false;
+        break;
+      }
+      uncoveredActionableFailure = true;
+    }
+    if (uncoveredActionableFailure) for (const i of [...ctx.chosen]) ctx.remove(i);
+  }
+}
+
+/** `filter`'s multi-environment coverage guard. */
+function envCoverageGuard(ctx: RescueCtx): void {
+  if (ctx.queryEnvs.size >= 2 && ctx.chosen.size) {
+    const coveredEnvs = new Set<string>();
+    const envLines: number[] = [];
+    for (const x of ctx.chosen) {
+      const lineEnvs = new Set<string>();
+      const xlow = ` ${normText(ctx.lines[x]!.replace(/[\w.-]*[._]test\.[a-z0-9]+/gi, " "))} `;
+      for (const [canon, aliases] of ENV_ALIASES) {
+        for (const a of aliases) {
+          if (new RegExp(`\\b${a}\\b`).test(xlow)) {
+            lineEnvs.add(canon);
+            break;
+          }
+        }
+      }
+      if (!lineEnvs.size) continue;
+      envLines.push(x);
+      for (const le of lineEnvs) if (ctx.queryEnvs.has(le)) coveredEnvs.add(le);
+    }
+    const incomplete = [...ctx.queryEnvs].some((env) => !coveredEnvs.has(env));
+    if (incomplete) {
+      for (const x of envLines) {
+        ctx.remove(x);
+        ctx.suppressed.add(x);
+      }
+    }
+  }
+}
+
+/** `filter`'s key=value rescue. */
+function keyValueRescue(ctx: RescueCtx): void {
+  {
+    const kv = ctx.lines.map((l) => /^\s*([A-Za-z_][\w.]*)\s*=\s*(\S.*)?$/.exec(l ?? ""));
+    const kvCount = kv.filter(Boolean).length;
+    const nonEmpty = ctx.lines.filter((l) => (l ?? "").trim()).length;
+    if (nonEmpty >= 4 && kvCount / nonEmpty >= 0.6) {
+      for (let i = 0; i < ctx.lines.length; i++) {
+        if (!kv[i]) continue;
+        const keyTokens = new Set(
+          (kv[i]![1] ?? "")
+            .toLowerCase()
+            .split(/[^a-z0-9]+/)
+            .filter(Boolean),
+        );
+        let keyOverlap = 0;
+        for (const q of ctx.rescueTokens) {
+          if (TYPE_WORDS.has(q)) continue;
+          if (keyTokens.has(q) || (TOKEN_ALIASES[q] && keyTokens.has(TOKEN_ALIASES[q]!))) keyOverlap++;
+        }
+        // Required insertion: the noise lottery otherwise fills the line budget with score-positive junk
+        // before the answer key can be added — exactly the failure this pass exists to reverse.
+        if (keyOverlap >= 1 && keyTokens.size <= 6) ctx.add(i, true);
+      }
+    }
+  }
+}
+
+/** `filter`'s YAML-mapping rescue. */
+function yamlMappingRescue(ctx: RescueCtx): void {
+  {
+    // Keys may be quoted ("cache": is the same mapping as cache:) — an unquoted mapping otherwise absorbs
+    // the quoted sibling's children into its own ancestry. Document separators reset the ancestry stack:
+    // a key in the next document has no parent in this one.
+    const yamlKeyRaw = ctx.lines.map((l) => /^\s*(?:"([^"]+)"|'([^']+)'|([\w.-]+))\s*:/.exec(l ?? ""));
+    const yamlKey = yamlKeyRaw.map((m) => {
+      if (!m) return null;
+      return [m[0], m[1] ?? m[2] ?? m[3] ?? ""] as unknown as RegExpExecArray;
+    });
+    const nonEmpty = ctx.lines.filter((l) => {
+      const t = (l ?? "").trim();
+      return t && !t.startsWith("#");
+    }).length;
+    const yamlCount = ctx.lines.filter(
+      (l, i) => yamlKey[i] && (l ?? "").trim() && !(l ?? "").trim().startsWith("#"),
+    ).length;
+    // Pretty-printed JSON is not yaml however much its quoted properties parse as keys: the JSON passes
+    // own record binding and subject filtering there, and yaml pruning inside a JSON document can outrank
+    // and discard the answer value. Brace structure is the tell — any line that is only brackets means the
+    // document is JSON-shaped and this pass stays out.
+    // JSON-shaped means the document IS JSON, not that it contains a brace: a yaml file with a multiline
+    // flow mapping (`addrs: {` wrapping to a lone `}` line) is still yaml and still needs its bindings.
+    // The precise tell is the document opening on a brace or bracket — pretty-printed JSON always does.
+    // Lone brackets, not leading characters: a document opening `[INFO]` line or a wrapped flow mapping's
+    // braces are not JSON structure, but HTTP headers in front of a JSON body must not shield the body
+    // either. Pretty-printed JSON always has a bracket alone on its line at both ends of the document.
+    const loneOpen = ctx.lines.some((l) => /^\s*[\{\[]\s*$/.test(l ?? ""));
+    const loneClose = ctx.lines.some((l) => /^\s*[\}\]]\s*,?\s*$/.test(l ?? ""));
+    const jsonShaped = loneOpen && loneClose;
+    if (nonEmpty >= 4 && yamlCount / nonEmpty >= 0.5 && !jsonShaped) {
+      // Question-only tokens: ctx.rescueTokens folds the tool arguments in, and a filename naming another
+      // mapping (cache-config.yaml) must not credit that mapping with words the question never asked —
+      // the filename's subject relevance is real for retrieval, but inside precise key structure it only
+      // inflates sibling mappings past the requested one.
+      const yamlQuestionTokens = new Set(
+        [...ctx.selectionTokenSet(ctx.intent)].filter((x) => x.length > 3 && !GENERIC_RESCUE_WORDS.has(x)),
+      );
+      // Ancestor keys by indentation: a key line at indent d is the parent of deeper keys until the indent
+      // returns to d or less.
+      const ancestors: number[][] = ctx.lines.map(() => []);
+      const stack: { ind: number; line: number }[] = [];
+      // Block scalar content is prose, not keys: a `runbook: |` example line `timeout: 999s` inside the
+      // scalar is documentation, and treating it as a field both steals the type word's binding and can
+      // outrank the live setting. A scalar swallows every deeper-indented line beneath its opener.
+      let scalarIndent = -1;
+      // Flow collections inline (`healthcheck: {` wrapping over ctx.lines) are not mapping structure: their
+      // entries align with the opener and would bind as the outer mapping's own children, so a nested
+      // health-check timeout presents as the service's direct timeout. Brace depth closes them out.
+      let flowIndent = -1;
+      // Flow depth, not a binary flag: collections nest (`{` holding `[`), and a nested closer must not
+      // end the outer flow — otherwise the keys after it parse as the outer mapping's own children and a
+      // nested health-check interval presents as the service's interval.
+      let flowDepth = 0;
+      // Both quote kinds are string delimiters in yaml: a bracket inside either is data, never structure —
+      // a single-quoted `}` miscounted as a closer ends the flow early and exposes its remaining fields as
+      // the enclosing mapping's own settings.
+      const bracketDelta = (t: string): number => {
+        let d = 0;
+        let quote = "";
+        for (const ch of t) {
+          if (quote) {
+            if (ch === quote) quote = "";
+            continue;
+          }
+          if (ch === '"' || ch === "'") quote = ch;
+          else if (ch === "{" || ch === "[") d++;
+          else if (ch === "}" || ch === "]") d--;
+        }
+        return d;
+      };
+      for (let i = 0; i < ctx.lines.length; i++) {
+        const rawInd = /^ */.exec(ctx.lines[i]!)![0].length;
+        if (scalarIndent >= 0) {
+          if ((ctx.lines[i] ?? "").trim() && rawInd > scalarIndent) {
+            yamlKey[i] = null;
+            continue;
+          }
+          scalarIndent = -1;
+        }
+        if (/^\s*(---|\.\.\.)\s*$/.test(ctx.lines[i] ?? "")) {
+          stack.length = 0;
+          yamlKey[i] = null;
+          continue;
+        }
+        if (flowIndent >= 0) {
+          // The closer often shares its line with the final value (`retries: 3}`) — only the bracket
+          // balance matters, or the flow state leaks and swallows every mapping key after it.
+          const flowCode = (ctx.lines[i] ?? "").replace(/\s+#.*$/, "");
+          yamlKey[i] = null;
+          flowDepth += bracketDelta(flowCode);
+          if (flowDepth <= 0 || !(ctx.lines[i] ?? "").trim()) {
+            flowIndent = -1;
+            flowDepth = 0;
+          }
+          continue;
+        }
+        if (!yamlKey[i]) continue;
+        const ind = rawInd;
+        while (stack.length && stack[stack.length - 1]!.ind >= ind) stack.pop();
+        ancestors[i] = stack.map((s) => s.line);
+        stack.push({ ind, line: i });
+        // The scalar opener is syntax, so it is tested on the line's code part only: a trailing comment
+        // that itself ends in `: |` ("payment:  # override: |") is prose about the mapping, and reading it
+        // as an opener swallows the mapping's real children into pretend scalar text.
+        const codePart = (ctx.lines[i] ?? "").replace(/\s+#.*$/, "");
+        if (/:\s*[|>][+-]?\s*$/.test(codePart)) scalarIndent = ind;
+        else if (/:\s*[\{\[][^\}\]]*$/.test(codePart)) {
+          flowIndent = ind;
+          flowDepth = bracketDelta(codePart);
+        }
+      }
+      // Binding completion: any selected field line keeps its ancestor keys with it, so a bare `timeout: 2s`
+      // is never disembodied from the `cache:` mapping it answers inside.
+      for (const i of [...ctx.chosen]) {
+        if (!yamlKey[i]) continue;
+        for (const a of ancestors[i]!) ctx.add(a, true);
+      }
+      // Path-aware insertion: a leaf key answers through its full path (`payment` + `timeout`), so overlap
+      // counts the ancestor keys' tokens too — the exact structural signal the hash lottery cannot see.
+      for (let i = 0; i < ctx.lines.length; i++) {
+        if (!yamlKey[i]) continue;
+        const pathTokens = new Set<string>();
+        for (const j of [i, ...ancestors[i]!]) {
+          for (const tok of (yamlKey[j]![1] ?? "").toLowerCase().split(/[^a-z0-9]+/)) if (tok) pathTokens.add(tok);
+        }
+        // Type-independent counting, deliberate and scoped to this pass: the question's subject is often
+        // itself type vocabulary ("payment" is payment-type), which blinds type-filtered subject matching
+        // to exactly the binding that matters. Inside a predominantly-yaml mapping a key path is precise
+        // structure, so every question token counts — the noise risk the type filter exists for does not
+        // apply to literal key names.
+        let overlap = 0;
+        for (const q of yamlQuestionTokens) {
+          if (pathTokens.has(q) || (TOKEN_ALIASES[q] && pathTokens.has(TOKEN_ALIASES[q]!))) overlap++;
+        }
+        if (overlap >= 2) {
+          ctx.add(i, true);
+          for (const a of ancestors[i]!) ctx.add(a, true);
+        }
+      }
+      // Completion made every selected field attributable, so the cross-subject discipline applies exactly
+      // as it does for JSON records — with one yaml-specific sharpening. The question's subject is often a
+      // type word itself ("payment" is payment-type vocabulary), so type-filtered subject tokens cannot
+      // separate `payment: timeout:` from `cache: timeout:`. Key paths are precise structure though: rank
+      // every selected leaf by its full-token path overlap, and when the best paths bind strictly more of
+      // the question than the rest, the rest are same-type decoys from other mappings. Removal is strictly
+      // conditional on a strictly-better positive match surviving, and the keep set closes under ancestry
+      // first because a binding key never carries the leaf's type vocabulary itself.
+      const overlapCount = (i: number): number => {
+        const toks = new Set<string>();
+        for (const j of [i, ...ancestors[i]!]) {
+          for (const tok of (yamlKey[j]![1] ?? "").toLowerCase().split(/[^a-z0-9]+/)) if (tok) toks.add(tok);
+        }
+        let n = 0;
+        for (const q of yamlQuestionTokens) {
+          if (toks.has(q) || (TOKEN_ALIASES[q] && toks.has(TOKEN_ALIASES[q]!))) n++;
+        }
+        return n;
+      };
+      // Only value-carrying leaves compete as evidence: a bare mapping key (`payment:`) is binding
+      // structure, never a decoy, and pruning it away is exactly the disembodiment this pass exists to fix.
+      const selectedFields = [...ctx.chosen].filter(
+        (i) => yamlKey[i] && ancestors[i]!.length > 0 && /:\s*\S/.test(ctx.lines[i]!),
+      );
+      if (selectedFields.length > 1) {
+        const counts = new Map(selectedFields.map((i) => [i, overlapCount(i)]));
+        const best = Math.max(...counts.values());
+        if (best >= 2) {
+          const keep = new Set<number>();
+          for (const [i, n] of counts) {
+            if (n < best) continue;
+            keep.add(i);
+            for (const a of ancestors[i]!) keep.add(a);
+          }
+          for (const [i, n] of counts) {
+            if (n >= best) continue;
+            ctx.chosen.delete(i);
+            for (const a of ancestors[i]!) if (!keep.has(a)) ctx.chosen.delete(a);
+          }
+        }
+      }
+    }
+  }
+}
+
+/** `filter`'s test-run rescue. */
+function testRunRescue(ctx: RescueCtx): void {
+  {
+    const isResult = ctx.lines.map((l) =>
+      /::.+\b(PASSED|FAILED|ERROR|XFAIL|XPASS)\b|^\s*(FAILED|ERROR)\s/.test(l ?? ""),
+    );
+    const resultCount = isResult.filter(Boolean).length;
+    const failWords = /\b(fail|failing|failed|failure|error|broke|broken)\b/.test(ctx.queryNorm);
+    if (resultCount >= 3 && failWords) {
+      for (let i = 0; i < ctx.lines.length; i++) {
+        if (!isResult[i]) continue;
+        if (/\b(FAILED|ERROR)\b/.test(ctx.lines[i]!) && !/\b(PASSED|XFAIL|XPASS)\b/.test(ctx.lines[i]!))
+          ctx.add(i, true);
+      }
+      for (let i = 0; i < ctx.lines.length; i++) {
+        if (/^=+.*\b\d+ failed\b.*=+\s*$/.test(ctx.lines[i]!)) ctx.add(i, true);
+      }
+    }
+  }
+}
+
+/** `filter`'s compiler/linter diagnostic rescue. */
+function compilerDiagnosticRescue(ctx: RescueCtx): void {
+  {
+    // Three real diagnostic shapes: tsc `file(line,col): error`, the `file:line:col: error` family, and
+    // eslint's stylish report — indented `line:col  error` rows grouped under a bare file-path line (the
+    // path itself travels as the run's label through the scan-back below).
+    const diagRe =
+      /^[\w.@/\\-]+\.(ts|tsx|js|jsx|mjs|py|go|rs|java|scala|c|cc|cpp|h|hpp|cs|rb|php|swift|kt)\(\d+,\d+\):\s*(error|warning)\b|^\s*[\w.@/\\-]+\.(ts|tsx|js|jsx|mjs|py|go|rs|java|c|cc|cpp|h|hpp|cs|rb|php|swift|kt):\d+:\d+:?\s+(error|warning)\b|^\s+\d+:\d+\s+(error|warning)\b/i;
+    const isDiag = ctx.lines.map((l) => diagRe.test(l ?? ""));
+    const intentNorm = ctx.queryNorm;
+    const diagWords =
+      /\b(error|errors|warning|warnings|fail|failing|failed|failure|broke|broken|compile|compiling|typecheck|lint|diagnostic|problem|problems|issue|issues)\b/.test(
+        intentNorm,
+      );
+    // Severity is part of the question: a warnings question is not answered by error rows, and extraction
+    // must never deliver the wrong severity as if it were the answer — an exclusive question with no rows of
+    // its severity abstains entirely, leaving the fail-open path to carry whatever the build printed.
+    const warnsAsked = /\bwarning(s)?\b/.test(intentNorm);
+    const errsAsked = /\b(error|errors|fail|failing|failed|failure|broke|broken|problem|problems|issue|issues)\b/.test(
+      intentNorm,
+    );
+    // Severity is positional, never lexical: the word "warning" inside a path like `src/warning.ts` is a
+    // filename, so only the severity keyword captured at the diagnostic's own location suffix counts.
+    const severityOf = (l: string): "error" | "warning" | null => {
+      const m = diagRe.exec(l ?? "");
+      const sev = m ? (m[2] ?? m[4] ?? m[5]) : undefined;
+      return sev ? (sev.toLowerCase() as "error" | "warning") : null;
+    };
+    const severityMatch = (i: number): boolean => {
+      const sev = severityOf(ctx.lines[i] ?? "");
+      if (!sev) return false;
+      if (warnsAsked && !errsAsked) return sev === "warning";
+      if (errsAsked && !warnsAsked) return sev === "error";
+      return true;
+    };
+    const wantedDiag = ctx.lines.map((l, i) => isDiag[i] && severityMatch(i));
+    // The output's shape is severity-independent — three diagnostics shape it however they split between
+    // errors and warnings. Counting only severity-matching rows toward the shape gate would let a build with
+    // two errors and one warning skip extraction and fall to the confident-null lottery on the error rows.
+    const shapeCount = isDiag.filter(Boolean).length;
+    const wantedCount = wantedDiag.filter(Boolean).length;
+    if (shapeCount >= 3 && diagWords && wantedCount > 0) {
+      // Diagnostics output is uniform evidence: every row is an error or warning the question asks about,
+      // so extraction keeps them all. File-specific narrowing is deliberately absent — a pathological token
+      // collision ("ts" matches every ".ts" path) makes per-file binding unreliable, and the full diagnostic
+      // list is always a correct answer to an error question about the run.
+      // Rows are extracted as contiguous runs rather than isolated ctx.lines: workspace builds print project
+      // headers between the groups they label, and TypeScript explains one error across indented follow-up
+      // ctx.lines — both are ctx.lines in between two diagnostics, so a bounded run span carries the labels and the
+      // details with the rows and never strands a disembodied fragment.
+      const diagIdx = ctx.lines.map((l, i) => (wantedDiag[i] ? i : -1)).filter((i) => i >= 0);
+      // Group nearby rows into runs, then extract each run's full span directly. There is no length cutoff:
+      // every diagnostic row is an answer the build printed, and dropping one past any cap is information
+      // loss — the cost of a large run is bytes only, and extraction is still smaller than the noise around
+      // it. Abstaining wholesale would be worse than either: an empty verdict can read as confident-empty
+      // and replace every diagnostic with "no relevant ctx.lines found".
+      const spans: [number, number][] = [];
+      let scanStart = diagIdx[0]!;
+      let prev = diagIdx[0]!;
+      for (let d = 1; d <= diagIdx.length; d++) {
+        const cur = d < diagIdx.length ? diagIdx[d]! : -1;
+        if (cur >= 0 && cur - prev <= 8) {
+          prev = cur;
+          continue;
+        }
+        spans.push([scanStart, prev]);
+        if (cur >= 0) {
+          scanStart = cur;
+          prev = cur;
+        }
+      }
+      for (const [rowStart, rowEnd] of spans) {
+        // A short label-like line right before the run — no sentence punctuation, no diagnostic of its own —
+        // is the project header the group belongs to; rows extracted without it answer "which package" with
+        // nothing. The scan is bounded so longer noise above the run stays out.
+        let start = rowStart;
+        for (let k = rowStart - 1; k >= 0 && k >= rowStart - 3; k--) {
+          const t = (ctx.lines[k] ?? "").trim();
+          if (!t || /[.!?;]$/.test(t)) break;
+          // An opposite-severity row in between is part of the same report block, not noise — scan past it
+          // or the first wanted row of an eslint file block could never reach its path. A wanted row here
+          // would already be in the run, so any diagnostic that ends the scan is one of those.
+          if (isDiag[k] && wantedDiag[k]) break;
+          // The length cap keeps prose noise out, but a whitespace-free line is a path — and real build
+          // paths are longer than any prose label. Neither shape is a sentence.
+          const cap = /\s/.test(t) ? 90 : 200;
+          if (t.length > cap) break;
+          if (!isDiag[k]) start = k;
+        }
+        // Indented ctx.lines beneath the run's last row are the compiler's own explanation of that error — one
+        // error explained across three ctx.lines answers nothing when only its header survives. Bounded, and a
+        // line that itself looks like a new diagnostic or a fresh margin record ends the continuation.
+        let end = rowEnd;
+        for (let k = rowEnd + 1; k < ctx.lines.length && k <= rowEnd + 6; k++) {
+          const t = ctx.lines[k] ?? "";
+          if (!t.trim() || isDiag[k] || !/^\s+\S/.test(t)) break;
+          end = k;
+        }
+        for (let k = start; k <= end; k++) {
+          // Inside the span, an opposite-severity diagnostic is never a label or a continuation: it is a row
+          // the question did not ask about, and run inclusion must not smuggle it past the severity gate.
+          if (isDiag[k] && !wantedDiag[k]) continue;
+          ctx.certifyRequired(k);
+        }
+      }
+    }
+  }
+}
+
+/** `filter`'s numeric-identifier rescue. */
+function numericIdentifierRescue(ctx: RescueCtx): void {
+  {
+    // Linux pids reach seven digits; years stay excluded. A question naming several identifiers is
+    // all-or-nothing like every other extraction: extracting the four-digit pid's row while the six-digit
+    // one goes unseen would deliver a partial process table as if whole.
+    const nums = [...new Set(ctx.queryNorm.match(/\b\d{3,7}\b/g) ?? [])].filter((x) => !/^(19|20)\d{2}$/.test(x));
+    if (nums.length) {
+      const headerish = (l: string): boolean =>
+        /\b(PID|PORT|COMMAND|Process|Netid|State|Proto)\b/.test(l ?? "") && !/\d{3,5}/.test(l ?? "");
+      // Listening questions are answered by listeners: a client connection carries the same number in
+      // its peer column, and returning it as the local listener inverts the answer.
+      // Listening is the question's mode only when the word stands un-negated and no client-side
+      // vocabulary shares the question: "connected to 8080, not listening" asks for the connections,
+      // and "server and client on 8080" asks for both. UDP sockets never carry a LISTEN state — they
+      // are stateless — so ownership of a udp row is its presence, not a flag it cannot have.
+      const listenWord = /\b(listen|listening|owns?)\b/.test(ctx.queryNorm);
+      const listenNegated = /\b(not|no|without|besides)\s+(listen|listening)\b/.test(ctx.queryNorm);
+      const clientSide = /\b(client|clients|connect|connects|connected|connections|established|outbound)\b/.test(
+        ctx.queryNorm,
+      );
+      const listenish = listenWord && !listenNegated && !clientSide;
+      const wanted = (l: string, num: string): boolean => {
+        if (!new RegExp(`[:\\s=]${num}\\b`).test(l)) return false;
+        if (!listenish) return true;
+        return /\bLISTEN(ING)?\b/.test(l) || /^\s*(udp|udp6)\b/.test(l);
+      };
+      const perNum = nums.map((num) => ctx.lines.map((l, i) => (wanted(l ?? "", num) ? i : -1)).filter((i) => i >= 0));
+      const vocab = /\b(port|pid|listening|listen|owns?|using|process|connect)\b/.test(ctx.queryNorm);
+      const allBound = perNum.every((hits) => hits.length >= 1 && hits.length <= 4);
+      if (vocab && allBound) {
+        for (const hits of perNum) {
+          for (const i of hits) {
+            ctx.certifyRequired(i);
+          }
+        }
+        for (let i = 0; i < ctx.lines.length; i++) {
+          if (headerish(ctx.lines[i] ?? "")) {
+            ctx.certifyRequired(i);
+            break;
+          }
+        }
+      }
+    }
+  }
+}
+
+/** `filter`'s access-log rescue. */
+function accessLogRescue(ctx: RescueCtx): void {
+  {
+    const failIntent2 =
+      /\b(fail|failing|failed|failure|error|errors|erroring|5xx|500|502|503|504|404|4xx|broke|broken|down|timeout)\b/.test(
+        ctx.queryNorm,
+      );
+    if (failIntent2) {
+      const stripA = (l: string): string => l.replace(/\x1b\[[0-9;]*m/g, "");
+      // The status is the first numeric field after the request's closing quote — byte counts and durations
+      // sit later in the row, and a quoted user agent never precedes the request itself in the combined
+      // format, so positional parsing never reads a 521-byte length as a 5xx error.
+      const statusOf = (l: string): number => {
+        const m = /"[^"]*"\s+(\d{3})\s/.exec(stripA(l ?? ""));
+        return m ? parseInt(m[1]!, 10) : 0;
+      };
+      const accessCount = ctx.lines.filter((l) => statusOf(l ?? "") >= 100).length;
+      if (accessCount >= 3) {
+        // The asked codes scope extraction exactly: a 500 question never receives 502s, and a 404 question
+        // is answered by 404 rows however non-server-error they look.
+        const askedCodes = new Set((ctx.queryNorm.match(/\b[45]\d{2}\b/g) ?? []).map((x) => parseInt(x, 10)));
+        // Class phrasing scopes by range: a 4xx question is answered by client errors, and the 5xx default
+        // only applies when the question never says which errors it means.
+        const askedClasses = new Set<number>();
+        // A negated mention excludes the class rather than requesting it: "show 4xx errors, not 5xx" never
+        // receives server-error rows.
+        for (const m of ctx.queryNorm.matchAll(/\b([45])xx\b/g)) {
+          const before = ctx.queryNorm.slice(Math.max(0, (m.index ?? 0) - 30), m.index ?? 0);
+          // Negation must bind tightly to the class: "no more than ten 4xx errors" requests them, where
+          // "4xx errors, not 5xx" excludes. Only an immediately preceding negator excludes.
+          // "no" before a class is exclusion in directives ("no 4xx errors, just server errors", "show
+          // 4xx, no 5xx") but the subject itself in absence checks ("were there no 4xx errors?"). The
+          // absence structure is `there/any` immediately before the "no" — polite imperatives ("could you
+          // show") still negate because no there/any precedes it, and preambles ("in these logs, were
+          // there no...") still read as absence. "no more than ten" stays positive because the words
+          // between break adjacency. The other negators tolerate a the/any/all gap.
+          const absence = /\b(?:there|any)\s+no\s*$/.test(before);
+          const negated =
+            /\b(?:not|without|excluding|except|hide|skip)(?:\s+(?:the|any|all))?\s*$/.test(before) ||
+            (!absence && /\bno\s*$/.test(before));
+          if (!negated) askedClasses.add(parseInt(m[1]!, 10));
+        }
+        const wanted = (i: number): boolean => {
+          const st = statusOf(ctx.lines[i] ?? "");
+          if (!st) return false;
+          if (askedCodes.size) return askedCodes.has(st);
+          if (askedClasses.size) return askedClasses.has(Math.floor(st / 100));
+          return st >= 500 && st < 600;
+        };
+        // Endpoint scoping binds like subjects do elsewhere: a question naming a path is answered by that
+        // path's rows whatever their status, and other endpoints' failures beside them are noise.
+        const pathTerms = [...ctx.rescueTokens].filter(
+          (q) =>
+            !TYPE_WORDS.has(q) &&
+            q.length > 2 &&
+            !/^(error|errors|fail|failed|failure|request|requests|log|logs|endpoint|api)$/.test(q),
+        );
+        const rowToks = ctx.lines.map((l) => ctx.selectionTokenSet(stripA(l ?? "")));
+        const hit = (i: number): boolean =>
+          pathTerms.some((q) => rowToks[i]!.has(q) || (TOKEN_ALIASES[q] && rowToks[i]!.has(TOKEN_ALIASES[q]!)));
+        const scoped = pathTerms.length > 0 && ctx.lines.some((_, i) => hit(i) && statusOf(ctx.lines[i] ?? "") >= 100);
+        for (let i = 0; i < ctx.lines.length; i++) {
+          if (statusOf(ctx.lines[i] ?? "") < 100) continue;
+          // Scoped questions extract the endpoint's own rows whatever their status — a row of 200s answers
+          // "is /api/pay erroring" honestly, where dropping them would invert the answer. Unscoped questions
+          // extract the status-matching rows.
+          if ((scoped && hit(i)) || (!scoped && wanted(i))) {
+            ctx.certifyRequired(i);
+          }
+        }
+      }
+    }
+  }
+}
+
+/** `filter`'s terraform-plan rescue. */
+function terraformPlanRescue(ctx: RescueCtx): void {
+  {
+    const planWords =
+      /\b(destroy|destroyed|create|created|plan|terraform|replace|replaced|update|updated|change|changed)\b/.test(
+        ctx.queryNorm,
+      );
+    if (planWords) {
+      // Shell captures carry terraform's colors: match on the ansi-stripped text, keep the original ctx.lines.
+      const stripAnsi = (l: string): string => l.replace(/\x1b\[[0-9;]*m/g, "");
+      const plain = ctx.lines.map((l) => stripAnsi(l ?? ""));
+      // Replacement is destruction: terraform counts the delete half in the destroy summary, and "must be
+      // replaced" is how a tainted resource says so — both phrasings answer a destroy question.
+      const actionRe =
+        /^\s*#\s+(\S[\w.-]*).*(?:will be (destroyed|created|updated|replaced|changed|read)|must be (replaced))\b/;
+      const isComment = plain.map((l) => actionRe.exec(l));
+      const commentCount = isComment.filter(Boolean).length;
+      if (commentCount >= 1) {
+        const wantsDestroy = /\bdestroy/.test(ctx.queryNorm) && !/\b(creat|updat)/.test(ctx.queryNorm);
+        const wantsCreate = /\bcreat/.test(ctx.queryNorm) && !/\bdestroy/.test(ctx.queryNorm);
+        const actionOf = (m: RegExpExecArray | null): string => (m ? (m[2] ?? m[3] ?? "") : "");
+        for (let i = 0; i < ctx.lines.length; i++) {
+          const m = isComment[i];
+          if (!m) continue;
+          const act = actionOf(m);
+          if (wantsDestroy && act !== "destroyed" && act !== "replaced") continue;
+          if (wantsCreate && act !== "created") continue;
+          ctx.certifyRequired(i);
+          // The indented block beneath the comment — the `-/+ resource` line and its attributes down to the
+          // closing brace — is the detail of what happens to the resource; the comment alone is a locator.
+          const baseInd = (plain[i] ?? "").length - (plain[i] ?? "").trimStart().length;
+          for (let j = i + 1; j < ctx.lines.length && j <= i + 40; j++) {
+            const t = plain[j] ?? "";
+            if (!t.trim()) break;
+            const ind = t.length - t.trimStart().length;
+            if (actionRe.test(t)) break;
+            if (ind <= baseInd && /^\s*[+#\-]/.test(t) === false && t.trim() !== "}") break;
+            ctx.certifyRequired(j);
+            if (t.trim() === "}") break;
+          }
+        }
+        for (let i = 0; i < ctx.lines.length; i++) {
+          if (/^Plan:\s*\d+ to add/.test((plain[i] ?? "").trim())) {
+            ctx.certifyRequired(i);
+          }
+        }
+        // A plan that errored prints `Error:` blocks whose diagnostics are the answer to what happened —
+        // partial actions beside them never tell the story alone, so the error and its indented detail
+        // always travel when present.
+        for (let i = 0; i < ctx.lines.length; i++) {
+          if (!/^Error:/.test((plain[i] ?? "").trim())) continue;
+          ctx.certifyRequired(i);
+          for (let j = i + 1; j < ctx.lines.length && j <= i + 12; j++) {
+            const t = plain[j] ?? "";
+            if (!t.trim()) break;
+            if (!/^\s+\S/.test(t)) break;
+            ctx.certifyRequired(j);
+          }
+        }
+      }
+    }
+  }
+}
+
+/** `filter`'s failure-status rescue. */
+function failureStatusRescue(ctx: RescueCtx): void {
+  {
+    // "Not running"/"not starting" is how ops questions phrase failure without failure vocabulary: "which
+    // pods are not running" asks exactly for the failure rows. Inert infrastructure words stay out — the
+    // density gate and subject scoping absorb the rare non-failure use.
+    const failIntent =
+      /\b(fail|failing|failed|failure|error|errors|crash|crashing|crashed|broke|broken|down|exited|stopped|unhealthy|restart|restarting)\b|\bnot\s+(running|starting|up|healthy|responding)\b/.test(
+        ctx.queryNorm,
+      );
+    // Causal phrasing does not abstain — abstention is strictly worse than partial delivery: the model
+    // nulls out on these shapes, and an empty verdict becomes "no relevant ctx.lines found" over output that
+    // carries the failures, which is total information loss. Instead the extraction widens for causal
+    // questions: the cause in operational output almost always sits in the ctx.lines adjacent to the failure
+    // row, so those neighbors travel with it. Identification questions keep the rows alone.
+    const causalPhrasing =
+      /\b(why|what caused|what causes|what triggers|what triggered|what happened)\b|\bwhat broke\b(?=\s+\S)/.test(
+        ctx.queryNorm,
+      );
+    if (failIntent) {
+      // Case is meaningful per token: gradle and pytest print FAILED in capitals, docker-compose reports
+      // lowercase `exited (1)`, and prose "failed" without operational casing stays out of the vocabulary.
+      // Structured log vocabulary binds by shape, not prose: a `"level":"error"` jsonl row or `level=fatal`
+      // pair is a failure row however the message reads, and the casing lottery never gets a vote.
+      // Lines the backtrace pass owns — an error line that actually carries a stack beneath it — are not
+      // this pass's rows. Ownership requires the trace, not the keyword: a bare FATAL status line with no
+      // frames following is a status row, and excluding it here while the backtrace gate sleeps on the
+      // question's phrasing strands the only fatal error behind "no relevant ctx.lines found".
+
+      // Shape-certified rows — a jsonl level field, a unicode failure mark, a bracketed severity — are
+      // failure rows whatever their message text says: `level:error` with a message quoting "no errors"
+      // from another operation is still an error row, and message-level negation can never void the level.
+      // The FIRST severity field in a row is the row's own level: an info row quoting an error-level
+      // payload inside its message keeps its own severity, because the embedded field is never first.
+      // Level-flavored vocabulary therefore certifies only through the first field, never any later one.
+      // A row's own severity is its SHALLOWEST unescaped level field: payload quoted inside a message is
+      // backslash-escaped (`\"level\"`), which never certifies, and metadata nested deeper than the row's
+      // own field loses to the shallower one. First-wins among equals.
+      const backtraceOwned = ctx.lines.map((l, i) => logErrorLine(l ?? "") && logFrameAhead(ctx.lines, i));
+      // When a row declares any level of its own, the level is decisive both ways: an error level certifies
+      // however the message reads, and a non-error level suppresses keyword vocabulary in the message — the
+      // row's own structure outranks its prose. Rows without level structure match keywords as before.
+      // Negated-status questions ask for non-running rows whatever their failure flavor: a Pending or
+      // ContainerCreating pod is exactly what "which pods are not running" asks about, though neither is
+      // a failure. The lifecycle states join the row vocabulary only under that phrasing.
+      const nonRunning = /\bnot\s+(running|up)\b/.test(ctx.queryNorm)
+        ? /\b(Pending|ContainerCreating|Terminating|ImagePullBackOff|CrashLoopBackOff|ErrImagePull)\b/
+        : null;
+      const failRows = ctx.lines.map((l, i) => sparseFailureRow(l ?? "", nonRunning, backtraceOwned[i] === true));
+      const count = failRows.filter(Boolean).length;
+      // Sparse failure rows in a larger output are exactly the needle a failure question asks for; dense
+      // failure output is already uniform evidence the other passes or the model cover.
+      if (count >= 1 && count <= Math.max(4, ctx.lines.length / 3)) {
+        // A subject-scoped question ("is search-api failing?") is answered by the subject's own row whatever
+        // its status — Running included. Other services' failures beside it are noise at best, and without
+        // the subject row the delivery inverts the answer. The subject rows join the extraction unconditionally.
+        const subjectTerms = [...ctx.rescueTokens].filter(
+          (q) =>
+            !TYPE_WORDS.has(q) &&
+            q.length > 2 &&
+            !/^(fail|failing|failed|failure|error|errors|crash|crashing|crashed|broke|broken|down|exited|stopped|unhealthy|restart|restarting|running|starting|healthy|responding|pod|pods|container|containers|service|services|test|tests|build|job|jobs|task|tasks)$/.test(
+              q,
+            ),
+        );
+        const rowTokens = ctx.lines.map((l) => ctx.selectionTokenSet(l ?? ""));
+        const subjectHit = (i: number): boolean =>
+          subjectTerms.some((q) => rowTokens[i]!.has(q) || (TOKEN_ALIASES[q] && rowTokens[i]!.has(TOKEN_ALIASES[q]!)));
+        const anySubjectRow = subjectTerms.length > 0 && ctx.lines.some((_, i) => subjectHit(i));
+        for (let i = 0; i < ctx.lines.length; i++) {
+          const wanted = failRows[i] || (anySubjectRow && subjectHit(i));
+          if (!wanted) continue;
+          ctx.certifyRequired(i);
+          if (causalPhrasing) {
+            for (const j of [i - 1, i + 1]) {
+              if (j < 0 || j >= ctx.lines.length || !(ctx.lines[j] ?? "").trim()) continue;
+              ctx.certifyRequired(j);
+            }
+          }
+        }
+        if (causalPhrasing) {
+          // The cause does not always sit adjacent — a rejection or timeout explanation can be ctx.lines away
+          // from the status row. Causal-connective vocabulary is precise enough to carry wherever it sits:
+          // these words are how operational output says why, and a causal question is exactly their owner.
+          const causeVocab =
+            /\b(because|due to|caused by|root cause|reason:|misconfigur\w+|rejected|denied|timed? ?out|timeout|connection refused|unauthorized|forbidden|signature mismatch|out of memory|disk full|permission)\b/i;
+          let carried = 0;
+          for (let i = 0; i < ctx.lines.length && carried < 8; i++) {
+            if (!causeVocab.test(ctx.lines[i] ?? "")) continue;
+            if (ctx.add(i, true)) {
+              ctx.structurallyAdded.add(i);
+              carried++;
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+/** `filter`'s backtrace rescue. */
+function backtraceRescue(ctx: RescueCtx): void {
+  {
+    const causal =
+      /\b(crash|crashed|cause|caused|error|fail|failed|failure|why|fatal|exception|panic|wrong|problem|issue|incident|outage)\b/.test(
+        ctx.queryNorm,
+      );
+    if (causal) {
+      for (let i = 0; i < ctx.lines.length; i++) {
+        const l = ctx.lines[i] ?? "";
+        if (
+          !/\b(FATAL|CRITICAL|panic:|panic\b|Exception|Traceback|crashed)\b/.test(l) &&
+          !/\bERROR\b.*\b(exception|failed|fatal|crash)/i.test(l)
+        )
+          continue;
+        ctx.add(i, true);
+        // The stack belongs to its error line — and the cause is usually at the stack's far end: Python
+        // prints source ctx.lines between its frames and the final `ValueError: msg` at column zero, Java nests
+        // `Caused by:` chains. Frames continue while ctx.lines stay indented beneath the error, and unindented
+        // exception ctx.lines (`Caused by`, `During handling`, a bare `\w+Error:`) continue the chain rather
+        // than end it — a trace without its cause is precisely the wrong answer compressed.
+        // Frame precision matters both ways: too loose and unrelated indented log records pose as frames —
+        // a record naming the requested service can then satisfy the subject check and suppress the actual
+        // cause. The shapes are exact: java frames start with `at`, python frames with `File "`, and a
+        // python source line is admitted only as the single indented line right after its own `File` frame.
+        let fileFrameOpen = false;
+        for (let j = i + 1; j < ctx.lines.length && j <= i + 30; j++) {
+          const t = ctx.lines[j] ?? "";
+          if (!t.trim()) break;
+          const chainLine =
+            /^\s*(at |File "|\.\.\.|Caused by|During handling|Traceback|Suppressed:)/.test(t) ||
+            /^\s*[\w.$]*?(Error|Exception|panic)\b/.test(t);
+          if (chainLine) {
+            ctx.add(j, true);
+            fileFrameOpen = /^\s*File "/.test(t);
+            continue;
+          }
+          // python underlines its source line with a marker row of carets and tildes: it belongs to the
+          // frame and must neither end the scan nor consume the source line's slot.
+          // Marker rows are carets and tildes only — tested on the trimmed line so overlapping whitespace
+          // quantifiers never backtrack against caller-supplied tool text.
+          if (/^[~^]+$/.test(t.trim())) {
+            ctx.add(j, true);
+            continue;
+          }
+          if (fileFrameOpen && /^\s+\S/.test(t)) {
+            ctx.add(j, true);
+            fileFrameOpen = false;
+            continue;
+          }
+          break;
+        }
+      }
+    }
+  }
+}
+
+/** `filter`'s CSV-table rescue. */
+function csvTableRescue(ctx: RescueCtx): void {
+  {
+    const nonEmpty = ctx.lines.filter((l) => (l ?? "").trim()).length;
+    // Commas inside quoted fields are data, not delimiters: a row of quoted text otherwise inflates its
+    // width past the header's and can replace the header in detection or match as a spurious extra column.
+    const commaCount = (l: string) => {
+      let n = 0;
+      let quoted = false;
+      for (let k = 0; k < l.length; k++) {
+        const ch = l[k];
+        if (quoted) {
+          if (ch === '"') {
+            if (l[k + 1] === '"') k++;
+            else quoted = false;
+          }
+        } else if (ch === '"') quoted = true;
+        else if (ch === ",") n++;
+      }
+      return n;
+    };
+    const consistent = (() => {
+      let best = 0;
+      let bestCount = 0;
+      for (const l of ctx.lines) {
+        const c = commaCount(l ?? "");
+        if (c >= 2) {
+          if (c === best) bestCount++;
+          else if (c > best || bestCount === 0) {
+            if (c !== best) {
+              best = c;
+              bestCount = 1;
+            }
+          }
+        }
+      }
+      return { width: best, count: bestCount };
+    })();
+    // Factoid lookups only: a causal or diagnostic question ("why is search-api failing?") is not answered
+    // by the row it names — the row is context a compressed view must not pass off as the answer, so those
+    // questions keep the fail-open contract while "what was the q3 revenue" style lookups extract.
+    // Value-of-column questions are factoid however the column is flavored: "what is the failure count"
+    // asks for a number in a cell, not an explanation, and treating it as diagnostic returns the header
+    // without the requested count. The causal gate otherwise stays broad — missing a diagnostic question
+    // compresses away context, while missing a factoid only fails open.
+    const factoidValue =
+      /\b(count|rate|number|total|amount|size|value|revenue|cost|price|usage|average|mean|median|max|min|sum)\b/.test(
+        ctx.queryNorm,
+      ) && /^\s*(what|which|how much|how many)\b/.test(ctx.queryNorm);
+    // The factoid bypass yields to causal phrasing itself: "what caused the error rate to spike" names a
+    // value column but asks for an explanation, and rows matching the symptom subject are context that must
+    // not compress away the rows explaining them.
+    // Quoted spans are titles the question names, not the question itself: a lookup for the "Why Search
+    // Failed" video is a factoid however diagnostic the title sounds. The strip runs on the raw ctx.intent —
+    // normalization removes the quote characters themselves, so stripping after it strips nothing.
+    // Quote spans open after a non-word character or at the start: an apostrophe inside "what's" or
+    // "search-api's" follows a word character and is punctuation inside the word, while a parenthesized
+    // title's quote follows the bracket and still delimits the title.
+    // Double quotes never appear inside a word, so they delimit spans unconditionally; single quotes are
+    // possessive punctuation inside words ("what's", "Café's") and only open spans after a non-letter boundary.
+    const intentUnquoted = normText(ctx.intent.replace(/"[^"]*"|(?:^|[^\p{L}\p{N}_])'[^']*'/gu, " "));
+    const causalPhrasing =
+      /\b(why|what caused|what causes|what triggers|what triggered|what happened|what broke)\b/.test(intentUnquoted);
+    const causalQuestion =
+      !(factoidValue && !causalPhrasing) &&
+      /\b(why|cause|caused|causes|reason|failing|failed|failure|broken|wrong|problem|issue|trigger|triggered|outage|incident|down|unavailable|degraded|crash|crashed|alert|timeout|slow)\b/.test(
+        intentUnquoted,
+      );
+    if (nonEmpty >= 4 && consistent.width >= 2 && consistent.count / nonEmpty >= 0.7 && !causalQuestion) {
+      // the header is the first max-width line; rows matching the question's non-type tokens bind through it
+      let headerIdx = -1;
+      for (let i = 0; i < ctx.lines.length; i++) {
+        if (commaCount(ctx.lines[i] ?? "") === consistent.width) {
+          headerIdx = i;
+          break;
+        }
+      }
+      if (headerIdx >= 0) {
+        const matched: number[] = [];
+        for (let i = headerIdx + 1; i < ctx.lines.length; i++) {
+          if (commaCount(ctx.lines[i] ?? "") !== consistent.width) continue;
+          const lt = ctx.selectionTokenSet(ctx.lines[i]!);
+          let overlap = 0;
+          for (const q of ctx.rescueTokens) {
+            if (TYPE_WORDS.has(q)) continue;
+            if (lt.has(q) || (TOKEN_ALIASES[q] && lt.has(TOKEN_ALIASES[q]!))) overlap++;
+          }
+          if (overlap >= 1) matched.push(i);
+        }
+        // all-or-nothing like the SQL pass: a row count past the cap is left for fail-open rather than
+        // delivered partial-as-if-whole, and no match at all means the structure is not the answer here.
+        if (matched.length > 0 && matched.length <= 50) {
+          ctx.add(headerIdx, true);
+          for (const i of matched) ctx.add(i, true);
+        }
+      }
+    }
+  }
+}
+
+/** `filter`'s SQL-table rescue. */
+function sqlTableRescue(ctx: RescueCtx): void {
+  {
+    for (let i = 1; i < ctx.lines.length - 1; i++) {
+      if (!/^\s*-{2,}[-\s|+]*$/.test(ctx.lines[i]!)) continue;
+      const header = ctx.lines[i - 1]!;
+      if (!/\S/.test(header) || /^\s*-/.test(header)) continue;
+      const ht = ctx.selectionTokenSet(header);
+      let overlap = 0;
+      for (const q of ctx.rescueTokens) {
+        if (TYPE_WORDS.has(q)) continue;
+        if (ht.has(q) || (TOKEN_ALIASES[q] && ht.has(TOKEN_ALIASES[q]!))) overlap++;
+      }
+      if (!overlap) continue;
+      ctx.add(i - 1, true);
+      ctx.add(i, true);
+      // A silently truncated table is a wrong answer: count the rows before extracting anything, and a
+      // table past the cap is left for the fail-open path rather than delivered partial-as-if-whole.
+      let rowCount = 0;
+      for (let j = i + 1; j < ctx.lines.length; j++) {
+        if (!/\S/.test(ctx.lines[j]!) || /^\s*\(\d+ rows?\)/.test(ctx.lines[j]!)) break;
+        rowCount++;
+      }
+      if (rowCount > 200) continue;
+      for (let j = i + 1; j < ctx.lines.length; j++) {
+        if (!/\S/.test(ctx.lines[j]!) || /^\s*\(\d+ rows?\)/.test(ctx.lines[j]!)) {
+          if (/^\s*\(\d+ rows?\)/.test(ctx.lines[j]!)) ctx.add(j, true);
+          break;
+        }
+        ctx.add(j, true);
+      }
+    }
+  }
+}
+
+/** `filter`'s JSON-record rescue. */
+function jsonRecordRescue(ctx: RescueCtx): void {
+  {
+    const isField = ctx.lines.map((l) => /^\s*"[^"]+"\s*:/.test(l ?? ""));
+    if (isField.some(Boolean)) {
+      const indentOf2 = (l: string) => /^ */.exec(l)![0].length;
+      const recordOpen = (i: number): number => {
+        if (!isField[i]) return -1;
+        const ind = indentOf2(ctx.lines[i]!);
+        for (let j = i - 1; j >= 0 && j >= i - 16; j--) {
+          if (/^\s*\{/.test(ctx.lines[j]!) && indentOf2(ctx.lines[j]!) < ind) return j;
+        }
+        return -1;
+      };
+      for (const i of [...ctx.chosen]) {
+        const open = recordOpen(i);
+        if (open < 0) continue;
+        const openInd = indentOf2(ctx.lines[open]!);
+        let close = -1;
+        for (let j = i + 1; j < ctx.lines.length && j <= open + 24; j++) {
+          if (/^\s*\}/.test(ctx.lines[j]!) && indentOf2(ctx.lines[j]!) <= openInd) {
+            close = j;
+            break;
+          }
+        }
+        if (close < 0 || close - open > 20) continue;
+        for (let j = open + 1; j < close; j++) if (isField[j]) ctx.add(j, true);
+      }
+      // Completion bound every selected fragment to its record — including decoy records the lottery
+      // selected beside the answer. Now that attribution exists, the cross-subject discipline can apply:
+      // when at least one completed record carries the question's subject, records that carry none of it
+      // are noise the model never needed. Removal is strictly conditional on a positive match surviving.
+      const subjectTokens = [...ctx.rescueTokens].filter((q) => !TYPE_WORDS.has(q) && q.length > 3);
+      if (subjectTokens.length) {
+        const recordOf = new Map<number, number>();
+        const members = new Map<number, number[]>();
+        for (const i of [...ctx.chosen]) {
+          const open = recordOpen(i);
+          if (open < 0) continue;
+          recordOf.set(i, open);
+          if (!members.has(open)) members.set(open, []);
+          members.get(open)!.push(i);
+        }
+        const recordMatches = new Map<number, boolean>();
+        for (const [open, idxs] of members) {
+          let match = false;
+          for (const i of idxs) {
+            const lt = ctx.selectionTokenSet(ctx.lines[i]!);
+            for (const q of subjectTokens) {
+              if (lt.has(q) || (TOKEN_ALIASES[q] && lt.has(TOKEN_ALIASES[q]!))) {
+                match = true;
+                break;
+              }
+            }
+            if (match) break;
+          }
+          recordMatches.set(open, match);
+        }
+        // A record is stale when its status says so, not when it mentions stale things: "archived invoices"
+        // in a notes field is content. Reuse the negation-aware status machinery rather than re-deriving it.
+        // Scan the record region itself, not just the selected members: an unselected status line still
+        // declares the record stale, and members-only scanning would miss exactly the line that matters.
+        const recordSaysStaleAt = (open: number): boolean => {
+          const openInd2 = indentOf2(ctx.lines[open]!);
+          // Only the record's own fields declare it: a nested attachment's status ("inactive") belongs to the
+          // attachment, so only ctx.lines at the record's direct field indentation count.
+          let fieldInd = -1;
+          for (let j = open + 1; j < ctx.lines.length && j <= open + 24; j++) {
+            const ind = indentOf2(ctx.lines[j]!);
+            if (/^\s*\}/.test(ctx.lines[j]!) && ind <= openInd2) break;
+            if (fieldInd < 0 && isField[j]) fieldInd = ind;
+            if (fieldInd >= 0 && ind !== fieldInd) continue;
+            const m = /^\s*"status"\s*:\s*"([^"]+)"/i.exec(ctx.lines[j]!);
+            if (m && staleRecordStatus(m[1]!)) return true;
+          }
+          return false;
+        };
+        const freshMatch = [...recordMatches.entries()].some(([open, match]) => match && !recordSaysStaleAt(open));
+        if ([...recordMatches.values()].some(Boolean)) {
+          for (const [open, match] of recordMatches) {
+            const staleRecord = recordSaysStaleAt(open);
+            // Non-matching records are noise beside a positive match, and stale records must not ride back in
+            // through completion when a current record answers — the twin-evidence contracts the completion
+            // pass would otherwise void.
+            if (!match || (staleRecord && freshMatch)) {
+              for (const i of members.get(open)!) ctx.remove(i);
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+/** `filter`'s diff-output rescue. */
+function diffOutputRescue(ctx: RescueCtx): void {
+  {
+    const diffRe = /^diff --git a\/(\S+) b\/(\S+)/;
+    const heads = ctx.lines.map((l, i) => (diffRe.test(l ?? "") ? i : -1)).filter((i) => i >= 0);
+    if (heads.length >= 1) {
+      // Binding is by basename token, never directory: naming src/auth.ts is a question about auth.ts, and
+      // every sibling in src/ sharing the directory token is noise. Extensions and git-ref words carry no
+      // distinguishing force — a file literally named main.ts is not what "git diff main" asks about.
+      const fileTerms = [...ctx.rescueTokens].filter(
+        (q) =>
+          !TYPE_WORDS.has(q) &&
+          q.length > 2 &&
+          !/^(change|changes|changed|diff|diffs|file|files|code|what|whats|the|line|ctx.lines|ts|tsx|js|jsx|py|json|md|go|rs|java|rb|yaml|yml|toml|css|html|src|lib|app|test|tests|main|master|head|develop|trunk|origin|upstream)$/.test(
+            q,
+          ),
+      );
+      for (let h = 0; h < heads.length; h++) {
+        const start = heads[h]!;
+        const end = h + 1 < heads.length ? heads[h + 1]! : ctx.lines.length;
+        const m = diffRe.exec(ctx.lines[start] ?? "");
+        // A rename binds both sides: the question names the file it knew, whichever side of the arrow that
+        // name is on. A literal basename-with-extension mention beats every token exclusion — src/main.ts
+        // really is a file named main — while a bare git-ref word never matches one.
+        const basenames = m ? [m[1] ?? "", m[2] ?? ""].map((x) => x.split("/").pop() ?? "") : [""];
+        const named =
+          basenames.some(
+            (b) =>
+              b.length > 4 &&
+              // Word characters alone break the literal: sentence punctuation after a filename is normal,
+              // while the x of main.tsx is what proves a different file was meant.
+              new RegExp(`${escapeRegExp(b.toLowerCase())}(?!\\w)`).test(ctx.queryNorm),
+          ) ||
+          basenames.some((b) => {
+            const basenameToks = ctx.selectionTokenSet(b);
+            return fileTerms.some(
+              (q) => basenameToks.has(q) || (TOKEN_ALIASES[q] && basenameToks.has(TOKEN_ALIASES[q]!)),
+            );
+          });
+        if (!named) continue;
+        // The block extracts whole, blank context ctx.lines included: a hunk's blank ctx.lines are its structure,
+        // and a deletion of a horizontal rule is exactly the evidence the question asks for.
+        for (let i = start; i < end; i++) {
+          ctx.certifyRequired(i);
+        }
+      }
+    }
+  }
+}
+
+/** `filter`'s git-log rescue. */
+function gitLogRescue(ctx: RescueCtx): void {
+  {
+    const commitRe = /^commit\s+[0-9a-f]{7,40}\b/;
+    const headers = ctx.lines.map((l, i) => (commitRe.test(l ?? "") ? i : -1)).filter((i) => i >= 0);
+    if (headers.length >= 2) {
+      const headerOf = new Array<number>(ctx.lines.length).fill(-1);
+      let cur = -1;
+      for (let i = 0; i < ctx.lines.length; i++) {
+        if (commitRe.test(ctx.lines[i] ?? "")) cur = i;
+        headerOf[i] = cur;
+      }
+      for (const i of [...ctx.chosen]) {
+        const h = headerOf[i]!;
+        if (h >= 0 && h !== i && ctx.add(h, true)) ctx.structurallyAdded.add(h);
+      }
+    }
+  }
+}
+
+/** `filter`'s build-output rescue. */
+function buildOutputRescue(ctx: RescueCtx): void {
+  {
+    const errIntent =
+      /\b(error|errors|fail|failing|failed|failure|broke|broken|wrong|problem|problems|issue|issues)\b/.test(
+        ctx.queryNorm,
+      );
+    const heads: number[] = [];
+    ctx.lines.forEach((l, i) => {
+      if (/^ERROR in\s+\S/.test(l ?? "") || /^\s*(FAIL|Failed)\s+\S.*\s-\s/.test(l ?? "")) heads.push(i);
+    });
+    if (errIntent && heads.length >= 1 && heads.length <= 30) {
+      for (const h of heads) {
+        ctx.certifyRequired(h);
+        for (let j = h + 1; j < ctx.lines.length && j < h + 7; j++) {
+          const l = ctx.lines[j] ?? "";
+          if (!l.trim() || /^ERROR in\s/.test(l) || /^\s*(FAIL|Failed)\s+\S.*\s-\s/.test(l)) break;
+          if (l.trim().length > 2) {
+            ctx.certifyRequired(j);
+          }
+        }
+      }
+      ctx.lines.forEach((l, i) => {
+        if (
+          /\bcompiled with\s+\d+\s+errors?\b|\bBUILD FAILED\b|\b\d+\s+errors?\s+and\s+\d+\s+warnings?\b/i.test(l ?? "")
+        ) {
+          ctx.certifyRequired(i);
+        }
+      });
+    }
+  }
+}
+
+/** `filter`'s curl-verbose rescue. */
+function curlVerboseRescue(ctx: RescueCtx): void {
+  {
+    const failIntent3 =
+      /\b(fail|failing|failed|failure|error|errors|erroring|broke|broken|down|wrong|problem|refused|timeout|denied|rejecting|limited|throttled)\b/.test(
+        ctx.queryNorm,
+      );
+    if (failIntent3) {
+      ctx.lines.forEach((l, i) => {
+        if (/^<\s+HTTP\/[\d.]+\s+[45]\d\d\b/.test(l ?? "")) {
+          ctx.certifyRequired(i);
+        } else if (
+          /^<\s+(retry-after|x-ratelimit-remaining|x-ratelimit-limit|www-authenticate):/i.test(l ?? "") &&
+          [...ctx.chosen].some((j) => j < i)
+        ) {
+          ctx.certifyRequired(i);
+        }
+      });
+    }
+  }
+}
+
+/** `filter`'s extremum-table rescue. */
+function extremumTableRescue(ctx: RescueCtx): void {
+  {
+    const norm = ctx.queryNorm;
+    const m = norm.match(
+      /\b(most|highest|largest|biggest|fullest|least|lowest|smallest|fewest|running out|eating|hogging|heaviest|using all|consuming)\b/,
+    );
+    if (m) {
+      const wantMax =
+        /^(most|highest|largest|biggest|fullest|running out|eating|hogging|heaviest|using all|using the|consuming|hogging all)$/.test(
+          m[1]!,
+        );
+      const colVocab: Array<[RegExp, RegExp]> = [
+        [/\b(memory|mem|ram)\b/, /^(%mem|rss|vsz|mem|memory(\(bytes\))?)$/i],
+        [/\bcpu\b/, /^(%cpu|cpu(\(cores\))?)$/i],
+        [/\b(full|fullest|space|disk|usage|capacity|storage)\b/, /^(i?use%|i?used|capacity|usage|util%?)$/i],
+        [/\binode/, /^(iuse%|iused|inodes)$/i],
+        [/\b(write|writing|writes)\b/, /^(kb_wrtn\/s|wrtn\/s|w\/s|write\/s|writes)$/i],
+        [/\b(read|reading|reads)\b/, /^(kb_read\/s|read\/s|r\/s|reads)$/i],
+        [/\b(throughput|io|iops|tps|transactions|busy|busiest|active)\b/, /^(tps|iops|%util|util)$/i],
+        [/\b(restart|restarts|restarting|crash|crashes|crashloop)\b/, /^(restarts?|crash(es)?|count)$/i],
+      ];
+      // The extremum's target is the resource the question ranks by — the noun nearest after the
+      // extremum word. "Which process uses the most CPU and how much memory" ranks by cpu; memory is
+      // only additional information, however the vocabulary array happens to be ordered.
+      const extPos = norm.indexOf(m[1]!);
+      let hit: [RegExp, RegExp] | undefined;
+      let hitPos = Infinity;
+      for (const entry of colVocab) {
+        const qm = norm.match(entry[0]);
+        if (qm && qm.index !== undefined) {
+          const pos = qm.index >= extPos ? qm.index - extPos : qm.index + 1000;
+          if (pos < hitPos) {
+            hitPos = pos;
+            hit = entry;
+          }
+        }
+      }
+      // Size questions name no resource — "which image is largest" ranks the size column itself.
+      if (!hit && /\b(largest|biggest|most space)\b/.test(norm)) hit = [/\bsize\b/, /^(size|used)$/i];
+      if (hit) {
+        const colRe = hit[1];
+        let headerIdx = -1;
+        let cols: string[] = [];
+        for (let i = 0; i < Math.min(ctx.lines.length, 60); i++) {
+          // combined captures carry several tables — the asked one may start well past the first
+          const l = ctx.lines[i] ?? "";
+          const parts = l.trim().split(/\s{1,}/);
+          // kubectl top tabulates exactly three columns — the resource column certifies the shape,
+          // and a fourth column never arrives to rescue it.
+          if (parts.length >= 3 && !/^\s*\d/.test(l) && parts.some((c) => colRe.test(c))) {
+            headerIdx = i;
+            cols = parts;
+            break;
+          }
+        }
+        if (headerIdx >= 0) {
+          let targetCols = cols.map((c, ci) => (colRe.test(c) ? ci : -1)).filter((ci) => ci >= 0);
+          // Several columns can carry the resource — ps prints %MEM beside RSS and VSZ, df prints Used
+          // beside Use%. The normalized column (a percent or utilization ratio) is the canonical answer
+          // to a relative extremum question; absolute raw columns only answer when no ratio exists.
+          if (targetCols.length > 1) {
+            // A column named exactly by the question is the asked measure — "which filesystem has
+            // the most inodes" ranks the Inodes count, not the utilization ratio beside it. The
+            // ratio preference is the fallback for relative questions (fullest, running out) that
+            // name no column.
+            // Relative phrasing ranks ratios however the noun matches — "running out of inodes"
+            // is a utilization question even though it names the count column. Only a bare
+            // absolute question ("most inodes") ranks the count itself.
+            const relativeQ =
+              /\b(running out|full|fullest|usage|utilization|utilised|utilized|capacity|space|consumed)\b/.test(norm);
+            // Inode-prefixed columns answer inode questions only — in a combined capture carrying
+            // both df flavors, a disk-usage question ranks the plain columns and the tiebreak never
+            // deadlocks between Use% and IUse%.
+            // Follow-up clauses no more make an inode question than they rank columns — only the
+            // primary segment decides.
+            const inodeQ = /\b(inode|inodes|iused|ifree|iuse)\b/.test(norm.split(/\band\b/)[0] ?? norm);
+            if (!inodeQ && targetCols.length > 1) {
+              const plainCols = targetCols.filter((ci) => !/^i(use%|used|nodes)/i.test(cols[ci] ?? ""));
+              if (plainCols.length >= 1) targetCols = plainCols;
+            }
+            const named = relativeQ
+              ? []
+              : targetCols.filter((ci) => {
+                  const full = (cols[ci] ?? "").toLowerCase().replace(/%/g, "");
+                  const stripped = full.replace(/^i/, "");
+                  return [full, stripped].some(
+                    (cn) =>
+                      cn.length >= 3 &&
+                      (new RegExp("\\b" + cn + "s?\\b").test(norm) || (cn === "mem" && /\b(memory|ram)\b/.test(norm))),
+                  );
+                });
+            // An explicitly named column outranks the memory alias — "most memory by VSZ" ranks
+            // VSZ, and %MEM only answers when memory itself is the whole question.
+            // Rank-by phrasing ("most memory by VSZ") and follow-up clauses ("and what is its
+            // vsz") both name the column, but only the first ranks by it — the question's primary
+            // segment, everything before the conjunction, is what the extremum measures.
+            const primaryNorm = norm.split(/\band\b/)[0] ?? norm;
+            const exactNamed = named.filter((ci) => {
+              const full = (cols[ci] ?? "").toLowerCase().replace(/%/g, "");
+              return full.length >= 3 && new RegExp("\\b" + full + "s?\\b").test(primaryNorm);
+            });
+            if (exactNamed.length >= 1) {
+              named.length = 0;
+              named.push(...exactNamed);
+            }
+            if (named.length === 1) targetCols = named;
+            else {
+              const ratio = targetCols.filter((ci) => /%|util|capacity/i.test(cols[ci] ?? ""));
+              if (ratio.length === 1) targetCols = ratio;
+              else {
+                const exact = targetCols.filter((ci) => /^%(mem|cpu)$/i.test(cols[ci] ?? ""));
+                if (exact.length === 1) targetCols = exact;
+              }
+            }
+          }
+          if (targetCols.length === 1) {
+            const tc = targetCols[0]!;
+            // Tables are contiguous blocks: the first line that diverges from the column shape after the
+            // rows have started ends the table — otherwise trailing prose noise sharing the column count
+            // poisons the parse-ratio guard and the extraction never fires.
+            const rows: Array<[number, number]> = [];
+            for (let i = headerIdx + 1; i < ctx.lines.length; i++) {
+              const raw = ctx.lines[i] ?? "";
+              const parts = raw.trim().split(/\s{1,}/);
+              // Indentation carries no meaning in columnar tables — top space-pads every row — so only
+              // the column count and cell shape decide membership, never the leading whitespace.
+              if (!raw.trim() || parts.length < cols.length - 1) {
+                if (rows.length) break;
+                continue;
+              }
+              const cell = (parts[tc] ?? "").trim();
+              // df prints `-` for pseudo filesystems — the row carries no utilization but the table
+              // continues beneath it, so skipping must not end the scan or a later winner disappears.
+              if (cell === "-") continue;
+              // kubectl top suffixes its values — cpu millicores trail `m`, memory trails Ki/Mi/Gi —
+              // and the suffix scales the number: 500m is half a core, not five hundred.
+              const suffixed = /^([\d.,%]+?)(milli|[kmgt]i?|[mu])?$/i.exec(cell);
+              if (!suffixed) {
+                if (rows.length) break;
+                continue;
+              }
+              const baseNum = parseFloat((suffixed[1] ?? "").replace(/[%$,]/g, ""));
+              if (Number.isNaN(baseNum)) {
+                if (rows.length) break;
+                continue;
+              }
+              const sfx = (suffixed[2] ?? "").toLowerCase();
+              const scale = UNIT_SCALE[sfx] ?? 1;
+              rows.push([baseNum * scale, i]);
+            }
+            // Whitespace-aligned tables with multi-word headers — docker stats prints `CPU %` as two
+            // tokens — shift every later row token out of the split-index frame, so the count scan
+            // finds nothing. Positions never drift: the value a column names sits beneath its header
+            // span however many words the header carries. Retried only when the index scan came up
+            // empty, so the single-word tables that already parse keep their exact behavior.
+            if (rows.length === 0) {
+              const hdr = ctx.lines[headerIdx] ?? "";
+              const tokenSpans = (line: string) =>
+                [...line.matchAll(/\S+/g)].map((mm) => ({
+                  t: mm[0],
+                  a: mm.index ?? 0,
+                  b: (mm.index ?? 0) + mm[0].length,
+                }));
+              const hdrToks = tokenSpans(hdr);
+              // The same ratio preference the index scan applies: df prints Use% beside Used, and
+              // the normalized percent column is the answer to a relative extremum whichever way the
+              // row is parsed.
+              // The positional scan ranks the SAME column the index scan decided — re-deriving the
+              // choice here would let a different percentage win just because the parse path changed.
+              const decided = (cols[tc] ?? "").toLowerCase();
+              const target = hdrToks.filter((ht) => ht.t.toLowerCase() === decided);
+              if (target.length >= 1) {
+                const span = target[0]!;
+                for (let i = headerIdx + 1; i < ctx.lines.length; i++) {
+                  const raw = ctx.lines[i] ?? "";
+                  if (!raw.trim()) {
+                    if (rows.length) break;
+                    continue;
+                  }
+                  const rt = tokenSpans(raw);
+                  if (rt.length < 2) {
+                    if (rows.length) break;
+                    continue;
+                  }
+                  const over = rt.find((c) => c.a < span.b && c.b > span.a);
+                  const cell = (over?.t ?? "").trim();
+                  if (!cell || cell === "-") {
+                    if (!cell && rows.length) break;
+                    continue;
+                  }
+                  // Size suffixes scale the value — du and ls print 500M beside 2.1G, and
+                  // comparing the bare mantissas ranks the smaller unit first.
+                  const suffM = cell.match(/^([\d.,]+)([KMGTP])?B?[%$]?$/i);
+                  if (!suffM) {
+                    if (rows.length) break;
+                    continue;
+                  }
+                  const mult = { K: 1e3, M: 1e6, G: 1e9, T: 1e12, P: 1e15 } as Record<string, number>;
+                  const v =
+                    parseFloat((suffM[1] ?? "").replace(/,/g, "")) *
+                    (suffM[2] ? (mult[suffM[2].toUpperCase()] ?? 1) : 1);
+                  if (isNaN(v) || !/^[\d.,%]+[KMGTP]?B?[%$]?$/i.test(cell)) {
+                    if (rows.length) break;
+                    continue;
+                  }
+                  rows.push([v, i]);
+                }
+              }
+            }
+            // Namespace- and scope-specific questions rank within the rows that mention their scope —
+            // "which pod in production restarts the most" over kubectl -A is not answered by another
+            // namespace's winner however high its count.
+            const extStop = new Set([
+              "which",
+              "what",
+              "the",
+              "most",
+              "highest",
+              "largest",
+              "biggest",
+              "fullest",
+              "least",
+              "lowest",
+              "smallest",
+              "fewest",
+              "uses",
+              "using",
+              "use",
+              "has",
+              "have",
+              "memory",
+              "cpu",
+              "disk",
+              "space",
+              "pod",
+              "pods",
+              "process",
+              "container",
+              "filesystem",
+              "device",
+              "is",
+              "are",
+              "in",
+              "of",
+              "a",
+              "restarts",
+              "restart",
+            ]);
+            const extScope = norm.split(/[^a-z0-9]+/).filter((w) => w.length >= 4 && !extStop.has(w));
+            if (extScope.length) {
+              const scoped = rows.filter(([, i]) => {
+                const low = (ctx.lines[i] ?? "").toLowerCase();
+                return extScope.some((w) => low.includes(w));
+              });
+              if (scoped.length) rows.splice(0, rows.length, ...scoped);
+            }
+            // Small tables still rank: a two-filesystem df answers "fullest" as well as a twenty-row
+            // one, and falling through to the model there delivers the bare header as if it were the
+            // answer. The header certification above already establishes the table is real.
+            if (rows.length >= 2) {
+              // Threshold questions — "every filesystem above 90%" — are not extrema: the answer
+              // is the set past the line, and keeping only the maximum silently drops members.
+              const thM = norm.match(/(?:above|over|at least|more than|exceeding)\s+(\d+)/);
+              let winners: number[];
+              if (thM) {
+                const th = parseFloat(thM[1]!);
+                winners = rows.filter(([v]) => v >= th).map(([, i]) => i);
+                if (!winners.length) winners = [];
+              } else {
+                const vals = rows.map(([v]) => v);
+                const target = wantMax ? Math.max(...vals) : Math.min(...vals);
+                winners = rows.filter(([v]) => v === target).map(([, i]) => i);
+              }
+              if (winners.length >= 1 && winners.length <= 8) {
+                ctx.certifyRequired(headerIdx);
+                for (const i of winners) {
+                  ctx.certifyRequired(i);
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+/** `filter`'s permission-row rescue. */
+function permissionRowRescue(ctx: RescueCtx): void {
+  {
+    const permRows = ctx.lines
+      .map((l, i) => (/^[drwxlst-]{10}\s+\d/.test((l ?? "").trim()) || /^[drwxlst-]{10}\s/.test(l ?? "") ? i : -1))
+      .filter((i) => i >= 0);
+    if (permRows.length >= 1) {
+      // Names match the raw question text — normalizing splits underscored names like api_token.env —
+      // and a row qualifies only when the name is its whole final token or ends at a token boundary:
+      // secrets.env.bak is never evidence about secrets.env.
+      const qfiles = (ctx.intent + " " + ctx.args)
+        .toLowerCase()
+        .match(/\b[\w.-]+\.(?:env|sh|yaml|yml|json|pem|key|conf|cfg|ini|txt|log|ts|js|py)\b/g);
+      for (const f of new Set(qfiles ?? [])) {
+        const boundary = new RegExp(` ${escapeRegExp(f)}(\\s|$)`);
+        const hits = permRows.filter((i) => {
+          const toks = (ctx.lines[i] ?? "").trim().split(/\s+/);
+          return (toks[toks.length - 1] ?? "").toLowerCase() === f || boundary.test((ctx.lines[i] ?? "").toLowerCase());
+        });
+        if (hits.length >= 1 && hits.length <= 3) {
+          for (const i of hits) {
+            ctx.certifyRequired(i);
+          }
+        }
+      }
+    }
+  }
+}
+
+/** `filter`'s ansible-failure rescue. */
+function ansibleFailureRescue(ctx: RescueCtx): void {
+  {
+    const failIntent4 = /\b(fail|failing|failed|failure|error|errors|broke|broken|wrong)\b/.test(ctx.queryNorm);
+    if (failIntent4) {
+      let anyFail = false;
+      ctx.lines.forEach((l, i) => {
+        if (/\bfailed\s*:\s*\[\S+\]/.test(l ?? "")) {
+          ctx.certifyRequired(i);
+          anyFail = true;
+        } else if (/\bfailed=[1-9]/.test(l ?? "") && /\bok=\d+/.test(l ?? "")) {
+          ctx.certifyRequired(i);
+          anyFail = true;
+        }
+      });
+      if (anyFail) {
+        ctx.lines.forEach((l, i) => {
+          if (/^\s*PLAY RECAP/.test(l ?? "")) {
+            ctx.certifyRequired(i);
+          }
+        });
+      }
+    }
+  }
+
+  // systemctl status answers running questions in the `Active:` line — `failed (Result: exit-code)` is the
+  // decisive evidence whatever the unit's name. The dot-header and Main PID rows carry the identity.
+  {
+    const statusish = /\b(running|up|down|status|state|active|alive|healthy)\b/.test(ctx.queryNorm);
+    if (statusish) {
+      // `systemctl status` can print several unit blocks; the question names the one it asks about.
+      // A named service extracts only its own block — the first block's Active line is never evidence
+      // for a different unit — and an unnamed question extracts every block.
+      const dots = ctx.lines
+        // Under LC_ALL=C systemctl prints `*` for the unit mark, colliding with markdown bullets; the
+        // certificate is structural instead — a real unit header is followed within a few ctx.lines by the
+        // indented Loaded:/Active: status ctx.lines no bullet list carries.
+        .map((l, i) => {
+          const unitHead = /^\s*\S\s+\S+\.(service|timer|socket|target|mount|path|slice|scope|device|swap|automount)\b/;
+          if (!unitHead.test(l ?? "")) return -1;
+          for (let j = i + 1; j < Math.min(ctx.lines.length, i + 6); j++) {
+            if (/^\s{2,}(Active:|Loaded:|Main PID:)/.test(ctx.lines[j] ?? "")) return i;
+            if (unitHead.test(ctx.lines[j] ?? "")) break;
+          }
+          return -1;
+        })
+        .filter((i) => i >= 0);
+      if (dots.length) {
+        const qnames = new Set(
+          ((ctx.intent + " " + ctx.args).toLowerCase().match(/\b[a-z][\w-]*(?:\.service)?\b/g) ?? []).map((w) =>
+            w.replace(/\.service$/, ""),
+          ),
+        );
+        const blockName = (i: number): string =>
+          ((ctx.lines[i] ?? "").match(/^\s*\S\s+(\S+)/)?.[1] ?? "")
+            .toLowerCase()
+            .replace(/\.(service|timer|socket|target|mount|path|slice|scope|device|swap|automount)$/, "");
+        // Instance units — getty@tty1.service — answer to their base name, and a bare question word can
+        // collide across unit types: "getty" matches both getty@tty1.service and getty.target. Match on
+        // the base, then prefer the type the question named; a still-ambiguous question keeps every
+        // matching block rather than dropping the asked one.
+        const blockBase = (i: number): string => blockName(i).replace(/@.*$/, "");
+        const blockType = (i: number): string =>
+          (ctx.lines[i] ?? "").match(
+            /\.((service|timer|socket|target|mount|path|slice|scope|device|swap|automount))\b/,
+          )?.[1] ?? "";
+        let named = dots.filter((i) => qnames.has(blockName(i)) || qnames.has(blockBase(i)));
+        if (named.length > 1) {
+          const qtype =
+            (ctx.intent + " " + ctx.args)
+              .toLowerCase()
+              .match(/\b(service|timer|socket|target|mount|path|slice|scope|device|swap|automount)s?\b/)?.[1] ?? "";
+          if (qtype) {
+            const typed = named.filter((i) => blockType(i) === qtype);
+            if (typed.length) named = typed;
+          }
+        }
+        const use = named.length ? named : dots;
+        for (const dot of use) {
+          for (let i = dot; i < Math.min(ctx.lines.length, dot + 8); i++) {
+            // A short block must not bleed into the next unit: any fresh unit header — active ● or
+            // inactive ○ — ends the scan, or the next unit's Active line would arrive orphaned under
+            // this service's name with its own header dropped.
+            if (
+              i > dot &&
+              /^\s*\S\s+\S+\.(service|timer|socket|target|mount|path|slice|scope|device|swap|automount)\b/.test(
+                ctx.lines[i] ?? "",
+              )
+            )
+              break;
+            if (
+              /^\s*\S\s+\S+\.(service|timer|socket|target|mount|path|slice|scope|device|swap|automount)\b/.test(
+                ctx.lines[i] ?? "",
+              ) ||
+              /^\s+(Active:|Main PID:|Loaded:)/.test(ctx.lines[i] ?? "")
+            ) {
+              ctx.certifyRequired(i);
+            }
+          }
+        }
+        // When the question names its unit, status ctx.lines inside OTHER units' blocks are contradiction-
+        // risk noise however they were selected: an `Active: active` line belonging to a neighbor reads
+        // as the answer under the asked unit's name. Strip them; the named block's own ctx.lines stay.
+        if (named.length) {
+          const unitRe = /^\s*\S\s+\S+\.(service|timer|socket|target|mount|path|slice|scope|device|swap|automount)\b/;
+          const foreign = new Set<number>();
+          for (const d of dots) {
+            if (use.includes(d)) continue;
+            for (let i = d; i < Math.min(ctx.lines.length, d + 8); i++) {
+              if (i > d && unitRe.test(ctx.lines[i] ?? "")) break;
+              foreign.add(i);
+            }
+          }
+          for (const i of [...ctx.chosen]) {
+            if (
+              foreign.has(i) &&
+              /^\s+(Active:|Main PID:|Loaded:)/.test(ctx.lines[i] ?? "") &&
+              !ctx.structurallyAdded.has(i)
+            ) {
+              ctx.chosen.delete(i);
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+/** `filter`'s duration rescue. */
+function durationRescue(ctx: RescueCtx): void {
+  {
+    const norm = ctx.queryNorm;
+    if (
+      /\b(slowest|fastest|longest|shortest)\b/.test(norm) &&
+      /(quer\w*|duration|latency|requests?|operations?|took|time)/.test(norm)
+    ) {
+      const wantMax = /\b(slowest|longest)\b/.test(norm);
+      const allRows: Array<[number, number]> = [];
+      ctx.lines.forEach((l, i) => {
+        const m =
+          (l ?? "").match(/\bduration:\s*([\d.]+)\s*ms\b/i) ?? (l ?? "").match(/"durationMillis"\s*:\s*([\d.]+)/);
+        if (m) allRows.push([parseFloat(m[1]!), i]);
+      });
+      // "Slowest query against orders" ranks within the rows that mention orders — the overall winner
+      // from another table is not the answer, and certifying it omits the real one.
+      const scopeStop = new Set([
+        "what",
+        "which",
+        "was",
+        "were",
+        "the",
+        "slowest",
+        "fastest",
+        "longest",
+        "shortest",
+        "query",
+        "queries",
+        "duration",
+        "latency",
+        "against",
+        "took",
+        "time",
+        "for",
+        "ms",
+        "did",
+        "take",
+        "long",
+        "how",
+      ]);
+      const scopeWords = norm.split(/[^a-z]+/).filter((w) => w.length >= 4 && !scopeStop.has(w));
+      let rows = allRows;
+      if (scopeWords.length) {
+        const scoped = allRows.filter(([, i]) => {
+          const low = (ctx.lines[i] ?? "").toLowerCase();
+          return scopeWords.some((w) => low.includes(w));
+        });
+        if (scoped.length) rows = scoped;
+      }
+      if (rows.length >= 2 && allRows.length >= 3) {
+        const vals = rows.map(([v]) => v);
+        const target = wantMax ? Math.max(...vals) : Math.min(...vals);
+        const winners = rows.filter(([v]) => v === target).map(([, i]) => i);
+        if (winners.length <= 2) {
+          for (const i of winners) {
+            ctx.certifyRequired(i);
+          }
+        }
+      }
+    }
+  }
+}
+
+/** `filter`'s cert-expiry rescue. */
+function certExpiryRescue(ctx: RescueCtx): void {
+  {
+    // Validity has a direction: expiry questions answer in `Not After`, inception questions in
+    // `Not Before` — sending the end date when the start was asked is the wrong fact, not compression.
+    if (/\b(expire|expires|expiring|expiry|expiration|valid|validity|renew)\b/.test(ctx.queryNorm)) {
+      const startish =
+        /\b(become|becomes|became|start|starts|started|begin|begins|began|from|issued|effective|since)\b/.test(
+          ctx.queryNorm,
+        );
+      const endish = /\b(expire|expires|expiring|expiry|expiration|renew|end|ends|until)\b/.test(ctx.queryNorm);
+      ctx.lines.forEach((l, i) => {
+        const isEnd =
+          /\bNot After\s*:/.test(l ?? "") || /\b(valid until|expires?|expiration)\s*[:=]\s*\S/i.test(l ?? "");
+        const isStart =
+          /\bNot Before\s*:/.test(l ?? "") || /\b(valid from|issued on|effective)\s*[:=]\s*\S/i.test(l ?? "");
+        const want = (isEnd && (endish || !startish)) || (isStart && (startish || !endish));
+        if ((isEnd || isStart) && want) {
+          ctx.certifyRequired(i);
+        }
+      });
+    }
+  }
+
+  // dns resolution questions answer in the ANSWER SECTION — the question section echoes the query, the
+  // answer section carries the records. Resolution ctx.intent extracts the answer rows and their header.
+  {
+    if (/\b(resolve|resolves|resolving|resolution|ip|address|lookup|dns|point)\b/.test(ctx.queryNorm)) {
+      const ans = ctx.lines.findIndex((l) => /^\s*;;\s*ANSWER SECTION/.test(l ?? ""));
+      if (ans >= 0) {
+        ctx.certifyRequired(ans);
+        for (let i = ans + 1; i < Math.min(ctx.lines.length, ans + 12); i++) {
+          const l = ctx.lines[i] ?? "";
+          if (!l.trim() || /^\s*;;/.test(l)) break;
+          if (/\bIN\s+(A|AAAA|CNAME|MX|TXT|NS|SOA|PTR|SRV)\b/.test(l)) {
+            ctx.certifyRequired(i);
+          }
+        }
+      }
+    }
+  }
+}
+
+/** `filter`'s severity rescue. */
+function severityRescue(ctx: RescueCtx): void {
+  {
+    const sevQ = ctx.queryNorm.match(/\b(critical|crit|emergency|emerg|fatal|panic|severe|severity)\b/);
+    if (sevQ) {
+      // Criticality is a family, not a literal: a question about critical events binds rows declaring
+      // any high-severity level — emergency, fatal, panic — since the word "critical" itself rarely
+      // appears in the rows that are its answer.
+      const sevRe = /\b(emerg|emergency|crit|critical|fatal|panic|alert)\b/i;
+      ctx.lines.forEach((l, i) => {
+        if (sevRe.test(l ?? "")) {
+          ctx.certifyRequired(i);
+        }
+      });
+    }
+  }
+}
+
+/** `filter`'s slow-query rescue. */
+function slowQueryRescue(ctx: RescueCtx): void {
+  {
+    // The question must actually be about slow queries or operations — "why is the API slow" names no
+    // query family and must not bind these rows, but word ctx.order carries nothing: "why is the invoices
+    // query slow" is exactly the question these rows answer. And the mention must not be exculpatory:
+    // "queries are fine" clears the queries of suspicion, so the slow rows stop being the answer.
+    const qi = ctx.queryNorm;
+    const exculpatory =
+      /(quer\w*|operations?|statements?)\s+(\w+\s+){0,2}(are|were|look|seem|is)?\s*(fine|healthy|ok|okay|normal|fast|good|performant)\b/.test(
+        qi,
+      );
+    if (!exculpatory && /\bslow\w*\b/.test(qi) && /\bquer\w*|\boperations?\b|\bstatements?\b/.test(qi)) {
+      ctx.lines.forEach((l, i) => {
+        if (/"msg"\s*:\s*"Slow query"/i.test(l ?? "") || /\bslow query\b/i.test(l ?? "")) {
+          ctx.certifyRequired(i);
+        }
+      });
+    }
+  }
+}
+
+/** `filter`'s diffstat rescue. */
+function diffstatRescue(ctx: RescueCtx): void {
+  {
+    if (
+      /\b(files?|changed|changes|modified|touched|edited)\b/.test(ctx.queryNorm) &&
+      /\b(commits?|changes?|pr|patch|diff)\b/.test(ctx.queryNorm)
+    ) {
+      // `git log --stat` carries several commits: a diffstat row without its commit header is evidence
+      // with no attribution — which commit touched the file is exactly the question. Rows extract inside
+      // their owning commit's block with the header attached; latest-commit questions scope to the first.
+      // Git colors commit headers too, so ownership reads the ansi-stripped text like the row shapes do.
+      const commitHeads = ctx.lines
+        .map((l, i) => (/^commit\s+[0-9a-f]{7,40}\b/.test((l ?? "").replace(/\x1b\[[0-9;]*m/g, "")) ? i : -1))
+        .filter((i) => i >= 0);
+      const ownerOf = (i: number): number => {
+        for (let h = commitHeads.length - 1; h >= 0; h--) {
+          if (commitHeads[h]! < i) return commitHeads[h]!;
+        }
+        return -1;
+      };
+      // Scoping by phrasing has no correct answer: "latest" reads positionally or by date, reversed
+      // output inverts position, cherry-picks invert dates, and compound sentences nest scopes inside
+      // framing. The tension is structural, so the pass does not scope at all — every diffstat row
+      // extracts with its owning commit header attached, and every summary total likewise. Attribution
+      // is the correctness-critical property; which commit the question meant is the agent's reading
+      // of complete evidence, never the filter's guess.
+      let anyStat = false;
+      ctx.lines.forEach((l, i) => {
+        // Binary rows carry `Bin` instead of a line count, and one-character paths have no second
+        // non-pipe character — both are real file changes the totals alone cannot name. The path portion
+        // itself can contain pipes (backtracking binds the delimiter at the LAST pipe that introduces a
+        // count), while markdown table rows inside commit messages never qualify: they open with a pipe
+        // and their `Bin` is a column word, not the `Bin N -> M` transfer shape git writes.
+        const raw = l ?? "";
+        // Colors interleave escape sequences through the count and diffchars, so the shape match reads
+        // the ansi-stripped text while the original line extracts. Table rows still never qualify: they
+        // end in a pipe, while diffstat rows end in digits or diffchars — and a pipe-leading filename
+        // keeps its evidence because git does not quote ascii pipes.
+        const plain = raw.replace(/\x1b\[[0-9;]*m/g, "");
+        if (/^\s+\S.*?\|\s*(?:\d+\s*(?:[+-]\s*)*$|Bin\s+\d+\s*->)/.test(plain) && !/\|\s*$/.test(plain)) {
+          ctx.certifyRequired(i);
+          anyStat = true;
+          const h = ownerOf(i);
+          if (h >= 0) {
+            ctx.certifyRequired(h);
+          }
+        }
+      });
+      if (anyStat) {
+        ctx.lines.forEach((l, i) => {
+          if (/^\s*\d+ files? changed\b/.test(l ?? "")) {
+            ctx.certifyRequired(i);
+            const h = ownerOf(i);
+            if (h >= 0) {
+              ctx.certifyRequired(h);
+            }
+          }
+        });
+      }
+    }
+  }
+
+  // docker inspect answers live deep inside one object of a JSON array: the restart policy of the worker
+  // container sits under HostConfig in the object whose Name is worker, and the same keys in sibling
+  // containers are decoys. Segment the top-level objects by brace depth; when the question names exactly
+  // one of them, its key-path ctx.lines bind inside that object's range and nowhere else. Anything ambiguous
+  // — no named object, several matches, no matching key — leaves the output untouched.
+  {
+    const depthOf: number[] = [];
+    let depth = 0;
+    let inStr = false;
+    for (let i = 0; i < ctx.lines.length; i++) {
+      depthOf[i] = depth;
+      for (const ch of ctx.lines[i] ?? "") {
+        if (ch === '"') inStr = !inStr;
+        if (inStr) continue;
+        if (ch === "{" || ch === "[") depth++;
+        if (ch === "}" || ch === "]") depth--;
+      }
+    }
+    const objStarts = ctx.scanRows((line, i) => depthOf[i] === 1 && /^\s*\{\s*$/.test(line));
+    if (objStarts.length >= 1 && objStarts.length <= 20) {
+      // Object-closing ctx.lines still start inside the object — depth one above the array — so the end is
+      // the first depth-2 close after the start, not a depth-1 line that would never exist.
+      const objEnd = (start: number): number => {
+        for (let i = start + 1; i < ctx.lines.length; i++) {
+          if (depthOf[i] === 2 && /^\s*\},?\s*$/.test(ctx.lines[i] ?? "")) return i;
+        }
+        return ctx.lines.length - 1;
+      };
+      const named: Array<[number, number]> = [];
+      for (const st of objStarts) {
+        const en = objEnd(st);
+        let name = "";
+        for (let i = st; i <= en; i++) {
+          const m = (ctx.lines[i] ?? "").match(/"Name"\s*:\s*"\/?([\w.-]+)"/);
+          if (m) {
+            name = m[1]!.toLowerCase();
+            break;
+          }
+        }
+        // Names match the raw question — normalizing strips hyphens, turning worker-1 into worker and
+        // binding the wrong sibling container. Hyphenated words carry their own boundaries here.
+        const rawQ = (ctx.intent + " " + ctx.args).toLowerCase();
+        if (name && new RegExp(`(^|[^\\w-])${escapeRegExp(name)}([^\\w-]|$)`).test(rawQ)) {
+          named.push([st, en]);
+        }
+      }
+      if (named.length === 1) {
+        const [st, en] = named[0]!;
+        const stopwords = new Set([
+          "what",
+          "is",
+          "the",
+          "of",
+          "for",
+          "container",
+          "docker",
+          "inspect",
+          "does",
+          "do",
+          "a",
+          "an",
+          "in",
+          "on",
+          "its",
+          "it",
+          "which",
+          "how",
+          "much",
+          "many",
+          "are",
+          "there",
+          "any",
+          "running",
+        ]);
+        const qw = ctx.queryNorm.split(/[^a-z]+/).filter((w) => w.length >= 3 && !stopwords.has(w));
+        // Keys hide anywhere in the line — inline objects carry `"HostConfig": { "RestartPolicy": ...`
+        // on one row — so every key occurrence in the line is a candidate, not just the leading one.
+        const keyLines: number[] = [];
+        for (let i = st; i <= en; i++) {
+          const keys = [...(ctx.lines[i] ?? "").matchAll(/"(\w+)"\s*:/g)].map((m) => m[1]!);
+          if (!keys.length) continue;
+          const keyWords = keys.flatMap((k) =>
+            k
+              .replace(/([a-z])([A-Z])/g, "$1 $2")
+              .toLowerCase()
+              .split(/[\s_]+/),
+          );
+          if (
+            qw.some((w) =>
+              keyWords.some((k) => k === w || (w.length >= 4 && k.startsWith(w)) || (k.length >= 4 && w.startsWith(k))),
+            )
+          ) {
+            keyLines.push(i);
+          }
+        }
+        if (keyLines.length >= 1 && keyLines.length <= 8) {
+          for (let i = st; i <= en; i++) {
+            if (/"Name"\s*:/.test(ctx.lines[i] ?? "")) {
+              ctx.certifyRequired(i);
+              break;
+            }
+          }
+          for (const i of keyLines) {
+            ctx.certifyRequired(i);
+            // object-valued keys carry their nested values — a policy is its Name inside the braces
+            if (/\{\s*$/.test(ctx.lines[i] ?? "")) {
+              const d0 = depthOf[i] ?? 0;
+              for (let j = i + 1; j <= Math.min(en, i + 8); j++) {
+                ctx.certifyRequired(j);
+                if (depthOf[j] === d0 + 1 && /\}/.test(ctx.lines[j] ?? "")) break;
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+/** `filter`'s vulnerability-report rescue. */
+function vulnReportRescue(ctx: RescueCtx): void {
+  {
+    const vsec = /\b(vulnerab|severity|securit|cve|advisor|exploit)\w*/.test(ctx.queryNorm);
+    if (vsec) {
+      let sevRows = ctx.scanRows((line) => /^\s*Severity:\s*(high|critical)\b/i.test(line));
+      // pip-audit tables carry no Severity column — the CVE identifier itself certifies the row.
+      if (!sevRows.length) sevRows = ctx.scanRows((line) => /\bCVE-\d{4}-\d{4,7}\b/.test(line));
+      if (sevRows.length >= 1 && sevRows.length <= 10) {
+        for (const sr of sevRows) {
+          for (let j = Math.max(0, sr - 2); j <= Math.min(ctx.lines.length - 1, sr + 2); j++) {
+            if ((ctx.lines[j] ?? "").trim().length > 2) {
+              ctx.certifyRequired(j);
+            }
+          }
+        }
+        for (const i of ctx.scanRows((line) => /^\s*\d+ vulnerabilities?\s*\(/.test(line))) ctx.certifyRequired(i);
+      }
     }
   }
 }
@@ -3697,6 +5744,9 @@ export class ToolFilter {
       (x) => qtypes.has(x),
     );
     const denseAll = lines.flatMap((line, i) => (/^\s*-\s*\[[^\]]+\]/.test(line) ? [i] : []));
+    const pathEvidence = lines
+      .map((line, i) => ({ line, i }))
+      .filter(({ line }) => /^\s*(?:[\w.-]+\/)+[\w.-]+\.(?:md|txt|json|ya?ml|ts|tsx|js|log|csv)\s*$/i.test(line));
     const rescueCtx: RescueCtx = {
       lines,
       intent,
@@ -3737,6 +5787,22 @@ export class ToolFilter {
       selectionTokenSet,
       relevantTypeValue,
       rescueTokens,
+      order,
+      overlapCount,
+      parentIndex,
+      queryEnvs,
+      citationLine,
+      wantsHistorical,
+      standaloneTok,
+      refinedLine,
+      structurallyAdded,
+      certify,
+      certifyRows,
+      certifyBounded,
+      certifyRequired,
+      scanRows,
+      pathEvidence,
+      wrongTimeOrHost,
     };
     // Mechanism evidence often has zero content-word overlap with the question ("what is the stage called?" versus
     // the component name), so its calibrated utility sits below exact-match evidence even when it is clearly dominant.
@@ -3812,107 +5878,7 @@ export class ToolFilter {
     // File-tree evidence is often encoded in metadata rather than prose: the decisive answer may be the fact that
     // `ops/acme-cost-64.md` exists at all. Decode basename type markers independently of line utility, requiring an
     // entity from the question so ordinary filenames cannot win merely by containing a type word.
-    const pathEvidence = lines
-      .map((line, i) => ({ line, i }))
-      .filter(({ line }) => /^\s*(?:[\w.-]+\/)+[\w.-]+\.(?:md|txt|json|ya?ml|ts|tsx|js|log|csv)\s*$/i.test(line));
-    const filenameTypePatterns: Record<string, RegExp> = {
-      blocked: /(?:^|[-_.])(blocked|hold|held|stopped|paused|freeze)(?:[-_.]|$)/i,
-      deadline: /(?:^|[-_.])(deadline|due|expiry|expires|date)(?:[-_.]|$)|\b\d{4}[-_.]\d{2}[-_.]\d{2}\b/i,
-      cost: /(?:^|[-_.])(cost|fee|price|rate|premium)(?:[-_.]|$)/i,
-      version: /(?:^|[-_.])(version|revision|release|build|v\d+)(?:[-_.]|$)/i,
-      owner: /(?:^|[-_.])(owner|contact|maintainer)(?:[-_.]|$)/i,
-      error: /(?:^|[-_.])(error|bug|issue|incident)(?:[-_.]|$)/i,
-      config: /(?:^|[-_.])(config|setting|configuration)(?:[-_.]|$)/i,
-      reference: /(?:^|[-_.])(reference|identifier|ticket|ref)(?:[-_.]|$)/i,
-    };
-    if (pathEvidence.length >= 6) {
-      const typeVocabulary = new Set([
-        "blocked",
-        "block",
-        "hold",
-        "held",
-        "stopped",
-        "paused",
-        "deadline",
-        "due",
-        "expiry",
-        "expires",
-        "cost",
-        "fee",
-        "price",
-        "rate",
-        "premium",
-        "version",
-        "revision",
-        "release",
-        "build",
-        "owner",
-        "contact",
-        "error",
-        "bug",
-        "issue",
-        "config",
-        "setting",
-        "current",
-        "applies",
-        "apply",
-        "find",
-        "check",
-        "which",
-        "what",
-      ]);
-      const subjectTokens = new Set([...rescueTokens].filter((x) => !typeVocabulary.has(x) && !/^\d+$/.test(x)));
-      const queryLow = normText(`${intent} ${args}`);
-      const wantsArchived = /\b(?:archive|archived)\b/.test(queryLow);
-      const archivedPath = (line: string): boolean =>
-        /(?:^|\/)(?:archive|archived|old|deprecated)(?:\/|-)/.test(line.trim().toLowerCase());
-      const archivedTypeTerms: Record<string, string> = {
-        blocked: "blocked|hold|held|stopped|paused|freeze",
-        deadline: "deadline|due|expiry|expires|date",
-        cost: "cost|fee|price|rate|premium",
-        version: "version|revision|release|build",
-        owner: "owner|contact|maintainer",
-        error: "error|bug|issue|incident",
-        config: "config|setting|configuration",
-        reference: "reference|identifier|ticket|ref",
-      };
-      const archivedTypes = new Set<string>();
-      for (const [type, terms] of Object.entries(archivedTypeTerms)) {
-        const re = new RegExp(`\\b(?:archive|archived)\\b[^.\\n]{0,45}\\b(?:${terms})\\b`);
-        if (re.test(queryLow)) archivedTypes.add(type);
-      }
-      const archiveRequirement = (type: string): boolean =>
-        wantsArchived && (archivedTypes.has(type) || archivedTypes.size === 0);
-      const filenameWinners = new Set<number>();
-      for (const [type, re] of Object.entries(filenameTypePatterns)) {
-        if (!qtypes.has(type)) continue;
-        const matches: { i: number; subjects: number }[] = [];
-        for (const { line, i } of pathEvidence) {
-          if (
-            !re.test(line) ||
-            (archiveRequirement(type)
-              ? !archivedPath(line)
-              : (wantsArchived || !wantsHistorical) && archivedPath(line)) ||
-            wrongTimeOrHost(i)
-          )
-            continue;
-          const lt = selectionTokenSet(line);
-          let subjects = 0;
-          for (const token of subjectTokens) if (lt.has(token)) subjects++;
-          if (subjects) matches.push({ i, subjects });
-        }
-        if (matches.length) {
-          matches.sort((a, b) => b.subjects - a.subjects || utility[b.i]! - utility[a.i]!);
-          const best = matches[0]!;
-          if (best.subjects > (matches[1]?.subjects ?? 0) || matches.length === 1) {
-            const pathIndexes = new Set(pathEvidence.map((x) => x.i));
-            for (const i of [...chosen]) if (i !== best.i && pathIndexes.has(i) && !filenameWinners.has(i)) remove(i);
-            add(best.i);
-            filenameWinners.add(best.i);
-          }
-        }
-      }
-    }
+    fileTreeEvidenceRescue(rescueCtx);
 
     const coherentTypes = ["reference", "deadline", "cost", "version", "owner"].filter((x) => qtypes.has(x));
     const comparativeQuery = /\b(compare|comparison|versus|vs\.?|both|each|difference|differs)\b/.test(queryNorm);
@@ -4222,1940 +6188,152 @@ export class ToolFilter {
 
     propagateCitations();
 
-    if (pathEvidence.length >= 6) {
-      const requestedFileTypes = Object.entries(filenameTypePatterns).filter(([type]) => qtypes.has(type));
-      if (requestedFileTypes.length) {
-        const treeLine = (line: string): boolean => /^\s*\/?(?:[\w.-]+\/)+[\w.-]+\/?\s*$/.test(line);
-        const configSubjectRequest = requestedFileTypes.length === 1 && requestedFileTypes[0]![0] === "config";
-        for (const i of [...chosen]) {
-          if (!treeLine(lines[i]!)) continue;
-          const typed = requestedFileTypes.some(([, re]) => re.test(lines[i]!));
-          const configSubject =
-            configSubjectRequest && /\.[a-z0-9]+\s*$/i.test(lines[i]!.trim()) && rescueOverlapCount(lines[i]!) >= 1;
-          if (!typed && !configSubject) remove(i);
-        }
-      }
-    }
+    treeTypeVeto(rescueCtx);
 
     // In multi-part failure questions, an uncovered active failure is worse than no compression at all: keeping only
     // the version/build half would silently erase the cause. Fail open when a subject-matched actionable failure row
     // exists but none survived selection.
-    const multipartFailureQuery =
-      (qtypes.has("error") || qtypes.has("blocked")) &&
-      ["deadline", "cost", "reference", "location", "owner", "version", "threshold", "config", "status"].some((x) =>
-        qtypes.has(x),
-      );
-    if (chosen.size && multipartFailureQuery) {
-      const compoundSubjects = intent.toLowerCase().match(/\b[a-z0-9]+(?:-[a-z0-9]+)+\b/g) ?? [];
-      let uncoveredActionableFailure = false;
-      for (let i = 0; i < lines.length; i++) {
-        const low = normOf(i);
-        const parent = parentIndex[i]!;
-        const mixedCurrentArchiveParent =
-          parent >= 0 &&
-          /\bcurrent\b/.test(lines[parent]!.toLowerCase()) &&
-          /\barchived\b/.test(lines[parent]!.toLowerCase());
-        const typeMatch =
-          (qtypes.has("error") && lineTypes(i).has("error")) || (qtypes.has("blocked") && lineTypes(i).has("blocked"));
-        if (!typeMatch || (staleParent(i) && !mixedCurrentArchiveParent) || wrongTimeOrHost(i)) continue;
-        if (
-          (qtypes.has("error") && negatedFailureText(low)) ||
-          (!wantsResolution && /\b(inactive|resolved|closed)\b|no longer affects/.test(low))
-        )
-          continue;
-        const exactCompound = compoundSubjects.some(
-          (subject) =>
-            compoundTermMatches(lines[i]!, subject) || compoundTermMatches(low, subject.replaceAll("-", " ")),
-        );
-        const subjectMatched = exactCompound;
-        if (!subjectMatched) continue;
-        if (chosen.has(i)) {
-          uncoveredActionableFailure = false;
-          break;
-        }
-        uncoveredActionableFailure = true;
-      }
-      if (uncoveredActionableFailure) for (const i of [...chosen]) remove(i);
-    }
+    multipartFailureGuard(rescueCtx);
 
     // Multi-environment questions are compound over environments: an answer covering only production when the
     // user asked for production and staging is a partial answer, and partial answers are worse than failing open.
     // Lines naming no environment cannot be attributed either way, so they neither satisfy coverage nor get dropped.
-    if (queryEnvs.size >= 2 && chosen.size) {
-      const coveredEnvs = new Set<string>();
-      const envLines: number[] = [];
-      for (const x of chosen) {
-        const lineEnvs = new Set<string>();
-        const xlow = ` ${normText(lines[x]!.replace(/[\w.-]*[._]test\.[a-z0-9]+/gi, " "))} `;
-        for (const [canon, aliases] of ENV_ALIASES) {
-          for (const a of aliases) {
-            if (new RegExp(`\\b${a}\\b`).test(xlow)) {
-              lineEnvs.add(canon);
-              break;
-            }
-          }
-        }
-        if (!lineEnvs.size) continue;
-        envLines.push(x);
-        for (const le of lineEnvs) if (queryEnvs.has(le)) coveredEnvs.add(le);
-      }
-      const incomplete = [...queryEnvs].some((env) => !coveredEnvs.has(env));
-      if (incomplete) {
-        for (const x of envLines) {
-          remove(x);
-          suppressed.add(x);
-        }
-      }
-    }
+    envCoverageGuard(rescueCtx);
 
     // Key=value outputs — env files, ini config, property dumps — are read through the model's hash noise: the
     // answer key (DB_HOST) is exactly the kind of rare token the embedding lottery scores at random, so a
     // negative-scored key line can never even reach rescue candidacy. Keys are deterministic structure, though:
     // when the output is predominantly key=value and a key carries the question's tokens, that line is evidence
     // regardless of its score. Purely additive — the worst case is extra config lines beside the answer.
-    {
-      const kv = lines.map((l) => /^\s*([A-Za-z_][\w.]*)\s*=\s*(\S.*)?$/.exec(l ?? ""));
-      const kvCount = kv.filter(Boolean).length;
-      const nonEmpty = lines.filter((l) => (l ?? "").trim()).length;
-      if (nonEmpty >= 4 && kvCount / nonEmpty >= 0.6) {
-        for (let i = 0; i < lines.length; i++) {
-          if (!kv[i]) continue;
-          const keyTokens = new Set(
-            (kv[i]![1] ?? "")
-              .toLowerCase()
-              .split(/[^a-z0-9]+/)
-              .filter(Boolean),
-          );
-          let keyOverlap = 0;
-          for (const q of rescueTokens) {
-            if (TYPE_WORDS.has(q)) continue;
-            if (keyTokens.has(q) || (TOKEN_ALIASES[q] && keyTokens.has(TOKEN_ALIASES[q]!))) keyOverlap++;
-          }
-          // Required insertion: the noise lottery otherwise fills the line budget with score-positive junk
-          // before the answer key can be added — exactly the failure this pass exists to reverse.
-          if (keyOverlap >= 1 && keyTokens.size <= 6) add(i, true);
-        }
-      }
-    }
+    keyValueRescue(rescueCtx);
 
     // YAML mappings are the same shape of blindness as key=value configs, one level deeper: the model picks
     // every line carrying the type word (five different `timeout:` values) while the binding lines that say
     // which mapping each belongs to (`payment:`) score as hash noise. Mappings are deterministic structure:
     // every selected field gets its ancestor keys so the answer is attributable, and a key whose full path
     // carries the question's tokens is evidence regardless of its score. Purely additive like the others.
-    {
-      // Keys may be quoted ("cache": is the same mapping as cache:) — an unquoted mapping otherwise absorbs
-      // the quoted sibling's children into its own ancestry. Document separators reset the ancestry stack:
-      // a key in the next document has no parent in this one.
-      const yamlKeyRaw = lines.map((l) => /^\s*(?:"([^"]+)"|'([^']+)'|([\w.-]+))\s*:/.exec(l ?? ""));
-      const yamlKey = yamlKeyRaw.map((m) => {
-        if (!m) return null;
-        return [m[0], m[1] ?? m[2] ?? m[3] ?? ""] as unknown as RegExpExecArray;
-      });
-      const nonEmpty = lines.filter((l) => {
-        const t = (l ?? "").trim();
-        return t && !t.startsWith("#");
-      }).length;
-      const yamlCount = lines.filter(
-        (l, i) => yamlKey[i] && (l ?? "").trim() && !(l ?? "").trim().startsWith("#"),
-      ).length;
-      // Pretty-printed JSON is not yaml however much its quoted properties parse as keys: the JSON passes
-      // own record binding and subject filtering there, and yaml pruning inside a JSON document can outrank
-      // and discard the answer value. Brace structure is the tell — any line that is only brackets means the
-      // document is JSON-shaped and this pass stays out.
-      // JSON-shaped means the document IS JSON, not that it contains a brace: a yaml file with a multiline
-      // flow mapping (`addrs: {` wrapping to a lone `}` line) is still yaml and still needs its bindings.
-      // The precise tell is the document opening on a brace or bracket — pretty-printed JSON always does.
-      // Lone brackets, not leading characters: a document opening `[INFO]` line or a wrapped flow mapping's
-      // braces are not JSON structure, but HTTP headers in front of a JSON body must not shield the body
-      // either. Pretty-printed JSON always has a bracket alone on its line at both ends of the document.
-      const loneOpen = lines.some((l) => /^\s*[\{\[]\s*$/.test(l ?? ""));
-      const loneClose = lines.some((l) => /^\s*[\}\]]\s*,?\s*$/.test(l ?? ""));
-      const jsonShaped = loneOpen && loneClose;
-      if (nonEmpty >= 4 && yamlCount / nonEmpty >= 0.5 && !jsonShaped) {
-        // Question-only tokens: rescueTokens folds the tool arguments in, and a filename naming another
-        // mapping (cache-config.yaml) must not credit that mapping with words the question never asked —
-        // the filename's subject relevance is real for retrieval, but inside precise key structure it only
-        // inflates sibling mappings past the requested one.
-        const yamlQuestionTokens = new Set(
-          [...selectionTokenSet(intent)].filter((x) => x.length > 3 && !GENERIC_RESCUE_WORDS.has(x)),
-        );
-        // Ancestor keys by indentation: a key line at indent d is the parent of deeper keys until the indent
-        // returns to d or less.
-        const ancestors: number[][] = lines.map(() => []);
-        const stack: { ind: number; line: number }[] = [];
-        // Block scalar content is prose, not keys: a `runbook: |` example line `timeout: 999s` inside the
-        // scalar is documentation, and treating it as a field both steals the type word's binding and can
-        // outrank the live setting. A scalar swallows every deeper-indented line beneath its opener.
-        let scalarIndent = -1;
-        // Flow collections inline (`healthcheck: {` wrapping over lines) are not mapping structure: their
-        // entries align with the opener and would bind as the outer mapping's own children, so a nested
-        // health-check timeout presents as the service's direct timeout. Brace depth closes them out.
-        let flowIndent = -1;
-        // Flow depth, not a binary flag: collections nest (`{` holding `[`), and a nested closer must not
-        // end the outer flow — otherwise the keys after it parse as the outer mapping's own children and a
-        // nested health-check interval presents as the service's interval.
-        let flowDepth = 0;
-        // Both quote kinds are string delimiters in yaml: a bracket inside either is data, never structure —
-        // a single-quoted `}` miscounted as a closer ends the flow early and exposes its remaining fields as
-        // the enclosing mapping's own settings.
-        const bracketDelta = (t: string): number => {
-          let d = 0;
-          let quote = "";
-          for (const ch of t) {
-            if (quote) {
-              if (ch === quote) quote = "";
-              continue;
-            }
-            if (ch === '"' || ch === "'") quote = ch;
-            else if (ch === "{" || ch === "[") d++;
-            else if (ch === "}" || ch === "]") d--;
-          }
-          return d;
-        };
-        for (let i = 0; i < lines.length; i++) {
-          const rawInd = /^ */.exec(lines[i]!)![0].length;
-          if (scalarIndent >= 0) {
-            if ((lines[i] ?? "").trim() && rawInd > scalarIndent) {
-              yamlKey[i] = null;
-              continue;
-            }
-            scalarIndent = -1;
-          }
-          if (/^\s*(---|\.\.\.)\s*$/.test(lines[i] ?? "")) {
-            stack.length = 0;
-            yamlKey[i] = null;
-            continue;
-          }
-          if (flowIndent >= 0) {
-            // The closer often shares its line with the final value (`retries: 3}`) — only the bracket
-            // balance matters, or the flow state leaks and swallows every mapping key after it.
-            const flowCode = (lines[i] ?? "").replace(/\s+#.*$/, "");
-            yamlKey[i] = null;
-            flowDepth += bracketDelta(flowCode);
-            if (flowDepth <= 0 || !(lines[i] ?? "").trim()) {
-              flowIndent = -1;
-              flowDepth = 0;
-            }
-            continue;
-          }
-          if (!yamlKey[i]) continue;
-          const ind = rawInd;
-          while (stack.length && stack[stack.length - 1]!.ind >= ind) stack.pop();
-          ancestors[i] = stack.map((s) => s.line);
-          stack.push({ ind, line: i });
-          // The scalar opener is syntax, so it is tested on the line's code part only: a trailing comment
-          // that itself ends in `: |` ("payment:  # override: |") is prose about the mapping, and reading it
-          // as an opener swallows the mapping's real children into pretend scalar text.
-          const codePart = (lines[i] ?? "").replace(/\s+#.*$/, "");
-          if (/:\s*[|>][+-]?\s*$/.test(codePart)) scalarIndent = ind;
-          else if (/:\s*[\{\[][^\}\]]*$/.test(codePart)) {
-            flowIndent = ind;
-            flowDepth = bracketDelta(codePart);
-          }
-        }
-        // Binding completion: any selected field line keeps its ancestor keys with it, so a bare `timeout: 2s`
-        // is never disembodied from the `cache:` mapping it answers inside.
-        for (const i of [...chosen]) {
-          if (!yamlKey[i]) continue;
-          for (const a of ancestors[i]!) add(a, true);
-        }
-        // Path-aware insertion: a leaf key answers through its full path (`payment` + `timeout`), so overlap
-        // counts the ancestor keys' tokens too — the exact structural signal the hash lottery cannot see.
-        for (let i = 0; i < lines.length; i++) {
-          if (!yamlKey[i]) continue;
-          const pathTokens = new Set<string>();
-          for (const j of [i, ...ancestors[i]!]) {
-            for (const tok of (yamlKey[j]![1] ?? "").toLowerCase().split(/[^a-z0-9]+/)) if (tok) pathTokens.add(tok);
-          }
-          // Type-independent counting, deliberate and scoped to this pass: the question's subject is often
-          // itself type vocabulary ("payment" is payment-type), which blinds type-filtered subject matching
-          // to exactly the binding that matters. Inside a predominantly-yaml mapping a key path is precise
-          // structure, so every question token counts — the noise risk the type filter exists for does not
-          // apply to literal key names.
-          let overlap = 0;
-          for (const q of yamlQuestionTokens) {
-            if (pathTokens.has(q) || (TOKEN_ALIASES[q] && pathTokens.has(TOKEN_ALIASES[q]!))) overlap++;
-          }
-          if (overlap >= 2) {
-            add(i, true);
-            for (const a of ancestors[i]!) add(a, true);
-          }
-        }
-        // Completion made every selected field attributable, so the cross-subject discipline applies exactly
-        // as it does for JSON records — with one yaml-specific sharpening. The question's subject is often a
-        // type word itself ("payment" is payment-type vocabulary), so type-filtered subject tokens cannot
-        // separate `payment: timeout:` from `cache: timeout:`. Key paths are precise structure though: rank
-        // every selected leaf by its full-token path overlap, and when the best paths bind strictly more of
-        // the question than the rest, the rest are same-type decoys from other mappings. Removal is strictly
-        // conditional on a strictly-better positive match surviving, and the keep set closes under ancestry
-        // first because a binding key never carries the leaf's type vocabulary itself.
-        const overlapCount = (i: number): number => {
-          const toks = new Set<string>();
-          for (const j of [i, ...ancestors[i]!]) {
-            for (const tok of (yamlKey[j]![1] ?? "").toLowerCase().split(/[^a-z0-9]+/)) if (tok) toks.add(tok);
-          }
-          let n = 0;
-          for (const q of yamlQuestionTokens) {
-            if (toks.has(q) || (TOKEN_ALIASES[q] && toks.has(TOKEN_ALIASES[q]!))) n++;
-          }
-          return n;
-        };
-        // Only value-carrying leaves compete as evidence: a bare mapping key (`payment:`) is binding
-        // structure, never a decoy, and pruning it away is exactly the disembodiment this pass exists to fix.
-        const selectedFields = [...chosen].filter(
-          (i) => yamlKey[i] && ancestors[i]!.length > 0 && /:\s*\S/.test(lines[i]!),
-        );
-        if (selectedFields.length > 1) {
-          const counts = new Map(selectedFields.map((i) => [i, overlapCount(i)]));
-          const best = Math.max(...counts.values());
-          if (best >= 2) {
-            const keep = new Set<number>();
-            for (const [i, n] of counts) {
-              if (n < best) continue;
-              keep.add(i);
-              for (const a of ancestors[i]!) keep.add(a);
-            }
-            for (const [i, n] of counts) {
-              if (n >= best) continue;
-              chosen.delete(i);
-              for (const a of ancestors[i]!) if (!keep.has(a)) chosen.delete(a);
-            }
-          }
-        }
-      }
-    }
+    yamlMappingRescue(rescueCtx);
 
     // Test-run output is read through the same lottery: PASSED lines are boilerplate the model suppresses
     // wholesale, and the FAILED lines drown in the uniform negative mass even when they discriminate at all.
     // Failure lines are deterministic structure: in a predominantly test-result output, when the question asks
     // about failures, the failing cases and the run summary are the answer.
-    {
-      const isResult = lines.map((l) => /::.+\b(PASSED|FAILED|ERROR|XFAIL|XPASS)\b|^\s*(FAILED|ERROR)\s/.test(l ?? ""));
-      const resultCount = isResult.filter(Boolean).length;
-      const failWords = /\b(fail|failing|failed|failure|error|broke|broken)\b/.test(queryNorm);
-      if (resultCount >= 3 && failWords) {
-        for (let i = 0; i < lines.length; i++) {
-          if (!isResult[i]) continue;
-          if (/\b(FAILED|ERROR)\b/.test(lines[i]!) && !/\b(PASSED|XFAIL|XPASS)\b/.test(lines[i]!)) add(i, true);
-        }
-        for (let i = 0; i < lines.length; i++) {
-          if (/^=+.*\b\d+ failed\b.*=+\s*$/.test(lines[i]!)) add(i, true);
-        }
-      }
-    }
+    testRunRescue(rescueCtx);
 
     // Compiler and linter diagnostics are line-precise structure the model reads as noise: `file(line,col):
     // error` rows score in the uniform negative mass and the whole output fails open. The diagnostic rows are
     // the answer when the question asks about errors or warnings — rows for a named file bind by path token,
     // and a general "what errors" question keeps them all.
-    {
-      // Three real diagnostic shapes: tsc `file(line,col): error`, the `file:line:col: error` family, and
-      // eslint's stylish report — indented `line:col  error` rows grouped under a bare file-path line (the
-      // path itself travels as the run's label through the scan-back below).
-      const diagRe =
-        /^[\w.@/\\-]+\.(ts|tsx|js|jsx|mjs|py|go|rs|java|scala|c|cc|cpp|h|hpp|cs|rb|php|swift|kt)\(\d+,\d+\):\s*(error|warning)\b|^\s*[\w.@/\\-]+\.(ts|tsx|js|jsx|mjs|py|go|rs|java|c|cc|cpp|h|hpp|cs|rb|php|swift|kt):\d+:\d+:?\s+(error|warning)\b|^\s+\d+:\d+\s+(error|warning)\b/i;
-      const isDiag = lines.map((l) => diagRe.test(l ?? ""));
-      const intentNorm = queryNorm;
-      const diagWords =
-        /\b(error|errors|warning|warnings|fail|failing|failed|failure|broke|broken|compile|compiling|typecheck|lint|diagnostic|problem|problems|issue|issues)\b/.test(
-          intentNorm,
-        );
-      // Severity is part of the question: a warnings question is not answered by error rows, and extraction
-      // must never deliver the wrong severity as if it were the answer — an exclusive question with no rows of
-      // its severity abstains entirely, leaving the fail-open path to carry whatever the build printed.
-      const warnsAsked = /\bwarning(s)?\b/.test(intentNorm);
-      const errsAsked =
-        /\b(error|errors|fail|failing|failed|failure|broke|broken|problem|problems|issue|issues)\b/.test(intentNorm);
-      // Severity is positional, never lexical: the word "warning" inside a path like `src/warning.ts` is a
-      // filename, so only the severity keyword captured at the diagnostic's own location suffix counts.
-      const severityOf = (l: string): "error" | "warning" | null => {
-        const m = diagRe.exec(l ?? "");
-        const sev = m ? (m[2] ?? m[4] ?? m[5]) : undefined;
-        return sev ? (sev.toLowerCase() as "error" | "warning") : null;
-      };
-      const severityMatch = (i: number): boolean => {
-        const sev = severityOf(lines[i] ?? "");
-        if (!sev) return false;
-        if (warnsAsked && !errsAsked) return sev === "warning";
-        if (errsAsked && !warnsAsked) return sev === "error";
-        return true;
-      };
-      const wantedDiag = lines.map((l, i) => isDiag[i] && severityMatch(i));
-      // The output's shape is severity-independent — three diagnostics shape it however they split between
-      // errors and warnings. Counting only severity-matching rows toward the shape gate would let a build with
-      // two errors and one warning skip extraction and fall to the confident-null lottery on the error rows.
-      const shapeCount = isDiag.filter(Boolean).length;
-      const wantedCount = wantedDiag.filter(Boolean).length;
-      if (shapeCount >= 3 && diagWords && wantedCount > 0) {
-        // Diagnostics output is uniform evidence: every row is an error or warning the question asks about,
-        // so extraction keeps them all. File-specific narrowing is deliberately absent — a pathological token
-        // collision ("ts" matches every ".ts" path) makes per-file binding unreliable, and the full diagnostic
-        // list is always a correct answer to an error question about the run.
-        // Rows are extracted as contiguous runs rather than isolated lines: workspace builds print project
-        // headers between the groups they label, and TypeScript explains one error across indented follow-up
-        // lines — both are lines in between two diagnostics, so a bounded run span carries the labels and the
-        // details with the rows and never strands a disembodied fragment.
-        const diagIdx = lines.map((l, i) => (wantedDiag[i] ? i : -1)).filter((i) => i >= 0);
-        // Group nearby rows into runs, then extract each run's full span directly. There is no length cutoff:
-        // every diagnostic row is an answer the build printed, and dropping one past any cap is information
-        // loss — the cost of a large run is bytes only, and extraction is still smaller than the noise around
-        // it. Abstaining wholesale would be worse than either: an empty verdict can read as confident-empty
-        // and replace every diagnostic with "no relevant lines found".
-        const spans: [number, number][] = [];
-        let scanStart = diagIdx[0]!;
-        let prev = diagIdx[0]!;
-        for (let d = 1; d <= diagIdx.length; d++) {
-          const cur = d < diagIdx.length ? diagIdx[d]! : -1;
-          if (cur >= 0 && cur - prev <= 8) {
-            prev = cur;
-            continue;
-          }
-          spans.push([scanStart, prev]);
-          if (cur >= 0) {
-            scanStart = cur;
-            prev = cur;
-          }
-        }
-        for (const [rowStart, rowEnd] of spans) {
-          // A short label-like line right before the run — no sentence punctuation, no diagnostic of its own —
-          // is the project header the group belongs to; rows extracted without it answer "which package" with
-          // nothing. The scan is bounded so longer noise above the run stays out.
-          let start = rowStart;
-          for (let k = rowStart - 1; k >= 0 && k >= rowStart - 3; k--) {
-            const t = (lines[k] ?? "").trim();
-            if (!t || /[.!?;]$/.test(t)) break;
-            // An opposite-severity row in between is part of the same report block, not noise — scan past it
-            // or the first wanted row of an eslint file block could never reach its path. A wanted row here
-            // would already be in the run, so any diagnostic that ends the scan is one of those.
-            if (isDiag[k] && wantedDiag[k]) break;
-            // The length cap keeps prose noise out, but a whitespace-free line is a path — and real build
-            // paths are longer than any prose label. Neither shape is a sentence.
-            const cap = /\s/.test(t) ? 90 : 200;
-            if (t.length > cap) break;
-            if (!isDiag[k]) start = k;
-          }
-          // Indented lines beneath the run's last row are the compiler's own explanation of that error — one
-          // error explained across three lines answers nothing when only its header survives. Bounded, and a
-          // line that itself looks like a new diagnostic or a fresh margin record ends the continuation.
-          let end = rowEnd;
-          for (let k = rowEnd + 1; k < lines.length && k <= rowEnd + 6; k++) {
-            const t = lines[k] ?? "";
-            if (!t.trim() || isDiag[k] || !/^\s+\S/.test(t)) break;
-            end = k;
-          }
-          for (let k = start; k <= end; k++) {
-            // Inside the span, an opposite-severity diagnostic is never a label or a continuation: it is a row
-            // the question did not ask about, and run inclusion must not smuggle it past the severity gate.
-            if (isDiag[k] && !wantedDiag[k]) continue;
-            certifyRequired(k);
-          }
-        }
-      }
-    }
+    compilerDiagnosticRescue(rescueCtx);
 
     // A rare numeric identifier in the question — a port, a pid — is the most selective subject a question
     // can carry: "which process listens on 5432" is answered by exactly the rows carrying `:5432`, and the
     // model reads columnar process tables as noise. When the number appears in a handful of rows at most,
     // those rows extract with the column header that makes them readable.
-    {
-      // Linux pids reach seven digits; years stay excluded. A question naming several identifiers is
-      // all-or-nothing like every other extraction: extracting the four-digit pid's row while the six-digit
-      // one goes unseen would deliver a partial process table as if whole.
-      const nums = [...new Set(queryNorm.match(/\b\d{3,7}\b/g) ?? [])].filter((x) => !/^(19|20)\d{2}$/.test(x));
-      if (nums.length) {
-        const headerish = (l: string): boolean =>
-          /\b(PID|PORT|COMMAND|Process|Netid|State|Proto)\b/.test(l ?? "") && !/\d{3,5}/.test(l ?? "");
-        // Listening questions are answered by listeners: a client connection carries the same number in
-        // its peer column, and returning it as the local listener inverts the answer.
-        // Listening is the question's mode only when the word stands un-negated and no client-side
-        // vocabulary shares the question: "connected to 8080, not listening" asks for the connections,
-        // and "server and client on 8080" asks for both. UDP sockets never carry a LISTEN state — they
-        // are stateless — so ownership of a udp row is its presence, not a flag it cannot have.
-        const listenWord = /\b(listen|listening|owns?)\b/.test(queryNorm);
-        const listenNegated = /\b(not|no|without|besides)\s+(listen|listening)\b/.test(queryNorm);
-        const clientSide = /\b(client|clients|connect|connects|connected|connections|established|outbound)\b/.test(
-          queryNorm,
-        );
-        const listenish = listenWord && !listenNegated && !clientSide;
-        const wanted = (l: string, num: string): boolean => {
-          if (!new RegExp(`[:\\s=]${num}\\b`).test(l)) return false;
-          if (!listenish) return true;
-          return /\bLISTEN(ING)?\b/.test(l) || /^\s*(udp|udp6)\b/.test(l);
-        };
-        const perNum = nums.map((num) => lines.map((l, i) => (wanted(l ?? "", num) ? i : -1)).filter((i) => i >= 0));
-        const vocab = /\b(port|pid|listening|listen|owns?|using|process|connect)\b/.test(queryNorm);
-        const allBound = perNum.every((hits) => hits.length >= 1 && hits.length <= 4);
-        if (vocab && allBound) {
-          for (const hits of perNum) {
-            for (const i of hits) {
-              certifyRequired(i);
-            }
-          }
-          for (let i = 0; i < lines.length; i++) {
-            if (headerish(lines[i] ?? "")) {
-              certifyRequired(i);
-              break;
-            }
-          }
-        }
-      }
-    }
+    numericIdentifierRescue(rescueCtx);
 
     // Access logs answer error questions through status codes: a `500` row is evidence by its code alone,
     // and the model scores the uniform request rows as interchangeable noise. In output shaped like an access
     // log — quoted requests trailed by status codes — the server-error rows extract for failure questions.
-    {
-      const failIntent2 =
-        /\b(fail|failing|failed|failure|error|errors|erroring|5xx|500|502|503|504|404|4xx|broke|broken|down|timeout)\b/.test(
-          queryNorm,
-        );
-      if (failIntent2) {
-        const stripA = (l: string): string => l.replace(/\x1b\[[0-9;]*m/g, "");
-        // The status is the first numeric field after the request's closing quote — byte counts and durations
-        // sit later in the row, and a quoted user agent never precedes the request itself in the combined
-        // format, so positional parsing never reads a 521-byte length as a 5xx error.
-        const statusOf = (l: string): number => {
-          const m = /"[^"]*"\s+(\d{3})\s/.exec(stripA(l ?? ""));
-          return m ? parseInt(m[1]!, 10) : 0;
-        };
-        const accessCount = lines.filter((l) => statusOf(l ?? "") >= 100).length;
-        if (accessCount >= 3) {
-          // The asked codes scope extraction exactly: a 500 question never receives 502s, and a 404 question
-          // is answered by 404 rows however non-server-error they look.
-          const askedCodes = new Set((queryNorm.match(/\b[45]\d{2}\b/g) ?? []).map((x) => parseInt(x, 10)));
-          // Class phrasing scopes by range: a 4xx question is answered by client errors, and the 5xx default
-          // only applies when the question never says which errors it means.
-          const askedClasses = new Set<number>();
-          // A negated mention excludes the class rather than requesting it: "show 4xx errors, not 5xx" never
-          // receives server-error rows.
-          for (const m of queryNorm.matchAll(/\b([45])xx\b/g)) {
-            const before = queryNorm.slice(Math.max(0, (m.index ?? 0) - 30), m.index ?? 0);
-            // Negation must bind tightly to the class: "no more than ten 4xx errors" requests them, where
-            // "4xx errors, not 5xx" excludes. Only an immediately preceding negator excludes.
-            // "no" before a class is exclusion in directives ("no 4xx errors, just server errors", "show
-            // 4xx, no 5xx") but the subject itself in absence checks ("were there no 4xx errors?"). The
-            // absence structure is `there/any` immediately before the "no" — polite imperatives ("could you
-            // show") still negate because no there/any precedes it, and preambles ("in these logs, were
-            // there no...") still read as absence. "no more than ten" stays positive because the words
-            // between break adjacency. The other negators tolerate a the/any/all gap.
-            const absence = /\b(?:there|any)\s+no\s*$/.test(before);
-            const negated =
-              /\b(?:not|without|excluding|except|hide|skip)(?:\s+(?:the|any|all))?\s*$/.test(before) ||
-              (!absence && /\bno\s*$/.test(before));
-            if (!negated) askedClasses.add(parseInt(m[1]!, 10));
-          }
-          const wanted = (i: number): boolean => {
-            const st = statusOf(lines[i] ?? "");
-            if (!st) return false;
-            if (askedCodes.size) return askedCodes.has(st);
-            if (askedClasses.size) return askedClasses.has(Math.floor(st / 100));
-            return st >= 500 && st < 600;
-          };
-          // Endpoint scoping binds like subjects do elsewhere: a question naming a path is answered by that
-          // path's rows whatever their status, and other endpoints' failures beside them are noise.
-          const pathTerms = [...rescueTokens].filter(
-            (q) =>
-              !TYPE_WORDS.has(q) &&
-              q.length > 2 &&
-              !/^(error|errors|fail|failed|failure|request|requests|log|logs|endpoint|api)$/.test(q),
-          );
-          const rowToks = lines.map((l) => selectionTokenSet(stripA(l ?? "")));
-          const hit = (i: number): boolean =>
-            pathTerms.some((q) => rowToks[i]!.has(q) || (TOKEN_ALIASES[q] && rowToks[i]!.has(TOKEN_ALIASES[q]!)));
-          const scoped = pathTerms.length > 0 && lines.some((_, i) => hit(i) && statusOf(lines[i] ?? "") >= 100);
-          for (let i = 0; i < lines.length; i++) {
-            if (statusOf(lines[i] ?? "") < 100) continue;
-            // Scoped questions extract the endpoint's own rows whatever their status — a row of 200s answers
-            // "is /api/pay erroring" honestly, where dropping them would invert the answer. Unscoped questions
-            // extract the status-matching rows.
-            if ((scoped && hit(i)) || (!scoped && wanted(i))) {
-              certifyRequired(i);
-            }
-          }
-        }
-      }
-    }
+    accessLogRescue(rescueCtx);
 
     // Terraform plan output is diff structure the model reads as noise: the action comments (`# x will be
     // destroyed`) and the resource blocks beneath them are the answer to plan questions, and a heading alone
     // reads as an answer while carrying nothing. The asked action scopes which comments extract; each carries
     // its indented resource block, and the Plan summary line always travels.
-    {
-      const planWords =
-        /\b(destroy|destroyed|create|created|plan|terraform|replace|replaced|update|updated|change|changed)\b/.test(
-          queryNorm,
-        );
-      if (planWords) {
-        // Shell captures carry terraform's colors: match on the ansi-stripped text, keep the original lines.
-        const stripAnsi = (l: string): string => l.replace(/\x1b\[[0-9;]*m/g, "");
-        const plain = lines.map((l) => stripAnsi(l ?? ""));
-        // Replacement is destruction: terraform counts the delete half in the destroy summary, and "must be
-        // replaced" is how a tainted resource says so — both phrasings answer a destroy question.
-        const actionRe =
-          /^\s*#\s+(\S[\w.-]*).*(?:will be (destroyed|created|updated|replaced|changed|read)|must be (replaced))\b/;
-        const isComment = plain.map((l) => actionRe.exec(l));
-        const commentCount = isComment.filter(Boolean).length;
-        if (commentCount >= 1) {
-          const wantsDestroy = /\bdestroy/.test(queryNorm) && !/\b(creat|updat)/.test(queryNorm);
-          const wantsCreate = /\bcreat/.test(queryNorm) && !/\bdestroy/.test(queryNorm);
-          const actionOf = (m: RegExpExecArray | null): string => (m ? (m[2] ?? m[3] ?? "") : "");
-          for (let i = 0; i < lines.length; i++) {
-            const m = isComment[i];
-            if (!m) continue;
-            const act = actionOf(m);
-            if (wantsDestroy && act !== "destroyed" && act !== "replaced") continue;
-            if (wantsCreate && act !== "created") continue;
-            certifyRequired(i);
-            // The indented block beneath the comment — the `-/+ resource` line and its attributes down to the
-            // closing brace — is the detail of what happens to the resource; the comment alone is a locator.
-            const baseInd = (plain[i] ?? "").length - (plain[i] ?? "").trimStart().length;
-            for (let j = i + 1; j < lines.length && j <= i + 40; j++) {
-              const t = plain[j] ?? "";
-              if (!t.trim()) break;
-              const ind = t.length - t.trimStart().length;
-              if (actionRe.test(t)) break;
-              if (ind <= baseInd && /^\s*[+#\-]/.test(t) === false && t.trim() !== "}") break;
-              certifyRequired(j);
-              if (t.trim() === "}") break;
-            }
-          }
-          for (let i = 0; i < lines.length; i++) {
-            if (/^Plan:\s*\d+ to add/.test((plain[i] ?? "").trim())) {
-              certifyRequired(i);
-            }
-          }
-          // A plan that errored prints `Error:` blocks whose diagnostics are the answer to what happened —
-          // partial actions beside them never tell the story alone, so the error and its indented detail
-          // always travel when present.
-          for (let i = 0; i < lines.length; i++) {
-            if (!/^Error:/.test((plain[i] ?? "").trim())) continue;
-            certifyRequired(i);
-            for (let j = i + 1; j < lines.length && j <= i + 12; j++) {
-              const t = plain[j] ?? "";
-              if (!t.trim()) break;
-              if (!/^\s+\S/.test(t)) break;
-              certifyRequired(j);
-            }
-          }
-        }
-      }
-    }
+    terraformPlanRescue(rescueCtx);
 
     // Failure-status rows answer failure questions whatever the table shape: a CrashLoopBackOff or Exited row
     // is evidence by its status vocabulary alone, and the frozen model scores these words as noise — it can
     // deliver one failing row beside another it dropped, which reads as authoritative while incomplete. Rows
     // carrying strong failure vocabulary are extracted for failure-flavored questions; negated or resolved
     // mentions are not failures, and the density gate keeps extraction meaningful.
-    {
-      // "Not running"/"not starting" is how ops questions phrase failure without failure vocabulary: "which
-      // pods are not running" asks exactly for the failure rows. Inert infrastructure words stay out — the
-      // density gate and subject scoping absorb the rare non-failure use.
-      const failIntent =
-        /\b(fail|failing|failed|failure|error|errors|crash|crashing|crashed|broke|broken|down|exited|stopped|unhealthy|restart|restarting)\b|\bnot\s+(running|starting|up|healthy|responding)\b/.test(
-          queryNorm,
-        );
-      // Causal phrasing does not abstain — abstention is strictly worse than partial delivery: the model
-      // nulls out on these shapes, and an empty verdict becomes "no relevant lines found" over output that
-      // carries the failures, which is total information loss. Instead the extraction widens for causal
-      // questions: the cause in operational output almost always sits in the lines adjacent to the failure
-      // row, so those neighbors travel with it. Identification questions keep the rows alone.
-      const causalPhrasing =
-        /\b(why|what caused|what causes|what triggers|what triggered|what happened)\b|\bwhat broke\b(?=\s+\S)/.test(
-          queryNorm,
-        );
-      if (failIntent) {
-        // Case is meaningful per token: gradle and pytest print FAILED in capitals, docker-compose reports
-        // lowercase `exited (1)`, and prose "failed" without operational casing stays out of the vocabulary.
-        // Structured log vocabulary binds by shape, not prose: a `"level":"error"` jsonl row or `level=fatal`
-        // pair is a failure row however the message reads, and the casing lottery never gets a vote.
-        // Lines the backtrace pass owns — an error line that actually carries a stack beneath it — are not
-        // this pass's rows. Ownership requires the trace, not the keyword: a bare FATAL status line with no
-        // frames following is a status row, and excluding it here while the backtrace gate sleeps on the
-        // question's phrasing strands the only fatal error behind "no relevant lines found".
-
-        // Shape-certified rows — a jsonl level field, a unicode failure mark, a bracketed severity — are
-        // failure rows whatever their message text says: `level:error` with a message quoting "no errors"
-        // from another operation is still an error row, and message-level negation can never void the level.
-        // The FIRST severity field in a row is the row's own level: an info row quoting an error-level
-        // payload inside its message keeps its own severity, because the embedded field is never first.
-        // Level-flavored vocabulary therefore certifies only through the first field, never any later one.
-        // A row's own severity is its SHALLOWEST unescaped level field: payload quoted inside a message is
-        // backslash-escaped (`\"level\"`), which never certifies, and metadata nested deeper than the row's
-        // own field loses to the shallower one. First-wins among equals.
-        const backtraceOwned = lines.map((l, i) => logErrorLine(l ?? "") && logFrameAhead(lines, i));
-        // When a row declares any level of its own, the level is decisive both ways: an error level certifies
-        // however the message reads, and a non-error level suppresses keyword vocabulary in the message — the
-        // row's own structure outranks its prose. Rows without level structure match keywords as before.
-        // Negated-status questions ask for non-running rows whatever their failure flavor: a Pending or
-        // ContainerCreating pod is exactly what "which pods are not running" asks about, though neither is
-        // a failure. The lifecycle states join the row vocabulary only under that phrasing.
-        const nonRunning = /\bnot\s+(running|up)\b/.test(queryNorm)
-          ? /\b(Pending|ContainerCreating|Terminating|ImagePullBackOff|CrashLoopBackOff|ErrImagePull)\b/
-          : null;
-        const failRows = lines.map((l, i) => sparseFailureRow(l ?? "", nonRunning, backtraceOwned[i] === true));
-        const count = failRows.filter(Boolean).length;
-        // Sparse failure rows in a larger output are exactly the needle a failure question asks for; dense
-        // failure output is already uniform evidence the other passes or the model cover.
-        if (count >= 1 && count <= Math.max(4, lines.length / 3)) {
-          // A subject-scoped question ("is search-api failing?") is answered by the subject's own row whatever
-          // its status — Running included. Other services' failures beside it are noise at best, and without
-          // the subject row the delivery inverts the answer. The subject rows join the extraction unconditionally.
-          const subjectTerms = [...rescueTokens].filter(
-            (q) =>
-              !TYPE_WORDS.has(q) &&
-              q.length > 2 &&
-              !/^(fail|failing|failed|failure|error|errors|crash|crashing|crashed|broke|broken|down|exited|stopped|unhealthy|restart|restarting|running|starting|healthy|responding|pod|pods|container|containers|service|services|test|tests|build|job|jobs|task|tasks)$/.test(
-                q,
-              ),
-          );
-          const rowTokens = lines.map((l) => selectionTokenSet(l ?? ""));
-          const subjectHit = (i: number): boolean =>
-            subjectTerms.some(
-              (q) => rowTokens[i]!.has(q) || (TOKEN_ALIASES[q] && rowTokens[i]!.has(TOKEN_ALIASES[q]!)),
-            );
-          const anySubjectRow = subjectTerms.length > 0 && lines.some((_, i) => subjectHit(i));
-          for (let i = 0; i < lines.length; i++) {
-            const wanted = failRows[i] || (anySubjectRow && subjectHit(i));
-            if (!wanted) continue;
-            certifyRequired(i);
-            if (causalPhrasing) {
-              for (const j of [i - 1, i + 1]) {
-                if (j < 0 || j >= lines.length || !(lines[j] ?? "").trim()) continue;
-                certifyRequired(j);
-              }
-            }
-          }
-          if (causalPhrasing) {
-            // The cause does not always sit adjacent — a rejection or timeout explanation can be lines away
-            // from the status row. Causal-connective vocabulary is precise enough to carry wherever it sits:
-            // these words are how operational output says why, and a causal question is exactly their owner.
-            const causeVocab =
-              /\b(because|due to|caused by|root cause|reason:|misconfigur\w+|rejected|denied|timed? ?out|timeout|connection refused|unauthorized|forbidden|signature mismatch|out of memory|disk full|permission)\b/i;
-            let carried = 0;
-            for (let i = 0; i < lines.length && carried < 8; i++) {
-              if (!causeVocab.test(lines[i] ?? "")) continue;
-              if (add(i, true)) {
-                structurallyAdded.add(i);
-                carried++;
-              }
-            }
-          }
-        }
-      }
-    }
+    failureStatusRescue(rescueCtx);
 
     // Crash and error backtraces answer causation questions through the error line and its stack: the noise
     // around them (heartbeat INFO lines) is exactly what the model over-selects or the null gate drowns in.
     // The error line plus its indented `at`-frames is deterministic structure — extract it when the question
     // asks what happened or why.
-    {
-      const causal =
-        /\b(crash|crashed|cause|caused|error|fail|failed|failure|why|fatal|exception|panic|wrong|problem|issue|incident|outage)\b/.test(
-          queryNorm,
-        );
-      if (causal) {
-        for (let i = 0; i < lines.length; i++) {
-          const l = lines[i] ?? "";
-          if (
-            !/\b(FATAL|CRITICAL|panic:|panic\b|Exception|Traceback|crashed)\b/.test(l) &&
-            !/\bERROR\b.*\b(exception|failed|fatal|crash)/i.test(l)
-          )
-            continue;
-          add(i, true);
-          // The stack belongs to its error line — and the cause is usually at the stack's far end: Python
-          // prints source lines between its frames and the final `ValueError: msg` at column zero, Java nests
-          // `Caused by:` chains. Frames continue while lines stay indented beneath the error, and unindented
-          // exception lines (`Caused by`, `During handling`, a bare `\w+Error:`) continue the chain rather
-          // than end it — a trace without its cause is precisely the wrong answer compressed.
-          // Frame precision matters both ways: too loose and unrelated indented log records pose as frames —
-          // a record naming the requested service can then satisfy the subject check and suppress the actual
-          // cause. The shapes are exact: java frames start with `at`, python frames with `File "`, and a
-          // python source line is admitted only as the single indented line right after its own `File` frame.
-          let fileFrameOpen = false;
-          for (let j = i + 1; j < lines.length && j <= i + 30; j++) {
-            const t = lines[j] ?? "";
-            if (!t.trim()) break;
-            const chainLine =
-              /^\s*(at |File "|\.\.\.|Caused by|During handling|Traceback|Suppressed:)/.test(t) ||
-              /^\s*[\w.$]*?(Error|Exception|panic)\b/.test(t);
-            if (chainLine) {
-              add(j, true);
-              fileFrameOpen = /^\s*File "/.test(t);
-              continue;
-            }
-            // python underlines its source line with a marker row of carets and tildes: it belongs to the
-            // frame and must neither end the scan nor consume the source line's slot.
-            // Marker rows are carets and tildes only — tested on the trimmed line so overlapping whitespace
-            // quantifiers never backtrack against caller-supplied tool text.
-            if (/^[~^]+$/.test(t.trim())) {
-              add(j, true);
-              continue;
-            }
-            if (fileFrameOpen && /^\s+\S/.test(t)) {
-              add(j, true);
-              fileFrameOpen = false;
-              continue;
-            }
-            break;
-          }
-        }
-      }
-    }
+    backtraceRescue(rescueCtx);
 
     // CSV tables are the SQL-table shape with commas: a header naming the columns, rows of values the model
     // reads as noise. When the header's columns or the question bind a row's cells, the matching rows plus the
     // header are the answer — without the header the values are unattributable, so the two travel together.
-    {
-      const nonEmpty = lines.filter((l) => (l ?? "").trim()).length;
-      // Commas inside quoted fields are data, not delimiters: a row of quoted text otherwise inflates its
-      // width past the header's and can replace the header in detection or match as a spurious extra column.
-      const commaCount = (l: string) => {
-        let n = 0;
-        let quoted = false;
-        for (let k = 0; k < l.length; k++) {
-          const ch = l[k];
-          if (quoted) {
-            if (ch === '"') {
-              if (l[k + 1] === '"') k++;
-              else quoted = false;
-            }
-          } else if (ch === '"') quoted = true;
-          else if (ch === ",") n++;
-        }
-        return n;
-      };
-      const consistent = (() => {
-        let best = 0;
-        let bestCount = 0;
-        for (const l of lines) {
-          const c = commaCount(l ?? "");
-          if (c >= 2) {
-            if (c === best) bestCount++;
-            else if (c > best || bestCount === 0) {
-              if (c !== best) {
-                best = c;
-                bestCount = 1;
-              }
-            }
-          }
-        }
-        return { width: best, count: bestCount };
-      })();
-      // Factoid lookups only: a causal or diagnostic question ("why is search-api failing?") is not answered
-      // by the row it names — the row is context a compressed view must not pass off as the answer, so those
-      // questions keep the fail-open contract while "what was the q3 revenue" style lookups extract.
-      // Value-of-column questions are factoid however the column is flavored: "what is the failure count"
-      // asks for a number in a cell, not an explanation, and treating it as diagnostic returns the header
-      // without the requested count. The causal gate otherwise stays broad — missing a diagnostic question
-      // compresses away context, while missing a factoid only fails open.
-      const factoidValue =
-        /\b(count|rate|number|total|amount|size|value|revenue|cost|price|usage|average|mean|median|max|min|sum)\b/.test(
-          queryNorm,
-        ) && /^\s*(what|which|how much|how many)\b/.test(queryNorm);
-      // The factoid bypass yields to causal phrasing itself: "what caused the error rate to spike" names a
-      // value column but asks for an explanation, and rows matching the symptom subject are context that must
-      // not compress away the rows explaining them.
-      // Quoted spans are titles the question names, not the question itself: a lookup for the "Why Search
-      // Failed" video is a factoid however diagnostic the title sounds. The strip runs on the raw intent —
-      // normalization removes the quote characters themselves, so stripping after it strips nothing.
-      // Quote spans open after a non-word character or at the start: an apostrophe inside "what's" or
-      // "search-api's" follows a word character and is punctuation inside the word, while a parenthesized
-      // title's quote follows the bracket and still delimits the title.
-      // Double quotes never appear inside a word, so they delimit spans unconditionally; single quotes are
-      // possessive punctuation inside words ("what's", "Café's") and only open spans after a non-letter boundary.
-      const intentUnquoted = normText(intent.replace(/"[^"]*"|(?:^|[^\p{L}\p{N}_])'[^']*'/gu, " "));
-      const causalPhrasing =
-        /\b(why|what caused|what causes|what triggers|what triggered|what happened|what broke)\b/.test(intentUnquoted);
-      const causalQuestion =
-        !(factoidValue && !causalPhrasing) &&
-        /\b(why|cause|caused|causes|reason|failing|failed|failure|broken|wrong|problem|issue|trigger|triggered|outage|incident|down|unavailable|degraded|crash|crashed|alert|timeout|slow)\b/.test(
-          intentUnquoted,
-        );
-      if (nonEmpty >= 4 && consistent.width >= 2 && consistent.count / nonEmpty >= 0.7 && !causalQuestion) {
-        // the header is the first max-width line; rows matching the question's non-type tokens bind through it
-        let headerIdx = -1;
-        for (let i = 0; i < lines.length; i++) {
-          if (commaCount(lines[i] ?? "") === consistent.width) {
-            headerIdx = i;
-            break;
-          }
-        }
-        if (headerIdx >= 0) {
-          const matched: number[] = [];
-          for (let i = headerIdx + 1; i < lines.length; i++) {
-            if (commaCount(lines[i] ?? "") !== consistent.width) continue;
-            const lt = selectionTokenSet(lines[i]!);
-            let overlap = 0;
-            for (const q of rescueTokens) {
-              if (TYPE_WORDS.has(q)) continue;
-              if (lt.has(q) || (TOKEN_ALIASES[q] && lt.has(TOKEN_ALIASES[q]!))) overlap++;
-            }
-            if (overlap >= 1) matched.push(i);
-          }
-          // all-or-nothing like the SQL pass: a row count past the cap is left for fail-open rather than
-          // delivered partial-as-if-whole, and no match at all means the structure is not the answer here.
-          if (matched.length > 0 && matched.length <= 50) {
-            add(headerIdx, true);
-            for (const i of matched) add(i, true);
-          }
-        }
-      }
-    }
+    csvTableRescue(rescueCtx);
 
     // SQL result tables are pure structure the model has never learned: the column header carries the query's
     // semantics (expired_count for "how many expired ...") while the answer is a bare number with zero lexical
     // overlap, so the whole table scores as a confident null even with no noise present. When a dash-separated
     // header names the question's tokens, the rows beneath it are the answer — extract them deterministically.
-    {
-      for (let i = 1; i < lines.length - 1; i++) {
-        if (!/^\s*-{2,}[-\s|+]*$/.test(lines[i]!)) continue;
-        const header = lines[i - 1]!;
-        if (!/\S/.test(header) || /^\s*-/.test(header)) continue;
-        const ht = selectionTokenSet(header);
-        let overlap = 0;
-        for (const q of rescueTokens) {
-          if (TYPE_WORDS.has(q)) continue;
-          if (ht.has(q) || (TOKEN_ALIASES[q] && ht.has(TOKEN_ALIASES[q]!))) overlap++;
-        }
-        if (!overlap) continue;
-        add(i - 1, true);
-        add(i, true);
-        // A silently truncated table is a wrong answer: count the rows before extracting anything, and a
-        // table past the cap is left for the fail-open path rather than delivered partial-as-if-whole.
-        let rowCount = 0;
-        for (let j = i + 1; j < lines.length; j++) {
-          if (!/\S/.test(lines[j]!) || /^\s*\(\d+ rows?\)/.test(lines[j]!)) break;
-          rowCount++;
-        }
-        if (rowCount > 200) continue;
-        for (let j = i + 1; j < lines.length; j++) {
-          if (!/\S/.test(lines[j]!) || /^\s*\(\d+ rows?\)/.test(lines[j]!)) {
-            if (/^\s*\(\d+ rows?\)/.test(lines[j]!)) add(j, true);
-            break;
-          }
-          add(j, true);
-        }
-      }
-    }
+    sqlTableRescue(rescueCtx);
 
     // Pretty-printed JSON records answer through their fields, but the model scores the identity fields
     // (vendor, id, name) as hash noise while the requested value field scores on type — so a selected renewal
     // or amount arrives disembodied among identical decoys and the model cannot tell which record it belongs
     // to. Records are deterministic structure: complete any record a selected fragment lives in. Records are
     // small, the completion is additive, and an answer the model can attribute is never wrong-evidence.
-    {
-      const isField = lines.map((l) => /^\s*"[^"]+"\s*:/.test(l ?? ""));
-      if (isField.some(Boolean)) {
-        const indentOf2 = (l: string) => /^ */.exec(l)![0].length;
-        const recordOpen = (i: number): number => {
-          if (!isField[i]) return -1;
-          const ind = indentOf2(lines[i]!);
-          for (let j = i - 1; j >= 0 && j >= i - 16; j--) {
-            if (/^\s*\{/.test(lines[j]!) && indentOf2(lines[j]!) < ind) return j;
-          }
-          return -1;
-        };
-        for (const i of [...chosen]) {
-          const open = recordOpen(i);
-          if (open < 0) continue;
-          const openInd = indentOf2(lines[open]!);
-          let close = -1;
-          for (let j = i + 1; j < lines.length && j <= open + 24; j++) {
-            if (/^\s*\}/.test(lines[j]!) && indentOf2(lines[j]!) <= openInd) {
-              close = j;
-              break;
-            }
-          }
-          if (close < 0 || close - open > 20) continue;
-          for (let j = open + 1; j < close; j++) if (isField[j]) add(j, true);
-        }
-        // Completion bound every selected fragment to its record — including decoy records the lottery
-        // selected beside the answer. Now that attribution exists, the cross-subject discipline can apply:
-        // when at least one completed record carries the question's subject, records that carry none of it
-        // are noise the model never needed. Removal is strictly conditional on a positive match surviving.
-        const subjectTokens = [...rescueTokens].filter((q) => !TYPE_WORDS.has(q) && q.length > 3);
-        if (subjectTokens.length) {
-          const recordOf = new Map<number, number>();
-          const members = new Map<number, number[]>();
-          for (const i of [...chosen]) {
-            const open = recordOpen(i);
-            if (open < 0) continue;
-            recordOf.set(i, open);
-            if (!members.has(open)) members.set(open, []);
-            members.get(open)!.push(i);
-          }
-          const recordMatches = new Map<number, boolean>();
-          for (const [open, idxs] of members) {
-            let match = false;
-            for (const i of idxs) {
-              const lt = selectionTokenSet(lines[i]!);
-              for (const q of subjectTokens) {
-                if (lt.has(q) || (TOKEN_ALIASES[q] && lt.has(TOKEN_ALIASES[q]!))) {
-                  match = true;
-                  break;
-                }
-              }
-              if (match) break;
-            }
-            recordMatches.set(open, match);
-          }
-          // A record is stale when its status says so, not when it mentions stale things: "archived invoices"
-          // in a notes field is content. Reuse the negation-aware status machinery rather than re-deriving it.
-          // Scan the record region itself, not just the selected members: an unselected status line still
-          // declares the record stale, and members-only scanning would miss exactly the line that matters.
-          const recordSaysStaleAt = (open: number): boolean => {
-            const openInd2 = indentOf2(lines[open]!);
-            // Only the record's own fields declare it: a nested attachment's status ("inactive") belongs to the
-            // attachment, so only lines at the record's direct field indentation count.
-            let fieldInd = -1;
-            for (let j = open + 1; j < lines.length && j <= open + 24; j++) {
-              const ind = indentOf2(lines[j]!);
-              if (/^\s*\}/.test(lines[j]!) && ind <= openInd2) break;
-              if (fieldInd < 0 && isField[j]) fieldInd = ind;
-              if (fieldInd >= 0 && ind !== fieldInd) continue;
-              const m = /^\s*"status"\s*:\s*"([^"]+)"/i.exec(lines[j]!);
-              if (m && staleRecordStatus(m[1]!)) return true;
-            }
-            return false;
-          };
-          const freshMatch = [...recordMatches.entries()].some(([open, match]) => match && !recordSaysStaleAt(open));
-          if ([...recordMatches.values()].some(Boolean)) {
-            for (const [open, match] of recordMatches) {
-              const staleRecord = recordSaysStaleAt(open);
-              // Non-matching records are noise beside a positive match, and stale records must not ride back in
-              // through completion when a current record answers — the twin-evidence contracts the completion
-              // pass would otherwise void.
-              if (!match || (staleRecord && freshMatch)) {
-                for (const i of members.get(open)!) remove(i);
-              }
-            }
-          }
-        }
-      }
-    }
+    jsonRecordRescue(rescueCtx);
 
     // Diff output binds hunks to their file: the model reads `@@` headers and plus-minus lines as uniform
     // noise, so a question about one file's changes nulls out or strands hunks without the file they belong
     // to. In diff-shaped output the block of the file the question names extracts whole — a partial diff is
     // not the answer to what changed.
-    {
-      const diffRe = /^diff --git a\/(\S+) b\/(\S+)/;
-      const heads = lines.map((l, i) => (diffRe.test(l ?? "") ? i : -1)).filter((i) => i >= 0);
-      if (heads.length >= 1) {
-        // Binding is by basename token, never directory: naming src/auth.ts is a question about auth.ts, and
-        // every sibling in src/ sharing the directory token is noise. Extensions and git-ref words carry no
-        // distinguishing force — a file literally named main.ts is not what "git diff main" asks about.
-        const fileTerms = [...rescueTokens].filter(
-          (q) =>
-            !TYPE_WORDS.has(q) &&
-            q.length > 2 &&
-            !/^(change|changes|changed|diff|diffs|file|files|code|what|whats|the|line|lines|ts|tsx|js|jsx|py|json|md|go|rs|java|rb|yaml|yml|toml|css|html|src|lib|app|test|tests|main|master|head|develop|trunk|origin|upstream)$/.test(
-              q,
-            ),
-        );
-        for (let h = 0; h < heads.length; h++) {
-          const start = heads[h]!;
-          const end = h + 1 < heads.length ? heads[h + 1]! : lines.length;
-          const m = diffRe.exec(lines[start] ?? "");
-          // A rename binds both sides: the question names the file it knew, whichever side of the arrow that
-          // name is on. A literal basename-with-extension mention beats every token exclusion — src/main.ts
-          // really is a file named main — while a bare git-ref word never matches one.
-          const basenames = m ? [m[1] ?? "", m[2] ?? ""].map((x) => x.split("/").pop() ?? "") : [""];
-          const named =
-            basenames.some(
-              (b) =>
-                b.length > 4 &&
-                // Word characters alone break the literal: sentence punctuation after a filename is normal,
-                // while the x of main.tsx is what proves a different file was meant.
-                new RegExp(`${escapeRegExp(b.toLowerCase())}(?!\\w)`).test(queryNorm),
-            ) ||
-            basenames.some((b) => {
-              const basenameToks = selectionTokenSet(b);
-              return fileTerms.some(
-                (q) => basenameToks.has(q) || (TOKEN_ALIASES[q] && basenameToks.has(TOKEN_ALIASES[q]!)),
-              );
-            });
-          if (!named) continue;
-          // The block extracts whole, blank context lines included: a hunk's blank lines are its structure,
-          // and a deletion of a horizontal rule is exactly the evidence the question asks for.
-          for (let i = start; i < end; i++) {
-            certifyRequired(i);
-          }
-        }
-      }
-    }
+    diffOutputRescue(rescueCtx);
 
     // Git-log output binds a message to its commit header: the model reads the uniform hash lines as noise
     // and lifts the message alone, leaving the answer unattributable — "fix auth timeout" with no commit it
     // belongs to. In commit-shaped output every chosen line inside a commit block drags its block's header
     // along, the same binding discipline the diagnostic pass gives file labels.
-    {
-      const commitRe = /^commit\s+[0-9a-f]{7,40}\b/;
-      const headers = lines.map((l, i) => (commitRe.test(l ?? "") ? i : -1)).filter((i) => i >= 0);
-      if (headers.length >= 2) {
-        const headerOf = new Array<number>(lines.length).fill(-1);
-        let cur = -1;
-        for (let i = 0; i < lines.length; i++) {
-          if (commitRe.test(lines[i] ?? "")) cur = i;
-          headerOf[i] = cur;
-        }
-        for (const i of [...chosen]) {
-          const h = headerOf[i]!;
-          if (h >= 0 && h !== i && add(h, true)) structurallyAdded.add(h);
-        }
-      }
-    }
+    gitLogRescue(rescueCtx);
 
     // Build output announces errors as `ERROR in <path>` blocks whose decisive detail is the continuation
     // lines beneath the header — the model keeps the headers but drops `TS2304: ...` detail lines, delivering
     // an incomplete error list as if complete. Extract each block whole, plus the compiler's own summary.
-    {
-      const errIntent =
-        /\b(error|errors|fail|failing|failed|failure|broke|broken|wrong|problem|problems|issue|issues)\b/.test(
-          queryNorm,
-        );
-      const heads: number[] = [];
-      lines.forEach((l, i) => {
-        if (/^ERROR in\s+\S/.test(l ?? "") || /^\s*(FAIL|Failed)\s+\S.*\s-\s/.test(l ?? "")) heads.push(i);
-      });
-      if (errIntent && heads.length >= 1 && heads.length <= 30) {
-        for (const h of heads) {
-          certifyRequired(h);
-          for (let j = h + 1; j < lines.length && j < h + 7; j++) {
-            const l = lines[j] ?? "";
-            if (!l.trim() || /^ERROR in\s/.test(l) || /^\s*(FAIL|Failed)\s+\S.*\s-\s/.test(l)) break;
-            if (l.trim().length > 2) {
-              certifyRequired(j);
-            }
-          }
-        }
-        lines.forEach((l, i) => {
-          if (
-            /\bcompiled with\s+\d+\s+errors?\b|\bBUILD FAILED\b|\b\d+\s+errors?\s+and\s+\d+\s+warnings?\b/i.test(
-              l ?? "",
-            )
-          ) {
-            certifyRequired(i);
-          }
-        });
-      }
-    }
+    buildOutputRescue(rescueCtx);
 
     // Curl verbose output reports the response status as `< HTTP/2 429` — shape vocabulary, not prose. For
     // failure questions the 4xx/5xx status line is the decisive evidence, with rate-limit headers its cause.
-    {
-      const failIntent3 =
-        /\b(fail|failing|failed|failure|error|errors|erroring|broke|broken|down|wrong|problem|refused|timeout|denied|rejecting|limited|throttled)\b/.test(
-          queryNorm,
-        );
-      if (failIntent3) {
-        lines.forEach((l, i) => {
-          if (/^<\s+HTTP\/[\d.]+\s+[45]\d\d\b/.test(l ?? "")) {
-            certifyRequired(i);
-          } else if (
-            /^<\s+(retry-after|x-ratelimit-remaining|x-ratelimit-limit|www-authenticate):/i.test(l ?? "") &&
-            [...chosen].some((j) => j < i)
-          ) {
-            certifyRequired(i);
-          }
-        });
-      }
-    }
+    curlVerboseRescue(rescueCtx);
 
     // Extremum questions over columnar tables — "which process uses the most memory", "which filesystem is
     // fullest" — are computations, not matches: the model cannot rank rows, so every row scores as uniform
     // noise and the output fails open at exactly the sizes where compression matters most. When the question's
     // resource noun names exactly one numeric column unambiguously, the extreme row plus the header extract.
-    {
-      const norm = queryNorm;
-      const m = norm.match(
-        /\b(most|highest|largest|biggest|fullest|least|lowest|smallest|fewest|running out|eating|hogging|heaviest|using all|consuming)\b/,
-      );
-      if (m) {
-        const wantMax =
-          /^(most|highest|largest|biggest|fullest|running out|eating|hogging|heaviest|using all|using the|consuming|hogging all)$/.test(
-            m[1]!,
-          );
-        const colVocab: Array<[RegExp, RegExp]> = [
-          [/\b(memory|mem|ram)\b/, /^(%mem|rss|vsz|mem|memory(\(bytes\))?)$/i],
-          [/\bcpu\b/, /^(%cpu|cpu(\(cores\))?)$/i],
-          [/\b(full|fullest|space|disk|usage|capacity|storage)\b/, /^(i?use%|i?used|capacity|usage|util%?)$/i],
-          [/\binode/, /^(iuse%|iused|inodes)$/i],
-          [/\b(write|writing|writes)\b/, /^(kb_wrtn\/s|wrtn\/s|w\/s|write\/s|writes)$/i],
-          [/\b(read|reading|reads)\b/, /^(kb_read\/s|read\/s|r\/s|reads)$/i],
-          [/\b(throughput|io|iops|tps|transactions|busy|busiest|active)\b/, /^(tps|iops|%util|util)$/i],
-          [/\b(restart|restarts|restarting|crash|crashes|crashloop)\b/, /^(restarts?|crash(es)?|count)$/i],
-        ];
-        // The extremum's target is the resource the question ranks by — the noun nearest after the
-        // extremum word. "Which process uses the most CPU and how much memory" ranks by cpu; memory is
-        // only additional information, however the vocabulary array happens to be ordered.
-        const extPos = norm.indexOf(m[1]!);
-        let hit: [RegExp, RegExp] | undefined;
-        let hitPos = Infinity;
-        for (const entry of colVocab) {
-          const qm = norm.match(entry[0]);
-          if (qm && qm.index !== undefined) {
-            const pos = qm.index >= extPos ? qm.index - extPos : qm.index + 1000;
-            if (pos < hitPos) {
-              hitPos = pos;
-              hit = entry;
-            }
-          }
-        }
-        // Size questions name no resource — "which image is largest" ranks the size column itself.
-        if (!hit && /\b(largest|biggest|most space)\b/.test(norm)) hit = [/\bsize\b/, /^(size|used)$/i];
-        if (hit) {
-          const colRe = hit[1];
-          let headerIdx = -1;
-          let cols: string[] = [];
-          for (let i = 0; i < Math.min(lines.length, 60); i++) {
-            // combined captures carry several tables — the asked one may start well past the first
-            const l = lines[i] ?? "";
-            const parts = l.trim().split(/\s{1,}/);
-            // kubectl top tabulates exactly three columns — the resource column certifies the shape,
-            // and a fourth column never arrives to rescue it.
-            if (parts.length >= 3 && !/^\s*\d/.test(l) && parts.some((c) => colRe.test(c))) {
-              headerIdx = i;
-              cols = parts;
-              break;
-            }
-          }
-          if (headerIdx >= 0) {
-            let targetCols = cols.map((c, ci) => (colRe.test(c) ? ci : -1)).filter((ci) => ci >= 0);
-            // Several columns can carry the resource — ps prints %MEM beside RSS and VSZ, df prints Used
-            // beside Use%. The normalized column (a percent or utilization ratio) is the canonical answer
-            // to a relative extremum question; absolute raw columns only answer when no ratio exists.
-            if (targetCols.length > 1) {
-              // A column named exactly by the question is the asked measure — "which filesystem has
-              // the most inodes" ranks the Inodes count, not the utilization ratio beside it. The
-              // ratio preference is the fallback for relative questions (fullest, running out) that
-              // name no column.
-              // Relative phrasing ranks ratios however the noun matches — "running out of inodes"
-              // is a utilization question even though it names the count column. Only a bare
-              // absolute question ("most inodes") ranks the count itself.
-              const relativeQ =
-                /\b(running out|full|fullest|usage|utilization|utilised|utilized|capacity|space|consumed)\b/.test(norm);
-              // Inode-prefixed columns answer inode questions only — in a combined capture carrying
-              // both df flavors, a disk-usage question ranks the plain columns and the tiebreak never
-              // deadlocks between Use% and IUse%.
-              // Follow-up clauses no more make an inode question than they rank columns — only the
-              // primary segment decides.
-              const inodeQ = /\b(inode|inodes|iused|ifree|iuse)\b/.test(norm.split(/\band\b/)[0] ?? norm);
-              if (!inodeQ && targetCols.length > 1) {
-                const plainCols = targetCols.filter((ci) => !/^i(use%|used|nodes)/i.test(cols[ci] ?? ""));
-                if (plainCols.length >= 1) targetCols = plainCols;
-              }
-              const named = relativeQ
-                ? []
-                : targetCols.filter((ci) => {
-                    const full = (cols[ci] ?? "").toLowerCase().replace(/%/g, "");
-                    const stripped = full.replace(/^i/, "");
-                    return [full, stripped].some(
-                      (cn) =>
-                        cn.length >= 3 &&
-                        (new RegExp("\\b" + cn + "s?\\b").test(norm) ||
-                          (cn === "mem" && /\b(memory|ram)\b/.test(norm))),
-                    );
-                  });
-              // An explicitly named column outranks the memory alias — "most memory by VSZ" ranks
-              // VSZ, and %MEM only answers when memory itself is the whole question.
-              // Rank-by phrasing ("most memory by VSZ") and follow-up clauses ("and what is its
-              // vsz") both name the column, but only the first ranks by it — the question's primary
-              // segment, everything before the conjunction, is what the extremum measures.
-              const primaryNorm = norm.split(/\band\b/)[0] ?? norm;
-              const exactNamed = named.filter((ci) => {
-                const full = (cols[ci] ?? "").toLowerCase().replace(/%/g, "");
-                return full.length >= 3 && new RegExp("\\b" + full + "s?\\b").test(primaryNorm);
-              });
-              if (exactNamed.length >= 1) {
-                named.length = 0;
-                named.push(...exactNamed);
-              }
-              if (named.length === 1) targetCols = named;
-              else {
-                const ratio = targetCols.filter((ci) => /%|util|capacity/i.test(cols[ci] ?? ""));
-                if (ratio.length === 1) targetCols = ratio;
-                else {
-                  const exact = targetCols.filter((ci) => /^%(mem|cpu)$/i.test(cols[ci] ?? ""));
-                  if (exact.length === 1) targetCols = exact;
-                }
-              }
-            }
-            if (targetCols.length === 1) {
-              const tc = targetCols[0]!;
-              // Tables are contiguous blocks: the first line that diverges from the column shape after the
-              // rows have started ends the table — otherwise trailing prose noise sharing the column count
-              // poisons the parse-ratio guard and the extraction never fires.
-              const rows: Array<[number, number]> = [];
-              for (let i = headerIdx + 1; i < lines.length; i++) {
-                const raw = lines[i] ?? "";
-                const parts = raw.trim().split(/\s{1,}/);
-                // Indentation carries no meaning in columnar tables — top space-pads every row — so only
-                // the column count and cell shape decide membership, never the leading whitespace.
-                if (!raw.trim() || parts.length < cols.length - 1) {
-                  if (rows.length) break;
-                  continue;
-                }
-                const cell = (parts[tc] ?? "").trim();
-                // df prints `-` for pseudo filesystems — the row carries no utilization but the table
-                // continues beneath it, so skipping must not end the scan or a later winner disappears.
-                if (cell === "-") continue;
-                // kubectl top suffixes its values — cpu millicores trail `m`, memory trails Ki/Mi/Gi —
-                // and the suffix scales the number: 500m is half a core, not five hundred.
-                const suffixed = /^([\d.,%]+?)(milli|[kmgt]i?|[mu])?$/i.exec(cell);
-                if (!suffixed) {
-                  if (rows.length) break;
-                  continue;
-                }
-                const baseNum = parseFloat((suffixed[1] ?? "").replace(/[%$,]/g, ""));
-                if (Number.isNaN(baseNum)) {
-                  if (rows.length) break;
-                  continue;
-                }
-                const sfx = (suffixed[2] ?? "").toLowerCase();
-                const scale = UNIT_SCALE[sfx] ?? 1;
-                rows.push([baseNum * scale, i]);
-              }
-              // Whitespace-aligned tables with multi-word headers — docker stats prints `CPU %` as two
-              // tokens — shift every later row token out of the split-index frame, so the count scan
-              // finds nothing. Positions never drift: the value a column names sits beneath its header
-              // span however many words the header carries. Retried only when the index scan came up
-              // empty, so the single-word tables that already parse keep their exact behavior.
-              if (rows.length === 0) {
-                const hdr = lines[headerIdx] ?? "";
-                const tokenSpans = (line: string) =>
-                  [...line.matchAll(/\S+/g)].map((mm) => ({
-                    t: mm[0],
-                    a: mm.index ?? 0,
-                    b: (mm.index ?? 0) + mm[0].length,
-                  }));
-                const hdrToks = tokenSpans(hdr);
-                // The same ratio preference the index scan applies: df prints Use% beside Used, and
-                // the normalized percent column is the answer to a relative extremum whichever way the
-                // row is parsed.
-                // The positional scan ranks the SAME column the index scan decided — re-deriving the
-                // choice here would let a different percentage win just because the parse path changed.
-                const decided = (cols[tc] ?? "").toLowerCase();
-                const target = hdrToks.filter((ht) => ht.t.toLowerCase() === decided);
-                if (target.length >= 1) {
-                  const span = target[0]!;
-                  for (let i = headerIdx + 1; i < lines.length; i++) {
-                    const raw = lines[i] ?? "";
-                    if (!raw.trim()) {
-                      if (rows.length) break;
-                      continue;
-                    }
-                    const rt = tokenSpans(raw);
-                    if (rt.length < 2) {
-                      if (rows.length) break;
-                      continue;
-                    }
-                    const over = rt.find((c) => c.a < span.b && c.b > span.a);
-                    const cell = (over?.t ?? "").trim();
-                    if (!cell || cell === "-") {
-                      if (!cell && rows.length) break;
-                      continue;
-                    }
-                    // Size suffixes scale the value — du and ls print 500M beside 2.1G, and
-                    // comparing the bare mantissas ranks the smaller unit first.
-                    const suffM = cell.match(/^([\d.,]+)([KMGTP])?B?[%$]?$/i);
-                    if (!suffM) {
-                      if (rows.length) break;
-                      continue;
-                    }
-                    const mult = { K: 1e3, M: 1e6, G: 1e9, T: 1e12, P: 1e15 } as Record<string, number>;
-                    const v =
-                      parseFloat((suffM[1] ?? "").replace(/,/g, "")) *
-                      (suffM[2] ? (mult[suffM[2].toUpperCase()] ?? 1) : 1);
-                    if (isNaN(v) || !/^[\d.,%]+[KMGTP]?B?[%$]?$/i.test(cell)) {
-                      if (rows.length) break;
-                      continue;
-                    }
-                    rows.push([v, i]);
-                  }
-                }
-              }
-              // Namespace- and scope-specific questions rank within the rows that mention their scope —
-              // "which pod in production restarts the most" over kubectl -A is not answered by another
-              // namespace's winner however high its count.
-              const extStop = new Set([
-                "which",
-                "what",
-                "the",
-                "most",
-                "highest",
-                "largest",
-                "biggest",
-                "fullest",
-                "least",
-                "lowest",
-                "smallest",
-                "fewest",
-                "uses",
-                "using",
-                "use",
-                "has",
-                "have",
-                "memory",
-                "cpu",
-                "disk",
-                "space",
-                "pod",
-                "pods",
-                "process",
-                "container",
-                "filesystem",
-                "device",
-                "is",
-                "are",
-                "in",
-                "of",
-                "a",
-                "restarts",
-                "restart",
-              ]);
-              const extScope = norm.split(/[^a-z0-9]+/).filter((w) => w.length >= 4 && !extStop.has(w));
-              if (extScope.length) {
-                const scoped = rows.filter(([, i]) => {
-                  const low = (lines[i] ?? "").toLowerCase();
-                  return extScope.some((w) => low.includes(w));
-                });
-                if (scoped.length) rows.splice(0, rows.length, ...scoped);
-              }
-              // Small tables still rank: a two-filesystem df answers "fullest" as well as a twenty-row
-              // one, and falling through to the model there delivers the bare header as if it were the
-              // answer. The header certification above already establishes the table is real.
-              if (rows.length >= 2) {
-                // Threshold questions — "every filesystem above 90%" — are not extrema: the answer
-                // is the set past the line, and keeping only the maximum silently drops members.
-                const thM = norm.match(/(?:above|over|at least|more than|exceeding)\s+(\d+)/);
-                let winners: number[];
-                if (thM) {
-                  const th = parseFloat(thM[1]!);
-                  winners = rows.filter(([v]) => v >= th).map(([, i]) => i);
-                  if (!winners.length) winners = [];
-                } else {
-                  const vals = rows.map(([v]) => v);
-                  const target = wantMax ? Math.max(...vals) : Math.min(...vals);
-                  winners = rows.filter(([v]) => v === target).map(([, i]) => i);
-                }
-                if (winners.length >= 1 && winners.length <= 8) {
-                  certifyRequired(headerIdx);
-                  for (const i of winners) {
-                    certifyRequired(i);
-                  }
-                }
-              }
-            }
-          }
-        }
-      }
-    }
+    extremumTableRescue(rescueCtx);
 
     // Permission questions name a file whose answer is its `ls -l` row — mode bits, owner and group in one
     // line. The uniform rows score as noise; bind the named file's row like git-diff blocks bind basenames.
-    {
-      const permRows = lines
-        .map((l, i) => (/^[drwxlst-]{10}\s+\d/.test((l ?? "").trim()) || /^[drwxlst-]{10}\s/.test(l ?? "") ? i : -1))
-        .filter((i) => i >= 0);
-      if (permRows.length >= 1) {
-        // Names match the raw question text — normalizing splits underscored names like api_token.env —
-        // and a row qualifies only when the name is its whole final token or ends at a token boundary:
-        // secrets.env.bak is never evidence about secrets.env.
-        const qfiles = (intent + " " + args)
-          .toLowerCase()
-          .match(/\b[\w.-]+\.(?:env|sh|yaml|yml|json|pem|key|conf|cfg|ini|txt|log|ts|js|py)\b/g);
-        for (const f of new Set(qfiles ?? [])) {
-          const boundary = new RegExp(` ${escapeRegExp(f)}(\\s|$)`);
-          const hits = permRows.filter((i) => {
-            const toks = (lines[i] ?? "").trim().split(/\s+/);
-            return (toks[toks.length - 1] ?? "").toLowerCase() === f || boundary.test((lines[i] ?? "").toLowerCase());
-          });
-          if (hits.length >= 1 && hits.length <= 3) {
-            for (const i of hits) {
-              certifyRequired(i);
-            }
-          }
-        }
-      }
-    }
+    permissionRowRescue(rescueCtx);
 
     // Ansible reports failures twice — `failed: [host]` task rows and the recap's `failed=N` counts — and
     // healthy rows carry `failed=0`, so the count digits cannot certify by themselves. Failure questions
     // extract the failing task rows plus exactly the recap rows whose failed count is nonzero.
-    {
-      const failIntent4 = /\b(fail|failing|failed|failure|error|errors|broke|broken|wrong)\b/.test(queryNorm);
-      if (failIntent4) {
-        let anyFail = false;
-        lines.forEach((l, i) => {
-          if (/\bfailed\s*:\s*\[\S+\]/.test(l ?? "")) {
-            certifyRequired(i);
-            anyFail = true;
-          } else if (/\bfailed=[1-9]/.test(l ?? "") && /\bok=\d+/.test(l ?? "")) {
-            certifyRequired(i);
-            anyFail = true;
-          }
-        });
-        if (anyFail) {
-          lines.forEach((l, i) => {
-            if (/^\s*PLAY RECAP/.test(l ?? "")) {
-              certifyRequired(i);
-            }
-          });
-        }
-      }
-    }
-
-    // systemctl status answers running questions in the `Active:` line — `failed (Result: exit-code)` is the
-    // decisive evidence whatever the unit's name. The dot-header and Main PID rows carry the identity.
-    {
-      const statusish = /\b(running|up|down|status|state|active|alive|healthy)\b/.test(queryNorm);
-      if (statusish) {
-        // `systemctl status` can print several unit blocks; the question names the one it asks about.
-        // A named service extracts only its own block — the first block's Active line is never evidence
-        // for a different unit — and an unnamed question extracts every block.
-        const dots = lines
-          // Under LC_ALL=C systemctl prints `*` for the unit mark, colliding with markdown bullets; the
-          // certificate is structural instead — a real unit header is followed within a few lines by the
-          // indented Loaded:/Active: status lines no bullet list carries.
-          .map((l, i) => {
-            const unitHead =
-              /^\s*\S\s+\S+\.(service|timer|socket|target|mount|path|slice|scope|device|swap|automount)\b/;
-            if (!unitHead.test(l ?? "")) return -1;
-            for (let j = i + 1; j < Math.min(lines.length, i + 6); j++) {
-              if (/^\s{2,}(Active:|Loaded:|Main PID:)/.test(lines[j] ?? "")) return i;
-              if (unitHead.test(lines[j] ?? "")) break;
-            }
-            return -1;
-          })
-          .filter((i) => i >= 0);
-        if (dots.length) {
-          const qnames = new Set(
-            ((intent + " " + args).toLowerCase().match(/\b[a-z][\w-]*(?:\.service)?\b/g) ?? []).map((w) =>
-              w.replace(/\.service$/, ""),
-            ),
-          );
-          const blockName = (i: number): string =>
-            ((lines[i] ?? "").match(/^\s*\S\s+(\S+)/)?.[1] ?? "")
-              .toLowerCase()
-              .replace(/\.(service|timer|socket|target|mount|path|slice|scope|device|swap|automount)$/, "");
-          // Instance units — getty@tty1.service — answer to their base name, and a bare question word can
-          // collide across unit types: "getty" matches both getty@tty1.service and getty.target. Match on
-          // the base, then prefer the type the question named; a still-ambiguous question keeps every
-          // matching block rather than dropping the asked one.
-          const blockBase = (i: number): string => blockName(i).replace(/@.*$/, "");
-          const blockType = (i: number): string =>
-            (lines[i] ?? "").match(
-              /\.((service|timer|socket|target|mount|path|slice|scope|device|swap|automount))\b/,
-            )?.[1] ?? "";
-          let named = dots.filter((i) => qnames.has(blockName(i)) || qnames.has(blockBase(i)));
-          if (named.length > 1) {
-            const qtype =
-              (intent + " " + args)
-                .toLowerCase()
-                .match(/\b(service|timer|socket|target|mount|path|slice|scope|device|swap|automount)s?\b/)?.[1] ?? "";
-            if (qtype) {
-              const typed = named.filter((i) => blockType(i) === qtype);
-              if (typed.length) named = typed;
-            }
-          }
-          const use = named.length ? named : dots;
-          for (const dot of use) {
-            for (let i = dot; i < Math.min(lines.length, dot + 8); i++) {
-              // A short block must not bleed into the next unit: any fresh unit header — active ● or
-              // inactive ○ — ends the scan, or the next unit's Active line would arrive orphaned under
-              // this service's name with its own header dropped.
-              if (
-                i > dot &&
-                /^\s*\S\s+\S+\.(service|timer|socket|target|mount|path|slice|scope|device|swap|automount)\b/.test(
-                  lines[i] ?? "",
-                )
-              )
-                break;
-              if (
-                /^\s*\S\s+\S+\.(service|timer|socket|target|mount|path|slice|scope|device|swap|automount)\b/.test(
-                  lines[i] ?? "",
-                ) ||
-                /^\s+(Active:|Main PID:|Loaded:)/.test(lines[i] ?? "")
-              ) {
-                certifyRequired(i);
-              }
-            }
-          }
-          // When the question names its unit, status lines inside OTHER units' blocks are contradiction-
-          // risk noise however they were selected: an `Active: active` line belonging to a neighbor reads
-          // as the answer under the asked unit's name. Strip them; the named block's own lines stay.
-          if (named.length) {
-            const unitRe = /^\s*\S\s+\S+\.(service|timer|socket|target|mount|path|slice|scope|device|swap|automount)\b/;
-            const foreign = new Set<number>();
-            for (const d of dots) {
-              if (use.includes(d)) continue;
-              for (let i = d; i < Math.min(lines.length, d + 8); i++) {
-                if (i > d && unitRe.test(lines[i] ?? "")) break;
-                foreign.add(i);
-              }
-            }
-            for (const i of [...chosen]) {
-              if (
-                foreign.has(i) &&
-                /^\s+(Active:|Main PID:|Loaded:)/.test(lines[i] ?? "") &&
-                !structurallyAdded.has(i)
-              ) {
-                chosen.delete(i);
-              }
-            }
-          }
-        }
-      }
-    }
+    ansibleFailureRescue(rescueCtx);
 
     // Duration questions over timed log rows — "what was the slowest query" — are extrema over an inline
     // numeric field rather than a table column. Rows sharing a `duration: N ms` shape rank deterministically.
-    {
-      const norm = queryNorm;
-      if (
-        /\b(slowest|fastest|longest|shortest)\b/.test(norm) &&
-        /(quer\w*|duration|latency|requests?|operations?|took|time)/.test(norm)
-      ) {
-        const wantMax = /\b(slowest|longest)\b/.test(norm);
-        const allRows: Array<[number, number]> = [];
-        lines.forEach((l, i) => {
-          const m =
-            (l ?? "").match(/\bduration:\s*([\d.]+)\s*ms\b/i) ?? (l ?? "").match(/"durationMillis"\s*:\s*([\d.]+)/);
-          if (m) allRows.push([parseFloat(m[1]!), i]);
-        });
-        // "Slowest query against orders" ranks within the rows that mention orders — the overall winner
-        // from another table is not the answer, and certifying it omits the real one.
-        const scopeStop = new Set([
-          "what",
-          "which",
-          "was",
-          "were",
-          "the",
-          "slowest",
-          "fastest",
-          "longest",
-          "shortest",
-          "query",
-          "queries",
-          "duration",
-          "latency",
-          "against",
-          "took",
-          "time",
-          "for",
-          "ms",
-          "did",
-          "take",
-          "long",
-          "how",
-        ]);
-        const scopeWords = norm.split(/[^a-z]+/).filter((w) => w.length >= 4 && !scopeStop.has(w));
-        let rows = allRows;
-        if (scopeWords.length) {
-          const scoped = allRows.filter(([, i]) => {
-            const low = (lines[i] ?? "").toLowerCase();
-            return scopeWords.some((w) => low.includes(w));
-          });
-          if (scoped.length) rows = scoped;
-        }
-        if (rows.length >= 2 && allRows.length >= 3) {
-          const vals = rows.map(([v]) => v);
-          const target = wantMax ? Math.max(...vals) : Math.min(...vals);
-          const winners = rows.filter(([v]) => v === target).map(([, i]) => i);
-          if (winners.length <= 2) {
-            for (const i of winners) {
-              certifyRequired(i);
-            }
-          }
-        }
-      }
-    }
+    durationRescue(rescueCtx);
 
     // Certificate expiry questions answer in the `Not After` line — the validity window's end is the
     // expiry whatever the subject or issuer. Rows declaring their own end-of-validity extract.
-    {
-      // Validity has a direction: expiry questions answer in `Not After`, inception questions in
-      // `Not Before` — sending the end date when the start was asked is the wrong fact, not compression.
-      if (/\b(expire|expires|expiring|expiry|expiration|valid|validity|renew)\b/.test(queryNorm)) {
-        const startish =
-          /\b(become|becomes|became|start|starts|started|begin|begins|began|from|issued|effective|since)\b/.test(
-            queryNorm,
-          );
-        const endish = /\b(expire|expires|expiring|expiry|expiration|renew|end|ends|until)\b/.test(queryNorm);
-        lines.forEach((l, i) => {
-          const isEnd =
-            /\bNot After\s*:/.test(l ?? "") || /\b(valid until|expires?|expiration)\s*[:=]\s*\S/i.test(l ?? "");
-          const isStart =
-            /\bNot Before\s*:/.test(l ?? "") || /\b(valid from|issued on|effective)\s*[:=]\s*\S/i.test(l ?? "");
-          const want = (isEnd && (endish || !startish)) || (isStart && (startish || !endish));
-          if ((isEnd || isStart) && want) {
-            certifyRequired(i);
-          }
-        });
-      }
-    }
-
-    // dns resolution questions answer in the ANSWER SECTION — the question section echoes the query, the
-    // answer section carries the records. Resolution intent extracts the answer rows and their header.
-    {
-      if (/\b(resolve|resolves|resolving|resolution|ip|address|lookup|dns|point)\b/.test(queryNorm)) {
-        const ans = lines.findIndex((l) => /^\s*;;\s*ANSWER SECTION/.test(l ?? ""));
-        if (ans >= 0) {
-          certifyRequired(ans);
-          for (let i = ans + 1; i < Math.min(lines.length, ans + 12); i++) {
-            const l = lines[i] ?? "";
-            if (!l.trim() || /^\s*;;/.test(l)) break;
-            if (/\bIN\s+(A|AAAA|CNAME|MX|TXT|NS|SOA|PTR|SRV)\b/.test(l)) {
-              certifyRequired(i);
-            }
-          }
-        }
-      }
-    }
+    certExpiryRescue(rescueCtx);
 
     // Severity questions read severity words as the answer — "what critical events happened" binds rows
     // declaring emergency/critical/fatal severity, however the surrounding log line is phrased.
-    {
-      const sevQ = queryNorm.match(/\b(critical|crit|emergency|emerg|fatal|panic|severe|severity)\b/);
-      if (sevQ) {
-        // Criticality is a family, not a literal: a question about critical events binds rows declaring
-        // any high-severity level — emergency, fatal, panic — since the word "critical" itself rarely
-        // appears in the rows that are its answer.
-        const sevRe = /\b(emerg|emergency|crit|critical|fatal|panic|alert)\b/i;
-        lines.forEach((l, i) => {
-          if (sevRe.test(l ?? "")) {
-            certifyRequired(i);
-          }
-        });
-      }
-    }
+    severityRescue(rescueCtx);
 
     // Slow-query logs tag their rows — `"msg":"Slow query"` in jsonl, `slow query` markers in text — and a
     // question about slow queries or operations binds exactly the tagged rows.
-    {
-      // The question must actually be about slow queries or operations — "why is the API slow" names no
-      // query family and must not bind these rows, but word order carries nothing: "why is the invoices
-      // query slow" is exactly the question these rows answer. And the mention must not be exculpatory:
-      // "queries are fine" clears the queries of suspicion, so the slow rows stop being the answer.
-      const qi = queryNorm;
-      const exculpatory =
-        /(quer\w*|operations?|statements?)\s+(\w+\s+){0,2}(are|were|look|seem|is)?\s*(fine|healthy|ok|okay|normal|fast|good|performant)\b/.test(
-          qi,
-        );
-      if (!exculpatory && /\bslow\w*\b/.test(qi) && /\bquer\w*|\boperations?\b|\bstatements?\b/.test(qi)) {
-        lines.forEach((l, i) => {
-          if (/"msg"\s*:\s*"Slow query"/i.test(l ?? "") || /\bslow query\b/i.test(l ?? "")) {
-            certifyRequired(i);
-          }
-        });
-      }
-    }
+    slowQueryRescue(rescueCtx);
 
     // Diffstat rows — ` src/payments.ts | 45 +++-` — are the file-change evidence for questions about what
     // a commit touched: path, bar magnitude and the summary line together. Uniform rows score as noise.
-    {
-      if (
-        /\b(files?|changed|changes|modified|touched|edited)\b/.test(queryNorm) &&
-        /\b(commits?|changes?|pr|patch|diff)\b/.test(queryNorm)
-      ) {
-        // `git log --stat` carries several commits: a diffstat row without its commit header is evidence
-        // with no attribution — which commit touched the file is exactly the question. Rows extract inside
-        // their owning commit's block with the header attached; latest-commit questions scope to the first.
-        // Git colors commit headers too, so ownership reads the ansi-stripped text like the row shapes do.
-        const commitHeads = lines
-          .map((l, i) => (/^commit\s+[0-9a-f]{7,40}\b/.test((l ?? "").replace(/\x1b\[[0-9;]*m/g, "")) ? i : -1))
-          .filter((i) => i >= 0);
-        const ownerOf = (i: number): number => {
-          for (let h = commitHeads.length - 1; h >= 0; h--) {
-            if (commitHeads[h]! < i) return commitHeads[h]!;
-          }
-          return -1;
-        };
-        // Scoping by phrasing has no correct answer: "latest" reads positionally or by date, reversed
-        // output inverts position, cherry-picks invert dates, and compound sentences nest scopes inside
-        // framing. The tension is structural, so the pass does not scope at all — every diffstat row
-        // extracts with its owning commit header attached, and every summary total likewise. Attribution
-        // is the correctness-critical property; which commit the question meant is the agent's reading
-        // of complete evidence, never the filter's guess.
-        let anyStat = false;
-        lines.forEach((l, i) => {
-          // Binary rows carry `Bin` instead of a line count, and one-character paths have no second
-          // non-pipe character — both are real file changes the totals alone cannot name. The path portion
-          // itself can contain pipes (backtracking binds the delimiter at the LAST pipe that introduces a
-          // count), while markdown table rows inside commit messages never qualify: they open with a pipe
-          // and their `Bin` is a column word, not the `Bin N -> M` transfer shape git writes.
-          const raw = l ?? "";
-          // Colors interleave escape sequences through the count and diffchars, so the shape match reads
-          // the ansi-stripped text while the original line extracts. Table rows still never qualify: they
-          // end in a pipe, while diffstat rows end in digits or diffchars — and a pipe-leading filename
-          // keeps its evidence because git does not quote ascii pipes.
-          const plain = raw.replace(/\x1b\[[0-9;]*m/g, "");
-          if (/^\s+\S.*?\|\s*(?:\d+\s*(?:[+-]\s*)*$|Bin\s+\d+\s*->)/.test(plain) && !/\|\s*$/.test(plain)) {
-            certifyRequired(i);
-            anyStat = true;
-            const h = ownerOf(i);
-            if (h >= 0) {
-              certifyRequired(h);
-            }
-          }
-        });
-        if (anyStat) {
-          lines.forEach((l, i) => {
-            if (/^\s*\d+ files? changed\b/.test(l ?? "")) {
-              certifyRequired(i);
-              const h = ownerOf(i);
-              if (h >= 0) {
-                certifyRequired(h);
-              }
-            }
-          });
-        }
-      }
-    }
-
-    // docker inspect answers live deep inside one object of a JSON array: the restart policy of the worker
-    // container sits under HostConfig in the object whose Name is worker, and the same keys in sibling
-    // containers are decoys. Segment the top-level objects by brace depth; when the question names exactly
-    // one of them, its key-path lines bind inside that object's range and nowhere else. Anything ambiguous
-    // — no named object, several matches, no matching key — leaves the output untouched.
-    {
-      const depthOf: number[] = [];
-      let depth = 0;
-      let inStr = false;
-      for (let i = 0; i < lines.length; i++) {
-        depthOf[i] = depth;
-        for (const ch of lines[i] ?? "") {
-          if (ch === '"') inStr = !inStr;
-          if (inStr) continue;
-          if (ch === "{" || ch === "[") depth++;
-          if (ch === "}" || ch === "]") depth--;
-        }
-      }
-      const objStarts = scanRows((line, i) => depthOf[i] === 1 && /^\s*\{\s*$/.test(line));
-      if (objStarts.length >= 1 && objStarts.length <= 20) {
-        // Object-closing lines still start inside the object — depth one above the array — so the end is
-        // the first depth-2 close after the start, not a depth-1 line that would never exist.
-        const objEnd = (start: number): number => {
-          for (let i = start + 1; i < lines.length; i++) {
-            if (depthOf[i] === 2 && /^\s*\},?\s*$/.test(lines[i] ?? "")) return i;
-          }
-          return lines.length - 1;
-        };
-        const named: Array<[number, number]> = [];
-        for (const st of objStarts) {
-          const en = objEnd(st);
-          let name = "";
-          for (let i = st; i <= en; i++) {
-            const m = (lines[i] ?? "").match(/"Name"\s*:\s*"\/?([\w.-]+)"/);
-            if (m) {
-              name = m[1]!.toLowerCase();
-              break;
-            }
-          }
-          // Names match the raw question — normalizing strips hyphens, turning worker-1 into worker and
-          // binding the wrong sibling container. Hyphenated words carry their own boundaries here.
-          const rawQ = (intent + " " + args).toLowerCase();
-          if (name && new RegExp(`(^|[^\\w-])${escapeRegExp(name)}([^\\w-]|$)`).test(rawQ)) {
-            named.push([st, en]);
-          }
-        }
-        if (named.length === 1) {
-          const [st, en] = named[0]!;
-          const stopwords = new Set([
-            "what",
-            "is",
-            "the",
-            "of",
-            "for",
-            "container",
-            "docker",
-            "inspect",
-            "does",
-            "do",
-            "a",
-            "an",
-            "in",
-            "on",
-            "its",
-            "it",
-            "which",
-            "how",
-            "much",
-            "many",
-            "are",
-            "there",
-            "any",
-            "running",
-          ]);
-          const qw = queryNorm.split(/[^a-z]+/).filter((w) => w.length >= 3 && !stopwords.has(w));
-          // Keys hide anywhere in the line — inline objects carry `"HostConfig": { "RestartPolicy": ...`
-          // on one row — so every key occurrence in the line is a candidate, not just the leading one.
-          const keyLines: number[] = [];
-          for (let i = st; i <= en; i++) {
-            const keys = [...(lines[i] ?? "").matchAll(/"(\w+)"\s*:/g)].map((m) => m[1]!);
-            if (!keys.length) continue;
-            const keyWords = keys.flatMap((k) =>
-              k
-                .replace(/([a-z])([A-Z])/g, "$1 $2")
-                .toLowerCase()
-                .split(/[\s_]+/),
-            );
-            if (
-              qw.some((w) =>
-                keyWords.some(
-                  (k) => k === w || (w.length >= 4 && k.startsWith(w)) || (k.length >= 4 && w.startsWith(k)),
-                ),
-              )
-            ) {
-              keyLines.push(i);
-            }
-          }
-          if (keyLines.length >= 1 && keyLines.length <= 8) {
-            for (let i = st; i <= en; i++) {
-              if (/"Name"\s*:/.test(lines[i] ?? "")) {
-                certifyRequired(i);
-                break;
-              }
-            }
-            for (const i of keyLines) {
-              certifyRequired(i);
-              // object-valued keys carry their nested values — a policy is its Name inside the braces
-              if (/\{\s*$/.test(lines[i] ?? "")) {
-                const d0 = depthOf[i] ?? 0;
-                for (let j = i + 1; j <= Math.min(en, i + 8); j++) {
-                  certifyRequired(j);
-                  if (depthOf[j] === d0 + 1 && /\}/.test(lines[j] ?? "")) break;
-                }
-              }
-            }
-          }
-        }
-      }
-    }
+    diffstatRescue(rescueCtx);
 
     // Vulnerability reports bind severity to the package block above it — `lodash <=4.17.20` then
     // `Severity: high` — and a severity question without the package name is an answer with no subject.
     // High-severity blocks extract with their header; the report's own count summary rides along.
-    {
-      const vsec = /\b(vulnerab|severity|securit|cve|advisor|exploit)\w*/.test(queryNorm);
-      if (vsec) {
-        let sevRows = scanRows((line) => /^\s*Severity:\s*(high|critical)\b/i.test(line));
-        // pip-audit tables carry no Severity column — the CVE identifier itself certifies the row.
-        if (!sevRows.length) sevRows = scanRows((line) => /\bCVE-\d{4}-\d{4,7}\b/.test(line));
-        if (sevRows.length >= 1 && sevRows.length <= 10) {
-          for (const sr of sevRows) {
-            for (let j = Math.max(0, sr - 2); j <= Math.min(lines.length - 1, sr + 2); j++) {
-              if ((lines[j] ?? "").trim().length > 2) {
-                certifyRequired(j);
-              }
-            }
-          }
-          for (const i of scanRows((line) => /^\s*\d+ vulnerabilities?\s*\(/.test(line))) certifyRequired(i);
-        }
-      }
-    }
+    vulnReportRescue(rescueCtx);
 
     // Scaffolding lines — code fences, markdown table separators, bare punctuation, closing braces — are never
     // evidence themselves; they ride along only through structural grouping. Drop them whenever real content
