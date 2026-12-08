@@ -3335,14 +3335,99 @@ function testRunRescue(ctx: RescueCtx): void {
   }
 }
 
+/** Three real diagnostic shapes: tsc `file(line,col): error`, the `file:line:col: error` family, and
+ * eslint's stylish report — indented `line:col  error` rows grouped under a bare file-path line. */
+const DIAG_RE =
+  /^[\w.@/\\-]+\.(ts|tsx|js|jsx|mjs|py|go|rs|java|scala|c|cc|cpp|h|hpp|cs|rb|php|swift|kt)\(\d+,\d+\):\s*(error|warning)\b|^\s*[\w.@/\\-]+\.(ts|tsx|js|jsx|mjs|py|go|rs|java|c|cc|cpp|h|hpp|cs|rb|php|swift|kt):\d+:\d+:?\s+(error|warning)\b|^\s+\d+:\d+\s+(error|warning)\b/i;
+
+/** Severity of a diagnostic row, positional never lexical: the word "warning" inside a path like
+ * `src/warning.ts` is a filename, so only the keyword captured at the row's own location suffix counts. */
+function diagSeverityOf(l: string): "error" | "warning" | null {
+  const m = DIAG_RE.exec(l ?? "");
+  const sev = m ? (m[2] ?? m[4] ?? m[5]) : undefined;
+  return sev ? (sev.toLowerCase() as "error" | "warning") : null;
+}
+
+/** Group nearby diagnostic rows into contiguous runs. There is no length cutoff: every diagnostic row
+ * is an answer the build printed, and dropping one past any cap is information loss. */
+function groupDiagSpans(diagIdx: number[]): [number, number][] {
+  const spans: [number, number][] = [];
+  let scanStart = diagIdx[0]!;
+  let prev = diagIdx[0]!;
+  for (let d = 1; d <= diagIdx.length; d++) {
+    const cur = d < diagIdx.length ? diagIdx[d]! : -1;
+    if (cur >= 0 && cur - prev <= 8) {
+      prev = cur;
+      continue;
+    }
+    spans.push([scanStart, prev]);
+    if (cur >= 0) {
+      scanStart = cur;
+      prev = cur;
+    }
+  }
+  return spans;
+}
+
+/** Certify one diagnostic run's full span: its project-header label above and the compiler's own
+ * indented explanation below, minus opposite-severity rows the question did not ask about. */
+/** The project-label row above a diagnostic run: a short label-like line — no sentence punctuation,
+ * no diagnostic of its own — is the project header the group belongs to; rows extracted without it
+ * answer "which package" with nothing. Bounded so longer noise above the run stays out. */
+function diagLabelStart(ctx: RescueCtx, isDiag: boolean[], wantedDiag: boolean[], rowStart: number): number {
+  let start = rowStart;
+  for (let k = rowStart - 1; k >= 0 && k >= rowStart - 3; k--) {
+    const t = (ctx.lines[k] ?? "").trim();
+    if (!t || /[.!?;]$/.test(t)) break;
+    // An opposite-severity row in between is part of the same report block, not noise — scan past it
+    // or the first wanted row of an eslint file block could never reach its path.
+    if (isDiag[k] && wantedDiag[k]) break;
+    // The length cap keeps prose noise out, but a whitespace-free line is a path — and real build
+    // paths are longer than any prose label. Neither shape is a sentence.
+    const cap = /\s/.test(t) ? 90 : 200;
+    if (t.length > cap) break;
+    if (!isDiag[k]) start = k;
+  }
+  return start;
+}
+
+/** The continuation end of a diagnostic run: indented lines beneath the last row are the compiler's
+ * own explanation of that error. Bounded; a fresh diagnostic or margin record ends the continuation. */
+function diagContinuationEnd(ctx: RescueCtx, isDiag: boolean[], rowEnd: number): number {
+  let end = rowEnd;
+  for (let k = rowEnd + 1; k < ctx.lines.length && k <= rowEnd + 6; k++) {
+    const t = ctx.lines[k] ?? "";
+    if (!t.trim() || isDiag[k] || !/^\s+\S/.test(t)) break;
+    end = k;
+  }
+  return end;
+}
+
+/** Certify one diagnostic run's full span: its project-header label above and the compiler's own
+ * indented explanation below, minus opposite-severity rows the question did not ask about. */
+function certifyDiagSpan(
+  ctx: RescueCtx,
+  isDiag: boolean[],
+  wantedDiag: boolean[],
+  rowStart: number,
+  rowEnd: number,
+): void {
+  const start = diagLabelStart(ctx, isDiag, wantedDiag, rowStart);
+  const end = diagContinuationEnd(ctx, isDiag, rowEnd);
+  for (let k = start; k <= end; k++) {
+    // Inside the span, an opposite-severity diagnostic is never a label or a continuation: it is a row
+    // the question did not ask about, and run inclusion must not smuggle it past the severity gate.
+    if (isDiag[k] && !wantedDiag[k]) continue;
+    ctx.certifyRequired(k);
+  }
+}
+
 /** `filter`'s compiler/linter diagnostic rescue. */
 function compilerDiagnosticRescue(ctx: RescueCtx): void {
   // Three real diagnostic shapes: tsc `file(line,col): error`, the `file:line:col: error` family, and
   // eslint's stylish report — indented `line:col  error` rows grouped under a bare file-path line (the
   // path itself travels as the run's label through the scan-back below).
-  const diagRe =
-    /^[\w.@/\\-]+\.(ts|tsx|js|jsx|mjs|py|go|rs|java|scala|c|cc|cpp|h|hpp|cs|rb|php|swift|kt)\(\d+,\d+\):\s*(error|warning)\b|^\s*[\w.@/\\-]+\.(ts|tsx|js|jsx|mjs|py|go|rs|java|c|cc|cpp|h|hpp|cs|rb|php|swift|kt):\d+:\d+:?\s+(error|warning)\b|^\s+\d+:\d+\s+(error|warning)\b/i;
-  const isDiag = ctx.lines.map((l) => diagRe.test(l ?? ""));
+  const isDiag = ctx.lines.map((l) => DIAG_RE.test(l ?? ""));
   const intentNorm = ctx.queryNorm;
   const diagWords =
     /\b(error|errors|warning|warnings|fail|failing|failed|failure|broke|broken|compile|compiling|typecheck|lint|diagnostic|problem|problems|issue|issues)\b/.test(
@@ -3357,19 +3442,14 @@ function compilerDiagnosticRescue(ctx: RescueCtx): void {
   );
   // Severity is positional, never lexical: the word "warning" inside a path like `src/warning.ts` is a
   // filename, so only the severity keyword captured at the diagnostic's own location suffix counts.
-  const severityOf = (l: string): "error" | "warning" | null => {
-    const m = diagRe.exec(l ?? "");
-    const sev = m ? (m[2] ?? m[4] ?? m[5]) : undefined;
-    return sev ? (sev.toLowerCase() as "error" | "warning") : null;
-  };
   const severityMatch = (i: number): boolean => {
-    const sev = severityOf(ctx.lines[i] ?? "");
+    const sev = diagSeverityOf(ctx.lines[i] ?? "");
     if (!sev) return false;
     if (warnsAsked && !errsAsked) return sev === "warning";
     if (errsAsked && !warnsAsked) return sev === "error";
     return true;
   };
-  const wantedDiag = ctx.lines.map((l, i) => isDiag[i] && severityMatch(i));
+  const wantedDiag = ctx.lines.map((l, i): boolean => Boolean(isDiag[i] && severityMatch(i)));
   // The output's shape is severity-independent — three diagnostics shape it however they split between
   // errors and warnings. Counting only severity-matching rows toward the shape gate would let a build with
   // two errors and one warning skip extraction and fall to the confident-null lottery on the error rows.
@@ -3390,55 +3470,8 @@ function compilerDiagnosticRescue(ctx: RescueCtx): void {
   // loss — the cost of a large run is bytes only, and extraction is still smaller than the noise around
   // it. Abstaining wholesale would be worse than either: an empty verdict can read as confident-empty
   // and replace every diagnostic with "no relevant ctx.lines found".
-  const spans: [number, number][] = [];
-  let scanStart = diagIdx[0]!;
-  let prev = diagIdx[0]!;
-  for (let d = 1; d <= diagIdx.length; d++) {
-    const cur = d < diagIdx.length ? diagIdx[d]! : -1;
-    if (cur >= 0 && cur - prev <= 8) {
-      prev = cur;
-      continue;
-    }
-    spans.push([scanStart, prev]);
-    if (cur >= 0) {
-      scanStart = cur;
-      prev = cur;
-    }
-  }
-  for (const [rowStart, rowEnd] of spans) {
-    // A short label-like line right before the run — no sentence punctuation, no diagnostic of its own —
-    // is the project header the group belongs to; rows extracted without it answer "which package" with
-    // nothing. The scan is bounded so longer noise above the run stays out.
-    let start = rowStart;
-    for (let k = rowStart - 1; k >= 0 && k >= rowStart - 3; k--) {
-      const t = (ctx.lines[k] ?? "").trim();
-      if (!t || /[.!?;]$/.test(t)) break;
-      // An opposite-severity row in between is part of the same report block, not noise — scan past it
-      // or the first wanted row of an eslint file block could never reach its path. A wanted row here
-      // would already be in the run, so any diagnostic that ends the scan is one of those.
-      if (isDiag[k] && wantedDiag[k]) break;
-      // The length cap keeps prose noise out, but a whitespace-free line is a path — and real build
-      // paths are longer than any prose label. Neither shape is a sentence.
-      const cap = /\s/.test(t) ? 90 : 200;
-      if (t.length > cap) break;
-      if (!isDiag[k]) start = k;
-    }
-    // Indented ctx.lines beneath the run's last row are the compiler's own explanation of that error — one
-    // error explained across three ctx.lines answers nothing when only its header survives. Bounded, and a
-    // line that itself looks like a new diagnostic or a fresh margin record ends the continuation.
-    let end = rowEnd;
-    for (let k = rowEnd + 1; k < ctx.lines.length && k <= rowEnd + 6; k++) {
-      const t = ctx.lines[k] ?? "";
-      if (!t.trim() || isDiag[k] || !/^\s+\S/.test(t)) break;
-      end = k;
-    }
-    for (let k = start; k <= end; k++) {
-      // Inside the span, an opposite-severity diagnostic is never a label or a continuation: it is a row
-      // the question did not ask about, and run inclusion must not smuggle it past the severity gate.
-      if (isDiag[k] && !wantedDiag[k]) continue;
-      ctx.certifyRequired(k);
-    }
-  }
+  const spans = groupDiagSpans(diagIdx);
+  for (const [rowStart, rowEnd] of spans) certifyDiagSpan(ctx, isDiag, wantedDiag, rowStart, rowEnd);
 }
 
 /** `filter`'s numeric-identifier rescue. */
@@ -4417,6 +4450,87 @@ function ansibleFailureRescue(ctx: RescueCtx): void {
 }
 
 /** `filter`'s systemctl-status rescue: the `Active:` line answers running questions. */
+/** Unit-header row of a systemctl status block: a dot-prefixed unit name with its type suffix. */
+const SYSTEMCTL_UNIT_RE = /^\s*\S\s+\S+\.(service|timer|socket|target|mount|path|slice|scope|device|swap|automount)\b/;
+
+/** Header rows of systemctl unit blocks. Under LC_ALL=C systemctl prints `*` for the unit mark,
+ * colliding with markdown bullets; the certificate is structural instead — a real unit header is
+ * followed within a few lines by the indented Loaded:/Active: status lines no bullet list carries. */
+function systemctlUnitHeads(lines: string[]): number[] {
+  return lines
+    .map((l, i) => {
+      if (!SYSTEMCTL_UNIT_RE.test(l ?? "")) return -1;
+      for (let j = i + 1; j < Math.min(lines.length, i + 6); j++) {
+        if (/^\s{2,}(Active:|Loaded:|Main PID:)/.test(lines[j] ?? "")) return i;
+        if (SYSTEMCTL_UNIT_RE.test(lines[j] ?? "")) break;
+      }
+      return -1;
+    })
+    .filter((i) => i >= 0);
+}
+
+/** Certify one unit block's header and Active/Main PID/Loaded rows. A short block must not bleed
+ * into the next unit: any fresh unit header ends the scan, or the next unit's Active line would
+ * arrive orphaned under this service's name with its own header dropped. */
+function certifySystemctlBlock(ctx: RescueCtx, dot: number): void {
+  for (let i = dot; i < Math.min(ctx.lines.length, dot + 8); i++) {
+    if (i > dot && SYSTEMCTL_UNIT_RE.test(ctx.lines[i] ?? "")) break;
+    if (SYSTEMCTL_UNIT_RE.test(ctx.lines[i] ?? "") || /^\s+(Active:|Main PID:|Loaded:)/.test(ctx.lines[i] ?? "")) {
+      ctx.certifyRequired(i);
+    }
+  }
+}
+
+/** Strip status lines inside OTHER units' blocks when the question names its unit: they are
+ * contradiction-risk noise however they were selected — an `Active: active` line belonging to a
+ * neighbor reads as the answer under the asked unit's name. */
+function stripForeignUnits(ctx: RescueCtx, dots: number[], use: number[]): void {
+  const foreign = new Set<number>();
+  for (const d of dots) {
+    if (use.includes(d)) continue;
+    for (let i = d; i < Math.min(ctx.lines.length, d + 8); i++) {
+      if (i > d && SYSTEMCTL_UNIT_RE.test(ctx.lines[i] ?? "")) break;
+      foreign.add(i);
+    }
+  }
+  for (const i of [...ctx.chosen]) {
+    if (foreign.has(i) && /^\s+(Active:|Main PID:|Loaded:)/.test(ctx.lines[i] ?? "") && !ctx.structurallyAdded.has(i)) {
+      ctx.chosen.delete(i);
+    }
+  }
+}
+
+/** Unit blocks the question names. Instance units — getty@tty1.service — answer to their base name,
+ * and a bare question word can collide across unit types: "getty" matches both getty@tty1.service and
+ * getty.target. Match on the base, then prefer the type the question named; a still-ambiguous
+ * question keeps every matching block rather than dropping the asked one. */
+function systemctlNamedUnits(ctx: RescueCtx, dots: number[]): number[] {
+  const qnames = new Set(
+    ((ctx.intent + " " + ctx.args).toLowerCase().match(/\b[a-z][\w-]*(?:\.service)?\b/g) ?? []).map((w) =>
+      w.replace(/\.service$/, ""),
+    ),
+  );
+  const blockName = (i: number): string =>
+    ((ctx.lines[i] ?? "").match(/^\s*\S\s+(\S+)/)?.[1] ?? "")
+      .toLowerCase()
+      .replace(/\.(service|timer|socket|target|mount|path|slice|scope|device|swap|automount)$/, "");
+  const blockBase = (i: number): string => blockName(i).replace(/@.*$/, "");
+  const blockType = (i: number): string =>
+    (ctx.lines[i] ?? "").match(
+      /\.((service|timer|socket|target|mount|path|slice|scope|device|swap|automount))\b/,
+    )?.[1] ?? "";
+  let named = dots.filter((i) => qnames.has(blockName(i)) || qnames.has(blockBase(i)));
+  if (named.length <= 1) return named;
+  const qtype =
+    (ctx.intent + " " + ctx.args)
+      .toLowerCase()
+      .match(/\b(service|timer|socket|target|mount|path|slice|scope|device|swap|automount)s?\b/)?.[1] ?? "";
+  if (!qtype) return named;
+  const typed = named.filter((i) => blockType(i) === qtype);
+  if (typed.length) named = typed;
+  return named;
+}
+
 function systemctlStatusRescue(ctx: RescueCtx): void {
   // systemctl status answers running questions in the `Active:` line — `failed (Result: exit-code)` is the
   // decisive evidence whatever the unit's name. The dot-header and Main PID rows carry the identity.
@@ -4425,97 +4539,12 @@ function systemctlStatusRescue(ctx: RescueCtx): void {
   // `systemctl status` can print several unit blocks; the question names the one it asks about.
   // A named service extracts only its own block — the first block's Active line is never evidence
   // for a different unit — and an unnamed question extracts every block.
-  const dots = ctx.lines
-    // Under LC_ALL=C systemctl prints `*` for the unit mark, colliding with markdown bullets; the
-    // certificate is structural instead — a real unit header is followed within a few ctx.lines by the
-    // indented Loaded:/Active: status ctx.lines no bullet list carries.
-    .map((l, i) => {
-      const unitHead = /^\s*\S\s+\S+\.(service|timer|socket|target|mount|path|slice|scope|device|swap|automount)\b/;
-      if (!unitHead.test(l ?? "")) return -1;
-      for (let j = i + 1; j < Math.min(ctx.lines.length, i + 6); j++) {
-        if (/^\s{2,}(Active:|Loaded:|Main PID:)/.test(ctx.lines[j] ?? "")) return i;
-        if (unitHead.test(ctx.lines[j] ?? "")) break;
-      }
-      return -1;
-    })
-    .filter((i) => i >= 0);
-  if (dots.length) {
-    const qnames = new Set(
-      ((ctx.intent + " " + ctx.args).toLowerCase().match(/\b[a-z][\w-]*(?:\.service)?\b/g) ?? []).map((w) =>
-        w.replace(/\.service$/, ""),
-      ),
-    );
-    const blockName = (i: number): string =>
-      ((ctx.lines[i] ?? "").match(/^\s*\S\s+(\S+)/)?.[1] ?? "")
-        .toLowerCase()
-        .replace(/\.(service|timer|socket|target|mount|path|slice|scope|device|swap|automount)$/, "");
-    // Instance units — getty@tty1.service — answer to their base name, and a bare question word can
-    // collide across unit types: "getty" matches both getty@tty1.service and getty.target. Match on
-    // the base, then prefer the type the question named; a still-ambiguous question keeps every
-    // matching block rather than dropping the asked one.
-    const blockBase = (i: number): string => blockName(i).replace(/@.*$/, "");
-    const blockType = (i: number): string =>
-      (ctx.lines[i] ?? "").match(
-        /\.((service|timer|socket|target|mount|path|slice|scope|device|swap|automount))\b/,
-      )?.[1] ?? "";
-    let named = dots.filter((i) => qnames.has(blockName(i)) || qnames.has(blockBase(i)));
-    if (named.length > 1) {
-      const qtype =
-        (ctx.intent + " " + ctx.args)
-          .toLowerCase()
-          .match(/\b(service|timer|socket|target|mount|path|slice|scope|device|swap|automount)s?\b/)?.[1] ?? "";
-      if (qtype) {
-        const typed = named.filter((i) => blockType(i) === qtype);
-        if (typed.length) named = typed;
-      }
-    }
-    const use = named.length ? named : dots;
-    for (const dot of use) {
-      for (let i = dot; i < Math.min(ctx.lines.length, dot + 8); i++) {
-        // A short block must not bleed into the next unit: any fresh unit header — active ● or
-        // inactive ○ — ends the scan, or the next unit's Active line would arrive orphaned under
-        // this service's name with its own header dropped.
-        if (
-          i > dot &&
-          /^\s*\S\s+\S+\.(service|timer|socket|target|mount|path|slice|scope|device|swap|automount)\b/.test(
-            ctx.lines[i] ?? "",
-          )
-        )
-          break;
-        if (
-          /^\s*\S\s+\S+\.(service|timer|socket|target|mount|path|slice|scope|device|swap|automount)\b/.test(
-            ctx.lines[i] ?? "",
-          ) ||
-          /^\s+(Active:|Main PID:|Loaded:)/.test(ctx.lines[i] ?? "")
-        ) {
-          ctx.certifyRequired(i);
-        }
-      }
-    }
-    // When the question names its unit, status ctx.lines inside OTHER units' blocks are contradiction-
-    // risk noise however they were selected: an `Active: active` line belonging to a neighbor reads
-    // as the answer under the asked unit's name. Strip them; the named block's own ctx.lines stay.
-    if (named.length) {
-      const unitRe = /^\s*\S\s+\S+\.(service|timer|socket|target|mount|path|slice|scope|device|swap|automount)\b/;
-      const foreign = new Set<number>();
-      for (const d of dots) {
-        if (use.includes(d)) continue;
-        for (let i = d; i < Math.min(ctx.lines.length, d + 8); i++) {
-          if (i > d && unitRe.test(ctx.lines[i] ?? "")) break;
-          foreign.add(i);
-        }
-      }
-      for (const i of [...ctx.chosen]) {
-        if (
-          foreign.has(i) &&
-          /^\s+(Active:|Main PID:|Loaded:)/.test(ctx.lines[i] ?? "") &&
-          !ctx.structurallyAdded.has(i)
-        ) {
-          ctx.chosen.delete(i);
-        }
-      }
-    }
-  }
+  const dots = systemctlUnitHeads(ctx.lines);
+  if (!dots.length) return;
+  const named = systemctlNamedUnits(ctx, dots);
+  const use = named.length ? named : dots;
+  for (const dot of use) certifySystemctlBlock(ctx, dot);
+  if (named.length) stripForeignUnits(ctx, dots, use);
 }
 
 /** `filter`'s duration rescue. */
