@@ -871,6 +871,26 @@ export function honestAnswer(
 }
 
 /** `honestAnswer` without the unconfirmed items: the packet and the sources that did not answer (D127). */
+const someSources = (xs: readonly SourceStatus[]) =>
+  `${xs
+    .slice(0, 3)
+    .map((x) => x.sourceId)
+    .join(", ")}${xs.length > 3 ? ` and ${xs.length - 3} more` : ""}`;
+
+/** `reachAnswer`'s notes for the sources still being read or cut unread when the answer went out (D430, D505). */
+function pendingNotes(reading: readonly SourceStatus[], skipped: readonly SourceStatus[]): string[] {
+  const notes: string[] = [];
+  if (reading.length > 0)
+    notes.push(`Still reading ${someSources(reading)}: anything there that fits follows as a later packet`);
+  if (skipped.length > 0) {
+    // True of both rules that skip a read (the source's run, and a source with nothing used yet, D603): neither
+    // skips a source the request names. The run rule can skip one the request's common words touch, so the line
+    // says "names", not "points there" (review of the D603 merge).
+    notes.push(`Not searched past what is held of ${someSources(skipped)}: nothing in the request names it`);
+  }
+  return notes;
+}
+
 export function reachAnswer(
   packet: string,
   sources: readonly SourceStatus[] | undefined,
@@ -894,20 +914,7 @@ export function reachAnswer(
   );
   const told = unreached(packet, sources ?? [], missed);
   if (reading.length === 0 && skipped.length === 0) return told;
-  const some = (xs: readonly SourceStatus[]) =>
-    `${xs
-      .slice(0, 3)
-      .map((x) => x.sourceId)
-      .join(", ")}${xs.length > 3 ? ` and ${xs.length - 3} more` : ""}`;
-  const notes: string[] = [];
-  if (reading.length > 0)
-    notes.push(`Still reading ${some(reading)}: anything there that fits follows as a later packet`);
-  if (skipped.length > 0) {
-    // True of both rules that skip a read (the source's run, and a source with nothing used yet, D603): neither
-    // skips a source the request names. The run rule can skip one the request's common words touch, so the line
-    // says "names", not "points there" (review of the D603 merge).
-    notes.push(`Not searched past what is held of ${some(skipped)}: nothing in the request names it`);
-  }
+  const notes = pendingNotes(reading, skipped);
   if (told === "Nothing in the connected sources.") {
     const head = reading.length > 0 ? "Nothing found yet." : "Nothing found in what was searched.";
     return `${head} ${notes.join(". ")}, so this is not an all-clear${reading.length > 0 ? " yet" : ""}.`;
