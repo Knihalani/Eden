@@ -388,7 +388,6 @@ describe("SemanticIndex", () => {
   });
 });
 
-
 describe("the upgrade fallback: pre-addressing judgments still reach addressed copies", () => {
   const legacyKey = (it: ContextItem): string =>
     createHash("sha256").update(it.title).update("\n").update(it.text).digest("hex").slice(0, 24);

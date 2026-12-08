@@ -31,7 +31,6 @@ function finiteNumbers(value: unknown, length?: number): value is number[] {
   );
 }
 
-
 let cachedScreen: CardScreenDeps["weights"] | null | undefined;
 
 /** EDEN_SCREEN names a JSON file of screen weights ({dim, intercept, coef}). Unset or unreadable: no screen. */

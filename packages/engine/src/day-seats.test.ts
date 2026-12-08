@@ -111,7 +111,6 @@ describe("clash carry (D1979): a clash at the time just said hands the bare-week
   });
 });
 
-
 describe("verdict gates: verdict-confirmed noise loses day-lane promotion", () => {
   class OrthogonalEmbedder implements Embedder {
     readonly id = "orth";
