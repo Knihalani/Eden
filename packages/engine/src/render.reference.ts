@@ -311,6 +311,8 @@ const PLEASANTRY =
   /^(shout if|let me know (if|what)|hope (you|your|all)|see you (then|soon)|thanks|thank you|looking forward|following up on|happy to help|have a (great|good|nice)|speak soon|talk soon|any questions)\b.{0,50}$/i;
 const WORDS = /[\p{L}\p{N}]+/gu;
 const DIGIT = /\d/;
+// Reference copy of render.ts's MONEY (D2218): the parity tests pin the two implementations line for line.
+const MONEY = /[£$€]\s?\d(?:[.,]\d+)?|\b\d+(?:[.,]\d+)?\s?(?:usd|gbp|eur|cad|aud)\b/i;
 // Qualification and constraint words mark the part most likely to reverse what the positive answer around it
 // means ("provisional", "subject to approval", "do not pay"); one outranks filler kept only for a number.
 const CONSTRAINT_PART =
@@ -626,6 +628,7 @@ function pick(parts: Part[], focus: ReadonlySet<string>, maxBytes: number): stri
     const focused = focusedCounts[k]!;
     n += focused;
     n += DIGIT.test(part.text) ? 1 : 0;
+    n += MONEY.test(part.text) ? 1 : 0;
     n += (!part.quoted || focused > 0) && constraint[k]! ? 1.75 : 0;
     if (!part.quoted) return n - k * 0.001; // ties: the earlier part
     if (n >= 1) return n - 0.75;
