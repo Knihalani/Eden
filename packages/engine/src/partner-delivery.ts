@@ -1120,9 +1120,23 @@ export abstract class PartnerDelivery extends PartnerCore {
             Math.max(coverage * noise, denseScored, timedFloor) + (entityHit ? this.config.entityBonus * noise : 0);
           const scored: Scored = { item: h.item, matched, score, sketch: h.sketch, doc: h.doc };
           if (timedIds.has(h.item.id)) scored.timedSynthesis = true;
-          // The cutoff is admission, and admission never reads the judgment: a noise-penalized item that
-          // is genuinely the only match still enters, ranked below anything cleaner — demote, never ban.
-          scored.admit = Math.max(coverage, dense, timedFloor) + (entityHit ? this.config.entityBonus : 0);
+          // The cutoff is admission, and suspicion never touches it: a screen-demoted item that is genuinely
+          // the only match still enters, ranked below anything cleaner — demote, never ban. Verdict-confirmed
+          // noise is different in kind, exactly as in the dense lane and the lane-promotion gate: the reader
+          // has read the item with full addressing fidelity and judged it not the user's life, so there is no
+          // legitimate sole-match case for it — what sole-match protection exists for is false verdicts, and
+          // those correct through the boot-wide re-verdict sweep, which never depended on visibility. The
+          // measured live case: crafted copies of the vet fact, verdicted at 0.02, still seating positions 2-4
+          // behind it wave after wave because lexical coverage — the attack surface the imitation copies —
+          // admitted them no matter what the ordering did. Weights below 0.25 are the reader's alone (screens
+          // floor there), so suspicion-level admission is byte-identical to before.
+          const admitW = noise < 0.25 ? noise : 1;
+          const denseAdmit =
+            cosine === undefined
+              ? 0
+              : cosine * this.config.semanticScoreWeight + Math.min(coverage, 1) * 0.2 * admitW;
+          scored.admit =
+            Math.max(coverage * admitW, denseAdmit, timedFloor) + (entityHit ? this.config.entityBonus * admitW : 0);
           if (cosine !== undefined) scored.semantic = cosine;
           if (people.length > 0) scored.beyond = beyondOf(h.doc);
           if (entityHit) scored.entity = true;
