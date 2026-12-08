@@ -1515,9 +1515,21 @@ export abstract class PartnerVerdict extends PartnerCheck {
     return !canClearInForce(card, inForceOnce());
   }
 
+  /** Verdict-confirmed noise, exactly as the memory lane reads it: weights below 0.25 exist only because
+   * the reader judged the item — the screen's prior floors there — so the judgment ends lane promotion.
+   * Not a ban: organic scoring is untouched, and the boot-wide re-verdict sweep corrects false verdicts. */
+  private verdictedNoise(scope: Scope, itemId: string): boolean {
+    return (this.deps.semantic?.noiseWeightOf(scope, itemId) ?? 1) < 0.25;
+  }
+
   private stemSeatLane(s: Session, cue: Cue, have: ReadonlySet<string>, at: number): Scored[] {
     const stemmed = this.rank(s, cue, { ignoreLedger: true, stemOnly: true }).filter(
-      (x) => x.matched > 0 && !have.has(x.item.id) && !bulkMail(x.item) && !this.contradicts(x, cue),
+      (x) =>
+        x.matched > 0 &&
+        !have.has(x.item.id) &&
+        !bulkMail(x.item) &&
+        !this.verdictedNoise(s.scope, x.item.id) &&
+        !this.contradicts(x, cue),
     );
     const stemCards = this.config.cards
       ? (this.deps.cards?.cardsOf(
@@ -1647,7 +1659,16 @@ export abstract class PartnerVerdict extends PartnerCheck {
     const days = cue.time?.days;
     if (k <= 0 || !days || days.size === 0 || days.size > DAY_SEAT_DAYS) return [];
     return this.deps.cache
-      .dated(s.scope, days, (item) => have.has(item.id) || bulkMail(item), this.now(), k, cue.offset, all, weak)
+      .dated(
+        s.scope,
+        days,
+        (item) => have.has(item.id) || bulkMail(item) || this.verdictedNoise(s.scope, item.id),
+        this.now(),
+        k,
+        cue.offset,
+        all,
+        weak,
+      )
       .map((h) => ({ item: h.item, matched: 0, score: 0, sketch: h.sketch, doc: h.doc, dayCls: h.dayCls }));
   }
 
