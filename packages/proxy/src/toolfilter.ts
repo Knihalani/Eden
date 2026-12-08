@@ -978,6 +978,11 @@ function tokenHit(toks: ReadonlySet<string>, q: string): boolean {
   return toks.has(q) || (TOKEN_ALIASES[q] !== undefined && toks.has(TOKEN_ALIASES[q]!));
 }
 
+/** Subject-carrying query tokens: rescue tokens minus type vocabulary and the pass's own noise words. */
+function contentTermsOf(rescueTokens: ReadonlySet<string>, noise: ReadonlySet<string>): string[] {
+  return [...rescueTokens].filter((q) => !TYPE_WORDS.has(q) && q.length > 2 && !noise.has(q));
+}
+
 /** How many query tokens hit the set, alias-aware, skipping type vocabulary. */
 function countTokenOverlap(toks: ReadonlySet<string>, queries: ReadonlySet<string>): number {
   let n = 0;
@@ -3543,9 +3548,7 @@ function accessLogRescue(ctx: RescueCtx): void {
   };
   // Endpoint scoping binds like subjects do elsewhere: a question naming a path is answered by that
   // path's rows whatever their status, and other endpoints' failures beside them are noise.
-  const pathTerms = [...ctx.rescueTokens].filter(
-    (q) => !TYPE_WORDS.has(q) && q.length > 2 && !ACCESS_NOISE_WORDS.has(q),
-  );
+  const pathTerms = contentTermsOf(ctx.rescueTokens, ACCESS_NOISE_WORDS);
   const hit = (i: number): boolean =>
     pathTerms.some((q) => tokenHit(ctx.selectionTokenSet(stripAnsi(ctx.lines[i] ?? "")), q));
   const scoped = pathTerms.length > 0 && ctx.lines.some((_, i) => hit(i) && accessStatusOf(ctx.lines[i] ?? "") >= 100);
@@ -3620,6 +3623,90 @@ function terraformPlanRescue(ctx: RescueCtx): void {
   }
 }
 
+/** Failure/status vocabulary that never names a subject. */
+const FAILURE_NOISE_WORDS = new Set([
+  "fail",
+  "failing",
+  "failed",
+  "failure",
+  "error",
+  "errors",
+  "crash",
+  "crashing",
+  "crashed",
+  "broke",
+  "broken",
+  "down",
+  "exited",
+  "stopped",
+  "unhealthy",
+  "restart",
+  "restarting",
+  "running",
+  "starting",
+  "healthy",
+  "responding",
+  "pod",
+  "pods",
+  "container",
+  "containers",
+  "service",
+  "services",
+  "test",
+  "tests",
+  "build",
+  "job",
+  "jobs",
+  "task",
+  "tasks",
+]);
+
+/** Causal-connective vocabulary is precise enough to carry wherever it sits: these words are how
+ * operational output says why, and a causal question is exactly their owner. */
+const CAUSE_VOCAB =
+  /\b(because|due to|caused by|root cause|reason:|misconfigur\w+|rejected|denied|timed? ?out|timeout|connection refused|unauthorized|forbidden|signature mismatch|out of memory|disk full|permission)\b/i;
+
+/** Carry up to eight causal-explanation lines for a causal failure question — the cause does not
+ * always sit adjacent to the status row. */
+function carryCausalLines(ctx: RescueCtx): void {
+  let carried = 0;
+  for (let i = 0; i < ctx.lines.length && carried < 8; i++) {
+    if (!CAUSE_VOCAB.test(ctx.lines[i] ?? "")) continue;
+    if (ctx.add(i, true)) {
+      ctx.structurallyAdded.add(i);
+      carried++;
+    }
+  }
+}
+
+/** Certify failure rows plus subject-scoped rows whatever their status — a subject question ("is
+ * search-api failing?") is answered by the subject's own row, Running included. Causal questions
+ * carry the adjacent rows: the cause almost always sits next to the failure. */
+function certifyFailureRows(
+  ctx: RescueCtx,
+  failRows: boolean[],
+  subjectTerms: string[],
+  causalPhrasing: boolean,
+): void {
+  const subjectHit = (i: number): boolean =>
+    subjectTerms.some((q) => tokenHit(ctx.selectionTokenSet(ctx.lines[i] ?? ""), q));
+  const anySubjectRow = subjectTerms.length > 0 && ctx.lines.some((_, i) => subjectHit(i));
+  for (let i = 0; i < ctx.lines.length; i++) {
+    const wanted = failRows[i] || (anySubjectRow && subjectHit(i));
+    if (!wanted) continue;
+    ctx.certifyRequired(i);
+    if (causalPhrasing) certifyAdjacentRows(ctx, i);
+  }
+}
+
+/** The nonblank rows immediately beside a failure row — the cause almost always sits adjacent. */
+function certifyAdjacentRows(ctx: RescueCtx, i: number): void {
+  for (const j of [i - 1, i + 1]) {
+    if (j < 0 || j >= ctx.lines.length || !(ctx.lines[j] ?? "").trim()) continue;
+    ctx.certifyRequired(j);
+  }
+}
+
 /** `filter`'s failure-status rescue. */
 function failureStatusRescue(ctx: RescueCtx): void {
   // "Not running"/"not starting" is how ops questions phrase failure without failure vocabulary: "which
@@ -3675,43 +3762,9 @@ function failureStatusRescue(ctx: RescueCtx): void {
     // A subject-scoped question ("is search-api failing?") is answered by the subject's own row whatever
     // its status — Running included. Other services' failures beside it are noise at best, and without
     // the subject row the delivery inverts the answer. The subject rows join the extraction unconditionally.
-    const subjectTerms = [...ctx.rescueTokens].filter(
-      (q) =>
-        !TYPE_WORDS.has(q) &&
-        q.length > 2 &&
-        !/^(fail|failing|failed|failure|error|errors|crash|crashing|crashed|broke|broken|down|exited|stopped|unhealthy|restart|restarting|running|starting|healthy|responding|pod|pods|container|containers|service|services|test|tests|build|job|jobs|task|tasks)$/.test(
-          q,
-        ),
-    );
-    const rowTokens = ctx.lines.map((l) => ctx.selectionTokenSet(l ?? ""));
-    const subjectHit = (i: number): boolean => subjectTerms.some((q) => tokenHit(rowTokens[i]!, q));
-    const anySubjectRow = subjectTerms.length > 0 && ctx.lines.some((_, i) => subjectHit(i));
-    for (let i = 0; i < ctx.lines.length; i++) {
-      const wanted = failRows[i] || (anySubjectRow && subjectHit(i));
-      if (!wanted) continue;
-      ctx.certifyRequired(i);
-      if (causalPhrasing) {
-        for (const j of [i - 1, i + 1]) {
-          if (j < 0 || j >= ctx.lines.length || !(ctx.lines[j] ?? "").trim()) continue;
-          ctx.certifyRequired(j);
-        }
-      }
-    }
-    if (causalPhrasing) {
-      // The cause does not always sit adjacent — a rejection or timeout explanation can be ctx.lines away
-      // from the status row. Causal-connective vocabulary is precise enough to carry wherever it sits:
-      // these words are how operational output says why, and a causal question is exactly their owner.
-      const causeVocab =
-        /\b(because|due to|caused by|root cause|reason:|misconfigur\w+|rejected|denied|timed? ?out|timeout|connection refused|unauthorized|forbidden|signature mismatch|out of memory|disk full|permission)\b/i;
-      let carried = 0;
-      for (let i = 0; i < ctx.lines.length && carried < 8; i++) {
-        if (!causeVocab.test(ctx.lines[i] ?? "")) continue;
-        if (ctx.add(i, true)) {
-          ctx.structurallyAdded.add(i);
-          carried++;
-        }
-      }
-    }
+    const subjectTerms = contentTermsOf(ctx.rescueTokens, FAILURE_NOISE_WORDS);
+    certifyFailureRows(ctx, failRows, subjectTerms, causalPhrasing);
+    if (causalPhrasing) carryCausalLines(ctx);
   }
 }
 
