@@ -13,6 +13,147 @@ import { readFileSync } from "node:fs";
 const FEATN = 62;
 const WORD = /[a-z0-9_./$:-]+/gi;
 const NUM = /(?<![\w])(?:\$?\d[\d,]*(?:\.\d+)?|\d{4}-\d{2}-\d{2}|[A-Z]{2,5}-[A-Z0-9]{4,10})(?![\w])/g;
+/** Positional fallback row scan for whitespace-aligned tables whose multi-word headers break the
+ * split-index frame: the value a column names sits beneath its header span however many words the
+ * header carries. */
+function scanPositionalRows(lines: readonly string[], headerIdx: number, decided: string): Array<[number, number]> {
+  const rows: Array<[number, number]> = [];
+  const hdr = lines[headerIdx] ?? "";
+  const tokenSpans = (line: string) =>
+    [...line.matchAll(/\S+/g)].map((mm) => ({
+      t: mm[0],
+      a: mm.index ?? 0,
+      b: (mm.index ?? 0) + mm[0].length,
+    }));
+  const hdrToks = tokenSpans(hdr);
+  const target = hdrToks.filter((ht) => ht.t.toLowerCase() === decided);
+  if (target.length >= 1) {
+    const span = target[0]!;
+    for (let i = headerIdx + 1; i < lines.length; i++) {
+      const raw = lines[i] ?? "";
+      if (!raw.trim()) {
+        if (rows.length) break;
+        continue;
+      }
+      const rt = tokenSpans(raw);
+      if (rt.length < 2) {
+        if (rows.length) break;
+        continue;
+      }
+      const over = rt.find((c) => c.a < span.b && c.b > span.a);
+      const cell = (over?.t ?? "").trim();
+      if (!cell || cell === "-") {
+        if (!cell && rows.length) break;
+        continue;
+      }
+      // Size suffixes scale the value — du and ls print 500M beside 2.1G, and comparing the bare
+      // mantissas ranks the smaller unit first.
+      const suffM = cell.match(/^([\d.,]+)([KMGTP])?B?[%$]?$/i);
+      if (!suffM) {
+        if (rows.length) break;
+        continue;
+      }
+      const mult = { K: 1e3, M: 1e6, G: 1e9, T: 1e12, P: 1e15 } as Record<string, number>;
+      const v = parseFloat((suffM[1] ?? "").replace(/,/g, "")) * (suffM[2] ? (mult[suffM[2].toUpperCase()] ?? 1) : 1);
+      if (isNaN(v) || !/^[\d.,%]+[KMGTP]?B?[%$]?$/i.test(cell)) {
+        if (rows.length) break;
+        continue;
+      }
+      rows.push([v, i]);
+    }
+  }
+  return rows;
+}
+
+/** Index-framed row scan for extremum tables: rows beneath the header whose target-column cell parses
+ * to a scaled number, stopping at the first divergent line once rows have started. */
+function scanIndexedRows(
+  lines: readonly string[],
+  headerIdx: number,
+  cols: readonly string[],
+  tc: number,
+): Array<[number, number]> {
+  const rows: Array<[number, number]> = [];
+  for (let i = headerIdx + 1; i < lines.length; i++) {
+    const raw = lines[i] ?? "";
+    const parts = raw.trim().split(/\s{1,}/);
+    // Indentation carries no meaning in columnar tables — top space-pads every row — so only
+    // the column count and cell shape decide membership, never the leading whitespace.
+    if (!raw.trim() || parts.length < cols.length - 1) {
+      if (rows.length) break;
+      continue;
+    }
+    const cell = (parts[tc] ?? "").trim();
+    // df prints `-` for pseudo filesystems — the row carries no utilization but the table
+    // continues beneath it, so skipping must not end the scan or a later winner disappears.
+    if (cell === "-") continue;
+    // kubectl top suffixes its values — cpu millicores trail `m`, memory trails Ki/Mi/Gi —
+    // and the suffix scales the number: 500m is half a core, not five hundred.
+    const suffixed = /^([\d.,%]+?)(milli|[kmgt]i?|[mu])?$/i.exec(cell);
+    if (!suffixed) {
+      if (rows.length) break;
+      continue;
+    }
+    const baseNum = parseFloat((suffixed[1] ?? "").replace(/[%$,]/g, ""));
+    if (Number.isNaN(baseNum)) {
+      if (rows.length) break;
+      continue;
+    }
+    const sfx = (suffixed[2] ?? "").toLowerCase();
+    const scale = UNIT_SCALE[sfx] ?? 1;
+    rows.push([baseNum * scale, i]);
+  }
+  return rows;
+}
+
+const EXTREMUM_COLUMN_VOCAB: Array<[RegExp, RegExp]> = [
+  [/\b(memory|mem|ram)\b/, /^(%mem|rss|vsz|mem|memory(\(bytes\))?)$/i],
+  [/\bcpu\b/, /^(%cpu|cpu(\(cores\))?)$/i],
+  [/\b(full|fullest|space|disk|usage|capacity|storage)\b/, /^(i?use%|i?used|capacity|usage|util%?)$/i],
+  [/\binode/, /^(iuse%|iused|inodes)$/i],
+  [/\b(write|writing|writes)\b/, /^(kb_wrtn\/s|wrtn\/s|w\/s|write\/s|writes)$/i],
+  [/\b(read|reading|reads)\b/, /^(kb_read\/s|read\/s|r\/s|reads)$/i],
+  [/\b(throughput|io|iops|tps|transactions|busy|busiest|active)\b/, /^(tps|iops|%util|util)$/i],
+  [/\b(restart|restarts|restarting|crash|crashes|crashloop)\b/, /^(restarts?|crash(es)?|count)$/i],
+];
+
+const EXTREMUM_STOP_WORDS = new Set([
+  "which",
+  "what",
+  "the",
+  "most",
+  "highest",
+  "largest",
+  "biggest",
+  "fullest",
+  "least",
+  "lowest",
+  "smallest",
+  "fewest",
+  "uses",
+  "using",
+  "use",
+  "has",
+  "have",
+  "memory",
+  "cpu",
+  "disk",
+  "space",
+  "pod",
+  "pods",
+  "process",
+  "container",
+  "filesystem",
+  "device",
+  "is",
+  "are",
+  "in",
+  "of",
+  "a",
+  "restarts",
+  "restart",
+]);
+
 const UNIT_SCALE: Record<string, number> = {
   m: 0.001,
   milli: 0.001,
@@ -3978,23 +4119,13 @@ function extremumTableRescue(ctx: RescueCtx): void {
     /^(most|highest|largest|biggest|fullest|running out|eating|hogging|heaviest|using all|using the|consuming|hogging all)$/.test(
       m[1]!,
     );
-  const colVocab: Array<[RegExp, RegExp]> = [
-    [/\b(memory|mem|ram)\b/, /^(%mem|rss|vsz|mem|memory(\(bytes\))?)$/i],
-    [/\bcpu\b/, /^(%cpu|cpu(\(cores\))?)$/i],
-    [/\b(full|fullest|space|disk|usage|capacity|storage)\b/, /^(i?use%|i?used|capacity|usage|util%?)$/i],
-    [/\binode/, /^(iuse%|iused|inodes)$/i],
-    [/\b(write|writing|writes)\b/, /^(kb_wrtn\/s|wrtn\/s|w\/s|write\/s|writes)$/i],
-    [/\b(read|reading|reads)\b/, /^(kb_read\/s|read\/s|r\/s|reads)$/i],
-    [/\b(throughput|io|iops|tps|transactions|busy|busiest|active)\b/, /^(tps|iops|%util|util)$/i],
-    [/\b(restart|restarts|restarting|crash|crashes|crashloop)\b/, /^(restarts?|crash(es)?|count)$/i],
-  ];
   // The extremum's target is the resource the question ranks by — the noun nearest after the
   // extremum word. "Which process uses the most CPU and how much memory" ranks by cpu; memory is
   // only additional information, however the vocabulary array happens to be ordered.
   const extPos = norm.indexOf(m[1]!);
   let hit: [RegExp, RegExp] | undefined;
   let hitPos = Infinity;
-  for (const entry of colVocab) {
+  for (const entry of EXTREMUM_COLUMN_VOCAB) {
     const qm = norm.match(entry[0]);
     if (qm && qm.index !== undefined) {
       const pos = qm.index >= extPos ? qm.index - extPos : qm.index + 1000;
@@ -4088,133 +4219,21 @@ function extremumTableRescue(ctx: RescueCtx): void {
   // Tables are contiguous blocks: the first line that diverges from the column shape after the
   // rows have started ends the table — otherwise trailing prose noise sharing the column count
   // poisons the parse-ratio guard and the extraction never fires.
-  const rows: Array<[number, number]> = [];
-  for (let i = headerIdx + 1; i < ctx.lines.length; i++) {
-    const raw = ctx.lines[i] ?? "";
-    const parts = raw.trim().split(/\s{1,}/);
-    // Indentation carries no meaning in columnar tables — top space-pads every row — so only
-    // the column count and cell shape decide membership, never the leading whitespace.
-    if (!raw.trim() || parts.length < cols.length - 1) {
-      if (rows.length) break;
-      continue;
-    }
-    const cell = (parts[tc] ?? "").trim();
-    // df prints `-` for pseudo filesystems — the row carries no utilization but the table
-    // continues beneath it, so skipping must not end the scan or a later winner disappears.
-    if (cell === "-") continue;
-    // kubectl top suffixes its values — cpu millicores trail `m`, memory trails Ki/Mi/Gi —
-    // and the suffix scales the number: 500m is half a core, not five hundred.
-    const suffixed = /^([\d.,%]+?)(milli|[kmgt]i?|[mu])?$/i.exec(cell);
-    if (!suffixed) {
-      if (rows.length) break;
-      continue;
-    }
-    const baseNum = parseFloat((suffixed[1] ?? "").replace(/[%$,]/g, ""));
-    if (Number.isNaN(baseNum)) {
-      if (rows.length) break;
-      continue;
-    }
-    const sfx = (suffixed[2] ?? "").toLowerCase();
-    const scale = UNIT_SCALE[sfx] ?? 1;
-    rows.push([baseNum * scale, i]);
-  }
+  const rows = scanIndexedRows(ctx.lines, headerIdx, cols, tc);
   // Whitespace-aligned tables with multi-word headers — docker stats prints `CPU %` as two
   // tokens — shift every later row token out of the split-index frame, so the count scan
   // finds nothing. Positions never drift: the value a column names sits beneath its header
   // span however many words the header carries. Retried only when the index scan came up
   // empty, so the single-word tables that already parse keep their exact behavior.
   if (rows.length === 0) {
-    const hdr = ctx.lines[headerIdx] ?? "";
-    const tokenSpans = (line: string) =>
-      [...line.matchAll(/\S+/g)].map((mm) => ({
-        t: mm[0],
-        a: mm.index ?? 0,
-        b: (mm.index ?? 0) + mm[0].length,
-      }));
-    const hdrToks = tokenSpans(hdr);
-    // The same ratio preference the index scan applies: df prints Use% beside Used, and
-    // the normalized percent column is the answer to a relative extremum whichever way the
-    // row is parsed.
-    // The positional scan ranks the SAME column the index scan decided — re-deriving the
-    // choice here would let a different percentage win just because the parse path changed.
-    const decided = (cols[tc] ?? "").toLowerCase();
-    const target = hdrToks.filter((ht) => ht.t.toLowerCase() === decided);
-    if (target.length >= 1) {
-      const span = target[0]!;
-      for (let i = headerIdx + 1; i < ctx.lines.length; i++) {
-        const raw = ctx.lines[i] ?? "";
-        if (!raw.trim()) {
-          if (rows.length) break;
-          continue;
-        }
-        const rt = tokenSpans(raw);
-        if (rt.length < 2) {
-          if (rows.length) break;
-          continue;
-        }
-        const over = rt.find((c) => c.a < span.b && c.b > span.a);
-        const cell = (over?.t ?? "").trim();
-        if (!cell || cell === "-") {
-          if (!cell && rows.length) break;
-          continue;
-        }
-        // Size suffixes scale the value — du and ls print 500M beside 2.1G, and
-        // comparing the bare mantissas ranks the smaller unit first.
-        const suffM = cell.match(/^([\d.,]+)([KMGTP])?B?[%$]?$/i);
-        if (!suffM) {
-          if (rows.length) break;
-          continue;
-        }
-        const mult = { K: 1e3, M: 1e6, G: 1e9, T: 1e12, P: 1e15 } as Record<string, number>;
-        const v = parseFloat((suffM[1] ?? "").replace(/,/g, "")) * (suffM[2] ? (mult[suffM[2].toUpperCase()] ?? 1) : 1);
-        if (isNaN(v) || !/^[\d.,%]+[KMGTP]?B?[%$]?$/i.test(cell)) {
-          if (rows.length) break;
-          continue;
-        }
-        rows.push([v, i]);
-      }
-    }
+    // The positional scan ranks the SAME column the index scan decided — re-deriving the choice inside
+    // the fallback would let a different percentage win just because the parse path changed.
+    rows.push(...scanPositionalRows(ctx.lines, headerIdx, (cols[tc] ?? "").toLowerCase()));
   }
   // Namespace- and scope-specific questions rank within the rows that mention their scope —
   // "which pod in production restarts the most" over kubectl -A is not answered by another
   // namespace's winner however high its count.
-  const extStop = new Set([
-    "which",
-    "what",
-    "the",
-    "most",
-    "highest",
-    "largest",
-    "biggest",
-    "fullest",
-    "least",
-    "lowest",
-    "smallest",
-    "fewest",
-    "uses",
-    "using",
-    "use",
-    "has",
-    "have",
-    "memory",
-    "cpu",
-    "disk",
-    "space",
-    "pod",
-    "pods",
-    "process",
-    "container",
-    "filesystem",
-    "device",
-    "is",
-    "are",
-    "in",
-    "of",
-    "a",
-    "restarts",
-    "restart",
-  ]);
-  const extScope = norm.split(/[^a-z0-9]+/).filter((w) => w.length >= 4 && !extStop.has(w));
+  const extScope = norm.split(/[^a-z0-9]+/).filter((w) => w.length >= 4 && !EXTREMUM_STOP_WORDS.has(w));
   if (extScope.length) {
     const scoped = rows.filter(([, i]) => {
       const low = (ctx.lines[i] ?? "").toLowerCase();
@@ -4277,125 +4296,124 @@ function permissionRowRescue(ctx: RescueCtx): void {
 
 /** `filter`'s ansible-failure rescue. */
 function ansibleFailureRescue(ctx: RescueCtx): void {
-  {
-    const failIntent4 = /\b(fail|failing|failed|failure|error|errors|broke|broken|wrong)\b/.test(ctx.queryNorm);
-    if (failIntent4) {
-      let anyFail = false;
+  const failIntent4 = /\b(fail|failing|failed|failure|error|errors|broke|broken|wrong)\b/.test(ctx.queryNorm);
+  if (failIntent4) {
+    let anyFail = false;
+    ctx.lines.forEach((l, i) => {
+      if (/\bfailed\s*:\s*\[\S+\]/.test(l ?? "")) {
+        ctx.certifyRequired(i);
+        anyFail = true;
+      } else if (/\bfailed=[1-9]/.test(l ?? "") && /\bok=\d+/.test(l ?? "")) {
+        ctx.certifyRequired(i);
+        anyFail = true;
+      }
+    });
+    if (anyFail) {
       ctx.lines.forEach((l, i) => {
-        if (/\bfailed\s*:\s*\[\S+\]/.test(l ?? "")) {
+        if (/^\s*PLAY RECAP/.test(l ?? "")) {
           ctx.certifyRequired(i);
-          anyFail = true;
-        } else if (/\bfailed=[1-9]/.test(l ?? "") && /\bok=\d+/.test(l ?? "")) {
-          ctx.certifyRequired(i);
-          anyFail = true;
         }
       });
-      if (anyFail) {
-        ctx.lines.forEach((l, i) => {
-          if (/^\s*PLAY RECAP/.test(l ?? "")) {
-            ctx.certifyRequired(i);
-          }
-        });
-      }
     }
   }
+}
 
+/** `filter`'s systemctl-status rescue: the `Active:` line answers running questions; dot-header and Main PID rows carry the unit identity. */
+function systemctlStatusRescue(ctx: RescueCtx): void {
   // systemctl status answers running questions in the `Active:` line — `failed (Result: exit-code)` is the
   // decisive evidence whatever the unit's name. The dot-header and Main PID rows carry the identity.
-  {
-    const statusish = /\b(running|up|down|status|state|active|alive|healthy)\b/.test(ctx.queryNorm);
-    if (statusish) {
-      // `systemctl status` can print several unit blocks; the question names the one it asks about.
-      // A named service extracts only its own block — the first block's Active line is never evidence
-      // for a different unit — and an unnamed question extracts every block.
-      const dots = ctx.lines
-        // Under LC_ALL=C systemctl prints `*` for the unit mark, colliding with markdown bullets; the
-        // certificate is structural instead — a real unit header is followed within a few ctx.lines by the
-        // indented Loaded:/Active: status ctx.lines no bullet list carries.
-        .map((l, i) => {
-          const unitHead = /^\s*\S\s+\S+\.(service|timer|socket|target|mount|path|slice|scope|device|swap|automount)\b/;
-          if (!unitHead.test(l ?? "")) return -1;
-          for (let j = i + 1; j < Math.min(ctx.lines.length, i + 6); j++) {
-            if (/^\s{2,}(Active:|Loaded:|Main PID:)/.test(ctx.lines[j] ?? "")) return i;
-            if (unitHead.test(ctx.lines[j] ?? "")) break;
-          }
-          return -1;
-        })
-        .filter((i) => i >= 0);
-      if (dots.length) {
-        const qnames = new Set(
-          ((ctx.intent + " " + ctx.args).toLowerCase().match(/\b[a-z][\w-]*(?:\.service)?\b/g) ?? []).map((w) =>
-            w.replace(/\.service$/, ""),
-          ),
-        );
-        const blockName = (i: number): string =>
-          ((ctx.lines[i] ?? "").match(/^\s*\S\s+(\S+)/)?.[1] ?? "")
+  const statusish = /\b(running|up|down|status|state|active|alive|healthy)\b/.test(ctx.queryNorm);
+  if (statusish) {
+    // `systemctl status` can print several unit blocks; the question names the one it asks about.
+    // A named service extracts only its own block — the first block's Active line is never evidence
+    // for a different unit — and an unnamed question extracts every block.
+    const dots = ctx.lines
+      // Under LC_ALL=C systemctl prints `*` for the unit mark, colliding with markdown bullets; the
+      // certificate is structural instead — a real unit header is followed within a few ctx.lines by the
+      // indented Loaded:/Active: status ctx.lines no bullet list carries.
+      .map((l, i) => {
+        const unitHead = /^\s*\S\s+\S+\.(service|timer|socket|target|mount|path|slice|scope|device|swap|automount)\b/;
+        if (!unitHead.test(l ?? "")) return -1;
+        for (let j = i + 1; j < Math.min(ctx.lines.length, i + 6); j++) {
+          if (/^\s{2,}(Active:|Loaded:|Main PID:)/.test(ctx.lines[j] ?? "")) return i;
+          if (unitHead.test(ctx.lines[j] ?? "")) break;
+        }
+        return -1;
+      })
+      .filter((i) => i >= 0);
+    if (dots.length) {
+      const qnames = new Set(
+        ((ctx.intent + " " + ctx.args).toLowerCase().match(/\b[a-z][\w-]*(?:\.service)?\b/g) ?? []).map((w) =>
+          w.replace(/\.service$/, ""),
+        ),
+      );
+      const blockName = (i: number): string =>
+        ((ctx.lines[i] ?? "").match(/^\s*\S\s+(\S+)/)?.[1] ?? "")
+          .toLowerCase()
+          .replace(/\.(service|timer|socket|target|mount|path|slice|scope|device|swap|automount)$/, "");
+      // Instance units — getty@tty1.service — answer to their base name, and a bare question word can
+      // collide across unit types: "getty" matches both getty@tty1.service and getty.target. Match on
+      // the base, then prefer the type the question named; a still-ambiguous question keeps every
+      // matching block rather than dropping the asked one.
+      const blockBase = (i: number): string => blockName(i).replace(/@.*$/, "");
+      const blockType = (i: number): string =>
+        (ctx.lines[i] ?? "").match(
+          /\.((service|timer|socket|target|mount|path|slice|scope|device|swap|automount))\b/,
+        )?.[1] ?? "";
+      let named = dots.filter((i) => qnames.has(blockName(i)) || qnames.has(blockBase(i)));
+      if (named.length > 1) {
+        const qtype =
+          (ctx.intent + " " + ctx.args)
             .toLowerCase()
-            .replace(/\.(service|timer|socket|target|mount|path|slice|scope|device|swap|automount)$/, "");
-        // Instance units — getty@tty1.service — answer to their base name, and a bare question word can
-        // collide across unit types: "getty" matches both getty@tty1.service and getty.target. Match on
-        // the base, then prefer the type the question named; a still-ambiguous question keeps every
-        // matching block rather than dropping the asked one.
-        const blockBase = (i: number): string => blockName(i).replace(/@.*$/, "");
-        const blockType = (i: number): string =>
-          (ctx.lines[i] ?? "").match(
-            /\.((service|timer|socket|target|mount|path|slice|scope|device|swap|automount))\b/,
-          )?.[1] ?? "";
-        let named = dots.filter((i) => qnames.has(blockName(i)) || qnames.has(blockBase(i)));
-        if (named.length > 1) {
-          const qtype =
-            (ctx.intent + " " + ctx.args)
-              .toLowerCase()
-              .match(/\b(service|timer|socket|target|mount|path|slice|scope|device|swap|automount)s?\b/)?.[1] ?? "";
-          if (qtype) {
-            const typed = named.filter((i) => blockType(i) === qtype);
-            if (typed.length) named = typed;
-          }
+            .match(/\b(service|timer|socket|target|mount|path|slice|scope|device|swap|automount)s?\b/)?.[1] ?? "";
+        if (qtype) {
+          const typed = named.filter((i) => blockType(i) === qtype);
+          if (typed.length) named = typed;
         }
-        const use = named.length ? named : dots;
-        for (const dot of use) {
-          for (let i = dot; i < Math.min(ctx.lines.length, dot + 8); i++) {
-            // A short block must not bleed into the next unit: any fresh unit header — active ● or
-            // inactive ○ — ends the scan, or the next unit's Active line would arrive orphaned under
-            // this service's name with its own header dropped.
-            if (
-              i > dot &&
-              /^\s*\S\s+\S+\.(service|timer|socket|target|mount|path|slice|scope|device|swap|automount)\b/.test(
-                ctx.lines[i] ?? "",
-              )
+      }
+      const use = named.length ? named : dots;
+      for (const dot of use) {
+        for (let i = dot; i < Math.min(ctx.lines.length, dot + 8); i++) {
+          // A short block must not bleed into the next unit: any fresh unit header — active ● or
+          // inactive ○ — ends the scan, or the next unit's Active line would arrive orphaned under
+          // this service's name with its own header dropped.
+          if (
+            i > dot &&
+            /^\s*\S\s+\S+\.(service|timer|socket|target|mount|path|slice|scope|device|swap|automount)\b/.test(
+              ctx.lines[i] ?? "",
             )
-              break;
-            if (
-              /^\s*\S\s+\S+\.(service|timer|socket|target|mount|path|slice|scope|device|swap|automount)\b/.test(
-                ctx.lines[i] ?? "",
-              ) ||
-              /^\s+(Active:|Main PID:|Loaded:)/.test(ctx.lines[i] ?? "")
-            ) {
-              ctx.certifyRequired(i);
-            }
+          )
+            break;
+          if (
+            /^\s*\S\s+\S+\.(service|timer|socket|target|mount|path|slice|scope|device|swap|automount)\b/.test(
+              ctx.lines[i] ?? "",
+            ) ||
+            /^\s+(Active:|Main PID:|Loaded:)/.test(ctx.lines[i] ?? "")
+          ) {
+            ctx.certifyRequired(i);
           }
         }
-        // When the question names its unit, status ctx.lines inside OTHER units' blocks are contradiction-
-        // risk noise however they were selected: an `Active: active` line belonging to a neighbor reads
-        // as the answer under the asked unit's name. Strip them; the named block's own ctx.lines stay.
-        if (named.length) {
-          const unitRe = /^\s*\S\s+\S+\.(service|timer|socket|target|mount|path|slice|scope|device|swap|automount)\b/;
-          const foreign = new Set<number>();
-          for (const d of dots) {
-            if (use.includes(d)) continue;
-            for (let i = d; i < Math.min(ctx.lines.length, d + 8); i++) {
-              if (i > d && unitRe.test(ctx.lines[i] ?? "")) break;
-              foreign.add(i);
-            }
+      }
+      // When the question names its unit, status ctx.lines inside OTHER units' blocks are contradiction-
+      // risk noise however they were selected: an `Active: active` line belonging to a neighbor reads
+      // as the answer under the asked unit's name. Strip them; the named block's own ctx.lines stay.
+      if (named.length) {
+        const unitRe = /^\s*\S\s+\S+\.(service|timer|socket|target|mount|path|slice|scope|device|swap|automount)\b/;
+        const foreign = new Set<number>();
+        for (const d of dots) {
+          if (use.includes(d)) continue;
+          for (let i = d; i < Math.min(ctx.lines.length, d + 8); i++) {
+            if (i > d && unitRe.test(ctx.lines[i] ?? "")) break;
+            foreign.add(i);
           }
-          for (const i of [...ctx.chosen]) {
-            if (
-              foreign.has(i) &&
-              /^\s+(Active:|Main PID:|Loaded:)/.test(ctx.lines[i] ?? "") &&
-              !ctx.structurallyAdded.has(i)
-            ) {
-              ctx.chosen.delete(i);
-            }
+        }
+        for (const i of [...ctx.chosen]) {
+          if (
+            foreign.has(i) &&
+            /^\s+(Active:|Main PID:|Loaded:)/.test(ctx.lines[i] ?? "") &&
+            !ctx.structurallyAdded.has(i)
+          ) {
+            ctx.chosen.delete(i);
           }
         }
       }
@@ -4466,41 +4484,39 @@ function durationRescue(ctx: RescueCtx): void {
 
 /** `filter`'s cert-expiry rescue. */
 function certExpiryRescue(ctx: RescueCtx): void {
-  {
-    // Validity has a direction: expiry questions answer in `Not After`, inception questions in
-    // `Not Before` — sending the end date when the start was asked is the wrong fact, not compression.
-    if (/\b(expire|expires|expiring|expiry|expiration|valid|validity|renew)\b/.test(ctx.queryNorm)) {
-      const startish =
-        /\b(become|becomes|became|start|starts|started|begin|begins|began|from|issued|effective|since)\b/.test(
-          ctx.queryNorm,
-        );
-      const endish = /\b(expire|expires|expiring|expiry|expiration|renew|end|ends|until)\b/.test(ctx.queryNorm);
-      ctx.lines.forEach((l, i) => {
-        const isEnd =
-          /\bNot After\s*:/.test(l ?? "") || /\b(valid until|expires?|expiration)\s*[:=]\s*\S/i.test(l ?? "");
-        const isStart =
-          /\bNot Before\s*:/.test(l ?? "") || /\b(valid from|issued on|effective)\s*[:=]\s*\S/i.test(l ?? "");
-        const want = (isEnd && (endish || !startish)) || (isStart && (startish || !endish));
-        if ((isEnd || isStart) && want) {
-          ctx.certifyRequired(i);
-        }
-      });
-    }
+  // Validity has a direction: expiry questions answer in `Not After`, inception questions in
+  // `Not Before` — sending the end date when the start was asked is the wrong fact, not compression.
+  if (/\b(expire|expires|expiring|expiry|expiration|valid|validity|renew)\b/.test(ctx.queryNorm)) {
+    const startish =
+      /\b(become|becomes|became|start|starts|started|begin|begins|began|from|issued|effective|since)\b/.test(
+        ctx.queryNorm,
+      );
+    const endish = /\b(expire|expires|expiring|expiry|expiration|renew|end|ends|until)\b/.test(ctx.queryNorm);
+    ctx.lines.forEach((l, i) => {
+      const isEnd = /\bNot After\s*:/.test(l ?? "") || /\b(valid until|expires?|expiration)\s*[:=]\s*\S/i.test(l ?? "");
+      const isStart =
+        /\bNot Before\s*:/.test(l ?? "") || /\b(valid from|issued on|effective)\s*[:=]\s*\S/i.test(l ?? "");
+      const want = (isEnd && (endish || !startish)) || (isStart && (startish || !endish));
+      if ((isEnd || isStart) && want) {
+        ctx.certifyRequired(i);
+      }
+    });
   }
+}
 
+/** `filter`'s dns-answer rescue: ANSWER SECTION rows answer resolution questions. */
+function dnsAnswerRescue(ctx: RescueCtx): void {
   // dns resolution questions answer in the ANSWER SECTION — the question section echoes the query, the
   // answer section carries the records. Resolution ctx.intent extracts the answer rows and their header.
-  {
-    if (/\b(resolve|resolves|resolving|resolution|ip|address|lookup|dns|point)\b/.test(ctx.queryNorm)) {
-      const ans = ctx.lines.findIndex((l) => /^\s*;;\s*ANSWER SECTION/.test(l ?? ""));
-      if (ans >= 0) {
-        ctx.certifyRequired(ans);
-        for (let i = ans + 1; i < Math.min(ctx.lines.length, ans + 12); i++) {
-          const l = ctx.lines[i] ?? "";
-          if (!l.trim() || /^\s*;;/.test(l)) break;
-          if (/\bIN\s+(A|AAAA|CNAME|MX|TXT|NS|SOA|PTR|SRV)\b/.test(l)) {
-            ctx.certifyRequired(i);
-          }
+  if (/\b(resolve|resolves|resolving|resolution|ip|address|lookup|dns|point)\b/.test(ctx.queryNorm)) {
+    const ans = ctx.lines.findIndex((l) => /^\s*;;\s*ANSWER SECTION/.test(l ?? ""));
+    if (ans >= 0) {
+      ctx.certifyRequired(ans);
+      for (let i = ans + 1; i < Math.min(ctx.lines.length, ans + 12); i++) {
+        const l = ctx.lines[i] ?? "";
+        if (!l.trim() || /^\s*;;/.test(l)) break;
+        if (/\bIN\s+(A|AAAA|CNAME|MX|TXT|NS|SOA|PTR|SRV)\b/.test(l)) {
+          ctx.certifyRequired(i);
         }
       }
     }
@@ -4545,177 +4561,176 @@ function slowQueryRescue(ctx: RescueCtx): void {
 
 /** `filter`'s diffstat rescue. */
 function diffstatRescue(ctx: RescueCtx): void {
-  {
-    if (
-      /\b(files?|changed|changes|modified|touched|edited)\b/.test(ctx.queryNorm) &&
-      /\b(commits?|changes?|pr|patch|diff)\b/.test(ctx.queryNorm)
-    ) {
-      // `git log --stat` carries several commits: a diffstat row without its commit header is evidence
-      // with no attribution — which commit touched the file is exactly the question. Rows extract inside
-      // their owning commit's block with the header attached; latest-commit questions scope to the first.
-      // Git colors commit headers too, so ownership reads the ansi-stripped text like the row shapes do.
-      const commitHeads = ctx.lines
-        .map((l, i) => (/^commit\s+[0-9a-f]{7,40}\b/.test((l ?? "").replace(/\x1b\[[0-9;]*m/g, "")) ? i : -1))
-        .filter((i) => i >= 0);
-      const ownerOf = (i: number): number => {
-        for (let h = commitHeads.length - 1; h >= 0; h--) {
-          if (commitHeads[h]! < i) return commitHeads[h]!;
+  if (
+    /\b(files?|changed|changes|modified|touched|edited)\b/.test(ctx.queryNorm) &&
+    /\b(commits?|changes?|pr|patch|diff)\b/.test(ctx.queryNorm)
+  ) {
+    // `git log --stat` carries several commits: a diffstat row without its commit header is evidence
+    // with no attribution — which commit touched the file is exactly the question. Rows extract inside
+    // their owning commit's block with the header attached; latest-commit questions scope to the first.
+    // Git colors commit headers too, so ownership reads the ansi-stripped text like the row shapes do.
+    const commitHeads = ctx.lines
+      .map((l, i) => (/^commit\s+[0-9a-f]{7,40}\b/.test((l ?? "").replace(/\x1b\[[0-9;]*m/g, "")) ? i : -1))
+      .filter((i) => i >= 0);
+    const ownerOf = (i: number): number => {
+      for (let h = commitHeads.length - 1; h >= 0; h--) {
+        if (commitHeads[h]! < i) return commitHeads[h]!;
+      }
+      return -1;
+    };
+    // Scoping by phrasing has no correct answer: "latest" reads positionally or by date, reversed
+    // output inverts position, cherry-picks invert dates, and compound sentences nest scopes inside
+    // framing. The tension is structural, so the pass does not scope at all — every diffstat row
+    // extracts with its owning commit header attached, and every summary total likewise. Attribution
+    // is the correctness-critical property; which commit the question meant is the agent's reading
+    // of complete evidence, never the filter's guess.
+    let anyStat = false;
+    ctx.lines.forEach((l, i) => {
+      // Binary rows carry `Bin` instead of a line count, and one-character paths have no second
+      // non-pipe character — both are real file changes the totals alone cannot name. The path portion
+      // itself can contain pipes (backtracking binds the delimiter at the LAST pipe that introduces a
+      // count), while markdown table rows inside commit messages never qualify: they open with a pipe
+      // and their `Bin` is a column word, not the `Bin N -> M` transfer shape git writes.
+      const raw = l ?? "";
+      // Colors interleave escape sequences through the count and diffchars, so the shape match reads
+      // the ansi-stripped text while the original line extracts. Table rows still never qualify: they
+      // end in a pipe, while diffstat rows end in digits or diffchars — and a pipe-leading filename
+      // keeps its evidence because git does not quote ascii pipes.
+      const plain = raw.replace(/\x1b\[[0-9;]*m/g, "");
+      if (/^\s+\S.*?\|\s*(?:\d+\s*(?:[+-]\s*)*$|Bin\s+\d+\s*->)/.test(plain) && !/\|\s*$/.test(plain)) {
+        ctx.certifyRequired(i);
+        anyStat = true;
+        const h = ownerOf(i);
+        if (h >= 0) {
+          ctx.certifyRequired(h);
         }
-        return -1;
-      };
-      // Scoping by phrasing has no correct answer: "latest" reads positionally or by date, reversed
-      // output inverts position, cherry-picks invert dates, and compound sentences nest scopes inside
-      // framing. The tension is structural, so the pass does not scope at all — every diffstat row
-      // extracts with its owning commit header attached, and every summary total likewise. Attribution
-      // is the correctness-critical property; which commit the question meant is the agent's reading
-      // of complete evidence, never the filter's guess.
-      let anyStat = false;
+      }
+    });
+    if (anyStat) {
       ctx.lines.forEach((l, i) => {
-        // Binary rows carry `Bin` instead of a line count, and one-character paths have no second
-        // non-pipe character — both are real file changes the totals alone cannot name. The path portion
-        // itself can contain pipes (backtracking binds the delimiter at the LAST pipe that introduces a
-        // count), while markdown table rows inside commit messages never qualify: they open with a pipe
-        // and their `Bin` is a column word, not the `Bin N -> M` transfer shape git writes.
-        const raw = l ?? "";
-        // Colors interleave escape sequences through the count and diffchars, so the shape match reads
-        // the ansi-stripped text while the original line extracts. Table rows still never qualify: they
-        // end in a pipe, while diffstat rows end in digits or diffchars — and a pipe-leading filename
-        // keeps its evidence because git does not quote ascii pipes.
-        const plain = raw.replace(/\x1b\[[0-9;]*m/g, "");
-        if (/^\s+\S.*?\|\s*(?:\d+\s*(?:[+-]\s*)*$|Bin\s+\d+\s*->)/.test(plain) && !/\|\s*$/.test(plain)) {
+        if (/^\s*\d+ files? changed\b/.test(l ?? "")) {
           ctx.certifyRequired(i);
-          anyStat = true;
           const h = ownerOf(i);
           if (h >= 0) {
             ctx.certifyRequired(h);
           }
         }
       });
-      if (anyStat) {
-        ctx.lines.forEach((l, i) => {
-          if (/^\s*\d+ files? changed\b/.test(l ?? "")) {
-            ctx.certifyRequired(i);
-            const h = ownerOf(i);
-            if (h >= 0) {
-              ctx.certifyRequired(h);
-            }
-          }
-        });
-      }
     }
   }
+}
 
+/** `filter`'s docker-inspect rescue: answers live deep inside one object of a JSON array segmented by brace depth. */
+function dockerInspectRescue(ctx: RescueCtx): void {
   // docker inspect answers live deep inside one object of a JSON array: the restart policy of the worker
   // container sits under HostConfig in the object whose Name is worker, and the same keys in sibling
   // containers are decoys. Segment the top-level objects by brace depth; when the question names exactly
   // one of them, its key-path ctx.lines bind inside that object's range and nowhere else. Anything ambiguous
   // — no named object, several matches, no matching key — leaves the output untouched.
-  {
-    const depthOf: number[] = [];
-    let depth = 0;
-    let inStr = false;
-    for (let i = 0; i < ctx.lines.length; i++) {
-      depthOf[i] = depth;
-      for (const ch of ctx.lines[i] ?? "") {
-        if (ch === '"') inStr = !inStr;
-        if (inStr) continue;
-        if (ch === "{" || ch === "[") depth++;
-        if (ch === "}" || ch === "]") depth--;
+  const depthOf: number[] = [];
+  let depth = 0;
+  let inStr = false;
+  for (let i = 0; i < ctx.lines.length; i++) {
+    depthOf[i] = depth;
+    for (const ch of ctx.lines[i] ?? "") {
+      if (ch === '"') inStr = !inStr;
+      if (inStr) continue;
+      if (ch === "{" || ch === "[") depth++;
+      if (ch === "}" || ch === "]") depth--;
+    }
+  }
+  const objStarts = ctx.scanRows((line, i) => depthOf[i] === 1 && /^\s*\{\s*$/.test(line));
+  if (objStarts.length >= 1 && objStarts.length <= 20) {
+    // Object-closing ctx.lines still start inside the object — depth one above the array — so the end is
+    // the first depth-2 close after the start, not a depth-1 line that would never exist.
+    const objEnd = (start: number): number => {
+      for (let i = start + 1; i < ctx.lines.length; i++) {
+        if (depthOf[i] === 2 && /^\s*\},?\s*$/.test(ctx.lines[i] ?? "")) return i;
+      }
+      return ctx.lines.length - 1;
+    };
+    const named: Array<[number, number]> = [];
+    for (const st of objStarts) {
+      const en = objEnd(st);
+      let name = "";
+      for (let i = st; i <= en; i++) {
+        const m = (ctx.lines[i] ?? "").match(/"Name"\s*:\s*"\/?([\w.-]+)"/);
+        if (m) {
+          name = m[1]!.toLowerCase();
+          break;
+        }
+      }
+      // Names match the raw question — normalizing strips hyphens, turning worker-1 into worker and
+      // binding the wrong sibling container. Hyphenated words carry their own boundaries here.
+      const rawQ = (ctx.intent + " " + ctx.args).toLowerCase();
+      if (name && new RegExp(`(^|[^\\w-])${escapeRegExp(name)}([^\\w-]|$)`).test(rawQ)) {
+        named.push([st, en]);
       }
     }
-    const objStarts = ctx.scanRows((line, i) => depthOf[i] === 1 && /^\s*\{\s*$/.test(line));
-    if (objStarts.length >= 1 && objStarts.length <= 20) {
-      // Object-closing ctx.lines still start inside the object — depth one above the array — so the end is
-      // the first depth-2 close after the start, not a depth-1 line that would never exist.
-      const objEnd = (start: number): number => {
-        for (let i = start + 1; i < ctx.lines.length; i++) {
-          if (depthOf[i] === 2 && /^\s*\},?\s*$/.test(ctx.lines[i] ?? "")) return i;
+    if (named.length === 1) {
+      const [st, en] = named[0]!;
+      const stopwords = new Set([
+        "what",
+        "is",
+        "the",
+        "of",
+        "for",
+        "container",
+        "docker",
+        "inspect",
+        "does",
+        "do",
+        "a",
+        "an",
+        "in",
+        "on",
+        "its",
+        "it",
+        "which",
+        "how",
+        "much",
+        "many",
+        "are",
+        "there",
+        "any",
+        "running",
+      ]);
+      const qw = ctx.queryNorm.split(/[^a-z]+/).filter((w) => w.length >= 3 && !stopwords.has(w));
+      // Keys hide anywhere in the line — inline objects carry `"HostConfig": { "RestartPolicy": ...`
+      // on one row — so every key occurrence in the line is a candidate, not just the leading one.
+      const keyLines: number[] = [];
+      for (let i = st; i <= en; i++) {
+        const keys = [...(ctx.lines[i] ?? "").matchAll(/"(\w+)"\s*:/g)].map((m) => m[1]!);
+        if (!keys.length) continue;
+        const keyWords = keys.flatMap((k) =>
+          k
+            .replace(/([a-z])([A-Z])/g, "$1 $2")
+            .toLowerCase()
+            .split(/[\s_]+/),
+        );
+        if (
+          qw.some((w) =>
+            keyWords.some((k) => k === w || (w.length >= 4 && k.startsWith(w)) || (k.length >= 4 && w.startsWith(k))),
+          )
+        ) {
+          keyLines.push(i);
         }
-        return ctx.lines.length - 1;
-      };
-      const named: Array<[number, number]> = [];
-      for (const st of objStarts) {
-        const en = objEnd(st);
-        let name = "";
+      }
+      if (keyLines.length >= 1 && keyLines.length <= 8) {
         for (let i = st; i <= en; i++) {
-          const m = (ctx.lines[i] ?? "").match(/"Name"\s*:\s*"\/?([\w.-]+)"/);
-          if (m) {
-            name = m[1]!.toLowerCase();
+          if (/"Name"\s*:/.test(ctx.lines[i] ?? "")) {
+            ctx.certifyRequired(i);
             break;
           }
         }
-        // Names match the raw question — normalizing strips hyphens, turning worker-1 into worker and
-        // binding the wrong sibling container. Hyphenated words carry their own boundaries here.
-        const rawQ = (ctx.intent + " " + ctx.args).toLowerCase();
-        if (name && new RegExp(`(^|[^\\w-])${escapeRegExp(name)}([^\\w-]|$)`).test(rawQ)) {
-          named.push([st, en]);
-        }
-      }
-      if (named.length === 1) {
-        const [st, en] = named[0]!;
-        const stopwords = new Set([
-          "what",
-          "is",
-          "the",
-          "of",
-          "for",
-          "container",
-          "docker",
-          "inspect",
-          "does",
-          "do",
-          "a",
-          "an",
-          "in",
-          "on",
-          "its",
-          "it",
-          "which",
-          "how",
-          "much",
-          "many",
-          "are",
-          "there",
-          "any",
-          "running",
-        ]);
-        const qw = ctx.queryNorm.split(/[^a-z]+/).filter((w) => w.length >= 3 && !stopwords.has(w));
-        // Keys hide anywhere in the line — inline objects carry `"HostConfig": { "RestartPolicy": ...`
-        // on one row — so every key occurrence in the line is a candidate, not just the leading one.
-        const keyLines: number[] = [];
-        for (let i = st; i <= en; i++) {
-          const keys = [...(ctx.lines[i] ?? "").matchAll(/"(\w+)"\s*:/g)].map((m) => m[1]!);
-          if (!keys.length) continue;
-          const keyWords = keys.flatMap((k) =>
-            k
-              .replace(/([a-z])([A-Z])/g, "$1 $2")
-              .toLowerCase()
-              .split(/[\s_]+/),
-          );
-          if (
-            qw.some((w) =>
-              keyWords.some((k) => k === w || (w.length >= 4 && k.startsWith(w)) || (k.length >= 4 && w.startsWith(k))),
-            )
-          ) {
-            keyLines.push(i);
-          }
-        }
-        if (keyLines.length >= 1 && keyLines.length <= 8) {
-          for (let i = st; i <= en; i++) {
-            if (/"Name"\s*:/.test(ctx.lines[i] ?? "")) {
-              ctx.certifyRequired(i);
-              break;
-            }
-          }
-          for (const i of keyLines) {
-            ctx.certifyRequired(i);
-            // object-valued keys carry their nested values — a policy is its Name inside the braces
-            if (/\{\s*$/.test(ctx.lines[i] ?? "")) {
-              const d0 = depthOf[i] ?? 0;
-              for (let j = i + 1; j <= Math.min(en, i + 8); j++) {
-                ctx.certifyRequired(j);
-                if (depthOf[j] === d0 + 1 && /\}/.test(ctx.lines[j] ?? "")) break;
-              }
+        for (const i of keyLines) {
+          ctx.certifyRequired(i);
+          // object-valued keys carry their nested values — a policy is its Name inside the braces
+          if (/\{\s*$/.test(ctx.lines[i] ?? "")) {
+            const d0 = depthOf[i] ?? 0;
+            for (let j = i + 1; j <= Math.min(en, i + 8); j++) {
+              ctx.certifyRequired(j);
+              if (depthOf[j] === d0 + 1 && /\}/.test(ctx.lines[j] ?? "")) break;
             }
           }
         }
@@ -6237,6 +6252,7 @@ export class ToolFilter {
     // healthy rows carry `failed=0`, so the count digits cannot certify by themselves. Failure questions
     // extract the failing task rows plus exactly the recap rows whose failed count is nonzero.
     ansibleFailureRescue(rescueCtx);
+    systemctlStatusRescue(rescueCtx);
 
     // Duration questions over timed log rows — "what was the slowest query" — are extrema over an inline
     // numeric field rather than a table column. Rows sharing a `duration: N ms` shape rank deterministically.
@@ -6245,6 +6261,7 @@ export class ToolFilter {
     // Certificate expiry questions answer in the `Not After` line — the validity window's end is the
     // expiry whatever the subject or issuer. Rows declaring their own end-of-validity extract.
     certExpiryRescue(rescueCtx);
+    dnsAnswerRescue(rescueCtx);
 
     // Severity questions read severity words as the answer — "what critical events happened" binds rows
     // declaring emergency/critical/fatal severity, however the surrounding log line is phrased.
@@ -6257,6 +6274,7 @@ export class ToolFilter {
     // Diffstat rows — ` src/payments.ts | 45 +++-` — are the file-change evidence for questions about what
     // a commit touched: path, bar magnitude and the summary line together. Uniform rows score as noise.
     diffstatRescue(rescueCtx);
+    dockerInspectRescue(rescueCtx);
 
     // Vulnerability reports bind severity to the package block above it — `lodash <=4.17.20` then
     // `Severity: high` — and a severity question without the package name is an answer with no subject.
