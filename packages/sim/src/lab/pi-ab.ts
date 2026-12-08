@@ -1939,26 +1939,28 @@ async function runWorld(
 /** `--limit` on a user: the first N requests, the day sizes cut to match. */
 const cutDays = (sizes: number[], n: number) =>
   sizes.map((k, d) => Math.max(0, Math.min(k, n - sizes.slice(0, d).reduce((a, b) => a + b, 0)))).filter((k) => k > 0);
-const worlds: { seed: number; world: World; tasks: Task[]; daySizes?: number[]; clashes?: number }[] = WORLD_FILE
-  ? [worldFromPilot(readBundle(readFileSync(WORLD_FILE, "utf8")), SEEDS[0]!)].map((w) =>
-      LIMIT > 0 ? { ...w, tasks: w.tasks.slice(0, LIMIT) } : w,
-    )
-  : USER_DAYS > 0
-    ? SEEDS.map((seed) => {
-        if (LOOKUPS) throw new Error("--days needs hidden-context suites, not lookups");
-        const plan = planUser(seed, suiteTemplates(seed, SUITE_LIST), { days: USER_DAYS, size: DAY_SIZE, mix: MIX });
-        const u = userWorldOf(seed, plan);
-        return LIMIT > 0 ? { ...u, tasks: u.tasks.slice(0, LIMIT), daySizes: cutDays(u.daySizes, LIMIT) } : u;
-      })
-    : SEEDS.flatMap((seed) =>
-        SUITE_LIST.flatMap((suite) =>
-          (LOOKUPS ? ["hidden" as const] : variantsFor(suite, VARIANTS)).map((variant) => {
-            const w = worldOf(seed, suite, variant, LIMITS, { dress: DRESS });
-            const picked = TEMPLATES ? { ...w, tasks: w.tasks.filter((t) => TEMPLATES.has(t.type)) } : w;
-            return LIMIT > 0 ? { ...picked, tasks: picked.tasks.slice(0, LIMIT) } : picked;
-          }),
-        ),
-      );
+let worlds: { seed: number; world: World; tasks: Task[]; daySizes?: number[]; clashes?: number }[];
+if (WORLD_FILE)
+  worlds = [worldFromPilot(readBundle(readFileSync(WORLD_FILE, "utf8")), SEEDS[0]!)].map((w) =>
+    LIMIT > 0 ? { ...w, tasks: w.tasks.slice(0, LIMIT) } : w,
+  );
+else if (USER_DAYS > 0)
+  worlds = SEEDS.map((seed) => {
+    if (LOOKUPS) throw new Error("--days needs hidden-context suites, not lookups");
+    const plan = planUser(seed, suiteTemplates(seed, SUITE_LIST), { days: USER_DAYS, size: DAY_SIZE, mix: MIX });
+    const u = userWorldOf(seed, plan);
+    return LIMIT > 0 ? { ...u, tasks: u.tasks.slice(0, LIMIT), daySizes: cutDays(u.daySizes, LIMIT) } : u;
+  });
+else
+  worlds = SEEDS.flatMap((seed) =>
+    SUITE_LIST.flatMap((suite) =>
+      (LOOKUPS ? ["hidden" as const] : variantsFor(suite, VARIANTS)).map((variant) => {
+        const w = worldOf(seed, suite, variant, LIMITS, { dress: DRESS });
+        const picked = TEMPLATES ? { ...w, tasks: w.tasks.filter((t) => TEMPLATES.has(t.type)) } : w;
+        return LIMIT > 0 ? { ...picked, tasks: picked.tasks.slice(0, LIMIT) } : picked;
+      }),
+    ),
+  );
 // What the intent index will have: the requests replayed for the items the run's sources hold (`intent: replayed n of
 // m items`), counted before anything is spent so `--dry` shows it.
 const SELECTION = taskSelection(
@@ -2175,35 +2177,35 @@ async function connected<T>(run: () => Promise<T>): Promise<T> {
 }
 let connectSlot = 0;
 const live = CONDITIONS.filter((c) => !reused.conditions.includes(c.name));
-const streams = worlds.flatMap((w, wi) =>
-  CONNECT
-    ? // One user a task and arm, each in a slot of their own, a task's arms side by side.
-      w.tasks.flatMap((_, replica) =>
-        live.map((c) => {
-          const startAt = t0 + connectSlot++ * CONNECT_STAGGER_S * 1_000;
-          const who = { replica, replicas: w.tasks.length, startAt };
-          return connected(() => runWorld(w.world, w.seed, w.tasks, c, records, grading, undefined, who));
-        }),
-      )
-    : SPLIT > 1
-      ? // `--split N`: a world's tasks round-robin over N streams, each with a partner of its own (see SPLIT).
-        live.flatMap((c) =>
-          Array.from({ length: Math.min(SPLIT, w.tasks.length) }, (_, k) =>
-            runWorld(
-              w.world,
-              w.seed,
-              w.tasks.filter((_, i) => i % SPLIT === k),
-              c,
-              records,
-              grading,
-              undefined,
-              undefined,
-              wi,
-            ),
-          ),
-        )
-      : live.map((c) => runWorld(w.world, w.seed, w.tasks, c, records, grading, w.daySizes, undefined, wi)),
-);
+const streams = worlds.flatMap((w, wi) => {
+  if (CONNECT)
+    // One user a task and arm, each in a slot of their own, a task's arms side by side.
+    return w.tasks.flatMap((_, replica) =>
+      live.map((c) => {
+        const startAt = t0 + connectSlot++ * CONNECT_STAGGER_S * 1_000;
+        const who = { replica, replicas: w.tasks.length, startAt };
+        return connected(() => runWorld(w.world, w.seed, w.tasks, c, records, grading, undefined, who));
+      }),
+    );
+  if (SPLIT > 1)
+    // `--split N`: a world's tasks round-robin over N streams, each with a partner of its own (see SPLIT).
+    return live.flatMap((c) =>
+      Array.from({ length: Math.min(SPLIT, w.tasks.length) }, (_, k) =>
+        runWorld(
+          w.world,
+          w.seed,
+          w.tasks.filter((_, i) => i % SPLIT === k),
+          c,
+          records,
+          grading,
+          undefined,
+          undefined,
+          wi,
+        ),
+      ),
+    );
+  return live.map((c) => runWorld(w.world, w.seed, w.tasks, c, records, grading, w.daySizes, undefined, wi));
+});
 for (const settled of await Promise.allSettled(streams)) {
   if (settled.status === "fulfilled") results.push(...settled.value);
   else console.error(`stream stopped: ${settled.reason instanceof Error ? settled.reason.message : settled.reason}`);
@@ -2289,17 +2291,13 @@ writeFileSync(
 const ungraded = results.filter((r) => !r.error && !r.facts && tasks.find((t) => t.id === r.task)!.must.length).length;
 if (JOURNAL) {
   // Every stream's units, journalled now or by an earlier attempt: then the results file holds them all.
-  const units = worlds.reduce(
-    (n, w) =>
-      n +
-      live.length *
-        (w.daySizes
-          ? w.daySizes.filter((k) => k > 0).length
-          : DAY > 0
-            ? Math.ceil(w.tasks.length / DAY)
-            : selectedCount(w.tasks)),
-    0,
-  );
+  const units = worlds.reduce((n, w) => {
+    let streamsOf: number;
+    if (w.daySizes) streamsOf = w.daySizes.filter((k) => k > 0).length;
+    else if (DAY > 0) streamsOf = Math.ceil(w.tasks.length / DAY);
+    else streamsOf = selectedCount(w.tasks);
+    return n + live.length * streamsOf;
+  }, 0);
   const have = JOURNAL.done.size + JOURNAL.written;
   if (noteTimer) clearInterval(noteTimer);
   if (have < units) JOURNAL.noteSpent(spent);
