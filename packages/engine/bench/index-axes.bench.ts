@@ -53,7 +53,12 @@ const pct = (xs: number[], p: number) =>
   [...xs].sort((a, b) => a - b)[Math.min(xs.length - 1, Math.floor(xs.length * p))]!;
 const med = (xs: number[]) => pct(xs, 0.5);
 const r1 = (x: number) => Math.round(x * 10) / 10;
-const varint = (x: number) => (x < 128 ? 1 : x < 16_384 ? 2 : x < 2_097_152 ? 3 : 4);
+const varint = (x: number) => {
+  if (x < 128) return 1;
+  if (x < 16_384) return 2;
+  if (x < 2_097_152) return 3;
+  return 4;
+};
 const buf = new Uint32Array(1 << 16);
 
 function indexAxes(N: number): void {

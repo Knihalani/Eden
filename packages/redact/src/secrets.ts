@@ -328,7 +328,9 @@ export function goRegex(pattern: string): RegExp {
     const char = source[at]!;
     if (char === "\\") {
       const next = source[at + 1] ?? "";
-      out += next === "z" ? "$" : next === "A" ? "^" : char + next;
+      if (next === "z") out += "$";
+      else if (next === "A") out += "^";
+      else out += char + next;
       at++;
     } else if (char === "[") {
       const end = classEnd(source, at);
