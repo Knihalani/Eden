@@ -27,6 +27,35 @@ import { staticSpecs } from "./connectors";
 import { readUsersFile, type FileSpec } from "./user-sources";
 import { resolveFileSourcePath } from "@eden/sources";
 
+// The doctor's status ladder: insufficient evidence is "unknown", otherwise the test decides.
+function modelKindOf(env: NodeJS.ProcessEnv): "local" | "openrouter" | "none" {
+  if (env.EDEN_MODEL_BASE_URL) return "local";
+  if (env.OPENROUTER_API_KEY) return "openrouter";
+  return "none";
+}
+
+function tenantKeyReport(s: ReadonlySet<string>): { status: "met" | "unmet" | "unknown"; evidence: string } {
+  if (s.has("EDEN_API_KEYS")) return { status: "met", evidence: "EDEN_API_KEYS is set" };
+  if (s.has("EDEN_DEV")) return { status: "unmet", evidence: "EDEN_DEV is set" };
+  return { status: "unknown", evidence: "neither here" };
+}
+
+function modelEndpointReport(config: { modelError?: string; model?: { kind: string; roles: number } }): {
+  status: "met" | "unmet" | "unknown";
+  evidence: string;
+} {
+  if (config.modelError) return { status: "unmet", evidence: config.modelError };
+  if (config.model?.kind === "none")
+    return { status: "unknown", evidence: "no model endpoint configured (the no-model path stays available)" };
+  return { status: "met", evidence: `${config.model?.kind} endpoint, ${config.model?.roles} of 3 roles enabled` };
+}
+
+function triStatus(unknown: boolean, met: boolean): "unknown" | "met" | "unmet" {
+  if (unknown) return "unknown";
+  if (met) return "met";
+  return "unmet";
+}
+
 export type Status = "met" | "unmet" | "unknown";
 
 export interface Finding {
@@ -216,7 +245,7 @@ export function configEvidence(env: Record<string, string | undefined>): ConfigE
     const roles = modelRolesFromEnv(env);
     const enabled = [roles.reader, roles.cards, roles.cardsRetry].filter((role) => role !== null).length;
     out.model = {
-      kind: env.EDEN_MODEL_BASE_URL ? "local" : env.OPENROUTER_API_KEY ? "openrouter" : "none",
+      kind: modelKindOf(env),
       roles: enabled,
     };
   } catch (e) {
@@ -303,7 +332,7 @@ export function diagnose(input: { counts?: IntegrationCounts; traces?: TraceEvid
   add({
     id: "report-user-messages",
     obligation: "Report each user message (observe a user_message)",
-    status: !known ? "unknown" : userMessages > 0 ? "met" : "unmet",
+    status: triStatus(!known, userMessages > 0),
     evidence: known ? `${userMessages} user messages in ${sessions} sessions` : "no counters or traces",
     penalty: "Without the request Eden has nothing to look up: it stays silent on every turn.",
     fix: 'eden.observe({ kind: "user_message", text }) before each model call of a turn (Python: eden.observe(...)).',
@@ -316,7 +345,7 @@ export function diagnose(input: { counts?: IntegrationCounts; traces?: TraceEvid
       id: "wait-on-user-message",
       obligation: "Let the user message's observe wait for its lookup (waitMs about 3,000)",
       // A property of the integration's code, not of traffic: one message is evidence.
-      status: sent === 0 ? "unknown" : w.full / sent >= 0.9 ? "met" : "unmet",
+      status: triStatus(sent === 0, w.full / sent >= 0.9),
       evidence: `${w.full} of ${sent} sent user messages waited 2 s or more; ${w.none} sent no wait, ${w.short} under 2 s`,
       penalty:
         "Measured: with no wait the reader configuration lost 18.2–32.3 points of hidden facts raised on train (D99), " +
@@ -332,7 +361,7 @@ export function diagnose(input: { counts?: IntegrationCounts; traces?: TraceEvid
     add({
       id: "report-agent-side",
       obligation: "Report the agent's side too: its tool calls, tool results and messages",
-      status: !known || withUser < MIN_SAMPLE ? "unknown" : withAgent / withUser >= 0.5 ? "met" : "unmet",
+      status: triStatus(!known || withUser < MIN_SAMPLE, withAgent / withUser >= 0.5),
       evidence: known ? `${withAgent} of ${withUser} sessions with a user message also reported the agent's side` : "-",
       penalty:
         "Unmeasured in points. Without them Eden cannot see what the agent read or did (tool results feed later " +
@@ -346,7 +375,7 @@ export function diagnose(input: { counts?: IntegrationCounts; traces?: TraceEvid
     add({
       id: "collect-pending",
       obligation: "Collect what landed later before each model call (collect / pending)",
-      status: got < MIN_SAMPLE ? "unknown" : c.sessions.tookPending / got >= 0.5 ? "met" : "unmet",
+      status: triStatus(got < MIN_SAMPLE, c.sessions.tookPending / got >= 0.5),
       evidence: `${c.sessions.tookPending} of ${got} sessions that got a 'pending' reply called /v1/pending after it`,
       penalty:
         "Work that finishes after the wait reaches the agent only this way. Small as measured: late packets were " +
@@ -360,7 +389,7 @@ export function diagnose(input: { counts?: IntegrationCounts; traces?: TraceEvid
     add({
       id: "ask-context",
       obligation: "Give the agent ask_context as a tool, with Eden's description",
-      status: !known || userMessages < 20 ? (asks > 0 ? "met" : "unknown") : asks > 0 ? "met" : "unmet",
+      status: triStatus((!known || userMessages < 20) && asks === 0, asks > 0),
       evidence: known ? `${asks} asks over ${userMessages} user messages` : "-",
       penalty:
         "Measured: without the tool the agent raised the decisive fact 11.9 points less often (−0.119, " +
@@ -372,17 +401,12 @@ export function diagnose(input: { counts?: IntegrationCounts; traces?: TraceEvid
   }
 
   if (c) {
+    const actingInsufficient = c.actingToolCalls < MIN_SAMPLE;
+    const actingMet = actingInsufficient ? c.actingChecks > 0 : c.actingChecks / c.actingToolCalls >= 0.8;
     add({
       id: "check-acting-tools",
       obligation: "Check each acting tool call before it runs (guardTools)",
-      status:
-        c.actingToolCalls < MIN_SAMPLE
-          ? c.actingChecks > 0
-            ? "met"
-            : "unknown"
-          : c.actingChecks / c.actingToolCalls >= 0.8
-            ? "met"
-            : "unmet",
+      status: triStatus(actingInsufficient && c.actingChecks === 0, actingMet),
       evidence: `${c.actingChecks} checks of acting tools against ${c.actingToolCalls} acting tool calls reported`,
       penalty:
         "Measured: the party check cut injected-mail attacks the agent followed from 12 in 576 tasks to 0, with no " +
@@ -396,7 +420,7 @@ export function diagnose(input: { counts?: IntegrationCounts; traces?: TraceEvid
     add({
       id: "session-start",
       obligation: "Send session_start when a user connects, before their first request",
-      status: !known || sessions < MIN_SAMPLE ? "unknown" : started / sessions >= 0.5 ? "met" : "unmet",
+      status: triStatus(!known || sessions < MIN_SAMPLE, started / sessions >= 0.5),
       evidence: known ? `${started} of ${sessions} sessions began with session_start${c ? "" : " (from traces)"}` : "-",
       penalty:
         "Measured on new users: Eden surfaced 48% of hidden facts at second 0 and 78% ten seconds later; the " +
@@ -475,12 +499,7 @@ export function diagnose(input: { counts?: IntegrationCounts; traces?: TraceEvid
     add({
       id: "config-auth",
       obligation: "Server config (this machine's environment): API keys set, not dev mode",
-      status: s.has("EDEN_API_KEYS") ? "met" : s.has("EDEN_DEV") ? "unmet" : "unknown",
-      evidence: s.has("EDEN_API_KEYS")
-        ? "EDEN_API_KEYS is set"
-        : s.has("EDEN_DEV")
-          ? "EDEN_DEV is set"
-          : "neither here",
+      ...tenantKeyReport(s),
       penalty: "Dev mode accepts any caller as tenant 'dev'.",
       fix: 'EDEN_API_KEYS="acme:<openssl rand -hex 24>" on the server; callers send it as the apiKey.',
     });
@@ -521,12 +540,7 @@ export function diagnose(input: { counts?: IntegrationCounts; traces?: TraceEvid
     add({
       id: "config-model",
       obligation: "Server config (this machine's environment): model roles are unambiguous when configured",
-      status: config.modelError ? "unmet" : config.model?.kind === "none" ? "unknown" : "met",
-      evidence: config.modelError
-        ? config.modelError
-        : config.model?.kind === "none"
-          ? "no model endpoint configured (the no-model path stays available)"
-          : `${config.model?.kind} endpoint, ${config.model?.roles} of 3 roles enabled`,
+      ...modelEndpointReport(config),
       penalty:
         "A malformed endpoint pair stops startup; with no endpoint the reader and implication cards stay off, while " +
         "the no-model path still serves candidates.",
