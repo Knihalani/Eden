@@ -2247,6 +2247,15 @@ export class CardEnricher {
           return pb - pa;
         })
         .slice(0, 256);
+      // The sweep is hours of silent work at boot scale, and its failure shapes — starvation, a stall
+      // no embed latency explains, scoring frozen while priority waits — were invisible until inferred
+      // from what verdicts never fired. One line per round, never per item.
+      this.deps.trace?.("screenSweep.round", {
+        rest: rest.length,
+        priority: pending.filter(([hash]) => u.verdictPriority.has(hash)).length,
+        scored: u.scores.size,
+        width: u.sweepWidth,
+      });
       let stopped = true;
       let i = 0;
       while (i < pending.length && !u.abort.signal.aborted) {
@@ -2288,6 +2297,7 @@ export class CardEnricher {
           }
           if (wrongWidth) {
             // A changed embedding model, not a transient gap: the sweep is over, scoring fail-open.
+            this.deps.trace?.("screenSweep.dead", { scored: u.scores.size });
             u.sweepDead = true;
             return;
           }
@@ -2304,6 +2314,7 @@ export class CardEnricher {
           // failure at width one is the endpoint's, and hammering a down endpoint helps no one.
           const backoff = u.sweepWidth > 1 ? 2_000 : 60_000;
           u.sweepRetryAt = this.deps.now() + backoff;
+          this.deps.trace?.("screenSweep.backoff", { width: u.sweepWidth, backoff, scored: u.scores.size });
           // The retry cannot wait on extraction traffic to re-kick: an idle user — or one whose queue
           // already drained — has no traffic, and the backlog it carries is exactly the case the sweep
           // exists for. The timer re-fires the sweep once; the gate inside observes the backoff for
