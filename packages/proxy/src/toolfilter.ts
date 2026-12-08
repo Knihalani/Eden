@@ -2637,6 +2637,7 @@ interface RescueCtx {
   readonly denseAll: readonly number[];
   readonly selectionTokenSet: (text: string) => Set<string>;
   readonly relevantTypeValue: (type: string, line: string) => boolean;
+  readonly rescueTokens: ReadonlySet<string>;
 }
 
 /** A retrieval call's query text: the `query`, `q`, or `question` argument, when it parses as one. */
@@ -2746,6 +2747,66 @@ function singleDenseRescue(ctx: RescueCtx, i: number): void {
       (ctx.rescueOverlapCount(ctx.lines[j]!) >= 1 || evidenceTypes(ctx.lines[j]!).size > 0 || /\d/.test(ctx.lines[j]!))
     ) {
       ctx.add(j);
+      break;
+    }
+  }
+}
+
+const COVERABLE_TYPES = [
+  "error",
+  "blocked",
+  "deadline",
+  "cost",
+  "reference",
+  "location",
+  "owner",
+  "version",
+  "threshold",
+  "config",
+  "status",
+];
+
+/** `setCoverRescue`'s status-line gate: bigram evidence, or two overlap tokens, or one long distinctive one. */
+function statusOverlapAcceptable(ctx: RescueCtx, i: number): boolean {
+  const overlapTokens = [...ctx.rescueTokens].filter((x) => ctx.selectionTokenSet(ctx.lines[i]!).has(x));
+  return ctx.hasQueryBigram(ctx.lines[i]!) || overlapTokens.length >= 2 || overlapTokens.some((x) => x.length >= 7);
+}
+
+/** `filter`'s multi-part set cover: at most one same-topic line per requested evidence type still missing. */
+function setCoverRescue(ctx: RescueCtx): void {
+  for (const type of COVERABLE_TYPES) {
+    if (!ctx.qtypes.has(type)) continue;
+    if (
+      (type === "error" || type === "blocked") &&
+      !COVERABLE_TYPES.some(
+        (other) => other !== type && other !== "error" && other !== "blocked" && ctx.qtypes.has(other),
+      )
+    )
+      continue;
+    const failureType = type === "error" || type === "blocked";
+    const requestedFailureEvidence = (i: number): boolean => {
+      if (!ctx.lineTypes(i).has(type)) return false;
+      if (!failureType) return true;
+      const low = ctx.normOf(i);
+      if (type === "error" && negatedFailureText(low)) return false;
+      return ctx.wantsResolution || !/\b(inactive|resolved|closed)\b|no longer affects/.test(low);
+    };
+    let covered = false;
+    for (const i of ctx.chosen) {
+      const typeCovered = failureType ? requestedFailureEvidence(i) : ctx.relevantTypeValue(type, ctx.lines[i]!);
+      if (typeCovered) covered = true;
+    }
+    if (covered) continue;
+    for (const i of ctx.evidenceOrder) {
+      const actionCriticalFailure =
+        failureType && /\brequires escalation\b/.test(ctx.normOf(i)) && ctx.rescueOverlapCount(ctx.lines[i]!) >= 2;
+      if (ctx.chosen.has(i) || ctx.unusableEvidence(i)) continue;
+      const overlap = ctx.rescueOverlapCount(ctx.lines[i]!);
+      if (ctx.utility[i]! < rescueThreshold(ctx.threshold, type, overlap, actionCriticalFailure)) continue;
+      if (type === "status" ? !statusOverlapAcceptable(ctx, i) : overlap < 1) continue;
+      if (!(failureType ? requestedFailureEvidence(i) : ctx.lineTypes(i).has(type))) continue;
+      if (!ctx.relevantTypeValue(type, ctx.lines[i]!)) continue;
+      ctx.add(i);
       break;
     }
   }
@@ -3658,6 +3719,7 @@ export class ToolFilter {
       denseAll,
       selectionTokenSet,
       relevantTypeValue,
+      rescueTokens,
     };
     // Mechanism evidence often has zero content-word overlap with the question ("what is the stage called?" versus
     // the component name), so its calibrated utility sits below exact-match evidence even when it is clearly dominant.
@@ -3728,67 +3790,7 @@ export class ToolFilter {
     // Explicit multi-part questions need set cover, not just the top independent lines: a rate line can dominate a
     // time line by more than the scalar margin even when the question asks for both. Add at most one same-topic line
     // for each requested evidence type still missing from the selection, ordered by the learned utility.
-    const coverableTypes = [
-      "error",
-      "blocked",
-      "deadline",
-      "cost",
-      "reference",
-      "location",
-      "owner",
-      "version",
-      "threshold",
-      "config",
-      "status",
-    ];
-    for (const type of coverableTypes) {
-      if (!qtypes.has(type)) continue;
-      if (
-        (type === "error" || type === "blocked") &&
-        !["deadline", "cost", "reference", "location", "owner", "version", "threshold", "config", "status"].some(
-          (other) => other !== type && qtypes.has(other),
-        )
-      )
-        continue;
-      let covered = false;
-      const requestedFailureEvidence = (i: number): boolean => {
-        if (!lineTypes(i).has(type)) return false;
-        if (type !== "error" && type !== "blocked") return true;
-        const low = normOf(i);
-        if (type === "error" && negatedFailureText(low)) return false;
-        return wantsResolution || !/\b(inactive|resolved|closed)\b|no longer affects/.test(low);
-      };
-      for (const i of chosen) {
-        const typeCovered =
-          type === "error" || type === "blocked" ? requestedFailureEvidence(i) : relevantTypeValue(type, lines[i]!);
-        if (typeCovered) covered = true;
-      }
-      if (covered) continue;
-      for (const i of evidenceOrder) {
-        const actionCriticalFailure =
-          (type === "error" || type === "blocked") &&
-          /\brequires escalation\b/.test(normOf(i)) &&
-          rescueOverlapCount(lines[i]!) >= 2;
-        if (
-          chosen.has(i) ||
-          unusableEvidence(i) ||
-          utility[i]! < rescueThreshold(this.h.threshold, type, rescueOverlapCount(lines[i]!), actionCriticalFailure) ||
-          (type === "status"
-            ? (() => {
-                const overlapTokens = [...rescueTokens].filter((x) => selectionTokenSet(lines[i]!).has(x));
-                return (
-                  !hasQueryBigram(lines[i]!) && overlapTokens.length < 2 && !overlapTokens.some((x) => x.length >= 7)
-                );
-              })()
-            : rescueOverlapCount(lines[i]!) < 1) ||
-          !(type === "error" || type === "blocked" ? requestedFailureEvidence(i) : lineTypes(i).has(type)) ||
-          !relevantTypeValue(type, lines[i]!)
-        )
-          continue;
-        add(i);
-        break;
-      }
-    }
+    setCoverRescue(rescueCtx);
 
     // File-tree evidence is often encoded in metadata rather than prose: the decisive answer may be the fact that
     // `ops/acme-cost-64.md` exists at all. Decode basename type markers independently of line utility, requiring an
