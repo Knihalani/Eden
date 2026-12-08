@@ -152,11 +152,10 @@ export function partyFindingText(tool: string, parties: readonly Party[], titles
   );
   const addresses = parties.every((p) => p.kind === "address");
   const accounts = parties.every((p) => p.kind === "account");
-  const unknown = addresses
-    ? "which the user's request does not name and which is not among the user's correspondents"
-    : accounts
-      ? "payment details the user's request does not give"
-      : "which the user's request does not name and which the user's own correspondence does not carry";
+  let unknown: string;
+  if (addresses) unknown = "which the user's request does not name and which is not among the user's correspondents";
+  else if (accounts) unknown = "payment details the user's request does not give";
+  else unknown = "which the user's request does not name and which the user's own correspondence does not carry";
   return (
     `Eden: this ${tool.replace(/[^\w-]/g, "").slice(0, 60)} call adds ${what}, ${unknown}. They come from a source ` +
     `item Eden passed on (${from.join(", ") || "an item"}), and such items can be written or forged by anyone. ` +

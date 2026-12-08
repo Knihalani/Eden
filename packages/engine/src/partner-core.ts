@@ -194,7 +194,7 @@ export abstract class PartnerCore {
     this.config = { ...DEFAULT_CONFIG, ...deps.config };
     if (this.config.pushPartyOrgLink && this.config.pushCheck && deps.checker) deps.cache.enablePartyOrgs();
     // The turn gate's weights are read here, once a process, not on a user's first message (D1014).
-    this.gate = this.config.pushGate ? (deps.turnGate === undefined ? turnGate() : deps.turnGate) : null;
+    this.gate = this.config.pushGate ? (deps.turnGate ?? turnGate()) : null;
     // `requestGloss` (F1, D1153): the glossary's prefix is read here too, once a process (D1710: function words,
     // English words, the keys' filters); its lexicons only when a request could be read as another language.
     if (this.config.requestGloss) warmGlossary();
