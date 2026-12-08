@@ -190,6 +190,9 @@ function gmailItem(m: GmailMessage): ContextItem {
     ["to", "to"],
     ["cc", "cc"],
     ["delivered-to", "delivered-to"],
+    // `from`: the sender position rides structured so retrieval reads it without reparsing — the body-first
+    // text carries the same line at its tail, outside the header block a text parse can trust (D2225).
+    ["from", "from"],
   ] as const) {
     // All of them, not the first: a forwarded item carries one Delivered-To per hop, and the delivery
     // that reached the user can sit in any of them.

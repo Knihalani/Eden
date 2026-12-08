@@ -23,11 +23,15 @@ import { forwardDays, startDay } from "./grounding";
  * vendor's sixteen receipts lost every "what did I pay Link" ask to founder threads whose bodies merely contained
  * the common word.
  */
-const senderTokensOf = (text: string): Set<string> => {
-  const head = text.slice(0, 2_000);
+const senderTokensOf = (item: { text?: string; meta?: Record<string, string> }): Set<string> => {
+  const head = (item.text ?? "").slice(0, 2_000);
   const blank = head.search(/\n[ \t]*\n/);
   const block = blank >= 0 ? head.slice(0, blank) : head;
-  const from = /^from:\s*(.+)$/im.exec(block);
+  // The structured sender first (D2225): connectors report it in meta — the body-first text of a real mail
+  // carries the same line at its tail, where a header-block parse cannot trust it. File-shaped items hold the
+  // header block in the text itself and meta stays empty, so the parse is the fallback, not the shape.
+  const fromLine = item.meta?.from ?? "";
+  const from = fromLine ? [null, fromLine] : /^from:\s*(.+)$/im.exec(block);
   const out = new Set<string>();
   if (!from) return out;
   const line = from[1]!;
@@ -47,8 +51,8 @@ const entityWords = (e: string): string[] =>
   (e.toLowerCase().match(/[a-z][a-z'-]{1,30}/g) ?? []).map((w) => w.replace(/^['-]+|['-]+$/g, ""));
 
 /** Every word of the entity appears in the sender position — exact tokens, so "LinkedIn" never matches "link". */
-const senderHitOf = (text: string, expanded: string[]): boolean => {
-  const tokens = senderTokensOf(text);
+const senderHitOf = (item: { text?: string; meta?: Record<string, string> }, expanded: string[]): boolean => {
+  const tokens = senderTokensOf(item);
   if (tokens.size === 0) return false;
   return expanded.some((e) => {
     const words = entityWords(e);
@@ -1171,7 +1175,7 @@ export abstract class PartnerDelivery extends PartnerCore {
           // A sender hit (D2225) is evidence the entity bonus cannot give: the common-word entity matches bodies
           // across the corpus, but only the vendor's own items are FROM it. The bonus leads them over noise whose
           // entity flag is the same common word worn in the body.
-          const senderHit = senderHitOf(h.item.text ?? "", expanded);
+          const senderHit = senderHitOf(h.item, expanded);
           const score =
             Math.max(coverage * noise, denseScored, timedFloor) +
             (entityHit ? this.config.entityBonus * noise : 0) +

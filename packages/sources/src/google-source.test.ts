@@ -79,6 +79,7 @@ test("gmail: addressing stays in meta, with every delivered-to hop", async () =>
     to: "all@example.com",
     cc: "Priya <priya@example.com>",
     "delivered-to": "forwarder@example.com, kaiav@example.com",
+    from: "ops@example.com",
   });
   expect(item!.meta!.deliveredTo).toBeUndefined();
   expect(item!.text).not.toContain("all@example.com");
