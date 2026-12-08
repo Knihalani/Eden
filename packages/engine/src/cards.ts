@@ -864,6 +864,25 @@ export class ModelCardMaker implements CardMaker {
 // items the pass exists for, and a truncated pass wastes every token it spent. 8,192 is completion headroom
 // for the tail (the hardest single item measured 1,051); the split-retry stays the backstop past it.
 export const VERDICT_MAX_TOKENS = 8_192;
+/** The verdict reply's shape, for endpoints with constrained decoding: the grammar commits the model to
+ *  the answer, and the commitment is the speedup — measured on the live endpoint: the same batch in 44s at
+ *  917 tokens where unconstrainted JSON mode took 163s at 3,492, the governing-vs-foreign discrimination
+ *  intact in both. Where the endpoint refuses schemas the adapter falls back to object mode, then none —
+ *  correctness never depends on the constraint. */
+export const VERDICT_JSON_SCHEMA = {
+  type: "object",
+  properties: {
+    verdicts: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: { i: { type: "integer" }, noise: { type: "boolean" } },
+        required: ["i", "noise"],
+      },
+    },
+  },
+  required: ["verdicts"],
+} as const;
 /** A verdict pass's deadline, far past the interactive default: ten items of deliberation on a GPU shared
  *  with extraction measured 178s against the 120s wall every pass died at — silently, fail-open, the sweep
  *  consuming items it never read. Background work can wait; interactive calls keep their own deadline. */
@@ -953,6 +972,7 @@ export async function readVerdicts(
       maxTokens: VERDICT_MAX_TOKENS,
       timeoutMs: VERDICT_TIMEOUT_MS,
       json: true,
+      jsonSchema: VERDICT_JSON_SCHEMA,
       signal,
     });
     return {
