@@ -772,6 +772,13 @@ export interface VerdictBatch {
   costUsd: number;
   /** The reply hit the output cap (`finish_reason` "length"): what parsed stands, but the budget may be short. */
   truncated?: boolean;
+  /** The pass died at its own deadline: the lane's failure, never the items'. The fail-open still
+   *  stands — the verdicts are null and the priors stand — but the sweep reads the flag and splits:
+   *  batch generation time is the sum of per-item deliberations, and a batch too wide for the lane
+   *  is narrower work, not unverdictable work. Without it the timeout was indistinguishable from a
+   *  parse failure, and the split-retry never fired on the live path (measured: every timed-out
+   *  batch burned three null-retries of lane time, then consumed the items unread). */
+  timedOut?: boolean;
 }
 
 /** What a maker returns for a batch. */
@@ -998,9 +1005,15 @@ export async function readVerdicts(
       costUsd: res.costUsd,
       truncated: res.truncated === true,
     };
-  } catch {
-    // No verdict is the screen's verdict standing — fail open, never wrong.
-    return { verdicts: items.map(() => null), costUsd: 0 };
+  } catch (e) {
+    // No verdict is the screen's verdict standing — fail open, never wrong. The timeout rides with it:
+    // the piggyback must never see the throw, but the sweep must know the difference between a read
+    // that answered nothing and a read that never happened.
+    return {
+      verdicts: items.map(() => null),
+      costUsd: 0,
+      ...((e as { name?: string } | undefined)?.name === "TimeoutError" ? { timedOut: true } : {}),
+    };
   }
 }
 
@@ -2397,7 +2410,7 @@ export class CardEnricher {
     if (v.truncated === true) this.stats.verdictTruncated++;
     if (v.verdicts.every((x) => x === null)) this.stats.verdictUnread++;
     if (u.abort.signal.aborted || this.users.get(key) !== u) return false;
-    if (v.truncated === true && v.verdicts.every((x) => x === null) && held.length > 1) {
+    if ((v.truncated === true || v.timedOut === true) && v.verdicts.every((x) => x === null) && held.length > 1) {
       const mid = Math.floor(held.length / 2);
       u.verdictWidth = Math.max(1, mid);
       if (!(await this.verdictBatch(u, key, session, held.slice(0, mid), owners))) return false;
@@ -2406,7 +2419,7 @@ export class CardEnricher {
     // A completed pass at full width is the lane's capacity proven: widen toward the cap so a quiet
     // hour stops paying the boot hour's narrowness. A short pass proves nothing — it never tested
     // the width — and a truncated one narrows instead, above.
-    if (v.truncated !== true && held.length >= u.verdictWidth) u.verdictWidth = Math.min(10, u.verdictWidth + 1);
+    if (v.truncated !== true && v.timedOut !== true && held.length >= u.verdictWidth) u.verdictWidth = Math.min(10, u.verdictWidth + 1);
     for (let i = 0; i < held.length; i++) {
       const hash = held[i]!.id;
       if (!u.holders.has(hash)) continue;

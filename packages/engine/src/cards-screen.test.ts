@@ -449,6 +449,30 @@ describe("cardsScreen: the embedding screen at extraction admission", () => {
     expect(events).toContain("verdictBatch.done");
   });
 
+  test("a timed-out batch flag splits like a throw: the production fail-open still recovers", async () => {
+    // readVerdicts never throws to the piggyback — its timeout comes back as a flag on an all-null
+    // batch. If the split keyed only on the throw, the live path never split at all: measured — every
+    // timed-out batch burned three null-retries of lane time, then consumed the items unread.
+    const maker = new TableMaker();
+    const shapes: number[] = [];
+    maker.verdict = async (items: unknown[]) => {
+      shapes.push(items.length);
+      if (items.length > 1) return { verdicts: items.map(() => null), costUsd: 0, timedOut: true };
+      return { verdicts: [true], costUsd: 0 };
+    };
+    const judged = new Map<string, number>();
+    const e = cardEnricher(maker, {
+      screen: screen([0, 0]),
+      judge: ((_s: Scope, hash: string, score: number) => void judged.set(hash, score)) as never,
+    });
+    e.enqueue(scope, [item("v1", "Petting zoo day", FACTOID), item("v2", "Petting zoo visit", FACTOID)], () => true);
+    await e.idle();
+    await new Promise((r) => setTimeout(r, 400));
+    expect(shapes.some((n) => n === 2)).toBe(true);
+    expect(shapes.filter((n) => n === 1).length).toBe(2);
+    expect([...judged.values()].filter((s) => s === 0.02).length).toBe(2);
+  });
+
   test("within seating priority the verdict order is citation order, not enqueue order", async () => {
     // A noise band's copies tie on screen score — the template stamps them identical. If the tie-break
     // is enqueue order the top-seated copies wait behind every deeper sibling; measured live: 33
