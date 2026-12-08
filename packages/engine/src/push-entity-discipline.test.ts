@@ -149,6 +149,14 @@ describe("the payment shape within the discipline (D2230)", () => {
     expect(cites.indexOf("mail:receipt")).toBeLessThan(cites.indexOf("mail:code"));
   });
 
+  test("a comparative cost ask shapes payment-first though it names neither temporal nor payment verb (D2236)", async () => {
+    const p = setup([CODE, RECEIPT]);
+    const answer = await p.ask({ ...ref(), question: "Is DigitalOcean Support expensive?" });
+    const cites = answer.citations.map((c) => c.itemId);
+    expect(cites).toContain("mail:receipt");
+    expect(cites.indexOf("mail:receipt")).toBeLessThan(cites.indexOf("mail:code"));
+  });
+
   test("a non-payment temporal ask keeps the plain newest-first ordering", async () => {
     const p = setup([RECEIPT, CODE]);
     const answer = await p.ask({ ...ref(), question: "What was the last mail from DigitalOcean Support?" });

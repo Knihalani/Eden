@@ -410,7 +410,7 @@ export abstract class PartnerAsk extends PartnerVerdict {
       // single-vendor's did — the newest-first ordering is what "last" adds, not the shape. Measured on the real
       // corpus: without it both vendors' registration notices outranked both invoices.
       if (
-        /\b(pay|paid|payment|payments|cost|invoice|invoices|receipt|receipts|charge|charged|spent|spend|bill|billed|price)\b/i.test(
+        /\b(pay|paid|payment|payments|cost|costs|invoice|invoices|receipt|receipts|charge|charged|spent|spend|bill|billed|price|prices|expensive|cheaper|cheapest)\b/i.test(
           cue.raw,
         )
       ) {
