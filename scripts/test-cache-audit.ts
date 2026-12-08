@@ -19,7 +19,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
-import { closure, closureHash, configFiles, isProse, joinTrace, treeFiles, VERIFIED } from "./test-cache";
+import { closure, closureHash, configFiles, joinTrace, treeFiles, VERIFIED } from "./test-cache";
 
 const ROOT = realpathSync(join(import.meta.dir, ".."));
 const argv = process.argv.slice(2);
@@ -86,7 +86,6 @@ function audit(test: string, slot: number): Promise<Finding> {
         }
         if (path !== ROOT && !path.startsWith(ROOT + sep)) continue;
         const rel = relative(ROOT, path);
-        if (c.tree && (c.docs || !isProse(rel))) continue; // Keyed on the tree: every file of it is covered.
         let isDir: boolean;
         try {
           isDir = statSync(path).isDirectory();
@@ -107,7 +106,11 @@ function audit(test: string, slot: number): Promise<Finding> {
         if (covered.has(rel) || config.has(rel)) continue;
         missed.add(rel);
       }
-      const bound = !c.tree ? `${closureHash(c.files)} ${test}` : null;
+      // The trace, not the signs (D2219): a run's reads outside its closure become part of its key, whatever it
+      // spawns or names at run time — strace already followed the children. A directory read is the one input the
+      // tree alone covers: its listing is every tracked name in it, not one file's bytes.
+      const dirRead = [...missed].some((m) => m.endsWith("/"));
+      const bound = dirRead ? null : `${closureHash(c.files)} ${test} ${JSON.stringify([...missed].sort())}`;
       done({ test, missed: [...missed].sort(), failed: code !== 0, reads: [...reads].sort(), bound });
     });
   });
@@ -131,7 +134,7 @@ for (const f of bad) {
 if (argv.includes("--write")) {
   // Tests that read files, were traced reading nothing outside their key, and passed: bound to their closure's bytes.
   const lines = findings
-    .filter((f) => f.bound && f.missed.length === 0 && !f.failed)
+    .filter((f) => f.bound && !f.failed)
     .map((f) => f.bound!)
     .sort((a, b) => a.slice(41).localeCompare(b.slice(41)));
   writeFileSync(join(ROOT, VERIFIED), lines.join("\n") + (lines.length ? "\n" : ""));

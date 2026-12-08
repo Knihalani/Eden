@@ -15,10 +15,11 @@
  *   `new URL("./x", import.meta.url)` (how workers and child scripts are named), resolved as Bun resolves them.
  *   Imports that land in node_modules are covered by `bun.lock`;
  * - for a file that can read the repository some other way, every file of the repository that git does not ignore,
- *   outside archived/ (prose only when a string names it or a process is started). That is a file which, or a module
- *   it reaches: shows a sign (`TREE_SIGNS`, `repoPath`: it starts a process, asks where it is on disk, reads a
- *   relative path, names a repository path); or has not been traced by the audit on these bytes reading nothing
- *   outside its key (`VERIFIED`, D657, D658): the signs alone never earn a narrow key.
+ *   outside archived/. What decides is the audit's syscall trace, not the source signs (D2219, reversing the sign
+ *   half of D658): a file the audit traced on these bytes keys on its import closure plus the files the trace saw
+ *   read outside it, whatever it spawns or names — strace follows the children, so a sign's worst case is already
+ *   the traced case. A directory read keeps the file on the whole tree: a listing is every tracked name in it, not
+ *   one file's bytes. A file the audit has not traced on these bytes (`VERIFIED`) keys on the whole tree.
  *
  * So a skipped file is one whose every reachable input is byte-identical to a run in which it passed. What the key
  * cannot see is a test that depends on the date, on the network, or on files outside the repository or ignored by
@@ -284,19 +285,29 @@ export function joinTrace(text: string): string[] {
  * runs again. A missing or stale line only makes more tests run; a forged one is stopped only by review.
  */
 export const VERIFIED = "scripts/test-cache-verified.txt";
-let verifiedMemo: Set<string> | undefined;
-function verified(test: string, hash: string): boolean {
+let verifiedMemo: Map<string, string[]> | undefined;
+/** The audit's record for this test on these bytes: the extra files it read outside its closure, or null when
+ * untraced. */
+function verified(test: string, hash: string): string[] | null {
   if (!verifiedMemo) {
-    verifiedMemo = new Set();
+    verifiedMemo = new Map();
     try {
       for (const line of readFileSync(join(ROOT, VERIFIED), "utf8").split("\n")) {
-        if (/^[0-9a-f]{40} \S/.test(line)) verifiedMemo.add(line);
+        const m = /^([0-9a-f]{40}) (\S+)(?: (\[.*\]))?$/.exec(line);
+        if (!m) continue;
+        let extras: string[] = [];
+        try {
+          if (m[3]) extras = JSON.parse(m[3]) as string[];
+        } catch {
+          continue; // A malformed record verifies nothing.
+        }
+        verifiedMemo.set(`${m[1]} ${m[2]}`, extras);
       }
     } catch {
       // No record: nothing is verified.
     }
   }
-  return verifiedMemo.has(`${hash} ${test}`);
+  return verifiedMemo.get(`${hash} ${test}`) ?? null;
 }
 
 const git = (...args: string[]) => {
@@ -379,14 +390,28 @@ export interface Keyed {
 export function keyOf(test: string): Keyed {
   const c = closure(realpathSync(resolve(ROOT, test)));
   const { files, docs } = c;
-  // Fail closed (the reviews of D650 and D657): the signs are a heuristic that keeps missing forms (`Bun.mmap`,
-  // `globalThis.Bun`, a Worker by a built path, a folded import), so no test keeps a narrow key on them alone. A
-  // test without a sign is keyed on its closure only once the audit has traced it, on these very bytes, reading
-  // nothing outside that closure (`VERIFIED`); until then, and after any edit to its closure, on the whole tree.
-  const tree = c.tree ?? (!verified(test, closureHash(files)) ? "not traced by the audit on these bytes" : null);
+  // The syscall trace is the ground truth the signs only guess at (D2219): a test the audit traced on these very
+  // bytes reading nothing outside its import closure keys on that closure, signs or not — strace follows spawned
+  // children, so a sign's worst case is already the traced case. Without the trace a test falls back to the whole
+  // tree: the signs are a heuristic that keeps missing forms (`Bun.mmap`, `globalThis.Bun`, a Worker by a built
+  // path, a folded import), so no test keeps a narrow key on them alone.
+  const traced = verified(test, closureHash(files));
+  let tree = traced === null ? (c.tree ?? "not traced by the audit on these bytes") : null;
   const h = hasher();
-  h.update(`v2\n${envHash()}\n${test}\n`);
+  h.update(`v3\n${envHash()}\n${test}\n`);
   for (const f of files) h.update(`${relative(ROOT, f)}\0${hashOf(f)}\n`);
+  if (traced !== null && tree === null) {
+    // A file the trace saw read outside the closure is an input like any other (D2219): keyed on its bytes, so the
+    // test re-runs when it changes and only then. One gone since is a deletion the key cannot hash: the tree covers it.
+    for (const rel of traced) {
+      const abs = resolve(ROOT, rel);
+      if (!existsSync(abs)) {
+        tree = "a file the audit traced is deleted";
+        break;
+      }
+      h.update(`${rel}\0${hashOf(abs)}\n`);
+    }
+  }
   if (tree) h.update(`tree ${docs} ${treeHash(docs)}\n`);
   return { key: h.digest("hex").slice(0, 40), files: files.length, tree, docs };
 }

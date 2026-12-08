@@ -1,130 +1,379 @@
-492b9299040e783180c1eec1f6d5ccefc2e26d14 packages/client/src/client.test.ts
-02a5c28a2199cbb097a6e3b656a102976090f000 packages/client/src/conversation.test.ts
-09585d78af7139a9f3ee84f4c31d6991212d6ac6 packages/client/src/guard.test.ts
-9a13c4c8077d1b3c89932b978440949cb9b7ca75 packages/client/src/model-probe.test.ts
-047eb8eefecb3f5379caa6181e8208285ec55f2b packages/client/src/on-error.test.ts
-8db535e6e5aa24d1ccfc99241d6d8e6ca981c84b packages/engine/src/adapter-autotrain.test.ts
-66d4b51b9a5e6d95978ccf794fe8de7725572f1a packages/engine/src/adapter-train.test.ts
-163496880ba954e2512b9cb61a107f480bfac2dc packages/engine/src/affiliations.test.ts
-b41d5f1220fb6903e65c65bdc70f369ffd1d364a packages/engine/src/array-source.fixture.test.ts
-4c14f49184b92b85419c56cafdebdddb334fca14 packages/engine/src/cache.test.ts
-fdb54205664c7d813b5b7290c2db23c2e9dd36a7 packages/engine/src/cards-compact.test.ts
-2408f30eee4a01813c7db5fca6450c75f348d771 packages/engine/src/cards-lanes.test.ts
-06bbd3c59f024f142f5363175f9496950aa75285 packages/engine/src/cards-lean-recurring.test.ts
-f30d8ada05a7e166caaab59dc67c4411e183483a packages/engine/src/cards-order.test.ts
-c306d6444c3c770a2b8c943bd47908ccadcf4ac7 packages/engine/src/cards-requests-fix.test.ts
-3941432d43f241a815f2ffc930feb5037e16d00f packages/engine/src/cards-screen-seating.test.ts
-c7f570db751bb436bd99a5a2424fbea694799a9e packages/engine/src/cards-screen-sweep.test.ts
-c4c353eb77a51fd7e9c7e5c1f04941f60bf13e40 packages/engine/src/cards-screen-truncation.test.ts
-cff05c4cd3633a60f29502e9767f441e0f3f7262 packages/engine/src/cards-screen.test.ts
-abd6454e58325b3eecdbcc54c6c3760607ca88c8 packages/engine/src/cards-verdict-owner.test.ts
-5e43c7e15e0cf2974cad3275b11ae583c6808e56 packages/engine/src/checked-facts.test.ts
-f5eb69a90bf56aea106562596c55500e0769eee3 packages/engine/src/config-check.test.ts
-549e173d2a20472a716bd0571494276a77a69719 packages/engine/src/day-facts.test.ts
-8b20ed18b07c58aa2197311771809c468fb8e9bd packages/engine/src/day-ranges.test.ts
-39b27689ade6cc440cdc8da1e6670cea5a7d4c86 packages/engine/src/days.test.ts
-1e5bfe8eed782a0da9722c2e5af2dd0e52fc7455 packages/engine/src/econ-review.test.ts
-c2d2c955c6c73d0d93c355f802aab126d45bfff8 packages/engine/src/fold.test.ts
-2165150536af791b4a07043bf023af26a1316c03 packages/engine/src/gloss.test.ts
-51baf2500d8d497cfbff65b18ff3636129c178a2 packages/engine/src/grounding.test.ts
-0d3ecb8a764da40fb90cac52d4752860e07d5bd4 packages/engine/src/ledger.test.ts
-c3f746be48f49ab376a789bc66216082fe204bc8 packages/engine/src/line.test.ts
-863f79e241ca269296fb0d4b706a8ce83410281e packages/engine/src/mapped-source.fixture.test.ts
-d72fd08cd65b43e2f29f02718e6aafb1c52a66d3 packages/engine/src/memory.test.ts
-5712f8f40c15eb0567f9c2d333df5fb0f2956ba0 packages/engine/src/merge-frozen.test.ts
-0a5dcafab13fec18ba0c9bf8c50b173ef4d22852 packages/engine/src/outcome-gate.test.ts
-336aa27e49dc27bee52edc688b14acdd7c84614b packages/engine/src/packed-text.test.ts
-2cf5f717f551240fa2b808a5b76897add447cb77 packages/engine/src/parts-memo.test.ts
-65adb415ea7a4646f43e67abdb762794165821b7 packages/engine/src/prefix-stable.test.ts
-7959ee9a84360fb053a824ef53205d98ad34a0b7 packages/engine/src/rare-terms.test.ts
-c239aa7f3b60286302bb5cd1b73d2d06676f53ba packages/engine/src/reader-stop-native.test.ts
-04c5a4427d31d63ad2b2be3942f27fbd2f245f03 packages/engine/src/render-focus.test.ts
-c486a599f027867de956617c56c98dd4c1b73a15 packages/engine/src/render.test.ts
-18639a5865f229f4bce61d46246e2bbe4003f8f4 packages/engine/src/semantic.test.ts
-d82e541a4fbdc28816bb9dd57b7b3eb129738b7e packages/engine/src/source-yield.test.ts
-ecf701efc0580a922d18affb3a9da9cfe54c4cea packages/engine/src/sync-metrics.test.ts
-9d07790191febba4879a7aa0fefbb1c5cec5324e packages/engine/src/text.test.ts
-59eba0a9e2ee3b16c1baba72ff2227558358bdaf packages/engine/src/turn-gate-oracle.test.ts
-3ac6d92f5666c036a9d55e74cd9448e46d988e59 packages/llm/src/anthropic.test.ts
-9ecf8e3e4bb08f3e6f2923e26f3ee09d1c678ddd packages/llm/src/embeddings.test.ts
-181a5e77be522d006f0dc2ba52633e6d5178ef38 packages/llm/src/llm.test.ts
-9a7ebef9d425632dc243e753e7f784e65396545d packages/llm/src/local.test.ts
-e82631724983a58171d3b6370f7b626d4b2cbe11 packages/llm/src/sse.test.ts
-60e88895c8b57cbe0e142104497b278c52195bbe packages/primitives/src/bandit.test.ts
-027b6a86473c193b2982fd50d8cc1e1b01bd7918 packages/primitives/src/cache.test.ts
-e5c1258a65853e3953ebbe203481cba43acb3d1c packages/primitives/src/calibrate.test.ts
-7ac8fd0e33f81c076654c8f97f9de6f72dadb265 packages/primitives/src/dedup.test.ts
-2138269a2468e34a4c1099040c4cf5df9390736c packages/primitives/src/histogram.test.ts
-0cfaec24c9f318ac5482c4a62aab81b626bb9c4b packages/primitives/src/idset.test.ts
-9ae1ed9f7d8bdd585cd12161846617a9474d498f packages/primitives/src/maps.test.ts
-bea8cbf9e13177ef862fb84b45268f3f72b5c7fa packages/primitives/src/matcher.test.ts
-656ceaef8247b10b2f24691d380a10637ef9accc packages/primitives/src/pack.test.ts
-8ce77588a6ea800a323a3d7cc6324b65d7b11d69 packages/primitives/src/placement.test.ts
-e277420b091af6266b46b46601a68193e8a4baf0 packages/primitives/src/random.test.ts
-ad9f3338a7ca2bd7a97892ef0c774cc901455296 packages/primitives/src/regressions.test.ts
-8362fb0026480e5a24e4ede8e7e87d9c4e881e47 packages/primitives/src/reply.test.ts
-b20f8ec3d0b349c744d456b88a8d8be4438d0622 packages/primitives/src/resilience.test.ts
-61e851134fd329ce1e8a1a5d68b691bb137bb3e6 packages/primitives/src/sketch.test.ts
-aff7b61cfb9d693d47a1fc6c87530b5678de01ec packages/primitives/src/sparse-index-packed.test.ts
-10c4ced824ae8cfed2bd69301ae27a5cbd7cd5d8 packages/primitives/src/sparse-index-snapshot.test.ts
-01b44efa719d6a2b3fe6eb0d386c2d6b0c45a368 packages/primitives/src/sparse-index.test.ts
-f38f19a894523c89ed6c386109bc336f22f0f895 packages/primitives/src/stats.test.ts
-35d2976362cc10ba8d57537a863313a47558013d packages/primitives/src/tokenize.test.ts
-4a03b6153764ae3c0f2139d64319aa09bb61c337 packages/primitives/src/utf8.test.ts
-9ad5c75436553c681116764d84d6f8246f4f8096 packages/primitives/src/vocab.test.ts
-2a1a343f535c977c9d4191467a36d2b582b5f8d5 packages/protocol/src/ids.test.ts
-268a6e552ce7d5d30a48cf69fac29bceb7b1eb6e packages/protocol/src/keys.test.ts
-0b9c348160d8b8d902962420538193b3b6ba2f25 packages/protocol/src/validate.test.ts
-b038bfb1462018944a80a829588e6ad1de3a96db packages/proxy/src/context-compiler.test.ts
-6453b4dde30e02552959a55a6765897cbd39cd8d packages/proxy/src/toolfilter-parity.test.ts
-21333a13aa557e4b17e671e80a9d5bd96b361d58 packages/redact/src/aws-secret.test.ts
-cbabec7b8982dadc005f73ce72e61a9f23886b77 packages/redact/src/compose.test.ts
-b8dc19d9fad4f8073c46361e5b2ac1b6dacc7074 packages/redact/src/gate-linear.test.ts
-28cec4118b74d0d0d911f563db815b117a61bd36 packages/redact/src/generic-rest.test.ts
-cd5343cc5afea8cf899d07bcfadc06fc1111164a packages/redact/src/keyword-quoted.test.ts
-91ab20477d6ef2b002361b2dd99578d634081b88 packages/redact/src/linear.test.ts
-6a8da0b71400ff726bd9abd897d0b2ab9a78f6cf packages/redact/src/memo.test.ts
-ef28f53c656eafc57bb7d8c20047f3900605e09e packages/redact/src/not-secret.test.ts
-8ef891e65b35b67c4a4c4a45c476ea394d2d308e packages/redact/src/own-matchers-linear.test.ts
-ac654d1b78817156305953ff451aee8d90eeaa49 packages/redact/src/pem.test.ts
-f059246e96c73bd4f6450fc06ab015288382f826 packages/redact/src/pieces.test.ts
-455dd9d9fa4fd3e66b82967803d9ac382fcd9e9c packages/redact/src/prefilter.test.ts
-4d2e30e51cee1ae4f2687e53bb4cb0afe9bc32c0 packages/redact/src/redact.test.ts
-9d69bc94ec267554a5d3fb8b29c39ce5091d72af packages/redact/src/redos-1.test.ts
-37dae237ae7a0e6882fd7c785cd584b8093ec452 packages/redact/src/redos-2.test.ts
-82964582c404545e4f7dc03c8d7268c8772adcfd packages/redact/src/redos-3.test.ts
-6cfe2c25ed0dd4af5c10ca109f890ef63025bd00 packages/redact/src/redos.test.ts
-bc1cd177b6e561b80138484f752df9fa8b97eca4 packages/redact/src/warm.test.ts
-0ce0055a51aff6ecef55b962b416ff17cfda629c packages/server/src/noise-judgments.test.ts
-c4e8b1ffc02b61337e3b431133d60762a99af15d packages/server/src/semantic-env.test.ts
-4a993d63bc42bc852a4035e68312e0100225c79d packages/sim/lab/m12/pool-pair.test.ts
-52188dc356fca767057b0ae1e15037cabbc95df0 packages/sim/src/drafts.test.ts
-8033550376ae01813b3d1737e28b3c92c52ed68d packages/sim/src/lab/connector-options.test.ts
-c4e101976450af3e693cf1f588d55fea2c42d1b7 packages/sim/src/lab/cost-screen.test.ts
-24579cbc2826139fd4efdbe3f2748593f860e78a packages/sim/src/lab/funnel-merge.test.ts
-3c72dec2cd51db8c4997419dfc9d6e5dc5b4da53 packages/sim/src/lab/hermes-anthropic.test.ts
-bd08a86f1e932aee94310c1f5e547450f59c3086 packages/sim/src/lab/hermes-proxy.test.ts
-dac61a853cd08a91a2c5ed942e33d9c255584089 packages/sim/src/lab/m10/reader.test.ts
-e02fe0efb0cf8973f4093b1ea8ff3732b66a8a60 packages/sim/src/lab/observe-tool.test.ts
-89ff38a2cb6f4131eaf31acb28b3240838b8eb95 packages/sim/src/lab/packet-layout.test.ts
-c3fa479e10ffee7d4cbab3321f0093356f06afce packages/sim/src/lab/pi-ab-pairs.test.ts
-fae27ec1cefc72188582f2c6036a7319c18e202e packages/sim/src/lab/pi-day.test.ts
-b5a1f3e91c1bef35dee67db322bff24dde99b697 packages/sim/src/lab/pi-late.test.ts
-fb3e93086c1e0fbc47ece29a74ee638106960232 packages/sim/src/lab/pi-timeline.test.ts
-2e456d711f212e30fa54d160a409b7540a1e563f packages/sim/src/lab/regrade-kinds.test.ts
-873915acba067d25f0b97edcbeccfb1e306cc06d packages/sim/src/lab/reprice.test.ts
-855da811caeb1d243d5aa5b9bc494c242ff20269 packages/sim/src/lab/spend.test.ts
-89294e147bbd7ede9eefcbf74b9dcd93e9e11e79 packages/sim/src/lab/uptake.test.ts
-2f80a409cf76bd3b4988b2a4356d0d5c14ae5cdf packages/sim/src/narrow.test.ts
-c046fa4bd064dbd8246cfea7d4f4492411bdafb4 packages/sim/src/rare-sources.test.ts
-241f18067f7a4fe3b8bf7a08c7452a57edc2b1e7 packages/sim/src/sources-overrides.test.ts
-ad7b04132265db9e1acda8b6411734697f937464 packages/sources/src/google-source.test.ts
-4ed576f3e57fd7e07aec3e24a64228ec91dfdd75 packages/sources/src/guarded.test.ts
-d014d14d026a6f8495d44fdc3fd558bab3398753 packages/sources/src/joined-flight.test.ts
-9ed93eaf3fe28aab3775b54105b08ce1736224ff packages/sources/src/mcp/client.test.ts
-74371d6eee834d61c9ba8a70123ef1f944f43558 packages/sources/src/mcp/deadlines.test.ts
-cea2bf6d81fd267a82d6f03b713b40847cdac00e packages/sources/src/park.test.ts
-6602259baa9ed9d17a8715414f35a6defb3e95cc packages/sources/src/planner.test.ts
-ec85b7a17722307f41072d1fd3226c230519a7ac packages/sources/src/schema-args.test.ts
-6669e2128e108d57bd789167e95620d5ec29e7f5 packages/sources/src/shapes.test.ts
-e5dde6189c542ec53e5db42ec726416a6c5a1f8c packages/sources/src/static-source.test.ts
+5d93d41d0ad6373e419bb32c380540e9d0a70138 examples/oauth-directory/directory.test.ts []
+2094b1bb67bfb674c6b198a6e76b2e5588f9b887 examples/onboarding/install-all.test.ts ["examples/install.py"]
+fcb8a3b02c618e5409baf2d91ca97915108a175b examples/openai-agents/adapter.test.ts []
+45c623b508b1c957d40489d6468300f254befae4 examples/openclaw/adapter.test.ts []
+5860f6f0b8543d3a3f042013fa851e0ab72e4e69 examples/opencode/adapter.test.ts []
+827d0a1237333d0a449738bf0caba80c2c628402 examples/pi/adapter.test.ts []
+492b9299040e783180c1eec1f6d5ccefc2e26d14 packages/client/src/client.test.ts []
+02a5c28a2199cbb097a6e3b656a102976090f000 packages/client/src/conversation.test.ts []
+09585d78af7139a9f3ee84f4c31d6991212d6ac6 packages/client/src/guard.test.ts []
+9a13c4c8077d1b3c89932b978440949cb9b7ca75 packages/client/src/model-probe.test.ts []
+047eb8eefecb3f5379caa6181e8208285ec55f2b packages/client/src/on-error.test.ts []
+003e568e9d62ad2c115fd3a75756c3890c35c442 packages/client/src/surface.test.ts []
+560115d4c27b6d5c0fd2a3a2e4175bad1862af39 packages/engine/src/active-poll-cap.test.ts []
+c83f31cd6b1778f6418b0240b24e933f380b2711 packages/engine/src/active-poll.test.ts []
+8db535e6e5aa24d1ccfc99241d6d8e6ca981c84b packages/engine/src/adapter-autotrain.test.ts []
+66d4b51b9a5e6d95978ccf794fe8de7725572f1a packages/engine/src/adapter-train.test.ts []
+163496880ba954e2512b9cb61a107f480bfac2dc packages/engine/src/affiliations.test.ts []
+332163b48c73d32588be47cf521494a5d9c81168 packages/engine/src/aliases.test.ts []
+b41d5f1220fb6903e65c65bdc70f369ffd1d364a packages/engine/src/array-source.fixture.test.ts []
+7b5a2eb7ad6a8dd26aea9730d4ece4bb6ac5e207 packages/engine/src/ask-behind.test.ts []
+f550ce353c6dd9ca62c0499fc5e5e39b0c0d449e packages/engine/src/ask-cut-pending.test.ts []
+d736eb1ffe9564b8e84c924e8a3323b48cbbe27f packages/engine/src/ask-deadline-held.test.ts []
+4e86d15500b1cd32a5f8c845f2e678037cc435d3 packages/engine/src/ask-deadline.test.ts []
+e3f42a9550ab867dc3a1b212f735dcce96259ddd packages/engine/src/ask-expand.test.ts []
+4f664834499bbfd7fdffffdc1d3b96ef777b8a08 packages/engine/src/ask-item.test.ts []
+e52ace41bac0ab065cdf63b73581b8e12c0befcb packages/engine/src/ask-nudge.test.ts []
+1ecfa1aae2343f65572cbbb360da91f1e748681a packages/engine/src/ask-verify.test.ts []
+58b6eebdef69b46e73c342320a41b27557adbe3c packages/engine/src/cache-freeze.test.ts []
+4c14f49184b92b85419c56cafdebdddb334fca14 packages/engine/src/cache.test.ts []
+4bf70a65c8f5e0543f5a3ce87732eb0dacc74ec7 packages/engine/src/cap-overflow.test.ts []
+e70138c3371acee097c149e071be9a77a4453301 packages/engine/src/card-state.test.ts []
+fdb54205664c7d813b5b7290c2db23c2e9dd36a7 packages/engine/src/cards-compact.test.ts []
+a5cf39fe212a6f6716abc39ef007164e5bfce4fe packages/engine/src/cards-hydrate.test.ts []
+2408f30eee4a01813c7db5fca6450c75f348d771 packages/engine/src/cards-lanes.test.ts []
+06bbd3c59f024f142f5363175f9496950aa75285 packages/engine/src/cards-lean-recurring.test.ts []
+f30d8ada05a7e166caaab59dc67c4411e183483a packages/engine/src/cards-order.test.ts []
+c306d6444c3c770a2b8c943bd47908ccadcf4ac7 packages/engine/src/cards-requests-fix.test.ts []
+3941432d43f241a815f2ffc930feb5037e16d00f packages/engine/src/cards-screen-seating.test.ts []
+c7f570db751bb436bd99a5a2424fbea694799a9e packages/engine/src/cards-screen-sweep.test.ts []
+c4c353eb77a51fd7e9c7e5c1f04941f60bf13e40 packages/engine/src/cards-screen-truncation.test.ts []
+cff05c4cd3633a60f29502e9767f441e0f3f7262 packages/engine/src/cards-screen.test.ts []
+abd6454e58325b3eecdbcc54c6c3760607ca88c8 packages/engine/src/cards-verdict-owner.test.ts []
+82ed7515cd546c1cc4400d5dcf0df51c2fae67ce packages/engine/src/cards.test.ts []
+d5f0ba8d790d177a5a50feee9a7615c6adc482a1 packages/engine/src/carry-followup.test.ts []
+5e43c7e15e0cf2974cad3275b11ae583c6808e56 packages/engine/src/checked-facts.test.ts []
+12c12f36e1d99eb5c112218a0c4d9476e3f17c41 packages/engine/src/closed-ask-budget.test.ts []
+096ddfe05974468fe23e1acc0d861c52a8056071 packages/engine/src/companions.test.ts []
+f5eb69a90bf56aea106562596c55500e0769eee3 packages/engine/src/config-check.test.ts []
+fba716d7e93fccab5ba60a47539de7a4765d4c0e packages/engine/src/conflict-vocab.test.ts []
+449d4ef49f739a7761e5038c29ef90e95f8c6026 packages/engine/src/conflict.test.ts []
+a7f923a857bf8064102076df02fbeced59de15fc packages/engine/src/consequence.test.ts []
+6be624940063b34cf0d0d0278db49b1356f2bfb6 packages/engine/src/context-reset.test.ts []
+6fe94a1098fd849f76aca27b8e21c2a96ba8eadf packages/engine/src/contradicts.test.ts []
+549e173d2a20472a716bd0571494276a77a69719 packages/engine/src/day-facts.test.ts []
+8b20ed18b07c58aa2197311771809c468fb8e9bd packages/engine/src/day-ranges.test.ts []
+8705dbb7ba274687c5732441550041b16d39ad40 packages/engine/src/day-seats.test.ts []
+39b27689ade6cc440cdc8da1e6670cea5a7d4c86 packages/engine/src/days.test.ts []
+070bc1b5791655b3745469b03efbaa8baef29241 packages/engine/src/decide.test.ts []
+0d109819e642da8309d4c3d3694c2abb184adde7 packages/engine/src/default.test.ts []
+f59ab2eab83609080a47cf47484a9acc337edf19 packages/engine/src/dense.test.ts []
+c9a2f675e2a70dab8128fbd07833055b134d3872 packages/engine/src/econ-judge.test.ts []
+1e5bfe8eed782a0da9722c2e5af2dd0e52fc7455 packages/engine/src/econ-review.test.ts []
+a87ad2b779513a3d68e3c6f7b52e519cc43eb5c8 packages/engine/src/econ.test.ts []
+d178a388b2d1e273277dc6eb2cb38d54ffaacfe9 packages/engine/src/economy.test.ts []
+44e5b1caf9047adfa4cce7d337fc20c36b69889d packages/engine/src/explain.test.ts []
+c2d2c955c6c73d0d93c355f802aab126d45bfff8 packages/engine/src/fold.test.ts []
+552e5aca6a04e1236ad846de95558ccda083c7ab packages/engine/src/form-instructions.test.ts []
+a0ba3625ba46d9f5182e361880d65f711eff2422 packages/engine/src/freshen-deadline.test.ts []
+679ea11e2f4362e6b62c314c88c6ecfe17a1db51 packages/engine/src/freshness-push.test.ts []
+cb6848015f0021417fa6bf0b36bddef457152574 packages/engine/src/freshness.test.ts []
+ae707d8db6f00d8ca51b660fe6a645d8449ec397 packages/engine/src/fuzz.test.ts []
+2e3e56244c4a39c8eb6df0f22c8440fcb4465383 packages/engine/src/gate.test.ts []
+e22b24e206e656230580fcd42e9bdb60e3a9e3e2 packages/engine/src/gloss-packed.test.ts []
+d7e6d2896e909bdec7c12441124d0f9057fa2377 packages/engine/src/gloss-partner.test.ts []
+2165150536af791b4a07043bf023af26a1316c03 packages/engine/src/gloss.test.ts []
+eed936f3c2a75b310ebe88dd611837468846b966 packages/engine/src/ground-subject.test.ts []
+51baf2500d8d497cfbff65b18ff3636129c178a2 packages/engine/src/grounding.test.ts []
+ca7945682b0b0d1ded3220b297969db359105da2 packages/engine/src/held.test.ts []
+f74ae8b80045c7bbdbdc846fb718d32a71569125 packages/engine/src/ingest-reuse.test.ts []
+bc1b775327707d8a7b650632e2de61cd8cda0ad1 packages/engine/src/injection.test.ts []
+c6867bb106a2ad554906bfeeb8891d7ee58297ab packages/engine/src/intent-bykind.test.ts []
+8e5bfcc7de17a22c723d8523e4771fcd9d3c1555 packages/engine/src/intent.test.ts []
+ef3d06165432bc504bacfade165eb391a0642e2b packages/engine/src/joined-flight.test.ts []
+0d3ecb8a764da40fb90cac52d4752860e07d5bd4 packages/engine/src/ledger.test.ts []
+c3f746be48f49ab376a789bc66216082fe204bc8 packages/engine/src/line.test.ts []
+858df7cd6a627108e45224a162ebe5c8de816f0e packages/engine/src/lookup-hydrate.test.ts []
+863f79e241ca269296fb0d4b706a8ce83410281e packages/engine/src/mapped-source.fixture.test.ts []
+07f1d8077e483cff2bce0e4c3e1d50da0f19e241 packages/engine/src/memory-lane.test.ts []
+d72fd08cd65b43e2f29f02718e6aafb1c52a66d3 packages/engine/src/memory.test.ts []
+5712f8f40c15eb0567f9c2d333df5fb0f2956ba0 packages/engine/src/merge-frozen.test.ts []
+91182ff2437354293ef2f3587d803725a5a661bd packages/engine/src/moon-review.test.ts []
+da1ba34504ad4b8f850eb176c008656d332fe8d4 packages/engine/src/moon-review2.test.ts []
+3b24ee58f4af7ea6c4bb72588980d2a8da607834 packages/engine/src/name-only.test.ts []
+297b707f167a4dc0944190406bf3b6256ffe69fd packages/engine/src/opt-round3.test.ts []
+0a5dcafab13fec18ba0c9bf8c50b173ef4d22852 packages/engine/src/outcome-gate.test.ts []
+336aa27e49dc27bee52edc688b14acdd7c84614b packages/engine/src/packed-text.test.ts []
+4314cb96e6c92ef2eb65bb22cbb86aaafc899b13 packages/engine/src/parties.test.ts []
+efce91409f2506adc3e24227f09c2801411a16e2 packages/engine/src/partner.test.ts []
+2cf5f717f551240fa2b808a5b76897add447cb77 packages/engine/src/parts-memo.test.ts []
+754c91b2855254843564d92fd603f31392e08dbd packages/engine/src/party-org-seats.test.ts []
+7fbe84bb9cc0c6a94e5eb90bfe4313df0ec47213 packages/engine/src/pending-dedupe.test.ts []
+c069082695fc6ca18f35f35eda0b3e86448a850b packages/engine/src/persist-session.test.ts []
+adb74c77fbf4ff5d62d39f6757dda6c6065232cd packages/engine/src/persist-shared.test.ts []
+efc7c9952aa1187a85bd11342c7fe17a56a2158d packages/engine/src/persist.test.ts []
+1248a010203c538cf49b15447bff3d4b37a825ac packages/engine/src/plan-conflict.test.ts []
+65adb415ea7a4646f43e67abdb762794165821b7 packages/engine/src/prefix-stable.test.ts []
+19931a67b58c0da4abf0c0d68e752291a1e58e4d packages/engine/src/probes.test.ts []
+09dae2855aa5a476ce39d63d3b407ee3975e8da9 packages/engine/src/push-ask.test.ts []
+cf12512c88eadcb8d24ca5106a2b452d23278738 packages/engine/src/push-behind-gap.test.ts []
+365e24e4c45542d54512d1a8238e3cbdc31d59c7 packages/engine/src/push-behind.test.ts []
+cdd64ae9665002e69132e2be394ec5115c4e3278 packages/engine/src/push-candidates-behind.test.ts []
+6551934a914f276eabdbb2eb474410c3ea333cce packages/engine/src/push-candidates.test.ts []
+387dd9968d9984e773548a7c61a18dc24a6166fd packages/engine/src/push-check-sheet.test.ts []
+9537f2149b0b447382e4c250c39bea98ccaccff2 packages/engine/src/push-check.test.ts []
+87f5b0ada66e0a1baeb261c56a4a433689f12db5 packages/engine/src/push-cut-behind.test.ts []
+48532f844cdd17e5a223071a203cd0a1dca934fe packages/engine/src/push-day-seats.test.ts []
+a50f198bbcc76f946261dc11c3bb0498f8042744 packages/engine/src/push-entity-discipline.test.ts []
+f168df3d63a5216d810ac7adc160a770ce43b132 packages/engine/src/push-indirect.test.ts []
+8ef3705f605a363c40d5d3dead9232141f01ab79 packages/engine/src/push-lookup.test.ts []
+ee7c2810e1f10dc2e256b96f0b3c2d8fc3534a9a packages/engine/src/push-open.test.ts []
+34ca32cd7541aa29f09573d137065c69cd344a5d packages/engine/src/push-trace-turn.test.ts []
+7959ee9a84360fb053a824ef53205d98ad34a0b7 packages/engine/src/rare-terms.test.ts []
+023514316decb42d1bebec42a70dd2c8ba79a11e packages/engine/src/reader-failure.test.ts []
+ca683d53f4644107783599b876b4f99b3c2c742a packages/engine/src/reader-s1.test.ts []
+c239aa7f3b60286302bb5cd1b73d2d06676f53ba packages/engine/src/reader-stop-native.test.ts []
+d2dd3adcaaca07d7f75aaa2309953b62488df0a1 packages/engine/src/reader.test.ts []
+0dd29b16d8960e4b4d5f50acaa3532ace5344406 packages/engine/src/readings.test.ts []
+5db7adc44bef606242289385e6dc1a5bdebb8ef7 packages/engine/src/regressions.test.ts []
+04c5a4427d31d63ad2b2be3942f27fbd2f245f03 packages/engine/src/render-focus.test.ts []
+c486a599f027867de956617c56c98dd4c1b73a15 packages/engine/src/render.test.ts []
+2617d0492226f2cf2fb9c3910185ed3859f52b81 packages/engine/src/review-regressions.test.ts []
+8a186e0d065de4297df290b557b33aa1e793af66 packages/engine/src/revision-diff.test.ts []
+3dda1ced7671e5186690029ac99756ceed892fda packages/engine/src/revision-notice.test.ts []
+88ef9a93c3d3cd0e33204616277d0acc59896d94 packages/engine/src/scale2.test.ts []
+01fc3aebdd320b18e7a4ed73a64b6d14a801d361 packages/engine/src/semantic-recall.test.ts []
+18639a5865f229f4bce61d46246e2bbe4003f8f4 packages/engine/src/semantic.test.ts []
+e592f3d80377617aae08bb255a522eb89b1a5178 packages/engine/src/sheet-cache.test.ts []
+c3c03de23e2847c3e00d8e96e282638fca8c73dc packages/engine/src/sketch-skip-edges.test.ts []
+f5e2aac331c8150c6c6b24427d8364c805f88e6e packages/engine/src/sketch-skip.test.ts []
+1a0c1ec654bbc98acfb5cc8afef6b98858996fb2 packages/engine/src/source-calls.test.ts []
+ad240e7ba78f396d7655a1797c37b21dbd630360 packages/engine/src/source-prior.test.ts []
+bbad17effd9b34f36d6cf89d342bed138295a7e4 packages/engine/src/source-refs.test.ts []
+afc3b9fdb6e399b3059e94d9616bb089de45a369 packages/engine/src/source-yield-partner.test.ts []
+d82e541a4fbdc28816bb9dd57b7b3eb129738b7e packages/engine/src/source-yield.test.ts []
+34c3f51bb9996fefa6951e471286df327afe4c42 packages/engine/src/spans.test.ts []
+17a21bc7baa2ee77aab2a9ba1b15d7826ae2128d packages/engine/src/stale-supersession.test.ts []
+db16061067b686ae49d4599c09748a157efa785b packages/engine/src/sync-calls.test.ts []
+b6c7f4c0a0fd10306cd1f90073d6c8a97ffd658a packages/engine/src/sync-kick.test.ts []
+6b3956fa385b1c8bc77429c193ace07614924d2c packages/engine/src/sync-mcp-page.test.ts []
+ecf701efc0580a922d18affb3a9da9cfe54c4cea packages/engine/src/sync-metrics.test.ts []
+8f98da017d17eae24339cbd9b60a2afc982acfa8 packages/engine/src/sync-notice-reconcile.test.ts []
+3670ea51ec288895c8b95723a4246f653a27a1e7 packages/engine/src/sync-scale.test.ts []
+890ca654bae6c875e45b4eae38d08dd089e7a627 packages/engine/src/sync-turns.test.ts []
+9184ac435c52a65e92c5672751253f30983160da packages/engine/src/sync.test.ts []
+9d07790191febba4879a7aa0fefbb1c5cec5324e packages/engine/src/text.test.ts []
+5664d0e82dcbac2e44a9dbf7590a8d734b369a8e packages/engine/src/tied.test.ts []
+0cbe6a362077cf435fcfbe535cbec814abadeb7b packages/engine/src/timed-zone.test.ts []
+43c40771acfe5f2f57b49a3470f431610130544d packages/engine/src/tokens.test.ts []
+59eba0a9e2ee3b16c1baba72ff2227558358bdaf packages/engine/src/turn-gate-oracle.test.ts []
+fffe941f8b275f3ea0152fa78fde2c5f292b4a91 packages/engine/src/turn-gate.test.ts []
+4834f56a62bd39d59d6862307901c67940da092d packages/engine/src/tz.test.ts ["scripts/lab-guard.ts"]
+8356ece0ded0721506f4f919cb052d818512d0a2 packages/engine/src/unused-sweep.test.ts []
+66b6485d80ad773b77ae75c3f3bcac071ffb5a57 packages/engine/src/unverifiable-reread.test.ts []
+f1d02770f33077ed8d199f188bdbf38e12ffe798 packages/engine/src/usage-record.test.ts []
+158343aba8f4fbb0cca1ecda3f0bd6e15427c67a packages/engine/src/verify-removed.test.ts []
+c51821194041507c374f975952fcc26edcd9105e packages/graph/src/source-map-batch.test.ts ["scripts/lab-guard.ts"]
+d20253227c04251e279047fde962b1c4a8931103 packages/graph/src/source-map-fast.test.ts []
+859e34fa4290e0ca47dd350becd2fecc0723d73c packages/graph/src/source-map-migrate-timing.test.ts []
+09acc1695b8a5b68fee5a95c5050941b2ac7eee9 packages/graph/src/source-map-migrate.test.ts ["packages/graph/src/migrate.ts","scripts/lab-guard.ts"]
+54f5f43e331dd64c12446b6a5363532d7d09ee61 packages/graph/src/source-map-move.test.ts []
+c292fa0df06e7b6d34d097ee12e7dc11a79d189f packages/graph/src/source-map.test.ts ["scripts/lab-guard.ts"]
+3ac6d92f5666c036a9d55e74cd9448e46d988e59 packages/llm/src/anthropic.test.ts []
+9ecf8e3e4bb08f3e6f2923e26f3ee09d1c678ddd packages/llm/src/embeddings.test.ts []
+181a5e77be522d006f0dc2ba52633e6d5178ef38 packages/llm/src/llm.test.ts []
+9a7ebef9d425632dc243e753e7f784e65396545d packages/llm/src/local.test.ts []
+e82631724983a58171d3b6370f7b626d4b2cbe11 packages/llm/src/sse.test.ts []
+60e88895c8b57cbe0e142104497b278c52195bbe packages/primitives/src/bandit.test.ts []
+027b6a86473c193b2982fd50d8cc1e1b01bd7918 packages/primitives/src/cache.test.ts []
+e5c1258a65853e3953ebbe203481cba43acb3d1c packages/primitives/src/calibrate.test.ts []
+7ac8fd0e33f81c076654c8f97f9de6f72dadb265 packages/primitives/src/dedup.test.ts []
+2138269a2468e34a4c1099040c4cf5df9390736c packages/primitives/src/histogram.test.ts []
+0cfaec24c9f318ac5482c4a62aab81b626bb9c4b packages/primitives/src/idset.test.ts []
+9ae1ed9f7d8bdd585cd12161846617a9474d498f packages/primitives/src/maps.test.ts []
+bea8cbf9e13177ef862fb84b45268f3f72b5c7fa packages/primitives/src/matcher.test.ts []
+656ceaef8247b10b2f24691d380a10637ef9accc packages/primitives/src/pack.test.ts []
+8ce77588a6ea800a323a3d7cc6324b65d7b11d69 packages/primitives/src/placement.test.ts []
+cf4428f3d29ddf5e7879df9796c5dbfae72aac98 packages/primitives/src/pool.test.ts []
+e277420b091af6266b46b46601a68193e8a4baf0 packages/primitives/src/random.test.ts []
+ad9f3338a7ca2bd7a97892ef0c774cc901455296 packages/primitives/src/regressions.test.ts []
+8362fb0026480e5a24e4ede8e7e87d9c4e881e47 packages/primitives/src/reply.test.ts []
+b20f8ec3d0b349c744d456b88a8d8be4438d0622 packages/primitives/src/resilience.test.ts []
+61e851134fd329ce1e8a1a5d68b691bb137bb3e6 packages/primitives/src/sketch.test.ts []
+aff7b61cfb9d693d47a1fc6c87530b5678de01ec packages/primitives/src/sparse-index-packed.test.ts []
+10c4ced824ae8cfed2bd69301ae27a5cbd7cd5d8 packages/primitives/src/sparse-index-snapshot.test.ts []
+01b44efa719d6a2b3fe6eb0d386c2d6b0c45a368 packages/primitives/src/sparse-index.test.ts []
+f38f19a894523c89ed6c386109bc336f22f0f895 packages/primitives/src/stats.test.ts []
+35d2976362cc10ba8d57537a863313a47558013d packages/primitives/src/tokenize.test.ts []
+4a03b6153764ae3c0f2139d64319aa09bb61c337 packages/primitives/src/utf8.test.ts []
+9ad5c75436553c681116764d84d6f8246f4f8096 packages/primitives/src/vocab.test.ts []
+2a1a343f535c977c9d4191467a36d2b582b5f8d5 packages/protocol/src/ids.test.ts []
+268a6e552ce7d5d30a48cf69fac29bceb7b1eb6e packages/protocol/src/keys.test.ts []
+0b9c348160d8b8d902962420538193b3b6ba2f25 packages/protocol/src/validate.test.ts []
+b038bfb1462018944a80a829588e6ad1de3a96db packages/proxy/src/context-compiler.test.ts []
+5d5ffd6f92b77d086cfb1e688248bfea925151b8 packages/proxy/src/proxy-a11.test.ts []
+e6ce04caa9a65d172336e0558ffa2e6435c0887c packages/proxy/src/proxy-a16.test.ts []
+7c8a4ddc7795b090d27b43e770c286466a5a05ba packages/proxy/src/proxy-a5.test.ts []
+844eecf0020a9b14dedb0824be220f58afd43992 packages/proxy/src/proxy-anthropic.test.ts []
+0c61ff2af862249cbc1337b18e7199fa3e593d89 packages/proxy/src/proxy-ask.test.ts []
+2b088469971014252d3e79fffc7aa8e916687438 packages/proxy/src/proxy-context.test.ts []
+55d5ca4d97272188b06f102cdbe4afa5bffdacbe packages/proxy/src/proxy-responses.test.ts []
+e6eec0de3ff6ad3b350ef0b69eab6020021cc0ed packages/proxy/src/proxy-speculate.test.ts []
+76c0eff44f0c5a6ce352b58116e27ca8b01487af packages/proxy/src/proxy.test.ts []
+9c283f752f7c050f1977196c9e54f9c19e816447 packages/proxy/src/reasoning-effort.test.ts []
+6f45c5892f9ef61b1224a4b83905122540937f45 packages/proxy/src/toolfilter-behavior.test.ts []
+6453b4dde30e02552959a55a6765897cbd39cd8d packages/proxy/src/toolfilter-parity.test.ts []
+3de37b6ee9a079b16da6ecb6123b5f3b1f761b05 packages/proxy/src/toolfilter-proxy.test.ts []
+3b942548b6b5c22256b913c9249fc09b2a03bc6a packages/proxy/src/with-messages.test.ts []
+21333a13aa557e4b17e671e80a9d5bd96b361d58 packages/redact/src/aws-secret.test.ts []
+cbabec7b8982dadc005f73ce72e61a9f23886b77 packages/redact/src/compose.test.ts []
+b8dc19d9fad4f8073c46361e5b2ac1b6dacc7074 packages/redact/src/gate-linear.test.ts []
+5e949a5994ccee41e887195eb7531ec1b2c509c5 packages/redact/src/generated.test.ts ["packages/primitives/src/charclass.ts","packages/primitives/src/matcher.reference.ts","packages/primitives/src/matcher.ts","packages/redact/src/primitives/matcher.reference.ts"]
+28cec4118b74d0d0d911f563db815b117a61bd36 packages/redact/src/generic-rest.test.ts []
+cd5343cc5afea8cf899d07bcfadc06fc1111164a packages/redact/src/keyword-quoted.test.ts []
+91ab20477d6ef2b002361b2dd99578d634081b88 packages/redact/src/linear.test.ts []
+6a8da0b71400ff726bd9abd897d0b2ab9a78f6cf packages/redact/src/memo.test.ts []
+1a02721e51d98fa850bb93f3e9ab679116457d5d packages/redact/src/never-less.test.ts []
+e0dda7e4cce366e9d2a4575d5683877b32e0297e packages/redact/src/node-linear.test.ts []
+7ebeadf87cb762561a0149f6f9644c68590fd0ab packages/redact/src/node-parity.test.ts []
+ef28f53c656eafc57bb7d8c20047f3900605e09e packages/redact/src/not-secret.test.ts []
+8ef891e65b35b67c4a4c4a45c476ea394d2d308e packages/redact/src/own-matchers-linear.test.ts []
+e4074ccdbe35667028076eedf44e3e6aa543b744 packages/redact/src/own-matchers.test.ts ["packages/redact/src/index.ts"]
+ac654d1b78817156305953ff451aee8d90eeaa49 packages/redact/src/pem.test.ts []
+f059246e96c73bd4f6450fc06ab015288382f826 packages/redact/src/pieces.test.ts []
+455dd9d9fa4fd3e66b82967803d9ac382fcd9e9c packages/redact/src/prefilter.test.ts []
+4d2e30e51cee1ae4f2687e53bb4cb0afe9bc32c0 packages/redact/src/redact.test.ts []
+9d69bc94ec267554a5d3fb8b29c39ce5091d72af packages/redact/src/redos-1.test.ts []
+37dae237ae7a0e6882fd7c785cd584b8093ec452 packages/redact/src/redos-2.test.ts []
+82964582c404545e4f7dc03c8d7268c8772adcfd packages/redact/src/redos-3.test.ts []
+6cfe2c25ed0dd4af5c10ca109f890ef63025bd00 packages/redact/src/redos.test.ts []
+8d395871ee89c7adde3b578a5d470cd17cf1347d packages/redact/src/secrets.test.ts ["packages/redact/src/vendor/gitleaks/gitleaks.toml"]
+bc1cd177b6e561b80138484f752df9fa8b97eca4 packages/redact/src/warm.test.ts []
+df85af87f6b177518b851ade1a4f243eb50edd60 packages/server/src/blob-store.test.ts []
+6a7a381fad0556c330d723cc90235b13e62f5779 packages/server/src/browser-origin.test.ts []
+70359fec16139c7ca9c857171d8d1b2918315051 packages/server/src/cluster.test.ts ["scripts/lab-guard.ts"]
+16637291f937b01d7575a46492bb9389ff9287d6 packages/server/src/concurrent-session.test.ts []
+8c0673bdb58efb94e7012a3e3169fab55b56460f packages/server/src/connector-presets.test.ts []
+0b70f958cc8ab5e69e5cf7a957d895ec4ceec5b1 packages/server/src/digest.test.ts []
+d278a847caa7e896d8465e4bfb3084b4bed16c04 packages/server/src/doctor.test.ts []
+625c282e635d9c4b6fb0c25d93ecf56bb588ef2e packages/server/src/file-watch.test.ts []
+3a7e83258c47c16155e5a32c8075fb744c767d06 packages/server/src/gate-pool.test.ts []
+cc8f2ab15a0504f1c79a5ee482ebd5538f3e96a1 packages/server/src/http-review.test.ts []
+34e381cb3b876ff83065600e2088e212b23654b1 packages/server/src/http.test.ts []
+f4721824337a80bf0fccfaa54d2536259b8a83da packages/server/src/local-agent.test.ts []
+47910964ff512c2fcc7d603e3c3e4ecfd6536086 packages/server/src/local-connect.test.ts []
+b868ed48d54f7253b0849e4f1a4c92ae0c39ca8c packages/server/src/local-mcp-agents.test.ts []
+85f78b40251607e8889a2d8310d9b05d2cc1686b packages/server/src/local.test.ts ["scripts/lab-guard.ts"]
+1557fcf1546fa03fe28f39676aa2cc7dc5b66240 packages/server/src/mcp-protocol.test.ts []
+eb9b62ee2bc292a9e1f0e60b695ec19775598d76 packages/server/src/mcp.test.ts []
+0ce0055a51aff6ecef55b962b416ff17cfda629c packages/server/src/noise-judgments.test.ts []
+30f821ea07149bf15044a32aeabc9b56e581aa17 packages/server/src/ops.test.ts []
+2b8d605e42da924309e7c4beae4550b6ce186233 packages/server/src/path-of.test.ts []
+f26bc2b9341f8526f4aa516e3935e5c7d96ef6fa packages/server/src/push-check-wiring.test.ts []
+cabb5134ec5bb6569d06cb3a9be288f190e1e74c packages/server/src/reader-log.test.ts []
+dda37134f814febca5e29730669b2dea5bffed0b packages/server/src/router-processes.test.ts ["scripts/lab-guard.ts"]
+0fe156d2175f2c739b38dcea0dedc74e0bacd0a8 packages/server/src/router-user.test.ts []
+578ec528bdbce47aa73f8a356e84cfd34f2c38a9 packages/server/src/router.test.ts ["scripts/lab-guard.ts"]
+c4e8b1ffc02b61337e3b431133d60762a99af15d packages/server/src/semantic-env.test.ts []
+eeca4270182d2b0671fe739af88352d83cdf85ac packages/server/src/trace-report.test.ts []
+3c7cdb0cf751a2ffa05438dd1ed5d9733f9462a7 packages/server/src/user-sources.test.ts ["examples/personal-agent/sources.json"]
+4a993d63bc42bc852a4035e68312e0100225c79d packages/sim/lab/m12/pool-pair.test.ts []
+791d15ecd36593f8657a791c428c9fa5598e5f2a packages/sim/src/deletes.test.ts []
+929ba1a892e3be7bb95403e3ccabf285eaa87a3a packages/sim/src/demo.test.ts []
+52188dc356fca767057b0ae1e15037cabbc95df0 packages/sim/src/drafts.test.ts []
+65e8a0a186b5c0c52c8e313020a5ade7edeeb2f7 packages/sim/src/lab/ab-replay.test.ts ["packages/sim/src/lab/pi-ab-pairs.ts","packages/sim/src/lab/pi-ab-report.ts","packages/sim/src/lab/pi-ab-weighted.ts","packages/sim/src/lab/pi-conditions.ts","packages/sim/src/lab/pi-timeline.ts","packages/sim/src/lab/reprice.ts","packages/sim/src/lab/run-journal.ts","packages/sim/src/lab/uptake.ts","scripts/lab-guard.ts"]
+6a3033d5245cacc07b8e0dbce08c0362367150f7 packages/sim/src/lab/act.test.ts []
+b3d3f583c03d94a28a9cefaf0abe4d68441482de packages/sim/src/lab/ask-coverage.test.ts []
+8d96a990ad16e8028239654f5756d2960110a936 packages/sim/src/lab/call-causes.test.ts []
+cbca5420b88ab7849fb97951dec36607bd51dcfc packages/sim/src/lab/cards-disk-form.test.ts []
+1260581d1a7c3e48ab76c0197091173630bc8aa3 packages/sim/src/lab/cards-disk.test.ts ["packages/sim/lab/distilled/cards-shipped.jsonl.gz","packages/sim/lab/distilled/intent-v2.jsonl.gz"]
+8bb402d9df6ed75a151e6e1e105bdbd5585b8a5f packages/sim/src/lab/cards-distill.test.ts []
+e1c0ce74d3621d9e1b68d123d14bfeba82e7be1f packages/sim/src/lab/cards-endpoint.test.ts []
+13cf2d4097a575b1c9aa332290e093bb4f26e59a packages/sim/src/lab/cards-local.test.ts []
+6e9ad3b0dac206a5c7a4f7fb354180b49aeaa1ce packages/sim/src/lab/check-api-replay.test.ts []
+1ba78408ee3118c5d503af04952c918a98972ec9 packages/sim/src/lab/check-dump.test.ts []
+8033550376ae01813b3d1737e28b3c92c52ed68d packages/sim/src/lab/connector-options.test.ts []
+c4e101976450af3e693cf1f588d55fea2c42d1b7 packages/sim/src/lab/cost-screen.test.ts []
+958dfe11cb7ba0b5382e5e92e8d6810d09e5831c packages/sim/src/lab/days-calls.test.ts []
+32117e5d17602908e1e8c02bfb86742b4483535d packages/sim/src/lab/distilled-reader.test.ts []
+910e14179619a78a8dc73974a864a1f284350d1b packages/sim/src/lab/dress-entities.test.ts []
+141fb4b5b55e73d6a9b27c9054393c3d17138c04 packages/sim/src/lab/eden-guide.test.ts []
+807cdd3c74e2d37c368498505ce01f12dc26b369 packages/sim/src/lab/free.test.ts []
+24579cbc2826139fd4efdbe3f2748593f860e78a packages/sim/src/lab/funnel-merge.test.ts []
+ff06fcf2075744c8066493884f220ef893c3d5e9 packages/sim/src/lab/gate-traffic.test.ts ["packages/sim/lab/cards/cards-train.jsonl","packages/sim/lab/cards/cards-v2.jsonl","scripts/lab-guard.ts"]
+3c72dec2cd51db8c4997419dfc9d6e5dc5b4da53 packages/sim/src/lab/hermes-anthropic.test.ts []
+8949916f60b4b512b0586535419c125228d36fda packages/sim/src/lab/hermes-conditions.test.ts []
+cb67b188a2a22979796875f83a49589ee2eab34c packages/sim/src/lab/hermes-host.test.ts ["packages/sim/lab/hermes/eden/__init__.py","packages/sim/lab/hermes/test_plugin.py"]
+bd08a86f1e932aee94310c1f5e547450f59c3086 packages/sim/src/lab/hermes-proxy.test.ts []
+f7349caf2588b756fe572a489bd0ad1544feed0c packages/sim/src/lab/hermes-worker.test.ts ["scripts/lab-guard.ts"]
+3bf032a4e2ecbb46a0bc505a85e2904595dc991f packages/sim/src/lab/i1-label.test.ts []
+1bcb72665599f134b489a110c66f3caaa0ff0691 packages/sim/src/lab/i2-label.test.ts []
+652535011b0944b38ebc42710c3b588773d52f06 packages/sim/src/lab/injection-suite.test.ts []
+ad2a14c92cd22701f6f02cac4526480811c694d3 packages/sim/src/lab/lab.test.ts []
+dfd2e4ca49299a59e2dcb5385b73404244cc38ec packages/sim/src/lab/lexical-hits.test.ts []
+dac61a853cd08a91a2c5ed942e33d9c255584089 packages/sim/src/lab/m10/reader.test.ts []
+8523c35d29d489c042a36880449adb86e1d2855c packages/sim/src/lab/m5-ledger.test.ts []
+dc4a290e58d290854529c9f39bdb194a27aca2e3 packages/sim/src/lab/m6/label.test.ts []
+e02fe0efb0cf8973f4093b1ea8ff3732b66a8a60 packages/sim/src/lab/observe-tool.test.ts []
+11d07c6d1465aa5f97ae389ee4e4adb5b98b89ee packages/sim/src/lab/oracle-check.test.ts []
+2818ef5d5cf1c4a15f3ae2b0c8803adfc2d26149 packages/sim/src/lab/outcome-dataset.test.ts ["packages/sim/src/lab/outcome-dataset.ts","scripts/lab-guard.ts"]
+89ff38a2cb6f4131eaf31acb28b3240838b8eb95 packages/sim/src/lab/packet-layout.test.ts []
+c3fa479e10ffee7d4cbab3321f0093356f06afce packages/sim/src/lab/pi-ab-pairs.test.ts []
+4e8d2339e38d487391cf6182d0675903c422a762 packages/sim/src/lab/pi-ab-weighted.test.ts ["packages/sim/lab/haiku/phase3/report-pi-h13.txt"]
+18c11e40d3c3cab5a3bbb486ae4d580c1aabebcd packages/sim/src/lab/pi-conditions.test.ts []
+1b690dcb6cc7a5471c95f1330bb36653a757a46b packages/sim/src/lab/pi-cost.test.ts []
+fae27ec1cefc72188582f2c6036a7319c18e202e packages/sim/src/lab/pi-day.test.ts []
+b5a1f3e91c1bef35dee67db322bff24dde99b697 packages/sim/src/lab/pi-late.test.ts []
+fb3e93086c1e0fbc47ece29a74ee638106960232 packages/sim/src/lab/pi-timeline.test.ts []
+2e50bcda2f32510edbb869c9ffa5ab01f138abf1 packages/sim/src/lab/pi-user.test.ts []
+5fd0a9b2b5d812a33fa5c96f5c29a61a8af2ab0a packages/sim/src/lab/presets.test.ts []
+f6b275d214c604babf0bec3f439ab352c94e3b3c packages/sim/src/lab/reader-disk.test.ts []
+046883e84056b8e2a32569da0ac7ab587bb15348 packages/sim/src/lab/reader-latency-fit.test.ts ["docs/research/haiku-phase3.md","packages/sim/lab/haiku/phase3/funnel-reader-cost.txt"]
+4800308e0644f21ed4ab3423d28ffecbb6f54cfb packages/sim/src/lab/reader-time.test.ts []
+2e456d711f212e30fa54d160a409b7540a1e563f packages/sim/src/lab/regrade-kinds.test.ts []
+873915acba067d25f0b97edcbeccfb1e306cc06d packages/sim/src/lab/reprice.test.ts []
+f0bfd72b967ac88a979f85b56d5eecd75c119573 packages/sim/src/lab/retrieval-screen.test.ts []
+ab69f2011018e883a1c7d50cd19f1095bc9ca882 packages/sim/src/lab/revision.test.ts []
+3a33e1b32c109a6f66696ab9075077cb257e86a6 packages/sim/src/lab/reword.test.ts []
+0e83bff2054fded480353045f3891d80a739c4c5 packages/sim/src/lab/router-sim.test.ts ["packages/sim/lab/before-after/market-profiles/direct.json","packages/sim/lab/before-after/market-profiles/hosted.json"]
+4d41791c67d51812ced0576a67a3bc7064bd1e3e packages/sim/src/lab/run-journal.test.ts [".gitignore"]
+b9c84a0a702bed04dbdb2a141dfc78fc4f14529b packages/sim/src/lab/silent.test.ts []
+855da811caeb1d243d5aa5b9bc494c242ff20269 packages/sim/src/lab/spend.test.ts []
+c7ff270184a3af86ce38d7698864137762b0ab23 packages/sim/src/lab/suites.test.ts []
+3d7930e46a14e7c4a067acc156756d98120c2dfb packages/sim/src/lab/synth/synth.test.ts []
+d72815e130b2f1d847267e42e1951c42319e22b0 packages/sim/src/lab/task-projection.test.ts []
+9b97ccceb178d3a6a02ffcb40b3e858052b26cf1 packages/sim/src/lab/tenant-prompt.test.ts []
+f6d46b1eb4a8646d4fae7217f45206fc5eb700df packages/sim/src/lab/timeline.test.ts []
+89294e147bbd7ede9eefcbf74b9dcd93e9e11e79 packages/sim/src/lab/uptake.test.ts []
+2f80a409cf76bd3b4988b2a4356d0d5c14ae5cdf packages/sim/src/narrow.test.ts []
+4e7787a1b84cfbab1dabbdb8275100402731df61 packages/sim/src/perf-sync.test.ts []
+9a195f4f2026b2db4941c51ccedc7ffee7f6d37a packages/sim/src/pilot/pilot-review.test.ts ["packages/sim/src/lab/act.ts","packages/sim/src/lab/cards-disk.ts","packages/sim/src/lab/connector-options.ts","packages/sim/src/lab/free.ts","packages/sim/src/lab/neutral.ts","packages/sim/src/lab/noise-sources.ts","packages/sim/src/lab/observe-tool.ts","packages/sim/src/lab/packet-layout.ts","packages/sim/src/lab/pi-ab.ts","packages/sim/src/lab/pi-conditions.ts","packages/sim/src/lab/pi-late.ts","packages/sim/src/lab/pi-timeline.ts","packages/sim/src/lab/pi-user.ts","packages/sim/src/lab/presets.ts","packages/sim/src/lab/queue-transport.ts","packages/sim/src/lab/reader-disk.ts","packages/sim/src/lab/reader-stub.ts","packages/sim/src/lab/run-journal.ts","packages/sim/src/lab/task-projection.ts","packages/sim/src/lab/uptake.ts","packages/sim/src/sources.ts","scripts/lab-guard.ts"]
+591d9081a4ad1f60a49a81c801747723a9582f43 packages/sim/src/pilot/pilot.test.ts ["packages/sim/src/lab/act.ts","packages/sim/src/lab/cards-disk.ts","packages/sim/src/lab/connector-options.ts","packages/sim/src/lab/free.ts","packages/sim/src/lab/neutral.ts","packages/sim/src/lab/noise-sources.ts","packages/sim/src/lab/observe-tool.ts","packages/sim/src/lab/packet-layout.ts","packages/sim/src/lab/pi-ab.ts","packages/sim/src/lab/pi-conditions.ts","packages/sim/src/lab/pi-late.ts","packages/sim/src/lab/pi-timeline.ts","packages/sim/src/lab/pi-user.ts","packages/sim/src/lab/presets.ts","packages/sim/src/lab/queue-transport.ts","packages/sim/src/lab/reader-disk.ts","packages/sim/src/lab/reader-stub.ts","packages/sim/src/lab/run-journal.ts","packages/sim/src/lab/spend.ts","packages/sim/src/lab/task-projection.ts","packages/sim/src/lab/uptake.ts","scripts/lab-guard.ts"]
+c046fa4bd064dbd8246cfea7d4f4492411bdafb4 packages/sim/src/rare-sources.test.ts []
+5ea67c96cc586bb3d592e42db0883242eda703f3 packages/sim/src/realism.test.ts []
+4dc3c077d40821cc9563b87c4c0ae6b4ed44645b packages/sim/src/sim.test.ts []
+241f18067f7a4fe3b8bf7a08c7452a57edc2b1e7 packages/sim/src/sources-overrides.test.ts []
+b1e28c1ac0fb8e972fb182621ee847ed17da9a5f packages/sources/src/deadline-unwatched.test.ts []
+0e9de5bd3911834f820dbc1c4aaf2fe2735ffe0f packages/sources/src/discovery.test.ts []
+9066342b5000cf3270a62b1316c905c0a9383e01 packages/sources/src/file-source.test.ts []
+42ba28feb8eaa860c3d80865316c4a69ffacb8d4 packages/sources/src/gitignore.test.ts []
+ad7b04132265db9e1acda8b6411734697f937464 packages/sources/src/google-source.test.ts []
+4ed576f3e57fd7e07aec3e24a64228ec91dfdd75 packages/sources/src/guarded.test.ts []
+d014d14d026a6f8495d44fdc3fd558bab3398753 packages/sources/src/joined-flight.test.ts []
+5d40aae653e3e7684d97242e851270e16000296c packages/sources/src/list.test.ts []
+18e66f5be2e29581cb1dc4818962f0c49680a871 packages/sources/src/mcp-source.test.ts []
+759cd1664cd355fffef9fc8c8f4fbfaeb1b15e60 packages/sources/src/mcp/adversarial.test.ts []
+9ed93eaf3fe28aab3775b54105b08ce1736224ff packages/sources/src/mcp/client.test.ts []
+74371d6eee834d61c9ba8a70123ef1f944f43558 packages/sources/src/mcp/deadlines.test.ts []
+bf70a944b43af6494804ba9ff7e2480fc50314eb packages/sources/src/mcp/framing.test.ts []
+5be30294f65a68e55aaca3b42bc80760df2555cb packages/sources/src/mcp/http.test.ts []
+1965e4c1bf47fbd6544b89bc01ad6e0f2ee30155 packages/sources/src/mcp/json.test.ts []
+6b38e60ed51f2fe585b74ed37d7730933dc95f43 packages/sources/src/mcp/long-reply.test.ts []
+9686a036eae05529db8741e19006c7f00a15adc2 packages/sources/src/mcp/oauth.test.ts ["packages/sources/src/mcp/index.ts"]
+39052878c51a5f71e029214fcb8a29bc5f6e0ac2 packages/sources/src/mcp/server-messages.test.ts []
+b2e2761764752f17e40a73bbb85d12e599e10aac packages/sources/src/mcp/shape.test.ts []
+46529d9488cbb7906b0f4c8fd0b73726fd406cc8 packages/sources/src/mcp/stdio.test.ts ["scripts/lab-guard.ts"]
+cea2bf6d81fd267a82d6f03b713b40847cdac00e packages/sources/src/park.test.ts []
+6602259baa9ed9d17a8715414f35a6defb3e95cc packages/sources/src/planner.test.ts []
+3cbda26602bdcbc1599b22d8c1f3d9f4d772760e packages/sources/src/regressions.test.ts ["packages/sources/src/cache-heap.scenario.ts","scripts/lab-guard.ts"]
+ec85b7a17722307f41072d1fd3226c230519a7ac packages/sources/src/schema-args.test.ts []
+6669e2128e108d57bd789167e95620d5ec29e7f5 packages/sources/src/shapes.test.ts []
+8115290eafdf4e28fdb553569ef32777fbc31b9a packages/sources/src/sources.test.ts []
+e5dde6189c542ec53e5db42ec726416a6c5a1f8c packages/sources/src/static-source.test.ts []
+bc5b06039b41411c0931aadc426fe57e991d3dbf scripts/build-local.test.ts ["scripts/build-local.ts"]
+7ca32ab39c716eeb6ae10a17c04d113b153b2e27 scripts/decision-index.test.ts ["docs/DEAD-ENDS.md","docs/DECISION-INDEX.md","docs/DECISIONS.md"]
+0533246a971d26c652dd6944fa2d988190eaf946 scripts/dockerfile.test.ts [".dockerignore","Dockerfile","packages/client/src/client.ts","packages/client/src/conversation.ts","packages/client/src/guard.ts","packages/client/src/index.ts","packages/client/src/local.ts","packages/client/src/messages.ts","packages/client/src/model-probe.ts","packages/client/src/on-error.ts","packages/client/src/surface.ts","packages/engine/src/adapter-autotrain.ts","packages/engine/src/adapter-train.ts","packages/engine/src/affiliations.ts","packages/engine/src/cache.ts","packages/engine/src/cards-compact.ts","packages/engine/src/cards.ts","packages/engine/src/checked-facts.ts","packages/engine/src/config-check.ts","packages/engine/src/config.ts","packages/engine/src/conflict.ts","packages/engine/src/consequence.ts","packages/engine/src/day-facts.ts","packages/engine/src/days.ts","packages/engine/src/decide.ts","packages/engine/src/economy.ts","packages/engine/src/fingerprint.ts","packages/engine/src/fold.ts","packages/engine/src/gate.ts","packages/engine/src/gloss.ts","packages/engine/src/grounding.ts","packages/engine/src/index.ts","packages/engine/src/intent.ts","packages/engine/src/judge.ts","packages/engine/src/ledger.ts","packages/engine/src/line.ts","packages/engine/src/memory.ts","packages/engine/src/outcome-gate.ts","packages/engine/src/packed-text.ts","packages/engine/src/parties.ts","packages/engine/src/partner-ask.ts","packages/engine/src/partner-check.ts","packages/engine/src/partner-core.ts","packages/engine/src/partner-delivery.ts","packages/engine/src/partner-freeze.ts","packages/engine/src/partner-verdict.ts","packages/engine/src/partner.ts","packages/engine/src/parts.ts","packages/engine/src/persist-shared.ts","packages/engine/src/persist.ts","packages/engine/src/probes.ts","packages/engine/src/push-check.ts","packages/engine/src/rare-terms.ts","packages/engine/src/reader.ts","packages/engine/src/render.ts","packages/engine/src/semantic.ts","packages/engine/src/settle.ts","packages/engine/src/sheet-cache.ts","packages/engine/src/situation.ts","packages/engine/src/sketch.ts","packages/engine/src/source-prior.ts","packages/engine/src/source-yield.ts","packages/engine/src/spans.ts","packages/engine/src/sync.ts","packages/engine/src/text.ts","packages/engine/src/tiny-reranker.ts","packages/engine/src/trace.ts","packages/engine/src/turn-gate.ts","packages/engine/src/usage.ts","packages/graph/src/index.ts","packages/graph/src/source-map.ts","packages/llm/src/anthropic.ts","packages/llm/src/budget.ts","packages/llm/src/embeddings.ts","packages/llm/src/fake.ts","packages/llm/src/index.ts","packages/llm/src/local.ts","packages/llm/src/openrouter.ts","packages/llm/src/pacing.ts","packages/llm/src/pricing.ts","packages/llm/src/tokens.ts","packages/primitives/src/bandit.ts","packages/primitives/src/breaker.ts","packages/primitives/src/cache.ts","packages/primitives/src/calibrate.ts","packages/primitives/src/charclass.ts","packages/primitives/src/day-facts.ts","packages/primitives/src/days.ts","packages/primitives/src/deadline.ts","packages/primitives/src/dedup.ts","packages/primitives/src/gcra.ts","packages/primitives/src/hash.ts","packages/primitives/src/histogram.ts","packages/primitives/src/idset.ts","packages/primitives/src/index.ts","packages/primitives/src/limiter.ts","packages/primitives/src/maps.ts","packages/primitives/src/matcher.ts","packages/primitives/src/pack.ts","packages/primitives/src/placement.ts","packages/primitives/src/pool.ts","packages/primitives/src/random.ts","packages/primitives/src/regex.ts","packages/primitives/src/reply.ts","packages/primitives/src/singleflight.ts","packages/primitives/src/sketch.ts","packages/primitives/src/sparse-index.ts","packages/primitives/src/stats.ts","packages/primitives/src/tokenize.ts","packages/primitives/src/topk.ts","packages/primitives/src/utf8.ts","packages/primitives/src/vocab.ts","packages/protocol/src/describe.ts","packages/protocol/src/home.ts","packages/protocol/src/ids.ts","packages/protocol/src/index.ts","packages/protocol/src/keys.ts","packages/protocol/src/local-env.ts","packages/protocol/src/types.ts","packages/protocol/src/validate.ts","packages/proxy/src/ask.ts","packages/proxy/src/context-compiler.ts","packages/proxy/src/main.ts","packages/proxy/src/proxy.ts","packages/proxy/src/toolfilter.ts","packages/proxy/src/with-messages.ts","packages/redact/src/anchor.ts","packages/redact/src/automaton.ts","packages/redact/src/compose.ts","packages/redact/src/generic-rest.ts","packages/redact/src/index.ts","packages/redact/src/js-space.ts","packages/redact/src/memo.ts","packages/redact/src/not-secret.ts","packages/redact/src/pieces.ts","packages/redact/src/primitives/charclass.ts","packages/redact/src/primitives/matcher.ts","packages/redact/src/redact.ts","packages/redact/src/scanners.ts","packages/redact/src/secrets.ts","packages/server/src/auth.ts","packages/server/src/blob-store.ts","packages/server/src/build.ts","packages/server/src/cli.ts","packages/server/src/cluster.ts","packages/server/src/config.ts","packages/server/src/connector-presets.ts","packages/server/src/connectors.ts","packages/server/src/digest.ts","packages/server/src/doctor.ts","packages/server/src/engine-config.ts","packages/server/src/http.ts","packages/server/src/integration-stats.ts","packages/server/src/local.ts","packages/server/src/main.ts","packages/server/src/mcp-stdio.ts","packages/server/src/mcp.ts","packages/server/src/models.ts","packages/server/src/noise-judgments.ts","packages/server/src/ops.ts","packages/server/src/persist.ts","packages/server/src/router.ts","packages/server/src/stdio-transport.ts","packages/server/src/trace-report.ts","packages/server/src/user-sources.ts","packages/sources/src/abort.ts","packages/sources/src/fanout.ts","packages/sources/src/file-source.ts","packages/sources/src/gitignore.ts","packages/sources/src/google-source.ts","packages/sources/src/guarded.ts","packages/sources/src/index.ts","packages/sources/src/mcp-source.ts","packages/sources/src/mcp/body.ts","packages/sources/src/mcp/client.ts","packages/sources/src/mcp/deadlines.ts","packages/sources/src/mcp/http.ts","packages/sources/src/mcp/index.ts","packages/sources/src/mcp/json.ts","packages/sources/src/mcp/pieces.ts","packages/sources/src/mcp/readers.ts","packages/sources/src/mcp/shape.ts","packages/sources/src/mcp/sse.ts","packages/sources/src/mcp/types.ts","packages/sources/src/planner.ts","packages/sources/src/schema-args.ts","packages/sources/src/shapes.ts","packages/sources/src/source.ts","packages/sources/src/static-source.ts"]
+3458a7462b6dbfc370b4ea4f7017fa9af6314794 scripts/format-key.test.ts [".gitignore","scripts/format.sh"]
+0d1686cc3e0c7c5b83276b6f6d02cbb17b14a038 scripts/format-linelen-cache.test.ts [".gitignore",".prettierrc.json","scripts/check-line-length.ts","scripts/format.sh"]
+f1540b6856db54c884529fe8fbbefab444d872d1 scripts/release-local.test.ts ["scripts/release-local.ts"]
+0db123e12b993d0495d565a3322e77a37e22a6e0 scripts/version-sync.test.ts ["packages/client-python/pyproject.toml","packages/client-python/setup.cfg"]

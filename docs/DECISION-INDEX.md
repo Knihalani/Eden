@@ -26,6 +26,7 @@ Statuses are read from the text by heuristics, so read the row before relying on
 | D2215 | 2026-12-07 | Adopted: the proxy injects an operator-set `reasoning_effort` into chat bodies that name none. | adopted |
 | D2216 | 2026-12-08 | Adopted: reader candidates are entity-boosted, and entity-holding candidates lead the pool where no model judgment reads it. | adopted |
 | D2217 | 2026-12-08 | Adopted: an ask answered while ingestion is incomplete says so in the answer text. | adopted |
+| D2219 | 2026-12-08 | Adopted: the syscall trace, not the source signs, decides a narrow test key. | adopted |
 | D2218 | 2026-12-08 | Adopted: a currency amount outranks a bare digit in compaction. | adopted |
 | D2219 | 2026-12-08 | Adopted: a windowed enumeration ask scores the window's own events at a floor above lexical noise (`timedSynthesis`). | adopted |
 | D2120 | 2026-11-28 | Adopted: `agent-ab` exposes the user-message wait as `--wait-ms` (default 3,000, bounded 0–5,000). | adopted |
