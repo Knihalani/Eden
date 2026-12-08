@@ -540,12 +540,10 @@ export function parseCards(text: string, count: number, duplicates: "batch" | "i
     const rawI = c.i;
     // Local instruct models often quote the item index ("0") even when the schema asks for an integer. A numeric
     // string identifies the same item unambiguously; malformed, fractional and out-of-range indexes still drop out.
-    const i =
-      typeof rawI === "number"
-        ? rawI
-        : typeof rawI === "string" && /^\d+$/.test(rawI.trim())
-          ? Number(rawI.trim())
-          : NaN;
+    let i: number;
+    if (typeof rawI === "number") i = rawI;
+    else if (typeof rawI === "string" && /^\d+$/.test(rawI.trim())) i = Number(rawI.trim());
+    else i = NaN;
     if (!Number.isInteger(i) || i < 0 || i >= count) continue;
     // One item cannot have two readings in one batch. Keep the ambiguous item uncovered, but do not condemn the
     // batch's other indexed readings: `anchored` still checks each against its own item before it can match.
@@ -1351,7 +1349,11 @@ export function orderQueue<Q extends { item: ContextItem; only?: true; hash?: st
     // orders ahead of recency — extraction reads what looks most like the user's own life first, so at
     // corpus scale facts surface in the first batches rather than after hours of noise. Ordering only,
     // never admission: everything queued is read eventually, and unscored items keep the heuristic order.
-    const adjusted = score === undefined ? tier : tier + (score < 0.15 ? -1 : score >= 0.7 ? 1 : 0);
+    let adjusted = tier;
+    if (score !== undefined) {
+      if (score < 0.15) adjusted = tier - 1;
+      else if (score >= 0.7) adjusted = tier + 1;
+    }
     return { q, i, tier: adjusted, dated };
   });
   // Within a tier the order stays recency's, as without the screen: a partial ordering mixed into the
@@ -2625,7 +2627,8 @@ export class CardEnricher {
           const asked = intent ? (requests?.[i] ?? null) : null;
           // An item read for its requests only keeps the card the prefilter gave it (none), whatever the model wrote;
           // with its requests unread it is uncovered.
-          const card = b.only ? (asked ? NONE_CARD : null) : cards[i];
+          let card = cards[i];
+          if (b.only) card = asked ? NONE_CARD : null;
           if (card === undefined || card === null) return; // Unreadable: uncovered, may be read again later.
           // A card that shares no word with its item was written for another one (a batch's indexes crossed):
           // uncovered rather than wrong, and so are the requests written beside it.
@@ -3119,7 +3122,9 @@ function link(u: UserCards, item: ContextItem, hash: string): void {
 /** The ids linked to a content hash, in the order they were linked (`UserCards.holders`). */
 function holdersOf(u: UserCards, hash: string): string[] {
   const ids = u.holders.get(hash);
-  return ids === undefined ? [] : typeof ids === "string" ? [ids] : [...ids];
+  if (ids === undefined) return [];
+  if (typeof ids === "string") return [ids];
+  return [...ids];
 }
 
 /** Unlinks an item; content no item links to any more loses its card (held no longer than its items, D8). */
