@@ -157,3 +157,28 @@ describe("the payment shape within the discipline (D2230)", () => {
     expect(cites.indexOf("mail:code")).toBeLessThan(cites.indexOf("mail:receipt"));
   });
 });
+
+describe("the sender position within the payment shape (D2234)", () => {
+  // Both payment-shaped, both entity-bearing, but only one is the vendor's own mail: the sender position is the
+  // evidence the body cannot fake, and it leads though the noise is newer.
+  const VENDOR_RECEIPT = item(
+    "vreceipt",
+    "Your DigitalOcean receipt",
+    "Subject: Your DigitalOcean receipt\nFrom: DigitalOcean Support <support@digitalocean.com>\n\nYour DigitalOcean Support receipt. Amount: $42.00.",
+    400,
+  );
+  const NOISE_SALE = item(
+    "nsale",
+    "DigitalOcean support stories: 20% off",
+    "Paying for DigitalOcean Support stories? Our sale: everything $9.99 today only.",
+    2,
+  );
+
+  test("the vendor's own payment mail leads payment-shaped noise though the noise is newer", async () => {
+    const p = setup([NOISE_SALE, VENDOR_RECEIPT]);
+    const answer = await p.ask({ ...ref(), question: "What did I last pay DigitalOcean Support?" });
+    const cites = answer.citations.map((c) => c.itemId);
+    expect(cites).toContain("mail:vreceipt");
+    expect(cites.indexOf("mail:vreceipt")).toBeLessThan(cites.indexOf("mail:nsale"));
+  });
+});
