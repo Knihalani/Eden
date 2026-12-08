@@ -1470,6 +1470,14 @@ class UserCards {
   // completed). Start pessimistic — the regrow climbs a width per completed batch, reaching capacity in
   // a quiet hour within ten passes, and the first verdict lands minutes after the sweep engages instead
   // of after the discovery waste.
+  /** Extraction's own adaptive width, same physics as the verdict lane's: batch generation time is the
+   *  sum of per-item deliberations, a batch too wide for the contended endpoint dies at the deadline,
+   *  and the burn is invisible in everything but pace — the whole batch's tokens spent, nothing made,
+   *  the same items re-sent at the same width to die again. Zero is unset: the lane starts optimistic
+   *  at the ceiling — extraction's drain is hours long either way, batching efficiencies are real for
+   *  the fast endpoints most deployments have, and one narrowing discovery is noise in a long drain —
+   *  and a timeout or truncation narrows it toward 1, completions regrow it a step at a time. */
+  extractWidth = 0;
   /** Content hashes seating in answers, most recently first: the verdict budget is the scarcest
    *  resource in the pipeline, and what the user can see is where it pays. */
   readonly verdictPriority = new Set<string>();
@@ -2489,7 +2497,7 @@ export class CardEnricher {
       const inBatch = new Set<string>();
       // `cardsOrder`: what waits is read best first; sorted when pushes arrived since the last batch's order.
       if (this.limits.order) this.sortQueue(u);
-      while (u.queue.length > 0 && batch.length < this.limits.batch) {
+      while (u.queue.length > 0 && batch.length < Math.min(this.limits.batch, u.extractWidth > 0 ? u.extractWidth : this.limits.batch)) {
         const q = u.queue.shift()!;
         // `queued` stays set while the item is merely out of the array: through screening it is still pending,
         // and `cardPending`/`settled` must not read it as extracted before its card exists. It clears where the
@@ -2750,6 +2758,16 @@ export class CardEnricher {
             }
           }
         }
+        // A completed batch at the lane's full width is capacity proven: widen toward the ceiling, one
+        // step a batch. A short batch proves nothing — it never tested the width — and a truncated one
+        // narrows instead: the output cap is the batch's own overflow. (The retry's success is still the
+        // batch's success: the width that matters is what went in one call, and `batch` is pre-split.)
+        const widthNow = u.extractWidth > 0 ? u.extractWidth : this.limits.batch;
+        if (!made.truncated && batch.length >= widthNow) {
+          u.extractWidth = Math.min(this.limits.batch, widthNow + 1);
+        } else if (made.truncated && batch.length > 1) {
+          u.extractWidth = Math.max(1, Math.floor(Math.min(batch.length, widthNow) / 2));
+        }
         // Only now, after any retry: until the cards are kept, another lane's twin must wait, not call.
         if (spawn) for (const k of inBatch) u.flying.delete(k);
         const { cards, requests } = made;
@@ -2815,16 +2833,30 @@ export class CardEnricher {
             u.queueDirty = true;
           }
         }
-      } catch {
+      } catch (batchError) {
         if (spawn) for (const k of inBatch) u.flying.delete(k);
         if (sp && sp.endMs === 0) tracer!.close(sp, { error: true });
         this.deps.budget.settle(reservation, 0);
         this.stats.failures++;
+        // A timeout is the width's failure, never the items': the same physics the verdict lane measured.
+        // The requeue below re-forms the batch at the narrowed width — no split needed here, the queue
+        // is the split. Other errors (endpoint down, refusal) say nothing about width and narrow nothing.
+        if ((batchError as { name?: string } | undefined)?.name === "TimeoutError" && batch.length > 1) {
+          const widthNow = u.extractWidth > 0 ? u.extractWidth : this.limits.batch;
+          u.extractWidth = Math.max(1, Math.floor(Math.min(batch.length, widthNow) / 2));
+        }
         if (u.abort.signal.aborted) return;
         // A local endpoint can lose a batch to a transient timeout under foreground load. Give each item one later
         // chance, bounded so a down endpoint cannot loop; followers were never sent, so they wait with it.
-        for (const q of batch) q.failed = (q.failed ?? 0) + 1;
-        const retryable = [...batch.filter((q) => q.failed === 1), ...followers].filter(
+        // A timeout at width above one is the lane's failure, never the items' — they were never read, and the
+        // narrowed retry must not spend the one chance a genuine failure earns. At width one the timeout IS the
+        // item's: too long to read in any company, and the bound applies exactly as before.
+        const laneFailure =
+          (batchError as { name?: string } | undefined)?.name === "TimeoutError" && batch.length > 1;
+        for (const q of batch) q.failed = (q.failed ?? 0) + (laneFailure ? 0 : 1);
+        // `failed` counts genuine failures only — lane failures never increment it — so the retry admits both
+        // the item's one second chance and every never-read victim of the width, which the floor at 1 bounds.
+        const retryable = [...batch.filter((q) => (q.failed ?? 0) <= 1), ...followers].filter(
           // A batch in flight outlives forgetItems/source forget. Its failure must not put the removed item back on
           // the wire; a holder still linked to the same content is the only proof it may be sent again.
           (q) => u.byItem.get(q.item.id) === q.hash,
