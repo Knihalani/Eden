@@ -645,7 +645,7 @@ describe("cardsScreen: the embedding screen at extraction admission", () => {
     expect([...judged.values()].filter((s) => s === 0.02).length).toBe(2);
   });
 
-  test("a lone item that still truncates is accepted as asked: the split never retries forever", async () => {
+  test("a lone item that still truncates is re-asked a bounded number of times, never forever", async () => {
     const maker = new TableMaker();
     let verdictCalls = 0;
     maker.verdict = async () => {
@@ -656,9 +656,11 @@ describe("cardsScreen: the embedding screen at extraction admission", () => {
     e.enqueue(scope, [item("v1", "Petting zoo day", FACTOID)]);
     await e.idle();
     await new Promise((r) => setTimeout(r, 400));
-    expect(verdictCalls).toBe(1);
-    expect(e.stats.verdictTruncated).toBe(1);
-    expect(e.stats.verdictUnread).toBe(1);
+    // Null-retry semantics bound the re-asks at the try cap: a lone truncation cannot split, so each
+    // retry is the same read again — stochastic, occasionally successful — and the cap ends it.
+    expect(verdictCalls).toBe(3);
+    expect(e.stats.verdictTruncated).toBe(3);
+    expect(e.stats.verdictUnread).toBe(3);
   });
 
   test("addressing unions across copies: a later copy never narrows what the first carried", () => {
