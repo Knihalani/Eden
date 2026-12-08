@@ -20,10 +20,8 @@ import {
 import { SourceMap } from "@eden/graph";
 import { capNoiseJudgments, noiseJudgmentStore, noiseWeightFrom, recordNoiseJudgment } from "./noise-judgments";
 import { appendFileSync, readFileSync } from "node:fs";
-import type { CardScreenDeps, EmbeddingAdapter } from "@eden/engine";
+import type { CardScreenDeps } from "@eden/engine";
 import type { Scope } from "@eden/protocol";
-
-let cachedAdapter: EmbeddingAdapter | null | undefined;
 
 function finiteNumbers(value: unknown, length?: number): value is number[] {
   return (
@@ -33,46 +31,7 @@ function finiteNumbers(value: unknown, length?: number): value is number[] {
   );
 }
 
-function validMatrix(value: unknown): value is number[][] {
-  return Array.isArray(value) && value.every((row) => finiteNumbers(row));
-}
 
-/** EDEN_ADAPTER names a JSON file of low-rank adapter weights ({Uq,Vq,Ui,Vi}). Unset or unreadable: base geometry. */
-function adapter(): EmbeddingAdapter | null {
-  if (cachedAdapter !== undefined) return cachedAdapter;
-  const path = process.env.EDEN_ADAPTER;
-  if (!path) {
-    cachedAdapter = null;
-    return null;
-  }
-  try {
-    const parsed = JSON.parse(readFileSync(path, "utf8")) as EmbeddingAdapter;
-    for (const key of ["Uq", "Vq", "Ui", "Vi"] as const) {
-      if (!validMatrix(parsed[key])) throw new Error(`adapter json's ${key} is not a matrix of finite numbers`);
-    }
-    // Shape agreement, checked here rather than in the search path: U is dim×rank and V rank×dim per side,
-    // and both sides share the one embedding dim.
-    for (const [u, v] of [
-      [parsed.Uq, parsed.Vq],
-      [parsed.Ui, parsed.Vi],
-    ] as const) {
-      const dim = u.length;
-      const rank = v.length;
-      if (dim === 0 || rank === 0) throw new Error("adapter matrices must be non-empty");
-      if (u.some((row) => row.length !== rank) || v.some((row) => row.length !== dim)) {
-        throw new Error("adapter shapes disagree: U must be dim×rank and V rank×dim");
-      }
-    }
-    if (parsed.Uq.length !== parsed.Ui.length) throw new Error("query and item adapter dims disagree");
-    cachedAdapter = parsed;
-  } catch (error) {
-    console.error(
-      `eden: EDEN_ADAPTER could not be loaded (${sanitizeForStore(String(error))}); running with base geometry`,
-    );
-    cachedAdapter = null;
-  }
-  return cachedAdapter;
-}
 let cachedScreen: CardScreenDeps["weights"] | null | undefined;
 
 /** EDEN_SCREEN names a JSON file of screen weights ({dim, intercept, coef}). Unset or unreadable: no screen. */
@@ -484,7 +443,6 @@ export function buildPartner(options: BuildOptions): ContextPartner {
   const semantic: SemanticIndex | undefined =
     models.semantic && config.semanticRecall
       ? new SemanticIndex(models.semantic, {
-          ...(adapter() ? { adapter: adapter()! } : {}),
           // An item provenancing an active memory fact is fact-bearing: noise never evicts its dense
           // lane while an unpinned entry remains (measured at XL scale: the window cap binds past
           // 2,000 items, and recency alone cannot tell a fact from a broadcast). Cleared or superseded
@@ -537,7 +495,6 @@ export function buildPartner(options: BuildOptions): ContextPartner {
     cache,
     budget: budget(),
     model: options.model ?? null,
-    trainModel: models.reader ?? options.model ?? null,
     ...(options.now ? { now: options.now } : {}),
     ...(cards ? { cards } : {}),
     ...(reader ? { reader } : {}),

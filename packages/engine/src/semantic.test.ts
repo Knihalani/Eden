@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { ContextItem, Scope } from "@eden/protocol";
 import type { Embedder } from "@eden/llm";
 import { createHash } from "node:crypto";
-import { SemanticIndex, adaptVector, type EmbeddingAdapter } from "./semantic";
+import { SemanticIndex } from "./semantic";
 
 const scope: Scope = { tenantId: "t", userId: "u" };
 const item = (id: string, text: string): ContextItem => ({ id, sourceId: "s", ref: id, title: id, text });
@@ -32,23 +32,6 @@ describe("SemanticIndex", () => {
     index.prepare(scope, [item("x", "x")]);
     await index.idle(scope);
     expect(index.stats.embedded).toBe(0);
-  });
-
-  test("setAdapter drops stored vectors and resets coverage for re-embedding", async () => {
-    const embedder = new FakeEmbedder({ travel: [1, 0], query: [1, 0] });
-    const index = new SemanticIndex(embedder, { batchSize: 2 });
-    const live = [item("a", "travel rules")];
-    index.prepare(scope, live);
-    await index.idle(scope);
-    expect(index.stats.embedded).toBe(1);
-    const rank2 = { Uq: [[0.1]], Vq: [[0.1]], Ui: [[0.1]], Vi: [[0.1]] };
-    // shapes are dim-mismatched intentionally never here: 2-dim fake vectors, rank-1 transform
-    index.setAdapter(rank2 as never);
-    expect(index.coverageOf(scope)).toBeUndefined();
-    index.prepare(scope, live);
-    await index.idle(scope);
-    // the same item embeds again under the new geometry — entries were dropped, hashes cannot match
-    expect(index.stats.embedded).toBe(2);
   });
 
   test("a noise-weighted item loses its near-tie to an unjudged one but still surfaces", async () => {
@@ -405,46 +388,6 @@ describe("SemanticIndex", () => {
   });
 });
 
-describe("EmbeddingAdapter", () => {
-  test("adaptVector applies x + x @ (U @ V)", () => {
-    // dim 2, rank 1: U = [[1],[0]], V = [[0.5, 0]] means x @ U = x0 and delta = [0.5*x0, 0].
-    const out = adaptVector([2, 3], [[1], [0]], [[0.5, 0]]);
-    expect(out[0]).toBeCloseTo(3, 8);
-    expect(out[1]).toBeCloseTo(3, 8);
-    // Zero rows in U contribute nothing; the residual always keeps the base vector.
-    expect(adaptVector([0, 4], [[1], [0]], [[0.5, 0]])).toEqual([0, 4]);
-  });
-
-  test("the index scores in the adapted space when one is given, the base space without", async () => {
-    const embedder = new FakeEmbedder({
-      fact: [0.8, 0.6],
-      noise: [1, 0.05],
-      query: [1, 0],
-    });
-    const live = [item("f", "fact"), item("n", "noise")];
-    const base = new SemanticIndex(embedder, { batchSize: 2 });
-    base.prepare(scope, live);
-    await base.idle(scope);
-    const baseHits = await base.search(scope, "query", live, 2);
-
-    // An adapter that zeroes the first dimension's contribution and amplifies the second:
-    // scores must move, which proves the transform is in the search path.
-    const adapter: EmbeddingAdapter = {
-      Uq: [[0], [2]],
-      Vq: [[0, 1]],
-      Ui: [[0], [2]],
-      Vi: [[0, 1]],
-    };
-    const adapted = new SemanticIndex(embedder, { batchSize: 2, adapter });
-    adapted.prepare(scope, live);
-    await adapted.idle(scope);
-    const hits = await adapted.search(scope, "query", live, 2);
-    expect(hits.map((h) => h.id).sort()).toEqual(["f", "n"]);
-    const baseScore = baseHits.find((h) => h.id === "f")!.score;
-    const adaptedScore = hits.find((h) => h.id === "f")!.score;
-    expect(adaptedScore).not.toBeCloseTo(baseScore, 2);
-  });
-});
 
 describe("the upgrade fallback: pre-addressing judgments still reach addressed copies", () => {
   const legacyKey = (it: ContextItem): string =>

@@ -355,7 +355,7 @@ export class LocalEden {
       // Weight and engine-config files are edited in place while their owner iterates: the path alone cannot
       // fingerprint them, so the file's own mtime and size ride in the hash exactly as the sources signature's do.
       let material = value;
-      if (name === "EDEN_ADAPTER" || name === "EDEN_ENGINE_CONFIG" || name === "EDEN_SCREEN") {
+      if (name === "EDEN_ENGINE_CONFIG" || name === "EDEN_SCREEN") {
         try {
           const st = statSync(resolve(value), { bigint: true });
           material = `${value}:${st.mtimeNs}:${st.size}`;

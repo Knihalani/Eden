@@ -14,6 +14,5 @@ export const LOCAL_MODEL_ENV = [
   "EDEN_EMBED_TIMEOUT_MS",
   "EDEN_MODEL_ROLES",
   "EDEN_ENGINE_CONFIG",
-  "EDEN_ADAPTER",
   "EDEN_SCREEN",
 ] as const;

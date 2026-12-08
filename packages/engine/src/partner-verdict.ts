@@ -170,10 +170,6 @@ export interface PartnerDeps {
   budget: Budget;
   /** Null runs the engine with no model at all: fast and source paths only. */
   model: Model | null;
-  /** The model `adapterAutoTrain` writes synthetic training questions with — the reader's model in the
-   * shipped wiring, since the judge (`model`) is null in the measured default. Absent: falls back to
-   * `model`; both null: no training. */
-  trainModel?: Model | null;
   config?: Partial<EngineConfig>;
   /**
    * The turn gate for `pushGate` (D1014): omitted, the shipped weights (`turnGate()`, read once a process); null, no

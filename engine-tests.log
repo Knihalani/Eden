@@ -1,0 +1,6 @@
+(fail) semantic recall > raw admission fills the seating budget before weighted order, however far noise demotes the match [3.19ms]
+
+ 2038 pass
+ 1 fail
+ 1338254 expect() calls
+Ran 2039 tests across 159 files. [179.09s]

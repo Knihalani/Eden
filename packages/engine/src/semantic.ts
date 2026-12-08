@@ -43,9 +43,6 @@ export interface SemanticIndexOptions {
   itemChars?: number;
   /** Most users with live embedding state. Default 256. */
   maxUsers?: number;
-  /** A learned low-rank geometry transform applied to every embedding before it is stored or searched.
-   * Queries transform by `Uq`/`Vq`, items by `Ui`/`Vi`; both sides stay in the one adapted space. */
-  adapter?: EmbeddingAdapter;
   /** A noise judgment per item, as a seating weight in (0, 1]: extraction screening reads factoid-shaped
    * noise as confidently impersonal, and cosine cannot tell it from the fact it imitates — similarity was
    * never the whole question. The weight loses near-ties decisively but never excludes: an item that is
@@ -56,34 +53,7 @@ export interface SemanticIndexOptions {
   onNoiseForget?: (scope: Scope) => void;
 }
 
-/** A tiny residual adapter over the embedding space: `x + x @ (U @ V)` with U dim×rank and V rank×dim. */
-export interface EmbeddingAdapter {
-  Uq: number[][];
-  Vq: number[][];
-  Ui: number[][];
-  Vi: number[][];
-}
 
-/** `x + x @ (U @ V)` without materialising the square matrix: dim×rank + rank×dim multiply-adds. */
-export function adaptVector(vector: readonly number[], U: number[][], V: number[][]): number[] {
-  const rank = V.length;
-  const dim = vector.length;
-  const hidden = new Array<number>(rank).fill(0);
-  for (let d = 0; d < dim; d++) {
-    const x = vector[d]!;
-    if (x === 0) continue;
-    const row = U[d];
-    if (!row) continue;
-    for (let r = 0; r < rank; r++) hidden[r]! += x * row[r]!;
-  }
-  const out = new Array<number>(dim);
-  for (let i = 0; i < dim; i++) {
-    let delta = 0;
-    for (let r = 0; r < rank; r++) delta += hidden[r]! * V[r]![i]!;
-    out[i] = vector[i]! + delta;
-  }
-  return out;
-}
 
 interface Entry {
   hash: string;
@@ -176,7 +146,6 @@ export class SemanticIndex {
     return u !== undefined && (u.queued.size > 0 || u.working !== null);
   }
 
-  private adapter?: EmbeddingAdapter;
 
   constructor(
     readonly embedder: Embedder,
@@ -190,7 +159,6 @@ export class SemanticIndex {
     this.retryMs = options.retryMs ?? 10_000;
     this.itemChars = options.itemChars ?? 1600;
     this.maxUsers = capLimit(options.maxUsers ?? 256);
-    this.adapter = options.adapter;
     this.noiseWeight = options.noiseWeight;
     this.onNoiseForget = options.onNoiseForget;
   }
@@ -198,21 +166,13 @@ export class SemanticIndex {
   /** Swap the geometry transform after training. Stored vectors live in the old space and cannot be
    * un-adapted after quantisation, so every entry drops and coverage resets: the next `prepare` of the
    * same live items re-embeds them under the trained geometry, at one re-embedding pass of cost. */
-  setAdapter(adapter: EmbeddingAdapter): void {
-    this.adapter = adapter;
-    for (const [key, u] of this.users) {
-      u.entries.clear();
-      u.dim = 0;
-      this.coverage.delete(key);
-    }
-  }
 
   private itemVector(vector: readonly number[]): Int16Array {
-    return quantize(this.adapter ? adaptVector(vector, this.adapter.Ui, this.adapter.Vi) : vector);
+    return quantize(vector);
   }
 
   private queryVector(vector: readonly number[]): Int16Array {
-    return quantize(this.adapter ? adaptVector(vector, this.adapter.Uq, this.adapter.Vq) : vector);
+    return quantize(vector);
   }
 
   private user(scope: Scope): UserSemantic {
