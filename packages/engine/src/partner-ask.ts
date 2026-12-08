@@ -5,7 +5,7 @@
  * stays in `partner-verdict.ts`; `ContextPartner` extends this class (the class chain and the R3 split:
  * `partner-core.ts`, `partner-delivery.ts`, `partner-check.ts`, `partner-verdict.ts`, `partner-freeze.ts`).
  */
-import type { AskRequest, type AskResponse, type Injection } from "@eden/protocol";
+import type { AskRequest, AskResponse, Injection } from "@eden/protocol";
 import { sanitizeForStore } from "@eden/redact";
 
 import { glossOf } from "./gloss";

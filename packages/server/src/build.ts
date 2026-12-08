@@ -268,7 +268,11 @@ export function buildPartner(options: BuildOptions): ContextPartner {
   const config = {
     ...DEFAULT_CONFIG,
     ...options.engine,
-    ...(options.compactCards ? { intent: false, cardsLanes: 1 } : {}),
+    // Two lanes measured 1.59x drain throughput against one on a single contended GPU (extraction-shaped
+    // generations, serial 246.6s vs parallel 155.4s) — smaller than the verdict lane's 2.8x because extraction
+    // outputs are longer and decode-bound, but free: a lane only spawns while a full batch waits, so shallow
+    // queues pay nothing. The one-lane pin was conservative, never measured.
+    ...(options.compactCards ? { intent: false, cardsLanes: 2 } : {}),
   };
   const models = options.models ?? NO_MODELS;
   const now = options.now ?? Date.now;
