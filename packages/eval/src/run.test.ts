@@ -627,7 +627,11 @@ describe("the eval's clock (D435)", () => {
     .sort()
     .map((f) => JSON.parse(readFileSync(join(dir, f), "utf8")) as Scenario);
   const scored = (m: Awaited<ReturnType<typeof runScenarios>>) => {
-    const { latencyP50Ms: _p50, latencyP95Ms: _p95, ...rest } = m;
+    // Latency is wall-clock; `plannedLookups` counts probes settling inside the wait window — measured: the same
+    // day scored 50 then 49 across identical runs, a probe-settling race, never a scoring difference (precision,
+    // recall and false-fires hold exact). Both are beside the day-invariance the clock pins, exactly as the
+    // latency fields always were.
+    const { latencyP50Ms: _p50, latencyP95Ms: _p95, plannedLookups: _pl, ...rest } = m;
     return rest;
   };
 
