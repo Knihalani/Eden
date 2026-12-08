@@ -175,3 +175,31 @@ describe("timedSynthesis forward windows (D2223): 'coming up' enumerates the wee
     expect(answer.citations.map((c) => c.itemId)).not.toContain("mail:ev-wed");
   });
 });
+
+describe("timedSynthesis forward (D2245): the next-event ask enumerates the week ahead", () => {
+  test('"when is my next meeting?" seats the coming events ahead of word-sharing noise, chronologically', async () => {
+    const p = setup([NOISE, FRI, WED]);
+    const answer = await p.ask({ ...ref(), question: "When is my next meeting?" });
+    const cites = answer.citations.map((c) => c.itemId);
+    expect(cites).toContain("mail:ev-wed");
+    expect(cites).toContain("mail:ev-fri");
+    expect(cites.indexOf("mail:ev-wed")).toBeLessThan(cites.indexOf("mail:ev-fri"));
+    expect(cites.indexOf("mail:ev-wed")).toBeLessThan(
+      cites.indexOf("mail:noise") < 0 ? 99 : cites.indexOf("mail:noise"),
+    );
+  });
+
+  test("a next ask naming no event word stays lexical (next payment, next quarter)", async () => {
+    const p = setup([NOISE, WED, FRI]);
+    const answer = await p.ask({ ...ref(), question: "When is your next payment due?" });
+    expect(answer.citations.map((c) => c.itemId)).not.toContain("mail:ev-wed");
+  });
+
+  test("a next ask naming the person stays the entity lanes' own", async () => {
+    const dana = event("ev-dana", "1:1 with Dana Lee", "2026-10-28T14:00:00Z");
+    const p = setup([NOISE, dana]);
+    const answer = await p.ask({ ...ref(), question: "When is my next meeting with Dana Lee?" });
+    // The entity is present, so the forward lane does not fire; the event may still answer by its words.
+    expect(answer.citations.length).toBeGreaterThan(0);
+  });
+});

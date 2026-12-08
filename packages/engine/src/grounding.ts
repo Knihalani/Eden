@@ -32,7 +32,7 @@ const VERB_MONTHS = new Set(["may", "mar", "march"]);
  * "The next X" asks for an event only when X is one: "the next Priya Raman talk", "my upcoming meetings", "what's next
  * on my calendar". "Your next payment", "what's next for our product", "next quarter" name no event.
  */
-const NEXT_EVENT =
+export const NEXT_EVENT =
   /\b(next|upcoming|soonest)\s+(?:[\w'’-]+\s+){0,3}?(meetings?|calls?|lunch(es)?|dinners?|breakfasts?|coffees?|drinks|1:1s?|one-on-ones?|appointments?|catch-?ups?|syncs?|standups?|sessions?|talks?|events?|visits?|flights?|trips?|interviews?|classes|class|demos?|workshops?|webinars?|games?|matches|match|concerts?|shows?|part(y|ies)|on (my |the )?(calendar|schedule|agenda|diary))(?=\W|$)/;
 /**
  * "Coming up" reads the same as "upcoming" when an event word carries it ("what meetings are coming up?", "anything
