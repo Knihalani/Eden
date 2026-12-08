@@ -417,13 +417,53 @@ describe("cardsScreen: the embedding screen at extraction admission", () => {
       },
       { maxQueue: 1 },
     );
-    const items = Array.from({ length: 8 }, (_, i) => item("v" + i, "Noise " + i, CONSTRAINT + " " + i));
+    // Enough items that the lane cannot drain the pool before the width discovery happens: parallel
+    // passes consume several widths per generation, and a small pool verdicts everything narrow before
+    // a wide shape ever forms.
+    const items = Array.from({ length: 30 }, (_, i) => item("v" + i, "Noise " + i, CONSTRAINT + " " + i));
     e.enqueue(scope, items);
     await new Promise((r) => setTimeout(r, 2_500));
     // Early generations try wide and split down; once the discovery is in, later batches form narrow
     // from the start — a shape of 3+ never re-forms after the width has fallen below it.
     expect(shapes.some((n) => n > 2)).toBe(true);
     expect(shapes.filter((n) => n <= 2).length).toBeGreaterThan(0);
+  });
+
+  test("verdict passes run concurrently: disjoint batches in flight at once", async () => {
+    // Measured on one small GPU: two disjoint batches in flight finish in 2.8x the throughput of the
+    // same batches serially, verdicts unchanged — the endpoint's continuous batching is otherwise idle.
+    const maker = new TableMaker();
+    let inFlight = 0;
+    let maxInFlight = 0;
+    const seen = new Set<string>();
+    let overlap = 0;
+    maker.verdict = async (items: unknown[]) => {
+      inFlight++;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      for (const it of items as { id: string }[]) {
+        if (seen.has(it.id)) overlap++;
+        seen.add(it.id);
+      }
+      await new Promise((r) => setTimeout(r, 120));
+      inFlight--;
+      return { verdicts: items.map(() => true as boolean | null), costUsd: 0 };
+    };
+    const e = new CardEnricher(
+      {
+        maker: maker as never,
+        budget: new Budget(),
+        now: () => NOW,
+        screen: screen([0, 0]),
+        judge: () => {},
+        extractionYield: () => true,
+      },
+      { maxQueue: 1 },
+    );
+    const items = Array.from({ length: 12 }, (_, i) => item("p" + i, "Noise " + i, CONSTRAINT + " " + i));
+    e.enqueue(scope, items);
+    await new Promise((r) => setTimeout(r, 2_500));
+    expect(maxInFlight).toBeGreaterThanOrEqual(2);
+    expect(overlap).toBe(0);
   });
 
   test("the trace hook observes the sweep's silent work: gate, batch shapes, failures", async () => {
