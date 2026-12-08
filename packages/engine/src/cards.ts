@@ -1465,7 +1465,11 @@ class UserCards {
    *  lane's capacity moves with extraction load — a width that fit at midnight times out at boot. The
    *  split-retry converges within one batch's generations; this carries the discovery across batches,
    *  so the next batch starts where the lane actually is instead of re-paying the timeouts. */
-  verdictWidth = 10;
+  verdictWidth = 1;  // optimistic discovery measured: the 10-wide timeout split tree burned ~24min of
+  // lane time per boot producing nothing (xlhc16 traces: 10, 5, 2 all timed out before the first single
+  // completed). Start pessimistic — the regrow climbs a width per completed batch, reaching capacity in
+  // a quiet hour within ten passes, and the first verdict lands minutes after the sweep engages instead
+  // of after the discovery waste.
   /** Content hashes seating in answers, most recently first: the verdict budget is the scarcest
    *  resource in the pipeline, and what the user can see is where it pays. */
   readonly verdictPriority = new Set<string>();

@@ -458,19 +458,28 @@ describe("cardsScreen: the embedding screen at extraction admission", () => {
     maker.verdict = async (items: unknown[]) => {
       shapes.push(items.length);
       if (items.length > 1) return { verdicts: items.map(() => null), costUsd: 0, timedOut: true };
-      return { verdicts: [true], costUsd: 0 };
+      return { verdicts: items.map(() => true), costUsd: 0 };
     };
     const judged = new Map<string, number>();
     const e = cardEnricher(maker, {
       screen: screen([0, 0]),
       judge: ((_s: Scope, hash: string, score: number) => void judged.set(hash, score)) as never,
     });
-    e.enqueue(scope, [item("v1", "Petting zoo day", FACTOID), item("v2", "Petting zoo visit", FACTOID)], () => true);
+    e.enqueue(
+      scope,
+      [
+        item("v1", "Petting zoo day", FACTOID),
+        item("v2", "Petting zoo visit", FACTOID),
+        item("v3", "Petting zoo hours", FACTOID),
+        item("v4", "Petting zoo tickets", FACTOID),
+      ],
+      () => true,
+    );
     await e.idle();
     await new Promise((r) => setTimeout(r, 400));
     expect(shapes.some((n) => n === 2)).toBe(true);
-    expect(shapes.filter((n) => n === 1).length).toBe(2);
-    expect([...judged.values()].filter((s) => s === 0.02).length).toBe(2);
+    expect(shapes.filter((n) => n === 1).length).toBeGreaterThanOrEqual(3);
+    expect([...judged.values()].filter((s) => s === 0.02).length).toBe(4);
   });
 
   test("within seating priority the verdict order is citation order, not enqueue order", async () => {
@@ -762,7 +771,7 @@ describe("cardsScreen: the embedding screen at extraction admission", () => {
     maker.verdict = async (items: unknown[]) => {
       shapes.push(items.length);
       if (items.length > 1) return { verdicts: items.map(() => null), costUsd: 0, truncated: true };
-      return { verdicts: [true], costUsd: 0 };
+      return { verdicts: items.map(() => true), costUsd: 0 };
     };
     const judged = new Map<string, number>();
     const e = cardEnricher(maker, {
@@ -770,13 +779,23 @@ describe("cardsScreen: the embedding screen at extraction admission", () => {
       judge: (_s: Scope, hash: string, score: number) => void judged.set(hash, score),
     } as never);
     // Deferred items are never extraction's read: scored and captured but not queued, they are exactly
-    // the sweep's candidacy under extraction-first — the piggyback path never sees them.
-    e.enqueue(scope, [item("v1", "Petting zoo day", FACTOID), item("v2", "Petting zoo visit", FACTOID)], () => true);
+    // the sweep's candidacy under extraction-first — the piggyback path never sees them. Width starts
+    // at 1 — the pessimistic start — so four items: a single, regrowth, the wide truncation, the split.
+    e.enqueue(
+      scope,
+      [
+        item("v1", "Petting zoo day", FACTOID),
+        item("v2", "Petting zoo visit", FACTOID),
+        item("v3", "Petting zoo hours", FACTOID),
+        item("v4", "Petting zoo tickets", FACTOID),
+      ],
+      () => true,
+    );
     await e.idle();
-    await new Promise((r) => setTimeout(r, 80));
+    await new Promise((r) => setTimeout(r, 400));
     expect(shapes.some((n) => n === 2)).toBe(true);
-    expect(shapes.filter((n) => n === 1).length).toBe(2);
-    expect([...judged.values()].filter((s) => s === 0.02).length).toBe(2);
+    expect(shapes.filter((n) => n === 1).length).toBeGreaterThanOrEqual(3);
+    expect([...judged.values()].filter((s) => s === 0.02).length).toBe(4);
   });
 
   test("a timed-out verdict batch splits like a truncation: the lane's failure is not the items'", async () => {
@@ -787,19 +806,30 @@ describe("cardsScreen: the embedding screen at extraction admission", () => {
     maker.verdict = async (items: unknown[]) => {
       shapes.push(items.length);
       if (items.length > 1) throw new DOMException("The operation timed out.", "TimeoutError");
-      return { verdicts: [true], costUsd: 0 };
+      return { verdicts: items.map(() => true), costUsd: 0 };
     };
     const judged = new Map<string, number>();
     const e = cardEnricher(maker, {
       screen: screen([0, 0]),
       judge: (_s: Scope, hash: string, score: number) => void judged.set(hash, score),
     } as never);
-    e.enqueue(scope, [item("v1", "Petting zoo day", FACTOID), item("v2", "Petting zoo visit", FACTOID)], () => true);
+    // Width starts at 1 — the pessimistic start measured in production — so the wide batch only exists
+    // after a single completes and the width regrows. Four items: a single, a wide throw, the split.
+    e.enqueue(
+      scope,
+      [
+        item("v1", "Petting zoo day", FACTOID),
+        item("v2", "Petting zoo visit", FACTOID),
+        item("v3", "Petting zoo hours", FACTOID),
+        item("v4", "Petting zoo tickets", FACTOID),
+      ],
+      () => true,
+    );
     await e.idle();
-    await new Promise((r) => setTimeout(r, 80));
+    await new Promise((r) => setTimeout(r, 400));
     expect(shapes.some((n) => n === 2)).toBe(true);
-    expect(shapes.filter((n) => n === 1).length).toBe(2);
-    expect([...judged.values()].filter((s) => s === 0.02).length).toBe(2);
+    expect(shapes.filter((n) => n === 1).length).toBeGreaterThanOrEqual(3);
+    expect([...judged.values()].filter((s) => s === 0.02).length).toBe(4);
   });
 
   test("a lone item that still truncates is re-asked a bounded number of times, never forever", async () => {
