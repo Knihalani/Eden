@@ -2701,19 +2701,64 @@ function resolutionRescue(ctx: RescueCtx): void {
 }
 
 /** `filter`'s dominant-evidence rescue: a strongly dominant line carrying exact lexical evidence. */
+/** Whether the best evidence line carries a concrete answer of the type the question asks for:
+ * a numeric value, a typed value, or — for person questions — a capitalized full name. */
+function carriesTypedAnswer(ctx: RescueCtx, best: number): boolean {
+  const personQuery = /\b(who|contact|owner|organis\w*|reply to|chase)\b/.test(ctx.queryNorm);
+  NUM.lastIndex = 0;
+  if (ctx.numericTypeQuery && NUM.test(ctx.lines[best]!)) return true;
+  for (const type of ctx.lineTypes(best)) {
+    if (ctx.qtypes.has(type) && concreteTypeValue(type, ctx.lines[best]!)) return true;
+  }
+  return personQuery && /\b[A-Z][a-z]+\s+[A-Z][a-z]+\b/.test(ctx.lines[best]!);
+}
+
+/** Hyphenated compound subjects of the question, length five or more. */
+function lexicalCompoundsOf(ctx: RescueCtx): Set<string> {
+  return new Set(
+    (`${ctx.intent} ${ctx.args}`.toLowerCase().match(new RegExp("[a-z0-9]+(?:-[a-z0-9]+)+", "g")) ?? []).filter(
+      (x) => x.length > 4,
+    ),
+  );
+}
+
+/** Alias-widened renderings of a compound's words: ops compounds hide behind their abbreviations —
+ * the database host lives at DB_HOST, so "database host" must also try "db host". Same-direction
+ * widening only — more evidence passes the subject gate, never less. */
+function compoundVariants(words: string[]): string[] {
+  const variants = (prefix: string, rest: string[]): string[] => {
+    if (!rest.length) return [prefix.trim()];
+    const w = rest[0]!;
+    const out: string[] = [];
+    for (const form of new Set([w, TOKEN_ALIASES[w] ?? w])) {
+      for (const tail of variants(`${prefix} ${form}`, rest.slice(1))) out.push(tail);
+    }
+    return out;
+  };
+  return variants("", words);
+}
+
+/** Whether a line binds the question's compound subjects whole: a line matching only one part of
+ * "search-api" is about a different service, however many other query terms it repeats. */
+function compoundSubjectOk(line: string, lexicalCompounds: ReadonlySet<string>): boolean {
+  if (!lexicalCompounds.size) return true;
+  const rawLow = line.toLowerCase();
+  const normalized = normText(line);
+  for (const subject of lexicalCompounds) {
+    if (compoundTermMatches(rawLow, subject) || compoundTermMatches(normalized, subject.replaceAll("-", " ")))
+      return true;
+    for (const variant of compoundVariants(subject.replaceAll("-", " ").split(" "))) {
+      if (variant !== subject && compoundTermMatches(normalized, variant)) return true;
+    }
+  }
+  return false;
+}
+
 function dominantEvidenceRescue(ctx: RescueCtx): void {
   if (!(!ctx.chosen.size && ctx.evidenceOrder.length)) return;
   const best = ctx.evidenceOrder[0]!;
   const second = ctx.evidenceOrder.length > 1 ? ctx.utility[ctx.evidenceOrder[1]!]! : -1e9;
-  const personQuery = /\b(who|contact|owner|organis\w*|reply to|chase)\b/.test(ctx.queryNorm);
-  NUM.lastIndex = 0;
-  const typedAnswer = ctx.numericTypeQuery && NUM.test(ctx.lines[best]!);
-  let typeAnswer = false;
-  for (const type of ctx.lineTypes(best)) {
-    if (ctx.qtypes.has(type) && concreteTypeValue(type, ctx.lines[best]!)) typeAnswer = true;
-  }
-  const personAnswer = personQuery && /\b[A-Z][a-z]+\s+[A-Z][a-z]+\b/.test(ctx.lines[best]!);
-  const responsiveAnswer = typedAnswer || typeAnswer || personAnswer;
+  const responsiveAnswer = carriesTypedAnswer(ctx, best);
   const calibratedShift = ctx.utility[best]! > ctx.threshold - 8 && ctx.utility[best]! - second > 4;
   const rendererShift =
     responsiveAnswer &&
@@ -2733,57 +2778,24 @@ function dominantEvidenceRescue(ctx: RescueCtx): void {
   // Renderer shift can invert the ctx.utility ranking itself: a line carrying the query's exact content bigram or
   // multiple content terms is the answer however the scalar scores order, provided the lexical dominance is
   // unique — ties and competing overlap mean the output genuinely does not resolve the query.
-  // Hyphenated compound subjects bind whole: a line matching only one part of "search-api" is about a
-  // different service, however many other query terms it repeats.
-  const lexicalCompounds = new Set(
-    (`${ctx.intent} ${ctx.args}`.toLowerCase().match(new RegExp("[a-z0-9]+(?:-[a-z0-9]+)+", "g")) ?? []).filter(
-      (x) => x.length > 4,
-    ),
-  );
-  const lexicalSubjectOk = (line: string): boolean => {
-    if (!lexicalCompounds.size) return true;
-    const rawLow = line.toLowerCase();
-    const normalized = normText(line);
-    for (const subject of lexicalCompounds) {
-      if (compoundTermMatches(rawLow, subject) || compoundTermMatches(normalized, subject.replaceAll("-", " ")))
-        return true;
-      // Ops compounds hide behind their abbreviations: the database host lives at DB_HOST, so "database host"
-      // must also try "db host" against the normalized line. Same-direction widening only — more evidence
-      // passes the subject gate, never less.
-      const words = subject.replaceAll("-", " ").split(" ");
-      const variants = (prefix: string, rest: string[]): string[] => {
-        if (!rest.length) return [prefix.trim()];
-        const w = rest[0]!;
-        const out: string[] = [];
-        for (const form of new Set([w, TOKEN_ALIASES[w] ?? w])) {
-          for (const tail of variants(`${prefix} ${form}`, rest.slice(1))) out.push(tail);
-        }
-        return out;
-      };
-      for (const variant of variants("", words)) {
-        if (variant !== subject && compoundTermMatches(normalized, variant)) return true;
-      }
-    }
-    return false;
-  };
+  const lexicalCompounds = lexicalCompoundsOf(ctx);
   const lexicalCandidates = ctx.evidenceOrder.filter(
     (i) =>
       (ctx.hasQueryBigram(ctx.lines[i]!) || ctx.rescueOverlapCount(ctx.lines[i]!) >= 2) &&
-      lexicalSubjectOk(ctx.lines[i]!) &&
+      compoundSubjectOk(ctx.lines[i]!, lexicalCompounds) &&
       !ctx.unusableEvidence(i) &&
       ctx.utility[i]! > ctx.threshold - 16,
   );
-  if (lexicalCandidates.length === 1) {
-    const lex = lexicalCandidates[0]!;
-    const lexOverlap = ctx.rescueOverlapCount(ctx.lines[lex]!);
-    const dominated = ctx.evidenceOrder.every(
-      (i) => i === lex || ctx.rescueOverlapCount(ctx.lines[i]!) * 2 <= lexOverlap,
-    );
-    // Rescue is additive, not last-ditch: when the model's noise lottery elevates config-shaped boilerplate
-    // beside a missing answer, the answer must still be force-included — worst case is extra bytes beside the
-    // evidence, never its absence.
-    if (dominated) ctx.add(lex);
-  }
+  if (lexicalCandidates.length !== 1) return;
+  const lex = lexicalCandidates[0]!;
+  const lexOverlap = ctx.rescueOverlapCount(ctx.lines[lex]!);
+  const dominated = ctx.evidenceOrder.every(
+    (i) => i === lex || ctx.rescueOverlapCount(ctx.lines[i]!) * 2 <= lexOverlap,
+  );
+  // Rescue is additive, not last-ditch: when the model's noise lottery elevates config-shaped boilerplate
+  // beside a missing answer, the answer must still be force-included — worst case is extra bytes beside the
+  // evidence, never its absence.
+  if (dominated) ctx.add(lex);
 }
 
 /**
@@ -3054,6 +3066,42 @@ function treeTypeVeto(ctx: RescueCtx): void {
 }
 
 /** `filter`'s multipart-failure guard. */
+/** Whether line `i` is an actionable failure binding one of the question's compound subjects.
+ * Actionable means: type-matching, not stale-parented (a mixed current/archived parent excuses), not
+ * wrong-context, and not negated or resolved. */
+function actionableFailureLine(ctx: RescueCtx, i: number, compoundSubjects: string[]): boolean {
+  const low = ctx.normOf(i);
+  const parent = ctx.parentIndex[i]!;
+  const mixedCurrentArchiveParent =
+    parent >= 0 &&
+    /\bcurrent\b/.test(ctx.lines[parent]!.toLowerCase()) &&
+    /\barchived\b/.test(ctx.lines[parent]!.toLowerCase());
+  const typeMatch =
+    (ctx.qtypes.has("error") && ctx.lineTypes(i).has("error")) ||
+    (ctx.qtypes.has("blocked") && ctx.lineTypes(i).has("blocked"));
+  if (!typeMatch || (ctx.staleParent(i) && !mixedCurrentArchiveParent) || ctx.wrongTimeOrHost(i)) return false;
+  if (
+    (ctx.qtypes.has("error") && negatedFailureText(low)) ||
+    (!ctx.wantsResolution && /\b(inactive|resolved|closed)\b|no longer affects/.test(low))
+  )
+    return false;
+  return compoundSubjects.some(
+    (subject) => compoundTermMatches(ctx.lines[i]!, subject) || compoundTermMatches(low, subject.replaceAll("-", " ")),
+  );
+}
+
+/** Whether an actionable failure line binding the question's compound subjects sits outside the
+ * current selection. */
+function uncoveredActionableFailure(ctx: RescueCtx, compoundSubjects: string[]): boolean {
+  let uncovered = false;
+  for (let i = 0; i < ctx.lines.length; i++) {
+    if (!actionableFailureLine(ctx, i, compoundSubjects)) continue;
+    if (ctx.chosen.has(i)) return false;
+    uncovered = true;
+  }
+  return uncovered;
+}
+
 function multipartFailureGuard(ctx: RescueCtx): void {
   const multipartFailureQuery =
     (ctx.qtypes.has("error") || ctx.qtypes.has("blocked")) &&
@@ -3062,36 +3110,7 @@ function multipartFailureGuard(ctx: RescueCtx): void {
     );
   if (!(ctx.chosen.size && multipartFailureQuery)) return;
   const compoundSubjects = ctx.intent.toLowerCase().match(/\b[a-z0-9]+(?:-[a-z0-9]+)+\b/g) ?? [];
-  let uncoveredActionableFailure = false;
-  for (let i = 0; i < ctx.lines.length; i++) {
-    const low = ctx.normOf(i);
-    const parent = ctx.parentIndex[i]!;
-    const mixedCurrentArchiveParent =
-      parent >= 0 &&
-      /\bcurrent\b/.test(ctx.lines[parent]!.toLowerCase()) &&
-      /\barchived\b/.test(ctx.lines[parent]!.toLowerCase());
-    const typeMatch =
-      (ctx.qtypes.has("error") && ctx.lineTypes(i).has("error")) ||
-      (ctx.qtypes.has("blocked") && ctx.lineTypes(i).has("blocked"));
-    if (!typeMatch || (ctx.staleParent(i) && !mixedCurrentArchiveParent) || ctx.wrongTimeOrHost(i)) continue;
-    if (
-      (ctx.qtypes.has("error") && negatedFailureText(low)) ||
-      (!ctx.wantsResolution && /\b(inactive|resolved|closed)\b|no longer affects/.test(low))
-    )
-      continue;
-    const exactCompound = compoundSubjects.some(
-      (subject) =>
-        compoundTermMatches(ctx.lines[i]!, subject) || compoundTermMatches(low, subject.replaceAll("-", " ")),
-    );
-    const subjectMatched = exactCompound;
-    if (!subjectMatched) continue;
-    if (ctx.chosen.has(i)) {
-      uncoveredActionableFailure = false;
-      break;
-    }
-    uncoveredActionableFailure = true;
-  }
-  if (uncoveredActionableFailure) for (const i of [...ctx.chosen]) ctx.remove(i);
+  if (uncoveredActionableFailure(ctx, compoundSubjects)) for (const i of [...ctx.chosen]) ctx.remove(i);
 }
 
 /** `filter`'s multi-environment coverage guard. */
@@ -4024,91 +4043,114 @@ function sqlTableRescue(ctx: RescueCtx): void {
 }
 
 /** `filter`'s JSON-record rescue. */
+/** Indent width of a line — spaces only; json records here are space-indented pretty-printing. */
+function indentOf(l: string): number {
+  return /^ */.exec(l)![0].length;
+}
+
+/** The `{` opening the record a field line belongs to: a shallower brace within sixteen rows above. */
+function recordOpenAt(lines: string[], isField: boolean[], i: number): number {
+  if (!isField[i]) return -1;
+  const ind = indentOf(lines[i]!);
+  for (let j = i - 1; j >= 0 && j >= i - 16; j--) {
+    if (/^\s*\{/.test(lines[j]!) && indentOf(lines[j]!) < ind) return j;
+  }
+  return -1;
+}
+
+/** The record's own closing brace beneath `from`, within the 20-row size bound. -1 when unclosed or oversized. */
+function recordCloseAt(lines: string[], open: number, from: number): number {
+  const openInd = indentOf(lines[open]!);
+  for (let j = from + 1; j < lines.length && j <= open + 24; j++) {
+    if (/^\s*\}/.test(lines[j]!) && indentOf(lines[j]!) <= openInd) {
+      if (j - open > 20) return -1;
+      return j;
+    }
+  }
+  return -1;
+}
+
+/** Whether the record opened at `open` declares itself stale in a direct field's status. Scanning the
+ * record region itself, not just selected members: an unselected status line still declares the record
+ * stale. Only the record's own fields count — a nested attachment's status belongs to the attachment. */
+function recordSaysStale(lines: string[], isField: boolean[], open: number): boolean {
+  const openInd = indentOf(lines[open]!);
+  let fieldInd = -1;
+  for (let j = open + 1; j < lines.length && j <= open + 24; j++) {
+    const ind = indentOf(lines[j]!);
+    if (/^\s*\}/.test(lines[j]!) && ind <= openInd) break;
+    if (fieldInd < 0 && isField[j]) fieldInd = ind;
+    if (fieldInd >= 0 && ind !== fieldInd) continue;
+    const m = /^\s*"status"\s*:\s*"([^"]+)"/i.exec(lines[j]!);
+    if (m && staleRecordStatus(m[1]!)) return true;
+  }
+  return false;
+}
+
+/** Complete every selected field fragment to its whole record: a bare `"status": "active"` line is
+ * never disembodied from the object it answers inside. */
+function completeJsonRecords(ctx: RescueCtx, isField: boolean[]): void {
+  for (const i of [...ctx.chosen]) {
+    const open = recordOpenAt(ctx.lines, isField, i);
+    if (open < 0) continue;
+    const close = recordCloseAt(ctx.lines, open, i);
+    if (close < 0) continue;
+    for (let j = open + 1; j < close; j++) if (isField[j]) ctx.add(j, true);
+  }
+}
+
+/** Selected field lines grouped by their record's opening row. */
+function recordMembers(ctx: RescueCtx, isField: boolean[]): Map<number, number[]> {
+  const members = new Map<number, number[]>();
+  for (const i of [...ctx.chosen]) {
+    const open = recordOpenAt(ctx.lines, isField, i);
+    if (open < 0) continue;
+    if (!members.has(open)) members.set(open, []);
+    members.get(open)!.push(i);
+  }
+  return members;
+}
+
+/** Whether any of a record's selected member lines carries a subject token. */
+function recordMatchesSubject(ctx: RescueCtx, idxs: number[], subjectTokens: string[]): boolean {
+  for (const i of idxs) {
+    const lt = ctx.selectionTokenSet(ctx.lines[i]!);
+    for (const q of subjectTokens) {
+      if (tokenHit(lt, q)) return true;
+    }
+  }
+  return false;
+}
+
 function jsonRecordRescue(ctx: RescueCtx): void {
   const isField = ctx.lines.map((l) => /^\s*"[^"]+"\s*:/.test(l ?? ""));
   if (!isField.some(Boolean)) return;
-  const indentOf2 = (l: string) => /^ */.exec(l)![0].length;
-  const recordOpen = (i: number): number => {
-    if (!isField[i]) return -1;
-    const ind = indentOf2(ctx.lines[i]!);
-    for (let j = i - 1; j >= 0 && j >= i - 16; j--) {
-      if (/^\s*\{/.test(ctx.lines[j]!) && indentOf2(ctx.lines[j]!) < ind) return j;
-    }
-    return -1;
-  };
-  for (const i of [...ctx.chosen]) {
-    const open = recordOpen(i);
-    if (open < 0) continue;
-    const openInd = indentOf2(ctx.lines[open]!);
-    let close = -1;
-    for (let j = i + 1; j < ctx.lines.length && j <= open + 24; j++) {
-      if (/^\s*\}/.test(ctx.lines[j]!) && indentOf2(ctx.lines[j]!) <= openInd) {
-        close = j;
-        break;
-      }
-    }
-    if (close < 0 || close - open > 20) continue;
-    for (let j = open + 1; j < close; j++) if (isField[j]) ctx.add(j, true);
-  }
+  completeJsonRecords(ctx, isField);
   // Completion bound every selected fragment to its record — including decoy records the lottery
   // selected beside the answer. Now that attribution exists, the cross-subject discipline can apply:
   // when at least one completed record carries the question's subject, records that carry none of it
   // are noise the model never needed. Removal is strictly conditional on a positive match surviving.
   const subjectTokens = [...ctx.rescueTokens].filter((q) => !TYPE_WORDS.has(q) && q.length > 3);
   if (!subjectTokens.length) return;
-  const recordOf = new Map<number, number>();
-  const members = new Map<number, number[]>();
-  for (const i of [...ctx.chosen]) {
-    const open = recordOpen(i);
-    if (open < 0) continue;
-    recordOf.set(i, open);
-    if (!members.has(open)) members.set(open, []);
-    members.get(open)!.push(i);
-  }
-  const recordMatches = new Map<number, boolean>();
-  for (const [open, idxs] of members) {
-    let match = false;
-    for (const i of idxs) {
-      const lt = ctx.selectionTokenSet(ctx.lines[i]!);
-      for (const q of subjectTokens) {
-        if (tokenHit(lt, q)) {
-          match = true;
-          break;
-        }
-      }
-      if (match) break;
-    }
-    recordMatches.set(open, match);
-  }
+  const members = recordMembers(ctx, isField);
   // A record is stale when its status says so, not when it mentions stale things: "archived invoices"
-  // in a notes field is content. Reuse the negation-aware status machinery rather than re-deriving it.
-  // Scan the record region itself, not just the selected members: an unselected status line still
-  // declares the record stale, and members-only scanning would miss exactly the line that matters.
-  const recordSaysStaleAt = (open: number): boolean => {
-    const openInd2 = indentOf2(ctx.lines[open]!);
-    // Only the record's own fields declare it: a nested attachment's status ("inactive") belongs to the
-    // attachment, so only ctx.lines at the record's direct field indentation count.
-    let fieldInd = -1;
-    for (let j = open + 1; j < ctx.lines.length && j <= open + 24; j++) {
-      const ind = indentOf2(ctx.lines[j]!);
-      if (/^\s*\}/.test(ctx.lines[j]!) && ind <= openInd2) break;
-      if (fieldInd < 0 && isField[j]) fieldInd = ind;
-      if (fieldInd >= 0 && ind !== fieldInd) continue;
-      const m = /^\s*"status"\s*:\s*"([^"]+)"/i.exec(ctx.lines[j]!);
-      if (m && staleRecordStatus(m[1]!)) return true;
-    }
-    return false;
+  // in a notes field is content. Each record's scan runs once — the freshness test and the pruning
+  // loop share the result.
+  const stale = new Map<number, boolean>();
+  const staleAt = (open: number): boolean => {
+    if (!stale.has(open)) stale.set(open, recordSaysStale(ctx.lines, isField, open));
+    return stale.get(open)!;
   };
-  const freshMatch = [...recordMatches.entries()].some(([open, match]) => match && !recordSaysStaleAt(open));
-  if ([...recordMatches.values()].some(Boolean)) {
-    for (const [open, match] of recordMatches) {
-      const staleRecord = recordSaysStaleAt(open);
-      // Non-matching records are noise beside a positive match, and stale records must not ride back in
-      // through completion when a current record answers — the twin-evidence contracts the completion
-      // pass would otherwise void.
-      if (!match || (staleRecord && freshMatch)) {
-        for (const i of members.get(open)!) ctx.remove(i);
-      }
+  const recordMatches = new Map<number, boolean>();
+  for (const [open, idxs] of members) recordMatches.set(open, recordMatchesSubject(ctx, idxs, subjectTokens));
+  if (![...recordMatches.values()].some(Boolean)) return;
+  const freshMatch = [...recordMatches.entries()].some(([open, match]) => match && !staleAt(open));
+  for (const [open, match] of recordMatches) {
+    // Non-matching records are noise beside a positive match, and stale records must not ride back in
+    // through completion when a current record answers — the twin-evidence contracts the completion
+    // pass would otherwise void.
+    if (!match || (staleAt(open) && freshMatch)) {
+      for (const i of members.get(open)!) ctx.remove(i);
     }
   }
 }

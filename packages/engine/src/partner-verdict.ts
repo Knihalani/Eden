@@ -1690,12 +1690,10 @@ export abstract class PartnerVerdict extends PartnerCheck {
     const input = {
       request,
       items: read.map((x) => {
-        const item = readerItem(
-          x.item,
-          focus,
-          x.memoryFact ? gate.cards.get(x.item.id) : undefined,
-          { chars: this.config.pushCheckItemChars, entities: cue.entities },
-        );
+        const item = readerItem(x.item, focus, x.memoryFact ? gate.cards.get(x.item.id) : undefined, {
+          chars: this.config.pushCheckItemChars,
+          entities: cue.entities,
+        });
         const evidence = gate.affiliations?.get(x.item.id);
         return evidence ? { ...item, affiliation: evidence } : item;
       }),
