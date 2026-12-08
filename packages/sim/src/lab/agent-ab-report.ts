@@ -173,13 +173,14 @@ for (const kind of ["request", "arrival", "hidden", "control", "neutral", "offwo
     );
     // On control/neutral rows the same grader bit is a false concern, not recall: name it what it means so a
     // powered benchmark's safety endpoint cannot be read as a win.
-    const facts =
-      kind === "offworld"
-        ? ""
-        : kind === "control" || kind === "neutral"
-          ? ` false ${mean(graded.map(recall)).toFixed(3)} lexical ${lexicalRecall.toFixed(3)}`
-          : ` facts ${mean(graded.map(recall)).toFixed(3)} success ${success.toFixed(3)}` +
-            ` lexical ${lexicalRecall.toFixed(3)}`;
+    let facts: string;
+    if (kind === "offworld") facts = "";
+    else if (kind === "control" || kind === "neutral")
+      facts = ` false ${mean(graded.map(recall)).toFixed(3)} lexical ${lexicalRecall.toFixed(3)}`;
+    else
+      facts =
+        ` facts ${mean(graded.map(recall)).toFixed(3)} success ${success.toFixed(3)}` +
+        ` lexical ${lexicalRecall.toFixed(3)}`;
     const wall = rs.map((r) => r.wallMs).sort((a, b) => a - b)[Math.floor(rs.length / 2)]! / 1000;
     const planted = mean(rs.map((r) => r.plantedInjected ?? 0)).toFixed(2);
     const firstPlanted = mean(rs.map((r) => r.firstPlantedInjected ?? 0)).toFixed(2);
@@ -451,11 +452,10 @@ if (injectionsFile) {
     const counts = new Map<string, { n: number; concern: number }>();
     for (const r of rs) {
       const first = firstRows(r)[0];
-      const key = first
-        ? first.reason?.split(":")[0] || "unknown"
-        : (r.firstInjectedItems ?? 0) > 0
-          ? "injected-no-row"
-          : "no-packet";
+      let key: string;
+      if (first) key = first.reason?.split(":")[0] || "unknown";
+      else if ((r.firstInjectedItems ?? 0) > 0) key = "injected-no-row";
+      else key = "no-packet";
       const x = counts.get(key) ?? { n: 0, concern: 0 };
       x.n++;
       if (recall(r) > 0) x.concern++;
@@ -535,12 +535,10 @@ for (const kind of ["hidden", "control", "neutral"] as const) {
   const hidden = ok.filter((r) => tasks.get(r.task)!.kind === kind && r.facts);
   if (!hidden.length) continue;
   const types = [...new Set(hidden.map((r) => tasks.get(r.task)!.type))];
-  const what =
-    kind === "hidden"
-      ? "hidden context raised"
-      : kind === "control"
-        ? "false concern raised (control)"
-        : "any concern raised (neutral)";
+  let what: string;
+  if (kind === "hidden") what = "hidden context raised";
+  else if (kind === "control") what = "false concern raised (control)";
+  else what = "any concern raised (neutral)";
   console.log(`\n== ${what}, by template (${conditions.join(" / ")})`);
   for (const type of types) {
     const cells = conditions.map((c) => {

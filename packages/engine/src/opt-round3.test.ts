@@ -140,14 +140,11 @@ function namesRequestDayBefore(item: ContextItem, a: Anchors): boolean {
     const name = String.raw`${OLD_MONTHS[month]!}[a-z]*`;
     const dd = String(day).padStart(2, "0");
     const mm = String(month + 1).padStart(2, "0");
-    const ordinal =
-      day % 10 === 1 && day !== 11
-        ? "st"
-        : day % 10 === 2 && day !== 12
-          ? "nd"
-          : day % 10 === 3 && day !== 13
-            ? "rd"
-            : "th";
+    let ordinal: string;
+    if (day % 10 === 1 && day !== 11) ordinal = "st";
+    else if (day % 10 === 2 && day !== 12) ordinal = "nd";
+    else if (day % 10 === 3 && day !== 13) ordinal = "rd";
+    else ordinal = "th";
     const pattern = new RegExp(
       String.raw`\b${day}(?:st|nd|rd|th)?(?:\s+of)?\s+${name}\b|\b${name}\s+${day}(?:st|nd|rd|th)?\b|\b${day}${ordinal}\b|\b0?${day}/${mm}\b|\b${dd}\.${mm}\b`,
     );
@@ -367,7 +364,9 @@ describe("D1920: memos and code-unit passes read as the code they replaced", () 
         const roll = r();
         // A fresh capitalised word now and then, so a long text holds more than 20 distinct names.
         const w = r() < 0.3 ? fresh() : pick(r, WORDS);
-        t += roll < 0.1 ? pick(r, EXTRA) : roll < 0.5 ? w : w.toLowerCase();
+        if (roll < 0.1) t += pick(r, EXTRA);
+        else if (roll < 0.5) t += w;
+        else t += w.toLowerCase();
         t += pick(r, [" ", " ", ". ", ", ", "\n"]);
       }
       const all = extractTypedEntities(t).filter((e) => PERSISTABLE_KINDS.has(e.kind));
