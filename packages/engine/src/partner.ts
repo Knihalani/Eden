@@ -335,6 +335,9 @@ export interface Scored {
   doc?: number;
   /** A whole cue entity is in the item (`rank`'s entity bonus). */
   entity?: true;
+  /** The entity matched the item's sender position (`rank`'s sender bonus, D2225): the vendor's own mail, not a
+   *  body that merely shares the word — the distinction the entity discipline's ordering reads within the class. */
+  sender?: true;
   /** Seated by the window itself in a timed synthesis (`timedSynthesis`, D2219): the item shares no words with
    *  the request by construction — it is one of the window's events the enumeration asks FOR — so the tie
    *  filters that read `matched` would always drop it, and the window is the tie. */

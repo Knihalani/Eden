@@ -416,8 +416,15 @@ export abstract class PartnerAsk extends PartnerVerdict {
           const paymentShape = (x: Scored) => /[£$€]\s?\d/.test(x.item.text ?? "");
           const shaped = entity.filter(paymentShape);
           const plain = entity.filter((x) => !paymentShape(x));
+          // The vendor's own mail leads each class (D2234): a common-word entity wears the flag in every body
+          // that shares it — "link" is in a quarter of the corpus — so the entity class alone discriminates
+          // nothing there, and a noise thread carrying a price read as payment-shaped as the vendor's receipt.
+          // The sender position is the evidence the body cannot fake: the vendor's own payment mail first, then
+          // payment-shaped noise, then the vendor's other own mail, then the rest — each newest-first within,
+          // the sort above already having ordered them so.
+          const own = (xs: Scored[]) => [...xs.filter((x) => x.sender), ...xs.filter((x) => !x.sender)];
           entity.length = 0;
-          entity.push(...shaped, ...plain);
+          entity.push(...own(shaped), ...own(plain));
         }
       }
       order = [...entity, ...order.filter((x) => !x.entity)];

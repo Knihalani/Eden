@@ -1241,6 +1241,7 @@ export abstract class PartnerDelivery extends PartnerCore {
           if (cosine !== undefined) scored.semantic = cosine;
           if (people.length > 0) scored.beyond = beyondOf(h.doc);
           if (entityHit || senderHit) scored.entity = true;
+          if (senderHit) scored.sender = true;
           if (revised.has(h.item.id)) scored.revised = true;
           return scored;
         })
