@@ -1226,6 +1226,32 @@ const ORDER_WORDED = 4;
 /** A strict mailbox shape: what inference extracted already, revalidated before it reaches any prompt. */
 const ORDER_ADDRESS_STRICT = /^[\w.+-]{1,64}@[\w-]{1,63}(?:\.[\w-]{1,63}){1,4}$/;
 
+/**
+ * Unions addressing evidence across copies of one content. Recipients are comma-separated lists already;
+ * the union dedupes by recipient so a mass-mailed copy and a directly-addressed copy read as both facts,
+ * bounded against pathological recipient lists.
+ */
+export function unionAddressing(
+  prior: Record<string, string> | undefined,
+  incoming: Record<string, string> | undefined,
+): Record<string, string> | undefined {
+  if (incoming === undefined) return prior;
+  if (prior === undefined) return { ...incoming };
+  const out = { ...prior };
+  for (const key of ["to", "cc", "delivered-to", "from"]) {
+    const inc = incoming[key];
+    if (inc === undefined) continue;
+    const cur = out[key];
+    if (cur === undefined) {
+      out[key] = inc;
+      continue;
+    }
+    const parts = new Set([...cur.split(","), ...inc.split(",")].map((x) => x.trim()).filter((x) => x.length > 0));
+    out[key] = [...parts].join(", ").slice(0, 500);
+  }
+  return out;
+}
+
 export function inferMailboxOwners(items: readonly ContextItem[]): string[] {
   // Recipients only: the user is who their mail is TO. Counting senders would crown the noisiest
   // newsletter in a thin queue — a sender is never the owner by evidence of sending.
@@ -1755,6 +1781,16 @@ export class CardEnricher {
       if (known) known.seenAt = now;
       if (this.deps.screen !== undefined && !u.scores.has(hash)) {
         reinsert(u.sweepTexts, hash, item.text.slice(0, 1500));
+        // Copies are delivery events of one content, and the verdict judges the content: addressing
+        // unions across them. A governing policy reaching the user in any copy is the user's governing
+        // policy — the last copy seen must not narrow the evidence the first copy carried.
+        const incomingMeta =
+          item.meta !== undefined
+            ? Object.fromEntries(
+                ["to", "cc", "delivered-to", "from"].filter((k) => item.meta![k]).map((k) => [k, item.meta![k]!]),
+              )
+            : undefined;
+        const meta = unionAddressing(u.verdictTexts.get(hash)?.meta, incomingMeta);
         reinsert(u.verdictTexts, hash, {
           title: item.title,
           // `ownText` never reads past READ_CHARS * 3 raw characters of any item, so this window is the
@@ -1764,13 +1800,7 @@ export class CardEnricher {
           // Addressing is the verdict's only channel for governing-vs-foreign discrimination: sweep-built
           // items must carry it or the reader judges blind — and the shared verdicted set would bar the
           // extraction piggyback from ever re-asking with the evidence intact.
-          ...(item.meta !== undefined
-            ? {
-                meta: Object.fromEntries(
-                  ["to", "cc", "delivered-to", "from"].filter((k) => item.meta![k]).map((k) => [k, item.meta![k]!]),
-                ),
-              }
-            : {}),
+          ...(meta !== undefined ? { meta } : {}),
         });
         capOldest(u.verdictTexts, 4_000);
         capOldest(u.sweepTexts, 4_000);
@@ -2194,7 +2224,6 @@ export class CardEnricher {
         ...u.queue.map((q) => q.item),
         ...[...u.verdictTexts.keys()].map((hash) => sweepItem(hash)),
       ]);
-      for (const [hash] of candidates) u.verdicted.add(hash);
       if (!(await this.verdictBatch(u, key, session, items, owners))) return;
     }
   }
@@ -2245,6 +2274,10 @@ export class CardEnricher {
     const res = this.deps.budget.reserve(key, session, this.limits.estimatedCallUsd);
     this.deps.budget.endSession(session);
     if (!res) return false;
+    // Asked means asked: the marking follows the reservation, so a budget-refused batch — or one abandoned
+    // to extraction's priority before its first request — is re-formed by the next generation of arrivals
+    // rather than skipped as already read.
+    for (const it of held) u.verdicted.add(it.id);
     let v;
     try {
       v = await this.deps.maker.verdict!(held, u.abort.signal, owners);

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { Budget, type ChatRequest } from "@eden/llm";
 import type { ContextItem, Scope } from "@eden/protocol";
-import { CardEnricher, screenScore, type CardScreenDeps } from "./cards";
+import { CardEnricher, screenScore, unionAddressing, type CardScreenDeps } from "./cards";
 
 /** Tuesday 27 October 2026, 09:00 UTC. */
 const NOW = Date.parse("2026-10-27T09:00:00Z");
@@ -643,5 +643,36 @@ describe("cardsScreen: the embedding screen at extraction admission", () => {
     expect(shapes.some((n) => n === 2)).toBe(true);
     expect(shapes.filter((n) => n === 1).length).toBe(2);
     expect([...judged.values()].filter((s) => s === 0.02).length).toBe(2);
+  });
+
+  test("a lone item that still truncates is re-asked a bounded number of times, never forever", async () => {
+    const maker = new TableMaker();
+    let verdictCalls = 0;
+    maker.verdict = async () => {
+      verdictCalls++;
+      return { verdicts: [null], costUsd: 0, truncated: true };
+    };
+    const e = cardEnricher(maker, { screen: screen([-2, 0]), judge: (() => {}) as never });
+    e.enqueue(scope, [item("v1", "Petting zoo day", FACTOID)]);
+    await e.idle();
+    await new Promise((r) => setTimeout(r, 400));
+    // Null-retry semantics bound the re-asks at the try cap: a lone truncation cannot split, so each
+    // retry is the same read again — stochastic, occasionally successful — and the cap ends it.
+    expect(verdictCalls).toBe(3);
+    expect(e.stats.verdictTruncated).toBe(3);
+    expect(e.stats.verdictUnread).toBe(3);
+  });
+
+  test("addressing unions across copies: a later copy never narrows what the first carried", () => {
+    expect(unionAddressing(undefined, undefined)).toBeUndefined();
+    const first = unionAddressing(undefined, { to: "a@x.com", "delivered-to": "a@x.com" });
+    expect(first).toEqual({ to: "a@x.com", "delivered-to": "a@x.com" });
+    const both = unionAddressing(first, { to: "list@y.com", cc: "a@x.com" });
+    expect(both!.to).toContain("a@x.com");
+    expect(both!.to).toContain("list@y.com");
+    expect(both!.cc).toBe("a@x.com");
+    expect(both!["delivered-to"]).toBe("a@x.com");
+    // Deduped: the same recipient arriving again votes once.
+    expect(unionAddressing(both, { to: "a@x.com" })!.to).toBe(both!.to);
   });
 });
