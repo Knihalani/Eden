@@ -161,13 +161,11 @@ export async function runLoad(o: LoadOptions): Promise<LoadReport> {
       onError: (e) => {
         failedHere++;
         const m = String(e);
-        const why = /: 429/.test(m)
-          ? "429"
-          : /timed? ?out|TimeoutError|aborted/i.test(m)
-            ? "timeout"
-            : /: 5\d\d/.test(m)
-              ? "5xx"
-              : "other";
+        let why: string;
+        if (/: 429/.test(m)) why = "429";
+        else if (/timed? ?out|TimeoutError|aborted/i.test(m)) why = "timeout";
+        else if (/: 5\d\d/.test(m)) why = "5xx";
+        else why = "other";
         reasons[why] = (reasons[why] ?? 0) + 1;
       },
     });
@@ -247,16 +245,12 @@ export async function runLoad(o: LoadOptions): Promise<LoadReport> {
       take(pending, i, performance.now());
       // Pacing to the next event, as a real agent and user would take it.
       const k = ev.kind;
-      const ms =
-        k === "user_message" || k === "external"
-          ? r.lognormal(2_500, 0.4)
-          : k === "tool_call"
-            ? r.lognormal(600, 0.5)
-            : k === "tool_result"
-              ? r.lognormal(3_000, 0.4)
-              : k === "agent_message"
-                ? r.lognormal(20_000, 0.8)
-                : 500;
+      let ms: number;
+      if (k === "user_message" || k === "external") ms = r.lognormal(2_500, 0.4);
+      else if (k === "tool_call") ms = r.lognormal(600, 0.5);
+      else if (k === "tool_result") ms = r.lognormal(3_000, 0.4);
+      else if (k === "agent_message") ms = r.lognormal(20_000, 0.8);
+      else ms = 500;
       if (failedHere > before) {
         failed += failedHere - before;
         w.failed += failedHere - before;

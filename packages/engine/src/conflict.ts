@@ -1029,11 +1029,10 @@ function datesOf(s: string, now: number, vocab = false, anchor: number | null = 
       // A date with no word or weekday before it ("reminder from legal (20 Oct)") is when something was written, not
       // a span a statement holds for.
       if (!word && !g.wd) continue;
-      const day = g.d1
-        ? dayOf(Number(g.d1), g.m1!, g.y1, now)
-        : g.d2
-          ? dayOf(Number(g.d2), g.m2!, g.y2, now)
-          : lastOfMonth(g.m3!, g.y3!);
+      let day: string | null;
+      if (g.d1) day = dayOf(Number(g.d1), g.m1!, g.y1, now);
+      else if (g.d2) day = dayOf(Number(g.d2), g.m2!, g.y2, now);
+      else day = lastOfMonth(g.m3!, g.y3!);
       if (day) take(word, day, Boolean(g.y1 ?? g.y2 ?? g.y3));
     }
   for (const m of rest.matchAll(YEAR_LIMIT)) take(m[1]!, `${m[2]}-12-31`, true);
@@ -1104,14 +1103,12 @@ function planDates(s: string, vocab: boolean, anchor: number | null): DatePlan {
     });
   }
   let deadline: boolean | undefined;
-  const roleOf = (word: string): Role =>
-    STARTS.has(word)
-      ? ROLE_START
-      : ENDS.has(word)
-        ? ROLE_END
-        : LIMITS.has(word) || (deadline ??= DEADLINE.test(rest))
-          ? ROLE_LIMIT
-          : ROLE_DAY;
+  const roleOf = (word: string): Role => {
+    if (STARTS.has(word)) return ROLE_START;
+    if (ENDS.has(word)) return ROLE_END;
+    if (LIMITS.has(word) || (deadline ??= DEADLINE.test(rest))) return ROLE_LIMIT;
+    return ROLE_DAY;
+  };
   const fixed = (word: string, day: string | null, yearGiven: boolean) => {
     if (day) ops.push({ k: 1, role: roleOf(word), yearGiven, day, d1: 0, m1: "", y1: undefined });
   };
@@ -1257,7 +1254,11 @@ function refsOf(text: string, domains = false): Ref[] {
   const lower = text.toLowerCase();
   for (const m of lower.matchAll(QUALIFIED_REF)) {
     const q = m[1]!;
-    const kind = /^q\d$/.test(q) ? "quarter" : /^h\d$/.test(q) ? "half" : /^\d/.test(q) ? "year" : "month";
+    let kind: string;
+    if (/^q\d$/.test(q)) kind = "quarter";
+    else if (/^h\d$/.test(q)) kind = "half";
+    else if (/^\d/.test(q)) kind = "year";
+    else kind = "month";
     out.push({ kind, value: kind === "month" ? q.slice(0, 3) : q, noun: m[2]! });
   }
   // `conflictVocab`: a domain is an identifier too ("renew northwind-events.com" is not "northwind-promo.com"). Not

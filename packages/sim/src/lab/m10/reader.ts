@@ -303,7 +303,10 @@ function amountsIn(toks: Tok[]): AmountMention[] {
       if (!/^(pounds?|dollars?|euros?|gbp|usd|eur|percent|per)$/.test(next)) continue;
     }
     const k = (m[2] ?? toks[cur ? i + 2 : i + 1]?.l ?? "").toLowerCase();
-    const scale = k === "k" ? 1e3 : k === "m" ? 1e6 : k === "bn" ? 1e9 : 1;
+    let scale = 1;
+    if (k === "k") scale = 1e3;
+    else if (k === "m") scale = 1e6;
+    else if (k === "bn") scale = 1e9;
     const value = Number(m[1]!.replace(/,/g, "")) * scale;
     if (!Number.isFinite(value) || value <= 0) continue;
     const unit = m[3] ? "%" : cur;
@@ -509,18 +512,14 @@ export class MicroCardNet {
     for (let i = 0; i < toks.length; i++) {
       const f = this.tokFeats(read, i);
       const p = softmax(this.logits("bio", f));
-      const tag =
-        this.tEnt !== null
-          ? p[0]! >= this.tEnt
-            ? 0
-            : p[1]! >= p[2]!
-              ? 1
-              : 2
-          : p[1]! > p[0]! && p[1]! >= p[2]!
-            ? 1
-            : p[2]! > p[0]! && p[2]! > p[1]!
-              ? 2
-              : 0;
+      let tag: number;
+      if (this.tEnt !== null) {
+        if (p[0]! >= this.tEnt) tag = 0;
+        else if (p[1]! >= p[2]!) tag = 1;
+        else tag = 2;
+      } else if (p[1]! > p[0]! && p[1]! >= p[2]!) tag = 1;
+      else if (p[2]! > p[0]! && p[2]! > p[1]!) tag = 2;
+      else tag = 0;
       if (tag === 1 || (tag === 2 && cur.length === 0)) {
         if (cur.length) spans.push(cur);
         cur = [toks[i]!.w];
