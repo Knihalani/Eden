@@ -1502,6 +1502,37 @@ export abstract class PartnerVerdict extends PartnerCheck {
     if (enricher && fresh.length > 0) for (const [id, c] of enricher.cardsOf(s.scope, fresh, at)) cards.set(id, c);
   }
 
+  /** One party-org edge's search hits: constraint-bearing candidates with their affiliation evidence and conflicts. */
+  private scanOrgHits(
+    s: Session,
+    edge: { person: string; org: string; kind: string; sourceId: string; ref: string },
+    terms: { ids: Uint32Array; n: number },
+    have: ReadonlySet<string>,
+    cue: Cue,
+    now: number,
+    found: Map<string, Scored>,
+    evidence: Map<string, string>,
+    blocks: Set<string>,
+  ): void {
+    const cache = this.deps.cache;
+    const ties = new Set(edge.org.toLowerCase().split(/\s+/));
+    for (const h of cache.search(s.scope, terms.ids, terms.n, 48, now)) {
+      if (have.has(h.item.id) || bulkMail(h.item) || !cache.containsAll(s.scope, h.doc, terms.ids, terms.n)) continue;
+      const x: Scored = { item: h.item, doc: h.doc, sketch: h.sketch, score: 0, matched: 0 };
+      if (this.contradicts(x, cue)) continue;
+      found.set(h.item.id, x);
+      evidence.set(
+        h.item.id,
+        sanitizeForStore(
+          `${edge.person} — ${edge.org} (${edge.kind === "signature" ? "sender-matched signature" : "contact Company field"}, ${edge.sourceId}:${edge.ref})`,
+        )
+          .replace(/\s+/g, " ")
+          .slice(0, 240),
+      );
+      if (assess(this.frame(cue), h.item, localNow(cue), ties) === "conflict") blocks.add(h.item.id);
+    }
+  }
+
   private partyOrgSeats(
     s: Session,
     cue: Cue,
@@ -1529,24 +1560,7 @@ export abstract class PartnerVerdict extends PartnerCheck {
         orgs.add(org);
         const terms = termIds(edge.org, vocab, false);
         if (terms.n === 0) continue;
-        const ties = new Set(edge.org.toLowerCase().split(/\s+/));
-        for (const h of cache.search(s.scope, terms.ids, terms.n, 48, now)) {
-          if (have.has(h.item.id) || bulkMail(h.item) || !cache.containsAll(s.scope, h.doc, terms.ids, terms.n))
-            continue;
-          const x: Scored = { item: h.item, doc: h.doc, sketch: h.sketch, score: 0, matched: 0 };
-          if (!this.contradicts(x, cue)) {
-            found.set(h.item.id, x);
-            evidence.set(
-              h.item.id,
-              sanitizeForStore(
-                `${edge.person} — ${edge.org} (${edge.kind === "signature" ? "sender-matched signature" : "contact Company field"}, ${edge.sourceId}:${edge.ref})`,
-              )
-                .replace(/\s+/g, " ")
-                .slice(0, 240),
-            );
-            if (assess(this.frame(cue), h.item, localNow(cue), ties) === "conflict") blocks.add(h.item.id);
-          }
-        }
+        this.scanOrgHits(s, edge, terms, have, cue, now, found, evidence, blocks);
       }
     }
     const candidates = [...found.values()];
