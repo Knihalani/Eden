@@ -1278,12 +1278,18 @@ export abstract class PartnerDelivery extends PartnerCore {
             const bt = b.item.meta?.start ?? "";
             if (at !== bt) return at < bt ? -1 : 1;
           }
-          if (spendIds.size > 0 && spendIds.has(a.item.id) && spendIds.has(b.item.id)) {
-            // The window's payments read as the spending they are (D2239): newest first among themselves,
-            // the order "how much did I spend" answers in.
-            const at = a.item.updatedAt ?? 0;
-            const bt = b.item.updatedAt ?? 0;
-            if (at !== bt) return bt - at;
+          if (spendIds.size > 0) {
+            const aspend = spendIds.has(a.item.id);
+            const bspend = spendIds.has(b.item.id);
+            if (aspend && !bspend) return -1;
+            if (!aspend && bspend) return 1;
+            if (aspend && bspend) {
+              // The window's payments read as the spending they are (D2239): newest first among themselves,
+              // the order "how much did I spend" answers in.
+              const at = a.item.updatedAt ?? 0;
+              const bt = b.item.updatedAt ?? 0;
+              if (at !== bt) return bt - at;
+            }
           }
           return b.score - a.score;
         })
