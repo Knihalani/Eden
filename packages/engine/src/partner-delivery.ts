@@ -1056,13 +1056,13 @@ export abstract class PartnerDelivery extends PartnerCore {
       SYNTHESIS_ASK.test(cue.raw) &&
       cue.entities.length === 0;
     const timedIds = synthesis ? new Set(timed.map((h) => h.item.id)) : new Set<string>();
-    const entities = expanded
-      .map((e) => {
-        // An entity with a term no cached item holds matches nothing (never intern it: that grows the cache's vocab).
-        const all = termIds(e, s.vocab, true).n;
-        const t = termIds(e, vocab, false);
-        return t.n === all ? Array.from(t.ids.subarray(0, t.n)) : [];
-      })
+    const entityIds = expanded.map((e) => {
+      // An entity with a term no cached item holds matches nothing (never intern it: that grows the cache's vocab).
+      const all = termIds(e, s.vocab, true).n;
+      const t = termIds(e, vocab, false);
+      return t.n === all ? Array.from(t.ids.subarray(0, t.n)) : [];
+    });
+    const entities = entityIds
       // An expansion fragment subsumed by a longer entity is not evidence of its own (D2216): the alias table
       // expands "DigitalOcean Support" to its parts, and a lone common word of it ("support") then flags every
       // item holding that word as entity-bearing — measured on the real corpus, the noise threads the discipline
@@ -1076,6 +1076,20 @@ export abstract class PartnerDelivery extends PartnerCore {
           return ids.every((id) => wider.has(id));
         });
       });
+    // The sender's evidence is the same entity's (D2228): the subsumption filter above keeps the covering name and
+    // drops its common-word fragments, and a sender match reads the same correction — measured on the real corpus,
+    // the unfiltered expansion's "cloud" fragment flagged every cloud vendor's own mail (Google Cloud, GCP, Cyso
+    // Cloud) with the sender bonus built for the one vendor the request names, and the entity flag the discipline
+    // partitions on meant nothing when noise wore it too.
+    const senderEntities = expanded.filter((_, i) => {
+      const ids = entityIds[i]!;
+      if (ids.length === 0) return true;
+      return !entityIds.some((other, j) => {
+        if (j === i || other.length <= ids.length) return false;
+        const wider = new Set(other);
+        return ids.every((id) => wider.has(id));
+      });
+    });
     // `quietNameOnly`: the request's words that are not part of the name of someone it names nor only say when (its
     // topic: a company, a place or a project it names counts), each checked against the item's terms in the index, so
     // a tie by a person's name alone can be told from one by what the request is about.
@@ -1175,7 +1189,7 @@ export abstract class PartnerDelivery extends PartnerCore {
           // A sender hit (D2225) is evidence the entity bonus cannot give: the common-word entity matches bodies
           // across the corpus, but only the vendor's own items are FROM it. The bonus leads them over noise whose
           // entity flag is the same common word worn in the body.
-          const senderHit = senderHitOf(h.item, expanded);
+          const senderHit = senderHitOf(h.item, senderEntities);
           const score =
             Math.max(coverage * noise, denseScored, timedFloor) +
             (entityHit ? this.config.entityBonus * noise : 0) +
