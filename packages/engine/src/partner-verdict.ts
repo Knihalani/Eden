@@ -1695,6 +1695,7 @@ export abstract class PartnerVerdict extends PartnerCheck {
           focus,
           x.memoryFact ? gate.cards.get(x.item.id) : undefined,
           this.config.pushCheckItemChars,
+          cue.entities,
         );
         const evidence = gate.affiliations?.get(x.item.id);
         return evidence ? { ...item, affiliation: evidence } : item;

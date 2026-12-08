@@ -167,7 +167,12 @@ export function readerFocus(...texts: (string | undefined)[]): Set<string> {
  * A part too long for the room left is cut around its first request word, so the clause that names the request's
  * subject is the one kept.
  */
-export function relevantText(text: string, focus: ReadonlySet<string>, max = READER_ITEM_CHARS): string {
+export function relevantText(
+  text: string,
+  focus: ReadonlySet<string>,
+  max = READER_ITEM_CHARS,
+  entities: readonly string[] = [],
+): string {
   // Redacted with a margin before the cut, so a secret straddling the cut is not left as an unredacted fragment.
   const clean = sanitizeForStore(text.slice(0, 16_000)).slice(0, 8_000);
   let parts = messageParts(clean, undefined, undefined, undefined, undefined, true)
@@ -176,8 +181,28 @@ export function relevantText(text: string, focus: ReadonlySet<string>, max = REA
   if (parts.length === 0) parts = clean.split(/(?<=[.!?])\s+|\n+/).map((x) => x.replace(/\s+/g, " ").trim());
   parts = parts.filter((x) => x.length > 1);
   if (parts.length === 0) return "";
+  // The request's entities read as whole phrases (D2216): a part naming "DigitalOcean" is the item's own
+  // statement of what it is about — worth several common-word hits, where a shared word like "support" is
+  // worth one hit though the question's every sentence may hold it. Entity words also count in the focus
+  // score, so the boost is the rarity the bag-of-words focus cannot see.
+  const needles = entities.map((e) => e.trim().toLowerCase()).filter((e) => e.length > 1);
   const scored = parts.map((x, i) => {
     let score = (STATE.test(x) ? 1 : 0) + (MARKED.test(x) ? 1 : 0);
+    const lower = x.toLowerCase();
+    for (const needle of needles) {
+      if (lower.includes(needle)) {
+        score += 4;
+      } else if (needle.includes(" ")) {
+        // A part naming one word of the entity ("DigitalOcean" of "DigitalOcean Support") is still the item
+        // speaking of the thing — half credit; generic words of the entity ("support") do not count alone.
+        for (const word of needle.split(/\s+/)) {
+          if (word.length > 3 && new RegExp(`\\b${word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(x)) {
+            score += 2;
+            break;
+          }
+        }
+      }
+    }
     const seen = new Set<string>();
     for (const w of wordsOf(x)) {
       if (focus.has(w) && !seen.has(w)) {
@@ -247,6 +272,7 @@ export function readerItem(
   focus: ReadonlySet<string>,
   card?: Card,
   chars = READER_ITEM_CHARS,
+  entities: readonly string[] = [],
 ): ReaderItem {
   const date = item.meta?.start ?? (item.updatedAt !== undefined ? new Date(item.updatedAt).toISOString() : "");
   return {
@@ -257,7 +283,7 @@ export function readerItem(
       .slice(0, READER_TITLE_CHARS),
     date: sanitizeForStore(date).slice(0, 16),
     from: senderOf(item.text),
-    text: relevantText(item.text, focus, chars),
+    text: relevantText(item.text, focus, chars, entities),
     ...(card && card.kind !== "none" ? { card: cardLine(card) } : {}),
     hash: cardKey(item),
   };

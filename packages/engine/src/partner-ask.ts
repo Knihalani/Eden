@@ -464,6 +464,31 @@ export abstract class PartnerAsk extends PartnerVerdict {
     };
     // `pushCandidates` (D236, D237): no reader call, on the push or on an ask (the agent reads the candidates).
     const candidating = this.config.pushCandidates > 0;
+    // Entity discipline (D2216), only where no model judgment reads the pool after it: a lane seat (grounded,
+    // intent-fused) is weak evidence beside the request's own entity — measured on the real corpus, a payment
+    // question naming the vendor seated the user's own commitment threads (grounded through common words,
+    // holding no entity term) ahead of the vendor's invoices the lexical algebra ranked first, and the
+    // candidates packet's byte budget starved them off the pool. A reader's or check's own reading is stronger
+    // evidence than the flag and keeps its say; where none runs, entity-holding candidates lead in their
+    // existing order — newest first among themselves only when the asking shape is temporal-last ("last pay",
+    // "most recent"), so a scheduling question keeps the upcoming event's lead — and nothing leaves the pool:
+    // a true answer that never repeats the name demotes only past the items the name does tie.
+    // …nor where a check reads the candidates after them: its rules judge the same ordering downstream.
+    if (
+      (candidating || !this.config.askReader || !this.deps.reader) &&
+      !(this.config.pushCheck && this.deps.checker) &&
+      order.some((x) => x.entity)
+    ) {
+      const temporalLast = /\b(last|latest|most recent|newest)\b/i.test(cue.raw);
+      const entity = order.filter((x) => x.entity);
+      if (temporalLast) {
+        const stamp = (x: Scored) =>
+          x.item.meta?.start ?? (x.item.updatedAt !== undefined ? new Date(x.item.updatedAt).toISOString() : "");
+        entity.sort((a, b) => stamp(b).localeCompare(stamp(a)));
+      }
+      order = [...entity, ...order.filter((x) => !x.entity)];
+      chosen = order.slice(0, limit);
+    }
     // `askBehind`'s follow-up (`internal.late`) reads nothing: it makes no call of its own, model or source (D430).
     const reading =
       this.config.askReader && this.deps.reader && !candidating && internal.late === undefined
@@ -750,10 +775,18 @@ export abstract class PartnerAsk extends PartnerVerdict {
         unconfirmed,
         unswept,
       );
-      return this.config.dateAnchor && items.length === 0
-        ? `Eden: Today is ${this.dateAnchorWords(s.scope)}.
+      const dated =
+        this.config.dateAnchor && items.length === 0
+          ? `Eden: Today is ${this.dateAnchorWords(s.scope)}.
 ${told}`
-        : told;
+          : told;
+      // Ingestion is not invisible (D2217): an answer over a half-read corpus reads as the whole truth —
+      // measured on the real benchmark, fresh users' probes returned noise for hours while nothing said the
+      // index was still filling. One line, only while it is true.
+      return backfilling
+        ? `Eden: still indexing the connected sources — this answer may be missing items not yet read.
+${dated}`
+        : dated;
     })();
     if (rendering) spans!.close(rendering, { items: items.length });
     if (this.deps.onCandidates) {
@@ -952,7 +985,7 @@ ${told}`
     const input: ReaderInput = {
       request: main,
       ...(request && cue.raw !== request ? { question: cue.raw } : {}),
-      items: pool.map((x) => readerItem(x.item, focus, cards.get(x.item.id), this.config.askReaderItemChars)),
+      items: pool.map((x) => readerItem(x.item, focus, cards.get(x.item.id), this.config.askReaderItemChars, cue.entities)),
       today: localDay(this.now(), this.deps.cache.offsetOf(s.scope)),
       // Sticky routing to the provider that holds the user's cached prefix, as the judge, answer and cards calls do.
       cacheKey: userCacheKey(s.scope),

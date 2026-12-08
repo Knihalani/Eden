@@ -978,12 +978,26 @@ export abstract class PartnerDelivery extends PartnerCore {
     // every item that does, so the judge, when there is one, sees them only if there is room.
     const timed = cue.time?.days.size ? cache.timed(s.scope, cue.time.days, this.now(), 30, cue.offset) : [];
     if (query.length === 0 && timed.length === 0 && !options.probed?.length && !options.semantic?.size) return [];
-    const entities = expanded.map((e) => {
-      // An entity with a term no cached item holds matches nothing (never intern it: that grows the cache's vocab).
-      const all = termIds(e, s.vocab, true).n;
-      const t = termIds(e, vocab, false);
-      return t.n === all ? Array.from(t.ids.subarray(0, t.n)) : [];
-    });
+    const entities = expanded
+      .map((e) => {
+        // An entity with a term no cached item holds matches nothing (never intern it: that grows the cache's vocab).
+        const all = termIds(e, s.vocab, true).n;
+        const t = termIds(e, vocab, false);
+        return t.n === all ? Array.from(t.ids.subarray(0, t.n)) : [];
+      })
+      // An expansion fragment subsumed by a longer entity is not evidence of its own (D2216): the alias table
+      // expands "DigitalOcean Support" to its parts, and a lone common word of it ("support") then flags every
+      // item holding that word as entity-bearing — measured on the real corpus, the noise threads the discipline
+      // was built to demote wore the flag themselves. The covering entity's hit implies the fragment's, so
+      // dropping the fragment loses nothing but the false positives.
+      .filter((ids, i, all) => {
+        if (ids.length === 0) return true;
+        return !all.some((other, j) => {
+          if (j === i || other.length <= ids.length) return false;
+          const wider = new Set(other);
+          return ids.every((id) => wider.has(id));
+        });
+      });
     // `quietNameOnly`: the request's words that are not part of the name of someone it names nor only say when (its
     // topic: a company, a place or a project it names counts), each checked against the item's terms in the index, so
     // a tie by a person's name alone can be told from one by what the request is about.
