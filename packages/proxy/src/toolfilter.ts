@@ -101,6 +101,7 @@ function wordsOf(t: string): string[] {
 
 /** train.py's ngram_ids: deterministic query-aware priority packing of unique word, bigram and trigram hashes. */
 const NUMERIC_BOOST_TYPES = ["cost", "deadline", "reference", "version", "threshold"];
+const NUMERIC_TYPES = new Set(NUMERIC_BOOST_TYPES);
 const NUMERIC_WORD_RE = /^(?:\$?\d[\d,]*(?:\.\d+)?|\d{1,2}(?::\d{2})?(?:am|pm)?|\d+x)$/i;
 
 function membershipBoost(w: string, qtokens: ReadonlySet<string> | undefined): number {
@@ -1958,6 +1959,179 @@ function pickCascadeCandidates(
   return { candidates, sample };
 }
 
+const GENERIC_RESCUE_WORDS = new Set([
+  "details",
+  "detail",
+  "message",
+  "useful",
+  "exactly",
+  "important",
+  "quote",
+  "item",
+  "read",
+  "extract",
+  "actionable",
+  "everything",
+  "dates",
+  "date",
+  "hours",
+  "hour",
+  "pay",
+  "rate",
+  "rates",
+  "where",
+  "requesting",
+  "what",
+  "does",
+  "say",
+  "says",
+  "cost",
+  "time",
+  "when",
+  "who",
+  "contact",
+  "changes",
+  "change",
+  "full",
+  "text",
+]);
+
+const TYPE_WORDS = new Set([
+  "deadline",
+  "renewal",
+  "renewals",
+  "due",
+  "expiry",
+  "expires",
+  "expiring",
+  "cutoff",
+  "version",
+  "release",
+  "owner",
+  "owns",
+  "contact",
+  "maintainer",
+  "status",
+  "state",
+  "error",
+  "failure",
+  "outage",
+  "memory",
+  "retry",
+  "limit",
+  "setting",
+  "config",
+  "configuration",
+  "reference",
+  "amount",
+  "price",
+  "threshold",
+  "escalation",
+  "payment",
+  "schedule",
+  "installment",
+  "installments",
+  "reason",
+  "blocked",
+  "paused",
+]);
+
+const TEMPORAL_WORDS = new Set([
+  "monday",
+  "tuesday",
+  "wednesday",
+  "thursday",
+  "friday",
+  "saturday",
+  "sunday",
+  "january",
+  "february",
+  "march",
+  "april",
+  "may",
+  "june",
+  "july",
+  "august",
+  "september",
+  "october",
+  "november",
+  "december",
+  "today",
+  "tomorrow",
+  "morning",
+  "afternoon",
+  "evening",
+  "daily",
+  "weekly",
+  "monthly",
+  "annual",
+  "annually",
+  "yearly",
+]);
+
+const ARG_SCAFFOLD = new Set([
+  "sql",
+  "select",
+  "from",
+  "where",
+  "limit",
+  "insert",
+  "update",
+  "delete",
+  "set",
+  "values",
+  "into",
+  "sh",
+  "bash",
+  "zsh",
+  "echo",
+  "cat",
+  "cd",
+  "ls",
+  "in",
+  "on",
+  "as",
+  "by",
+  "or",
+  "an",
+  "if",
+  "e",
+]);
+
+const CADENCE_TEMPORAL = new Set(["daily", "weekly", "monthly", "annual"]);
+
+const canonicalTemporal = (x: string): string => (x === "yearly" || x === "annually" ? "annual" : x);
+
+const ENV_ALIASES: Array<[string, string[]]> = [
+  ["production", ["production", "prod"]],
+  ["staging", ["staging", "stage"]],
+  ["development", ["development", "dev"]],
+  ["qa", ["qa", "test"]],
+];
+
+/** The environment a text names, canonicalised through the usual aliases — null when it names none.
+ *  Test filenames (proxy.test.ts, foo_test.go) are not the qa/test environment; strip them before scanning. */
+function envOf(text: string): string | null {
+  const low = ` ${normText(text.replace(/[\w.-]*[._]test\.[a-z0-9]+/gi, " "))} `;
+  for (const [canon, aliases] of ENV_ALIASES) {
+    for (const a of aliases) if (new RegExp(`\\b${a}\\b`).test(low)) return canon;
+  }
+  return null;
+}
+
+/** One cached evaluation per key: `compute` runs at most once a key, in first-use order. */
+function memo1<K, T>(compute: (k: K) => T): (k: K) => T {
+  const cache = new Map<K, T>();
+  return (k) => {
+    let v = cache.get(k);
+    if (v === undefined) {
+      v = compute(k);
+      cache.set(k, v);
+    }
+    return v;
+  };
+}
+
 /** Each line's parent: the nearest earlier line with no leading whitespace (-1 for top-level lines). */
 function parentIndexOf(lines: readonly string[]): number[] {
   const parent = new Array<number>(lines.length).fill(-1);
@@ -2516,17 +2690,11 @@ export class ToolFilter {
     const order = [...utility.keys()].filter((i) => utility[i]! > -1e8).sort((a, b) => utility[b]! - utility[a]!);
     const chosen = new Set<number>();
     let total = 0;
-    const refinedCache = new Map<number, string>();
     const citationLine = (i: number) => /^\[\d+\]\s*[^:\]]+:\s*.*?\s*\[item:\s*[^\]]+\]\s*$/.test(lines[i]!);
-    const refinedLine = (i: number): string => {
+    const refinedLine = memo1((i: number): string => {
       if (citationLine(i)) return lines[i]!;
-      let v = refinedCache.get(i);
-      if (v === undefined) {
-        v = this.refineDenseLine(intent, tool, args, lines[i]!);
-        refinedCache.set(i, v);
-      }
-      return v;
-    };
+      return this.refineDenseLine(intent, tool, args, lines[i]!);
+    });
     const costOf = (i: number): number => {
       if (!/^\s*-\s*\[[^\]]+\]/.test(lines[i]!)) return lines[i]!.length + 1;
       return refinedLine(i).length + 1;
@@ -2592,24 +2760,8 @@ export class ToolFilter {
       // Line-independent: the backup question is read once for the whole output, not once a line.
       wantsBackup: /\bbackup\b/.test(normText(`${intent} ${args}`)),
     };
-    const staleCache = new Map<number, boolean>();
-    const explicitStale = (i: number): boolean => {
-      let v = staleCache.get(i);
-      if (v === undefined) {
-        v = explicitStaleLine(staleScan, i, normOf(i));
-        staleCache.set(i, v);
-      }
-      return v;
-    };
-    const lineTypeCache = new Map<number, Set<string>>();
-    const lineTypes = (i: number): Set<string> => {
-      let v = lineTypeCache.get(i);
-      if (!v) {
-        v = evidenceTypes(lines[i]!);
-        lineTypeCache.set(i, v);
-      }
-      return v;
-    };
+    const explicitStale = memo1((i: number): boolean => explicitStaleLine(staleScan, i, normOf(i)));
+    const lineTypes = memo1((i: number): Set<string> => evidenceTypes(lines[i]!));
     const qtypes = intentEvidenceTypes(intent);
     const paymentStatusQuery = /\b(?:pay|paid|payment|invoice|receipt|transfer|bank)\b/i.test(intent);
     const relevantTypeValue = (type: string, line: string): boolean =>
@@ -2619,8 +2771,7 @@ export class ToolFilter {
         /\b(?:paid|unpaid|payment|receipt|invoice|transfer|bank|direct debit)\b/i.test(line));
     // Acceptance/payment questions are expanded in intentEvidenceTypes before feature extraction so the model,
     // cascade, refinement, and deterministic cover all see the same multi-constraint request.
-    const numericTypes = new Set(["cost", "deadline", "reference", "version", "threshold"]);
-    const numericTypeQuery = [...numericTypes].some((x) => qtypes.has(x));
+    const numericTypeQuery = [...NUMERIC_TYPES].some((x) => qtypes.has(x));
     const typedEvidenceMissing = (i: number): boolean => {
       if (!numericTypeQuery) return false;
       NUM.lastIndex = 0;
@@ -2629,160 +2780,38 @@ export class ToolFilter {
       for (const x of ltypes) if (qtypes.has(x)) return false;
       return true;
     };
-    const genericRescueWords = new Set([
-      "details",
-      "detail",
-      "message",
-      "useful",
-      "exactly",
-      "important",
-      "quote",
-      "item",
-      "read",
-      "extract",
-      "actionable",
-      "everything",
-      "dates",
-      "date",
-      "hours",
-      "hour",
-      "pay",
-      "rate",
-      "rates",
-      "where",
-      "requesting",
-      "what",
-      "does",
-      "say",
-      "says",
-      "cost",
-      "time",
-      "when",
-      "who",
-      "contact",
-      "changes",
-      "change",
-      "full",
-      "text",
-    ]);
-    const TYPE_WORDS = new Set([
-      "deadline",
-      "renewal",
-      "renewals",
-      "due",
-      "expiry",
-      "expires",
-      "expiring",
-      "cutoff",
-      "version",
-      "release",
-      "owner",
-      "owns",
-      "contact",
-      "maintainer",
-      "status",
-      "state",
-      "error",
-      "failure",
-      "outage",
-      "memory",
-      "retry",
-      "limit",
-      "setting",
-      "config",
-      "configuration",
-      "reference",
-      "amount",
-      "price",
-      "threshold",
-      "escalation",
-      "payment",
-      "schedule",
-      "installment",
-      "installments",
-      "reason",
-      "blocked",
-      "paused",
-    ]);
-    const temporalWords = new Set([
-      "monday",
-      "tuesday",
-      "wednesday",
-      "thursday",
-      "friday",
-      "saturday",
-      "sunday",
-      "january",
-      "february",
-      "march",
-      "april",
-      "may",
-      "june",
-      "july",
-      "august",
-      "september",
-      "october",
-      "november",
-      "december",
-      "today",
-      "tomorrow",
-      "morning",
-      "afternoon",
-      "evening",
-      "daily",
-      "weekly",
-      "monthly",
-      "annual",
-      "annually",
-      "yearly",
-    ]);
-    const canonicalTemporal = (x: string): string => (x === "yearly" || x === "annually" ? "annual" : x);
     const queryTemporal = new Set(
       (normText(`${intent} ${args}`).match(/[a-z0-9]+/g) ?? [])
-        .filter((x) => temporalWords.has(x))
+        .filter((x) => TEMPORAL_WORDS.has(x))
         .map(canonicalTemporal),
     );
-    const cadenceTemporal = new Set(["daily", "weekly", "monthly", "annual"]);
-    const querySpecificTemporal = new Set([...queryTemporal].filter((x) => !cadenceTemporal.has(x)));
+    const querySpecificTemporal = new Set([...queryTemporal].filter((x) => !CADENCE_TEMPORAL.has(x)));
     const openTemporalAnswer =
       /\b(when|what date|which date|renewal|renew|deadline|due date|expiry|expires)\b/.test(
         normText(`${intent} ${args}`),
       ) && querySpecificTemporal.size === 0;
-    const temporalCache = new Map<number, boolean>();
-    const temporalMismatchAt = (i: number): boolean => {
+    const temporalMismatchAt = memo1((i: number): boolean => {
       if (!queryTemporal.size || !numericTypeQuery) return false;
-      let v = temporalCache.get(i);
-      if (v === undefined) {
-        const cadenceless = normOf(i).replace(
-          /\b(?:paid|payment|payable|billing|billed|direct debit)\s+(monthly|weekly|annual|annually|yearly)\b/g,
-          (whole, period) => (queryTemporal.has(canonicalTemporal(period)) ? whole : " "),
-        );
-        const lt = overlapTokenSet(cadenceless);
-        const lineTemporal = new Set([...temporalWords].filter((x) => lt.has(x)).map(canonicalTemporal));
-        const temporalOverlap = [...queryTemporal].some((x) => lineTemporal.has(x));
-        const cadenceMismatch =
-          [...lineTemporal].some((x) => cadenceTemporal.has(x)) &&
-          ![...cadenceTemporal].some((x) => queryTemporal.has(x) && lineTemporal.has(x));
-        v =
-          lineTemporal.size > 0 &&
-          !temporalOverlap &&
-          (cadenceMismatch || !(openTemporalAnswer && qtypes.has("deadline")));
-        temporalCache.set(i, v);
-      }
-      return v;
-    };
-    const selectionTokenCache = new Map<string, Set<string>>();
-    const selectionTokenSet = (text: string): Set<string> => {
-      let v = selectionTokenCache.get(text);
-      if (!v) {
-        v = selectionTokenSetUncached(text);
-        selectionTokenCache.set(text, v);
-      }
-      return v;
-    };
+      const cadenceless = normOf(i).replace(
+        /\b(?:paid|payment|payable|billing|billed|direct debit)\s+(monthly|weekly|annual|annually|yearly)\b/g,
+        (whole, period) => (queryTemporal.has(canonicalTemporal(period)) ? whole : " "),
+      );
+      const lt = overlapTokenSet(cadenceless);
+      const lineTemporal = new Set([...TEMPORAL_WORDS].filter((x) => lt.has(x)).map(canonicalTemporal));
+      const temporalOverlap = [...queryTemporal].some((x) => lineTemporal.has(x));
+      const cadenceMismatch =
+        [...lineTemporal].some((x) => CADENCE_TEMPORAL.has(x)) &&
+        ![...CADENCE_TEMPORAL].some((x) => queryTemporal.has(x) && lineTemporal.has(x));
+      return (
+        lineTemporal.size > 0 &&
+        !temporalOverlap &&
+        (cadenceMismatch || !(openTemporalAnswer && qtypes.has("deadline")))
+      );
+    });
+    const selectionTokenSet = memo1((text: string): Set<string> => selectionTokenSetUncached(text));
     const qtokens = new Set(
       [...selectionTokenSet(`${intent} ${args}`)].filter(
-        (x) => x.length > 3 && !genericRescueWords.has(x) && !/\d/.test(x),
+        (x) => x.length > 3 && !GENERIC_RESCUE_WORDS.has(x) && !/\d/.test(x),
       ),
     );
     // Tool names are short — sed, awk, df — and they are the subject exactly when they appear in the
@@ -2790,41 +2819,13 @@ export class ToolFilter {
     const argsToks = selectionTokenSet(args);
     // Query-language and shell scaffolding are in every command — they are never the subject however
     // short and specific they look.
-    const argScaffold = new Set([
-      "sql",
-      "select",
-      "from",
-      "where",
-      "limit",
-      "insert",
-      "update",
-      "delete",
-      "set",
-      "values",
-      "into",
-      "sh",
-      "bash",
-      "zsh",
-      "echo",
-      "cat",
-      "cd",
-      "ls",
-      "in",
-      "on",
-      "as",
-      "by",
-      "or",
-      "an",
-      "if",
-      "e",
-    ]);
     const rawArgsL = args.toLowerCase();
     const standaloneTok = (x: string) =>
       x.length > 3 ||
       (x.length >= 2 && argsToks.has(x) && new RegExp("(^|[^\\w-])" + escapeRegExp(x) + "([^\\w-]|$)").test(rawArgsL));
     const rescueTokens = new Set(
       [...selectionTokenSet(`${intent} ${args}`)].filter(
-        (x) => standaloneTok(x) && !genericRescueWords.has(x) && !argScaffold.has(x),
+        (x) => standaloneTok(x) && !GENERIC_RESCUE_WORDS.has(x) && !ARG_SCAFFOLD.has(x),
       ),
     );
     const overlapCount = (line: string) => {
@@ -2926,27 +2927,13 @@ export class ToolFilter {
     // Environment names are binding constraints like hosts: an owner or status on staging does not answer a
     // production question. Canonicalise the usual aliases and treat mismatch as evidence-killing, but only when
     // the query itself names an environment — otherwise environment words are ordinary content.
-    const envAliases: Array<[string, string[]]> = [
-      ["production", ["production", "prod"]],
-      ["staging", ["staging", "stage"]],
-      ["development", ["development", "dev"]],
-      ["qa", ["qa", "test"]],
-    ];
-    const envOf = (text: string): string | null => {
-      // Test filenames (proxy.test.ts, foo_test.go) are not the qa/test environment; strip them before scanning.
-      const low = ` ${normText(text.replace(/[\w.-]*[._]test\.[a-z0-9]+/gi, " "))} `;
-      for (const [canon, aliases] of envAliases) {
-        for (const a of aliases) if (new RegExp(`\\b${a}\\b`).test(low)) return canon;
-      }
-      return null;
-    };
     // A question naming two environments ("what are the production and staging memory limits?") wants evidence
     // from both even without comparison keywords; vetoing one side would answer half the question. Only a single
     // named environment constrains binding.
     const queryEnvs = new Set<string>();
     {
       const low = ` ${normText(`${intent} ${args}`)} `;
-      for (const [canon, aliases] of envAliases) {
+      for (const [canon, aliases] of ENV_ALIASES) {
         for (const a of aliases) {
           // Bare "test" after another environment word is a test OF that environment ("the production test"),
           // not the test environment itself; suite vocabulary makes the collision constant.
@@ -2979,15 +2966,7 @@ export class ToolFilter {
       for (const host of lineHosts) if (queryHosts.has(host)) return false;
       return true;
     };
-    const hostCache = new Map<number, boolean>();
-    const hostMismatchAt = (i: number): boolean => {
-      let v = hostCache.get(i);
-      if (v === undefined) {
-        v = hostMismatchText(lines[i]!);
-        hostCache.set(i, v);
-      }
-      return v;
-    };
+    const hostMismatchAt = memo1((i: number): boolean => hostMismatchText(lines[i]!));
     // Lines ruled out before type or freshness tests: stale themselves, under a stale parent, or for another host.
     const wrongTimeOrHost = (i: number): boolean => explicitStale(i) || hostMismatchAt(i) || temporalMismatchAt(i);
     const wrongContext = (i: number): boolean => staleParent(i) || explicitStale(i) || hostMismatchAt(i);
@@ -3376,7 +3355,7 @@ export class ToolFilter {
     // A line inside a JSON record that explicitly names a different subject is not this query's evidence however
     // strongly its type vocabulary matches: answering with another record's deadline is strictly worse than
     // failing open. Queries without identifiable subject tokens cannot bind, so they do not veto.
-    const queryHasSubjectTokens = [...rescueTokens].some((q) => !TYPE_WORDS.has(q) && !genericRescueWords.has(q));
+    const queryHasSubjectTokens = [...rescueTokens].some((q) => !TYPE_WORDS.has(q) && !GENERIC_RESCUE_WORDS.has(q));
     if (queryHasSubjectTokens) {
       for (const x of [...chosen]) {
         const range = jsonRecordRange(x);
@@ -3406,7 +3385,7 @@ export class ToolFilter {
       else if (typeof parsed.question === "string") retrievalQuery = parsed.question;
     } catch {}
     const retrievalTokens = new Set(
-      [...selectionTokenSet(retrievalQuery)].filter((x) => x.length > 3 && !genericRescueWords.has(x)),
+      [...selectionTokenSet(retrievalQuery)].filter((x) => x.length > 3 && !GENERIC_RESCUE_WORDS.has(x)),
     );
     if (retrievalTokens.size && denseAll.length > 1) {
       const scored: { i: number; coverage: number }[] = [];
@@ -4060,7 +4039,7 @@ export class ToolFilter {
       for (const x of chosen) {
         const lineEnvs = new Set<string>();
         const xlow = ` ${normText(lines[x]!.replace(/[\w.-]*[._]test\.[a-z0-9]+/gi, " "))} `;
-        for (const [canon, aliases] of envAliases) {
+        for (const [canon, aliases] of ENV_ALIASES) {
           for (const a of aliases) {
             if (new RegExp(`\\b${a}\\b`).test(xlow)) {
               lineEnvs.add(canon);
@@ -4151,7 +4130,7 @@ export class ToolFilter {
         // the filename's subject relevance is real for retrieval, but inside precise key structure it only
         // inflates sibling mappings past the requested one.
         const yamlQuestionTokens = new Set(
-          [...selectionTokenSet(intent)].filter((x) => x.length > 3 && !genericRescueWords.has(x)),
+          [...selectionTokenSet(intent)].filter((x) => x.length > 3 && !GENERIC_RESCUE_WORDS.has(x)),
         );
         // Ancestor keys by indentation: a key line at indent d is the parent of deeper keys until the indent
         // returns to d or less.
@@ -7037,7 +7016,7 @@ export class ToolFilter {
         if (overlap < neededOverlap) continue;
         const ltypes = lineTypes(i);
         for (const x of qtypes) {
-          if (numericTypes.has(x) ? concreteTypeValue(x, lines[i]!) || ltypes.has(x) : ltypes.has(x)) {
+          if (NUMERIC_TYPES.has(x) ? concreteTypeValue(x, lines[i]!) || ltypes.has(x) : ltypes.has(x)) {
             plausibleTypedEvidence = true;
             // Unresolved failure/blocking evidence is action-critical even when the renderer makes the
             // comparator under-confident, so it vetoes low-utility empty-output compression.
