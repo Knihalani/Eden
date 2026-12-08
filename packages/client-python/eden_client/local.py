@@ -74,6 +74,9 @@ _MODEL_ENV = (
     "EDEN_ADAPTER",
     # Extraction screen weights: same shape — a file path of model configuration, not a credential.
     "EDEN_SCREEN",
+    # Operator observability: a boolean gate, never a credential — the daemon's asynchronous lanes are
+    # invisible without it, and a trace the operator asked for on the spawning shell must reach the daemon.
+    "EDEN_TRACE",
 )
 
 
