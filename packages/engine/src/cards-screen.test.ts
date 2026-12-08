@@ -426,6 +426,29 @@ describe("cardsScreen: the embedding screen at extraction admission", () => {
     expect(shapes.filter((n) => n <= 2).length).toBeGreaterThan(0);
   });
 
+  test("the trace hook observes the sweep's silent work: gate, batch shapes, failures", async () => {
+    const events: string[] = [];
+    const maker = new TableMaker();
+    maker.verdict = async (items: unknown[]) => ({ verdicts: items.map(() => true as boolean | null), costUsd: 0 });
+    const e = new CardEnricher(
+      {
+        maker: maker as never,
+        budget: new Budget(),
+        now: () => NOW,
+        screen: screen([0, 0]),
+        judge: () => {},
+        extractionYield: () => true,
+        trace: (event: string) => void events.push(event),
+      },
+      { maxQueue: 1 },
+    );
+    e.enqueue(scope, [item("t1", "Noise", CONSTRAINT)]);
+    e.prioritizeVerdicts(scope, ["chat:t1"]);
+    await new Promise((r) => setTimeout(r, 2_500));
+    expect(events).toContain("verdictSweep.gate");
+    expect(events).toContain("verdictBatch.done");
+  });
+
   test("within seating priority the verdict order is citation order, not enqueue order", async () => {
     // A noise band's copies tie on screen score — the template stamps them identical. If the tie-break
     // is enqueue order the top-seated copies wait behind every deeper sibling; measured live: 33

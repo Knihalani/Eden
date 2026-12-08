@@ -419,6 +419,15 @@ export function buildPartner(options: BuildOptions): ContextPartner {
               embedBase === "" || embedBase === modelBase
                 ? (scope: Scope): boolean => semantic?.backfillPending(scope) === true
                 : undefined,
+            // Opt-in observability for the silent asynchronous lanes: EDEN_TRACE=1 in the environment
+            // puts the sweep's gate decisions, batch shapes and failures on stderr. Facts only —
+            // counts, widths and error names, never content.
+            ...(process.env.EDEN_TRACE === "1"
+              ? {
+                  trace: (event: string, fields: Record<string, unknown>) =>
+                    console.error(`TRACE ${event} ${JSON.stringify(fields)}`),
+                }
+              : {}),
             // EDEN_SCREEN + the embedding endpoint: prefilter-rejected factoids are rescued and
             // constraint-worded noise is refused, for one batched embedding call per extraction batch.
             ...(models.semantic && screenWeights()

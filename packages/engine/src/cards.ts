@@ -1588,6 +1588,11 @@ export class CardEnricher {
        * finishes. Yielding costs extraction minutes and buys the index finishing at all.
        */
       extractionYield?: (scope: Scope) => boolean;
+      /** Observability for the silent asynchronous work: the sweep's gate decisions, batch shapes and
+       * failures are invisible otherwise — a stall in a background lane has no surface at all, and the
+       * whole night's debugging of this pipeline ran on exactly that blindness. Opt-in: the server wires
+       * it when the operator asks, and the events are facts, never secrets or content. */
+      trace?: (event: string, fields: Record<string, unknown>) => void;
     },
     private readonly given: Partial<CardLimits> = {},
   ) {
@@ -2215,6 +2220,14 @@ export class CardEnricher {
         if (u.making.size > 0) return;
         if (u.queue.length > 0 && u.yieldSince === undefined) return;
       }
+      this.deps.trace?.("verdictSweep.gate", {
+        priority: u.verdictPriority.size,
+        ready: verdictPriorityReady(u),
+        queue: u.queue.length,
+        making: u.making.size,
+        scored: u.scores.size,
+        width: u.verdictWidth,
+      });
       const prioOrder = new Map([...u.verdictPriority].map((hash, i) => [hash, i]));
       const candidates = [...u.scores.entries()]
         // Queued content is extraction's own next read: the piggyback pass verdicts it with the batch
@@ -2315,7 +2328,10 @@ export class CardEnricher {
     }
     const res = this.deps.budget.reserve(key, session, this.limits.estimatedCallUsd);
     this.deps.budget.endSession(session);
-    if (!res) return false;
+    if (!res) {
+      this.deps.trace?.("verdictBatch.budget", { items: held.length });
+      return false;
+    }
     // Asked means asked: the marking follows the reservation, so a budget-refused batch — or one abandoned
     // to extraction's priority before its first request — is re-formed by the next generation of arrivals
     // rather than skipped as already read.
@@ -2325,6 +2341,7 @@ export class CardEnricher {
       v = await this.deps.maker.verdict!(held, u.abort.signal, owners);
     } catch (e) {
       this.deps.budget.settle(res, this.limits.estimatedCallUsd);
+      this.deps.trace?.("verdictBatch.error", { items: held.length, error: String(e).slice(0, 120) });
       // A timeout is not the items' failure — it is the lane's: batch generation time is the sum of
       // per-item deliberations, and under contention a wide batch outgrows any fixed deadline no matter
       // how generous. The items were never read, so verdicted-means-asked must not consume them: split
@@ -2343,6 +2360,11 @@ export class CardEnricher {
     }
     this.deps.budget.settle(res, v.costUsd);
     this.stats.costUsd += v.costUsd;
+    this.deps.trace?.("verdictBatch.done", {
+      items: held.length,
+      nulls: v.verdicts.filter((x) => x === null).length,
+      truncated: v.truncated === true,
+    });
     // The truncation counts mirror the piggyback path: a null-parse sweep fails open just as silently,
     // and the sweep consuming the verdict must not hide what the piggyback would have surfaced.
     if (v.truncated === true) this.stats.verdictTruncated++;
