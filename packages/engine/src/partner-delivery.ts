@@ -61,7 +61,7 @@ import {
 /** Enumeration-over-a-window asks ("what does my schedule look like this week?"): the window's events answer
  * them, not the mail sharing their words (D2219). */
 export const SYNTHESIS_ASK =
-  /\b(schedule|calendar|agenda|diary|list (?:my |all )?(?:meetings?|events?|calls?)|what(?:'s| is| does| are)\b[^?]{0,40}\b(?:meetings?|events?|on)\b|how(?:'s| is) my week)\b/i;
+  /\b(schedule|calendar|agenda|diary|list (?:my |all )?(?:meetings?|events?|calls?)|what (?:meetings?|events?|calls?)\b|what(?:'s| is| does| are)\b[^?]{0,40}\b(?:meetings?|events?|on)\b|how(?:'s| is) my week)\b/i;
 
 /** Content terms `carry` keeps per delivered item (its title leads, so its most naming terms are kept). */
 const DELIVERED_TERMS = 2;
@@ -983,17 +983,18 @@ export abstract class PartnerDelivery extends PartnerCore {
     // every item that does, so the judge, when there is one, sees them only if there is room.
     const timed = cue.time?.days.size ? cache.timed(s.scope, cue.time.days, this.now(), 30, cue.offset) : [];
     if (query.length === 0 && timed.length === 0 && !options.probed?.length && !options.semantic?.size) return [];
-    // `timedSynthesis` (D2219): an enumeration over a named window ("what does my schedule look like this week?",
-    // "list my meetings") is answered by the window's events, not by the mail that happens to share the words
-    // "schedule" and "meeting" — measured on the real corpus, invitation noise and scheduling threads filled the
-    // packet and the ask honestly reported no calendar access while the week's events sat in the cache. Lexically
-    // a timed item scores zero, so the shape is read from the request: a multi-day window, an enumeration word,
-    // and no rare entity the question is really about. Timed items then score by the window itself — enough to
-    // lead the pool, in chronological order — while a genuine lexical hit still outranks them (its coverage
-    // stands higher than the floor). One-day asks keep D44's order: a day named in passing is no enumeration.
+    // `timedSynthesis` (D2219, widened to one-day windows D2222): an enumeration over a named window ("what does
+    // my schedule look like this week?", "what meetings do I have tomorrow?") is answered by the window's events,
+    // not by the mail that happens to share the words "schedule" and "meeting" — measured on the real corpus,
+    // invitation noise and scheduling threads filled the packet and the ask honestly reported no calendar access
+    // while the window's events sat in the cache. Lexically a timed item scores zero, so the shape is read from
+    // the request: a named window, an enumeration word, and no rare entity the question is really about. Timed
+    // items then score by the window itself — enough to lead the pool, in chronological order — while a genuine
+    // lexical hit still outranks them (its coverage stands higher than the floor). The window, not the day count,
+    // is the guard: a day merely named in passing never carries the enumeration phrasing.
     const synthesis =
       this.config.timedSynthesis &&
-      (cue.time?.days.size ?? 0) > 1 &&
+      (cue.time?.days.size ?? 0) >= 1 &&
       SYNTHESIS_ASK.test(cue.raw) &&
       cue.entities.length === 0;
     const timedIds = synthesis ? new Set(timed.map((h) => h.item.id)) : new Set<string>();

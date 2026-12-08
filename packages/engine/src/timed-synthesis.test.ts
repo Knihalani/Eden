@@ -80,6 +80,16 @@ describe("timedSynthesis (D2219): a windowed enumeration is answered by the wind
     );
   });
 
+  test("a one-day window enumerates the same way (D2222): tomorrow's meetings, not the noise", async () => {
+    const p = setup([NOISE, WED, FRI]);
+    const answer = await p.ask({ ...ref(), question: "What meetings do I have tomorrow?" });
+    const cites = answer.citations.map((c) => c.itemId);
+    // NOW is Tuesday 27 October: tomorrow is Wednesday alone — the one-day window seats Wednesday's event
+    // over the noise exactly as the week's window does, and Friday's stays out of it.
+    expect(cites).toContain("mail:ev-wed");
+    expect(cites).not.toContain("mail:ev-fri");
+  });
+
   test("a question naming an entity is no enumeration: the shape stays lexical", async () => {
     const p = setup([NOISE, WED, FRI]);
     const answer = await p.ask({ ...ref(), question: "What meetings do I have with Dana Lee this week?" });
