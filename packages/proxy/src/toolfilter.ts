@@ -1958,6 +1958,75 @@ function pickCascadeCandidates(
   return { candidates, sample };
 }
 
+/** Each line's parent: the nearest earlier line with no leading whitespace (-1 for top-level lines). */
+function parentIndexOf(lines: readonly string[]): number[] {
+  const parent = new Array<number>(lines.length).fill(-1);
+  let lastUnindented = -1;
+  for (let i = 0; i < lines.length; i++) {
+    if (/^\s+\S/.test(lines[i]!)) parent[i] = lastUnindented;
+    else lastUnindented = i;
+  }
+  return parent;
+}
+
+/** Per-line staleness flags from retrieval-heading wording: "older"/"archived" heads mark their section stale,
+ *  correction wording ("now", "updated") clears it, and age wording ("3 years old") alone does not mark it. */
+function staleRetrievalTitlesOf(lines: readonly string[]): boolean[] {
+  const flags = new Array<boolean>(lines.length).fill(false);
+  for (let i = 0; i < lines.length; i++) {
+    if (!/^\s*(?:-\s*\[[^\]]+\]|[-*]\s+|#{1,3}\s+|\d+[.)]\s+)/.test(lines[i]!)) continue;
+    const title = lines[i]!.toLowerCase();
+    const ageWording = /\b\d+\s+(?:years?|months?|weeks?|days?)\s+old\b/.test(title);
+    const correctionWording = /\b(?:now|new|updated|latest)\b/.test(title);
+    flags[i] = /\b(older|old|alternative|previous|archived)\b/.test(title);
+    if (correctionWording) flags[i] = false;
+    else if (ageWording) flags[i] = /\b(older|alternative|previous|archived)\b/.test(title);
+  }
+  return flags;
+}
+
+/** Lines that a unified-diff hunk scan certifies as removed (- lines within their hunk's declared old count). */
+function diffRemovedLinesOf(lines: readonly string[]): Set<number> {
+  const removed = new Set<number>();
+  let oldLeft = 0;
+  let newLeft = 0;
+  let inHunk = false;
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]!;
+    if (/^diff --git\b/.test(line)) {
+      inHunk = false;
+      oldLeft = 0;
+      newLeft = 0;
+      continue;
+    }
+    const hunk = /^@@\s+-(\d+)(?:,(\d+))?\s+\+(\d+)(?:,(\d+))?\s+@@/.exec(line);
+    if (hunk) {
+      oldLeft = Number(hunk[2] ?? 1);
+      newLeft = Number(hunk[4] ?? 1);
+      inHunk = true;
+      continue;
+    }
+    if (!inHunk) continue;
+    if (line === "") {
+      inHunk = false;
+      continue;
+    }
+    if (line.startsWith("-") && !line.startsWith("---")) {
+      if (oldLeft > 0) {
+        removed.add(i);
+        oldLeft--;
+      } else inHunk = false;
+    } else if (line.startsWith("+") && !line.startsWith("+++")) {
+      if (newLeft > 0) newLeft--;
+      else inHunk = false;
+    } else if (line.startsWith(" ")) {
+      if (oldLeft > 0) oldLeft--;
+      if (newLeft > 0) newLeft--;
+    } else if (!line.startsWith("\\")) inHunk = false;
+  }
+  return removed;
+}
+
 export class ToolFilter {
   private readonly h: Header;
   private readonly emb: Int8Array | Uint8Array;
@@ -2167,11 +2236,14 @@ export class ToolFilter {
     tool: string,
     args: string,
     output: string,
-    candidates?: ReadonlySet<number>,
-    sample?: ReadonlySet<number>,
-    depth = 0,
-    disableNullPenalty = false,
+    options: {
+      candidates?: ReadonlySet<number>;
+      sample?: ReadonlySet<number>;
+      depth?: number;
+      disableNullPenalty?: boolean;
+    } = {},
   ): { utility: Float64Array; support: Float64Array; nullPenalty: number } {
+    const { candidates, sample, depth = 0, disableNullPenalty = false } = options;
     const { bits, dim, hidden } = this.h;
     const qcap = this.h.qcap ?? 48;
     const qtokens0 = overlapTokenSet(`${intent} ${args}`);
@@ -2331,7 +2403,10 @@ export class ToolFilter {
         }
       }
       if (spanLines.length) {
-        const inner = this.scoreInternal(intent, tool, args, spanLines.join("\n"), undefined, undefined, 1, true);
+        const inner = this.scoreInternal(intent, tool, args, spanLines.join("\n"), {
+          depth: 1,
+          disableNullPenalty: true,
+        });
         const bestSpan = new Map<number, number>();
         for (let i = 0; i < spanParent.length; i++) {
           const parent = spanParent[i]!;
@@ -2355,7 +2430,7 @@ export class ToolFilter {
     args: string,
     output: string,
   ): { utility: Float64Array; support: Float64Array } {
-    return this.scoreInternal(intent, tool, args, output, undefined, undefined, 1);
+    return this.scoreInternal(intent, tool, args, output, { depth: 1 });
   }
 
   /**
@@ -2431,7 +2506,7 @@ export class ToolFilter {
     let nullPenalty: number;
     if (lines.length > 768) {
       const { candidates, sample } = this.cascadeCandidates(lines, intent, args);
-      ({ utility, support, nullPenalty } = this.scoreInternal(intent, tool, args, output, candidates, sample));
+      ({ utility, support, nullPenalty } = this.scoreInternal(intent, tool, args, output, { candidates, sample }));
     } else {
       ({ utility, support, nullPenalty } = this.scoreInternal(intent, tool, args, output));
     }
@@ -2499,22 +2574,8 @@ export class ToolFilter {
     };
     const evidenceOrder = order.filter((i) => !citationLine(i));
     const wantsHistorical = /\b(old|older|previous|historical|alternative|archived)\b/.test(queryNorm);
-    const parentIndex = new Array<number>(lines.length).fill(-1);
-    let lastUnindented = -1;
-    for (let i = 0; i < lines.length; i++) {
-      if (/^\s+\S/.test(lines[i]!)) parentIndex[i] = lastUnindented;
-      else lastUnindented = i;
-    }
-    const staleRetrievalTitle = new Array<boolean>(lines.length).fill(false);
-    for (let i = 0; i < lines.length; i++) {
-      if (!/^\s*(?:-\s*\[[^\]]+\]|[-*]\s+|#{1,3}\s+|\d+[.)]\s+)/.test(lines[i]!)) continue;
-      const title = lines[i]!.toLowerCase();
-      const ageWording = /\b\d+\s+(?:years?|months?|weeks?|days?)\s+old\b/.test(title);
-      const correctionWording = /\b(?:now|new|updated|latest)\b/.test(title);
-      staleRetrievalTitle[i] = /\b(older|old|alternative|previous|archived)\b/.test(title);
-      if (correctionWording) staleRetrievalTitle[i] = false;
-      else if (ageWording) staleRetrievalTitle[i] = /\b(older|alternative|previous|archived)\b/.test(title);
-    }
+    const parentIndex = parentIndexOf(lines);
+    const staleRetrievalTitle = staleRetrievalTitlesOf(lines);
     const staleParent = (i: number): boolean => {
       if (wantsHistorical) return false;
       if (staleRetrievalTitle[i]) return true;
@@ -2522,43 +2583,7 @@ export class ToolFilter {
       return j >= 0 && staleRetrievalTitle[j]!;
     };
     const wantsResolution = /\b(fixed|resolved|resolution|cleared|no longer|still affected)\b/.test(queryNorm);
-    const diffRemovedLines = new Set<number>();
-    let diffOldLeft = 0;
-    let diffNewLeft = 0;
-    let inDiffHunk = false;
-    for (let i = 0; i < lines.length; i++) {
-      const line = lines[i]!;
-      if (/^diff --git\b/.test(line)) {
-        inDiffHunk = false;
-        diffOldLeft = 0;
-        diffNewLeft = 0;
-        continue;
-      }
-      const hunk = /^@@\s+-(\d+)(?:,(\d+))?\s+\+(\d+)(?:,(\d+))?\s+@@/.exec(line);
-      if (hunk) {
-        diffOldLeft = Number(hunk[2] ?? 1);
-        diffNewLeft = Number(hunk[4] ?? 1);
-        inDiffHunk = true;
-        continue;
-      }
-      if (!inDiffHunk) continue;
-      if (line === "") {
-        inDiffHunk = false;
-        continue;
-      }
-      if (line.startsWith("-") && !line.startsWith("---")) {
-        if (diffOldLeft > 0) {
-          diffRemovedLines.add(i);
-          diffOldLeft--;
-        } else inDiffHunk = false;
-      } else if (line.startsWith("+") && !line.startsWith("+++")) {
-        if (diffNewLeft > 0) diffNewLeft--;
-        else inDiffHunk = false;
-      } else if (line.startsWith(" ")) {
-        if (diffOldLeft > 0) diffOldLeft--;
-        if (diffNewLeft > 0) diffNewLeft--;
-      } else if (!line.startsWith("\\")) inDiffHunk = false;
-    }
+    const diffRemovedLines = diffRemovedLinesOf(lines);
     const staleScan: StaleScan = {
       lines,
       diffRemoved: diffRemovedLines,
