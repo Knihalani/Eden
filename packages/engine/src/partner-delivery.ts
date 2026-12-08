@@ -12,7 +12,7 @@ import { nearDuplicate, type Sketch } from "./cache";
 import { ASK_FAMILY, stemWord } from "./intent";
 import { gateOf } from "./conflict";
 import { cardNames, CLEARED_STATES, couldClear, type CardNames, STANDING_KINDS, type Card } from "./cards";
-import { forwardDays, startDay } from "./grounding";
+import { forwardDays, NEXT_EVENT, startDay } from "./grounding";
 
 /**
  * The sender-position tokens of a mail-shaped item (D2225): the display name's alphabetic words plus the domain's
@@ -1031,7 +1031,9 @@ export abstract class PartnerDelivery extends PartnerCore {
     // to share the words "schedule" and "meeting" — measured on the real corpus, invitation noise and scheduling
     // threads filled the packet and the ask honestly reported no calendar access while the window's events sat in
     // the cache. Lexically a timed item scores zero, so the shape is read from the request: a named window or the
-    // forward "coming up" ask, an enumeration word, and no rare entity the question is really about. Timed items
+    // forward ask, an enumeration word, and no rare entity the question is really about. The forward ask is the
+    // coming-up phrasing or the next-event one ("when is my next meeting?") — the next-event shape already names
+    // its event word in the parse (D2245), so the synthesis phrasing is not asked of it again. Timed items
     // then score by the window itself — enough to lead the pool, in chronological order — while a genuine lexical
     // hit still outranks them (its coverage stands higher than the floor). The window, not the day count, is the
     // guard: a day merely named in passing never carries the enumeration phrasing.
@@ -1039,7 +1041,7 @@ export abstract class PartnerDelivery extends PartnerCore {
       this.config.timedSynthesis &&
       cue.time?.next === true &&
       cue.time.days.size === 0 &&
-      SYNTHESIS_ASK.test(cue.raw) &&
+      (SYNTHESIS_ASK.test(cue.raw) || NEXT_EVENT.test(cue.raw)) &&
       cue.entities.length === 0;
     const windowDays = cue.time?.days.size
       ? cue.time.days
@@ -1075,7 +1077,7 @@ export abstract class PartnerDelivery extends PartnerCore {
     const synthesis =
       this.config.timedSynthesis &&
       (windowDays?.size ?? 0) >= 1 &&
-      SYNTHESIS_ASK.test(cue.raw) &&
+      (SYNTHESIS_ASK.test(cue.raw) || NEXT_EVENT.test(cue.raw)) &&
       cue.entities.length === 0;
     const timedIds = synthesis ? new Set(timed.map((h) => h.item.id)) : new Set<string>();
     const spendIds = new Set(spendHits.map((h) => h.item.id));
