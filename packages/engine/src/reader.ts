@@ -427,8 +427,13 @@ export function parseReaderFull(
   const binding = new Set<number>();
   for (const raw of list.slice(0, 20)) {
     // An entry written as a bare reference ("item i=5", 5) is read by its index alone.
-    const ref = typeof raw === "number" ? raw : typeof raw === "string" ? /\bi\s*[=:]\s*(\d+)/.exec(raw)?.[1] : null;
-    const r = (ref !== null && ref !== undefined ? { i: Number(ref) } : raw && typeof raw === "object" ? raw : {}) as {
+    let ref: number | string | null | undefined = null;
+    if (typeof raw === "number") ref = raw;
+    else if (typeof raw === "string") ref = /\bi\s*[=:]\s*(\d+)/.exec(raw)?.[1];
+    let rSource: unknown = {};
+    if (ref !== null && ref !== undefined) rSource = { i: Number(ref) };
+    else if (raw && typeof raw === "object") rSource = raw;
+    const r = rSource as {
       i?: unknown;
       k?: unknown;
       why?: unknown;

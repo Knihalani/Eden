@@ -67,6 +67,12 @@ import {
 } from "./partner-verdict";
 import type { AskInternal, ReaderReport, ReadOpts, SearchedLive, SourceStatus } from "./partner-verdict";
 
+function readingOutcome(got: ReaderRead | "late"): "late" | "budget" | "none" {
+  if (got === "late") return "late";
+  if (got.overBudget) return "budget";
+  return "none";
+}
+
 /** `searched` for a second pass that makes no calls or plans of its own. */
 function uncostedSearch(searched: SearchedLive): SearchedLive {
   const { plans: _plans, ...rest } = searched;
@@ -569,11 +575,10 @@ export abstract class PartnerAsk extends PartnerVerdict {
         };
       }
       const candidates = gate ? this.candidatesOf(s, cue, gate, check) : null;
-      const flagged = candidates
-        ? candidates.items
-        : reading
-          ? chosen.filter((x) => reading.notes.has(x.item.id) && pushes.has(reading.kinds.get(x.item.id) ?? ""))
-          : [];
+      let flagged: Scored[] = [];
+      if (candidates) flagged = candidates.items;
+      else if (reading)
+        flagged = chosen.filter((x) => reading.notes.has(x.item.id) && pushes.has(reading.kinds.get(x.item.id) ?? ""));
       // A reading that lands after a newer user message answers a request the agent has moved past: not queued.
       const latest = internal.request === undefined || internal.request === s.requests;
       // `readerPushBehind`'s second reading, on the index the poll refreshed: the packet the first queued from the
@@ -883,7 +888,9 @@ ${told}`
   } | null> {
     const reader = this.deps.reader!;
     const acts = (raw: string) => isImperative(raw, MORE_VERBS);
-    const request = acts(cue.raw) ? cue.raw : s.request && acts(s.request.raw) ? s.request.raw : undefined;
+    let request: string | undefined;
+    if (acts(cue.raw)) request = cue.raw;
+    else if (s.request && acts(s.request.raw)) request = s.request.raw;
     if (!request && !ASKS_BLOCKERS.test(cue.raw)) return null;
     const pool: Scored[] = [];
     const seen = new Set<string>();
@@ -960,11 +967,10 @@ ${told}`
     const tooLate = fresh && Number.isFinite(waitMs) && readWaitMs < Math.min(MIN_OWN_READ_MS, waitMs / 4);
     const starts = fresh && !tooLate;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const reading: Promise<ReaderRead> = reused
-      ? Promise.resolve(reused === "late" ? NO_READ : { ...NO_READ, verdict: reused.verdict })
-      : tooLate
-        ? Promise.resolve(NO_READ)
-        : reader.read(s.scope, s.key, input, s.abort.signal);
+    let reading: Promise<ReaderRead>;
+    if (reused) reading = Promise.resolve(reused === "late" ? NO_READ : { ...NO_READ, verdict: reused.verdict });
+    else if (tooLate) reading = Promise.resolve(NO_READ);
+    else reading = reader.read(s.scope, s.key, input, s.abort.signal);
     // The push's reading, for a later ask in the same request (`readerReuse`): its pool's items and their content.
     if (opts.push && this.config.readerReuse) {
       s.pushRead = {
@@ -1037,7 +1043,7 @@ ${told}`
       costUsd,
     };
     if (got === "late" || got.verdict === null) {
-      report(got === "late" ? "late" : got.overBudget ? "budget" : "none");
+      report(readingOutcome(got));
       return unchanged;
     }
     const verdict = got.verdict;
