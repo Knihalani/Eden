@@ -1117,8 +1117,6 @@ export abstract class PartnerDelivery extends PartnerCore {
             coverage = total > 0 ? covered / total : 0;
           }
           const cosine = semantic?.get(h.item.id);
-          const dense =
-            cosine === undefined ? 0 : cosine * this.config.semanticScoreWeight + Math.min(coverage, 1) * 0.2;
           // The judgment covers every lane: the dense score's cosine reaches here already weighted, and
           // lexical coverage — inside `dense` as well as its own lane — plus the entity bonus are the
           // adversarially-shaped noise's own attack surface: term-dense imitation copies exactly those
