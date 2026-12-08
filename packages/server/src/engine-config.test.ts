@@ -56,7 +56,10 @@ describe("EDEN_ENGINE_CONFIG (D103)", () => {
       engine: { intent: true, cardsLanes: 4 },
     });
     expect(partner.config.intent).toBe(false);
-    expect(partner.config.cardsLanes).toBe(1);
+    // Two lanes since the measured drain: 1.59x throughput on one contended GPU, free at shallow
+    // queues because a lane only spawns while a full batch waits. The pin still clamps the engine
+    // config — compact means resource-bounded — just at the measured value now.
+    expect(partner.config.cardsLanes).toBe(2);
     const cards = (partner as unknown as { deps: { cards: { limits: Record<string, unknown> } } }).deps.cards;
     expect(cards.limits).toMatchObject({ batch: 5, strict: true, sentenceReuse: true, foregroundQuietMs: 30_000 });
   });
