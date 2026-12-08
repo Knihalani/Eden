@@ -28,8 +28,6 @@ export { GATE_MODULE, gateItem, pooledSanitizer } from "./gate";
 export { Ledger } from "./ledger";
 export {
   SemanticIndex,
-  adaptVector,
-  type EmbeddingAdapter,
   type SemanticHit,
   type SemanticIndexOptions,
 } from "./semantic";

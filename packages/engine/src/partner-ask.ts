@@ -5,7 +5,7 @@
  * stays in `partner-verdict.ts`; `ContextPartner` extends this class (the class chain and the R3 split:
  * `partner-core.ts`, `partner-delivery.ts`, `partner-check.ts`, `partner-verdict.ts`, `partner-freeze.ts`).
  */
-import { scopeKey, type AskRequest, type AskResponse, type Injection, type Scope } from "@eden/protocol";
+import type { AskRequest, type AskResponse, type Injection } from "@eden/protocol";
 import { sanitizeForStore } from "@eden/redact";
 
 import { glossOf } from "./gloss";
@@ -80,92 +80,6 @@ function uncostedSearch(searched: SearchedLive): SearchedLive {
 }
 
 export abstract class PartnerAsk extends PartnerVerdict {
-  /** The adapter is one geometry per index, not per user — multi-user indexes train it once over the
-   * first warm eligible corpus, because what it learns (personal, specific, actionable content versus
-   * mass-distribution broadcast) is measured to generalise rather than memorise (rank 32, docs/
-   * research/realcorpus-adapter-1206.md). Other users' cleared vectors re-embed lazily at search time. */
-  private adapterTrain: { state: "untried" | "flying" | "trained"; attempts: number } = {
-    state: "untried",
-    attempts: 0,
-  };
-
-  /** Train the dense adapter in the background. Never throws into the ask path: a failed train leaves
-   * base geometry, which the measured margins still improve on. An ineligible corpus (too little
-   * boilerplate noise to contrast against) frees the slot for a later ask — the first warm corpus is
-   * not necessarily the richest — but attempts cap at three so a permanently noise-free cache does not
-   * spend generation calls forever. After the swap the live items re-prepare, re-embedding under the
-   * trained geometry at one pass of cost. */
-  protected kickAdapterTrain(scope: Scope): void {
-    const t = this.adapterTrain;
-    if (t.state !== "untried" || t.attempts >= 3) return;
-    const semantic = this.deps.semantic;
-    const model = this.deps.trainModel ?? this.deps.model;
-    if (!semantic || !model) return;
-    const items = this.deps.cache.liveItems(scope);
-    // autoTrainAdapter's own minimums (a handful of positives, some noise) are the real gate; fewer
-    // items can never train, and the slot stays open as the cache grows.
-    if (items.length < 12) return;
-    t.state = "flying";
-    t.attempts++;
-    const userKey = scopeKey(scope);
-    void (async () => {
-      try {
-        const { autoTrainAdapter, syntheticQueryPrompt, positiveScreenPrompt } = await import("./adapter-autotrain");
-        const session = `adapter-train:${userKey}`;
-        const budgetedText = async (prompt: () => string, maxTokens: number): Promise<string | undefined> => {
-          const reservation = this.deps.budget.reserveCost(userKey, session, 0.001);
-          if (!reservation) return undefined;
-          const res = await model.chat({ messages: [{ role: "user", content: prompt() }], maxTokens });
-          this.deps.budget.settle(reservation, res.costUsd ?? 0);
-          return res.text;
-        };
-        // The session tally closes however training ends — an embedding failure midway otherwise
-        // leaves it open, and the next attempt inherits its call and spend counts.
-        const adapter = await (async () => {
-          try {
-            return await autoTrainAdapter(
-              items,
-              semantic.embedder,
-              async (text) => {
-                // Training generations spend the user's model budget like any other background extraction:
-                // over the cap, the item drops out rather than billing what the cap forbids.
-                // Cost-only reservations: training is supplemental maintenance, so it must not consume the
-                // session's ordinary call slots — measured live, twenty generations in the call cap cut the
-                // positive set short. Settling the real cost matters as much: a free endpoint settles to zero,
-                // so the cost cap never bites on local models, while a billing one stays honestly rationed.
-                const generated = await budgetedText(() => syntheticQueryPrompt(text), 60);
-                // The generation derives from item content but is itself new text leaving the process at the
-                // embedding endpoint — it passes the same secret gate as everything stored or sent.
-                return generated ? sanitizeForStore(generated) : null;
-              },
-              {
-                screenPositive: async (text) => {
-                  // The screen is one more tiny generation per candidate, costed exactly like the queries:
-                  // a judgement the same model already makes cheaply, skipping noise before it becomes a
-                  // positive. Fail-closed: an unanswered screen drops the candidate, never the run.
-                  const screened = await budgetedText(() => positiveScreenPrompt(text), 5);
-                  return (screened ?? "").trim().toLowerCase().startsWith("yes");
-                },
-              },
-            );
-          } finally {
-            this.deps.budget.endSession(session);
-          }
-        })();
-        if (!adapter) {
-          t.state = "untried";
-          return;
-        }
-        semantic.setAdapter(adapter);
-        semantic.prepare(scope, items);
-        t.state = "trained";
-      } catch {
-        // A training failure is silent by design: dense recall stays on base geometry, never broken.
-        t.state = "untried";
-      }
-    })();
-  }
-
   /**
    * `readerPushBehind`: once the poll the push did not wait for is done, and only if it stored something, the push is
    * ranked again on the refreshed index and read once more (`again`: no second search, no further re-read). A pool the
@@ -383,9 +297,6 @@ export abstract class PartnerAsk extends PartnerVerdict {
     // so a corpus still in its first pass reads falsely complete without this (measured on the real
     // benchmark: facts with older mtimes starved behind bulk noise for hours while answers read warm).
     const backfilling = this.sync?.backfillIncomplete(s.scope, searched.listable) ?? false;
-    // `adapterAutoTrain` (D-trial): full coverage is the training precondition — every live item is embedded,
-    // so the adapter trains over the whole corpus's geometry rather than whatever had ingested so far.
-    if (coverage === 1 && this.config.adapterAutoTrain) this.kickAdapterTrain(s.scope);
     const ranking = spans?.open("rank", cue.span);
     const scored = this.rank(s, cue, {
       ignoreLedger: true,
