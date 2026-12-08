@@ -36,6 +36,8 @@ Statuses are read from the text by heuristics, so read the row before relying on
 | D2228 | 2026-12-08 | Adopted: the sender match reads the same subsumption correction the entity hit does. | adopted |
 | D2229 | 2026-12-08 | Adopted: a file that opens as a mail record takes the mail's delivery as its time. | adopted |
 | D2230 | 2026-12-08 | Adopted: a payment ask sorts the payment-shaped entity items ahead, each class newest-first within. | adopted |
+| D2232 | 2026-12-08 | Adopted: the entity's own items are candidates whatever they share in words. | adopted |
+| D2233 | 2026-12-08 | Adopted: the request's own entity is never a fragment. | adopted |
 | D2227 | 2026-12-08 | Adopted: the entity discipline reads whether the reader will read, not whether it is wired. | adopted |
 | D2218 | 2026-12-08 | Adopted: a currency amount outranks a bare digit in compaction. | adopted |
 | D2219 | 2026-12-08 | Adopted: a windowed enumeration ask scores the window's own events at a floor above lexical noise (`timedSynthesis`). | adopted |
