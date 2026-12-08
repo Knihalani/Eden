@@ -311,7 +311,9 @@ const checkBaseline = (current: IntentState) => {
   const why = intentMismatch(current, intentOfRun(base));
   if (why) fail(`--baseline ${baseline} refused: ${why}`);
   // D877: a baseline that recorded another coverage measured another index (a run before D872 recorded none).
-  const now = shippedFile ? "shipped" : intentByDefault ? "full" : "";
+  let now = "";
+  if (shippedFile) now = "shipped";
+  else if (intentByDefault) now = "full";
   const then = base.coverage?.split(" ")[0] ?? "";
   if (now && then && (then === "shipped" || then === "full") && now !== then) {
     fail(`--baseline ${baseline} refused: its coverage is ${then} and this run's is ${now} (pass --coverage ${then})`);
@@ -405,12 +407,11 @@ if (jobs > 1 && solo.length) {
   jobs = 1;
 }
 // The processes: at `--time 0` blocks of suites × seeds, all at once; at `--time` > 0 one per shard, `jobs` at a time.
-const groups =
-  jobs === 1
-    ? [{ suites, seeds: seedList }]
-    : timeScale > 0
-      ? suites.flatMap((suite) => seedList.map((seed) => ({ suites: [suite], seeds: [seed] })))
-      : groupShards(suites, seedList, jobs);
+let groups: { suites: string[]; seeds: string[] }[];
+if (jobs === 1) groups = [{ suites, seeds: seedList }];
+else if (timeScale > 0)
+  groups = suites.flatMap((suite) => seedList.map((seed) => ({ suites: [suite], seeds: [seed] })));
+else groups = groupShards(suites, seedList, jobs);
 if (jobs > 1 && timeScale <= 0) jobs = groups.length;
 if (jobsGiven === undefined && jobs > 1) {
   console.error(
@@ -529,15 +530,12 @@ async function runGroups() {
  * enricher's cards and requests), `full` (the checked-in every-item requests), `none` (intent replays nothing) or
  * the file a run named.
  */
-const coverageLabel = !intentWanted
-  ? "none (intent or cards off)"
-  : shippedFile
-    ? "shipped (cards-shipped, D872)"
-    : intentByDefault
-      ? "full (intent-v2: every item, about 7x a deployment's, D714)"
-      : intentArg === "none" || intentNote.startsWith("the checked-in")
-        ? "none (intent inert)"
-        : `custom (${intentNote})`;
+let coverageLabel: string;
+if (!intentWanted) coverageLabel = "none (intent or cards off)";
+else if (shippedFile) coverageLabel = "shipped (cards-shipped, D872)";
+else if (intentByDefault) coverageLabel = "full (intent-v2: every item, about 7x a deployment's, D714)";
+else if (intentArg === "none" || intentNote.startsWith("the checked-in")) coverageLabel = "none (intent inert)";
+else coverageLabel = `custom (${intentNote})`;
 {
   const json = JSON.parse(readFileSync(out, "utf8")) as Record<string, unknown>;
   writeFileSync(out, JSON.stringify({ ...json, coverage: coverageLabel }, null, 2));

@@ -59,7 +59,11 @@ function recase(rnd: Rnd, word: string): string {
   let out = "";
   for (const char of word) {
     const c = rnd();
-    out += c < 0.45 ? char.toUpperCase() : c < 0.9 ? char : char === "s" ? "ſ" : char === "k" ? "K" : char;
+    let ch = char;
+    if (c < 0.45) ch = char.toUpperCase();
+    else if (c >= 0.9 && char === "s") ch = "ſ";
+    else if (c >= 0.9 && char === "k") ch = "K";
+    out += ch;
   }
   return out;
 }
@@ -169,21 +173,21 @@ export function chainText(rnd: Rnd): string {
   let text = "";
   for (let n = 2 + int(rnd, 3); n > 0; n--) {
     const r = rnd();
-    const value =
-      r < 0.35
-        ? `${pick(rnd, ["Bearer", "basic", "BASIC", "bearer"])}${pick(rnd, [" ", "\t", "  "])}${rnd() < 0.5 ? "" : draw(rnd, ALNUM, 1 + int(rnd, 30))}`
-        : r < 0.45
-          ? pick(rnd, [
-              "2_000",
-              "<your-key>",
-              "xxxxxxxx",
-              "changeme",
-              "${API_KEY}",
-              "process.env.TOKEN",
-              "string",
-              "1234",
-            ])
-          : draw(rnd, ALNUM + "+/", 4 + int(rnd, 40));
+    let value: string;
+    if (r < 0.35) {
+      value = `${pick(rnd, ["Bearer", "basic", "BASIC", "bearer"])}${pick(rnd, [" ", "\t", "  "])}${rnd() < 0.5 ? "" : draw(rnd, ALNUM, 1 + int(rnd, 30))}`;
+    } else if (r < 0.45) {
+      value = pick(rnd, [
+        "2_000",
+        "<your-key>",
+        "xxxxxxxx",
+        "changeme",
+        "${API_KEY}",
+        "process.env.TOKEN",
+        "string",
+        "1234",
+      ]);
+    } else value = draw(rnd, ALNUM + "+/", 4 + int(rnd, 40));
     text +=
       pick(rnd, CHAIN_KEYWORDS) +
       pick(rnd, [" is ", ": ", "=", " = ", ":= "]) +
