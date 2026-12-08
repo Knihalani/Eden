@@ -985,7 +985,9 @@ ${dated}`
     const input: ReaderInput = {
       request: main,
       ...(request && cue.raw !== request ? { question: cue.raw } : {}),
-      items: pool.map((x) => readerItem(x.item, focus, cards.get(x.item.id), this.config.askReaderItemChars, cue.entities)),
+      items: pool.map((x) =>
+        readerItem(x.item, focus, cards.get(x.item.id), { chars: this.config.askReaderItemChars, entities: cue.entities }),
+      ),
       today: localDay(this.now(), this.deps.cache.offsetOf(s.scope)),
       // Sticky routing to the provider that holds the user's cached prefix, as the judge, answer and cards calls do.
       cacheKey: userCacheKey(s.scope),

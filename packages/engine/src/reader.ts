@@ -167,6 +167,27 @@ export function readerFocus(...texts: (string | undefined)[]): Set<string> {
  * A part too long for the room left is cut around its first request word, so the clause that names the request's
  * subject is the one kept.
  */
+/** The entity phrases' boost for one part: whole phrase present is the item's own statement of what it is
+ * about; one distinctive word of a multi-word entity is half credit; a generic word never counts alone. */
+function entityBoost(x: string, needles: readonly string[]): number {
+  const lower = x.toLowerCase();
+  let boost = 0;
+  for (const needle of needles) {
+    if (lower.includes(needle)) boost += 4;
+    else if (needle.includes(" ") && entityWordHit(x, needle)) boost += 2;
+  }
+  return boost;
+}
+
+/** One distinctive word of a multi-word entity is still the item speaking of the thing — half credit;
+ * a generic word of it ("support") never counts alone. */
+function entityWordHit(x: string, needle: string): boolean {
+  for (const word of needle.split(/\s+/)) {
+    if (word.length > 3 && new RegExp(`\\b${word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(x)) return true;
+  }
+  return false;
+}
+
 export function relevantText(
   text: string,
   focus: ReadonlySet<string>,
@@ -187,22 +208,7 @@ export function relevantText(
   // score, so the boost is the rarity the bag-of-words focus cannot see.
   const needles = entities.map((e) => e.trim().toLowerCase()).filter((e) => e.length > 1);
   const scored = parts.map((x, i) => {
-    let score = (STATE.test(x) ? 1 : 0) + (MARKED.test(x) ? 1 : 0);
-    const lower = x.toLowerCase();
-    for (const needle of needles) {
-      if (lower.includes(needle)) {
-        score += 4;
-      } else if (needle.includes(" ")) {
-        // A part naming one word of the entity ("DigitalOcean" of "DigitalOcean Support") is still the item
-        // speaking of the thing — half credit; generic words of the entity ("support") do not count alone.
-        for (const word of needle.split(/\s+/)) {
-          if (word.length > 3 && new RegExp(`\\b${word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(x)) {
-            score += 2;
-            break;
-          }
-        }
-      }
-    }
+    let score = (STATE.test(x) ? 1 : 0) + (MARKED.test(x) ? 1 : 0) + entityBoost(x, needles);
     const seen = new Set<string>();
     for (const w of wordsOf(x)) {
       if (focus.has(w) && !seen.has(w)) {
@@ -267,13 +273,22 @@ export function cardLine(card: Card): string {
 }
 
 /** One candidate, rendered for the reader: redacted and bounded. */
+function readerCharsOf(chars: number | { chars?: number; entities?: readonly string[] }): {
+  limit: number;
+  entities: readonly string[];
+} {
+  return typeof chars === "number"
+    ? { limit: chars, entities: [] }
+    : { limit: chars.chars ?? READER_ITEM_CHARS, entities: chars.entities ?? [] };
+}
+
 export function readerItem(
   item: ContextItem,
   focus: ReadonlySet<string>,
   card?: Card,
-  chars = READER_ITEM_CHARS,
-  entities: readonly string[] = [],
+  chars: number | { chars?: number; entities?: readonly string[] } = READER_ITEM_CHARS,
 ): ReaderItem {
+  const { limit, entities } = readerCharsOf(chars);
   const date = item.meta?.start ?? (item.updatedAt !== undefined ? new Date(item.updatedAt).toISOString() : "");
   return {
     id: item.id,
@@ -283,7 +298,7 @@ export function readerItem(
       .slice(0, READER_TITLE_CHARS),
     date: sanitizeForStore(date).slice(0, 16),
     from: senderOf(item.text),
-    text: relevantText(item.text, focus, chars, entities),
+    text: relevantText(item.text, focus, limit, entities),
     ...(card && card.kind !== "none" ? { card: cardLine(card) } : {}),
     hash: cardKey(item),
   };
