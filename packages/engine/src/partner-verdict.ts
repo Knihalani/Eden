@@ -1233,8 +1233,14 @@ export interface MemoryLaneScan {
 
 // The lane's score: the reranker's logit, when its weights are configured, is the admission and the
 // ordering — it reads the query-statement interaction the cosine compresses away. Otherwise lexical hits,
-// entity hits, confidence, and the noise-weighted cosine compose. Positive cosines only: weighting a
-// negative one toward zero would promote what it means to sink.
+// entity hits, confidence, and the noise-weighted cosine compose. The noise judgment demotes the WHOLE
+// fallback score, not only its cosine term: adversarially-shaped noise is crafted to match lexically and
+// copy the fact's entities, so the matched/entity/confidence mass is exactly the attack surface the
+// judgment exists to correct — the measured live failure had verdicted noise (weight 0.05) seating
+// position 2 behind the genuine fact for months of probe waves because only a tenth of its score read
+// the demotion. The logit path shifts the whole score by log(noise); multiplication is the same fusion
+// for the additive fallback. Positive cosines only: weighting a negative one toward zero would promote
+// what it means to sink.
 function memoryFactScore(
   fact: MemoryFact,
   scan: MemoryLaneScan,
@@ -1244,7 +1250,12 @@ function memoryFactScore(
   const noise = scan.noiseOf(fact.source.itemId);
   if (logit !== undefined) return logit + fact.confidence + Math.log(noise);
   const { matched, entityHit, cosine } = signals;
-  return matched + (entityHit ? 2 : 0) + fact.confidence + (cosine > 0 ? cosine * noise : cosine) * 3;
+  // Negative cosine is adverse evidence against the fact itself, not standing the judgment speaks to,
+  // so it stays outside the noise multiplication: weighting it toward zero would promote what sinks.
+  return (
+    (matched + (entityHit ? 2 : 0) + fact.confidence + (cosine > 0 ? cosine : 0) * 3) * noise +
+    (cosine > 0 ? 0 : cosine) * 3
+  );
 }
 
 // The fact's admission score, or undefined when it cannot seat. Dense scoring bridges what lexical

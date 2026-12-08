@@ -1106,12 +1106,19 @@ export abstract class PartnerDelivery extends PartnerCore {
           const cosine = semantic?.get(h.item.id);
           const dense =
             cosine === undefined ? 0 : cosine * this.config.semanticScoreWeight + Math.min(coverage, 1) * 0.2;
-          // The judgment covers every lane: the dense score reaches here already weighted, but lexical
-          // coverage is the adversarially-shaped noise's own attack surface — term-dense imitation is what
-          // the screen exists to judge. Unembedded items read as weight 1, so lexical-only corpora are untouched.
+          // The judgment covers every lane: the dense score's cosine reaches here already weighted, and
+          // lexical coverage — inside `dense` as well as its own lane — plus the entity bonus are the
+          // adversarially-shaped noise's own attack surface: term-dense imitation copies exactly those
+          // features, so they read the demotion too. Unembedded items read as weight 1, so lexical-only
+          // corpora are untouched. Admission below never reads any of this — demote, never ban.
           const noise = this.deps.semantic?.noiseWeightOf(s.scope, h.item.id) ?? 1;
+          const denseScored =
+            cosine === undefined
+              ? 0
+              : cosine * this.config.semanticScoreWeight + Math.min(coverage, 1) * 0.2 * noise;
           const timedFloor = timedIds.has(h.item.id) ? this.config.timedSynthesisScore : 0;
-          const score = Math.max(coverage * noise, dense, timedFloor) + (entityHit ? this.config.entityBonus : 0);
+          const score =
+            Math.max(coverage * noise, denseScored, timedFloor) + (entityHit ? this.config.entityBonus * noise : 0);
           const scored: Scored = { item: h.item, matched, score, sketch: h.sketch, doc: h.doc };
           // The cutoff is admission, and admission never reads the judgment: a noise-penalized item that
           // is genuinely the only match still enters, ranked below anything cleaner — demote, never ban.
