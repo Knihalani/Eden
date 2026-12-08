@@ -458,6 +458,12 @@ export function spacedOut(s: string): boolean {
 }
 const SPACING = /[\t\r\f\v]/;
 const DIGIT = /\d/;
+// A currency amount is the fact a payment question is for (D2218): at the candidates' byte budget a digit alone
+// earns a phone number, a tracking id and the amount the same score, and the amount is the piece the cut takes —
+// measured on the real corpus, the order confirmation's "£17.58" died beside its surviving "Total" label while
+// the rider's phone number rode the packet. An amount outranks a bare digit; it never outranks the request's own
+// words or a constraint.
+const MONEY = /[£$€]\s?\d(?:[.,]\d+)?|\b\d+(?:[.,]\d+)?\s?(?:usd|gbp|eur|cad|aud)\b/i;
 // Qualification and constraint words mark the part most likely to reverse what the positive answer around it
 // means ("provisional", "subject to approval", "do not pay"); one outranks filler kept only for a number.
 const CONSTRAINT_PART =
@@ -1022,6 +1028,7 @@ function pick(
     const focused = focusedCounts[k]!;
     n += focused;
     n += DIGIT.test(part.text) ? 1 : 0;
+    n += MONEY.test(part.text) ? 1 : 0;
     // A quote earns the bonus only when the request itself ties it here: a reaffirmed term can still outrank an
     // unrelated restriction, while an old prohibition with no bearing is not promoted into a current clearance.
     n += (!part.quoted || focused > 0) && hardConstraint[k]! ? 1.75 : 0;
