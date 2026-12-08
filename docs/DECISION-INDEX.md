@@ -45,6 +45,7 @@ Statuses are read from the text by heuristics, so read the row before relying on
 | D2238 | 2026-12-08 | Adopted: a month is a window. | adopted |
 | D2239 | 2026-12-08 | Adopted: a windowed spend enumeration is answered by the window's payments. | adopted |
 | D2240 | 2026-12-08 | Adopted: the spend enumeration's payment shape names itself in the title. | adopted |
+| D2241 | 2026-12-08 | Adopted: a file that opens as a mail record takes the mail's subject as its title. | adopted |
 | D2227 | 2026-12-08 | Adopted: the entity discipline reads whether the reader will read, not whether it is wired. | adopted |
 | D2218 | 2026-12-08 | Adopted: a currency amount outranks a bare digit in compaction. | adopted |
 | D2219 | 2026-12-08 | Adopted: a windowed enumeration ask scores the window's own events at a floor above lexical noise (`timedSynthesis`). | adopted |

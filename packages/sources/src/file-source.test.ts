@@ -306,7 +306,9 @@ test("an .eml file carries its delivery headers in meta; a plain file carries no
     writeFileSync(join(dir, "notes.md"), "To: nobody in particular\n\nnot mail at all");
     const s = new FileSource("docs", "local docs", { paths: [dir] });
     const page = await s.list(scope, undefined, 10, signal);
-    const eml = page.items.find((i) => i.title === "policy.eml");
+    // A mail-shaped file's title is the mail's own subject (D2241): the record is about what the mail is about,
+    // never the copy's filename.
+    const eml = page.items.find((i) => i.title === "Updated travel policy");
     // The verdict's governing-vs-foreign discrimination reads exactly these: who it came from, who it
     // reached, and the final delivery hop — a broadcast-shaped truth must not judge blind.
     expect(eml?.meta?.from).toBe("Priya Raman <priya@company.example>");
@@ -386,7 +388,7 @@ test("a mail-shaped file's updatedAt is the mail's delivery, not the file's copy
     writeFileSync(join(dir, "note.txt"), "Date ideas for the weekend and other prose");
     const s = new FileSource("docs", "local docs", { paths: [dir] });
     const page = await s.list(scope, undefined, 10, signal);
-    const item = page.items.find((i) => i.title === "invoice.txt");
+    const item = page.items.find((i) => i.title === "Your invoice is attached");
     expect(item?.updatedAt).toBe(Date.parse("Fri, 04 Dec 2026 14:31:41 +0000"));
     const note = page.items.find((i) => i.title === "note.txt");
     expect(note?.updatedAt).not.toBe(item?.updatedAt);
