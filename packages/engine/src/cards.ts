@@ -779,6 +779,12 @@ export interface VerdictBatch {
    *  parse failure, and the split-retry never fired on the live path (measured: every timed-out
    *  batch burned three null-retries of lane time, then consumed the items unread). */
   timedOut?: boolean;
+  /** The endpoint itself failed — a 500, a reset, a refusal — distinct from a slow pass and from a
+   *  read that answered nothing. Invisible failures are the verdict lane's whole history: the deadline
+   *  (#1133), the token cap (#1139), the swallowed timeout (#1177) each looked exactly like a parse
+   *  failure until measured. The lane's third invisible failure — endpoint errors under contention —
+   *  gets the same treatment: the fail-open stands, the flag says why. */
+  errored?: boolean;
 }
 
 /** What a maker returns for a batch. */
@@ -1012,7 +1018,7 @@ export async function readVerdicts(
     return {
       verdicts: items.map(() => null),
       costUsd: 0,
-      ...((e as { name?: string } | undefined)?.name === "TimeoutError" ? { timedOut: true } : {}),
+      ...((e as { name?: string } | undefined)?.name === "TimeoutError" ? { timedOut: true } : { errored: true }),
     };
   }
 }
@@ -2404,6 +2410,8 @@ export class CardEnricher {
       items: held.length,
       nulls: v.verdicts.filter((x) => x === null).length,
       truncated: v.truncated === true,
+      timedOut: v.timedOut === true,
+      errored: v.errored === true,
     });
     // The truncation counts mirror the piggyback path: a null-parse sweep fails open just as silently,
     // and the sweep consuming the verdict must not hide what the piggyback would have surfaced.
