@@ -312,6 +312,25 @@ export function mailDateOf(text: string): number | null {
 }
 
 /**
+ * The mail's own subject for a file that opens as a mail record, null for any other file (D2241): the record's
+ * title is what the mail is ABOUT — "Your receipt from Modal Labs" — never the copy's filename, which names
+ * nothing. Measured on the real corpus: the spend enumeration's payment shape (D2240) reads the title's
+ * vocabulary, and with filename titles no file-imported receipt or invoice ever matched it — the lane seated
+ * amount-bearing noise while the month's receipts sat indexed beneath it. The header block is the same one
+ * `mailDateOf` reads: a file that is not mail-shaped keeps its filename, exactly as it keeps its mtime.
+ */
+export function mailSubjectOf(text: string): string | null {
+  const head = text.slice(0, 8_000);
+  const blank = head.search(/\r?\n\r?\n/);
+  const block = blank >= 0 ? head.slice(0, blank) : head.slice(0, 2_000);
+  if (!/^subject\s*:/im.test(block) || !/^from\s*:/im.test(block)) return null;
+  const subject = /^subject\s*:\s*(.+)$/im.exec(block);
+  if (!subject) return null;
+  const trimmed = subject[1]!.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+/**
  * Item meta for a file: directory, extension and size always; `day` (the mtime as an instant) only when
  * the file itself names no day. `meta.day` marks the note as present on its day for the day index and
  * seat days — it is NOT `meta.start`: an event start would pull a plain note into clash checks, the
@@ -569,7 +588,7 @@ export class FileSource implements Source {
         size,
         doc: {
           ref: path,
-          title: basename(path),
+          title: mailSubjectOf(text) ?? basename(path),
           text,
           url: `file://${path}`,
           updatedAt: mailAt ?? mtimeMs,
@@ -645,7 +664,7 @@ export class FileSource implements Source {
       id: itemId(this.id, ref),
       sourceId: this.id,
       ref,
-      title: basename(ref),
+      title: mailSubjectOf(text) ?? basename(ref),
       text,
       url: `file://${ref}`,
       updatedAt: mailDateOf(text) ?? st.mtimeMs,
