@@ -402,10 +402,20 @@ const budgetedModel = (inner: Model): Model => ({
 const sharedCardMakers = new Map<string, CardMaker>();
 /** One cache-backed card maker per prompt family across every stream: paired arms must see the same card for the
  * same item, and the compact local prompt must never replay a card the shipped prompt made (or vice versa). */
+function judgeModel(judge: boolean) {
+  if (!judge) return null;
+  if (BASE_URL)
+    return new LocalModel({ baseUrl: BASE_URL, model: MODEL, apiKey: KEY, freeCalls: loopbackModelBase(BASE_URL) });
+  return new OpenRouterModel({ apiKey: KEY!, model: MODEL });
+}
+
 const cardMaker = (condition = ""): CardMaker => {
   const compact = usesLocalCards(condition);
   const hydrateOnly = usesHydrationOnlyCards(condition);
-  const kind = hydrateOnly ? "hydrate" : compact ? "compact" : "shipped";
+  let kind: string;
+  if (hydrateOnly) kind = "hydrate";
+  else if (compact) kind = "compact";
+  else kind = "shipped";
   let maker = sharedCardMakers.get(kind);
   if (!maker) {
     const base = BASE_URL
@@ -445,16 +455,16 @@ const cardMaker = (condition = ""): CardMaker => {
           },
         }
       : base;
-    const inner = hydrateOnly
-      ? {
-          make: async (items: Parameters<CardMaker["make"]>[0]) => ({
-            cards: items.map(() => ({ kind: "none" as const, actions: [], entities: [], statement: "" })),
-            costUsd: 0,
-          }),
-        }
-      : compact
-        ? new CompactCardMaker(budgetedModel(model))
-        : new ModelCardMaker(budgetedModel(model));
+    let inner: CardMaker;
+    if (hydrateOnly) {
+      inner = {
+        make: async (items: Parameters<CardMaker["make"]>[0]) => ({
+          cards: items.map(() => ({ kind: "none" as const, actions: [], entities: [], statement: "" })),
+          costUsd: 0,
+        }),
+      };
+    } else if (compact) inner = new CompactCardMaker(budgetedModel(model));
+    else inner = new ModelCardMaker(budgetedModel(model));
     // The compact prompt is not the shipped prompt, so its cache is separate even when --cards names one file.
     const file = compact ? `${CARDS_FILE}.${COMPACT_CARD_FORMAT}` : CARDS_FILE;
     // An empty --cards-out means "write back to the input cache", not a hidden relative file named for
@@ -539,11 +549,9 @@ function armName(condition: string): string {
   const cardFormat = usesLocalCards(condition)
     ? `/${COMPACT_CARD_FORMAT}/quiet${Math.round(LOCAL_CARD_FOREGROUND_QUIET_MS / 1000)}`
     : "";
-  const cards = usesHydrationOnlyCards(condition)
-    ? `[cards=hydrate-only${cardFormat}]`
-    : usesCards(condition)
-      ? `[cards=${CARD_MODEL}${cardFormat}]`
-      : "";
+  let cards = "";
+  if (usesHydrationOnlyCards(condition)) cards = `[cards=hydrate-only${cardFormat}]`;
+  else if (usesCards(condition)) cards = `[cards=${CARD_MODEL}${cardFormat}]`;
   // Keep the artifact fingerprint inside the `ogate` suffix: paired reports strip later experiment suffixes.
   const gated = usesOutcomeGate(condition)
     ? condition
@@ -622,11 +630,7 @@ async function runWorld(world: World, seed: number, tasks: Task[], condition: st
         budget: new Budget(),
         // The product's routing: zero-retention endpoints only (OpenRouterModel's default); a local
         // endpoint gets the lab's keyless client instead (A8).
-        model: judge
-          ? BASE_URL
-            ? new LocalModel({ baseUrl: BASE_URL, model: MODEL, apiKey: KEY, freeCalls: loopbackModelBase(BASE_URL) })
-            : new OpenRouterModel({ apiKey: KEY!, model: MODEL })
-          : null,
+        model: judgeModel(judge),
         planner: new QueryPlanner({ seed }),
         now: () => clock,
         config: variant ?? {},

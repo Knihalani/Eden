@@ -839,7 +839,8 @@ async function runWorld(
       }
       // An hour between tasks: Eden's clock, for its caches and planner. `--days`: `--gap-min` between requests and
       // `--night-h` before each day after the first (the recap closed the day before).
-      clock += daySizes ? (newDay && dayNo >= 0 ? NIGHT_MS : GAP_MS) : 3_600_000;
+      if (daySizes) clock += newDay && dayNo >= 0 ? NIGHT_MS : GAP_MS;
+      else clock += 3_600_000;
       // Between tasks no task's timeline is current: the sync's tick and the notices are background.
       current = null;
       if (sync) await sync.tick();
@@ -1030,11 +1031,9 @@ async function runWorld(
       const reply = sent.msg;
       const error = typeof reply.error === "string" && reply.error ? reply.error : undefined;
       if (error)
-        r.error = PACER.exhausted
-          ? `request cap reached: ${error.slice(0, 120)}`
-          : billingDead()
-            ? `billing stopped: ${error.slice(0, 120)}`
-            : error;
+        if (PACER.exhausted) r.error = `request cap reached: ${error.slice(0, 120)}`;
+        else if (billingDead()) r.error = `billing stopped: ${error.slice(0, 120)}`;
+        else r.error = error;
       r.answer = typeof reply.answer === "string" ? reply.answer : "";
       if (!r.error && !r.answer.trim()) r.error = "empty answer";
       if (DAYS_ON && Array.isArray(reply.messages)) dayMessages = reply.messages;
@@ -1134,14 +1133,10 @@ async function gradeTask(t: Task, r: RunResult, tl: Timeline, unit: OpenUnit | n
           })
         ).facts;
   } catch (e) {
-    failure =
-      e instanceof BillingStopped
-        ? "billing stopped"
-        : isCapError(e)
-          ? "request cap reached"
-          : e instanceof Error
-            ? e.message.slice(0, 60)
-            : "error";
+    if (e instanceof BillingStopped) failure = "billing stopped";
+    else if (isCapError(e)) failure = "request cap reached";
+    else if (e instanceof Error) failure = e.message.slice(0, 60);
+    else failure = "error";
   } finally {
     if (reserved) settle(est * 2, cost, "grader");
     tl.end(g, { cost, ...(failure ? { error: failure } : {}) });
