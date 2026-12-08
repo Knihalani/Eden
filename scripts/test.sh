@@ -102,9 +102,10 @@ if [ "$has_parallel" = 1 ] && bun test --help 2>&1 | grep -q -- '--timings='; th
 fi
 
 status=0
-# run NAME FILES JOBS TIMEOUT: one `bun test` over FILES, its junit report at $home/NAME.xml.
+# run NAME FILES JOBS TIMEOUT: one `bun test` over FILES, its junit report at $home/NAME.xml. The exit code lands in
+# $home/rcs, not a variable: a backgrounded run's shell cannot write back.
 run() {
-  local files=$2 jobs=$3 timeout=$4 opts=()
+  local files=$2 jobs=$3 timeout=$4 opts=() rc=0
   [ -n "$files" ] || return 0
   if [ "$has_parallel" = 1 ] && [ "$(echo "$files" | wc -l)" -gt 1 ]; then
     opts=("--parallel=$jobs")
@@ -112,14 +113,29 @@ run() {
   fi
   # shellcheck disable=SC2086 # one argument per file
   HOME="$home" EDEN_HOME="$home/.eden" bun test ${opts[@]+"${opts[@]}"} "--timeout=$timeout" \
-    --reporter=junit "--reporter-outfile=$home/$1.xml" $files ${pass[@]+"${pass[@]}"} || status=$?
+    --reporter=junit "--reporter-outfile=$home/$1.xml" $files ${pass[@]+"${pass[@]}"} || rc=$?
+  echo "$rc" >>"$home/rcs"
 }
 cores=$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)
 tail_jobs=$cores
 [ "$tail_jobs" -le 8 ] || tail_jobs=8
-run main "$main_tests" "$cores" "${TEST_TIMEOUT_MS:-120000}"
-[ -z "$tail_tests" ] || echo "── the tail (scripts/test-tail.txt): files that wait on real time, after the rest"
-run tail "$tail_tests" "${TEST_TAIL_JOBS:-$tail_jobs}" "${TEST_TAIL_TIMEOUT_MS:-5000}"
+: >"$home/rcs"
+# The tail overlaps the main run when the machine can parallelize: its files mostly wait on real time rather than
+# burn CPU, so the contention they add is small, and serializing them cost the longest one's whole wall (D811's
+# flakiness is re-checked by the deadline tests' cpu-ms assertions, which contention does not stretch). TEST_SERIAL=1
+# or a filter run keeps the old ordering.
+if [ "$has_parallel" = 1 ] && [ -n "$tail_tests" ] && [ -n "$main_tests" ]; then
+  echo "── the tail (scripts/test-tail.txt): files that wait on real time, alongside the rest"
+  run tail "$tail_tests" "${TEST_TAIL_JOBS:-$tail_jobs}" "${TEST_TAIL_TIMEOUT_MS:-5000}" &
+  tail_pid=$!
+  run main "$main_tests" "$cores" "${TEST_TIMEOUT_MS:-120000}"
+  wait "$tail_pid" 2>/dev/null || true
+else
+  run main "$main_tests" "$cores" "${TEST_TIMEOUT_MS:-120000}"
+  [ -z "$tail_tests" ] || echo "── the tail (scripts/test-tail.txt): files that wait on real time, after the rest"
+  run tail "$tail_tests" "${TEST_TAIL_JOBS:-$tail_jobs}" "${TEST_TAIL_TIMEOUT_MS:-5000}"
+fi
+while read -r rc; do [ "$rc" = "0" ] || status=1; done <"$home/rcs"
 bun scripts/test-report.ts "$home/main.xml" "$home/tail.xml" || true
 # Files that passed are recorded even when another failed, so the next run is the failures and what changed.
 if [ "$cached" = 1 ]; then
