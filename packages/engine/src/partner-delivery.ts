@@ -58,8 +58,13 @@ import {
  * Between `PartnerCore` and the observe/ask/check paths because the paths call into these.
  */
 
+/** Enumeration-over-a-window asks ("what does my schedule look like this week?"): the window's events answer
+ * them, not the mail sharing their words (D2219). */
+export const SYNTHESIS_ASK =
+  /\b(schedule|calendar|agenda|diary|list (?:my |all )?(?:meetings?|events?|calls?)|what(?:'s| is| does| are)\b[^?]{0,40}\b(?:meetings?|events?|on)\b|how(?:'s| is) my week)\b/i;
+
 /** Content terms `carry` keeps per delivered item (its title leads, so its most naming terms are kept). */
-export const DELIVERED_TERMS = 2;
+const DELIVERED_TERMS = 2;
 
 /** How much of a delivered item's text `carry` reads terms from once its title's terms run out. */
 export const DELIVERED_TEXT_CHARS = 256;
@@ -978,6 +983,20 @@ export abstract class PartnerDelivery extends PartnerCore {
     // every item that does, so the judge, when there is one, sees them only if there is room.
     const timed = cue.time?.days.size ? cache.timed(s.scope, cue.time.days, this.now(), 30, cue.offset) : [];
     if (query.length === 0 && timed.length === 0 && !options.probed?.length && !options.semantic?.size) return [];
+    // `timedSynthesis` (D2219): an enumeration over a named window ("what does my schedule look like this week?",
+    // "list my meetings") is answered by the window's events, not by the mail that happens to share the words
+    // "schedule" and "meeting" — measured on the real corpus, invitation noise and scheduling threads filled the
+    // packet and the ask honestly reported no calendar access while the week's events sat in the cache. Lexically
+    // a timed item scores zero, so the shape is read from the request: a multi-day window, an enumeration word,
+    // and no rare entity the question is really about. Timed items then score by the window itself — enough to
+    // lead the pool, in chronological order — while a genuine lexical hit still outranks them (its coverage
+    // stands higher than the floor). One-day asks keep D44's order: a day named in passing is no enumeration.
+    const synthesis =
+      this.config.timedSynthesis &&
+      (cue.time?.days.size ?? 0) > 1 &&
+      SYNTHESIS_ASK.test(cue.raw) &&
+      cue.entities.length === 0;
+    const timedIds = synthesis ? new Set(timed.map((h) => h.item.id)) : new Set<string>();
     const entities = expanded
       .map((e) => {
         // An entity with a term no cached item holds matches nothing (never intern it: that grows the cache's vocab).
@@ -1091,18 +1110,28 @@ export abstract class PartnerDelivery extends PartnerCore {
           // coverage is the adversarially-shaped noise's own attack surface — term-dense imitation is what
           // the screen exists to judge. Unembedded items read as weight 1, so lexical-only corpora are untouched.
           const noise = this.deps.semantic?.noiseWeightOf(s.scope, h.item.id) ?? 1;
-          const score = Math.max(coverage * noise, dense) + (entityHit ? this.config.entityBonus : 0);
+          const timedFloor = timedIds.has(h.item.id) ? this.config.timedSynthesisScore : 0;
+          const score = Math.max(coverage * noise, dense, timedFloor) + (entityHit ? this.config.entityBonus : 0);
           const scored: Scored = { item: h.item, matched, score, sketch: h.sketch, doc: h.doc };
           // The cutoff is admission, and admission never reads the judgment: a noise-penalized item that
           // is genuinely the only match still enters, ranked below anything cleaner — demote, never ban.
-          scored.admit = Math.max(coverage, dense) + (entityHit ? this.config.entityBonus : 0);
+          scored.admit = Math.max(coverage, dense, timedFloor) + (entityHit ? this.config.entityBonus : 0);
           if (cosine !== undefined) scored.semantic = cosine;
           if (people.length > 0) scored.beyond = beyondOf(h.doc);
           if (entityHit) scored.entity = true;
           if (revised.has(h.item.id)) scored.revised = true;
           return scored;
         })
-        .sort((a, b) => b.score - a.score)
+        .sort((a, b) => {
+          if (timedIds.size > 0 && timedIds.has(a.item.id) && timedIds.has(b.item.id)) {
+            // The window's events read as the schedule they are (D2219): earliest first among themselves;
+            // a genuine lexical hit still scores above the floor and leads them all.
+            const at = a.item.meta?.start ?? "";
+            const bt = b.item.meta?.start ?? "";
+            if (at !== bt) return at < bt ? -1 : 1;
+          }
+          return b.score - a.score;
+        })
         // Of near-duplicates among the candidates, keep the best scored: one packet never says the same thing twice.
         // Occurrences of a recurring event read alike but are not the same thing: another day is another item.
         .filter((x, i, all) => {

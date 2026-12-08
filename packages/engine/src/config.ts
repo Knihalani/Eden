@@ -48,6 +48,15 @@ export interface EngineConfig {
   semanticTimeoutMs: number;
   /** Weight of an exact entity match in an item, on top of its query coverage (0..1). */
   entityBonus: number;
+  /**
+   * `timedSynthesis` (D2219): an enumeration over a named multi-day window ("what does my schedule look like this
+   * week?") scores the window's own events at `timedSynthesisScore` — enough to lead a pool whose lexical hits are
+   * the noise sharing the question's thin words, below anything genuinely matching. Off, they rank after every
+   * word-sharing item as before (D44) and the ask answers from the noise.
+   */
+  timedSynthesis: boolean;
+  /** The windowed item's floor under `timedSynthesis`: above zero-coverage noise, below a real lexical hit. */
+  timedSynthesisScore: number;
   /** Distinct query terms an item must hold to be delivered without the model. One shared word is not evidence. */
   minMatchedTerms: number;
   /**
@@ -1060,6 +1069,8 @@ export const DEFAULT_CONFIG: EngineConfig = {
   memorySeats: 2,
   semanticTimeoutMs: 3_000,
   entityBonus: 0.35,
+  timedSynthesis: true,
+  timedSynthesisScore: 1.1,
   minMatchedTerms: 2,
   fallbackMatchedTerms: 3,
   fallbackScore: 0.8,
