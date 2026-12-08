@@ -1070,6 +1070,12 @@ export abstract class PartnerDelivery extends PartnerCore {
       // dropping the fragment loses nothing but the false positives.
       .filter((ids, i, all) => {
         if (ids.length === 0) return true;
+        // The request's own entity is never a fragment (D2233): the expansion grows "cloudflare" into the
+        // corpus's fuller "cloudflare registrar", and subsuming the one-word original beneath it unflagged the
+        // vendor's invoice — which says exactly the name the user typed — while the registration mail holding
+        // the longer alias kept the flag, the partition seating the noise and never the answer. What the user
+        // named is evidence by definition; only the expansion's own additions can be fragments.
+        if (i < cue.entities.length) return true;
         return !all.some((other, j) => {
           if (j === i || other.length <= ids.length) return false;
           const wider = new Set(other);
@@ -1084,6 +1090,7 @@ export abstract class PartnerDelivery extends PartnerCore {
     const senderEntities = expanded.filter((_, i) => {
       const ids = entityIds[i]!;
       if (ids.length === 0) return true;
+      if (i < cue.entities.length) return true;
       return !entityIds.some((other, j) => {
         if (j === i || other.length <= ids.length) return false;
         const wider = new Set(other);
@@ -1118,6 +1125,24 @@ export abstract class PartnerDelivery extends PartnerCore {
     // holding the rare topic word off the shortlist before the per-group coverage is counted.
     const found =
       query.length > 0 ? cache.search(s.scope, query, query.length, groups !== undefined ? 48 : 12, this.now()) : [];
+    // The entity's own items are candidates whatever they share in words (D2232): a question naming a vendor is
+    // about the vendor, and the vendor's invoice never shares the question's "pay" — it says amount and due —
+    // so coverage scoring keeps it out of the union's 48 seats while every noise mail anywhere holding the
+    // phrasing family's words competes for them. Measured on the real corpus: "what did I last pay Cloudflare?"
+    // never admitted the invoice to the pool at all, and no ordering downstream can seat what was never a
+    // candidate. The anchor lane searches the entity's own terms, capped narrow; what it finds reads the same
+    // per-group coverage as everything else, so a weak match still ranks low — candidacy, not a seat. Expanded
+    // asks only: their coverage is recomputed per group below, where an anchor-only find carries the union's
+    // coverage rather than its own search's.
+    if (groups !== undefined && groups.length > 0) {
+      for (const ids of entities) {
+        if (ids.length === 0) continue;
+        const anchor = Uint32Array.from(ids);
+        for (const h of cache.search(s.scope, anchor, ids.length, 12, this.now())) {
+          if (!found.some((f) => f.item.id === h.item.id)) found.push(h);
+        }
+      }
+    }
     for (const h of timed) if (!found.some((f) => f.item.id === h.item.id)) found.push(h);
     // The probes' finds for the request's people, organisations and day are candidates whatever they share in words.
     const probed = options.probed?.length ? cache.hits(s.scope, options.probed, this.now()) : [];
