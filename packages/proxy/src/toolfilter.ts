@@ -1912,11 +1912,16 @@ const CASCADE_TYPE_BOOSTS: Array<{ type: string; points: number; test: (line: st
   { type: "threshold", points: 3, test: (line) => envOrConstLine(line) },
 ];
 
-function cascadeLineScore(line: string, low: string, profile: CascadeProfile): number {
+function cascadeTokenScore(low: string, profile: CascadeProfile): number {
   let score = 0;
   for (const q of profile.qwords) if (q && low.includes(q)) score += 2 + Math.min(1, q.length / 8);
   for (const q of profile.qnums) if (q && low.includes(q)) score += 5;
   if (profile.cheapType?.test(low)) score += 4;
+  return score;
+}
+
+function cascadeLineScore(line: string, low: string, profile: CascadeProfile): number {
+  let score = cascadeTokenScore(low, profile);
   for (const boost of CASCADE_TYPE_BOOSTS) {
     if (profile.qtypes.has(boost.type) && boost.test(line, low)) score += boost.points;
   }
