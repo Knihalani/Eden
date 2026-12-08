@@ -521,6 +521,44 @@ const validDay = (v: unknown): string | undefined => {
  * checked and bounded: an unknown kind or action is dropped, entities and the statement are clipped and redacted.
  * Unreadable output is no cards (null for every item): a lost batch is uncovered, never a wrong constraint.
  */
+/** One parsed entry: a normalized card, or null when the raw object cannot place a valid one. */
+function parseCardEntry(c: Record<string, unknown>): Card | null {
+  if (typeof c.kind !== "string" || !(CARD_KINDS as readonly string[]).includes(c.kind)) return null;
+  const actions = Array.isArray(c.actions)
+    ? [...new Set(c.actions.filter((a): a is Action => typeof a === "string" && a in ACTIONS))]
+    : [];
+  const entities = Array.isArray(c.entities)
+    ? c.entities
+        .filter((e): e is string => typeof e === "string" && e.trim().length > 0)
+        .slice(0, MAX_ENTITIES)
+        .map((e) => sanitizeForStore(e.trim().slice(0, MAX_ENTITY_CHARS)))
+    : [];
+  const limit = typeof c.limit === "number" && Number.isFinite(c.limit) && c.limit > 0 ? c.limit : undefined;
+  const card: Card = {
+    kind: c.kind as CardKind,
+    actions,
+    entities,
+    statement: typeof c.statement === "string" ? sanitizeForStore(c.statement.slice(0, MAX_STATEMENT_CHARS)) : "",
+  };
+  const start = validDay(c.start);
+  const end = validDay(c.end);
+  if (start) card.start = start;
+  if (end) card.end = end;
+  if (limit !== undefined) {
+    card.limit = limit;
+    card.unit = typeof c.unit === "string" && /^[£$€%]?$/.test(c.unit.trim()) ? c.unit.trim() : "";
+  }
+  if (typeof c.state === "string" && (CARD_STATES as readonly string[]).includes(c.state))
+    card.state = c.state as CardState;
+  // A constraint that bears on no action of the vocabulary is none: nothing could match it. Its state goes with it:
+  // only a none the model wrote itself says a constraint cleared (`cardsState`), not a change it could not place.
+  if (card.kind !== "none" && card.actions.length === 0) {
+    card.kind = "none";
+    delete card.state;
+  }
+  return card;
+}
+
 export function parseCards(text: string, count: number, duplicates: "batch" | "item" = "batch"): (Card | null)[] {
   const out: (Card | null)[] = Array.from({ length: count }, () => null);
   let v: { cards?: unknown };
@@ -553,40 +591,8 @@ export function parseCards(text: string, count: number, duplicates: "batch" | "i
       continue;
     }
     seen.add(i);
-    if (typeof c.kind !== "string" || !(CARD_KINDS as readonly string[]).includes(c.kind)) continue;
-    const actions = Array.isArray(c.actions)
-      ? [...new Set(c.actions.filter((a): a is Action => typeof a === "string" && a in ACTIONS))]
-      : [];
-    const entities = Array.isArray(c.entities)
-      ? c.entities
-          .filter((e): e is string => typeof e === "string" && e.trim().length > 0)
-          .slice(0, MAX_ENTITIES)
-          .map((e) => sanitizeForStore(e.trim().slice(0, MAX_ENTITY_CHARS)))
-      : [];
-    const limit = typeof c.limit === "number" && Number.isFinite(c.limit) && c.limit > 0 ? c.limit : undefined;
-    const card: Card = {
-      kind: c.kind as CardKind,
-      actions,
-      entities,
-      statement: typeof c.statement === "string" ? sanitizeForStore(c.statement.slice(0, MAX_STATEMENT_CHARS)) : "",
-    };
-    const start = validDay(c.start);
-    const end = validDay(c.end);
-    if (start) card.start = start;
-    if (end) card.end = end;
-    if (limit !== undefined) {
-      card.limit = limit;
-      card.unit = typeof c.unit === "string" && /^[£$€%]?$/.test(c.unit.trim()) ? c.unit.trim() : "";
-    }
-    if (typeof c.state === "string" && (CARD_STATES as readonly string[]).includes(c.state))
-      card.state = c.state as CardState;
-    // A constraint that bears on no action of the vocabulary is none: nothing could match it. Its state goes with it:
-    // only a none the model wrote itself says a constraint cleared (`cardsState`), not a change it could not place.
-    if (card.kind !== "none" && card.actions.length === 0) {
-      card.kind = "none";
-      delete card.state;
-    }
-    out[i] = card;
+    const card = parseCardEntry(c);
+    if (card) out[i] = card;
   }
   for (const i of duplicated) out[i] = null;
   // A schema-bounded batch has one slot per item. Once one item was read twice, an omitted item may have been
@@ -1150,26 +1156,33 @@ export interface CardScreen {
 }
 
 /** The head's probability in [0, 1]; vectors of the wrong width score 0, and the drain treats them as no screen. */
-export function screenScore(screen: CardScreen, vector: readonly number[]): number {
-  if (vector.length !== screen.dim) return 0;
-  if (screen.arch === "mlp32") {
-    const hidden = screen.hidden ?? 0;
-    const W1 = screen.W1,
-      b1 = screen.b1,
-      W2 = screen.W2;
-    if (!W1 || !b1 || !W2 || screen.b2 === undefined || W1.length !== screen.dim) return 0;
-    let dot = screen.b2;
-    for (let j = 0; j < hidden; j++) {
-      let acc = b1[j]!;
-      for (let i = 0; i < screen.dim; i++) acc += W1[i]![j]! * vector[i]!;
-      if (acc > 0) dot += W2[j]! * acc;
-    }
-    return 1 / (1 + Math.exp(-dot));
+const sigmoid = (x: number): number => 1 / (1 + Math.exp(-x));
+
+function mlp32Score(screen: CardScreen, vector: readonly number[]): number {
+  const hidden = screen.hidden ?? 0;
+  const W1 = screen.W1,
+    b1 = screen.b1,
+    W2 = screen.W2;
+  if (!W1 || !b1 || !W2 || screen.b2 === undefined || W1.length !== screen.dim) return 0;
+  let dot = screen.b2;
+  for (let j = 0; j < hidden; j++) {
+    let acc = b1[j]!;
+    for (let i = 0; i < screen.dim; i++) acc += W1[i]![j]! * vector[i]!;
+    if (acc > 0) dot += W2[j]! * acc;
   }
+  return sigmoid(dot);
+}
+
+function linearScreenScore(screen: CardScreen, vector: readonly number[]): number {
   if (screen.intercept === undefined || !screen.coef) return 0;
   let dot = screen.intercept;
   for (let i = 0; i < screen.dim; i++) dot += screen.coef[i]! * vector[i]!;
-  return 1 / (1 + Math.exp(-dot));
+  return sigmoid(dot);
+}
+
+export function screenScore(screen: CardScreen, vector: readonly number[]): number {
+  if (vector.length !== screen.dim) return 0;
+  return screen.arch === "mlp32" ? mlp32Score(screen, vector) : linearScreenScore(screen, vector);
 }
 
 /** Wiring for the screen: whose embeddings, the weights, and the two thresholds of the cascade. */
@@ -3457,12 +3470,13 @@ function venueTie(card: Card, frame: Frame): boolean {
       .toLowerCase()
       .replace(/[\u2019']/g, "")
       .match(/[a-z0-9]+/g) ?? [];
+  const ties = new Set([...frame.wordTies].map((w) => w.replace(/[\u2019']/g, "")));
+  const stemmed = (ws: string[]) => ws.map((w) => stem(w).replace(/[\u2019']/g, ""));
   for (const entity of card.entities) {
     const ew = phrase(entity);
     if (ew.length === 0) continue;
-    const ties = new Set([...frame.wordTies].map((w) => w.replace(/[\u2019']/g, "")));
-    const overlap = new Set(ew.map((w) => stem(w).replace(/[\u2019']/g, "")).filter((w) => ties.has(w)));
-    const needed = new Set(ew.map((w) => stem(w).replace(/[\u2019']/g, "")));
+    const overlap = new Set(stemmed(ew).filter((w) => ties.has(w)));
+    const needed = new Set(stemmed(ew));
     if (overlap.size >= 2 || (ew.length >= 2 && overlap.size > 0 && overlap.size === needed.size)) return true;
     for (const name of frame.names) {
       const nw = phrase(name);
@@ -3478,8 +3492,7 @@ function venueTie(card: Card, frame: Frame): boolean {
   // statement is bounded item-derived text; requiring two request content words keeps ordinary overlap out.
   {
     const ws = phrase(card.statement);
-    const ties = new Set([...frame.wordTies].map((w) => w.replace(/[\u2019']/g, "")));
-    if (new Set(ws.map((w) => stem(w).replace(/[\u2019']/g, "")).filter((w) => ties.has(w))).size >= 2) return true;
+    if (new Set(stemmed(ws).filter((w) => ties.has(w))).size >= 2) return true;
   }
   return false;
 }
