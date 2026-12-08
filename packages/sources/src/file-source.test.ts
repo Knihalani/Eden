@@ -375,3 +375,21 @@ test("an .eml cap keeps a complete CRLF header before a cut line", () =>
     const eml = page.items.find((i) => i.title === "crlf-truncated.eml");
     expect(eml?.meta?.to).toBe("user@example.com");
   }));
+
+test("a mail-shaped file's updatedAt is the mail's delivery, not the file's copy (D2229)", () =>
+  withDir(async (dir) => {
+    const mail = join(dir, "invoice.txt");
+    writeFileSync(
+      mail,
+      "Subject: Your invoice is attached\nFrom: Cloudflare <noreply@notify.cloudflare.com>\nDate: Fri, 04 Dec 2026 14:31:41 +0000\n\nYour invoice is ready",
+    );
+    writeFileSync(join(dir, "note.txt"), "Date ideas for the weekend and other prose");
+    const s = new FileSource("docs", "local docs", { paths: [dir] });
+    const page = await s.list(scope, undefined, 10, signal);
+    const item = page.items.find((i) => i.title === "invoice.txt");
+    expect(item?.updatedAt).toBe(Date.parse("Fri, 04 Dec 2026 14:31:41 +0000"));
+    const note = page.items.find((i) => i.title === "note.txt");
+    expect(note?.updatedAt).not.toBe(item?.updatedAt);
+    const fetched = await s.fetch(mail, scope, signal);
+    expect(fetched?.updatedAt).toBe(Date.parse("Fri, 04 Dec 2026 14:31:41 +0000"));
+  }));

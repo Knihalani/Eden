@@ -294,6 +294,24 @@ function readText(path: string, maxBytes: number): string | null {
 }
 
 /**
+ * The item's own time when the file IS a mail record — a header block carrying Subject, From and Date lines
+ * before the first blank line — exactly as a mail connector reports internalDate (D2229): the record's time is
+ * the mail's delivery, not the file's copy. Temporal ordering ("what did I last pay") reads it, and measured on
+ * the real corpus the copy's mtime ordered a vendor's invoices behind weeks-older registration mail because every
+ * file landed in the export together. Null for any other shape: a note mentioning a date in prose is not its.
+ */
+export function mailDateOf(text: string): number | null {
+  const head = text.slice(0, 8_000);
+  const blank = head.search(/\r?\n\r?\n/);
+  const block = blank >= 0 ? head.slice(0, blank) : head.slice(0, 2_000);
+  if (!/^subject\s*:/im.test(block) || !/^from\s*:/im.test(block)) return null;
+  const date = /^date\s*:\s*(.+)$/im.exec(block);
+  if (!date) return null;
+  const parsed = Date.parse(date[1]!.trim());
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+/**
  * Item meta for a file: directory, extension and size always; `day` (the mtime as an instant) only when
  * the file itself names no day. `meta.day` marks the note as present on its day for the day index and
  * seat days — it is NOT `meta.start`: an event start would pull a plain note into clash checks, the
@@ -545,6 +563,7 @@ export class FileSource implements Source {
         continue;
       }
       dirty = true;
+      const mailAt = mailDateOf(text);
       this.held.set(path, {
         mtimeMs,
         size,
@@ -553,7 +572,7 @@ export class FileSource implements Source {
           title: basename(path),
           text,
           url: `file://${path}`,
-          updatedAt: mtimeMs,
+          updatedAt: mailAt ?? mtimeMs,
           meta: fileMeta(path, size, mtimeMs, text),
         },
       });
@@ -629,7 +648,7 @@ export class FileSource implements Source {
       title: basename(ref),
       text,
       url: `file://${ref}`,
-      updatedAt: st.mtimeMs,
+      updatedAt: mailDateOf(text) ?? st.mtimeMs,
       meta: fileMeta(ref, st.size, st.mtimeMs, text),
     };
   }
