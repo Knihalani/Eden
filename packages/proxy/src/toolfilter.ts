@@ -516,6 +516,230 @@ function sliceAtCuts(body: string, cuts: readonly number[]): string[] {
   return raw;
 }
 
+const NON_DEADLINE_DATE_RE = /\b(?:printed|print date|issued|generated|statement date|created)\b/i;
+const POLARITY_RE = /\b(superseded|previous|old arrangement|no longer|cancelled|not yet|missing|unsigned|expired)\b/i;
+const DEADLINE_CUE_RE = /\b(?:due|deadline|expiry|expires|expire|cutoff|renewal|lapses|starts?|ends?)\b/i;
+const QUANTIFIED_CUE_RE = /\b(?:more than|fewer than|or fewer|or less|at least|no more than|exceeding|longer than)\b/i;
+const PROHIBITION_CUE_RE = /\b(?:requir\w*|do not|don't|prohibit\w*|not permitted|forbidden)\b/i;
+
+function contentOverlap(span: string, queryContent: ReadonlySet<string>): number {
+  const lt = new Set(normText(span).match(/[a-z0-9]+/g) ?? []);
+  let n = 0;
+  for (const q of queryContent) if (lt.has(q)) n++;
+  return n;
+}
+
+function spanTypeMatch(span: string, qtypes: ReadonlySet<string>): boolean {
+  for (const type of evidenceTypes(span)) if (qtypes.has(type) && concreteTypeValue(type, span)) return true;
+  return false;
+}
+
+// Boilerplate spans frame a policy rather than answering inside it — unless the question is itself about
+// scope, in which case the applies-to clause IS the answer.
+function spanBoilerplate(span: string, scopeQuery: boolean): boolean {
+  return (
+    (/\b(?:applies to)\b/i.test(span) && !scopeQuery) ||
+    /\b(?:purpose|scope|introduction|overview)\b/i.test(span) ||
+    (/\b(?:policy|procedure|guidance|handbook|tracker|summary)\b/i.test(span) &&
+      !/\d/.test(span) &&
+      evidenceTypes(span).size === 0)
+  );
+}
+
+// Among type-responsive spans the decisive one is the most lexical, not the first in scalar utility order.
+function bestOverlapping(candidates: number[], overlaps: readonly number[]): number | undefined {
+  let pick: number | undefined;
+  let bestOv = 0;
+  for (const i of candidates) {
+    if ((overlaps[i] ?? 0) > bestOv) {
+      bestOv = overlaps[i]!;
+      pick = i;
+    }
+  }
+  return pick ?? candidates[0];
+}
+
+// Casual permission questions ("can I just mark Wed-Fri as sick?") are answered by quantified conditional
+// rules, then bare requirement/prohibition spans, then procedural filler.
+function casualRankOf(span: string): number {
+  if (QUANTIFIED_CUE_RE.test(span)) return 2;
+  if (PROHIBITION_CUE_RE.test(span)) return 1;
+  return 0;
+}
+
+interface TypeCoverage {
+  coveredTypes: ReadonlySet<string>;
+  multiDeadline: boolean;
+}
+
+// A typed value is still evidence when its type is not yet covered — costs repeat freely, deadlines repeat
+// when the question asks several, and anything overlapping the query repeats unless it is a document date.
+function typeStillEvidence(
+  type: string,
+  coverage: TypeCoverage,
+  overlapPositive: boolean,
+  nonDeadlineDate: boolean,
+): boolean {
+  return (
+    !coverage.coveredTypes.has(type) ||
+    type === "cost" ||
+    (type === "deadline" && coverage.multiDeadline) ||
+    (overlapPositive && !(type === "deadline" && nonDeadlineDate))
+  );
+}
+
+function hasRequestedTypedValue(
+  span: string,
+  qtypes: ReadonlySet<string>,
+  coverage: TypeCoverage,
+  overlapPositive: boolean,
+): boolean {
+  const nonDeadlineDate = NON_DEADLINE_DATE_RE.test(span);
+  for (const type of evidenceTypes(span)) {
+    if (!qtypes.has(type) || !concreteTypeValue(type, span)) continue;
+    if (typeStillEvidence(type, coverage, overlapPositive, nonDeadlineDate)) return true;
+  }
+  return false;
+}
+
+interface FillerScan {
+  span: string;
+  overlap: number;
+  utility: number;
+  bestUtility: number;
+  qtypes: ReadonlySet<string>;
+  coveredTypes: ReadonlySet<string>;
+  typedValue: boolean;
+  polarity: boolean;
+  nonDeadlineDate: boolean;
+  positiveOverlapAvailable: boolean;
+  maxOverlap: number;
+  keepSize: number;
+  boilerplate: boolean;
+  duplicate: boolean;
+}
+
+// The filler rejections, one rule each: document dates once the deadline is covered, zero-signal spans when
+// any positive overlap exists, the three-slot cap, flat-distribution noise on casual questions, and spans
+// too far below the decisive one in scalar utility.
+const FILLER_REJECTIONS: Array<(s: FillerScan) => boolean> = [
+  (s) => s.boilerplate,
+  (s) => s.duplicate,
+  (s) =>
+    s.qtypes.has("deadline") && s.coveredTypes.has("deadline") && s.nonDeadlineDate && !DEADLINE_CUE_RE.test(s.span),
+  (s) => !s.typedValue && !s.polarity && s.positiveOverlapAvailable && s.overlap === 0,
+  (s) => s.keepSize >= 3,
+  (s) => s.maxOverlap === 0 && s.qtypes.size === 0 && !s.polarity,
+  (s) => !s.typedValue && !s.polarity && s.utility < s.bestUtility - 3.5,
+];
+
+const TITLE_PREFIX_RE = /^\s*-\s*\[[^\]]+\]\s*([^:]{3,120}):\s*/;
+const TITLE_JSON_RE = /"title"\s*:\s*"([^"]{3,120})"/;
+const TITLE_MARKER_RE = /^\s*(?:\d+[.)]|[-*])\s*([^—:|]{3,120})/;
+const TITLE_REPEATED_RE =
+  /^\s*([A-Z][A-Za-z0-9' -]{3,100}?)(?=\s+(?:Account|Limit|Status|Notes?|Owner|Current|Due|Decision|Applies)\b)/;
+
+// The item title inside a dense retrieval line, in renderer priority: citation prefix, JSON field, pipe
+// cell, list marker, or a repeated leading-name shape.
+function denseItemTitle(line: string): string {
+  const pipeCells = line.split("|").map((x) => x.trim());
+  const candidates = [
+    TITLE_PREFIX_RE.exec(line)?.[1],
+    TITLE_JSON_RE.exec(line)?.[1],
+    pipeCells.length > 2 ? pipeCells[1] : undefined,
+    TITLE_MARKER_RE.exec(line)?.[1],
+    TITLE_REPEATED_RE.exec(line)?.[1],
+  ];
+  for (const candidate of candidates) if (candidate !== undefined) return candidate;
+  return "";
+}
+
+// Search arguments mix two kinds of information: title locators ("Family library loans tracker") and
+// inferred evidence terms ("Mount Pleasant"). Locator tokens repeat in the item title and crowd out the
+// answer-bearing clauses; retain only query terms not already explained by the dense item's title prefix.
+function searchScoringArgs(tool: string, args: string, line: string): string {
+  try {
+    const parsed = JSON.parse(args) as { query?: unknown; q?: unknown; question?: unknown };
+    let retrieval = "";
+    if (typeof parsed.query === "string") retrieval = parsed.query;
+    else if (typeof parsed.q === "string") retrieval = parsed.q;
+    if (!/\bsearch\b|search_/.test(tool) || !retrieval) return args;
+    const titleTokens = selectionTokenSet(denseItemTitle(line));
+    const kept = (retrieval.match(/[A-Za-z0-9]+/g) ?? []).filter((word) => {
+      const stems = selectionTokenSet(word);
+      return ![...stems].some((stem) => titleTokens.has(stem));
+    });
+    return JSON.stringify({ query: kept.join(" ") });
+  } catch {
+    return args;
+  }
+}
+
+function scopeQueryIntent(intent: string): boolean {
+  const low = normText(intent);
+  return (
+    /\b(?:who|whom|appl(?:y|ies)|eligib\w*|scope)\b/.test(low) ||
+    (/\bcover(?:ed|s)?\b/.test(low) && /\b(?:staff|policy|employees?|workers?)\b/.test(low))
+  );
+}
+
+function casualPermissionQuery(intent: string, qtypes: ReadonlySet<string>): boolean {
+  return (
+    qtypes.size <= 1 &&
+    /\b(?:can i|i can|am i allowed|is it (?:fine|ok|okay)|do i need|may i|is it possible)\b/i.test(intent)
+  );
+}
+
+const COVERABLE_SPAN_TYPES = ["cost", "deadline", "reference", "version", "location", "owner", "status", "threshold"];
+
+// The span covering a missing evidence type: the most overlapping candidate, deadlines preferring the
+// ones carrying a deadline cue.
+function pickTypeCandidate(
+  type: string,
+  candidates: number[],
+  spans: readonly string[],
+  overlaps: readonly number[],
+): number | undefined {
+  const candidate = candidates.find((i) => overlaps[i]! > 0) ?? candidates[0];
+  if (type !== "deadline") return candidate;
+  const cued = candidates.filter((i) => DEADLINE_CUE_RE.test(spans[i]!));
+  return cued.find((i) => overlaps[i]! > 0) ?? cued[0] ?? candidate;
+}
+
+function coveredTypesOf(spans: readonly string[], keep: ReadonlySet<number>, qtypes: ReadonlySet<string>): Set<string> {
+  const covered = new Set<string>();
+  for (const i of keep) {
+    for (const type of evidenceTypes(spans[i]!)) {
+      if (qtypes.has(type) && concreteTypeValue(type, spans[i]!)) covered.add(type);
+    }
+  }
+  return covered;
+}
+
+// Stem-level overlap: inflection mismatches ("tenant"/"tenants") cannot strand real constraints.
+function stemHit(token: string, pool: ReadonlySet<string>): boolean {
+  return [...pool].some((sel) => sel.startsWith(token.slice(0, 5)) || token.startsWith(sel.slice(0, 5)));
+}
+
+// A prohibition constrains the agent only when it is about the asked-about action: require a stem-level
+// content token shared with the selected evidence or the query itself, so unrelated warnings cannot
+// displace the answer.
+function attachedProhibitions(
+  spans: readonly string[],
+  keep: ReadonlySet<number>,
+  selectedTokens: ReadonlySet<string>,
+  queryTokens: ReadonlySet<string>,
+): { i: number; attached: number }[] {
+  const prohibitions: { i: number; attached: number }[] = [];
+  for (const [i, span] of spans.entries()) {
+    if (keep.has(i) || !/\b(?:do not|don't|must not|avoid)\b/i.test(span)) continue;
+    const tokens = [...selectionTokenSet(span)].filter((token) => token.length > 3);
+    const attached = tokens.filter((token) => stemHit(token, selectedTokens) || stemHit(token, queryTokens)).length;
+    prohibitions.push({ i, attached });
+  }
+  return prohibitions;
+}
+
 // A short fragment attaches to the span before it when there is one, or pends for the span it introduces.
 function appendShortFragment(spans: string[], pending: string, part: string): string {
   if (spans.length) {
@@ -1408,6 +1632,190 @@ function sparseFailureRow(l: string, nonRunning: RegExp | null, backtraceOwned: 
   return !backtraceOwned;
 }
 
+// Everything refineDenseLine's phases need, computed once per dense line: the spans, their scalar utility
+// order, lexical overlaps with the query, the requested evidence types, and the boilerplate-filtered order.
+interface DenseLineScan {
+  spans: string[];
+  utility: Float64Array;
+  order: number[];
+  qtypes: Set<string>;
+  overlaps: number[];
+  maxOverlap: number;
+  queryContent: Set<string>;
+  evidenceOrder: number[];
+  casualPermission: boolean;
+  multiDeadline: boolean;
+  typedValueQuery: boolean;
+  scopeQuery: boolean;
+  queryActionTokens: Set<string>;
+}
+
+function denseScanOf(
+  intent: string,
+  scoringArgs: string,
+  base: { spans: string[]; utility: Float64Array; order: number[] },
+): DenseLineScan {
+  const qtypes = intentEvidenceTypes(intent);
+  const queryContent = new Set(
+    (normText(`${intent} ${scoringArgs}`).match(/[a-z0-9]+/g) ?? []).filter(
+      (x) => x.length > 3 && !FUNCTION_WORDS.has(x),
+    ),
+  );
+  const overlaps = base.spans.map((span) => contentOverlap(span, queryContent));
+  const scopeQuery = scopeQueryIntent(intent);
+  return {
+    spans: base.spans,
+    utility: base.utility,
+    order: base.order,
+    qtypes,
+    overlaps,
+    maxOverlap: Math.max(0, ...overlaps),
+    queryContent,
+    evidenceOrder: base.order.filter((i) => !spanBoilerplate(base.spans[i]!, scopeQuery)),
+    casualPermission: casualPermissionQuery(intent, qtypes),
+    multiDeadline: qtypes.has("deadline") && /\b(?:both|first|second|installments?|dates|schedules?)\b/i.test(intent),
+    typedValueQuery: ["cost", "deadline", "reference", "version", "threshold"].some((x) => qtypes.has(x)),
+    scopeQuery,
+    queryActionTokens: new Set(
+      (normText(intent).match(/[a-z0-9]+/g) ?? []).filter((x) => x.length > 3 && !FUNCTION_WORDS.has(x)),
+    ),
+  };
+}
+
+// The decisive span: the most overlapping type-responsive one — deadline questions preferring spans carrying
+// an actual deadline cue — then the lexical best, the first type-matching span, or scalar order. Casual
+// permission questions rank quantified-condition spans first inside the evidence order.
+function selectBestSpan(scan: DenseLineScan): number {
+  const { spans, overlaps, evidenceOrder, qtypes } = scan;
+  if (scan.casualPermission) {
+    evidenceOrder.sort(
+      (a, b) => casualRankOf(spans[b]!) - casualRankOf(spans[a]!) || scan.utility[b]! - scan.utility[a]!,
+    );
+  }
+  const overlappingTyped = evidenceOrder.filter((i) => overlaps[i]! !== 0 && spanTypeMatch(spans[i]!, qtypes));
+  let requestedBest = bestOverlapping(overlappingTyped, overlaps);
+  if (qtypes.has("deadline")) {
+    const cuedDeadlines = evidenceOrder.filter(
+      (i) => concreteTypeValue("deadline", spans[i]!) && DEADLINE_CUE_RE.test(spans[i]!) && overlaps[i]! > 0,
+    );
+    requestedBest = bestOverlapping(cuedDeadlines, overlaps) ?? requestedBest;
+  }
+  const typedBest = evidenceOrder.find((i) => spanTypeMatch(spans[i]!, qtypes));
+  const lexicalBest = evidenceOrder.find((i) => overlaps[i]! === scan.maxOverlap);
+  return (
+    requestedBest ??
+    (scan.maxOverlap >= 2 && lexicalBest !== undefined
+      ? lexicalBest
+      : (typedBest ?? evidenceOrder[0] ?? scan.order[0]!))
+  );
+}
+
+// Cover distinct requested evidence types before filling the small span budget by scalar utility. Dense
+// semistructured records often put the amount, payment state, and deadline in separate clauses; utility order
+// otherwise lets three lexically strong opening clauses crowd out the decisive payment/status clause.
+function coverTypeSpans(scan: DenseLineScan, best: number, keep: Set<number>): void {
+  const { spans, overlaps, evidenceOrder, qtypes } = scan;
+  for (const type of COVERABLE_SPAN_TYPES) {
+    if (!qtypes.has(type) || concreteTypeValue(type, spans[best]!)) continue;
+    const candidates = evidenceOrder.filter((i) => !keep.has(i) && concreteTypeValue(type, spans[i]!));
+    const candidate = pickTypeCandidate(type, candidates, spans, overlaps);
+    if (candidate !== undefined && keep.size < 3) keep.add(candidate);
+  }
+}
+
+const TERSE_STATUS_END_RE =
+  /\b(?:status|state)\s*:\s*(?:paid|unpaid|pending|confirmed|cancelled|active|inactive|complete|completed|superseded|expired)\s*$/i;
+const DASH_FRAGMENT_RE = /^[-–—]\s+/;
+
+// A dash fragment immediately after a terse status/value clause is usually the value's continuation in
+// punctuation-less dense text (`Status: PAID - direct debit...`), not an independent bullet.
+function continuationSpans(scan: DenseLineScan, keep: Set<number>): void {
+  for (const i of [...keep]) {
+    if (
+      TERSE_STATUS_END_RE.test(scan.spans[i]!) &&
+      i + 1 < scan.spans.length &&
+      DASH_FRAGMENT_RE.test(scan.spans[i + 1]!) &&
+      keep.size < 4
+    )
+      keep.add(i + 1);
+  }
+}
+
+// Fill the remaining slots in scalar utility order, skipping boilerplate, duplicates, document dates once the
+// deadline is covered, zero-signal spans, and filler too far below the decisive span in utility. Inside a
+// relevant item, typed values are evidence rather than filler.
+function fillEvidenceSpans(scan: DenseLineScan, best: number, keep: Set<number>): void {
+  const { spans, overlaps, qtypes } = scan;
+  const positiveOverlapAvailable = scan.evidenceOrder.some((i) => overlaps[i]! > 0);
+  const seenSpanText = new Set<string>([normText(spans[best]!).replace(/\s+/g, " ")]);
+  const coveredTypes = coveredTypesOf(spans, keep, qtypes);
+  const coverage: TypeCoverage = { coveredTypes, multiDeadline: scan.multiDeadline };
+  for (const i of scan.order.filter((x) => x !== best)) {
+    const span = spans[i]!;
+    const overlapPositive = overlaps[i]! > 0;
+    const requestedType = hasRequestedTypedValue(span, qtypes, coverage, overlapPositive);
+    const filler: FillerScan = {
+      span,
+      overlap: overlaps[i]!,
+      utility: scan.utility[i]!,
+      bestUtility: scan.utility[best]!,
+      qtypes,
+      coveredTypes,
+      typedValue: requestedType || (scan.typedValueQuery && /\d/.test(span) && overlapPositive),
+      polarity: POLARITY_RE.test(span),
+      nonDeadlineDate: NON_DEADLINE_DATE_RE.test(span),
+      positiveOverlapAvailable,
+      maxOverlap: scan.maxOverlap,
+      keepSize: keep.size,
+      boilerplate: spanBoilerplate(span, scan.scopeQuery),
+      duplicate: seenSpanText.has(normText(span).replace(/\s+/g, " ")),
+    };
+    if (FILLER_REJECTIONS.some((reject) => reject(filler))) continue;
+    seenSpanText.add(normText(span).replace(/\s+/g, " "));
+    keep.add(i);
+  }
+}
+
+// Explicit prohibitions attached to already-selected evidence are decisive action constraints, not boilerplate.
+// They are added only after typed/polarity evidence has had the core slots, then may use one extra slot.
+// Inclusion is unconditional: with the permission-cap protection below, warnings can no longer displace answer
+// evidence, so a context-only restriction is safe to keep — token overlap only orders priority.
+function attachProhibitionSpans(scan: DenseLineScan, best: number, keep: Set<number>): void {
+  const { spans } = scan;
+  const selectedTokens = new Set<string>();
+  for (const i of keep)
+    for (const token of selectionTokenSet(spans[i]!)) if (token.length > 3) selectedTokens.add(token);
+  const prohibitions = attachedProhibitions(spans, keep, selectedTokens, scan.queryActionTokens);
+  prohibitions.sort((a, b) => b.attached - a.attached || scan.utility[b.i]! - scan.utility[a.i]! || a.i - b.i);
+  for (const prohibition of prohibitions) {
+    if (keep.size >= 4) break;
+    keep.add(prohibition.i);
+  }
+  if (!scan.casualPermission || keep.size <= 3) return;
+  // The decisive answer span is untouchable on a capped permission question: cue-based ranking cannot
+  // distinguish answer-requirements from warning-requirements, so no syntactic class may displace the span
+  // the evidence logic actually chose. The remaining slots go to the best-ranked survivors — permission
+  // answers genuinely need three spans when the rules disagree: the grant, the requirement and the denial.
+  const ranked = [...keep]
+    .filter((x) => x !== best)
+    .sort((a, b) => casualRankOf(spans[b]!) - casualRankOf(spans[a]!) || scan.utility[b]! - scan.utility[a]!);
+  keep.clear();
+  keep.add(best);
+  for (const x of ranked.slice(0, 2)) keep.add(x);
+}
+
+const CITATION_PREFIX_RE = /^(\s*-\s*\[[^\]]+\]\s*[^:]{3,120}:\s*)/;
+
+function assembleDenseBody(line: string, spans: readonly string[], keep: ReadonlySet<number>): string {
+  const body = [...keep]
+    .sort((a, b) => a - b)
+    .map((i) => spans[i]!)
+    .join(" ");
+  if (body.length < 24 || body.length > line.length * 0.78) return line;
+  const prefix = CITATION_PREFIX_RE.exec(line)?.[1] ?? "";
+  return prefix && !body.startsWith(line.slice(0, Math.min(30, line.length))) ? prefix + body : body;
+}
+
 export class ToolFilter {
   private readonly h: Header;
   private readonly emb: Int8Array | Uint8Array;
@@ -1897,241 +2305,18 @@ export class ToolFilter {
   private refineDenseLine(intent: string, tool: string, args: string, line: string): string {
     const spans = this.evidenceSpans(line);
     if (!spans.length) return line;
-    let scoringArgs = args;
-    try {
-      const parsed = JSON.parse(args) as { query?: unknown; q?: unknown; question?: unknown };
-      let retrieval = "";
-      if (typeof parsed.query === "string") retrieval = parsed.query;
-      else if (typeof parsed.q === "string") retrieval = parsed.q;
-      if (/\bsearch\b|search_/.test(tool) && retrieval) {
-        // Search arguments mix two kinds of information: title locators ("Family library loans tracker") and
-        // inferred evidence terms ("Mount Pleasant"). Locator tokens repeat in the item title and crowd out the
-        // answer-bearing clauses; retain only query terms not already explained by the dense item's title prefix.
-        const prefixedTitle = /^\s*-\s*\[[^\]]+\]\s*([^:]{3,120}):\s*/.exec(line)?.[1];
-        const jsonTitle = /"title"\s*:\s*"([^"]{3,120})"/.exec(line)?.[1];
-        const pipeCells = line.split("|").map((x) => x.trim());
-        const pipeTitle = pipeCells.length > 2 ? pipeCells[1] : undefined;
-        const markerTitle = /^\s*(?:\d+[.)]|[-*])\s*([^—:|]{3,120})/.exec(line)?.[1];
-        const repeatedTitle =
-          /^\s*([A-Z][A-Za-z0-9' -]{3,100}?)(?=\s+(?:Account|Limit|Status|Notes?|Owner|Current|Due|Decision|Applies)\b)/.exec(
-            line,
-          )?.[1];
-        const titleTokens = selectionTokenSet(
-          prefixedTitle ?? jsonTitle ?? pipeTitle ?? markerTitle ?? repeatedTitle ?? "",
-        );
-        const kept = (retrieval.match(/[A-Za-z0-9]+/g) ?? []).filter((word) => {
-          const stems = selectionTokenSet(word);
-          return ![...stems].some((stem) => titleTokens.has(stem));
-        });
-        scoringArgs = JSON.stringify({ query: kept.join(" ") });
-      }
-    } catch {}
+    const scoringArgs = searchScoringArgs(tool, args, line);
     const got = this.scoreInternal(intent, tool, scoringArgs, spans.join("\n"));
     const order = [...got.utility.keys()].sort((a, b) => got.utility[b]! - got.utility[a]!);
     if (!order.length) return line;
-    const qtypes = intentEvidenceTypes(intent);
-    const queryContent = new Set(
-      (normText(`${intent} ${scoringArgs}`).match(/[a-z0-9]+/g) ?? []).filter(
-        (x) => x.length > 3 && !FUNCTION_WORDS.has(x),
-      ),
-    );
-    const spanOverlap = (span: string): number => {
-      const lt = new Set(normText(span).match(/[a-z0-9]+/g) ?? []);
-      let n = 0;
-      for (const q of queryContent) if (lt.has(q)) n++;
-      return n;
-    };
-    const hasRequestedType = (i: number): boolean => {
-      if (!spanOverlap(spans[i]!)) return false;
-      const spanTypes = evidenceTypes(spans[i]!);
-      for (const type of spanTypes) if (qtypes.has(type) && concreteTypeValue(type, spans[i]!)) return true;
-      return false;
-    };
-    const typeMatched = (i: number): boolean => {
-      const spanTypes = evidenceTypes(spans[i]!);
-      for (const type of spanTypes) if (qtypes.has(type) && concreteTypeValue(type, spans[i]!)) return true;
-      return false;
-    };
-    const overlaps = spans.map((span) => spanOverlap(span));
-    const maxOverlap = Math.max(0, ...overlaps);
-    const scopeQuery =
-      /\b(?:who|whom|appl(?:y|ies)|eligib\w*|scope)\b/.test(normText(intent)) ||
-      (/\bcover(?:ed|s)?\b/.test(normText(intent)) &&
-        /\b(?:staff|policy|employees?|workers?)\b/.test(normText(intent)));
-    const boilerplate = (i: number): boolean =>
-      (/\b(?:applies to)\b/i.test(spans[i]!) && !scopeQuery) ||
-      /\b(?:purpose|scope|introduction|overview)\b/i.test(spans[i]!) ||
-      (/\b(?:policy|procedure|guidance|handbook|tracker|summary)\b/i.test(spans[i]!) &&
-        !/\d/.test(spans[i]!) &&
-        evidenceTypes(spans[i]!).size === 0);
-    const evidenceOrder = order.filter((i) => !boilerplate(i));
-    const lexicalBest = evidenceOrder.find((i) => overlaps[i]! === maxOverlap);
-    const deadlineCue = /\b(?:due|deadline|expiry|expires|expire|cutoff|renewal|lapses|starts?|ends?)\b/i;
-    // Among type-responsive spans the decisive one is the most lexical, not the first in scalar utility order:
-    // dense price/deadline lists repeat the cue type in every row, so model order alone scatters across filler
-    // rows while the queried subject's row carries the overlap.
-    const bestOverlapTyped = (candidates: number[]): number | undefined => {
-      let pick: number | undefined;
-      let bestOv = 0;
-      for (const i of candidates) {
-        if ((overlaps[i] ?? 0) > bestOv) {
-          bestOv = overlaps[i]!;
-          pick = i;
-        }
-      }
-      return pick ?? candidates[0];
-    };
-    // Casual permission questions ("can I just mark Wed-Fri as sick?") are answered by quantified conditional
-    // rules ("more than two days require X"), not procedural instructions ("log absences in the portal") — even
-    // though both carry requirement modals. Rank quantified-condition spans first, then bare requirement/prohibition
-    // spans, then procedural filler; scalar utility only breaks ties inside each class.
-    const casualPermission =
-      qtypes.size <= 1 &&
-      /\b(?:can i|i can|am i allowed|is it (?:fine|ok|okay)|do i need|may i|is it possible)\b/i.test(intent);
-    const quantifiedCue = /\b(?:more than|fewer than|or fewer|or less|at least|no more than|exceeding|longer than)\b/i;
-    const prohibitionCue = /\b(?:requir\w*|do not|don't|prohibit\w*|not permitted|forbidden)\b/i;
-    const casualRank = (i: number): number => {
-      if (quantifiedCue.test(spans[i]!)) return 2;
-      if (prohibitionCue.test(spans[i]!)) return 1;
-      return 0;
-    };
-    if (casualPermission) {
-      evidenceOrder.sort((a, b) => casualRank(b) - casualRank(a) || got.utility[b]! - got.utility[a]!);
-    }
-    const requestedBest = qtypes.has("deadline")
-      ? (bestOverlapTyped(
-          evidenceOrder.filter(
-            (i) => concreteTypeValue("deadline", spans[i]!) && deadlineCue.test(spans[i]!) && overlaps[i]! > 0,
-          ),
-        ) ?? bestOverlapTyped(evidenceOrder.filter((i) => hasRequestedType(i))))
-      : bestOverlapTyped(evidenceOrder.filter((i) => hasRequestedType(i)));
-    const typedBest = evidenceOrder.find((i) => typeMatched(i));
-    const best =
-      requestedBest ??
-      (maxOverlap >= 2 && lexicalBest !== undefined ? lexicalBest : (typedBest ?? evidenceOrder[0] ?? order[0]!));
+    const scan = denseScanOf(intent, scoringArgs, { spans, utility: got.utility, order });
+    const best = selectBestSpan(scan);
     const keep = new Set<number>([best]);
-    // Cover distinct requested evidence types before filling the small span budget by scalar utility. Dense
-    // semistructured records often put the amount, payment state, and deadline in separate clauses; utility order
-    // otherwise lets three lexically strong opening clauses crowd out the decisive payment/status clause.
-    const coverableSpanTypes = ["cost", "deadline", "reference", "version", "location", "owner", "status", "threshold"];
-    for (const type of coverableSpanTypes) {
-      if (!qtypes.has(type) || concreteTypeValue(type, spans[best]!)) continue;
-      const candidates = evidenceOrder.filter((i) => !keep.has(i) && concreteTypeValue(type, spans[i]!));
-      let candidate = candidates.find((i) => overlaps[i]! > 0) ?? candidates[0];
-      if (type === "deadline") {
-        const cued = candidates.filter((i) => deadlineCue.test(spans[i]!));
-        candidate = cued.find((i) => overlaps[i]! > 0) ?? cued[0] ?? candidate;
-      }
-      if (candidate !== undefined && keep.size < 3) keep.add(candidate);
-    }
-    // A dash fragment immediately after a terse status/value clause is usually the value's continuation in
-    // punctuation-less dense text (`Status: PAID - direct debit...`), not an independent bullet.
-    for (const i of [...keep]) {
-      const terseStatusEnd =
-        /\b(?:status|state)\s*:\s*(?:paid|unpaid|pending|confirmed|cancelled|active|inactive|complete|completed|superseded|expired)\s*$/i.test(
-          spans[i]!,
-        );
-      if (terseStatusEnd && i + 1 < spans.length && /^[-–—]\s+/.test(spans[i + 1]!) && keep.size < 4) keep.add(i + 1);
-    }
-    const positiveOverlapAvailable = evidenceOrder.some((i) => overlaps[i]! > 0);
-    const seenSpanText = new Set<string>([normText(spans[best]!).replace(/\s+/g, " ")]);
-    const coveredTypes = new Set<string>();
-    for (const i of keep) {
-      for (const type of evidenceTypes(spans[i]!)) {
-        if (qtypes.has(type) && concreteTypeValue(type, spans[i]!)) coveredTypes.add(type);
-      }
-    }
-    const typedValueQuery = ["cost", "deadline", "reference", "version", "threshold"].some((x) => qtypes.has(x));
-    const multiDeadline =
-      qtypes.has("deadline") && /\b(?:both|first|second|installments?|dates|schedules?)\b/i.test(intent);
-    for (const i of order.filter((x) => x !== best)) {
-      // A decisive retrieval sentence often carries the number/date/rate even when the query overlap sits in the
-      // first sentence. Once the parent item is relevant, typed values are evidence rather than filler.
-      const spanTypes = evidenceTypes(spans[i]!);
-      let requestedType = false;
-      const nonDeadlineDate = /\b(?:printed|print date|issued|generated|statement date|created)\b/i.test(spans[i]!);
-      for (const type of spanTypes) {
-        if (
-          qtypes.has(type) &&
-          concreteTypeValue(type, spans[i]!) &&
-          (!coveredTypes.has(type) ||
-            type === "cost" ||
-            (type === "deadline" && multiDeadline) ||
-            (overlaps[i]! > 0 && !(type === "deadline" && nonDeadlineDate)))
-        )
-          requestedType = true;
-      }
-      const typedValue = requestedType || (typedValueQuery && /\d/.test(spans[i]!) && spanOverlap(spans[i]!) > 0);
-      const polarity =
-        /\b(superseded|previous|old arrangement|no longer|cancelled|not yet|missing|unsigned|expired)\b/i.test(
-          spans[i]!,
-        );
-      const duplicate = seenSpanText.has(normText(spans[i]!).replace(/\s+/g, " "));
-      if (
-        boilerplate(i) ||
-        duplicate ||
-        (qtypes.has("deadline") && coveredTypes.has("deadline") && nonDeadlineDate && !deadlineCue.test(spans[i]!)) ||
-        (!typedValue && !polarity && positiveOverlapAvailable && overlaps[i] === 0) ||
-        keep.size >= 3 ||
-        // Zero lexical and zero type signal means scalar utility is ordering noise: extra spans are filler riding
-        // a flat distribution, and a casual yes/no question is answered by its single decisive clause.
-        (maxOverlap === 0 && qtypes.size === 0 && !polarity) ||
-        (!typedValue && !polarity && got.utility[i]! < got.utility[best]! - 3.5)
-      )
-        continue;
-      seenSpanText.add(normText(spans[i]!).replace(/\s+/g, " "));
-      keep.add(i);
-    }
-    // Explicit prohibitions attached to already-selected evidence are decisive action constraints, not boilerplate.
-    // They are added only after typed/polarity evidence has had the core slots, then may use one extra slot.
-    const selectedTokens = new Set<string>();
-    for (const i of keep)
-      for (const token of selectionTokenSet(spans[i]!)) if (token.length > 3) selectedTokens.add(token);
-    const prohibitions: { i: number; attached: number }[] = [];
-    for (const [i, span] of spans.entries()) {
-      if (keep.has(i) || !/\b(?:do not|don't|must not|avoid)\b/i.test(span)) continue;
-      // A prohibition constrains the agent only when it is about the asked-about action: require a stem-level
-      // content token shared with the selected evidence or the query itself, so inflection mismatches
-      // ("tenant"/"tenants") cannot strand real constraints but unrelated warnings cannot displace the answer.
-      const tokens = [...selectionTokenSet(span)].filter((token) => token.length > 3);
-      const stemHit = (token: string, pool: Set<string>): boolean =>
-        [...pool].some((sel) => sel.startsWith(token.slice(0, 5)) || token.startsWith(sel.slice(0, 5)));
-      const queryTokens = new Set(
-        (normText(intent).match(/[a-z0-9]+/g) ?? []).filter((x) => x.length > 3 && !FUNCTION_WORDS.has(x)),
-      );
-      const attached = tokens.filter((token) => stemHit(token, selectedTokens) || stemHit(token, queryTokens)).length;
-      // Inclusion is unconditional: with the permission-cap protection below, warnings can no longer displace
-      // answer evidence, so a context-only restriction is safe to keep — losing it is strictly worse than the
-      // few bytes an irrelevant one costs. Token overlap only orders priority when several compete.
-      prohibitions.push({ i, attached });
-    }
-    prohibitions.sort((a, b) => b.attached - a.attached || got.utility[b.i]! - got.utility[a.i]! || a.i - b.i);
-    const prohibitionSpans = new Set<number>();
-    for (const prohibition of prohibitions) {
-      if (keep.size >= 4) break;
-      if (!keep.has(prohibition.i)) prohibitionSpans.add(prohibition.i);
-      keep.add(prohibition.i);
-    }
-    if (casualPermission && keep.size > 3) {
-      // The decisive answer span is untouchable on a capped permission question: cue-based ranking cannot
-      // distinguish answer-requirements from warning-requirements, so no syntactic class may displace the span
-      // the evidence logic actually chose. The remaining slot goes to the best-ranked survivor.
-      const ranked = [...keep]
-        .filter((x) => x !== best)
-        .sort((a, b) => casualRank(b) - casualRank(a) || got.utility[b]! - got.utility[a]!);
-      keep.clear();
-      keep.add(best);
-      // Permission answers genuinely need three spans when the rules disagree: the grant, the requirement and
-      // the denial are each decisive, and a two-slot cap forces one of them out whichever ordering is chosen.
-      for (const x of ranked.slice(0, 2)) keep.add(x);
-    }
-    const body = [...keep]
-      .sort((a, b) => a - b)
-      .map((i) => spans[i]!)
-      .join(" ");
-    if (body.length < 24 || body.length > line.length * 0.78) return line;
-    const prefix = /^(\s*-\s*\[[^\]]+\]\s*[^:]{3,120}:\s*)/.exec(line)?.[1] ?? "";
-    return prefix && !body.startsWith(line.slice(0, Math.min(30, line.length))) ? prefix + body : body;
+    coverTypeSpans(scan, best, keep);
+    continuationSpans(scan, keep);
+    fillEvidenceSpans(scan, best, keep);
+    attachProhibitionSpans(scan, best, keep);
+    return assembleDenseBody(line, spans, keep);
   }
 
   /** Select useful lines under the exported budget and render them verbatim in source order. */
