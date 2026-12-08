@@ -1482,7 +1482,7 @@ class UserCards {
    *  lane's capacity moves with extraction load — a width that fit at midnight times out at boot. The
    *  split-retry converges within one batch's generations; this carries the discovery across batches,
    *  so the next batch starts where the lane actually is instead of re-paying the timeouts. */
-  verdictWidth = 1;  // optimistic discovery measured: the 10-wide timeout split tree burned ~24min of
+  verdictWidth = 1; // optimistic discovery measured: the 10-wide timeout split tree burned ~24min of
   // lane time per boot producing nothing (xlhc16 traces: 10, 5, 2 all timed out before the first single
   // completed). Start pessimistic — the regrow climbs a width per completed batch, reaching capacity in
   // a quiet hour within ten passes, and the first verdict lands minutes after the sweep engages instead
@@ -2482,7 +2482,8 @@ export class CardEnricher {
     // A completed pass at full width is the lane's capacity proven: widen toward the cap so a quiet
     // hour stops paying the boot hour's narrowness. A short pass proves nothing — it never tested
     // the width — and a truncated one narrows instead, above.
-    if (v.truncated !== true && v.timedOut !== true && held.length >= u.verdictWidth) u.verdictWidth = Math.min(10, u.verdictWidth + 1);
+    if (v.truncated !== true && v.timedOut !== true && held.length >= u.verdictWidth)
+      u.verdictWidth = Math.min(10, u.verdictWidth + 1);
     for (let i = 0; i < held.length; i++) {
       const hash = held[i]!.id;
       if (!u.holders.has(hash)) continue;
@@ -2540,7 +2541,10 @@ export class CardEnricher {
       const inBatch = new Set<string>();
       // `cardsOrder`: what waits is read best first; sorted when pushes arrived since the last batch's order.
       if (this.limits.order) this.sortQueue(u);
-      while (u.queue.length > 0 && batch.length < Math.min(this.limits.batch, u.extractWidth > 0 ? u.extractWidth : this.limits.batch)) {
+      while (
+        u.queue.length > 0 &&
+        batch.length < Math.min(this.limits.batch, u.extractWidth > 0 ? u.extractWidth : this.limits.batch)
+      ) {
         const q = u.queue.shift()!;
         // `queued` stays set while the item is merely out of the array: through screening it is still pending,
         // and `cardPending`/`settled` must not read it as extracted before its card exists. It clears where the
@@ -2894,8 +2898,7 @@ export class CardEnricher {
         // A timeout at width above one is the lane's failure, never the items' — they were never read, and the
         // narrowed retry must not spend the one chance a genuine failure earns. At width one the timeout IS the
         // item's: too long to read in any company, and the bound applies exactly as before.
-        const laneFailure =
-          (batchError as { name?: string } | undefined)?.name === "TimeoutError" && batch.length > 1;
+        const laneFailure = (batchError as { name?: string } | undefined)?.name === "TimeoutError" && batch.length > 1;
         for (const q of batch) q.failed = (q.failed ?? 0) + (laneFailure ? 0 : 1);
         // `failed` counts genuine failures only — lane failures never increment it — so the retry admits both
         // the item's one second chance and every never-read victim of the width, which the floor at 1 bounds.
