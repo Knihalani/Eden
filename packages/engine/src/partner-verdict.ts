@@ -3930,7 +3930,9 @@ export abstract class PartnerVerdict extends PartnerCheck {
           for (const id of rare) named.add(id);
         }
       }
-      return named.has(id) ? 2 : (boost?.get(id) ?? 0) > 0 ? 1 : 0;
+      if (named.has(id)) return 2;
+      if ((boost?.get(id) ?? 0) > 0) return 1;
+      return 0;
     };
   }
 
@@ -4829,11 +4831,9 @@ export abstract class PartnerVerdict extends PartnerCheck {
   protected checkedFrame(nudge = false, check?: PushCheckRead | null): PacketFrame {
     const k = Math.min(this.config.pushCandidates, this.config.askReaderPool, READER_POOL_CAP);
     const each = Math.min(this.config.compactItemBytes, MAX_CANDIDATE_BYTES);
-    const lead = this.config.pushCheckedFacts
-      ? CHECKED_FACTS_LEAD
-      : this.config.pushCheckedWhy
-        ? CHECKED_WHY_LEAD
-        : CHECKED_LEAD;
+    let lead = CHECKED_LEAD;
+    if (this.config.pushCheckedFacts) lead = CHECKED_FACTS_LEAD;
+    else if (this.config.pushCheckedWhy) lead = CHECKED_WHY_LEAD;
     return {
       lead: nudge ? `${lead} ${ASK_NUDGE}` : lead,
       ...(this.config.pushCheckedWhy ? { changes: check?.changes, changeChars: this.config.pushCheckedWhyChars } : {}),
@@ -5225,31 +5225,28 @@ export abstract class PartnerVerdict extends PartnerCheck {
       if (served) {
         // A follow-up (`afterPoll`) decides as with no model whatever is configured: its judge call would be the
         // event's second (docs/COST-MODEL.md).
-        const ruled =
-          this.deps.model && !cue.followUp
-            ? []
-            : sure.length > 0
-              ? sure
-              : this.grounded(
-                  s,
-                  cue,
-                  this.eligible(scored, cue, new Set(probedIds ?? []), bridged, carded, intents, denseIds),
-                  eventKind,
-                  bridged,
-                  consequence?.cls,
-                  carded,
-                ).items;
+        let ruled: typeof sure;
+        if (this.deps.model && !cue.followUp) ruled = [];
+        else if (sure.length > 0) ruled = sure;
+        else
+          ruled = this.grounded(
+            s,
+            cue,
+            this.eligible(scored, cue, new Set(probedIds ?? []), bridged, carded, intents, denseIds),
+            eventKind,
+            bridged,
+            consequence?.cls,
+            carded,
+          ).items;
         // A follow-up corrects: an item the agent was given whose words its poll changed goes out again, as it now
         // reads, whatever it scores (the agent holds the superseded copy).
         const corrected = cue.followUp ? scored.filter((x) => x.revised && !ruled.includes(x)) : [];
         const was = new Map<string, LedgerEntry | undefined>();
         const items = await this.withCompanions(s, cue, [...ruled, ...corrected], scored, was, countCalls);
-        dumped(
-          "served",
-          items,
-          ruled.length > 0 ? (sure.length > 0 ? "sure" : "grounded") : "corrected",
-          noModelSay || cue.followUp === true,
-        );
+        let servedLabel: string;
+        if (ruled.length > 0) servedLabel = sure.length > 0 ? "sure" : "grounded";
+        else servedLabel = "corrected";
+        dumped("served", items, servedLabel, noModelSay || cue.followUp === true);
         if (items.length === 0) {
           done("silent", "served");
           return null;
