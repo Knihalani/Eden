@@ -2650,9 +2650,114 @@ function retrievalQueryOf(args: string): string {
   return "";
 }
 
+/** One evidence-bearing continuation of a dense retrieval row, bound without pruning other results. */
+function bindContinuation(ctx: RescueCtx, row: number): void {
+  for (let j = row + 1; j < ctx.lines.length && j <= row + 4; j++) {
+    if (!/^\s+\S/.test(ctx.lines[j]!)) break;
+    const typed = [...evidenceTypes(ctx.lines[j]!)].some(
+      (type) => ctx.qtypes.has(type) && ctx.relevantTypeValue(type, ctx.lines[j]!),
+    );
+    if (!ctx.wrongContextOrTime(j) && (ctx.rescueOverlapCount(ctx.lines[j]!) >= 1 || typed)) {
+      ctx.add(j);
+      break;
+    }
+  }
+}
+
+/** The question-form retrieval rescue: rows covering the query's tokens, each with one continuation bound. */
+function questionCoverageRescue(
+  ctx: RescueCtx,
+  scored: readonly { i: number; coverage: number }[],
+  retrievalTokens: ReadonlySet<string>,
+): void {
+  const uncovered = new Set(retrievalTokens);
+  const addedRows: number[] = [];
+  for (const row of scored) {
+    if (row.coverage < 2 || addedRows.length >= 2) break;
+    const lt = ctx.selectionTokenSet(ctx.lines[row.i]!);
+    let novel = 0;
+    for (const token of uncovered) if (lt.has(token)) novel++;
+    if (novel < 2 || ctx.explicitStale(row.i) || ctx.hostMismatchAt(row.i) || ctx.temporalMismatchAt(row.i)) continue;
+    ctx.add(row.i);
+    addedRows.push(row.i);
+    for (const token of uncovered) if (lt.has(token)) uncovered.delete(token);
+  }
+  // A retrieval result's indented body is part of the same item even when it uses a reference or synonym
+  // instead of repeating the title. Bind one evidence-bearing continuation without pruning other results:
+  // complementary answers in separate items still survive, unlike a single-item direct read.
+  for (const row of addedRows) bindContinuation(ctx, row);
+}
+
+/** A uniquely addressed retrieval result binds its item's evidence and drops the other items' selections. */
+function uniqueAddressBinding(
+  ctx: RescueCtx,
+  denseAll: readonly number[],
+  scored: readonly { i: number; coverage: number }[],
+  retrievalTokens: ReadonlySet<string>,
+): void {
+  const best = scored[0]!;
+  const second = scored[1]?.coverage ?? 0;
+  const uniquelyAddressed =
+    best.coverage >= 2 &&
+    best.coverage > second &&
+    (best.coverage >= second + 2 || best.coverage >= retrievalTokens.size - 1);
+  if (!uniquelyAddressed || ctx.explicitStale(best.i) || ctx.hostMismatchAt(best.i)) return;
+  const ownerOf = (lineIndex: number): number => {
+    for (let j = lineIndex; j >= 0; j--) if (denseAll.includes(j)) return j;
+    return -1;
+  };
+  for (const i of [...ctx.chosen]) {
+    const owner = ownerOf(i);
+    if (owner >= 0 && owner !== best.i) ctx.remove(i);
+  }
+  ctx.add(best.i);
+  for (let j = best.i + 1; j < ctx.lines.length && j <= best.i + 4; j++) {
+    if (!/^\s+\S/.test(ctx.lines[j]!)) break;
+    if (
+      !ctx.staleParent(j) &&
+      !ctx.explicitStale(j) &&
+      !ctx.hostMismatchAt(j) &&
+      (ctx.rescueOverlapCount(ctx.lines[j]!) >= 1 || retrievalTokens.size > 0)
+    ) {
+      ctx.add(j);
+      break;
+    }
+  }
+}
+
+/** The single-item direct read: the title row and its first evidence-bearing body continuation. */
+function singleDenseRescue(ctx: RescueCtx, i: number): void {
+  if (!ctx.chosen.size && !ctx.explicitStale(i) && !ctx.hostMismatchAt(i) && ctx.rescueOverlapCount(ctx.lines[i]!) >= 2)
+    ctx.add(i);
+  // A retrieval title is only a locator. When it is the sole item and clearly matches the request, its immediate
+  // indented body is hierarchical evidence rather than an independent low-overlap line; bind at least the first
+  // evidence-bearing continuation so the answer is not reduced to the title alone.
+  const firstBodyOverlap =
+    i + 1 < ctx.lines.length && /^\s+\S/.test(ctx.lines[i + 1]!) ? ctx.rescueOverlapCount(ctx.lines[i + 1]!) : 0;
+  if (
+    ctx.explicitStale(i) ||
+    (ctx.rescueOverlapCount(ctx.lines[i]!) < 2 && !ctx.hasQueryBigram(ctx.lines[i]!) && firstBodyOverlap < 2)
+  )
+    return;
+  for (let j = i + 1; j < ctx.lines.length && j <= i + 4; j++) {
+    if (!/^\s+\S/.test(ctx.lines[j]!)) break;
+    if (
+      !ctx.wrongContextOrTime(j) &&
+      (ctx.rescueOverlapCount(ctx.lines[j]!) >= 1 || evidenceTypes(ctx.lines[j]!).size > 0 || /\d/.test(ctx.lines[j]!))
+    ) {
+      ctx.add(j);
+      break;
+    }
+  }
+}
+
 /** `filter`'s dense-retrieval rescues: direct-read binding and retrieval-address coverage (see the passes' notes). */
 function denseRetrievalRescues(ctx: RescueCtx): void {
   const denseAll = ctx.denseAll;
+  if (denseAll.length === 1) {
+    singleDenseRescue(ctx, denseAll[0]!);
+    return;
+  }
   // A retrieval argument is a direct address, not just more query text. When the agent searched for a document
   // title, exact title coverage identifies the intended result even if another item has more repeated filler. Bind
   // that title to its first evidence-bearing continuation across multi-item search results.
@@ -2660,113 +2765,20 @@ function denseRetrievalRescues(ctx: RescueCtx): void {
   const retrievalTokens = new Set(
     [...ctx.selectionTokenSet(retrievalQuery)].filter((x) => x.length > 3 && !GENERIC_RESCUE_WORDS.has(x)),
   );
-  if (retrievalTokens.size && denseAll.length > 1) {
-    const scored: { i: number; coverage: number }[] = [];
-    for (const i of denseAll) {
-      const lt = ctx.selectionTokenSet(ctx.lines[i]!);
-      let coverage = 0;
-      for (const token of retrievalTokens) if (lt.has(token)) coverage++;
-      scored.push({ i, coverage });
-    }
-    scored.sort((a, b) => b.coverage - a.coverage);
-    if (/\"question\"/.test(ctx.args)) {
-      const uncovered = new Set(retrievalTokens);
-      const addedRows: number[] = [];
-      for (const row of scored) {
-        if (row.coverage < 2 || addedRows.length >= 2) break;
-        const lt = ctx.selectionTokenSet(ctx.lines[row.i]!);
-        let novel = 0;
-        for (const token of uncovered) if (lt.has(token)) novel++;
-        if (novel < 2 || ctx.explicitStale(row.i) || ctx.hostMismatchAt(row.i) || ctx.temporalMismatchAt(row.i))
-          continue;
-        ctx.add(row.i);
-        addedRows.push(row.i);
-        for (const token of uncovered) if (lt.has(token)) uncovered.delete(token);
-      }
-      // A retrieval result's indented body is part of the same item even when it uses a reference or synonym
-      // instead of repeating the title. Bind one evidence-bearing continuation without pruning other results:
-      // complementary answers in separate items still survive, unlike a single-item direct read.
-      for (const row of addedRows) {
-        for (let j = row + 1; j < ctx.lines.length && j <= row + 4; j++) {
-          if (!/^\s+\S/.test(ctx.lines[j]!)) break;
-          const typed = [...evidenceTypes(ctx.lines[j]!)].some(
-            (type) => ctx.qtypes.has(type) && ctx.relevantTypeValue(type, ctx.lines[j]!),
-          );
-          if (!ctx.wrongContextOrTime(j) && (ctx.rescueOverlapCount(ctx.lines[j]!) >= 1 || typed)) {
-            ctx.add(j);
-            break;
-          }
-        }
-      }
-    }
-    const best = scored[0]!;
-    const second = scored[1]?.coverage ?? 0;
-    const uniquelyAddressed =
-      best.coverage >= 2 &&
-      best.coverage > second &&
-      (best.coverage >= second + 2 || best.coverage >= retrievalTokens.size - 1);
-    if (
-      !/\"question\"/.test(ctx.args) &&
-      uniquelyAddressed &&
-      !ctx.explicitStale(best.i) &&
-      !ctx.hostMismatchAt(best.i)
-    ) {
-      const ownerOf = (lineIndex: number): number => {
-        for (let j = lineIndex; j >= 0; j--) if (denseAll.includes(j)) return j;
-        return -1;
-      };
-      for (const i of [...ctx.chosen]) {
-        const owner = ownerOf(i);
-        if (owner >= 0 && owner !== best.i) ctx.remove(i);
-      }
-      ctx.add(best.i);
-      for (let j = best.i + 1; j < ctx.lines.length && j <= best.i + 4; j++) {
-        if (!/^\s+\S/.test(ctx.lines[j]!)) break;
-        if (
-          !ctx.staleParent(j) &&
-          !ctx.explicitStale(j) &&
-          !ctx.hostMismatchAt(j) &&
-          (ctx.rescueOverlapCount(ctx.lines[j]!) >= 1 || retrievalTokens.size > 0)
-        ) {
-          ctx.add(j);
-          break;
-        }
-      }
-    }
+  if (!retrievalTokens.size || denseAll.length <= 1) return;
+  const scored: { i: number; coverage: number }[] = [];
+  for (const i of denseAll) {
+    const lt = ctx.selectionTokenSet(ctx.lines[i]!);
+    let coverage = 0;
+    for (const token of retrievalTokens) if (lt.has(token)) coverage++;
+    scored.push({ i, coverage });
   }
-
-  if (denseAll.length === 1) {
-    const i = denseAll[0]!;
-    if (
-      !ctx.chosen.size &&
-      !ctx.explicitStale(i) &&
-      !ctx.hostMismatchAt(i) &&
-      ctx.rescueOverlapCount(ctx.lines[i]!) >= 2
-    )
-      ctx.add(i);
-    // A retrieval title is only a locator. When it is the sole item and clearly matches the request, its immediate
-    // indented body is hierarchical evidence rather than an independent low-overlap line; bind at least the first
-    // evidence-bearing continuation so the answer is not reduced to the title alone.
-    const firstBodyOverlap =
-      i + 1 < ctx.lines.length && /^\s+\S/.test(ctx.lines[i + 1]!) ? ctx.rescueOverlapCount(ctx.lines[i + 1]!) : 0;
-    if (
-      !ctx.explicitStale(i) &&
-      (ctx.rescueOverlapCount(ctx.lines[i]!) >= 2 || ctx.hasQueryBigram(ctx.lines[i]!) || firstBodyOverlap >= 2)
-    ) {
-      for (let j = i + 1; j < ctx.lines.length && j <= i + 4; j++) {
-        if (!/^\s+\S/.test(ctx.lines[j]!)) break;
-        if (
-          !ctx.wrongContextOrTime(j) &&
-          (ctx.rescueOverlapCount(ctx.lines[j]!) >= 1 ||
-            evidenceTypes(ctx.lines[j]!).size > 0 ||
-            /\d/.test(ctx.lines[j]!))
-        ) {
-          ctx.add(j);
-          break;
-        }
-      }
-    }
+  scored.sort((a, b) => b.coverage - a.coverage);
+  if (/\"question\"/.test(ctx.args)) {
+    questionCoverageRescue(ctx, scored, retrievalTokens);
+    return;
   }
+  uniqueAddressBinding(ctx, denseAll, scored, retrievalTokens);
 }
 
 /** `filter`'s environment veto: selections naming a different single environment than the query are not its answer. */
