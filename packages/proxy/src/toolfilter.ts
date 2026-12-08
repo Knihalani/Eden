@@ -2250,12 +2250,27 @@ const ENV_ALIASES: Array<[string, string[]]> = [
   ["qa", ["qa", "test"]],
 ];
 
+/** Word-boundary regexes for the alias table, compiled once instead of per detection call. */
+const ENV_ALIAS_RES: Array<[string, RegExp[]]> = ENV_ALIASES.map(([canon, aliases]) => [
+  canon,
+  aliases.map((a) => new RegExp(`\\b${a}\\b`)),
+]);
+
+/** Canonical environments a line names, per the alias table. */
+function lineEnvsOf(low: string): Set<string> {
+  const out = new Set<string>();
+  for (const [canon, res] of ENV_ALIAS_RES) {
+    if (res.some((re) => re.test(low))) out.add(canon);
+  }
+  return out;
+}
+
 /** The environment a text names, canonicalised through the usual aliases — null when it names none.
  *  Test filenames (proxy.test.ts, foo_test.go) are not the qa/test environment; strip them before scanning. */
 function envOf(text: string): string | null {
   const low = ` ${normText(text.replace(/[\w.-]*[._]test\.[a-z0-9]+/gi, " "))} `;
-  for (const [canon, aliases] of ENV_ALIASES) {
-    for (const a of aliases) if (new RegExp(`\\b${a}\\b`).test(low)) return canon;
+  for (const [canon, res] of ENV_ALIAS_RES) {
+    if (res.some((re) => re.test(low))) return canon;
   }
   return null;
 }
@@ -3059,16 +3074,8 @@ function envCoverageGuard(ctx: RescueCtx): void {
   const coveredEnvs = new Set<string>();
   const envLines: number[] = [];
   for (const x of ctx.chosen) {
-    const lineEnvs = new Set<string>();
     const xlow = ` ${normText(ctx.lines[x]!.replace(/[\w.-]*[._]test\.[a-z0-9]+/gi, " "))} `;
-    for (const [canon, aliases] of ENV_ALIASES) {
-      for (const a of aliases) {
-        if (new RegExp(`\\b${a}\\b`).test(xlow)) {
-          lineEnvs.add(canon);
-          break;
-        }
-      }
-    }
+    const lineEnvs = lineEnvsOf(xlow);
     if (!lineEnvs.size) continue;
     envLines.push(x);
     for (const le of lineEnvs) if (ctx.queryEnvs.has(le)) coveredEnvs.add(le);
@@ -3441,19 +3448,10 @@ function numericIdentifierRescue(ctx: RescueCtx): void {
   const perNum = nums.map((num) => ctx.lines.map((l, i) => (wanted(l ?? "", num) ? i : -1)).filter((i) => i >= 0));
   const vocab = /\b(port|pid|listening|listen|owns?|using|process|connect)\b/.test(ctx.queryNorm);
   const allBound = perNum.every((hits) => hits.length >= 1 && hits.length <= 4);
-  if (vocab && allBound) {
-    for (const hits of perNum) {
-      for (const i of hits) {
-        ctx.certifyRequired(i);
-      }
-    }
-    for (let i = 0; i < ctx.lines.length; i++) {
-      if (headerish(ctx.lines[i] ?? "")) {
-        ctx.certifyRequired(i);
-        break;
-      }
-    }
-  }
+  if (!(vocab && allBound)) return;
+  for (const i of perNum.flat()) ctx.certifyRequired(i);
+  const hdrIdx = ctx.lines.findIndex((l) => headerish(l ?? ""));
+  if (hdrIdx >= 0) ctx.certifyRequired(hdrIdx);
 }
 
 /** `filter`'s access-log rescue. */
@@ -3956,6 +3954,27 @@ function jsonRecordRescue(ctx: RescueCtx): void {
   }
 }
 
+/** Whether a `diff --git` header's file binds the question: a literal basename-with-extension mention
+ * beats every token exclusion — src/main.ts really is a file named main — while a bare git-ref word
+ * never matches one. A rename binds both sides: the question names the file it knew, whichever side
+ * of the arrow that name is on. */
+function diffHeadBinds(ctx: RescueCtx, m: RegExpExecArray | null, fileTerms: string[]): boolean {
+  const basenames = m ? [m[1] ?? "", m[2] ?? ""].map((x) => x.split("/").pop() ?? "") : [""];
+  return (
+    basenames.some(
+      (b) =>
+        b.length > 4 &&
+        // Word characters alone break the literal: sentence punctuation after a filename is normal,
+        // while the x of main.tsx is what proves a different file was meant.
+        new RegExp(`${escapeRegExp(b.toLowerCase())}(?!\\w)`).test(ctx.queryNorm),
+    ) ||
+    basenames.some((b) => {
+      const basenameToks = ctx.selectionTokenSet(b);
+      return fileTerms.some((q) => basenameToks.has(q) || (TOKEN_ALIASES[q] && basenameToks.has(TOKEN_ALIASES[q]!)));
+    })
+  );
+}
+
 /** `filter`'s diff-output rescue. */
 function diffOutputRescue(ctx: RescueCtx): void {
   const diffRe = /^diff --git a\/(\S+) b\/(\S+)/;
@@ -3975,24 +3994,7 @@ function diffOutputRescue(ctx: RescueCtx): void {
   for (let h = 0; h < heads.length; h++) {
     const start = heads[h]!;
     const end = h + 1 < heads.length ? heads[h + 1]! : ctx.lines.length;
-    const m = diffRe.exec(ctx.lines[start] ?? "");
-    // A rename binds both sides: the question names the file it knew, whichever side of the arrow that
-    // name is on. A literal basename-with-extension mention beats every token exclusion — src/main.ts
-    // really is a file named main — while a bare git-ref word never matches one.
-    const basenames = m ? [m[1] ?? "", m[2] ?? ""].map((x) => x.split("/").pop() ?? "") : [""];
-    const named =
-      basenames.some(
-        (b) =>
-          b.length > 4 &&
-          // Word characters alone break the literal: sentence punctuation after a filename is normal,
-          // while the x of main.tsx is what proves a different file was meant.
-          new RegExp(`${escapeRegExp(b.toLowerCase())}(?!\\w)`).test(ctx.queryNorm),
-      ) ||
-      basenames.some((b) => {
-        const basenameToks = ctx.selectionTokenSet(b);
-        return fileTerms.some((q) => basenameToks.has(q) || (TOKEN_ALIASES[q] && basenameToks.has(TOKEN_ALIASES[q]!)));
-      });
-    if (!named) continue;
+    if (!diffHeadBinds(ctx, diffRe.exec(ctx.lines[start] ?? ""), fileTerms)) continue;
     // The block extracts whole, blank context ctx.lines included: a hunk's blank ctx.lines are its structure,
     // and a deletion of a horizontal rule is exactly the evidence the question asks for.
     for (let i = start; i < end; i++) {
@@ -4018,6 +4020,18 @@ function gitLogRescue(ctx: RescueCtx): void {
   }
 }
 
+/** Certify a build-error head row plus its detail lines up to the next blank/head, within six rows. */
+function certifyBuildErrorBlock(ctx: RescueCtx, h: number): void {
+  ctx.certifyRequired(h);
+  for (let j = h + 1; j < ctx.lines.length && j < h + 7; j++) {
+    const l = ctx.lines[j] ?? "";
+    if (!l.trim() || /^ERROR in\s/.test(l) || /^\s*(FAIL|Failed)\s+\S.*\s-\s/.test(l)) break;
+    if (l.trim().length > 2) {
+      ctx.certifyRequired(j);
+    }
+  }
+}
+
 /** `filter`'s build-output rescue. */
 function buildOutputRescue(ctx: RescueCtx): void {
   const errIntent =
@@ -4029,16 +4043,7 @@ function buildOutputRescue(ctx: RescueCtx): void {
     if (/^ERROR in\s+\S/.test(l ?? "") || /^\s*(FAIL|Failed)\s+\S.*\s-\s/.test(l ?? "")) heads.push(i);
   });
   if (!(errIntent && heads.length >= 1 && heads.length <= 30)) return;
-  for (const h of heads) {
-    ctx.certifyRequired(h);
-    for (let j = h + 1; j < ctx.lines.length && j < h + 7; j++) {
-      const l = ctx.lines[j] ?? "";
-      if (!l.trim() || /^ERROR in\s/.test(l) || /^\s*(FAIL|Failed)\s+\S.*\s-\s/.test(l)) break;
-      if (l.trim().length > 2) {
-        ctx.certifyRequired(j);
-      }
-    }
-  }
+  for (const h of heads) certifyBuildErrorBlock(ctx, h);
   ctx.lines.forEach((l, i) => {
     if (/\bcompiled with\s+\d+\s+errors?\b|\bBUILD FAILED\b|\b\d+\s+errors?\s+and\s+\d+\s+warnings?\b/i.test(l ?? "")) {
       ctx.certifyRequired(i);
@@ -4065,42 +4070,18 @@ function curlVerboseRescue(ctx: RescueCtx): void {
   });
 }
 
-/** `filter`'s extremum-table rescue. */
-function extremumTableRescue(ctx: RescueCtx): void {
-  const norm = ctx.queryNorm;
-  const m = norm.match(
-    /\b(most|highest|largest|biggest|fullest|least|lowest|smallest|fewest|running out|eating|hogging|heaviest|using all|consuming)\b/,
-  );
-  if (!m) return;
-  const wantMax =
-    /^(most|highest|largest|biggest|fullest|running out|eating|hogging|heaviest|using all|using the|consuming|hogging all)$/.test(
-      m[1]!,
-    );
-  // The extremum's target is the resource the question ranks by — the noun nearest after the
-  // extremum word. "Which process uses the most CPU and how much memory" ranks by cpu; memory is
-  // only additional information, however the vocabulary array happens to be ordered.
-  const extPos = norm.indexOf(m[1]!);
-  let hit: [RegExp, RegExp] | undefined;
-  let hitPos = Infinity;
-  for (const entry of EXTREMUM_COLUMN_VOCAB) {
-    const qm = norm.match(entry[0]);
-    if (qm && qm.index !== undefined) {
-      const pos = qm.index >= extPos ? qm.index - extPos : qm.index + 1000;
-      if (pos < hitPos) {
-        hitPos = pos;
-        hit = entry;
-      }
-    }
-  }
-  // Size questions name no resource — "which image is largest" ranks the size column itself.
-  if (!hit && /\b(largest|biggest|most space)\b/.test(norm)) hit = [/\bsize\b/, /^(size|used)$/i];
-  if (!hit) return;
-  const colRe = hit[1];
+/** Locate the whitespace-aligned table whose header carries the resource column, and disambiguate
+ * which of several resource columns the question ranks by. Null when no table or no single column. */
+function extremumTarget(
+  lines: string[],
+  colRe: RegExp,
+  norm: string,
+): { headerIdx: number; cols: string[]; tc: number } | null {
   let headerIdx = -1;
   let cols: string[] = [];
-  for (let i = 0; i < Math.min(ctx.lines.length, 60); i++) {
+  for (let i = 0; i < Math.min(lines.length, 60); i++) {
     // combined captures carry several tables — the asked one may start well past the first
-    const l = ctx.lines[i] ?? "";
+    const l = lines[i] ?? "";
     const parts = l.trim().split(/\s{1,}/);
     // kubectl top tabulates exactly three columns — the resource column certifies the shape,
     // and a fourth column never arrives to rescue it.
@@ -4110,7 +4091,7 @@ function extremumTableRescue(ctx: RescueCtx): void {
       break;
     }
   }
-  if (!(headerIdx >= 0)) return;
+  if (!(headerIdx >= 0)) return null;
   let targetCols = cols.map((c, ci) => (colRe.test(c) ? ci : -1)).filter((ci) => ci >= 0);
   // Several columns can carry the resource — ps prints %MEM beside RSS and VSZ, df prints Used
   // beside Use%. The normalized column (a percent or utilization ratio) is the canonical answer
@@ -4171,8 +4152,44 @@ function extremumTableRescue(ctx: RescueCtx): void {
       }
     }
   }
-  if (!(targetCols.length === 1)) return;
-  const tc = targetCols[0]!;
+  if (!(targetCols.length === 1)) return null;
+  return { headerIdx, cols, tc: targetCols[0]! };
+}
+
+/** `filter`'s extremum-table rescue. */
+function extremumTableRescue(ctx: RescueCtx): void {
+  const norm = ctx.queryNorm;
+  const m = norm.match(
+    /\b(most|highest|largest|biggest|fullest|least|lowest|smallest|fewest|running out|eating|hogging|heaviest|using all|consuming)\b/,
+  );
+  if (!m) return;
+  const wantMax =
+    /^(most|highest|largest|biggest|fullest|running out|eating|hogging|heaviest|using all|using the|consuming|hogging all)$/.test(
+      m[1]!,
+    );
+  // The extremum's target is the resource the question ranks by — the noun nearest after the
+  // extremum word. "Which process uses the most CPU and how much memory" ranks by cpu; memory is
+  // only additional information, however the vocabulary array happens to be ordered.
+  const extPos = norm.indexOf(m[1]!);
+  let hit: [RegExp, RegExp] | undefined;
+  let hitPos = Infinity;
+  for (const entry of EXTREMUM_COLUMN_VOCAB) {
+    const qm = norm.match(entry[0]);
+    if (qm && qm.index !== undefined) {
+      const pos = qm.index >= extPos ? qm.index - extPos : qm.index + 1000;
+      if (pos < hitPos) {
+        hitPos = pos;
+        hit = entry;
+      }
+    }
+  }
+  // Size questions name no resource — "which image is largest" ranks the size column itself.
+  if (!hit && /\b(largest|biggest|most space)\b/.test(norm)) hit = [/\bsize\b/, /^(size|used)$/i];
+  if (!hit) return;
+  const colRe = hit[1];
+  const target = extremumTarget(ctx.lines, colRe, norm);
+  if (!target) return;
+  const { headerIdx, cols, tc } = target;
   // Tables are contiguous blocks: the first line that diverges from the column shape after the
   // rows have started ends the table — otherwise trailing prose noise sharing the column count
   // poisons the parse-ratio guard and the extraction never fires.
@@ -4625,14 +4642,17 @@ function certifyDockerKeys(ctx: RescueCtx, keyLines: number[], depthOf: number[]
   }
   for (const i of keyLines) {
     ctx.certifyRequired(i);
-    // object-valued keys carry their nested values — a policy is its Name inside the braces
-    if (/\{\s*$/.test(ctx.lines[i] ?? "")) {
-      const d0 = depthOf[i] ?? 0;
-      for (let j = i + 1; j <= Math.min(en, i + 8); j++) {
-        ctx.certifyRequired(j);
-        if (depthOf[j] === d0 + 1 && /\}/.test(ctx.lines[j] ?? "")) break;
-      }
-    }
+    certifyNestedObjectRows(ctx, i, depthOf, en);
+  }
+}
+
+/** object-valued keys carry their nested values — a policy is its Name inside the braces. */
+function certifyNestedObjectRows(ctx: RescueCtx, i: number, depthOf: number[], en: number): void {
+  if (!/\{\s*$/.test(ctx.lines[i] ?? "")) return;
+  const d0 = depthOf[i] ?? 0;
+  for (let j = i + 1; j <= Math.min(en, i + 8); j++) {
+    ctx.certifyRequired(j);
+    if (depthOf[j] === d0 + 1 && /\}/.test(ctx.lines[j] ?? "")) break;
   }
 }
 
@@ -5719,6 +5739,17 @@ function denseTabularScan(lines: readonly string[]): boolean {
   return Math.max(commaRows, alignedRows, pipeRows) >= Math.min(10, Math.ceil(limit / 3));
 }
 
+/** Whether a PASS/checkmark line itself carries the requested typed value — a deadline, a version, an
+ * amount. Success vocabulary is intrinsic to pass lines, so a status-type match proves nothing; only
+ * value-carrying types (dates, amounts, versions, references) make the wrapper evidence. */
+function passLineCarriesValue(ctx: RescueCtx, i: number): boolean {
+  for (const type of evidenceTypesNormalized(ctx.normOf(i))) {
+    if (type === "status") continue;
+    if (ctx.qtypes.has(type) && concreteTypeValue(type, ctx.lines[i]!)) return true;
+  }
+  return false;
+}
+
 /** Best utility among evidence-shaped lines: shell echoes and valueless pass lines are boilerplate whose
  * residual utility must not veto an otherwise empty output's confident null. */
 function evidenceMaxUtilityScan(ctx: RescueCtx): number {
@@ -5729,20 +5760,7 @@ function evidenceMaxUtilityScan(ctx: RescueCtx): number {
     // amount — is evidence in an unusual wrapper, not boilerplate: a renderer-shifted score must not let the
     // null gate erase it. Only bare echoes and valueless pass ctx.lines are excluded.
     if (/^\s*\$\s/.test(ctx.lines[i]!)) continue;
-    if (/^\s*(?:PASS\b|✓\s)/.test(ctx.lines[i]!)) {
-      const types = evidenceTypesNormalized(ctx.normOf(i));
-      let carriesRequestedValue = false;
-      for (const type of types) {
-        // Success vocabulary is intrinsic to pass ctx.lines, so a status-type match proves nothing; only
-        // value-carrying types (dates, amounts, versions, references) make the wrapper evidence.
-        if (type === "status") continue;
-        if (ctx.qtypes.has(type) && concreteTypeValue(type, ctx.lines[i]!)) {
-          carriesRequestedValue = true;
-          break;
-        }
-      }
-      if (!carriesRequestedValue) continue;
-    }
+    if (/^\s*(?:PASS\b|✓\s)/.test(ctx.lines[i]!) && !passLineCarriesValue(ctx, i)) continue;
     if (ctx.utility[i]! > best) best = ctx.utility[i]!;
   }
   return best;
