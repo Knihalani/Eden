@@ -88,6 +88,38 @@ export function timeWindow(text: string, now: number, offsetMinutes = 0): TimeWi
   if (/\bthis week\b/.test(t)) add(today, untilSunday + 1);
   if (/\bnext week\b/.test(t)) add(today + (untilSunday + 1) * DAY, 7);
   if (/\blast week\b/.test(t)) add(today - (weekday === 0 ? 13 : weekday + 6) * DAY, 7);
+  // A month is a window too (D2238): "this month", "last month" and the bare "in November" a spend or schedule
+  // question enumerates over — measured on the real corpus, "how much did I spend in November?" named no parseable
+  // day at all and answered from word-sharing noise while the month's invoices sat in the cache. The bare month is
+  // its nearest instance in time: ahead of us it reads the coming one ("in January" in December), behind us the one
+  // just past ("in November" in December) — a tie reading forward, the asking-time reading of a plan. Months want
+  // their whole 28–31 days, past `add`'s two-week cap for a weekday's careless span.
+  const monthStart = (year: number, month: number) => Date.UTC(year, month, 1);
+  const nowDate = new Date(today);
+  const thisYear = nowDate.getUTCFullYear();
+  const thisMonth = nowDate.getUTCMonth();
+  const monthDays = (year: number, month: number) => {
+    const start = monthStart(year, month);
+    const n = Math.round((monthStart(year, month + 1) - start) / DAY);
+    for (let i = 0; i < n; i++) days.add(dayKey(start + i * DAY));
+  };
+  if (/\bthis month\b/.test(t)) monthDays(thisYear, thisMonth);
+  if (/\blast month\b/.test(t)) monthDays(thisMonth === 0 ? thisYear - 1 : thisYear, (thisMonth + 11) % 12);
+  if (/\bnext month\b/.test(t)) monthDays(thisMonth === 11 ? thisYear + 1 : thisYear, (thisMonth + 1) % 12);
+  const bareMonth = t.match(new RegExp(String.raw`\bin\s+${MONTH}\b`));
+  if (bareMonth && !/\b\d{1,2}(st|nd|rd|th)?\b/.test(t.replace(bareMonth[0], ""))) {
+    const target = MONTHS.indexOf(bareMonth[1]!.slice(0, 3));
+    if (target >= 0) {
+      // Distance in months, forward and back; the nearer instance wins, ties forward.
+      const fwd = (target - thisMonth + 12) % 12;
+      const back = (thisMonth - target + 12) % 12;
+      const year =
+        fwd <= back
+          ? thisYear + (target <= thisMonth && fwd > 0 ? 1 : 0)
+          : thisYear - (target >= thisMonth && back > 0 ? 1 : 0);
+      monthDays(year, target);
+    }
+  }
   // This weekend's Saturday (today on a Saturday; on a Sunday, today is the weekend's last day).
   const sat = today + ((6 - weekday + 7) % 7) * DAY;
   if (/\bnext weekend\b/.test(t)) add(weekday === 0 ? sat : sat + 7 * DAY, 2);

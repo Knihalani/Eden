@@ -1952,6 +1952,32 @@ export class ItemCache {
   }
 
   /**
+   * \`spendWindow\` (D2239): the window's payment-shaped items — what carries a currency amount is a payment as the
+   * payment ask reads shape (D2230) — each by its own day (its \`updatedAt\`: the mail's delivery for a mail, D2229),
+   * newest first. No day index of its own: the scan reads what the one user holds — thousands of entries against an
+   * ask that already searches them — and the shape test is one regex a field, so the scan is the cheap part of the
+   * ask either way. An item with no \`updatedAt\` names no day and stays out, exactly as the undated read in \`timed\`.
+   */
+  paymentsInWindow(scope: Scope, days: ReadonlySet<string>, now = Date.now(), limit = 30, offset?: number): CacheHit[] {
+    const u = this.peek(scope);
+    if (!u || days.size === 0 || limit <= 0) return [];
+    offset ??= this.offsetOf(scope);
+    const out: CacheHit[] = [];
+    for (const e of u.items.values()) {
+      const at = e.item.updatedAt;
+      if (at === undefined) continue;
+      const day = dayOf(new Date(at).toISOString(), offset);
+      if (!days.has(day) || !this.alive(e, now)) continue;
+      const text = `${e.item.title ?? ""} ${e.item.text ?? ""}`;
+      if (!/[£$€]\s?\d/.test(text)) continue;
+      out.push({ item: e.item, sketch: null, doc: e.doc, score: 0, coverage: 0, matched: 0, dayCls: 0 });
+    }
+    const kept = out.sort((a, b) => (b.item.updatedAt ?? 0) - (a.item.updatedAt ?? 0)).slice(0, limit);
+    for (const h of kept) h.sketch = sketched(u, u.byDoc[h.doc]!);
+    return kept;
+  }
+
+  /**
    * `pushDaySeats` (G1, D1400): fresh cached items on one of `days` whatever their words, at most `limit`: events
    * starting that day first (soonest first), then items whose text spans the day (`coversDay`), then items that write
    * the date (`namesDay`), each newest first. `skip` leaves an item out before its text is read (bulk mail, what the

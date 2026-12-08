@@ -342,6 +342,10 @@ export interface Scored {
    *  the request by construction — it is one of the window's events the enumeration asks FOR — so the tie
    *  filters that read `matched` would always drop it, and the window is the tie. */
   timedSynthesis?: true;
+  /** Seated by the window itself in a spend enumeration (`spendWindow`, D2239): the payment-shaped items of the
+   *  window the ask enumerates share no words with it beyond "spend" — the window is the tie, exactly as the
+   *  schedule synthesis reads its events (D2219). */
+  spendWindow?: true;
   /** Dense cosine similarity that seated or boosted the item (`semanticRecall`), when ranked through it. */
   semantic?: number;
   /** Seated by the memory lane (`memorySeats`): constraint-like by construction, and the check reads
