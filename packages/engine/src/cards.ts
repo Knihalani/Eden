@@ -1296,6 +1296,14 @@ export function unionAddressing(
   return out;
 }
 
+/** RFC 2606 reserved documentation namespaces — example.com/net/org and the .example/.test/.invalid
+ * TLDs — are never a real mailbox, but real corpora carry them by the hundred in scrubbed exports and
+ * templated noise. Measured live: user@example.com outcounted the actual owner 32:21 in the validation
+ * corpus, the inference crowned it, and every fact addressed to the real owner verdicted noise — a
+ * wrong owner is measurably worse than none (the verdict treats unmarked addressing as foreign).
+ * They are evidence of nothing and count for nothing. */
+const PLACEHOLDER_MAILBOX = /@(example\.(com|org|net)|([^@]+\.)?(example|test|invalid))$/i;
+
 export function inferMailboxOwners(items: readonly ContextItem[]): string[] {
   // Recipients only: the user is who their mail is TO. Counting senders would crown the noisiest
   // newsletter in a thin queue — a sender is never the owner by evidence of sending.
@@ -1319,8 +1327,11 @@ export function inferMailboxOwners(items: readonly ContextItem[]): string[] {
     // forwarders, and counting them ties the forwarder with the owner on every forwarded item.
     const hops = (item.meta?.["delivered-to"]?.match(ORDER_ADDRESS) ?? []).map((a) => a.toLowerCase());
     return {
-      recipients: new Set(recipients.filter((a) => ORDER_ADDRESS_STRICT.test(a))),
-      delivered: hops.length > 0 && ORDER_ADDRESS_STRICT.test(hops[0]!) ? hops[0]! : undefined,
+      recipients: new Set(recipients.filter((a) => ORDER_ADDRESS_STRICT.test(a) && !PLACEHOLDER_MAILBOX.test(a))),
+      delivered:
+        hops.length > 0 && ORDER_ADDRESS_STRICT.test(hops[0]!) && !PLACEHOLDER_MAILBOX.test(hops[0]!)
+          ? hops[0]!
+          : undefined,
     };
   });
   const evidenced = perItem.filter((s) => s.recipients.size > 0 || s.delivered !== undefined);

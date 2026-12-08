@@ -13,7 +13,7 @@ const item = (id: string, title: string, text: string, meta?: Record<string, str
   text,
   ...(meta ? { meta } : {}),
 });
-const mail = (id: string, to: string, from = "sender@corp.example"): ContextItem =>
+const mail = (id: string, to: string, from = "sender@corp-mail.co"): ContextItem =>
   item(id, "Mail", `from: ${from}\nto: ${to}\n\nBody of ${id}.`);
 
 class TableMaker {
@@ -33,32 +33,51 @@ const screen: CardScreenDeps = {
 describe("inferMailboxOwners: confident, recipients-only, alias-aware", () => {
   test("a thin queue dominated by one sender claims no owner — the sender is never a recipient", () => {
     const queue = [
-      mail("n1", "team@corp.example"),
-      mail("n2", "team@corp.example"),
-      mail("n3", "user@example.com"),
-      mail("n4", "team@corp.example"),
+      mail("n1", "team@corp-mail.co"),
+      mail("n2", "team@corp-mail.co"),
+      mail("n3", "user@kaymail.co"),
+      mail("n4", "team@corp-mail.co"),
     ];
-    // sender@corp.example is in every from line but never a recipient, so it can never be crowned —
+    // sender@corp-mail.co is in every from line but never a recipient, so it can never be crowned —
     // recipients-only counting is what a sender-dominated thin queue cannot spoof.
-    expect(inferMailboxOwners(queue)).not.toContain("sender@corp.example");
+    expect(inferMailboxOwners(queue)).not.toContain("sender@corp-mail.co");
+  });
+
+  test("reserved documentation mailboxes count for nothing: the real owner survives a placeholder majority", () => {
+    // Measured live in the validation corpus: user@example.com outcounted the actual owner 32:21 in
+    // scrubbed mail, the inference crowned it, and every fact addressed to the real owner verdicted
+    // noise — a wrong owner is worse than none. RFC 2606 namespaces are evidence of nothing.
+    const queue = [
+      mail("p1", "user@example.com"),
+      mail("p2", "user@example.com"),
+      mail("p3", "user@example.com"),
+      mail("p4", "user@example.com"),
+      mail("r1", "kay.mann@enron.com"),
+      mail("r2", "kay.mann@enron.com"),
+      mail("r3", "kay.mann@enron.com"),
+      mail("r4", "kay.mann@enron.com"),
+    ];
+    const owners = inferMailboxOwners(queue);
+    expect(owners).not.toContain("user@example.com");
+    expect(owners).toContain("kay.mann@enron.com");
   });
 
   test("fewer than four evidenced items is silence, never a guess", () => {
-    expect(inferMailboxOwners([mail("n1", "user@example.com"), mail("n2", "user@example.com")])).toEqual([]);
+    expect(inferMailboxOwners([mail("n1", "user@kaymail.co"), mail("n2", "user@kaymail.co")])).toEqual([]);
   });
 
   test("an alias pair each heavily used are both the user, most-used first", () => {
     const queue = [
-      mail("a1", "user@example.com"),
-      mail("a2", "user@example.com"),
-      mail("b1", "user@alias.example"),
-      mail("b2", "user@alias.example"),
-      mail("c1", "other@example.com"),
+      mail("a1", "user@kaymail.co"),
+      mail("a2", "user@kaymail.co"),
+      mail("b1", "user@alias-kaymail.co"),
+      mail("b2", "user@alias-kaymail.co"),
+      mail("c1", "other@kaymail.co"),
     ];
     const owners = inferMailboxOwners(queue);
-    expect(owners).toContain("user@example.com");
-    expect(owners).toContain("user@alias.example");
-    expect(owners).not.toContain("other@example.com");
+    expect(owners).toContain("user@kaymail.co");
+    expect(owners).toContain("user@alias-kaymail.co");
+    expect(owners).not.toContain("other@kaymail.co");
   });
 
   test("an injection-shaped recipient can never reach the output", () => {
@@ -70,15 +89,15 @@ describe("inferMailboxOwners: confident, recipients-only, alias-aware", () => {
 
 describe("verdictMessages owner marking: data-side, inert, never in the system line", () => {
   test("owners are marked in the user content and absent from the system prompt", () => {
-    const msgs = verdictMessages([mail("m1", "user@example.com")], ["user@example.com"]);
+    const msgs = verdictMessages([mail("m1", "user@kaymail.co")], ["user@kaymail.co"]);
     const system = msgs.find((m) => m.role === "system")!.content;
     const user = msgs.find((m) => m.role === "user")!.content;
-    expect(system).not.toContain("user@example.com");
-    expect(user).toContain("[the user's own address] user@example.com");
+    expect(system).not.toContain("user@kaymail.co");
+    expect(user).toContain("[the user's own address] user@kaymail.co");
   });
 
   test("the byte-identical fallback: no owners means not one owner byte anywhere", () => {
-    const withNone = verdictMessages([mail("m1", "user@example.com")]);
+    const withNone = verdictMessages([mail("m1", "user@kaymail.co")]);
     const system = withNone.find((m) => m.role === "system")!.content;
     expect(system).not.toContain("own address");
     expect(withNone.find((m) => m.role === "user")!.content.startsWith("<items>")).toBe(true);
@@ -88,8 +107,8 @@ describe("verdictMessages owner marking: data-side, inert, never in the system l
 describe("cardKey carries addressing: recipient-differing copies are different items", () => {
   const TEXT = "The corporate travel policy applies to all staff.";
   test("the same words to different recipients hash differently", () => {
-    const mine = item("x", "Travel policy", TEXT, { to: "user@example.com" });
-    const foreign = item("y", "Travel policy", TEXT, { to: "other@example.com" });
+    const mine = item("x", "Travel policy", TEXT, { to: "user@kaymail.co" });
+    const foreign = item("y", "Travel policy", TEXT, { to: "other@kaymail.co" });
     expect(cardKey(mine)).not.toBe(cardKey(foreign));
   });
   test("the same recipients in another order or case are the same copy", () => {
@@ -108,7 +127,7 @@ describe("cardKey carries addressing: recipient-differing copies are different i
     // A verdict reader that demotes only the unaddressed copy re-reports exactly one hash as noise.
     const maker = new TableMaker();
     maker.verdict = async (items) => ({
-      verdicts: items.map((it) => !(it.meta?.to ?? "").includes("user@example.com")),
+      verdicts: items.map((it) => !(it.meta?.to ?? "").includes("user@kaymail.co")),
       costUsd: 0,
     });
     const judged = new Map<string, number>();
@@ -119,8 +138,8 @@ describe("cardKey carries addressing: recipient-differing copies are different i
       screen,
       judge: (_s: Scope, hash: string, score: number) => void judged.set(hash, score),
     } as never);
-    const mine = item("mine", "Travel policy", TEXT_BODY, { to: "user@example.com" });
-    const foreign = item("foreign", "Travel policy", TEXT_BODY, { to: "other@example.com" });
+    const mine = item("mine", "Travel policy", TEXT_BODY, { to: "user@kaymail.co" });
+    const foreign = item("foreign", "Travel policy", TEXT_BODY, { to: "other@kaymail.co" });
     e.enqueue(scope, [mine, foreign]);
     await e.idle();
     await new Promise((r) => setTimeout(r, 50));
