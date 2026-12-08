@@ -16,51 +16,61 @@ const NUM = /(?<![\w])(?:\$?\d[\d,]*(?:\.\d+)?|\d{4}-\d{2}-\d{2}|[A-Z]{2,5}-[A-Z
 /** Positional fallback row scan for whitespace-aligned tables whose multi-word headers break the
  * split-index frame: the value a column names sits beneath its header span however many words the
  * header carries. */
+/** Whitespace-token spans of a row: text plus start/end offsets for positional column overlap. */
+function tokenSpans(line: string): { t: string; a: number; b: number }[] {
+  return [...line.matchAll(/\S+/g)].map((mm) => ({
+    t: mm[0],
+    a: mm.index ?? 0,
+    b: (mm.index ?? 0) + mm[0].length,
+  }));
+}
+
+/** Size-suffix multipliers — du and ls print 500M beside 2.1G, and comparing bare mantissas ranks the
+ * smaller unit first. */
+const SIZE_SUFFIX_MULT: Record<string, number> = { K: 1e3, M: 1e6, G: 1e9, T: 1e12, P: 1e15 };
+
+/** Scaled numeric value of the row cell overlapping the header column span, or null when the row has
+ * no usable numeric cell there. "-" is an empty cell; blanks and non-numerics diverge. */
+function positionalCellValue(
+  rt: { t: string; a: number; b: number }[],
+  span: { a: number; b: number },
+): number | null | undefined {
+  const over = rt.find((c) => c.a < span.b && c.b > span.a);
+  const cell = (over?.t ?? "").trim();
+  if (!cell || cell === "-") return cell ? null : undefined;
+  const suffM = cell.match(/^([\d.,]+)([KMGTP])?B?[%$]?$/i);
+  if (!suffM) return undefined;
+  const v =
+    parseFloat((suffM[1] ?? "").replace(/,/g, "")) * (suffM[2] ? (SIZE_SUFFIX_MULT[suffM[2].toUpperCase()] ?? 1) : 1);
+  if (isNaN(v) || !/^[\d.,%]+[KMGTP]?B?[%$]?$/i.test(cell)) return undefined;
+  return v;
+}
+
 function scanPositionalRows(lines: readonly string[], headerIdx: number, decided: string): Array<[number, number]> {
   const rows: Array<[number, number]> = [];
   const hdr = lines[headerIdx] ?? "";
-  const tokenSpans = (line: string) =>
-    [...line.matchAll(/\S+/g)].map((mm) => ({
-      t: mm[0],
-      a: mm.index ?? 0,
-      b: (mm.index ?? 0) + mm[0].length,
-    }));
   const hdrToks = tokenSpans(hdr);
   const target = hdrToks.filter((ht) => ht.t.toLowerCase() === decided);
-  if (target.length >= 1) {
-    const span = target[0]!;
-    for (let i = headerIdx + 1; i < lines.length; i++) {
-      const raw = lines[i] ?? "";
-      if (!raw.trim()) {
-        if (rows.length) break;
-        continue;
-      }
-      const rt = tokenSpans(raw);
-      if (rt.length < 2) {
-        if (rows.length) break;
-        continue;
-      }
-      const over = rt.find((c) => c.a < span.b && c.b > span.a);
-      const cell = (over?.t ?? "").trim();
-      if (!cell || cell === "-") {
-        if (!cell && rows.length) break;
-        continue;
-      }
-      // Size suffixes scale the value — du and ls print 500M beside 2.1G, and comparing the bare
-      // mantissas ranks the smaller unit first.
-      const suffM = cell.match(/^([\d.,]+)([KMGTP])?B?[%$]?$/i);
-      if (!suffM) {
-        if (rows.length) break;
-        continue;
-      }
-      const mult = { K: 1e3, M: 1e6, G: 1e9, T: 1e12, P: 1e15 } as Record<string, number>;
-      const v = parseFloat((suffM[1] ?? "").replace(/,/g, "")) * (suffM[2] ? (mult[suffM[2].toUpperCase()] ?? 1) : 1);
-      if (isNaN(v) || !/^[\d.,%]+[KMGTP]?B?[%$]?$/i.test(cell)) {
-        if (rows.length) break;
-        continue;
-      }
-      rows.push([v, i]);
+  if (!target.length) return rows;
+  const span = target[0]!;
+  for (let i = headerIdx + 1; i < lines.length; i++) {
+    const raw = lines[i] ?? "";
+    if (!raw.trim()) {
+      if (rows.length) break;
+      continue;
     }
+    const rt = tokenSpans(raw);
+    if (rt.length < 2) {
+      if (rows.length) break;
+      continue;
+    }
+    const v = positionalCellValue(rt, span);
+    if (v === undefined) {
+      if (rows.length) break;
+      continue;
+    }
+    if (v === null) continue;
+    rows.push([v, i]);
   }
   return rows;
 }
@@ -3175,6 +3185,85 @@ function keyValueRescue(ctx: RescueCtx): void {
   }
 }
 
+/** Bracket balance of a line's code, quote-aware: both quote kinds are string delimiters in yaml —
+ * a bracket inside either is data, never structure, so a single-quoted `}` miscounted as a closer
+ * ends the flow early and exposes its remaining fields as the enclosing mapping's own settings. */
+function bracketDelta(t: string): number {
+  let d = 0;
+  let quote = "";
+  for (const ch of t) {
+    if (quote) {
+      if (ch === quote) quote = "";
+      continue;
+    }
+    if (ch === '"' || ch === "'") quote = ch;
+    else if (ch === "{" || ch === "[") d++;
+    else if (ch === "}" || ch === "]") d--;
+  }
+  return d;
+}
+
+/** Mutable scan state of the yaml structure walk. */
+interface YamlScanState {
+  scalarIndent: number;
+  flowIndent: number;
+  flowDepth: number;
+  stack: { ind: number; line: number }[];
+}
+
+function yamlScanLine(
+  lines: string[],
+  i: number,
+  yamlKey: (RegExpExecArray | null)[],
+  ancestors: number[][],
+  st: YamlScanState,
+): void {
+  const rawInd = /^ */.exec(lines[i]!)![0].length;
+  if (st.scalarIndent >= 0) {
+    if ((lines[i] ?? "").trim() && rawInd > st.scalarIndent) {
+      yamlKey[i] = null;
+      return;
+    }
+    st.scalarIndent = -1;
+  }
+  if (/^\s*(---|\.\.\.)\s*$/.test(lines[i] ?? "")) {
+    st.stack.length = 0;
+    yamlKey[i] = null;
+    return;
+  }
+  if (st.flowIndent >= 0) {
+    // The closer often shares its line with the final value (`retries: 3}`) — only the bracket
+    // balance matters, or the flow state leaks and swallows every mapping key after it.
+    const flowCode = (lines[i] ?? "").replace(/\s+#.*$/, "");
+    yamlKey[i] = null;
+    st.flowDepth += bracketDelta(flowCode);
+    if (st.flowDepth <= 0 || !(lines[i] ?? "").trim()) {
+      st.flowIndent = -1;
+      st.flowDepth = 0;
+    }
+    return;
+  }
+  if (!yamlKey[i]) return;
+  const ind = rawInd;
+  while (st.stack.length && st.stack[st.stack.length - 1]!.ind >= ind) st.stack.pop();
+  ancestors[i] = st.stack.map((s) => s.line);
+  st.stack.push({ ind, line: i });
+  // The scalar opener is syntax, so it is tested on the line's code part only: a trailing comment
+  // that itself ends in `: |` ("payment:  # override: |") is prose about the mapping, and reading it
+  // as an opener swallows the mapping's real children into pretend scalar text.
+  const codePart = (lines[i] ?? "").replace(/\s+#.*$/, "");
+  if (/:\s*[|>][+-]?\s*$/.test(codePart)) st.scalarIndent = ind;
+  else if (/:\s*[\{\[][^\}\]]*$/.test(codePart)) {
+    st.flowIndent = ind;
+    st.flowDepth = bracketDelta(codePart);
+  }
+}
+
+function scanYamlLines(lines: string[], yamlKey: (RegExpExecArray | null)[], ancestors: number[][]): void {
+  const st: YamlScanState = { scalarIndent: -1, flowIndent: -1, flowDepth: 0, stack: [] };
+  for (let i = 0; i < lines.length; i++) yamlScanLine(lines, i, yamlKey, ancestors, st);
+}
+
 /** Yaml key/ancestry structure of a predominantly-yaml document, or null when the document is not
  * yaml-shaped. The scan tracks block scalars, flow collections and document separators so only real
  * mapping keys bind. */
@@ -3209,77 +3298,7 @@ function yamlStructure(lines: string[]): {
   // Ancestor keys by indentation: a key line at indent d is the parent of deeper keys until the indent
   // returns to d or less.
   const ancestors: number[][] = lines.map(() => []);
-  const stack: { ind: number; line: number }[] = [];
-  // Block scalar content is prose, not keys: a `runbook: |` example line `timeout: 999s` inside the
-  // scalar is documentation, and treating it as a field both steals the type word's binding and can
-  // outrank the live setting. A scalar swallows every deeper-indented line beneath its opener.
-  let scalarIndent = -1;
-  // Flow collections inline (`healthcheck: {` wrapping over lines) are not mapping structure: their
-  // entries align with the opener and would bind as the outer mapping's own children, so a nested
-  // health-check timeout presents as the service's direct timeout. Brace depth closes them out.
-  let flowIndent = -1;
-  // Flow depth, not a binary flag: collections nest (`{` holding `[`), and a nested closer must not
-  // end the outer flow — otherwise the keys after it parse as the outer mapping's own children and a
-  // nested health-check interval presents as the service's interval.
-  let flowDepth = 0;
-  // Both quote kinds are string delimiters in yaml: a bracket inside either is data, never structure —
-  // a single-quoted `}` miscounted as a closer ends the flow early and exposes its remaining fields as
-  // the enclosing mapping's own settings.
-  const bracketDelta = (t: string): number => {
-    let d = 0;
-    let quote = "";
-    for (const ch of t) {
-      if (quote) {
-        if (ch === quote) quote = "";
-        continue;
-      }
-      if (ch === '"' || ch === "'") quote = ch;
-      else if (ch === "{" || ch === "[") d++;
-      else if (ch === "}" || ch === "]") d--;
-    }
-    return d;
-  };
-  for (let i = 0; i < lines.length; i++) {
-    const rawInd = /^ */.exec(lines[i]!)![0].length;
-    if (scalarIndent >= 0) {
-      if ((lines[i] ?? "").trim() && rawInd > scalarIndent) {
-        yamlKey[i] = null;
-        continue;
-      }
-      scalarIndent = -1;
-    }
-    if (/^\s*(---|\.\.\.)\s*$/.test(lines[i] ?? "")) {
-      stack.length = 0;
-      yamlKey[i] = null;
-      continue;
-    }
-    if (flowIndent >= 0) {
-      // The closer often shares its line with the final value (`retries: 3}`) — only the bracket
-      // balance matters, or the flow state leaks and swallows every mapping key after it.
-      const flowCode = (lines[i] ?? "").replace(/\s+#.*$/, "");
-      yamlKey[i] = null;
-      flowDepth += bracketDelta(flowCode);
-      if (flowDepth <= 0 || !(lines[i] ?? "").trim()) {
-        flowIndent = -1;
-        flowDepth = 0;
-      }
-      continue;
-    }
-    if (!yamlKey[i]) continue;
-    const ind = rawInd;
-    while (stack.length && stack[stack.length - 1]!.ind >= ind) stack.pop();
-    ancestors[i] = stack.map((s) => s.line);
-    stack.push({ ind, line: i });
-    // The scalar opener is syntax, so it is tested on the line's code part only: a trailing comment
-    // that itself ends in `: |` ("payment:  # override: |") is prose about the mapping, and reading it
-    // as an opener swallows the mapping's real children into pretend scalar text.
-    const codePart = (lines[i] ?? "").replace(/\s+#.*$/, "");
-    if (/:\s*[|>][+-]?\s*$/.test(codePart)) scalarIndent = ind;
-    else if (/:\s*[\{\[][^\}\]]*$/.test(codePart)) {
-      flowIndent = ind;
-      flowDepth = bracketDelta(codePart);
-    }
-  }
+  scanYamlLines(lines, yamlKey, ancestors);
   return { yamlKey, ancestors };
 }
 
@@ -6611,68 +6630,23 @@ export class ToolFilter {
     this.sem[offset + 4] = xnorm / 8;
   }
 
-  private scoreInternal(
-    intent: string,
-    tool: string,
-    args: string,
-    output: string,
-    options: {
-      candidates?: ReadonlySet<number>;
-      sample?: ReadonlySet<number>;
-      depth?: number;
-      disableNullPenalty?: boolean;
-    } = {},
-  ): { utility: Float64Array; support: Float64Array; nullPenalty: number } {
-    const { candidates, sample, depth = 0, disableNullPenalty = false } = options;
-    const { bits, dim, hidden } = this.h;
-    const qcap = this.h.qcap ?? 48;
-    const qtokens0 = overlapTokenSet(`${intent} ${args}`);
-    const qtypes0 = intentEvidenceTypes(intent);
-    const qids = toolNgrams(`${intent}\n${tool} ${args}`, bits, { cap: qcap, qtokens: qtokens0, qtypes: qtypes0 });
-    this.embedMean(qids, this.q0);
-    this.linear({
-      out: this.h1,
-      w: this.arr.get("qproj.0.weight")!,
-      b: this.arr.get("qproj.0.bias")!,
-      x: this.q0,
-      activation: "tanh",
-    });
-    this.linear({
-      out: this.q,
-      w: this.arr.get("qproj.2.weight")!,
-      b: this.arr.get("qproj.2.bias")!,
-      x: this.h1,
-      activation: "none",
-    });
-    this.linear({
-      out: this.qw,
-      w: this.arr.get("inter.weight")!,
-      b: new Float32Array(dim),
-      x: this.q,
-      activation: "none",
-    });
-    const semn = this.h.semn ?? 5;
-    if (semn >= 8)
-      this.linear({
-        out: this.qa,
-        w: this.arr.get("attn.weight")!,
-        b: new Float32Array(dim),
-        x: this.q,
-        activation: "none",
-      });
-
-    const lines = outputLines(output);
-    const normOf = memoizedNorms(lines);
-    const qtokens = overlapTokenSet(`${intent} ${args}`);
-    const qnums = numsOf(`${intent} ${args}`);
-    const qtypes = intentEvidenceTypes(intent);
-    const hashCache = new Map<string, number>();
-    const qgrams = new Set(
-      toolNgrams(`${intent}\n${tool} ${args}`, bits, { cap: qcap, cache: hashCache, qtokens, qtypes }),
-    );
-    // Normalisation is lazy in cascade mode: only exact-comparator candidates, their three-line structural
-    // neighbourhoods and the null-gate sample pay for it. The cheap scan has already read every line once, so
-    // eagerly normalising all 10,000 lines here would duplicate most of the cascade's cost.
+  /** Feature scan over the output lines: lazy normalisation, per-line ngram ids, the hand-crafted feature
+   * vectors and the null-gate penalty. Normalisation is lazy in cascade mode — only exact-comparator
+   * candidates, their three-line structural neighbourhoods and the null-gate sample pay for it, because the
+   * cheap scan has already read every line once. */
+  private scanLineFeatures(input: {
+    lines: readonly string[];
+    candidates: ReadonlySet<number> | undefined;
+    sample: ReadonlySet<number> | undefined;
+    qtokens: ReadonlySet<string>;
+    qnums: ReadonlySet<string>;
+    qtypes: ReadonlySet<string>;
+    qgrams: ReadonlySet<number>;
+    hashCache: Map<string, number>;
+    normOf: (i: number) => string;
+  }): { linegrams: (number[] | undefined)[]; allFeats: (Float64Array | undefined)[]; nullPenalty: number } {
+    const { lines, candidates, sample, qtokens, qnums, qtypes, qgrams, hashCache, normOf } = input;
+    const { bits, dim } = this.h;
     const normLines: (string | undefined)[] = new Array(lines.length);
     const normAt = (i: number): string => {
       if (normLines[i] === undefined) normLines[i] = normOf(i);
@@ -6713,7 +6687,54 @@ export class ToolFilter {
     const nw = this.arr.get("nullg.weight")!;
     let ns = this.arr.get("nullg.bias")![0]!;
     for (let i = 0; i < this.qfeat.length; i++) ns += nw[i]! * this.qfeat[i]!;
-    const nullPenalty = sigmoid(ns) * 2;
+    return { linegrams, allFeats, nullPenalty: sigmoid(ns) * 2 };
+  }
+
+  private scoreInternal(
+    intent: string,
+    tool: string,
+    args: string,
+    output: string,
+    options: {
+      candidates?: ReadonlySet<number>;
+      sample?: ReadonlySet<number>;
+      depth?: number;
+      disableNullPenalty?: boolean;
+    } = {},
+  ): { utility: Float64Array; support: Float64Array; nullPenalty: number } {
+    const { candidates, sample, depth = 0, disableNullPenalty = false } = options;
+    const { bits, dim, hidden } = this.h;
+    const qcap = this.h.qcap ?? 48;
+    const qtokens0 = overlapTokenSet(`${intent} ${args}`);
+    this.projectQuery(intent, tool, args, qtokens0);
+    const semn = this.h.semn ?? 5;
+
+    const lines = outputLines(output);
+    const normOf = memoizedNorms(lines);
+    const qtokens = overlapTokenSet(`${intent} ${args}`);
+    const qnums = numsOf(`${intent} ${args}`);
+    const qtypes = intentEvidenceTypes(intent);
+    const hashCache = new Map<string, number>();
+    const qgrams = new Set(
+      toolNgrams(`${intent}\n${tool} ${args}`, bits, { cap: qcap, cache: hashCache, qtokens, qtypes }),
+    );
+    // Normalisation is lazy in cascade mode: only exact-comparator candidates, their three-line structural
+    // neighbourhoods and the null-gate sample pay for it. The cheap scan has already read every line once, so
+    // eagerly normalising all 10,000 lines here would duplicate most of the cascade's cost.
+    const scan = this.scanLineFeatures({
+      lines,
+      candidates,
+      sample,
+      qtokens,
+      qnums,
+      qtypes,
+      qgrams,
+      hashCache,
+      normOf,
+    });
+    const linegrams = scan.linegrams;
+    const allFeats = scan.allFeats;
+    const nullPenalty = scan.nullPenalty;
 
     const utility = new Float64Array(lines.length).fill(-1e9);
     const support = new Float64Array(lines.length).fill(-1e9);
@@ -6724,78 +6745,143 @@ export class ToolFilter {
     for (let li = 0; li < lines.length; li++) {
       if (candidates && !candidates.has(li)) continue;
       const ids = linegrams[li]!;
-      if (semn >= 8) {
-        this.embedAttention(ids);
-        this.writeSem(this.xa, qnorm, 0);
-        if (semn === 10) {
-          this.writeSem(this.x, qnorm, 5);
-        } else {
-          let meanNorm = 0;
-          for (let d = 0; d < dim; d++) meanNorm += this.x[d]! * this.x[d]!;
-          this.sem[5] = Math.sqrt(meanNorm + 1e-8) / 8;
-          this.sem[6] = this.attMax;
-          this.sem[7] = this.attEntropy;
-        }
-      } else {
-        this.embedMean(ids, this.x);
-        this.writeSem(this.x, qnorm, 0);
-      }
-      this.z.set(this.sem);
-      this.z.set(allFeats[li]!, semn);
-      this.linear({
-        out: this.h1,
-        w: this.arr.get("head.0.weight")!,
-        b: this.arr.get("head.0.bias")!,
-        x: this.z,
-        activation: "relu",
-      });
-      const h2 = this.h2.subarray(0, h2n);
-      this.linear({
-        out: h2,
-        w: this.arr.get("head.2.weight")!,
-        b: this.arr.get("head.2.bias")!,
-        x: this.h1.subarray(0, hidden),
-        activation: "relu",
-      });
-      let u = this.arr.get("util.bias")![0]!;
-      let s = this.arr.get("supp.bias")![0]!;
-      const uw = this.arr.get("util.weight")!;
-      const sw = this.arr.get("supp.weight")!;
-      for (let i = 0; i < h2n; i++) {
-        u += uw[i]! * h2[i]!;
-        s += sw[i]! * h2[i]!;
-      }
+      const [u, s] = this.scoreLineHead(ids, allFeats[li]!, qnorm, semn, h2n);
       utility[li] = u - (disableNullPenalty ? 0 : nullPenalty);
       support[li] = s;
     }
 
-    if (!depth) {
-      // Hierarchical evidence reading: any long multi-sentence line is a miniature document, not one atomic bag of
-      // ngrams. Score its sentence-like spans as a second exact pass and promote the best decisive span to the parent.
-      // Filler can no longer dilute a short fact merely because a renderer concatenated them into one physical line.
-      const spanLines: string[] = [];
-      const spanParent: number[] = [];
-      for (let i = 0; i < lines.length; i++) {
-        if (candidates && !candidates.has(i)) continue;
-        for (const span of this.evidenceSpans(lines[i]!)) {
-          spanParent.push(i);
-          spanLines.push(span);
-        }
-      }
-      if (spanLines.length) {
-        const inner = this.scoreInternal(intent, tool, args, spanLines.join("\n"), {
-          depth: 1,
-          disableNullPenalty: true,
-        });
-        const bestSpan = new Map<number, number>();
-        for (let i = 0; i < spanParent.length; i++) {
-          const parent = spanParent[i]!;
-          bestSpan.set(parent, Math.max(bestSpan.get(parent) ?? -1e9, inner.utility[i]!));
-        }
-        for (const [parent, best] of bestSpan) if (best >= 4) utility[parent] = Math.max(utility[parent]!, best);
+    if (!depth) this.promoteEvidenceSpans(intent, tool, args, lines, candidates, utility);
+    return { utility, support, nullPenalty };
+  }
+
+  /** Embed the intent+args query and project it through the query stack into this.q/qw (and qa when the
+   * semantic head uses attention). */
+  private projectQuery(intent: string, tool: string, args: string, qtokens0: ReadonlySet<string>): void {
+    const { bits, dim } = this.h;
+    const qcap = this.h.qcap ?? 48;
+    const qtypes0 = intentEvidenceTypes(intent);
+    const qids = toolNgrams(`${intent}\n${tool} ${args}`, bits, { cap: qcap, qtokens: qtokens0, qtypes: qtypes0 });
+    this.embedMean(qids, this.q0);
+    this.linear({
+      out: this.h1,
+      w: this.arr.get("qproj.0.weight")!,
+      b: this.arr.get("qproj.0.bias")!,
+      x: this.q0,
+      activation: "tanh",
+    });
+    this.linear({
+      out: this.q,
+      w: this.arr.get("qproj.2.weight")!,
+      b: this.arr.get("qproj.2.bias")!,
+      x: this.h1,
+      activation: "none",
+    });
+    this.linear({
+      out: this.qw,
+      w: this.arr.get("inter.weight")!,
+      b: new Float32Array(dim),
+      x: this.q,
+      activation: "none",
+    });
+    if ((this.h.semn ?? 5) >= 8)
+      this.linear({
+        out: this.qa,
+        w: this.arr.get("attn.weight")!,
+        b: new Float32Array(dim),
+        x: this.q,
+        activation: "none",
+      });
+  }
+
+  /** Hierarchical evidence reading: any long multi-sentence line is a miniature document, not one atomic bag
+   * of ngrams. Score its sentence-like spans as a second exact pass and promote the best decisive span to the
+   * parent. Filler can no longer dilute a short fact merely because a renderer concatenated them into one
+   * physical line. */
+  private promoteEvidenceSpans(
+    intent: string,
+    tool: string,
+    args: string,
+    lines: readonly string[],
+    candidates: ReadonlySet<number> | undefined,
+    utility: Float64Array,
+  ): void {
+    // Hierarchical evidence reading: any long multi-sentence line is a miniature document, not one atomic bag of
+    // ngrams. Score its sentence-like spans as a second exact pass and promote the best decisive span to the parent.
+    // Filler can no longer dilute a short fact merely because a renderer concatenated them into one physical line.
+    const spanLines: string[] = [];
+    const spanParent: number[] = [];
+    for (let i = 0; i < lines.length; i++) {
+      if (candidates && !candidates.has(i)) continue;
+      for (const span of this.evidenceSpans(lines[i]!)) {
+        spanParent.push(i);
+        spanLines.push(span);
       }
     }
-    return { utility, support, nullPenalty };
+    if (spanLines.length) {
+      const inner = this.scoreInternal(intent, tool, args, spanLines.join("\n"), {
+        depth: 1,
+        disableNullPenalty: true,
+      });
+      const bestSpan = new Map<number, number>();
+      for (let i = 0; i < spanParent.length; i++) {
+        const parent = spanParent[i]!;
+        bestSpan.set(parent, Math.max(bestSpan.get(parent) ?? -1e9, inner.utility[i]!));
+      }
+      for (const [parent, best] of bestSpan) if (best >= 4) utility[parent] = Math.max(utility[parent]!, best);
+    }
+  }
+
+  /** One line's forward pass through the embedding, semantic stats and the two-layer utility/support head. */
+  private scoreLineHead(
+    ids: readonly number[],
+    feats: Float64Array,
+    qnorm: number,
+    semn: number,
+    h2n: number,
+  ): [number, number] {
+    const { dim, hidden } = this.h;
+    if (semn >= 8) {
+      this.embedAttention(ids);
+      this.writeSem(this.xa, qnorm, 0);
+      if (semn === 10) {
+        this.writeSem(this.x, qnorm, 5);
+      } else {
+        let meanNorm = 0;
+        for (let d = 0; d < dim; d++) meanNorm += this.x[d]! * this.x[d]!;
+        this.sem[5] = Math.sqrt(meanNorm + 1e-8) / 8;
+        this.sem[6] = this.attMax;
+        this.sem[7] = this.attEntropy;
+      }
+    } else {
+      this.embedMean(ids, this.x);
+      this.writeSem(this.x, qnorm, 0);
+    }
+    this.z.set(this.sem);
+    this.z.set(feats, semn);
+    this.linear({
+      out: this.h1,
+      w: this.arr.get("head.0.weight")!,
+      b: this.arr.get("head.0.bias")!,
+      x: this.z,
+      activation: "relu",
+    });
+    const h2 = this.h2.subarray(0, h2n);
+    this.linear({
+      out: h2,
+      w: this.arr.get("head.2.weight")!,
+      b: this.arr.get("head.2.bias")!,
+      x: this.h1.subarray(0, hidden),
+      activation: "relu",
+    });
+    let u = this.arr.get("util.bias")![0]!;
+    let s = this.arr.get("supp.bias")![0]!;
+    const uw = this.arr.get("util.weight")!;
+    const sw = this.arr.get("supp.weight")!;
+    for (let i = 0; i < h2n; i++) {
+      u += uw[i]! * h2[i]!;
+      s += sw[i]! * h2[i]!;
+    }
+    return [u, s];
   }
 
   /** Utility/support logits for every output line, including hierarchical retrieval-item promotion. */
