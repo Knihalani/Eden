@@ -7,6 +7,8 @@ import { sayingWhere } from "./push-check.fixture";
 import { ItemCache } from "./cache";
 import { CardEnricher, type Card, type CardBatch, type CardMaker } from "./cards";
 import { SemanticIndex } from "./semantic";
+import { memoryFactAdmission, type MemoryLaneScan } from "./partner-verdict";
+import type { MemoryFact } from "./memory";
 
 const scope = { tenantId: "t", userId: "u", sessionId: "s" };
 const NOW = Date.parse("2026-10-27T09:00:00Z");
@@ -72,6 +74,58 @@ async function seatedIds(o: {
   const got = p.takePending(scope).find((x) => x.reason.startsWith("candidates:"));
   return got?.citations.map((c) => c.itemId) ?? [];
 }
+
+describe("memory fact admission", () => {
+  // The measured contamination, pinned at the function that admits it: short fact statements cosine
+  // moderately against every request — the passport fact sat at 0.40-0.58 against the broadband,
+  // mortgage and school probes while genuine facts stand at 0.67-0.89 against their own — so when no
+  // genuine fact exists the best of the irrelevant admitted relative-to-best, and one source's facts
+  // seated into every probe. The bar is measured: irrelevant tops at 0.584, genuine starts at 0.674.
+  const factAt = (confidence = 1): MemoryFact =>
+    ({
+      id: "f1",
+      subject: "passport",
+      predicate: "expires",
+      object: "3 January",
+      confidence,
+      source: { itemId: "mail:z10", sourceId: "mail", at: NOW - 1_000 },
+    }) as MemoryFact;
+  const scanWith = (cosine: number, maxCosine: number): MemoryLaneScan => ({
+    words: new Set(["broadband", "termination", "fee"]),
+    names: [],
+    dense: new Map([["f1", cosine]]),
+    maxCosine,
+    noiseOf: () => 1,
+    rerank: undefined,
+  });
+
+  test("the irrelevant band never admits cosine-only, however close to the memory's best", () => {
+    expect(memoryFactAdmission(factAt(), scanWith(0.5, 0.5))).toBeUndefined();
+    expect(memoryFactAdmission(factAt(), scanWith(0.584, 0.584))).toBeUndefined();
+    expect(memoryFactAdmission(factAt(), scanWith(0.45, 0.5))).toBeUndefined();
+  });
+
+  test("genuine relevance still admits, and the margin still cuts stragglers below a confident best", () => {
+    expect(memoryFactAdmission(factAt(), scanWith(0.7, 0.8))).toBeDefined();
+    expect(memoryFactAdmission(factAt(), scanWith(0.62, 0.62))).toBeDefined();
+    expect(memoryFactAdmission(factAt(), scanWith(0.62, 0.9))).toBeUndefined();
+  });
+
+  test("lexical and entity evidence never read the bar", () => {
+    const lexical: MemoryLaneScan = { ...scanWith(0.1, 0.1), words: new Set(["passport"]) };
+    expect(memoryFactAdmission(factAt(), lexical)).toBeDefined();
+  });
+
+  test("the reranker's logit reads the same bar without lexical support", () => {
+    const withLogit = (logit: number, cosine: number): MemoryLaneScan => ({
+      ...scanWith(cosine, cosine),
+      rerank: new Map([["f1", logit]]),
+    });
+    expect(memoryFactAdmission(factAt(), withLogit(2, 0.5))).toBeUndefined();
+    expect(memoryFactAdmission(factAt(), withLogit(2, 0.7))).toBeDefined();
+    expect(memoryFactAdmission(factAt(), withLogit(-1, 0.7))).toBeUndefined();
+  });
+});
 
 describe("memory seat lane", () => {
   test("an instruction addressed to the assistant never becomes a canonical-memory fact", async () => {
