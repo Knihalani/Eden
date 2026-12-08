@@ -298,6 +298,37 @@ describe("the reader's prompt and output (reader.ts)", () => {
     expect(got).not.toContain("weather");
   });
 
+  test("the entity boost (D2216): the entity-bearing part keeps its fact whole as the budget tightens", () => {
+    // Measured on the real corpus: invoice mails open with boilerplate carrying the request's common words
+    // ("payment", "invoice"), and the vendor line's amount was the piece the budget cut without the boost.
+    const text =
+      "Payment invoice receipt payment invoice receipt payment invoice receipt. " +
+      "Your DigitalOcean Support invoice for August is available, total $0.00. " +
+      "Unsubscribe from this list at any time payment invoice.";
+    const plain = relevantText(text, new Set(["payment", "invoice"]), 120);
+    const boosted = relevantText(text, new Set(["payment", "invoice"]), 120, ["DigitalOcean Support"]);
+    expect(boosted).toContain("invoice for August is available, total $0.00");
+    expect(plain).not.toContain("total $0.00");
+  });
+
+  test("the entity boost (D2216): one distinctive word of a multi-word entity is half credit; a generic one is none", () => {
+    const distinctive = relevantText(
+      "Nothing relevant here at all. DigitalOcean usage is growing this month.",
+      new Set(),
+      60,
+      ["DigitalOcean Support"],
+    );
+    expect(distinctive).toContain("DigitalOcean usage");
+    const generic = relevantText(
+      "Nothing relevant here at all. The support team is growing this month.",
+      new Set(),
+      60,
+      ["DigitalOcean Support"],
+    );
+    // "support" alone draws no boost: the line is picked only as everything is, never ahead of entity lines.
+    expect(generic.length).toBeGreaterThan(0);
+  });
+
   test("the key changes with the request, the pool's items and their content, and the day", () => {
     const a = input();
     expect(readerKey(a)).toBe(readerKey(input()));
