@@ -19,7 +19,7 @@ import {
   type ReaderKind,
 } from "./reader";
 import { itemMark } from "./push-check";
-import { startDay, timeWindow } from "./grounding";
+import { dayOf, startDay, timeWindow } from "./grounding";
 import { stripFormInstructions, isImperative, MORE_VERBS } from "./probes";
 import {
   ASK_BEHIND,
@@ -445,6 +445,24 @@ export abstract class PartnerAsk extends PartnerVerdict {
         const own = (xs: Scored[]) => [...xs.filter((x) => x.sender), ...xs.filter((x) => !x.sender)];
         entity.length = 0;
         entity.push(...own(shaped), ...own(plain));
+      }
+      // The window the ask names disciplines the entity class too, last of the orderings (D2243): "what did
+      // cloudflare charge me in october?" asks OF october — measured on the real corpus the window's two invoices
+      // led on coverage and the vendor's november and december mail crowded the rest of the packet exactly as if
+      // the window were not there. The in-window items lead the class, the out-of-window follow it, and the sort's
+      // stability keeps the payment and sender orderings reading within each half: the window is the asking, and
+      // an item outside it is context for the asking, never its answer. A one-day window is excepted: "pay it today"
+      // is a deadline, not a scope, and disciplining on it demotes exactly the standing constraints the packet
+      // exists to carry. The item's own day reads as the spend
+      // enumeration reads it: the event's start for an event, the mail's delivery for a mail.
+      if (cue.time && cue.time.days.size > 1) {
+        const inWindow = (x: Scored) => {
+          const day =
+            startDay(x.item, cue.offset) ??
+            (x.item.updatedAt !== undefined ? dayOf(new Date(x.item.updatedAt).toISOString(), cue.offset) : null);
+          return day !== null && cue.time!.days.has(day);
+        };
+        entity.sort((a, b) => Number(inWindow(b)) - Number(inWindow(a)));
       }
       order = [...entity, ...order.filter((x) => !x.entity)];
       chosen = order.slice(0, limit);
