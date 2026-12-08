@@ -309,7 +309,18 @@ function fileMeta(path: string, size: number, mtimeMs: number, text: string): Re
   // dates and a gym membership noise-verdicted because the reader could not see they were the user's own.
   // The first blank line ends the head; recipients cap against archival header dumps.
   if (extname(path).toLowerCase() === ".eml") {
-    const head = text.slice(0, 8_000).split(/\r?\n\r?\n/, 1)[0] ?? "";
+    const bounded = text.slice(0, 8_000);
+    const separator = bounded.search(/\r?\n\r?\n/);
+    const truncated = bounded.length === 8_000 && text.length > bounded.length;
+    const completeEnd = bounded.lastIndexOf("\n");
+    const complete = truncated ? (completeEnd >= 0 ? bounded.slice(0, completeEnd).replace(/\r$/, "") : "") : bounded;
+    const finalLine = truncated && completeEnd >= 0 ? bounded.slice(completeEnd + 1) : bounded;
+    const head =
+      separator >= 0
+        ? bounded.slice(0, separator)
+        : finalLine.startsWith(" ") || finalLine.startsWith("\t")
+          ? complete.slice(0, complete.lastIndexOf("\n"))
+          : complete;
     const hops: string[] = [];
     // A cap must never cut through an address: the fragment would read as a different recipient, and the
     // owner inference trusts structured meta over the intact header in the text. Whole recipients join
@@ -327,16 +338,33 @@ function fileMeta(path: string, size: number, mtimeMs: number, text: string): Re
       }
       return out;
     };
+    let key: string | undefined;
+    let value = "";
+    const finishHeader = () => {
+      if (key !== undefined) {
+        const v = capped(value, 300);
+        if (v !== "") {
+          if (key === "delivered-to") hops.push(v);
+          else if (meta[key] === undefined) meta[key] = v;
+        }
+      }
+      key = undefined;
+      value = "";
+    };
     for (const line of head.split(/\r?\n/)) {
-      if (line.startsWith(" ") || line.startsWith("\t")) continue; // folded continuations stay unread
-      const m = /^(to|cc|from|delivered-to)\s*:\s*(.+)$/i.exec(line);
+      // RFC folding continues a header on lines that open with whitespace; unfolding keeps long recipient lists
+      // legible to the verdict rather than dropping the part of the evidence the sender wrapped.
+      if (line.startsWith(" ") || line.startsWith("\t")) {
+        if (key !== undefined) value += ` ${line.trim()}`;
+        continue;
+      }
+      finishHeader();
+      const m = /^(to|cc|from|delivered-to)\s*:\s*(.*)$/i.exec(line);
       if (!m) continue;
-      const key = m[1]!.toLowerCase();
-      const value = capped(m[2]!, 300);
-      if (value === "") continue;
-      if (key === "delivered-to") hops.push(value);
-      else if (meta[key] === undefined) meta[key] = value;
+      key = m[1]!.toLowerCase();
+      value = m[2]!;
     }
+    finishHeader();
     // Servers prepend: the first hop in head order is the final delivery, the strongest owner evidence.
     // Hops join greedily: an overflow drops what does not fit, never what does.
     if (hops.length > 0) {

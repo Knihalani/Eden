@@ -315,3 +315,44 @@ test("an .eml file carries its delivery headers in meta; a plain file carries no
     const md = page.items.find((i) => i.title === "notes.md");
     expect(md?.meta?.to).toBeUndefined();
   }));
+
+test("an uppercase .EML unfolds folded recipients and keeps every delivery hop in head order", () =>
+  withDir(async (dir) => {
+    writeFileSync(
+      join(dir, "folded.EML"),
+      "Subject: Updated travel policy\r\nTo: all-staff@company.example,\r\n\tPriya Raman <priya@company.example>\r\nDelivered-To: user@example.com\r\nDelivered-To: forwarder@example.com\r\n\r\nForwarding the policy.",
+    );
+    const s = new FileSource("docs", "local docs", { paths: [dir] });
+    const page = await s.list(scope, undefined, 10, signal);
+    const eml = page.items.find((i) => i.title === "folded.EML");
+    expect(eml?.meta?.to).toBe("all-staff@company.example, Priya Raman <priya@company.example>");
+    expect(eml?.meta?.["delivered-to"]).toBe("user@example.com,forwarder@example.com");
+  }));
+
+test("an .eml header cap drops an incomplete folded address", () =>
+  withDir(async (dir) => {
+    const prefix = "X-Archive: ${";
+    const filler = "x".repeat(7_970 - prefix.length);
+    writeFileSync(
+      join(dir, "truncated.eml"),
+      `${prefix}${filler}\nTo: user@example.com,\n\tpartial@example.com\n\nBody`,
+    );
+    const s = new FileSource("docs", "local docs", { paths: [dir] });
+    const page = await s.list(scope, undefined, 10, signal);
+    const eml = page.items.find((i) => i.title === "truncated.eml");
+    expect(eml?.meta?.to).toBeUndefined();
+  }));
+
+test("an .eml cap keeps a complete CRLF header before a cut line", () =>
+  withDir(async (dir) => {
+    const prefix = "X-Archive: ${";
+    const filler = "x".repeat(7_970 - prefix.length);
+    writeFileSync(
+      join(dir, "crlf-truncated.eml"),
+      `${prefix}${filler}\r\nTo: user@example.com\r\nX-Cut: partial\r\n\r\nBody`,
+    );
+    const s = new FileSource("docs", "local docs", { paths: [dir] });
+    const page = await s.list(scope, undefined, 10, signal);
+    const eml = page.items.find((i) => i.title === "crlf-truncated.eml");
+    expect(eml?.meta?.to).toBe("user@example.com");
+  }));

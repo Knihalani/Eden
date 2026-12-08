@@ -1391,10 +1391,10 @@ export class ItemCache {
   /**
    * Adds items, redacting every text field first (`sanitizeItem`) unless `sanitized` says the caller already did
    * (results from `SourceFanout`, which sanitizes before caching). Returns the stored copies of the items that were
-   * new or whose content changed. An item already cached with the same title and text is only refreshed (fetch time,
-   * recency): most lookups return items the cache already holds, and re-indexing them was ~12% of server CPU at
-   * saturation (packages/sim perf-cli, docs/research/simulation.md). `readMark` is the sync's read mark when the read
-   * that brought them began (`Entry.readMark`; 0, before any signal, when the caller has none).
+   * new or whose content changed. An item already cached with the same title, text and metadata is only refreshed
+   * (fetch time, recency): most lookups return items the cache already holds, and re-indexing them was ~12% of
+   * server CPU at saturation (packages/sim perf-cli, docs/research/simulation.md). `readMark` is the sync's read
+   * mark when the read that brought them began (`Entry.readMark`; 0, before any signal, when the caller has none).
    */
   put(
     scope: Scope,
@@ -1461,7 +1461,9 @@ export class ItemCache {
       if (old && old.item.text === item.text && old.item.title === item.title) {
         // Same words, so the index and sketch stand; the rest (url, meta, updatedAt) is taken from the new copy. Its
         // people are counted again: its meta may name others.
-        const same = sameDetails(old.item, item);
+        const metaSame = sameMeta(old.item, item);
+        const same = old.item.url === item.url && old.item.updatedAt === item.updatedAt && metaSame;
+        const metaChanged = !metaSame;
         if (!same) u.revision = ++this.revisions;
         // The new copy's fields, its text still packed (the held bytes reused: same words, no second compression). A
         // copy equal in every field keeps the object held (D1722), so what is memoised per item object (the conflict
@@ -1484,6 +1486,9 @@ export class ItemCache {
         old.fetchedAt = now;
         old.readMark = Math.max(old.readMark, readMark); // The same words: current as of the later read.
         if (stamp !== 0) old.stamp = stamp;
+        // Metadata is evidence too: addressing, people and dates can change what the cards and plans make of the
+        // same words. A url or source timestamp alone only refreshes the copy; changed meta is reported as changed.
+        if (metaChanged) changed.push(fresh);
         reseat(u, item.id, old); // Re-insert: Map order stays oldest-first for eviction.
         continue;
       }
@@ -3102,11 +3107,12 @@ function probedSince(probes: Map<string, { at: number }>, since: number): boolea
   return last !== undefined && last.at >= since;
 }
 
-/** Whether a refreshed copy carries the same details as the one held (its link, its source's time, its metadata). */
-function sameDetails(a: ContextItem, b: ContextItem): boolean {
-  if (a.url !== b.url || a.updatedAt !== b.updatedAt) return false;
+/** Whether two copies carry the same metadata. */
+function sameMeta(a: ContextItem, b: ContextItem): boolean {
   if (a.meta === b.meta) return true;
-  return a.meta !== undefined && b.meta !== undefined && JSON.stringify(a.meta) === JSON.stringify(b.meta);
+  const keys = Object.keys(a.meta ?? {});
+  if (keys.length !== Object.keys(b.meta ?? {}).length) return false;
+  return keys.every((k) => a.meta![k] === b.meta![k]);
 }
 
 /**
