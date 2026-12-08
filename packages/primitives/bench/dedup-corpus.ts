@@ -36,6 +36,14 @@ export interface Item {
   style: string;
 }
 
+function langOf(u: number): Lang {
+  if (u < 0.6) return "en";
+  if (u < 0.72) return "fr";
+  if (u < 0.84) return "de";
+  if (u < 0.94) return "es";
+  return "ja";
+}
+
 type Lang = "en" | "fr" | "de" | "es" | "ja";
 
 class Rng {
@@ -461,7 +469,11 @@ function specificSentence(c: Ctx): string {
 function body(c: Ctx, minSentences: number): string[][] {
   const r = c.rng;
   const u = r.next();
-  let total = u < 0.3 ? 1 + r.int(2) : u < 0.7 ? 3 + r.int(3) : u < 0.9 ? 6 + r.int(5) : 11 + r.int(10);
+  let total: number;
+  if (u < 0.3) total = 1 + r.int(2);
+  else if (u < 0.7) total = 3 + r.int(3);
+  else if (u < 0.9) total = 6 + r.int(5);
+  else total = 11 + r.int(10);
   total = Math.max(total, minSentences);
   const paras: string[][] = [];
   let first = true;
@@ -616,7 +628,11 @@ function attribution(lang: Lang, style: string, p: Msg, r: Rng): string[] {
 }
 
 function quoteLines(text: string, nested: string): string[] {
-  return text.split("\n").map((l) => (l.length === 0 ? ">" : l.startsWith(">") ? nested + l : "> " + l));
+  return text.split("\n").map((l) => {
+    if (l.length === 0) return ">";
+    if (l.startsWith(">")) return nested + l;
+    return "> " + l;
+  });
 }
 
 function headerFields(lang: Lang, p: Msg, to: Person, style: string, prefix: string): string[] {
@@ -687,7 +703,7 @@ export function dedupCorpus(seed: number, options: CorpusOptions): Item[] {
 
   for (let t = 0; t < options.threads; t++) {
     const u = r.next();
-    const lang: Lang = u < 0.6 ? "en" : u < 0.72 ? "fr" : u < 0.84 ? "de" : u < 0.94 ? "es" : "ja";
+    const lang: Lang = langOf(u);
     const c: Ctx = { rng: r, lang };
     const a = r.pick(people);
     let b = r.pick(people);
@@ -728,7 +744,10 @@ export function dedupCorpus(seed: number, options: CorpusOptions): Item[] {
         }
       }
       const group = isAck && prev !== null ? prev.item.group : groups++;
-      const kind = prev === null ? "msg" : isAck ? "ack" : "reply";
+      let kind: "msg" | "ack" | "reply";
+      if (prev === null) kind = "msg";
+      else if (isAck) kind = "ack";
+      else kind = "reply";
       const item = add(m.lines.join("\n"), group, kind, m, style);
       const msg: Msg = { item, sender, subject, when: new Date(clock), lang, own };
       allMsgs.push(msg);

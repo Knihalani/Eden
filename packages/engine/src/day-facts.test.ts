@@ -91,8 +91,12 @@ function oracleCovers(text: string, days: ReadonlySet<string>, updatedAt?: numbe
   return false;
 }
 
-const O_ORDINAL = (d: number) =>
-  d % 10 === 1 && d !== 11 ? "st" : d % 10 === 2 && d !== 12 ? "nd" : d % 10 === 3 && d !== 13 ? "rd" : "th";
+const O_ORDINAL = (d: number) => {
+  if (d % 10 === 1 && d !== 11) return "st";
+  if (d % 10 === 2 && d !== 12) return "nd";
+  if (d % 10 === 3 && d !== 13) return "rd";
+  return "th";
+};
 
 function oDayPattern({ day, month }: { day: number; month: number }): RegExp {
   const name = String.raw`${O_MONTHS[month]!}[a-z]*`;
@@ -120,7 +124,10 @@ function oracleClass(title: string, body: string, days: ReadonlySet<string>, upd
     return !Number.isNaN(t) && new RegExp(`\\b${WN[new Date(t).getUTCDay()]}s?\\b`).test(text);
   });
   if (!/\d/.test(text)) return wnHit ? 3 : -1;
-  return oracleCovers(text, days, updatedAt) ? 1 : res.some((re) => re.test(text)) ? 2 : wnHit ? 3 : -1;
+  if (oracleCovers(text, days, updatedAt)) return 1;
+  if (res.some((re) => re.test(text))) return 2;
+  if (wnHit) return 3;
+  return -1;
 }
 
 const factsClass = (title: string, body: string, days: ReadonlySet<string>, updatedAt?: number) =>
@@ -204,7 +211,9 @@ function fuzzText(r: () => number): string {
   ];
   const num = () => {
     const n = Math.floor(r() * 40);
-    const s = r() < 0.15 ? String(n).padStart(2, "0") : r() < 0.03 ? `0${String(n).padStart(2, "0")}` : String(n);
+    let s = String(n);
+    if (r() < 0.15) s = String(n).padStart(2, "0");
+    else if (r() < 0.03) s = `0${String(n).padStart(2, "0")}`;
     return r() < 0.3 ? s + pick(["st", "nd", "rd", "th", "TH", "st", "x", ""]) : s;
   };
   const token = () => {
@@ -289,7 +298,10 @@ describe("day facts (D1721): the scan's class, against the old functions", () =>
       const first = Date.parse([...days][0]!);
       // Half the texts hold a span or an "until" near the asked day, so the span reading is exercised too.
       const body = r() < 0.5 ? fuzzText(r) : `${fuzzText(r)} ${spanNear(r, first)} ${fuzzText(r)}`;
-      const at = r() < 0.2 ? undefined : r() < 0.05 ? Number.NaN : first - Math.floor(r() * 80 - 5) * DAY;
+      let at: number | undefined;
+      if (r() < 0.2) at = undefined;
+      else if (r() < 0.05) at = Number.NaN;
+      else at = first - Math.floor(r() * 80 - 5) * DAY;
       const want = oracleClass(title, body, days, at);
       const got = factsClass(title, body, days, at);
       if (got !== want) throw new Error(`differs on ${JSON.stringify({ title, body, days: [...days], at })}`);

@@ -979,16 +979,26 @@ async function runSeed(
   if (!FETCH_GONE) for (const s of own) s.fetchReportsGone = false;
   // `--connect-at`: a world's replicas share its noise connectors (995 of them hold 550 MB; their content depends
   // on the world's seed alone), so their call counters and rate limits are shared too: calls a task mean nothing there.
+  function replayRequestsOf(
+    replay: boolean | null,
+    cardMaker: { requests: Map<string, unknown[]> } | null,
+    hash: string,
+  ): number | null {
+    if (replay === null) return null;
+    if (!replay) return -1;
+    return (cardMaker!.requests.get(hash)?.length ?? 0) as number;
+  }
+
   const noiseKey = `${suite}/${variant}/${seed}`;
-  const noise =
-    NOISE_SOURCES === 0
-      ? []
-      : CONNECT
-        ? (sharedNoise.get(noiseKey) ??
-          sharedNoise
-            .set(noiseKey, noiseSources(world, NOISE_SOURCES, NOISE_ITEMS, TIME, seed, NOISE_VOCAB))
-            .get(noiseKey)!)
-        : noiseSources(world, NOISE_SOURCES, NOISE_ITEMS, TIME, seed, NOISE_VOCAB);
+  let noise: typeof own;
+  if (NOISE_SOURCES === 0) noise = [];
+  else if (CONNECT) {
+    noise =
+      sharedNoise.get(noiseKey) ??
+      sharedNoise
+        .set(noiseKey, noiseSources(world, NOISE_SOURCES, NOISE_ITEMS, TIME, seed, NOISE_VOCAB))
+        .get(noiseKey)!;
+  } else noise = noiseSources(world, NOISE_SOURCES, NOISE_ITEMS, TIME, seed, NOISE_VOCAB);
   const sources = [...own, ...noise];
   // `--notify-share P` (N1): only that share of the connectors notify; the rest are polled and swept.
   applyNotifyShare(sources, NOTIFY_SHARE, seed);
@@ -1082,12 +1092,15 @@ async function runSeed(
       ? {
           // A requests-only re-ask (`cardsRequestsFix`, D1060) belongs to the card call before it: not counted, and
           // answered only while the cap's calls are (past it, `--cards-rest cards` strips requests as before).
-          make: (items, today, signal, retry, intent, options) =>
-            (options?.requestsOnly ? cardCalls <= CARDS_CALLS : cardCalls++ < CARDS_CALLS)
-              ? laneMaker.make(items, today, signal, retry, intent, options)
-              : CARDS_REST === "cards"
-                ? laneMaker.make(items, today, signal, retry, intent, options).then((b) => cardsOnly(b, items.length))
-                : Promise.resolve({ cards: items.map(() => null), costUsd: 0 }),
+          make: (items, today, signal, retry, intent, options) => {
+            const within = options?.requestsOnly ? cardCalls <= CARDS_CALLS : cardCalls++ < CARDS_CALLS;
+            if (within) return laneMaker.make(items, today, signal, retry, intent, options);
+            if (CARDS_REST === "cards")
+              return laneMaker
+                .make(items, today, signal, retry, intent, options)
+                .then((b) => cardsOnly(b, items.length));
+            return Promise.resolve({ cards: items.map(() => null), costUsd: 0 });
+          },
         }
       : laneMaker;
   // `--cards-ms`: a card call takes this long, as a model's does (the replayed maker answers at once).
@@ -1141,13 +1154,11 @@ async function runSeed(
   };
   // `--reader stub|oracle`: the lane's own no-model maker, so its calls and prompt sizes are this lane's tasks'.
   // Not with `--distill`: its maker answers every read, so a stub here would count nothing and report zeros.
-  const stub = DISTILL
-    ? null
-    : ORACLE
-      ? new OracleReaderMaker(ORACLE.pHit, ORACLE.pFalse)
-      : NO_MODEL_READER
-        ? new CountingReader()
-        : null;
+  let stub: OracleReaderMaker | CountingReader | null = null;
+  if (!DISTILL) {
+    if (ORACLE) stub = new OracleReaderMaker(ORACLE.pHit, ORACLE.pFalse);
+    else if (NO_MODEL_READER) stub = new CountingReader();
+  }
   // `--reader-log` with a no-model reader: the prompt a model would have read and the stub's or oracle's verdict.
   if (stub && READER_LOG) {
     stub.log = ({ prompt, reply }) =>
@@ -1165,22 +1176,26 @@ async function runSeed(
   const readerReports = new Map<string, ReaderReport[]>();
   const laneCheck = loggedCheck({ suite, seed, variant });
   const dumpTasks = new Map<string, DumpTask>();
-  const checker = !laneCheck
-    ? null
-    : CHECK_DUMP
-      ? ((kept) =>
-          new DumpingChecker(
-            { model: kept.model, budget: new Budget(UNCAPPED) },
-            kept.replies,
-            CHECK_DUMP,
-            (key) => dumpTasks.get(key.slice(key.indexOf("#") + 1)),
-            (id) => ((it) => (it ? `${it.title ?? ""}\n${it.text}` : ""))(cache.get(scope, id, clock)),
-          ))(replyKeeping(laneCheck))
-      : new PushChecker({ model: laneCheck, budget: new Budget(UNCAPPED) });
+  let checker: DumpingChecker | PushChecker | null = null;
+  if (laneCheck) {
+    if (CHECK_DUMP) {
+      checker = ((kept) =>
+        new DumpingChecker(
+          { model: kept.model, budget: new Budget(UNCAPPED) },
+          kept.replies,
+          CHECK_DUMP,
+          (key) => dumpTasks.get(key.slice(key.indexOf("#") + 1)),
+          (id) => ((it) => (it ? `${it.title ?? ""}\n${it.text}` : ""))(cache.get(scope, id, clock)),
+        ))(replyKeeping(laneCheck));
+    } else checker = new PushChecker({ model: laneCheck, budget: new Budget(UNCAPPED) });
+  }
   if (checker && oracleCheck)
     taskScopedCheck(checker, oracleCheck, (key) => dumpTasks.get(key.slice(key.indexOf("#") + 1)));
   if (checker) checkLanes.push(checker);
   const pushPools = new Map<string, PushPoolReport[]>();
+  let spanOpt: { onSpan?: engineNs.SpanSink } = {};
+  if (timeline) spanOpt = { onSpan: timeline.sink(lane) };
+  else if (NOOP_SPANS) spanOpt = { onSpan: () => {} };
   const partner = new ContextPartner({
     sources: async () => sources,
     sourceMap: new SourceMap(":memory:", { seed }),
@@ -1191,7 +1206,7 @@ async function runSeed(
     now: () => clock,
     config: TIME > 0 ? { sourceTimeoutMs: 1_500 * TIME, ...CONFIG } : CONFIG,
     onTrace: timeline ? timeline.traceSink(lane, countCalls) : countCalls,
-    ...(timeline ? { onSpan: timeline.sink(lane) } : NOOP_SPANS ? { onSpan: () => {} } : {}),
+    ...spanOpt,
     ...(cards ? { cards } : {}),
     ...(checker ? { checker } : {}),
     ...(reader
@@ -1305,7 +1320,7 @@ async function runSeed(
       automated: automated(item),
       forIntent: readForIntent(item, askAt, RUN.cardsLeanDays),
       // -1: the replay has no line for its content ("not in replay", told apart from a line with no requests).
-      replayRequests: replay === null ? null : replay ? (cardMaker!.requests.get(hash)?.length ?? 0) : -1,
+      replayRequests: replayRequestsOf(replay, cardMaker, hash),
       heldRequests: held,
       cardKind: cardKind ?? cards.cardsOf(scope, [item.id], askAt).get(item.id)?.kind ?? "none",
       intent,
