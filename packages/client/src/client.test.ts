@@ -614,12 +614,11 @@ describe("sourceChanged with the changed items (payload notices, D210)", () => {
     }) as unknown as typeof globalThis.fetch;
     return { calls, fetch };
   };
-  const ok = (route: string, body: Record<string, unknown>) =>
-    route === "/v1/sources/items"
-      ? Response.json({ ok: true, stored: (body.items as unknown[]).length })
-      : route === "/v1/sources/removed"
-        ? Response.json({ ok: true, removed: (body.refs as unknown[]).length })
-        : Response.json({ ok: true, synced: true });
+  const ok = (route: string, body: Record<string, unknown>) => {
+    if (route === "/v1/sources/items") return Response.json({ ok: true, stored: (body.items as unknown[]).length });
+    if (route === "/v1/sources/removed") return Response.json({ ok: true, removed: (body.refs as unknown[]).length });
+    return Response.json({ ok: true, synced: true });
+  };
   const item = (n: number) => ({ ref: `m${n}`, title: `Mail ${n}`, text: `Body ${n}`, updatedAt: 1_000 + n });
 
   test("items and removed refs go to /v1/sources/items and /removed, no signal, so Eden makes no source call", async () => {

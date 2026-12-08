@@ -39,7 +39,15 @@ import { cardNames, CLEARED_STATES, type CardNames, type CardStats } from "./car
 import { type ReaderVerdict } from "./reader";
 import { type PushCheckRead } from "./push-check";
 import { timeWindow, type TimeWindow } from "./grounding";
-import { stripFormInstructions, ASKS_WHO, cleanEntities, pushStart, requestedSpan, settled } from "./probes";
+import {
+  stripFormInstructions,
+  ASKS_WHO,
+  cleanEntities,
+  pushStart,
+  requestedSpan,
+  settled,
+  type PushStart,
+} from "./probes";
 import { foldEchoesDetailed } from "./fold";
 import { Ledger, type LedgerEntry } from "./ledger";
 import {
@@ -447,11 +455,10 @@ export class ContextPartner extends PartnerAsk {
         verdict = null;
       }
     const adds = this.config.pushOpen && this.config.pushCandidates > 0;
-    let start = !verdict
-      ? ruled
-      : !verdict.needs
-        ? null
-        : (ruled ?? (adds ? { how: "opened" as const, request: said } : null));
+    let start: PushStart | null;
+    if (!verdict) start = ruled;
+    else if (!verdict.needs) start = null;
+    else start = ruled ?? (adds ? { how: "opened" as const, request: said } : null);
     // `pushDaySeats` (G1, D1400): a plan with a day is an action on that day. A turn that starts no push (the rule
     // has none, or the gate read a statement and vetoed it) starts an opened one when it names a coming day and the
     // gate does not read chatter. With no gate nothing is added: the rule decides alone, as before.

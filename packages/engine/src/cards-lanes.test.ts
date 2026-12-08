@@ -242,7 +242,9 @@ test("a batch being sent again after a cut still holds its sentences: a twin in 
       batches.push(items.map((i) => i.ref));
       const first = items[0]!.ref === "a";
       // [a, b] is cut off and sent again, slowly; the other lane's calls are quick.
-      await new Promise((r) => setTimeout(r, first ? (retry ? 15 : 3) : 1));
+      let delay = 1;
+      if (first) delay = retry ? 15 : 3;
+      await new Promise((r) => setTimeout(r, delay));
       if (first && !retry) return { cards: items.map(() => null), costUsd: 0, truncated: true };
       return { cards: items.map(() => CONSTRAINT), costUsd: 0 };
     },

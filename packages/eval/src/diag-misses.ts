@@ -52,7 +52,10 @@ for (const scenario of scenarios) {
       const expect = turn.expect;
       const expected = typeof expect === "object" ? expect.items : [];
       const text = "text" in turn.event ? turn.event.text : turn.event.kind;
-      const tag = typeof expect === "object" ? "EXPECT" : expect === "silent" ? "silent" : "      ";
+      let tag: string;
+      if (typeof expect === "object") tag = "EXPECT";
+      else if (expect === "silent") tag = "silent";
+      else tag = "      ";
       const mark = expected.length > 0 && !expected.every((id) => ids.includes(id)) ? "MISS" : "ok  ";
       console.log(`  [${mark}] ${tag} turn${ti} "${String(text).slice(0, 80)}"`);
       if (expected.length) console.log(`       expected: ${expected.join(", ")}`);

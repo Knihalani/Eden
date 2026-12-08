@@ -70,9 +70,12 @@ test("orderQueue: the screen's confident score moves whole tiers, never dropping
     item: mail("mystery", "sam@elsewhere.org", USER, "Save the date for something", 5),
     only: true as const,
   };
-  const ids = orderQueue([noise, mystery, fact], NOW, (hash) =>
-    hash === "h-noise" ? 0.02 : hash === "h-fact" ? 0.9 : undefined,
-  ).map((q) => q.item.ref);
+  const scoreOf = (hash: string) => {
+    if (hash === "h-noise") return 0.02;
+    if (hash === "h-fact") return 0.9;
+    return undefined;
+  };
+  const ids = orderQueue([noise, mystery, fact], NOW, (hash) => scoreOf(hash)).map((q) => q.item.ref);
   // confident noise loses the tier its recency won, confident personal gains one though oldest: fact first,
   // and within a tier recency rules as without the screen — noise newest of its tier, ahead of the older mystery.
   expect(ids).toEqual(["fact", "noise", "mystery"]);
