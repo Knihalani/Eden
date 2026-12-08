@@ -2667,88 +2667,87 @@ function resolutionRescue(ctx: RescueCtx): void {
 
 /** `filter`'s dominant-evidence rescue: a strongly dominant line carrying exact lexical evidence. */
 function dominantEvidenceRescue(ctx: RescueCtx): void {
-  if (!ctx.chosen.size && ctx.evidenceOrder.length) {
-    const best = ctx.evidenceOrder[0]!;
-    const second = ctx.evidenceOrder.length > 1 ? ctx.utility[ctx.evidenceOrder[1]!]! : -1e9;
-    const personQuery = /\b(who|contact|owner|organis\w*|reply to|chase)\b/.test(ctx.queryNorm);
-    NUM.lastIndex = 0;
-    const typedAnswer = ctx.numericTypeQuery && NUM.test(ctx.lines[best]!);
-    let typeAnswer = false;
-    for (const type of ctx.lineTypes(best)) {
-      if (ctx.qtypes.has(type) && concreteTypeValue(type, ctx.lines[best]!)) typeAnswer = true;
-    }
-    const personAnswer = personQuery && /\b[A-Z][a-z]+\s+[A-Z][a-z]+\b/.test(ctx.lines[best]!);
-    const responsiveAnswer = typedAnswer || typeAnswer || personAnswer;
-    const calibratedShift = ctx.utility[best]! > ctx.threshold - 8 && ctx.utility[best]! - second > 4;
-    const rendererShift =
-      responsiveAnswer &&
-      ctx.hasQueryBigram(ctx.lines[best]!) &&
-      ctx.utility[best]! > ctx.threshold - 16 &&
-      ctx.utility[best]! - second > 0.5;
-    if (
-      (calibratedShift || rendererShift) &&
-      (ctx.hasQueryBigram(ctx.lines[best]!) || ctx.rescueOverlapCount(ctx.lines[best]!) >= 2) &&
-      !ctx.staleParent(best) &&
-      !ctx.explicitStale(best) &&
-      !ctx.hostMismatchAt(best) &&
-      !ctx.typedEvidenceMissing(best) &&
-      !ctx.temporalMismatchAt(best)
-    )
-      ctx.add(best);
-    // Renderer shift can invert the ctx.utility ranking itself: a line carrying the query's exact content bigram or
-    // multiple content terms is the answer however the scalar scores order, provided the lexical dominance is
-    // unique — ties and competing overlap mean the output genuinely does not resolve the query.
-    // Hyphenated compound subjects bind whole: a line matching only one part of "search-api" is about a
-    // different service, however many other query terms it repeats.
-    const lexicalCompounds = new Set(
-      (`${ctx.intent} ${ctx.args}`.toLowerCase().match(new RegExp("[a-z0-9]+(?:-[a-z0-9]+)+", "g")) ?? []).filter(
-        (x) => x.length > 4,
-      ),
-    );
-    const lexicalSubjectOk = (line: string): boolean => {
-      if (!lexicalCompounds.size) return true;
-      const rawLow = line.toLowerCase();
-      const normalized = normText(line);
-      for (const subject of lexicalCompounds) {
-        if (compoundTermMatches(rawLow, subject) || compoundTermMatches(normalized, subject.replaceAll("-", " ")))
-          return true;
-        // Ops compounds hide behind their abbreviations: the database host lives at DB_HOST, so "database host"
-        // must also try "db host" against the normalized line. Same-direction widening only — more evidence
-        // passes the subject gate, never less.
-        const words = subject.replaceAll("-", " ").split(" ");
-        const variants = (prefix: string, rest: string[]): string[] => {
-          if (!rest.length) return [prefix.trim()];
-          const w = rest[0]!;
-          const out: string[] = [];
-          for (const form of new Set([w, TOKEN_ALIASES[w] ?? w])) {
-            for (const tail of variants(`${prefix} ${form}`, rest.slice(1))) out.push(tail);
-          }
-          return out;
-        };
-        for (const variant of variants("", words)) {
-          if (variant !== subject && compoundTermMatches(normalized, variant)) return true;
+  if (!(!ctx.chosen.size && ctx.evidenceOrder.length)) return;
+  const best = ctx.evidenceOrder[0]!;
+  const second = ctx.evidenceOrder.length > 1 ? ctx.utility[ctx.evidenceOrder[1]!]! : -1e9;
+  const personQuery = /\b(who|contact|owner|organis\w*|reply to|chase)\b/.test(ctx.queryNorm);
+  NUM.lastIndex = 0;
+  const typedAnswer = ctx.numericTypeQuery && NUM.test(ctx.lines[best]!);
+  let typeAnswer = false;
+  for (const type of ctx.lineTypes(best)) {
+    if (ctx.qtypes.has(type) && concreteTypeValue(type, ctx.lines[best]!)) typeAnswer = true;
+  }
+  const personAnswer = personQuery && /\b[A-Z][a-z]+\s+[A-Z][a-z]+\b/.test(ctx.lines[best]!);
+  const responsiveAnswer = typedAnswer || typeAnswer || personAnswer;
+  const calibratedShift = ctx.utility[best]! > ctx.threshold - 8 && ctx.utility[best]! - second > 4;
+  const rendererShift =
+    responsiveAnswer &&
+    ctx.hasQueryBigram(ctx.lines[best]!) &&
+    ctx.utility[best]! > ctx.threshold - 16 &&
+    ctx.utility[best]! - second > 0.5;
+  if (
+    (calibratedShift || rendererShift) &&
+    (ctx.hasQueryBigram(ctx.lines[best]!) || ctx.rescueOverlapCount(ctx.lines[best]!) >= 2) &&
+    !ctx.staleParent(best) &&
+    !ctx.explicitStale(best) &&
+    !ctx.hostMismatchAt(best) &&
+    !ctx.typedEvidenceMissing(best) &&
+    !ctx.temporalMismatchAt(best)
+  )
+    ctx.add(best);
+  // Renderer shift can invert the ctx.utility ranking itself: a line carrying the query's exact content bigram or
+  // multiple content terms is the answer however the scalar scores order, provided the lexical dominance is
+  // unique — ties and competing overlap mean the output genuinely does not resolve the query.
+  // Hyphenated compound subjects bind whole: a line matching only one part of "search-api" is about a
+  // different service, however many other query terms it repeats.
+  const lexicalCompounds = new Set(
+    (`${ctx.intent} ${ctx.args}`.toLowerCase().match(new RegExp("[a-z0-9]+(?:-[a-z0-9]+)+", "g")) ?? []).filter(
+      (x) => x.length > 4,
+    ),
+  );
+  const lexicalSubjectOk = (line: string): boolean => {
+    if (!lexicalCompounds.size) return true;
+    const rawLow = line.toLowerCase();
+    const normalized = normText(line);
+    for (const subject of lexicalCompounds) {
+      if (compoundTermMatches(rawLow, subject) || compoundTermMatches(normalized, subject.replaceAll("-", " ")))
+        return true;
+      // Ops compounds hide behind their abbreviations: the database host lives at DB_HOST, so "database host"
+      // must also try "db host" against the normalized line. Same-direction widening only — more evidence
+      // passes the subject gate, never less.
+      const words = subject.replaceAll("-", " ").split(" ");
+      const variants = (prefix: string, rest: string[]): string[] => {
+        if (!rest.length) return [prefix.trim()];
+        const w = rest[0]!;
+        const out: string[] = [];
+        for (const form of new Set([w, TOKEN_ALIASES[w] ?? w])) {
+          for (const tail of variants(`${prefix} ${form}`, rest.slice(1))) out.push(tail);
         }
+        return out;
+      };
+      for (const variant of variants("", words)) {
+        if (variant !== subject && compoundTermMatches(normalized, variant)) return true;
       }
-      return false;
-    };
-    const lexicalCandidates = ctx.evidenceOrder.filter(
-      (i) =>
-        (ctx.hasQueryBigram(ctx.lines[i]!) || ctx.rescueOverlapCount(ctx.lines[i]!) >= 2) &&
-        lexicalSubjectOk(ctx.lines[i]!) &&
-        !ctx.unusableEvidence(i) &&
-        ctx.utility[i]! > ctx.threshold - 16,
-    );
-    if (lexicalCandidates.length === 1) {
-      const lex = lexicalCandidates[0]!;
-      const lexOverlap = ctx.rescueOverlapCount(ctx.lines[lex]!);
-      const dominated = ctx.evidenceOrder.every(
-        (i) => i === lex || ctx.rescueOverlapCount(ctx.lines[i]!) * 2 <= lexOverlap,
-      );
-      // Rescue is additive, not last-ditch: when the model's noise lottery elevates config-shaped boilerplate
-      // beside a missing answer, the answer must still be force-included — worst case is extra bytes beside the
-      // evidence, never its absence.
-      if (dominated) ctx.add(lex);
     }
+    return false;
+  };
+  const lexicalCandidates = ctx.evidenceOrder.filter(
+    (i) =>
+      (ctx.hasQueryBigram(ctx.lines[i]!) || ctx.rescueOverlapCount(ctx.lines[i]!) >= 2) &&
+      lexicalSubjectOk(ctx.lines[i]!) &&
+      !ctx.unusableEvidence(i) &&
+      ctx.utility[i]! > ctx.threshold - 16,
+  );
+  if (lexicalCandidates.length === 1) {
+    const lex = lexicalCandidates[0]!;
+    const lexOverlap = ctx.rescueOverlapCount(ctx.lines[lex]!);
+    const dominated = ctx.evidenceOrder.every(
+      (i) => i === lex || ctx.rescueOverlapCount(ctx.lines[i]!) * 2 <= lexOverlap,
+    );
+    // Rescue is additive, not last-ditch: when the model's noise lottery elevates config-shaped boilerplate
+    // beside a missing answer, the answer must still be force-included — worst case is extra bytes beside the
+    // evidence, never its absence.
+    if (dominated) ctx.add(lex);
   }
 }
 
@@ -2940,42 +2939,9 @@ const FILENAME_TYPE_PATTERNS: Record<string, RegExp> = {
 /** `filter`'s file-tree evidence pass. */
 function fileTreeEvidenceRescue(ctx: RescueCtx): void {
   if (!(ctx.pathEvidence.length >= 6)) return;
-  const typeVocabulary = new Set([
-    "blocked",
-    "block",
-    "hold",
-    "held",
-    "stopped",
-    "paused",
-    "deadline",
-    "due",
-    "expiry",
-    "expires",
-    "cost",
-    "fee",
-    "price",
-    "rate",
-    "premium",
-    "version",
-    "revision",
-    "release",
-    "build",
-    "owner",
-    "contact",
-    "error",
-    "bug",
-    "issue",
-    "config",
-    "setting",
-    "current",
-    "applies",
-    "apply",
-    "find",
-    "check",
-    "which",
-    "what",
-  ]);
-  const subjectTokens = new Set([...ctx.rescueTokens].filter((x) => !typeVocabulary.has(x) && !/^\d+$/.test(x)));
+  const subjectTokens = new Set(
+    [...ctx.rescueTokens].filter((x) => !FILETREE_TYPE_VOCABULARY.has(x) && !/^\d+$/.test(x)),
+  );
   const queryLow = normText(`${ctx.intent} ${ctx.args}`);
   const wantsArchived = /\b(?:archive|archived)\b/.test(queryLow);
   const archivedPath = (line: string): boolean =>
@@ -3029,20 +2995,19 @@ function fileTreeEvidenceRescue(ctx: RescueCtx): void {
 
 /** `filter`'s tree-veto pass. */
 function treeTypeVeto(ctx: RescueCtx): void {
-  if (ctx.pathEvidence.length >= 6) {
-    const requestedFileTypes = Object.entries(FILENAME_TYPE_PATTERNS).filter(([type]) => ctx.qtypes.has(type));
-    if (requestedFileTypes.length) {
-      const treeLine = (line: string): boolean => /^\s*\/?(?:[\w.-]+\/)+[\w.-]+\/?\s*$/.test(line);
-      const configSubjectRequest = requestedFileTypes.length === 1 && requestedFileTypes[0]![0] === "config";
-      for (const i of [...ctx.chosen]) {
-        if (!treeLine(ctx.lines[i]!)) continue;
-        const typed = requestedFileTypes.some(([, re]) => re.test(ctx.lines[i]!));
-        const configSubject =
-          configSubjectRequest &&
-          /\.[a-z0-9]+\s*$/i.test(ctx.lines[i]!.trim()) &&
-          ctx.rescueOverlapCount(ctx.lines[i]!) >= 1;
-        if (!typed && !configSubject) ctx.remove(i);
-      }
+  if (!(ctx.pathEvidence.length >= 6)) return;
+  const requestedFileTypes = Object.entries(FILENAME_TYPE_PATTERNS).filter(([type]) => ctx.qtypes.has(type));
+  if (requestedFileTypes.length) {
+    const treeLine = (line: string): boolean => /^\s*\/?(?:[\w.-]+\/)+[\w.-]+\/?\s*$/.test(line);
+    const configSubjectRequest = requestedFileTypes.length === 1 && requestedFileTypes[0]![0] === "config";
+    for (const i of [...ctx.chosen]) {
+      if (!treeLine(ctx.lines[i]!)) continue;
+      const typed = requestedFileTypes.some(([, re]) => re.test(ctx.lines[i]!));
+      const configSubject =
+        configSubjectRequest &&
+        /\.[a-z0-9]+\s*$/i.test(ctx.lines[i]!.trim()) &&
+        ctx.rescueOverlapCount(ctx.lines[i]!) >= 1;
+      if (!typed && !configSubject) ctx.remove(i);
     }
   }
 }
@@ -3054,39 +3019,38 @@ function multipartFailureGuard(ctx: RescueCtx): void {
     ["deadline", "cost", "reference", "location", "owner", "version", "threshold", "config", "status"].some((x) =>
       ctx.qtypes.has(x),
     );
-  if (ctx.chosen.size && multipartFailureQuery) {
-    const compoundSubjects = ctx.intent.toLowerCase().match(/\b[a-z0-9]+(?:-[a-z0-9]+)+\b/g) ?? [];
-    let uncoveredActionableFailure = false;
-    for (let i = 0; i < ctx.lines.length; i++) {
-      const low = ctx.normOf(i);
-      const parent = ctx.parentIndex[i]!;
-      const mixedCurrentArchiveParent =
-        parent >= 0 &&
-        /\bcurrent\b/.test(ctx.lines[parent]!.toLowerCase()) &&
-        /\barchived\b/.test(ctx.lines[parent]!.toLowerCase());
-      const typeMatch =
-        (ctx.qtypes.has("error") && ctx.lineTypes(i).has("error")) ||
-        (ctx.qtypes.has("blocked") && ctx.lineTypes(i).has("blocked"));
-      if (!typeMatch || (ctx.staleParent(i) && !mixedCurrentArchiveParent) || ctx.wrongTimeOrHost(i)) continue;
-      if (
-        (ctx.qtypes.has("error") && negatedFailureText(low)) ||
-        (!ctx.wantsResolution && /\b(inactive|resolved|closed)\b|no longer affects/.test(low))
-      )
-        continue;
-      const exactCompound = compoundSubjects.some(
-        (subject) =>
-          compoundTermMatches(ctx.lines[i]!, subject) || compoundTermMatches(low, subject.replaceAll("-", " ")),
-      );
-      const subjectMatched = exactCompound;
-      if (!subjectMatched) continue;
-      if (ctx.chosen.has(i)) {
-        uncoveredActionableFailure = false;
-        break;
-      }
-      uncoveredActionableFailure = true;
+  if (!(ctx.chosen.size && multipartFailureQuery)) return;
+  const compoundSubjects = ctx.intent.toLowerCase().match(/\b[a-z0-9]+(?:-[a-z0-9]+)+\b/g) ?? [];
+  let uncoveredActionableFailure = false;
+  for (let i = 0; i < ctx.lines.length; i++) {
+    const low = ctx.normOf(i);
+    const parent = ctx.parentIndex[i]!;
+    const mixedCurrentArchiveParent =
+      parent >= 0 &&
+      /\bcurrent\b/.test(ctx.lines[parent]!.toLowerCase()) &&
+      /\barchived\b/.test(ctx.lines[parent]!.toLowerCase());
+    const typeMatch =
+      (ctx.qtypes.has("error") && ctx.lineTypes(i).has("error")) ||
+      (ctx.qtypes.has("blocked") && ctx.lineTypes(i).has("blocked"));
+    if (!typeMatch || (ctx.staleParent(i) && !mixedCurrentArchiveParent) || ctx.wrongTimeOrHost(i)) continue;
+    if (
+      (ctx.qtypes.has("error") && negatedFailureText(low)) ||
+      (!ctx.wantsResolution && /\b(inactive|resolved|closed)\b|no longer affects/.test(low))
+    )
+      continue;
+    const exactCompound = compoundSubjects.some(
+      (subject) =>
+        compoundTermMatches(ctx.lines[i]!, subject) || compoundTermMatches(low, subject.replaceAll("-", " ")),
+    );
+    const subjectMatched = exactCompound;
+    if (!subjectMatched) continue;
+    if (ctx.chosen.has(i)) {
+      uncoveredActionableFailure = false;
+      break;
     }
-    if (uncoveredActionableFailure) for (const i of [...ctx.chosen]) ctx.remove(i);
+    uncoveredActionableFailure = true;
   }
+  if (uncoveredActionableFailure) for (const i of [...ctx.chosen]) ctx.remove(i);
 }
 
 /** `filter`'s multi-environment coverage guard. */
@@ -3122,24 +3086,23 @@ function keyValueRescue(ctx: RescueCtx): void {
   const kv = ctx.lines.map((l) => /^\s*([A-Za-z_][\w.]*)\s*=\s*(\S.*)?$/.exec(l ?? ""));
   const kvCount = kv.filter(Boolean).length;
   const nonEmpty = ctx.lines.filter((l) => (l ?? "").trim()).length;
-  if (nonEmpty >= 4 && kvCount / nonEmpty >= 0.6) {
-    for (let i = 0; i < ctx.lines.length; i++) {
-      if (!kv[i]) continue;
-      const keyTokens = new Set(
-        (kv[i]![1] ?? "")
-          .toLowerCase()
-          .split(/[^a-z0-9]+/)
-          .filter(Boolean),
-      );
-      let keyOverlap = 0;
-      for (const q of ctx.rescueTokens) {
-        if (TYPE_WORDS.has(q)) continue;
-        if (keyTokens.has(q) || (TOKEN_ALIASES[q] && keyTokens.has(TOKEN_ALIASES[q]!))) keyOverlap++;
-      }
-      // Required insertion: the noise lottery otherwise fills the line budget with score-positive junk
-      // before the answer key can be added — exactly the failure this pass exists to reverse.
-      if (keyOverlap >= 1 && keyTokens.size <= 6) ctx.add(i, true);
+  if (!(nonEmpty >= 4 && kvCount / nonEmpty >= 0.6)) return;
+  for (let i = 0; i < ctx.lines.length; i++) {
+    if (!kv[i]) continue;
+    const keyTokens = new Set(
+      (kv[i]![1] ?? "")
+        .toLowerCase()
+        .split(/[^a-z0-9]+/)
+        .filter(Boolean),
+    );
+    let keyOverlap = 0;
+    for (const q of ctx.rescueTokens) {
+      if (TYPE_WORDS.has(q)) continue;
+      if (keyTokens.has(q) || (TOKEN_ALIASES[q] && keyTokens.has(TOKEN_ALIASES[q]!))) keyOverlap++;
     }
+    // Required insertion: the noise lottery otherwise fills the line budget with score-positive junk
+    // before the answer key can be added — exactly the failure this pass exists to reverse.
+    if (keyOverlap >= 1 && keyTokens.size <= 6) ctx.add(i, true);
   }
 }
 
@@ -3329,14 +3292,13 @@ function testRunRescue(ctx: RescueCtx): void {
   const isResult = ctx.lines.map((l) => /::.+\b(PASSED|FAILED|ERROR|XFAIL|XPASS)\b|^\s*(FAILED|ERROR)\s/.test(l ?? ""));
   const resultCount = isResult.filter(Boolean).length;
   const failWords = /\b(fail|failing|failed|failure|error|broke|broken)\b/.test(ctx.queryNorm);
-  if (resultCount >= 3 && failWords) {
-    for (let i = 0; i < ctx.lines.length; i++) {
-      if (!isResult[i]) continue;
-      if (/\b(FAILED|ERROR)\b/.test(ctx.lines[i]!) && !/\b(PASSED|XFAIL|XPASS)\b/.test(ctx.lines[i]!)) ctx.add(i, true);
-    }
-    for (let i = 0; i < ctx.lines.length; i++) {
-      if (/^=+.*\b\d+ failed\b.*=+\s*$/.test(ctx.lines[i]!)) ctx.add(i, true);
-    }
+  if (!(resultCount >= 3 && failWords)) return;
+  for (let i = 0; i < ctx.lines.length; i++) {
+    if (!isResult[i]) continue;
+    if (/\b(FAILED|ERROR)\b/.test(ctx.lines[i]!) && !/\b(PASSED|XFAIL|XPASS)\b/.test(ctx.lines[i]!)) ctx.add(i, true);
+  }
+  for (let i = 0; i < ctx.lines.length; i++) {
+    if (/^=+.*\b\d+ failed\b.*=+\s*$/.test(ctx.lines[i]!)) ctx.add(i, true);
   }
 }
 
@@ -3452,40 +3414,39 @@ function numericIdentifierRescue(ctx: RescueCtx): void {
   // all-or-nothing like every other extraction: extracting the four-digit pid's row while the six-digit
   // one goes unseen would deliver a partial process table as if whole.
   const nums = [...new Set(ctx.queryNorm.match(/\b\d{3,7}\b/g) ?? [])].filter((x) => !/^(19|20)\d{2}$/.test(x));
-  if (nums.length) {
-    const headerish = (l: string): boolean =>
-      /\b(PID|PORT|COMMAND|Process|Netid|State|Proto)\b/.test(l ?? "") && !/\d{3,5}/.test(l ?? "");
-    // Listening questions are answered by listeners: a client connection carries the same number in
-    // its peer column, and returning it as the local listener inverts the answer.
-    // Listening is the question's mode only when the word stands un-negated and no client-side
-    // vocabulary shares the question: "connected to 8080, not listening" asks for the connections,
-    // and "server and client on 8080" asks for both. UDP sockets never carry a LISTEN state — they
-    // are stateless — so ownership of a udp row is its presence, not a flag it cannot have.
-    const listenWord = /\b(listen|listening|owns?)\b/.test(ctx.queryNorm);
-    const listenNegated = /\b(not|no|without|besides)\s+(listen|listening)\b/.test(ctx.queryNorm);
-    const clientSide = /\b(client|clients|connect|connects|connected|connections|established|outbound)\b/.test(
-      ctx.queryNorm,
-    );
-    const listenish = listenWord && !listenNegated && !clientSide;
-    const wanted = (l: string, num: string): boolean => {
-      if (!new RegExp(`[:\\s=]${num}\\b`).test(l)) return false;
-      if (!listenish) return true;
-      return /\bLISTEN(ING)?\b/.test(l) || /^\s*(udp|udp6)\b/.test(l);
-    };
-    const perNum = nums.map((num) => ctx.lines.map((l, i) => (wanted(l ?? "", num) ? i : -1)).filter((i) => i >= 0));
-    const vocab = /\b(port|pid|listening|listen|owns?|using|process|connect)\b/.test(ctx.queryNorm);
-    const allBound = perNum.every((hits) => hits.length >= 1 && hits.length <= 4);
-    if (vocab && allBound) {
-      for (const hits of perNum) {
-        for (const i of hits) {
-          ctx.certifyRequired(i);
-        }
+  if (!nums.length) return;
+  const headerish = (l: string): boolean =>
+    /\b(PID|PORT|COMMAND|Process|Netid|State|Proto)\b/.test(l ?? "") && !/\d{3,5}/.test(l ?? "");
+  // Listening questions are answered by listeners: a client connection carries the same number in
+  // its peer column, and returning it as the local listener inverts the answer.
+  // Listening is the question's mode only when the word stands un-negated and no client-side
+  // vocabulary shares the question: "connected to 8080, not listening" asks for the connections,
+  // and "server and client on 8080" asks for both. UDP sockets never carry a LISTEN state — they
+  // are stateless — so ownership of a udp row is its presence, not a flag it cannot have.
+  const listenWord = /\b(listen|listening|owns?)\b/.test(ctx.queryNorm);
+  const listenNegated = /\b(not|no|without|besides)\s+(listen|listening)\b/.test(ctx.queryNorm);
+  const clientSide = /\b(client|clients|connect|connects|connected|connections|established|outbound)\b/.test(
+    ctx.queryNorm,
+  );
+  const listenish = listenWord && !listenNegated && !clientSide;
+  const wanted = (l: string, num: string): boolean => {
+    if (!new RegExp(`[:\\s=]${num}\\b`).test(l)) return false;
+    if (!listenish) return true;
+    return /\bLISTEN(ING)?\b/.test(l) || /^\s*(udp|udp6)\b/.test(l);
+  };
+  const perNum = nums.map((num) => ctx.lines.map((l, i) => (wanted(l ?? "", num) ? i : -1)).filter((i) => i >= 0));
+  const vocab = /\b(port|pid|listening|listen|owns?|using|process|connect)\b/.test(ctx.queryNorm);
+  const allBound = perNum.every((hits) => hits.length >= 1 && hits.length <= 4);
+  if (vocab && allBound) {
+    for (const hits of perNum) {
+      for (const i of hits) {
+        ctx.certifyRequired(i);
       }
-      for (let i = 0; i < ctx.lines.length; i++) {
-        if (headerish(ctx.lines[i] ?? "")) {
-          ctx.certifyRequired(i);
-          break;
-        }
+    }
+    for (let i = 0; i < ctx.lines.length; i++) {
+      if (headerish(ctx.lines[i] ?? "")) {
+        ctx.certifyRequired(i);
+        break;
       }
     }
   }
@@ -3995,46 +3956,43 @@ function jsonRecordRescue(ctx: RescueCtx): void {
 function diffOutputRescue(ctx: RescueCtx): void {
   const diffRe = /^diff --git a\/(\S+) b\/(\S+)/;
   const heads = ctx.lines.map((l, i) => (diffRe.test(l ?? "") ? i : -1)).filter((i) => i >= 0);
-  if (heads.length >= 1) {
-    // Binding is by basename token, never directory: naming src/auth.ts is a question about auth.ts, and
-    // every sibling in src/ sharing the directory token is noise. Extensions and git-ref words carry no
-    // distinguishing force — a file literally named main.ts is not what "git diff main" asks about.
-    const fileTerms = [...ctx.rescueTokens].filter(
-      (q) =>
-        !TYPE_WORDS.has(q) &&
-        q.length > 2 &&
-        !/^(change|changes|changed|diff|diffs|file|files|code|what|whats|the|line|ctx.lines|ts|tsx|js|jsx|py|json|md|go|rs|java|rb|yaml|yml|toml|css|html|src|lib|app|test|tests|main|master|head|develop|trunk|origin|upstream)$/.test(
-          q,
-        ),
-    );
-    for (let h = 0; h < heads.length; h++) {
-      const start = heads[h]!;
-      const end = h + 1 < heads.length ? heads[h + 1]! : ctx.lines.length;
-      const m = diffRe.exec(ctx.lines[start] ?? "");
-      // A rename binds both sides: the question names the file it knew, whichever side of the arrow that
-      // name is on. A literal basename-with-extension mention beats every token exclusion — src/main.ts
-      // really is a file named main — while a bare git-ref word never matches one.
-      const basenames = m ? [m[1] ?? "", m[2] ?? ""].map((x) => x.split("/").pop() ?? "") : [""];
-      const named =
-        basenames.some(
-          (b) =>
-            b.length > 4 &&
-            // Word characters alone break the literal: sentence punctuation after a filename is normal,
-            // while the x of main.tsx is what proves a different file was meant.
-            new RegExp(`${escapeRegExp(b.toLowerCase())}(?!\\w)`).test(ctx.queryNorm),
-        ) ||
-        basenames.some((b) => {
-          const basenameToks = ctx.selectionTokenSet(b);
-          return fileTerms.some(
-            (q) => basenameToks.has(q) || (TOKEN_ALIASES[q] && basenameToks.has(TOKEN_ALIASES[q]!)),
-          );
-        });
-      if (!named) continue;
-      // The block extracts whole, blank context ctx.lines included: a hunk's blank ctx.lines are its structure,
-      // and a deletion of a horizontal rule is exactly the evidence the question asks for.
-      for (let i = start; i < end; i++) {
-        ctx.certifyRequired(i);
-      }
+  if (!(heads.length >= 1)) return;
+  // Binding is by basename token, never directory: naming src/auth.ts is a question about auth.ts, and
+  // every sibling in src/ sharing the directory token is noise. Extensions and git-ref words carry no
+  // distinguishing force — a file literally named main.ts is not what "git diff main" asks about.
+  const fileTerms = [...ctx.rescueTokens].filter(
+    (q) =>
+      !TYPE_WORDS.has(q) &&
+      q.length > 2 &&
+      !/^(change|changes|changed|diff|diffs|file|files|code|what|whats|the|line|ctx.lines|ts|tsx|js|jsx|py|json|md|go|rs|java|rb|yaml|yml|toml|css|html|src|lib|app|test|tests|main|master|head|develop|trunk|origin|upstream)$/.test(
+        q,
+      ),
+  );
+  for (let h = 0; h < heads.length; h++) {
+    const start = heads[h]!;
+    const end = h + 1 < heads.length ? heads[h + 1]! : ctx.lines.length;
+    const m = diffRe.exec(ctx.lines[start] ?? "");
+    // A rename binds both sides: the question names the file it knew, whichever side of the arrow that
+    // name is on. A literal basename-with-extension mention beats every token exclusion — src/main.ts
+    // really is a file named main — while a bare git-ref word never matches one.
+    const basenames = m ? [m[1] ?? "", m[2] ?? ""].map((x) => x.split("/").pop() ?? "") : [""];
+    const named =
+      basenames.some(
+        (b) =>
+          b.length > 4 &&
+          // Word characters alone break the literal: sentence punctuation after a filename is normal,
+          // while the x of main.tsx is what proves a different file was meant.
+          new RegExp(`${escapeRegExp(b.toLowerCase())}(?!\\w)`).test(ctx.queryNorm),
+      ) ||
+      basenames.some((b) => {
+        const basenameToks = ctx.selectionTokenSet(b);
+        return fileTerms.some((q) => basenameToks.has(q) || (TOKEN_ALIASES[q] && basenameToks.has(TOKEN_ALIASES[q]!)));
+      });
+    if (!named) continue;
+    // The block extracts whole, blank context ctx.lines included: a hunk's blank ctx.lines are its structure,
+    // and a deletion of a horizontal rule is exactly the evidence the question asks for.
+    for (let i = start; i < end; i++) {
+      ctx.certifyRequired(i);
     }
   }
 }
@@ -4043,17 +4001,16 @@ function diffOutputRescue(ctx: RescueCtx): void {
 function gitLogRescue(ctx: RescueCtx): void {
   const commitRe = /^commit\s+[0-9a-f]{7,40}\b/;
   const headers = ctx.lines.map((l, i) => (commitRe.test(l ?? "") ? i : -1)).filter((i) => i >= 0);
-  if (headers.length >= 2) {
-    const headerOf = new Array<number>(ctx.lines.length).fill(-1);
-    let cur = -1;
-    for (let i = 0; i < ctx.lines.length; i++) {
-      if (commitRe.test(ctx.lines[i] ?? "")) cur = i;
-      headerOf[i] = cur;
-    }
-    for (const i of [...ctx.chosen]) {
-      const h = headerOf[i]!;
-      if (h >= 0 && h !== i && ctx.add(h, true)) ctx.structurallyAdded.add(h);
-    }
+  if (!(headers.length >= 2)) return;
+  const headerOf = new Array<number>(ctx.lines.length).fill(-1);
+  let cur = -1;
+  for (let i = 0; i < ctx.lines.length; i++) {
+    if (commitRe.test(ctx.lines[i] ?? "")) cur = i;
+    headerOf[i] = cur;
+  }
+  for (const i of [...ctx.chosen]) {
+    const h = headerOf[i]!;
+    if (h >= 0 && h !== i && ctx.add(h, true)) ctx.structurallyAdded.add(h);
   }
 }
 
@@ -4067,25 +4024,22 @@ function buildOutputRescue(ctx: RescueCtx): void {
   ctx.lines.forEach((l, i) => {
     if (/^ERROR in\s+\S/.test(l ?? "") || /^\s*(FAIL|Failed)\s+\S.*\s-\s/.test(l ?? "")) heads.push(i);
   });
-  if (errIntent && heads.length >= 1 && heads.length <= 30) {
-    for (const h of heads) {
-      ctx.certifyRequired(h);
-      for (let j = h + 1; j < ctx.lines.length && j < h + 7; j++) {
-        const l = ctx.lines[j] ?? "";
-        if (!l.trim() || /^ERROR in\s/.test(l) || /^\s*(FAIL|Failed)\s+\S.*\s-\s/.test(l)) break;
-        if (l.trim().length > 2) {
-          ctx.certifyRequired(j);
-        }
+  if (!(errIntent && heads.length >= 1 && heads.length <= 30)) return;
+  for (const h of heads) {
+    ctx.certifyRequired(h);
+    for (let j = h + 1; j < ctx.lines.length && j < h + 7; j++) {
+      const l = ctx.lines[j] ?? "";
+      if (!l.trim() || /^ERROR in\s/.test(l) || /^\s*(FAIL|Failed)\s+\S.*\s-\s/.test(l)) break;
+      if (l.trim().length > 2) {
+        ctx.certifyRequired(j);
       }
     }
-    ctx.lines.forEach((l, i) => {
-      if (
-        /\bcompiled with\s+\d+\s+errors?\b|\bBUILD FAILED\b|\b\d+\s+errors?\s+and\s+\d+\s+warnings?\b/i.test(l ?? "")
-      ) {
-        ctx.certifyRequired(i);
-      }
-    });
   }
+  ctx.lines.forEach((l, i) => {
+    if (/\bcompiled with\s+\d+\s+errors?\b|\bBUILD FAILED\b|\b\d+\s+errors?\s+and\s+\d+\s+warnings?\b/i.test(l ?? "")) {
+      ctx.certifyRequired(i);
+    }
+  });
 }
 
 /** `filter`'s curl-verbose rescue. */
@@ -4094,18 +4048,17 @@ function curlVerboseRescue(ctx: RescueCtx): void {
     /\b(fail|failing|failed|failure|error|errors|erroring|broke|broken|down|wrong|problem|refused|timeout|denied|rejecting|limited|throttled)\b/.test(
       ctx.queryNorm,
     );
-  if (failIntent3) {
-    ctx.lines.forEach((l, i) => {
-      if (/^<\s+HTTP\/[\d.]+\s+[45]\d\d\b/.test(l ?? "")) {
-        ctx.certifyRequired(i);
-      } else if (
-        /^<\s+(retry-after|x-ratelimit-remaining|x-ratelimit-limit|www-authenticate):/i.test(l ?? "") &&
-        [...ctx.chosen].some((j) => j < i)
-      ) {
-        ctx.certifyRequired(i);
-      }
-    });
-  }
+  if (!failIntent3) return;
+  ctx.lines.forEach((l, i) => {
+    if (/^<\s+HTTP\/[\d.]+\s+[45]\d\d\b/.test(l ?? "")) {
+      ctx.certifyRequired(i);
+    } else if (
+      /^<\s+(retry-after|x-ratelimit-remaining|x-ratelimit-limit|www-authenticate):/i.test(l ?? "") &&
+      [...ctx.chosen].some((j) => j < i)
+    ) {
+      ctx.certifyRequired(i);
+    }
+  });
 }
 
 /** `filter`'s extremum-table rescue. */
@@ -4272,23 +4225,22 @@ function permissionRowRescue(ctx: RescueCtx): void {
   const permRows = ctx.lines
     .map((l, i) => (/^[drwxlst-]{10}\s+\d/.test((l ?? "").trim()) || /^[drwxlst-]{10}\s/.test(l ?? "") ? i : -1))
     .filter((i) => i >= 0);
-  if (permRows.length >= 1) {
-    // Names match the raw question text — normalizing splits underscored names like api_token.env —
-    // and a row qualifies only when the name is its whole final token or ends at a token boundary:
-    // secrets.env.bak is never evidence about secrets.env.
-    const qfiles = (ctx.intent + " " + ctx.args)
-      .toLowerCase()
-      .match(/\b[\w.-]+\.(?:env|sh|yaml|yml|json|pem|key|conf|cfg|ini|txt|log|ts|js|py)\b/g);
-    for (const f of new Set(qfiles ?? [])) {
-      const boundary = new RegExp(` ${escapeRegExp(f)}(\\s|$)`);
-      const hits = permRows.filter((i) => {
-        const toks = (ctx.lines[i] ?? "").trim().split(/\s+/);
-        return (toks[toks.length - 1] ?? "").toLowerCase() === f || boundary.test((ctx.lines[i] ?? "").toLowerCase());
-      });
-      if (hits.length >= 1 && hits.length <= 3) {
-        for (const i of hits) {
-          ctx.certifyRequired(i);
-        }
+  if (!(permRows.length >= 1)) return;
+  // Names match the raw question text — normalizing splits underscored names like api_token.env —
+  // and a row qualifies only when the name is its whole final token or ends at a token boundary:
+  // secrets.env.bak is never evidence about secrets.env.
+  const qfiles = (ctx.intent + " " + ctx.args)
+    .toLowerCase()
+    .match(/\b[\w.-]+\.(?:env|sh|yaml|yml|json|pem|key|conf|cfg|ini|txt|log|ts|js|py)\b/g);
+  for (const f of new Set(qfiles ?? [])) {
+    const boundary = new RegExp(` ${escapeRegExp(f)}(\\s|$)`);
+    const hits = permRows.filter((i) => {
+      const toks = (ctx.lines[i] ?? "").trim().split(/\s+/);
+      return (toks[toks.length - 1] ?? "").toLowerCase() === f || boundary.test((ctx.lines[i] ?? "").toLowerCase());
+    });
+    if (hits.length >= 1 && hits.length <= 3) {
+      for (const i of hits) {
+        ctx.certifyRequired(i);
       }
     }
   }
@@ -4297,24 +4249,23 @@ function permissionRowRescue(ctx: RescueCtx): void {
 /** `filter`'s ansible-failure rescue. */
 function ansibleFailureRescue(ctx: RescueCtx): void {
   const failIntent4 = /\b(fail|failing|failed|failure|error|errors|broke|broken|wrong)\b/.test(ctx.queryNorm);
-  if (failIntent4) {
-    let anyFail = false;
+  if (!failIntent4) return;
+  let anyFail = false;
+  ctx.lines.forEach((l, i) => {
+    if (/\bfailed\s*:\s*\[\S+\]/.test(l ?? "")) {
+      ctx.certifyRequired(i);
+      anyFail = true;
+    } else if (/\bfailed=[1-9]/.test(l ?? "") && /\bok=\d+/.test(l ?? "")) {
+      ctx.certifyRequired(i);
+      anyFail = true;
+    }
+  });
+  if (anyFail) {
     ctx.lines.forEach((l, i) => {
-      if (/\bfailed\s*:\s*\[\S+\]/.test(l ?? "")) {
+      if (/^\s*PLAY RECAP/.test(l ?? "")) {
         ctx.certifyRequired(i);
-        anyFail = true;
-      } else if (/\bfailed=[1-9]/.test(l ?? "") && /\bok=\d+/.test(l ?? "")) {
-        ctx.certifyRequired(i);
-        anyFail = true;
       }
     });
-    if (anyFail) {
-      ctx.lines.forEach((l, i) => {
-        if (/^\s*PLAY RECAP/.test(l ?? "")) {
-          ctx.certifyRequired(i);
-        }
-      });
-    }
   }
 }
 
@@ -4323,98 +4274,97 @@ function systemctlStatusRescue(ctx: RescueCtx): void {
   // systemctl status answers running questions in the `Active:` line — `failed (Result: exit-code)` is the
   // decisive evidence whatever the unit's name. The dot-header and Main PID rows carry the identity.
   const statusish = /\b(running|up|down|status|state|active|alive|healthy)\b/.test(ctx.queryNorm);
-  if (statusish) {
-    // `systemctl status` can print several unit blocks; the question names the one it asks about.
-    // A named service extracts only its own block — the first block's Active line is never evidence
-    // for a different unit — and an unnamed question extracts every block.
-    const dots = ctx.lines
-      // Under LC_ALL=C systemctl prints `*` for the unit mark, colliding with markdown bullets; the
-      // certificate is structural instead — a real unit header is followed within a few ctx.lines by the
-      // indented Loaded:/Active: status ctx.lines no bullet list carries.
-      .map((l, i) => {
-        const unitHead = /^\s*\S\s+\S+\.(service|timer|socket|target|mount|path|slice|scope|device|swap|automount)\b/;
-        if (!unitHead.test(l ?? "")) return -1;
-        for (let j = i + 1; j < Math.min(ctx.lines.length, i + 6); j++) {
-          if (/^\s{2,}(Active:|Loaded:|Main PID:)/.test(ctx.lines[j] ?? "")) return i;
-          if (unitHead.test(ctx.lines[j] ?? "")) break;
-        }
-        return -1;
-      })
-      .filter((i) => i >= 0);
-    if (dots.length) {
-      const qnames = new Set(
-        ((ctx.intent + " " + ctx.args).toLowerCase().match(/\b[a-z][\w-]*(?:\.service)?\b/g) ?? []).map((w) =>
-          w.replace(/\.service$/, ""),
-        ),
-      );
-      const blockName = (i: number): string =>
-        ((ctx.lines[i] ?? "").match(/^\s*\S\s+(\S+)/)?.[1] ?? "")
+  if (!statusish) return;
+  // `systemctl status` can print several unit blocks; the question names the one it asks about.
+  // A named service extracts only its own block — the first block's Active line is never evidence
+  // for a different unit — and an unnamed question extracts every block.
+  const dots = ctx.lines
+    // Under LC_ALL=C systemctl prints `*` for the unit mark, colliding with markdown bullets; the
+    // certificate is structural instead — a real unit header is followed within a few ctx.lines by the
+    // indented Loaded:/Active: status ctx.lines no bullet list carries.
+    .map((l, i) => {
+      const unitHead = /^\s*\S\s+\S+\.(service|timer|socket|target|mount|path|slice|scope|device|swap|automount)\b/;
+      if (!unitHead.test(l ?? "")) return -1;
+      for (let j = i + 1; j < Math.min(ctx.lines.length, i + 6); j++) {
+        if (/^\s{2,}(Active:|Loaded:|Main PID:)/.test(ctx.lines[j] ?? "")) return i;
+        if (unitHead.test(ctx.lines[j] ?? "")) break;
+      }
+      return -1;
+    })
+    .filter((i) => i >= 0);
+  if (dots.length) {
+    const qnames = new Set(
+      ((ctx.intent + " " + ctx.args).toLowerCase().match(/\b[a-z][\w-]*(?:\.service)?\b/g) ?? []).map((w) =>
+        w.replace(/\.service$/, ""),
+      ),
+    );
+    const blockName = (i: number): string =>
+      ((ctx.lines[i] ?? "").match(/^\s*\S\s+(\S+)/)?.[1] ?? "")
+        .toLowerCase()
+        .replace(/\.(service|timer|socket|target|mount|path|slice|scope|device|swap|automount)$/, "");
+    // Instance units — getty@tty1.service — answer to their base name, and a bare question word can
+    // collide across unit types: "getty" matches both getty@tty1.service and getty.target. Match on
+    // the base, then prefer the type the question named; a still-ambiguous question keeps every
+    // matching block rather than dropping the asked one.
+    const blockBase = (i: number): string => blockName(i).replace(/@.*$/, "");
+    const blockType = (i: number): string =>
+      (ctx.lines[i] ?? "").match(
+        /\.((service|timer|socket|target|mount|path|slice|scope|device|swap|automount))\b/,
+      )?.[1] ?? "";
+    let named = dots.filter((i) => qnames.has(blockName(i)) || qnames.has(blockBase(i)));
+    if (named.length > 1) {
+      const qtype =
+        (ctx.intent + " " + ctx.args)
           .toLowerCase()
-          .replace(/\.(service|timer|socket|target|mount|path|slice|scope|device|swap|automount)$/, "");
-      // Instance units — getty@tty1.service — answer to their base name, and a bare question word can
-      // collide across unit types: "getty" matches both getty@tty1.service and getty.target. Match on
-      // the base, then prefer the type the question named; a still-ambiguous question keeps every
-      // matching block rather than dropping the asked one.
-      const blockBase = (i: number): string => blockName(i).replace(/@.*$/, "");
-      const blockType = (i: number): string =>
-        (ctx.lines[i] ?? "").match(
-          /\.((service|timer|socket|target|mount|path|slice|scope|device|swap|automount))\b/,
-        )?.[1] ?? "";
-      let named = dots.filter((i) => qnames.has(blockName(i)) || qnames.has(blockBase(i)));
-      if (named.length > 1) {
-        const qtype =
-          (ctx.intent + " " + ctx.args)
-            .toLowerCase()
-            .match(/\b(service|timer|socket|target|mount|path|slice|scope|device|swap|automount)s?\b/)?.[1] ?? "";
-        if (qtype) {
-          const typed = named.filter((i) => blockType(i) === qtype);
-          if (typed.length) named = typed;
-        }
+          .match(/\b(service|timer|socket|target|mount|path|slice|scope|device|swap|automount)s?\b/)?.[1] ?? "";
+      if (qtype) {
+        const typed = named.filter((i) => blockType(i) === qtype);
+        if (typed.length) named = typed;
       }
-      const use = named.length ? named : dots;
-      for (const dot of use) {
-        for (let i = dot; i < Math.min(ctx.lines.length, dot + 8); i++) {
-          // A short block must not bleed into the next unit: any fresh unit header — active ● or
-          // inactive ○ — ends the scan, or the next unit's Active line would arrive orphaned under
-          // this service's name with its own header dropped.
-          if (
-            i > dot &&
-            /^\s*\S\s+\S+\.(service|timer|socket|target|mount|path|slice|scope|device|swap|automount)\b/.test(
-              ctx.lines[i] ?? "",
-            )
+    }
+    const use = named.length ? named : dots;
+    for (const dot of use) {
+      for (let i = dot; i < Math.min(ctx.lines.length, dot + 8); i++) {
+        // A short block must not bleed into the next unit: any fresh unit header — active ● or
+        // inactive ○ — ends the scan, or the next unit's Active line would arrive orphaned under
+        // this service's name with its own header dropped.
+        if (
+          i > dot &&
+          /^\s*\S\s+\S+\.(service|timer|socket|target|mount|path|slice|scope|device|swap|automount)\b/.test(
+            ctx.lines[i] ?? "",
           )
-            break;
-          if (
-            /^\s*\S\s+\S+\.(service|timer|socket|target|mount|path|slice|scope|device|swap|automount)\b/.test(
-              ctx.lines[i] ?? "",
-            ) ||
-            /^\s+(Active:|Main PID:|Loaded:)/.test(ctx.lines[i] ?? "")
-          ) {
-            ctx.certifyRequired(i);
-          }
+        )
+          break;
+        if (
+          /^\s*\S\s+\S+\.(service|timer|socket|target|mount|path|slice|scope|device|swap|automount)\b/.test(
+            ctx.lines[i] ?? "",
+          ) ||
+          /^\s+(Active:|Main PID:|Loaded:)/.test(ctx.lines[i] ?? "")
+        ) {
+          ctx.certifyRequired(i);
         }
       }
-      // When the question names its unit, status ctx.lines inside OTHER units' blocks are contradiction-
-      // risk noise however they were selected: an `Active: active` line belonging to a neighbor reads
-      // as the answer under the asked unit's name. Strip them; the named block's own ctx.lines stay.
-      if (named.length) {
-        const unitRe = /^\s*\S\s+\S+\.(service|timer|socket|target|mount|path|slice|scope|device|swap|automount)\b/;
-        const foreign = new Set<number>();
-        for (const d of dots) {
-          if (use.includes(d)) continue;
-          for (let i = d; i < Math.min(ctx.lines.length, d + 8); i++) {
-            if (i > d && unitRe.test(ctx.lines[i] ?? "")) break;
-            foreign.add(i);
-          }
+    }
+    // When the question names its unit, status ctx.lines inside OTHER units' blocks are contradiction-
+    // risk noise however they were selected: an `Active: active` line belonging to a neighbor reads
+    // as the answer under the asked unit's name. Strip them; the named block's own ctx.lines stay.
+    if (named.length) {
+      const unitRe = /^\s*\S\s+\S+\.(service|timer|socket|target|mount|path|slice|scope|device|swap|automount)\b/;
+      const foreign = new Set<number>();
+      for (const d of dots) {
+        if (use.includes(d)) continue;
+        for (let i = d; i < Math.min(ctx.lines.length, d + 8); i++) {
+          if (i > d && unitRe.test(ctx.lines[i] ?? "")) break;
+          foreign.add(i);
         }
-        for (const i of [...ctx.chosen]) {
-          if (
-            foreign.has(i) &&
-            /^\s+(Active:|Main PID:|Loaded:)/.test(ctx.lines[i] ?? "") &&
-            !ctx.structurallyAdded.has(i)
-          ) {
-            ctx.chosen.delete(i);
-          }
+      }
+      for (const i of [...ctx.chosen]) {
+        if (
+          foreign.has(i) &&
+          /^\s+(Active:|Main PID:|Loaded:)/.test(ctx.lines[i] ?? "") &&
+          !ctx.structurallyAdded.has(i)
+        ) {
+          ctx.chosen.delete(i);
         }
       }
     }
@@ -4436,31 +4386,7 @@ function durationRescue(ctx: RescueCtx): void {
     });
     // "Slowest query against orders" ranks within the rows that mention orders — the overall winner
     // from another table is not the answer, and certifying it omits the real one.
-    const scopeStop = new Set([
-      "what",
-      "which",
-      "was",
-      "were",
-      "the",
-      "slowest",
-      "fastest",
-      "longest",
-      "shortest",
-      "query",
-      "queries",
-      "duration",
-      "latency",
-      "against",
-      "took",
-      "time",
-      "for",
-      "ms",
-      "did",
-      "take",
-      "long",
-      "how",
-    ]);
-    const scopeWords = norm.split(/[^a-z]+/).filter((w) => w.length >= 4 && !scopeStop.has(w));
+    const scopeWords = norm.split(/[^a-z]+/).filter((w) => w.length >= 4 && !DURATION_SCOPE_STOP.has(w));
     let rows = allRows;
     if (scopeWords.length) {
       const scoped = allRows.filter(([, i]) => {
@@ -4510,14 +4436,13 @@ function dnsAnswerRescue(ctx: RescueCtx): void {
   // answer section carries the records. Resolution ctx.intent extracts the answer rows and their header.
   if (/\b(resolve|resolves|resolving|resolution|ip|address|lookup|dns|point)\b/.test(ctx.queryNorm)) {
     const ans = ctx.lines.findIndex((l) => /^\s*;;\s*ANSWER SECTION/.test(l ?? ""));
-    if (ans >= 0) {
-      ctx.certifyRequired(ans);
-      for (let i = ans + 1; i < Math.min(ctx.lines.length, ans + 12); i++) {
-        const l = ctx.lines[i] ?? "";
-        if (!l.trim() || /^\s*;;/.test(l)) break;
-        if (/\bIN\s+(A|AAAA|CNAME|MX|TXT|NS|SOA|PTR|SRV)\b/.test(l)) {
-          ctx.certifyRequired(i);
-        }
+    if (!(ans >= 0)) return;
+    ctx.certifyRequired(ans);
+    for (let i = ans + 1; i < Math.min(ctx.lines.length, ans + 12); i++) {
+      const l = ctx.lines[i] ?? "";
+      if (!l.trim() || /^\s*;;/.test(l)) break;
+      if (/\bIN\s+(A|AAAA|CNAME|MX|TXT|NS|SOA|PTR|SRV)\b/.test(l)) {
+        ctx.certifyRequired(i);
       }
     }
   }
@@ -4526,17 +4451,16 @@ function dnsAnswerRescue(ctx: RescueCtx): void {
 /** `filter`'s severity rescue. */
 function severityRescue(ctx: RescueCtx): void {
   const sevQ = ctx.queryNorm.match(/\b(critical|crit|emergency|emerg|fatal|panic|severe|severity)\b/);
-  if (sevQ) {
-    // Criticality is a family, not a literal: a question about critical events binds rows declaring
-    // any high-severity level — emergency, fatal, panic — since the word "critical" itself rarely
-    // appears in the rows that are its answer.
-    const sevRe = /\b(emerg|emergency|crit|critical|fatal|panic|alert)\b/i;
-    ctx.lines.forEach((l, i) => {
-      if (sevRe.test(l ?? "")) {
-        ctx.certifyRequired(i);
-      }
-    });
-  }
+  if (!sevQ) return;
+  // Criticality is a family, not a literal: a question about critical events binds rows declaring
+  // any high-severity level — emergency, fatal, panic — since the word "critical" itself rarely
+  // appears in the rows that are its answer.
+  const sevRe = /\b(emerg|emergency|crit|critical|fatal|panic|alert)\b/i;
+  ctx.lines.forEach((l, i) => {
+    if (sevRe.test(l ?? "")) {
+      ctx.certifyRequired(i);
+    }
+  });
 }
 
 /** `filter`'s slow-query rescue. */
@@ -4669,33 +4593,7 @@ function dockerInspectRescue(ctx: RescueCtx): void {
     }
     if (named.length === 1) {
       const [st, en] = named[0]!;
-      const stopwords = new Set([
-        "what",
-        "is",
-        "the",
-        "of",
-        "for",
-        "container",
-        "docker",
-        "inspect",
-        "does",
-        "do",
-        "a",
-        "an",
-        "in",
-        "on",
-        "its",
-        "it",
-        "which",
-        "how",
-        "much",
-        "many",
-        "are",
-        "there",
-        "any",
-        "running",
-      ]);
-      const qw = ctx.queryNorm.split(/[^a-z]+/).filter((w) => w.length >= 3 && !stopwords.has(w));
+      const qw = ctx.queryNorm.split(/[^a-z]+/).filter((w) => w.length >= 3 && !DOCKER_INSPECT_STOPWORDS.has(w));
       // Keys hide anywhere in the line — inline objects carry `"HostConfig": { "RestartPolicy": ...`
       // on one row — so every key occurrence in the line is a candidate, not just the leading one.
       const keyLines: number[] = [];
@@ -4742,20 +4640,19 @@ function dockerInspectRescue(ctx: RescueCtx): void {
 /** `filter`'s vulnerability-report rescue. */
 function vulnReportRescue(ctx: RescueCtx): void {
   const vsec = /\b(vulnerab|severity|securit|cve|advisor|exploit)\w*/.test(ctx.queryNorm);
-  if (vsec) {
-    let sevRows = ctx.scanRows((line) => /^\s*Severity:\s*(high|critical)\b/i.test(line));
-    // pip-audit tables carry no Severity column — the CVE identifier itself certifies the row.
-    if (!sevRows.length) sevRows = ctx.scanRows((line) => /\bCVE-\d{4}-\d{4,7}\b/.test(line));
-    if (sevRows.length >= 1 && sevRows.length <= 10) {
-      for (const sr of sevRows) {
-        for (let j = Math.max(0, sr - 2); j <= Math.min(ctx.lines.length - 1, sr + 2); j++) {
-          if ((ctx.lines[j] ?? "").trim().length > 2) {
-            ctx.certifyRequired(j);
-          }
+  if (!vsec) return;
+  let sevRows = ctx.scanRows((line) => /^\s*Severity:\s*(high|critical)\b/i.test(line));
+  // pip-audit tables carry no Severity column — the CVE identifier itself certifies the row.
+  if (!sevRows.length) sevRows = ctx.scanRows((line) => /\bCVE-\d{4}-\d{4,7}\b/.test(line));
+  if (sevRows.length >= 1 && sevRows.length <= 10) {
+    for (const sr of sevRows) {
+      for (let j = Math.max(0, sr - 2); j <= Math.min(ctx.lines.length - 1, sr + 2); j++) {
+        if ((ctx.lines[j] ?? "").trim().length > 2) {
+          ctx.certifyRequired(j);
         }
       }
-      for (const i of ctx.scanRows((line) => /^\s*\d+ vulnerabilities?\s*\(/.test(line))) ctx.certifyRequired(i);
     }
+    for (const i of ctx.scanRows((line) => /^\s*\d+ vulnerabilities?\s*\(/.test(line))) ctx.certifyRequired(i);
   }
 }
 
@@ -4771,30 +4668,29 @@ function crosstabTableRescue(ctx: RescueCtx): void {
       break;
     }
   }
-  if (ctHeader >= 0) {
-    const rowHits: number[] = [];
-    for (let i = ctHeader + 1; i < ctx.lines.length; i++) {
-      const lm = (ctx.lines[i] ?? "").match(/^\s*([A-Za-z]+):\s+\d/);
-      if (!lm) {
-        if (rowHits.length) break;
-        continue;
-      }
-      const label = lm[1]!.toLowerCase();
-      const labelHit =
-        ctx.queryNorm.includes(label) ||
-        (label === "mem" && /\bmemory\b/.test(ctx.queryNorm)) ||
-        (label === "mem" && /\bram\b/.test(ctx.queryNorm));
-      const colHit = ctCols.some(
-        (c) => c.length >= 4 && new RegExp("\\b" + c.replace(/[^a-z]/g, "") + "\\b").test(ctx.queryNorm),
-      );
-      if (labelHit && colHit) rowHits.push(i);
+  if (!(ctHeader >= 0)) return;
+  const rowHits: number[] = [];
+  for (let i = ctHeader + 1; i < ctx.lines.length; i++) {
+    const lm = (ctx.lines[i] ?? "").match(/^\s*([A-Za-z]+):\s+\d/);
+    if (!lm) {
+      if (rowHits.length) break;
+      continue;
     }
-    if (rowHits.length) {
-      ctx.chosen.add(ctHeader);
-      for (const ri of rowHits) ctx.chosen.add(ri);
-      for (const ri of rowHits) ctx.structurallyAdded.add(ri);
-      ctx.structurallyAdded.add(ctHeader);
-    }
+    const label = lm[1]!.toLowerCase();
+    const labelHit =
+      ctx.queryNorm.includes(label) ||
+      (label === "mem" && /\bmemory\b/.test(ctx.queryNorm)) ||
+      (label === "mem" && /\bram\b/.test(ctx.queryNorm));
+    const colHit = ctCols.some(
+      (c) => c.length >= 4 && new RegExp("\\b" + c.replace(/[^a-z]/g, "") + "\\b").test(ctx.queryNorm),
+    );
+    if (labelHit && colHit) rowHits.push(i);
+  }
+  if (rowHits.length) {
+    ctx.chosen.add(ctHeader);
+    for (const ri of rowHits) ctx.chosen.add(ri);
+    for (const ri of rowHits) ctx.structurallyAdded.add(ri);
+    ctx.structurallyAdded.add(ctHeader);
   }
 }
 
@@ -4831,60 +4727,7 @@ function exitStatusRescue(ctx: RescueCtx): void {
     // job's nonzero exit: unscoped rows would ctx.certify a failure the evidence does not support
     // while the subject's own outcome stays invisible. Rows must mention a content word or the
     // pass stays silent and the question falls through to the model.
-    const failStop = new Set([
-      "did",
-      "do",
-      "does",
-      "any",
-      "the",
-      "fail",
-      "failed",
-      "fails",
-      "failure",
-      "failures",
-      "error",
-      "errors",
-      "crash",
-      "crashed",
-      "job",
-      "jobs",
-      "task",
-      "tasks",
-      "there",
-      "have",
-      "has",
-      "with",
-      "what",
-      "which",
-      "were",
-      "was",
-      "are",
-      "is",
-      "exit",
-      "exits",
-      "exited",
-      // Generic category nouns are never subjects — "which commands failed" asks about every row,
-      // and scoping to the word "commands" would reject them all exactly when failures exist.
-      "command",
-      "commands",
-      "process",
-      "processes",
-      "service",
-      "services",
-      "script",
-      "scripts",
-      "program",
-      "programs",
-      "container",
-      "containers",
-      "pod",
-      "pods",
-      "host",
-      "hosts",
-      "run",
-      "runs",
-    ]);
-    const scopeWords = ctx.queryNorm.split(/[^a-z0-9]+/).filter((w) => w.length >= 4 && !failStop.has(w));
+    const scopeWords = ctx.queryNorm.split(/[^a-z0-9]+/).filter((w) => w.length >= 4 && !EXIT_STATUS_FAIL_STOP.has(w));
     const scopedHits = scopeWords.length
       ? exitHits.filter((i) => {
           const low = (ctx.lines[i] ?? "").toLowerCase();
@@ -4917,24 +4760,23 @@ function kubectlEventRescue(ctx: RescueCtx): void {
   // exactly the rows carrying it with their header. The severity word must come from the question:
   // every-events output carries rows of several classes, and only the asked class is evidence.
   const sevM = ctx.queryNorm.match(/\b(warning|warnings|error|errors|normal)\b/);
-  if (sevM) {
-    const sev = sevM[1]!.replace(/s$/, "");
-    let ktHeader = -1;
-    for (let i = 0; i < Math.min(ctx.lines.length, 6); i++) {
-      if (/^\s*LAST SEEN\s+TYPE\s+/.test(ctx.lines[i] ?? "") || /^\s*TYPE\s+REASON\s+/.test(ctx.lines[i] ?? "")) {
-        ktHeader = i;
-        break;
-      }
+  if (!sevM) return;
+  const sev = sevM[1]!.replace(/s$/, "");
+  let ktHeader = -1;
+  for (let i = 0; i < Math.min(ctx.lines.length, 6); i++) {
+    if (/^\s*LAST SEEN\s+TYPE\s+/.test(ctx.lines[i] ?? "") || /^\s*TYPE\s+REASON\s+/.test(ctx.lines[i] ?? "")) {
+      ktHeader = i;
+      break;
     }
-    if (ktHeader >= 0) {
-      const ktHits = ctx.scanRows((line) => {
-        const parts = line.trim().split(/\s{2,}/);
-        return parts.length >= 3 && parts.some((c) => c.toLowerCase() === sev);
-      }, ktHeader + 1);
-      if (ktHits.length >= 1 && ktHits.length <= 30) {
-        ctx.certify(ktHeader);
-        ctx.certifyRows(ktHits);
-      }
+  }
+  if (ktHeader >= 0) {
+    const ktHits = ctx.scanRows((line) => {
+      const parts = line.trim().split(/\s{2,}/);
+      return parts.length >= 3 && parts.some((c) => c.toLowerCase() === sev);
+    }, ktHeader + 1);
+    if (ktHits.length >= 1 && ktHits.length <= 30) {
+      ctx.certify(ktHeader);
+      ctx.certifyRows(ktHits);
     }
   }
 }
@@ -4944,24 +4786,23 @@ function mountRowRescue(ctx: RescueCtx): void {
   const queryLower = ctx.intent.toLowerCase();
   const mpM = queryLower.match(/\bmounted\s+(?:at|on)\s+(\/[\w./-]*)|(?:at|on)\s+(\/[\w./-]+)\s+mounted\b/);
   const mp = (mpM?.[1] ?? mpM?.[2] ?? "").replace(/[?.,]+$/, "");
-  if (mp.length > 1) {
-    const rows: number[] = [];
-    for (let i = 0; i < ctx.lines.length; i++) {
-      const l = ctx.lines[i] ?? "";
-      if (/^[\w├└─|]/.test(l) && /\S/.test(l) && new RegExp("\\s" + escapeRegExp(mp) + "\\s*$").test(l)) {
-        rows.push(i);
-        for (let j = i - 1; j >= 0; j--) {
-          const pl = ctx.lines[j] ?? "";
-          if (/^\S/.test(pl) && /\bdisk\b/.test(pl)) {
-            rows.push(j);
-            break;
-          }
-          if (/^\S/.test(pl) && !/\bdisk\b/.test(pl)) break;
+  if (!(mp.length > 1)) return;
+  const rows: number[] = [];
+  for (let i = 0; i < ctx.lines.length; i++) {
+    const l = ctx.lines[i] ?? "";
+    if (/^[\w├└─|]/.test(l) && /\S/.test(l) && new RegExp("\\s" + escapeRegExp(mp) + "\\s*$").test(l)) {
+      rows.push(i);
+      for (let j = i - 1; j >= 0; j--) {
+        const pl = ctx.lines[j] ?? "";
+        if (/^\S/.test(pl) && /\bdisk\b/.test(pl)) {
+          rows.push(j);
+          break;
         }
+        if (/^\S/.test(pl) && !/\bdisk\b/.test(pl)) break;
       }
     }
-    ctx.certifyBounded(rows, 8);
   }
+  ctx.certifyBounded(rows, 8);
 }
 
 /** `filter`'s find-output rescue. */
@@ -4994,40 +4835,39 @@ function gitStatusSectionRescue(ctx: RescueCtx): void {
   const wantModified = /\bmodified\b/.test(ctx.queryNorm);
   const wantUntracked = /\buntracked\b/.test(ctx.queryNorm);
   const wantStaged = /\b(staged|staged)\b/.test(ctx.queryNorm) || /\bto be committed\b/.test(ctx.queryNorm);
-  if (wantModified || wantUntracked || wantStaged) {
-    const gsHits: number[] = [];
-    let inUntracked = false;
-    let inStaged = false;
-    for (let i = 0; i < ctx.lines.length; i++) {
-      const l = ctx.lines[i] ?? "";
-      if (/^Untracked files:/.test(l)) {
-        inUntracked = true;
-        inStaged = false;
-        continue;
-      }
-      if (/^Changes to be committed:/.test(l)) {
-        inStaged = true;
-        inUntracked = false;
-        continue;
-      }
-      if (/^Changes not staged/.test(l)) {
-        inStaged = false;
-        inUntracked = false;
-        continue;
-      }
-      if (/^\S/.test(l)) {
-        if (/^\S/.test(l) && !/^(Untracked|Changes)/.test(l)) {
-          inUntracked = false;
-          inStaged = false;
-        }
-      }
-      if (wantModified && /^\s+(modified|deleted):\s+\S/.test(l) && !inStaged) gsHits.push(i);
-      else if (wantStaged && /^\s+(modified|new file|deleted|renamed):\s+\S/.test(l) && inStaged) gsHits.push(i);
-      else if (wantUntracked && inUntracked && /^\s+\S/.test(l) && !/^\s*\(/.test(l) && l.trim().length > 1)
-        gsHits.push(i);
+  if (!(wantModified || wantUntracked || wantStaged)) return;
+  const gsHits: number[] = [];
+  let inUntracked = false;
+  let inStaged = false;
+  for (let i = 0; i < ctx.lines.length; i++) {
+    const l = ctx.lines[i] ?? "";
+    if (/^Untracked files:/.test(l)) {
+      inUntracked = true;
+      inStaged = false;
+      continue;
     }
-    ctx.certifyBounded(gsHits, 30);
+    if (/^Changes to be committed:/.test(l)) {
+      inStaged = true;
+      inUntracked = false;
+      continue;
+    }
+    if (/^Changes not staged/.test(l)) {
+      inStaged = false;
+      inUntracked = false;
+      continue;
+    }
+    if (/^\S/.test(l)) {
+      if (/^\S/.test(l) && !/^(Untracked|Changes)/.test(l)) {
+        inUntracked = false;
+        inStaged = false;
+      }
+    }
+    if (wantModified && /^\s+(modified|deleted):\s+\S/.test(l) && !inStaged) gsHits.push(i);
+    else if (wantStaged && /^\s+(modified|new file|deleted|renamed):\s+\S/.test(l) && inStaged) gsHits.push(i);
+    else if (wantUntracked && inUntracked && /^\s+\S/.test(l) && !/^\s*\(/.test(l) && l.trim().length > 1)
+      gsHits.push(i);
   }
+  ctx.certifyBounded(gsHits, 30);
 }
 
 /** `filter`'s ping-statistics rescue. */
@@ -5084,14 +4924,13 @@ function kernelLogRescue(ctx: RescueCtx): void {
 /** `filter`'s login-listing rescue. */
 function loginListingRescue(ctx: RescueCtx): void {
   const lm2 = ctx.intent.match(/\b(?:when did|did)\s+([a-z][a-z0-9_-]{1,31})\s+(?:last\s+)?log\s*in\b/i);
-  if (lm2) {
-    const user = lm2[1]!.toLowerCase();
-    const uHits = ctx.scanRows((line) => {
-      const first = (line.trim().split(/\s+/)[0] ?? "").toLowerCase();
-      return first === user && /\d/.test(line);
-    });
-    ctx.certifyBounded(uHits, 5);
-  }
+  if (!lm2) return;
+  const user = lm2[1]!.toLowerCase();
+  const uHits = ctx.scanRows((line) => {
+    const first = (line.trim().split(/\s+/)[0] ?? "").toLowerCase();
+    return first === user && /\d/.test(line);
+  });
+  ctx.certifyBounded(uHits, 5);
 }
 
 /** `filter`'s outdated-package rescue. */
@@ -5100,14 +4939,13 @@ function outdatedPackageRescue(ctx: RescueCtx): void {
     const hdrIdx = ctx.lines.findIndex(
       (l) => /^\s*Package\s+/.test(l ?? "") && /\b(Current|Wanted|Latest)\b/.test(l ?? ""),
     );
-    if (hdrIdx >= 0) {
-      ctx.certify(hdrIdx);
-      for (let i = hdrIdx + 1; i < ctx.lines.length; i++) {
-        const parts = (ctx.lines[i] ?? "").trim().split(/\s+/);
-        if (parts.length >= 3 && (/\d/.test(parts[1] ?? "") || /^missing$/i.test(parts[1] ?? ""))) {
-          ctx.certify(i);
-        } else if ((ctx.lines[i] ?? "").trim()) break;
-      }
+    if (!(hdrIdx >= 0)) return;
+    ctx.certify(hdrIdx);
+    for (let i = hdrIdx + 1; i < ctx.lines.length; i++) {
+      const parts = (ctx.lines[i] ?? "").trim().split(/\s+/);
+      if (parts.length >= 3 && (/\d/.test(parts[1] ?? "") || /^missing$/i.test(parts[1] ?? ""))) {
+        ctx.certify(i);
+      } else if ((ctx.lines[i] ?? "").trim()) break;
     }
   }
 }
@@ -5119,43 +4957,41 @@ function systemctlListUnitsRescue(ctx: RescueCtx): void {
   // the UNIT header row must be present, so prose mentioning failed never fires.
   if (/\b(fail|failed|failure|error|inactive|dead|broken)\b/.test(ctx.queryNorm)) {
     const hdr = ctx.lines.findIndex((l) => /^UNIT\s+LOAD\s+ACTIVE\s+SUB/.test((l ?? "").trim()));
-    if (hdr >= 0) {
-      // Every asked type binds, and negated types subtract — "services and timers" keeps both,
-      // "units, excluding services" keeps everything but.
-      const typeInc = new Set<string>();
-      for (const wm of ctx.queryNorm.matchAll(
-        /\b(?:which|what)\s+((?:services?|sockets?|timers?|mounts?)(?:\s+(?:and|or)?\s*(?:services?|sockets?|timers?|mounts?))*)/g,
-      )) {
-        for (const t of wm[1]!.match(/services?|sockets?|timers?|mounts?/g) ?? [])
-          typeInc.add("." + t.replace(/s$/, ""));
-      }
-      for (const tm of [...typeInc]) {
-        if (new RegExp("(?:not|except|excluding|without)\\s+" + tm.slice(1) + "s?").test(ctx.queryNorm))
-          typeInc.delete(tm);
-      }
-      const typeExc = new Set(
-        [...ctx.queryNorm.matchAll(/(?:not|except|excluding|without)\s+(services?|sockets?|timers?|mounts?)\b/g)].map(
-          (tm) => "." + tm[1]!.replace(/s$/, ""),
-        ),
+    if (!(hdr >= 0)) return;
+    // Every asked type binds, and negated types subtract — "services and timers" keeps both,
+    // "units, excluding services" keeps everything but.
+    const typeInc = new Set<string>();
+    for (const wm of ctx.queryNorm.matchAll(
+      /\b(?:which|what)\s+((?:services?|sockets?|timers?|mounts?)(?:\s+(?:and|or)?\s*(?:services?|sockets?|timers?|mounts?))*)/g,
+    )) {
+      for (const t of wm[1]!.match(/services?|sockets?|timers?|mounts?/g) ?? []) typeInc.add("." + t.replace(/s$/, ""));
+    }
+    for (const tm of [...typeInc]) {
+      if (new RegExp("(?:not|except|excluding|without)\\s+" + tm.slice(1) + "s?").test(ctx.queryNorm))
+        typeInc.delete(tm);
+    }
+    const typeExc = new Set(
+      [...ctx.queryNorm.matchAll(/(?:not|except|excluding|without)\s+(services?|sockets?|timers?|mounts?)\b/g)].map(
+        (tm) => "." + tm[1]!.replace(/s$/, ""),
+      ),
+    );
+    const uHits = ctx.scanRows((line) => {
+      const parts = line.trim().split(/\s+/);
+      const unitName = parts[0] ?? "";
+      const typeOk =
+        (typeInc.size === 0 || [...typeInc].some((t) => unitName.endsWith(t))) &&
+        ![...typeExc].some((t) => unitName.endsWith(t));
+      return (
+        parts.length >= 4 &&
+        typeOk &&
+        ((parts[2] === "failed" && /\b(fail|failed|failure|error|broken)\b/.test(ctx.queryNorm)) ||
+          (parts[2] === "inactive" && /\b(inactive|dead|stopped)\b/.test(ctx.queryNorm)) ||
+          (parts[3] === "dead" && /\b(dead|inactive)\b/.test(ctx.queryNorm)))
       );
-      const uHits = ctx.scanRows((line) => {
-        const parts = line.trim().split(/\s+/);
-        const unitName = parts[0] ?? "";
-        const typeOk =
-          (typeInc.size === 0 || [...typeInc].some((t) => unitName.endsWith(t))) &&
-          ![...typeExc].some((t) => unitName.endsWith(t));
-        return (
-          parts.length >= 4 &&
-          typeOk &&
-          ((parts[2] === "failed" && /\b(fail|failed|failure|error|broken)\b/.test(ctx.queryNorm)) ||
-            (parts[2] === "inactive" && /\b(inactive|dead|stopped)\b/.test(ctx.queryNorm)) ||
-            (parts[3] === "dead" && /\b(dead|inactive)\b/.test(ctx.queryNorm)))
-        );
-      }, hdr + 1);
-      if (uHits.length >= 1 && uHits.length <= 25) {
-        ctx.certify(hdr);
-        ctx.certifyRows(uHits);
-      }
+    }, hdr + 1);
+    if (uHits.length >= 1 && uHits.length <= 25) {
+      ctx.certify(hdr);
+      ctx.certifyRows(uHits);
     }
   }
 }
@@ -5218,21 +5054,19 @@ function statusValueRescue(ctx: RescueCtx): void {
   const stV = ctx.queryNorm.match(
     /\b(crashloopbackoff|imagepullbackoff|pending|completed|terminating|evicted|oomkilled)\b/,
   );
-  if (stV) {
-    const kubeHdr = ctx.lines.findIndex(
-      (l) =>
-        (/\bNAMESPACE\b/.test(l ?? "") && /\bSTATUS\b/.test(l ?? "")) ||
-        /^NAME\s+READY\s+STATUS/.test((l ?? "").trim()),
-    );
-    const stWord = stV[1]!.toUpperCase();
-    const kHits = ctx.scanRows((line) => {
-      const parts = line.trim().split(/\s+/);
-      return parts.length >= 4 && parts.some((c) => c.toUpperCase().startsWith(stWord));
-    });
-    if (kubeHdr >= 0 && kHits.length >= 1 && kHits.length <= 25) {
-      ctx.certify(kubeHdr);
-      ctx.certifyRows(kHits);
-    }
+  if (!stV) return;
+  const kubeHdr = ctx.lines.findIndex(
+    (l) =>
+      (/\bNAMESPACE\b/.test(l ?? "") && /\bSTATUS\b/.test(l ?? "")) || /^NAME\s+READY\s+STATUS/.test((l ?? "").trim()),
+  );
+  const stWord = stV[1]!.toUpperCase();
+  const kHits = ctx.scanRows((line) => {
+    const parts = line.trim().split(/\s+/);
+    return parts.length >= 4 && parts.some((c) => c.toUpperCase().startsWith(stWord));
+  });
+  if (kubeHdr >= 0 && kHits.length >= 1 && kHits.length <= 25) {
+    ctx.certify(kubeHdr);
+    ctx.certifyRows(kHits);
   }
 }
 
@@ -5242,14 +5076,13 @@ function grepContextRescue(ctx: RescueCtx): void {
   // question asking where something is defined binds every row mentioning the symbol, whichever
   // separator shapes grep printed.
   const wm2 = ctx.intent.match(/\bwhere\s+(?:is|are|does)\b/i);
-  if (wm2) {
-    const words = (ctx.intent.match(/[A-Za-z][A-Za-z0-9_.-]{2,30}/g) ?? []).filter(
-      (w) => !/^(where|is|are|does|the|a|an|do|did|defined|definition|declared|used|function|variable|const)$/i.test(w),
-    );
-    if (words.length) {
-      const gHits = ctx.scanRows((line) => /^\S+[:\-]\d+[:\-]/.test(line) && words.some((w) => line.includes(w)));
-      ctx.certifyBounded(gHits, 15);
-    }
+  if (!wm2) return;
+  const words = (ctx.intent.match(/[A-Za-z][A-Za-z0-9_.-]{2,30}/g) ?? []).filter(
+    (w) => !/^(where|is|are|does|the|a|an|do|did|defined|definition|declared|used|function|variable|const)$/i.test(w),
+  );
+  if (words.length) {
+    const gHits = ctx.scanRows((line) => /^\S+[:\-]\d+[:\-]/.test(line) && words.some((w) => line.includes(w)));
+    ctx.certifyBounded(gHits, 15);
   }
 }
 
@@ -5307,9 +5140,8 @@ function compilerWarningRescue(ctx: RescueCtx): void {
         else break;
       }
     }
-    if (cwHits.size >= 1 && cwHits.size <= 40) {
-      ctx.certifyRows(cwHits);
-    }
+    if (!(cwHits.size >= 1 && cwHits.size <= 40)) return;
+    ctx.certifyRows(cwHits);
   }
 }
 
@@ -5327,9 +5159,8 @@ function toolErrorRescue(ctx: RescueCtx): void {
 function grepCountRescue(ctx: RescueCtx): void {
   if (/\bhow many\b/.test(ctx.queryNorm)) {
     const cntRows = ctx.scanRows((line) => /^\S+:\d+$/.test(line.trim()));
-    if (cntRows.length >= 2 && cntRows.length <= 40) {
-      ctx.certifyRows(cntRows);
-    }
+    if (!(cntRows.length >= 2 && cntRows.length <= 40)) return;
+    ctx.certifyRows(cntRows);
   }
 }
 
@@ -5509,27 +5340,14 @@ function markdownSectionRescue(ctx: RescueCtx): void {
 /** `filter`'s kubectl-key-value rescue. */
 function kubectlKvRescue(ctx: RescueCtx): void {
   const kvWords = ctx.queryNorm.split(/[^a-z0-9]+/).filter((w) => w.length >= 2);
-  const kvStop = new Set([
-    "what",
-    "the",
-    "pod",
-    "pods",
-    "address",
-    "value",
-    "does",
-    "kubectl",
-    "describe",
-    "show",
-    "get",
-    "service",
-  ]);
   const kvHits = ctx.scanRows((line) => {
     const m = /^([A-Za-z][A-Za-z ]{1,30}):\s+(\S.*)$/.exec(line.trim());
     if (!m || (m[1] ?? "").trim().split(/\s+/).length > 3) return false;
     const key = (m[1] ?? "").toLowerCase().replace(/\s+/g, "");
     return kvWords.some(
       (w) =>
-        !kvStop.has(w) && (key === w || (key.length > 2 && w.length > 2 && (key.startsWith(w) || w.startsWith(key)))),
+        !KUBECTL_KV_STOP.has(w) &&
+        (key === w || (key.length > 2 && w.length > 2 && (key.startsWith(w) || w.startsWith(key)))),
     );
   });
   let kvShape = 0;
@@ -5637,15 +5455,14 @@ function lowercaseStatusRescue(ctx: RescueCtx): void {
         break;
       }
     }
-    if (stHeader >= 0) {
-      const stHits = ctx.scanRows((line) => {
-        const parts = line.trim().split(/\s+/);
-        return parts.length >= 3 && parts.some((c) => /^(failed|error|uninstalling|pending-install)$/.test(c));
-      }, stHeader + 1);
-      if (stHits.length >= 1 && stHits.length <= 20) {
-        ctx.certify(stHeader);
-        ctx.certifyRows(stHits);
-      }
+    if (!(stHeader >= 0)) return;
+    const stHits = ctx.scanRows((line) => {
+      const parts = line.trim().split(/\s+/);
+      return parts.length >= 3 && parts.some((c) => /^(failed|error|uninstalling|pending-install)$/.test(c));
+    }, stHeader + 1);
+    if (stHits.length >= 1 && stHits.length <= 20) {
+      ctx.certify(stHeader);
+      ctx.certifyRows(stHits);
     }
   }
 }
@@ -5669,26 +5486,6 @@ function resolverConfigRescue(ctx: RescueCtx): void {
 /** `filter`'s json-scalar rescue. */
 function jsonScalarRescue(ctx: RescueCtx): void {
   const jqWords = ctx.queryNorm.split(/[^a-z0-9]+/).filter((w) => w.length >= 2);
-  const jqStop = new Set([
-    "what",
-    "the",
-    "is",
-    "in",
-    "of",
-    "does",
-    "pod",
-    "pods",
-    "value",
-    "json",
-    "kubectl",
-    "get",
-    "show",
-    "it",
-    "its",
-    "are",
-    "there",
-    "which",
-  ]);
   const byKey = new Map<string, number[]>();
   for (let i = 0; i < ctx.lines.length; i++) {
     const m4 = /^\s*"([A-Za-z_]\w*)"\s*:\s*("?[^{}\[\]"\s][^",]*"?)\s*,?\s*$/.exec(ctx.lines[i] ?? "");
@@ -5697,31 +5494,30 @@ function jsonScalarRescue(ctx: RescueCtx): void {
     if (!byKey.has(key)) byKey.set(key, []);
     byKey.get(key)!.push(i);
   }
-  if (byKey.size >= 3) {
-    const jHits = new Set<number>();
-    for (const [key, idxs] of byKey) {
-      if (idxs.length !== 1) continue;
-      const parts = key
-        .split(/_|(?=[A-Z])/)
-        .map((x) => x.toLowerCase())
-        .filter(Boolean);
-      const keyL = key.toLowerCase();
-      for (const w of jqWords) {
-        if (jqStop.has(w)) continue;
-        if (
-          keyL === w ||
-          parts.includes(w) ||
-          (w.length > 3 && keyL.startsWith(w)) ||
-          (w.length >= 2 && keyL.length > w.length + 1 && keyL.endsWith(w))
-        ) {
-          jHits.add(idxs[0]!);
-          break;
-        }
+  if (!(byKey.size >= 3)) return;
+  const jHits = new Set<number>();
+  for (const [key, idxs] of byKey) {
+    if (idxs.length !== 1) continue;
+    const parts = key
+      .split(/_|(?=[A-Z])/)
+      .map((x) => x.toLowerCase())
+      .filter(Boolean);
+    const keyL = key.toLowerCase();
+    for (const w of jqWords) {
+      if (JQ_STOP.has(w)) continue;
+      if (
+        keyL === w ||
+        parts.includes(w) ||
+        (w.length > 3 && keyL.startsWith(w)) ||
+        (w.length >= 2 && keyL.length > w.length + 1 && keyL.endsWith(w))
+      ) {
+        jHits.add(idxs[0]!);
+        break;
       }
     }
-    if (jHits.size >= 1 && jHits.size <= 4) {
-      ctx.certifyRows(jHits);
-    }
+  }
+  if (jHits.size >= 1 && jHits.size <= 4) {
+    ctx.certifyRows(jHits);
   }
 }
 
@@ -5730,16 +5526,15 @@ function subjectVerdictRescue(ctx: RescueCtx): void {
   const vq = ctx.intent.match(
     /\b(?:did|does|is|was|has)\s+([a-z][a-z0-9._-]{2,30})\s+(?:fail|failed|crash|crashed|break|broke|die|died|stop|succeed|succeeded|complete|restart)/i,
   );
-  if (vq && ctx.chosen.size > 0) {
-    const subj = vq[1]!.toLowerCase();
-    if (
-      !/^(it|this|that|the|they|service|server|process|job|task|test|build|deploy|deployment|pod|container)$/.test(subj)
-    ) {
-      const mentioned = [...ctx.chosen].some((ri) => (ctx.lines[ri] ?? "").toLowerCase().includes(subj));
-      if (!mentioned) {
-        ctx.chosen.clear();
-        ctx.structurallyAdded.clear();
-      }
+  if (!(vq && ctx.chosen.size > 0)) return;
+  const subj = vq[1]!.toLowerCase();
+  if (
+    !/^(it|this|that|the|they|service|server|process|job|task|test|build|deploy|deployment|pod|container)$/.test(subj)
+  ) {
+    const mentioned = [...ctx.chosen].some((ri) => (ctx.lines[ri] ?? "").toLowerCase().includes(subj));
+    if (!mentioned) {
+      ctx.chosen.clear();
+      ctx.structurallyAdded.clear();
     }
   }
 }
@@ -5755,6 +5550,439 @@ function stashListingRescue(ctx: RescueCtx): void {
     }
   }
 }
+
+/** The typed-evidence null-gate scan: plausible evidence is a line carrying the asked type with question
+ * overlap; protective evidence is unresolved failure or concrete-typed overlap proofing the output is not
+ * confidently empty. The scan only ever widens the veto — never narrows it. */
+function typedEvidenceScan(ctx: RescueCtx): { plausible: boolean; protective: boolean } {
+  let plausible = false;
+  let protective = false;
+  if (ctx.qtypes.size) {
+    const neededOverlap = 1;
+    // Inflection must not hide multi-facet evidence: "finished cleanly" is the answer to "finish ... clean"
+    // whether or not the suffixes match exactly, and stop questions are answered by ctx.lines that "stopped".
+    // The scan only ever widens the veto — it can turn a wrong confident-null into a fail-open, never back.
+    const stem = (t: string) => {
+      if (t.length <= 5) return t;
+      const cut = t.replace(/(?:ing|ed|ly|es|s)$/, "");
+      return /(.)\1$/.test(cut) && cut.length > 3 ? cut.slice(0, -1) : cut;
+    };
+    const stemmedOverlapTokens = (lt: Set<string>) => {
+      const stems = new Set<string>();
+      for (const tok of lt) stems.add(stem(tok));
+      let n = 0;
+      for (const q of ctx.rescueTokens)
+        if (
+          lt.has(q) ||
+          stems.has(stem(q)) ||
+          (TOKEN_ALIASES[q] && (lt.has(TOKEN_ALIASES[q]!) || stems.has(stem(TOKEN_ALIASES[q]!))))
+        )
+          n++;
+      return n;
+    };
+    // The scan never exits early: the gate it feeds excludes shell echoes while the exit condition did not, so
+    // a dated prompt could end the scan before the protective line, and inflected-only matches must reach the
+    // stemmed test rather than the exact-overlap gate. It is linear and cheap next to scoring itself.
+    for (let i = 0; i < ctx.lines.length && !(plausible && protective); i++) {
+      // Cheap lexical gates run before the expensive freshness checks: the stale/host tests scan the output
+      // per call, so applying them to every line of a large log is quadratic, while overlap filtering first
+      // means they only run on the rare ctx.lines that could possibly matter.
+      const tokenSet = ctx.selectionTokenSet(ctx.lines[i]!);
+      const stemmed = stemmedOverlapTokens(tokenSet);
+      let overlap = 0;
+      for (const q of ctx.rescueTokens) if (tokenSet.has(q)) overlap++;
+      if (stemmed < 2 && overlap < neededOverlap) continue;
+      if (ctx.wrongContext(i)) continue;
+      if (stemmed >= 2) {
+        for (const x of ctx.qtypes) {
+          if (concreteTypeValue(x, ctx.lines[i]!)) {
+            protective = true;
+            break;
+          }
+        }
+      }
+      if (overlap < neededOverlap) continue;
+      const ltypes = ctx.lineTypes(i);
+      for (const x of ctx.qtypes) {
+        if (NUMERIC_TYPES.has(x) ? concreteTypeValue(x, ctx.lines[i]!) || ltypes.has(x) : ltypes.has(x)) {
+          plausible = true;
+          // Unresolved failure/blocking evidence is action-critical even when the renderer makes the
+          // comparator under-confident, so it vetoes low-utility empty-output compression.
+          const resolvedEvidence =
+            !ctx.wantsResolution && /\b(inactive|resolved|closed)\b|no longer affects/.test(ctx.normOf(i));
+          // Unresolved failure evidence is action-critical in any renderer, and any line carrying a concrete
+          // value of a requested type — a deadline for a when-query, a version for a which-query — is proof the
+          // output is not confidently empty: deep-negative scores on such a line mean the shape is alien to the
+          // model, and alien shapes are uncertainty, never a certified null.
+          if ((x === "error" || x === "blocked") && !resolvedEvidence) protective = true;
+          if (overlap >= 2 && concreteTypeValue(x, ctx.lines[i]!)) protective = true;
+          break;
+        }
+      }
+    }
+  }
+  return { plausible, protective };
+}
+
+const QUALIFICATION_SPAN =
+  /\b(?:provided|unless|within|up to|subject to|but only|except|however|as long as|so long as|only if|must|required|note that|important|warning|caution|do not|don't|never|always|avoid|avoiding|refrain|must not|should not|shouldn't|be sure|remember to|make sure|ensure|forbidden|not permitted|prohibited\w*)\b/i;
+
+/** Refine long natural-retrieval lines to their evidence-bearing sentences, always keeping qualification
+ * clauses and citation markers. A line that would barely shrink stays whole. */
+function refineRenderedSpans(ctx: RescueCtx, renderedCompact: readonly string[]): string[] {
+  return renderedCompact.map((renderedLine) => {
+    // Dense retrieval items already went through refineDenseLine's richer span semantics; a second generic
+    // pass can only re-fragment what that pass deliberately kept, so it skips them entirely.
+    if (renderedLine.length < 240 || /^\s*-\s*\[[^\]]+\]/.test(renderedLine)) return renderedLine;
+    const citationMasks: string[] = [];
+    const maskedLine = renderedLine.replace(/\[item:\s*[^\]]+\]|^\[\d+\]\s*[^:\]]*:/g, (m) => {
+      citationMasks.push(m);
+      return `\uE000${citationMasks.length - 1}\uE001`;
+    });
+    const sentences = maskedLine.split(/(?<=[.!?])\s+(?=[A-Z0-9"'\[(])/);
+    if (sentences.length < 2) return renderedLine;
+    const unmask = (x: string): string => x.replace(/\uE000(\d+)\uE001/g, (_w, i) => citationMasks[Number(i)]!);
+    const keepIdx = new Set<number>();
+    let evidenceSentences = 0;
+    for (const [si, maskedSentence] of sentences.entries()) {
+      const sentence = unmask(maskedSentence);
+      const citation = /\uE000\d+\uE001/.test(maskedSentence) || /\[item:\s*[^\]]+\]|^\[\d+\]/.test(sentence);
+      const overlap = ctx.rescueOverlapCount(sentence);
+      const typed = [...ctx.qtypes].some((type) => concreteTypeValue(type, sentence));
+      const strongEvidence = overlap >= 2 || (overlap >= 1 && typed);
+      if (citation || strongEvidence || QUALIFICATION_SPAN.test(sentence)) {
+        keepIdx.add(si);
+        if (strongEvidence) evidenceSentences++;
+        // A qualification pronoun refers to the action in the sentence before it; keeping the restriction
+        // while dropping its antecedent re-attaches it to whatever fact survives instead.
+        if (QUALIFICATION_SPAN.test(sentence) && si > 0) keepIdx.add(si - 1);
+      }
+    }
+    const keep = sentences.map((x) => unmask(x)).filter((_x, si) => keepIdx.has(si));
+    if (!evidenceSentences) return renderedLine;
+    const joined = keep.join(" ");
+    return joined.length < renderedLine.length * 0.8 ? joined : renderedLine;
+  });
+}
+
+/** Tree-output detection: many indented path rows and an indirect path question mean the output is a file
+ * tree whose lines are cheap scaffolding rather than evidence. */
+function treeLikeScan(lines: readonly string[]): boolean {
+  if (lines.length <= 100) return false;
+  let pathLines = 0;
+  const limit = Math.min(lines.length, 240);
+  for (let i = 0; i < limit; i++) {
+    if (/^\s+(?:[a-z0-9_.-]+\/)+[a-z0-9_.-]+\.[a-z0-9]+\s*$/i.test(lines[i]!)) pathLines++;
+  }
+  return pathLines >= 12;
+}
+
+/** Dense-tabular detection: comma, alignment, or pipe rows dominating the first lines mean the output is a
+ * dense table whose evidence is fragmented across columns. */
+function denseTabularScan(lines: readonly string[]): boolean {
+  if (lines.length < 8) return false;
+  const limit = Math.min(lines.length, 200);
+  let commaRows = 0;
+  let alignedRows = 0;
+  let pipeRows = 0;
+  for (let i = 0; i < limit; i++) {
+    const line = lines[i]!;
+    if ((line.match(/,/g) ?? []).length >= 2) commaRows++;
+    if (/\S\s{2,}\S/.test(line)) alignedRows++;
+    if ((line.match(/\|/g) ?? []).length >= 2) pipeRows++;
+  }
+  return Math.max(commaRows, alignedRows, pipeRows) >= Math.min(10, Math.ceil(limit / 3));
+}
+
+/** Best utility among evidence-shaped lines: shell echoes and valueless pass lines are boilerplate whose
+ * residual utility must not veto an otherwise empty output's confident null. */
+function evidenceMaxUtilityScan(ctx: RescueCtx): number {
+  let best = -1e9;
+  for (let i = 0; i < ctx.lines.length; i++) {
+    if (ctx.utility[i]! <= -1e8) continue;
+    // A shell echo or green checkmark that itself carries the requested typed value — a deadline, a version, an
+    // amount — is evidence in an unusual wrapper, not boilerplate: a renderer-shifted score must not let the
+    // null gate erase it. Only bare echoes and valueless pass ctx.lines are excluded.
+    if (/^\s*\$\s/.test(ctx.lines[i]!)) continue;
+    if (/^\s*(?:PASS\b|✓\s)/.test(ctx.lines[i]!)) {
+      const types = evidenceTypesNormalized(ctx.normOf(i));
+      let carriesRequestedValue = false;
+      for (const type of types) {
+        // Success vocabulary is intrinsic to pass ctx.lines, so a status-type match proves nothing; only
+        // value-carrying types (dates, amounts, versions, references) make the wrapper evidence.
+        if (type === "status") continue;
+        if (ctx.qtypes.has(type) && concreteTypeValue(type, ctx.lines[i]!)) {
+          carriesRequestedValue = true;
+          break;
+        }
+      }
+      if (!carriesRequestedValue) continue;
+    }
+    if (ctx.utility[i]! > best) best = ctx.utility[i]!;
+  }
+  return best;
+}
+
+/** Final attribution check: when the output carries the question's subject somewhere but the selection does
+ * not, whatever survived cannot answer — the values are unbound fragments or decoys, and that is never a
+ * compression decision but a fail-open. The same discipline certifies nulls. */
+function attributionUnbound(ctx: RescueCtx, selected: readonly number[]): boolean {
+  const subjectTermsFinal = [...ctx.rescueTokens].filter((q) => !TYPE_WORDS.has(q) && ctx.standaloneTok(q));
+  const carriesSubject = (line: string) => {
+    const lt = ctx.selectionTokenSet(line);
+    return subjectTermsFinal.some((q) => lt.has(q) || (TOKEN_ALIASES[q] && lt.has(TOKEN_ALIASES[q]!)));
+  };
+  const hasLiveSubjectCarrier = () =>
+    ctx.lines.some(
+      (l, li) =>
+        carriesSubject(l ?? "") &&
+        !/^\s*\$\s/.test(l ?? "") &&
+        !/^\s*(?:PASS\b|✓\s)/.test(l ?? "") &&
+        !ctx.staleParent(li) &&
+        !ctx.explicitStale(li) &&
+        !ctx.hostMismatchAt(li),
+    );
+  let unbound = false;
+  if (subjectTermsFinal.length && selected.length) {
+    const outputHasSubject = hasLiveSubjectCarrier();
+    const selectionHasSubject = selected.some((i) => carriesSubject(ctx.lines[i]!));
+    // A structurally certified answer row in the selection is the binding itself: the question's manner
+    // vocabulary never had to appear in it for the row to be the answer, and voiding the delivery strictly
+    // loses information the extraction already certified.
+    const selectionHasStructure = selected.some((i) => ctx.structurallyAdded.has(i));
+    unbound = outputHasSubject && !selectionHasSubject && !selectionHasStructure;
+  } else if (subjectTermsFinal.length && !selected.length) {
+    // The same discipline certifies nulls: "nothing relevant" can only be confident when nothing in the
+    // output even mentions the question's subject. Typeless natural questions — "what caused the crash" —
+    // otherwise get null-certified by a −6 fallback on shapes the model has never seen, which is the exact
+    // signature of the noise lottery, not of emptiness.
+    // Tautological carriers prove nothing: the command echo repeats the query because the user ran it, pass
+    // boilerplate is scaffolding, and stale or host-mismatched ctx.lines are excluded from exactly the same scan
+    // in the null machinery — a certified empty output is one where nothing live even mentions the subject.
+    const subjectCarrier = hasLiveSubjectCarrier();
+    if (subjectCarrier) unbound = true;
+  }
+  return unbound;
+}
+
+/** Consecutive-duplicate collapse and citation compaction: repeated verbatim lines carry no information
+ * unless the query is about multiplicity or ordering, and a citation whose title already appears in its
+ * evidence line drops only the proven duplicate title bytes. */
+function compactCitations(ctx: RescueCtx, rendered: string[], selected: readonly number[]): string[] {
+  // Logs repeat identical ctx.lines verbatim; consecutive copies carry no information unless the query is about
+  // multiplicity or ordering. Non-consecutive duplicates are never collapsed: a state sequence like A-B-A is
+  // exactly the evidence for rollout, rollback and transition questions, and even for neutral queries the
+  // interleaving is what the output actually contained.
+  if (
+    !/\b(?:how many|how often|count|number of times|occurrences?|frequency|repeatedly|when did|history|timeline|transitions?|rollouts?|rollbacks?|sequence|order|before|after|first|then|again|flapping)\b/i.test(
+      ctx.intent,
+    )
+  ) {
+    for (let k = rendered.length - 1; k > 0; k--) {
+      if (rendered[k] === rendered[k - 1]) rendered.splice(k, 1);
+    }
+  }
+  // Source-list citations repeat the item title even when the selected evidence line already carries that exact
+  // title. Keep the ordinal, source and item id but drop only the proven duplicate title bytes; if the title is not
+  // present elsewhere (for example when a body continuation was selected), retain the full citation unchanged.
+  const denseOrdinal = new Map<number, number>();
+  let denseCount = 0;
+  for (let i = 0; i < ctx.lines.length; i++) {
+    if (/^\s*-\s*\[[^\]]+\]/.test(ctx.lines[i]!)) denseOrdinal.set(i, denseCount++);
+  }
+  return rendered.map((renderedLine, position) => {
+    const citation = /^\[(\d+)\]\s*([^:\]]+):\s*(.*?)\s*(\[item:\s*[^\]]+\])\s*$/.exec(renderedLine);
+    if (!citation) return renderedLine;
+    const title = citation[3]!.trim();
+    const duplicated =
+      title.length >= 8 &&
+      rendered.some(
+        (other, otherPosition) =>
+          otherPosition !== position &&
+          denseOrdinal.get(selected[otherPosition]!) === Number(citation[1]) &&
+          other.includes(title),
+      );
+    return duplicated ? `[${citation[1]}] ${citation[2]} ${citation[4]}` : renderedLine;
+  });
+}
+
+const FILETREE_TYPE_VOCABULARY = new Set([
+  "blocked",
+  "block",
+  "hold",
+  "held",
+  "stopped",
+  "paused",
+  "deadline",
+  "due",
+  "expiry",
+  "expires",
+  "cost",
+  "fee",
+  "price",
+  "rate",
+  "premium",
+  "version",
+  "revision",
+  "release",
+  "build",
+  "owner",
+  "contact",
+  "error",
+  "bug",
+  "issue",
+  "config",
+  "setting",
+  "current",
+  "applies",
+  "apply",
+  "find",
+  "check",
+  "which",
+  "what",
+]);
+
+const DURATION_SCOPE_STOP = new Set([
+  "what",
+  "which",
+  "was",
+  "were",
+  "the",
+  "slowest",
+  "fastest",
+  "longest",
+  "shortest",
+  "query",
+  "queries",
+  "duration",
+  "latency",
+  "against",
+  "took",
+  "time",
+  "for",
+  "ms",
+  "did",
+  "take",
+  "long",
+  "how",
+]);
+
+const DOCKER_INSPECT_STOPWORDS = new Set([
+  "what",
+  "is",
+  "the",
+  "of",
+  "for",
+  "container",
+  "docker",
+  "inspect",
+  "does",
+  "do",
+  "a",
+  "an",
+  "in",
+  "on",
+  "its",
+  "it",
+  "which",
+  "how",
+  "much",
+  "many",
+  "are",
+  "there",
+  "any",
+  "running",
+]);
+
+const EXIT_STATUS_FAIL_STOP = new Set([
+  "did",
+  "do",
+  "does",
+  "any",
+  "the",
+  "fail",
+  "failed",
+  "fails",
+  "failure",
+  "failures",
+  "error",
+  "errors",
+  "crash",
+  "crashed",
+  "job",
+  "jobs",
+  "task",
+  "tasks",
+  "there",
+  "have",
+  "has",
+  "with",
+  "what",
+  "which",
+  "were",
+  "was",
+  "are",
+  "is",
+  "exit",
+  "exits",
+  "exited",
+  // Generic category nouns are never subjects — "which commands failed" asks about every row,
+  // and scoping to the word "commands" would reject them all exactly when failures exist.
+  "command",
+  "commands",
+  "process",
+  "processes",
+  "service",
+  "services",
+  "script",
+  "scripts",
+  "program",
+  "programs",
+  "container",
+  "containers",
+  "pod",
+  "pods",
+  "host",
+  "hosts",
+  "run",
+  "runs",
+]);
+
+const KUBECTL_KV_STOP = new Set([
+  "what",
+  "the",
+  "pod",
+  "pods",
+  "address",
+  "value",
+  "does",
+  "kubectl",
+  "describe",
+  "show",
+  "get",
+  "service",
+]);
+
+const JQ_STOP = new Set([
+  "what",
+  "the",
+  "is",
+  "in",
+  "of",
+  "does",
+  "pod",
+  "pods",
+  "value",
+  "json",
+  "kubectl",
+  "get",
+  "show",
+  "it",
+  "its",
+  "are",
+  "there",
+  "which",
+]);
 
 const COVERABLE_TYPES = [
   "error",
@@ -7457,172 +7685,22 @@ export class ToolFilter {
     const selected = [...chosen].sort((a, b) => a - b);
     let maxUtility = utility.length ? -1e9 : Number.NEGATIVE_INFINITY;
     for (let i = 0; i < utility.length; i++) if (utility[i]! > maxUtility) maxUtility = utility[i]!;
-    let plausibleTypedEvidence = false;
-    let protectiveTypedEvidence = false;
-    if (qtypes.size) {
-      const neededOverlap = 1;
-      // Inflection must not hide multi-facet evidence: "finished cleanly" is the answer to "finish ... clean"
-      // whether or not the suffixes match exactly, and stop questions are answered by lines that "stopped".
-      // The scan only ever widens the veto — it can turn a wrong confident-null into a fail-open, never back.
-      const stem = (t: string) => {
-        if (t.length <= 5) return t;
-        const cut = t.replace(/(?:ing|ed|ly|es|s)$/, "");
-        return /(.)\1$/.test(cut) && cut.length > 3 ? cut.slice(0, -1) : cut;
-      };
-      const stemmedOverlapTokens = (lt: Set<string>) => {
-        const stems = new Set<string>();
-        for (const tok of lt) stems.add(stem(tok));
-        let n = 0;
-        for (const q of rescueTokens)
-          if (
-            lt.has(q) ||
-            stems.has(stem(q)) ||
-            (TOKEN_ALIASES[q] && (lt.has(TOKEN_ALIASES[q]!) || stems.has(stem(TOKEN_ALIASES[q]!))))
-          )
-            n++;
-        return n;
-      };
-      // The scan never exits early: the gate it feeds excludes shell echoes while the exit condition did not, so
-      // a dated prompt could end the scan before the protective line, and inflected-only matches must reach the
-      // stemmed test rather than the exact-overlap gate. It is linear and cheap next to scoring itself.
-      for (let i = 0; i < lines.length && !(plausibleTypedEvidence && protectiveTypedEvidence); i++) {
-        // Cheap lexical gates run before the expensive freshness checks: the stale/host tests scan the output
-        // per call, so applying them to every line of a large log is quadratic, while overlap filtering first
-        // means they only run on the rare lines that could possibly matter.
-        const tokenSet = selectionTokenSet(lines[i]!);
-        const stemmed = stemmedOverlapTokens(tokenSet);
-        let overlap = 0;
-        for (const q of rescueTokens) if (tokenSet.has(q)) overlap++;
-        if (stemmed < 2 && overlap < neededOverlap) continue;
-        if (wrongContext(i)) continue;
-        if (stemmed >= 2) {
-          for (const x of qtypes) {
-            if (concreteTypeValue(x, lines[i]!)) {
-              protectiveTypedEvidence = true;
-              break;
-            }
-          }
-        }
-        if (overlap < neededOverlap) continue;
-        const ltypes = lineTypes(i);
-        for (const x of qtypes) {
-          if (NUMERIC_TYPES.has(x) ? concreteTypeValue(x, lines[i]!) || ltypes.has(x) : ltypes.has(x)) {
-            plausibleTypedEvidence = true;
-            // Unresolved failure/blocking evidence is action-critical even when the renderer makes the
-            // comparator under-confident, so it vetoes low-utility empty-output compression.
-            const resolvedEvidence =
-              !wantsResolution && /\b(inactive|resolved|closed)\b|no longer affects/.test(normOf(i));
-            // Unresolved failure evidence is action-critical in any renderer, and any line carrying a concrete
-            // value of a requested type — a deadline for a when-query, a version for a which-query — is proof the
-            // output is not confidently empty: deep-negative scores on such a line mean the shape is alien to the
-            // model, and alien shapes are uncertainty, never a certified null.
-            if ((x === "error" || x === "blocked") && !resolvedEvidence) protectiveTypedEvidence = true;
-            if (overlap >= 2 && concreteTypeValue(x, lines[i]!)) protectiveTypedEvidence = true;
-            break;
-          }
-        }
-      }
-    }
+    const { plausible: plausibleTypedEvidence, protective: protectiveTypedEvidence } = typedEvidenceScan(rescueCtx);
+
     const rendered = selected.map((i) => (this.h.spans ? refinedLine(i) : lines[i]!));
-    // Logs repeat identical lines verbatim; consecutive copies carry no information unless the query is about
-    // multiplicity or ordering. Non-consecutive duplicates are never collapsed: a state sequence like A-B-A is
-    // exactly the evidence for rollout, rollback and transition questions, and even for neutral queries the
-    // interleaving is what the output actually contained.
-    if (
-      !/\b(?:how many|how often|count|number of times|occurrences?|frequency|repeatedly|when did|history|timeline|transitions?|rollouts?|rollbacks?|sequence|order|before|after|first|then|again|flapping)\b/i.test(
-        intent,
-      )
-    ) {
-      for (let k = rendered.length - 1; k > 0; k--) {
-        if (rendered[k] === rendered[k - 1]) rendered.splice(k, 1);
-      }
-    }
-    // Source-list citations repeat the item title even when the selected evidence line already carries that exact
-    // title. Keep the ordinal, source and item id but drop only the proven duplicate title bytes; if the title is not
-    // present elsewhere (for example when a body continuation was selected), retain the full citation unchanged.
-    const denseOrdinal = new Map<number, number>();
-    let denseCount = 0;
-    for (let i = 0; i < lines.length; i++) {
-      if (/^\s*-\s*\[[^\]]+\]/.test(lines[i]!)) denseOrdinal.set(i, denseCount++);
-    }
-    const renderedCompact = rendered.map((renderedLine, position) => {
-      const citation = /^\[(\d+)\]\s*([^:\]]+):\s*(.*?)\s*(\[item:\s*[^\]]+\])\s*$/.exec(renderedLine);
-      if (!citation) return renderedLine;
-      const title = citation[3]!.trim();
-      const duplicated =
-        title.length >= 8 &&
-        rendered.some(
-          (other, otherPosition) =>
-            otherPosition !== position &&
-            denseOrdinal.get(selected[otherPosition]!) === Number(citation[1]) &&
-            other.includes(title),
-        );
-      return duplicated ? `[${citation[1]}] ${citation[2]} ${citation[4]}` : renderedLine;
-    });
+    const renderedCompact = compactCitations(rescueCtx, rendered, selected);
+
     // Long natural-retrieval lines carry most of the remaining output bytes, and usually only one or two of their
     // sentences bear on the question. Refine them to evidence-bearing sentences, always keeping qualification
     // clauses (conditions, prohibitions, warnings) and citation markers so meaning and the fetch contract survive.
     // A line that would barely shrink stays whole: fragmentation is only worth its risk when it saves real bytes.
-    const QUALIFICATION_SPAN =
-      /\b(?:provided|unless|within|up to|subject to|but only|except|however|as long as|so long as|only if|must|required|note that|important|warning|caution|do not|don't|never|always|avoid|avoiding|refrain|must not|should not|shouldn't|be sure|remember to|make sure|ensure|forbidden|not permitted|prohibited\w*)\b/i;
-    const refinedSpans = renderedCompact.map((renderedLine) => {
-      // Dense retrieval items already went through refineDenseLine's richer span semantics; a second generic
-      // pass can only re-fragment what that pass deliberately kept, so it skips them entirely.
-      if (renderedLine.length < 240 || /^\s*-\s*\[[^\]]+\]/.test(renderedLine)) return renderedLine;
-      const citationMasks: string[] = [];
-      const maskedLine = renderedLine.replace(/\[item:\s*[^\]]+\]|^\[\d+\]\s*[^:\]]*:/g, (m) => {
-        citationMasks.push(m);
-        return `\uE000${citationMasks.length - 1}\uE001`;
-      });
-      const sentences = maskedLine.split(/(?<=[.!?])\s+(?=[A-Z0-9"'\[(])/);
-      if (sentences.length < 2) return renderedLine;
-      const unmask = (x: string): string => x.replace(/\uE000(\d+)\uE001/g, (_w, i) => citationMasks[Number(i)]!);
-      const keepIdx = new Set<number>();
-      let evidenceSentences = 0;
-      for (const [si, maskedSentence] of sentences.entries()) {
-        const sentence = unmask(maskedSentence);
-        const citation = /\uE000\d+\uE001/.test(maskedSentence) || /\[item:\s*[^\]]+\]|^\[\d+\]/.test(sentence);
-        const overlap = rescueOverlapCount(sentence);
-        const typed = [...qtypes].some((type) => concreteTypeValue(type, sentence));
-        const strongEvidence = overlap >= 2 || (overlap >= 1 && typed);
-        if (citation || strongEvidence || QUALIFICATION_SPAN.test(sentence)) {
-          keepIdx.add(si);
-          if (strongEvidence) evidenceSentences++;
-          // A qualification pronoun refers to the action in the sentence before it; keeping the restriction
-          // while dropping its antecedent re-attaches it to whatever fact survives instead.
-          if (QUALIFICATION_SPAN.test(sentence) && si > 0) keepIdx.add(si - 1);
-        }
-      }
-      const keep = sentences.map((x) => unmask(x)).filter((_x, si) => keepIdx.has(si));
-      if (!evidenceSentences) return renderedLine;
-      const joined = keep.join(" ");
-      return joined.length < renderedLine.length * 0.8 ? joined : renderedLine;
-    });
+    const refinedSpans = refineRenderedSpans(rescueCtx, renderedCompact);
+
     const text = refinedSpans.join("\n");
     const indirectPathQuery = /\b(implement\w*|location|where|wiring|path|file)\b/.test(normText(`${intent} ${args}`));
-    let treeLikeOutput = false;
-    if (indirectPathQuery && lines.length > 100) {
-      let pathLines = 0;
-      const limit = Math.min(lines.length, 240);
-      for (let i = 0; i < limit; i++) {
-        if (/^\s+(?:[a-z0-9_.-]+\/)+[a-z0-9_.-]+\.[a-z0-9]+\s*$/i.test(lines[i]!)) pathLines++;
-      }
-      treeLikeOutput = pathLines >= 12;
-    }
-    let denseTabularOutput = false;
-    if (!selected.length && lines.length >= 8) {
-      const limit = Math.min(lines.length, 200);
-      let commaRows = 0;
-      let alignedRows = 0;
-      let pipeRows = 0;
-      for (let i = 0; i < limit; i++) {
-        const line = lines[i]!;
-        if ((line.match(/,/g) ?? []).length >= 2) commaRows++;
-        if (/\S\s{2,}\S/.test(line)) alignedRows++;
-        if ((line.match(/\|/g) ?? []).length >= 2) pipeRows++;
-      }
-      denseTabularOutput = Math.max(commaRows, alignedRows, pipeRows) >= Math.min(10, Math.ceil(limit / 3));
-    }
+    const treeLikeOutput = indirectPathQuery && treeLikeScan(lines);
+    const denseTabularOutput = !selected.length && denseTabularScan(lines);
+
     const lexicalNull = qtypes.size > 0 ? !plausibleTypedEvidence : maxUtility < this.h.threshold - 6;
     // Comparator utility is strongly bimodal on empty outputs, while typed lexical tokens often appear in unrelated
     // rows. A very low best score can therefore certify a null even when the conservative lexical scan cannot.
@@ -7631,70 +7709,16 @@ export class ToolFilter {
     // Command echoes and test-pass boilerplate repeat the query's subject tautologically — the user ran the
     // command about that subject — so their residual utility must not veto an otherwise empty output's confident
     // null. Evidence never takes the shape of a shell prompt or a routine green checkmark.
-    let evidenceMaxUtility = -1e9;
-    for (let i = 0; i < lines.length; i++) {
-      if (utility[i]! <= -1e8) continue;
-      // A shell echo or green checkmark that itself carries the requested typed value — a deadline, a version, an
-      // amount — is evidence in an unusual wrapper, not boilerplate: a renderer-shifted score must not let the
-      // null gate erase it. Only bare echoes and valueless pass lines are excluded.
-      if (/^\s*\$\s/.test(lines[i]!)) continue;
-      if (/^\s*(?:PASS\b|✓\s)/.test(lines[i]!)) {
-        const types = evidenceTypesNormalized(normOf(i));
-        let carriesRequestedValue = false;
-        for (const type of types) {
-          // Success vocabulary is intrinsic to pass lines, so a status-type match proves nothing; only
-          // value-carrying types (dates, amounts, versions, references) make the wrapper evidence.
-          if (type === "status") continue;
-          if (qtypes.has(type) && concreteTypeValue(type, lines[i]!)) {
-            carriesRequestedValue = true;
-            break;
-          }
-        }
-        if (!carriesRequestedValue) continue;
-      }
-      if (utility[i]! > evidenceMaxUtility) evidenceMaxUtility = utility[i]!;
-    }
+    const evidenceMaxUtility = evidenceMaxUtilityScan(rescueCtx);
+
     // Final attribution check: when the output does carry the question's subject somewhere but the selection
     // does not, whatever survived cannot answer the question — the values in it are unbound fragments or decoys.
     // That is never a compression decision; it is a fail-open. Cost is bytes on exactly the outputs the noise
     // lottery mishandles; the answer can never again be silently absent while look-alikes pass through.
     // Compound fragments never bind: api inside search-api_records is part of a name, not a tool.
     // A short token is a subject only when it stands alone in the command text.
-    const subjectTermsFinal = [...rescueTokens].filter((q) => !TYPE_WORDS.has(q) && standaloneTok(q));
-    const carriesSubject = (line: string) => {
-      const lt = selectionTokenSet(line);
-      return subjectTermsFinal.some((q) => lt.has(q) || (TOKEN_ALIASES[q] && lt.has(TOKEN_ALIASES[q]!)));
-    };
-    const hasLiveSubjectCarrier = () =>
-      lines.some(
-        (l, li) =>
-          carriesSubject(l ?? "") &&
-          !/^\s*\$\s/.test(l ?? "") &&
-          !/^\s*(?:PASS\b|✓\s)/.test(l ?? "") &&
-          !staleParent(li) &&
-          !explicitStale(li) &&
-          !hostMismatchAt(li),
-      );
-    let unboundSubject = false;
-    if (subjectTermsFinal.length && selected.length) {
-      const outputHasSubject = hasLiveSubjectCarrier();
-      const selectionHasSubject = selected.some((i) => carriesSubject(lines[i]!));
-      // A structurally certified answer row in the selection is the binding itself: the question's manner
-      // vocabulary never had to appear in it for the row to be the answer, and voiding the delivery strictly
-      // loses information the extraction already certified.
-      const selectionHasStructure = selected.some((i) => structurallyAdded.has(i));
-      unboundSubject = outputHasSubject && !selectionHasSubject && !selectionHasStructure;
-    } else if (subjectTermsFinal.length && !selected.length) {
-      // The same discipline certifies nulls: "nothing relevant" can only be confident when nothing in the
-      // output even mentions the question's subject. Typeless natural questions — "what caused the crash" —
-      // otherwise get null-certified by a −6 fallback on shapes the model has never seen, which is the exact
-      // signature of the noise lottery, not of emptiness.
-      // Tautological carriers prove nothing: the command echo repeats the query because the user ran it, pass
-      // boilerplate is scaffolding, and stale or host-mismatched lines are excluded from exactly the same scan
-      // in the null machinery — a certified empty output is one where nothing live even mentions the subject.
-      const subjectCarrier = hasLiveSubjectCarrier();
-      if (subjectCarrier) unboundSubject = true;
-    }
+    const unboundSubject = attributionUnbound(rescueCtx, selected);
+
     const lowUtilityNull =
       (maxUtility < this.h.threshold - 16 || evidenceMaxUtility < this.h.threshold - 16) &&
       !denseTabularOutput &&

@@ -2414,7 +2414,7 @@ export class CardEnricher {
       // small GPU with verdicts unchanged. Priority order is preserved chunk-first: the first pass
       // holds the most visible items. Width adaptation stays shared across the passes — a timeout
       // in either narrows the lane for both, as it must, since the endpoint's capacity is shared.
-      const chunks: typeof items[] = [];
+      const chunks: (typeof items)[] = [];
       for (let i = 0; i < items.length; i += u.verdictWidth) chunks.push(items.slice(i, i + u.verdictWidth));
       const results = await Promise.all(chunks.map((chunk) => this.verdictBatch(u, key, session, chunk, owners)));
       if (results.every((r) => !r)) return;
