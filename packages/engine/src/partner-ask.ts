@@ -247,6 +247,25 @@ export abstract class PartnerAsk extends PartnerVerdict {
         ? timeWindow(datedText(gloss ? `${question}\n${gloss}` : question, at, offset), at, offset)
         : undefined;
     const cue = buildCue(question, ids, s.vocab, at, offset, this.config.probes, time);
+    // A name typed lowercase is the user's entity exactly as the capitalised one is (D2242): the extraction reads
+    // capitalised runs, so measured on the real corpus "what did cloudflare charge me in october?" — the natural
+    // typing — extracted no entity at all, and the windowed spend lane seated the whole window's cross-vendor
+    // payments for a question about one vendor. What the corpus knows as a party, the question's lowercase word
+    // names: the alias table already holds every party's words, and the exact full-name form among them is the
+    // one the typing means — a mere fragment of a party's name ("cloud" of Impossible Cloud) is the subsumption
+    // problem (D2228), never an entity of its own.
+    {
+      const orgs = this.deps.cache.orgWords(s.scope);
+      const people = new Set<string>();
+      for (const full of this.deps.cache.aliasTable(s.scope).keys()) people.add(full);
+      for (const w of question.toLowerCase().match(/\p{L}+/gu) ?? []) {
+        if (w.length < 3 || cue.entities.some((e) => e.toLowerCase() === w)) continue;
+        // An organisation the user's own senders vouch for, or a person the corpus names, typed lowercase: the
+        // user's entity exactly as the capitalised spelling (D2242). A mere fragment of a name is the
+        // subsumption problem (D2228), never an entity of its own — only the exact org word or full name reads.
+        if (orgs.has(w) || this.deps.cache.isPerson(s.scope, w)) cue.entities.push(w);
+      }
+    }
     if (gloss) cue.gloss = gloss;
     if (root) cue.span = root.id;
     const limit = request.maxItems ?? 5;

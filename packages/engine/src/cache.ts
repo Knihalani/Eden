@@ -260,6 +260,8 @@ class UserCache {
    * naming a part (`aliasExpand`).
    */
   aliases: Map<string, Set<string>> | undefined;
+  /** The sender-domain org labels frequency has vouched for (`orgWords`), computed on demand; reset as items change. */
+  orgs: Set<string> | undefined;
   /**
    * `partyCheck` (D375): the addresses in the items' party header lines (`PARTY_LINES`), lowercased, and their
    * domains ("@globex.com"), with how many items carry each (`isCorrespondent`). Built on first use (about 26 ms at
@@ -608,6 +610,9 @@ function tallyRead(u: UserCache, addresses: Set<string> | undefined, names: stri
       else u.addresses.delete(a);
     }
   }
+  // The sender-domain org tally turns on every item, named or not: a receipt names no person and vouches for
+  // its vendor exactly as a correspondent's mail does (D2242).
+  u.orgs = undefined;
   if (names.length === 0) return;
   u.partied += by;
   for (const n of names) {
@@ -2234,6 +2239,33 @@ export class ItemCache {
       u.aliases = table;
     }
     return u.aliases;
+  }
+
+  /**
+   * The organisation words the user's own mail vouches for (D2242): the org label of a sender domain two or more
+   * live items carry — "cloudflare" of cloudflare.com — frequency exactly as ‘isCorrespondent’ reads it, so one
+   * stray or forged mail names no organisation. A party name is capitalised wherever the user writes about it,
+   * but the user TYPES lowercase: "what did cloudflare charge me" means the vendor exactly as the capitalised
+   * spelling does, and only the corpus can say the word is one.
+   */
+  orgWords(scope: Scope): ReadonlySet<string> {
+    const u = this.peek(scope);
+    if (!u) return new Set();
+    if (u.orgs === undefined) {
+      const count = new Map<string, number>();
+      for (const e of u.items.values()) {
+        const from = e.item.meta?.from ?? /^from\s*:\s*(.+)$/im.exec(e.item.text.slice(0, 2_000))?.[1] ?? "";
+        const domain = /@([\w.-]+\.[a-z]{2,})/i.exec(from);
+        const host = (domain?.[1] ?? "").toLowerCase();
+        if (!host) continue;
+        const label = orgLabel(host);
+        if (label) count.set(label, (count.get(label) ?? 0) + 1);
+      }
+      const orgs = new Set<string>();
+      for (const [label, n] of count) if (n >= 2) orgs.add(label);
+      u.orgs = orgs;
+    }
+    return u.orgs;
   }
 
   /**
