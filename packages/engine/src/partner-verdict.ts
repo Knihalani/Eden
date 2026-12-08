@@ -1195,6 +1195,15 @@ function eligibleMemoryFact(fact: MemoryFact, day: string): boolean {
 // standing out from the memory's own best. Measured on the aged-corpus benchmark: 0.15 drops the
 // cross-fact seats while multi-fact requests keep every genuine one.
 const MEMORY_COSINE_MARGIN = 0.15;
+// The relevance bar cosine-only admission must clear even when it is the memory's best: short fact
+// statements cosine moderately against every query — measured on the live corpus: z10-passport's facts
+// sit at 0.40-0.58 against unrelated probes (broadband, mortgage, school) while genuine facts stand at
+// 0.67-0.89 against their own. The relative-to-best rule alone cannot tell "the relevant fact is here"
+// from "nothing is relevant": when the genuine fact is unextracted or absent, the best of the irrelevant
+// admits, and one dense-in-generic-lexis source seats its facts into every probe. The cost of the bar is
+// low-cosine genuine paraphrases; the cost of its absence is measured: wrong facts seated in a majority
+// of probes, and a wrong fact misleads where a missing one merely falls back to the item lanes.
+const MEMORY_COSINE_RELEVANT = 0.6;
 
 // The bar is the best ELIGIBLE fact only: an expired, future-dated or clearance fact cannot take a seat,
 // and letting its cosine set the cutoff would hide a current constraint behind a fact that can never
@@ -1213,7 +1222,7 @@ function bestEligibleCosine(
   return maxCosine;
 }
 
-interface MemoryLaneScan {
+export interface MemoryLaneScan {
   words: ReadonlySet<string>;
   names: readonly string[];
   dense: ReadonlyMap<string, number> | undefined;
@@ -1264,12 +1273,18 @@ function lexicalMatches(fact: MemoryFact, scan: MemoryLaneScan): { matched: numb
   return { matched, entityHit: scan.names.some((n) => n.length >= 4 && fact.subject.includes(n)) };
 }
 
-function memoryFactAdmission(fact: MemoryFact, scan: MemoryLaneScan): number | undefined {
+export function memoryFactAdmission(fact: MemoryFact, scan: MemoryLaneScan): number | undefined {
   const { matched, entityHit } = lexicalMatches(fact, scan);
   const cosine = scan.dense?.get(fact.id) ?? 0;
   const logit = scan.rerank?.get(fact.id);
-  const cosineOnlyAdmits = cosine >= 0.3 && cosine >= scan.maxCosine - MEMORY_COSINE_MARGIN;
-  const admitted = logit !== undefined ? logit >= 0 : matched >= 1 || entityHit || cosineOnlyAdmits;
+  const cosineOnlyAdmits = cosine >= MEMORY_COSINE_RELEVANT && cosine >= scan.maxCosine - MEMORY_COSINE_MARGIN;
+  // The reranker's logit is read through the same relevance bar when no lexical or entity evidence supports
+  // the admission: its features are cosine-shaped, and the measured contamination — one source's facts
+  // seating across every unrelated probe — does not care which scorer voiced it.
+  const admitted =
+    logit !== undefined
+      ? logit >= 0 && (matched >= 1 || entityHit || cosine >= MEMORY_COSINE_RELEVANT)
+      : matched >= 1 || entityHit || cosineOnlyAdmits;
   if (!admitted) return undefined;
   return memoryFactScore(fact, scan, { matched, entityHit, cosine });
 }
