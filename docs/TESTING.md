@@ -103,11 +103,13 @@ file in the repository as well when it, or a module it reaches:
   `import.meta.require`), reads the working directory, or imports a name made at run time (a variable, a template);
 - reads a path that is not absolute (`readFileSync("x")`, `Bun.file("x")`), or names a repository path in a string: a
   top-level directory and a slash, a root file's name, `join("packages", …)`, anything through docs/ or ending `.md`;
-- or has not been traced by the audit on these bytes (D658). Signs are a heuristic: two reviews found forms that
-  pass every sign (`globalThis.Bun`, `Bun.mmap`, a Worker by a built path, an import the transpiler folds), so a test
-  keeps a narrow key only while `scripts/test-cache-verified.txt` holds it with its closure's hash. The audit writes
-  that file for tests with no sign that it traced reading nothing outside their closure (182 of 230 on 2026-11-10).
-  An edit in a test's closure sends it to the whole tree until `bun scripts/test-cache-audit.ts --write` runs again.
+- or has not been traced by the audit on these bytes (D658, reversed in part by D2219). The trace, not the signs,
+  decides: a test keeps a narrow key only while `scripts/test-cache-verified.txt` holds it with its closure's hash,
+  whatever it spawns or names — strace follows the children, so a sign's worst case is already the traced case.
+  Files the trace saw read outside the closure join the key as inputs of their own (keyed on their bytes); only a
+  directory read, whose listing is the tree's, keeps a test on the whole tree (48 of 427 on 2026-12-08, 379
+  verified). An edit in a test's closure sends it to the whole tree until `bun scripts/test-cache-audit.ts --write`
+  runs again.
 
 Signs are looked for in the transpiler's output (comments gone, strings whole). Bun's module reached other than as
 `Bun.x` (`import { file } from "bun"`, `= Bun`, `Bun[…]`, `process.getBuiltinModule`) counts as both spawning and
@@ -117,9 +119,9 @@ whose tests were all skipped is not a pass. `CHECK_COLD=1`, `TEST_CACHE=0`, or a
 every file. `bun scripts/test-cache.ts why <test file>` prints what a file's key covers.
 
 `bun scripts/test-cache-audit.ts [--write]` runs each test file under strace (opens, stats, access checks, of files
-and of directories) and fails when a test read something its key does not cover; `--write` refreshes
+and of directories) and reports what each read outside its closure; `--write` refreshes
 `scripts/test-cache-verified.txt`. Run it after changing the cache, when a test reads files in a new way, and now
-and then to bring edited closures back (230 traced, 0 missed, 182 verified; 87–106 s). It joins the two halves strace
+and then to bring edited closures back (427 traced, 379 verified; a few minutes at `--jobs 8`). It joins the two halves strace
 prints for a call another thread interrupts (`<unfinished ...>` / `resumed`), which Bun's thread-pool reads produce.
 
 What the audit cannot see, so the key does not cover either: a test that depends on a file being absent (failed
