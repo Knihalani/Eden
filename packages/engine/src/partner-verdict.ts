@@ -1119,6 +1119,145 @@ function countMadeCalls(outcomes: readonly FanoutOutcome[], via: readonly (Count
   return made;
 }
 
+// A memory fact can only seat while inside its validity window; a clearance is supersession bookkeeping,
+// never a seat (D1456): one that retired its constraint leaves silence as the correct state, and one that
+// did not does not bear on it.
+// No live or cached copy exists: synthesize a pseudo-item carrying the statement itself. Only used when
+// nothing real can seat — delivery verification reads real freshness flags on the copies above.
+// The live ranked copy of the fact's source item, or its cached copy when it never ranked (no shared
+// words): seat the real copy either way, so delivery verification reads its real freshness flags — a
+// synthesized id would bypass them. Bulk mail seats neither.
+interface MemorySeatCtx {
+  scope: Scope;
+  byId: ReadonlyMap<string, Scored>;
+  held: ReadonlySet<string>;
+  cache: ItemCache;
+  at: number;
+}
+
+function heldCopyCovers(fact: MemoryFact, ctx: MemorySeatCtx): boolean {
+  if (!ctx.held.has(fact.source.itemId)) return false;
+  const heldItem = ctx.byId.get(fact.source.itemId)?.item ?? ctx.cache.get(ctx.scope, fact.source.itemId, ctx.at);
+  return !heldItem || !bulkMail(heldItem);
+}
+
+function liveMemoryCopy(fact: MemoryFact, score: number, ctx: MemorySeatCtx): Scored | undefined {
+  const live = ctx.byId.get(fact.source.itemId);
+  if (live && !bulkMail(live.item)) return live;
+  const cached = ctx.cache.get(ctx.scope, fact.source.itemId, ctx.at);
+  if (cached && !bulkMail(cached)) return { item: cached, score, matched: 0, sketch: null, memoryFact: true };
+  return undefined;
+}
+
+function memoryFallbackSeat(fact: MemoryFact, id: string, score: number): Scored {
+  const statement = fact.object ?? `${fact.subject} ${fact.predicate}`;
+  const validity = fact.validFrom || fact.validTo ? ` (valid ${fact.validFrom ?? "…"} to ${fact.validTo ?? "…"})` : "";
+  return {
+    item: {
+      id,
+      sourceId: fact.source.sourceId,
+      ref: fact.source.ref ?? fact.source.itemId,
+      title: statement.slice(0, 120),
+      text: `${statement}${validity} — remembered from ${fact.source.itemId}`,
+      ...(fact.source.at ? { updatedAt: fact.source.at } : {}),
+    },
+    score,
+    matched: 0,
+    sketch: null,
+    memoryFact: true,
+  };
+}
+
+function eligibleMemoryFact(fact: MemoryFact, day: string): boolean {
+  if (fact.validFrom && fact.validFrom > day) return false;
+  if (fact.validTo && fact.validTo < day) return false;
+  return fact.predicate !== "clearance";
+}
+
+// The dense admission margin is relative, not absolute: in a corpus whose facts are topically uniform
+// everything cosines above any absolute floor against everything. What separates the relevant fact is
+// standing out from the memory's own best. Measured on the aged-corpus benchmark: 0.15 drops the
+// cross-fact seats while multi-fact requests keep every genuine one.
+const MEMORY_COSINE_MARGIN = 0.15;
+
+// The bar is the best ELIGIBLE fact only: an expired, future-dated or clearance fact cannot take a seat,
+// and letting its cosine set the cutoff would hide a current constraint behind a fact that can never
+// surface — the margin would protect exactly the wrong memory.
+function bestEligibleCosine(
+  facts: readonly MemoryFact[],
+  day: string,
+  dense: ReadonlyMap<string, number> | undefined,
+): number {
+  let maxCosine = 0;
+  for (const fact of facts) {
+    if (!eligibleMemoryFact(fact, day)) continue;
+    const c = dense?.get(fact.id) ?? 0;
+    if (c > maxCosine) maxCosine = c;
+  }
+  return maxCosine;
+}
+
+interface MemoryLaneScan {
+  words: ReadonlySet<string>;
+  names: readonly string[];
+  dense: ReadonlyMap<string, number> | undefined;
+  rerank: ReadonlyMap<string, number> | undefined;
+  maxCosine: number;
+  noiseOf: (itemId: string) => number;
+}
+
+// The lane's score: the reranker's logit, when its weights are configured, is the admission and the
+// ordering — it reads the query-statement interaction the cosine compresses away. Otherwise lexical hits,
+// entity hits, confidence, and the noise-weighted cosine compose. Positive cosines only: weighting a
+// negative one toward zero would promote what it means to sink.
+function memoryFactScore(
+  fact: MemoryFact,
+  scan: MemoryLaneScan,
+  signals: { matched: number; entityHit: boolean; cosine: number },
+): number {
+  const logit = scan.rerank?.get(fact.id);
+  const noise = scan.noiseOf(fact.source.itemId);
+  if (logit !== undefined) return logit + fact.confidence + Math.log(noise);
+  const { matched, entityHit, cosine } = signals;
+  return matched + (entityHit ? 2 : 0) + fact.confidence + (cosine > 0 ? cosine * noise : cosine) * 3;
+}
+
+// The fact's admission score, or undefined when it cannot seat. Dense scoring bridges what lexical
+// matching cannot: a constraint whose words are nowhere in the request still cosines high against it.
+// The floor keeps noise out when nothing separates; the margin keeps cross-contamination out when
+// something does. Lexical and entity admission are precise signals and never read the margin.
+function rankMemoryFacts(
+  facts: readonly MemoryFact[],
+  day: string,
+  scan: MemoryLaneScan,
+): { fact: MemoryFact; score: number }[] {
+  const scored: { fact: MemoryFact; score: number }[] = [];
+  for (const fact of facts) {
+    if (!eligibleMemoryFact(fact, day)) continue;
+    const admission = memoryFactAdmission(fact, scan);
+    if (admission !== undefined) scored.push({ fact, score: admission });
+  }
+  scored.sort((a, b) => b.score - a.score);
+  return scored;
+}
+
+function lexicalMatches(fact: MemoryFact, scan: MemoryLaneScan): { matched: number; entityHit: boolean } {
+  const factWords = new Set(contentWords(`${fact.subject} ${fact.object ?? ""}`));
+  let matched = 0;
+  for (const w of scan.words) if (factWords.has(w)) matched++;
+  return { matched, entityHit: scan.names.some((n) => n.length >= 4 && fact.subject.includes(n)) };
+}
+
+function memoryFactAdmission(fact: MemoryFact, scan: MemoryLaneScan): number | undefined {
+  const { matched, entityHit } = lexicalMatches(fact, scan);
+  const cosine = scan.dense?.get(fact.id) ?? 0;
+  const logit = scan.rerank?.get(fact.id);
+  const cosineOnlyAdmits = cosine >= 0.3 && cosine >= scan.maxCosine - MEMORY_COSINE_MARGIN;
+  const admitted = logit !== undefined ? logit >= 0 : matched >= 1 || entityHit || cosineOnlyAdmits;
+  if (!admitted) return undefined;
+  return memoryFactScore(fact, scan, { matched, entityHit, cosine });
+}
+
 export abstract class PartnerVerdict extends PartnerCheck {
   /** Body re-reads preparing card items, by user and item id, so two stores of one snippet share one connector call. */
   private readonly cardHydrating = new Map<string, Promise<ContextItem>>();
@@ -1181,126 +1320,53 @@ export abstract class PartnerVerdict extends PartnerCheck {
     // short ("Can I fly to LA?") still scores by entity hit and dense cosine, which need no words at all.
     if (words.size === 0 && cueNames(cue).names.length === 0 && !s.memoryDense?.size) return [];
     const day = new Date(at).toISOString().slice(0, 10);
-    const names = cueNames(cue).names.map((n) => n.toLowerCase());
+    const scan: MemoryLaneScan = {
+      words,
+      names: cueNames(cue).names.map((n) => n.toLowerCase()),
+      dense: s.memoryDense,
+      rerank: s.memoryRerank,
+      maxCosine: bestEligibleCosine(facts, day, s.memoryDense),
+      noiseOf: (itemId) => this.deps.semantic?.noiseWeightOf(s.scope, itemId) ?? 1,
+    };
+    return this.seatMemoryFacts(rankMemoryFacts(facts, day, scan), { s, ranked, held, at });
+  }
+
+  // Provenance copies write one fact apiece for the same statement, so the read dedupes: two seats
+  // spent on one constraint said twice are a seat stolen from the constraint that differed. Seats
+  // deliver rendered text, so the key is the statement itself: one fact per action means a multi-action
+  // card writes several facts that render identically. Action is supersession metadata — it changes
+  // what the fact retires, not what its seat says.
+  private seatMemoryFacts(
+    scored: readonly { fact: MemoryFact; score: number }[],
+    lane: { s: Session; ranked: readonly Scored[]; held: Set<string>; at: number },
+  ): Scored[] {
+    const { s, ranked, held, at } = lane;
     const byId = new Map(ranked.map((x) => [x.item.id, x] as const));
-    // The dense admission margin is relative, not absolute: in a corpus whose facts are topically
-    // uniform everything cosines above any absolute floor against everything, and the lane seats
-    // cross-contamination query-insensitively. What separates the relevant fact is standing out from
-    // the memory's own best — so cosine-only admission requires being within a margin of it. Lexical
-    // and entity admission are precise signals and never read the margin. Measured on the aged-corpus
-    // benchmark: 0.15 drops the cross-fact seats while multi-fact requests keep every genuine one.
-    const COSINE_MARGIN = 0.15;
-    // The bar is the best ELIGIBLE fact only: an expired, future-dated or clearance fact cannot take a
-    // seat, and letting its cosine set the cutoff would hide a current constraint behind a fact that
-    // can never surface — the margin would protect exactly the wrong memory.
-    let maxCosine = 0;
-    for (const fact of facts) {
-      if (fact.validFrom && fact.validFrom > day) continue;
-      if (fact.validTo && fact.validTo < day) continue;
-      if (fact.predicate === "clearance") continue;
-      const c = s.memoryDense?.get(fact.id) ?? 0;
-      if (c > maxCosine) maxCosine = c;
-    }
-    const scored: { fact: MemoryFact; score: number }[] = [];
-    for (const fact of facts) {
-      if (fact.validFrom && fact.validFrom > day) continue;
-      if (fact.validTo && fact.validTo < day) continue;
-      // A clearance is supersession bookkeeping, never a seat: one that retired its constraint
-      // leaves silence as the correct state, and one that did not does not bear on it — surfacing
-      // it standalone is the lift notice the pool's own state filter exists to drop (D1456).
-      if (fact.predicate === "clearance") continue;
-      const text = `${fact.subject} ${fact.object ?? ""}`;
-      const factWords = new Set(contentWords(text));
-      let matched = 0;
-      for (const w of words) if (factWords.has(w)) matched++;
-      const entityHit = names.some((n) => n.length >= 4 && fact.subject.includes(n));
-      // Dense scoring bridges what lexical matching cannot: a constraint whose words are nowhere in
-      // the request (the contents-cover class — "home cover" against "contents insurance") still
-      // cosines high against it, where zero-overlap noise floors out. Precision is protected by
-      // construction — only extraction-filtered constraints are facts at all — so admission is
-      // generous and the check decides.
-      const cosine = s.memoryDense?.get(fact.id) ?? 0;
-      // The reranker's logit, when its weights are configured, is the admission and the ordering: it
-      // reads the query-statement interaction the cosine compresses away, so a constraint merely near
-      // the noise floor in cosine can still clearly separate — and noise stays out even when its
-      // cosine is high. Calibration lives in the weights' provenance, not this constant: logits at or
-      // past zero are the model's own even odds.
-      const logit = s.memoryRerank?.get(fact.id);
-      // Ordering carries the source item's noise judgment; admission above does not — noise that fooled
-      // the screen still factors, and without the weight its facts compete at full strength in the one
-      // lane extraction feeds, but a penalized fact that is genuinely the only match still enters.
-      // Positive cosines only: weighting a negative one toward zero would promote what it means to sink.
-      const noise = this.deps.semantic?.noiseWeightOf(s.scope, fact.source.itemId) ?? 1;
-      const score =
-        logit !== undefined
-          ? logit + fact.confidence + Math.log(noise)
-          : matched + (entityHit ? 2 : 0) + fact.confidence + (cosine > 0 ? cosine * noise : cosine) * 3;
-      // The floor keeps noise out when nothing separates; the margin keeps cross-contamination out
-      // when something does. `cosine <= maxCosine` always, so a high-standing best fact tightens the
-      // window onto its own shoulders, and a flat memory admits exactly what the floor alone admitted.
-      const cosineOnlyAdmits = cosine >= 0.3 && cosine >= maxCosine - COSINE_MARGIN;
-      if (logit !== undefined ? logit >= 0 : matched >= 1 || entityHit || cosineOnlyAdmits)
-        scored.push({ fact, score });
-    }
-    scored.sort((a, b) => b.score - a.score);
+    const seatCtx: MemorySeatCtx = { scope: s.scope, byId, held, cache: this.deps.cache, at };
     const out: Scored[] = [];
-    // Provenance copies write one fact apiece for the same statement, so the read dedupes: two seats
-    // spent on one constraint said twice are a seat stolen from the constraint that differed.
     const seated = new Set<string>();
     for (const { fact, score } of scored) {
       if (out.length >= this.config.memorySeats) break;
-      // Seats deliver rendered text, so the key is the statement itself: one fact per action means a
-      // multi-action card writes several facts that render identically, and seating each spends seats on
-      // the same words while another constraint never reaches the check. Action is supersession
-      // metadata — it changes what the fact retires, not what its seat says.
       const statementKey = memoryStatementKey(fact);
       if (seated.has(statementKey)) continue;
       // Coverage already in the pool counts only when it survives downstream filtering: a held copy that
       // is bulk mail is discarded by candidatesOf after this lane has run, so treating it as the
       // statement's representation would seat nothing while the dedupe hides the deliverable copy.
-      if (held.has(fact.source.itemId)) {
-        const heldItem = byId.get(fact.source.itemId)?.item ?? this.deps.cache.get(s.scope, fact.source.itemId, at);
-        if (!heldItem || !bulkMail(heldItem)) {
-          seated.add(statementKey);
-          continue;
-        }
-      }
-      const live = byId.get(fact.source.itemId);
-      if (live && !bulkMail(live.item)) {
-        held.add(fact.source.itemId);
+      if (heldCopyCovers(fact, seatCtx)) {
         seated.add(statementKey);
-        out.push(live);
         continue;
       }
-      // The item can be cached without ranking (no shared words): seat that copy, not a pseudo-item,
-      // so delivery verification reads its real freshness flags — a synthesized id would bypass them.
-      const cached = this.deps.cache.get(s.scope, fact.source.itemId, at);
-      if (cached && !bulkMail(cached)) {
+      const copy = liveMemoryCopy(fact, score, seatCtx);
+      if (copy) {
         held.add(fact.source.itemId);
         seated.add(statementKey);
-        out.push({ item: cached, score, matched: 0, sketch: null, memoryFact: true });
+        out.push(copy);
         continue;
       }
       const id = `memory:${fact.id}`;
       if (held.has(id)) continue;
       held.add(id);
-      const statement = fact.object ?? `${fact.subject} ${fact.predicate}`;
-      const validity =
-        fact.validFrom || fact.validTo ? ` (valid ${fact.validFrom ?? "…"} to ${fact.validTo ?? "…"})` : "";
-      out.push({
-        item: {
-          id,
-          sourceId: fact.source.sourceId,
-          ref: fact.source.ref ?? fact.source.itemId,
-          title: statement.slice(0, 120),
-          text: `${statement}${validity} — remembered from ${fact.source.itemId}`,
-          ...(fact.source.at ? { updatedAt: fact.source.at } : {}),
-        },
-        score,
-        matched: 0,
-        sketch: null,
-        memoryFact: true,
-      });
+      out.push(memoryFallbackSeat(fact, id, score));
       seated.add(statementKey);
     }
     return out;
