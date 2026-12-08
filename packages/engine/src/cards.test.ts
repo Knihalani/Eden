@@ -406,7 +406,10 @@ describe("the enricher (CardEnricher)", () => {
       return realMake(items);
     }) as never;
     const e = enricher(maker);
-    e.enqueue(scope, Array.from({ length: 10 }, (_, n) => frozen(n)));
+    e.enqueue(
+      scope,
+      Array.from({ length: 10 }, (_, n) => frozen(n)),
+    );
     await e.idle();
     // The wide batch died at the deadline; what succeeds after is narrow — never the same width again.
     expect(maker.calls.every((n) => n <= 2)).toBe(true);
