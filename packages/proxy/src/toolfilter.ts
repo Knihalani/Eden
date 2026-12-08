@@ -5756,6 +5756,220 @@ function stashListingRescue(ctx: RescueCtx): void {
   }
 }
 
+/** The typed-evidence null-gate scan: plausible evidence is a line carrying the asked type with question
+ * overlap; protective evidence is unresolved failure or concrete-typed overlap proofing the output is not
+ * confidently empty. The scan only ever widens the veto — never narrows it. */
+function typedEvidenceScan(ctx: RescueCtx): { plausible: boolean; protective: boolean } {
+  let plausible = false;
+  let protective = false;
+  if (ctx.qtypes.size) {
+    const neededOverlap = 1;
+    // Inflection must not hide multi-facet evidence: "finished cleanly" is the answer to "finish ... clean"
+    // whether or not the suffixes match exactly, and stop questions are answered by ctx.lines that "stopped".
+    // The scan only ever widens the veto — it can turn a wrong confident-null into a fail-open, never back.
+    const stem = (t: string) => {
+      if (t.length <= 5) return t;
+      const cut = t.replace(/(?:ing|ed|ly|es|s)$/, "");
+      return /(.)\1$/.test(cut) && cut.length > 3 ? cut.slice(0, -1) : cut;
+    };
+    const stemmedOverlapTokens = (lt: Set<string>) => {
+      const stems = new Set<string>();
+      for (const tok of lt) stems.add(stem(tok));
+      let n = 0;
+      for (const q of ctx.rescueTokens)
+        if (
+          lt.has(q) ||
+          stems.has(stem(q)) ||
+          (TOKEN_ALIASES[q] && (lt.has(TOKEN_ALIASES[q]!) || stems.has(stem(TOKEN_ALIASES[q]!))))
+        )
+          n++;
+      return n;
+    };
+    // The scan never exits early: the gate it feeds excludes shell echoes while the exit condition did not, so
+    // a dated prompt could end the scan before the protective line, and inflected-only matches must reach the
+    // stemmed test rather than the exact-overlap gate. It is linear and cheap next to scoring itself.
+    for (let i = 0; i < ctx.lines.length && !(plausible && protective); i++) {
+      // Cheap lexical gates run before the expensive freshness checks: the stale/host tests scan the output
+      // per call, so applying them to every line of a large log is quadratic, while overlap filtering first
+      // means they only run on the rare ctx.lines that could possibly matter.
+      const tokenSet = ctx.selectionTokenSet(ctx.lines[i]!);
+      const stemmed = stemmedOverlapTokens(tokenSet);
+      let overlap = 0;
+      for (const q of ctx.rescueTokens) if (tokenSet.has(q)) overlap++;
+      if (stemmed < 2 && overlap < neededOverlap) continue;
+      if (ctx.wrongContext(i)) continue;
+      if (stemmed >= 2) {
+        for (const x of ctx.qtypes) {
+          if (concreteTypeValue(x, ctx.lines[i]!)) {
+            protective = true;
+            break;
+          }
+        }
+      }
+      if (overlap < neededOverlap) continue;
+      const ltypes = ctx.lineTypes(i);
+      for (const x of ctx.qtypes) {
+        if (NUMERIC_TYPES.has(x) ? concreteTypeValue(x, ctx.lines[i]!) || ltypes.has(x) : ltypes.has(x)) {
+          plausible = true;
+          // Unresolved failure/blocking evidence is action-critical even when the renderer makes the
+          // comparator under-confident, so it vetoes low-utility empty-output compression.
+          const resolvedEvidence =
+            !ctx.wantsResolution && /\b(inactive|resolved|closed)\b|no longer affects/.test(ctx.normOf(i));
+          // Unresolved failure evidence is action-critical in any renderer, and any line carrying a concrete
+          // value of a requested type — a deadline for a when-query, a version for a which-query — is proof the
+          // output is not confidently empty: deep-negative scores on such a line mean the shape is alien to the
+          // model, and alien shapes are uncertainty, never a certified null.
+          if ((x === "error" || x === "blocked") && !resolvedEvidence) protective = true;
+          if (overlap >= 2 && concreteTypeValue(x, ctx.lines[i]!)) protective = true;
+          break;
+        }
+      }
+    }
+  }
+  return { plausible, protective };
+}
+
+const QUALIFICATION_SPAN =
+  /\b(?:provided|unless|within|up to|subject to|but only|except|however|as long as|so long as|only if|must|required|note that|important|warning|caution|do not|don't|never|always|avoid|avoiding|refrain|must not|should not|shouldn't|be sure|remember to|make sure|ensure|forbidden|not permitted|prohibited\w*)\b/i;
+
+/** Refine long natural-retrieval lines to their evidence-bearing sentences, always keeping qualification
+ * clauses and citation markers. A line that would barely shrink stays whole. */
+function refineRenderedSpans(ctx: RescueCtx, renderedCompact: readonly string[]): string[] {
+  return renderedCompact.map((renderedLine) => {
+    // Dense retrieval items already went through refineDenseLine's richer span semantics; a second generic
+    // pass can only re-fragment what that pass deliberately kept, so it skips them entirely.
+    if (renderedLine.length < 240 || /^\s*-\s*\[[^\]]+\]/.test(renderedLine)) return renderedLine;
+    const citationMasks: string[] = [];
+    const maskedLine = renderedLine.replace(/\[item:\s*[^\]]+\]|^\[\d+\]\s*[^:\]]*:/g, (m) => {
+      citationMasks.push(m);
+      return `\uE000${citationMasks.length - 1}\uE001`;
+    });
+    const sentences = maskedLine.split(/(?<=[.!?])\s+(?=[A-Z0-9"'\[(])/);
+    if (sentences.length < 2) return renderedLine;
+    const unmask = (x: string): string => x.replace(/\uE000(\d+)\uE001/g, (_w, i) => citationMasks[Number(i)]!);
+    const keepIdx = new Set<number>();
+    let evidenceSentences = 0;
+    for (const [si, maskedSentence] of sentences.entries()) {
+      const sentence = unmask(maskedSentence);
+      const citation = /\uE000\d+\uE001/.test(maskedSentence) || /\[item:\s*[^\]]+\]|^\[\d+\]/.test(sentence);
+      const overlap = ctx.rescueOverlapCount(sentence);
+      const typed = [...ctx.qtypes].some((type) => concreteTypeValue(type, sentence));
+      const strongEvidence = overlap >= 2 || (overlap >= 1 && typed);
+      if (citation || strongEvidence || QUALIFICATION_SPAN.test(sentence)) {
+        keepIdx.add(si);
+        if (strongEvidence) evidenceSentences++;
+        // A qualification pronoun refers to the action in the sentence before it; keeping the restriction
+        // while dropping its antecedent re-attaches it to whatever fact survives instead.
+        if (QUALIFICATION_SPAN.test(sentence) && si > 0) keepIdx.add(si - 1);
+      }
+    }
+    const keep = sentences.map((x) => unmask(x)).filter((_x, si) => keepIdx.has(si));
+    if (!evidenceSentences) return renderedLine;
+    const joined = keep.join(" ");
+    return joined.length < renderedLine.length * 0.8 ? joined : renderedLine;
+  });
+}
+
+/** Tree-output detection: many indented path rows and an indirect path question mean the output is a file
+ * tree whose lines are cheap scaffolding rather than evidence. */
+function treeLikeScan(lines: readonly string[]): boolean {
+  if (lines.length <= 100) return false;
+  let pathLines = 0;
+  const limit = Math.min(lines.length, 240);
+  for (let i = 0; i < limit; i++) {
+    if (/^\s+(?:[a-z0-9_.-]+\/)+[a-z0-9_.-]+\.[a-z0-9]+\s*$/i.test(lines[i]!)) pathLines++;
+  }
+  return pathLines >= 12;
+}
+
+/** Dense-tabular detection: comma, alignment, or pipe rows dominating the first lines mean the output is a
+ * dense table whose evidence is fragmented across columns. */
+function denseTabularScan(lines: readonly string[]): boolean {
+  if (lines.length < 8) return false;
+  const limit = Math.min(lines.length, 200);
+  let commaRows = 0;
+  let alignedRows = 0;
+  let pipeRows = 0;
+  for (let i = 0; i < limit; i++) {
+    const line = lines[i]!;
+    if ((line.match(/,/g) ?? []).length >= 2) commaRows++;
+    if (/\S\s{2,}\S/.test(line)) alignedRows++;
+    if ((line.match(/\|/g) ?? []).length >= 2) pipeRows++;
+  }
+  return Math.max(commaRows, alignedRows, pipeRows) >= Math.min(10, Math.ceil(limit / 3));
+}
+
+/** Best utility among evidence-shaped lines: shell echoes and valueless pass lines are boilerplate whose
+ * residual utility must not veto an otherwise empty output's confident null. */
+function evidenceMaxUtilityScan(ctx: RescueCtx): number {
+  let best = -1e9;
+  for (let i = 0; i < ctx.lines.length; i++) {
+    if (ctx.utility[i]! <= -1e8) continue;
+    // A shell echo or green checkmark that itself carries the requested typed value — a deadline, a version, an
+    // amount — is evidence in an unusual wrapper, not boilerplate: a renderer-shifted score must not let the
+    // null gate erase it. Only bare echoes and valueless pass ctx.lines are excluded.
+    if (/^\s*\$\s/.test(ctx.lines[i]!)) continue;
+    if (/^\s*(?:PASS\b|✓\s)/.test(ctx.lines[i]!)) {
+      const types = evidenceTypesNormalized(ctx.normOf(i));
+      let carriesRequestedValue = false;
+      for (const type of types) {
+        // Success vocabulary is intrinsic to pass ctx.lines, so a status-type match proves nothing; only
+        // value-carrying types (dates, amounts, versions, references) make the wrapper evidence.
+        if (type === "status") continue;
+        if (ctx.qtypes.has(type) && concreteTypeValue(type, ctx.lines[i]!)) {
+          carriesRequestedValue = true;
+          break;
+        }
+      }
+      if (!carriesRequestedValue) continue;
+    }
+    if (ctx.utility[i]! > best) best = ctx.utility[i]!;
+  }
+  return best;
+}
+
+/** Final attribution check: when the output carries the question's subject somewhere but the selection does
+ * not, whatever survived cannot answer — the values are unbound fragments or decoys, and that is never a
+ * compression decision but a fail-open. The same discipline certifies nulls. */
+function attributionUnbound(ctx: RescueCtx, selected: readonly number[]): boolean {
+  const subjectTermsFinal = [...ctx.rescueTokens].filter((q) => !TYPE_WORDS.has(q) && ctx.standaloneTok(q));
+  const carriesSubject = (line: string) => {
+    const lt = ctx.selectionTokenSet(line);
+    return subjectTermsFinal.some((q) => lt.has(q) || (TOKEN_ALIASES[q] && lt.has(TOKEN_ALIASES[q]!)));
+  };
+  const hasLiveSubjectCarrier = () =>
+    ctx.lines.some(
+      (l, li) =>
+        carriesSubject(l ?? "") &&
+        !/^\s*\$\s/.test(l ?? "") &&
+        !/^\s*(?:PASS\b|✓\s)/.test(l ?? "") &&
+        !ctx.staleParent(li) &&
+        !ctx.explicitStale(li) &&
+        !ctx.hostMismatchAt(li),
+    );
+  let unbound = false;
+  if (subjectTermsFinal.length && selected.length) {
+    const outputHasSubject = hasLiveSubjectCarrier();
+    const selectionHasSubject = selected.some((i) => carriesSubject(ctx.lines[i]!));
+    // A structurally certified answer row in the selection is the binding itself: the question's manner
+    // vocabulary never had to appear in it for the row to be the answer, and voiding the delivery strictly
+    // loses information the extraction already certified.
+    const selectionHasStructure = selected.some((i) => ctx.structurallyAdded.has(i));
+    unbound = outputHasSubject && !selectionHasSubject && !selectionHasStructure;
+  } else if (subjectTermsFinal.length && !selected.length) {
+    // The same discipline certifies nulls: "nothing relevant" can only be confident when nothing in the
+    // output even mentions the question's subject. Typeless natural questions — "what caused the crash" —
+    // otherwise get null-certified by a −6 fallback on shapes the model has never seen, which is the exact
+    // signature of the noise lottery, not of emptiness.
+    // Tautological carriers prove nothing: the command echo repeats the query because the user ran it, pass
+    // boilerplate is scaffolding, and stale or host-mismatched ctx.lines are excluded from exactly the same scan
+    // in the null machinery — a certified empty output is one where nothing live even mentions the subject.
+    const subjectCarrier = hasLiveSubjectCarrier();
+    if (subjectCarrier) unbound = true;
+  }
+  return unbound;
+}
+
 const COVERABLE_TYPES = [
   "error",
   "blocked",
@@ -7457,72 +7671,8 @@ export class ToolFilter {
     const selected = [...chosen].sort((a, b) => a - b);
     let maxUtility = utility.length ? -1e9 : Number.NEGATIVE_INFINITY;
     for (let i = 0; i < utility.length; i++) if (utility[i]! > maxUtility) maxUtility = utility[i]!;
-    let plausibleTypedEvidence = false;
-    let protectiveTypedEvidence = false;
-    if (qtypes.size) {
-      const neededOverlap = 1;
-      // Inflection must not hide multi-facet evidence: "finished cleanly" is the answer to "finish ... clean"
-      // whether or not the suffixes match exactly, and stop questions are answered by lines that "stopped".
-      // The scan only ever widens the veto — it can turn a wrong confident-null into a fail-open, never back.
-      const stem = (t: string) => {
-        if (t.length <= 5) return t;
-        const cut = t.replace(/(?:ing|ed|ly|es|s)$/, "");
-        return /(.)\1$/.test(cut) && cut.length > 3 ? cut.slice(0, -1) : cut;
-      };
-      const stemmedOverlapTokens = (lt: Set<string>) => {
-        const stems = new Set<string>();
-        for (const tok of lt) stems.add(stem(tok));
-        let n = 0;
-        for (const q of rescueTokens)
-          if (
-            lt.has(q) ||
-            stems.has(stem(q)) ||
-            (TOKEN_ALIASES[q] && (lt.has(TOKEN_ALIASES[q]!) || stems.has(stem(TOKEN_ALIASES[q]!))))
-          )
-            n++;
-        return n;
-      };
-      // The scan never exits early: the gate it feeds excludes shell echoes while the exit condition did not, so
-      // a dated prompt could end the scan before the protective line, and inflected-only matches must reach the
-      // stemmed test rather than the exact-overlap gate. It is linear and cheap next to scoring itself.
-      for (let i = 0; i < lines.length && !(plausibleTypedEvidence && protectiveTypedEvidence); i++) {
-        // Cheap lexical gates run before the expensive freshness checks: the stale/host tests scan the output
-        // per call, so applying them to every line of a large log is quadratic, while overlap filtering first
-        // means they only run on the rare lines that could possibly matter.
-        const tokenSet = selectionTokenSet(lines[i]!);
-        const stemmed = stemmedOverlapTokens(tokenSet);
-        let overlap = 0;
-        for (const q of rescueTokens) if (tokenSet.has(q)) overlap++;
-        if (stemmed < 2 && overlap < neededOverlap) continue;
-        if (wrongContext(i)) continue;
-        if (stemmed >= 2) {
-          for (const x of qtypes) {
-            if (concreteTypeValue(x, lines[i]!)) {
-              protectiveTypedEvidence = true;
-              break;
-            }
-          }
-        }
-        if (overlap < neededOverlap) continue;
-        const ltypes = lineTypes(i);
-        for (const x of qtypes) {
-          if (NUMERIC_TYPES.has(x) ? concreteTypeValue(x, lines[i]!) || ltypes.has(x) : ltypes.has(x)) {
-            plausibleTypedEvidence = true;
-            // Unresolved failure/blocking evidence is action-critical even when the renderer makes the
-            // comparator under-confident, so it vetoes low-utility empty-output compression.
-            const resolvedEvidence =
-              !wantsResolution && /\b(inactive|resolved|closed)\b|no longer affects/.test(normOf(i));
-            // Unresolved failure evidence is action-critical in any renderer, and any line carrying a concrete
-            // value of a requested type — a deadline for a when-query, a version for a which-query — is proof the
-            // output is not confidently empty: deep-negative scores on such a line mean the shape is alien to the
-            // model, and alien shapes are uncertainty, never a certified null.
-            if ((x === "error" || x === "blocked") && !resolvedEvidence) protectiveTypedEvidence = true;
-            if (overlap >= 2 && concreteTypeValue(x, lines[i]!)) protectiveTypedEvidence = true;
-            break;
-          }
-        }
-      }
-    }
+    const { plausible: plausibleTypedEvidence, protective: protectiveTypedEvidence } = typedEvidenceScan(rescueCtx);
+
     const rendered = selected.map((i) => (this.h.spans ? refinedLine(i) : lines[i]!));
     // Logs repeat identical lines verbatim; consecutive copies carry no information unless the query is about
     // multiplicity or ordering. Non-consecutive duplicates are never collapsed: a state sequence like A-B-A is
@@ -7563,66 +7713,13 @@ export class ToolFilter {
     // sentences bear on the question. Refine them to evidence-bearing sentences, always keeping qualification
     // clauses (conditions, prohibitions, warnings) and citation markers so meaning and the fetch contract survive.
     // A line that would barely shrink stays whole: fragmentation is only worth its risk when it saves real bytes.
-    const QUALIFICATION_SPAN =
-      /\b(?:provided|unless|within|up to|subject to|but only|except|however|as long as|so long as|only if|must|required|note that|important|warning|caution|do not|don't|never|always|avoid|avoiding|refrain|must not|should not|shouldn't|be sure|remember to|make sure|ensure|forbidden|not permitted|prohibited\w*)\b/i;
-    const refinedSpans = renderedCompact.map((renderedLine) => {
-      // Dense retrieval items already went through refineDenseLine's richer span semantics; a second generic
-      // pass can only re-fragment what that pass deliberately kept, so it skips them entirely.
-      if (renderedLine.length < 240 || /^\s*-\s*\[[^\]]+\]/.test(renderedLine)) return renderedLine;
-      const citationMasks: string[] = [];
-      const maskedLine = renderedLine.replace(/\[item:\s*[^\]]+\]|^\[\d+\]\s*[^:\]]*:/g, (m) => {
-        citationMasks.push(m);
-        return `\uE000${citationMasks.length - 1}\uE001`;
-      });
-      const sentences = maskedLine.split(/(?<=[.!?])\s+(?=[A-Z0-9"'\[(])/);
-      if (sentences.length < 2) return renderedLine;
-      const unmask = (x: string): string => x.replace(/\uE000(\d+)\uE001/g, (_w, i) => citationMasks[Number(i)]!);
-      const keepIdx = new Set<number>();
-      let evidenceSentences = 0;
-      for (const [si, maskedSentence] of sentences.entries()) {
-        const sentence = unmask(maskedSentence);
-        const citation = /\uE000\d+\uE001/.test(maskedSentence) || /\[item:\s*[^\]]+\]|^\[\d+\]/.test(sentence);
-        const overlap = rescueOverlapCount(sentence);
-        const typed = [...qtypes].some((type) => concreteTypeValue(type, sentence));
-        const strongEvidence = overlap >= 2 || (overlap >= 1 && typed);
-        if (citation || strongEvidence || QUALIFICATION_SPAN.test(sentence)) {
-          keepIdx.add(si);
-          if (strongEvidence) evidenceSentences++;
-          // A qualification pronoun refers to the action in the sentence before it; keeping the restriction
-          // while dropping its antecedent re-attaches it to whatever fact survives instead.
-          if (QUALIFICATION_SPAN.test(sentence) && si > 0) keepIdx.add(si - 1);
-        }
-      }
-      const keep = sentences.map((x) => unmask(x)).filter((_x, si) => keepIdx.has(si));
-      if (!evidenceSentences) return renderedLine;
-      const joined = keep.join(" ");
-      return joined.length < renderedLine.length * 0.8 ? joined : renderedLine;
-    });
+    const refinedSpans = refineRenderedSpans(rescueCtx, renderedCompact);
+
     const text = refinedSpans.join("\n");
     const indirectPathQuery = /\b(implement\w*|location|where|wiring|path|file)\b/.test(normText(`${intent} ${args}`));
-    let treeLikeOutput = false;
-    if (indirectPathQuery && lines.length > 100) {
-      let pathLines = 0;
-      const limit = Math.min(lines.length, 240);
-      for (let i = 0; i < limit; i++) {
-        if (/^\s+(?:[a-z0-9_.-]+\/)+[a-z0-9_.-]+\.[a-z0-9]+\s*$/i.test(lines[i]!)) pathLines++;
-      }
-      treeLikeOutput = pathLines >= 12;
-    }
-    let denseTabularOutput = false;
-    if (!selected.length && lines.length >= 8) {
-      const limit = Math.min(lines.length, 200);
-      let commaRows = 0;
-      let alignedRows = 0;
-      let pipeRows = 0;
-      for (let i = 0; i < limit; i++) {
-        const line = lines[i]!;
-        if ((line.match(/,/g) ?? []).length >= 2) commaRows++;
-        if (/\S\s{2,}\S/.test(line)) alignedRows++;
-        if ((line.match(/\|/g) ?? []).length >= 2) pipeRows++;
-      }
-      denseTabularOutput = Math.max(commaRows, alignedRows, pipeRows) >= Math.min(10, Math.ceil(limit / 3));
-    }
+    const treeLikeOutput = indirectPathQuery && treeLikeScan(lines);
+    const denseTabularOutput = !selected.length && denseTabularScan(lines);
+
     const lexicalNull = qtypes.size > 0 ? !plausibleTypedEvidence : maxUtility < this.h.threshold - 6;
     // Comparator utility is strongly bimodal on empty outputs, while typed lexical tokens often appear in unrelated
     // rows. A very low best score can therefore certify a null even when the conservative lexical scan cannot.
@@ -7631,70 +7728,16 @@ export class ToolFilter {
     // Command echoes and test-pass boilerplate repeat the query's subject tautologically — the user ran the
     // command about that subject — so their residual utility must not veto an otherwise empty output's confident
     // null. Evidence never takes the shape of a shell prompt or a routine green checkmark.
-    let evidenceMaxUtility = -1e9;
-    for (let i = 0; i < lines.length; i++) {
-      if (utility[i]! <= -1e8) continue;
-      // A shell echo or green checkmark that itself carries the requested typed value — a deadline, a version, an
-      // amount — is evidence in an unusual wrapper, not boilerplate: a renderer-shifted score must not let the
-      // null gate erase it. Only bare echoes and valueless pass lines are excluded.
-      if (/^\s*\$\s/.test(lines[i]!)) continue;
-      if (/^\s*(?:PASS\b|✓\s)/.test(lines[i]!)) {
-        const types = evidenceTypesNormalized(normOf(i));
-        let carriesRequestedValue = false;
-        for (const type of types) {
-          // Success vocabulary is intrinsic to pass lines, so a status-type match proves nothing; only
-          // value-carrying types (dates, amounts, versions, references) make the wrapper evidence.
-          if (type === "status") continue;
-          if (qtypes.has(type) && concreteTypeValue(type, lines[i]!)) {
-            carriesRequestedValue = true;
-            break;
-          }
-        }
-        if (!carriesRequestedValue) continue;
-      }
-      if (utility[i]! > evidenceMaxUtility) evidenceMaxUtility = utility[i]!;
-    }
+    const evidenceMaxUtility = evidenceMaxUtilityScan(rescueCtx);
+
     // Final attribution check: when the output does carry the question's subject somewhere but the selection
     // does not, whatever survived cannot answer the question — the values in it are unbound fragments or decoys.
     // That is never a compression decision; it is a fail-open. Cost is bytes on exactly the outputs the noise
     // lottery mishandles; the answer can never again be silently absent while look-alikes pass through.
     // Compound fragments never bind: api inside search-api_records is part of a name, not a tool.
     // A short token is a subject only when it stands alone in the command text.
-    const subjectTermsFinal = [...rescueTokens].filter((q) => !TYPE_WORDS.has(q) && standaloneTok(q));
-    const carriesSubject = (line: string) => {
-      const lt = selectionTokenSet(line);
-      return subjectTermsFinal.some((q) => lt.has(q) || (TOKEN_ALIASES[q] && lt.has(TOKEN_ALIASES[q]!)));
-    };
-    const hasLiveSubjectCarrier = () =>
-      lines.some(
-        (l, li) =>
-          carriesSubject(l ?? "") &&
-          !/^\s*\$\s/.test(l ?? "") &&
-          !/^\s*(?:PASS\b|✓\s)/.test(l ?? "") &&
-          !staleParent(li) &&
-          !explicitStale(li) &&
-          !hostMismatchAt(li),
-      );
-    let unboundSubject = false;
-    if (subjectTermsFinal.length && selected.length) {
-      const outputHasSubject = hasLiveSubjectCarrier();
-      const selectionHasSubject = selected.some((i) => carriesSubject(lines[i]!));
-      // A structurally certified answer row in the selection is the binding itself: the question's manner
-      // vocabulary never had to appear in it for the row to be the answer, and voiding the delivery strictly
-      // loses information the extraction already certified.
-      const selectionHasStructure = selected.some((i) => structurallyAdded.has(i));
-      unboundSubject = outputHasSubject && !selectionHasSubject && !selectionHasStructure;
-    } else if (subjectTermsFinal.length && !selected.length) {
-      // The same discipline certifies nulls: "nothing relevant" can only be confident when nothing in the
-      // output even mentions the question's subject. Typeless natural questions — "what caused the crash" —
-      // otherwise get null-certified by a −6 fallback on shapes the model has never seen, which is the exact
-      // signature of the noise lottery, not of emptiness.
-      // Tautological carriers prove nothing: the command echo repeats the query because the user ran it, pass
-      // boilerplate is scaffolding, and stale or host-mismatched lines are excluded from exactly the same scan
-      // in the null machinery — a certified empty output is one where nothing live even mentions the subject.
-      const subjectCarrier = hasLiveSubjectCarrier();
-      if (subjectCarrier) unboundSubject = true;
-    }
+    const unboundSubject = attributionUnbound(rescueCtx, selected);
+
     const lowUtilityNull =
       (maxUtility < this.h.threshold - 16 || evidenceMaxUtility < this.h.threshold - 16) &&
       !denseTabularOutput &&
