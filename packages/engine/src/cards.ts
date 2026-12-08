@@ -1415,6 +1415,11 @@ class UserCards {
   /** Null-verdict retries per content hash, capped: a pass that reads nothing back has asked nothing,
    *  but an item that never parses must not spend the reader's budget forever. */
   readonly verdictTries = new Map<string, number>();
+  /** Adaptive verdict batch width: batch generation time is the sum of per-item deliberations, and the
+   *  lane's capacity moves with extraction load — a width that fit at midnight times out at boot. The
+   *  split-retry converges within one batch's generations; this carries the discovery across batches,
+   *  so the next batch starts where the lane actually is instead of re-paying the timeouts. */
+  verdictWidth = 10;
   /** Content hashes seating in answers, most recently first: the verdict budget is the scarcest
    *  resource in the pipeline, and what the user can see is where it pays. */
   readonly verdictPriority = new Set<string>();
@@ -2239,7 +2244,7 @@ export class CardEnricher {
           if (pa === 1) return prioOrder.get(a[0])! - prioOrder.get(b[0])!;
           return b[1] - a[1];
         })
-        .slice(0, 10);
+        .slice(0, u.verdictWidth);
       if (candidates.length === 0) return;
       const sweepItem = (hash: string) => {
         const t = u.verdictTexts.get(hash)!;
@@ -2327,6 +2332,7 @@ export class CardEnricher {
       // genuinely unanswerable at this width — accept it as asked rather than loop.
       if (held.length > 1 && (e as { name?: string } | undefined)?.name === "TimeoutError") {
         const mid = Math.floor(held.length / 2);
+        u.verdictWidth = Math.max(1, mid);
         for (const it of held) u.verdicted.delete(it.id);
         if (!(await this.verdictBatch(u, key, session, held.slice(0, mid), owners))) return false;
         return this.verdictBatch(u, key, session, held.slice(mid), owners);
@@ -2344,9 +2350,14 @@ export class CardEnricher {
     if (u.abort.signal.aborted || this.users.get(key) !== u) return false;
     if (v.truncated === true && v.verdicts.every((x) => x === null) && held.length > 1) {
       const mid = Math.floor(held.length / 2);
+      u.verdictWidth = Math.max(1, mid);
       if (!(await this.verdictBatch(u, key, session, held.slice(0, mid), owners))) return false;
       return this.verdictBatch(u, key, session, held.slice(mid), owners);
     }
+    // A completed pass at full width is the lane's capacity proven: widen toward the cap so a quiet
+    // hour stops paying the boot hour's narrowness. A short pass proves nothing — it never tested
+    // the width — and a truncated one narrows instead, above.
+    if (v.truncated !== true && held.length >= u.verdictWidth) u.verdictWidth = Math.min(10, u.verdictWidth + 1);
     for (let i = 0; i < held.length; i++) {
       const hash = held[i]!.id;
       if (!u.holders.has(hash)) continue;
