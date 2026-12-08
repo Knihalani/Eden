@@ -26,11 +26,10 @@ const nativeSuffix = `-${osName}-${process.arch}`;
 
 const args = new Set(process.argv.slice(2));
 const one = [...args].find((a) => a.startsWith("--target="))?.split("=")[1];
-const jobs: [string, string][] = args.has("--all")
-  ? ALL
-  : one
-    ? ALL.filter(([t]) => t === one)
-    : ALL.filter(([, n]) => n.includes(nativeSuffix));
+let jobs: [string, string][];
+if (args.has("--all")) jobs = ALL;
+else if (one) jobs = ALL.filter(([t]) => t === one);
+else jobs = ALL.filter(([, n]) => n.includes(nativeSuffix));
 if (jobs.length === 0 && !one) throw new Error(`no build:local job for ${process.platform}-${process.arch}`);
 if (one && jobs.length === 0)
   throw new Error(`unknown --target=${one} (want one of ${ALL.map(([t]) => t).join(", ")})`);

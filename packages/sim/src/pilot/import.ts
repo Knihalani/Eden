@@ -56,7 +56,7 @@ function safeItem(
 ): { item: PilotItem; redacted: boolean } {
   // A connector that is not `McpSource` may hand over a field that is not a string: coerced, so one odd item does not
   // stop its source's import.
-  const str = (v: unknown) => (typeof v === "string" ? v : v === undefined || v === null ? "" : String(v));
+  const str = (v: unknown) => (v === undefined || v === null ? "" : String(v));
   raw = {
     ...raw,
     title: str(raw.title),

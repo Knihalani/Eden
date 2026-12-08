@@ -547,7 +547,10 @@ describe("pushCheck (I3, D500): one model call picks the push's candidates", () 
       expect((await checker.check(ref, "off", { ...input, items: [] }, signal)).called).toBe(false);
       expect(model.calls).toHaveLength(0);
       const result = await checker.check(ref, "off", input, signal);
-      expect(result.yes === null ? null : [...result.yes]).toEqual(i === 0 ? ["hold"] : i === 1 ? [] : null);
+      let expected: string[] | null = null;
+      if (i === 0) expected = ["hold"];
+      else if (i === 1) expected = [];
+      expect(result.yes === null ? null : [...result.yes]).toEqual(expected);
       expect(checker.stats.failures).toBe(i >= 2 ? 1 : 0);
     }
   });

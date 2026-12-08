@@ -767,7 +767,11 @@ export async function tallyQuality(o: QualityOptions): Promise<QualityTally> {
         const event = { ...who, sessionId: session.id, at: clock, ...ev } as AgentEvent;
         if (oracle) {
           const l = turn.label;
-          oracle.relevant = new Set(l.kind === "need" ? [...l.must, ...l.ok] : l.kind === "context" ? l.ok : []);
+          let relevant: string[];
+          if (l.kind === "need") relevant = [...l.must, ...l.ok];
+          else if (l.kind === "context") relevant = l.ok;
+          else relevant = [];
+          oracle.relevant = new Set(relevant);
         }
         const mark = {
           shadow: shadowRecs.length,

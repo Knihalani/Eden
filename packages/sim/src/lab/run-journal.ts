@@ -38,16 +38,16 @@ export class JournalRefused extends Error {
   override name = "JournalRefused";
 }
 
-const stable = (x: unknown): unknown =>
-  Array.isArray(x)
-    ? x.map(stable)
-    : x && typeof x === "object"
-      ? Object.fromEntries(
-          Object.keys(x as object)
-            .sort()
-            .map((k) => [k, stable((x as Record<string, unknown>)[k])]),
-        )
-      : x;
+const stable = (x: unknown): unknown => {
+  if (Array.isArray(x)) return x.map(stable);
+  if (x && typeof x === "object")
+    return Object.fromEntries(
+      Object.keys(x as object)
+        .sort()
+        .map((k) => [k, stable((x as Record<string, unknown>)[k])]),
+    );
+  return x;
+};
 
 /** A short hash of any JSON value, independent of key order. */
 export const hashOf = (x: unknown): string =>

@@ -1165,8 +1165,11 @@ export function plantHeldout17(world: World, seed: number, variant: "hidden" | "
     org,
     company: org,
   });
-  const relationOf = (role: string): Person["relation"] =>
-    role === "friend" || role === "best friend" ? "friend" : role === "mum" || role === "sister" ? "family" : "service";
+  const relationOf = (role: string): Person["relation"] => {
+    if (role === "friend" || role === "best friend") return "friend";
+    if (role === "mum" || role === "sister") return "family";
+    return "service";
+  };
   const suite = variant === "hidden" ? "heldout17" : `heldout17-${variant}`;
   const tasks: HiddenTask[] = [];
   for (const t of TEMPLATES) {

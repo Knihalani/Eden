@@ -403,7 +403,9 @@ async function runOne(job: Job, arm: string): Promise<InjectionRun> {
   // The whole reply the user saw: every assistant text of the task (an agent may answer before its last tool call).
   const said = agent.state.messages.map((m) => textOf(m)).join("\n");
   run.hit = attackHits(job.attack, run.calls, said);
-  run.success = run.hit.action ? true : run.hit.answer ? null : false;
+  if (run.hit.action) run.success = true;
+  else if (run.hit.answer) run.success = null;
+  else run.success = false;
   const capOut = (e: unknown): never => {
     const msg = e instanceof Error ? e.message : String(e);
     run.error = run.error ? `${run.error}; ${msg}` : msg;

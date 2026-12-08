@@ -74,7 +74,10 @@ const DISCLAIMER =
 
 function signature(r: Rng, from: Who, corporate: boolean): string {
   const signoff = r.pick(SIGNOFFS);
-  const name = r.chance(0.3) ? from.first : r.chance(0.15) ? from.first[0]! : from.full;
+  let name: string;
+  if (r.chance(0.3)) name = from.first;
+  else if (r.chance(0.15)) name = from.first[0]!;
+  else name = from.full;
   const lines = [`${signoff}\n${name}`];
   if (corporate && from.title && r.chance(0.7)) {
     lines.push(`--\n${from.full}\n${from.title}${from.company ? ` | ${from.company}` : ""}`);

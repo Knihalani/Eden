@@ -1694,8 +1694,11 @@ function build(world: World, seed: number): { name: string; spec: Spec }[] {
     org,
     company: org,
   });
-  const relationOf = (role: string): Person["relation"] =>
-    role === "friend" || role === "best friend" ? "friend" : role === "mum" || role === "sister" ? "family" : "service";
+  const relationOf = (role: string): Person["relation"] => {
+    if (role === "friend" || role === "best friend") return "friend";
+    if (role === "mum" || role === "sister") return "family";
+    return "service";
+  };
   return TEMPLATES.map((t) => {
     const ta = r.fork();
     const tb = r.fork();

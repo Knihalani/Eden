@@ -329,13 +329,11 @@ describe("UserSources: per-user sources and connections (D108)", () => {
     // The freshness floor skips a source billed per call: the field must survive the spec, McpSource and the lease.
     const mail = mailServer("alice");
     const carol: Scope = { tenantId: "acme", userId: "carol" };
-    const us = userSources((scope) =>
-      scope.userId === "alice"
-        ? [{ ...mcpSpec(mail.transport), callPriced: true }]
-        : scope.userId === "carol"
-          ? [{ ...mcpSpec(mail.transport), callPriced: false }]
-          : [mcpSpec(mail.transport)],
-    );
+    const us = userSources((scope) => {
+      if (scope.userId === "alice") return [{ ...mcpSpec(mail.transport), callPriced: true }];
+      if (scope.userId === "carol") return [{ ...mcpSpec(mail.transport), callPriced: false }];
+      return [mcpSpec(mail.transport)];
+    });
     const [a] = await us.resolver(alice);
     const [b] = await us.resolver(bob);
     const [c] = await us.resolver(carol);

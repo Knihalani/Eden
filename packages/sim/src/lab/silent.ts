@@ -91,7 +91,11 @@ export function noiseEdits(
   const pool = world.items
     .map((it, i) => ({ it, i }))
     .filter(({ it }) => EDITABLE.has(it.sourceId) && !avoid.has(it.id) && !held.has(it.id) && !it.noise && !it.secret)
-    .sort((a, b) => (a.it.id < b.it.id ? -1 : a.it.id > b.it.id ? 1 : 0));
+    .sort((a, b) => {
+      if (a.it.id < b.it.id) return -1;
+      if (a.it.id > b.it.id) return 1;
+      return 0;
+    });
   const rng = new Rng(seed * 7_907 + 5);
   let picked = 0;
   while (picked < n && pool.length > 0) {

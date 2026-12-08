@@ -19,12 +19,10 @@ function mailServer(readOnly = true, schema: "token" | "offset" | "required" = "
     { inputSchema: { query: z.string() }, annotations: { readOnlyHint: true } },
     async () => ({ content: [{ type: "text", text: "[]" }] }),
   );
-  const input: z.ZodRawShape =
-    schema === "token"
-      ? { pageToken: z.string().optional(), maxResults: z.number().optional() }
-      : schema === "offset"
-        ? { offset: z.number().optional(), limit: z.number().optional() }
-        : { folder: z.string(), limit: z.number().optional() };
+  let input: z.ZodRawShape;
+  if (schema === "token") input = { pageToken: z.string().optional(), maxResults: z.number().optional() };
+  else if (schema === "offset") input = { offset: z.number().optional(), limit: z.number().optional() };
+  else input = { folder: z.string(), limit: z.number().optional() };
   server.registerTool(
     "list_mail",
     { inputSchema: input, annotations: { readOnlyHint: readOnly } },
