@@ -1423,6 +1423,9 @@ class UserCards {
   yieldSince?: number;
   /** Failed sweeps back off instead of re-embedding the whole backlog before every batch. */
   sweepRetryAt = 0;
+  /** Adaptive sweep embed width: shrinks on failure toward 1, regrows on success — the same endpoint
+   *  physics as the dense backfill, the same measured failure shape at fixed width. */
+  sweepWidth = 32;
   /** A wrong-width answer is a changed embedding model, not a transient gap: the sweep is over. */
   sweepDead = false;
   /** The content hashes waiting in `queue` (one entry each): `enqueue`'s duplicate read without a scan. */
@@ -2102,9 +2105,14 @@ export class CardEnricher {
         })
         .slice(0, 256);
       let stopped = true;
-      for (let i = 0; i < pending.length && !u.abort.signal.aborted; i += 32) {
+      let i = 0;
+      while (i < pending.length && !u.abort.signal.aborted) {
+        // The width read is fixed per iteration: a success mid-round widens the next part, never skips
+        // into the one in flight.
+        const width = u.sweepWidth;
+        i += width;
         // Forget can land mid-sweep: revalidate before the text leaves for the embedder.
-        const part = pending.slice(i, i + 32).filter(([hash]) => u.holders.has(hash));
+        const part = pending.slice(i - width, i).filter(([hash]) => u.holders.has(hash));
         if (part.length === 0) continue;
         try {
           const vectors = await screen.embedder.embed(
@@ -2140,12 +2148,31 @@ export class CardEnricher {
             u.sweepDead = true;
             return;
           }
+          // Success widens again toward the cap: one casualty must not narrow the pipe forever.
+          u.sweepWidth = Math.min(32, u.sweepWidth + 1);
         } catch {
-          // The endpoint owes a later batch the rest — minutes, not the next batch's seconds.
-          u.sweepRetryAt = this.deps.now() + 60_000;
+          // The endpoint owes a later batch the rest — minutes, not the next batch's seconds. Width is
+          // the failure shape, not just the endpoint: a 32-text batch on a contended embedder outgrows
+          // the client timeout no matter how often it is retried — measured in the dense backfill,
+          // same physics here. Halve toward what the endpoint can answer; the backoff probes.
+          u.sweepWidth = Math.max(1, Math.floor(u.sweepWidth / 2));
+          // The backoff tiers with what the failure means: still-shrinking widths probe congestion —
+          // the smaller batch is itself the cheap probe, and a minute's wait only delays it — while a
+          // failure at width one is the endpoint's, and hammering a down endpoint helps no one.
+          const backoff = u.sweepWidth > 1 ? 2_000 : 60_000;
+          u.sweepRetryAt = this.deps.now() + backoff;
+          // The retry cannot wait on extraction traffic to re-kick: an idle user — or one whose queue
+          // already drained — has no traffic, and the backlog it carries is exactly the case the sweep
+          // exists for. The timer re-fires the sweep once; the gate inside observes the backoff for
+          // anything earlier, and the abort retires it with the user.
+          const timer = setTimeout(() => {
+            if (u.abort.signal.aborted || this.users.get(scopeKey(u.scope)) !== u || u.sweeping !== null) return;
+            u.sweeping = this.sweep(u).finally(() => (u.sweeping = null));
+          }, backoff);
+          timer.unref?.();
           return;
         }
-        if (i + 32 >= pending.length) stopped = false;
+        if (i >= pending.length) stopped = false;
       }
       if (stopped || u.abort.signal.aborted) return;
     }

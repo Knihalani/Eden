@@ -34,7 +34,7 @@ const screenWith = (embed: (texts: string[]) => Promise<number[][]>): CardScreen
 });
 const screen = (vector: number[]) => screenWith(async (texts) => texts.map(() => [...vector]));
 type EnricherDeps = ConstructorParameters<typeof CardEnricher>[0];
-const cardEnricher = (maker: TableMaker, deps: Partial<Omit<EnricherDeps, "maker" | "budget" | "now">> = {}) =>
+const cardEnricher = (maker: TableMaker, deps: Partial<Omit<EnricherDeps, "maker" | "budget">> = {}) =>
   new CardEnricher({ maker: maker as never, budget: new Budget(), now: () => NOW, ...deps });
 
 // A vet appointment: no deontic language, the measured shape of the factoid hole.
@@ -369,6 +369,31 @@ describe("cardsScreen: the embedding screen at extraction admission", () => {
     expect(askOrder.length).toBeGreaterThan(0);
     expect(askOrder[0]).toBe("Noise 0");
   });
+
+  test("the sweep narrows its embed batches to what the endpoint can answer instead of starving", async () => {
+    // Fixed-width embed batches are the dense backfill's measured failure shape: a wide batch on a
+    // contended endpoint outgrows the client timeout every time, and a sweep that retries the same
+    // width forever scores nothing — xlhc12 measured scores=1 forty minutes into boot ingestion.
+    const widths: number[] = [];
+    const embedder = async (texts: string[]) => {
+      widths.push(texts.length);
+      if (texts.length > 4) throw new Error("endpoint timeout");
+      return texts.map(() => [0, 0]);
+    };
+    const judged = new Map<string, number>();
+    const e = cardEnricher(new TableMaker(), {
+      screen: screenWith(embedder),
+      judge: ((_s: Scope, hash: string, score: number) => void judged.set(hash, score)) as never,
+      now: () => Date.now(),
+    });
+    const items = Array.from({ length: 6 }, (_, i) => item("w" + i, "Item " + i, CONSTRAINT + " " + i));
+    e.enqueue(scope, items, () => true);
+    for (let k = 0; k < 150 && judged.size < 6; k++) await new Promise((r) => setTimeout(r, 100));
+    expect(judged.size).toBe(6);
+    // Width halved from 32 down to what answers, never wider than the failure.
+    expect(widths.some((w) => w > 4)).toBe(true);
+    expect(Math.max(...widths.filter((w) => w <= 4))).toBeLessThanOrEqual(4);
+  }, 25_000);
 
   test("within seating priority the verdict order is citation order, not enqueue order", async () => {
     // A noise band's copies tie on screen score — the template stamps them identical. If the tie-break
