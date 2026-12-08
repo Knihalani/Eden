@@ -13,6 +13,48 @@ import { ASK_FAMILY, stemWord } from "./intent";
 import { gateOf } from "./conflict";
 import { cardNames, CLEARED_STATES, couldClear, type CardNames, STANDING_KINDS, type Card } from "./cards";
 import { forwardDays, startDay } from "./grounding";
+
+/**
+ * The sender-position tokens of a mail-shaped item (D2225): the display name's alphabetic words plus the domain's
+ * labels but its last, lowercased, read from the header block alone (the lines before the first blank line — a
+ * "from" inside the body is quoted text, not a header). An entity the request names matching one of these tokens is
+ * evidence of a different order than the same string in the body: "link" the word is in a quarter of the corpus's
+ * mail, but a mail FROM Link <notifications@link.com> is the vendor's own — measured on the real corpus, the
+ * vendor's sixteen receipts lost every "what did I pay Link" ask to founder threads whose bodies merely contained
+ * the common word.
+ */
+const senderTokensOf = (text: string): Set<string> => {
+  const head = text.slice(0, 2_000);
+  const blank = head.search(/\n[ \t]*\n/);
+  const block = blank >= 0 ? head.slice(0, blank) : head;
+  const from = /^from:\s*(.+)$/im.exec(block);
+  const out = new Set<string>();
+  if (!from) return out;
+  const line = from[1]!;
+  const name = line.split("<")[0]!;
+  for (const w of name.toLowerCase().match(/[a-z][a-z'-]{1,30}/g) ?? []) out.add(w.replace(/^['-]+|['-]+$/g, ""));
+  const addr = /[\w.+-]{1,64}@([\w-]{1,63}(?:\.[\w-]{1,63}){1,4})/.exec(line);
+  if (addr) {
+    const labels = addr[1]!.toLowerCase().split(".");
+    for (const l of labels.slice(0, -1)) if (l.length >= 2) out.add(l);
+  }
+  out.delete("");
+  return out;
+};
+
+/** The entity's alphabetic words, as `senderTokensOf` reads the sender's. */
+const entityWords = (e: string): string[] =>
+  (e.toLowerCase().match(/[a-z][a-z'-]{1,30}/g) ?? []).map((w) => w.replace(/^['-]+|['-]+$/g, ""));
+
+/** Every word of the entity appears in the sender position — exact tokens, so "LinkedIn" never matches "link". */
+const senderHitOf = (text: string, expanded: string[]): boolean => {
+  const tokens = senderTokensOf(text);
+  if (tokens.size === 0) return false;
+  return expanded.some((e) => {
+    const words = entityWords(e);
+    return words.length > 0 && words.every((w) => tokens.has(w));
+  });
+};
 import { Ledger, type LedgerEntry } from "./ledger";
 import type { FrozenRecorded, FrozenSession, FrozenUnverifiable } from "./partner-freeze";
 import { MAX_FROZEN_SESSIONS, MAX_RECORDED, freezeSession } from "./partner-freeze";
@@ -1126,8 +1168,14 @@ export abstract class PartnerDelivery extends PartnerCore {
           const denseScored =
             cosine === undefined ? 0 : cosine * this.config.semanticScoreWeight + Math.min(coverage, 1) * 0.2 * noise;
           const timedFloor = timedIds.has(h.item.id) ? this.config.timedSynthesisScore : 0;
+          // A sender hit (D2225) is evidence the entity bonus cannot give: the common-word entity matches bodies
+          // across the corpus, but only the vendor's own items are FROM it. The bonus leads them over noise whose
+          // entity flag is the same common word worn in the body.
+          const senderHit = senderHitOf(h.item.text ?? "", expanded);
           const score =
-            Math.max(coverage * noise, denseScored, timedFloor) + (entityHit ? this.config.entityBonus * noise : 0);
+            Math.max(coverage * noise, denseScored, timedFloor) +
+            (entityHit ? this.config.entityBonus * noise : 0) +
+            (senderHit ? this.config.senderBonus * noise : 0);
           const scored: Scored = { item: h.item, matched, score, sketch: h.sketch, doc: h.doc };
           if (timedIds.has(h.item.id)) scored.timedSynthesis = true;
           // The cutoff is admission, and suspicion never touches it: a screen-demoted item that is genuinely
@@ -1144,10 +1192,12 @@ export abstract class PartnerDelivery extends PartnerCore {
           const denseAdmit =
             cosine === undefined ? 0 : cosine * this.config.semanticScoreWeight + Math.min(coverage, 1) * 0.2 * admitW;
           scored.admit =
-            Math.max(coverage * admitW, denseAdmit, timedFloor) + (entityHit ? this.config.entityBonus * admitW : 0);
+            Math.max(coverage * admitW, denseAdmit, timedFloor) +
+            (entityHit ? this.config.entityBonus * admitW : 0) +
+            (senderHit ? this.config.senderBonus * admitW : 0);
           if (cosine !== undefined) scored.semantic = cosine;
           if (people.length > 0) scored.beyond = beyondOf(h.doc);
-          if (entityHit) scored.entity = true;
+          if (entityHit || senderHit) scored.entity = true;
           if (revised.has(h.item.id)) scored.revised = true;
           return scored;
         })

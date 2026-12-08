@@ -49,6 +49,13 @@ export interface EngineConfig {
   /** Weight of an exact entity match in an item, on top of its query coverage (0..1). */
   entityBonus: number;
   /**
+   * Weight of the request's entity matching the item's SENDER position (D2225) — display-name word or domain
+   * label — on top of coverage and the entity bonus. An order of magnitude stronger than body evidence because
+   * it is the only evidence a common-word entity ("Link", "link" is in a quarter of the corpus's mail) can
+   * carry: body matches are noise at that frequency, but a mail from the vendor is the vendor's own.
+   */
+  senderBonus: number;
+  /**
    * `timedSynthesis` (D2219): an enumeration over a named multi-day window ("what does my schedule look like this
    * week?") scores the window's own events at `timedSynthesisScore` — enough to lead a pool whose lexical hits are
    * the noise sharing the question's thin words, below anything genuinely matching. Off, they rank after every
@@ -1069,6 +1076,7 @@ export const DEFAULT_CONFIG: EngineConfig = {
   memorySeats: 2,
   semanticTimeoutMs: 3_000,
   entityBonus: 0.35,
+  senderBonus: 1.2,
   timedSynthesis: true,
   timedSynthesisScore: 1.1,
   minMatchedTerms: 2,
