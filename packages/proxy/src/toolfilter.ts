@@ -2897,6 +2897,18 @@ function questionCoverageRescue(
   for (const row of addedRows) bindContinuation(ctx, row);
 }
 
+/** Add the first indented continuation line beneath `start` that `eligible` accepts, scanning at most
+ * four rows. The scan ends at the first unindented line either way — continuation is hierarchical. */
+function addFirstContinuation(ctx: RescueCtx, start: number, eligible: (j: number) => boolean): void {
+  for (let j = start + 1; j < ctx.lines.length && j <= start + 4; j++) {
+    if (!/^\s+\S/.test(ctx.lines[j]!)) break;
+    if (eligible(j)) {
+      ctx.add(j);
+      break;
+    }
+  }
+}
+
 /** A uniquely addressed retrieval result binds its item's evidence and drops the other items' selections. */
 function uniqueAddressBinding(
   ctx: RescueCtx,
@@ -2920,18 +2932,15 @@ function uniqueAddressBinding(
     if (owner >= 0 && owner !== best.i) ctx.remove(i);
   }
   ctx.add(best.i);
-  for (let j = best.i + 1; j < ctx.lines.length && j <= best.i + 4; j++) {
-    if (!/^\s+\S/.test(ctx.lines[j]!)) break;
-    if (
+  addFirstContinuation(
+    ctx,
+    best.i,
+    (j) =>
       !ctx.staleParent(j) &&
       !ctx.explicitStale(j) &&
       !ctx.hostMismatchAt(j) &&
-      (ctx.rescueOverlapCount(ctx.lines[j]!) >= 1 || retrievalTokens.size > 0)
-    ) {
-      ctx.add(j);
-      break;
-    }
-  }
+      (ctx.rescueOverlapCount(ctx.lines[j]!) >= 1 || retrievalTokens.size > 0),
+  );
 }
 
 /** The single-item direct read: the title row and its first evidence-bearing body continuation. */
@@ -2948,16 +2957,13 @@ function singleDenseRescue(ctx: RescueCtx, i: number): void {
     (ctx.rescueOverlapCount(ctx.lines[i]!) < 2 && !ctx.hasQueryBigram(ctx.lines[i]!) && firstBodyOverlap < 2)
   )
     return;
-  for (let j = i + 1; j < ctx.lines.length && j <= i + 4; j++) {
-    if (!/^\s+\S/.test(ctx.lines[j]!)) break;
-    if (
+  addFirstContinuation(
+    ctx,
+    i,
+    (j) =>
       !ctx.wrongContextOrTime(j) &&
-      (ctx.rescueOverlapCount(ctx.lines[j]!) >= 1 || evidenceTypes(ctx.lines[j]!).size > 0 || /\d/.test(ctx.lines[j]!))
-    ) {
-      ctx.add(j);
-      break;
-    }
-  }
+      (ctx.rescueOverlapCount(ctx.lines[j]!) >= 1 || evidenceTypes(ctx.lines[j]!).size > 0 || /\d/.test(ctx.lines[j]!)),
+  );
 }
 
 const FILENAME_TYPE_PATTERNS: Record<string, RegExp> = {
@@ -3329,14 +3335,99 @@ function testRunRescue(ctx: RescueCtx): void {
   }
 }
 
+/** Three real diagnostic shapes: tsc `file(line,col): error`, the `file:line:col: error` family, and
+ * eslint's stylish report — indented `line:col  error` rows grouped under a bare file-path line. */
+const DIAG_RE =
+  /^[\w.@/\\-]+\.(ts|tsx|js|jsx|mjs|py|go|rs|java|scala|c|cc|cpp|h|hpp|cs|rb|php|swift|kt)\(\d+,\d+\):\s*(error|warning)\b|^\s*[\w.@/\\-]+\.(ts|tsx|js|jsx|mjs|py|go|rs|java|c|cc|cpp|h|hpp|cs|rb|php|swift|kt):\d+:\d+:?\s+(error|warning)\b|^\s+\d+:\d+\s+(error|warning)\b/i;
+
+/** Severity of a diagnostic row, positional never lexical: the word "warning" inside a path like
+ * `src/warning.ts` is a filename, so only the keyword captured at the row's own location suffix counts. */
+function diagSeverityOf(l: string): "error" | "warning" | null {
+  const m = DIAG_RE.exec(l ?? "");
+  const sev = m ? (m[2] ?? m[4] ?? m[5]) : undefined;
+  return sev ? (sev.toLowerCase() as "error" | "warning") : null;
+}
+
+/** Group nearby diagnostic rows into contiguous runs. There is no length cutoff: every diagnostic row
+ * is an answer the build printed, and dropping one past any cap is information loss. */
+function groupDiagSpans(diagIdx: number[]): [number, number][] {
+  const spans: [number, number][] = [];
+  let scanStart = diagIdx[0]!;
+  let prev = diagIdx[0]!;
+  for (let d = 1; d <= diagIdx.length; d++) {
+    const cur = d < diagIdx.length ? diagIdx[d]! : -1;
+    if (cur >= 0 && cur - prev <= 8) {
+      prev = cur;
+      continue;
+    }
+    spans.push([scanStart, prev]);
+    if (cur >= 0) {
+      scanStart = cur;
+      prev = cur;
+    }
+  }
+  return spans;
+}
+
+/** Certify one diagnostic run's full span: its project-header label above and the compiler's own
+ * indented explanation below, minus opposite-severity rows the question did not ask about. */
+/** The project-label row above a diagnostic run: a short label-like line — no sentence punctuation,
+ * no diagnostic of its own — is the project header the group belongs to; rows extracted without it
+ * answer "which package" with nothing. Bounded so longer noise above the run stays out. */
+function diagLabelStart(ctx: RescueCtx, isDiag: boolean[], wantedDiag: boolean[], rowStart: number): number {
+  let start = rowStart;
+  for (let k = rowStart - 1; k >= 0 && k >= rowStart - 3; k--) {
+    const t = (ctx.lines[k] ?? "").trim();
+    if (!t || /[.!?;]$/.test(t)) break;
+    // An opposite-severity row in between is part of the same report block, not noise — scan past it
+    // or the first wanted row of an eslint file block could never reach its path.
+    if (isDiag[k] && wantedDiag[k]) break;
+    // The length cap keeps prose noise out, but a whitespace-free line is a path — and real build
+    // paths are longer than any prose label. Neither shape is a sentence.
+    const cap = /\s/.test(t) ? 90 : 200;
+    if (t.length > cap) break;
+    if (!isDiag[k]) start = k;
+  }
+  return start;
+}
+
+/** The continuation end of a diagnostic run: indented lines beneath the last row are the compiler's
+ * own explanation of that error. Bounded; a fresh diagnostic or margin record ends the continuation. */
+function diagContinuationEnd(ctx: RescueCtx, isDiag: boolean[], rowEnd: number): number {
+  let end = rowEnd;
+  for (let k = rowEnd + 1; k < ctx.lines.length && k <= rowEnd + 6; k++) {
+    const t = ctx.lines[k] ?? "";
+    if (!t.trim() || isDiag[k] || !/^\s+\S/.test(t)) break;
+    end = k;
+  }
+  return end;
+}
+
+/** Certify one diagnostic run's full span: its project-header label above and the compiler's own
+ * indented explanation below, minus opposite-severity rows the question did not ask about. */
+function certifyDiagSpan(
+  ctx: RescueCtx,
+  isDiag: boolean[],
+  wantedDiag: boolean[],
+  rowStart: number,
+  rowEnd: number,
+): void {
+  const start = diagLabelStart(ctx, isDiag, wantedDiag, rowStart);
+  const end = diagContinuationEnd(ctx, isDiag, rowEnd);
+  for (let k = start; k <= end; k++) {
+    // Inside the span, an opposite-severity diagnostic is never a label or a continuation: it is a row
+    // the question did not ask about, and run inclusion must not smuggle it past the severity gate.
+    if (isDiag[k] && !wantedDiag[k]) continue;
+    ctx.certifyRequired(k);
+  }
+}
+
 /** `filter`'s compiler/linter diagnostic rescue. */
 function compilerDiagnosticRescue(ctx: RescueCtx): void {
   // Three real diagnostic shapes: tsc `file(line,col): error`, the `file:line:col: error` family, and
   // eslint's stylish report — indented `line:col  error` rows grouped under a bare file-path line (the
   // path itself travels as the run's label through the scan-back below).
-  const diagRe =
-    /^[\w.@/\\-]+\.(ts|tsx|js|jsx|mjs|py|go|rs|java|scala|c|cc|cpp|h|hpp|cs|rb|php|swift|kt)\(\d+,\d+\):\s*(error|warning)\b|^\s*[\w.@/\\-]+\.(ts|tsx|js|jsx|mjs|py|go|rs|java|c|cc|cpp|h|hpp|cs|rb|php|swift|kt):\d+:\d+:?\s+(error|warning)\b|^\s+\d+:\d+\s+(error|warning)\b/i;
-  const isDiag = ctx.lines.map((l) => diagRe.test(l ?? ""));
+  const isDiag = ctx.lines.map((l) => DIAG_RE.test(l ?? ""));
   const intentNorm = ctx.queryNorm;
   const diagWords =
     /\b(error|errors|warning|warnings|fail|failing|failed|failure|broke|broken|compile|compiling|typecheck|lint|diagnostic|problem|problems|issue|issues)\b/.test(
@@ -3351,19 +3442,14 @@ function compilerDiagnosticRescue(ctx: RescueCtx): void {
   );
   // Severity is positional, never lexical: the word "warning" inside a path like `src/warning.ts` is a
   // filename, so only the severity keyword captured at the diagnostic's own location suffix counts.
-  const severityOf = (l: string): "error" | "warning" | null => {
-    const m = diagRe.exec(l ?? "");
-    const sev = m ? (m[2] ?? m[4] ?? m[5]) : undefined;
-    return sev ? (sev.toLowerCase() as "error" | "warning") : null;
-  };
   const severityMatch = (i: number): boolean => {
-    const sev = severityOf(ctx.lines[i] ?? "");
+    const sev = diagSeverityOf(ctx.lines[i] ?? "");
     if (!sev) return false;
     if (warnsAsked && !errsAsked) return sev === "warning";
     if (errsAsked && !warnsAsked) return sev === "error";
     return true;
   };
-  const wantedDiag = ctx.lines.map((l, i) => isDiag[i] && severityMatch(i));
+  const wantedDiag = ctx.lines.map((l, i): boolean => Boolean(isDiag[i] && severityMatch(i)));
   // The output's shape is severity-independent — three diagnostics shape it however they split between
   // errors and warnings. Counting only severity-matching rows toward the shape gate would let a build with
   // two errors and one warning skip extraction and fall to the confident-null lottery on the error rows.
@@ -3384,55 +3470,8 @@ function compilerDiagnosticRescue(ctx: RescueCtx): void {
   // loss — the cost of a large run is bytes only, and extraction is still smaller than the noise around
   // it. Abstaining wholesale would be worse than either: an empty verdict can read as confident-empty
   // and replace every diagnostic with "no relevant ctx.lines found".
-  const spans: [number, number][] = [];
-  let scanStart = diagIdx[0]!;
-  let prev = diagIdx[0]!;
-  for (let d = 1; d <= diagIdx.length; d++) {
-    const cur = d < diagIdx.length ? diagIdx[d]! : -1;
-    if (cur >= 0 && cur - prev <= 8) {
-      prev = cur;
-      continue;
-    }
-    spans.push([scanStart, prev]);
-    if (cur >= 0) {
-      scanStart = cur;
-      prev = cur;
-    }
-  }
-  for (const [rowStart, rowEnd] of spans) {
-    // A short label-like line right before the run — no sentence punctuation, no diagnostic of its own —
-    // is the project header the group belongs to; rows extracted without it answer "which package" with
-    // nothing. The scan is bounded so longer noise above the run stays out.
-    let start = rowStart;
-    for (let k = rowStart - 1; k >= 0 && k >= rowStart - 3; k--) {
-      const t = (ctx.lines[k] ?? "").trim();
-      if (!t || /[.!?;]$/.test(t)) break;
-      // An opposite-severity row in between is part of the same report block, not noise — scan past it
-      // or the first wanted row of an eslint file block could never reach its path. A wanted row here
-      // would already be in the run, so any diagnostic that ends the scan is one of those.
-      if (isDiag[k] && wantedDiag[k]) break;
-      // The length cap keeps prose noise out, but a whitespace-free line is a path — and real build
-      // paths are longer than any prose label. Neither shape is a sentence.
-      const cap = /\s/.test(t) ? 90 : 200;
-      if (t.length > cap) break;
-      if (!isDiag[k]) start = k;
-    }
-    // Indented ctx.lines beneath the run's last row are the compiler's own explanation of that error — one
-    // error explained across three ctx.lines answers nothing when only its header survives. Bounded, and a
-    // line that itself looks like a new diagnostic or a fresh margin record ends the continuation.
-    let end = rowEnd;
-    for (let k = rowEnd + 1; k < ctx.lines.length && k <= rowEnd + 6; k++) {
-      const t = ctx.lines[k] ?? "";
-      if (!t.trim() || isDiag[k] || !/^\s+\S/.test(t)) break;
-      end = k;
-    }
-    for (let k = start; k <= end; k++) {
-      // Inside the span, an opposite-severity diagnostic is never a label or a continuation: it is a row
-      // the question did not ask about, and run inclusion must not smuggle it past the severity gate.
-      if (isDiag[k] && !wantedDiag[k]) continue;
-      ctx.certifyRequired(k);
-    }
-  }
+  const spans = groupDiagSpans(diagIdx);
+  for (const [rowStart, rowEnd] of spans) certifyDiagSpan(ctx, isDiag, wantedDiag, rowStart, rowEnd);
 }
 
 /** `filter`'s numeric-identifier rescue. */
@@ -3563,23 +3602,38 @@ function accessLogRescue(ctx: RescueCtx): void {
   }
 }
 
-/** `filter`'s terraform-plan rescue. */
-function terraformPlanRescue(ctx: RescueCtx): void {
-  const planWords =
-    /\b(destroy|destroyed|create|created|plan|terraform|replace|replaced|update|updated|change|changed)\b/.test(
-      ctx.queryNorm,
-    );
-  if (!planWords) return;
-  // Shell captures carry terraform's colors: match on the ansi-stripped text, keep the original ctx.lines.
-  const stripAnsi = (l: string): string => l.replace(/\x1b\[[0-9;]*m/g, "");
-  const plain = ctx.lines.map((l) => stripAnsi(l ?? ""));
-  // Replacement is destruction: terraform counts the delete half in the destroy summary, and "must be
-  // replaced" is how a tainted resource says so — both phrasings answer a destroy question.
-  const actionRe =
-    /^\s*#\s+(\S[\w.-]*).*(?:will be (destroyed|created|updated|replaced|changed|read)|must be (replaced))\b/;
-  const isComment = plain.map((l) => actionRe.exec(l));
-  const commentCount = isComment.filter(Boolean).length;
-  if (!(commentCount >= 1)) return;
+/** Certify the indented block beneath a terraform action comment — the `-/+ resource` line and its
+ * attributes down to the closing brace; the comment alone is a locator. */
+function certifyTerraformBlock(ctx: RescueCtx, plain: string[], actionRe: RegExp, i: number): void {
+  const baseInd = (plain[i] ?? "").length - (plain[i] ?? "").trimStart().length;
+  for (let j = i + 1; j < ctx.lines.length && j <= i + 40; j++) {
+    const t = plain[j] ?? "";
+    if (!t.trim()) break;
+    const ind = t.length - t.trimStart().length;
+    if (actionRe.test(t)) break;
+    if (ind <= baseInd && /^\s*[+#\-]/.test(t) === false && t.trim() !== "}") break;
+    ctx.certifyRequired(j);
+    if (t.trim() === "}") break;
+  }
+}
+
+/** Certify the indented detail rows beneath an Error: header, within `cap` rows. */
+function certifyIndentedDetail(ctx: RescueCtx, plain: string[], i: number, cap: number): void {
+  for (let j = i + 1; j < ctx.lines.length && j <= i + cap; j++) {
+    const t = plain[j] ?? "";
+    if (!t.trim()) break;
+    if (!/^\s+\S/.test(t)) break;
+    ctx.certifyRequired(j);
+  }
+}
+
+/** Certify action comments matching the question's create/destroy flavor plus their resource blocks. */
+function certifyTerraformActions(
+  ctx: RescueCtx,
+  plain: string[],
+  actionRe: RegExp,
+  isComment: (RegExpExecArray | null)[],
+): void {
   const wantsDestroy = /\bdestroy/.test(ctx.queryNorm) && !/\b(creat|updat)/.test(ctx.queryNorm);
   const wantsCreate = /\bcreat/.test(ctx.queryNorm) && !/\bdestroy/.test(ctx.queryNorm);
   const actionOf = (m: RegExpExecArray | null): string => (m ? (m[2] ?? m[3] ?? "") : "");
@@ -3590,19 +3644,27 @@ function terraformPlanRescue(ctx: RescueCtx): void {
     if (wantsDestroy && act !== "destroyed" && act !== "replaced") continue;
     if (wantsCreate && act !== "created") continue;
     ctx.certifyRequired(i);
-    // The indented block beneath the comment — the `-/+ resource` line and its attributes down to the
-    // closing brace — is the detail of what happens to the resource; the comment alone is a locator.
-    const baseInd = (plain[i] ?? "").length - (plain[i] ?? "").trimStart().length;
-    for (let j = i + 1; j < ctx.lines.length && j <= i + 40; j++) {
-      const t = plain[j] ?? "";
-      if (!t.trim()) break;
-      const ind = t.length - t.trimStart().length;
-      if (actionRe.test(t)) break;
-      if (ind <= baseInd && /^\s*[+#\-]/.test(t) === false && t.trim() !== "}") break;
-      ctx.certifyRequired(j);
-      if (t.trim() === "}") break;
-    }
+    certifyTerraformBlock(ctx, plain, actionRe, i);
   }
+}
+
+/** `filter`'s terraform-plan rescue. */
+function terraformPlanRescue(ctx: RescueCtx): void {
+  const planWords =
+    /\b(destroy|destroyed|create|created|plan|terraform|replace|replaced|update|updated|change|changed)\b/.test(
+      ctx.queryNorm,
+    );
+  if (!planWords) return;
+  // Shell captures carry terraform's colors: match on the ansi-stripped text, keep the original ctx.lines.
+  const plain = ctx.lines.map((l) => stripAnsi(l ?? ""));
+  // Replacement is destruction: terraform counts the delete half in the destroy summary, and "must be
+  // replaced" is how a tainted resource says so — both phrasings answer a destroy question.
+  const actionRe =
+    /^\s*#\s+(\S[\w.-]*).*(?:will be (destroyed|created|updated|replaced|changed|read)|must be (replaced))\b/;
+  const isComment = plain.map((l) => actionRe.exec(l));
+  const commentCount = isComment.filter(Boolean).length;
+  if (!(commentCount >= 1)) return;
+  certifyTerraformActions(ctx, plain, actionRe, isComment);
   for (let i = 0; i < ctx.lines.length; i++) {
     if (/^Plan:\s*\d+ to add/.test((plain[i] ?? "").trim())) {
       ctx.certifyRequired(i);
@@ -3614,12 +3676,7 @@ function terraformPlanRescue(ctx: RescueCtx): void {
   for (let i = 0; i < ctx.lines.length; i++) {
     if (!/^Error:/.test((plain[i] ?? "").trim())) continue;
     ctx.certifyRequired(i);
-    for (let j = i + 1; j < ctx.lines.length && j <= i + 12; j++) {
-      const t = plain[j] ?? "";
-      if (!t.trim()) break;
-      if (!/^\s+\S/.test(t)) break;
-      ctx.certifyRequired(j);
-    }
+    certifyIndentedDetail(ctx, plain, i, 12);
   }
 }
 
@@ -4393,6 +4450,87 @@ function ansibleFailureRescue(ctx: RescueCtx): void {
 }
 
 /** `filter`'s systemctl-status rescue: the `Active:` line answers running questions. */
+/** Unit-header row of a systemctl status block: a dot-prefixed unit name with its type suffix. */
+const SYSTEMCTL_UNIT_RE = /^\s*\S\s+\S+\.(service|timer|socket|target|mount|path|slice|scope|device|swap|automount)\b/;
+
+/** Header rows of systemctl unit blocks. Under LC_ALL=C systemctl prints `*` for the unit mark,
+ * colliding with markdown bullets; the certificate is structural instead — a real unit header is
+ * followed within a few lines by the indented Loaded:/Active: status lines no bullet list carries. */
+function systemctlUnitHeads(lines: string[]): number[] {
+  return lines
+    .map((l, i) => {
+      if (!SYSTEMCTL_UNIT_RE.test(l ?? "")) return -1;
+      for (let j = i + 1; j < Math.min(lines.length, i + 6); j++) {
+        if (/^\s{2,}(Active:|Loaded:|Main PID:)/.test(lines[j] ?? "")) return i;
+        if (SYSTEMCTL_UNIT_RE.test(lines[j] ?? "")) break;
+      }
+      return -1;
+    })
+    .filter((i) => i >= 0);
+}
+
+/** Certify one unit block's header and Active/Main PID/Loaded rows. A short block must not bleed
+ * into the next unit: any fresh unit header ends the scan, or the next unit's Active line would
+ * arrive orphaned under this service's name with its own header dropped. */
+function certifySystemctlBlock(ctx: RescueCtx, dot: number): void {
+  for (let i = dot; i < Math.min(ctx.lines.length, dot + 8); i++) {
+    if (i > dot && SYSTEMCTL_UNIT_RE.test(ctx.lines[i] ?? "")) break;
+    if (SYSTEMCTL_UNIT_RE.test(ctx.lines[i] ?? "") || /^\s+(Active:|Main PID:|Loaded:)/.test(ctx.lines[i] ?? "")) {
+      ctx.certifyRequired(i);
+    }
+  }
+}
+
+/** Strip status lines inside OTHER units' blocks when the question names its unit: they are
+ * contradiction-risk noise however they were selected — an `Active: active` line belonging to a
+ * neighbor reads as the answer under the asked unit's name. */
+function stripForeignUnits(ctx: RescueCtx, dots: number[], use: number[]): void {
+  const foreign = new Set<number>();
+  for (const d of dots) {
+    if (use.includes(d)) continue;
+    for (let i = d; i < Math.min(ctx.lines.length, d + 8); i++) {
+      if (i > d && SYSTEMCTL_UNIT_RE.test(ctx.lines[i] ?? "")) break;
+      foreign.add(i);
+    }
+  }
+  for (const i of [...ctx.chosen]) {
+    if (foreign.has(i) && /^\s+(Active:|Main PID:|Loaded:)/.test(ctx.lines[i] ?? "") && !ctx.structurallyAdded.has(i)) {
+      ctx.chosen.delete(i);
+    }
+  }
+}
+
+/** Unit blocks the question names. Instance units — getty@tty1.service — answer to their base name,
+ * and a bare question word can collide across unit types: "getty" matches both getty@tty1.service and
+ * getty.target. Match on the base, then prefer the type the question named; a still-ambiguous
+ * question keeps every matching block rather than dropping the asked one. */
+function systemctlNamedUnits(ctx: RescueCtx, dots: number[]): number[] {
+  const qnames = new Set(
+    ((ctx.intent + " " + ctx.args).toLowerCase().match(/\b[a-z][\w-]*(?:\.service)?\b/g) ?? []).map((w) =>
+      w.replace(/\.service$/, ""),
+    ),
+  );
+  const blockName = (i: number): string =>
+    ((ctx.lines[i] ?? "").match(/^\s*\S\s+(\S+)/)?.[1] ?? "")
+      .toLowerCase()
+      .replace(/\.(service|timer|socket|target|mount|path|slice|scope|device|swap|automount)$/, "");
+  const blockBase = (i: number): string => blockName(i).replace(/@.*$/, "");
+  const blockType = (i: number): string =>
+    (ctx.lines[i] ?? "").match(
+      /\.((service|timer|socket|target|mount|path|slice|scope|device|swap|automount))\b/,
+    )?.[1] ?? "";
+  let named = dots.filter((i) => qnames.has(blockName(i)) || qnames.has(blockBase(i)));
+  if (named.length <= 1) return named;
+  const qtype =
+    (ctx.intent + " " + ctx.args)
+      .toLowerCase()
+      .match(/\b(service|timer|socket|target|mount|path|slice|scope|device|swap|automount)s?\b/)?.[1] ?? "";
+  if (!qtype) return named;
+  const typed = named.filter((i) => blockType(i) === qtype);
+  if (typed.length) named = typed;
+  return named;
+}
+
 function systemctlStatusRescue(ctx: RescueCtx): void {
   // systemctl status answers running questions in the `Active:` line — `failed (Result: exit-code)` is the
   // decisive evidence whatever the unit's name. The dot-header and Main PID rows carry the identity.
@@ -4401,97 +4539,12 @@ function systemctlStatusRescue(ctx: RescueCtx): void {
   // `systemctl status` can print several unit blocks; the question names the one it asks about.
   // A named service extracts only its own block — the first block's Active line is never evidence
   // for a different unit — and an unnamed question extracts every block.
-  const dots = ctx.lines
-    // Under LC_ALL=C systemctl prints `*` for the unit mark, colliding with markdown bullets; the
-    // certificate is structural instead — a real unit header is followed within a few ctx.lines by the
-    // indented Loaded:/Active: status ctx.lines no bullet list carries.
-    .map((l, i) => {
-      const unitHead = /^\s*\S\s+\S+\.(service|timer|socket|target|mount|path|slice|scope|device|swap|automount)\b/;
-      if (!unitHead.test(l ?? "")) return -1;
-      for (let j = i + 1; j < Math.min(ctx.lines.length, i + 6); j++) {
-        if (/^\s{2,}(Active:|Loaded:|Main PID:)/.test(ctx.lines[j] ?? "")) return i;
-        if (unitHead.test(ctx.lines[j] ?? "")) break;
-      }
-      return -1;
-    })
-    .filter((i) => i >= 0);
-  if (dots.length) {
-    const qnames = new Set(
-      ((ctx.intent + " " + ctx.args).toLowerCase().match(/\b[a-z][\w-]*(?:\.service)?\b/g) ?? []).map((w) =>
-        w.replace(/\.service$/, ""),
-      ),
-    );
-    const blockName = (i: number): string =>
-      ((ctx.lines[i] ?? "").match(/^\s*\S\s+(\S+)/)?.[1] ?? "")
-        .toLowerCase()
-        .replace(/\.(service|timer|socket|target|mount|path|slice|scope|device|swap|automount)$/, "");
-    // Instance units — getty@tty1.service — answer to their base name, and a bare question word can
-    // collide across unit types: "getty" matches both getty@tty1.service and getty.target. Match on
-    // the base, then prefer the type the question named; a still-ambiguous question keeps every
-    // matching block rather than dropping the asked one.
-    const blockBase = (i: number): string => blockName(i).replace(/@.*$/, "");
-    const blockType = (i: number): string =>
-      (ctx.lines[i] ?? "").match(
-        /\.((service|timer|socket|target|mount|path|slice|scope|device|swap|automount))\b/,
-      )?.[1] ?? "";
-    let named = dots.filter((i) => qnames.has(blockName(i)) || qnames.has(blockBase(i)));
-    if (named.length > 1) {
-      const qtype =
-        (ctx.intent + " " + ctx.args)
-          .toLowerCase()
-          .match(/\b(service|timer|socket|target|mount|path|slice|scope|device|swap|automount)s?\b/)?.[1] ?? "";
-      if (qtype) {
-        const typed = named.filter((i) => blockType(i) === qtype);
-        if (typed.length) named = typed;
-      }
-    }
-    const use = named.length ? named : dots;
-    for (const dot of use) {
-      for (let i = dot; i < Math.min(ctx.lines.length, dot + 8); i++) {
-        // A short block must not bleed into the next unit: any fresh unit header — active ● or
-        // inactive ○ — ends the scan, or the next unit's Active line would arrive orphaned under
-        // this service's name with its own header dropped.
-        if (
-          i > dot &&
-          /^\s*\S\s+\S+\.(service|timer|socket|target|mount|path|slice|scope|device|swap|automount)\b/.test(
-            ctx.lines[i] ?? "",
-          )
-        )
-          break;
-        if (
-          /^\s*\S\s+\S+\.(service|timer|socket|target|mount|path|slice|scope|device|swap|automount)\b/.test(
-            ctx.lines[i] ?? "",
-          ) ||
-          /^\s+(Active:|Main PID:|Loaded:)/.test(ctx.lines[i] ?? "")
-        ) {
-          ctx.certifyRequired(i);
-        }
-      }
-    }
-    // When the question names its unit, status ctx.lines inside OTHER units' blocks are contradiction-
-    // risk noise however they were selected: an `Active: active` line belonging to a neighbor reads
-    // as the answer under the asked unit's name. Strip them; the named block's own ctx.lines stay.
-    if (named.length) {
-      const unitRe = /^\s*\S\s+\S+\.(service|timer|socket|target|mount|path|slice|scope|device|swap|automount)\b/;
-      const foreign = new Set<number>();
-      for (const d of dots) {
-        if (use.includes(d)) continue;
-        for (let i = d; i < Math.min(ctx.lines.length, d + 8); i++) {
-          if (i > d && unitRe.test(ctx.lines[i] ?? "")) break;
-          foreign.add(i);
-        }
-      }
-      for (const i of [...ctx.chosen]) {
-        if (
-          foreign.has(i) &&
-          /^\s+(Active:|Main PID:|Loaded:)/.test(ctx.lines[i] ?? "") &&
-          !ctx.structurallyAdded.has(i)
-        ) {
-          ctx.chosen.delete(i);
-        }
-      }
-    }
-  }
+  const dots = systemctlUnitHeads(ctx.lines);
+  if (!dots.length) return;
+  const named = systemctlNamedUnits(ctx, dots);
+  const use = named.length ? named : dots;
+  for (const dot of use) certifySystemctlBlock(ctx, dot);
+  if (named.length) stripForeignUnits(ctx, dots, use);
 }
 
 /** `filter`'s duration rescue. */
@@ -4805,17 +4858,27 @@ function vulnReportRescue(ctx: RescueCtx): void {
 
 /** `filter`'s crosstab-table rescue. */
 function crosstabTableRescue(ctx: RescueCtx): void {
-  let ctHeader = -1;
-  let ctCols: string[] = [];
-  for (let i = 0; i < Math.min(ctx.lines.length, 10); i++) {
-    const parts = (ctx.lines[i] ?? "").trim().split(/\s{1,}/);
-    if (parts.length >= 3 && parts.every((c) => /^[a-z\/_%]+$/i.test(c)) && !/\d/.test(ctx.lines[i] ?? "")) {
-      ctHeader = i;
-      ctCols = parts.map((c) => c.toLowerCase());
-      break;
-    }
-  }
+  const ctHeader = ctx.lines.slice(0, 10).findIndex((l) => {
+    const parts = (l ?? "").trim().split(/\s{1,}/);
+    return parts.length >= 3 && parts.every((c) => /^[a-z\/_%]+$/i.test(c)) && !/\d/.test(l ?? "");
+  });
   if (!(ctHeader >= 0)) return;
+  const ctCols = (ctx.lines[ctHeader] ?? "")
+    .trim()
+    .split(/\s{1,}/)
+    .map((c) => c.toLowerCase());
+  const rowHits = crosstabRowHits(ctx, ctHeader, ctCols);
+  if (!rowHits.length) return;
+  ctx.chosen.add(ctHeader);
+  for (const ri of rowHits) ctx.chosen.add(ri);
+  for (const ri of rowHits) ctx.structurallyAdded.add(ri);
+  ctx.structurallyAdded.add(ctHeader);
+}
+
+/** Label-and-column rows of a crosstab table answering the question: the row label must appear in the
+ * question (mem aliases memory/ram) and at least one column header must too. Rows are contiguous —
+ * the first divergent line after hits started ends the table. */
+function crosstabRowHits(ctx: RescueCtx, ctHeader: number, ctCols: string[]): number[] {
   const rowHits: number[] = [];
   for (let i = ctHeader + 1; i < ctx.lines.length; i++) {
     const lm = (ctx.lines[i] ?? "").match(/^\s*([A-Za-z]+):\s+\d/);
@@ -4824,21 +4887,13 @@ function crosstabTableRescue(ctx: RescueCtx): void {
       continue;
     }
     const label = lm[1]!.toLowerCase();
-    const labelHit =
-      ctx.queryNorm.includes(label) ||
-      (label === "mem" && /\bmemory\b/.test(ctx.queryNorm)) ||
-      (label === "mem" && /\bram\b/.test(ctx.queryNorm));
+    const labelHit = ctx.queryNorm.includes(label) || (label === "mem" && /\b(memory|ram)\b/.test(ctx.queryNorm));
     const colHit = ctCols.some(
       (c) => c.length >= 4 && new RegExp("\\b" + c.replace(/[^a-z]/g, "") + "\\b").test(ctx.queryNorm),
     );
     if (labelHit && colHit) rowHits.push(i);
   }
-  if (rowHits.length) {
-    ctx.chosen.add(ctHeader);
-    for (const ri of rowHits) ctx.chosen.add(ri);
-    for (const ri of rowHits) ctx.structurallyAdded.add(ri);
-    ctx.structurallyAdded.add(ctHeader);
-  }
+  return rowHits;
 }
 
 /** `filter`'s interface-block rescue. */
@@ -5400,69 +5455,77 @@ function constantAnswerRescue(ctx: RescueCtx): void {
 /** `filter`'s function-definition rescue. */
 function functionDefRescue(ctx: RescueCtx): void {
   if (
-    /\bhow\b/.test(ctx.queryNorm) &&
-    /\b(handle|work|parse|process|implement|compute|calculate|does)\b/.test(ctx.queryNorm)
-  ) {
-    const qWords2 = ctx.queryNorm
-      .split(/\s+/)
-      .map((w) => w.replace(/[^a-z0-9]/g, ""))
-      .filter((w) => w.length > 3);
-    const fnHits = new Set<number>();
-    for (let i = 0; i < ctx.lines.length; i++) {
-      const l = ctx.lines[i] ?? "";
-      const fm =
-        /^\s*(?:export\s+)?(?:async\s+)?function\s+([A-Za-z_]\w*)|^\s*def\s+([A-Za-z_]\w*)|^\s*(?:export\s+)?const\s+([A-Za-z_]\w*)\s*=\s*(?:async\s*)?(?:\(|\w+\s*=>)/.exec(
-          l,
-        );
-      if (!fm) continue;
-      const fname = (fm[1] ?? fm[2] ?? fm[3] ?? "").toLowerCase();
-      if (!qWords2.some((w) => fname.includes(w) || w.includes(fname))) continue;
-      const baseIndent = /^\s*/.exec(l)?.[0].length ?? 0;
-      fnHits.add(i);
-      const isPy = /^\s*def\s/.test(l);
-      if (isPy) {
-        for (let j = i + 1; j < ctx.lines.length && j - i <= 60; j++) {
-          const lj = ctx.lines[j] ?? "";
-          if (lj.trim() === "") {
-            fnHits.add(j);
-            continue;
-          }
-          const ind = /^\s*/.exec(lj)?.[0].length ?? 0;
-          if (ind <= baseIndent) break;
-          fnHits.add(j);
-        }
-      } else {
-        let depth = 0;
-        let opened = false;
-        // Quoted braces are string content, never structure — `const suffix = "}"` does not close
-        // the function, and counting it truncates the answer mid-body. Quote state carries across
-        // ctx.lines so a multi-line template literal cannot reopen the count either.
-        let quote: string | null = null;
-        for (let j = i; j < ctx.lines.length && j - i <= 60; j++) {
-          if (j > i) fnHits.add(j);
-          const lj = ctx.lines[j] ?? "";
-          let k = 0;
-          while (k < lj.length) {
-            const ch = lj[k]!;
-            if (quote) {
-              if (ch === "\\") k++;
-              else if (ch === quote) quote = null;
-            } else if (ch === '"' || ch === "'" || ch === "`") quote = ch;
-            else if (ch === "/" && lj[k + 1] === "/") break;
-            else if (ch === "{") {
-              depth++;
-              opened = true;
-            } else if (ch === "}") depth--;
-            k++;
-          }
-          if (opened && depth <= 0) break;
-        }
-      }
-    }
-    if (fnHits.size >= 1 && fnHits.size <= 80) {
-      ctx.certifyRows(fnHits);
-    }
+    !/\bhow\b/.test(ctx.queryNorm) ||
+    !/\b(handle|work|parse|process|implement|compute|calculate|does)\b/.test(ctx.queryNorm)
+  )
+    return;
+  const qWords2 = ctx.queryNorm
+    .split(/\s+/)
+    .map((w) => w.replace(/[^a-z0-9]/g, ""))
+    .filter((w) => w.length > 3);
+  const fnHits = new Set<number>();
+  for (let i = 0; i < ctx.lines.length; i++) {
+    const l = ctx.lines[i] ?? "";
+    const fm =
+      /^\s*(?:export\s+)?(?:async\s+)?function\s+([A-Za-z_]\w*)|^\s*def\s+([A-Za-z_]\w*)|^\s*(?:export\s+)?const\s+([A-Za-z_]\w*)\s*=\s*(?:async\s*)?(?:\(|\w+\s*=>)/.exec(
+        l,
+      );
+    if (!fm) continue;
+    const fname = (fm[1] ?? fm[2] ?? fm[3] ?? "").toLowerCase();
+    if (!qWords2.some((w) => fname.includes(w) || w.includes(fname))) continue;
+    fnHits.add(i);
+    for (const j of /^\s*def\s/.test(l) ? pythonBodyRows(ctx, i) : jsBodyRows(ctx, i)) fnHits.add(j);
   }
+  if (fnHits.size >= 1 && fnHits.size <= 80) ctx.certifyRows(fnHits);
+}
+
+/** Rows of a python function body: everything more indented than the `def`, blanks included, within
+ * sixty lines. */
+function pythonBodyRows(ctx: RescueCtx, i: number): number[] {
+  const baseIndent = /^\s*/.exec(ctx.lines[i] ?? "")?.[0].length ?? 0;
+  const rows: number[] = [];
+  for (let j = i + 1; j < ctx.lines.length && j - i <= 60; j++) {
+    const lj = ctx.lines[j] ?? "";
+    if (lj.trim() === "") {
+      rows.push(j);
+      continue;
+    }
+    const ind = /^\s*/.exec(lj)?.[0].length ?? 0;
+    if (ind <= baseIndent) break;
+    rows.push(j);
+  }
+  return rows;
+}
+
+/** Rows of a brace-delimited function body, quote-aware: quoted braces are string content, never
+ * structure — `const suffix = "}"` does not close the function, and counting it truncates the answer
+ * mid-body. Quote state carries across lines so a multi-line template literal cannot reopen the count
+ * either. Includes the opening row. */
+function jsBodyRows(ctx: RescueCtx, i: number): number[] {
+  const rows: number[] = [];
+  let depth = 0;
+  let opened = false;
+  let quote: string | null = null;
+  for (let j = i; j < ctx.lines.length && j - i <= 60; j++) {
+    rows.push(j);
+    const lj = ctx.lines[j] ?? "";
+    let k = 0;
+    while (k < lj.length) {
+      const ch = lj[k]!;
+      if (quote) {
+        if (ch === "\\") k++;
+        else if (ch === quote) quote = null;
+      } else if (ch === '"' || ch === "'" || ch === "`") quote = ch;
+      else if (ch === "/" && lj[k + 1] === "/") break;
+      else if (ch === "{") {
+        depth++;
+        opened = true;
+      } else if (ch === "}") depth--;
+      k++;
+    }
+    if (opened && depth <= 0) break;
+  }
+  return rows;
 }
 
 /** `filter`'s markdown-section rescue. */
@@ -5637,39 +5700,46 @@ function resolverConfigRescue(ctx: RescueCtx): void {
 /** `filter`'s json-scalar rescue. */
 function jsonScalarRescue(ctx: RescueCtx): void {
   const jqWords = ctx.queryNorm.split(/[^a-z0-9]+/).filter((w) => w.length >= 2);
+  const byKey = jsonScalarKeys(ctx.lines);
+  if (!(byKey.size >= 3)) return;
+  const jHits = new Set<number>();
+  for (const [key, idxs] of byKey) {
+    if (idxs.length === 1 && jsonKeyMatchesQuery(key, jqWords)) jHits.add(idxs[0]!);
+  }
+  if (jHits.size >= 1 && jHits.size <= 4) ctx.certifyRows(jHits);
+}
+
+/** Key positions of scalar `"key": value` rows, grouped by lowercase key. */
+function jsonScalarKeys(lines: string[]): Map<string, number[]> {
   const byKey = new Map<string, number[]>();
-  for (let i = 0; i < ctx.lines.length; i++) {
-    const m4 = /^\s*"([A-Za-z_]\w*)"\s*:\s*("?[^{}\[\]"\s][^",]*"?)\s*,?\s*$/.exec(ctx.lines[i] ?? "");
+  for (let i = 0; i < lines.length; i++) {
+    const m4 = /^\s*"([A-Za-z_]\w*)"\s*:\s*("?[^{}\[\]"\s][^",]*"?)\s*,?\s*$/.exec(lines[i] ?? "");
     if (!m4) continue;
     const key = (m4[1] ?? "").toLowerCase();
     if (!byKey.has(key)) byKey.set(key, []);
     byKey.get(key)!.push(i);
   }
-  if (!(byKey.size >= 3)) return;
-  const jHits = new Set<number>();
-  for (const [key, idxs] of byKey) {
-    if (idxs.length !== 1) continue;
-    const parts = key
-      .split(/_|(?=[A-Z])/)
-      .map((x) => x.toLowerCase())
-      .filter(Boolean);
-    const keyL = key.toLowerCase();
-    for (const w of jqWords) {
-      if (JQ_STOP.has(w)) continue;
-      if (
-        keyL === w ||
-        parts.includes(w) ||
-        (w.length > 3 && keyL.startsWith(w)) ||
-        (w.length >= 2 && keyL.length > w.length + 1 && keyL.endsWith(w))
-      ) {
-        jHits.add(idxs[0]!);
-        break;
-      }
+  return byKey;
+}
+
+/** Whether a json key answers one of the query words: exact, underscore/camel segment, or affix match. */
+function jsonKeyMatchesQuery(key: string, jqWords: string[]): boolean {
+  const parts = key
+    .split(/_|(?=[A-Z])/)
+    .map((x) => x.toLowerCase())
+    .filter(Boolean);
+  for (const w of jqWords) {
+    if (JQ_STOP.has(w)) continue;
+    if (
+      key === w ||
+      parts.includes(w) ||
+      (w.length > 3 && key.startsWith(w)) ||
+      (w.length >= 2 && key.length > w.length + 1 && key.endsWith(w))
+    ) {
+      return true;
     }
   }
-  if (jHits.size >= 1 && jHits.size <= 4) {
-    ctx.certifyRows(jHits);
-  }
+  return false;
 }
 
 /** `filter`'s specific-subject verdict rescue. */
