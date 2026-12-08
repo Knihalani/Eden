@@ -6426,6 +6426,714 @@ function mechanismRescue(ctx: RescueCtx): void {
     ctx.add(best);
 }
 
+/** Environment name aliases recognized by the comparative rescue. */
+const COMPARATIVE_ENVIRONMENTS = [
+  ["prod", ["prod", "production"]],
+  ["staging", ["staging", "stage"]],
+  ["dev", ["dev", "development"]],
+  ["test", ["test", "qa"]],
+  ["canary", ["canary"]],
+] as const;
+
+/** Comparative questions are set-cover problems across environments. A valid staging row can score below the
+ * production row even though the question explicitly asks for both; bind the best responsive row for each named
+ * environment instead of treating the environments as competing answers. */
+function comparativeEnvRescue(ctx: RescueCtx, coherentTypes: readonly string[]): void {
+  for (const [, aliases] of COMPARATIVE_ENVIRONMENTS) {
+    if (!aliases.some((x) => new RegExp(`\\b${x}\\b`).test(ctx.queryNorm))) continue;
+    let best: number | undefined;
+    // This rescue intentionally scans the physical output, not only cascade-scored candidates: plural/stemmed
+    // subject agreement can be invisible to the cheap exact-word first stage even when it is decisive here.
+    for (let i = 0; i < ctx.lines.length; i++) {
+      const low = ctx.normOf(i);
+      if (
+        ctx.citationLine(i) ||
+        !aliases.some((x) => new RegExp(`\\b${x}\\b`).test(low)) ||
+        ctx.rescueOverlapCount(ctx.lines[i]!) < 2 ||
+        ctx.wrongContextOrTime(i) ||
+        !coherentTypes.some((type) => concreteTypeValue(type, ctx.lines[i]!))
+      )
+        continue;
+      if (best === undefined || ctx.utility[i]! > ctx.utility[best]!) best = i;
+    }
+    if (best !== undefined) ctx.add(best);
+  }
+}
+
+/** Cross-field coherence is a second-pass comparator for structured records. A correct CSV/table row normally
+ * echoes the same amount/reference/name/date in its metadata and answer prose; wrong twins often contradict
+ * themselves. When exactly one repeated value emerges for the requested type, prefer rows carrying it and drop
+ * same-topic rows whose typed values conflict with it. This is extractive evidence arbitration, not generation. */
+function crossFieldCoherenceRescue(ctx: RescueCtx, coherentTypes: readonly string[], comparativeQuery: boolean): void {
+  for (const type of coherentTypes) {
+    const repeated = new Map<string, number[]>();
+    for (let i = 0; i < ctx.lines.length; i++) {
+      const structuredRecord =
+        (ctx.lines[i]!.match(/,/g)?.length ?? 0) >= 4 || (ctx.lines[i]!.match(/\|/g)?.length ?? 0) >= 3;
+      if (!structuredRecord || ctx.rescueOverlapCount(ctx.lines[i]!) < 1 || ctx.wrongContextOrTime(i)) continue;
+      for (const value of repeatedTypeValues(type, ctx.lines[i]!)) {
+        const bucket = repeated.get(value) ?? [];
+        bucket.push(i);
+        repeated.set(value, bucket);
+      }
+    }
+    if (repeated.size !== 1) continue;
+    const [truth, coherent] = [...repeated.entries()][0]!;
+    const bestCoherent = coherent.sort((a, b) => ctx.utility[b]! - ctx.utility[a]!)[0]!;
+    if (!ctx.chosen.has(bestCoherent)) ctx.add(bestCoherent);
+    for (const i of comparativeQuery ? [] : [...ctx.chosen]) {
+      if (coherent.includes(i) || ctx.rescueOverlapCount(ctx.lines[i]!) < 1) continue;
+      const structuredRecord =
+        (ctx.lines[i]!.match(/,/g)?.length ?? 0) >= 4 || (ctx.lines[i]!.match(/\|/g)?.length ?? 0) >= 3;
+      if (!structuredRecord) continue;
+      const values = typeValues(type, ctx.lines[i]!);
+      if (values.length && !values.includes(truth)) ctx.remove(i);
+    }
+  }
+}
+
+/** Acceptance/pay decisions need schedule complements: a shift or hours line is part of the commitment even
+ * when the question's explicit type is cost. */
+function decisionCostScheduleRescue(ctx: RescueCtx): void {
+  for (const i of ctx.denseAll) {
+    if (
+      ctx.chosen.has(i) ||
+      ctx.rescueOverlapCount(ctx.lines[i]!) < 2 ||
+      (ctx.overlapCount(ctx.lines[i]!) < 2 && !ctx.hasQueryBigram(ctx.lines[i]!))
+    )
+      continue;
+    const low = ctx.normOf(i);
+    if (ctx.explicitStale(i) || ctx.hostMismatchAt(i)) continue;
+    if (/\b\d{1,2}:\d{2}\b|\b(starts?|finish\w*|hours?|shift)\b/.test(low)) ctx.add(i);
+  }
+}
+
+/** Updates are recency evidence relative to bare notes about the same entity. Active wrong-value twins often
+ * repeat the same topic in a note while the current update carries the superseding value. Arbitrate only when
+ * the update is about the same query subject and covers the same evidence types; otherwise unrelated updates or
+ * partial updates can erase complementary evidence such as an unchanged venue. */
+function recencyArbitration(ctx: RescueCtx): void {
+  const arbitrationTypes = ["reference", "deadline", "cost", "version", "location"];
+  if (ctx.qtypes.has("owner")) arbitrationTypes.push("owner");
+  arbitrationTypes.push("status");
+  const arbitrationTypeWords = new Set([
+    "reference",
+    "identifier",
+    "ticket",
+    "deadline",
+    "date",
+    "time",
+    "renewal",
+    "cost",
+    "price",
+    "fee",
+    "rate",
+    "premium",
+    "version",
+    "release",
+    "owner",
+    "contact",
+    "location",
+    "venue",
+    "place",
+  ]);
+  const querySubjects = new Set([...ctx.rescueTokens].filter((x) => !arbitrationTypeWords.has(x) && !/^\d+$/.test(x)));
+  const contextFor = (i: number): string =>
+    ctx.parentIndex[i]! >= 0 ? `${ctx.lines[ctx.parentIndex[i]!]!}\n${ctx.lines[i]!}` : ctx.lines[i]!;
+  const subjectOverlap = (i: number): number => {
+    const lt = ctx.selectionTokenSet(contextFor(i));
+    let n = 0;
+    for (const token of querySubjects) if (lt.has(token)) n++;
+    return n;
+  };
+  const recordTitle = (line: string): string => {
+    const jsonTitle = /"title"\s*:\s*"([^"]{3,120})"/.exec(line)?.[1];
+    if (jsonTitle) return jsonTitle;
+    const pipeCells = line.split("|").map((x) => x.trim());
+    if (pipeCells.length > 2 && pipeCells[1]) return pipeCells[1];
+    return (
+      /^\s*(?:\d+[.)]|[-*])\s*([^—:|]{3,120})/.exec(line)?.[1] ??
+      /^\s*([A-Z][A-Za-z0-9' -]{3,100}?)(?=\s+(?:Account|Limit|Status|Notes?|Owner|Current|Due|Decision|Applies)\b)/.exec(
+        line,
+      )?.[1] ??
+      line.slice(0, 40)
+    );
+  };
+  const recencyKind = (i: number): "update" | "note" | null => {
+    const source = ctx.parentIndex[i]! >= 0 ? ctx.lines[ctx.parentIndex[i]!]! : ctx.lines[i]!;
+    if (!/update|latest|current|note/i.test(source)) return null;
+    const title = normText(recordTitle(source));
+    if (/\b(?:archived|archive|old|older|previous)\b/.test(title)) return null;
+    if (/\b(?:update|updated|latest|current)\b/.test(title)) return "update";
+    if (/\b(?:note|notes)\b/.test(title)) return "note";
+    return null;
+  };
+  const statusCoverageKeys = (text: string): Set<string> => {
+    const low = normText(text);
+    const keys = new Set<string>();
+    const facet = (word: string): string => {
+      if (
+        /^(?:confirmed|cancelled|canceled|pending|rescheduled|active|inactive|expired|superseded|current)$/.test(word)
+      )
+        return "lifecycle";
+      if (/^(?:paid|unpaid)$/.test(word)) return "payment";
+      if (/^(?:complete|completed|incomplete)$/.test(word)) return "completion";
+      if (/^(?:unsigned|signed|missing)$/.test(word)) return "signature";
+      if (/^(?:resolved|open)$/.test(word)) return "resolution";
+      return "state";
+    };
+    const statusWord =
+      "confirmed|cancelled|canceled|pending|rescheduled|active|inactive|expired|superseded|current|paid|unpaid|complete|completed|incomplete|unsigned|signed|resolved|open|missing";
+    const factRe = new RegExp(
+      `([a-z][a-z0-9 ]{1,70}?)\\s+(?:has(?:\\s+now)?\\s+been|have(?:\\s+now)?\\s+been|is|are|was|were|remains?|still)(?:\\s+now)?\\s+(${statusWord})\\b`,
+      "g",
+    );
+    let match: RegExpExecArray | null;
+    while ((match = factRe.exec(low))) {
+      const objectWords = match[1]!
+        .trim()
+        .split(/\s+/)
+        .filter((x) => x.length > 1)
+        .slice(-4);
+      while (objectWords.length && /^(?:the|a|an|and|but|also)$/.test(objectWords[0]!)) objectWords.shift();
+      const object = objectWords.join(" ");
+      if (object) {
+        keys.add(`${facet(match[2]!)}:${object}`);
+        if (/^(?:paid|complete|completed)$/.test(match[2]!)) keys.add(`lifecycle:${object}`);
+      }
+    }
+    if (!keys.size) {
+      const bareRe = new RegExp(`\\b(${statusWord})\\b`, "g");
+      while ((match = bareRe.exec(low))) keys.add(facet(match[1]!));
+    }
+    return keys;
+  };
+  const entries: { i: number; kind: "update" | "note"; types: Set<string>; subjects: number }[] = [];
+  for (let i = 0; i < ctx.lines.length; i++) {
+    const kind = recencyKind(i);
+    if (!kind) continue;
+    if (ctx.rescueOverlapCount(ctx.lines[i]!) < 1 || ctx.wrongTimeOrHost(i)) continue;
+    const types = new Set<string>();
+    for (const type of arbitrationTypes) {
+      if (type === "status") for (const key of statusCoverageKeys(ctx.lines[i]!)) types.add(key);
+      else if (concreteTypeValue(type, ctx.lines[i]!)) types.add(type);
+    }
+    if (types.size) entries.push({ i, kind, types, subjects: subjectOverlap(i) });
+  }
+  const updates = entries.filter((x) => x.kind === "update");
+  const notes = entries.filter((x) => x.kind === "note");
+  for (const note of notes) {
+    if (!ctx.chosen.has(note.i) || note.subjects < 1) continue;
+    for (const update of updates) {
+      if (
+        !ctx.chosen.has(update.i) &&
+        update.subjects >= note.subjects &&
+        ctx.utility[update.i]! > ctx.threshold - 8 &&
+        [...note.types].some((type) => update.types.has(type))
+      )
+        ctx.add(update.i);
+    }
+    const rivals = updates.filter(
+      (update) =>
+        ctx.chosen.has(update.i) &&
+        update.subjects >= note.subjects &&
+        [...note.types].some((type) => update.types.has(type)),
+    );
+    if (!rivals.length) continue;
+    const rivalTypes = new Set(rivals.flatMap((update) => [...update.types]));
+    const uncovered = [...note.types].filter((type) => !rivalTypes.has(type));
+    if (!uncovered.length) ctx.remove(note.i);
+  }
+}
+
+/** A retrieval/search-result heading is a locator, not evidence: short, unpunctuated, list- or heading-marked,
+ * with an indented body beneath it. */
+function locatorTitleAt(lines: readonly string[], i: number): boolean {
+  const t = lines[i]!.trim();
+  return (
+    t.length > 2 &&
+    t.length < 140 &&
+    !/[.!?](?:\s|$)/.test(t) &&
+    /^((?:[-*]\s+)|(?:#{1,3}\s+)|(?:\d+[.)]\s+)|(?:-\s*\[))/.test(t) &&
+    i + 1 < lines.length &&
+    /^\s+\S/.test(lines[i + 1]!)
+  );
+}
+
+/** Citation rescue is deterministic rather than learned: when a dense retrieval item survives, its source-list
+ * entry is part of the evidence contract because the agent needs the item id for follow-up reads. Dense context
+ * blocks enumerate retrieval items in the same order as their source-list citations, so propagate that ordinal;
+ * fall back to source/title matching for less regular renderers. */
+function propagateCitations(ctx: RescueCtx): void {
+  if (!ctx.chosen.size) return;
+  const citations: { index: number; num: number; source: string; title: string }[] = [];
+  const itemOrdinal = new Map<number, number>();
+  let ordinal = 0;
+  for (let i = 0; i < ctx.lines.length; i++) {
+    if (/^\s*-\s*\[[^\]]+\]/.test(ctx.lines[i]!)) itemOrdinal.set(i, ordinal++);
+    const m = /^\[(\d+)\]\s*([^:\]]+):\s*(.*?)\s*\[item:\s*[^\]]+\]\s*$/.exec(ctx.lines[i]!);
+    if (m) citations.push({ index: i, num: Number(m[1]), source: normText(m[2]!), title: normText(m[3]!) });
+  }
+  if (!citations.length) return;
+  for (const i of [...ctx.chosen]) {
+    const raw = ctx.lines[i]!.trimStart();
+    const low = ctx.normOf(i);
+    if (!raw.startsWith("- [")) continue;
+    const byOrdinal = citations.find((c) => c.num === itemOrdinal.get(i));
+    if (byOrdinal) {
+      ctx.add(byOrdinal.index, true);
+      continue;
+    }
+    for (const c of citations) {
+      if (c.title.length >= 8 && low.includes(`[${c.source}]`) && low.includes(c.title)) ctx.add(c.index, true);
+    }
+  }
+}
+
+/** Search-result headings are only locators: their indented snippet/body is the evidence the title refers to.
+ * Bind title and body structurally across renderer syntaxes, just as nested config or JSON evidence is bound to
+ * its parent; then top the selection up with the strongest support lines. */
+function locatorBindingPass(ctx: RescueCtx, support: Float64Array, threshold: number): void {
+  // Search-result headings are only locators: their indented snippet/body is the evidence the title refers to.
+  // Bind title and body structurally across renderer syntaxes, just as nested config or JSON evidence is bound to
+  // its parent.
+  const locatorTitle = (i: number): boolean => locatorTitleAt(ctx.lines, i);
+  for (const i of [...ctx.chosen]) {
+    // A bare heading with zero query-content overlap is pagination chrome, not evidence. Its body may still be
+    // selected independently; keeping the heading itself only teaches the composer to prefer renderer noise.
+    if (locatorTitle(i) && ctx.overlapCount(ctx.lines[i]!) < 1) ctx.remove(i);
+  }
+  const bindLocatorBody = (i: number): void => {
+    if (!locatorTitle(i)) return;
+    for (let j = i + 1; j < ctx.lines.length && /^\s+\S/.test(ctx.lines[j]!); j++) {
+      // Bind the immediate body of a result locator, not an entire indented section. Independent expanded
+      // evidence ctx.lines remain selectable on their own; filler continuations are usually far below threshold.
+      if (ctx.explicitStale(j)) continue;
+      if (ctx.utility[j]! < threshold - 4 && support[j]! < 0 && ctx.rescueOverlapCount(ctx.lines[j]!) < 2) break;
+      if (!ctx.add(j)) break;
+    }
+  };
+  for (const i of [...ctx.chosen]) bindLocatorBody(i);
+  for (const i of [...ctx.chosen]) {
+    if (!/^\s+\S/.test(ctx.lines[i]!)) continue;
+    let j = i - 1;
+    while (j >= 0 && i - j <= 20 && /^\s+\S/.test(ctx.lines[j]!)) j--;
+    if (j >= 0 && locatorTitle(j)) ctx.add(j);
+  }
+  const sorder = [...support.keys()].sort((a, b) => support[b]! - support[a]!);
+  let addedSupport = 0;
+  for (const i of sorder) {
+    if (ctx.chosen.has(i) || ctx.citationLine(i) || ctx.unusableEvidence(i) || support[i]! < 0 || addedSupport >= 2)
+      continue;
+    if (locatorTitle(i) && ctx.overlapCount(ctx.lines[i]!) < 1) continue;
+    if (ctx.add(i)) addedSupport++;
+  }
+  // A locator can be added by the support head rather than evidence scoring; still bind the body it locates.
+  for (const i of [...ctx.chosen]) bindLocatorBody(i);
+}
+
+/** Builds the rescue context for one filter() call: the shared selection state, line predicates and
+ * certification helpers every rescue pass reads. Extracted so filter() reads as a coordinator. */
+function setupRescueCtx(o: {
+  lines: string[];
+  intent: string;
+  tool: string;
+  args: string;
+  utility: Float64Array;
+  chosen: Set<number>;
+  order: readonly number[];
+  normOf: (i: number) => string;
+  maxLines: number;
+  maxBytes: number;
+  threshold: number;
+  margin: number | undefined;
+  refineDenseLine: (intent: string, tool: string, args: string, line: string) => string;
+}): RescueCtx {
+  const {
+    lines,
+    intent,
+    tool,
+    args,
+    utility,
+    chosen,
+    order,
+    normOf,
+    maxLines,
+    maxBytes,
+    threshold,
+    margin,
+    refineDenseLine,
+  } = o;
+  let total = 0;
+  const citationLine = (i: number) => /^\[\d+\]\s*[^:\]]+:\s*.*?\s*\[item:\s*[^\]]+\]\s*$/.test(lines[i]!);
+  const refinedLine = memo1((i: number): string => {
+    if (citationLine(i)) return lines[i]!;
+    return refineDenseLine(intent, tool, args, lines[i]!);
+  });
+  const costOf = (i: number): number => {
+    if (!/^\s*-\s*\[[^\]]+\]/.test(lines[i]!)) return lines[i]!.length + 1;
+    return refinedLine(i).length + 1;
+  };
+  // Lines dropped as dangerous partial compound answers stay dropped: later set-cover or coherence rescues
+  // must not resurrect them, or the fail-open guarantee is void.
+  const suppressed = new Set<number>();
+  // Lines a deterministic structural extraction pass certifies as the answer by shape alone: their presence
+  // in the selection is itself the subject binding, because structure — not lexical overlap — is what makes
+  // them evidence. The final attribution check reads this so a question whose only non-type vocabulary is a
+  // tool or manner word ("lint", "scan") cannot void rows that are the answer by construction.
+  const structurallyAdded = new Set<number>();
+  const queryNorm = normText(intent);
+  const certify = (i: number): void => {
+    chosen.add(i);
+    structurallyAdded.add(i);
+  };
+  const certifyRows = (rows: Iterable<number>): void => {
+    for (const i of rows) certify(i);
+  };
+  const certifyBounded = (rows: readonly number[], max: number, min = 1): boolean => {
+    if (rows.length < min || rows.length > max) return false;
+    certifyRows(rows);
+    return true;
+  };
+  const scanRows = (test: (line: string, i: number) => boolean, start = 0, end = lines.length): number[] => {
+    const hits: number[] = [];
+    for (let i = start; i < end; i++) if (test(lines[i]!, i)) hits.push(i);
+    return hits;
+  };
+  const certifyRequired = (i: number): void => {
+    if (add(i, true)) structurallyAdded.add(i);
+  };
+  const add = (i: number, required = false): boolean => {
+    if (suppressed.has(i)) return false;
+    if (chosen.has(i)) return true;
+    const cost = costOf(i);
+    if ((!required && chosen.size >= maxLines) || (!required && chosen.size && total + cost > maxBytes)) return false;
+    chosen.add(i);
+    total += cost;
+    return true;
+  };
+  const remove = (i: number): void => {
+    if (chosen.delete(i)) total -= costOf(i);
+  };
+  const evidenceOrder = order.filter((i) => !citationLine(i));
+  const wantsHistorical = /\b(old|older|previous|historical|alternative|archived)\b/.test(queryNorm);
+  const parentIndex = parentIndexOf(lines);
+  const staleRetrievalTitle = staleRetrievalTitlesOf(lines);
+  const staleParent = (i: number): boolean => {
+    if (wantsHistorical) return false;
+    if (staleRetrievalTitle[i]) return true;
+    const j = parentIndex[i]!;
+    return j >= 0 && staleRetrievalTitle[j]!;
+  };
+  const wantsResolution = /\b(fixed|resolved|resolution|cleared|no longer|still affected)\b/.test(queryNorm);
+  const diffRemovedLines = diffRemovedLinesOf(lines);
+  const staleScan: StaleScan = {
+    lines,
+    diffRemoved: diffRemovedLines,
+    wantsHistorical,
+    wantsResolution,
+    // Line-independent: the backup question is read once for the whole output, not once a line.
+    wantsBackup: /\bbackup\b/.test(normText(`${intent} ${args}`)),
+  };
+  const explicitStale = memo1((i: number): boolean => explicitStaleLine(staleScan, i, normOf(i)));
+  const lineTypes = memo1((i: number): Set<string> => evidenceTypes(lines[i]!));
+  const qtypes = intentEvidenceTypes(intent);
+  const paymentStatusQuery = /\b(?:pay|paid|payment|invoice|receipt|transfer|bank)\b/i.test(intent);
+  const relevantTypeValue = (type: string, line: string): boolean =>
+    concreteTypeValue(type, line) &&
+    (type !== "status" ||
+      !paymentStatusQuery ||
+      /\b(?:paid|unpaid|payment|receipt|invoice|transfer|bank|direct debit)\b/i.test(line));
+  // Acceptance/payment questions are expanded in intentEvidenceTypes before feature extraction so the model,
+  // cascade, refinement, and deterministic cover all see the same multi-constraint request.
+  const numericTypeQuery = [...NUMERIC_TYPES].some((x) => qtypes.has(x));
+  const typedEvidenceMissing = (i: number): boolean => {
+    if (!numericTypeQuery) return false;
+    NUM.lastIndex = 0;
+    if (NUM.test(lines[i]!)) return false;
+    const ltypes = lineTypes(i);
+    for (const x of ltypes) if (qtypes.has(x)) return false;
+    return true;
+  };
+  const queryTemporal = new Set(
+    (normText(`${intent} ${args}`).match(/[a-z0-9]+/g) ?? [])
+      .filter((x) => TEMPORAL_WORDS.has(x))
+      .map(canonicalTemporal),
+  );
+  const querySpecificTemporal = new Set([...queryTemporal].filter((x) => !CADENCE_TEMPORAL.has(x)));
+  const openTemporalAnswer =
+    /\b(when|what date|which date|renewal|renew|deadline|due date|expiry|expires)\b/.test(
+      normText(`${intent} ${args}`),
+    ) && querySpecificTemporal.size === 0;
+  const temporalMismatchAt = memo1((i: number): boolean => {
+    if (!queryTemporal.size || !numericTypeQuery) return false;
+    const cadenceless = normOf(i).replace(
+      /\b(?:paid|payment|payable|billing|billed|direct debit)\s+(monthly|weekly|annual|annually|yearly)\b/g,
+      (whole, period) => (queryTemporal.has(canonicalTemporal(period)) ? whole : " "),
+    );
+    const lt = overlapTokenSet(cadenceless);
+    const lineTemporal = new Set([...TEMPORAL_WORDS].filter((x) => lt.has(x)).map(canonicalTemporal));
+    const temporalOverlap = [...queryTemporal].some((x) => lineTemporal.has(x));
+    const cadenceMismatch =
+      [...lineTemporal].some((x) => CADENCE_TEMPORAL.has(x)) &&
+      ![...CADENCE_TEMPORAL].some((x) => queryTemporal.has(x) && lineTemporal.has(x));
+    return (
+      lineTemporal.size > 0 && !temporalOverlap && (cadenceMismatch || !(openTemporalAnswer && qtypes.has("deadline")))
+    );
+  });
+  const selectionTokenSet = memo1((text: string): Set<string> => selectionTokenSetUncached(text));
+  const qtokens = new Set(
+    [...selectionTokenSet(`${intent} ${args}`)].filter(
+      (x) => x.length > 3 && !GENERIC_RESCUE_WORDS.has(x) && !/\d/.test(x),
+    ),
+  );
+  // Tool names are short — sed, awk, df — and they are the subject exactly when they appear in the
+  // command itself, so args tokens bind at length two while question-only prose still needs four.
+  const argsToks = selectionTokenSet(args);
+  // Query-language and shell scaffolding are in every command — they are never the subject however
+  // short and specific they look.
+  const rawArgsL = args.toLowerCase();
+  const standaloneTok = (x: string) =>
+    x.length > 3 ||
+    (x.length >= 2 && argsToks.has(x) && new RegExp("(^|[^\\w-])" + escapeRegExp(x) + "([^\\w-]|$)").test(rawArgsL));
+  const rescueTokens = new Set(
+    [...selectionTokenSet(`${intent} ${args}`)].filter(
+      (x) => standaloneTok(x) && !GENERIC_RESCUE_WORDS.has(x) && !ARG_SCAFFOLD.has(x),
+    ),
+  );
+  const overlapCount = (line: string) => {
+    const lt = selectionTokenSet(line);
+    let n = 0;
+    for (const q of qtokens) if (lt.has(q)) n++;
+    return n;
+  };
+  const rescueOverlapCount = (line: string) => {
+    const lt = selectionTokenSet(line);
+    let n = 0;
+    for (const q of rescueTokens) if (tokenHit(lt, q)) n++;
+    return n;
+  };
+  // Subject binding is measured on subject tokens alone: every deadline line contains the word "deadline", so
+  // type vocabulary inflates ordinary overlap counts and would let any record's answer cover any subject.
+  const strictOverlapCount = (line: string) => {
+    const lt = selectionTokenSet(line);
+    let n = 0;
+    for (const q of rescueTokens) if (!TYPE_WORDS.has(q) && lt.has(q)) n++;
+    return n;
+  };
+  // Object extents come from one linear pass over the output with string literals stripped, so braces are
+  // counted depth-aware and the shared record text is joined once per object rather than once per property.
+  // Rescanning naively would be quadratic on large JSON results and a forward scan that stops at the first
+  // closing brace truncates records whose nested objects close before the outer status line.
+  let jsonRanges: JsonRanges | null = null;
+  const jsonRecordRange = (i: number): { text: string; start: number; end: number } | null => {
+    // Property lines and bare string entries of arrays are record members; structural lines (braces,
+    // brackets) are not, even when the depth pass would place them inside an enclosing object.
+    if (!/^\s*"[^"]+"\s*:/.test(lines[i]!) && !/^\s*"[^"]*"\s*,?\s*$/.test(lines[i]!)) return null;
+    if (!jsonRanges) jsonRanges = computeJsonRanges(lines);
+    const start = jsonRanges.inner[i]!;
+    if (start < 0) return null;
+    const end = jsonRanges.endByStart.get(start);
+    if (end === undefined || end <= start) return null;
+    let text = jsonRanges.textByStart.get(start);
+    if (text === undefined) {
+      text = lines.slice(start, end + 1).join("\n");
+      jsonRanges.textByStart.set(start, text);
+    }
+    return { text, start, end };
+  };
+  // Record fields bind structurally, not by indentation: direct children of an object are exactly the lines
+  // whose innermost object is that object, so layout variations and values sharing a closing-brace line cannot
+  // hide them. A candidate nested inside metadata walks the ancestor chain outward, because the enclosing
+  // record's status, account and subject still govern its eligibility. Extraction is one memoised scan per
+  // object, keeping large records linear overall.
+  const negatedVersion = (line: string, low: string): boolean => {
+    const cells = line.split(/[,|]/);
+    if (cells.some((cell) => /^(?:not applicable|n\/a)$/.test(cell.trim().toLowerCase()))) return true;
+    if (/\s{2,}not applicable(?:\s{2,}|$)/.test(line.toLowerCase())) return true;
+    return (
+      /\b(?:version|release|build|candidate|deployment|rollout)\b[^.;]{0,40}\bnot applicable\b/.test(low) ||
+      /\bnot applicable\b[^.;]{0,40}\b(?:version|release|build|candidate|deployment|rollout)\b/.test(low)
+    );
+  };
+  const requiredAccount = /\baccount\s*=\s*['\"]([^'\"]+)['\"]/i.exec(args)?.[1]?.toLowerCase() ?? "";
+  const lineEligible = (i: number, low: string): boolean =>
+    !wrongContextOrTime(i) &&
+    !(qtypes.has("error") && negatedFailureText(low)) &&
+    !(qtypes.has("version") && !qtypes.has("error") && negatedVersion(lines[i]!, low)) &&
+    !(!wantsResolution && /\b(inactive|resolved|closed)\b|no longer affects/.test(low));
+  // Coverage means a valid answer, not just a responsive string: a closed or historical deadline is rejected
+  // evidence, so it cannot satisfy a compound question whether the model or the scan surfaced it.
+  // A record that explicitly names another subject cannot cover this query even when it sits inside the
+  // same response envelope: the renewals array of a pyralis record holds other-service deadlines, and the
+  // ancestor-chain subject is the binding evidence, not the envelope's.
+  const namesOtherSubject = (li: number, fields: RecordFields): boolean =>
+    fields.subject !== "" && strictOverlapCount(lines[li]!) < 1 && strictOverlapCount(fields.subject) < 1;
+  const staleForQuery = (fields: RecordFields): boolean => !wantsResolution && staleRecordStatus(fields.status);
+  const accountMismatch = (fields: RecordFields): boolean =>
+    requiredAccount !== "" && fields.account !== "" && fields.account.toLowerCase() !== requiredAccount;
+  const validCover = (li: number, type: string): boolean => {
+    const low = normText(lines[li]!);
+    if (!responsiveType(type, low, lines[li]!) || !lineEligible(li, low)) return false;
+    const range = jsonRecordRange(li);
+    if (!range) return true;
+    const fields = recordFieldsAt(lines, jsonRanges!, range);
+    if (namesOtherSubject(li, fields)) return false;
+    if (staleForQuery(fields)) return false;
+    if (accountMismatch(fields)) return false;
+    return true;
+  };
+
+  const rescueTokenList = (normText(`${intent} ${args}`).match(/[a-z0-9]+/g) ?? []).filter(
+    (x) => x.length > 3 && !FUNCTION_WORDS.has(x),
+  );
+  const queryBigrams = new Set<string>();
+  for (let i = 1; i < rescueTokenList.length; i++) queryBigrams.add(`${rescueTokenList[i - 1]} ${rescueTokenList[i]}`);
+  const hasQueryBigram = (line: string): boolean => {
+    const lt = (normText(line).match(/[a-z0-9]+/g) ?? []).filter((x) => x.length > 3 && !FUNCTION_WORDS.has(x));
+    for (let i = 1; i < lt.length; i++) {
+      if (queryBigrams.has(`${lt[i - 1]} ${lt[i]}`) || queryBigrams.has(`${lt[i]} ${lt[i - 1]}`)) return true;
+    }
+    return false;
+  };
+  // Environment names are binding constraints like hosts: an owner or status on staging does not answer a
+  // production question. Canonicalise the usual aliases and treat mismatch as evidence-killing, but only when
+  // the query itself names an environment — otherwise environment words are ordinary content.
+  // A question naming two environments ("what are the production and staging memory limits?") wants evidence
+  // from both even without comparison keywords; vetoing one side would answer half the question. Only a single
+  // named environment constrains binding.
+  const queryEnvs = new Set<string>();
+  {
+    const low = ` ${normText(`${intent} ${args}`)} `;
+    for (const [canon, aliases] of ENV_ALIASES) {
+      for (const a of aliases) {
+        // Bare "test" after another environment word is a test OF that environment ("the production test"),
+        // not the test environment itself; suite vocabulary makes the collision constant.
+        if (a === "test") {
+          const direct = new RegExp(`\\btest\\b`).test(low);
+          const envish =
+            /\b(?:in|to|on|from|deploy\w*|environment|env|cluster)\s+(?:the\s+)?test\b|\btest\s+(?:environment|env|cluster)\b/.test(
+              low,
+            );
+          if (!direct || !envish) continue;
+        } else if (!new RegExp(`\\b${a}\\b`).test(low)) {
+          continue;
+        }
+        queryEnvs.add(canon);
+        break;
+      }
+    }
+  }
+  const queryEnv = queryEnvs.size === 1 ? [...queryEnvs][0]! : null;
+  const envMismatchText = (line: string): boolean => {
+    if (!queryEnv) return false;
+    const le = envOf(line);
+    return le !== null && le !== queryEnv;
+  };
+  const queryHosts = extractHosts(`${intent} ${args}`);
+  const hostMismatchText = (line: string): boolean => {
+    if (!queryHosts.size) return false;
+    const lineHosts = extractHosts(line);
+    if (!lineHosts.size) return false;
+    for (const host of lineHosts) if (queryHosts.has(host)) return false;
+    return true;
+  };
+  const hostMismatchAt = memo1((i: number): boolean => hostMismatchText(lines[i]!));
+  // Lines ruled out before type or freshness tests: stale themselves, under a stale parent, or for another host.
+  const wrongTimeOrHost = (i: number): boolean => explicitStale(i) || hostMismatchAt(i) || temporalMismatchAt(i);
+  const wrongContext = (i: number): boolean => staleParent(i) || explicitStale(i) || hostMismatchAt(i);
+  const wrongContextOrTime = (i: number): boolean => wrongContext(i) || temporalMismatchAt(i);
+  const unusableEvidence = (i: number): boolean => wrongContext(i) || typedEvidenceMissing(i) || temporalMismatchAt(i);
+  const bestUtility = evidenceOrder.length ? utility[evidenceOrder[0]!]! : -1e9;
+  // Lexical dominance is comparative: once a high-coverage line answers the query, a partial-overlap twin is
+  // usually an active wrong value rather than complementary evidence. Multi-part positives survive because they
+  // share the same topic/entity coverage; renderer noise and same-date wrong twins usually do not.
+  const indentOf = (line: string): number => line.length - line.trimStart().length;
+  const structuralComplement = (i: number): boolean => {
+    if (!/^\s*["']?[A-Za-z0-9_.-]+["']?\s*[:=]/.test(lines[i]!)) return false;
+    const indent = indentOf(lines[i]!);
+    for (const d of [-2, -1, 1, 2]) {
+      const j = i + d;
+      if (j < 0 || j >= lines.length) continue;
+      if (Math.abs(indentOf(lines[j]!) - indent) <= 2 && overlapCount(lines[j]!) >= 2) return true;
+    }
+    return false;
+  };
+  let overlapBest = 0;
+  for (const i of evidenceOrder) {
+    if (unusableEvidence(i) || utility[i]! < threshold || utility[i]! < bestUtility - (margin ?? 12.0)) continue;
+    const overlap = overlapCount(lines[i]!);
+    if (overlapBest >= 2 && overlap * 2 <= overlapBest && bestUtility - utility[i]! > 0.5 && !structuralComplement(i))
+      continue;
+    if (!add(i)) continue;
+    overlapBest = Math.max(overlapBest, overlap);
+  }
+  const statusTypes = ["error", "version", "blocked", "config", "deadline", "cost", "reference", "owner"].filter((x) =>
+    qtypes.has(x),
+  );
+  const denseAll = lines.flatMap((line, i) => (/^\s*-\s*\[[^\]]+\]/.test(line) ? [i] : []));
+  const pathEvidence = lines
+    .map((line, i) => ({ line, i }))
+    .filter(({ line }) => /^\s*(?:[\w.-]+\/)+[\w.-]+\.(?:md|txt|json|ya?ml|ts|tsx|js|log|csv)\s*$/i.test(line));
+  return {
+    lines,
+    intent,
+    args,
+    utility,
+    chosen,
+    qtypes,
+    queryNorm,
+    numericTypeQuery,
+    evidenceOrder,
+    threshold,
+    add,
+    lineTypes,
+    explicitStale,
+    staleParent,
+    hostMismatchAt,
+    temporalMismatchAt,
+    typedEvidenceMissing,
+    unusableEvidence,
+    hasQueryBigram,
+    rescueOverlapCount,
+    wrongContext,
+    envMismatchText,
+    wantsResolution,
+    normOf,
+    wrongContextOrTime,
+    statusTypes,
+    requiredAccount,
+    suppressed,
+    remove,
+    validCover,
+    lineEligible,
+    jsonRecordRange,
+    ranges: () => jsonRanges,
+    queryEnv,
+    strictOverlapCount,
+    denseAll,
+    selectionTokenSet,
+    relevantTypeValue,
+    rescueTokens,
+    order,
+    overlapCount,
+    parentIndex,
+    queryEnvs,
+    citationLine,
+    wantsHistorical,
+    standaloneTok,
+    refinedLine,
+    structurallyAdded,
+    certify,
+    certifyRows,
+    certifyBounded,
+    certifyRequired,
+    scanRows,
+    pathEvidence,
+    wrongTimeOrHost,
+  };
+}
+
 export class ToolFilter {
   private readonly h: Header;
   private readonly emb: Int8Array | Uint8Array;
@@ -6981,379 +7689,22 @@ export class ToolFilter {
     // direct whole-output scans still see every line when a structural fallback needs them.
     const order = [...utility.keys()].filter((i) => utility[i]! > -1e8).sort((a, b) => utility[b]! - utility[a]!);
     const chosen = new Set<number>();
-    let total = 0;
-    const citationLine = (i: number) => /^\[\d+\]\s*[^:\]]+:\s*.*?\s*\[item:\s*[^\]]+\]\s*$/.test(lines[i]!);
-    const refinedLine = memo1((i: number): string => {
-      if (citationLine(i)) return lines[i]!;
-      return this.refineDenseLine(intent, tool, args, lines[i]!);
-    });
-    const costOf = (i: number): number => {
-      if (!/^\s*-\s*\[[^\]]+\]/.test(lines[i]!)) return lines[i]!.length + 1;
-      return refinedLine(i).length + 1;
-    };
-    // Lines dropped as dangerous partial compound answers stay dropped: later set-cover or coherence rescues
-    // must not resurrect them, or the fail-open guarantee is void.
-    const suppressed = new Set<number>();
-    // Lines a deterministic structural extraction pass certifies as the answer by shape alone: their presence
-    // in the selection is itself the subject binding, because structure — not lexical overlap — is what makes
-    // them evidence. The final attribution check reads this so a question whose only non-type vocabulary is a
-    // tool or manner word ("lint", "scan") cannot void rows that are the answer by construction.
-    const structurallyAdded = new Set<number>();
-    const queryNorm = normText(intent);
-    const certify = (i: number): void => {
-      chosen.add(i);
-      structurallyAdded.add(i);
-    };
-    const certifyRows = (rows: Iterable<number>): void => {
-      for (const i of rows) certify(i);
-    };
-    const certifyBounded = (rows: readonly number[], max: number, min = 1): boolean => {
-      if (rows.length < min || rows.length > max) return false;
-      certifyRows(rows);
-      return true;
-    };
-    const scanRows = (test: (line: string, i: number) => boolean, start = 0, end = lines.length): number[] => {
-      const hits: number[] = [];
-      for (let i = start; i < end; i++) if (test(lines[i]!, i)) hits.push(i);
-      return hits;
-    };
-    const certifyRequired = (i: number): void => {
-      if (add(i, true)) structurallyAdded.add(i);
-    };
-    const add = (i: number, required = false): boolean => {
-      if (suppressed.has(i)) return false;
-      if (chosen.has(i)) return true;
-      const cost = costOf(i);
-      if ((!required && chosen.size >= maxLines) || (!required && chosen.size && total + cost > maxBytes)) return false;
-      chosen.add(i);
-      total += cost;
-      return true;
-    };
-    const remove = (i: number): void => {
-      if (chosen.delete(i)) total -= costOf(i);
-    };
-    const evidenceOrder = order.filter((i) => !citationLine(i));
-    const wantsHistorical = /\b(old|older|previous|historical|alternative|archived)\b/.test(queryNorm);
-    const parentIndex = parentIndexOf(lines);
-    const staleRetrievalTitle = staleRetrievalTitlesOf(lines);
-    const staleParent = (i: number): boolean => {
-      if (wantsHistorical) return false;
-      if (staleRetrievalTitle[i]) return true;
-      const j = parentIndex[i]!;
-      return j >= 0 && staleRetrievalTitle[j]!;
-    };
-    const wantsResolution = /\b(fixed|resolved|resolution|cleared|no longer|still affected)\b/.test(queryNorm);
-    const diffRemovedLines = diffRemovedLinesOf(lines);
-    const staleScan: StaleScan = {
-      lines,
-      diffRemoved: diffRemovedLines,
-      wantsHistorical,
-      wantsResolution,
-      // Line-independent: the backup question is read once for the whole output, not once a line.
-      wantsBackup: /\bbackup\b/.test(normText(`${intent} ${args}`)),
-    };
-    const explicitStale = memo1((i: number): boolean => explicitStaleLine(staleScan, i, normOf(i)));
-    const lineTypes = memo1((i: number): Set<string> => evidenceTypes(lines[i]!));
-    const qtypes = intentEvidenceTypes(intent);
-    const paymentStatusQuery = /\b(?:pay|paid|payment|invoice|receipt|transfer|bank)\b/i.test(intent);
-    const relevantTypeValue = (type: string, line: string): boolean =>
-      concreteTypeValue(type, line) &&
-      (type !== "status" ||
-        !paymentStatusQuery ||
-        /\b(?:paid|unpaid|payment|receipt|invoice|transfer|bank|direct debit)\b/i.test(line));
-    // Acceptance/payment questions are expanded in intentEvidenceTypes before feature extraction so the model,
-    // cascade, refinement, and deterministic cover all see the same multi-constraint request.
-    const numericTypeQuery = [...NUMERIC_TYPES].some((x) => qtypes.has(x));
-    const typedEvidenceMissing = (i: number): boolean => {
-      if (!numericTypeQuery) return false;
-      NUM.lastIndex = 0;
-      if (NUM.test(lines[i]!)) return false;
-      const ltypes = lineTypes(i);
-      for (const x of ltypes) if (qtypes.has(x)) return false;
-      return true;
-    };
-    const queryTemporal = new Set(
-      (normText(`${intent} ${args}`).match(/[a-z0-9]+/g) ?? [])
-        .filter((x) => TEMPORAL_WORDS.has(x))
-        .map(canonicalTemporal),
-    );
-    const querySpecificTemporal = new Set([...queryTemporal].filter((x) => !CADENCE_TEMPORAL.has(x)));
-    const openTemporalAnswer =
-      /\b(when|what date|which date|renewal|renew|deadline|due date|expiry|expires)\b/.test(
-        normText(`${intent} ${args}`),
-      ) && querySpecificTemporal.size === 0;
-    const temporalMismatchAt = memo1((i: number): boolean => {
-      if (!queryTemporal.size || !numericTypeQuery) return false;
-      const cadenceless = normOf(i).replace(
-        /\b(?:paid|payment|payable|billing|billed|direct debit)\s+(monthly|weekly|annual|annually|yearly)\b/g,
-        (whole, period) => (queryTemporal.has(canonicalTemporal(period)) ? whole : " "),
-      );
-      const lt = overlapTokenSet(cadenceless);
-      const lineTemporal = new Set([...TEMPORAL_WORDS].filter((x) => lt.has(x)).map(canonicalTemporal));
-      const temporalOverlap = [...queryTemporal].some((x) => lineTemporal.has(x));
-      const cadenceMismatch =
-        [...lineTemporal].some((x) => CADENCE_TEMPORAL.has(x)) &&
-        ![...CADENCE_TEMPORAL].some((x) => queryTemporal.has(x) && lineTemporal.has(x));
-      return (
-        lineTemporal.size > 0 &&
-        !temporalOverlap &&
-        (cadenceMismatch || !(openTemporalAnswer && qtypes.has("deadline")))
-      );
-    });
-    const selectionTokenSet = memo1((text: string): Set<string> => selectionTokenSetUncached(text));
-    const qtokens = new Set(
-      [...selectionTokenSet(`${intent} ${args}`)].filter(
-        (x) => x.length > 3 && !GENERIC_RESCUE_WORDS.has(x) && !/\d/.test(x),
-      ),
-    );
-    // Tool names are short — sed, awk, df — and they are the subject exactly when they appear in the
-    // command itself, so args tokens bind at length two while question-only prose still needs four.
-    const argsToks = selectionTokenSet(args);
-    // Query-language and shell scaffolding are in every command — they are never the subject however
-    // short and specific they look.
-    const rawArgsL = args.toLowerCase();
-    const standaloneTok = (x: string) =>
-      x.length > 3 ||
-      (x.length >= 2 && argsToks.has(x) && new RegExp("(^|[^\\w-])" + escapeRegExp(x) + "([^\\w-]|$)").test(rawArgsL));
-    const rescueTokens = new Set(
-      [...selectionTokenSet(`${intent} ${args}`)].filter(
-        (x) => standaloneTok(x) && !GENERIC_RESCUE_WORDS.has(x) && !ARG_SCAFFOLD.has(x),
-      ),
-    );
-    const overlapCount = (line: string) => {
-      const lt = selectionTokenSet(line);
-      let n = 0;
-      for (const q of qtokens) if (lt.has(q)) n++;
-      return n;
-    };
-    const rescueOverlapCount = (line: string) => {
-      const lt = selectionTokenSet(line);
-      let n = 0;
-      for (const q of rescueTokens) if (tokenHit(lt, q)) n++;
-      return n;
-    };
-    // Subject binding is measured on subject tokens alone: every deadline line contains the word "deadline", so
-    // type vocabulary inflates ordinary overlap counts and would let any record's answer cover any subject.
-    const strictOverlapCount = (line: string) => {
-      const lt = selectionTokenSet(line);
-      let n = 0;
-      for (const q of rescueTokens) if (!TYPE_WORDS.has(q) && lt.has(q)) n++;
-      return n;
-    };
-    // Object extents come from one linear pass over the output with string literals stripped, so braces are
-    // counted depth-aware and the shared record text is joined once per object rather than once per property.
-    // Rescanning naively would be quadratic on large JSON results and a forward scan that stops at the first
-    // closing brace truncates records whose nested objects close before the outer status line.
-    let jsonRanges: JsonRanges | null = null;
-    const jsonRecordRange = (i: number): { text: string; start: number; end: number } | null => {
-      // Property lines and bare string entries of arrays are record members; structural lines (braces,
-      // brackets) are not, even when the depth pass would place them inside an enclosing object.
-      if (!/^\s*"[^"]+"\s*:/.test(lines[i]!) && !/^\s*"[^"]*"\s*,?\s*$/.test(lines[i]!)) return null;
-      if (!jsonRanges) jsonRanges = computeJsonRanges(lines);
-      const start = jsonRanges.inner[i]!;
-      if (start < 0) return null;
-      const end = jsonRanges.endByStart.get(start);
-      if (end === undefined || end <= start) return null;
-      let text = jsonRanges.textByStart.get(start);
-      if (text === undefined) {
-        text = lines.slice(start, end + 1).join("\n");
-        jsonRanges.textByStart.set(start, text);
-      }
-      return { text, start, end };
-    };
-    // Record fields bind structurally, not by indentation: direct children of an object are exactly the lines
-    // whose innermost object is that object, so layout variations and values sharing a closing-brace line cannot
-    // hide them. A candidate nested inside metadata walks the ancestor chain outward, because the enclosing
-    // record's status, account and subject still govern its eligibility. Extraction is one memoised scan per
-    // object, keeping large records linear overall.
-    const negatedVersion = (line: string, low: string): boolean => {
-      const cells = line.split(/[,|]/);
-      if (cells.some((cell) => /^(?:not applicable|n\/a)$/.test(cell.trim().toLowerCase()))) return true;
-      if (/\s{2,}not applicable(?:\s{2,}|$)/.test(line.toLowerCase())) return true;
-      return (
-        /\b(?:version|release|build|candidate|deployment|rollout)\b[^.;]{0,40}\bnot applicable\b/.test(low) ||
-        /\bnot applicable\b[^.;]{0,40}\b(?:version|release|build|candidate|deployment|rollout)\b/.test(low)
-      );
-    };
-    const requiredAccount = /\baccount\s*=\s*['\"]([^'\"]+)['\"]/i.exec(args)?.[1]?.toLowerCase() ?? "";
-    const lineEligible = (i: number, low: string): boolean =>
-      !wrongContextOrTime(i) &&
-      !(qtypes.has("error") && negatedFailureText(low)) &&
-      !(qtypes.has("version") && !qtypes.has("error") && negatedVersion(lines[i]!, low)) &&
-      !(!wantsResolution && /\b(inactive|resolved|closed)\b|no longer affects/.test(low));
-    // Coverage means a valid answer, not just a responsive string: a closed or historical deadline is rejected
-    // evidence, so it cannot satisfy a compound question whether the model or the scan surfaced it.
-    // A record that explicitly names another subject cannot cover this query even when it sits inside the
-    // same response envelope: the renewals array of a pyralis record holds other-service deadlines, and the
-    // ancestor-chain subject is the binding evidence, not the envelope's.
-    const namesOtherSubject = (li: number, fields: RecordFields): boolean =>
-      fields.subject !== "" && strictOverlapCount(lines[li]!) < 1 && strictOverlapCount(fields.subject) < 1;
-    const staleForQuery = (fields: RecordFields): boolean => !wantsResolution && staleRecordStatus(fields.status);
-    const accountMismatch = (fields: RecordFields): boolean =>
-      requiredAccount !== "" && fields.account !== "" && fields.account.toLowerCase() !== requiredAccount;
-    const validCover = (li: number, type: string): boolean => {
-      const low = normText(lines[li]!);
-      if (!responsiveType(type, low, lines[li]!) || !lineEligible(li, low)) return false;
-      const range = jsonRecordRange(li);
-      if (!range) return true;
-      const fields = recordFieldsAt(lines, jsonRanges!, range);
-      if (namesOtherSubject(li, fields)) return false;
-      if (staleForQuery(fields)) return false;
-      if (accountMismatch(fields)) return false;
-      return true;
-    };
-
-    const rescueTokenList = (normText(`${intent} ${args}`).match(/[a-z0-9]+/g) ?? []).filter(
-      (x) => x.length > 3 && !FUNCTION_WORDS.has(x),
-    );
-    const queryBigrams = new Set<string>();
-    for (let i = 1; i < rescueTokenList.length; i++)
-      queryBigrams.add(`${rescueTokenList[i - 1]} ${rescueTokenList[i]}`);
-    const hasQueryBigram = (line: string): boolean => {
-      const lt = (normText(line).match(/[a-z0-9]+/g) ?? []).filter((x) => x.length > 3 && !FUNCTION_WORDS.has(x));
-      for (let i = 1; i < lt.length; i++) {
-        if (queryBigrams.has(`${lt[i - 1]} ${lt[i]}`) || queryBigrams.has(`${lt[i]} ${lt[i - 1]}`)) return true;
-      }
-      return false;
-    };
-    // Environment names are binding constraints like hosts: an owner or status on staging does not answer a
-    // production question. Canonicalise the usual aliases and treat mismatch as evidence-killing, but only when
-    // the query itself names an environment — otherwise environment words are ordinary content.
-    // A question naming two environments ("what are the production and staging memory limits?") wants evidence
-    // from both even without comparison keywords; vetoing one side would answer half the question. Only a single
-    // named environment constrains binding.
-    const queryEnvs = new Set<string>();
-    {
-      const low = ` ${normText(`${intent} ${args}`)} `;
-      for (const [canon, aliases] of ENV_ALIASES) {
-        for (const a of aliases) {
-          // Bare "test" after another environment word is a test OF that environment ("the production test"),
-          // not the test environment itself; suite vocabulary makes the collision constant.
-          if (a === "test") {
-            const direct = new RegExp(`\\btest\\b`).test(low);
-            const envish =
-              /\b(?:in|to|on|from|deploy\w*|environment|env|cluster)\s+(?:the\s+)?test\b|\btest\s+(?:environment|env|cluster)\b/.test(
-                low,
-              );
-            if (!direct || !envish) continue;
-          } else if (!new RegExp(`\\b${a}\\b`).test(low)) {
-            continue;
-          }
-          queryEnvs.add(canon);
-          break;
-        }
-      }
-    }
-    const queryEnv = queryEnvs.size === 1 ? [...queryEnvs][0]! : null;
-    const envMismatchText = (line: string): boolean => {
-      if (!queryEnv) return false;
-      const le = envOf(line);
-      return le !== null && le !== queryEnv;
-    };
-    const queryHosts = extractHosts(`${intent} ${args}`);
-    const hostMismatchText = (line: string): boolean => {
-      if (!queryHosts.size) return false;
-      const lineHosts = extractHosts(line);
-      if (!lineHosts.size) return false;
-      for (const host of lineHosts) if (queryHosts.has(host)) return false;
-      return true;
-    };
-    const hostMismatchAt = memo1((i: number): boolean => hostMismatchText(lines[i]!));
-    // Lines ruled out before type or freshness tests: stale themselves, under a stale parent, or for another host.
-    const wrongTimeOrHost = (i: number): boolean => explicitStale(i) || hostMismatchAt(i) || temporalMismatchAt(i);
-    const wrongContext = (i: number): boolean => staleParent(i) || explicitStale(i) || hostMismatchAt(i);
-    const wrongContextOrTime = (i: number): boolean => wrongContext(i) || temporalMismatchAt(i);
-    const unusableEvidence = (i: number): boolean =>
-      wrongContext(i) || typedEvidenceMissing(i) || temporalMismatchAt(i);
-    const bestUtility = evidenceOrder.length ? utility[evidenceOrder[0]!]! : -1e9;
-    // Lexical dominance is comparative: once a high-coverage line answers the query, a partial-overlap twin is
-    // usually an active wrong value rather than complementary evidence. Multi-part positives survive because they
-    // share the same topic/entity coverage; renderer noise and same-date wrong twins usually do not.
-    const indentOf = (line: string): number => line.length - line.trimStart().length;
-    const structuralComplement = (i: number): boolean => {
-      if (!/^\s*["']?[A-Za-z0-9_.-]+["']?\s*[:=]/.test(lines[i]!)) return false;
-      const indent = indentOf(lines[i]!);
-      for (const d of [-2, -1, 1, 2]) {
-        const j = i + d;
-        if (j < 0 || j >= lines.length) continue;
-        if (Math.abs(indentOf(lines[j]!) - indent) <= 2 && overlapCount(lines[j]!) >= 2) return true;
-      }
-      return false;
-    };
-    let overlapBest = 0;
-    for (const i of evidenceOrder) {
-      if (unusableEvidence(i) || utility[i]! < this.h.threshold || utility[i]! < bestUtility - (this.h.margin ?? 12.0))
-        continue;
-      const overlap = overlapCount(lines[i]!);
-      if (overlapBest >= 2 && overlap * 2 <= overlapBest && bestUtility - utility[i]! > 0.5 && !structuralComplement(i))
-        continue;
-      if (!add(i)) continue;
-      overlapBest = Math.max(overlapBest, overlap);
-    }
-    const statusTypes = ["error", "version", "blocked", "config", "deadline", "cost", "reference", "owner"].filter(
-      (x) => qtypes.has(x),
-    );
-    const denseAll = lines.flatMap((line, i) => (/^\s*-\s*\[[^\]]+\]/.test(line) ? [i] : []));
-    const pathEvidence = lines
-      .map((line, i) => ({ line, i }))
-      .filter(({ line }) => /^\s*(?:[\w.-]+\/)+[\w.-]+\.(?:md|txt|json|ya?ml|ts|tsx|js|log|csv)\s*$/i.test(line));
-    const rescueCtx: RescueCtx = {
+    const rescueCtx = setupRescueCtx({
       lines,
       intent,
+      tool,
       args,
       utility,
       chosen,
-      qtypes,
-      queryNorm,
-      numericTypeQuery,
-      evidenceOrder,
-      threshold: this.h.threshold,
-      add,
-      lineTypes,
-      explicitStale,
-      staleParent,
-      hostMismatchAt,
-      temporalMismatchAt,
-      typedEvidenceMissing,
-      unusableEvidence,
-      hasQueryBigram,
-      rescueOverlapCount,
-      wrongContext,
-      envMismatchText,
-      wantsResolution,
-      normOf,
-      wrongContextOrTime,
-      statusTypes,
-      requiredAccount,
-      suppressed,
-      remove,
-      validCover,
-      lineEligible,
-      jsonRecordRange,
-      ranges: () => jsonRanges,
-      queryEnv,
-      strictOverlapCount,
-      denseAll,
-      selectionTokenSet,
-      relevantTypeValue,
-      rescueTokens,
       order,
-      overlapCount,
-      parentIndex,
-      queryEnvs,
-      citationLine,
-      wantsHistorical,
-      standaloneTok,
-      refinedLine,
-      structurallyAdded,
-      certify,
-      certifyRows,
-      certifyBounded,
-      certifyRequired,
-      scanRows,
-      pathEvidence,
-      wrongTimeOrHost,
-    };
+      normOf,
+      maxLines,
+      maxBytes,
+      threshold: this.h.threshold,
+      margin: this.h.margin,
+      refineDenseLine: (i2, t2, a2, l2) => this.refineDenseLine(i2, t2, a2, l2),
+    });
+    const { remove, qtypes, queryNorm, rescueTokens, wantsHistorical, structurallyAdded, refinedLine } = rescueCtx;
     // Mechanism evidence often has zero content-word overlap with the question ("what is the stage called?" versus
     // the component name), so its calibrated utility sits below exact-match evidence even when it is clearly dominant.
     // Use a narrow type-conditioned rescue: only a decisive numbered/bold line, only when nothing else survived the
@@ -7406,19 +7757,7 @@ export class ToolFilter {
 
     const decisionAboutCost =
       qtypes.has("cost") && /\b(should|accept|commit|say yes|okay|plan|afford|financially|worth)\b/.test(queryNorm);
-    if (decisionAboutCost) {
-      for (const i of denseAll) {
-        if (
-          chosen.has(i) ||
-          rescueOverlapCount(lines[i]!) < 2 ||
-          (overlapCount(lines[i]!) < 2 && !hasQueryBigram(lines[i]!))
-        )
-          continue;
-        const low = normOf(i);
-        if (explicitStale(i) || hostMismatchAt(i)) continue;
-        if (/\b\d{1,2}:\d{2}\b|\b(starts?|finish\w*|hours?|shift)\b/.test(low)) add(i);
-      }
-    }
+    if (decisionAboutCost) decisionCostScheduleRescue(rescueCtx);
 
     // Explicit multi-part questions need set cover, not just the top independent lines: a rate line can dominate a
     // time line by more than the scalar margin even when the question asks for both. Add at most one same-topic line
@@ -7436,294 +7775,24 @@ export class ToolFilter {
     // Comparative questions are set-cover problems across environments. A valid staging row can score below the
     // production row even though the question explicitly asks for both; bind the best responsive row for each named
     // environment instead of treating the environments as competing answers.
-    if (comparativeQuery) {
-      const environments = [
-        ["prod", ["prod", "production"]],
-        ["staging", ["staging", "stage"]],
-        ["dev", ["dev", "development"]],
-        ["test", ["test", "qa"]],
-        ["canary", ["canary"]],
-      ] as const;
-      for (const [, aliases] of environments) {
-        if (!aliases.some((x) => new RegExp(`\\b${x}\\b`).test(queryNorm))) continue;
-        let best: number | undefined;
-        // This rescue intentionally scans the physical output, not only cascade-scored candidates: plural/stemmed
-        // subject agreement can be invisible to the cheap exact-word first stage even when it is decisive here.
-        for (let i = 0; i < lines.length; i++) {
-          const low = normOf(i);
-          if (
-            citationLine(i) ||
-            !aliases.some((x) => new RegExp(`\\b${x}\\b`).test(low)) ||
-            rescueOverlapCount(lines[i]!) < 2 ||
-            wrongContextOrTime(i) ||
-            !coherentTypes.some((type) => concreteTypeValue(type, lines[i]!))
-          )
-            continue;
-          if (best === undefined || utility[i]! > utility[best]!) best = i;
-        }
-        if (best !== undefined) add(best);
-      }
-    }
+    if (comparativeQuery) comparativeEnvRescue(rescueCtx, coherentTypes);
 
-    // Cross-field coherence is a second-pass comparator for structured records. A correct CSV/table row normally
-    // echoes the same amount/reference/name/date in its metadata and answer prose; wrong twins often contradict
-    // themselves. When exactly one repeated value emerges for the requested type, prefer rows carrying it and drop
-    // same-topic rows whose typed values conflict with it. This is extractive evidence arbitration, not generation.
-    for (const type of coherentTypes) {
-      const repeated = new Map<string, number[]>();
-      for (let i = 0; i < lines.length; i++) {
-        const structuredRecord =
-          (lines[i]!.match(/,/g)?.length ?? 0) >= 4 || (lines[i]!.match(/\|/g)?.length ?? 0) >= 3;
-        if (!structuredRecord || rescueOverlapCount(lines[i]!) < 1 || wrongContextOrTime(i)) continue;
-        for (const value of repeatedTypeValues(type, lines[i]!)) {
-          const bucket = repeated.get(value) ?? [];
-          bucket.push(i);
-          repeated.set(value, bucket);
-        }
-      }
-      if (repeated.size !== 1) continue;
-      const [truth, coherent] = [...repeated.entries()][0]!;
-      const bestCoherent = coherent.sort((a, b) => utility[b]! - utility[a]!)[0]!;
-      if (!chosen.has(bestCoherent)) add(bestCoherent);
-      for (const i of comparativeQuery ? [] : [...chosen]) {
-        if (coherent.includes(i) || rescueOverlapCount(lines[i]!) < 1) continue;
-        const structuredRecord =
-          (lines[i]!.match(/,/g)?.length ?? 0) >= 4 || (lines[i]!.match(/\|/g)?.length ?? 0) >= 3;
-        if (!structuredRecord) continue;
-        const values = typeValues(type, lines[i]!);
-        if (values.length && !values.includes(truth)) remove(i);
-      }
-    }
+    crossFieldCoherenceRescue(rescueCtx, coherentTypes, comparativeQuery);
 
-    const propagateCitations = (): void => {
-      if (!chosen.size) return;
-      // Citation rescue is deterministic rather than learned: when a dense retrieval item survives, its source-list
-      // entry is part of the evidence contract because the agent needs the item id for follow-up reads. Dense context
-      // blocks enumerate retrieval items in the same order as their source-list citations, so propagate that ordinal;
-      // fall back to source/title matching for less regular renderers.
-      const citations: { index: number; num: number; source: string; title: string }[] = [];
-      const itemOrdinal = new Map<number, number>();
-      let ordinal = 0;
-      for (let i = 0; i < lines.length; i++) {
-        if (/^\s*-\s*\[[^\]]+\]/.test(lines[i]!)) itemOrdinal.set(i, ordinal++);
-        const m = /^\[(\d+)\]\s*([^:\]]+):\s*(.*?)\s*\[item:\s*[^\]]+\]\s*$/.exec(lines[i]!);
-        if (m) citations.push({ index: i, num: Number(m[1]), source: normText(m[2]!), title: normText(m[3]!) });
-      }
-      if (citations.length) {
-        for (const i of [...chosen]) {
-          const raw = lines[i]!.trimStart();
-          const low = normOf(i);
-          if (!raw.startsWith("- [")) continue;
-          const byOrdinal = citations.find((c) => c.num === itemOrdinal.get(i));
-          if (byOrdinal) {
-            add(byOrdinal.index, true);
-            continue;
-          }
-          for (const c of citations) {
-            if (c.title.length >= 8 && low.includes(`[${c.source}]`) && low.includes(c.title)) add(c.index, true);
-          }
-        }
-      }
-    };
+    if (chosen.size) locatorBindingPass(rescueCtx, support, this.h.threshold);
 
-    if (chosen.size) {
-      // Search-result headings are only locators: their indented snippet/body is the evidence the title refers to.
-      // Bind title and body structurally across renderer syntaxes, just as nested config or JSON evidence is bound to
-      // its parent.
-      const locatorTitle = (i: number): boolean => {
-        const t = lines[i]!.trim();
-        return (
-          t.length > 2 &&
-          t.length < 140 &&
-          !/[.!?](?:\s|$)/.test(t) &&
-          /^((?:[-*]\s+)|(?:#{1,3}\s+)|(?:\d+[.)]\s+)|(?:-\s*\[))/.test(t) &&
-          i + 1 < lines.length &&
-          /^\s+\S/.test(lines[i + 1]!)
-        );
-      };
-      for (const i of [...chosen]) {
-        // A bare heading with zero query-content overlap is pagination chrome, not evidence. Its body may still be
-        // selected independently; keeping the heading itself only teaches the composer to prefer renderer noise.
-        if (locatorTitle(i) && overlapCount(lines[i]!) < 1) remove(i);
-      }
-      const bindLocatorBody = (i: number): void => {
-        if (!locatorTitle(i)) return;
-        for (let j = i + 1; j < lines.length && /^\s+\S/.test(lines[j]!); j++) {
-          // Bind the immediate body of a result locator, not an entire indented section. Independent expanded
-          // evidence lines remain selectable on their own; filler continuations are usually far below threshold.
-          if (explicitStale(j)) continue;
-          if (utility[j]! < this.h.threshold - 4 && support[j]! < 0 && rescueOverlapCount(lines[j]!) < 2) break;
-          if (!add(j)) break;
-        }
-      };
-      for (const i of [...chosen]) bindLocatorBody(i);
-      for (const i of [...chosen]) {
-        if (!/^\s+\S/.test(lines[i]!)) continue;
-        let j = i - 1;
-        while (j >= 0 && i - j <= 20 && /^\s+\S/.test(lines[j]!)) j--;
-        if (j >= 0 && locatorTitle(j)) add(j);
-      }
-      const sorder = [...support.keys()].sort((a, b) => support[b]! - support[a]!);
-      let addedSupport = 0;
-      for (const i of sorder) {
-        if (chosen.has(i) || citationLine(i) || unusableEvidence(i) || support[i]! < 0 || addedSupport >= 2) continue;
-        if (locatorTitle(i) && overlapCount(lines[i]!) < 1) continue;
-        if (add(i)) addedSupport++;
-      }
-      // A locator can be added by the support head rather than evidence scoring; still bind the body it locates.
-      for (const i of [...chosen]) bindLocatorBody(i);
-    }
     // Updates are recency evidence relative to bare notes about the same entity. Active wrong-value twins often
     // repeat the same topic in a note while the current update carries the superseding value. Arbitrate only when
     // the update is about the same query subject and covers the same evidence types; otherwise unrelated updates or
     // partial updates can erase complementary evidence such as an unchanged venue.
-    if (!wantsHistorical && chosen.size && /\b(?:update|updated|latest|current|note|notes)\b/i.test(output)) {
-      const arbitrationTypes = ["reference", "deadline", "cost", "version", "location"];
-      if (qtypes.has("owner")) arbitrationTypes.push("owner");
-      arbitrationTypes.push("status");
-      const arbitrationTypeWords = new Set([
-        "reference",
-        "identifier",
-        "ticket",
-        "deadline",
-        "date",
-        "time",
-        "renewal",
-        "cost",
-        "price",
-        "fee",
-        "rate",
-        "premium",
-        "version",
-        "release",
-        "owner",
-        "contact",
-        "location",
-        "venue",
-        "place",
-      ]);
-      const querySubjects = new Set([...rescueTokens].filter((x) => !arbitrationTypeWords.has(x) && !/^\d+$/.test(x)));
-      const contextFor = (i: number): string =>
-        parentIndex[i]! >= 0 ? `${lines[parentIndex[i]!]!}\n${lines[i]!}` : lines[i]!;
-      const subjectOverlap = (i: number): number => {
-        const lt = selectionTokenSet(contextFor(i));
-        let n = 0;
-        for (const token of querySubjects) if (lt.has(token)) n++;
-        return n;
-      };
-      const recordTitle = (line: string): string => {
-        const jsonTitle = /"title"\s*:\s*"([^"]{3,120})"/.exec(line)?.[1];
-        if (jsonTitle) return jsonTitle;
-        const pipeCells = line.split("|").map((x) => x.trim());
-        if (pipeCells.length > 2 && pipeCells[1]) return pipeCells[1];
-        return (
-          /^\s*(?:\d+[.)]|[-*])\s*([^—:|]{3,120})/.exec(line)?.[1] ??
-          /^\s*([A-Z][A-Za-z0-9' -]{3,100}?)(?=\s+(?:Account|Limit|Status|Notes?|Owner|Current|Due|Decision|Applies)\b)/.exec(
-            line,
-          )?.[1] ??
-          line.slice(0, 40)
-        );
-      };
-      const recencyKind = (i: number): "update" | "note" | null => {
-        const source = parentIndex[i]! >= 0 ? lines[parentIndex[i]!]! : lines[i]!;
-        if (!/update|latest|current|note/i.test(source)) return null;
-        const title = normText(recordTitle(source));
-        if (/\b(?:archived|archive|old|older|previous)\b/.test(title)) return null;
-        if (/\b(?:update|updated|latest|current)\b/.test(title)) return "update";
-        if (/\b(?:note|notes)\b/.test(title)) return "note";
-        return null;
-      };
-      const statusCoverageKeys = (text: string): Set<string> => {
-        const low = normText(text);
-        const keys = new Set<string>();
-        const facet = (word: string): string => {
-          if (
-            /^(?:confirmed|cancelled|canceled|pending|rescheduled|active|inactive|expired|superseded|current)$/.test(
-              word,
-            )
-          )
-            return "lifecycle";
-          if (/^(?:paid|unpaid)$/.test(word)) return "payment";
-          if (/^(?:complete|completed|incomplete)$/.test(word)) return "completion";
-          if (/^(?:unsigned|signed|missing)$/.test(word)) return "signature";
-          if (/^(?:resolved|open)$/.test(word)) return "resolution";
-          return "state";
-        };
-        const statusWord =
-          "confirmed|cancelled|canceled|pending|rescheduled|active|inactive|expired|superseded|current|paid|unpaid|complete|completed|incomplete|unsigned|signed|resolved|open|missing";
-        const factRe = new RegExp(
-          `([a-z][a-z0-9 ]{1,70}?)\\s+(?:has(?:\\s+now)?\\s+been|have(?:\\s+now)?\\s+been|is|are|was|were|remains?|still)(?:\\s+now)?\\s+(${statusWord})\\b`,
-          "g",
-        );
-        let match: RegExpExecArray | null;
-        while ((match = factRe.exec(low))) {
-          const objectWords = match[1]!
-            .trim()
-            .split(/\s+/)
-            .filter((x) => x.length > 1)
-            .slice(-4);
-          while (objectWords.length && /^(?:the|a|an|and|but|also)$/.test(objectWords[0]!)) objectWords.shift();
-          const object = objectWords.join(" ");
-          if (object) {
-            keys.add(`${facet(match[2]!)}:${object}`);
-            if (/^(?:paid|complete|completed)$/.test(match[2]!)) keys.add(`lifecycle:${object}`);
-          }
-        }
-        if (!keys.size) {
-          const bareRe = new RegExp(`\\b(${statusWord})\\b`, "g");
-          while ((match = bareRe.exec(low))) keys.add(facet(match[1]!));
-        }
-        return keys;
-      };
-      const entries: { i: number; kind: "update" | "note"; types: Set<string>; subjects: number }[] = [];
-      for (let i = 0; i < lines.length; i++) {
-        const kind = recencyKind(i);
-        if (!kind) continue;
-        if (rescueOverlapCount(lines[i]!) < 1 || wrongTimeOrHost(i)) continue;
-        const types = new Set<string>();
-        for (const type of arbitrationTypes) {
-          if (type === "status") for (const key of statusCoverageKeys(lines[i]!)) types.add(key);
-          else if (concreteTypeValue(type, lines[i]!)) types.add(type);
-        }
-        if (types.size) entries.push({ i, kind, types, subjects: subjectOverlap(i) });
-      }
-      const updates = entries.filter((x) => x.kind === "update");
-      const notes = entries.filter((x) => x.kind === "note");
-      for (const note of notes) {
-        if (!chosen.has(note.i) || note.subjects < 1) continue;
-        for (const update of updates) {
-          if (
-            !chosen.has(update.i) &&
-            update.subjects >= note.subjects &&
-            utility[update.i]! > this.h.threshold - 8 &&
-            [...note.types].some((type) => update.types.has(type))
-          )
-            add(update.i);
-        }
-        const rivals = updates.filter(
-          (update) =>
-            chosen.has(update.i) &&
-            update.subjects >= note.subjects &&
-            [...note.types].some((type) => update.types.has(type)),
-        );
-        if (!rivals.length) continue;
-        const rivalTypes = new Set(rivals.flatMap((update) => [...update.types]));
-        const uncovered = [...note.types].filter((type) => !rivalTypes.has(type));
-        if (!uncovered.length) remove(note.i);
-      }
-    }
+    if (!wantsHistorical && chosen.size && /\b(?:update|updated|latest|current|note|notes)\b/i.test(output))
+      recencyArbitration(rescueCtx);
 
     // A retrieval heading is a locator, not evidence. If arbitration or budget removal leaves none of its indented
     // body selected, the orphan heading only adds renderer noise and can look like a competing answer.
     for (const i of [...chosen]) {
       const title = lines[i]!.trim();
-      const locator =
-        title.length > 2 &&
-        title.length < 140 &&
-        !/[.!?](?:\s|$)/.test(title) &&
-        /^((?:[-*]\s+)|(?:#{1,3}\s+)|(?:\d+[.)]\s+)|(?:-\s*\[))/.test(title) &&
-        i + 1 < lines.length &&
-        /^\s+\S/.test(lines[i + 1]!);
+      const locator = locatorTitleAt(lines, i);
       if (!locator) continue;
       let bodyChosen = false;
       for (let j = i + 1; j < lines.length && /^\s+\S/.test(lines[j]!); j++) {
@@ -7736,7 +7805,7 @@ export class ToolFilter {
       if (!bodyChosen && !titleEvidence) remove(i);
     }
 
-    propagateCitations();
+    propagateCitations(rescueCtx);
 
     treeTypeVeto(rescueCtx);
 
