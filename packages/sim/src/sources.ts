@@ -277,14 +277,11 @@ export class SimIndex {
   queryTerms(q: SearchQuery, adapter: Adapter): string[] {
     const fromText = words(q.text).filter((w) => !STOP.has(w));
     const fromEntities = q.entities.flatMap(words).filter((w) => !STOP.has(w));
-    const chosen =
-      adapter === "text"
-        ? fromText
-        : adapter === "entities"
-          ? fromEntities
-          : fromEntities.length
-            ? fromEntities
-            : fromText;
+    let chosen: string[];
+    if (adapter === "text") chosen = fromText;
+    else if (adapter === "entities") chosen = fromEntities;
+    else if (fromEntities.length) chosen = fromEntities;
+    else chosen = fromText;
     return [...new Set(chosen)];
   }
 

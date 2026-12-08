@@ -82,8 +82,12 @@ const SLASH = /\b(0?)(\d{1,2})\/(?=(\d{2})\b)/g;
 const DOTTED = /\b(\d{2})\.(?=(\d{2})\b)/g;
 
 /** The English suffix of a month day (1-31): 1st, 2nd, 3rd, otherwise th. */
-export const monthDaySuffix = (d: number) =>
-  d % 10 === 1 && d !== 11 ? "st" : d % 10 === 2 && d !== 12 ? "nd" : d % 10 === 3 && d !== 13 ? "rd" : "th";
+export const monthDaySuffix = (d: number) => {
+  if (d % 10 === 1 && d !== 11) return "st";
+  if (d % 10 === 2 && d !== 12) return "nd";
+  if (d % 10 === 3 && d !== 13) return "rd";
+  return "th";
+};
 
 /** A day written as `dayPattern` writes it: its digits with no leading zero, 1-31; else 0. */
 function plainDay(digits: string): number {

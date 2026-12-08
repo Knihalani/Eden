@@ -295,32 +295,24 @@ export function checkMessages(
     if (rule !== undefined) return `${opening} rule="${rule}">${inert(it.title)}: see rule ${rule}${evidence}</item>`;
     return `${opening}>${inert(it.title)}: ${inert(it.text)}${evidence}</item>`;
   });
+  let sheetVariant: string;
+  if (input.checkedWhy) sheetVariant = input.checkedFacts ? SHEET_FACTS_WHY_HEAD : SHEET_WHY_HEAD;
+  else sheetVariant = input.checkedFacts ? SHEET_FACTS_HEAD : SHEET_HEAD;
+  let systemVariant: string;
+  if (input.checkedWhy) systemVariant = input.checkedFacts ? CHECK_FACTS_WHY_SYSTEM : CHECK_WHY_SYSTEM;
+  else systemVariant = input.checkedFacts ? CHECK_FACTS_SYSTEM : CHECK_SYSTEM;
   return [
     // `systemHour` (D1800): the instructions ask the hour on their own; a marked sheet carries them to it anyway.
     {
       role: "system",
-      content: input.checkedWhy
-        ? input.checkedFacts
-          ? CHECK_FACTS_WHY_SYSTEM
-          : CHECK_WHY_SYSTEM
-        : input.checkedFacts
-          ? CHECK_FACTS_SYSTEM
-          : CHECK_SYSTEM,
+      content: systemVariant,
       ...(systemHour ? { cache: true, cacheTtl: "1h" as const } : {}),
     },
     ...(sheet.length > 0
       ? [
           {
             role: "user" as const,
-            content: `${
-              input.checkedWhy
-                ? input.checkedFacts
-                  ? SHEET_FACTS_WHY_HEAD
-                  : SHEET_WHY_HEAD
-                : input.checkedFacts
-                  ? SHEET_FACTS_HEAD
-                  : SHEET_HEAD
-            }\n\n<rules count="${sheet.length}">\n${sheetText(sheet)}\n</rules>`,
+            content: `${sheetVariant}\n\n<rules count="${sheet.length}">\n${sheetText(sheet)}\n</rules>`,
             // A user's checks are often more than five minutes apart: on the 5-minute TTL most would write the sheet
             // again at 1.25x, dearer than sending it uncached; an hour keeps about three in four of an active user's
             // as reads (D1197). A user whose checks are hours apart would only write it, at 2x: plain (D1800).

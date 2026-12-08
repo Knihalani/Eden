@@ -84,7 +84,10 @@ function normFast(s: string): number {
       pend = false;
       if (n > MAXCP) break;
     }
-    CPS[n++] = c >= 65 && c <= 90 ? c + 32 : c >= 48 && c <= 57 ? 48 : c;
+    let cls = c;
+    if (c >= 65 && c <= 90) cls = c + 32;
+    else if (c >= 48 && c <= 57) cls = 48;
+    CPS[n++] = cls;
     if (n > MAXCP) break;
   }
   return n - 1;
@@ -217,7 +220,12 @@ function collect(text: string, bits: number, skeleton?: ReadonlySet<string>): nu
     const ws: string[] = [];
     for (let i = 0; i < Math.min(wc, 40); i++) ws.push(String.fromCodePoint(...CPS.subarray(WS0[i]!, WS1[i]!)));
     const seq: number[][] = [[2]];
-    for (const w of ws) seq.push(codePoints(skeleton.has(w) ? w : w.includes("0") ? "0" : "x"));
+    for (const w of ws) {
+      let key = "x";
+      if (skeleton.has(w)) key = w;
+      else if (w.includes("0")) key = "0";
+      seq.push(codePoints(key));
+    }
     seq.push([3]);
     for (let k = 1; k <= 3; k++)
       for (let i = 0; i + k <= seq.length; i++) {
