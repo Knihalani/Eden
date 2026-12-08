@@ -659,7 +659,12 @@ describe("the eval's clock (D435)", () => {
 // regression that drops an expected item out of the pool fails here, and an improvement only ever passes them.
 describe("the reader's pool coverage in the reader configuration", () => {
   const scoreWithReader = (name: string) =>
-    runScenarios([scenarioNamed(name)], { model: null, waitMs: 1_000, reader: "oracle", config: { pushCandidates: 0 } });
+    runScenarios([scenarioNamed(name)], {
+      model: null,
+      waitMs: 1_000,
+      reader: "oracle",
+      config: { pushCandidates: 0 },
+    });
 
   test("the reader fires and the oracle run bounds a perfect read at recall 1", async () => {
     // The oracle flags exactly the expected items, so the run's own recall is the perfect-reader upper bound
