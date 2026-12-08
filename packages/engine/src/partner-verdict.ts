@@ -871,6 +871,26 @@ export function honestAnswer(
 }
 
 /** `honestAnswer` without the unconfirmed items: the packet and the sources that did not answer (D127). */
+const someSources = (xs: readonly SourceStatus[]) =>
+  `${xs
+    .slice(0, 3)
+    .map((x) => x.sourceId)
+    .join(", ")}${xs.length > 3 ? ` and ${xs.length - 3} more` : ""}`;
+
+/** `reachAnswer`'s notes for the sources still being read or cut unread when the answer went out (D430, D505). */
+function pendingNotes(reading: readonly SourceStatus[], skipped: readonly SourceStatus[]): string[] {
+  const notes: string[] = [];
+  if (reading.length > 0)
+    notes.push(`Still reading ${someSources(reading)}: anything there that fits follows as a later packet`);
+  if (skipped.length > 0) {
+    // True of both rules that skip a read (the source's run, and a source with nothing used yet, D603): neither
+    // skips a source the request names. The run rule can skip one the request's common words touch, so the line
+    // says "names", not "points there" (review of the D603 merge).
+    notes.push(`Not searched past what is held of ${someSources(skipped)}: nothing in the request names it`);
+  }
+  return notes;
+}
+
 export function reachAnswer(
   packet: string,
   sources: readonly SourceStatus[] | undefined,
@@ -894,20 +914,7 @@ export function reachAnswer(
   );
   const told = unreached(packet, sources ?? [], missed);
   if (reading.length === 0 && skipped.length === 0) return told;
-  const some = (xs: readonly SourceStatus[]) =>
-    `${xs
-      .slice(0, 3)
-      .map((x) => x.sourceId)
-      .join(", ")}${xs.length > 3 ? ` and ${xs.length - 3} more` : ""}`;
-  const notes: string[] = [];
-  if (reading.length > 0)
-    notes.push(`Still reading ${some(reading)}: anything there that fits follows as a later packet`);
-  if (skipped.length > 0) {
-    // True of both rules that skip a read (the source's run, and a source with nothing used yet, D603): neither
-    // skips a source the request names. The run rule can skip one the request's common words touch, so the line
-    // says "names", not "points there" (review of the D603 merge).
-    notes.push(`Not searched past what is held of ${some(skipped)}: nothing in the request names it`);
-  }
+  const notes = pendingNotes(reading, skipped);
   if (told === "Nothing in the connected sources.") {
     const head = reading.length > 0 ? "Nothing found yet." : "Nothing found in what was searched.";
     return `${head} ${notes.join(". ")}, so this is not an all-clear${reading.length > 0 ? " yet" : ""}.`;
@@ -1502,6 +1509,37 @@ export abstract class PartnerVerdict extends PartnerCheck {
     if (enricher && fresh.length > 0) for (const [id, c] of enricher.cardsOf(s.scope, fresh, at)) cards.set(id, c);
   }
 
+  /** One party-org edge's search hits: constraint-bearing candidates with their affiliation evidence and conflicts. */
+  private scanOrgHits(
+    s: Session,
+    edge: { person: string; org: string; kind: string; sourceId: string; ref: string },
+    terms: { ids: Uint32Array; n: number },
+    have: ReadonlySet<string>,
+    cue: Cue,
+    now: number,
+    found: Map<string, Scored>,
+    evidence: Map<string, string>,
+    blocks: Set<string>,
+  ): void {
+    const cache = this.deps.cache;
+    const ties = new Set(edge.org.toLowerCase().split(/\s+/));
+    for (const h of cache.search(s.scope, terms.ids, terms.n, 48, now)) {
+      if (have.has(h.item.id) || bulkMail(h.item) || !cache.containsAll(s.scope, h.doc, terms.ids, terms.n)) continue;
+      const x: Scored = { item: h.item, doc: h.doc, sketch: h.sketch, score: 0, matched: 0 };
+      if (this.contradicts(x, cue)) continue;
+      found.set(h.item.id, x);
+      evidence.set(
+        h.item.id,
+        sanitizeForStore(
+          `${edge.person} — ${edge.org} (${edge.kind === "signature" ? "sender-matched signature" : "contact Company field"}, ${edge.sourceId}:${edge.ref})`,
+        )
+          .replace(/\s+/g, " ")
+          .slice(0, 240),
+      );
+      if (assess(this.frame(cue), h.item, localNow(cue), ties) === "conflict") blocks.add(h.item.id);
+    }
+  }
+
   private partyOrgSeats(
     s: Session,
     cue: Cue,
@@ -1529,24 +1567,7 @@ export abstract class PartnerVerdict extends PartnerCheck {
         orgs.add(org);
         const terms = termIds(edge.org, vocab, false);
         if (terms.n === 0) continue;
-        const ties = new Set(edge.org.toLowerCase().split(/\s+/));
-        for (const h of cache.search(s.scope, terms.ids, terms.n, 48, now)) {
-          if (have.has(h.item.id) || bulkMail(h.item) || !cache.containsAll(s.scope, h.doc, terms.ids, terms.n))
-            continue;
-          const x: Scored = { item: h.item, doc: h.doc, sketch: h.sketch, score: 0, matched: 0 };
-          if (!this.contradicts(x, cue)) {
-            found.set(h.item.id, x);
-            evidence.set(
-              h.item.id,
-              sanitizeForStore(
-                `${edge.person} — ${edge.org} (${edge.kind === "signature" ? "sender-matched signature" : "contact Company field"}, ${edge.sourceId}:${edge.ref})`,
-              )
-                .replace(/\s+/g, " ")
-                .slice(0, 240),
-            );
-            if (assess(this.frame(cue), h.item, localNow(cue), ties) === "conflict") blocks.add(h.item.id);
-          }
-        }
+        this.scanOrgHits(s, edge, terms, have, cue, now, found, evidence, blocks);
       }
     }
     const candidates = [...found.values()];
