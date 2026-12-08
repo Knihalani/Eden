@@ -1422,7 +1422,7 @@ export abstract class PartnerVerdict extends PartnerCheck {
   }
 
   private gatherGateSeats(ctx: PushGateCtx): { seated: Scored[]; affiliations: Map<string, string> } {
-    const { s, cue, ranked, pool, head, cards, at, byDay } = ctx;
+    const { s, cue, ranked, pool, head, at, byDay } = ctx;
     const seated = this.daySeats(s, cue, new Set(pool.slice(0, head).map((x) => x.item.id)));
     const headIds = () => new Set([...pool.slice(0, head), ...seated].map((x) => x.item.id));
     if (this.config.semanticRecall && this.config.semanticSeats > 0)
