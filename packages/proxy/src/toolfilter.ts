@@ -973,6 +973,21 @@ const TOKEN_ALIASES: Record<string, string> = {
   usr: "user",
 };
 
+/** Alias-aware membership: the token itself or its canonical alias is in the set. */
+function tokenHit(toks: ReadonlySet<string>, q: string): boolean {
+  return toks.has(q) || (TOKEN_ALIASES[q] !== undefined && toks.has(TOKEN_ALIASES[q]!));
+}
+
+/** How many query tokens hit the set, alias-aware, skipping type vocabulary. */
+function countTokenOverlap(toks: ReadonlySet<string>, queries: ReadonlySet<string>): number {
+  let n = 0;
+  for (const q of queries) {
+    if (TYPE_WORDS.has(q)) continue;
+    if (tokenHit(toks, q)) n++;
+  }
+  return n;
+}
+
 function compoundTermMatches(text: string, term: string): boolean {
   const escaped = escapeRegExp(term);
   return new RegExp(`(?<![a-z0-9-])${escaped}(?![a-z0-9-])`, "i").test(text);
@@ -3102,11 +3117,7 @@ function keyValueRescue(ctx: RescueCtx): void {
         .split(/[^a-z0-9]+/)
         .filter(Boolean),
     );
-    let keyOverlap = 0;
-    for (const q of ctx.rescueTokens) {
-      if (TYPE_WORDS.has(q)) continue;
-      if (keyTokens.has(q) || (TOKEN_ALIASES[q] && keyTokens.has(TOKEN_ALIASES[q]!))) keyOverlap++;
-    }
+    const keyOverlap = countTokenOverlap(keyTokens, ctx.rescueTokens);
     // Required insertion: the noise lottery otherwise fills the line budget with score-positive junk
     // before the answer key can be added — exactly the failure this pass exists to reverse.
     if (keyOverlap >= 1 && keyTokens.size <= 6) ctx.add(i, true);
@@ -3249,7 +3260,7 @@ function yamlMappingRescue(ctx: RescueCtx): void {
     }
     let n = 0;
     for (const q of yamlQuestionTokens) {
-      if (toks.has(q) || (TOKEN_ALIASES[q] && toks.has(TOKEN_ALIASES[q]!))) n++;
+      if (tokenHit(toks, q)) n++;
     }
     return n;
   };
@@ -3511,8 +3522,7 @@ function accessLogRescue(ctx: RescueCtx): void {
       !/^(error|errors|fail|failed|failure|request|requests|log|logs|endpoint|api)$/.test(q),
   );
   const rowToks = ctx.lines.map((l) => ctx.selectionTokenSet(stripA(l ?? "")));
-  const hit = (i: number): boolean =>
-    pathTerms.some((q) => rowToks[i]!.has(q) || (TOKEN_ALIASES[q] && rowToks[i]!.has(TOKEN_ALIASES[q]!)));
+  const hit = (i: number): boolean => pathTerms.some((q) => tokenHit(rowToks[i]!, q));
   const scoped = pathTerms.length > 0 && ctx.lines.some((_, i) => hit(i) && statusOf(ctx.lines[i] ?? "") >= 100);
   for (let i = 0; i < ctx.lines.length; i++) {
     if (statusOf(ctx.lines[i] ?? "") < 100) continue;
@@ -3649,8 +3659,7 @@ function failureStatusRescue(ctx: RescueCtx): void {
         ),
     );
     const rowTokens = ctx.lines.map((l) => ctx.selectionTokenSet(l ?? ""));
-    const subjectHit = (i: number): boolean =>
-      subjectTerms.some((q) => rowTokens[i]!.has(q) || (TOKEN_ALIASES[q] && rowTokens[i]!.has(TOKEN_ALIASES[q]!)));
+    const subjectHit = (i: number): boolean => subjectTerms.some((q) => tokenHit(rowTokens[i]!, q));
     const anySubjectRow = subjectTerms.length > 0 && ctx.lines.some((_, i) => subjectHit(i));
     for (let i = 0; i < ctx.lines.length; i++) {
       const wanted = failRows[i] || (anySubjectRow && subjectHit(i));
@@ -3820,7 +3829,7 @@ function csvTableRescue(ctx: RescueCtx): void {
     let overlap = 0;
     for (const q of ctx.rescueTokens) {
       if (TYPE_WORDS.has(q)) continue;
-      if (lt.has(q) || (TOKEN_ALIASES[q] && lt.has(TOKEN_ALIASES[q]!))) overlap++;
+      if (tokenHit(lt, q)) overlap++;
     }
     if (overlap >= 1) matched.push(i);
   }
@@ -3841,7 +3850,7 @@ function sqlTableRescue(ctx: RescueCtx): void {
     let overlap = 0;
     for (const q of ctx.rescueTokens) {
       if (TYPE_WORDS.has(q)) continue;
-      if (ht.has(q) || (TOKEN_ALIASES[q] && ht.has(TOKEN_ALIASES[q]!))) overlap++;
+      if (tokenHit(ht, q)) overlap++;
     }
     if (!overlap) continue;
     ctx.add(i - 1, true);
@@ -3912,7 +3921,7 @@ function jsonRecordRescue(ctx: RescueCtx): void {
     for (const i of idxs) {
       const lt = ctx.selectionTokenSet(ctx.lines[i]!);
       for (const q of subjectTokens) {
-        if (lt.has(q) || (TOKEN_ALIASES[q] && lt.has(TOKEN_ALIASES[q]!))) {
+        if (tokenHit(lt, q)) {
           match = true;
           break;
         }
@@ -3970,7 +3979,7 @@ function diffHeadBinds(ctx: RescueCtx, m: RegExpExecArray | null, fileTerms: str
     ) ||
     basenames.some((b) => {
       const basenameToks = ctx.selectionTokenSet(b);
-      return fileTerms.some((q) => basenameToks.has(q) || (TOKEN_ALIASES[q] && basenameToks.has(TOKEN_ALIASES[q]!)));
+      return fileTerms.some((q) => tokenHit(basenameToks, q));
     })
   );
 }
@@ -4980,18 +4989,25 @@ function loginListingRescue(ctx: RescueCtx): void {
 
 /** `filter`'s outdated-package rescue. */
 function outdatedPackageRescue(ctx: RescueCtx): void {
-  if (/\b(outdated|out of date|upgrade|upgradable|updates available)\b/.test(ctx.queryNorm)) {
-    const hdrIdx = ctx.lines.findIndex(
-      (l) => /^\s*Package\s+/.test(l ?? "") && /\b(Current|Wanted|Latest)\b/.test(l ?? ""),
-    );
-    if (!(hdrIdx >= 0)) return;
-    ctx.certify(hdrIdx);
-    for (let i = hdrIdx + 1; i < ctx.lines.length; i++) {
-      const parts = (ctx.lines[i] ?? "").trim().split(/\s+/);
-      if (parts.length >= 3 && (/\d/.test(parts[1] ?? "") || /^missing$/i.test(parts[1] ?? ""))) {
-        ctx.certify(i);
-      } else if ((ctx.lines[i] ?? "").trim()) break;
+  if (!/\b(outdated|out of date|upgrade|upgradable|updates available)\b/.test(ctx.queryNorm)) return;
+  const hdrIdx = ctx.lines.findIndex(
+    (l) => /^\s*Package\s+/.test(l ?? "") && /\b(Current|Wanted|Latest)\b/.test(l ?? ""),
+  );
+  if (!(hdrIdx >= 0)) return;
+  ctx.certify(hdrIdx);
+  certifyOutdatedRows(ctx, hdrIdx);
+}
+
+/** Certify contiguous package rows beneath the outdated header: three columns whose second is a
+ * version or "missing"; the first divergent nonblank line ends the table. */
+function certifyOutdatedRows(ctx: RescueCtx, hdrIdx: number): void {
+  for (let i = hdrIdx + 1; i < ctx.lines.length; i++) {
+    const parts = (ctx.lines[i] ?? "").trim().split(/\s+/);
+    if (parts.length >= 3 && (/\d/.test(parts[1] ?? "") || /^missing$/i.test(parts[1] ?? ""))) {
+      ctx.certify(i);
+      continue;
     }
+    if ((ctx.lines[i] ?? "").trim()) break;
   }
 }
 
@@ -5443,31 +5459,20 @@ function lsSizeRescue(ctx: RescueCtx): void {
 
 /** `filter`'s firewall-table rescue. */
 function firewallTableRescue(ctx: RescueCtx): void {
-  if (/\b(denied|deny|blocked|dropped|reject|rejected)\b/.test(ctx.queryNorm)) {
-    let fwVerdict = "DENY";
-    if (/\bdrop/.test(ctx.queryNorm)) fwVerdict = "DROP";
-    else if (/\breject/.test(ctx.queryNorm)) fwVerdict = "REJECT";
-    let fwHeader = -1;
-    for (let i = 0; i < Math.min(ctx.lines.length, 8); i++) {
-      if (
-        /^To\s+Action\s+From/.test((ctx.lines[i] ?? "").trim()) ||
-        /^target\s+prot/i.test((ctx.lines[i] ?? "").trim())
-      ) {
-        fwHeader = i;
-        break;
-      }
-    }
-    const fwHits = ctx.scanRows((line) => {
-      const parts = line.trim().split(/\s+/);
-      return parts.length >= 3 && parts.some((c) => c.toUpperCase() === fwVerdict);
-    });
-    if (fwHits.length >= 1 && fwHits.length <= 20) {
-      if (fwHeader >= 0) {
-        ctx.certify(fwHeader);
-      }
-      ctx.certifyRows(fwHits);
-    }
-  }
+  if (!/\b(denied|deny|blocked|dropped|reject|rejected)\b/.test(ctx.queryNorm)) return;
+  let fwVerdict = "DENY";
+  if (/\bdrop/.test(ctx.queryNorm)) fwVerdict = "DROP";
+  else if (/\breject/.test(ctx.queryNorm)) fwVerdict = "REJECT";
+  const fwHeader = ctx.lines
+    .slice(0, 8)
+    .findIndex((l) => /^To\s+Action\s+From/.test((l ?? "").trim()) || /^target\s+prot/i.test((l ?? "").trim()));
+  const fwHits = ctx.scanRows((line) => {
+    const parts = line.trim().split(/\s+/);
+    return parts.length >= 3 && parts.some((c) => c.toUpperCase() === fwVerdict);
+  });
+  if (!(fwHits.length >= 1 && fwHits.length <= 20)) return;
+  if (fwHeader >= 0) ctx.certify(fwHeader);
+  ctx.certifyRows(fwHits);
 }
 
 /** `filter`'s du-size rescue: biggest-directory questions extract the topping size row. */
@@ -5773,7 +5778,7 @@ function attributionUnbound(ctx: RescueCtx, selected: readonly number[]): boolea
   const subjectTermsFinal = [...ctx.rescueTokens].filter((q) => !TYPE_WORDS.has(q) && ctx.standaloneTok(q));
   const carriesSubject = (line: string) => {
     const lt = ctx.selectionTokenSet(line);
-    return subjectTermsFinal.some((q) => lt.has(q) || (TOKEN_ALIASES[q] && lt.has(TOKEN_ALIASES[q]!)));
+    return subjectTermsFinal.some((q) => tokenHit(lt, q));
   };
   const hasLiveSubjectCarrier = () =>
     ctx.lines.some(
@@ -6790,7 +6795,7 @@ export class ToolFilter {
     const rescueOverlapCount = (line: string) => {
       const lt = selectionTokenSet(line);
       let n = 0;
-      for (const q of rescueTokens) if (lt.has(q) || (TOKEN_ALIASES[q] && lt.has(TOKEN_ALIASES[q]!))) n++;
+      for (const q of rescueTokens) if (tokenHit(lt, q)) n++;
       return n;
     };
     // Subject binding is measured on subject tokens alone: every deadline line contains the word "deadline", so
