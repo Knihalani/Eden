@@ -281,7 +281,9 @@ export function goRegex(pattern: string): RegExp {
     const char = source[at]!;
     if (char === "\\") {
       const next = source[at + 1] ?? "";
-      out += next === "z" ? "$" : next === "A" ? "^" : char + next;
+      if (next === "z") out += "$";
+      else if (next === "A") out += "^";
+      else out += char + next;
       at++;
     } else if (char === "[") {
       const end = classEnd(source, at);
@@ -402,12 +404,10 @@ interface Finding {
 
 /** Whether an allowlist excuses a finding (gitleaks `checkFindingAllowed`, with no file path or commit). */
 function allows(list: CompiledAllowlist, finding: Finding): boolean {
-  const target =
-    list.target === "match"
-      ? finding.match
-      : list.target === "line"
-        ? lineAt(finding.text, finding.index, finding.lines)
-        : finding.secret;
+  let target: string;
+  if (list.target === "match") target = finding.match;
+  else if (list.target === "line") target = lineAt(finding.text, finding.index, finding.lines);
+  else target = finding.secret;
   const regexAllowed = list.regexes.some((regex) => regex.test(target));
   const lower = finding.secret.toLowerCase();
   const stopword = list.stopwords.some((word) => lower.includes(word));

@@ -1112,10 +1112,19 @@ function dateWords(now: number): string {
   return `${DATE_DAYS[d.getUTCDay()]} ${d.getUTCDate()} ${MONTH_NAMES[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
 }
 
+function probeLimit(window: unknown, shared: unknown): number {
+  if (window) return 20;
+  if (shared) return 8;
+  return 5;
+}
+
 /** Connector-reaching calls of one fan-out: planned cascade calls where present, otherwise one per reached source. */
 function countMadeCalls(outcomes: readonly FanoutOutcome[], via: readonly (CountedPlanCalls | undefined)[]): number {
   let made = 0;
-  for (let k = 0; k < outcomes.length; k++) made += via[k] ? via[k]!.made : reachedSource(outcomes[k]!) ? 1 : 0;
+  for (let k = 0; k < outcomes.length; k++) {
+    if (via[k]) made += via[k]!.made;
+    else if (reachedSource(outcomes[k]!)) made += 1;
+  }
   return made;
 }
 
@@ -1764,7 +1773,12 @@ export abstract class PartnerVerdict extends PartnerCheck {
       if (!item || bulkMail(item)) continue;
       rows.push({ id, card, item, at: item.updatedAt ?? 0 });
     }
-    rows.sort((a, b) => b.at - a.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    rows.sort((a, b) => {
+      if (b.at - a.at !== 0) return b.at - a.at;
+      if (a.id < b.id) return -1;
+      if (a.id > b.id) return 1;
+      return 0;
+    });
     const out: SheetCard[] = [];
     const said = new Set<string>();
     for (const { id, card, item } of rows) {
@@ -4145,7 +4159,7 @@ export abstract class PartnerVerdict extends PartnerCheck {
         text,
         entities: text ? [text] : [],
         // Shared with the planner's queries (`probeShare`), its page size: either may answer for the other.
-        limit: window ? 20 : shared ? 8 : 5,
+        limit: probeLimit(window, shared),
         ...(window ? { window } : {}),
       };
       const attempt = async (source: Source): Promise<FanoutOutcome | null> => {
