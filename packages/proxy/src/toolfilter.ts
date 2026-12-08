@@ -6646,6 +6646,92 @@ function recencyArbitration(ctx: RescueCtx): void {
   }
 }
 
+/** A retrieval/search-result heading is a locator, not evidence: short, unpunctuated, list- or heading-marked,
+ * with an indented body beneath it. */
+function locatorTitleAt(lines: readonly string[], i: number): boolean {
+  const t = lines[i]!.trim();
+  return (
+    t.length > 2 &&
+    t.length < 140 &&
+    !/[.!?](?:\s|$)/.test(t) &&
+    /^((?:[-*]\s+)|(?:#{1,3}\s+)|(?:\d+[.)]\s+)|(?:-\s*\[))/.test(t) &&
+    i + 1 < lines.length &&
+    /^\s+\S/.test(lines[i + 1]!)
+  );
+}
+
+/** Citation rescue is deterministic rather than learned: when a dense retrieval item survives, its source-list
+ * entry is part of the evidence contract because the agent needs the item id for follow-up reads. Dense context
+ * blocks enumerate retrieval items in the same order as their source-list citations, so propagate that ordinal;
+ * fall back to source/title matching for less regular renderers. */
+function propagateCitations(ctx: RescueCtx): void {
+  if (!ctx.chosen.size) return;
+  const citations: { index: number; num: number; source: string; title: string }[] = [];
+  const itemOrdinal = new Map<number, number>();
+  let ordinal = 0;
+  for (let i = 0; i < ctx.lines.length; i++) {
+    if (/^\s*-\s*\[[^\]]+\]/.test(ctx.lines[i]!)) itemOrdinal.set(i, ordinal++);
+    const m = /^\[(\d+)\]\s*([^:\]]+):\s*(.*?)\s*\[item:\s*[^\]]+\]\s*$/.exec(ctx.lines[i]!);
+    if (m) citations.push({ index: i, num: Number(m[1]), source: normText(m[2]!), title: normText(m[3]!) });
+  }
+  if (!citations.length) return;
+  for (const i of [...ctx.chosen]) {
+    const raw = ctx.lines[i]!.trimStart();
+    const low = ctx.normOf(i);
+    if (!raw.startsWith("- [")) continue;
+    const byOrdinal = citations.find((c) => c.num === itemOrdinal.get(i));
+    if (byOrdinal) {
+      ctx.add(byOrdinal.index, true);
+      continue;
+    }
+    for (const c of citations) {
+      if (c.title.length >= 8 && low.includes(`[${c.source}]`) && low.includes(c.title)) ctx.add(c.index, true);
+    }
+  }
+}
+
+/** Search-result headings are only locators: their indented snippet/body is the evidence the title refers to.
+ * Bind title and body structurally across renderer syntaxes, just as nested config or JSON evidence is bound to
+ * its parent; then top the selection up with the strongest support lines. */
+function locatorBindingPass(ctx: RescueCtx, support: Float64Array, threshold: number): void {
+  // Search-result headings are only locators: their indented snippet/body is the evidence the title refers to.
+  // Bind title and body structurally across renderer syntaxes, just as nested config or JSON evidence is bound to
+  // its parent.
+  const locatorTitle = (i: number): boolean => locatorTitleAt(ctx.lines, i);
+  for (const i of [...ctx.chosen]) {
+    // A bare heading with zero query-content overlap is pagination chrome, not evidence. Its body may still be
+    // selected independently; keeping the heading itself only teaches the composer to prefer renderer noise.
+    if (locatorTitle(i) && ctx.overlapCount(ctx.lines[i]!) < 1) ctx.remove(i);
+  }
+  const bindLocatorBody = (i: number): void => {
+    if (!locatorTitle(i)) return;
+    for (let j = i + 1; j < ctx.lines.length && /^\s+\S/.test(ctx.lines[j]!); j++) {
+      // Bind the immediate body of a result locator, not an entire indented section. Independent expanded
+      // evidence ctx.lines remain selectable on their own; filler continuations are usually far below threshold.
+      if (ctx.explicitStale(j)) continue;
+      if (ctx.utility[j]! < threshold - 4 && support[j]! < 0 && ctx.rescueOverlapCount(ctx.lines[j]!) < 2) break;
+      if (!ctx.add(j)) break;
+    }
+  };
+  for (const i of [...ctx.chosen]) bindLocatorBody(i);
+  for (const i of [...ctx.chosen]) {
+    if (!/^\s+\S/.test(ctx.lines[i]!)) continue;
+    let j = i - 1;
+    while (j >= 0 && i - j <= 20 && /^\s+\S/.test(ctx.lines[j]!)) j--;
+    if (j >= 0 && locatorTitle(j)) ctx.add(j);
+  }
+  const sorder = [...support.keys()].sort((a, b) => support[b]! - support[a]!);
+  let addedSupport = 0;
+  for (const i of sorder) {
+    if (ctx.chosen.has(i) || ctx.citationLine(i) || ctx.unusableEvidence(i) || support[i]! < 0 || addedSupport >= 2)
+      continue;
+    if (locatorTitle(i) && ctx.overlapCount(ctx.lines[i]!) < 1) continue;
+    if (ctx.add(i)) addedSupport++;
+  }
+  // A locator can be added by the support head rather than evidence scoring; still bind the body it locates.
+  for (const i of [...ctx.chosen]) bindLocatorBody(i);
+}
+
 /** Builds the rescue context for one filter() call: the shared selection state, line predicates and
  * certification helpers every rescue pass reads. Extracted so filter() reads as a coordinator. */
 function setupRescueCtx(o: {
@@ -7713,84 +7799,8 @@ export class ToolFilter {
 
     crossFieldCoherenceRescue(rescueCtx, coherentTypes, comparativeQuery);
 
-    const propagateCitations = (): void => {
-      if (!chosen.size) return;
-      // Citation rescue is deterministic rather than learned: when a dense retrieval item survives, its source-list
-      // entry is part of the evidence contract because the agent needs the item id for follow-up reads. Dense context
-      // blocks enumerate retrieval items in the same order as their source-list citations, so propagate that ordinal;
-      // fall back to source/title matching for less regular renderers.
-      const citations: { index: number; num: number; source: string; title: string }[] = [];
-      const itemOrdinal = new Map<number, number>();
-      let ordinal = 0;
-      for (let i = 0; i < lines.length; i++) {
-        if (/^\s*-\s*\[[^\]]+\]/.test(lines[i]!)) itemOrdinal.set(i, ordinal++);
-        const m = /^\[(\d+)\]\s*([^:\]]+):\s*(.*?)\s*\[item:\s*[^\]]+\]\s*$/.exec(lines[i]!);
-        if (m) citations.push({ index: i, num: Number(m[1]), source: normText(m[2]!), title: normText(m[3]!) });
-      }
-      if (citations.length) {
-        for (const i of [...chosen]) {
-          const raw = lines[i]!.trimStart();
-          const low = normOf(i);
-          if (!raw.startsWith("- [")) continue;
-          const byOrdinal = citations.find((c) => c.num === itemOrdinal.get(i));
-          if (byOrdinal) {
-            add(byOrdinal.index, true);
-            continue;
-          }
-          for (const c of citations) {
-            if (c.title.length >= 8 && low.includes(`[${c.source}]`) && low.includes(c.title)) add(c.index, true);
-          }
-        }
-      }
-    };
+    if (chosen.size) locatorBindingPass(rescueCtx, support, this.h.threshold);
 
-    if (chosen.size) {
-      // Search-result headings are only locators: their indented snippet/body is the evidence the title refers to.
-      // Bind title and body structurally across renderer syntaxes, just as nested config or JSON evidence is bound to
-      // its parent.
-      const locatorTitle = (i: number): boolean => {
-        const t = lines[i]!.trim();
-        return (
-          t.length > 2 &&
-          t.length < 140 &&
-          !/[.!?](?:\s|$)/.test(t) &&
-          /^((?:[-*]\s+)|(?:#{1,3}\s+)|(?:\d+[.)]\s+)|(?:-\s*\[))/.test(t) &&
-          i + 1 < lines.length &&
-          /^\s+\S/.test(lines[i + 1]!)
-        );
-      };
-      for (const i of [...chosen]) {
-        // A bare heading with zero query-content overlap is pagination chrome, not evidence. Its body may still be
-        // selected independently; keeping the heading itself only teaches the composer to prefer renderer noise.
-        if (locatorTitle(i) && overlapCount(lines[i]!) < 1) remove(i);
-      }
-      const bindLocatorBody = (i: number): void => {
-        if (!locatorTitle(i)) return;
-        for (let j = i + 1; j < lines.length && /^\s+\S/.test(lines[j]!); j++) {
-          // Bind the immediate body of a result locator, not an entire indented section. Independent expanded
-          // evidence lines remain selectable on their own; filler continuations are usually far below threshold.
-          if (explicitStale(j)) continue;
-          if (utility[j]! < this.h.threshold - 4 && support[j]! < 0 && rescueOverlapCount(lines[j]!) < 2) break;
-          if (!add(j)) break;
-        }
-      };
-      for (const i of [...chosen]) bindLocatorBody(i);
-      for (const i of [...chosen]) {
-        if (!/^\s+\S/.test(lines[i]!)) continue;
-        let j = i - 1;
-        while (j >= 0 && i - j <= 20 && /^\s+\S/.test(lines[j]!)) j--;
-        if (j >= 0 && locatorTitle(j)) add(j);
-      }
-      const sorder = [...support.keys()].sort((a, b) => support[b]! - support[a]!);
-      let addedSupport = 0;
-      for (const i of sorder) {
-        if (chosen.has(i) || citationLine(i) || unusableEvidence(i) || support[i]! < 0 || addedSupport >= 2) continue;
-        if (locatorTitle(i) && overlapCount(lines[i]!) < 1) continue;
-        if (add(i)) addedSupport++;
-      }
-      // A locator can be added by the support head rather than evidence scoring; still bind the body it locates.
-      for (const i of [...chosen]) bindLocatorBody(i);
-    }
     // Updates are recency evidence relative to bare notes about the same entity. Active wrong-value twins often
     // repeat the same topic in a note while the current update carries the superseding value. Arbitrate only when
     // the update is about the same query subject and covers the same evidence types; otherwise unrelated updates or
@@ -7802,13 +7812,7 @@ export class ToolFilter {
     // body selected, the orphan heading only adds renderer noise and can look like a competing answer.
     for (const i of [...chosen]) {
       const title = lines[i]!.trim();
-      const locator =
-        title.length > 2 &&
-        title.length < 140 &&
-        !/[.!?](?:\s|$)/.test(title) &&
-        /^((?:[-*]\s+)|(?:#{1,3}\s+)|(?:\d+[.)]\s+)|(?:-\s*\[))/.test(title) &&
-        i + 1 < lines.length &&
-        /^\s+\S/.test(lines[i + 1]!);
+      const locator = locatorTitleAt(lines, i);
       if (!locator) continue;
       let bodyChosen = false;
       for (let j = i + 1; j < lines.length && /^\s+\S/.test(lines[j]!); j++) {
@@ -7821,7 +7825,7 @@ export class ToolFilter {
       if (!bodyChosen && !titleEvidence) remove(i);
     }
 
-    propagateCitations();
+    propagateCitations(rescueCtx);
 
     treeTypeVeto(rescueCtx);
 
