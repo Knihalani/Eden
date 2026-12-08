@@ -479,6 +479,23 @@ describe("the upgrade fallback: pre-addressing judgments still reach addressed c
     expect(index.noiseWeightOf(scope, "m2")).toBe(0.9);
   });
 
+  test("an item outside the dense window — never embedded — still resolves its noise judgment", async () => {
+    // The measured root cause of the multi-day live anomaly: file-ingested items carry mtime as their
+    // timestamp, and the adversarial fixtures' mtimes made them the corpus's oldest — outside the
+    // newest-first dense window, never embedded, so noiseWeightOf returned 1 forever and verdicts at
+    // 0.02 never demoted anything. The judgment binds content, not geometry: resolution must not
+    // depend on the item ever entering the embedding window.
+    const target = item("old1", "ancient noise the reader already judged");
+    const judgments = new Map([[legacyKey(target), 0.02]]);
+    const index = new SemanticIndex(uniformEmbedder(), {
+      noiseWeight: (_s: Scope, hash: string) => judgments.get(hash),
+    });
+    index.prepare(scope, [target]);
+    // Deliberately no idle() and no search: nothing embeds, entries stay empty — the resolution is
+    // the corpus-wide hash walk or it is nothing.
+    expect(index.noiseWeightOf(scope, "old1")).toBe(0.02);
+  });
+
   test("an unaddressed item keeps the one key it always had — no fallback needed", async () => {
     const plain = item("p1", "plain text");
     const { contentDigest } = await import("./cards");

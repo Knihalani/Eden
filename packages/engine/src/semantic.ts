@@ -94,6 +94,10 @@ interface Entry {
 interface UserSemantic {
   scope: Scope;
   entries: Map<string, Entry>;
+  /** Every live item's content hash, keyed by the item object identity so a rebuild never re-hashes
+   * unchanged content: the noise judgment must resolve for every item the cache holds, not only the
+   * dense window's — the window is newest-first and verdicts know no such boundary. */
+  hashes: Map<string, { item: ContextItem; hash: string; legacyHash: string }>;
   dim: number;
   working: Promise<void> | null;
   queued: Map<string, ContextItem>;
@@ -216,6 +220,7 @@ export class SemanticIndex {
       u = {
         scope,
         entries: new Map(),
+        hashes: new Map(),
         dim: 0,
         working: null,
         queued: new Map(),
@@ -325,6 +330,8 @@ export class SemanticIndex {
     for (const item of items) {
       const hash = hashOf(item);
       if (u.entries.get(item.id)?.hash !== hash) u.queued.set(item.id, item);
+      const known = u.hashes.get(item.id);
+      if (known?.item !== item) u.hashes.set(item.id, { item, hash, legacyHash: legacyHashOf(item) });
     }
     this.kick(u);
   }
@@ -460,6 +467,17 @@ export class SemanticIndex {
     for (const item of liveItems) {
       const entry = u.entries.get(item.id);
       if (entry) entry.at = item.updatedAt ?? 0;
+      const known = u.hashes.get(item.id);
+      if (known?.item !== item) {
+        u.hashes.set(item.id, { item, hash: hashOf(item), legacyHash: legacyHashOf(item) });
+      }
+    }
+    // Ids the cache no longer holds resolve nothing: a forgotten item's judgment must not leak onto a
+    // later same-id record, and an unbounded map is its own leak. The walk above already paid for the
+    // live set; the prune is one pass over a smaller one.
+    if (u.hashes.size > liveItems.length * 2) {
+      const live = new Set(liveItems.map((item) => item.id));
+      for (const id of u.hashes.keys()) if (!live.has(id)) u.hashes.delete(id);
     }
     this.coverage.set(scopeKey(scope), covered.length === 0 ? 1 : (covered.length - missing.length) / covered.length);
     // The newest few missing items ride in the query's own embed call (D2201): on hardware the embedder shares
@@ -569,11 +587,15 @@ export class SemanticIndex {
    * One, and no judgment, whenever the item is unknown or unjudged — absence of evidence is not evidence. */
   noiseWeightOf(scope: Scope, itemId: string): number {
     const u = this.users.get(scopeKey(scope));
-    const entry = u?.entries.get(itemId);
-    if (!entry || !this.noiseWeight) return 1;
-    // The new key first; a judgment written before addressing entered the digest still applies to every
-    // copy of its content, exactly as it did then — unless a per-copy judgment exists to override it.
-    return this.noiseWeight(scope, entry.hash) ?? this.noiseWeight(scope, entry.legacyHash) ?? 1;
+    if (!u || !this.noiseWeight) return 1;
+    // The dense entry first, then the corpus-wide hash walk: the dense window is newest-first and
+    // bounded, but a noise judgment is neither — the measured failure was verdicted noise seating
+    // forever because its items aged out of the window (fixture mtimes made them the corpus's oldest),
+    // and any user whose corpus outgrows the window has the same verdict-immune tail. The judgment
+    // binds content, not geometry; embedding is only one of the things the content is for.
+    const hashes = u.entries.get(itemId) ?? u.hashes.get(itemId);
+    if (!hashes) return 1;
+    return this.noiseWeight(scope, hashes.hash) ?? this.noiseWeight(scope, hashes.legacyHash) ?? 1;
   }
 
   /**
