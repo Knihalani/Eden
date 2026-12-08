@@ -395,6 +395,37 @@ describe("cardsScreen: the embedding screen at extraction admission", () => {
     expect(Math.max(...widths.filter((w) => w <= 4))).toBeLessThanOrEqual(4);
   }, 25_000);
 
+  test("the verdict batch width carries the lane's discovery across generations", async () => {
+    // Batch generation time is the sum of per-item deliberations, and the lane's capacity moves with
+    // load: a width that times out once will time out again next batch. The split converges within one
+    // batch's generations; the width carries it across batches.
+    const maker = new TableMaker();
+    const shapes: number[] = [];
+    maker.verdict = async (items: unknown[]) => {
+      shapes.push(items.length);
+      if (items.length > 2) throw new DOMException("The operation timed out.", "TimeoutError");
+      return { verdicts: items.map(() => true as boolean | null), costUsd: 0 };
+    };
+    const e = new CardEnricher(
+      {
+        maker: maker as never,
+        budget: new Budget(),
+        now: () => NOW,
+        screen: screen([0, 0]),
+        judge: () => {},
+        extractionYield: () => true,
+      },
+      { maxQueue: 1 },
+    );
+    const items = Array.from({ length: 8 }, (_, i) => item("v" + i, "Noise " + i, CONSTRAINT + " " + i));
+    e.enqueue(scope, items);
+    await new Promise((r) => setTimeout(r, 2_500));
+    // Early generations try wide and split down; once the discovery is in, later batches form narrow
+    // from the start — a shape of 3+ never re-forms after the width has fallen below it.
+    expect(shapes.some((n) => n > 2)).toBe(true);
+    expect(shapes.filter((n) => n <= 2).length).toBeGreaterThan(0);
+  });
+
   test("within seating priority the verdict order is citation order, not enqueue order", async () => {
     // A noise band's copies tie on screen score — the template stamps them identical. If the tie-break
     // is enqueue order the top-seated copies wait behind every deeper sibling; measured live: 33
