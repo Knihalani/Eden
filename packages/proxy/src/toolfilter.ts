@@ -3569,23 +3569,38 @@ function accessLogRescue(ctx: RescueCtx): void {
   }
 }
 
-/** `filter`'s terraform-plan rescue. */
-function terraformPlanRescue(ctx: RescueCtx): void {
-  const planWords =
-    /\b(destroy|destroyed|create|created|plan|terraform|replace|replaced|update|updated|change|changed)\b/.test(
-      ctx.queryNorm,
-    );
-  if (!planWords) return;
-  // Shell captures carry terraform's colors: match on the ansi-stripped text, keep the original ctx.lines.
-  const stripAnsi = (l: string): string => l.replace(/\x1b\[[0-9;]*m/g, "");
-  const plain = ctx.lines.map((l) => stripAnsi(l ?? ""));
-  // Replacement is destruction: terraform counts the delete half in the destroy summary, and "must be
-  // replaced" is how a tainted resource says so — both phrasings answer a destroy question.
-  const actionRe =
-    /^\s*#\s+(\S[\w.-]*).*(?:will be (destroyed|created|updated|replaced|changed|read)|must be (replaced))\b/;
-  const isComment = plain.map((l) => actionRe.exec(l));
-  const commentCount = isComment.filter(Boolean).length;
-  if (!(commentCount >= 1)) return;
+/** Certify the indented block beneath a terraform action comment — the `-/+ resource` line and its
+ * attributes down to the closing brace; the comment alone is a locator. */
+function certifyTerraformBlock(ctx: RescueCtx, plain: string[], actionRe: RegExp, i: number): void {
+  const baseInd = (plain[i] ?? "").length - (plain[i] ?? "").trimStart().length;
+  for (let j = i + 1; j < ctx.lines.length && j <= i + 40; j++) {
+    const t = plain[j] ?? "";
+    if (!t.trim()) break;
+    const ind = t.length - t.trimStart().length;
+    if (actionRe.test(t)) break;
+    if (ind <= baseInd && /^\s*[+#\-]/.test(t) === false && t.trim() !== "}") break;
+    ctx.certifyRequired(j);
+    if (t.trim() === "}") break;
+  }
+}
+
+/** Certify the indented detail rows beneath an Error: header, within `cap` rows. */
+function certifyIndentedDetail(ctx: RescueCtx, plain: string[], i: number, cap: number): void {
+  for (let j = i + 1; j < ctx.lines.length && j <= i + cap; j++) {
+    const t = plain[j] ?? "";
+    if (!t.trim()) break;
+    if (!/^\s+\S/.test(t)) break;
+    ctx.certifyRequired(j);
+  }
+}
+
+/** Certify action comments matching the question's create/destroy flavor plus their resource blocks. */
+function certifyTerraformActions(
+  ctx: RescueCtx,
+  plain: string[],
+  actionRe: RegExp,
+  isComment: (RegExpExecArray | null)[],
+): void {
   const wantsDestroy = /\bdestroy/.test(ctx.queryNorm) && !/\b(creat|updat)/.test(ctx.queryNorm);
   const wantsCreate = /\bcreat/.test(ctx.queryNorm) && !/\bdestroy/.test(ctx.queryNorm);
   const actionOf = (m: RegExpExecArray | null): string => (m ? (m[2] ?? m[3] ?? "") : "");
@@ -3596,19 +3611,27 @@ function terraformPlanRescue(ctx: RescueCtx): void {
     if (wantsDestroy && act !== "destroyed" && act !== "replaced") continue;
     if (wantsCreate && act !== "created") continue;
     ctx.certifyRequired(i);
-    // The indented block beneath the comment — the `-/+ resource` line and its attributes down to the
-    // closing brace — is the detail of what happens to the resource; the comment alone is a locator.
-    const baseInd = (plain[i] ?? "").length - (plain[i] ?? "").trimStart().length;
-    for (let j = i + 1; j < ctx.lines.length && j <= i + 40; j++) {
-      const t = plain[j] ?? "";
-      if (!t.trim()) break;
-      const ind = t.length - t.trimStart().length;
-      if (actionRe.test(t)) break;
-      if (ind <= baseInd && /^\s*[+#\-]/.test(t) === false && t.trim() !== "}") break;
-      ctx.certifyRequired(j);
-      if (t.trim() === "}") break;
-    }
+    certifyTerraformBlock(ctx, plain, actionRe, i);
   }
+}
+
+/** `filter`'s terraform-plan rescue. */
+function terraformPlanRescue(ctx: RescueCtx): void {
+  const planWords =
+    /\b(destroy|destroyed|create|created|plan|terraform|replace|replaced|update|updated|change|changed)\b/.test(
+      ctx.queryNorm,
+    );
+  if (!planWords) return;
+  // Shell captures carry terraform's colors: match on the ansi-stripped text, keep the original ctx.lines.
+  const plain = ctx.lines.map((l) => stripAnsi(l ?? ""));
+  // Replacement is destruction: terraform counts the delete half in the destroy summary, and "must be
+  // replaced" is how a tainted resource says so — both phrasings answer a destroy question.
+  const actionRe =
+    /^\s*#\s+(\S[\w.-]*).*(?:will be (destroyed|created|updated|replaced|changed|read)|must be (replaced))\b/;
+  const isComment = plain.map((l) => actionRe.exec(l));
+  const commentCount = isComment.filter(Boolean).length;
+  if (!(commentCount >= 1)) return;
+  certifyTerraformActions(ctx, plain, actionRe, isComment);
   for (let i = 0; i < ctx.lines.length; i++) {
     if (/^Plan:\s*\d+ to add/.test((plain[i] ?? "").trim())) {
       ctx.certifyRequired(i);
@@ -3620,12 +3643,7 @@ function terraformPlanRescue(ctx: RescueCtx): void {
   for (let i = 0; i < ctx.lines.length; i++) {
     if (!/^Error:/.test((plain[i] ?? "").trim())) continue;
     ctx.certifyRequired(i);
-    for (let j = i + 1; j < ctx.lines.length && j <= i + 12; j++) {
-      const t = plain[j] ?? "";
-      if (!t.trim()) break;
-      if (!/^\s+\S/.test(t)) break;
-      ctx.certifyRequired(j);
-    }
+    certifyIndentedDetail(ctx, plain, i, 12);
   }
 }
 
@@ -5408,69 +5426,77 @@ function constantAnswerRescue(ctx: RescueCtx): void {
 /** `filter`'s function-definition rescue. */
 function functionDefRescue(ctx: RescueCtx): void {
   if (
-    /\bhow\b/.test(ctx.queryNorm) &&
-    /\b(handle|work|parse|process|implement|compute|calculate|does)\b/.test(ctx.queryNorm)
-  ) {
-    const qWords2 = ctx.queryNorm
-      .split(/\s+/)
-      .map((w) => w.replace(/[^a-z0-9]/g, ""))
-      .filter((w) => w.length > 3);
-    const fnHits = new Set<number>();
-    for (let i = 0; i < ctx.lines.length; i++) {
-      const l = ctx.lines[i] ?? "";
-      const fm =
-        /^\s*(?:export\s+)?(?:async\s+)?function\s+([A-Za-z_]\w*)|^\s*def\s+([A-Za-z_]\w*)|^\s*(?:export\s+)?const\s+([A-Za-z_]\w*)\s*=\s*(?:async\s*)?(?:\(|\w+\s*=>)/.exec(
-          l,
-        );
-      if (!fm) continue;
-      const fname = (fm[1] ?? fm[2] ?? fm[3] ?? "").toLowerCase();
-      if (!qWords2.some((w) => fname.includes(w) || w.includes(fname))) continue;
-      const baseIndent = /^\s*/.exec(l)?.[0].length ?? 0;
-      fnHits.add(i);
-      const isPy = /^\s*def\s/.test(l);
-      if (isPy) {
-        for (let j = i + 1; j < ctx.lines.length && j - i <= 60; j++) {
-          const lj = ctx.lines[j] ?? "";
-          if (lj.trim() === "") {
-            fnHits.add(j);
-            continue;
-          }
-          const ind = /^\s*/.exec(lj)?.[0].length ?? 0;
-          if (ind <= baseIndent) break;
-          fnHits.add(j);
-        }
-      } else {
-        let depth = 0;
-        let opened = false;
-        // Quoted braces are string content, never structure — `const suffix = "}"` does not close
-        // the function, and counting it truncates the answer mid-body. Quote state carries across
-        // ctx.lines so a multi-line template literal cannot reopen the count either.
-        let quote: string | null = null;
-        for (let j = i; j < ctx.lines.length && j - i <= 60; j++) {
-          if (j > i) fnHits.add(j);
-          const lj = ctx.lines[j] ?? "";
-          let k = 0;
-          while (k < lj.length) {
-            const ch = lj[k]!;
-            if (quote) {
-              if (ch === "\\") k++;
-              else if (ch === quote) quote = null;
-            } else if (ch === '"' || ch === "'" || ch === "`") quote = ch;
-            else if (ch === "/" && lj[k + 1] === "/") break;
-            else if (ch === "{") {
-              depth++;
-              opened = true;
-            } else if (ch === "}") depth--;
-            k++;
-          }
-          if (opened && depth <= 0) break;
-        }
-      }
-    }
-    if (fnHits.size >= 1 && fnHits.size <= 80) {
-      ctx.certifyRows(fnHits);
-    }
+    !/\bhow\b/.test(ctx.queryNorm) ||
+    !/\b(handle|work|parse|process|implement|compute|calculate|does)\b/.test(ctx.queryNorm)
+  )
+    return;
+  const qWords2 = ctx.queryNorm
+    .split(/\s+/)
+    .map((w) => w.replace(/[^a-z0-9]/g, ""))
+    .filter((w) => w.length > 3);
+  const fnHits = new Set<number>();
+  for (let i = 0; i < ctx.lines.length; i++) {
+    const l = ctx.lines[i] ?? "";
+    const fm =
+      /^\s*(?:export\s+)?(?:async\s+)?function\s+([A-Za-z_]\w*)|^\s*def\s+([A-Za-z_]\w*)|^\s*(?:export\s+)?const\s+([A-Za-z_]\w*)\s*=\s*(?:async\s*)?(?:\(|\w+\s*=>)/.exec(
+        l,
+      );
+    if (!fm) continue;
+    const fname = (fm[1] ?? fm[2] ?? fm[3] ?? "").toLowerCase();
+    if (!qWords2.some((w) => fname.includes(w) || w.includes(fname))) continue;
+    fnHits.add(i);
+    for (const j of /^\s*def\s/.test(l) ? pythonBodyRows(ctx, i) : jsBodyRows(ctx, i)) fnHits.add(j);
   }
+  if (fnHits.size >= 1 && fnHits.size <= 80) ctx.certifyRows(fnHits);
+}
+
+/** Rows of a python function body: everything more indented than the `def`, blanks included, within
+ * sixty lines. */
+function pythonBodyRows(ctx: RescueCtx, i: number): number[] {
+  const baseIndent = /^\s*/.exec(ctx.lines[i] ?? "")?.[0].length ?? 0;
+  const rows: number[] = [];
+  for (let j = i + 1; j < ctx.lines.length && j - i <= 60; j++) {
+    const lj = ctx.lines[j] ?? "";
+    if (lj.trim() === "") {
+      rows.push(j);
+      continue;
+    }
+    const ind = /^\s*/.exec(lj)?.[0].length ?? 0;
+    if (ind <= baseIndent) break;
+    rows.push(j);
+  }
+  return rows;
+}
+
+/** Rows of a brace-delimited function body, quote-aware: quoted braces are string content, never
+ * structure — `const suffix = "}"` does not close the function, and counting it truncates the answer
+ * mid-body. Quote state carries across lines so a multi-line template literal cannot reopen the count
+ * either. Includes the opening row. */
+function jsBodyRows(ctx: RescueCtx, i: number): number[] {
+  const rows: number[] = [];
+  let depth = 0;
+  let opened = false;
+  let quote: string | null = null;
+  for (let j = i; j < ctx.lines.length && j - i <= 60; j++) {
+    rows.push(j);
+    const lj = ctx.lines[j] ?? "";
+    let k = 0;
+    while (k < lj.length) {
+      const ch = lj[k]!;
+      if (quote) {
+        if (ch === "\\") k++;
+        else if (ch === quote) quote = null;
+      } else if (ch === '"' || ch === "'" || ch === "`") quote = ch;
+      else if (ch === "/" && lj[k + 1] === "/") break;
+      else if (ch === "{") {
+        depth++;
+        opened = true;
+      } else if (ch === "}") depth--;
+      k++;
+    }
+    if (opened && depth <= 0) break;
+  }
+  return rows;
 }
 
 /** `filter`'s markdown-section rescue. */
