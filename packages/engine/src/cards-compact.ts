@@ -220,7 +220,8 @@ ${list}
     items: Parameters<NonNullable<CardMaker["verdict"]>>[0],
     signal: AbortSignal,
     owners?: string[],
+    groups?: string[],
   ): Promise<VerdictBatch> {
-    return readVerdicts(this.model, items, signal, owners);
+    return readVerdicts(this.model, items, signal, owners, groups);
   }
 }

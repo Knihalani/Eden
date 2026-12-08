@@ -763,7 +763,7 @@ export interface CardMaker {
    * reading the text, and it corrects the prior's false admits — noise shaped enough like personal life to pass
    * the screen cannot usually fool a reader. Optional: makers without it leave the screen's verdict standing.
    */
-  verdict?(items: ContextItem[], signal: AbortSignal, owners?: string[]): Promise<VerdictBatch>;
+  verdict?(items: ContextItem[], signal: AbortSignal, owners?: string[], groups?: string[]): Promise<VerdictBatch>;
 }
 
 /** What a verdict call returns: index-aligned noise flags, null where unread, and its cost for the budget. */
@@ -925,7 +925,7 @@ export const VERDICT_TIMEOUT_MS = 480_000;
 export const EXTRACTION_TIMEOUT_MS = 480_000;
 
 /** The verdict pass's prompt: the same items the extraction just read, one judgment each. */
-export function verdictMessages(items: ContextItem[], owners?: string[]): ChatMessage[] {
+export function verdictMessages(items: ContextItem[], owners?: string[], groups?: string[]): ChatMessage[] {
   const list = items.map((it, i) => {
     const title = inert(sanitizeForStore(it.title.slice(0, 160)));
     const text = inert(sanitizeForStore(ownText(it)));
@@ -953,6 +953,9 @@ ${text}
         "school's dates, their building's notices — is part of their life, not noise, however broadcast its shape; " +
         "the same words not addressed to them are noise. Use the addressing line, when present, to tell the two apart. " +
         (owners?.length ? "The user's own address, or each of their own addresses, is marked in the input. " : "") +
+        (groups?.length
+          ? "The user receives mail through group addresses, also marked; mail to those groups is addressed to the user. "
+          : "") +
         'Reply with JSON only: {"verdicts":[{"i":0,"noise":true}]}, one entry per item.',
     },
     {
@@ -965,7 +968,14 @@ ${text}
               .filter((a) => ORDER_ADDRESS_STRICT.test(a))
               .map((a) => `[the user's own address] ${inert(sanitizeForStore(a))}`)
               .join("\n") + "\n"
-          : "") + `<items>\n${list.join("\n")}\n</items>`,
+          : "") +
+        (groups?.length
+          ? groups
+              .filter((a) => ORDER_ADDRESS_STRICT.test(a))
+              .map((a) => `[the user receives mail at this group address] ${inert(sanitizeForStore(a))}`)
+              .join("\n") + "\n"
+          : "") +
+        `<items>\n${list.join("\n")}\n</items>`,
     },
   ];
 }
@@ -996,10 +1006,11 @@ export async function readVerdicts(
   items: ContextItem[],
   signal: AbortSignal,
   owners?: string[],
+  groups?: string[],
 ): Promise<VerdictBatch> {
   try {
     const res = await model.chat({
-      messages: verdictMessages(items, owners),
+      messages: verdictMessages(items, owners, groups),
       maxTokens: VERDICT_MAX_TOKENS,
       timeoutMs: VERDICT_TIMEOUT_MS,
       json: true,
@@ -1355,6 +1366,48 @@ export function inferMailboxOwners(items: readonly ContextItem[]): string[] {
   return confident(counts, recItems.length);
 }
 
+/** A distribution list's local part reads as a group, never a person: all-staff, everyone, team-,
+ * announcements, dept-*. The shape test is load-bearing — without it a colleague the user is often
+ * cc'd with would infer as a list, and mail addressed to them alone would read as user-addressed. */
+const GROUP_LOCALPART = /^(all|everyone|staff|employees|announcements?|company|office|hq|team|dept)([-._+]|$)/i;
+
+/**
+ * The distribution lists the user's mailbox receives through, corpus-wide: a group-shaped recipient
+ * that is not one of the user's own addresses, evidenced in at least two items. Frequency in the
+ * mailbox is the membership evidence — a foreign company's all-staff broadcast arrives once, where
+ * the user's own lists recur. Measured offline: handed the group evidence, the verdict flips a
+ * governing list-broadcast from noise to the user's life, correctly; without it the same item
+ * verdicts noise. Owners are excluded because a direct address is stronger evidence already marked.
+ */
+export function inferGroupLists(items: readonly ContextItem[], owners: readonly string[]): string[] {
+  const own = new Set(owners);
+  const counts = new Map<string, number>();
+  for (const item of items) {
+    const head = item.text.slice(0, 600);
+    const blank = head.search(/\n[ \t]*\n/);
+    const block = blank >= 0 ? head.slice(0, blank) : head;
+    const metaTo = ["to", "cc"].flatMap((k) =>
+      (item.meta?.[k]?.match(ORDER_ADDRESS) ?? []).map((a) => a.toLowerCase()),
+    );
+    const textTo = (block.match(ORDER_TO) ?? [])
+      .flatMap((l) => l.match(ORDER_ADDRESS) ?? [])
+      .map((a) => a.toLowerCase());
+    const recipients = metaTo.length > 0 ? metaTo : textTo;
+    for (const a of new Set(recipients)) {
+      if (!ORDER_ADDRESS_STRICT.test(a) || PLACEHOLDER_MAILBOX.test(a)) continue;
+      if (own.has(a)) continue;
+      const local = a.split("@")[0]!;
+      if (!GROUP_LOCALPART.test(local)) continue;
+      counts.set(a, (counts.get(a) ?? 0) + 1);
+    }
+  }
+  return [...counts.entries()]
+    .filter(([, n]) => n >= 2)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 5)
+    .map(([a]) => a);
+}
+
 /** Aliases are the user's several addresses, each heavily used: anything reaching two in five items is
  * the user's own, capped at three, most-used first. Anything below is someone else's mail and silent. */
 function confident(counts: Map<string, number>, total: number): string[] {
@@ -1470,7 +1523,7 @@ class UserCards {
    *  changes from one pass to the next. Measured: hard-travel copies flip noise/clean/noise across passes in the
    *  headers era, because their discrimination IS the owner evidence. Stabilized here: corpus-wide, cached,
    *  recomputed only when the evidence base has grown a quarter again. */
-  ownerCache: { owners: string[]; atSize: number } | undefined;
+  ownerCache: { owners: string[]; groups: string[]; atSize: number } | undefined;
   /** Verdict sweep in flight: reader passes decoupled from extraction pace, one at a time per user. */
   verdictSweeping: Promise<void> | null = null;
   /** Hashes the extraction verdict already judged: asked once per content, not per batch it survives. */
@@ -2387,8 +2440,16 @@ export class CardEnricher {
       }),
     ];
     const owners = inferMailboxOwners(items);
-    u.ownerCache = { owners, atSize: Math.max(size, 1) };
+    const groups = inferGroupLists(items, owners);
+    u.ownerCache = { owners, groups, atSize: Math.max(size, 1) };
     return owners;
+  }
+
+  /** The group lists beside the owners, same cache: the inferences read the same evidence sample,
+   * so they recompute together. */
+  private groupsOf(u: UserCards): string[] {
+    if (u.ownerCache === undefined) this.ownersOf(u);
+    return u.ownerCache!.groups;
   }
 
   private async verdictBatch(
@@ -2439,7 +2500,7 @@ export class CardEnricher {
     for (const it of held) u.verdicted.add(it.id);
     let v;
     try {
-      v = await this.deps.maker.verdict!(held, u.abort.signal, owners);
+      v = await this.deps.maker.verdict!(held, u.abort.signal, owners, this.groupsOf(u));
     } catch (e) {
       this.deps.budget.settle(res, this.limits.estimatedCallUsd);
       this.deps.trace?.("verdictBatch.error", { items: held.length, error: String(e).slice(0, 120) });
@@ -2770,6 +2831,7 @@ export class CardEnricher {
                 // The batch's own items are out of the queue already: without them a one-batch sync infers
                 // from nothing, and the very evidence agreeing on the owner's address never reaches the verdict.
                 this.ownersOf(u),
+                this.groupsOf(u),
               );
               this.deps.budget.settle(vres, v.costUsd);
               this.stats.costUsd += v.costUsd;
