@@ -125,6 +125,42 @@ describe("memory fact admission", () => {
     expect(memoryFactAdmission(factAt(), withLogit(2, 0.7))).toBeDefined();
     expect(memoryFactAdmission(factAt(), withLogit(-1, 0.7))).toBeUndefined();
   });
+
+  test("the noise judgment demotes the whole fallback score, not only its cosine term", () => {
+    // The measured live failure: verdicted adversarial noise (weight 0.054) seats directly behind the
+    // genuine fact for wave after wave because lexical/entity/confidence mass — the attack surface the
+    // imitation is crafted to hit — never read the demotion. A fact lexical-and-entity matched with
+    // cosine 0.6 scores ~4.8 clean; verdicted at 0.054 it must collapse below a tenth of that.
+    const scan = (noise: number): MemoryLaneScan => ({
+      words: new Set(["passport"]),
+      names: [],
+      dense: new Map([["f1", 0.6]]),
+      maxCosine: 0.6,
+      noiseOf: () => noise,
+      rerank: undefined,
+    });
+    const clean = memoryFactAdmission(factAt(), scan(1));
+    const demoted = memoryFactAdmission(factAt(), scan(0.054));
+    expect(clean).toBeDefined();
+    expect(demoted).toBeDefined();
+    expect(demoted!).toBeLessThan(clean! * 0.1);
+    // A verdicted-clean fact keeps its full standing — the multiplication is a no-op at weight 1.
+    expect(clean!).toBeCloseTo(1 + 1 + 0.6 * 3, 5);
+  });
+
+  test("a negative cosine stays adverse evidence outside the noise multiplication", () => {
+    const scan: MemoryLaneScan = {
+      words: new Set(["passport"]),
+      names: [],
+      dense: new Map([["f1", -0.2]]),
+      maxCosine: 0.6,
+      noiseOf: () => 0.054,
+      rerank: undefined,
+    };
+    const demoted = memoryFactAdmission(factAt(), scan);
+    // (1 matched + 1 confidence) * 0.054 + (-0.2) * 3 — the negative term is not shrunk by the weight.
+    expect(demoted!).toBeCloseTo(2 * 0.054 - 0.6, 5);
+  });
 });
 
 describe("memory seat lane", () => {
