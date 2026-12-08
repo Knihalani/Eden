@@ -145,6 +145,11 @@ export interface ProxyOptions {
    * body would round the caller's large integers (D653).
    */
   reasoningEffort?: string;
+  // Inject `chat_template_kwargs: {enable_thinking: false}` into chat bodies that name neither key (D2244): a
+  // thinking small runtime reads no reasoning_effort — the template kwarg is the only control its chat template
+  // reads — and the unbounded thinking was measured to consume the whole answer budget, the content empty at
+  // finish reason length.
+  disableThinking?: boolean;
   /**
    * Cache and token measurement: called once per client-visible upstream answer with the usage the provider
    * billed — input/output tokens plus cache read/write tokens where the provider reports them. The tap is
@@ -379,6 +384,19 @@ export function injectReasoningEffort(raw: string, effort: string): string | nul
   const scanned = scanObjectEntries(raw);
   if (scanned === null || scanned.entries.some((e) => e.key === "reasoning_effort")) return null;
   const insert = `"reasoning_effort":${JSON.stringify(effort)}${scanned.entries.length === 0 ? "" : ","}`;
+  return raw.slice(0, scanned.open + 1) + insert + raw.slice(scanned.open + 1);
+}
+
+/**
+ * The raw request text with `chat_template_kwargs: {enable_thinking: false}` inserted at the top level, or null
+ * when the body already names `chat_template_kwargs` or `enable_thinking` (the caller's own wins) or the text
+ * does not scan as one JSON object — the same one-splice discipline as the effort injection (D653, D2244).
+ */
+export function injectDisableThinking(raw: string): string | null {
+  const scanned = scanObjectEntries(raw);
+  if (scanned === null || scanned.entries.some((e) => e.key === "chat_template_kwargs" || e.key === "enable_thinking"))
+    return null;
+  const insert = `"chat_template_kwargs":{"enable_thinking":false}${scanned.entries.length === 0 ? "" : ","}`;
   return raw.slice(0, scanned.open + 1) + insert + raw.slice(scanned.open + 1);
 }
 
@@ -1163,9 +1181,14 @@ export function createProxy(options: ProxyOptions): (req: Request) => Promise<Re
     body: string | ArrayBuffer | null,
     signal: AbortSignal = req.signal,
   ): Promise<Response> => {
-    if (typeof body === "string" && options.reasoningEffort && path.includes("chat/completions")) {
+    if (
+      typeof body === "string" &&
+      (options.reasoningEffort || options.disableThinking) &&
+      path.includes("chat/completions")
+    ) {
       try {
-        body = injectReasoningEffort(body, options.reasoningEffort) ?? body;
+        if (options.reasoningEffort) body = injectReasoningEffort(body, options.reasoningEffort) ?? body;
+        if (options.disableThinking) body = injectDisableThinking(body) ?? body;
       } catch {
         // The caller's body goes upstream as it came.
       }

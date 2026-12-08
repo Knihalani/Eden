@@ -274,6 +274,9 @@ export function runProxy(): void {
         // Reasoning-effort injection (D2215): a small runtime's unbounded thinking was measured to starve the
         // answer itself. Opt-in; the caller's own reasoning_effort always wins.
         ...(process.env.EDEN_REASONING_EFFORT ? { reasoningEffort: process.env.EDEN_REASONING_EFFORT } : {}),
+        ...(process.env.EDEN_DISABLE_THINKING && process.env.EDEN_DISABLE_THINKING !== "0"
+          ? { disableThinking: true }
+          : {}),
         ...(process.env.EDEN_PROXY_SHADOW === "1"
           ? { shadow: true, onShadow: (r) => console.log(JSON.stringify({ shadow: true, ...r })) }
           : {}),
