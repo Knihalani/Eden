@@ -1,5 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import { hear, ids, querySetup, say, timedItem } from "./timed-query.fixture";
+import { hear, ids, querySetup, say, timedItem, NOW, ref } from "./timed-query.fixture";
+import { createHash } from "node:crypto";
+import { Budget, type Embedder } from "@eden/llm";
+import { SourceMap } from "@eden/graph";
+import { ItemCache } from "./cache";
+import { DEFAULT_CONFIG } from "./config";
+import { ContextPartner } from "./partner";
+import { SemanticIndex } from "./semantic";
+import type { Source } from "@eden/sources";
 
 /*
  * D1978: the lookup seats the day's items too — `rank` took its day candidates from `timed` (an item's `meta.start`
@@ -100,5 +108,74 @@ describe("clash carry (D1979): a clash at the time just said hands the bare-week
     await say(p, "what meetings do I have?");
     const o = await say(p, "is Thursday morning free?");
     expect(ids(p, o)).toHaveLength(0);
+  });
+});
+
+
+describe("verdict gates: verdict-confirmed noise loses day-lane promotion", () => {
+  class OrthogonalEmbedder implements Embedder {
+    readonly id = "orth";
+    // Query and items near-orthogonal: dense cosines hug zero so the dense lane is inert and the day
+    // lane is the only insertion path — a uniform embedder instead dense-seats every item identically
+    // (measured: the noise item seats regardless of its verdict) and the test stops measuring the lane
+    // it means to.
+    async embed(texts: string[]): Promise<number[][]> {
+      return texts.map((t) => {
+        if (t.includes("Thursday") || t.includes("thursday")) return [1, 0];
+        if (t.includes("standup")) return [0, 1];
+        return [0.7, 0.7];
+      });
+    }
+  }
+
+  const build = (weight: number | undefined) => {
+    const NOISE = item("noisy", "Team sync", "Team standup, every weekday 9:30-9:45.");
+    const noiseKey = createHash("sha256")
+      .update(NOISE.title)
+      .update("\n")
+      .update(NOISE.text)
+      .digest("hex")
+      .slice(0, 24);
+    const source: Source = {
+      id: "cal",
+      kind: "test",
+      description: "Calendar",
+      search: async () => [NOISE],
+    };
+    return new ContextPartner({
+      sources: async () => [source],
+      sourceMap: new SourceMap(),
+      cache: new ItemCache(),
+      budget: new Budget(),
+      model: null,
+      now: () => NOW,
+      semantic: new SemanticIndex(new OrthogonalEmbedder(), {
+        noiseWeight: (_s, hash) => (hash === noiseKey ? weight : undefined),
+      }),
+      config: { ...DEFAULT_CONFIG },
+    });
+  };
+
+  test("a noise-verdicted recurring item gains no day-lane seat", async () => {
+    // The same two-tier justice as the memory lane (#1205): weights below 0.25 exist only because the
+    // reader judged the item, and the judgment ends insertion-lane promotion — the lane INSERTS ahead
+    // of organic competition, so no amount of demotion inside it can undo a seating. Organic scoring
+    // is untouched (demote never ban): this only closes the insertion. Pinned as the single-item
+    // contrast — this item has no lexical or dense path to the query, so the lane is its only seat.
+    const p = build(0.05);
+    await say(p, "what meetings do I have?");
+    // The priming turn's citations pend into the next turn's collection; drain them or the negative
+    // assertion measures the prime instead of the gate.
+    p.takePending(ref());
+    const o = await say(p, "is Thursday morning free?");
+    expect(ids(p, o)).toHaveLength(0);
+  });
+
+  test("the same item unverdicted seats through the day lane — the contrast is the verdict", async () => {
+    const p = build(undefined);
+    await say(p, "what meetings do I have?");
+    p.takePending(ref());
+    const o = await say(p, "is Thursday morning free?");
+    expect(ids(p, o)).toContain("cal:noisy");
   });
 });
