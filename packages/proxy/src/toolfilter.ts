@@ -3465,33 +3465,43 @@ function numericIdentifierRescue(ctx: RescueCtx): void {
   if (hdrIdx >= 0) ctx.certifyRequired(hdrIdx);
 }
 
-/** `filter`'s access-log rescue. */
-function accessLogRescue(ctx: RescueCtx): void {
-  const failIntent2 =
-    /\b(fail|failing|failed|failure|error|errors|erroring|5xx|500|502|503|504|404|4xx|broke|broken|down|timeout)\b/.test(
-      ctx.queryNorm,
-    );
-  if (!failIntent2) return;
-  const stripA = (l: string): string => l.replace(/\x1b\[[0-9;]*m/g, "");
-  // The status is the first numeric field after the request's closing quote — byte counts and durations
-  // sit later in the row, and a quoted user agent never precedes the request itself in the combined
-  // format, so positional parsing never reads a 521-byte length as a 5xx error.
-  const statusOf = (l: string): number => {
-    const m = /"[^"]*"\s+(\d{3})\s/.exec(stripA(l ?? ""));
-    return m ? parseInt(m[1]!, 10) : 0;
-  };
-  const accessCount = ctx.lines.filter((l) => statusOf(l ?? "") >= 100).length;
-  if (!(accessCount >= 3)) return;
-  // The asked codes scope extraction exactly: a 500 question never receives 502s, and a 404 question
-  // is answered by 404 rows however non-server-error they look.
-  const askedCodes = new Set((ctx.queryNorm.match(/\b[45]\d{2}\b/g) ?? []).map((x) => parseInt(x, 10)));
-  // Class phrasing scopes by range: a 4xx question is answered by client errors, and the 5xx default
-  // only applies when the question never says which errors it means.
+/** Access-log query words that never name an endpoint. */
+const ACCESS_NOISE_WORDS = new Set([
+  "error",
+  "errors",
+  "fail",
+  "failed",
+  "failure",
+  "request",
+  "requests",
+  "log",
+  "logs",
+  "endpoint",
+  "api",
+]);
+
+/** ANSI color sequences stripped — access logs are often colorized by the hosting framework. */
+function stripAnsi(l: string): string {
+  return l.replace(/\x1b\[[0-9;]*m/g, "");
+}
+
+/** The status is the first numeric field after the request's closing quote — byte counts and durations
+ * sit later in the row, and a quoted user agent never precedes the request itself in the combined
+ * format, so positional parsing never reads a 521-byte length as a 5xx error. */
+function accessStatusOf(l: string): number {
+  const m = /"[^"]*"\s+(\d{3})\s/.exec(stripAnsi(l ?? ""));
+  return m ? parseInt(m[1]!, 10) : 0;
+}
+
+/** Error classes the question requests, parsed with tight-negation discipline: an immediately
+ * preceding negator excludes the class rather than requesting it ("show 4xx errors, not 5xx" never
+ * receives server-error rows), while absence questions ("were there no 4xx errors?") stay positive. */
+function askedErrorClasses(queryNorm: string): Set<number> {
   const askedClasses = new Set<number>();
   // A negated mention excludes the class rather than requesting it: "show 4xx errors, not 5xx" never
   // receives server-error rows.
-  for (const m of ctx.queryNorm.matchAll(/\b([45])xx\b/g)) {
-    const before = ctx.queryNorm.slice(Math.max(0, (m.index ?? 0) - 30), m.index ?? 0);
+  for (const m of queryNorm.matchAll(/\b([45])xx\b/g)) {
+    const before = queryNorm.slice(Math.max(0, (m.index ?? 0) - 30), m.index ?? 0);
     // Negation must bind tightly to the class: "no more than ten 4xx errors" requests them, where
     // "4xx errors, not 5xx" excludes. Only an immediately preceding negator excludes.
     // "no" before a class is exclusion in directives ("no 4xx errors, just server errors", "show
@@ -3506,8 +3516,26 @@ function accessLogRescue(ctx: RescueCtx): void {
       (!absence && /\bno\s*$/.test(before));
     if (!negated) askedClasses.add(parseInt(m[1]!, 10));
   }
+  return askedClasses;
+}
+
+/** `filter`'s access-log rescue. */
+function accessLogRescue(ctx: RescueCtx): void {
+  const failIntent2 =
+    /\b(fail|failing|failed|failure|error|errors|erroring|5xx|500|502|503|504|404|4xx|broke|broken|down|timeout)\b/.test(
+      ctx.queryNorm,
+    );
+  if (!failIntent2) return;
+  const accessCount = ctx.lines.filter((l) => accessStatusOf(l ?? "") >= 100).length;
+  if (!(accessCount >= 3)) return;
+  // The asked codes scope extraction exactly: a 500 question never receives 502s, and a 404 question
+  // is answered by 404 rows however non-server-error they look.
+  const askedCodes = new Set((ctx.queryNorm.match(/\b[45]\d{2}\b/g) ?? []).map((x) => parseInt(x, 10)));
+  // Class phrasing scopes by range: a 4xx question is answered by client errors, and the 5xx default
+  // only applies when the question never says which errors it means.
+  const askedClasses = askedErrorClasses(ctx.queryNorm);
   const wanted = (i: number): boolean => {
-    const st = statusOf(ctx.lines[i] ?? "");
+    const st = accessStatusOf(ctx.lines[i] ?? "");
     if (!st) return false;
     if (askedCodes.size) return askedCodes.has(st);
     if (askedClasses.size) return askedClasses.has(Math.floor(st / 100));
@@ -3516,16 +3544,13 @@ function accessLogRescue(ctx: RescueCtx): void {
   // Endpoint scoping binds like subjects do elsewhere: a question naming a path is answered by that
   // path's rows whatever their status, and other endpoints' failures beside them are noise.
   const pathTerms = [...ctx.rescueTokens].filter(
-    (q) =>
-      !TYPE_WORDS.has(q) &&
-      q.length > 2 &&
-      !/^(error|errors|fail|failed|failure|request|requests|log|logs|endpoint|api)$/.test(q),
+    (q) => !TYPE_WORDS.has(q) && q.length > 2 && !ACCESS_NOISE_WORDS.has(q),
   );
-  const rowToks = ctx.lines.map((l) => ctx.selectionTokenSet(stripA(l ?? "")));
-  const hit = (i: number): boolean => pathTerms.some((q) => tokenHit(rowToks[i]!, q));
-  const scoped = pathTerms.length > 0 && ctx.lines.some((_, i) => hit(i) && statusOf(ctx.lines[i] ?? "") >= 100);
+  const hit = (i: number): boolean =>
+    pathTerms.some((q) => tokenHit(ctx.selectionTokenSet(stripAnsi(ctx.lines[i] ?? "")), q));
+  const scoped = pathTerms.length > 0 && ctx.lines.some((_, i) => hit(i) && accessStatusOf(ctx.lines[i] ?? "") >= 100);
   for (let i = 0; i < ctx.lines.length; i++) {
-    if (statusOf(ctx.lines[i] ?? "") < 100) continue;
+    if (accessStatusOf(ctx.lines[i] ?? "") < 100) continue;
     // Scoped questions extract the endpoint's own rows whatever their status — a row of 200s answers
     // "is /api/pay erroring" honestly, where dropping them would invert the answer. Unscoped questions
     // extract the status-matching rows.
@@ -3705,82 +3730,92 @@ function backtraceRescue(ctx: RescueCtx): void {
     )
       continue;
     ctx.add(i, true);
-    // The stack belongs to its error line — and the cause is usually at the stack's far end: Python
-    // prints source ctx.lines between its frames and the final `ValueError: msg` at column zero, Java nests
-    // `Caused by:` chains. Frames continue while ctx.lines stay indented beneath the error, and unindented
-    // exception ctx.lines (`Caused by`, `During handling`, a bare `\w+Error:`) continue the chain rather
-    // than end it — a trace without its cause is precisely the wrong answer compressed.
-    // Frame precision matters both ways: too loose and unrelated indented log records pose as frames —
-    // a record naming the requested service can then satisfy the subject check and suppress the actual
-    // cause. The shapes are exact: java frames start with `at`, python frames with `File "`, and a
-    // python source line is admitted only as the single indented line right after its own `File` frame.
-    let fileFrameOpen = false;
-    for (let j = i + 1; j < ctx.lines.length && j <= i + 30; j++) {
-      const t = ctx.lines[j] ?? "";
-      if (!t.trim()) break;
-      const chainLine =
-        /^\s*(at |File "|\.\.\.|Caused by|During handling|Traceback|Suppressed:)/.test(t) ||
-        /^\s*[\w.$]*?(Error|Exception|panic)\b/.test(t);
-      if (chainLine) {
-        ctx.add(j, true);
-        fileFrameOpen = /^\s*File "/.test(t);
-        continue;
-      }
-      // python underlines its source line with a marker row of carets and tildes: it belongs to the
-      // frame and must neither end the scan nor consume the source line's slot.
-      // Marker rows are carets and tildes only — tested on the trimmed line so overlapping whitespace
-      // quantifiers never backtrack against caller-supplied tool text.
-      if (/^[~^]+$/.test(t.trim())) {
-        ctx.add(j, true);
-        continue;
-      }
-      if (fileFrameOpen && /^\s+\S/.test(t)) {
-        ctx.add(j, true);
-        fileFrameOpen = false;
-        continue;
-      }
-      break;
-    }
+    addStackFrames(ctx, i);
   }
 }
 
-/** `filter`'s CSV-table rescue. */
-function csvTableRescue(ctx: RescueCtx): void {
-  const nonEmpty = ctx.lines.filter((l) => (l ?? "").trim()).length;
-  // Commas inside quoted fields are data, not delimiters: a row of quoted text otherwise inflates its
-  // width past the header's and can replace the header in detection or match as a spurious extra column.
-  const commaCount = (l: string) => {
-    let n = 0;
-    let quoted = false;
-    for (let k = 0; k < l.length; k++) {
-      const ch = l[k];
-      if (quoted) {
-        if (ch === '"') {
-          if (l[k + 1] === '"') k++;
-          else quoted = false;
-        }
-      } else if (ch === '"') quoted = true;
-      else if (ch === ",") n++;
+/** Add the stack frames belonging to an error line — and the cause is usually at the stack's far end:
+ * Python prints source lines between its frames and the final `ValueError: msg` at column zero, Java
+ * nests `Caused by:` chains. Frames continue while lines stay indented beneath the error, and
+ * unindented exception lines (`Caused by`, `During handling`, a bare `\w+Error:`) continue the chain
+ * rather than end it — a trace without its cause is precisely the wrong answer compressed.
+ * Frame precision matters both ways: too loose and unrelated indented log records pose as frames —
+ * a record naming the requested service can then satisfy the subject check and suppress the actual
+ * cause. The shapes are exact: java frames start with `at`, python frames with `File "`, and a
+ * python source line is admitted only as the single indented line right after its own `File` frame. */
+function addStackFrames(ctx: RescueCtx, i: number): void {
+  let fileFrameOpen = false;
+  for (let j = i + 1; j < ctx.lines.length && j <= i + 30; j++) {
+    const t = ctx.lines[j] ?? "";
+    if (!t.trim()) break;
+    const chainLine =
+      /^\s*(at |File "|\.\.\.|Caused by|During handling|Traceback|Suppressed:)/.test(t) ||
+      /^\s*[\w.$]*?(Error|Exception|panic)\b/.test(t);
+    if (chainLine) {
+      ctx.add(j, true);
+      fileFrameOpen = /^\s*File "/.test(t);
+      continue;
     }
-    return n;
-  };
-  const consistent = (() => {
-    let best = 0;
-    let bestCount = 0;
-    for (const l of ctx.lines) {
-      const c = commaCount(l ?? "");
-      if (c >= 2) {
-        if (c === best) bestCount++;
-        else if (c > best || bestCount === 0) {
-          if (c !== best) {
-            best = c;
-            bestCount = 1;
-          }
-        }
+    // python underlines its source line with a marker row of carets and tildes: it belongs to the
+    // frame and must neither end the scan nor consume the source line's slot.
+    // Marker rows are carets and tildes only — tested on the trimmed line so overlapping whitespace
+    // quantifiers never backtrack against caller-supplied tool text.
+    if (/^[~^]+$/.test(t.trim())) {
+      ctx.add(j, true);
+      continue;
+    }
+    if (fileFrameOpen && /^\s+\S/.test(t)) {
+      ctx.add(j, true);
+      fileFrameOpen = false;
+      continue;
+    }
+    break;
+  }
+}
+
+/** Commas outside quoted fields — commas inside quoted fields are data, not delimiters: a row of
+ * quoted text otherwise inflates its width past the header's and can match as a spurious extra column. */
+function csvCommaCount(l: string): number {
+  let n = 0;
+  let quoted = false;
+  for (let k = 0; k < l.length; k++) {
+    const ch = l[k];
+    if (quoted) {
+      if (ch === '"') {
+        if (l[k + 1] === '"') k++;
+        else quoted = false;
       }
+    } else if (ch === '"') quoted = true;
+    else if (ch === ",") n++;
+  }
+  return n;
+}
+
+/** Modal comma-width of a CSV-ish document and how many rows share it. */
+function csvShape(lines: string[]): { width: number; count: number } {
+  let best = 0;
+  let bestCount = 0;
+  for (const l of lines) {
+    const c = csvCommaCount(l ?? "");
+    if (c < 2) continue;
+    if (c === best) {
+      bestCount++;
+      continue;
     }
-    return { width: best, count: bestCount };
-  })();
+    if (c > best || bestCount === 0) {
+      best = c;
+      bestCount = 1;
+    }
+  }
+  return { width: best, count: bestCount };
+}
+
+/** Whether a question is causal/diagnostic rather than a factoid cell lookup. Factoid lookups only:
+ * a causal question ("why is search-api failing?") is not answered by the row it names — the row is
+ * context a compressed view must not pass off as the answer. Value-of-column questions are factoid
+ * however the column is flavored, unless causal phrasing itself appears outside quoted title spans. */
+function csvCausalQuestion(intent: string): boolean {
+  const queryNorm = normText(intent);
   // Factoid lookups only: a causal or diagnostic question ("why is search-api failing?") is not answered
   // by the row it names — the row is context a compressed view must not pass off as the answer, so those
   // questions keep the fail-open contract while "what was the q3 revenue" style lookups extract.
@@ -3790,20 +3825,20 @@ function csvTableRescue(ctx: RescueCtx): void {
   // compresses away context, while missing a factoid only fails open.
   const factoidValue =
     /\b(count|rate|number|total|amount|size|value|revenue|cost|price|usage|average|mean|median|max|min|sum)\b/.test(
-      ctx.queryNorm,
-    ) && /^\s*(what|which|how much|how many)\b/.test(ctx.queryNorm);
+      queryNorm,
+    ) && /^\s*(what|which|how much|how many)\b/.test(queryNorm);
   // The factoid bypass yields to causal phrasing itself: "what caused the error rate to spike" names a
   // value column but asks for an explanation, and rows matching the symptom subject are context that must
   // not compress away the rows explaining them.
   // Quoted spans are titles the question names, not the question itself: a lookup for the "Why Search
-  // Failed" video is a factoid however diagnostic the title sounds. The strip runs on the raw ctx.intent —
+  // Failed" video is a factoid however diagnostic the title sounds. The strip runs on the raw intent —
   // normalization removes the quote characters themselves, so stripping after it strips nothing.
   // Quote spans open after a non-word character or at the start: an apostrophe inside "what's" or
   // "search-api's" follows a word character and is punctuation inside the word, while a parenthesized
   // title's quote follows the bracket and still delimits the title.
   // Double quotes never appear inside a word, so they delimit spans unconditionally; single quotes are
   // possessive punctuation inside words ("what's", "Café's") and only open spans after a non-letter boundary.
-  const intentUnquoted = normText(ctx.intent.replace(/"[^"]*"|(?:^|[^\p{L}\p{N}_])'[^']*'/gu, " "));
+  const intentUnquoted = normText(intent.replace(/"[^"]*"|(?:^|[^\p{L}\p{N}_])'[^']*'/gu, " "));
   const causalPhrasing = /\b(why|what caused|what causes|what triggers|what triggered|what happened|what broke)\b/.test(
     intentUnquoted,
   );
@@ -3812,11 +3847,21 @@ function csvTableRescue(ctx: RescueCtx): void {
     /\b(why|cause|caused|causes|reason|failing|failed|failure|broken|wrong|problem|issue|trigger|triggered|outage|incident|down|unavailable|degraded|crash|crashed|alert|timeout|slow)\b/.test(
       intentUnquoted,
     );
+  return causalQuestion;
+}
+
+/** `filter`'s CSV-table rescue. */
+function csvTableRescue(ctx: RescueCtx): void {
+  const nonEmpty = ctx.lines.filter((l) => (l ?? "").trim()).length;
+  // Commas inside quoted fields are data, not delimiters: a row of quoted text otherwise inflates its
+  // width past the header's and can replace the header in detection or match as a spurious extra column.
+  const consistent = csvShape(ctx.lines);
+  const causalQuestion = csvCausalQuestion(ctx.intent);
   if (!(nonEmpty >= 4 && consistent.width >= 2 && consistent.count / nonEmpty >= 0.7 && !causalQuestion)) return;
   // the header is the first max-width line; rows matching the question's non-type tokens bind through it
   let headerIdx = -1;
   for (let i = 0; i < ctx.lines.length; i++) {
-    if (commaCount(ctx.lines[i] ?? "") === consistent.width) {
+    if (csvCommaCount(ctx.lines[i] ?? "") === consistent.width) {
       headerIdx = i;
       break;
     }
@@ -3824,14 +3869,9 @@ function csvTableRescue(ctx: RescueCtx): void {
   if (!(headerIdx >= 0)) return;
   const matched: number[] = [];
   for (let i = headerIdx + 1; i < ctx.lines.length; i++) {
-    if (commaCount(ctx.lines[i] ?? "") !== consistent.width) continue;
+    if (csvCommaCount(ctx.lines[i] ?? "") !== consistent.width) continue;
     const lt = ctx.selectionTokenSet(ctx.lines[i]!);
-    let overlap = 0;
-    for (const q of ctx.rescueTokens) {
-      if (TYPE_WORDS.has(q)) continue;
-      if (tokenHit(lt, q)) overlap++;
-    }
-    if (overlap >= 1) matched.push(i);
+    if (countTokenOverlap(lt, ctx.rescueTokens) >= 1) matched.push(i);
   }
   // all-or-nothing like the SQL pass: a row count past the cap is left for fail-open rather than
   // delivered partial-as-if-whole, and no match at all means the structure is not the answer here.
@@ -4926,25 +4966,28 @@ function gitStatusSectionRescue(ctx: RescueCtx): void {
 
 /** `filter`'s ping-statistics rescue. */
 function pingStatsRescue(ctx: RescueCtx): void {
-  if (/\b(loss|lost|latency|rtt|ping|roundtrip|round trip)\b/.test(ctx.queryNorm)) {
-    // Multiple ping runs each carry their own trailer — pairing is positional: a run's rtt line
-    // is the one within its own statistics block, never a later run's.
-    for (let statIdx = 0; statIdx < ctx.lines.length; statIdx++) {
-      if (!/packets transmitted/.test(ctx.lines[statIdx] ?? "")) continue;
-      ctx.certify(statIdx);
-      // The statistics header names the host — without it the measurements are unattributed.
-      if (statIdx > 0 && /--- .* ping statistics ---/.test(ctx.lines[statIdx - 1] ?? "")) {
-        ctx.chosen.add(statIdx - 1);
-        ctx.structurallyAdded.add(statIdx - 1);
-      }
-      for (let j = statIdx + 1; j <= Math.min(statIdx + 3, ctx.lines.length - 1); j++) {
-        if (/^(rtt|round-trip)\s/.test((ctx.lines[j] ?? "").trim())) {
-          ctx.certify(j);
-          break;
-        }
-        if (/packets transmitted/.test(ctx.lines[j] ?? "")) break;
-      }
+  if (!/\b(loss|lost|latency|rtt|ping|roundtrip|round trip)\b/.test(ctx.queryNorm)) return;
+  // Multiple ping runs each carry their own trailer — pairing is positional: a run's rtt line
+  // is the one within its own statistics block, never a later run's.
+  for (let statIdx = 0; statIdx < ctx.lines.length; statIdx++) {
+    if (/packets transmitted/.test(ctx.lines[statIdx] ?? "")) certifyPingBlock(ctx, statIdx);
+  }
+}
+
+/** Certify one ping run's statistics row, its host-naming header, and its rtt trailer. */
+function certifyPingBlock(ctx: RescueCtx, statIdx: number): void {
+  ctx.certify(statIdx);
+  // The statistics header names the host — without it the measurements are unattributed.
+  if (statIdx > 0 && /--- .* ping statistics ---/.test(ctx.lines[statIdx - 1] ?? "")) {
+    ctx.chosen.add(statIdx - 1);
+    ctx.structurallyAdded.add(statIdx - 1);
+  }
+  for (let j = statIdx + 1; j <= Math.min(statIdx + 3, ctx.lines.length - 1); j++) {
+    if (/^(rtt|round-trip)\s/.test((ctx.lines[j] ?? "").trim())) {
+      ctx.certify(j);
+      break;
     }
+    if (/packets transmitted/.test(ctx.lines[j] ?? "")) break;
   }
 }
 
@@ -5480,19 +5523,24 @@ function duSizeRescue(ctx: RescueCtx): void {
   // du rows are a size and a path with no header at all — the biggest-directory question ranks
   // the suffixed first column exactly like ls ranks its fifth.
   if (
-    /\b(largest|biggest|most space|smallest)\b/.test(ctx.queryNorm) &&
-    /\b(dir|directory|directories|folder|space)\b/.test(ctx.queryNorm)
-  ) {
-    const rows: Array<[number, number]> = [];
-    for (let i = 0; i < ctx.lines.length; i++) {
-      const m3 = /^\s*(\d+(?:\.\d+)?)([KMGT]?)B?\s+\S/.exec((ctx.lines[i] ?? "").trim());
-      if (m3 && (m3[2] || /^\s*\d/.test(ctx.lines[i] ?? ""))) {
-        const num = parseFloat(m3[1] ?? "0") * (DU_SCALE[(m3[2] ?? "").toLowerCase()] ?? 1);
-        rows.push([i, num]);
-      }
+    !/\b(largest|biggest|most space|smallest)\b/.test(ctx.queryNorm) ||
+    !/\b(dir|directory|directories|folder|space)\b/.test(ctx.queryNorm)
+  )
+    return;
+  certifyExtremeRow(ctx, duRows(ctx), /\bsmallest\b/.test(ctx.queryNorm));
+}
+
+/** `[line, scaled size]` rows of a du listing — a suffixed first column and a path, no header. */
+function duRows(ctx: RescueCtx): Array<[number, number]> {
+  const rows: Array<[number, number]> = [];
+  for (let i = 0; i < ctx.lines.length; i++) {
+    const m3 = /^\s*(\d+(?:\.\d+)?)([KMGT]?)B?\s+\S/.exec((ctx.lines[i] ?? "").trim());
+    if (m3 && (m3[2] || /^\s*\d/.test(ctx.lines[i] ?? ""))) {
+      const num = parseFloat(m3[1] ?? "0") * (DU_SCALE[(m3[2] ?? "").toLowerCase()] ?? 1);
+      rows.push([i, num]);
     }
-    certifyExtremeRow(ctx, rows, /\bsmallest\b/.test(ctx.queryNorm));
   }
+  return rows;
 }
 
 /** `filter`'s lowercase-status-table rescue. */
