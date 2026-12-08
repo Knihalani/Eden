@@ -88,3 +88,50 @@ describe("timedSynthesis (D2219): a windowed enumeration is answered by the wind
     expect(answer.citations.map((c) => c.itemId)).not.toContain("mail:ev-fri");
   });
 });
+
+describe("timedSynthesis through the push path (D2219): the candidates tie filter admits the window's events", () => {
+  // The full activation chain is model-gated in production; what this pins is the filter the events hit once
+  // the gate is open — measured live before the marker: leading the pool at the floor, `matched` zero by
+  // construction, and dropped by the tie filter that reads exactly that.
+  test("a timedSynthesis-marked item passes the tie filter that requires two matched words", () => {
+    const p = setup([NOISE, WED, FRI]);
+    const anyP = p as unknown as {
+      candidatesOf: (s: unknown, cue: unknown, gate: unknown, check: null) => { items: { item: { id: string } }[] };
+    };
+    const ev = { ...WED, id: "mail:ev-wed" };
+    const marked = {
+      item: ev,
+      score: 1.1,
+      matched: 0,
+      sketch: null,
+      timedSynthesis: true as const,
+    };
+    const unmarked = {
+      item: FRI,
+      score: 1.0,
+      matched: 0,
+      sketch: null,
+    };
+    const cue = {
+      text: "schedule week meetings times",
+      entities: [],
+      key: "k",
+      id: "cue:x",
+      time: null,
+      at: NOW,
+      raw: "What does my schedule look like this week?",
+      offset: 0,
+    };
+    const gate = {
+      pool: [marked, unmarked],
+      like: [true, true],
+      cards: new Map(),
+      unchecked: true,
+    };
+    const session = { ledger: { isFresh: () => true }, scope: { tenantId: "t", userId: "u1" } };
+    const out = anyP.candidatesOf(session, cue, gate, null);
+    const ids = out.items.map((x) => x.item.id);
+    expect(ids).toContain("mail:ev-wed");
+    expect(ids).not.toContain("mail:ev-fri");
+  });
+});

@@ -2005,7 +2005,14 @@ export abstract class PartnerVerdict extends PartnerCheck {
         // ranked high on a common term, never an answer (D1970).
         // `strong` beside the lexical ties: the dense lane's whole point is retrieval past zero shared
         // words ("home cover" for "contents insurance"), which matched>=2 would filter back out (D2204).
-        .filter((x) => x.matched >= 2 || x.entity === true || strong(x) || namesRef(this.frame(cue), x.item))
+        .filter(
+          (x) =>
+            x.matched >= 2 ||
+            x.entity === true ||
+            x.timedSynthesis === true ||
+            strong(x) ||
+            namesRef(this.frame(cue), x.item),
+        )
         .slice(0, this.config.pushCandidates);
     // `pushLookup` (D1252): the check answered and named nothing (a non-null empty answer: this pass's call, a reused
     // or a late one read by `readerPushBehind`'s second pass; a failed, late-unread or unwired check is null), so the
