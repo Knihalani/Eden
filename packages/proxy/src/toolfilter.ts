@@ -7704,27 +7704,7 @@ export class ToolFilter {
       margin: this.h.margin,
       refineDenseLine: (i2, t2, a2, l2) => this.refineDenseLine(i2, t2, a2, l2),
     });
-    const {
-      add,
-      remove,
-      qtypes,
-      queryNorm,
-      rescueOverlapCount,
-      overlapCount,
-      parentIndex,
-      wrongContextOrTime,
-      rescueTokens,
-      explicitStale,
-      citationLine,
-      wrongTimeOrHost,
-      wantsHistorical,
-      unusableEvidence,
-      structurallyAdded,
-      refinedLine,
-      hostMismatchAt,
-      hasQueryBigram,
-      denseAll,
-    } = rescueCtx;
+    const { remove, qtypes, queryNorm, rescueTokens, wantsHistorical, structurallyAdded, refinedLine } = rescueCtx;
     // Mechanism evidence often has zero content-word overlap with the question ("what is the stage called?" versus
     // the component name), so its calibrated utility sits below exact-match evidence even when it is clearly dominant.
     // Use a narrow type-conditioned rescue: only a decisive numbered/bold line, only when nothing else survived the
