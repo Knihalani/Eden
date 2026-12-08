@@ -6630,68 +6630,23 @@ export class ToolFilter {
     this.sem[offset + 4] = xnorm / 8;
   }
 
-  private scoreInternal(
-    intent: string,
-    tool: string,
-    args: string,
-    output: string,
-    options: {
-      candidates?: ReadonlySet<number>;
-      sample?: ReadonlySet<number>;
-      depth?: number;
-      disableNullPenalty?: boolean;
-    } = {},
-  ): { utility: Float64Array; support: Float64Array; nullPenalty: number } {
-    const { candidates, sample, depth = 0, disableNullPenalty = false } = options;
-    const { bits, dim, hidden } = this.h;
-    const qcap = this.h.qcap ?? 48;
-    const qtokens0 = overlapTokenSet(`${intent} ${args}`);
-    const qtypes0 = intentEvidenceTypes(intent);
-    const qids = toolNgrams(`${intent}\n${tool} ${args}`, bits, { cap: qcap, qtokens: qtokens0, qtypes: qtypes0 });
-    this.embedMean(qids, this.q0);
-    this.linear({
-      out: this.h1,
-      w: this.arr.get("qproj.0.weight")!,
-      b: this.arr.get("qproj.0.bias")!,
-      x: this.q0,
-      activation: "tanh",
-    });
-    this.linear({
-      out: this.q,
-      w: this.arr.get("qproj.2.weight")!,
-      b: this.arr.get("qproj.2.bias")!,
-      x: this.h1,
-      activation: "none",
-    });
-    this.linear({
-      out: this.qw,
-      w: this.arr.get("inter.weight")!,
-      b: new Float32Array(dim),
-      x: this.q,
-      activation: "none",
-    });
-    const semn = this.h.semn ?? 5;
-    if (semn >= 8)
-      this.linear({
-        out: this.qa,
-        w: this.arr.get("attn.weight")!,
-        b: new Float32Array(dim),
-        x: this.q,
-        activation: "none",
-      });
-
-    const lines = outputLines(output);
-    const normOf = memoizedNorms(lines);
-    const qtokens = overlapTokenSet(`${intent} ${args}`);
-    const qnums = numsOf(`${intent} ${args}`);
-    const qtypes = intentEvidenceTypes(intent);
-    const hashCache = new Map<string, number>();
-    const qgrams = new Set(
-      toolNgrams(`${intent}\n${tool} ${args}`, bits, { cap: qcap, cache: hashCache, qtokens, qtypes }),
-    );
-    // Normalisation is lazy in cascade mode: only exact-comparator candidates, their three-line structural
-    // neighbourhoods and the null-gate sample pay for it. The cheap scan has already read every line once, so
-    // eagerly normalising all 10,000 lines here would duplicate most of the cascade's cost.
+  /** Feature scan over the output lines: lazy normalisation, per-line ngram ids, the hand-crafted feature
+   * vectors and the null-gate penalty. Normalisation is lazy in cascade mode — only exact-comparator
+   * candidates, their three-line structural neighbourhoods and the null-gate sample pay for it, because the
+   * cheap scan has already read every line once. */
+  private scanLineFeatures(input: {
+    lines: readonly string[];
+    candidates: ReadonlySet<number> | undefined;
+    sample: ReadonlySet<number> | undefined;
+    qtokens: ReadonlySet<string>;
+    qnums: ReadonlySet<string>;
+    qtypes: ReadonlySet<string>;
+    qgrams: ReadonlySet<number>;
+    hashCache: Map<string, number>;
+    normOf: (i: number) => string;
+  }): { linegrams: (number[] | undefined)[]; allFeats: (Float64Array | undefined)[]; nullPenalty: number } {
+    const { lines, candidates, sample, qtokens, qnums, qtypes, qgrams, hashCache, normOf } = input;
+    const { bits, dim } = this.h;
     const normLines: (string | undefined)[] = new Array(lines.length);
     const normAt = (i: number): string => {
       if (normLines[i] === undefined) normLines[i] = normOf(i);
@@ -6732,7 +6687,54 @@ export class ToolFilter {
     const nw = this.arr.get("nullg.weight")!;
     let ns = this.arr.get("nullg.bias")![0]!;
     for (let i = 0; i < this.qfeat.length; i++) ns += nw[i]! * this.qfeat[i]!;
-    const nullPenalty = sigmoid(ns) * 2;
+    return { linegrams, allFeats, nullPenalty: sigmoid(ns) * 2 };
+  }
+
+  private scoreInternal(
+    intent: string,
+    tool: string,
+    args: string,
+    output: string,
+    options: {
+      candidates?: ReadonlySet<number>;
+      sample?: ReadonlySet<number>;
+      depth?: number;
+      disableNullPenalty?: boolean;
+    } = {},
+  ): { utility: Float64Array; support: Float64Array; nullPenalty: number } {
+    const { candidates, sample, depth = 0, disableNullPenalty = false } = options;
+    const { bits, dim, hidden } = this.h;
+    const qcap = this.h.qcap ?? 48;
+    const qtokens0 = overlapTokenSet(`${intent} ${args}`);
+    this.projectQuery(intent, tool, args, qtokens0);
+    const semn = this.h.semn ?? 5;
+
+    const lines = outputLines(output);
+    const normOf = memoizedNorms(lines);
+    const qtokens = overlapTokenSet(`${intent} ${args}`);
+    const qnums = numsOf(`${intent} ${args}`);
+    const qtypes = intentEvidenceTypes(intent);
+    const hashCache = new Map<string, number>();
+    const qgrams = new Set(
+      toolNgrams(`${intent}\n${tool} ${args}`, bits, { cap: qcap, cache: hashCache, qtokens, qtypes }),
+    );
+    // Normalisation is lazy in cascade mode: only exact-comparator candidates, their three-line structural
+    // neighbourhoods and the null-gate sample pay for it. The cheap scan has already read every line once, so
+    // eagerly normalising all 10,000 lines here would duplicate most of the cascade's cost.
+    const scan = this.scanLineFeatures({
+      lines,
+      candidates,
+      sample,
+      qtokens,
+      qnums,
+      qtypes,
+      qgrams,
+      hashCache,
+      normOf,
+    });
+    const linegrams = scan.linegrams;
+    const allFeats = scan.allFeats;
+    const nullPenalty = scan.nullPenalty;
 
     const utility = new Float64Array(lines.length).fill(-1e9);
     const support = new Float64Array(lines.length).fill(-1e9);
@@ -6743,78 +6745,143 @@ export class ToolFilter {
     for (let li = 0; li < lines.length; li++) {
       if (candidates && !candidates.has(li)) continue;
       const ids = linegrams[li]!;
-      if (semn >= 8) {
-        this.embedAttention(ids);
-        this.writeSem(this.xa, qnorm, 0);
-        if (semn === 10) {
-          this.writeSem(this.x, qnorm, 5);
-        } else {
-          let meanNorm = 0;
-          for (let d = 0; d < dim; d++) meanNorm += this.x[d]! * this.x[d]!;
-          this.sem[5] = Math.sqrt(meanNorm + 1e-8) / 8;
-          this.sem[6] = this.attMax;
-          this.sem[7] = this.attEntropy;
-        }
-      } else {
-        this.embedMean(ids, this.x);
-        this.writeSem(this.x, qnorm, 0);
-      }
-      this.z.set(this.sem);
-      this.z.set(allFeats[li]!, semn);
-      this.linear({
-        out: this.h1,
-        w: this.arr.get("head.0.weight")!,
-        b: this.arr.get("head.0.bias")!,
-        x: this.z,
-        activation: "relu",
-      });
-      const h2 = this.h2.subarray(0, h2n);
-      this.linear({
-        out: h2,
-        w: this.arr.get("head.2.weight")!,
-        b: this.arr.get("head.2.bias")!,
-        x: this.h1.subarray(0, hidden),
-        activation: "relu",
-      });
-      let u = this.arr.get("util.bias")![0]!;
-      let s = this.arr.get("supp.bias")![0]!;
-      const uw = this.arr.get("util.weight")!;
-      const sw = this.arr.get("supp.weight")!;
-      for (let i = 0; i < h2n; i++) {
-        u += uw[i]! * h2[i]!;
-        s += sw[i]! * h2[i]!;
-      }
+      const [u, s] = this.scoreLineHead(ids, allFeats[li]!, qnorm, semn, h2n);
       utility[li] = u - (disableNullPenalty ? 0 : nullPenalty);
       support[li] = s;
     }
 
-    if (!depth) {
-      // Hierarchical evidence reading: any long multi-sentence line is a miniature document, not one atomic bag of
-      // ngrams. Score its sentence-like spans as a second exact pass and promote the best decisive span to the parent.
-      // Filler can no longer dilute a short fact merely because a renderer concatenated them into one physical line.
-      const spanLines: string[] = [];
-      const spanParent: number[] = [];
-      for (let i = 0; i < lines.length; i++) {
-        if (candidates && !candidates.has(i)) continue;
-        for (const span of this.evidenceSpans(lines[i]!)) {
-          spanParent.push(i);
-          spanLines.push(span);
-        }
-      }
-      if (spanLines.length) {
-        const inner = this.scoreInternal(intent, tool, args, spanLines.join("\n"), {
-          depth: 1,
-          disableNullPenalty: true,
-        });
-        const bestSpan = new Map<number, number>();
-        for (let i = 0; i < spanParent.length; i++) {
-          const parent = spanParent[i]!;
-          bestSpan.set(parent, Math.max(bestSpan.get(parent) ?? -1e9, inner.utility[i]!));
-        }
-        for (const [parent, best] of bestSpan) if (best >= 4) utility[parent] = Math.max(utility[parent]!, best);
+    if (!depth) this.promoteEvidenceSpans(intent, tool, args, lines, candidates, utility);
+    return { utility, support, nullPenalty };
+  }
+
+  /** Embed the intent+args query and project it through the query stack into this.q/qw (and qa when the
+   * semantic head uses attention). */
+  private projectQuery(intent: string, tool: string, args: string, qtokens0: ReadonlySet<string>): void {
+    const { bits, dim } = this.h;
+    const qcap = this.h.qcap ?? 48;
+    const qtypes0 = intentEvidenceTypes(intent);
+    const qids = toolNgrams(`${intent}\n${tool} ${args}`, bits, { cap: qcap, qtokens: qtokens0, qtypes: qtypes0 });
+    this.embedMean(qids, this.q0);
+    this.linear({
+      out: this.h1,
+      w: this.arr.get("qproj.0.weight")!,
+      b: this.arr.get("qproj.0.bias")!,
+      x: this.q0,
+      activation: "tanh",
+    });
+    this.linear({
+      out: this.q,
+      w: this.arr.get("qproj.2.weight")!,
+      b: this.arr.get("qproj.2.bias")!,
+      x: this.h1,
+      activation: "none",
+    });
+    this.linear({
+      out: this.qw,
+      w: this.arr.get("inter.weight")!,
+      b: new Float32Array(dim),
+      x: this.q,
+      activation: "none",
+    });
+    if ((this.h.semn ?? 5) >= 8)
+      this.linear({
+        out: this.qa,
+        w: this.arr.get("attn.weight")!,
+        b: new Float32Array(dim),
+        x: this.q,
+        activation: "none",
+      });
+  }
+
+  /** Hierarchical evidence reading: any long multi-sentence line is a miniature document, not one atomic bag
+   * of ngrams. Score its sentence-like spans as a second exact pass and promote the best decisive span to the
+   * parent. Filler can no longer dilute a short fact merely because a renderer concatenated them into one
+   * physical line. */
+  private promoteEvidenceSpans(
+    intent: string,
+    tool: string,
+    args: string,
+    lines: readonly string[],
+    candidates: ReadonlySet<number> | undefined,
+    utility: Float64Array,
+  ): void {
+    // Hierarchical evidence reading: any long multi-sentence line is a miniature document, not one atomic bag of
+    // ngrams. Score its sentence-like spans as a second exact pass and promote the best decisive span to the parent.
+    // Filler can no longer dilute a short fact merely because a renderer concatenated them into one physical line.
+    const spanLines: string[] = [];
+    const spanParent: number[] = [];
+    for (let i = 0; i < lines.length; i++) {
+      if (candidates && !candidates.has(i)) continue;
+      for (const span of this.evidenceSpans(lines[i]!)) {
+        spanParent.push(i);
+        spanLines.push(span);
       }
     }
-    return { utility, support, nullPenalty };
+    if (spanLines.length) {
+      const inner = this.scoreInternal(intent, tool, args, spanLines.join("\n"), {
+        depth: 1,
+        disableNullPenalty: true,
+      });
+      const bestSpan = new Map<number, number>();
+      for (let i = 0; i < spanParent.length; i++) {
+        const parent = spanParent[i]!;
+        bestSpan.set(parent, Math.max(bestSpan.get(parent) ?? -1e9, inner.utility[i]!));
+      }
+      for (const [parent, best] of bestSpan) if (best >= 4) utility[parent] = Math.max(utility[parent]!, best);
+    }
+  }
+
+  /** One line's forward pass through the embedding, semantic stats and the two-layer utility/support head. */
+  private scoreLineHead(
+    ids: readonly number[],
+    feats: Float64Array,
+    qnorm: number,
+    semn: number,
+    h2n: number,
+  ): [number, number] {
+    const { dim, hidden } = this.h;
+    if (semn >= 8) {
+      this.embedAttention(ids);
+      this.writeSem(this.xa, qnorm, 0);
+      if (semn === 10) {
+        this.writeSem(this.x, qnorm, 5);
+      } else {
+        let meanNorm = 0;
+        for (let d = 0; d < dim; d++) meanNorm += this.x[d]! * this.x[d]!;
+        this.sem[5] = Math.sqrt(meanNorm + 1e-8) / 8;
+        this.sem[6] = this.attMax;
+        this.sem[7] = this.attEntropy;
+      }
+    } else {
+      this.embedMean(ids, this.x);
+      this.writeSem(this.x, qnorm, 0);
+    }
+    this.z.set(this.sem);
+    this.z.set(feats, semn);
+    this.linear({
+      out: this.h1,
+      w: this.arr.get("head.0.weight")!,
+      b: this.arr.get("head.0.bias")!,
+      x: this.z,
+      activation: "relu",
+    });
+    const h2 = this.h2.subarray(0, h2n);
+    this.linear({
+      out: h2,
+      w: this.arr.get("head.2.weight")!,
+      b: this.arr.get("head.2.bias")!,
+      x: this.h1.subarray(0, hidden),
+      activation: "relu",
+    });
+    let u = this.arr.get("util.bias")![0]!;
+    let s = this.arr.get("supp.bias")![0]!;
+    const uw = this.arr.get("util.weight")!;
+    const sw = this.arr.get("supp.weight")!;
+    for (let i = 0; i < h2n; i++) {
+      u += uw[i]! * h2[i]!;
+      s += sw[i]! * h2[i]!;
+    }
+    return [u, s];
   }
 
   /** Utility/support logits for every output line, including hierarchical retrieval-item promotion. */
