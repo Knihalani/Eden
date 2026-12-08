@@ -233,7 +233,37 @@ const BUDGET = Number(opt("budget", "0.6"));
 const WORLD_FILE = opt("world-file", "");
 const SUITE = WORLD_FILE ? "pilot" : opt("suite", "heldout");
 const LOOKUPS = SUITE === "lookups";
-const SUITE_LIST = WORLD_FILE ? ["pilot"] : LOOKUPS ? ["lookups"] : parseSuites(SUITE);
+function failureLabel(e: unknown): string {
+  if (e instanceof BillingStopped) return "billing stopped";
+  if (isCapError(e)) return "request cap reached";
+  if (e instanceof Error) return e.message.slice(0, 60);
+  return "error";
+}
+
+function selectTasks(
+  connect: { replica: number } | undefined,
+  daySizes: readonly number[] | undefined,
+  baseTasks: Task[],
+  userPrefix: string,
+): Task[] {
+  if (connect) return CONNECT_AT.map((_, j) => baseTasks[(connect.replica + j) % baseTasks.length]!);
+  if (daySizes) return withDayRecaps(baseTasks, daySizes, (t, d) => recapOf(t, `${userPrefix}:day${d}:recap`));
+  if (DAY > 0) return withRecaps(baseTasks, DAY);
+  return baseTasks;
+}
+
+function graderModel() {
+  if (REPLAY_ONLY) return null;
+  if (isAnthropic(GRADER)) return labModel(ACCESS, { apiKey: "", model: GRADER }, "grader");
+  return chatModel(KEY ?? "", GRADER, { fetch: ACCESS.fetch, allowLogging: ACCESS.allowLogging });
+}
+
+function suiteListOf(): string[] {
+  if (WORLD_FILE) return ["pilot"];
+  if (LOOKUPS) return ["lookups"];
+  return parseSuites(SUITE);
+}
+const SUITE_LIST = suiteListOf();
 // `--days D` (H16, pi-user.ts): one user per seed over D days of `--day-size` requests (12-20), each day mixing
 // hidden, control and neutral requests in `--mix` proportion (1:1:8); the agent's transcript resets each day, Eden
 // persists. Eden's clock moves `--gap-min` minutes a request and `--night-h` hours between days (the world's now is
@@ -580,16 +610,10 @@ const checkReplay =
       )
     : null;
 const graderReplay = REPLAY_DIR
-  ? new ReplayModel(
-      join(REPLAY_DIR, "grader.jsonl"),
-      REPLAY_ONLY
-        ? null
-        : isAnthropic(GRADER)
-          ? labModel(ACCESS, { apiKey: "", model: GRADER }, "grader")
-          : chatModel(KEY ?? "", GRADER, { fetch: ACCESS.fetch, allowLogging: ACCESS.allowLogging }),
-      GRADER,
-      { salt: replaySalt("grader"), timing: REPLAY_TIMING },
-    )
+  ? new ReplayModel(join(REPLAY_DIR, "grader.jsonl"), graderModel(), GRADER, {
+      salt: replaySalt("grader"),
+      timing: REPLAY_TIMING,
+    })
   : null;
 /**
  * `--reuse-arms F`: the arms Eden takes no part in (`none`, `tools`: no partner, no `--act`) are copied from the
@@ -877,13 +901,7 @@ async function runWorld(
   const lateHeld = LATE ? holdPlanted(world, baseTasks) : null;
   let dayLate: { entry: LateEntry; r: RunResult }[] = [];
   const userPrefix = `w${seed}:user`;
-  const tasks = connect
-    ? CONNECT_AT.map((_, j) => baseTasks[(connect.replica + j) % baseTasks.length]!)
-    : daySizes
-      ? withDayRecaps(baseTasks, daySizes, (t, d) => recapOf(t, `${userPrefix}:day${d}:recap`))
-      : DAY > 0
-        ? withRecaps(baseTasks, DAY)
-        : baseTasks;
+  const tasks = selectTasks(connect, daySizes, baseTasks, userPrefix);
   const sources = simSources(world, CONNECTORS.profiles, TIME_SCALE, seed);
   const notify = pushNotifier(sources, CONNECTORS, seed, world.now);
   const {
@@ -1227,14 +1245,7 @@ async function runWorld(
       } catch (e) {
         // A failed grading call leaves the result ungraded (reported), never scored as a miss. The status line
         // only: an error body can quote the request.
-        failure =
-          e instanceof BillingStopped
-            ? "billing stopped"
-            : isCapError(e)
-              ? "request cap reached"
-              : e instanceof Error
-                ? e.message.slice(0, 60)
-                : "error";
+        failure = failureLabel(e);
       } finally {
         if (reserved) settle(est * 2, cost, "grader");
         tl.end(g, { cost, ...(failure ? { error: failure } : {}) });
@@ -1297,7 +1308,10 @@ async function runWorld(
     }
     // An hour between tasks: Eden's clock, for its caches and planner. `--days`: `--gap-min` between requests and
     // `--night-h` before each day after the first (the recap closed the day before).
-    if (!connect) clock += daySizes ? (newDay && dayNo >= 0 ? NIGHT_MS : GAP_MS) : 3_600_000;
+    if (!connect) {
+      const dayStep = newDay && dayNo >= 0 ? NIGHT_MS : GAP_MS;
+      clock += daySizes ? dayStep : 3_600_000;
+    }
     // Between tasks no task's timeline is current: the sync's tick, the notices and a recap's notice are background,
     // counted in the stream's `sourceCalls` and not in the previous task's window (A3 review; before it they were).
     current = null;
@@ -1766,7 +1780,8 @@ async function runWorld(
           }
           // A usage chunk with no cost (it should not happen on OpenRouter) is priced at the list price; a reported
           // cost stands, a free model's $0 included.
-          const cost = q.costed ? q.cost : q.in || q.out ? worstCase(MODEL, q.in * 4, q.out) : 0;
+          const uncosted = q.in || q.out ? worstCase(MODEL, q.in * 4, q.out) : 0;
+          const cost = q.costed ? q.cost : uncosted;
           settle(est, cost, "agent");
           r.modelCalls++;
           r.promptTokens += q.in;
