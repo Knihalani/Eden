@@ -145,7 +145,9 @@ export function qcFamilies(
 /** A fixed hash of a cluster id to a split: 80% train, 10% val, 10% test, the same on every run. */
 export function splitOfCluster(cluster: string): "train" | "val" | "test" {
   const x = parseInt(createHash("sha256").update(`m2-synth/${cluster}`).digest("hex").slice(0, 8), 16) / 0xffffffff;
-  return x < 0.8 ? "train" : x < 0.9 ? "val" : "test";
+  if (x < 0.8) return "train";
+  if (x < 0.9) return "val";
+  return "test";
 }
 
 /** The highest trigram-shingle Jaccard of a text against the train templates' request, fact and decoy texts. */

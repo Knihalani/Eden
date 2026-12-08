@@ -385,16 +385,16 @@ export async function runScenarios(scenarios: Scenario[], options: RunOptions): 
     const oracle = maker instanceof OracleReader ? maker : null;
     const uncapped = { callsPerSession: Infinity, usdPerSession: Infinity, usdPerUserDay: Infinity };
     // The live reader is the one `buildPartner` wires: `ModelReaderMaker` on the role model, the default limits.
-    const reader = maker
-      ? new AskReader({ maker, budget: budget(uncapped), now })
-      : options.readerModel
-        ? new AskReader({
-            maker: new ModelReaderMaker(options.readerModel),
-            budget: budget(),
-            now,
-            ...(options.onReaderFailure ? { onFailure: options.onReaderFailure } : {}),
-          })
-        : null;
+    let reader: AskReader | null = null;
+    if (maker) reader = new AskReader({ maker, budget: budget(uncapped), now });
+    else if (options.readerModel) {
+      reader = new AskReader({
+        maker: new ModelReaderMaker(options.readerModel),
+        budget: budget(),
+        now,
+        ...(options.onReaderFailure ? { onFailure: options.onReaderFailure } : {}),
+      });
+    }
     // The push check (D828) on the reader's model, as `buildPartner` wires it with a key: only under `--live`.
     const checker =
       options.readerModel && { ...DEFAULT_CONFIG, ...options.config }.pushCheck

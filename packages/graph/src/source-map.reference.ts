@@ -369,7 +369,12 @@ export class SourceMap {
     for (const [sourceId, [count]] of added) rows.push({ sourceId, count });
     // SQLite's text order is by bytes; `<` on JS strings is by UTF-16 units, the same order for any id without
     // characters past U+FFFF, which ids (`isId`) never hold.
-    return rows.sort((a, b) => b.count - a.count || (a.sourceId < b.sourceId ? -1 : a.sourceId > b.sourceId ? 1 : 0));
+    return rows.sort((a, b) => {
+      if (b.count - a.count !== 0) return b.count - a.count;
+      if (a.sourceId < b.sourceId) return -1;
+      if (a.sourceId > b.sourceId) return 1;
+      return 0;
+    });
   }
 
   /**
