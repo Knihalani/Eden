@@ -3,6 +3,19 @@ import { existsSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { edenHome } from "@eden/protocol";
 
+function usageError(
+  home: string | undefined,
+  paths: readonly unknown[],
+  excludeDirs: readonly string[],
+  usage: string,
+): string {
+  if (home === "") return `eden-local init: --home needs a directory\n${usage}`;
+  if (paths.length === 0) return `eden-local init: give at least one path\n${usage}`;
+  if (excludeDirs.some((d) => !d.trim() || d.includes("/") || d.includes("\\")))
+    return `eden-local init: --exclude-dir needs a directory name, not a path\n${usage}`;
+  return `eden-local init: bad --id\n${usage}`;
+}
+
 const usage =
   "usage: eden-local init [--home DIR] [--id notes] [--exclude-dir NAME] [--force] <file-or-directory-or-glob> [more paths…]";
 
@@ -39,15 +52,7 @@ export function runLocalInit(args: string[], env = process.env, cwd = process.cw
     paths.length === 0 ||
     excludeDirs.some((d) => !d.trim() || d.includes("/") || d.includes("\\"))
   ) {
-    console.error(
-      home === ""
-        ? `eden-local init: --home needs a directory\n${usage}`
-        : paths.length === 0
-          ? `eden-local init: give at least one path\n${usage}`
-          : excludeDirs.some((d) => !d.trim() || d.includes("/") || d.includes("\\"))
-            ? `eden-local init: --exclude-dir needs a directory name, not a path\n${usage}`
-            : `eden-local init: bad --id\n${usage}`,
-    );
+    console.error(usageError(home, paths, excludeDirs, usage));
     return 2;
   }
   const dir = home ?? env.EDEN_HOME ?? edenHome();

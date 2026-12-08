@@ -315,7 +315,7 @@ export class Isotonic {
       p = x1 === x0 ? ys[hi]! : ys[lo]! + ((score - x0) / (x1 - x0)) * (ys[hi]! - ys[lo]!);
     }
     const e = this.eps;
-    return p < e ? e : p > 1 - e ? 1 - e : p;
+    return Math.min(1 - e, Math.max(e, p));
   }
 }
 
@@ -326,7 +326,7 @@ export function logLoss(p: Float64Array, labels: Uint8Array, n: number, eps: num
   for (let i = 0; i < n; i++) {
     let q = p[i]!;
     if (Number.isNaN(q)) continue;
-    q = q < eps ? eps : q > 1 - eps ? 1 - eps : q;
+    q = Math.min(1 - eps, Math.max(eps, q));
     sum -= labels[i] === 1 ? Math.log(q) : Math.log1p(-q);
     m++;
   }

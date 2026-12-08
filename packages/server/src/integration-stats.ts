@@ -149,14 +149,10 @@ export class IntegrationStats {
       else c.userWait.full++;
     }
     if (e.kind === "tool_call" && typeof e.tool === "string" && isActingTool(e.tool)) c.actingToolCalls++;
-    const bit =
-      e.kind === "session_start"
-        ? START
-        : e.kind === "user_message"
-          ? USER
-          : e.kind === "agent_message" || e.kind === "tool_call" || e.kind === "tool_result"
-            ? AGENT
-            : 0;
+    let bit = 0;
+    if (e.kind === "session_start") bit = START;
+    else if (e.kind === "user_message") bit = USER;
+    else if (e.kind === "agent_message" || e.kind === "tool_call" || e.kind === "tool_result") bit = AGENT;
     this.flag(t, e.userId, e.sessionId, bit);
     if (pending) {
       c.pendingReplies++;

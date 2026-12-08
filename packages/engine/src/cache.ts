@@ -1468,8 +1468,10 @@ export class ItemCache {
         // The new copy's fields, its text still packed (the held bytes reused: same words, no second compression). A
         // copy equal in every field keeps the object held (D1722), so what is memoised per item object (the conflict
         // test's `analyse`, `ownText`, the card order's heads) still answers: a lookup re-stores every item it finds.
-        const fresh =
-          same && sameFields(old.item, item) ? old.item : this.limits.packText ? repackLike(item, old.item) : item;
+        let fresh: typeof item;
+        if (same && sameFields(old.item, item)) fresh = old.item;
+        else if (this.limits.packText) fresh = repackLike(item, old.item);
+        else fresh = item;
         // The people and the offset counted out for the old copy and in for the new (the tallies are apart: neither
         // reads the other's state). The same object held is read once for both (`retally`, D1951).
         indexEntry(u, old, -1);
@@ -2181,8 +2183,9 @@ export class ItemCache {
         // D2094: a multi-word party's contraction joins it too — "american express" answering to "amex" — held
         // aside so a contraction that spells a real part keeps the part's meaning, while two names sharing one
         // contraction both expand it.
-        const con =
-          ws.length === 2 ? ws[0]!.slice(0, 2) + ws[1]!.slice(0, 2) : ws.length > 2 ? ws.map((w) => w[0]).join("") : "";
+        let con = "";
+        if (ws.length === 2) con = ws[0]!.slice(0, 2) + ws[1]!.slice(0, 2);
+        else if (ws.length > 2) con = ws.map((w) => w[0]).join("");
         // Three letters is the common acronym length ("HMRC", "UPS"): short enough that a collision with a real
         // part is rare, and the part wins when it happens (above).
         if (con.length >= 3) {
