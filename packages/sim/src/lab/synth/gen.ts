@@ -302,14 +302,7 @@ function plan() {
       const f = rng.pick(least);
       uses.set(f.id, min + 1);
       const r = rng.next();
-      const timing: Timing =
-        r < TIMING_SHARE.silent
-          ? "silent"
-          : r < TIMING_SHARE.silent + TIMING_SHARE.late
-            ? "late"
-            : r < TIMING_SHARE.silent + TIMING_SHARE.late + TIMING_SHARE.multiday
-              ? "multiday"
-              : "static";
+      const timing: Timing = timingOf(r);
       // About a quarter of facts live in a rarely used source. Families name one about half the time (pilot: 64% of
       // tasks rare when every such family kept it), so a family's rare source is kept 40% of the time and a common
       // one moves to a rare source that fits the area 12% of the time.
@@ -320,14 +313,7 @@ function plan() {
         source = rng.pick([...RARE_FOR[area], ...COMMON_FOR[area]].filter((s) => EDITABLE.has(s)));
       if (source in RARE_SOURCES) rareUsed.add(source);
       const requestAt = SYNTH_NOW + 30 * 60_000 + ti * 40 * 60_000;
-      const factAt =
-        timing === "late"
-          ? requestAt + rng.int(90, 300) * 60_000
-          : timing === "multiday"
-            ? SYNTH_NOW + DAY + rng.int(4, 8) * HOUR
-            : timing === "silent"
-              ? requestAt - rng.int(2, 40) * HOUR
-              : null;
+      const factAt = factAtOf(timing, requestAt, rng);
       tasks.push({
         task: `t${ti + 1}`,
         family: f.id,
@@ -446,14 +432,7 @@ function taskJobs(): Job[] {
     const persona = `${w.persona.first} ${w.persona.last} <${w.persona.email}>, ${w.persona.job}, ${w.persona.city}; ${w.persona.household}`;
     const people = w.people.map((x) => `${x.full} <${x.email}> (${x.role ?? x.relation})`).join("; ");
     for (const t of p.tasks) {
-      const timing =
-        t.timing === "static"
-          ? TIMING_TEXT.static(dayName(t.decoyDay))
-          : t.timing === "silent"
-            ? TIMING_TEXT.silent(at(t.factAt!), t.source)
-            : t.timing === "late"
-              ? TIMING_TEXT.late(at(t.factAt!))
-              : TIMING_TEXT.multiday(at(t.requestAt), at(t.factAt!), at(t.followAt!));
+      const timing = timingTextOf(t);
       jobs.push({
         key: `task/${p.id}/${t.task}`,
         role: "m2.task",
@@ -551,6 +530,33 @@ const KIND_OF: Record<string, SynthItem["kind"]> = {
   ...Object.fromEntries(Object.entries(RARE_SOURCES).map(([k, v]) => [k, v.kind])),
 };
 const MAIL_KINDS = new Set(["mail", "notification", "newsletter", "promo"]);
+function timingOf(r: number): Timing {
+  if (r < TIMING_SHARE.silent) return "silent";
+  if (r < TIMING_SHARE.silent + TIMING_SHARE.late) return "late";
+  if (r < TIMING_SHARE.silent + TIMING_SHARE.late + TIMING_SHARE.multiday) return "multiday";
+  return "static";
+}
+
+function factAtOf(timing: Timing, requestAt: number, rng: { int: (lo: number, hi: number) => number }): number | null {
+  if (timing === "late") return requestAt + rng.int(90, 300) * 60_000;
+  if (timing === "multiday") return SYNTH_NOW + DAY + rng.int(4, 8) * HOUR;
+  if (timing === "silent") return requestAt - rng.int(2, 40) * HOUR;
+  return null;
+}
+
+function timingTextOf(t: TaskPlan): string {
+  if (t.timing === "static") return TIMING_TEXT.static(dayName(t.decoyDay));
+  if (t.timing === "silent") return TIMING_TEXT.silent(at(t.factAt!), t.source);
+  if (t.timing === "late") return TIMING_TEXT.late(at(t.factAt!));
+  return TIMING_TEXT.multiday(at(t.requestAt), at(t.factAt!), at(t.followAt!));
+}
+
+function synthKindOf(source: string, raw: { kind?: unknown }): SynthItem["kind"] {
+  if (source === "gmail") return MAIL_KINDS.has(String(raw.kind)) ? (raw.kind as SynthItem["kind"]) : "mail";
+  if (source === "crm") return raw.kind === "contact" ? "contact" : "deal";
+  return KIND_OF[source]!;
+}
+
 const parseWho = (s: string | undefined) => {
   const m = /^\s*"?([^<"]+?)"?\s*<([^>]+)>/.exec(s ?? "");
   if (!m) return undefined;
@@ -571,16 +577,7 @@ function toItem(raw: RawItem, id: string, persona: { full: string; first: string
   if (!["gmail", "calendar", "drive", "slack", "crm", ...Object.keys(RARE_SOURCES)].includes(source)) return undefined;
   if (!raw.text || !raw.title) return undefined;
   const t = atMs ?? timeOf(raw.day, raw.time);
-  const kind: SynthItem["kind"] =
-    source === "gmail"
-      ? MAIL_KINDS.has(String(raw.kind))
-        ? (raw.kind as SynthItem["kind"])
-        : "mail"
-      : source === "crm"
-        ? raw.kind === "contact"
-          ? "contact"
-          : "deal"
-        : KIND_OF[source]!;
+  const kind: SynthItem["kind"] = synthKindOf(source, raw);
   const from = parseWho(raw.from);
   const item: SynthItem = { id, source, kind, title: String(raw.title).slice(0, 200), text: String(raw.text), at: t };
   if (source === "gmail" && from) {
