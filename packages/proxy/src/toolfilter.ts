@@ -2201,6 +2201,193 @@ function diffRemovedLinesOf(lines: readonly string[]): Set<number> {
   return removed;
 }
 
+/** `filter`'s compound-completeness pass: type-incomplete selections enter record-bound completion. */
+function compoundCompleteness(ctx: RescueCtx): void {
+  if ((!ctx.chosen.size || ctx.statusTypes.length >= 2) && ctx.statusTypes.length) {
+    const matches: number[] = [];
+    const compoundSubjects = new Set(
+      (ctx.intent.toLowerCase().match(/\b[a-z0-9]+(?:-[a-z0-9]+)+\b/g) ?? []).filter((x) => x.length > 4),
+    );
+    const matchesCompoundSubject = (line: string): boolean => {
+      if (!compoundSubjects.size) return true;
+      const rawLow = line.toLowerCase();
+      const normalized = normText(line);
+      for (const subject of compoundSubjects) {
+        if (compoundTermMatches(rawLow, subject) || compoundTermMatches(normalized, subject.replaceAll("-", " ")))
+          return true;
+      }
+      return false;
+    };
+    // Type coverage counts only valid answers: a stale or rejected line the model trusted does not satisfy
+    // its part of a compound question, so the completion machinery still engages.
+    const chosenTypeCover = new Set<string>();
+    for (const c of ctx.chosen)
+      for (const type of ctx.statusTypes) if (ctx.validCover(c, type)) chosenTypeCover.add(type);
+    const compoundActive =
+      !ctx.chosen.size || (ctx.statusTypes.length >= 2 && ctx.statusTypes.some((type) => !chosenTypeCover.has(type)));
+    for (let i = 0; i < ctx.lines.length; i++) {
+      if (!compoundActive) break;
+      const low = ctx.normOf(i);
+      const range = ctx.jsonRecordRange(i);
+      const recordText = range?.text ?? "";
+      const evidenceText = recordText || ctx.lines[i]!;
+      const recordFields = range
+        ? recordFieldsAt(ctx.lines, ctx.ranges()!, range)
+        : { status: "", subject: "", account: "" };
+      const recordStatus = recordFields.status.toLowerCase();
+      const recordSubject = recordFields.subject;
+      const recordAccount = recordFields.account.toLowerCase();
+      if (ctx.requiredAccount && recordAccount && recordAccount.toLowerCase() !== ctx.requiredAccount) continue;
+      const subjectMatched = recordText
+        ? ctx.rescueOverlapCount(ctx.lines[i]!) >= 1 || ctx.rescueOverlapCount(recordSubject) >= 1
+        : ctx.rescueOverlapCount(ctx.lines[i]!) >= 1;
+      if (
+        !subjectMatched ||
+        !matchesCompoundSubject(evidenceText) ||
+        !ctx.lineEligible(i, low) ||
+        (!ctx.wantsResolution && staleRecordStatus(recordStatus))
+      )
+        continue;
+      const structuredRecord =
+        recordText.length > 0 ||
+        (ctx.lines[i]!.match(/,/g)?.length ?? 0) >= 4 ||
+        (ctx.lines[i]!.match(/\|/g)?.length ?? 0) >= 3 ||
+        (ctx.lines[i]!.match(/\S\s{2,}\S/g)?.length ?? 0) >= 3;
+      const responsive = structuredRecord && ctx.statusTypes.some((type) => responsiveType(type, low, ctx.lines[i]!));
+      if (responsive) matches.push(i);
+    }
+    // Uniqueness binds at record granularity, not line granularity: a compound JSON answer naturally matches
+    // both its contact and its deadline line, and those are one answer, not competing evidence. Competing
+    // records still cancel the rescue exactly as competing rows do for CSV and aligned tables.
+    // Partial selections seed the grouping directly: the model may have picked a responsive line whose
+    // scan filters (subject overlap, host or temporal cues) differ from the rescue's, but it still belongs
+    // to the record its completeness is judged against.
+    if (compoundActive)
+      for (const c of ctx.chosen) {
+        if (matches.includes(c)) continue;
+        if (ctx.statusTypes.some((type) => ctx.validCover(c, type))) matches.push(c);
+      }
+    // Matches merge into one answer at their nearest common ancestor, provided the merge never crosses an
+    // array boundary: a contact in metadata and a deadline in a dates object of the same record share the
+    // record at one array level, while sibling records only meet above the array that separates them — even
+    // when a response wrapper carries its own status field.
+    const objectChain = (obj: number): number[] => {
+      const chain: number[] = [];
+      for (let depth = 0; obj >= 0 && depth < 8; depth++) {
+        chain.push(obj);
+        obj = ctx.ranges()!.inner[obj] ?? -1;
+      }
+      return chain;
+    };
+    const mergeKey = (a: number, b: number): number => {
+      if (a < 0 || b < 0 || !ctx.ranges()) return -1;
+      const chainA = objectChain(a);
+      const chainB = new Set(objectChain(b));
+      const shared = chainA.find((x) => chainB.has(x));
+      if (shared === undefined) return -1;
+      const depth = ctx.ranges()!.arrayDepth.get(shared) ?? -1;
+      if ((ctx.ranges()!.arrayDepth.get(a) ?? -1) !== depth || (ctx.ranges()!.arrayDepth.get(b) ?? -1) !== depth)
+        return -1;
+      return shared;
+    };
+    const recordRangeOf = (key: number): { text: string; start: number; end: number } | null => {
+      if (key < 0 || !ctx.ranges()) return null;
+      const end = ctx.ranges()!.endByStart.get(key);
+      if (end === undefined || end <= key) return null;
+      let text = ctx.ranges()!.textByStart.get(key);
+      if (text === undefined) {
+        text = ctx.lines.slice(key, end + 1).join("\n");
+        ctx.ranges()!.textByStart.set(key, text);
+      }
+      return { text, start: key, end };
+    };
+    const groups = new Map<number, number[]>();
+    for (const m of matches) {
+      let key = ctx.jsonRecordRange(m)?.start ?? -(m + 1);
+      if (key >= 0) {
+        for (const existing of [...groups.keys()]) {
+          if (existing < 0) continue;
+          const mergedKey = mergeKey(existing, key);
+          if (mergedKey >= 0) {
+            const merged = groups.get(existing)!;
+            groups.delete(existing);
+            groups.set(mergedKey, merged);
+            key = mergedKey;
+            break;
+          }
+        }
+      }
+      const group = groups.get(key);
+      if (group) group.push(m);
+      else groups.set(key, [m]);
+    }
+    if (groups.size === 1) {
+      const groupKey = groups.keys().next().value!;
+      const groupMatches = groups.values().next().value!;
+      const rescued = groupMatches[0]!;
+      const range = groupKey >= 0 ? recordRangeOf(groupKey) : ctx.jsonRecordRange(rescued);
+      // Compound questions need every requested type in the output, not just somewhere in the record: a contact
+      // line whose record also holds the deadline elsewhere must emit that deadline line or fail open rather
+      // than answer half the question.
+      const emit = new Set(groupMatches);
+      let complete = true;
+      for (const type of ctx.statusTypes) {
+        if ([...emit].some((li) => ctx.validCover(li, type))) continue;
+        let cover = -1;
+        if (range) {
+          for (let li = range.start + 1; li < range.end; li++) {
+            const coverLow = normText(ctx.lines[li]!);
+            if (!responsiveType(type, coverLow, ctx.lines[li]!) || !ctx.lineEligible(li, coverLow)) continue;
+            const coverRange = ctx.jsonRecordRange(li);
+            if (!coverRange) continue;
+            // The scan range spans nested arrays too, but a deadline inside an arrayed sub-record belongs
+            // to that sub-record, not to the group record — apply the same array-boundary rule as grouping.
+            if (groupKey >= 0 && mergeKey(coverRange.start, groupKey) < 0) continue;
+            const coverFields = recordFieldsAt(ctx.lines, ctx.ranges()!, coverRange);
+            if (!ctx.wantsResolution && staleRecordStatus(coverFields.status)) continue;
+            if (ctx.requiredAccount && coverFields.account && coverFields.account.toLowerCase() !== ctx.requiredAccount)
+              continue;
+            cover = li;
+            break;
+          }
+        }
+        if (cover < 0) {
+          complete = false;
+          break;
+        }
+        emit.add(cover);
+      }
+      if (complete) {
+        for (const x of emit) ctx.add(x);
+      } else if (ctx.chosen.size && compoundActive && groupKey >= 0) {
+        // An incompletable record-anchored compound must not answer half the question: drop the partial
+        // ctx.lines the model selected from this record and let the fail-open/null machinery decide.
+        for (const x of [...ctx.chosen]) {
+          if (groupMatches.includes(x) || (range && x > range.start && x < range.end)) {
+            ctx.remove(x);
+            ctx.suppressed.add(x);
+          }
+        }
+      }
+    }
+    // Independently of grouping, a model-selected line that is responsive to a demanded type but invalid as
+    // coverage — a closed renewal, another subject's nested record, an arrayed sub-record — is not evidence for
+    // this query. It only survives typechecking because cue types look alike in isolation, so veto it here.
+    if (compoundActive) {
+      for (const x of [...ctx.chosen]) {
+        const xlow = ctx.normOf(x);
+        if (
+          ctx.statusTypes.some((type) => responsiveType(type, xlow, ctx.lines[x]!)) &&
+          !ctx.statusTypes.some((type) => ctx.validCover(x, type))
+        ) {
+          ctx.remove(x);
+          ctx.suppressed.add(x);
+        }
+      }
+    }
+  }
+}
+
 /** `filter`'s repetition rescue: a unique row echoing the same reference/date/amount in metadata and prose. */
 function repetitionRescue(ctx: RescueCtx): void {
   if (ctx.chosen.size) return;
@@ -2340,7 +2527,7 @@ function dominantEvidenceRescue(ctx: RescueCtx): void {
  * and the closures that mutate it. Assembled once per call so each pass can live outside `filter`'s body.
  */
 interface RescueCtx {
-  readonly lines: readonly string[];
+  readonly lines: string[];
   readonly intent: string;
   readonly args: string;
   readonly utility: Float64Array;
@@ -2365,6 +2552,14 @@ interface RescueCtx {
   readonly wantsResolution: boolean;
   readonly normOf: (i: number) => string;
   readonly wrongContextOrTime: (i: number) => boolean;
+  readonly statusTypes: readonly string[];
+  readonly requiredAccount: string;
+  readonly suppressed: Set<number>;
+  readonly remove: (i: number) => void;
+  readonly validCover: (li: number, type: string) => boolean;
+  readonly lineEligible: (i: number, low: string) => boolean;
+  readonly jsonRecordRange: (i: number) => { text: string; start: number; end: number } | null;
+  readonly ranges: () => JsonRanges | null;
 }
 
 /** `filter`'s mechanism rescue: a decisive numbered/bold line when nothing else survived the ordinary threshold. */
@@ -3177,6 +3372,9 @@ export class ToolFilter {
       if (!add(i)) continue;
       overlapBest = Math.max(overlapBest, overlap);
     }
+    const statusTypes = ["error", "version", "blocked", "config", "deadline", "cost", "reference", "owner"].filter(
+      (x) => qtypes.has(x),
+    );
     const rescueCtx: RescueCtx = {
       lines,
       intent,
@@ -3203,6 +3401,14 @@ export class ToolFilter {
       wantsResolution,
       normOf,
       wrongContextOrTime,
+      statusTypes,
+      requiredAccount,
+      suppressed,
+      remove,
+      validCover,
+      lineEligible,
+      jsonRecordRange,
+      ranges: () => jsonRanges,
     };
     // Mechanism evidence often has zero content-word overlap with the question ("what is the stage called?" versus
     // the component name), so its calibrated utility sits below exact-match evidence even when it is clearly dominant.
@@ -3230,194 +3436,11 @@ export class ToolFilter {
     // Operational status is part of meaning, not just wording: a resolved incident is not the current error and an
     // inactive row is not the deployed build. Apply that only to unique zero-selection rescues, with historical
     // queries exempted by the ordinary stale-evidence rules above.
-    const statusTypes = ["error", "version", "blocked", "config", "deadline", "cost", "reference", "owner"].filter(
-      (x) => qtypes.has(x),
-    );
     // Compound completeness is enforced however the selection arose: a model answering only half a compound
     // question is exactly as dangerous as one answering nothing, so type-incomplete partial selections enter
     // the same record-bound completion path as the zero-selection rescue. The widened entry gate is cheap:
     // the scan below exits immediately unless the selection is empty or genuinely type-incomplete.
-    if ((!chosen.size || statusTypes.length >= 2) && statusTypes.length) {
-      const matches: number[] = [];
-      const compoundSubjects = new Set(
-        (intent.toLowerCase().match(/\b[a-z0-9]+(?:-[a-z0-9]+)+\b/g) ?? []).filter((x) => x.length > 4),
-      );
-      const matchesCompoundSubject = (line: string): boolean => {
-        if (!compoundSubjects.size) return true;
-        const rawLow = line.toLowerCase();
-        const normalized = normText(line);
-        for (const subject of compoundSubjects) {
-          if (compoundTermMatches(rawLow, subject) || compoundTermMatches(normalized, subject.replaceAll("-", " ")))
-            return true;
-        }
-        return false;
-      };
-      // Type coverage counts only valid answers: a stale or rejected line the model trusted does not satisfy
-      // its part of a compound question, so the completion machinery still engages.
-      const chosenTypeCover = new Set<string>();
-      for (const c of chosen) for (const type of statusTypes) if (validCover(c, type)) chosenTypeCover.add(type);
-      const compoundActive =
-        !chosen.size || (statusTypes.length >= 2 && statusTypes.some((type) => !chosenTypeCover.has(type)));
-      for (let i = 0; i < lines.length; i++) {
-        if (!compoundActive) break;
-        const low = normOf(i);
-        const range = jsonRecordRange(i);
-        const recordText = range?.text ?? "";
-        const evidenceText = recordText || lines[i]!;
-        const recordFields = range
-          ? recordFieldsAt(lines, jsonRanges!, range)
-          : { status: "", subject: "", account: "" };
-        const recordStatus = recordFields.status.toLowerCase();
-        const recordSubject = recordFields.subject;
-        const recordAccount = recordFields.account.toLowerCase();
-        if (requiredAccount && recordAccount && recordAccount.toLowerCase() !== requiredAccount) continue;
-        const subjectMatched = recordText
-          ? rescueOverlapCount(lines[i]!) >= 1 || rescueOverlapCount(recordSubject) >= 1
-          : rescueOverlapCount(lines[i]!) >= 1;
-        if (
-          !subjectMatched ||
-          !matchesCompoundSubject(evidenceText) ||
-          !lineEligible(i, low) ||
-          (!wantsResolution && staleRecordStatus(recordStatus))
-        )
-          continue;
-        const structuredRecord =
-          recordText.length > 0 ||
-          (lines[i]!.match(/,/g)?.length ?? 0) >= 4 ||
-          (lines[i]!.match(/\|/g)?.length ?? 0) >= 3 ||
-          (lines[i]!.match(/\S\s{2,}\S/g)?.length ?? 0) >= 3;
-        const responsive = structuredRecord && statusTypes.some((type) => responsiveType(type, low, lines[i]!));
-        if (responsive) matches.push(i);
-      }
-      // Uniqueness binds at record granularity, not line granularity: a compound JSON answer naturally matches
-      // both its contact and its deadline line, and those are one answer, not competing evidence. Competing
-      // records still cancel the rescue exactly as competing rows do for CSV and aligned tables.
-      // Partial selections seed the grouping directly: the model may have picked a responsive line whose
-      // scan filters (subject overlap, host or temporal cues) differ from the rescue's, but it still belongs
-      // to the record its completeness is judged against.
-      if (compoundActive)
-        for (const c of chosen) {
-          if (matches.includes(c)) continue;
-          if (statusTypes.some((type) => validCover(c, type))) matches.push(c);
-        }
-      // Matches merge into one answer at their nearest common ancestor, provided the merge never crosses an
-      // array boundary: a contact in metadata and a deadline in a dates object of the same record share the
-      // record at one array level, while sibling records only meet above the array that separates them — even
-      // when a response wrapper carries its own status field.
-      const objectChain = (obj: number): number[] => {
-        const chain: number[] = [];
-        for (let depth = 0; obj >= 0 && depth < 8; depth++) {
-          chain.push(obj);
-          obj = jsonRanges!.inner[obj] ?? -1;
-        }
-        return chain;
-      };
-      const mergeKey = (a: number, b: number): number => {
-        if (a < 0 || b < 0 || !jsonRanges) return -1;
-        const chainA = objectChain(a);
-        const chainB = new Set(objectChain(b));
-        const shared = chainA.find((x) => chainB.has(x));
-        if (shared === undefined) return -1;
-        const depth = jsonRanges.arrayDepth.get(shared) ?? -1;
-        if ((jsonRanges.arrayDepth.get(a) ?? -1) !== depth || (jsonRanges.arrayDepth.get(b) ?? -1) !== depth) return -1;
-        return shared;
-      };
-      const recordRangeOf = (key: number): { text: string; start: number; end: number } | null => {
-        if (key < 0 || !jsonRanges) return null;
-        const end = jsonRanges.endByStart.get(key);
-        if (end === undefined || end <= key) return null;
-        let text = jsonRanges.textByStart.get(key);
-        if (text === undefined) {
-          text = lines.slice(key, end + 1).join("\n");
-          jsonRanges.textByStart.set(key, text);
-        }
-        return { text, start: key, end };
-      };
-      const groups = new Map<number, number[]>();
-      for (const m of matches) {
-        let key = jsonRecordRange(m)?.start ?? -(m + 1);
-        if (key >= 0) {
-          for (const existing of [...groups.keys()]) {
-            if (existing < 0) continue;
-            const mergedKey = mergeKey(existing, key);
-            if (mergedKey >= 0) {
-              const merged = groups.get(existing)!;
-              groups.delete(existing);
-              groups.set(mergedKey, merged);
-              key = mergedKey;
-              break;
-            }
-          }
-        }
-        const group = groups.get(key);
-        if (group) group.push(m);
-        else groups.set(key, [m]);
-      }
-      if (groups.size === 1) {
-        const groupKey = groups.keys().next().value!;
-        const groupMatches = groups.values().next().value!;
-        const rescued = groupMatches[0]!;
-        const range = groupKey >= 0 ? recordRangeOf(groupKey) : jsonRecordRange(rescued);
-        // Compound questions need every requested type in the output, not just somewhere in the record: a contact
-        // line whose record also holds the deadline elsewhere must emit that deadline line or fail open rather
-        // than answer half the question.
-        const emit = new Set(groupMatches);
-        let complete = true;
-        for (const type of statusTypes) {
-          if ([...emit].some((li) => validCover(li, type))) continue;
-          let cover = -1;
-          if (range) {
-            for (let li = range.start + 1; li < range.end; li++) {
-              const coverLow = normText(lines[li]!);
-              if (!responsiveType(type, coverLow, lines[li]!) || !lineEligible(li, coverLow)) continue;
-              const coverRange = jsonRecordRange(li);
-              if (!coverRange) continue;
-              // The scan range spans nested arrays too, but a deadline inside an arrayed sub-record belongs
-              // to that sub-record, not to the group record — apply the same array-boundary rule as grouping.
-              if (groupKey >= 0 && mergeKey(coverRange.start, groupKey) < 0) continue;
-              const coverFields = recordFieldsAt(lines, jsonRanges!, coverRange);
-              if (!wantsResolution && staleRecordStatus(coverFields.status)) continue;
-              if (requiredAccount && coverFields.account && coverFields.account.toLowerCase() !== requiredAccount)
-                continue;
-              cover = li;
-              break;
-            }
-          }
-          if (cover < 0) {
-            complete = false;
-            break;
-          }
-          emit.add(cover);
-        }
-        if (complete) {
-          for (const x of emit) add(x);
-        } else if (chosen.size && compoundActive && groupKey >= 0) {
-          // An incompletable record-anchored compound must not answer half the question: drop the partial
-          // lines the model selected from this record and let the fail-open/null machinery decide.
-          for (const x of [...chosen]) {
-            if (groupMatches.includes(x) || (range && x > range.start && x < range.end)) {
-              remove(x);
-              suppressed.add(x);
-            }
-          }
-        }
-      }
-      // Independently of grouping, a model-selected line that is responsive to a demanded type but invalid as
-      // coverage — a closed renewal, another subject's nested record, an arrayed sub-record — is not evidence for
-      // this query. It only survives typechecking because cue types look alike in isolation, so veto it here.
-      if (compoundActive) {
-        for (const x of [...chosen]) {
-          const xlow = normOf(x);
-          if (
-            statusTypes.some((type) => responsiveType(type, xlow, lines[x]!)) &&
-            !statusTypes.some((type) => validCover(x, type))
-          ) {
-            remove(x);
-            suppressed.add(x);
-          }
-        }
-      }
-    }
+    compoundCompleteness(rescueCtx);
 
     // Environment binding applies to the model's own selections exactly as to rescues: a line that names a
     // different environment than the query cannot be its answer. Comparative questions name several environments
