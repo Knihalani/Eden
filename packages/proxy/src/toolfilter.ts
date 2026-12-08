@@ -2897,6 +2897,18 @@ function questionCoverageRescue(
   for (const row of addedRows) bindContinuation(ctx, row);
 }
 
+/** Add the first indented continuation line beneath `start` that `eligible` accepts, scanning at most
+ * four rows. The scan ends at the first unindented line either way — continuation is hierarchical. */
+function addFirstContinuation(ctx: RescueCtx, start: number, eligible: (j: number) => boolean): void {
+  for (let j = start + 1; j < ctx.lines.length && j <= start + 4; j++) {
+    if (!/^\s+\S/.test(ctx.lines[j]!)) break;
+    if (eligible(j)) {
+      ctx.add(j);
+      break;
+    }
+  }
+}
+
 /** A uniquely addressed retrieval result binds its item's evidence and drops the other items' selections. */
 function uniqueAddressBinding(
   ctx: RescueCtx,
@@ -2920,18 +2932,15 @@ function uniqueAddressBinding(
     if (owner >= 0 && owner !== best.i) ctx.remove(i);
   }
   ctx.add(best.i);
-  for (let j = best.i + 1; j < ctx.lines.length && j <= best.i + 4; j++) {
-    if (!/^\s+\S/.test(ctx.lines[j]!)) break;
-    if (
+  addFirstContinuation(
+    ctx,
+    best.i,
+    (j) =>
       !ctx.staleParent(j) &&
       !ctx.explicitStale(j) &&
       !ctx.hostMismatchAt(j) &&
-      (ctx.rescueOverlapCount(ctx.lines[j]!) >= 1 || retrievalTokens.size > 0)
-    ) {
-      ctx.add(j);
-      break;
-    }
-  }
+      (ctx.rescueOverlapCount(ctx.lines[j]!) >= 1 || retrievalTokens.size > 0),
+  );
 }
 
 /** The single-item direct read: the title row and its first evidence-bearing body continuation. */
@@ -2948,16 +2957,13 @@ function singleDenseRescue(ctx: RescueCtx, i: number): void {
     (ctx.rescueOverlapCount(ctx.lines[i]!) < 2 && !ctx.hasQueryBigram(ctx.lines[i]!) && firstBodyOverlap < 2)
   )
     return;
-  for (let j = i + 1; j < ctx.lines.length && j <= i + 4; j++) {
-    if (!/^\s+\S/.test(ctx.lines[j]!)) break;
-    if (
+  addFirstContinuation(
+    ctx,
+    i,
+    (j) =>
       !ctx.wrongContextOrTime(j) &&
-      (ctx.rescueOverlapCount(ctx.lines[j]!) >= 1 || evidenceTypes(ctx.lines[j]!).size > 0 || /\d/.test(ctx.lines[j]!))
-    ) {
-      ctx.add(j);
-      break;
-    }
-  }
+      (ctx.rescueOverlapCount(ctx.lines[j]!) >= 1 || evidenceTypes(ctx.lines[j]!).size > 0 || /\d/.test(ctx.lines[j]!)),
+  );
 }
 
 const FILENAME_TYPE_PATTERNS: Record<string, RegExp> = {
@@ -4805,17 +4811,27 @@ function vulnReportRescue(ctx: RescueCtx): void {
 
 /** `filter`'s crosstab-table rescue. */
 function crosstabTableRescue(ctx: RescueCtx): void {
-  let ctHeader = -1;
-  let ctCols: string[] = [];
-  for (let i = 0; i < Math.min(ctx.lines.length, 10); i++) {
-    const parts = (ctx.lines[i] ?? "").trim().split(/\s{1,}/);
-    if (parts.length >= 3 && parts.every((c) => /^[a-z\/_%]+$/i.test(c)) && !/\d/.test(ctx.lines[i] ?? "")) {
-      ctHeader = i;
-      ctCols = parts.map((c) => c.toLowerCase());
-      break;
-    }
-  }
+  const ctHeader = ctx.lines.slice(0, 10).findIndex((l) => {
+    const parts = (l ?? "").trim().split(/\s{1,}/);
+    return parts.length >= 3 && parts.every((c) => /^[a-z\/_%]+$/i.test(c)) && !/\d/.test(l ?? "");
+  });
   if (!(ctHeader >= 0)) return;
+  const ctCols = (ctx.lines[ctHeader] ?? "")
+    .trim()
+    .split(/\s{1,}/)
+    .map((c) => c.toLowerCase());
+  const rowHits = crosstabRowHits(ctx, ctHeader, ctCols);
+  if (!rowHits.length) return;
+  ctx.chosen.add(ctHeader);
+  for (const ri of rowHits) ctx.chosen.add(ri);
+  for (const ri of rowHits) ctx.structurallyAdded.add(ri);
+  ctx.structurallyAdded.add(ctHeader);
+}
+
+/** Label-and-column rows of a crosstab table answering the question: the row label must appear in the
+ * question (mem aliases memory/ram) and at least one column header must too. Rows are contiguous —
+ * the first divergent line after hits started ends the table. */
+function crosstabRowHits(ctx: RescueCtx, ctHeader: number, ctCols: string[]): number[] {
   const rowHits: number[] = [];
   for (let i = ctHeader + 1; i < ctx.lines.length; i++) {
     const lm = (ctx.lines[i] ?? "").match(/^\s*([A-Za-z]+):\s+\d/);
@@ -4824,21 +4840,13 @@ function crosstabTableRescue(ctx: RescueCtx): void {
       continue;
     }
     const label = lm[1]!.toLowerCase();
-    const labelHit =
-      ctx.queryNorm.includes(label) ||
-      (label === "mem" && /\bmemory\b/.test(ctx.queryNorm)) ||
-      (label === "mem" && /\bram\b/.test(ctx.queryNorm));
+    const labelHit = ctx.queryNorm.includes(label) || (label === "mem" && /\b(memory|ram)\b/.test(ctx.queryNorm));
     const colHit = ctCols.some(
       (c) => c.length >= 4 && new RegExp("\\b" + c.replace(/[^a-z]/g, "") + "\\b").test(ctx.queryNorm),
     );
     if (labelHit && colHit) rowHits.push(i);
   }
-  if (rowHits.length) {
-    ctx.chosen.add(ctHeader);
-    for (const ri of rowHits) ctx.chosen.add(ri);
-    for (const ri of rowHits) ctx.structurallyAdded.add(ri);
-    ctx.structurallyAdded.add(ctHeader);
-  }
+  return rowHits;
 }
 
 /** `filter`'s interface-block rescue. */
@@ -5637,39 +5645,46 @@ function resolverConfigRescue(ctx: RescueCtx): void {
 /** `filter`'s json-scalar rescue. */
 function jsonScalarRescue(ctx: RescueCtx): void {
   const jqWords = ctx.queryNorm.split(/[^a-z0-9]+/).filter((w) => w.length >= 2);
+  const byKey = jsonScalarKeys(ctx.lines);
+  if (!(byKey.size >= 3)) return;
+  const jHits = new Set<number>();
+  for (const [key, idxs] of byKey) {
+    if (idxs.length === 1 && jsonKeyMatchesQuery(key, jqWords)) jHits.add(idxs[0]!);
+  }
+  if (jHits.size >= 1 && jHits.size <= 4) ctx.certifyRows(jHits);
+}
+
+/** Key positions of scalar `"key": value` rows, grouped by lowercase key. */
+function jsonScalarKeys(lines: string[]): Map<string, number[]> {
   const byKey = new Map<string, number[]>();
-  for (let i = 0; i < ctx.lines.length; i++) {
-    const m4 = /^\s*"([A-Za-z_]\w*)"\s*:\s*("?[^{}\[\]"\s][^",]*"?)\s*,?\s*$/.exec(ctx.lines[i] ?? "");
+  for (let i = 0; i < lines.length; i++) {
+    const m4 = /^\s*"([A-Za-z_]\w*)"\s*:\s*("?[^{}\[\]"\s][^",]*"?)\s*,?\s*$/.exec(lines[i] ?? "");
     if (!m4) continue;
     const key = (m4[1] ?? "").toLowerCase();
     if (!byKey.has(key)) byKey.set(key, []);
     byKey.get(key)!.push(i);
   }
-  if (!(byKey.size >= 3)) return;
-  const jHits = new Set<number>();
-  for (const [key, idxs] of byKey) {
-    if (idxs.length !== 1) continue;
-    const parts = key
-      .split(/_|(?=[A-Z])/)
-      .map((x) => x.toLowerCase())
-      .filter(Boolean);
-    const keyL = key.toLowerCase();
-    for (const w of jqWords) {
-      if (JQ_STOP.has(w)) continue;
-      if (
-        keyL === w ||
-        parts.includes(w) ||
-        (w.length > 3 && keyL.startsWith(w)) ||
-        (w.length >= 2 && keyL.length > w.length + 1 && keyL.endsWith(w))
-      ) {
-        jHits.add(idxs[0]!);
-        break;
-      }
+  return byKey;
+}
+
+/** Whether a json key answers one of the query words: exact, underscore/camel segment, or affix match. */
+function jsonKeyMatchesQuery(key: string, jqWords: string[]): boolean {
+  const parts = key
+    .split(/_|(?=[A-Z])/)
+    .map((x) => x.toLowerCase())
+    .filter(Boolean);
+  for (const w of jqWords) {
+    if (JQ_STOP.has(w)) continue;
+    if (
+      key === w ||
+      parts.includes(w) ||
+      (w.length > 3 && key.startsWith(w)) ||
+      (w.length >= 2 && key.length > w.length + 1 && key.endsWith(w))
+    ) {
+      return true;
     }
   }
-  if (jHits.size >= 1 && jHits.size <= 4) {
-    ctx.certifyRows(jHits);
-  }
+  return false;
 }
 
 /** `filter`'s specific-subject verdict rescue. */
