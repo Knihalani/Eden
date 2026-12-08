@@ -1298,7 +1298,16 @@ export abstract class PartnerDelivery extends PartnerCore {
       // lets entries that can never enter crowd out ones that would — the budget belongs to the seating.
       let taken = 0;
       for (const hit of hits) {
-        if ((hit.raw ?? hit.score) < floor) continue;
+        // Admission evidence is raw cosine for anything suspicion-level or cleaner — demote, never ban.
+        // Verdict-confirmed noise (weight below 0.25, which the reader's verdicts alone can produce, since
+        // screens floor there) reads its weight here too: the measured live failure had crafted imitations
+        // seating positions 2-4 for wave after wave because raw-cosine admission always let them into a
+        // thin pool, and confident noise in seats misleads where irrelevant filler would not. Never a ban
+        // regardless: the floor is relative to the pool's best, so a verdicted item that genuinely is the
+        // best match still admits — what ends is noise seating ahead of cleaner competition.
+        const noise = this.deps.semantic?.noiseWeightOf(s.scope, hit.id) ?? 1;
+        const evidence = noise < 0.25 ? hit.score : (hit.raw ?? hit.score);
+        if (evidence < floor) continue;
         if (taken >= Math.trunc(this.config.semanticCandidates)) break;
         out.set(hit.id, hit.score);
         taken++;
