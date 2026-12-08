@@ -108,9 +108,12 @@ class DaySource implements Source {
 }
 
 function noiseItem(id: string, sourceId: string, kind: string, at: number): ContextItem {
-  const ws = Array.from({ length: 30 + Math.floor(r() * 120) }, () =>
-    r() < 0.4 ? pick(NOISE_WORDS) : r() < 0.995 ? `${pick(NOISE_WORDS)}${Math.floor(r() * 50)}` : pick(w.people),
-  );
+  const noiseWord = () => {
+    if (r() < 0.4) return pick(NOISE_WORDS);
+    if (r() < 0.995) return `${pick(NOISE_WORDS)}${Math.floor(r() * 50)}`;
+    return pick(w.people);
+  };
+  const ws = Array.from({ length: 30 + Math.floor(r() * 120) }, () => noiseWord());
   return { id, sourceId, ref: id, title: `${kind} ${pick(NOISE_WORDS)}`, text: ws.join(" "), updatedAt: at };
 }
 

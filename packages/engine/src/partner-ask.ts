@@ -673,19 +673,17 @@ export abstract class PartnerAsk extends PartnerVerdict {
       }
       const injection =
         delivering && checked.length > 0
-          ? candidates
-            ? this.deliver(
-                s,
-                checked,
-                "proactive",
-                `candidates:${cue.id}`,
-                cue,
-                undefined,
-                frame,
-                undefined,
-                this.currentCardNotes(s, checked, cue),
-              )
-            : this.deliver(s, checked, "proactive", `reader:${cue.id}`, cue)
+          ? this.deliver(
+              s,
+              checked,
+              "proactive",
+              candidates ? `candidates:${cue.id}` : `reader:${cue.id}`,
+              cue,
+              undefined,
+              frame,
+              undefined,
+              candidates ? this.currentCardNotes(s, checked, cue) : undefined,
+            )
           : null;
       if (injection && undo) this.keepUndo(s, injection, checked, undo);
       if (injection) this.queuePending(s, injection);

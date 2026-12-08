@@ -150,11 +150,13 @@ console.log(
       ...(unwired.length ? { inert: unwired } : {}),
       ...metrics,
       ...(proxy ? { oracleProxy: proxy } : {}),
-      ...(actingRun
-        ? { acting: { scenarios: actingRun.scenarios, ...actingRun.acting, decisions: actingRun.decisions } }
-        : actingScenarios.length
-          ? { acting: "not run under --live (its reader calls would share the cap; run it without --live)" }
-          : {}),
+      ...(() => {
+        if (actingRun)
+          return { acting: { scenarios: actingRun.scenarios, ...actingRun.acting, decisions: actingRun.decisions } };
+        if (actingScenarios.length)
+          return { acting: "not run under --live (its reader calls would share the cap; run it without --live)" };
+        return {};
+      })(),
     },
     null,
     2,

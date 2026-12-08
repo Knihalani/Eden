@@ -45,7 +45,9 @@ const show = (a: LedgerEntry, b: LedgerEntry) => {
     const x = a.metrics[k]!;
     const y = b.metrics[k]!;
     const d = y - x;
-    const mark = d === 0 ? "" : d > 0 ? "▲" : "▼";
+    let mark = "";
+    if (d > 0) mark = "▲";
+    else if (d < 0) mark = "▼";
     console.log(
       `  ${k.padEnd(44)} ${String(x).padStart(10)} → ${String(y).padStart(10)}  ${mark}${d === 0 ? "" : Math.abs(Number(d.toFixed(4)))}`,
     );

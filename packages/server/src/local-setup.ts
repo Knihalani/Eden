@@ -193,7 +193,10 @@ export async function runLocalSetup(args: string[], env = process.env, io: Setup
         // `~` is the natural way to answer this prompt; init keeps it literal for the file source to
         // expand at read time, but the existence check here has to expand it itself or every `~/…`
         // answer is skipped as missing.
-        const expanded = more === "~" ? homedir() : more.startsWith(`~/`) ? join(homedir(), more.slice(2)) : more;
+        let expanded: string;
+        if (more === "~") expanded = homedir();
+        else if (more.startsWith(`~/`)) expanded = join(homedir(), more.slice(2));
+        else expanded = more;
         if (!existsSync(expanded)) {
           console.log(`eden-local: ${more} does not exist — skipping it`);
           continue;

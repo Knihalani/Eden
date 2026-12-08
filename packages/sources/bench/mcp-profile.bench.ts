@@ -196,12 +196,11 @@ async function open(arm: Arm, url: string): Promise<Client> {
       close: () => c.close(),
     };
   }
-  const mod =
-    arm === "eden"
-      ? await import("../src/mcp")
-      : arm === "base"
-        ? ((await import(`${process.env.MCP_PROFILE_BASE}/index.ts`)) as typeof import("../src/mcp"))
-        : { ...(await import("./mcp-d1704/client")), ...(await import("./mcp-d1704/http")) };
+  let mod: typeof import("../src/mcp");
+  if (arm === "eden") mod = await import("../src/mcp");
+  else if (arm === "base")
+    mod = (await import(`${process.env.MCP_PROFILE_BASE}/index.ts`)) as typeof import("../src/mcp");
+  else mod = { ...(await import("./mcp-d1704/client")), ...(await import("./mcp-d1704/http")) };
   const c = new mod.McpClient({ name: "bench", version: "0" });
   await c.connect(new mod.StreamableHttpTransport(new URL(url)));
   return {

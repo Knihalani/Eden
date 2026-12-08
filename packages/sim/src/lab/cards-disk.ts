@@ -257,8 +257,9 @@ export function intentLine(o: {
   if (!o.cardsReplayed) return "intent: live (the card model writes the requests of the items it cards)";
   // Inert is what the replay holds, not which files were named: a named file that matches nothing is inert too, and
   // requests replayed from the card files alone (no requests file) are a partial replay, said so.
-  const label =
-    o.found === 0 ? `  ${INTENT_INERT}` : o.files.length === 0 ? "  [intent partial: from the card files only]" : "";
+  let label = "";
+  if (o.found === 0) label = `  ${INTENT_INERT}`;
+  else if (o.files.length === 0) label = "  [intent partial: from the card files only]";
   return `intent: replayed ${o.found} of ${o.of} items (${o.note || "no --intent"})${label}`;
 }
 

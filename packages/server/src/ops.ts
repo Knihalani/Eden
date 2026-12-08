@@ -399,7 +399,9 @@ export function sumMetrics(texts: string[]): string {
       const v = Number(line.slice(i + 1));
       if (!values.has(name)) order.push(name);
       const old = values.get(name);
-      values.set(name, old === undefined ? v : /_max(\{|$)/.test(name) ? Math.max(old, v) : old + v);
+      if (old === undefined) values.set(name, v);
+      else if (/_max(\{|$)/.test(name)) values.set(name, Math.max(old, v));
+      else values.set(name, old + v);
     }
   }
   return `${order.map((k) => (k.startsWith("#") ? k : `${k} ${values.get(k)}`)).join("\n")}\n`;

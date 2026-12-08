@@ -97,7 +97,10 @@ export function queueModel(dir: string, answers: ReadonlyMap<string, ItemAnswer>
     chat: async (req): Promise<ChatResponse> => {
       const items = promptItems(req);
       const shape = promptShape(req);
-      const name = shape.requestsOnly ? "requests" : shape.intent ? "cards-intent" : "cards";
+      let name: string;
+      if (shape.requestsOnly) name = "requests";
+      else if (shape.intent) name = "cards-intent";
+      else name = "cards";
       const sysFile = join(dir, `system-${name}.txt`);
       if (!existsSync(sysFile)) writeFileSync(sysFile, req.messages.find((m) => m.role === "system")?.content ?? "");
       const missing = items.filter((it) => !answers.has(it.key));

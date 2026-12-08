@@ -289,7 +289,10 @@ export function readerFailureLog(
   return (error: unknown): void => {
     const message = error instanceof Error ? error.message : String(error);
     // A held call sent nothing (D2046): it counts under `held`, not as a provider error.
-    const kind = error instanceof ModelHeldError ? "held" : UNREADABLE.test(message) ? "unreadable" : "error";
+    let kind: "held" | "unreadable" | "error";
+    if (error instanceof ModelHeldError) kind = "held";
+    else if (UNREADABLE.test(message)) kind = "unreadable";
+    else kind = "error";
     modelFailures[`${role}:${kind}`]++;
     if (error instanceof ModelHeldError) return;
     if (logged) return;

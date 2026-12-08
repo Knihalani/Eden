@@ -447,16 +447,16 @@ describe("funnel.ts flags", () => {
   test("--neutral under --jobs: the merged neutral block equals one process's (F8, D1100's misread)", async () => {
     // Each process prints its own NEUTRAL lines for its shards; only the `merged NEUTRAL` lines and the JSON's
     // `neutral` block cover the run. Timing (any `…Ms` key, `ms`, `beforeModel`) is left out of the comparison.
-    const untimed = (v: unknown): unknown =>
-      Array.isArray(v)
-        ? v.map(untimed)
-        : v && typeof v === "object"
-          ? Object.fromEntries(
-              Object.entries(v)
-                .filter(([k]) => k !== "ms" && k !== "beforeModel" && !k.endsWith("Ms"))
-                .map(([k, x]) => [k, untimed(x)]),
-            )
-          : v;
+    const untimed = (v: unknown): unknown => {
+      if (Array.isArray(v)) return v.map(untimed);
+      if (v && typeof v === "object")
+        return Object.fromEntries(
+          Object.entries(v)
+            .filter(([k]) => k !== "ms" && k !== "beforeModel" && !k.endsWith("Ms"))
+            .map(([k, x]) => [k, untimed(x)]),
+        );
+      return v;
+    };
     const neutralOf = async (run: Promise<Run>) => {
       const r = await run;
       expect(r.status).toBe(0);

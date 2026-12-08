@@ -156,8 +156,12 @@ export function coerceArgs(spec: ActionSpec, raw: unknown): Record<string, strin
             .split(/[,;]/)
             .map((s) => s.trim())
             .filter(Boolean);
+    } else if (Array.isArray(v)) {
+      out[k] = v.map(String).join(", ");
+    } else if (typeof v === "string") {
+      out[k] = v;
     } else {
-      out[k] = Array.isArray(v) ? v.map(String).join(", ") : typeof v === "string" ? v : JSON.stringify(v);
+      out[k] = JSON.stringify(v);
     }
   }
   return out;

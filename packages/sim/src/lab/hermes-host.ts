@@ -85,7 +85,9 @@ export function labRouter(streams: ReadonlyMap<string, StreamHost>): (req: Reque
     try {
       if (kind === "v1") return await host.model(rest, req);
       if (kind === "mcp") {
-        const server = rest === "sources" ? host.sourcesServer() : rest === "eden" ? host.edenServer() : null;
+        let server = null;
+        if (rest === "sources") server = host.sourcesServer();
+        else if (rest === "eden") server = host.edenServer();
         if (!server) return json(404, { error: `no MCP server ${rest} in this stream` });
         return await serveMcp(server, req);
       }

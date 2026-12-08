@@ -251,7 +251,10 @@ export function fuzzNeverLess(
   const rnd = prng(seed);
   const failures: { text: string; why: string }[] = [];
   for (let i = 0; i < count; i++) {
-    const text = i % 3 === 0 ? gateText(rnd) : i % 3 === 1 ? chainText(rnd) : shapeText(rnd);
+    let text: string;
+    if (i % 3 === 0) text = gateText(rnd);
+    else if (i % 3 === 1) text = chainText(rnd);
+    else text = shapeText(rnd);
     const why = lessThanBaseline(text);
     if (why) failures.push({ text, why });
   }

@@ -303,7 +303,10 @@ export function sample(rnd: Rnd, node: RegexNode, depth = 0): string {
     case "alt":
       return sample(rnd, pick(rnd, node.xs), depth);
     case "rep": {
-      const span = node.max < 0 ? (depth > 2 ? 1 : pick(rnd, [0, 1, 2, 3, 8, 30])) : node.max - node.min;
+      let span: number;
+      if (node.max >= 0) span = node.max - node.min;
+      else if (depth > 2) span = 1;
+      else span = pick(rnd, [0, 1, 2, 3, 8, 30]);
       const times = node.min + (rnd() < 0.3 ? span : int(rnd, span + 1));
       let out = "";
       for (let i = 0; i < times; i++) out += sample(rnd, node.x, depth + 1);

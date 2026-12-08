@@ -27,7 +27,11 @@ Reply with one JSON object only, no prose and no code fence: {"labels":[{"i":<it
 export function auc(pos: number[], neg: number[]): number {
   if (!pos.length || !neg.length) return NaN;
   let s = 0;
-  for (const p of pos) for (const n of neg) s += p > n ? 1 : p === n ? 0.5 : 0;
+  for (const p of pos)
+    for (const n of neg) {
+      if (p > n) s += 1;
+      else if (p === n) s += 0.5;
+    }
   return s / (pos.length * neg.length);
 }
 

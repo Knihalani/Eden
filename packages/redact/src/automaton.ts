@@ -427,7 +427,9 @@ function literal(cp: number, foldCase: boolean): RegexNode {
 
 function cat(xs: RegexNode[]): RegexNode {
   const kept = xs.filter((x) => x.t !== "empty");
-  return kept.length === 0 ? EMPTY : kept.length === 1 ? kept[0]! : { t: "cat", xs: kept };
+  if (kept.length === 0) return EMPTY;
+  if (kept.length === 1) return kept[0]!;
+  return { t: "cat", xs: kept };
 }
 
 // NFA node kinds.

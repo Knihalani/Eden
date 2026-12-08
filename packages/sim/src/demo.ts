@@ -220,10 +220,13 @@ export function printDemo(world: World, rows: DemoRow[], log: (line: string) => 
     `Simulated user: ${world.user.full}, ${world.items.length.toLocaleString("en-US")} items over mail, calendar, docs, CRM and chat.`,
   );
   log(`Eden: the shipped default, no model key (no model call on any path).\n`);
+  const kindLabel = (kind: string) => {
+    if (kind === "act") return "A request that acts";
+    if (kind === "chatter") return "Chatter";
+    return "A question (ask_context)";
+  };
   for (const [i, r] of rows.entries()) {
-    log(
-      `── ${i + 1}. ${r.kind === "act" ? "A request that acts" : r.kind === "chatter" ? "Chatter" : "A question (ask_context)"}`,
-    );
+    log(`── ${i + 1}. ${kindLabel(r.kind)}`);
     log(`   user: "${r.request}"`);
     if (r.needed) log(`   what it needs but does not say: ${r.needed}`);
     if (r.added.length === 0) log("   Eden added: nothing (silent)");

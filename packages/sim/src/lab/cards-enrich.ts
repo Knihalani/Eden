@@ -235,7 +235,11 @@ const worker = async () => {
         // Unread requests: left out, so the next run asks again.
         const r = got.requests?.[i];
         if (!r) return;
-        const line = { h, r, c: c ? (c.kind === "none" && !c.state ? null : c) : undefined, p: pass(it) };
+        let card: typeof c | null | undefined;
+        if (!c) card = undefined;
+        else if (c.kind === "none" && !c.state) card = null;
+        else card = c;
+        const line = { h, r, c: card, p: pass(it) };
         appendFileSync(INTENT_FILE, `${JSON.stringify(line)}\n`);
         intentDone++;
       });

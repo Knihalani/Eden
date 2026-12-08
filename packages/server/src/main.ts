@@ -202,7 +202,9 @@ async function serve(config: ServerConfig): Promise<void> {
     // The fence's view of a request (only in a cluster): the tenant from its key, the user from its body.
     userOf: async (req) => {
       const key = keyOf(req);
-      const tenantId = key && config.keys.has(key) ? config.keys.get(key)! : config.dev && !key ? "dev" : null;
+      let tenantId: string | null = null;
+      if (key && config.keys.has(key)) tenantId = config.keys.get(key)!;
+      else if (config.dev && !key) tenantId = "dev";
       if (tenantId === null) return null;
       const { userOf } = await import("./router");
       const userId = userOf(new Uint8Array(await req.arrayBuffer()));

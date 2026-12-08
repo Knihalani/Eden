@@ -68,7 +68,11 @@ export function layout(path: string): string[] {
     (db.query("PRAGMA table_list").values() as [string, string, string, number, number][]).map((r) => [r[1], r[4]]),
   );
   db.close();
-  return TABLES.map((t) => (wr.get(t) === 1 ? "without rowid" : wr.get(t) === 0 ? "rowid" : "missing"));
+  return TABLES.map((t) => {
+    if (wr.get(t) === 1) return "without rowid";
+    if (wr.get(t) === 0) return "rowid";
+    return "missing";
+  });
 }
 
 /** Every row of every table in key order, each value `quote`d (so 2 and 2.0 differ), and the file's integrity. */

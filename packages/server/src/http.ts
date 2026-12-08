@@ -85,7 +85,9 @@ let plainAuthority = "";
  * is parsed. `path-of.test.ts` fuzzes it against `new URL`.
  */
 export function pathOf(url: string): string {
-  const s = url.startsWith("http://") ? 7 : url.startsWith("https://") ? 8 : -1;
+  let s = -1;
+  if (url.startsWith("http://")) s = 7;
+  else if (url.startsWith("https://")) s = 8;
   const p = s < 0 ? -1 : url.indexOf("/", s);
   if (p < 0) return new URL(url).pathname;
   let i = p;

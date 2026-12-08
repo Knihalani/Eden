@@ -6,8 +6,11 @@ const BUCKETS = 1_024;
 const MIN_MS = 0.001;
 const MAX_MS = 600_000;
 const SCALE = (BUCKETS - 1) / Math.log(MAX_MS / MIN_MS);
-const bucketOf = (ms: number) =>
-  !(ms > MIN_MS) ? 0 : ms >= MAX_MS ? BUCKETS - 1 : Math.floor(Math.log(ms / MIN_MS) * SCALE);
+const bucketOf = (ms: number) => {
+  if (!(ms > MIN_MS)) return 0;
+  if (ms >= MAX_MS) return BUCKETS - 1;
+  return Math.floor(Math.log(ms / MIN_MS) * SCALE);
+};
 const upperOf = (b: number) => MIN_MS * Math.exp((b + 1) / SCALE);
 function oracle(samples: number[][], q: number): number {
   const counts = new Uint32Array(BUCKETS);

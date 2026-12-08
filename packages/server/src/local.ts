@@ -93,12 +93,10 @@ export function redirectLocalConsole(env = process.env): void {
   console.write = (...data) => {
     let written = 0;
     for (const part of data) {
-      const bytes =
-        typeof part === "string"
-          ? Buffer.from(part)
-          : ArrayBuffer.isView(part)
-            ? Buffer.from(part.buffer, part.byteOffset, part.byteLength)
-            : Buffer.from(part);
+      let bytes: Buffer;
+      if (typeof part === "string") bytes = Buffer.from(part);
+      else if (ArrayBuffer.isView(part)) bytes = Buffer.from(part.buffer, part.byteOffset, part.byteLength);
+      else bytes = Buffer.from(part);
       target.stderr.write(bytes);
       written += bytes.byteLength;
     }

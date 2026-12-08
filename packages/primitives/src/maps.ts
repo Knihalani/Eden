@@ -9,7 +9,9 @@ export function reinsert<K, V>(map: Map<K, V>, key: K, value: V): void {
  * numeric option must neither hang an eviction loop nor silently disable the bound). Positive Infinity is uncapped.
  */
 export function capLimit(max: number): number {
-  return max === Infinity ? Infinity : Number.isFinite(max) ? Math.max(0, Math.floor(max)) : 0;
+  if (max === Infinity) return Infinity;
+  if (Number.isFinite(max)) return Math.max(0, Math.floor(max));
+  return 0;
 }
 
 /** Drops oldest-first entries until `map` holds at most `max`, interpreted by `capLimit`. */

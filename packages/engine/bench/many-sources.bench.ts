@@ -111,9 +111,12 @@ for (let k = sources.length; k < N; k++) {
   const kind = pick(NOISE_KINDS);
   const id = `${kind}-${k}`;
   const rows: ContextItem[] = Array.from({ length: itemsPerSource }, (_, i) => {
-    const ws = Array.from({ length: 30 + Math.floor(r() * 120) }, () =>
-      r() < 0.4 ? pick(NOISE_WORDS) : r() < 0.995 ? `${pick(NOISE_WORDS)}${Math.floor(r() * 50)}` : pick(w.people),
-    );
+    const noiseWord = () => {
+      if (r() < 0.4) return pick(NOISE_WORDS);
+      if (r() < 0.995) return `${pick(NOISE_WORDS)}${Math.floor(r() * 50)}`;
+      return pick(w.people);
+    };
+    const ws = Array.from({ length: 30 + Math.floor(r() * 120) }, () => noiseWord());
     return {
       id: `${id}:${i}`,
       sourceId: id,

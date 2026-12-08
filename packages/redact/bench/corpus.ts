@@ -128,7 +128,10 @@ export function sample(kind: Kind, bytes: number, seed = 1): string {
   const rnd = prng(seed * 7919 + bytes);
   if (kind === "log") return log(rnd, bytes).slice(0, bytes);
   if (kind === "json") return json(rnd, bytes).slice(0, bytes);
-  const pool = kind === "eval" ? scenarios() : kind === "code" ? code() : world()[kind];
+  let pool: string[];
+  if (kind === "eval") pool = scenarios();
+  else if (kind === "code") pool = code();
+  else pool = world()[kind];
   let out = "";
   while (out.length < bytes) out += (out ? "\n\n" : "") + pool[Math.floor(rnd() * pool.length)]!;
   return out.slice(0, bytes);
