@@ -89,7 +89,7 @@ describe("BetaBandit.select", () => {
     const b = new BetaBandit(10, prior(10, 0.3), 4, 1, 2);
     for (let i = 0; i < 200; i++) {
       for (let a = 0; a < 10; a++) {
-        let reward = 0;
+        let reward: number;
         if (a >= 8) reward = i % 10 < 8 ? 1 : 0;
         else reward = i % 10 < 2 ? 1 : 0;
         b.update(a, reward);
