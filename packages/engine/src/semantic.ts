@@ -15,8 +15,10 @@ import type { Embedder } from "@eden/llm";
 import { contentDigest } from "./cards";
 
 export interface SemanticHit {
-  /** The unweighted cosine, when a noise weight reduced `score`: relevance admission reads this, so a
-   * down-weighted item is demoted in ordering but never excluded below the floor it genuinely passes. */
+  /** The unweighted cosine, when a noise weight reduced `score`: admission reads this for merely
+   * suspected noise (weights the screen's prior can produce), so suspicion demotes in ordering but
+   * never excludes below a floor the item genuinely passes. Verdict-confirmed noise — weights only
+   * the reader can produce — reads the demoted score instead, and the floor can exclude it. */
   raw?: number;
   id: string;
   /** Cosine similarity in approximately [-1, 1] (int16 quantisation error included). */
