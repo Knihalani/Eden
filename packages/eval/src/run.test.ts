@@ -650,3 +650,48 @@ describe("the eval's clock (D435)", () => {
     expect(m.counts.delivered).toBe(2);
   });
 });
+
+// The reader-pool lane (D2237): in the reader's configuration (`pushCandidates` 0 — D237's shipped shape hands the
+// agent the pool itself and the reader never fires, so the shipped eval measures nothing of it) the AskReader is the
+// machinery a deploying user who opts out of candidates actually runs, and nothing else in the gate reads it. The
+// oracle flags exactly what each turn expects, so `expectedInPool` is the pool's own coverage: an item the pool never
+// seats is one no reader, however good, could bind. The floors are the measured baselines (2026-12-08); a retrieval
+// regression that drops an expected item out of the pool fails here, and an improvement only ever passes them.
+describe("the reader's pool coverage in the reader configuration", () => {
+  const scoreWithReader = (name: string) =>
+    runScenarios([scenarioNamed(name)], {
+      model: null,
+      waitMs: 1_000,
+      reader: "oracle",
+      config: { pushCandidates: 0 },
+    });
+
+  test("the reader fires and the oracle run bounds a perfect read at recall 1", async () => {
+    // The oracle flags exactly the expected items, so the run's own recall is the perfect-reader upper bound
+    // (`proxyOf` at the cli wraps the same numbers for the suite).
+    const m = await scoreWithReader("flight-change");
+    expect(m.readerPool?.reads).toBeGreaterThan(0);
+    expect(m.recall).toBe(1);
+  });
+
+  test("flight-change: the expected items reach the pool (floor 3 of 4)", async () => {
+    const m = await scoreWithReader("flight-change");
+    expect(m.readerPool?.expected).toBe(4);
+    expect(m.readerPool?.expectedInPool).toBeGreaterThanOrEqual(3);
+  });
+
+  test("anniversary: the expected items reach the pool (floor 2 of 2)", async () => {
+    const m = await scoreWithReader("anniversary");
+    expect(m.readerPool?.expectedInPool).toBeGreaterThanOrEqual(2);
+  });
+
+  test("dentist-reschedule: the expected items reach the pool (floor 2 of 3)", async () => {
+    const m = await scoreWithReader("dentist-reschedule");
+    expect(m.readerPool?.expectedInPool).toBeGreaterThanOrEqual(2);
+  });
+
+  test("the shipped shape fires no reader at all: pushCandidates hands the agent the pool (D237)", async () => {
+    const m = await runScenarios([scenarioNamed("flight-change")], { model: null, waitMs: 1_000, reader: "oracle" });
+    expect(m.readerPool?.reads ?? 0).toBe(0);
+  });
+});
