@@ -521,19 +521,30 @@ const validDay = (v: unknown): string | undefined => {
  * checked and bounded: an unknown kind or action is dropped, entities and the statement are clipped and redacted.
  * Unreadable output is no cards (null for every item): a lost batch is uncovered, never a wrong constraint.
  */
+function actionsOf(raw: unknown): Action[] {
+  if (!Array.isArray(raw)) return [];
+  return [...new Set(raw.filter((a): a is Action => typeof a === "string" && a in ACTIONS))];
+}
+
+function entitiesOf(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((e): e is string => typeof e === "string" && e.trim().length > 0)
+    .slice(0, MAX_ENTITIES)
+    .map((e) => sanitizeForStore(e.trim().slice(0, MAX_ENTITY_CHARS)));
+}
+
+/** A positive finite limit; anything else is no limit at all. */
+function limitOf(raw: unknown): number | undefined {
+  return typeof raw === "number" && Number.isFinite(raw) && raw > 0 ? raw : undefined;
+}
+
 /** One parsed entry: a normalized card, or null when the raw object cannot place a valid one. */
 function parseCardEntry(c: Record<string, unknown>): Card | null {
   if (typeof c.kind !== "string" || !(CARD_KINDS as readonly string[]).includes(c.kind)) return null;
-  const actions = Array.isArray(c.actions)
-    ? [...new Set(c.actions.filter((a): a is Action => typeof a === "string" && a in ACTIONS))]
-    : [];
-  const entities = Array.isArray(c.entities)
-    ? c.entities
-        .filter((e): e is string => typeof e === "string" && e.trim().length > 0)
-        .slice(0, MAX_ENTITIES)
-        .map((e) => sanitizeForStore(e.trim().slice(0, MAX_ENTITY_CHARS)))
-    : [];
-  const limit = typeof c.limit === "number" && Number.isFinite(c.limit) && c.limit > 0 ? c.limit : undefined;
+  const actions = actionsOf(c.actions);
+  const entities = entitiesOf(c.entities);
+  const limit = limitOf(c.limit);
   const card: Card = {
     kind: c.kind as CardKind,
     actions,
@@ -559,6 +570,13 @@ function parseCardEntry(c: Record<string, unknown>): Card | null {
   return card;
 }
 
+/** Coerced item index: integers pass through, digit-only numeric strings are read as the same index. */
+function itemIndex(rawI: unknown): number {
+  if (typeof rawI === "number") return rawI;
+  if (typeof rawI === "string" && /^\d+$/.test(rawI.trim())) return Number(rawI.trim());
+  return NaN;
+}
+
 export function parseCards(text: string, count: number, duplicates: "batch" | "item" = "batch"): (Card | null)[] {
   const out: (Card | null)[] = Array.from({ length: count }, () => null);
   let v: { cards?: unknown };
@@ -575,13 +593,9 @@ export function parseCards(text: string, count: number, duplicates: "batch" | "i
   for (const raw of v.cards.slice(0, count * 2)) {
     if (!raw || typeof raw !== "object") continue;
     const c = raw as Record<string, unknown>;
-    const rawI = c.i;
     // Local instruct models often quote the item index ("0") even when the schema asks for an integer. A numeric
     // string identifies the same item unambiguously; malformed, fractional and out-of-range indexes still drop out.
-    let i: number;
-    if (typeof rawI === "number") i = rawI;
-    else if (typeof rawI === "string" && /^\d+$/.test(rawI.trim())) i = Number(rawI.trim());
-    else i = NaN;
+    const i = itemIndex(c.i);
     if (!Number.isInteger(i) || i < 0 || i >= count) continue;
     // One item cannot have two readings in one batch. Keep the ambiguous item uncovered, but do not condemn the
     // batch's other indexed readings: `anchored` still checks each against its own item before it can match.
