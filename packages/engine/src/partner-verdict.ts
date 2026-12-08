@@ -2027,6 +2027,7 @@ export abstract class PartnerVerdict extends PartnerCheck {
             x.matched >= 2 ||
             x.entity === true ||
             x.timedSynthesis === true ||
+            x.spendWindow === true ||
             strong(x) ||
             namesRef(this.frame(cue), x.item),
         )

@@ -1049,13 +1049,36 @@ export abstract class PartnerDelivery extends PartnerCore {
     // Events on a day the request names are candidates whether or not they share its words (D44); they rank after
     // every item that does, so the judge, when there is one, sees them only if there is room.
     const timed = windowDays?.size ? cache.timed(s.scope, windowDays, this.now(), 30, cue.offset) : [];
-    if (query.length === 0 && timed.length === 0 && !options.probed?.length && !options.semantic?.size) return [];
+    // `spendWindow` (D2239): "how much did I spend in November?" enumerates the window's payments exactly as the
+    // schedule ask enumerates its events — the payment-shaped item answers by its own day, never by sharing the
+    // question's thin words. Measured on the real corpus: the ask seated an events newsletter and a trigger-service
+    // announcement while the month's invoices and receipts sat in the cache, because no entity anchors an
+    // across-vendors question and the payment shape only ordered inside the entity partition before. The window is
+    // the guard as in the synthesis lane: a spend ask naming a vendor is the entity lanes' own, and one naming no
+    // window stays lexical.
+    const spendHits =
+      windowDays?.size &&
+      cue.entities.length === 0 &&
+      /\b(spend|spends|spent|spending|pay|paid|payment|payments|cost|costs|invoice|invoices|receipt|receipts|charge|charged|bill|billed|price|prices|expensive)\b/i.test(
+        cue.raw,
+      )
+        ? cache.paymentsInWindow(s.scope, windowDays, this.now(), 30, cue.offset)
+        : [];
+    if (
+      query.length === 0 &&
+      timed.length === 0 &&
+      spendHits.length === 0 &&
+      !options.probed?.length &&
+      !options.semantic?.size
+    )
+      return [];
     const synthesis =
       this.config.timedSynthesis &&
       (windowDays?.size ?? 0) >= 1 &&
       SYNTHESIS_ASK.test(cue.raw) &&
       cue.entities.length === 0;
     const timedIds = synthesis ? new Set(timed.map((h) => h.item.id)) : new Set<string>();
+    const spendIds = new Set(spendHits.map((h) => h.item.id));
     const entityIds = expanded.map((e) => {
       // An entity with a term no cached item holds matches nothing (never intern it: that grows the cache's vocab).
       const all = termIds(e, s.vocab, true).n;
@@ -1144,6 +1167,7 @@ export abstract class PartnerDelivery extends PartnerCore {
       }
     }
     for (const h of timed) if (!found.some((f) => f.item.id === h.item.id)) found.push(h);
+    for (const h of spendHits) if (!found.some((f) => f.item.id === h.item.id)) found.push(h);
     // The probes' finds for the request's people, organisations and day are candidates whatever they share in words.
     const probed = options.probed?.length ? cache.hits(s.scope, options.probed, this.now()) : [];
     for (const h of probed) if (!found.some((f) => f.item.id === h.item.id)) found.push(h);
@@ -1210,7 +1234,7 @@ export abstract class PartnerDelivery extends PartnerCore {
           const noise = this.deps.semantic?.noiseWeightOf(s.scope, h.item.id) ?? 1;
           const denseScored =
             cosine === undefined ? 0 : cosine * this.config.semanticScoreWeight + Math.min(coverage, 1) * 0.2 * noise;
-          const timedFloor = timedIds.has(h.item.id) ? this.config.timedSynthesisScore : 0;
+          const timedFloor = timedIds.has(h.item.id) || spendIds.has(h.item.id) ? this.config.timedSynthesisScore : 0;
           // A sender hit (D2225) is evidence the entity bonus cannot give: the common-word entity matches bodies
           // across the corpus, but only the vendor's own items are FROM it. The bonus leads them over noise whose
           // entity flag is the same common word worn in the body.
@@ -1221,6 +1245,7 @@ export abstract class PartnerDelivery extends PartnerCore {
             (senderHit ? this.config.senderBonus * noise : 0);
           const scored: Scored = { item: h.item, matched, score, sketch: h.sketch, doc: h.doc };
           if (timedIds.has(h.item.id)) scored.timedSynthesis = true;
+          if (spendIds.has(h.item.id)) scored.spendWindow = true;
           // The cutoff is admission, and suspicion never touches it: a screen-demoted item that is genuinely
           // the only match still enters, ranked below anything cleaner — demote, never ban. Verdict-confirmed
           // noise is different in kind, exactly as in the dense lane and the lane-promotion gate: the reader
@@ -1252,6 +1277,13 @@ export abstract class PartnerDelivery extends PartnerCore {
             const at = a.item.meta?.start ?? "";
             const bt = b.item.meta?.start ?? "";
             if (at !== bt) return at < bt ? -1 : 1;
+          }
+          if (spendIds.size > 0 && spendIds.has(a.item.id) && spendIds.has(b.item.id)) {
+            // The window's payments read as the spending they are (D2239): newest first among themselves,
+            // the order "how much did I spend" answers in.
+            const at = a.item.updatedAt ?? 0;
+            const bt = b.item.updatedAt ?? 0;
+            if (at !== bt) return bt - at;
           }
           return b.score - a.score;
         })
