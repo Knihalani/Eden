@@ -1113,13 +1113,12 @@ export abstract class PartnerDelivery extends PartnerCore {
           // corpora are untouched. Admission below never reads any of this — demote, never ban.
           const noise = this.deps.semantic?.noiseWeightOf(s.scope, h.item.id) ?? 1;
           const denseScored =
-            cosine === undefined
-              ? 0
-              : cosine * this.config.semanticScoreWeight + Math.min(coverage, 1) * 0.2 * noise;
+            cosine === undefined ? 0 : cosine * this.config.semanticScoreWeight + Math.min(coverage, 1) * 0.2 * noise;
           const timedFloor = timedIds.has(h.item.id) ? this.config.timedSynthesisScore : 0;
           const score =
             Math.max(coverage * noise, denseScored, timedFloor) + (entityHit ? this.config.entityBonus * noise : 0);
           const scored: Scored = { item: h.item, matched, score, sketch: h.sketch, doc: h.doc };
+          if (timedIds.has(h.item.id)) scored.timedSynthesis = true;
           // The cutoff is admission, and admission never reads the judgment: a noise-penalized item that
           // is genuinely the only match still enters, ranked below anything cleaner — demote, never ban.
           scored.admit = Math.max(coverage, dense, timedFloor) + (entityHit ? this.config.entityBonus : 0);

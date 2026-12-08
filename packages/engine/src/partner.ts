@@ -335,6 +335,10 @@ export interface Scored {
   doc?: number;
   /** A whole cue entity is in the item (`rank`'s entity bonus). */
   entity?: true;
+  /** Seated by the window itself in a timed synthesis (`timedSynthesis`, D2219): the item shares no words with
+   *  the request by construction — it is one of the window's events the enumeration asks FOR — so the tie
+   *  filters that read `matched` would always drop it, and the window is the tie. */
+  timedSynthesis?: true;
   /** Dense cosine similarity that seated or boosted the item (`semanticRecall`), when ranked through it. */
   semantic?: number;
   /** Seated by the memory lane (`memorySeats`): constraint-like by construction, and the check reads
