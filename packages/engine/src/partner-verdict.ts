@@ -1942,17 +1942,16 @@ export abstract class PartnerVerdict extends PartnerCheck {
       const order = new Map([...check.changes.keys()].map((id, i) => [id, i]));
       named.sort((a, b) => (order.get(a.item.id) ?? Infinity) - (order.get(b.item.id) ?? Infinity));
     }
-    let items = yes
-      ? named.slice(0, this.config.pushCandidates)
-      : gated
-        ? current
-            // A gated push still hands only what is actually tied: one shared word ("Thursday") is filler that
-            // ranked high on a common term, never an answer (D1970).
-            // `strong` beside the lexical ties: the dense lane's whole point is retrieval past zero shared
-            // words ("home cover" for "contents insurance"), which matched>=2 would filter back out (D2204).
-            .filter((x) => x.matched >= 2 || x.entity === true || strong(x) || namesRef(this.frame(cue), x.item))
-            .slice(0, this.config.pushCandidates)
-        : [];
+    let items: typeof named = [];
+    if (yes) items = named.slice(0, this.config.pushCandidates);
+    else if (gated)
+      items = current
+        // A gated push still hands only what is actually tied: one shared word ("Thursday") is filler that
+        // ranked high on a common term, never an answer (D1970).
+        // `strong` beside the lexical ties: the dense lane's whole point is retrieval past zero shared
+        // words ("home cover" for "contents insurance"), which matched>=2 would filter back out (D2204).
+        .filter((x) => x.matched >= 2 || x.entity === true || strong(x) || namesRef(this.frame(cue), x.item))
+        .slice(0, this.config.pushCandidates);
     // `pushLookup` (D1252): the check answered and named nothing (a non-null empty answer: this pass's call, a reused
     // or a late one read by `readerPushBehind`'s second pass; a failed, late-unread or unwired check is null), so the
     // push would be silent; the pool's records that name the request's anchors go out for reference instead, or with
@@ -1991,6 +1990,11 @@ export abstract class PartnerVerdict extends PartnerCheck {
     }
     // The arguments are built only when the lab's hook is wired (an optional call evaluates none otherwise).
     const read = anchors;
+    let checkOutcome: "yes" | "none" | "late" | "failed";
+    if (yes) checkOutcome = "yes";
+    else if (!check) checkOutcome = "none";
+    else if (check.late) checkOutcome = "late";
+    else checkOutcome = "failed";
     this.deps.onPushPool?.({
       sessionId: s.id,
       pool: reported.map((x) => x.item.id),
@@ -2006,7 +2010,7 @@ export abstract class PartnerVerdict extends PartnerCheck {
       ...(this.config.pushCheck && this.deps.checker
         ? {
             // What the check said: an answer naming nothing is still "yes".
-            check: yes ? "yes" : !check ? "none" : check.late ? "late" : "failed",
+            check: checkOutcome,
             ...(yes ? { checked: reported.map((x) => yes.has(x.item.id)) } : {}),
             ...(check?.called ? { checkCalled: true } : {}),
             ...(check?.sheet ? { sheet: [...check.sheet] } : {}),

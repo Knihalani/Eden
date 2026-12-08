@@ -367,8 +367,11 @@ for (const { scope } of users) {
 }
 
 const f = (x: number, d = 2) => x.toFixed(d);
+let textSource = "workload";
+if (PROSE) textSource = "docs prose";
+else if (WORLD) textSource = "sim world";
 console.log(
-  `${USERS} users x ${PER_USER} synced items over ${SOURCES.length} sources (${PROSE ? "docs prose" : WORLD ? "sim world" : "workload"} text, ` +
+  `${USERS} users x ${PER_USER} synced items over ${SOURCES.length} sources (${textSource} text, ` +
     `avg ${avgChars} chars), shipped wiring, no model`,
 );
 console.log(

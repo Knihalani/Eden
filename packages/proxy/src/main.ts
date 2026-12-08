@@ -297,16 +297,17 @@ export function runProxy(): void {
     })
       // Seconds, not the client's 800 ms: a server still warming up (its gate, a router's children) is not "unusable".
       .health({ timeoutMs: 5_000 })
-      .then((h) =>
+      .then((h) => {
+        let keySource = "a key-less request (dev)";
+        if (process.env.EDEN_API_KEY) keySource = "EDEN_API_KEY";
+        else if (edenKey) keySource = "the local token";
         console.error(
           h.ok
-            ? `eden proxy: Eden at ${shownEden} accepted ${
-                process.env.EDEN_API_KEY ? "EDEN_API_KEY" : edenKey ? "the local token" : "a key-less request (dev)"
-              }`
+            ? `eden proxy: Eden at ${shownEden} accepted ${keySource}`
             : `eden proxy: Eden not usable yet (${h.error}); requests go upstream without context until it is` +
                 (process.env.EDEN_API_KEY ? "" : " (set EDEN_API_KEY if the server has EDEN_API_KEYS)"),
-        ),
-      );
+        );
+      });
   });
 }
 

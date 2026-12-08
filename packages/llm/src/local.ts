@@ -77,12 +77,11 @@ export class LocalModel implements Model {
       hold.skipped++;
       throw new ModelHeldError(`local-model: rate limit hold, ${this.options.model} call refused without sending`);
     }
-    let format: "schema" | "object" | "none" =
-      request.json && !this.jsonRefused
-        ? request.jsonSchema && !this.jsonSchemaRefused
-          ? "schema"
-          : "object"
-        : "none";
+    let format: "schema" | "object" | "none" = "none";
+    if (request.json && !this.jsonRefused) {
+      if (request.jsonSchema && !this.jsonSchemaRefused) format = "schema";
+      else format = "object";
+    }
     let res = await this.post(request, format, signal);
     if (res.status === 400 && format === "schema") {
       // Constrained decoding is optional across OpenAI-compatible local servers. Fall back to plain JSON mode once.

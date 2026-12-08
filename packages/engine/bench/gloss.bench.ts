@@ -73,7 +73,8 @@ if (args[0] === "--child") {
   const rssEnglish = process.memoryUsage().rss - rss0;
   // Whether English traffic (contractions and possessives included) read the lexicons: 1 or 0; -1 for a reader with
   // no lazy part (version 1).
-  const lexAfterEnglish = typeof g?.readLex === "function" ? (g.lex !== undefined ? 1 : 0) : -1;
+  let lexAfterEnglish = -1;
+  if (typeof g?.readLex === "function") lexAfterEnglish = g.lex !== undefined ? 1 : 0;
   // The first request in another language: since D1710 it reads the lexicons.
   const t1 = performance.now();
   glossOf("Domani voglio spostare 5.000 sterline dai risparmi al conto corrente.", g);

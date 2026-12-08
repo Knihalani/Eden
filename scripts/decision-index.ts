@@ -351,7 +351,10 @@ function laterWords(rows: Row[]): Map<number, Later> {
     for (const m of text.matchAll(/\b(superseded|deleted|rejected|reversed|replaced|promoted) by D(\d+)/gi)) {
       // Only a number right before it counts: in "(D87, D159) or a model at ask time (D89, deleted by D112" it is D89.
       const adjacent = /\b(D\d+(?:\s*[–-]\s*D?\d+)?)\s*,?\s*$/.exec(text.slice(Math.max(0, m.index - 40), m.index));
-      const targets = adjacent ? numbersIn(adjacent[1]!) : m.index < 600 ? r.numbers : [];
+      let targets: number[];
+      if (adjacent) targets = numbersIn(adjacent[1]!);
+      else if (m.index < 600) targets = r.numbers;
+      else targets = [];
       const promoted = /promoted/i.test(m[1]!);
       const deleted = !promoted && !/superseded|replaced/i.test(m[1]!);
       for (const n of targets) note(n, Number(m[2]), { deleted, promoted });
@@ -567,11 +570,9 @@ export function renderDeadEnds(rows: Row[], verdicts: Map<string, Verdict>): str
     // A killer that ended several ideas speaks for all of them, so the idea's own reason comes first then.
     const shared = v.by !== undefined && (killedBy.get(v.by)?.length ?? 0) > 1;
     // Shared, the killer's figures may be another idea's ("+0.0" was arm K's, not `+amend`'s): only its cause counts.
-    const reason = killer
-      ? shared
-        ? reasonOf(killer, true) || reasonOf(r)
-        : reasonOf(killer) || reasonOf(r)
-      : reasonOf(r);
+    let base = "";
+    if (killer) base = shared ? reasonOf(killer, true) : reasonOf(killer);
+    const reason = base || reasonOf(r);
     let how = reason;
     if (v.status === "superseded") {
       how = `killed${v.by === undefined ? " later" : ` by D${v.by}`}${reason ? `: ${reason}` : ""}`;

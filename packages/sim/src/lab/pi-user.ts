@@ -105,9 +105,14 @@ export function planUser(
     if (pool.length < n) return planWeeks(seed, all, options);
     const k = dayKinds(n, options.mix);
     const drawn = pool.splice(0, n);
+    const piVariant = (i: number, k: { hidden: number; control: number }) => {
+      if (i < k.hidden) return "hidden";
+      if (i < k.hidden + k.control) return "control";
+      return "neutral";
+    };
     const day: UserPlanEntry[] = drawn.map((t, i) => ({
       ...t,
-      variant: i < k.hidden ? "hidden" : i < k.hidden + k.control ? "control" : "neutral",
+      variant: piVariant(i, k),
     }));
     checkNeutral(day);
     days.push(rng.sample(day, day.length));

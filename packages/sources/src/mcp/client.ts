@@ -242,7 +242,9 @@ export class McpClient {
   private receive(m: JsonRpcMessage): void {
     if (isResponse(m)) {
       // Our ids are numbers; a server that echoes one as a numeric string still answers it (`answers`).
-      const id = typeof m.id === "number" ? m.id : typeof m.id === "string" && /^\d{1,15}$/.test(m.id) ? +m.id : -1;
+      let id = -1;
+      if (typeof m.id === "number") id = m.id;
+      else if (typeof m.id === "string" && /^\d{1,15}$/.test(m.id)) id = +m.id;
       const handler = this.pending.get(id);
       if (!handler) return; // a late answer to a request already given up
       if ("error" in m) handler(new McpError(m.error.code, m.error.message, m.error.data));

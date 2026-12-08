@@ -21,7 +21,10 @@ function items(n: number, seed: number): ContextItem[] {
     const day = NOW - Math.floor(r() * 90) * DAY + Math.floor(r() * 14) * 3_600_000;
     const iso = new Date(day).toISOString();
     if (x < 0.15) {
-      const start = r() < 0.4 ? iso : r() < 0.5 ? iso.slice(0, 19) : iso.replace("Z", "+01:00");
+      let start: string;
+      if (r() < 0.4) start = iso;
+      else if (r() < 0.5) start = iso.slice(0, 19);
+      else start = iso.replace("Z", "+01:00");
       out.push({
         id: `e${i}`,
         sourceId: "calendar",

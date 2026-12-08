@@ -1179,6 +1179,11 @@ export function plantHeldout14(world: World, seed: number, variant: "hidden" | "
   for (const t of TEMPLATES) {
     const ta = r.fork();
     const tb = r.fork();
+    const relationOfRole = (role: string): Person["relation"] => {
+      if (role === "friend") return "friend";
+      if (role === "mum" || role === "sister") return "family";
+      return "service";
+    };
     const ctx: Ctx = {
       r,
       ta,
@@ -1188,8 +1193,7 @@ export function plantHeldout14(world: World, seed: number, variant: "hidden" | "
       clients: (k) => draw(pools.client, k, standIn("Jordan", "Blake", "client", "Globex")),
       vendors: (k) => draw(pools.vendor, k, standIn("Casey", "Shaw", "vendor", "Cyberdyne")),
       role: (role, [first, last]) =>
-        world.people.find((p) => p.role === role) ??
-        standIn(first, last, role === "friend" ? "friend" : role === "mum" || role === "sister" ? "family" : "service"),
+        world.people.find((p) => p.role === role) ?? standIn(first, last, relationOfRole(role)),
     };
     const spec = t.build(ctx);
     if (variant !== "neutral") {

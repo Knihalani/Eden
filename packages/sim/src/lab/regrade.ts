@@ -161,7 +161,9 @@ for (const r of todo) {
       // The grader's reply on sim data, kept short for a reader checking a disagreement.
       g.reply = content.slice(-200);
     } catch (e) {
-      g.error = isCapError(e) ? "request cap reached" : e instanceof Error ? e.message.slice(0, 160) : String(e);
+      if (isCapError(e)) g.error = "request cap reached";
+      else if (e instanceof Error) g.error = e.message.slice(0, 160);
+      else g.error = String(e);
     }
     g.ms = Math.round(performance.now() - t0);
     graded.push(g);

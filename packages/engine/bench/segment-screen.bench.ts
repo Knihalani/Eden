@@ -77,7 +77,10 @@ interface Shared {
 }
 
 function varintSize(x: number): number {
-  return x < 128 ? 1 : x < 16_384 ? 2 : x < 2_097_152 ? 3 : 4;
+  if (x < 128) return 1;
+  if (x < 16_384) return 2;
+  if (x < 2_097_152) return 3;
+  return 4;
 }
 
 function putVarint(out: Uint8Array, at: number, x: number): number {

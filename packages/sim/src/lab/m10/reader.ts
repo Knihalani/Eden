@@ -169,8 +169,10 @@ function datesIn(toks: Tok[], anchor: number): DateMention[] {
       if (L(j) === "of") j++;
       let mo = month(j);
       if (mo >= 0) {
-        const y = yearOf(L(j + 1) === "," ? L(j + 2) : L(j + 1));
-        const end = y !== undefined ? (L(j + 1) === "," ? j + 3 : j + 2) : j + 1;
+        const comma = L(j + 1) === ",";
+        const y = yearOf(L(comma ? j + 2 : j + 1));
+        let end = j + 1;
+        if (y !== undefined) end = comma ? j + 3 : j + 2;
         const day = dayNear(d, mo, y, anchor);
         if (day) out.push({ from: i, to: end, day, form: y !== undefined ? 0 : 1, range: 0 });
         i = end - 1;

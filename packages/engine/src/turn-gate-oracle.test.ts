@@ -97,7 +97,12 @@ function oldFeatures(text: string, bits: number, skeleton?: ReadonlySet<string>)
   out.add(oldHash(520, [Math.min(wc.length, 20)]));
   if (skeleton) {
     const seq: number[][] = [[2]];
-    for (const w of ws.slice(0, 40)) seq.push(oldCps(skeleton.has(w) ? w : w.includes("0") ? "0" : "x"));
+    for (const w of ws.slice(0, 40)) {
+      let key = "x";
+      if (skeleton.has(w)) key = w;
+      else if (w.includes("0")) key = "0";
+      seq.push(oldCps(key));
+    }
     seq.push([3]);
     for (let k = 1; k <= 3; k++)
       for (let i = 0; i + k <= seq.length; i++) {

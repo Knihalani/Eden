@@ -154,12 +154,10 @@ describe("connector presets (D294)", () => {
         const args = (req.params.arguments ?? {}) as Record<string, unknown>;
         calls.push({ name: req.params.name, args });
         const thread = (id: string) => ({ id, messages: [{ subject: "heads up", snippet: `thread ${id}` }] });
-        const body =
-          req.params.name === "get_thread"
-            ? thread(String(args.threadId))
-            : args.pageToken
-              ? { threads: [thread("t3")] }
-              : { threads: [thread("t1"), thread("t2")], nextPageToken: "p2" };
+        let body: unknown;
+        if (req.params.name === "get_thread") body = thread(String(args.threadId));
+        else if (args.pageToken) body = { threads: [thread("t3")] };
+        else body = { threads: [thread("t1"), thread("t2")], nextPageToken: "p2" };
         return { content: [{ type: "text", text: JSON.stringify(body) }] };
       });
       const [client, serverSide] = InMemoryTransport.createLinkedPair();

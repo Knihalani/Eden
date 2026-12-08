@@ -199,11 +199,10 @@ function numberArray(r: () => number): string {
   const ws = () => (r() < 0.15 ? [" ", "\n", "\t ", "\r\n"][Math.floor(r() * 4)]! : "");
   const items: string[] = [];
   for (let i = 0; i < n; i++) {
-    const v = bad
-      ? NUMBER_BITS[Math.floor(r() * NUMBER_BITS.length)]!
-      : r() < 0.1
-        ? LITERALS[Math.floor(r() * 3)]!
-        : NUMBER_BITS[Math.floor(r() * 20)]!;
+    let v: string;
+    if (bad) v = NUMBER_BITS[Math.floor(r() * NUMBER_BITS.length)]!;
+    else if (r() < 0.1) v = LITERALS[Math.floor(r() * 3)]!;
+    else v = NUMBER_BITS[Math.floor(r() * 20)]!;
     items.push(ws() + v + ws());
   }
   const trailing = r() < 0.05 ? "," : "";

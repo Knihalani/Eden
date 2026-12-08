@@ -774,7 +774,10 @@ const TEMPLATES: { name: string; make: (c: Ctx) => Made }[] = [
       const names = Array.from({ length: 12 }, () => colleague());
       const table = (title: string, yes: number, pending: number) => {
         const rows = names.map((p, i) => {
-          const status = i < yes ? "yes" : i < yes + pending ? "pending" : "no";
+          let status: string;
+          if (i < yes) status = "yes";
+          else if (i < yes + pending) status = "pending";
+          else status = "no";
           return `| ${p.full} | ${status} | ${i % 4 === 0 ? "vegetarian" : "-"} |`;
         });
         return [title, "", "| Name | Attending | Dietary |", "|---|---|---|", ...rows];

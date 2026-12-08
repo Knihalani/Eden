@@ -301,6 +301,9 @@ export function readRound(route: AskRouteName, text: string, streamed: boolean):
 export function conversationOf(route: AskRouteName, body: Record<string, unknown>): { key: string; items: unknown[] } {
   if (route !== "responses") return { key: "messages", items: Array.isArray(body.messages) ? body.messages : [] };
   const input = body.input;
-  const items = typeof input === "string" ? [{ role: "user", content: input }] : Array.isArray(input) ? input : [];
+  let items: unknown[];
+  if (typeof input === "string") items = [{ role: "user", content: input }];
+  else if (Array.isArray(input)) items = input;
+  else items = [];
   return { key: "input", items };
 }
