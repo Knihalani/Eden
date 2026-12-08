@@ -1258,6 +1258,26 @@ function memoryFactAdmission(fact: MemoryFact, scan: MemoryLaneScan): number | u
   return memoryFactScore(fact, scan, { matched, entityHit, cosine });
 }
 
+// The collaborators every push-gate lane needs, threaded as one object instead of 5-8 positional parameters.
+interface PushGateCtx {
+  s: Session;
+  cue: Cue;
+  ranked: readonly Scored[];
+  pool: Scored[];
+  head: number;
+  cards: Map<string, Card>;
+  at: number;
+  byDay: boolean;
+}
+
+function semanticSeatEligible(x: Scored, held: ReadonlySet<string>): boolean {
+  return (x.semantic ?? 0) > 0 && !held.has(x.item.id) && !bulkMail(x.item);
+}
+
+function canClearInForce(card: Card, inForce: readonly CardNames[]): boolean {
+  return inForce.some((c) => couldClear(cardNames(card), c));
+}
+
 export abstract class PartnerVerdict extends PartnerCheck {
   /** Body re-reads preparing card items, by user and item id, so two stores of one snippet share one connector call. */
   private readonly cardHydrating = new Map<string, Promise<ContextItem>>();
@@ -1312,7 +1332,11 @@ export abstract class PartnerVerdict extends PartnerCheck {
    * inversion the long-horizon benchmark measures: backfill-era items surface 3/13 against 4/6 for fresher
    * ones). Facts are extraction-filtered constraints only, so the lane is precise by construction.
    */
-  private memorySeatLane(s: Session, cue: Cue, ranked: readonly Scored[], held: Set<string>, at: number): Scored[] {
+  private memorySeatLane(
+    lane: { s: Session; cue: Cue; ranked: readonly Scored[]; at: number },
+    held: Set<string>,
+  ): Scored[] {
+    const { s, cue, ranked, at } = lane;
     const facts = this.deps.cards?.memoryFacts(s.scope);
     if (!facts?.length) return [];
     const words = new Set(contentWords(cue.text).filter((w) => w.length >= 4));
@@ -1381,79 +1405,92 @@ export abstract class PartnerVerdict extends PartnerCheck {
     // day's items outside the first `pushCandidates`, those the pool's tail already holds included: they move up
     // rather than being pushed past the cap by the others.
     const head = Math.min(pool.length, Math.max(0, this.config.pushCandidates));
-    const seated = this.daySeats(s, cue, new Set(pool.slice(0, head).map((x) => x.item.id)));
-    // Dense recall's leaders sit beside the word-found pool (`semanticSeats`, D2198): their cosine admitted them
-    // rank-relative to their leader, and the check alone decides whether they change the action. The pool's own
-    // order is lexical, so the items dense recall exists for — the request's words nowhere in the text — never
-    // otherwise reach the head; the semdebugged train1 slice had the roadworthiness target lead the dense ranking
-    // while the pool filled with day clash noise. As the day's seats, ones the head already holds seat nowhere.
-    if (this.config.semanticRecall && this.config.semanticSeats > 0) {
-      const held = new Set([...pool.slice(0, head), ...seated].map((x) => x.item.id));
-      const dense: Scored[] = [];
-      let inForce: CardNames[] | undefined;
-      for (const x of [...ranked].sort((a, b) => (b.semantic ?? 0) - (a.semantic ?? 0))) {
-        if (dense.length >= this.config.semanticSeats) break;
-        if ((x.semantic ?? 0) <= 0 || held.has(x.item.id) || bulkMail(x.item)) continue;
-        // The pool's own clearance filter (D1456) reads a seat as it reads a pool member: a lift notice with no
-        // hold in force beside it would reach the check alone, the exact reading the filter exists to prevent.
-        // Only under `pushStateFilter`, as the pool's own: with the filter off the pool never drops the notice,
-        // so the lane must not either.
-        const card = this.config.pushStateFilter ? cards.get(x.item.id) : undefined;
-        if (card?.kind === "none" && card.state && CLEARED_STATES.has(card.state)) {
-          inForce ??= this.inForce(s, at);
-          if (!inForce.some((c) => couldClear(cardNames(card), c))) continue;
-        }
-        held.add(x.item.id);
-        dense.push(x);
-      }
-      seated.push(...dense);
-    }
-    if (this.config.memorySeats > 0 && this.config.cards && this.deps.cards && !byDay) {
-      const held = new Set([...pool.slice(0, head), ...seated].map((x) => x.item.id));
-      seated.push(...this.memorySeatLane(s, cue, ranked, held, at));
-    }
-    if (this.config.pushConstraintStemSeats && this.config.pushCheck && this.deps.checker && !byDay) {
-      const have = new Set([...pool, ...seated].map((x) => x.item.id));
-      const stemmed = this.rank(s, cue, { ignoreLedger: true, stemOnly: true }).filter(
-        (x) => x.matched > 0 && !have.has(x.item.id) && !bulkMail(x.item) && !this.contradicts(x, cue),
-      );
-      const stemCards = this.config.cards
-        ? (this.deps.cards?.cardsOf(
-            s.scope,
-            stemmed.map((x) => x.item.id),
-            at,
-          ) ?? new Map<string, Card>())
-        : new Map<string, Card>();
-      seated.push(
-        ...stemmed.filter((x) => this.constraintLike(x, stemCards) && !this.staleSelf(x.item, cue)).slice(0, 2),
-      );
-    }
-    const affiliations = new Map<string, string>();
-    seated.push(
-      ...this.partyOrgSeats(s, cue, new Set([...pool, ...seated].map((x) => x.item.id)), byDay, affiliations),
-    );
+    const { seated, affiliations } = this.gatherGateSeats({ s, cue, ranked, pool, head, cards, at, byDay });
     if (seated.length === 0 && !byDay) return { pool, like: pool.map((x) => this.constraintLike(x, cards)), cards };
     // The pool as it stood, and its own gate: what a push with no check answer hands (`candidatesOf`), so a seat never
     // opens a hand-out no model judged. A push only the day started has no such hand-out at all.
     const before = pool.slice();
     const unchecked = !byDay && before.some((x) => this.constraintLike(x, cards));
     const seats = new Set(seated.map((x) => x.item.id));
-    if (seated.length > 0) {
-      const cap = Math.max(0, Math.min(this.config.askReaderPool, READER_POOL_CAP));
-      const rest = pool.slice(head).filter((x) => !seats.has(x.item.id));
-      pool.splice(head, pool.length - head, ...seated, ...rest);
-      pool.length = Math.min(pool.length, cap);
-      // The cards of the items seated from outside the pool (one lookup an item, as the pool's own).
-      const fresh = seated.filter((x) => !cards.has(x.item.id)).map((x) => x.item.id);
-      const enricher = this.config.cards ? this.deps.cards : undefined;
-      if (enricher && fresh.length > 0) for (const [id, c] of enricher.cardsOf(s.scope, fresh, at)) cards.set(id, c);
-    }
+    if (seated.length > 0) this.mergeSeatsIntoPool({ s, cue, ranked, pool, head, cards, at, byDay }, seated, seats);
     const all = pool.map((x) => this.constraintLike(x, cards));
     // A push only the day started (`namesComingDay`) is checked only when one of its seats is itself
     // constraint-like: the day's own evidence, not a pool the request's words happened to fill (D1401).
     const quiet = byDay && !pool.some((x, i) => seats.has(x.item.id) && all[i] === true);
     const like = quiet ? all.map(() => false) : all;
     return { pool, like, seats, before, unchecked, cards, affiliations };
+  }
+
+  private gatherGateSeats(ctx: PushGateCtx): { seated: Scored[]; affiliations: Map<string, string> } {
+    const { s, cue, ranked, pool, head, at, byDay } = ctx;
+    const seated = this.daySeats(s, cue, new Set(pool.slice(0, head).map((x) => x.item.id)));
+    const headIds = () => new Set([...pool.slice(0, head), ...seated].map((x) => x.item.id));
+    if (this.config.semanticRecall && this.config.semanticSeats > 0)
+      seated.push(...this.semanticSeatLane(ctx, headIds()));
+    if (this.config.memorySeats > 0 && this.config.cards && this.deps.cards && !byDay)
+      seated.push(...this.memorySeatLane({ s, cue, ranked, at }, headIds()));
+    if (this.config.pushConstraintStemSeats && this.config.pushCheck && this.deps.checker && !byDay)
+      seated.push(...this.stemSeatLane(s, cue, new Set([...pool, ...seated].map((x) => x.item.id)), at));
+    const affiliations = new Map<string, string>();
+    seated.push(
+      ...this.partyOrgSeats(s, cue, new Set([...pool, ...seated].map((x) => x.item.id)), byDay, affiliations),
+    );
+    return { seated, affiliations };
+  }
+
+  // Dense recall's leaders sit beside the word-found pool (`semanticSeats`, D2198): their cosine admitted them
+  // rank-relative to their leader, and the check alone decides whether they change the action. The pool's own
+  // order is lexical, so the items dense recall exists for — the request's words nowhere in the text — never
+  // otherwise reach the head. As the day's seats, ones the head already holds seat nowhere.
+  private semanticSeatLane(ctx: PushGateCtx, held: Set<string>): Scored[] {
+    const { s, ranked, cards, at } = ctx;
+    const dense: Scored[] = [];
+    let inForce: CardNames[] | undefined;
+    const inForceOnce = () => (inForce ??= this.inForce(s, at));
+    for (const x of [...ranked].sort((a, b) => (b.semantic ?? 0) - (a.semantic ?? 0))) {
+      if (dense.length >= this.config.semanticSeats) break;
+      if (!semanticSeatEligible(x, held)) continue;
+      if (this.clearanceBlocksSeat(x, cards, inForceOnce)) continue;
+      held.add(x.item.id);
+      dense.push(x);
+    }
+    return dense;
+  }
+
+  // The pool's own clearance filter (D1456) reads a seat as it reads a pool member: a lift notice with no
+  // hold in force beside it would reach the check alone, the exact reading the filter exists to prevent.
+  // Only under `pushStateFilter`, as the pool's own: with the filter off the pool never drops the notice,
+  // so the lane must not either.
+  private clearanceBlocksSeat(x: Scored, cards: ReadonlyMap<string, Card>, inForceOnce: () => CardNames[]): boolean {
+    const card = this.config.pushStateFilter ? cards.get(x.item.id) : undefined;
+    if (!(card?.kind === "none" && card.state && CLEARED_STATES.has(card.state))) return false;
+    return !canClearInForce(card, inForceOnce());
+  }
+
+  private stemSeatLane(s: Session, cue: Cue, have: ReadonlySet<string>, at: number): Scored[] {
+    const stemmed = this.rank(s, cue, { ignoreLedger: true, stemOnly: true }).filter(
+      (x) => x.matched > 0 && !have.has(x.item.id) && !bulkMail(x.item) && !this.contradicts(x, cue),
+    );
+    const stemCards = this.config.cards
+      ? (this.deps.cards?.cardsOf(
+          s.scope,
+          stemmed.map((x) => x.item.id),
+          at,
+        ) ?? new Map<string, Card>())
+      : new Map<string, Card>();
+    return stemmed.filter((x) => this.constraintLike(x, stemCards) && !this.staleSelf(x.item, cue)).slice(0, 2);
+  }
+
+  private mergeSeatsIntoPool(ctx: PushGateCtx, seated: readonly Scored[], seats: ReadonlySet<string>): void {
+    const { s, pool, head, cards, at } = ctx;
+    const cap = Math.max(0, Math.min(this.config.askReaderPool, READER_POOL_CAP));
+    const rest = pool.slice(head).filter((x) => !seats.has(x.item.id));
+    pool.splice(head, pool.length - head, ...seated, ...rest);
+    pool.length = Math.min(pool.length, cap);
+    // The cards of the items seated from outside the pool (one lookup an item, as the pool's own).
+    const fresh = seated.filter((x) => !cards.has(x.item.id)).map((x) => x.item.id);
+    const enricher = this.config.cards ? this.deps.cards : undefined;
+    if (enricher && fresh.length > 0) for (const [id, c] of enricher.cardsOf(s.scope, fresh, at)) cards.set(id, c);
   }
 
   private partyOrgSeats(
