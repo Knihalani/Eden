@@ -118,7 +118,11 @@ describe("semantic recall", () => {
     expect(hits.some((c) => c.id === noise.id)).toBe(false);
   });
 
-  test("raw admission fills the seating budget before weighted order, however far noise demotes the match", async () => {
+  test("verdict-confirmed noise reads its demoted score in admission: the floor can exclude it", async () => {
+    // The two-tier admission pin, verdict side: weights below 0.25 exist only because the reader judged
+    // the item, and a judgment ends the admission advantage — evidence is the weighted score, so the
+    // floor the item genuinely fails can exclude it. Before #1206 admission read raw cosine for every
+    // weight, and verdicted noise at 0.02 kept seats its demotion had already conceded.
     const cache = new ItemCache();
     const target = mk(
       "target",
@@ -147,8 +151,43 @@ describe("semantic recall", () => {
     });
     await p.ask({ ...scope, question: "zzquery" });
     const hits = dumps.find((d) => d.path === "ask")?.candidates ?? [];
-    // Thirty-two below-floor fillers outrank the demoted target on weighted cosine; admission still sees its
-    // raw .85 because the floor and the budget are applied before the seating cut.
+    // Weighted to .85 x .05 = .0425, below every filler's floor-clearing cosine: the verdict costs
+    // the seat outright — demote in ordering, and admission agrees.
+    expect(hits.some((c) => c.id === target.id)).toBe(false);
+  });
+
+  test("merely suspected noise still reads raw cosine in admission: the screen never excludes", async () => {
+    // The suspicion side of the same tier: weights at or above 0.25 come from the screen's prior, and
+    // screens demote proportionally but never block — admission evidence is the raw cosine, so an item
+    // the screen misjudges keeps every seat its geometry genuinely earns.
+    const cache = new ItemCache();
+    const target = mk(
+      "target",
+      "Certificate result",
+      "The certificate is valid until next year and covers the whole fleet.",
+    );
+    const fillers = Array.from({ length: CORE_CONFIG.semanticCandidates * 4 }, (_, i) =>
+      mk(`filler-${i}`, `Filler ${i}`, `Routine filler notice ${i}.`),
+    );
+    cache.put(scope, [target, ...fillers], Date.now());
+    const embedder = new MapEmbedder([
+      ["zzquery", [1, 0]],
+      ["certificate", unit(0.85)],
+      ["filler", unit(0.21)],
+    ]);
+    const targetHash = createHash("sha256")
+      .update(target.title)
+      .update("\n")
+      .update(target.text)
+      .digest("hex")
+      .slice(0, 24);
+    const dumps: CandidateDump[] = [];
+    const p = semanticPartner(cache, embedder, {
+      dumps,
+      semantic: { noiseWeight: (_scope, hash) => (hash === targetHash ? 0.25 : 1) },
+    });
+    await p.ask({ ...scope, question: "zzquery" });
+    const hits = dumps.find((d) => d.path === "ask")?.candidates ?? [];
     expect(hits.some((c) => c.id === target.id)).toBe(true);
     expect(hits.some((c) => c.id.startsWith("mail:filler-"))).toBe(false);
   });
