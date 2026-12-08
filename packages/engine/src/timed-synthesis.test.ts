@@ -145,3 +145,24 @@ describe("timedSynthesis through the push path (D2219): the candidates tie filte
     expect(ids).not.toContain("mail:ev-fri");
   });
 });
+
+describe("timedSynthesis forward windows (D2223): 'coming up' enumerates the week ahead", () => {
+  test("the coming week's events lead, in chronological order; beyond the window stays out", async () => {
+    const p = setup([NOISE, NEXT_WEEK, FRI, WED]);
+    const answer = await p.ask({ ...ref(), question: "What meetings are coming up?" });
+    const cites = answer.citations.map((c) => c.itemId);
+    expect(cites).toContain("mail:ev-wed");
+    expect(cites).toContain("mail:ev-fri");
+    expect(cites.indexOf("mail:ev-wed")).toBeLessThan(cites.indexOf("mail:ev-fri"));
+    expect(cites).not.toContain("mail:ev-later");
+    if (cites.includes("mail:noise")) {
+      expect(cites.indexOf("mail:noise")).toBeGreaterThan(cites.indexOf("mail:ev-fri"));
+    }
+  });
+
+  test("a payment coming up names no event: no window, noise answers as before", async () => {
+    const p = setup([NOISE, WED]);
+    const answer = await p.ask({ ...ref(), question: "Is the payment coming up soon?" });
+    expect(answer.citations.map((c) => c.itemId)).not.toContain("mail:ev-wed");
+  });
+});

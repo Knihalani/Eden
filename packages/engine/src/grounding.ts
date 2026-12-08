@@ -35,6 +35,25 @@ const VERB_MONTHS = new Set(["may", "mar", "march"]);
 const NEXT_EVENT =
   /\b(next|upcoming|soonest)\s+(?:[\w'’-]+\s+){0,3}?(meetings?|calls?|lunch(es)?|dinners?|breakfasts?|coffees?|drinks|1:1s?|one-on-ones?|appointments?|catch-?ups?|syncs?|standups?|sessions?|talks?|events?|visits?|flights?|trips?|interviews?|classes|class|demos?|workshops?|webinars?|games?|matches|match|concerts?|shows?|part(y|ies)|on (my |the )?(calendar|schedule|agenda|diary))(?=\W|$)/;
 /**
+ * "Coming up" reads the same as "upcoming" when an event word carries it ("what meetings are coming up?", "anything
+ * coming up on my calendar") or the ask is the bare agenda shape ("what's coming up?"). A payment or deadline
+ * "coming up" names no event and stays out (D2223).
+ */
+const COMING_UP =
+  /\b(?:meetings?|calls?|events?|appointments?|syncs?|standups?|interviews?|talks?|on (?:my |the )?(?:calendar|schedule|agenda|diary))\b[^?]{0,30}\bcoming up\b|\bcoming up\b[^?]{0,30}\b(?:meetings?|calls?|events?|appointments?|calendar|schedule|agenda)\b|\b(?:what'?s|whats|anything|something)\s+coming up\b/;
+
+/**
+ * The next `n` user-zone days starting today, as YYYY-MM-DD — the forward window an enumeration over "coming up"
+ * asks for (D2223). Kept here beside `timeWindow` so the zone arithmetic is written once.
+ */
+export function forwardDays(now: number, offsetMinutes = 0, n = 7): Set<string> {
+  const local = now + offsetMinutes * 60_000;
+  const today = local - (((local % DAY) + DAY) % DAY);
+  const days = new Set<string>();
+  for (let i = 0; i < Math.min(n, 14); i++) days.add(dayKey(today + i * DAY));
+  return days;
+}
+/**
  * A past verb governing a weekday ("we met on Monday", "what happened on Monday", "I met them Friday"): that weekday
  * is the last one. Anywhere else ("Was the meeting moved to Friday?") a weekday is the coming one.
  */
@@ -268,7 +287,7 @@ export function timeWindow(text: string, now: number, offsetMinutes = 0): TimeWi
     }
   }
   for (const m of mentions) if (m.at > 0) add(m.at);
-  const asksNext = NEXT_EVENT.test(t);
+  const asksNext = NEXT_EVENT.test(t) || COMING_UP.test(t);
   if (days.size === 0 && !asksNext) return null;
   return { days, next: asksNext };
 }
