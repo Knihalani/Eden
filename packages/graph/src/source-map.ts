@@ -505,7 +505,12 @@ export class SourceMap {
     for (const [sourceId, [count]] of added) rows.push({ sourceId, count });
     // SQLite's text order is by bytes; `<` on JS strings is by UTF-16 units, the same order for any id without
     // characters past U+FFFF, which ids (`isId`) never hold.
-    return rows.sort((a, b) => b.count - a.count || (a.sourceId < b.sourceId ? -1 : a.sourceId > b.sourceId ? 1 : 0));
+    return rows.sort((a, b) => {
+      if (b.count - a.count !== 0) return b.count - a.count;
+      if (a.sourceId < b.sourceId) return -1;
+      if (a.sourceId > b.sourceId) return 1;
+      return 0;
+    });
   }
 
   /**
@@ -556,9 +561,12 @@ export class SourceMap {
     for (const row of rows) merged.set(`${row.bucket}\u0000${row.shape}`, { ...row });
     for (const [armKey, arm] of pending) merged.set(armKey, { ...arm });
     // SQLite orders text by bytes; `<` on JS strings orders UTF-16 units, which matches for these shape names.
-    return [...merged.values()].sort(
-      (a, b) => a.bucket - b.bucket || (a.shape < b.shape ? -1 : a.shape > b.shape ? 1 : 0),
-    );
+    return [...merged.values()].sort((a, b) => {
+      if (a.bucket - b.bucket !== 0) return a.bucket - b.bucket;
+      if (a.shape < b.shape) return -1;
+      if (a.shape > b.shape) return 1;
+      return 0;
+    });
   }
 
   /** Keeps only the latest values per (user, source, bucket, shape); writes join the mentions' background batch. */

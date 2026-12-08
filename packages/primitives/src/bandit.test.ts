@@ -88,7 +88,12 @@ describe("BetaBandit.select", () => {
   test("concentrates on the best arms once evidence is strong", () => {
     const b = new BetaBandit(10, prior(10, 0.3), 4, 1, 2);
     for (let i = 0; i < 200; i++) {
-      for (let a = 0; a < 10; a++) b.update(a, a >= 8 ? (i % 10 < 8 ? 1 : 0) : i % 10 < 2 ? 1 : 0);
+      for (let a = 0; a < 10; a++) {
+        let reward: number;
+        if (a >= 8) reward = i % 10 < 8 ? 1 : 0;
+        else reward = i % 10 < 2 ? 1 : 0;
+        b.update(a, reward);
+      }
     }
     const rng = new Xoshiro128(3);
     const out = new Int32Array(2);
@@ -115,7 +120,10 @@ describe("propensities", () => {
     for (let i = 0; i <= steps; i++) {
       const x = i / steps;
       const f = x === 0 || x === 1 ? 0 : Math.exp(2 * Math.log(x) + 4 * Math.log1p(-x) - lb);
-      const w = i === 0 || i === steps ? 1 : i % 2 === 1 ? 4 : 2;
+      let w: number;
+      if (i === 0 || i === steps) w = 1;
+      else if (i % 2 === 1) w = 4;
+      else w = 2;
       exact += w * f * betaInc(x, 4, 4);
     }
     exact /= 3 * steps;

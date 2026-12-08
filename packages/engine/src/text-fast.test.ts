@@ -128,15 +128,12 @@ function units(r: () => number): string {
   const n = Math.floor(r() * 30);
   for (let i = 0; i < n; i++) {
     const x = r();
-    s += String.fromCharCode(
-      x < 0.6
-        ? 32 + Math.floor(r() * 95)
-        : x < 0.8
-          ? 0x80 + Math.floor(r() * 0x180)
-          : x < 0.95
-            ? Math.floor(r() * 0xd800)
-            : 0xd800 + Math.floor(r() * 0x800),
-    );
+    let c: number;
+    if (x < 0.6) c = 32 + Math.floor(r() * 95);
+    else if (x < 0.8) c = 0x80 + Math.floor(r() * 0x180);
+    else if (x < 0.95) c = Math.floor(r() * 0xd800);
+    else c = 0xd800 + Math.floor(r() * 0x800);
+    s += String.fromCharCode(c);
   }
   return s;
 }

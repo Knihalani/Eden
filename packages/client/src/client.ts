@@ -35,7 +35,10 @@ import { defaultOnError } from "./on-error";
 function transportError(path: string, baseUrl: string, timeoutMs: number, e: unknown): Error {
   const route = path.split("?")[0]!;
   const timedOut = e instanceof Error && (e.name === "TimeoutError" || e.name === "AbortError");
-  const why = timedOut ? `no answer within ${timeoutMs} ms` : e instanceof Error ? e.message : String(e);
+  let why: string;
+  if (timedOut) why = `no answer within ${timeoutMs} ms`;
+  else if (e instanceof Error) why = e.message;
+  else why = String(e);
   return new Error(`eden ${route}: cannot reach ${redactUrls(baseUrl)} (${redactUrls(why)})`);
 }
 
@@ -322,12 +325,10 @@ export class EdenClient {
     } catch (e) {
       // An answer that arrived but could not be read is not "cannot reach" (D365).
       const unreadable = () => new Error(`eden ${path.split("?")[0]!}: an unreadable answer`);
-      const err =
-        e instanceof Error && e.message.startsWith("eden ")
-          ? e
-          : answered
-            ? unreadable()
-            : transportError(path, this.baseUrl, timeoutMs, e);
+      let err: Error;
+      if (e instanceof Error && e.message.startsWith("eden ")) err = e;
+      else if (answered) err = unreadable();
+      else err = transportError(path, this.baseUrl, timeoutMs, e);
       failed?.(err);
       this.report(err);
       return null;
