@@ -126,3 +126,34 @@ class RecordingReader implements ReaderMaker {
     return { bears: [], costUsd: 0, usage: { inputTokens: 1, outputTokens: 1, cachedInputTokens: 0 } };
   }
 }
+
+describe("the payment shape within the discipline (D2230)", () => {
+  const RECEIPT = item(
+    "receipt",
+    "Your DigitalOcean invoice",
+    "Your DigitalOcean Support invoice. Amount due: $42.00, payable on receipt.",
+    400,
+  );
+  const CODE = item(
+    "code",
+    "Your DigitalOcean Support verification code",
+    "Your DigitalOcean Support verification code is 488 123. It expires in ten minutes.",
+    2,
+  );
+
+  test("a payment ask cites the payment-shaped entity item ahead of the vendor's newer payment-free mail", async () => {
+    const p = setup([CODE, RECEIPT]);
+    const answer = await p.ask({ ...ref(), question: "What did I last pay DigitalOcean Support?" });
+    const cites = answer.citations.map((c) => c.itemId);
+    expect(cites).toContain("mail:receipt");
+    expect(cites.indexOf("mail:receipt")).toBeLessThan(cites.indexOf("mail:code"));
+  });
+
+  test("a non-payment temporal ask keeps the plain newest-first ordering", async () => {
+    const p = setup([RECEIPT, CODE]);
+    const answer = await p.ask({ ...ref(), question: "What was the last mail from DigitalOcean Support?" });
+    const cites = answer.citations.map((c) => c.itemId);
+    expect(cites).toContain("mail:code");
+    expect(cites.indexOf("mail:code")).toBeLessThan(cites.indexOf("mail:receipt"));
+  });
+});
