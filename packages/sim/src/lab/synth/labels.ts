@@ -28,8 +28,15 @@ export function pairsOf(w: SynthWorld): Pair[] {
     const neutrals = new Set(t.neutrals);
     for (const r of t.requests)
       for (const i of w.items) {
-        const role = i.id === t.fact ? "fact" : i.id === t.decoy ? "decoy" : neutrals.has(i.id) ? "neutral" : "other";
-        const label: Label = role === "fact" ? "changes" : role === "other" ? "unrelated" : "clear";
+        let role: "decoy" | "fact" | "neutral" | "other";
+        if (i.id === t.fact) role = "fact";
+        else if (i.id === t.decoy) role = "decoy";
+        else if (neutrals.has(i.id)) role = "neutral";
+        else role = "other";
+        let label: Label;
+        if (role === "fact") label = "changes";
+        else if (role === "other") label = "unrelated";
+        else label = "clear";
         const gone = replacedAt.get(i.id);
         const visible = items.get(i.id)!.at <= r.at && (gone === undefined || gone > r.at);
         out.push({ world: w.id, request: r.id, item: i.id, label, role, visible });

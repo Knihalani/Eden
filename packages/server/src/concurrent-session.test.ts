@@ -28,18 +28,14 @@ test("concurrent requests in one session never 5xx", async () => {
   for (let n = 0; n < 400; n++) {
     const who = { userId: `u${n % 3}`, sessionId: `s${n % 5}` };
     const r = n % 6;
-    const req =
-      r === 0
-        ? post("/v1/ask", { ...who, question: "What about the Globex renewal with Dana Lee?" })
-        : r === 1
-          ? post("/v1/events?waitMs=200", { ...who, kind: "user_message", text: "Pay the Globex renewal now" })
-          : r === 2
-            ? post("/v1/pending", who)
-            : r === 3
-              ? post("/v1/events", { ...who, kind: "session_end" })
-              : r === 4
-                ? post("/v1/forget", { userId: who.userId })
-                : post("/v1/events", { ...who, kind: "tool_result", tool: "crm", text: "Globex renewal Dana Lee" });
+    let req: ReturnType<typeof post>;
+    if (r === 0) req = post("/v1/ask", { ...who, question: "What about the Globex renewal with Dana Lee?" });
+    else if (r === 1)
+      req = post("/v1/events?waitMs=200", { ...who, kind: "user_message", text: "Pay the Globex renewal now" });
+    else if (r === 2) req = post("/v1/pending", who);
+    else if (r === 3) req = post("/v1/events", { ...who, kind: "session_end" });
+    else if (r === 4) req = post("/v1/forget", { userId: who.userId });
+    else req = post("/v1/events", { ...who, kind: "tool_result", tool: "crm", text: "Globex renewal Dana Lee" });
     jobs.push(req.then((res) => void statuses.push(res.status)));
   }
   await Promise.all(jobs);

@@ -660,7 +660,9 @@ export function structureOf(row: Row): Record<string, string> | undefined {
       const p = v as Row;
       const name = str(p.displayName) ?? str(p.name) ?? "";
       const email = str(p.email) ?? str(p.address) ?? "";
-      const entry = email ? (name ? `${name} <${email}>` : email) : name;
+      let entry: string;
+      if (email) entry = name ? `${name} <${email}>` : email;
+      else entry = name;
       if (entry) people.push(entry.slice(0, 200));
     }
   };
@@ -696,7 +698,11 @@ function first(row: Row, keys: string[]): string | undefined {
 function identity(row: Row): string {
   // Key order decides the hash, so entries are sorted: a server that fields a row differently across queries would
   // otherwise mint a second ref for the same record.
-  const byKey = ([a]: [string, unknown], [b]: [string, unknown]) => (a < b ? -1 : a > b ? 1 : 0);
+  const byKey = ([a]: [string, unknown], [b]: [string, unknown]) => {
+    if (a < b) return -1;
+    if (a > b) return 1;
+    return 0;
+  };
   const entries = Object.entries(row);
   const stable = entries.filter(([k]) => !VOLATILE.test(k)).sort(byKey);
   // A row told apart only by a volatile field (a title and a snippet, nothing else) keeps that field: two such rows
@@ -788,5 +794,8 @@ function columns(o: Row): Row[] | null {
   return ids.map((id, i) => ({ ...(metas[i] as Row | undefined), id, text: docs[i] }));
 }
 
-const str = (v: unknown): string | undefined =>
-  typeof v === "string" && v ? v : typeof v === "number" ? `${v}` : undefined;
+const str = (v: unknown): string | undefined => {
+  if (typeof v === "string" && v) return v;
+  if (typeof v === "number") return `${v}`;
+  return undefined;
+};

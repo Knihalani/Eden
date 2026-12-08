@@ -75,16 +75,12 @@ function units(r: () => number): string {
   let s = "";
   for (let i = 0; i < n; i++) {
     const x = r();
-    const c =
-      x < 0.5
-        ? 32 + Math.floor(r() * 95)
-        : x < 0.7
-          ? 0x80 + Math.floor(r() * 0x180)
-          : x < 0.9
-            ? Math.floor(r() * 0xd800)
-            : x < 0.95
-              ? 0xd800 + Math.floor(r() * 0x800)
-              : 0xe000 + Math.floor(r() * 0x2000);
+    let c: number;
+    if (x < 0.5) c = 32 + Math.floor(r() * 95);
+    else if (x < 0.7) c = 0x80 + Math.floor(r() * 0x180);
+    else if (x < 0.9) c = Math.floor(r() * 0xd800);
+    else if (x < 0.95) c = 0xd800 + Math.floor(r() * 0x800);
+    else c = 0xe000 + Math.floor(r() * 0x2000);
     s += String.fromCharCode(c);
   }
   return s;

@@ -211,7 +211,10 @@ const KEY_CHAR = 1;
 const ENDS_VALUE = 2;
 /** Per ASCII code unit, its class for `scanAssignments` (a table load in its loops; D1850). */
 const ASSIGN_CLASS = new Uint8Array(128);
-for (let c = 0; c < 128; c++) ASSIGN_CLASS[c] = isKeyChar(c) ? KEY_CHAR : endsValue(c) ? ENDS_VALUE : 0;
+for (let c = 0; c < 128; c++) {
+  if (isKeyChar(c)) ASSIGN_CLASS[c] = KEY_CHAR;
+  else if (endsValue(c)) ASSIGN_CLASS[c] = ENDS_VALUE;
+}
 
 /** Where a value ends: whitespace, or a separator that starts a *different* field. */
 function endsValue(c: number): boolean {
@@ -361,7 +364,9 @@ function scanAssignments(
     if (eq >= 0 && eq < i) eq = s.indexOf("=", i);
     if (colon >= 0 && colon < i) colon = s.indexOf(":", i);
     if (eq < 0 && colon < 0) break;
-    i = eq < 0 ? colon : colon < 0 ? eq : eq < colon ? eq : colon;
+    if (eq < 0) i = colon;
+    else if (colon < 0) i = eq;
+    else i = Math.min(eq, colon);
 
     // Key: walk back over key characters, stepping over one optional quote so
     // that serialised JSON ("token":"…") is covered too.

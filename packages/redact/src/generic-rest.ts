@@ -51,13 +51,19 @@ function keywordAt(text: string, k: number): number {
     case 97:
       if (text.charCodeAt(k + 1) === 112 && text.charCodeAt(k + 2) === 105) return 3; // [Aa]pi
       if (c0 === 65 && text.charCodeAt(k + 1) === 80 && text.charCodeAt(k + 2) === 73) return 3; // API
-      return wordAt(text, k, "access") ? 6 : wordAt(text, k, "auth") ? 4 : -1;
+      if (wordAt(text, k, "access")) return 6;
+      if (wordAt(text, k, "auth")) return 4;
+      return -1;
     case 99:
-      return wordAt(text, k, "credential") ? 10 : wordAt(text, k, "creds") ? 5 : -1;
+      if (wordAt(text, k, "credential")) return 10;
+      if (wordAt(text, k, "creds")) return 5;
+      return -1;
     case 107:
       return wordAt(text, k, "key") ? 3 : -1;
     case 112:
-      return wordAt(text, k, "passwd") ? 6 : wordAt(text, k, "password") ? 8 : -1;
+      if (wordAt(text, k, "passwd")) return 6;
+      if (wordAt(text, k, "password")) return 8;
+      return -1;
     case 115:
       return wordAt(text, k, "secret") ? 6 : -1;
     case 116:
