@@ -39,6 +39,10 @@ const ALLOWED = new Set([
   // server's fallback cap (D2213), so local mode must not scrub the pair it is documented to inherit.
   "EDEN_PROXY_WAIT_MS",
   "EDEN_MAX_WAIT_MS",
+  // Observability, never a capability: a boolean gate that puts the asynchronous lanes' facts — counts,
+  // widths, error names — on stderr. The operator asking for it on the spawning shell is the one who
+  // sees the daemon's log.
+  "EDEN_TRACE",
   // A sidecar's model roles run only on an OpenAI-compatible endpoint the embedder names (D2109): these are the
   // only model env a spawned Eden sees, so roles stay off unless the embedder opted in. OPENROUTER_API_KEY stays
   // scrubbed — a local Eden must not make paid calls a sidecar's owner never asked for.
