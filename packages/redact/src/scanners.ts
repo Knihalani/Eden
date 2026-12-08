@@ -20,7 +20,12 @@ const isFoldExtra = (c: number) => c === LONG_S || c === KELVIN;
 /** `[A-Za-z]` under `(?i)`. */
 const isFoldedLetter = (c: number) => (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || isFoldExtra(c);
 /** A character folded to lower-case ASCII, as `(?i)` compares it to a literal; others unchanged. */
-const foldLower = (c: number) => (c >= 65 && c <= 90 ? c + 32 : c === LONG_S ? 115 : c === KELVIN ? 107 : c);
+const foldLower = (c: number) => {
+  if (c >= 65 && c <= 90) return c + 32;
+  if (c === LONG_S) return 115;
+  if (c === KELVIN) return 107;
+  return c;
+};
 
 /** Whether `text` at `at` reads `word` (lower-case ASCII) under `(?i)`. */
 function foldedAt(text: string, at: number, word: string): boolean {
@@ -111,14 +116,12 @@ for (let c = 0; c < 128; c++) {
     (c === 96 || c === 39 || c === 34 || c === 61 || space ? BEFORE_SECRET : 0) |
     (c === 96 || c === 39 || c === 34 || c === 59 || space ? AFTER_SECRET : 0);
 }
-const bitsOf = (c: number): number =>
-  c < 128
-    ? ASCII_BITS[c]!
-    : isFoldExtra(c)
-      ? RUN_FOLDED | AFTER_KEYWORD
-      : isJsSpace(c)
-        ? QUOTE_SPACE | BEFORE_SECRET | AFTER_SECRET
-        : 0;
+const bitsOf = (c: number): number => {
+  if (c < 128) return ASCII_BITS[c]!;
+  if (isFoldExtra(c)) return RUN_FOLDED | AFTER_KEYWORD;
+  if (isJsSpace(c)) return QUOTE_SPACE | BEFORE_SECRET | AFTER_SECRET;
+  return 0;
+};
 const isRunAscii = (c: number) => (bitsOf(c) & RUN) !== 0;
 const isRunFolded = (c: number) => (bitsOf(c) & RUN_FOLDED) !== 0;
 const isAfterKeyword = (c: number) => (bitsOf(c) & AFTER_KEYWORD) !== 0;
@@ -590,13 +593,10 @@ function headerRest(text: string, at: number, groups: Groups | null): number {
         }
       }
       // (?:Bearer|(?:Api-)?Token)[ \t](TOKEN): at most one of the three words starts here.
-      const word = foldedAt(text, value, "bearer")
-        ? 6
-        : foldedAt(text, value, "api-token")
-          ? 9
-          : foldedAt(text, value, "token")
-            ? 5
-            : 0;
+      let word = 0;
+      if (foldedAt(text, value, "bearer")) word = 6;
+      else if (foldedAt(text, value, "api-token")) word = 9;
+      else if (foldedAt(text, value, "token")) word = 5;
       if (word > 0 && isSpaceTab(text.charCodeAt(value + word))) {
         const close = tokenThenQuote(text, value + word + 1, quote);
         if (close !== NONE) {
@@ -722,7 +722,8 @@ class CurlScan {
     const { oks, count } = this;
     let stop = i;
     while (stop < count && oks[stop] === UNKNOWN && !this.restAt(stop)) stop++;
-    const found = stop === count ? count : oks[stop] === UNKNOWN ? stop : oks[stop]!;
+    let found = count;
+    if (stop < count) found = oks[stop] === UNKNOWN ? stop : oks[stop]!;
     for (let w = i; w <= stop && w < count; w++) oks[w] = found;
     return found;
   }
@@ -731,7 +732,8 @@ class CurlScan {
     const { oks } = this;
     let stop = i;
     while (stop >= 0 && oks[stop] === UNKNOWN && !this.restAt(stop)) stop--;
-    const found = stop < 0 ? -1 : oks[stop] === UNKNOWN ? stop : oks[stop]!;
+    let found = -1;
+    if (stop >= 0) found = oks[stop] === UNKNOWN ? stop : oks[stop]!;
     for (let w = i; w >= stop && w >= 0; w--) oks[w] = found;
     return found;
   }
