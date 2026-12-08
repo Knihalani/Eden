@@ -128,6 +128,14 @@ describe("contradicts", () => {
     expect(p.contradicts(chen, intro)).toBe(false);
     expect(p.contradicts(cole, intro)).toBe(false);
     expect(p.contradicts(kim, intro)).toBe(true);
+    // A file item's title carries its extension: "Lunch with Priya Raman.md" IS the event the request names
+    // — the extension once read into the surname ("raman.md" matching no request word) and the very item the
+    // request acted on was dropped as its own look-alike (the ai-sdk example's exact failure).
+    const move = cue("Can you move my lunch with Priya Raman to 11:30 on Thursday?", ["Priya Raman"]);
+    const lunch = scored(
+      item("lunch", "Lunch with Priya Raman.md", "Lunch with Priya Raman\nThursday 12:30 at Dishoom, confirmed"),
+    );
+    expect(p.contradicts(lunch, move)).toBe(false);
   });
 });
 

@@ -2383,8 +2383,11 @@ export abstract class PartnerVerdict extends PartnerCheck {
     }
     for (const { first, seconds } of pairs.values()) {
       const esc = escapeRegExp(first);
-      const other = new RegExp(`\\b${esc}\\s+(\\p{Lu}[\\p{L}'’.-]+)`, "u").exec(x.item.title);
+      const other = new RegExp(`\\b${esc}\\s+(\\p{Lu}[\\p{L}'’-]+)`, "u").exec(x.item.title);
       if (other === null) continue;
+      // The name pair reads letters alone: a file item's title carries its extension ("Lunch with Priya
+      // Raman.md"), and the dot once read into the surname — "raman.md" never matches the request's "raman",
+      // so the very event the request acts on was judged its own look-alike and dropped.
       const second = other[1]!.toLowerCase().replace(/['’]s?$/, "");
       if (!seconds.has(second)) return true;
     }
