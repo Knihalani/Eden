@@ -16,4 +16,6 @@ jobs:
       # The repo's own gate (D657): format:check, lint, typecheck and the tests, run at once.
       # Nothing else gated PRs — a malformed import merged in #1216 because the only check was
       # a vacuously-passing review integration.
-      - run: bun run check
+      # Serial on the shared 2-core runners: the parallel gate starves CPU-only tests past their
+      # 5s timeouts (measured on the first run — pure-logic tests timing out, not failing).
+      - run: CHECK_SERIAL=1 bun run check

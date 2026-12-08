@@ -53,8 +53,6 @@ export interface SemanticIndexOptions {
   onNoiseForget?: (scope: Scope) => void;
 }
 
-
-
 interface Entry {
   hash: string;
   /** The pre-addressing content hash, for judgments written before addressing entered the digest. */
@@ -145,7 +143,6 @@ export class SemanticIndex {
     // arrive, so the final batch would otherwise read as finished while still on the wire.
     return u !== undefined && (u.queued.size > 0 || u.working !== null);
   }
-
 
   constructor(
     readonly embedder: Embedder,

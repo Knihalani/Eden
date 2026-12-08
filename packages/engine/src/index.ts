@@ -26,11 +26,7 @@ export {
 export { ShardedBlobStore, SharedFrozenDisk, type BlobStore, type SharedDiskOptions } from "./persist-shared";
 export { GATE_MODULE, gateItem, pooledSanitizer } from "./gate";
 export { Ledger } from "./ledger";
-export {
-  SemanticIndex,
-  type SemanticHit,
-  type SemanticIndexOptions,
-} from "./semantic";
+export { SemanticIndex, type SemanticHit, type SemanticIndexOptions } from "./semantic";
 export { rerankerScore, priorScore, type RerankerWeights } from "./tiny-reranker";
 export { CANDIDATES_LEAD, inert, oneLine, renderAnswer, renderPacket } from "./render";
 export { safeBlock, safeLine } from "./line";
