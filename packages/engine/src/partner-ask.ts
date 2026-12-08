@@ -402,6 +402,19 @@ export abstract class PartnerAsk extends PartnerVerdict {
         const stamp = (x: Scored) =>
           x.item.meta?.start ?? (x.item.updatedAt !== undefined ? new Date(x.item.updatedAt).toISOString() : "");
         entity.sort((a, b) => stamp(b).localeCompare(stamp(a)));
+        // "What did I last pay" asks of a payment, and a payment is the mail that carries one (D2230): the
+        // invoice bears the amount, the vendor's verification codes and registration notices around it only
+        // mention paying in the abstract. Newest-first across all the vendor's mail seats those first — they
+        // outdate the receipt almost always — so a payment ask sorts the payment-shaped entity items ahead,
+        // each class newest-first within. Measured on the real corpus: the vendor's newest mail is a sign-in
+        // code two days old, its newest invoice weeks behind, and "last pay" means the invoice.
+        if (/\b(pay|paid|payment|payments|cost|invoice|invoices|receipt|receipts|charge|charged|spent|spend|bill|billed|price)\b/i.test(cue.raw)) {
+          const paymentShape = (x: Scored) => /[£$€]\s?\d/.test(x.item.text ?? "");
+          const shaped = entity.filter(paymentShape);
+          const plain = entity.filter((x) => !paymentShape(x));
+          entity.length = 0;
+          entity.push(...shaped, ...plain);
+        }
       }
       order = [...entity, ...order.filter((x) => !x.entity)];
       chosen = order.slice(0, limit);
