@@ -1816,6 +1816,148 @@ function assembleDenseBody(line: string, spans: readonly string[], keep: Readonl
   return prefix && !body.startsWith(line.slice(0, Math.min(30, line.length))) ? prefix + body : body;
 }
 
+const CHEAP_TYPE_PROBE: Record<string, string> = {
+  error: "error|fail|fatal|exception|breakage|problem|fault|outage|quota exceeded|escalation",
+  blocked:
+    "blocked|blocking|hold|held|frozen|freeze|prevented|stopped|paused|release condition|release decision|signoff|cannot proceed|waiting on",
+  owner: "owner|maintainer|contact|responsible|point person|owns|organis|organizer|sent by",
+  deadline:
+    "deadline|due date|due|expiry|expires|expire|cutoff|lapses|when|date|time|start|begin|appointment|booking|renewal",
+  cost: "cost|price|fee|charge|amount|pay|paid|payment|rate|premium|discount|per month",
+  config: "config|setting|flag|option|timeout|retry|memory limit|endpoint|port",
+  version: "version|release|build|revision",
+  reference: "reference|identifier|ticket|booking ref|confirmation",
+  location: "file|path|implements|wired|located|location|venue|place",
+  status: "status|state|active|current|confirmed|cancelled|superseded|complete|pending",
+  command: "command|script|verification|gate|check|run",
+  threshold: "lower bound|minimum|threshold|stops|limit",
+  mechanism: "stage|cascade|called|enable|trial|mechanism|component|part|step",
+};
+
+const CASCADE_STOP_WORDS = new Set([
+  "what",
+  "which",
+  "current",
+  "check",
+  "find",
+  "look",
+  "applies",
+  "before",
+  "continue",
+  "need",
+  "does",
+  "operator",
+]);
+
+interface CascadeProfile {
+  qwords: string[];
+  qnums: string[];
+  qtypes: Set<string>;
+  cheapType: RegExp | null;
+}
+
+function cascadeQueryProfile(intent: string, args: string): CascadeProfile {
+  const qwords = uniqueStrings(wordsOf(normText(intent)))
+    .filter((x) => x.length >= 4 && !CASCADE_STOP_WORDS.has(x))
+    .slice(0, 16);
+  const qtypes = intentEvidenceTypes(intent);
+  // Cascade-only query-type completion: these broad retrieval words are too noisy for the exact feature extractor,
+  // but they are useful when combined with structural line shapes here.
+  if (/\b(component|part|step|how)\b/.test(normText(intent))) qtypes.add("mechanism");
+  const cheapParts = [...qtypes].map((x) => CHEAP_TYPE_PROBE[x]).filter(Boolean);
+  return {
+    qwords,
+    qnums: [...numsOf(`${intent} ${args}`)].map((x) => x.toLowerCase()),
+    qtypes,
+    cheapType: cheapParts.length ? new RegExp(`\\b(?:${cheapParts.join("|")})\\b`) : null,
+  };
+}
+
+const CASCADE_ENUMERATED_RE = /^\s*(\d+[.)]|[-*]\s+\*\*)/;
+const CASCADE_MECHANISM_WORD_RE = /\b(trial|component|selector)\b/;
+const CASCADE_BLOCKED_RE = /\b(cannot proceed|can t proceed|waiting on|held up)\b/;
+const CASCADE_REFERENCE_RE = /\b[A-Z]{2,5}-[A-Z0-9]{4,10}\b/;
+const CASCADE_PATH_RE = /(?:packages|src|docs)\/[\w./-]+\.(?:ts|tsx|js|md|py|json)\b/;
+const CASCADE_SCRIPT_RE = /\b(?:check|verify|test|lint|eval|proxy)[\w:.-]{0,60}\s*[:=]\s*[\"']/;
+const CASCADE_STRUCTURAL_PREFIXES = ["#", "diff ", "@@", "Subject:", "From:", "Date:"];
+
+function envOrConstLine(line: string): boolean {
+  const trimmed = line.trimStart();
+  return line.includes("process.env") || trimmed.startsWith("export const") || trimmed.startsWith("const ");
+}
+
+function scriptCommandLine(line: string): boolean {
+  return CASCADE_SCRIPT_RE.test(line) || line.includes("bun run") || line.includes(".sh");
+}
+
+function structuralHeaderLine(line: string): boolean {
+  return CASCADE_STRUCTURAL_PREFIXES.some((prefix) => line.startsWith(prefix));
+}
+
+// Query-type-conditional line boosts as data: each rule fires only when the intent asks for its evidence type.
+const CASCADE_TYPE_BOOSTS: Array<{ type: string; points: number; test: (line: string, low: string) => boolean }> = [
+  {
+    type: "mechanism",
+    points: 3,
+    test: (line, low) =>
+      CASCADE_ENUMERATED_RE.test(line) ||
+      line.includes("**") ||
+      envOrConstLine(line) ||
+      CASCADE_MECHANISM_WORD_RE.test(low),
+  },
+  { type: "blocked", points: 4, test: (_line, low) => CASCADE_BLOCKED_RE.test(low) },
+  { type: "reference", points: 3, test: (line) => CASCADE_REFERENCE_RE.test(line) },
+  { type: "location", points: 3, test: (line) => CASCADE_PATH_RE.test(line) },
+  { type: "command", points: 3, test: (line) => scriptCommandLine(line) },
+  { type: "threshold", points: 3, test: (line) => envOrConstLine(line) },
+];
+
+function cascadeTokenScore(low: string, profile: CascadeProfile): number {
+  let score = 0;
+  for (const q of profile.qwords) if (q && low.includes(q)) score += 2 + Math.min(1, q.length / 8);
+  for (const q of profile.qnums) if (q && low.includes(q)) score += 5;
+  if (profile.cheapType?.test(low)) score += 4;
+  return score;
+}
+
+function cascadeLineScore(line: string, low: string, profile: CascadeProfile): number {
+  let score = cascadeTokenScore(low, profile);
+  for (const boost of CASCADE_TYPE_BOOSTS) {
+    if (profile.qtypes.has(boost.type) && boost.test(line, low)) score += boost.points;
+  }
+  if (structuralHeaderLine(line)) score += 0.2;
+  return score;
+}
+
+// Only the strongest candidates pay for adjacent structural context; otherwise the radius expansion triples
+// exact-comparator work without improving direct-evidence recall. Stratified sampling gives even a
+// paraphrase-invisible decisive line a bounded chance to be scored exactly.
+function pickCascadeCandidates(
+  lineCount: number,
+  scores: [number, number][],
+  structuralLines: ReadonlySet<number>,
+): { candidates: Set<number>; sample: Set<number> } {
+  scores.sort((a, b) => b[0] - a[0]);
+  const cap = Math.min(320, Math.max(128, Math.floor(lineCount * 0.03)));
+  const candidates = new Set<number>();
+  for (const i of structuralLines) if (candidates.size < 64) candidates.add(i);
+  for (const [rank, [score, i]] of scores.slice(0, cap).entries()) {
+    if (score <= 0) break;
+    candidates.add(i);
+    if (rank < 64) {
+      if (i > 0) candidates.add(i - 1);
+      if (i + 1 < lineCount) candidates.add(i + 1);
+    }
+  }
+  const stride = Math.max(1, Math.ceil(lineCount / 192));
+  const sample = new Set<number>();
+  for (let i = 0; i < lineCount; i += stride) {
+    sample.add(i);
+    candidates.add(i);
+  }
+  return { candidates, sample };
+}
+
 export class ToolFilter {
   private readonly h: Header;
   private readonly emb: Int8Array | Uint8Array;
@@ -1906,14 +2048,15 @@ export class ToolFilter {
     need("nullg.bias", 1);
   }
 
-  private linear(
-    out: Float64Array,
-    w: Float32Array,
-    b: Float32Array,
-    x: Float64Array,
-    activation: "relu" | "tanh" | "none",
-  ): void {
-    const activate = ACTIVATIONS[activation];
+  private linear(layer: {
+    out: Float64Array;
+    w: Float32Array;
+    b: Float32Array;
+    x: Float64Array;
+    activation: "relu" | "tanh" | "none";
+  }): void {
+    const { out, w, b, x } = layer;
+    const activate = ACTIVATIONS[layer.activation];
     const width = x.length;
     for (let j = 0, r = 0; j < out.length; j++, r += width) {
       let s = b[j]!;
@@ -1941,10 +2084,17 @@ export class ToolFilter {
 
   /** v2's query-conditioned Bloom attention, plus the ordinary mean in `x` as a fallback channel. */
   private embedAttention(ids: readonly number[]): void {
-    const dim = this.h.dim;
-    const n = Math.max(1, ids.length);
     this.x.fill(0);
     this.xa.fill(0);
+    const max = this.attentionScorePass(ids);
+    this.softmaxAttention(ids, max);
+    this.accumulateAttention(ids);
+  }
+
+  // First pass: write the scaled token embeddings into tok, accumulate their mean into x, and score each
+  // token against the query attention vector.
+  private attentionScorePass(ids: readonly number[]): number {
+    const dim = this.h.dim;
     let max = -Infinity;
     for (let j = 0; j < ids.length; j++) {
       const row = ids[j]! * dim;
@@ -1960,6 +2110,10 @@ export class ToolFilter {
       this.att[j] = score;
       if (score > max) max = score;
     }
+    return max;
+  }
+
+  private softmaxAttention(ids: readonly number[], max: number): void {
     let total = 0;
     for (let j = 0; j < ids.length; j++) {
       const w = Math.exp(this.att[j]! - max);
@@ -1967,11 +2121,19 @@ export class ToolFilter {
       total += w;
     }
     total = Math.max(1e-12, total);
+    for (let j = 0; j < ids.length; j++) this.att[j]! /= total;
+  }
+
+  // Third pass: attention-weighted accumulation into xa plus the max/entropy attention shape statistics,
+  // then the mean embedding normalization of x.
+  private accumulateAttention(ids: readonly number[]): void {
+    const dim = this.h.dim;
+    const n = Math.max(1, ids.length);
     this.attMax = 0;
     this.attEntropy = 0;
     for (let j = 0; j < ids.length; j++) {
       const flat = j * dim;
-      const w = this.att[j]! / total;
+      const w = this.att[j]!;
       this.attMax = Math.max(this.attMax, w);
       if (w > 1e-12) this.attEntropy -= w * Math.log(w);
       for (let d = 0; d < dim; d++) this.xa[d]! += this.tok[flat + d]! * w;
@@ -2016,11 +2178,36 @@ export class ToolFilter {
     const qtypes0 = intentEvidenceTypes(intent);
     const qids = toolNgrams(`${intent}\n${tool} ${args}`, bits, { cap: qcap, qtokens: qtokens0, qtypes: qtypes0 });
     this.embedMean(qids, this.q0);
-    this.linear(this.h1, this.arr.get("qproj.0.weight")!, this.arr.get("qproj.0.bias")!, this.q0, "tanh");
-    this.linear(this.q, this.arr.get("qproj.2.weight")!, this.arr.get("qproj.2.bias")!, this.h1, "none");
-    this.linear(this.qw, this.arr.get("inter.weight")!, new Float32Array(dim), this.q, "none");
+    this.linear({
+      out: this.h1,
+      w: this.arr.get("qproj.0.weight")!,
+      b: this.arr.get("qproj.0.bias")!,
+      x: this.q0,
+      activation: "tanh",
+    });
+    this.linear({
+      out: this.q,
+      w: this.arr.get("qproj.2.weight")!,
+      b: this.arr.get("qproj.2.bias")!,
+      x: this.h1,
+      activation: "none",
+    });
+    this.linear({
+      out: this.qw,
+      w: this.arr.get("inter.weight")!,
+      b: new Float32Array(dim),
+      x: this.q,
+      activation: "none",
+    });
     const semn = this.h.semn ?? 5;
-    if (semn >= 8) this.linear(this.qa, this.arr.get("attn.weight")!, new Float32Array(dim), this.q, "none");
+    if (semn >= 8)
+      this.linear({
+        out: this.qa,
+        w: this.arr.get("attn.weight")!,
+        b: new Float32Array(dim),
+        x: this.q,
+        activation: "none",
+      });
 
     const lines = outputLines(output);
     const normOf = memoizedNorms(lines);
@@ -2103,15 +2290,21 @@ export class ToolFilter {
       }
       this.z.set(this.sem);
       this.z.set(allFeats[li]!, semn);
-      this.linear(this.h1, this.arr.get("head.0.weight")!, this.arr.get("head.0.bias")!, this.z, "relu");
+      this.linear({
+        out: this.h1,
+        w: this.arr.get("head.0.weight")!,
+        b: this.arr.get("head.0.bias")!,
+        x: this.z,
+        activation: "relu",
+      });
       const h2 = this.h2.subarray(0, h2n);
-      this.linear(
-        h2,
-        this.arr.get("head.2.weight")!,
-        this.arr.get("head.2.bias")!,
-        this.h1.subarray(0, hidden),
-        "relu",
-      );
+      this.linear({
+        out: h2,
+        w: this.arr.get("head.2.weight")!,
+        b: this.arr.get("head.2.bias")!,
+        x: this.h1.subarray(0, hidden),
+        activation: "relu",
+      });
       let u = this.arr.get("util.bias")![0]!;
       let s = this.arr.get("supp.bias")![0]!;
       const uw = this.arr.get("util.weight")!;
@@ -2169,23 +2362,6 @@ export class ToolFilter {
    * Cheap first stage of the cascade: substring/type agreement proposes a small candidate set. The expensive exact
    * comparator then runs only there; a stride sample approximates the noise-dominated null gate's feature mean.
    */
-  private static readonly CHEAP_TYPE_PROBE: Record<string, string> = {
-    error: "error|fail|fatal|exception|breakage|problem|fault|outage|quota exceeded|escalation",
-    blocked:
-      "blocked|blocking|hold|held|frozen|freeze|prevented|stopped|paused|release condition|release decision|signoff|cannot proceed|waiting on",
-    owner: "owner|maintainer|contact|responsible|point person|owns|organis|organizer|sent by",
-    deadline:
-      "deadline|due date|due|expiry|expires|expire|cutoff|lapses|when|date|time|start|begin|appointment|booking|renewal",
-    cost: "cost|price|fee|charge|amount|pay|paid|payment|rate|premium|discount|per month",
-    config: "config|setting|flag|option|timeout|retry|memory limit|endpoint|port",
-    version: "version|release|build|revision",
-    reference: "reference|identifier|ticket|booking ref|confirmation",
-    location: "file|path|implements|wired|located|location|venue|place",
-    status: "status|state|active|current|confirmed|cancelled|superseded|complete|pending",
-    command: "command|script|verification|gate|check|run",
-    threshold: "lower bound|minimum|threshold|stops|limit",
-    mechanism: "stage|cascade|called|enable|trial|mechanism|component|part|step",
-  };
 
   /** Lowercase/hyphen-normalise for the first pass. Whitespace collapse is unnecessary: every probe is one word. */
   private scanText(line: string): string {
@@ -2198,95 +2374,14 @@ export class ToolFilter {
     intent: string,
     args: string,
   ): { candidates: Set<number>; sample: Set<number> } {
-    const stop = new Set([
-      "what",
-      "which",
-      "current",
-      "check",
-      "find",
-      "look",
-      "applies",
-      "before",
-      "continue",
-      "need",
-      "does",
-      "operator",
-    ]);
-    const qwords = uniqueStrings(wordsOf(normText(intent)))
-      .filter((x) => x.length >= 4 && !stop.has(x))
-      .slice(0, 16);
-    const qnums = [...numsOf(`${intent} ${args}`)].map((x) => x.toLowerCase());
-    const qtypes = intentEvidenceTypes(intent);
-    // Cascade-only query-type completion: these broad retrieval words are too noisy for the exact feature extractor,
-    // but they are useful when combined with structural line shapes here.
-    if (/\b(component|part|step|how)\b/.test(normText(intent))) qtypes.add("mechanism");
-    const cheapParts = [...qtypes].map((x) => ToolFilter.CHEAP_TYPE_PROBE[x]).filter(Boolean);
-    const cheapType = cheapParts.length ? new RegExp(`\\b(?:${cheapParts.join("|")})\\b`) : null;
+    const profile = cascadeQueryProfile(intent, args);
     const scores: [number, number][] = [];
     const structuralLines = new Set<number>();
     for (let i = 0; i < lines.length; i++) {
-      const line = lines[i]!;
-      const low = this.scanText(line);
-      let score = 0;
-      for (const q of qwords) if (q && low.includes(q)) score += 2 + Math.min(1, q.length / 8);
-      for (const q of qnums) if (q && low.includes(q)) score += 5;
-      if (cheapType?.test(low)) score += 4;
-      const enumerated = qtypes.has("mechanism") && /^\s*(\d+[.)]|[-*]\s+\*\*)/.test(line);
-      const trimmed = line.trimStart();
-      const envOrConst =
-        line.includes("process.env") || trimmed.startsWith("export const") || trimmed.startsWith("const ");
-      const pathImpl =
-        qtypes.has("location") && /(?:packages|src|docs)\/[\w./-]+\.(?:ts|tsx|js|md|py|json)\b/.test(line);
-      const scriptCommand =
-        qtypes.has("command") &&
-        (/\b(?:check|verify|test|lint|eval|proxy)[\w:.-]{0,60}\s*[:=]\s*[\"']/.test(line) ||
-          line.includes("bun run") ||
-          line.includes(".sh"));
-      if (
-        qtypes.has("mechanism") &&
-        (enumerated || line.includes("**") || envOrConst || /\b(trial|component|selector)\b/.test(low))
-      )
-        score += 3;
-      if (qtypes.has("blocked") && /\b(cannot proceed|can t proceed|waiting on|held up)\b/.test(low)) score += 4;
-      if (qtypes.has("reference") && /\b[A-Z]{2,5}-[A-Z0-9]{4,10}\b/.test(line)) score += 3;
-      if (qtypes.has("location") && pathImpl) score += 3;
-      if (qtypes.has("command") && scriptCommand) score += 3;
-      if (qtypes.has("threshold") && envOrConst) score += 3;
-      if (
-        line.startsWith("#") ||
-        line.startsWith("diff ") ||
-        line.startsWith("@@") ||
-        line.startsWith("Subject:") ||
-        line.startsWith("From:") ||
-        line.startsWith("Date:")
-      ) {
-        score += 0.2;
-        structuralLines.add(i);
-      }
-      scores.push([score, i]);
+      scores.push([cascadeLineScore(lines[i]!, this.scanText(lines[i]!), profile), i]);
+      if (structuralHeaderLine(lines[i]!)) structuralLines.add(i);
     }
-    scores.sort((a, b) => b[0] - a[0]);
-    const cap = Math.min(320, Math.max(128, Math.floor(lines.length * 0.03)));
-    const candidates = new Set<number>();
-    for (const i of structuralLines) if (candidates.size < 64) candidates.add(i);
-    for (const [rank, [score, i]] of scores.slice(0, cap).entries()) {
-      if (score <= 0) break;
-      candidates.add(i);
-      // Only the strongest candidates pay for adjacent structural context; otherwise the radius expansion triples
-      // exact-comparator work without improving direct-evidence recall.
-      if (rank < 64) {
-        if (i > 0) candidates.add(i - 1);
-        if (i + 1 < lines.length) candidates.add(i + 1);
-      }
-    }
-    const stride = Math.max(1, Math.ceil(lines.length / 192));
-    const sample = new Set<number>();
-    for (let i = 0; i < lines.length; i += stride) {
-      sample.add(i);
-      // Stratified exploration: even a paraphrase-invisible decisive line has a bounded chance to be scored exactly.
-      candidates.add(i);
-    }
-    return { candidates, sample };
+    return pickCascadeCandidates(lines.length, scores, structuralLines);
   }
 
   /** Sentence-like spans inside one dense retrieval line. Segments are verbatim; tiny fragments merge forward. */
