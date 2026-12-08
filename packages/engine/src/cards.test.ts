@@ -395,6 +395,24 @@ describe("the enricher (CardEnricher)", () => {
     Array.from({ length: 30 }, (_, n) => [`Ops ${n}`, card({ start: "2026-11-04", end: "2026-11-09" })]),
   );
 
+  test("a timed-out extraction batch narrows the lane's width instead of dying again at the same width", async () => {
+    // Batch generation time is the sum of per-item deliberations: under contention a wide batch outgrows
+    // the deadline, and re-sending the same items at the same width burns the lane forever — the exact
+    // failure shape the verdict lane measured live (xlhc16: 10, 5, 2 all dying before the first single).
+    const maker = new TableMaker(table);
+    const realMake = maker.make.bind(maker);
+    maker.make = ((items: never[]) => {
+      if (items.length > 2) throw new DOMException("The operation timed out.", "TimeoutError");
+      return realMake(items);
+    }) as never;
+    const e = enricher(maker);
+    e.enqueue(scope, Array.from({ length: 10 }, (_, n) => frozen(n)));
+    await e.idle();
+    // The wide batch died at the deadline; what succeeds after is narrow — never the same width again.
+    expect(maker.calls.every((n) => n <= 2)).toBe(true);
+    expect(maker.calls.length).toBeGreaterThan(1);
+  });
+
   test("batches of ten, in the background; the prefilter and the content hash save calls", async () => {
     const maker = new TableMaker(table);
     const e = enricher(maker);
