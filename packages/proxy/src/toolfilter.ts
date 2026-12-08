@@ -5970,6 +5970,47 @@ function attributionUnbound(ctx: RescueCtx, selected: readonly number[]): boolea
   return unbound;
 }
 
+/** Consecutive-duplicate collapse and citation compaction: repeated verbatim lines carry no information
+ * unless the query is about multiplicity or ordering, and a citation whose title already appears in its
+ * evidence line drops only the proven duplicate title bytes. */
+function compactCitations(ctx: RescueCtx, rendered: string[], selected: readonly number[]): string[] {
+  // Logs repeat identical ctx.lines verbatim; consecutive copies carry no information unless the query is about
+  // multiplicity or ordering. Non-consecutive duplicates are never collapsed: a state sequence like A-B-A is
+  // exactly the evidence for rollout, rollback and transition questions, and even for neutral queries the
+  // interleaving is what the output actually contained.
+  if (
+    !/\b(?:how many|how often|count|number of times|occurrences?|frequency|repeatedly|when did|history|timeline|transitions?|rollouts?|rollbacks?|sequence|order|before|after|first|then|again|flapping)\b/i.test(
+      ctx.intent,
+    )
+  ) {
+    for (let k = rendered.length - 1; k > 0; k--) {
+      if (rendered[k] === rendered[k - 1]) rendered.splice(k, 1);
+    }
+  }
+  // Source-list citations repeat the item title even when the selected evidence line already carries that exact
+  // title. Keep the ordinal, source and item id but drop only the proven duplicate title bytes; if the title is not
+  // present elsewhere (for example when a body continuation was selected), retain the full citation unchanged.
+  const denseOrdinal = new Map<number, number>();
+  let denseCount = 0;
+  for (let i = 0; i < ctx.lines.length; i++) {
+    if (/^\s*-\s*\[[^\]]+\]/.test(ctx.lines[i]!)) denseOrdinal.set(i, denseCount++);
+  }
+  return rendered.map((renderedLine, position) => {
+    const citation = /^\[(\d+)\]\s*([^:\]]+):\s*(.*?)\s*(\[item:\s*[^\]]+\])\s*$/.exec(renderedLine);
+    if (!citation) return renderedLine;
+    const title = citation[3]!.trim();
+    const duplicated =
+      title.length >= 8 &&
+      rendered.some(
+        (other, otherPosition) =>
+          otherPosition !== position &&
+          denseOrdinal.get(selected[otherPosition]!) === Number(citation[1]) &&
+          other.includes(title),
+      );
+    return duplicated ? `[${citation[1]}] ${citation[2]} ${citation[4]}` : renderedLine;
+  });
+}
+
 const COVERABLE_TYPES = [
   "error",
   "blocked",
@@ -7674,41 +7715,8 @@ export class ToolFilter {
     const { plausible: plausibleTypedEvidence, protective: protectiveTypedEvidence } = typedEvidenceScan(rescueCtx);
 
     const rendered = selected.map((i) => (this.h.spans ? refinedLine(i) : lines[i]!));
-    // Logs repeat identical lines verbatim; consecutive copies carry no information unless the query is about
-    // multiplicity or ordering. Non-consecutive duplicates are never collapsed: a state sequence like A-B-A is
-    // exactly the evidence for rollout, rollback and transition questions, and even for neutral queries the
-    // interleaving is what the output actually contained.
-    if (
-      !/\b(?:how many|how often|count|number of times|occurrences?|frequency|repeatedly|when did|history|timeline|transitions?|rollouts?|rollbacks?|sequence|order|before|after|first|then|again|flapping)\b/i.test(
-        intent,
-      )
-    ) {
-      for (let k = rendered.length - 1; k > 0; k--) {
-        if (rendered[k] === rendered[k - 1]) rendered.splice(k, 1);
-      }
-    }
-    // Source-list citations repeat the item title even when the selected evidence line already carries that exact
-    // title. Keep the ordinal, source and item id but drop only the proven duplicate title bytes; if the title is not
-    // present elsewhere (for example when a body continuation was selected), retain the full citation unchanged.
-    const denseOrdinal = new Map<number, number>();
-    let denseCount = 0;
-    for (let i = 0; i < lines.length; i++) {
-      if (/^\s*-\s*\[[^\]]+\]/.test(lines[i]!)) denseOrdinal.set(i, denseCount++);
-    }
-    const renderedCompact = rendered.map((renderedLine, position) => {
-      const citation = /^\[(\d+)\]\s*([^:\]]+):\s*(.*?)\s*(\[item:\s*[^\]]+\])\s*$/.exec(renderedLine);
-      if (!citation) return renderedLine;
-      const title = citation[3]!.trim();
-      const duplicated =
-        title.length >= 8 &&
-        rendered.some(
-          (other, otherPosition) =>
-            otherPosition !== position &&
-            denseOrdinal.get(selected[otherPosition]!) === Number(citation[1]) &&
-            other.includes(title),
-        );
-      return duplicated ? `[${citation[1]}] ${citation[2]} ${citation[4]}` : renderedLine;
-    });
+    const renderedCompact = compactCitations(rescueCtx, rendered, selected);
+
     // Long natural-retrieval lines carry most of the remaining output bytes, and usually only one or two of their
     // sentences bear on the question. Refine them to evidence-bearing sentences, always keeping qualification
     // clauses (conditions, prohibitions, warnings) and citation markers so meaning and the fetch contract survive.
