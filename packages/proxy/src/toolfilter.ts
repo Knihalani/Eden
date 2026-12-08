@@ -2160,6 +2160,19 @@ function staleRetrievalTitlesOf(lines: readonly string[]): boolean[] {
 }
 
 /** Lines that a unified-diff hunk scan certifies as removed (- lines within their hunk's declared old count). */
+/** A hunk body line's kind: what it does to the hunk's old/new line counters (`diffRemovedLinesOf`). */
+type HunkLine = { kind: "removed" } | { kind: "added" } | { kind: "context" } | { kind: "meta" } | { kind: "break" };
+
+function hunkLine(line: string): HunkLine {
+  if (line.startsWith("-") && !line.startsWith("---")) return { kind: "removed" };
+  if (line.startsWith("+") && !line.startsWith("+++")) return { kind: "added" };
+  if (line.startsWith(" ")) return { kind: "context" };
+  // "\ No newline at end of file" rides with the hunk without touching either counter; anything else — including
+  // an empty line — ends it.
+  if (line.startsWith("\\")) return { kind: "meta" };
+  return { kind: "break" };
+}
+
 function diffRemovedLinesOf(lines: readonly string[]): Set<number> {
   const removed = new Set<number>();
   let oldLeft = 0;
@@ -2181,22 +2194,26 @@ function diffRemovedLinesOf(lines: readonly string[]): Set<number> {
       continue;
     }
     if (!inHunk) continue;
-    if (line === "") {
+    const k = hunkLine(line);
+    if (k.kind === "break") {
       inHunk = false;
       continue;
     }
-    if (line.startsWith("-") && !line.startsWith("---")) {
+    if (k.kind === "meta") continue;
+    if (k.kind === "removed") {
       if (oldLeft > 0) {
         removed.add(i);
         oldLeft--;
       } else inHunk = false;
-    } else if (line.startsWith("+") && !line.startsWith("+++")) {
+      continue;
+    }
+    if (k.kind === "added") {
       if (newLeft > 0) newLeft--;
       else inHunk = false;
-    } else if (line.startsWith(" ")) {
-      if (oldLeft > 0) oldLeft--;
-      if (newLeft > 0) newLeft--;
-    } else if (!line.startsWith("\\")) inHunk = false;
+      continue;
+    }
+    if (oldLeft > 0) oldLeft--;
+    if (newLeft > 0) newLeft--;
   }
   return removed;
 }
