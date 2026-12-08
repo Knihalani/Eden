@@ -1285,6 +1285,16 @@ function lexicalMatches(fact: MemoryFact, scan: MemoryLaneScan): { matched: numb
 }
 
 export function memoryFactAdmission(fact: MemoryFact, scan: MemoryLaneScan): number | undefined {
+  // Verdict-confirmed noise is never lane-promoted. The lanes insert seats ahead of organic competition,
+  // so a demotion inside the lane cannot correct what the insertion itself causes: sparse admission means
+  // even a noise-weighted score near zero ranks within the lane's seats and jumps the pool — the measured
+  // post-#1203 residual, adversarial copies seating position 2 for weeks of waves. The 0.25 line is exact:
+  // screen and machine suspicion floor there (noiseWeightFrom caps unverdicted weights at 0.25), so only
+  // the reader's own verdict can push a weight below it — suspicion still demotes proportionally through
+  // the score multiplication, but only the verdict ends promotion. Not a ban: the item still seats
+  // organically wherever its weighted fusion standing places it — the lane is an accelerator, and the
+  // judgment's first cost is exactly acceleration.
+  if (scan.noiseOf(fact.source.itemId) < 0.25) return undefined;
   const { matched, entityHit } = lexicalMatches(fact, scan);
   const cosine = scan.dense?.get(fact.id) ?? 0;
   const logit = scan.rerank?.get(fact.id);

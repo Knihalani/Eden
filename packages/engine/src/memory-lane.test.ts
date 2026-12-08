@@ -127,10 +127,10 @@ describe("memory fact admission", () => {
   });
 
   test("the noise judgment demotes the whole fallback score, not only its cosine term", () => {
-    // The measured live failure: verdicted adversarial noise (weight 0.054) seats directly behind the
-    // genuine fact for wave after wave because lexical/entity/confidence mass — the attack surface the
-    // imitation is crafted to hit — never read the demotion. A fact lexical-and-entity matched with
-    // cosine 0.6 scores ~4.8 clean; verdicted at 0.054 it must collapse below a tenth of that.
+    // The measured live failure: adversarial noise seats directly behind the genuine fact because
+    // lexical/entity/confidence mass — the attack surface the imitation is crafted to hit — never read
+    // the demotion. A fact lexical-and-entity matched with cosine 0.6 scores ~3.8 clean; screen-level
+    // suspicion (weight 0.5) must halve all of it, not merely its cosine term.
     const scan = (noise: number): MemoryLaneScan => ({
       words: new Set(["passport"]),
       names: [],
@@ -140,12 +140,32 @@ describe("memory fact admission", () => {
       rerank: undefined,
     });
     const clean = memoryFactAdmission(factAt(), scan(1));
-    const demoted = memoryFactAdmission(factAt(), scan(0.054));
+    const demoted = memoryFactAdmission(factAt(), scan(0.5));
     expect(clean).toBeDefined();
     expect(demoted).toBeDefined();
-    expect(demoted!).toBeLessThan(clean! * 0.1);
+    expect(demoted!).toBeCloseTo(clean! * 0.5, 5);
     // A verdicted-clean fact keeps its full standing — the multiplication is a no-op at weight 1.
     expect(clean!).toBeCloseTo(1 + 1 + 0.6 * 3, 5);
+  });
+
+  test("verdict-confirmed noise is never lane-promoted, however strong its imitation", () => {
+    // The measured post-#1203 residual: lane seats insert ahead of organic competition, so a demoted
+    // score inside the lane cannot correct what insertion itself causes — sparse admission means even
+    // a crushed score ranks within the lane's seats. Weights below 0.25 are the reader's verdicts alone
+    // (screens floor at 0.25), and they end promotion: lexical, entity and cosine evidence at maximum
+    // still admit nothing.
+    const scan = (noise: number): MemoryLaneScan => ({
+      words: new Set(["passport"]),
+      names: [],
+      dense: new Map([["f1", 0.9]]),
+      maxCosine: 0.9,
+      noiseOf: () => noise,
+      rerank: undefined,
+    });
+    expect(memoryFactAdmission(factAt(), scan(0.054))).toBeUndefined();
+    expect(memoryFactAdmission(factAt(), scan(0.24))).toBeUndefined();
+    // Screen-level suspicion — never verdict-confirmed — still admits, demoted but promoted.
+    expect(memoryFactAdmission(factAt(), scan(0.25))).toBeDefined();
   });
 
   test("a negative cosine stays adverse evidence outside the noise multiplication", () => {
@@ -154,12 +174,12 @@ describe("memory fact admission", () => {
       names: [],
       dense: new Map([["f1", -0.2]]),
       maxCosine: 0.6,
-      noiseOf: () => 0.054,
+      noiseOf: () => 0.5,
       rerank: undefined,
     };
     const demoted = memoryFactAdmission(factAt(), scan);
-    // (1 matched + 1 confidence) * 0.054 + (-0.2) * 3 — the negative term is not shrunk by the weight.
-    expect(demoted!).toBeCloseTo(2 * 0.054 - 0.6, 5);
+    // (1 matched + 1 confidence) * 0.5 + (-0.2) * 3 — the negative term is not shrunk by the weight.
+    expect(demoted!).toBeCloseTo(2 * 0.5 - 0.6, 5);
   });
 });
 
