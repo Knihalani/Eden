@@ -370,6 +370,37 @@ describe("cardsScreen: the embedding screen at extraction admission", () => {
     expect(askOrder[0]).toBe("Noise 0");
   });
 
+  test("within seating priority the verdict order is citation order, not enqueue order", async () => {
+    // A noise band's copies tie on screen score — the template stamps them identical. If the tie-break
+    // is enqueue order the top-seated copies wait behind every deeper sibling; measured live: 33
+    // verdicts into the band, the seated top five untouched. Citation order is the damage order.
+    const maker = new TableMaker();
+    const askOrder: string[] = [];
+    maker.verdict = async (items: unknown[]) => {
+      askOrder.push(...(items as { title: string }[]).map((i) => i.title));
+      return { verdicts: items.map(() => true as boolean | null), costUsd: 0 };
+    };
+    const e = new CardEnricher(
+      {
+        maker: maker as never,
+        budget: new Budget(),
+        now: () => NOW,
+        screen: screen([0, 0]),
+        judge: () => {},
+        extractionYield: () => true,
+      },
+      { maxQueue: 2 },
+    );
+    const items = Array.from({ length: 4 }, (_, i) => item("s" + i, "Noise " + i, CONSTRAINT + " " + i));
+    e.enqueue(scope, items);
+    // s1 enqueued before s3, but the answer seats s3 ahead of s1: the verdict follows the seating.
+    e.prioritizeVerdicts(scope, ["chat:s3", "chat:s1"]);
+    await new Promise((r) => setTimeout(r, 2_500));
+    expect(askOrder.length).toBeGreaterThan(1);
+    expect(askOrder[0]).toBe("Noise 3");
+    expect(askOrder[1]).toBe("Noise 1");
+  });
+
   test("seating priority reaches a queued item the piggyback would read hours from now", async () => {
     // The prioritization hole: the visible noise item is top-scored, which puts it IN the extraction
     // queue — and the sweep's queue exclusion exists for extraction's soon-ness, which boot scale

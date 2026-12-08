@@ -2183,6 +2183,7 @@ export class CardEnricher {
         if (u.making.size > 0) return;
         if (u.queue.length > 0 && u.yieldSince === undefined) return;
       }
+      const prioOrder = new Map([...u.verdictPriority].map((hash, i) => [hash, i]));
       const candidates = [...u.scores.entries()]
         // Queued content is extraction's own next read: the piggyback pass verdicts it with the batch
         // at no added input cost, and sweeping it too would pay the same input twice.
@@ -2198,11 +2199,18 @@ export class CardEnricher {
             (!u.queued.has(hash) || u.verdictPriority.has(hash)),
         )
         // Seating first: a noise item the user is looking at outranks every deeper item in the
-        // queue, however confidently the screen scored it — visibility is the damage.
+        // queue, however confidently the screen scored it — visibility is the damage. Within the
+        // priority set the order is the set's own insertion order: prioritizing reinserts in the
+        // answer's citation order, so visibility rank breaks ties — without it a noise band whose
+        // copies all tie on screen score drains in enqueue order, and the top-seated copies the user
+        // actually sees wait behind their deeper siblings (measured live: 33 verdicts into the band,
+        // the seated top five untouched).
         .sort((a, b) => {
           const pa = u.verdictPriority.has(a[0]) ? 1 : 0;
           const pb = u.verdictPriority.has(b[0]) ? 1 : 0;
-          return pb - pa || b[1] - a[1];
+          if (pb - pa !== 0) return pb - pa;
+          if (pa === 1) return prioOrder.get(a[0])! - prioOrder.get(b[0])!;
+          return b[1] - a[1];
         })
         .slice(0, 10);
       if (candidates.length === 0) return;
