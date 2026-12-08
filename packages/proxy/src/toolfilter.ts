@@ -2201,6 +2201,185 @@ function diffRemovedLinesOf(lines: readonly string[]): Set<number> {
   return removed;
 }
 
+/** `filter`'s repetition rescue: a unique row echoing the same reference/date/amount in metadata and prose. */
+function repetitionRescue(ctx: RescueCtx): void {
+  if (ctx.chosen.size) return;
+  const answerTypes = ["reference", "deadline", "cost", "version", "owner"].filter((x) => ctx.qtypes.has(x));
+  if (!answerTypes.length) return;
+  const matches: number[] = [];
+  for (let i = 0; i < ctx.lines.length; i++) {
+    if (ctx.rescueOverlapCount(ctx.lines[i]!) < 1 || ctx.wrongContextOrTime(i)) continue;
+    if (answerTypes.some((type) => repeatedTypeValue(type, ctx.lines[i]!))) matches.push(i);
+  }
+  if (matches.length === 1) ctx.add(matches[0]!);
+}
+
+/** `filter`'s ownership rescue: a unique role-bearing answer to a who/owner question. */
+function ownershipRescue(ctx: RescueCtx): void {
+  const personQuery = /\b(who|contact|owner|organis\w*|reply to|chase)\b/.test(ctx.queryNorm);
+  const ownerRe =
+    /\b(?:[A-Z][A-Za-z'-]+\s+){1,3}(?:owns|leads|manages|is responsible for)\b|\b(?:owner|contact|maintainer)\s+(?:is|:)\s+(?:[A-Z][A-Za-z'-]+\s+){1,3}\b/;
+  if (!personQuery || [...ctx.chosen].some((i) => ownerRe.test(ctx.lines[i]!))) return;
+  const owners: number[] = [];
+  for (let i = 0; i < ctx.lines.length; i++) {
+    if (
+      ownerRe.test(ctx.lines[i]!) &&
+      (ctx.hasQueryBigram(ctx.lines[i]!) || ctx.rescueOverlapCount(ctx.lines[i]!) >= 2) &&
+      !ctx.wrongContext(i) &&
+      !ctx.envMismatchText(ctx.lines[i]!)
+    )
+      owners.push(i);
+  }
+  if (owners.length === 1) ctx.add(owners[0]!);
+}
+
+/** `filter`'s resolution rescue: a unique resolved/fixed line for an error query that wants resolution. */
+function resolutionRescue(ctx: RescueCtx): void {
+  if (ctx.chosen.size || !ctx.wantsResolution || !ctx.qtypes.has("error")) return;
+  const matches: number[] = [];
+  for (let i = 0; i < ctx.lines.length; i++) {
+    if (
+      ctx.rescueOverlapCount(ctx.lines[i]!) >= 1 &&
+      /\b(resolved|fixed|cleared)\b|no longer affects/.test(ctx.normOf(i)) &&
+      !ctx.wrongContext(i)
+    )
+      matches.push(i);
+  }
+  if (matches.length === 1) ctx.add(matches[0]!);
+}
+
+/** `filter`'s dominant-evidence rescue: a strongly dominant line carrying exact lexical evidence. */
+function dominantEvidenceRescue(ctx: RescueCtx): void {
+  if (!ctx.chosen.size && ctx.evidenceOrder.length) {
+    const best = ctx.evidenceOrder[0]!;
+    const second = ctx.evidenceOrder.length > 1 ? ctx.utility[ctx.evidenceOrder[1]!]! : -1e9;
+    const personQuery = /\b(who|contact|owner|organis\w*|reply to|chase)\b/.test(ctx.queryNorm);
+    NUM.lastIndex = 0;
+    const typedAnswer = ctx.numericTypeQuery && NUM.test(ctx.lines[best]!);
+    let typeAnswer = false;
+    for (const type of ctx.lineTypes(best)) {
+      if (ctx.qtypes.has(type) && concreteTypeValue(type, ctx.lines[best]!)) typeAnswer = true;
+    }
+    const personAnswer = personQuery && /\b[A-Z][a-z]+\s+[A-Z][a-z]+\b/.test(ctx.lines[best]!);
+    const responsiveAnswer = typedAnswer || typeAnswer || personAnswer;
+    const calibratedShift = ctx.utility[best]! > ctx.threshold - 8 && ctx.utility[best]! - second > 4;
+    const rendererShift =
+      responsiveAnswer &&
+      ctx.hasQueryBigram(ctx.lines[best]!) &&
+      ctx.utility[best]! > ctx.threshold - 16 &&
+      ctx.utility[best]! - second > 0.5;
+    if (
+      (calibratedShift || rendererShift) &&
+      (ctx.hasQueryBigram(ctx.lines[best]!) || ctx.rescueOverlapCount(ctx.lines[best]!) >= 2) &&
+      !ctx.staleParent(best) &&
+      !ctx.explicitStale(best) &&
+      !ctx.hostMismatchAt(best) &&
+      !ctx.typedEvidenceMissing(best) &&
+      !ctx.temporalMismatchAt(best)
+    )
+      ctx.add(best);
+    // Renderer shift can invert the ctx.utility ranking itself: a line carrying the query's exact content bigram or
+    // multiple content terms is the answer however the scalar scores order, provided the lexical dominance is
+    // unique — ties and competing overlap mean the output genuinely does not resolve the query.
+    // Hyphenated compound subjects bind whole: a line matching only one part of "search-api" is about a
+    // different service, however many other query terms it repeats.
+    const lexicalCompounds = new Set(
+      (`${ctx.intent} ${ctx.args}`.toLowerCase().match(new RegExp("[a-z0-9]+(?:-[a-z0-9]+)+", "g")) ?? []).filter(
+        (x) => x.length > 4,
+      ),
+    );
+    const lexicalSubjectOk = (line: string): boolean => {
+      if (!lexicalCompounds.size) return true;
+      const rawLow = line.toLowerCase();
+      const normalized = normText(line);
+      for (const subject of lexicalCompounds) {
+        if (compoundTermMatches(rawLow, subject) || compoundTermMatches(normalized, subject.replaceAll("-", " ")))
+          return true;
+        // Ops compounds hide behind their abbreviations: the database host lives at DB_HOST, so "database host"
+        // must also try "db host" against the normalized line. Same-direction widening only — more evidence
+        // passes the subject gate, never less.
+        const words = subject.replaceAll("-", " ").split(" ");
+        const variants = (prefix: string, rest: string[]): string[] => {
+          if (!rest.length) return [prefix.trim()];
+          const w = rest[0]!;
+          const out: string[] = [];
+          for (const form of new Set([w, TOKEN_ALIASES[w] ?? w])) {
+            for (const tail of variants(`${prefix} ${form}`, rest.slice(1))) out.push(tail);
+          }
+          return out;
+        };
+        for (const variant of variants("", words)) {
+          if (variant !== subject && compoundTermMatches(normalized, variant)) return true;
+        }
+      }
+      return false;
+    };
+    const lexicalCandidates = ctx.evidenceOrder.filter(
+      (i) =>
+        (ctx.hasQueryBigram(ctx.lines[i]!) || ctx.rescueOverlapCount(ctx.lines[i]!) >= 2) &&
+        lexicalSubjectOk(ctx.lines[i]!) &&
+        !ctx.unusableEvidence(i) &&
+        ctx.utility[i]! > ctx.threshold - 16,
+    );
+    if (lexicalCandidates.length === 1) {
+      const lex = lexicalCandidates[0]!;
+      const lexOverlap = ctx.rescueOverlapCount(ctx.lines[lex]!);
+      const dominated = ctx.evidenceOrder.every(
+        (i) => i === lex || ctx.rescueOverlapCount(ctx.lines[i]!) * 2 <= lexOverlap,
+      );
+      // Rescue is additive, not last-ditch: when the model's noise lottery elevates config-shaped boilerplate
+      // beside a missing answer, the answer must still be force-included — worst case is extra bytes beside the
+      // evidence, never its absence.
+      if (dominated) ctx.add(lex);
+    }
+  }
+}
+
+/**
+ * The shared state of one `filter` evaluation's rescue passes: the scored lines, the selection being built,
+ * and the closures that mutate it. Assembled once per call so each pass can live outside `filter`'s body.
+ */
+interface RescueCtx {
+  readonly lines: readonly string[];
+  readonly intent: string;
+  readonly args: string;
+  readonly utility: Float64Array;
+  readonly chosen: Set<number>;
+  readonly qtypes: ReadonlySet<string>;
+  readonly queryNorm: string;
+  readonly numericTypeQuery: boolean;
+  readonly evidenceOrder: readonly number[];
+  readonly threshold: number;
+  readonly add: (i: number, required?: boolean) => boolean;
+  readonly lineTypes: (i: number) => Set<string>;
+  readonly explicitStale: (i: number) => boolean;
+  readonly staleParent: (i: number) => boolean;
+  readonly hostMismatchAt: (i: number) => boolean;
+  readonly temporalMismatchAt: (i: number) => boolean;
+  readonly typedEvidenceMissing: (i: number) => boolean;
+  readonly unusableEvidence: (i: number) => boolean;
+  readonly hasQueryBigram: (line: string) => boolean;
+  readonly rescueOverlapCount: (line: string) => number;
+  readonly wrongContext: (i: number) => boolean;
+  readonly envMismatchText: (line: string) => boolean;
+  readonly wantsResolution: boolean;
+  readonly normOf: (i: number) => string;
+  readonly wrongContextOrTime: (i: number) => boolean;
+}
+
+/** `filter`'s mechanism rescue: a decisive numbered/bold line when nothing else survived the ordinary threshold. */
+function mechanismRescue(ctx: RescueCtx): void {
+  if (ctx.chosen.size || !ctx.qtypes.has("mechanism") || !ctx.evidenceOrder.length) return;
+  const best = ctx.evidenceOrder[0]!;
+  const second = ctx.evidenceOrder.length > 1 ? ctx.utility[ctx.evidenceOrder[1]!]! : -1e9;
+  if (
+    ctx.utility[best]! > ctx.threshold - 11 &&
+    ctx.utility[best]! - second > 2 &&
+    /^\s*\d+\.\s*\*\*/.test(ctx.lines[best]!)
+  )
+    ctx.add(best);
+}
+
 export class ToolFilter {
   private readonly h: Header;
   private readonly emb: Int8Array | Uint8Array;
@@ -2998,155 +3177,55 @@ export class ToolFilter {
       if (!add(i)) continue;
       overlapBest = Math.max(overlapBest, overlap);
     }
+    const rescueCtx: RescueCtx = {
+      lines,
+      intent,
+      args,
+      utility,
+      chosen,
+      qtypes,
+      queryNorm,
+      numericTypeQuery,
+      evidenceOrder,
+      threshold: this.h.threshold,
+      add,
+      lineTypes,
+      explicitStale,
+      staleParent,
+      hostMismatchAt,
+      temporalMismatchAt,
+      typedEvidenceMissing,
+      unusableEvidence,
+      hasQueryBigram,
+      rescueOverlapCount,
+      wrongContext,
+      envMismatchText,
+      wantsResolution,
+      normOf,
+      wrongContextOrTime,
+    };
     // Mechanism evidence often has zero content-word overlap with the question ("what is the stage called?" versus
     // the component name), so its calibrated utility sits below exact-match evidence even when it is clearly dominant.
     // Use a narrow type-conditioned rescue: only a decisive numbered/bold line, only when nothing else survived the
     // ordinary threshold, and only when it has a real margin over the next candidate. Stale archival twins remain
     // excluded by the much lower floor rather than being selected merely for being best-of-nothing.
-    if (!chosen.size && qtypes.has("mechanism") && evidenceOrder.length) {
-      const best = evidenceOrder[0]!;
-      const second = evidenceOrder.length > 1 ? utility[evidenceOrder[1]!]! : -1e9;
-      if (
-        utility[best]! > this.h.threshold - 11 &&
-        utility[best]! - second > 2 &&
-        /^\s*\d+\.\s*\*\*/.test(lines[best]!)
-      )
-        add(best);
-    }
+    mechanismRescue(rescueCtx);
     // Absolute utility calibration can shift on renderer families far from training even when the relative ranking is
     // decisive. Rescue only a strongly dominant line that carries exact lexical evidence; null outputs may have a
     // best-of-nothing margin, but they do not share the query's content bigram or multiple content terms.
-    if (!chosen.size && evidenceOrder.length) {
-      const best = evidenceOrder[0]!;
-      const second = evidenceOrder.length > 1 ? utility[evidenceOrder[1]!]! : -1e9;
-      const personQuery = /\b(who|contact|owner|organis\w*|reply to|chase)\b/.test(queryNorm);
-      NUM.lastIndex = 0;
-      const typedAnswer = numericTypeQuery && NUM.test(lines[best]!);
-      let typeAnswer = false;
-      for (const type of lineTypes(best)) {
-        if (qtypes.has(type) && concreteTypeValue(type, lines[best]!)) typeAnswer = true;
-      }
-      const personAnswer = personQuery && /\b[A-Z][a-z]+\s+[A-Z][a-z]+\b/.test(lines[best]!);
-      const responsiveAnswer = typedAnswer || typeAnswer || personAnswer;
-      const calibratedShift = utility[best]! > this.h.threshold - 8 && utility[best]! - second > 4;
-      const rendererShift =
-        responsiveAnswer &&
-        hasQueryBigram(lines[best]!) &&
-        utility[best]! > this.h.threshold - 16 &&
-        utility[best]! - second > 0.5;
-      if (
-        (calibratedShift || rendererShift) &&
-        (hasQueryBigram(lines[best]!) || rescueOverlapCount(lines[best]!) >= 2) &&
-        !staleParent(best) &&
-        !explicitStale(best) &&
-        !hostMismatchAt(best) &&
-        !typedEvidenceMissing(best) &&
-        !temporalMismatchAt(best)
-      )
-        add(best);
-      // Renderer shift can invert the utility ranking itself: a line carrying the query's exact content bigram or
-      // multiple content terms is the answer however the scalar scores order, provided the lexical dominance is
-      // unique — ties and competing overlap mean the output genuinely does not resolve the query.
-      // Hyphenated compound subjects bind whole: a line matching only one part of "search-api" is about a
-      // different service, however many other query terms it repeats.
-      const lexicalCompounds = new Set(
-        (`${intent} ${args}`.toLowerCase().match(new RegExp("[a-z0-9]+(?:-[a-z0-9]+)+", "g")) ?? []).filter(
-          (x) => x.length > 4,
-        ),
-      );
-      const lexicalSubjectOk = (line: string): boolean => {
-        if (!lexicalCompounds.size) return true;
-        const rawLow = line.toLowerCase();
-        const normalized = normText(line);
-        for (const subject of lexicalCompounds) {
-          if (compoundTermMatches(rawLow, subject) || compoundTermMatches(normalized, subject.replaceAll("-", " ")))
-            return true;
-          // Ops compounds hide behind their abbreviations: the database host lives at DB_HOST, so "database host"
-          // must also try "db host" against the normalized line. Same-direction widening only — more evidence
-          // passes the subject gate, never less.
-          const words = subject.replaceAll("-", " ").split(" ");
-          const variants = (prefix: string, rest: string[]): string[] => {
-            if (!rest.length) return [prefix.trim()];
-            const w = rest[0]!;
-            const out: string[] = [];
-            for (const form of new Set([w, TOKEN_ALIASES[w] ?? w])) {
-              for (const tail of variants(`${prefix} ${form}`, rest.slice(1))) out.push(tail);
-            }
-            return out;
-          };
-          for (const variant of variants("", words)) {
-            if (variant !== subject && compoundTermMatches(normalized, variant)) return true;
-          }
-        }
-        return false;
-      };
-      const lexicalCandidates = evidenceOrder.filter(
-        (i) =>
-          (hasQueryBigram(lines[i]!) || rescueOverlapCount(lines[i]!) >= 2) &&
-          lexicalSubjectOk(lines[i]!) &&
-          !unusableEvidence(i) &&
-          utility[i]! > this.h.threshold - 16,
-      );
-      if (lexicalCandidates.length === 1) {
-        const lex = lexicalCandidates[0]!;
-        const lexOverlap = rescueOverlapCount(lines[lex]!);
-        const dominated = evidenceOrder.every((i) => i === lex || rescueOverlapCount(lines[i]!) * 2 <= lexOverlap);
-        // Rescue is additive, not last-ditch: when the model's noise lottery elevates config-shaped boilerplate
-        // beside a missing answer, the answer must still be force-included — worst case is extra bytes beside the
-        // evidence, never its absence.
-        if (dominated) add(lex);
-      }
-    }
+    dominantEvidenceRescue(rescueCtx);
 
     // Ownership statements are structural evidence even when unrelated filler has already survived the learned
     // threshold. Add a unique role-bearing answer independently of the zero-selection calibrated rescue.
-    {
-      const personQuery = /\b(who|contact|owner|organis\w*|reply to|chase)\b/.test(queryNorm);
-      const ownerRe =
-        /\b(?:[A-Z][A-Za-z'-]+\s+){1,3}(?:owns|leads|manages|is responsible for)\b|\b(?:owner|contact|maintainer)\s+(?:is|:)\s+(?:[A-Z][A-Za-z'-]+\s+){1,3}\b/;
-      if (personQuery && ![...chosen].some((i) => ownerRe.test(lines[i]!))) {
-        const owners: number[] = [];
-        for (let i = 0; i < lines.length; i++) {
-          if (
-            ownerRe.test(lines[i]!) &&
-            (hasQueryBigram(lines[i]!) || rescueOverlapCount(lines[i]!) >= 2) &&
-            !wrongContext(i) &&
-            !envMismatchText(lines[i]!)
-          )
-            owners.push(i);
-        }
-        if (owners.length === 1) add(owners[0]!);
-      }
-    }
+    ownershipRescue(rescueCtx);
 
-    if (!chosen.size && wantsResolution && qtypes.has("error")) {
-      const matches: number[] = [];
-      for (let i = 0; i < lines.length; i++) {
-        if (
-          rescueOverlapCount(lines[i]!) >= 1 &&
-          /\b(resolved|fixed|cleared)\b|no longer affects/.test(normOf(i)) &&
-          !wrongContext(i)
-        )
-          matches.push(i);
-      }
-      if (matches.length === 1) add(matches[0]!);
-    }
+    resolutionRescue(rescueCtx);
 
     // Structured rows often carry a value once as metadata and again inside the answer-bearing prose. Repetition is
     // a self-consistency signal: active wrong-value twins usually contradict their own metadata, while the correct
     // row echoes the same reference/date/amount. Use it only as a unique, zero-selection rescue so repetition can
     // never crowd out evidence the learned comparator already trusted.
-    if (!chosen.size) {
-      const answerTypes = ["reference", "deadline", "cost", "version", "owner"].filter((x) => qtypes.has(x));
-      if (answerTypes.length) {
-        const matches: number[] = [];
-        for (let i = 0; i < lines.length; i++) {
-          if (rescueOverlapCount(lines[i]!) < 1 || wrongContextOrTime(i)) continue;
-          if (answerTypes.some((type) => repeatedTypeValue(type, lines[i]!))) matches.push(i);
-        }
-        if (matches.length === 1) add(matches[0]!);
-      }
-    }
+    repetitionRescue(rescueCtx);
 
     // Operational status is part of meaning, not just wording: a resolved incident is not the current error and an
     // inactive row is not the deployed build. Apply that only to unique zero-selection rescues, with historical
