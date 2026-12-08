@@ -2048,14 +2048,15 @@ export class ToolFilter {
     need("nullg.bias", 1);
   }
 
-  private linear(
-    out: Float64Array,
-    w: Float32Array,
-    b: Float32Array,
-    x: Float64Array,
-    activation: "relu" | "tanh" | "none",
-  ): void {
-    const activate = ACTIVATIONS[activation];
+  private linear(layer: {
+    out: Float64Array;
+    w: Float32Array;
+    b: Float32Array;
+    x: Float64Array;
+    activation: "relu" | "tanh" | "none";
+  }): void {
+    const { out, w, b, x } = layer;
+    const activate = ACTIVATIONS[layer.activation];
     const width = x.length;
     for (let j = 0, r = 0; j < out.length; j++, r += width) {
       let s = b[j]!;
@@ -2083,10 +2084,17 @@ export class ToolFilter {
 
   /** v2's query-conditioned Bloom attention, plus the ordinary mean in `x` as a fallback channel. */
   private embedAttention(ids: readonly number[]): void {
-    const dim = this.h.dim;
-    const n = Math.max(1, ids.length);
     this.x.fill(0);
     this.xa.fill(0);
+    const max = this.attentionScorePass(ids);
+    this.softmaxAttention(ids, max);
+    this.accumulateAttention(ids);
+  }
+
+  // First pass: write the scaled token embeddings into tok, accumulate their mean into x, and score each
+  // token against the query attention vector.
+  private attentionScorePass(ids: readonly number[]): number {
+    const dim = this.h.dim;
     let max = -Infinity;
     for (let j = 0; j < ids.length; j++) {
       const row = ids[j]! * dim;
@@ -2102,6 +2110,10 @@ export class ToolFilter {
       this.att[j] = score;
       if (score > max) max = score;
     }
+    return max;
+  }
+
+  private softmaxAttention(ids: readonly number[], max: number): void {
     let total = 0;
     for (let j = 0; j < ids.length; j++) {
       const w = Math.exp(this.att[j]! - max);
@@ -2109,11 +2121,19 @@ export class ToolFilter {
       total += w;
     }
     total = Math.max(1e-12, total);
+    for (let j = 0; j < ids.length; j++) this.att[j]! /= total;
+  }
+
+  // Third pass: attention-weighted accumulation into xa plus the max/entropy attention shape statistics,
+  // then the mean embedding normalization of x.
+  private accumulateAttention(ids: readonly number[]): void {
+    const dim = this.h.dim;
+    const n = Math.max(1, ids.length);
     this.attMax = 0;
     this.attEntropy = 0;
     for (let j = 0; j < ids.length; j++) {
       const flat = j * dim;
-      const w = this.att[j]! / total;
+      const w = this.att[j]!;
       this.attMax = Math.max(this.attMax, w);
       if (w > 1e-12) this.attEntropy -= w * Math.log(w);
       for (let d = 0; d < dim; d++) this.xa[d]! += this.tok[flat + d]! * w;
@@ -2158,11 +2178,36 @@ export class ToolFilter {
     const qtypes0 = intentEvidenceTypes(intent);
     const qids = toolNgrams(`${intent}\n${tool} ${args}`, bits, { cap: qcap, qtokens: qtokens0, qtypes: qtypes0 });
     this.embedMean(qids, this.q0);
-    this.linear(this.h1, this.arr.get("qproj.0.weight")!, this.arr.get("qproj.0.bias")!, this.q0, "tanh");
-    this.linear(this.q, this.arr.get("qproj.2.weight")!, this.arr.get("qproj.2.bias")!, this.h1, "none");
-    this.linear(this.qw, this.arr.get("inter.weight")!, new Float32Array(dim), this.q, "none");
+    this.linear({
+      out: this.h1,
+      w: this.arr.get("qproj.0.weight")!,
+      b: this.arr.get("qproj.0.bias")!,
+      x: this.q0,
+      activation: "tanh",
+    });
+    this.linear({
+      out: this.q,
+      w: this.arr.get("qproj.2.weight")!,
+      b: this.arr.get("qproj.2.bias")!,
+      x: this.h1,
+      activation: "none",
+    });
+    this.linear({
+      out: this.qw,
+      w: this.arr.get("inter.weight")!,
+      b: new Float32Array(dim),
+      x: this.q,
+      activation: "none",
+    });
     const semn = this.h.semn ?? 5;
-    if (semn >= 8) this.linear(this.qa, this.arr.get("attn.weight")!, new Float32Array(dim), this.q, "none");
+    if (semn >= 8)
+      this.linear({
+        out: this.qa,
+        w: this.arr.get("attn.weight")!,
+        b: new Float32Array(dim),
+        x: this.q,
+        activation: "none",
+      });
 
     const lines = outputLines(output);
     const normOf = memoizedNorms(lines);
@@ -2245,15 +2290,21 @@ export class ToolFilter {
       }
       this.z.set(this.sem);
       this.z.set(allFeats[li]!, semn);
-      this.linear(this.h1, this.arr.get("head.0.weight")!, this.arr.get("head.0.bias")!, this.z, "relu");
+      this.linear({
+        out: this.h1,
+        w: this.arr.get("head.0.weight")!,
+        b: this.arr.get("head.0.bias")!,
+        x: this.z,
+        activation: "relu",
+      });
       const h2 = this.h2.subarray(0, h2n);
-      this.linear(
-        h2,
-        this.arr.get("head.2.weight")!,
-        this.arr.get("head.2.bias")!,
-        this.h1.subarray(0, hidden),
-        "relu",
-      );
+      this.linear({
+        out: h2,
+        w: this.arr.get("head.2.weight")!,
+        b: this.arr.get("head.2.bias")!,
+        x: this.h1.subarray(0, hidden),
+        activation: "relu",
+      });
       let u = this.arr.get("util.bias")![0]!;
       let s = this.arr.get("supp.bias")![0]!;
       const uw = this.arr.get("util.weight")!;
