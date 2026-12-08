@@ -1454,6 +1454,12 @@ class UserCards {
    * the queue trims and extraction pace must not gate seating correctness. Bounded; eviction drops coverage,
    * never correctness. */
   readonly verdictTexts = new Map<string, { title: string; text: string; meta?: Record<string, string> }>();
+  /** The mailbox-owner inference is evidence about the USER, not the batch: computed per batch it varies with
+   *  batch composition — thin batches fall silent, rich batches infer — and the verdict input for the same item
+   *  changes from one pass to the next. Measured: hard-travel copies flip noise/clean/noise across passes in the
+   *  headers era, because their discrimination IS the owner evidence. Stabilized here: corpus-wide, cached,
+   *  recomputed only when the evidence base has grown a quarter again. */
+  ownerCache: { owners: string[]; atSize: number } | undefined;
   /** Verdict sweep in flight: reader passes decoupled from extraction pace, one at a time per user. */
   verdictSweeping: Promise<void> | null = null;
   /** Hashes the extraction verdict already judged: asked once per content, not per batch it survives. */
@@ -2333,10 +2339,7 @@ export class CardEnricher {
       // by construction and no recipient votes twice. The evidence is everything captured, not the thin
       // batch alone: ten items of one mailing list would crown the list's own address where the corpus's
       // delivery headers — or its wider recipient spread — never would.
-      const owners = inferMailboxOwners([
-        ...u.queue.map((q) => q.item),
-        ...[...u.verdictTexts.keys()].map((hash) => sweepItem(hash)),
-      ]);
+      const owners = this.ownersOf(u);
       if (!(await this.verdictBatch(u, key, session, items, owners))) return;
     }
   }
@@ -2348,6 +2351,35 @@ export class CardEnricher {
    * hardest item dominates it), so the retry completes where the whole batch could not. A lone item that still
    * truncates is accepted as asked: retrying it forever would burn the budget for nothing.
    */
+  /**
+   * The user's mailbox owners, stable across batches: the inference is evidence about the user, and a verdict
+   * input that changes with batch composition verdicts the same item differently from one pass to the next —
+   * measured live: hard-travel copies flip noise/clean/noise in the headers era, because their discrimination
+   * IS the owner evidence. Corpus-wide and cached; recomputed when the evidence base has grown a quarter again,
+   * so early-boot thinness converges instead of freezing.
+   */
+  private ownersOf(u: UserCards): string[] {
+    const size = u.verdictTexts.size;
+    if (u.ownerCache !== undefined && size < u.ownerCache.atSize * 1.25) return u.ownerCache.owners;
+    const items: ContextItem[] = [
+      ...u.queue.map((q) => q.item),
+      ...[...u.verdictTexts.keys()].slice(0, 500).map((hash) => {
+        const t = u.verdictTexts.get(hash)!;
+        return {
+          id: hash,
+          sourceId: "sweep",
+          ref: hash,
+          title: t.title,
+          text: t.text,
+          ...(t.meta !== undefined ? { meta: t.meta } : {}),
+        } as ContextItem;
+      }),
+    ];
+    const owners = inferMailboxOwners(items);
+    u.ownerCache = { owners, atSize: Math.max(size, 1) };
+    return owners;
+  }
+
   private async verdictBatch(
     u: UserCards,
     key: string,
@@ -2726,7 +2758,7 @@ export class CardEnricher {
                 u.abort.signal,
                 // The batch's own items are out of the queue already: without them a one-batch sync infers
                 // from nothing, and the very evidence agreeing on the owner's address never reaches the verdict.
-                inferMailboxOwners([...u.queue.map((q) => q.item), ...asking.map((q) => q.item)]),
+                this.ownersOf(u),
               );
               this.deps.budget.settle(vres, v.costUsd);
               this.stats.costUsd += v.costUsd;
