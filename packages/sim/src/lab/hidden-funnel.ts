@@ -2159,11 +2159,16 @@ if (!cli.has("no-record") && ACCESS.pacer.refused === 0 && misses.code === 0) {
       metrics[`delivered.${name}`] = r.hidden.delivered / Math.max(1, r.hidden.n);
       metrics[`decoy.${name}`] = r.control.delivered / Math.max(1, r.control.n);
     }
+    const labelDefault = () => {
+      if (oracleCheck) return `${CHECK}-check-proxy`;
+      if (Object.keys(CONFIG).length) return "custom";
+      return "baseline";
+    };
     const e = record(
       {
         tier: "funnel",
         suite,
-        label: opt("label", oracleCheck ? `${CHECK}-check-proxy` : Object.keys(CONFIG).length ? "custom" : "baseline"),
+        label: opt("label", labelDefault()),
         ...(oracleCheck
           ? { note: `push-check ${CHECK} proxy TP=${oracleCheck.tp} FP=${oracleCheck.fp}; ceiling, not uptake` }
           : {}),

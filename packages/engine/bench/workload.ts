@@ -61,7 +61,11 @@ export function buildWorkload(options: { itemsPerSource: number; events: number;
     const n = 6 + Math.floor(r() * 14);
     for (let i = 0; i < n; i++) {
       const x = r();
-      words.push(x < 0.08 ? pick(entities) : x < 0.2 ? pick(TOPICS) : pick(FILLER));
+      let word: string;
+      if (x < 0.08) word = pick(entities);
+      else if (x < 0.2) word = pick(TOPICS);
+      else word = pick(FILLER);
+      words.push(word);
     }
     return words.join(" ") + (r() < 0.2 ? `, ref ${pick(["OPS", "FIN", "HR"])}-${Math.floor(r() * 900 + 100)}.` : ".");
   };

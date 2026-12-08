@@ -665,6 +665,12 @@ export abstract class PartnerAsk extends PartnerVerdict {
       }
       // A first reading whose poll runs behind may be withdrawn by the second: its ledger entries are kept to restore.
       const undo = behind ? new Map(checked.map((x) => [x.item.id, s.ledger.entry(x.item.id)])) : null;
+      let frame: PacketFrame | undefined;
+      if (candidates) {
+        if (candidates.lookup) frame = this.lookupFrame(candidates.lookup);
+        else if (candidates.checked) frame = this.checkedFrame(candidates.unsettled !== undefined, check);
+        else frame = this.candidateFrame(candidates.unsettled !== undefined, cue);
+      }
       const injection =
         delivering && checked.length > 0
           ? candidates
@@ -675,11 +681,7 @@ export abstract class PartnerAsk extends PartnerVerdict {
                 `candidates:${cue.id}`,
                 cue,
                 undefined,
-                candidates.lookup
-                  ? this.lookupFrame(candidates.lookup)
-                  : candidates.checked
-                    ? this.checkedFrame(candidates.unsettled !== undefined, check)
-                    : this.candidateFrame(candidates.unsettled !== undefined, cue),
+                frame,
                 undefined,
                 this.currentCardNotes(s, checked, cue),
               )
@@ -987,18 +989,14 @@ ${told}`
     try {
       // An explicit ask stops waiting at `waitMs`; the push (Infinity) waits for the reading, with no timer left
       // pending, bounded by the reader's call and the session's close.
-      got = tooLate
-        ? "late"
-        : reused
-          ? reused === "late"
-            ? "late"
-            : await reading
-          : Number.isFinite(waitMs)
-            ? await Promise.race([
-                reading,
-                new Promise<"late">((resolve) => (timer = setTimeout(() => resolve("late"), Math.max(0, readWaitMs)))),
-              ])
-            : await reading;
+      if (tooLate) got = "late";
+      else if (reused) got = reused === "late" ? "late" : await reading;
+      else if (Number.isFinite(waitMs)) {
+        got = await Promise.race([
+          reading,
+          new Promise<"late">((resolve) => (timer = setTimeout(() => resolve("late"), Math.max(0, readWaitMs)))),
+        ]);
+      } else got = await reading;
     } catch {
       got = NO_READ;
     } finally {
