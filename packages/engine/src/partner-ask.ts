@@ -385,11 +385,17 @@ export abstract class PartnerAsk extends PartnerVerdict {
     // "most recent"), so a scheduling question keeps the upcoming event's lead — and nothing leaves the pool:
     // a true answer that never repeats the name demotes only past the items the name does tie.
     // …nor where a check reads the candidates after them: its rules judge the same ordering downstream.
-    if (
-      (candidating || !this.config.askReader || !this.deps.reader) &&
-      !(this.config.pushCheck && this.deps.checker) &&
-      order.some((x) => x.entity)
-    ) {
+    // The reader's presence in the configuration is not its reading (D2227): `readAsk` returns before any call
+    // for a cue that is no imperative and asks no blockers — the plain question shape an ask_context takes — so a
+    // question-shaped ask has no model judgment downstream of it even with the reader wired, and the lane seats it
+    // does not discipline outrank the entity evidence exactly as where no reader exists at all.
+    const readerReads =
+      this.config.askReader &&
+      this.deps.reader &&
+      (isImperative(cue.raw, MORE_VERBS) ||
+        (s.request !== undefined && isImperative(s.request.raw, MORE_VERBS)) ||
+        ASKS_BLOCKERS.test(cue.raw));
+    if ((candidating || !readerReads) && !(this.config.pushCheck && this.deps.checker) && order.some((x) => x.entity)) {
       const temporalLast = /\b(last|latest|most recent|newest)\b/i.test(cue.raw);
       const entity = order.filter((x) => x.entity);
       if (temporalLast) {

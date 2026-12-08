@@ -94,3 +94,32 @@ describe("sender affinity (D2225): an item from the asked entity leads", () => {
     expect(answer.citations.length).toBeGreaterThan(0);
   });
 });
+
+// D2228: the sender's evidence reads the same subsumption correction the entity flag does (D2216). The expansion of
+// a multi-word entity grows its lone common-word fragments ("cloud" of "Impossible Cloud GmbH"), the entity hit's
+// filter drops them — and the unfiltered list reached the sender match anyway, so every cloud vendor's own mail
+// (Google Cloud, GCP, Cyso Cloud) wore the sender bonus built for the one vendor the request names. Measured on the
+// real corpus: "what did I last pay Impossible Cloud GmbH?" filled its answer with cloud-programme threads, every
+// one sender-flagged through the fragment, the vendor's receipt ranked behind them all.
+describe("the sender match reads the subsumption correction (D2228)", () => {
+  const IC_RECEIPT = item(
+    "icr",
+    "Your receipt from Impossible Cloud GmbH",
+    "Subject: Your receipt from Impossible Cloud GmbH #2648-3270\nFrom: Impossible Cloud GmbH <invoice@stripe.com>\nDate: Sun, 1 Nov 2026\n\nReceipt from Impossible Cloud GmbH €7.99 Paid on November 1, 2026.",
+    2,
+  );
+  const GC_NOISE = item(
+    "gcn",
+    "Working with Google on a program",
+    "Subject: Re: Working with Google on a program for founders\nFrom: Google Cloud Startup Support <startups@google.com>\n\nThanks for the call about the cloud credits program. What did you pay for the support you got?",
+    2,
+  );
+
+  test("a sender holding only the entity's fragment word is not the vendor: Google Cloud is not Impossible Cloud", async () => {
+    const p = setup([GC_NOISE, IC_RECEIPT]);
+    const answer = await p.ask({ ...ref(), question: "What did I last pay Impossible Cloud GmbH?" });
+    const cites = answer.citations.map((c) => c.itemId);
+    expect(cites).toContain("mail:icr");
+    expect(cites.indexOf("mail:icr")).toBeLessThan(cites.indexOf("mail:gcn") === -1 ? 99 : cites.indexOf("mail:gcn"));
+  });
+});

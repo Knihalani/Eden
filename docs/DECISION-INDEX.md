@@ -33,6 +33,8 @@ Statuses are read from the text by heuristics, so read the row before relying on
 | D2224 | 2026-12-08 | Adopted: the bare agenda shape joins the synthesis phrasing. | adopted |
 | D2225 | 2026-12-08 | Adopted: an entity matching the item's sender position is evidence of a different order (`senderBonus` 1.2). | adopted |
 | D2226 | 2026-12-08 | Adopted: the sender position rides structured in meta.from; the text parse is the file-shape fallback. | adopted |
+| D2228 | 2026-12-08 | Adopted: the sender match reads the same subsumption correction the entity hit does. | adopted |
+| D2227 | 2026-12-08 | Adopted: the entity discipline reads whether the reader will read, not whether it is wired. | adopted |
 | D2218 | 2026-12-08 | Adopted: a currency amount outranks a bare digit in compaction. | adopted |
 | D2219 | 2026-12-08 | Adopted: a windowed enumeration ask scores the window's own events at a floor above lexical noise (`timedSynthesis`). | adopted |
 | D2220 | 2026-12-08 | Adopted: a file that opens as an event record — an `Event:` line, then a `When:` line naming an ISO instant — takes `meta.start` and… | adopted |
