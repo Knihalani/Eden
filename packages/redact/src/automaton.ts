@@ -414,7 +414,10 @@ function repeatIsValid(node: RegexNode, limit: number): boolean {
     if (m > limit) return false;
     if (m > 0) limit = Math.floor(limit / m);
   }
-  const subs = node.t === "cat" || node.t === "alt" ? node.xs : node.t === "rep" ? [node.x] : [];
+  let subs: RegexNode[];
+  if (node.t === "cat" || node.t === "alt") subs = node.xs;
+  else if (node.t === "rep") subs = [node.x];
+  else subs = [];
   return subs.every((sub) => repeatIsValid(sub, limit));
 }
 
@@ -609,8 +612,11 @@ class Dfa implements Tester {
           break;
         case ASSERT: {
           const code = arg[node]!;
-          const holds =
-            code === 0 ? atStart : code === 1 ? atEnd : code === 2 ? prevWord !== nextWord : prevWord === nextWord;
+          let holds: boolean;
+          if (code === 0) holds = atStart;
+          else if (code === 1) holds = atEnd;
+          else if (code === 2) holds = prevWord !== nextWord;
+          else holds = prevWord === nextWord;
           if (holds) stack.push(out1[node]!);
           break;
         }

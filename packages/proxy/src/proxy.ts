@@ -1231,11 +1231,10 @@ export function createProxy(options: ProxyOptions): (req: Request) => Promise<Re
     const rawSession = req.headers.get("x-eden-session-id");
     const first = (messages as Message[]).find((m) => m.role !== "system" && m.role !== "developer");
     const opening = first ? `${String(first.role)}:${textOf(first.content)}` : "";
-    const sessionId = rawSession
-      ? edenId(rawSession)
-      : conversation
-        ? edenId(conversation)
-        : `c:${createHash("sha256").update(opening).digest("hex").slice(0, 32)}`;
+    let sessionId: string;
+    if (rawSession) sessionId = edenId(rawSession);
+    else if (conversation) sessionId = edenId(conversation);
+    else sessionId = `c:${createHash("sha256").update(opening).digest("hex").slice(0, 32)}`;
     const key = `${userId}#${sessionId}`;
     const known = conversations.get(key);
     const conv: Conversation = known ?? { seen: new Map(), turn: 0, packets: [] };
@@ -1807,12 +1806,10 @@ export function createProxy(options: ProxyOptions): (req: Request) => Promise<Re
           const previous = (body as { previous_response_id?: unknown }).previous_response_id;
           // What the input follows: the previous response when named (each turn names a new one), else the
           // conversation (one id for all its turns: there a repeated reply and a retry still look the same).
-          const held =
-            previous != null
-              ? `response:${String(previous)}`
-              : conv !== undefined
-                ? `conversation:${typeof named === "string" ? named : JSON.stringify(conv)}`
-                : undefined;
+          let held: string | undefined;
+          if (previous != null) held = `response:${String(previous)}`;
+          else if (conv !== undefined)
+            held = `conversation:${typeof named === "string" ? named : JSON.stringify(conv)}`;
           const placed =
             view &&
             (await withEden(
@@ -1847,7 +1844,10 @@ export function createProxy(options: ProxyOptions): (req: Request) => Promise<Re
     if (req.signal.aborted) return fail(499, "eden proxy: the caller closed the request");
     // `askTool` (D851): only for a request whose user was identified, and never in shadow mode (nothing changes).
     const eden = options.askTool && !options.shadow ? clients.get(req) : undefined;
-    const route: AskRouteName = anthropic ? "anthropic" : responses ? "responses" : "chat";
+    let route: AskRouteName;
+    if (anthropic) route = "anthropic";
+    else if (responses) route = "responses";
+    else route = "chat";
     let asking: string | null = null;
     // Not on a Responses request whose history the provider holds or does not store (`previous_response_id`,
     // `conversation`, `store: false`): a round would have to chain response ids, and re-sent items are refused there
@@ -1935,7 +1935,9 @@ function responsesText(content: unknown): string {
 export function fromResponses(
   input: unknown,
 ): { messages: Message[]; at: Map<Message, number>; items: unknown[] } | null {
-  const items = typeof input === "string" ? [{ role: "user", content: input }] : Array.isArray(input) ? input : null;
+  let items: unknown[] | null = null;
+  if (typeof input === "string") items = [{ role: "user", content: input }];
+  else if (Array.isArray(input)) items = input;
   if (items === null) return null;
   const messages: Message[] = [];
   const at = new Map<Message, number>();
@@ -2131,8 +2133,10 @@ export function toAnthropic(
         return;
       }
       if (!Array.isArray(message.content)) return;
-      const text =
-        typeof m.content === "string" ? [{ type: "text", text: m.content }] : Array.isArray(m.content) ? m.content : [];
+      let text: unknown[];
+      if (typeof m.content === "string") text = [{ type: "text", text: m.content }];
+      else if (Array.isArray(m.content)) text = m.content;
+      else text = [];
       const rest = (message.content as { type?: unknown }[]).filter((b) => b?.type !== "text");
       out[i] = { ...message, content: [...text, ...rest] };
       rewritten = true;

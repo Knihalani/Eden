@@ -469,7 +469,11 @@ function numbersIn(
       // `null`, `true` and `false` are kept as they are: a series with gaps is a number array too (D1919).
       const len = literalLength(b, i, length, c);
       // A `{` may open an object; any other byte from here up starts no JSON value, or not this one.
-      if (len <= 0) return len < 0 ? more(element, f) : c === 0x7b ? fail(element, f) : broken(element, f);
+      if (len <= 0) {
+        if (len < 0) return more(element, f);
+        if (c === 0x7b) return fail(element, f);
+        return broken(element, f);
+      }
       v = c === 0x6e ? null : c === 0x74;
       i += len;
       c = b[i]!;
@@ -523,7 +527,10 @@ function numbersIn(
         if (!fallbackOk(f)) return fail(element, f);
         v = text === undefined ? 0 : Number(text.slice(base + element, base + i));
       } else {
-        const x = p === 0 ? m : p > 0 ? m * POW10[p]! : m / POW10[-p]!;
+        let x: number;
+        if (p === 0) x = m;
+        else if (p > 0) x = m * POW10[p]!;
+        else x = m / POW10[-p]!;
         v = neg ? -x : x;
       }
     }
@@ -556,7 +563,10 @@ const LITERALS = [
  * (`length` bytes, then a zero byte) ends inside what could still be one.
  */
 function literalLength(b: Uint8Array, i: number, length: number, c: number): number {
-  const lit = c === 0x6e ? LITERALS[0]! : c === 0x74 ? LITERALS[1]! : c === 0x66 ? LITERALS[2]! : undefined;
+  let lit: Uint8Array | undefined;
+  if (c === 0x6e) lit = LITERALS[0]!;
+  else if (c === 0x74) lit = LITERALS[1]!;
+  else if (c === 0x66) lit = LITERALS[2]!;
   if (lit === undefined) return 0;
   for (let k = 1; k < lit.length; k++) if (b[i + k] !== lit[k]) return i + k >= length ? -1 : 0;
   return lit.length;
