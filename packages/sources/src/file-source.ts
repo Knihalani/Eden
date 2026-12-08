@@ -313,14 +313,17 @@ function fileMeta(path: string, size: number, mtimeMs: number, text: string): Re
     const separator = bounded.search(/\r?\n\r?\n/);
     const truncated = bounded.length === 8_000 && text.length > bounded.length;
     const completeEnd = bounded.lastIndexOf("\n");
-    const complete = truncated ? (completeEnd >= 0 ? bounded.slice(0, completeEnd).replace(/\r$/, "") : "") : bounded;
+    let complete = bounded;
+    if (truncated) {
+      if (completeEnd >= 0) complete = bounded.slice(0, completeEnd).replace(/\r$/, "");
+      else complete = "";
+    }
     const finalLine = truncated && completeEnd >= 0 ? bounded.slice(completeEnd + 1) : bounded;
-    const head =
-      separator >= 0
-        ? bounded.slice(0, separator)
-        : finalLine.startsWith(" ") || finalLine.startsWith("\t")
-          ? complete.slice(0, complete.lastIndexOf("\n"))
-          : complete;
+    let head: string;
+    if (separator >= 0) head = bounded.slice(0, separator);
+    else if (finalLine.startsWith(" ") || finalLine.startsWith("\t"))
+      head = complete.slice(0, complete.lastIndexOf("\n"));
+    else head = complete;
     const hops: string[] = [];
     // A cap must never cut through an address: the fragment would read as a different recipient, and the
     // owner inference trusts structured meta over the intact header in the text. Whole recipients join

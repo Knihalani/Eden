@@ -146,9 +146,12 @@ describe("rare words in the user's items (densePacket)", () => {
 
   test("a word on few of the user's items is rare, one on many is common; each user's items count for them alone", () => {
     const cache = new ItemCache();
-    const items = Array.from({ length: 60 }, (_, k) =>
-      item(`m${k}`, "gmail", `Note ${k}`, k < 30 ? "perfect, booked" : k === 30 ? "vegan" : "other words"),
-    );
+    const denseText = (k: number) => {
+      if (k < 30) return "perfect, booked";
+      if (k === 30) return "vegan";
+      return "other words";
+    };
+    const items = Array.from({ length: 60 }, (_, k) => item(`m${k}`, "gmail", `Note ${k}`, denseText(k)));
     cache.put(a, items, Date.parse("2026-10-27T09:00:00Z"));
     expect(cache.isRare(a, "perfect", 0.03)).toBe(false);
     expect(cache.isRare(a, "vegan", 0.03)).toBe(true);

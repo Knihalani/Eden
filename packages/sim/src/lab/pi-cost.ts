@@ -200,11 +200,10 @@ export function conditionCosts(
     // Eden's arms only: a stream with no background (no cards) has no backfill to book.
     const hasEden = bg.length > 0;
     const cold = lifetime.filter((l) => seeds.includes(l.seed));
-    const oneTimeFrom: ConditionCost["oneTimeFrom"] = !hasEden
-      ? "none"
-      : cold.length === seeds.length
-        ? "cold-start"
-        : "in-run";
+    let oneTimeFrom: ConditionCost["oneTimeFrom"];
+    if (!hasEden) oneTimeFrom = "none";
+    else if (cold.length === seeds.length) oneTimeFrom = "cold-start";
+    else oneTimeFrom = "in-run";
     const oneTimeTotal = oneTimeFrom === "cold-start" ? cold.reduce((a, l) => a + l.usd, 0) : setup;
     const agent = mean(ts.map((t) => t.agentUsd));
     const eden = mean(ts.map((t) => t.edenUsd));

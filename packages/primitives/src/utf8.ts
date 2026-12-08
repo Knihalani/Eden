@@ -31,7 +31,10 @@ export function truncateUtf8(s: string, maxBytes: number): string {
         continue;
       }
     }
-    const b = c < 0x80 ? 1 : c < 0x800 ? 2 : 3; // a lone surrogate encodes as U+FFFD: 3 bytes
+    let b: number; // a lone surrogate encodes as U+FFFD: 3 bytes
+    if (c < 0x80) b = 1;
+    else if (c < 0x800) b = 2;
+    else b = 3;
     if (bytes + b > maxBytes) return s.slice(0, i);
     bytes += b;
   }

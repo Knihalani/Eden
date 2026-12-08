@@ -162,12 +162,9 @@ export class FakeSource implements Source {
     const d = this.docs.get(ref);
     if (!d) return null;
     const t = TOPICS[d.topic]!;
-    const secret =
-      d.secret === 1
-        ? ` Deploy key ${AWS_KEY} for the bucket.`
-        : d.secret === 2
-          ? ` vpn password: "${PHRASE}" ok.`
-          : "";
+    let secret = "";
+    if (d.secret === 1) secret = ` Deploy key ${AWS_KEY} for the bucket.`;
+    else if (d.secret === 2) secret = ` vpn password: "${PHRASE}" ok.`;
     // The title carries the revision, so a citation names the version it handed out.
     const title = `${t.title} ${this.marker(ref)} v${d.rev}${d.secret === 3 ? ` ${GH_TOKEN}` : ""}`;
     return {

@@ -1818,7 +1818,10 @@ export class SyncManager {
         if (signal?.aborted) return gaveUp();
         if (this.budget.take(budgetKey(u, s)) > 0) return;
         const topUp = this.o.pageSize - (asked % this.o.pageSize);
-        const limit = !adaptive ? this.o.pageSize : p === 0 ? first : Math.min(topUp, itemCap - asked);
+        let limit: number;
+        if (!adaptive) limit = this.o.pageSize;
+        else if (p === 0) limit = first;
+        else limit = Math.min(topUp, itemCap - asked);
         asked += limit;
         const readMark = this.marks;
         // A lookup's tally counts the call when it is sent: the lookup may stop waiting before it answers (D283), and

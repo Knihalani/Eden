@@ -50,7 +50,9 @@ function learn(c: number): void {
     k |= WORD_START | WORD_PART;
     // Word-final sigma folds like sigma: "ΟΔΟΣ" and "οδος" are one term.
     const folded = c === 0x3c2 ? "σ" : ch.normalize("NFKD").replace(MARKS, "").toLowerCase();
-    f = folded.length === 1 ? folded.charCodeAt(0) : folded.length === 0 ? FOLD_DROP : FOLD_EXPAND;
+    if (folded.length === 1) f = folded.charCodeAt(0);
+    else if (folded.length === 0) f = FOLD_DROP;
+    else f = FOLD_EXPAND;
     // Folding must be idempotent: a character can fold to one that folds further (lunate sigma ϲ → ς → σ). Follow
     // the chain so a stored term always looks up to itself.
     if (f >= 128 && f !== c && f !== FOLD_DROP && f !== FOLD_EXPAND) {

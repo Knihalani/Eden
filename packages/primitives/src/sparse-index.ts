@@ -1149,7 +1149,10 @@ export class SparseIndex {
           if (m.at === 0) m.docs = m.docCount <= 65_536 ? new Uint16Array(total) : new Uint32Array(total);
           else if (m.at === 1) m.tfs = new Uint8Array(total);
           else m.cursor = m.start.slice(0, m.keys);
-          work += 1 + ((m.at === 2 ? m.keys * 4 : m.at === 0 ? total * 2 : total) >> 3);
+          let units = total;
+          if (m.at === 2) units = m.keys * 4;
+          else if (m.at === 0) units = total * 2;
+          work += 1 + (units >> 3);
           if (++m.at === 3) {
             m.phase = COPY_FROZEN;
             m.at = 0;
