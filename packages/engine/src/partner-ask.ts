@@ -446,7 +446,14 @@ export abstract class PartnerAsk extends PartnerVerdict {
           cue.raw,
         )
       ) {
-        const paymentShape = (x: Scored) => /[£$€]\s?\d/.test(x.item.text ?? "");
+        // The shape names itself in the title exactly as the spend enumeration reads it (D2240, extended to
+        // the ordering here): the bare currency test cannot tell an amount the document is ABOUT from one it
+        // mentions — measured on the real corpus, the vendor's "what your plan unlocks" marketing carries a
+        // price and outranked the invoice for "what did I last pay", newest-first within the shaped class.
+        const paymentShape = (x: Scored) =>
+          /\b(receipt|invoice|invoices|payment|payments|charge|charged|order confirmation|billing|bill)\b/i.test(
+            x.item.title ?? "",
+          ) && /[£$€]\s?\d/.test(`${x.item.title ?? ""} ${x.item.text ?? ""}`);
         const shaped = entity.filter(paymentShape);
         const plain = entity.filter((x) => !paymentShape(x));
         // The vendor's own mail leads each class (D2234): a common-word entity wears the flag in every body

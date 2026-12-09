@@ -53,6 +53,7 @@ Statuses are read from the text by heuristics, so read the row before relying on
 | D2247 | 2026-12-09 | Adopted: the entity discipline composes the pool's head before the check reads it, exactly as before the reader. | adopted |
 | D2248 | 2026-12-09 | Adopted: a question-shaped message in the push path expands exactly as an explicit ask. | adopted |
 | D2249 | 2026-12-09 | Adopted: the done-already conflict lane does not fire for a question-shaped cue. | adopted |
+| D2250 | 2026-12-09 | Adopted: the payment ordering's shape names itself in the title exactly as the spend enumeration reads it. | adopted |
 | D2227 | 2026-12-08 | Adopted: the entity discipline reads whether the reader will read, not whether it is wired. | adopted |
 | D2218 | 2026-12-08 | Adopted: a currency amount outranks a bare digit in compaction. | adopted |
 | D2219 | 2026-12-08 | Adopted: a windowed enumeration ask scores the window's own events at a floor above lexical noise (`timedSynthesis`). | adopted |
