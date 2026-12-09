@@ -2072,9 +2072,15 @@ export abstract class PartnerVerdict extends PartnerCheck {
       if (!settles(handed, anchors)) {
         if (this.config.askNudge && (!this.config.askNudgeDeep || this.anchoredPast(pool, items, anchors)))
           unsettled = anchors;
-      } else if (fewer > 0) {
+      } else if (
+        fewer > 0 &&
+        !/\bhow (?:many|much)\b|\blist (?:all|every)\b|\bevery (?:payment|receipt|invoice|meeting)\b/i.test(cue.raw)
+      ) {
         // `pushCandidatesSettled` (D400, D404): a request its anchors settle gets fewer candidates, never losing the
-        // first one that settles it.
+        // first one that settles it. Never for an enumeration (D2257): "how many times did I pay OpenRouter?" is
+        // answered by the complete set — measured on the real corpus, the settling receipt cut the packet to two
+        // and the count the agent gave was the packet's size, not the truth's; the same truncation reads a month's
+        // spend short wherever the window holds more receipts than the cut.
         items = items.slice(0, settledCut(handed, anchors, fewer));
       }
     }
