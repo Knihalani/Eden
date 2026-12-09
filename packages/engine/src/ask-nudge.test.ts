@@ -345,6 +345,43 @@ describe("pushCandidatesSettled (D400, D404): fewer candidates when they settle 
     expect(all.length).toBe(4);
   });
 
+  test("an enumeration is never cut (D2257): the complete set answers the count, not the packet's size", async () => {
+    // Measured on the real corpus: "how many times did I pay OpenRouter?" cut to the settling two and the
+    // count the agent gave was the packet's size, not the truth's — the third receipt sat settled-cut away.
+    // The harness below drives candidatesOf directly: the model-gated start chain is not the thing tested.
+    const run = async (raw: string, fewer: number) => {
+      const p = setup({ pushCandidates: 4, pushCandidatesSettled: fewer });
+      const anyP = p as unknown as {
+        candidatesOf: (s: unknown, cue: unknown, gate: unknown, check: null) => { items: { item: { id: string } }[] };
+      };
+      const scored = [HOLD, PLAIN, DATED, OTHER].map((it) => ({
+        item: { ...it, id: `mail:${it.id}` },
+        score: 1,
+        matched: 2,
+        sketch: null,
+        entity: true as const,
+      }));
+      const cue = {
+        text: "harlow pay",
+        entities: ["Harlow"],
+        key: "k",
+        id: "cue:x",
+        time: null,
+        at: NOW,
+        raw,
+        offset: 0,
+      };
+      const gate = { pool: scored, like: [true, false, false, false], cards: new Map(), unchecked: true };
+      const session = { ledger: { isFresh: () => true }, scope: { tenantId: "t", userId: "u1" } };
+      return anyP.candidatesOf(session, cue, gate, null).items.length;
+    };
+    // The control exactly as before: no enumeration words, the settled cut applies.
+    expect(await run("What did I pay Harlow?", 1)).toBeLessThan(4);
+    // The enumeration: the complete set, whatever the cut.
+    expect(await run("How many times did I pay Harlow?", 1)).toBe(4);
+    expect(await run("How much did I pay Harlow?", 1)).toBe(4);
+  });
+
   test("the config check: a whole number, acting only with the push", () => {
     expect(checkEngineConfig({ pushCandidatesSettled: 2 })).toEqual({ pushCandidatesSettled: 2 });
     expect(() => checkEngineConfig({ pushCandidatesSettled: 1.5 })).toThrow();
