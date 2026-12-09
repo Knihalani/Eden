@@ -2739,7 +2739,7 @@ export abstract class PartnerVerdict extends PartnerCheck {
     // time at all — while the event's `When:` sat uncited beside them; the person-meeting lane never governs a
     // question (`acts` reads what the user is about to do), so this lane's order is what the agent sees. Each
     // class keeps the pool's order within, exactly as the payment shape does.
-    if (/\bwhen\b/i.test(cue.raw) && ABOUT_MEETING.test(cue.raw)) {
+    if (/(?:\bwhen\b|\bwhat time\b)/i.test(cue.raw) && ABOUT_MEETING.test(cue.raw)) {
       const timed = (x: Scored) => Number.isFinite(startMs(x.item));
       picks.sort((a, b) => Number(timed(b)) - Number(timed(a)));
     }

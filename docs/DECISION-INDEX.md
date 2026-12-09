@@ -65,6 +65,8 @@ Statuses are read from the text by heuristics, so read the row before relying on
 | D2260 | 2026-12-09 | Adopted: every month the question names windows, and a multi-month window's payments read the months side by side. | adopted |
 | D2261 | 2026-12-09 | Adopted: a first/earliest ask is never settled-cut either. | adopted |
 | D2262 | 2026-12-09 | Adopted: a who-did-I-meet ask enumerates the window exactly as a what-meetings ask does. | adopted |
+| D2263 | 2026-12-09 | Adopted: the any-meetings and what-did-I-do phrasings enumerate the window too. | adopted |
+| D2264 | 2026-12-09 | Adopted: a what-time ask reads the timed record first exactly as a when-ask does. | adopted |
 | D2227 | 2026-12-08 | Adopted: the entity discipline reads whether the reader will read, not whether it is wired. | adopted |
 | D2218 | 2026-12-08 | Adopted: a currency amount outranks a bare digit in compaction. | adopted |
 | D2219 | 2026-12-08 | Adopted: a windowed enumeration ask scores the window's own events at a floor above lexical noise (`timedSynthesis`). | adopted |
