@@ -144,6 +144,81 @@ describe("timedSynthesis through the push path (D2219): the candidates tie filte
     expect(ids).toContain("mail:ev-wed");
     expect(ids).not.toContain("mail:ev-fri");
   });
+
+  test("the lane's own evidence opens the delivery gate (D2256): nothing constraint-like, the events still hand", () => {
+    // Measured on the real corpus through the push path: "what meetings do I have in December?" seats the
+    // window's events in the ask's composition while the push handed nothing at all — the events share at
+    // most "meetings" with the question, their ISO dates never match the month name, so nothing in the pool
+    // was constraint-like and the relevance gate never opened; the agent honestly disclaimed calendar access.
+    const p = setup([NOISE, WED, FRI]);
+    const anyP = p as unknown as {
+      candidatesOf: (s: unknown, cue: unknown, gate: unknown, check: null) => { items: { item: { id: string } }[] };
+    };
+    const ev = { ...WED, id: "mail:ev-wed" };
+    const marked = {
+      item: ev,
+      score: 1.1,
+      matched: 0,
+      sketch: null,
+      timedSynthesis: true as const,
+    };
+    const noise = {
+      item: NOISE,
+      score: 1.0,
+      matched: 1,
+      sketch: null,
+    };
+    const cue = {
+      text: "meetings december",
+      entities: [],
+      key: "k",
+      id: "cue:x",
+      time: null,
+      at: NOW,
+      raw: "What meetings do I have in December?",
+      offset: 0,
+    };
+    // Nothing constraint-like (`like` false throughout), no check and no reranker: before the marker the
+    // gate stayed shut whatever the lanes floored.
+    const gate = {
+      pool: [marked, noise],
+      like: [false, false],
+      cards: new Map(),
+    };
+    const session = { ledger: { isFresh: () => true }, scope: { tenantId: "t", userId: "u1" } };
+    const out = anyP.candidatesOf(session, cue, gate, null);
+    const ids = out.items.map((x) => x.item.id);
+    expect(ids).toContain("mail:ev-wed");
+    // The noise is no lane's item and ties nothing: it stays out exactly as before.
+    expect(ids).not.toContain("mail:noise");
+  });
+
+  test("without a lane's evidence the gate stays shut exactly as before (D2256's control)", () => {
+    const p = setup([NOISE, WED, FRI]);
+    const anyP = p as unknown as {
+      candidatesOf: (s: unknown, cue: unknown, gate: unknown, check: null) => { items: { item: { id: string } }[] };
+    };
+    const plain = { item: { ...WED, id: "mail:ev-wed" }, score: 1.1, matched: 0, sketch: null };
+    const noise = { item: NOISE, score: 1.0, matched: 1, sketch: null };
+    const cue = {
+      text: "meetings december",
+      entities: [],
+      key: "k",
+      id: "cue:x",
+      time: null,
+      at: NOW,
+      raw: "What meetings do I have in December?",
+      offset: 0,
+    };
+    const gate = {
+      pool: [plain, noise],
+      like: [false, false],
+      cards: new Map(),
+    };
+    const session = { ledger: { isFresh: () => true }, scope: { tenantId: "t", userId: "u1" } };
+    const out = anyP.candidatesOf(session, cue, gate, null);
+    expect(out.items.length).toBe(0);
+  });
 });
 
 describe("timedSynthesis forward windows (D2223): 'coming up' enumerates the week ahead", () => {
