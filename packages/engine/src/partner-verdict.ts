@@ -2704,7 +2704,9 @@ export abstract class PartnerVerdict extends PartnerCheck {
     // vocabulary in the document's title, the amount reading against it — each class keeps the pool's order within.
     if (
       /\b(pay|paid|payment|payments|cost|costs|invoice|invoices|receipt|receipts|charge|charged|spent|spend|bill|billed|price|prices|expensive|cheaper|cheapest)\b/i.test(
-        cue.raw,
+        // The carried frame is the question exactly as the typed one (D2255): an entity-swapping follow-up's
+        // raw names no payment word, and the terms it inherits are the ask it repeats.
+        `${cue.raw} ${cue.text}`,
       )
     ) {
       const paymentShaped = (x: Scored) =>
@@ -3117,12 +3119,31 @@ export abstract class PartnerVerdict extends PartnerCheck {
    */
   protected carry(s: Session, cue: Cue): void {
     const last = s.lastUser;
-    if (!last || cue.entities.length > 0 || s.turn - last.turn > 6) return;
+    if (!last || s.turn - last.turn > 6) return;
     const own = cue.text ? cue.text.split(" ") : [];
     if (own.length > 2) return;
     // Only a question-shaped follow-up reads the request before it: a bare statement this sparse is chatter
     // about its own words, not a pointer back.
     if (!/\?\s*$/.test(cue.raw)) return;
+    if (cue.entities.length > 0) {
+      // An entity-swapping follow-up asks the same question of a new subject (D2255): "and what about
+      // Cloudflare?" after "what did I last pay Link?" is the payment question again — but the sparse typing
+      // carries none of its frame, so measured on the real corpus the composition seated the vendor's
+      // coverage-heavy noise (domain registrations hold more of the corpus's words) where the exact question
+      // seats its receipts. What carries is the frame alone: the request's terms less its entities' words —
+      // the prior entities and the delivered items' terms are the old subject's, and carrying them would
+      // seat the old vendor's items beside the new question. The lanes that read the question's shape read
+      // the carried terms exactly as the typed ones (the payment shape tests the cue's text beside its raw).
+      const ownWords = new Set(own);
+      const entityWords = new Set(last.entities.flatMap((e) => e.toLowerCase().split(/\s+/)));
+      const frame: string[] = [];
+      for (const t of last.terms) {
+        if (frame.length >= CARRY_TERMS) break;
+        if (!entityWords.has(t) && !ownWords.has(t)) frame.push(t);
+      }
+      if (frame.length > 0) cue.text = `${cue.text} ${frame.join(" ")}`.trim();
+      return;
+    }
     // A stop-word-only message that is not question-shaped ("and him", "about it") never reaches here —
     // `wantsLookup` drops it as chatter. A question ("who is he again?") does, when a recent request is here
     // to carry (`carryQuestions`); with no own terms it anchors entirely on the request before it.

@@ -275,6 +275,13 @@ export abstract class PartnerAsk extends PartnerVerdict {
         ? timeWindow(datedText(gloss ? `${question}\n${gloss}` : question, at, offset), at, offset)
         : undefined;
     const cue = buildCue(question, ids, s.vocab, at, offset, this.config.probes, time);
+    // The push's recomposition rebuilds the cue from the request's raw text, and the widening `carry` gave the
+    // observe-path cue never reaches it (D2255): measured on the probe, the follow-up's candidates pass read
+    // "cloudflare" alone where the observe pass read "cloudflare last pay" — the payment shape never fired and
+    // the vendor's coverage-heavy noise seated exactly as if the frame had never carried. The widening is the
+    // question's own exactly as the first pass's was: the session's last request is this one, its terms already
+    // hold the frame, and the entity words exclude themselves — carrying it again yields the same text.
+    if (internal.push === true) this.carry(s, cue);
     // A name typed lowercase is the user's entity exactly as the capitalised one is (D2242): the extraction reads
     // capitalised runs, so measured on the real corpus "what did cloudflare charge me in october?" — the natural
     // typing — extracted no entity at all, and the windowed spend lane seated the whole window's cross-vendor
@@ -473,7 +480,7 @@ export abstract class PartnerAsk extends PartnerVerdict {
         (s.request !== undefined && isImperative(s.request.raw, MORE_VERBS)) ||
         ASKS_BLOCKERS.test(cue.raw));
     if ((candidating || !readerReads) && order.some((x) => x.entity)) {
-      const temporalLast = /\b(last|latest|most recent|newest)\b/i.test(cue.raw);
+      const temporalLast = /\b(last|latest|most recent|newest)\b/i.test(`${cue.raw} ${cue.text}`);
       const entity = order.filter((x) => x.entity);
       if (temporalLast) {
         const stamp = (x: Scored) =>
@@ -488,7 +495,8 @@ export abstract class PartnerAsk extends PartnerVerdict {
       // corpus: without it both vendors' registration notices outranked both invoices.
       if (
         /\b(pay|paid|payment|payments|cost|costs|invoice|invoices|receipt|receipts|charge|charged|spent|spend|bill|billed|price|prices|expensive|cheaper|cheapest)\b/i.test(
-          cue.raw,
+          // The carried frame is the question exactly as the typed one (D2255), exactly as the subject lane reads it.
+          `${cue.raw} ${cue.text}`,
         )
       ) {
         // The shape names itself in the title exactly as the spend enumeration reads it (D2240, extended to
