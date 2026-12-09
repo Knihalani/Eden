@@ -2074,7 +2074,9 @@ export abstract class PartnerVerdict extends PartnerCheck {
           unsettled = anchors;
       } else if (
         fewer > 0 &&
-        !/\bhow (?:many|much)\b|\blist (?:all|every)\b|\bevery (?:payment|receipt|invoice|meeting)\b/i.test(cue.raw)
+        !/\bhow (?:many|much)\b|\blist (?:all|every)\b|\bevery (?:payment|receipt|invoice|meeting)\b|\bfirst\b|\bearliest\b/i.test(
+          cue.raw,
+        )
       ) {
         // `pushCandidatesSettled` (D400, D404): a request its anchors settle gets fewer candidates, never losing the
         // first one that settles it. Never for an enumeration (D2257): "how many times did I pay OpenRouter?" is
