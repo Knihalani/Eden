@@ -18,18 +18,21 @@ describe("Deadlines", () => {
       fired.push(k);
       at[k] = performance.now() - t0;
     };
-    d.add(40, mark("c"));
-    d.add(10, mark("a1"));
-    d.add(10, mark("a2"));
-    const x = d.add(20, mark("x"));
-    d.add(25, mark("b"));
+    // The gaps are wide on purpose: ordering at millisecond scale is the event loop's to keep, and a loaded
+    // gate machine starves a 10 ms timer past its 15 ms neighbour — the test's point is the heap's order,
+    // not the clock's precision, so the deadlines sit a starving apart.
+    d.add(400, mark("c"));
+    d.add(100, mark("a1"));
+    d.add(100, mark("a2"));
+    const x = d.add(200, mark("x"));
+    d.add(250, mark("b"));
     d.cancel(x);
     d.cancel(x); // twice is nothing
-    await sleep(80);
+    await sleep(800);
     expect(fired).toEqual(["a1", "a2", "b", "c"]);
-    expect(at.a1!).toBeGreaterThanOrEqual(9);
-    expect(at.b!).toBeGreaterThanOrEqual(24);
-    expect(at.c!).toBeGreaterThanOrEqual(39);
+    expect(at.a1!).toBeGreaterThanOrEqual(90);
+    expect(at.b!).toBeGreaterThanOrEqual(240);
+    expect(at.c!).toBeGreaterThanOrEqual(390);
     expect(internals(d).pending).toBe(0);
     expect(internals(d).timer).toBeUndefined();
   });
@@ -38,10 +41,10 @@ describe("Deadlines", () => {
     const d = new Deadlines();
     const fired: string[] = [];
     for (let i = 0; i < 50; i++) {
-      d.add(15, () => fired.push(`request ${i}`));
-      d.add(15, () => fired.push(`post ${i}`));
+      d.add(75, () => fired.push(`request ${i}`));
+      d.add(75, () => fired.push(`post ${i}`));
     }
-    await sleep(50);
+    await sleep(250);
     expect(fired).toEqual(Array.from({ length: 50 }, (_, i) => [`request ${i}`, `post ${i}`]).flat());
   });
 
