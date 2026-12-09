@@ -953,7 +953,7 @@ describe("packetHeedsCheck (G2, D1450): a rule path's packet the request's check
     const dead = item("dead", "Cancelled: Harlow venue booking", "The Harlow venue booking was cancelled.", 1);
     const slow = slowSays(["Cancelled: Harlow venue booking", "Harlow venue"]);
     const { partner } = setup({ pushCheck: true, pushCheckWaitMs: 10 }, slow, [], [...ITEMS, dead]);
-    expect(await handed(partner)).toEqual(["mail:plain", "mail:other"]);
+    expect(await handed(partner)).toEqual(["mail:plain", "mail:dated"]);
     await sleep(120);
     const got = partner.takePending(ref).find((x) => x.reason.startsWith("candidates:"));
     // The self-cancelled record the check named is kept out by the push's own rules; the live hold goes.

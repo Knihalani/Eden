@@ -320,8 +320,19 @@ export abstract class PartnerAsk extends PartnerVerdict {
     const scored = this.rank(s, cue, {
       ignoreLedger: true,
       probed: extra.length > 0 ? [...(probed ?? []), ...extra] : probed,
-      // `askExpand` (D2029): explicit asks only — the push's own reads stay on the exact-word path.
-      expand: this.config.askExpand && internal.push !== true,
+      // `askExpand` (D2029): explicit asks, and the push whose message is itself a question — one asked in
+      // chat is an implicit ask, measured on the production shape (D2248): the exact-word path's twelve
+      // coverage seats filled with the vendor's verification-code mail and newsletters, the receipt the
+      // question named never a candidate at all, the packet handed to the agent noise end to end. The
+      // conservative reading is the design for a message that is not a question: a statement or instruction
+      // stays on the exact-word path exactly as before.
+      expand:
+        this.config.askExpand &&
+        (internal.push !== true ||
+          /^(what|how|when|which|who|whom|whose|why|did|do|does|is|are|was|were|has|have|had|can|could|would|should)\b/i.test(
+            cue.raw.trim(),
+          ) ||
+          cue.raw.trim().endsWith("?")),
       ...(semantic ? { semantic } : {}),
     });
     if (ranking) spans!.close(ranking, { candidates: scored.length });
@@ -403,7 +414,9 @@ export abstract class PartnerAsk extends PartnerVerdict {
     // existing order — newest first among themselves only when the asking shape is temporal-last ("last pay",
     // "most recent"), so a scheduling question keeps the upcoming event's lead — and nothing leaves the pool:
     // a true answer that never repeats the name demotes only past the items the name does tie.
-    // …nor where a check reads the candidates after them: its rules judge the same ordering downstream.
+    // The check reads only the pool's head, so the discipline composes before it exactly as before the reader:
+    // measured on the production shape (D2247), excluding it where a check is wired left the coverage-ordered
+    // head noise the perfect judgment could only hand back — the receipt never reached the judgment at all.
     // The reader's presence in the configuration is not its reading (D2227): `readAsk` returns before any call
     // for a cue that is no imperative and asks no blockers — the plain question shape an ask_context takes — so a
     // question-shaped ask has no model judgment downstream of it even with the reader wired, and the lane seats it
@@ -414,7 +427,7 @@ export abstract class PartnerAsk extends PartnerVerdict {
       (isImperative(cue.raw, MORE_VERBS) ||
         (s.request !== undefined && isImperative(s.request.raw, MORE_VERBS)) ||
         ASKS_BLOCKERS.test(cue.raw));
-    if ((candidating || !readerReads) && !(this.config.pushCheck && this.deps.checker) && order.some((x) => x.entity)) {
+    if ((candidating || !readerReads) && order.some((x) => x.entity)) {
       const temporalLast = /\b(last|latest|most recent|newest)\b/i.test(cue.raw);
       const entity = order.filter((x) => x.entity);
       if (temporalLast) {

@@ -50,6 +50,8 @@ Statuses are read from the text by heuristics, so read the row before relying on
 | D2243 | 2026-12-08 | Adopted: the window a windowed entity ask names disciplines the entity class, last of the orderings. | adopted |
 | D2244 | 2026-12-08 | Adopted: `EDEN_DISABLE_THINKING` injects `chat_template_kwargs: {enable_thinking: false}` into chat bodies that name neither key. | adopted |
 | D2245 | 2026-12-09 | Adopted: the next-event ask enumerates the week ahead exactly as the coming-up ask does. | adopted |
+| D2247 | 2026-12-09 | Adopted: the entity discipline composes the pool's head before the check reads it, exactly as before the reader. | adopted |
+| D2248 | 2026-12-09 | Adopted: a question-shaped message in the push path expands exactly as an explicit ask. | adopted |
 | D2227 | 2026-12-08 | Adopted: the entity discipline reads whether the reader will read, not whether it is wired. | adopted |
 | D2218 | 2026-12-08 | Adopted: a currency amount outranks a bare digit in compaction. | adopted |
 | D2219 | 2026-12-08 | Adopted: a windowed enumeration ask scores the window's own events at a floor above lexical noise (`timedSynthesis`). | adopted |
