@@ -57,6 +57,7 @@ Statuses are read from the text by heuristics, so read the row before relying on
 | D2251 | 2026-12-09 | Adopted: the push's own lookup expands for a question exactly as the ask does, and a payment ask's subject lane reads the payment-shaped… | adopted |
 | D2252 | 2026-12-09 | Adopted: a file that opens as an event record takes the event's name as its title, exactly as a mail record takes its subject. | adopted |
 | D2253 | 2026-12-09 | Adopted: a when-ask about a meeting reads the timed record first in the subject lane. | adopted |
+| D2254 | 2026-12-09 | Adopted: a word one edit off a vouched organisation's word is the typo of it, and the corrected entity is what composes. | adopted |
 | D2227 | 2026-12-08 | Adopted: the entity discipline reads whether the reader will read, not whether it is wired. | adopted |
 | D2218 | 2026-12-08 | Adopted: a currency amount outranks a bare digit in compaction. | adopted |
 | D2219 | 2026-12-08 | Adopted: a windowed enumeration ask scores the window's own events at a floor above lexical noise (`timedSynthesis`). | adopted |

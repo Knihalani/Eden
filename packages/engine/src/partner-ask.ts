@@ -73,6 +73,35 @@ function readingOutcome(got: ReaderRead | "late"): "late" | "budget" | "none" {
   return "none";
 }
 
+/**
+ * Whether `a` becomes `b` with exactly one insertion, deletion, substitution or adjacent transposition
+ * (D2254) — the shapes a typo takes. O(length) with early outs; both inputs are short entity words.
+ */
+export function oneEditAway(a: string, b: string): boolean {
+  const la = a.length;
+  const lb = b.length;
+  if (Math.abs(la - lb) > 1) return false;
+  if (la === lb) {
+    let diff = -1;
+    for (let i = 0; i < la; i++) {
+      if (a[i] === b[i]) continue;
+      if (diff >= 0) {
+        // A second differing position is one edit only as the transposition of the pair: "cloudlfare" answers
+        // "cloudflare" exactly as a substitution count of two ordered the other way.
+        if (i === diff + 1 && a[diff] === b[i] && a[i] === b[diff] && a.slice(i + 1) === b.slice(i + 1)) return true;
+        return false;
+      }
+      diff = i;
+    }
+    return diff >= 0;
+  }
+  // One apart: the longer drops a character.
+  const [long, short] = la > lb ? [a, b] : [b, a];
+  let i = 0;
+  while (i < short.length && long[i] === short[i]) i++;
+  return long.slice(i + 1) === short.slice(i);
+}
+
 /** `searched` for a second pass that makes no calls or plans of its own. */
 function uncostedSearch(searched: SearchedLive): SearchedLive {
   const { plans: _plans, ...rest } = searched;
@@ -263,7 +292,24 @@ export abstract class PartnerAsk extends PartnerVerdict {
         // An organisation the user's own senders vouch for, or a person the corpus names, typed lowercase: the
         // user's entity exactly as the capitalised spelling (D2242). A mere fragment of a name is the
         // subsumption problem (D2228), never an entity of its own — only the exact org word or full name reads.
-        if (orgs.has(w) || this.deps.cache.isPerson(s.scope, w)) cue.entities.push(w);
+        if (orgs.has(w) || this.deps.cache.isPerson(s.scope, w)) {
+          cue.entities.push(w);
+          continue;
+        }
+        // One edit off the vouched word is the typo of it (D2254): "cloudlfare" means cloudflare exactly as the
+        // exact typing does — and the corrected entity is what composes, so the anchor lane (D2232) seats the
+        // vendor's own items however the question's words match. The guards are the mistake's shape: a word the
+        // corpus itself uses is never corrected (the user means the word they typed — "model" beside modal
+        // stays a word); short words carry too little evidence; and the first letter holds, the keystroke a
+        // typo almost never is. One edit, never two: a second edit away is another word altogether.
+        if (w.length < 5 || !this.deps.cache.isRare(s.scope, w, 0.005)) continue;
+        for (const org of orgs) {
+          if (org.length < 5 || org[0] !== w[0]) continue;
+          if (oneEditAway(w, org)) {
+            cue.entities.push(org);
+            break;
+          }
+        }
       }
     }
     if (gloss) cue.gloss = gloss;
