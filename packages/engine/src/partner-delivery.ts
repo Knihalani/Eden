@@ -1217,84 +1217,128 @@ export abstract class PartnerDelivery extends PartnerCore {
             .map((h) => h.item.id)
         : [],
     );
-    return (
-      found
-        .filter((h) => options.ignoreLedger || revised.has(h.item.id) || s.ledger.isFresh(h.item.id, s.turn))
-        // A near-duplicate of something already delivered this session (a reply quoting it, a synced copy) is old news.
-        .filter(
-          (h) =>
-            options.ignoreLedger ||
-            revised.has(h.item.id) ||
-            !s.delivered.some((d) => nearDuplicate(d.sketch, h.sketch) && sameRef(d.refs, h.item)),
-        )
-        // What the agent already has in front of it (a tool result it fetched, its own read-out) is not news either.
-        .filter((h) => options.ignoreLedger || !this.alreadyHas(s, h.item, h.doc, vocab))
-        .map((h) => {
-          const entityHit = entities.some(
-            (ids) => ids.length > 0 && cache.containsAll(s.scope, h.doc, ids, ids.length),
-          );
-          // `askExpand`: coverage is over the question's words, one OR-group each, so a doc holding several variants
-          // of one word is credited that word once, not once per variant.
-          let coverage = h.coverage;
-          let matched = h.matched;
-          if (groups !== undefined && groups.length > 0) {
-            let total = 0;
-            let covered = 0;
-            matched = 0;
-            for (const g of groups) {
-              total += g.idf;
-              if (cache.holdsAny(s.scope, h.doc, g.ids)) {
-                covered += g.idf;
-                matched++;
-              }
+    const mapped = found
+      .filter((h) => options.ignoreLedger || revised.has(h.item.id) || s.ledger.isFresh(h.item.id, s.turn))
+      // A near-duplicate of something already delivered this session (a reply quoting it, a synced copy) is old news.
+      .filter(
+        (h) =>
+          options.ignoreLedger ||
+          revised.has(h.item.id) ||
+          !s.delivered.some((d) => nearDuplicate(d.sketch, h.sketch) && sameRef(d.refs, h.item)),
+      )
+      // What the agent already has in front of it (a tool result it fetched, its own read-out) is not news either.
+      .filter((h) => options.ignoreLedger || !this.alreadyHas(s, h.item, h.doc, vocab))
+      .map((h) => {
+        const entityIndex = entities.findIndex(
+          (ids) => ids.length > 0 && cache.containsAll(s.scope, h.doc, ids, ids.length),
+        );
+        const entityHit = entityIndex >= 0;
+        // `askExpand`: coverage is over the question's words, one OR-group each, so a doc holding several variants
+        // of one word is credited that word once, not once per variant.
+        let coverage = h.coverage;
+        let matched = h.matched;
+        if (groups !== undefined && groups.length > 0) {
+          let total = 0;
+          let covered = 0;
+          matched = 0;
+          for (const g of groups) {
+            total += g.idf;
+            if (cache.holdsAny(s.scope, h.doc, g.ids)) {
+              covered += g.idf;
+              matched++;
             }
-            coverage = total > 0 ? covered / total : 0;
           }
-          const cosine = semantic?.get(h.item.id);
-          // The judgment covers every lane: the dense score's cosine reaches here already weighted, and
-          // lexical coverage — inside `dense` as well as its own lane — plus the entity bonus are the
-          // adversarially-shaped noise's own attack surface: term-dense imitation copies exactly those
-          // features, so they read the demotion too. Unembedded items read as weight 1, so lexical-only
-          // corpora are untouched. Admission below never reads any of this — demote, never ban.
-          const noise = this.deps.semantic?.noiseWeightOf(s.scope, h.item.id) ?? 1;
-          const denseScored =
-            cosine === undefined ? 0 : cosine * this.config.semanticScoreWeight + Math.min(coverage, 1) * 0.2 * noise;
-          const timedFloor = timedIds.has(h.item.id) || spendIds.has(h.item.id) ? this.config.timedSynthesisScore : 0;
-          // A sender hit (D2225) is evidence the entity bonus cannot give: the common-word entity matches bodies
-          // across the corpus, but only the vendor's own items are FROM it. The bonus leads them over noise whose
-          // entity flag is the same common word worn in the body.
-          const senderHit = senderHitOf(h.item, senderEntities);
-          const score =
-            Math.max(coverage * noise, denseScored, timedFloor) +
-            (entityHit ? this.config.entityBonus * noise : 0) +
-            (senderHit ? this.config.senderBonus * noise : 0);
-          const scored: Scored = { item: h.item, matched, score, sketch: h.sketch, doc: h.doc };
-          if (timedIds.has(h.item.id)) scored.timedSynthesis = true;
-          if (spendIds.has(h.item.id)) scored.spendWindow = true;
-          // The cutoff is admission, and suspicion never touches it: a screen-demoted item that is genuinely
-          // the only match still enters, ranked below anything cleaner — demote, never ban. Verdict-confirmed
-          // noise is different in kind, exactly as in the dense lane and the lane-promotion gate: the reader
-          // has read the item with full addressing fidelity and judged it not the user's life, so there is no
-          // legitimate sole-match case for it — what sole-match protection exists for is false verdicts, and
-          // those correct through the boot-wide re-verdict sweep, which never depended on visibility. The
-          // measured live case: crafted copies of the vet fact, verdicted at 0.02, still seating positions 2-4
-          // behind it wave after wave because lexical coverage — the attack surface the imitation copies —
-          // admitted them no matter what the ordering did. Weights below 0.25 are the reader's alone (screens
-          // floor there), so suspicion-level admission is byte-identical to before.
-          const admitW = noise < 0.25 ? noise : 1;
-          const denseAdmit =
-            cosine === undefined ? 0 : cosine * this.config.semanticScoreWeight + Math.min(coverage, 1) * 0.2 * admitW;
-          scored.admit =
-            Math.max(coverage * admitW, denseAdmit, timedFloor) +
-            (entityHit ? this.config.entityBonus * admitW : 0) +
-            (senderHit ? this.config.senderBonus * admitW : 0);
-          if (cosine !== undefined) scored.semantic = cosine;
-          if (people.length > 0) scored.beyond = beyondOf(h.doc);
-          if (entityHit || senderHit) scored.entity = true;
-          if (senderHit) scored.sender = true;
-          if (revised.has(h.item.id)) scored.revised = true;
-          return scored;
-        })
+          coverage = total > 0 ? covered / total : 0;
+        }
+        const cosine = semantic?.get(h.item.id);
+        // The judgment covers every lane: the dense score's cosine reaches here already weighted, and
+        // lexical coverage — inside `dense` as well as its own lane — plus the entity bonus are the
+        // adversarially-shaped noise's own attack surface: term-dense imitation copies exactly those
+        // features, so they read the demotion too. Unembedded items read as weight 1, so lexical-only
+        // corpora are untouched. Admission below never reads any of this — demote, never ban.
+        const noise = this.deps.semantic?.noiseWeightOf(s.scope, h.item.id) ?? 1;
+        const denseScored =
+          cosine === undefined ? 0 : cosine * this.config.semanticScoreWeight + Math.min(coverage, 1) * 0.2 * noise;
+        const timedFloor = timedIds.has(h.item.id) || spendIds.has(h.item.id) ? this.config.timedSynthesisScore : 0;
+        // A sender hit (D2225) is evidence the entity bonus cannot give: the common-word entity matches bodies
+        // across the corpus, but only the vendor's own items are FROM it. The bonus leads them over noise whose
+        // entity flag is the same common word worn in the body.
+        const senderHit = senderHitOf(h.item, senderEntities);
+        const score =
+          Math.max(coverage * noise, denseScored, timedFloor) +
+          (entityHit ? this.config.entityBonus * noise : 0) +
+          (senderHit ? this.config.senderBonus * noise : 0);
+        const scored: Scored = { item: h.item, matched, score, sketch: h.sketch, doc: h.doc };
+        if (timedIds.has(h.item.id)) scored.timedSynthesis = true;
+        if (spendIds.has(h.item.id)) scored.spendWindow = true;
+        // The cutoff is admission, and suspicion never touches it: a screen-demoted item that is genuinely
+        // the only match still enters, ranked below anything cleaner — demote, never ban. Verdict-confirmed
+        // noise is different in kind, exactly as in the dense lane and the lane-promotion gate: the reader
+        // has read the item with full addressing fidelity and judged it not the user's life, so there is no
+        // legitimate sole-match case for it — what sole-match protection exists for is false verdicts, and
+        // those correct through the boot-wide re-verdict sweep, which never depended on visibility. The
+        // measured live case: crafted copies of the vet fact, verdicted at 0.02, still seating positions 2-4
+        // behind it wave after wave because lexical coverage — the attack surface the imitation copies —
+        // admitted them no matter what the ordering did. Weights below 0.25 are the reader's alone (screens
+        // floor there), so suspicion-level admission is byte-identical to before.
+        const admitW = noise < 0.25 ? noise : 1;
+        const denseAdmit =
+          cosine === undefined ? 0 : cosine * this.config.semanticScoreWeight + Math.min(coverage, 1) * 0.2 * admitW;
+        scored.admit =
+          Math.max(coverage * admitW, denseAdmit, timedFloor) +
+          (entityHit ? this.config.entityBonus * admitW : 0) +
+          (senderHit ? this.config.senderBonus * admitW : 0);
+        if (cosine !== undefined) scored.semantic = cosine;
+        if (people.length > 0) scored.beyond = beyondOf(h.doc);
+        if (entityHit || senderHit) scored.entity = true;
+        if (entityHit) scored.entityIndex = entityIndex;
+        if (senderHit) scored.sender = true;
+        if (revised.has(h.item.id)) scored.revised = true;
+        return scored;
+      });
+    // A multi-entity ask reads its entities side by side, not the higher-scored one's items alone (D2266): measured
+    // on the real corpus, "what did I pay DigitalOcean and Cloudflare?" seated two DigitalOcean invoices and no
+    // Cloudflare item at all — coverage ordering filling every seat with the vendor whose mail scores higher —
+    // while the other's invoice sat pooled below the cut, and the agent reported it honestly absent. Within an
+    // entity the score order stands; across the entities the ordering round-robins each entity's own best first,
+    // exactly as a multi-month window's payments read the months side by side (D2260). The user's own entities
+    // alone group: an expansion's fragment is evidence of the entity it grew from, never a group of its own.
+    const entityRank = new Map<string, number>();
+    if (cue.entities.length > 1) {
+      const groups = new Map<number, Scored[]>();
+      for (const m of mapped) {
+        if (m.entityIndex === undefined || m.entityIndex >= cue.entities.length) continue;
+        const g = groups.get(m.entityIndex) ?? [];
+        g.push(m);
+        groups.set(m.entityIndex, g);
+      }
+      // A payment ask's groups read the payment-shaped first exactly as the verdict's picks do (D2250): the
+      // vendor's marketing and notices outscore its invoices on coverage alone, and a rank that reads score
+      // first hands the round-robin noise to interleave — measured on the real corpus, Cloudflare's invoices
+      // ranked seventh and eighth within their own entity beneath domain-registration mail, so the interleave
+      // seated the vendor's noise and the packet's byte budget filled before an invoice of either vendor.
+      const paymentAsk =
+        /\b(pay|paid|payment|payments|cost|costs|invoice|invoices|receipt|receipts|charge|charged|spent|spend|bill|billed|price|prices|expensive|cheaper|cheapest)\b/i.test(
+          `${cue.raw} ${cue.text}`,
+        );
+      const paymentShaped = (x: Scored) =>
+        /\b(receipt|invoice|invoices|payment|payments|charge|charged|order confirmation|billing|bill)\b/i.test(
+          x.item.title ?? "",
+        ) && /[£$€]\s?\d/.test(`${x.item.title ?? ""} ${x.item.text ?? ""}`);
+      for (const g of groups.values()) {
+        g.sort((a, b) => {
+          if (paymentAsk) {
+            const ap = paymentShaped(a) ? 1 : 0;
+            const bp = paymentShaped(b) ? 1 : 0;
+            if (ap !== bp) return bp - ap;
+          }
+          return b.score - a.score;
+        });
+        g.forEach((m, rank) => entityRank.set(m.item.id, rank));
+      }
+    }
+    return (
+      mapped
         .sort((a, b) => {
           if (timedIds.size > 0 && timedIds.has(a.item.id) && timedIds.has(b.item.id)) {
             // The window's events read as the schedule they are (D2219): earliest first among themselves;
@@ -1320,6 +1364,9 @@ export abstract class PartnerDelivery extends PartnerCore {
               if (at !== bt) return bt - at;
             }
           }
+          const aer = entityRank.get(a.item.id);
+          const ber = entityRank.get(b.item.id);
+          if (aer !== undefined && ber !== undefined && aer !== ber) return aer - ber;
           return b.score - a.score;
         })
         // Of near-duplicates among the candidates, keep the best scored: one packet never says the same thing twice.
