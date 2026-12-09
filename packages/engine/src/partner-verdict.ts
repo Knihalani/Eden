@@ -2697,6 +2697,22 @@ export abstract class PartnerVerdict extends PartnerCheck {
     const staleOf = this.staleSibling(s, cue, entities, subject);
     const { anchoredOf } = this.entityAnchorer(s, cue, entities);
     const picks = subject.filter((x) => !this.staleSelf(x.item, cue) && !staleOf(x.item));
+    // A payment ask reads the payment-shaped picks first (D2251): the lane's about-test is the entity's name —
+    // measured on the production shape, "what did I last pay Link?" seated the vendor's verification-code mail
+    // here, dated exactly as the receipts are and about Link exactly as they are, positionally ahead of the
+    // candidates packet that ordered them correctly. The shape is the ordering's own (D2250): the payment's
+    // vocabulary in the document's title, the amount reading against it — each class keeps the pool's order within.
+    if (
+      /\b(pay|paid|payment|payments|cost|costs|invoice|invoices|receipt|receipts|charge|charged|spent|spend|bill|billed|price|prices|expensive|cheaper|cheapest)\b/i.test(
+        cue.raw,
+      )
+    ) {
+      const paymentShaped = (x: Scored) =>
+        /\b(receipt|invoice|invoices|payment|payments|charge|charged|order confirmation|billing|bill)\b/i.test(
+          x.item.title ?? "",
+        ) && /[£$€]\s?\d/.test(`${x.item.title ?? ""} ${x.item.text ?? ""}`);
+      picks.sort((a, b) => Number(paymentShaped(b)) - Number(paymentShaped(a)));
+    }
     // The year a companion is judged against is per anchored entity of the picks, so a pick on another
     // subject's year cannot keep this one's stale sibling alive.
     const pickYearsE = entities.map(() => new Set<number>());
@@ -5251,6 +5267,17 @@ export abstract class PartnerVerdict extends PartnerCheck {
       const ranking = spans?.open("rank", cue.span);
       let scored = this.rank(s, cue, {
         probed: extra.length > 0 ? [...(probedIds ?? []), ...extra] : probedIds,
+        // The push's own lookup expands for a question exactly as the ask does (D2248, extended here): measured
+        // on the production shape, "what did I last pay Link?" never had the receipts in this pool at all — the
+        // exact-word seats filled with the vendor's verification-code mail — and the lanes below can only seat
+        // what the pool holds, so the observe-path injection read as noise beside the candidates packet's
+        // correctly composed receipts. A statement or instruction stays on the exact-word path exactly as before.
+        expand:
+          this.config.askExpand &&
+          (/^(what|how|when|which|who|whom|whose|why|did|do|does|is|are|was|were|has|have|had|can|could|would|should)\b/i.test(
+            cue.raw.trim(),
+          ) ||
+            cue.raw.trim().endsWith("?")),
         ...(semantic ? { semantic } : {}),
       });
       if (this.deps.reranker && semantic?.size) {
