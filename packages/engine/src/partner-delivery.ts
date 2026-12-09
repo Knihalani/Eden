@@ -107,7 +107,7 @@ import {
 /** Enumeration-over-a-window asks ("what does my schedule look like this week?"): the window's events answer
  * them, not the mail sharing their words (D2219). */
 export const SYNTHESIS_ASK =
-  /\b(schedule|calendar|agenda|diary|list (?:my |all )?(?:meetings?|events?|calls?)|what (?:meetings?|events?|calls?)\b|what(?:'s| is| does| are)\b[^?]{0,40}\b(?:meetings?|events?|on)\b|what(?:'s| is)\b[^?]{0,20}\bcoming up\b|how(?:'s| is) my week|who(?:m)?(?:\s+\w+){0,2}\s+(?:did|do|have|am)\s+i\s+(?:meet|met|meeting)\b|\bany (?:meetings?|events?|calls?)\b|\bwhat did i do\b)\b/i;
+  /\b(schedule|calendar|agenda|diary|list (?:my |all )?(?:meetings?|events?|calls?)|what (?:meetings?|events?|calls?)\b|what(?:'s| is| does| are)\b[^?]{0,40}\b(?:meetings?|events?|on)\b|what(?:'s| is)\b[^?]{0,20}\bcoming up\b|how(?:'s| is) my week|who(?:m)?(?:\s+\w+){0,2}\s+(?:did|do|have|am)\s+i\s+(?:meet|met|meeting)\b|\bany (?:meetings?|events?|calls?)\b|\bwhat did i do\b|(?:do i have|have i got) anything\b)\b/i;
 
 /** Content terms `carry` keeps per delivered item (its title leads, so its most naming terms are kept). */
 const DELIVERED_TERMS = 2;
