@@ -473,7 +473,7 @@ export abstract class PartnerAsk extends PartnerVerdict {
         (s.request !== undefined && isImperative(s.request.raw, MORE_VERBS)) ||
         ASKS_BLOCKERS.test(cue.raw));
     if ((candidating || !readerReads) && order.some((x) => x.entity)) {
-      const temporalLast = /\b(last|latest|most recent|newest)\b/i.test(cue.raw);
+      const temporalLast = /\b(last|latest|most recent|newest)\b/i.test(`${cue.raw} ${cue.text}`);
       const entity = order.filter((x) => x.entity);
       if (temporalLast) {
         const stamp = (x: Scored) =>
