@@ -106,18 +106,38 @@ export function timeWindow(text: string, now: number, offsetMinutes = 0): TimeWi
   if (/\bthis month\b/.test(t)) monthDays(thisYear, thisMonth);
   if (/\blast month\b/.test(t)) monthDays(thisMonth === 0 ? thisYear - 1 : thisYear, (thisMonth + 11) % 12);
   if (/\bnext month\b/.test(t)) monthDays(thisMonth === 11 ? thisYear + 1 : thisYear, (thisMonth + 1) % 12);
-  const bareMonth = t.match(new RegExp(String.raw`\bin\s+${MONTH}\b`));
-  if (bareMonth && !/\b\d{1,2}(st|nd|rd|th)?\b/.test(t.replace(bareMonth[0], ""))) {
-    const target = MONTHS.indexOf(bareMonth[1]!.slice(0, 3));
-    if (target >= 0) {
-      // Distance in months, forward and back; the nearer instance wins, ties forward.
-      const fwd = (target - thisMonth + 12) % 12;
-      const back = (thisMonth - target + 12) % 12;
-      const year =
-        fwd <= back
-          ? thisYear + (target <= thisMonth && fwd > 0 ? 1 : 0)
-          : thisYear - (target >= thisMonth && back > 0 ? 1 : 0);
-      monthDays(year, target);
+  // Every month the question names windows, not the first alone (D2260): "how much did I spend in October
+  // compared to November?" is answered by the two months' payments side by side — measured on the production
+  // shape, the first-match read windowed October and handed its receipts while November's sat in the cache,
+  // and the agent reported October's spend with November honestly absent. The comparative join carries no
+  // "in" ("compared to November", "October versus November"), so the join words read a month too.
+  const monthInstance = (target: number) => {
+    // Distance in months, forward and back; the nearer instance wins, ties forward.
+    const fwd = (target - thisMonth + 12) % 12;
+    const back = (thisMonth - target + 12) % 12;
+    const year =
+      fwd <= back
+        ? thisYear + (target <= thisMonth && fwd > 0 ? 1 : 0)
+        : thisYear - (target >= thisMonth && back > 0 ? 1 : 0);
+    monthDays(year, target);
+  };
+  const monthHits = [
+    ...t.matchAll(new RegExp(String.raw`\bin\s+(${MONTH})\b`, "g")),
+    ...t.matchAll(
+      new RegExp(String.raw`\b(?:compared\s+(?:to|with)|versus|vs\.?|than|and|or)\s+(?:in\s+)?(${MONTH})\b`, "g"),
+    ),
+  ];
+  if (monthHits.length > 0) {
+    const rest = monthHits.reduce((acc, m) => acc.replace(m[0], ""), t);
+    if (!/\b\d{1,2}(st|nd|rd|th)?\b/.test(rest)) {
+      const seen = new Set<number>();
+      for (const m of monthHits) {
+        const target = MONTHS.indexOf(m[1]!.slice(0, 3));
+        if (target >= 0 && !seen.has(target)) {
+          seen.add(target);
+          monthInstance(target);
+        }
+      }
     }
   }
   // This weekend's Saturday (today on a Saturday; on a Sunday, today is the weekend's last day).
