@@ -335,6 +335,9 @@ export interface Scored {
   doc?: number;
   /** A whole cue entity is in the item (`rank`'s entity bonus). */
   entity?: true;
+  /** The index of the request's entity this item bears (D2266), when one does: a multi-entity ask round-robins
+   *  its entities' own items rather than seating the higher-scored vendor's alone. */
+  entityIndex?: number;
   /** The entity matched the item's sender position (`rank`'s sender bonus, D2225): the vendor's own mail, not a
    *  body that merely shares the word — the distinction the entity discipline's ordering reads within the class. */
   sender?: true;

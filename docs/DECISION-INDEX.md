@@ -68,6 +68,7 @@ Statuses are read from the text by heuristics, so read the row before relying on
 | D2263 | 2026-12-09 | Adopted: the any-meetings and what-did-I-do phrasings enumerate the window too. | adopted |
 | D2264 | 2026-12-09 | Adopted: a what-time ask reads the timed record first exactly as a when-ask does. | adopted |
 | D2265 | 2026-12-09 | Adopted: the do-I-have-anything phrasing enumerates the window too. | adopted |
+| D2266 | 2026-12-09 | Adopted: a multi-entity ask round-robins its entities' own items. | adopted |
 | D2227 | 2026-12-08 | Adopted: the entity discipline reads whether the reader will read, not whether it is wired. | adopted |
 | D2218 | 2026-12-08 | Adopted: a currency amount outranks a bare digit in compaction. | adopted |
 | D2219 | 2026-12-08 | Adopted: a windowed enumeration ask scores the window's own events at a floor above lexical noise (`timedSynthesis`). | adopted |
