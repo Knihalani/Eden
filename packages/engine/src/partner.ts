@@ -86,7 +86,7 @@ export type {
 } from "./partner-verdict";
 import { MONTH } from "./partner-verdict";
 import { isPacked } from "./packed-text";
-import { renderPacket, shownTextOfLines, wordsIn } from "./render";
+import { EDEN_NOTE, renderPacket, shownTextOfLines, wordsIn } from "./render";
 
 import { type Anchors } from "./settle";
 import { classifySituation } from "./situation";
@@ -1677,6 +1677,39 @@ export class ContextPartner extends PartnerAsk {
     capOldest(shown, MAX_SHOWN);
   }
 
+  /**
+   * The count a count-ask over a window asks for, as one line of Eden's own framing (D2267): "how many meetings in
+   * November?" is answered by measuring the window, never by seating — the byte budget holds a few of a month's
+   * events and a model counting the seats undercounts with perfect confidence (measured on the real corpus: 3
+   * reported of 39 standing). Events answer meeting-shaped asks, payment records spend-shaped ones; a count ask
+   * about anything else, or one naming no window, gets nothing. The count is a measurement of the window, so it is
+   * computed here at render time rather than seated as an item — no ledger entry, no dedupe, no staleness.
+   */
+  protected countNote(s: Session, cue: Cue): string | undefined {
+    if (!/\bhow many\b/i.test(cue.raw)) return undefined;
+    const days = cue.time?.days;
+    if (!days || days.size === 0) return undefined;
+    const cache = this.deps.cache;
+    const now = this.now();
+    const CAP = 400;
+    const spendish =
+      /\b(spend|spends|spent|spending|pay|paid|payment|payments|cost|costs|invoice|invoices|receipt|receipts|charge|charged|bill|billed|price|prices)\b/i.test(
+        cue.raw,
+      );
+    const eventish = /\b(meeting|meetings|event|events|call|calls|appointment|appointments)\b/i.test(cue.raw);
+    if (!spendish && !eventish) return undefined;
+    if (spendish) {
+      const n = cache.paymentsInWindow(s.scope, days, now, CAP, cue.offset).length;
+      if (n === 0) return undefined;
+      const noun = n === 1 ? "payment record" : "payment records";
+      return `${EDEN_NOTE}the window the request names holds ${n >= CAP ? "at least " : ""}${n} ${noun} in the user's sources; the items below are a sample of them, not the count.`;
+    }
+    const n = cache.timed(s.scope, days, now, CAP, cue.offset).length;
+    if (n === 0) return undefined;
+    const noun = n === 1 ? "event" : "events";
+    return `${EDEN_NOTE}the window the request names holds ${n >= CAP ? "at least " : ""}${n} ${noun} in the user's sources; the items below are a sample of them, not the count.`;
+  }
+
   protected build(
     s: Session,
     scored: Scored[],
@@ -1726,14 +1759,23 @@ export class ContextPartner extends PartnerAsk {
       }
     }
     const rendering = spans?.open("render", parent, { items: items.length });
+    // A count ask over a window gets the window's count, computed — the seats can never carry it (D2267): "how many
+    // meetings in November?" seats what the byte budget holds of 39 events, and a model counting the seats answers
+    // 3 or 5 with perfect confidence. The count is the window's own measurement, not an item — it rides the lead
+    // as Eden's own framing, which the ledger and the dedupe never see, so nothing can suppress it as old news.
+    const countNote = this.countNote(s, cue);
     const options: Parameters<typeof renderPacket>[1] = {
       maxBytes: frame?.maxBytes ?? this.config.maxInjectionBytes,
       packetCoversLine: this.config.packetCoversLine,
-      ...(frame
+      ...(frame || countNote
         ? {
-            lead: frame.lead,
-            facts: frame.facts,
-            unsureAskTopic: frame.unsureAskTopic,
+            lead: [countNote, frame?.lead].filter((x) => x !== undefined).join(" "),
+            ...(frame
+              ? {
+                  facts: frame.facts,
+                  unsureAskTopic: frame.unsureAskTopic,
+                }
+              : {}),
           }
         : {}),
       ...(changes ? { changes } : {}),
