@@ -88,8 +88,7 @@ export function oneEditAway(a: string, b: string): boolean {
       if (diff >= 0) {
         // A second differing position is one edit only as the transposition of the pair: "cloudlfare" answers
         // "cloudflare" exactly as a substitution count of two ordered the other way.
-        if (i === diff + 1 && a[diff] === b[i] && a[i] === b[diff] && a.slice(i + 1) === b.slice(i + 1)) return true;
-        return false;
+        return i === diff + 1 && a[diff] === b[i] && a[i] === b[diff] && a.slice(i + 1) === b.slice(i + 1);
       }
       diff = i;
     }

@@ -25,8 +25,19 @@ const cloudflareItems = [
 const scope = { tenantId: "t", userId: "u" };
 const partner = (items: { ref: string; title: string; text: string }[]) => {
   const cache = new ItemCache();
-  cache.put(scope, items.map((x) => ({ ...x, id: `mail:${x.ref}`, sourceId: "mail", updatedAt: NOW })) as any, NOW, false, true);
-  return corePartner({ sources: async () => [new StaticSource("mail", "mail", items)], cache, now: () => NOW, config: {} });
+  cache.put(
+    scope,
+    items.map((x) => ({ ...x, id: `mail:${x.ref}`, sourceId: "mail", updatedAt: NOW })) as any,
+    NOW,
+    false,
+    true,
+  );
+  return corePartner({
+    sources: async () => [new StaticSource("mail", "mail", items)],
+    cache,
+    now: () => NOW,
+    config: {},
+  });
 };
 
 describe("oneEditAway", () => {
