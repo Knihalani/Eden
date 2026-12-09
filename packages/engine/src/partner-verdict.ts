@@ -2713,6 +2713,16 @@ export abstract class PartnerVerdict extends PartnerCheck {
         ) && /[£$€]\s?\d/.test(`${x.item.title ?? ""} ${x.item.text ?? ""}`);
       picks.sort((a, b) => Number(paymentShaped(b)) - Number(paymentShaped(a)));
     }
+    // A when-ask about a meeting reads the timed record first (D2253): the event IS the answer — the mail about
+    // it is its context. Measured on the production shape, "When is my meeting with Suyog?" seated the Cal.com
+    // confirmations ahead of the event and the agent answered "November 30th" — a mail's own Date, no meeting
+    // time at all — while the event's `When:` sat uncited beside them; the person-meeting lane never governs a
+    // question (`acts` reads what the user is about to do), so this lane's order is what the agent sees. Each
+    // class keeps the pool's order within, exactly as the payment shape does.
+    if (/\bwhen\b/i.test(cue.raw) && ABOUT_MEETING.test(cue.raw)) {
+      const timed = (x: Scored) => Number.isFinite(startMs(x.item));
+      picks.sort((a, b) => Number(timed(b)) - Number(timed(a)));
+    }
     // The year a companion is judged against is per anchored entity of the picks, so a pick on another
     // subject's year cannot keep this one's stale sibling alive.
     const pickYearsE = entities.map(() => new Set<number>());
