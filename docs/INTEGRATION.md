@@ -1019,6 +1019,12 @@ the poll, the slow-path queue, vocabulary release). Run it as shipped:
   — Ollama (`http://localhost:11434/v1`), LM Studio (`http://localhost:1234/v1`), vLLM, llama.cpp, or a hosted
   gateway (D2109). `EDEN_MODEL_API_KEY` and `EDEN_MODEL_TIMEOUT_MS` (default 120 s) are optional; a loopback
   endpoint needs no key and bills $0. Setting this and `OPENROUTER_API_KEY` together stops startup: choose one.
+  Two deployment shapes matter when the roles share the agent's own local server, measured on gemma-4 through
+  llama.cpp (D2270): a reasoning-by-default model spends the roles' tight reply caps on hidden tokens and leaves
+  content empty unless `EDEN_DISABLE_THINKING=1` asks it not to think, exactly as the proxy asks for the agent;
+  and a single-slot server serializes the roles' calls behind the agent's own generation until their deadlines
+  pass — serve with parallel slots (llama.cpp's `--parallel`, remembering the context divides across them), or
+  give the roles their own endpoint.
 - **Dense recall is opt-in by endpoint**: set `EDEN_EMBED_MODEL` with the same local endpoint, or
   `EDEN_EMBED_BASE_URL` for a separate one. Eden keeps per-user quantized embedding vectors in memory, uses them only
   to add or re-rank candidates, and never lets a dense-only hit satisfy exact-term confidence. Embedding text follows
