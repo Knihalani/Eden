@@ -327,7 +327,9 @@ test("an event-shaped file carries meta.start and meta.end; a plain note mention
     writeFileSync(join(dir, "note.md"), "When: 2026-10-28T14:00:00Z is when I meant\njust a note");
     const s = new FileSource("docs", "local docs", { paths: [dir] });
     const page = await s.list(scope, undefined, 10, signal);
-    const ev = page.items.find((i) => i.title === "sync.txt");
+    // An event-shaped file's title is the event's own name (D2252): the record is what the event is, never
+    // the export's filename — exactly as a mail record's is its subject (D2241).
+    const ev = page.items.find((i) => i.title === "1:1 with Dana Lee");
     // The header pair is the shape of an event record: the day index, agenda lookups and the synthesis
     // enumeration (D2219) read exactly what a calendar connector would have written.
     expect(ev?.meta?.start).toBe("2026-10-28T14:00:00.000Z");

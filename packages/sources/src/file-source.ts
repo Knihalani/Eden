@@ -331,6 +331,28 @@ export function mailSubjectOf(text: string): string | null {
 }
 
 /**
+ * The event's own name for a file that opens as an event record, null for any other file (D2252): the record's
+ * title is what the event IS — "15 min meeting between Kaiav Nihalani and suyog bhandari" — never the export's
+ * filename, which names nothing. Measured on the real corpus: a person-meeting ask seated the event beneath the
+ * mail about it, and the digest — titled `611643e2d920.txt` — gave the agent no sign the item was the meeting it
+ * asked for; the answer named the wrong day while the right one sat in context. The shape is the same one
+ * `fileMeta` reads for `meta.start`: an `Event:` line at the record's head.
+ */
+export function eventNameOf(text: string): string | null {
+  const head = text.slice(0, 8_000);
+  if (!/^event\s*:/im.test(head)) return null;
+  const event = /^event\s*:\s*(.+)$/im.exec(head);
+  if (!event) return null;
+  const trimmed = event[1]!.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+/** A file's record title: the mail's subject, the event's name, else the copy's filename. */
+function recordTitleOf(text: string, fallback: string): string {
+  return mailSubjectOf(text) ?? eventNameOf(text) ?? fallback;
+}
+
+/**
  * Item meta for a file: directory, extension and size always; `day` (the mtime as an instant) only when
  * the file itself names no day. `meta.day` marks the note as present on its day for the day index and
  * seat days — it is NOT `meta.start`: an event start would pull a plain note into clash checks, the
@@ -588,7 +610,7 @@ export class FileSource implements Source {
         size,
         doc: {
           ref: path,
-          title: mailSubjectOf(text) ?? basename(path),
+          title: recordTitleOf(text, basename(path)),
           text,
           url: `file://${path}`,
           updatedAt: mailAt ?? mtimeMs,
@@ -664,7 +686,7 @@ export class FileSource implements Source {
       id: itemId(this.id, ref),
       sourceId: this.id,
       ref,
-      title: mailSubjectOf(text) ?? basename(ref),
+      title: recordTitleOf(text, basename(ref)),
       text,
       url: `file://${ref}`,
       updatedAt: mailDateOf(text) ?? st.mtimeMs,
