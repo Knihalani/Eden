@@ -488,7 +488,8 @@ export abstract class PartnerAsk extends PartnerVerdict {
       // corpus: without it both vendors' registration notices outranked both invoices.
       if (
         /\b(pay|paid|payment|payments|cost|costs|invoice|invoices|receipt|receipts|charge|charged|spent|spend|bill|billed|price|prices|expensive|cheaper|cheapest)\b/i.test(
-          cue.raw,
+          // The carried frame is the question exactly as the typed one (D2255), exactly as the subject lane reads it.
+          `${cue.raw} ${cue.text}`,
         )
       ) {
         // The shape names itself in the title exactly as the spend enumeration reads it (D2240, extended to
