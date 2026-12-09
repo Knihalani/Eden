@@ -3173,6 +3173,18 @@ export abstract class PartnerVerdict extends PartnerCheck {
    * that `conflict.ts` says conflict with it, with the conflicting consequence finds (`bridged`).
    */
   private conflicts(cue: Cue, pool: Scored[], bridged: ReadonlySet<string>, cls: ActionClass | undefined): Scored[] {
+    // A question conflicts with nothing: it changes no action, so there is no action for an item to conflict
+    // with — measured on the production shape (D2249), "what did I last pay Link?" read its "pay" as an action,
+    // and the vendor's verification-code mail seated as the done-already conflict ahead of the candidates
+    // packet's receipts, positionally first in the agent's context. The ask's own composition carries what the
+    // question asks after exactly as before; this lane is for what the user is about to do, not what they ask.
+    if (
+      /^(what|how|when|which|who|whom|whose|why|did|do|does|is|are|was|were|has|have|had|can|could|would|should)\b/i.test(
+        cue.raw.trim(),
+      ) ||
+      cue.raw.trim().endsWith("?")
+    )
+      return [];
     const hits = pool.filter(
       (x) => this.about(x, cue) && this.beyondName(x, cue) && this.verdict(x.item, cue) === "conflict",
     );
