@@ -173,4 +173,23 @@ describe("LocalModel", () => {
     const model = new LocalModel({ baseUrl: "http://x/v1", model: "m", fetch, timeoutMs: 30 });
     await expect(model.chat(REQ)).rejects.toThrow();
   });
+
+  test("disableThinking asks the server not to think, llama.cpp spelling", async () => {
+    const { calls, fetch: f } = fakeFetch(() => ok());
+    const model = new LocalModel({
+      baseUrl: "http://127.0.0.1:8080/v1",
+      model: "gemma",
+      disableThinking: true,
+      fetch: f,
+    });
+    await model.chat(REQ);
+    expect(calls[0]!.body.chat_template_kwargs).toEqual({ enable_thinking: false });
+  });
+
+  test("without the option the body carries no thinking control, exactly as before", async () => {
+    const { calls, fetch: f } = fakeFetch(() => ok());
+    const model = new LocalModel({ baseUrl: "http://127.0.0.1:8080/v1", model: "gemma", fetch: f });
+    await model.chat(REQ);
+    expect(calls[0]!.body.chat_template_kwargs).toBeUndefined();
+  });
 });

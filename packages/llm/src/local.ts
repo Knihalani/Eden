@@ -46,6 +46,15 @@ export interface LocalModelOptions {
    * URL): a reply without `usage.cost` books $0 instead of a price-table estimate.
    */
   freeCalls?: boolean;
+  /**
+   * Ask the server not to think (llama.cpp/vLLM spelling, `chat_template_kwargs`): a reasoning-by-default
+   * local model spends the reply cap on hidden tokens and can leave `content` empty entirely — measured on
+   * gemma-4 through llama.cpp, the extraction roles' answers arrived in `reasoning_content` with `content`
+   * blank, and every lane reading them degraded to noise. The proxy honors the same affordance for the
+   * agent's own calls (EDEN_DISABLE_THINKING); the roles' calls need it exactly as much. Servers spelling
+   * the control otherwise (Ollama's `think`) ignore the field.
+   */
+  disableThinking?: boolean;
 }
 
 /** The default call deadline (see `LocalModelOptions.timeoutMs`). */
@@ -125,6 +134,7 @@ export class LocalModel implements Model {
       ...(request.stop?.length ? { stop: request.stop } : {}),
       temperature: request.temperature ?? 0,
       ...(jsonMode !== "none" ? { response_format: format } : {}),
+      ...(this.options.disableThinking ? { chat_template_kwargs: { enable_thinking: false } } : {}),
     };
     const headers: Record<string, string> = { "content-type": "application/json" };
     if (this.options.apiKey) headers.authorization = `Bearer ${this.options.apiKey}`;

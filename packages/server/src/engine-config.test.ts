@@ -220,6 +220,30 @@ describe("EDEN_ENGINE_CONFIG (D103)", () => {
     );
   });
 
+  test("EDEN_DISABLE_THINKING: the local roles' model is asked not to think, exactly as the proxy asks for the agent", () => {
+    const seen: Record<string, unknown>[] = [];
+    const make = (o: Record<string, unknown>) => {
+      seen.push(o);
+      return { id: "fake", chat: async () => ({}) } as never;
+    };
+    modelRolesFromEnv(
+      { EDEN_MODEL_BASE_URL: "http://localhost:11434/v1", EDEN_MODEL: "m", EDEN_DISABLE_THINKING: "1" },
+      undefined,
+      make as never,
+    );
+    expect(seen.some((o) => o.disableThinking === true)).toBe(true);
+    seen.length = 0;
+    modelRolesFromEnv({ EDEN_MODEL_BASE_URL: "http://localhost:11434/v1", EDEN_MODEL: "m" }, undefined, make as never);
+    expect(seen.some((o) => o.disableThinking === true)).toBe(false);
+    seen.length = 0;
+    modelRolesFromEnv(
+      { EDEN_MODEL_BASE_URL: "http://localhost:11434/v1", EDEN_MODEL: "m", EDEN_DISABLE_THINKING: "0" },
+      undefined,
+      make as never,
+    );
+    expect(seen.some((o) => o.disableThinking === true)).toBe(false);
+  });
+
   test("EDEN_MODEL_CACHE (D1790): cache breakpoints by default, none when set to off", () => {
     const seen: Record<string, unknown>[] = [];
     const make = (o: Record<string, unknown>) => {
