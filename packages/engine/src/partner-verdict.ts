@@ -2008,7 +2008,17 @@ export abstract class PartnerVerdict extends PartnerCheck {
     // When the reranker scored this pass, a strongly positive score IS the tie the gate always asked for:
     // the item is evidence the request's answer exists, which is what a proactive push is for.
     const strong = (x: Scored): boolean => this.deps.reranker !== undefined && (x.semantic ?? 0) >= 0.88;
-    const gated = (gate.unchecked ?? like.some(Boolean)) || current.some(strong);
+    // The window lanes' own evidence opens the gate (D2256): the synthesis and spend floors exist exactly
+    // because the enumeration's words never lexically tie its items — "what meetings do I have in December?"
+    // shares at most "meetings" with the window's events, whose ISO dates the month name never matches — so
+    // constraint-likeness and term ties both read nothing while the window's events sit floored in the pool.
+    // Measured on the real corpus through the push path: the ask's own composition seated the window's events
+    // while the push handed nothing at all, and the agent honestly disclaimed calendar access. The phrasing
+    // the lanes key on is the question's own, so their items can only exist where the user asked.
+    const gated =
+      (gate.unchecked ?? like.some(Boolean)) ||
+      current.some(strong) ||
+      current.some((x) => x.timedSynthesis === true || x.spendWindow === true);
     const named = [...current.filter((x) => yes?.has(x.item.id) || precleared(x)), ...ruled];
     if (this.config.pushCheckedWhy && check?.changes) {
       const order = new Map([...check.changes.keys()].map((id, i) => [id, i]));

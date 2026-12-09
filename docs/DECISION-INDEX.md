@@ -59,6 +59,7 @@ Statuses are read from the text by heuristics, so read the row before relying on
 | D2253 | 2026-12-09 | Adopted: a when-ask about a meeting reads the timed record first in the subject lane. | adopted |
 | D2254 | 2026-12-09 | Adopted: a word one edit off a vouched organisation's word is the typo of it, and the corrected entity is what composes. | adopted |
 | D2255 | 2026-12-09 | Adopted: an entity-swapping follow-up inherits the question's frame, not its subject. | adopted |
+| D2256 | 2026-12-09 | Adopted: the window lanes' own evidence opens the push's delivery gate. | adopted |
 | D2227 | 2026-12-08 | Adopted: the entity discipline reads whether the reader will read, not whether it is wired. | adopted |
 | D2218 | 2026-12-08 | Adopted: a currency amount outranks a bare digit in compaction. | adopted |
 | D2219 | 2026-12-08 | Adopted: a windowed enumeration ask scores the window's own events at a floor above lexical noise (`timedSynthesis`). | adopted |
