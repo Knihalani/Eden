@@ -275,6 +275,13 @@ export abstract class PartnerAsk extends PartnerVerdict {
         ? timeWindow(datedText(gloss ? `${question}\n${gloss}` : question, at, offset), at, offset)
         : undefined;
     const cue = buildCue(question, ids, s.vocab, at, offset, this.config.probes, time);
+    // The push's recomposition rebuilds the cue from the request's raw text, and the widening `carry` gave the
+    // observe-path cue never reaches it (D2255): measured on the probe, the follow-up's candidates pass read
+    // "cloudflare" alone where the observe pass read "cloudflare last pay" — the payment shape never fired and
+    // the vendor's coverage-heavy noise seated exactly as if the frame had never carried. The widening is the
+    // question's own exactly as the first pass's was: the session's last request is this one, its terms already
+    // hold the frame, and the entity words exclude themselves — carrying it again yields the same text.
+    if (internal.push === true) this.carry(s, cue);
     // A name typed lowercase is the user's entity exactly as the capitalised one is (D2242): the extraction reads
     // capitalised runs, so measured on the real corpus "what did cloudflare charge me in october?" — the natural
     // typing — extracted no entity at all, and the windowed spend lane seated the whole window's cross-vendor
