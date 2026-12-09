@@ -228,18 +228,18 @@ describe("EDEN_ENGINE_CONFIG (D103)", () => {
     };
     modelRolesFromEnv(
       { EDEN_MODEL_BASE_URL: "http://localhost:11434/v1", EDEN_MODEL: "m", EDEN_DISABLE_THINKING: "1" },
-      make,
-      make,
+      undefined,
+      make as never,
     );
     expect(seen.some((o) => o.disableThinking === true)).toBe(true);
     seen.length = 0;
-    modelRolesFromEnv({ EDEN_MODEL_BASE_URL: "http://localhost:11434/v1", EDEN_MODEL: "m" }, make, make);
+    modelRolesFromEnv({ EDEN_MODEL_BASE_URL: "http://localhost:11434/v1", EDEN_MODEL: "m" }, undefined, make as never);
     expect(seen.some((o) => o.disableThinking === true)).toBe(false);
     seen.length = 0;
     modelRolesFromEnv(
       { EDEN_MODEL_BASE_URL: "http://localhost:11434/v1", EDEN_MODEL: "m", EDEN_DISABLE_THINKING: "0" },
-      make,
-      make,
+      undefined,
+      make as never,
     );
     expect(seen.some((o) => o.disableThinking === true)).toBe(false);
   });
