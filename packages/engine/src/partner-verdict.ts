@@ -5849,9 +5849,14 @@ export abstract class PartnerVerdict extends PartnerCheck {
     const shown = this.config.askDedup ? s.shown : undefined;
     const compact = this.config.compactAsk;
     const dense = compact && this.config.densePacket;
+    const countNote = this.countNote(s, cue);
     return {
       maxBytes: 4_000,
       packetCoversLine: this.config.packetCoversLine,
+      // The ask renders its own packet beside `build`'s (D2267): the window's count is its truth in either, and
+      // the seats can no more carry it here than there — measured on the ask path, "how many meetings this week?"
+      // answered from the noise the seats held while the count computed away in the delivery path alone.
+      ...(countNote ? { lead: countNote } : {}),
       // The user's day, not UTC's: an evening lookup west of UTC is still today for them, and the
       // anchor must name the day their temporal facts are read against (`localDay`, D1088).
       ...(this.config.dateAnchor ? { today: this.dateAnchorWords(s.scope) } : {}),

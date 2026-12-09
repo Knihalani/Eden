@@ -1,0 +1,102 @@
+import { describe, expect, test } from "bun:test";
+import type { ContextItem } from "@eden/protocol";
+import type { Source } from "@eden/sources";
+import { corePartner } from "./core-partner.fixture";
+import { item, NOW } from "./mail-item.fixture";
+
+// `countNote` (D2267, widened to the zero signal D2268): a windowed count or schedule ask is answered by the
+// window's own measurement in the packet's lead — the seats can never carry a count (the byte budget holds 1-3
+// chunky items of a 39-event window), and an empty window reads as noise otherwise. Measured on the real corpus:
+// "how many meetings in November?" was counted off the seats as 3 or 5 with perfect confidence, and a December
+// Friday standing empty answered with a school event mailed in October.
+
+/** An event carrying its start, as a calendar connector reports it. */
+const event = (id: string, title: string, start: string): ContextItem => ({
+  ...item(id, title, `Event: ${title}\nWhen: ${start}`),
+  meta: { start },
+});
+
+const payment = (id: string, title: string, text: string, when: number): ContextItem => ({
+  ...item(id, title, text),
+  updatedAt: when,
+});
+
+// NOW is Tuesday 27 October 2026 09:00 UTC; "this week" runs today through Sunday 1 November.
+const WED = event("ev-wed", "1:1 with Dana Lee", "2026-10-28T14:00:00Z");
+const FRI = event("ev-fri", "Team standup", "2026-10-30T09:30:00Z");
+const LATER = event("ev-later", "Dentist", "2026-11-04T10:00:00Z");
+const NOISE = item("noise", "Meetings schedule notes", "Meetings and meetings notes for planning.", 2);
+const INVOICE = payment(
+  "inv-1",
+  "Your receipt from Example Co",
+  "Receipt\nAmount: $10.00\nDate: October 29, 2026",
+  Date.UTC(2026, 9, 29),
+);
+
+function setup(items: ContextItem[], config: Record<string, unknown> = {}) {
+  const source: Source = {
+    id: "mail",
+    kind: "test",
+    description: "Mail",
+    search: async () => items,
+  };
+  return corePartner({
+    sources: async () => [source],
+    now: () => NOW,
+    config: {
+      askReader: false,
+      readerPush: false,
+      pushCandidates: 3,
+      pushCheck: false,
+      confidentScore: 99,
+      fallbackMatchedTerms: 99,
+      ...config,
+    },
+  });
+}
+
+const ref = () => ({ tenantId: "t", userId: "u1", sessionId: "s1" });
+
+describe("countNote (D2267): a windowed count ask is answered by the window's measurement", () => {
+  test("the count leads the packet and the window's events seat as the sample", async () => {
+    const p = setup([NOISE, WED, FRI, LATER]);
+    const answer = await p.ask({ ...ref(), question: "how many meetings do I have this week?" });
+    expect(answer.answer).toContain("holds 2 events");
+    expect(answer.answer).toContain("1:1 with Dana Lee");
+    expect(answer.answer).toContain("Team standup");
+    expect(answer.answer).not.toContain("Dentist");
+  });
+
+  test("a payment count names the window's payment records", async () => {
+    const p = setup([NOISE, INVOICE]);
+    const answer = await p.ask({ ...ref(), question: "how many payments did I make this week?" });
+    expect(answer.answer).toContain("holds 1 payment record");
+  });
+
+  test("no window, no count: the measurement never fires windowless", async () => {
+    const p = setup([NOISE, WED]);
+    const answer = await p.ask({ ...ref(), question: "how many meetings do I have?" });
+    expect(answer.answer).not.toContain("holds");
+  });
+});
+
+describe("the zero signal (D2268): an empty window is the answer too", () => {
+  test("a schedule ask over an empty window holds no events, said so", async () => {
+    const p = setup([NOISE, LATER]);
+    const answer = await p.ask({ ...ref(), question: "do I have any meetings this week?" });
+    expect(answer.answer).toContain("holds no events");
+    expect(answer.answer).not.toContain("Dentist");
+  });
+
+  test("a count ask over an empty window answers zero truthfully", async () => {
+    const p = setup([NOISE]);
+    const answer = await p.ask({ ...ref(), question: "how many meetings do I have this week?" });
+    expect(answer.answer).toContain("holds no events");
+  });
+
+  test("a window with events carries no zero signal", async () => {
+    const p = setup([NOISE, WED]);
+    const answer = await p.ask({ ...ref(), question: "do I have any meetings this week?" });
+    expect(answer.answer).not.toContain("holds no events");
+  });
+});
