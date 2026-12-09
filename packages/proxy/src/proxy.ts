@@ -1370,6 +1370,25 @@ export function createProxy(options: ProxyOptions): (req: Request) => Promise<Re
     // A newer turn started while this request waited: the packets in hand are that turn's, not this one's (the
     // review: kept in place they would have been stored under this request's message for good).
     const packets = conv.turn === turn ? [...conv.packets] : [];
+    // The instant path's packet for a cue the waited composition answered is noise read first (D2258). Measured
+    // on the production shape: "what meetings do I have this week?" placed the lexical instant block — an October
+    // webinar mail, a cold-pitch event, a scheduling-correspondence note — ahead of the candidates block that
+    // seated the week's actual events, and the model answered from the first block it read. The instant packet
+    // exists for the no-wait caller; where the waited packet for the same cue is in hand it is strictly weaker —
+    // the same items re-composed, or the filler the composition's discipline filtered. Ordering them is not
+    // enough: the noise still sits in the prompt, and the model still reads it.
+    const composed = new Set(
+      packets
+        .filter((p) => /^(candidates|reader|checked)/.test(p.reason))
+        .map((p) => p.reason.slice(p.reason.indexOf(":"))),
+    );
+    if (composed.size > 0) {
+      const instant = /^(cache|fallback|grounded|sources):/;
+      for (let i = packets.length - 1; i >= 0; i--) {
+        const p = packets[i]!;
+        if (instant.test(p.reason) && composed.has(p.reason.slice(p.reason.indexOf(":")))) packets.splice(i, 1);
+      }
+    }
     // `keepPackets`: earlier turns' packets go back in place even when this turn has none.
     if (packets.length === 0 && !(keepPackets && conv.placed?.size && !options.shadow)) {
       return compiled?.changed ? routed : null;
