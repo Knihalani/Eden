@@ -1096,7 +1096,7 @@ export abstract class PartnerDelivery extends PartnerCore {
     ) {
       const byMonth = new Map<string, typeof spendHits>();
       for (const h of [...spendHits].sort((a, b) => (b.item.updatedAt ?? 0) - (a.item.updatedAt ?? 0))) {
-        const key = new Date(h.item.updatedAt).toISOString().slice(0, 7);
+        const key = new Date(h.item.updatedAt ?? 0).toISOString().slice(0, 7);
         const bucket = byMonth.get(key) ?? [];
         bucket.push(h);
         byMonth.set(key, bucket);
