@@ -1081,6 +1081,29 @@ export abstract class PartnerDelivery extends PartnerCore {
       cue.entities.length === 0;
     const timedIds = synthesis ? new Set(timed.map((h) => h.item.id)) : new Set<string>();
     const spendIds = new Set(spendHits.map((h) => h.item.id));
+    // A window spanning months reads them side by side, not newest-first across the union (D2260): measured on
+    // the real corpus, "how much did I spend in October compared to November?" windowed both months and seated
+    // five November receipts — the newer month filling every seat the packet had — while October's sat pooled
+    // below the cut, and the agent reported October honestly absent. Within a month the newest-first order
+    // stands; across the months the ordering round-robins each month's own newest-first list, so every month
+    // the question named holds seats whatever its recency. The rank an item reads is its position in its own
+    // month's list; the comparator below reads it before the recency tie-break.
+    const spendMonthRank = new Map<string, number>();
+    if (
+      spendHits.length > 0 &&
+      windowDays !== undefined &&
+      new Set([...windowDays].map((d) => d.slice(0, 7))).size > 1
+    ) {
+      const byMonth = new Map<string, typeof spendHits>();
+      for (const h of [...spendHits].sort((a, b) => (b.item.updatedAt ?? 0) - (a.item.updatedAt ?? 0))) {
+        const key = new Date(h.item.updatedAt).toISOString().slice(0, 7);
+        const bucket = byMonth.get(key) ?? [];
+        bucket.push(h);
+        byMonth.set(key, bucket);
+      }
+      for (const bucket of byMonth.values())
+        for (const [rank, h] of bucket.entries()) spendMonthRank.set(h.item.id, rank);
+    }
     const entityIds = expanded.map((e) => {
       // An entity with a term no cached item holds matches nothing (never intern it: that grows the cache's vocab).
       const all = termIds(e, s.vocab, true).n;
@@ -1287,7 +1310,11 @@ export abstract class PartnerDelivery extends PartnerCore {
             if (!aspend && bspend) return 1;
             if (aspend && bspend) {
               // The window's payments read as the spending they are (D2239): newest first among themselves,
-              // the order "how much did I spend" answers in.
+              // the order "how much did I spend" answers in — across the months a multi-month window names,
+              // round-robin first (D2260): each month's own newest ahead of any month's second-newest.
+              const ar = spendMonthRank.get(a.item.id);
+              const br = spendMonthRank.get(b.item.id);
+              if (ar !== undefined && br !== undefined && ar !== br) return ar - br;
               const at = a.item.updatedAt ?? 0;
               const bt = b.item.updatedAt ?? 0;
               if (at !== bt) return bt - at;
