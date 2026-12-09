@@ -278,3 +278,18 @@ describe("timedSynthesis forward (D2245): the next-event ask enumerates the week
     expect(answer.citations.length).toBeGreaterThan(0);
   });
 });
+
+describe("inverse availability (D2269): a when-am-I-free ask enumerates the window exactly as a schedule ask does", () => {
+  const FREE_ASK = "when am I free this week?";
+  test("the window's events seat over the noise sharing the ask's thin words", async () => {
+    const p = setup([NOISE, WED, FRI, NEXT_WEEK]);
+    const answer = await p.ask({ ...ref(), question: FREE_ASK });
+    const cites = answer.citations.map((c) => c.itemId);
+    expect(cites).toContain("mail:ev-wed");
+    expect(cites).toContain("mail:ev-fri");
+    expect(cites).not.toContain("mail:ev-later");
+    expect(cites.indexOf("mail:ev-wed")).toBeLessThan(
+      cites.indexOf("mail:noise") < 0 ? 99 : cites.indexOf("mail:noise"),
+    );
+  });
+});
