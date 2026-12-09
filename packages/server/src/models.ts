@@ -179,6 +179,9 @@ export function modelRolesFromEnv(
       timeoutMs: modelTimeout(env.EDEN_MODEL_TIMEOUT_MS),
       rateHold: new RateHold(),
       freeCalls: free,
+      // The same affordance the proxy honors for the agent's own calls: a reasoning-by-default local model
+      // spends the roles' tight reply caps on hidden tokens and can leave content empty entirely.
+      ...(env.EDEN_DISABLE_THINKING && env.EDEN_DISABLE_THINKING !== "0" ? { disableThinking: true } : {}),
     };
     const semantic = embedderFor(env.EDEN_MODEL_API_KEY);
     return allowRoles(
