@@ -142,7 +142,7 @@ import {
   type Scored,
   type Session,
 } from "./partner";
-import { ASK_NUDGE, CHECKED_LEAD, CHECKED_WHY_LEAD, CHECKED_FACTS_LEAD, renderPacket } from "./render";
+import { EDEN_NOTE, ASK_NUDGE, CHECKED_LEAD, CHECKED_WHY_LEAD, CHECKED_FACTS_LEAD, renderPacket } from "./render";
 import { datedText, dayKeys, MONTH_NAMES } from "./days";
 import { dayFactsClass, dayFactsOf } from "./day-facts";
 import {
@@ -5843,6 +5843,40 @@ export abstract class PartnerVerdict extends PartnerCheck {
   /** Today's date in the user's words at their own offset, for packets that carry the anchor. */
   protected dateAnchorWords(scope: Scope): string {
     return dateWords(this.now() + this.deps.cache.offsetOf(scope) * 60_000);
+  }
+
+  protected countNote(s: Session, cue: Cue): string | undefined {
+    const scheduleAsk = /\b(meetings?|events?|calls?|appointments?|schedule|calendar)\b/i.test(cue.raw);
+    if (!/\bhow many\b/i.test(cue.raw) && !scheduleAsk) return undefined;
+    const days = cue.time?.days;
+    if (!days || days.size === 0) return undefined;
+    const cache = this.deps.cache;
+    const now = this.now();
+    const CAP = 400;
+    const spendish =
+      /\b(spend|spends|spent|spending|pay|paid|payment|payments|cost|costs|invoice|invoices|receipt|receipts|charge|charged|bill|billed|price|prices)\b/i.test(
+        cue.raw,
+      );
+    const eventish = /\b(meeting|meetings|event|events|call|calls|appointment|appointments)\b/i.test(cue.raw);
+    if (!spendish && !eventish) return undefined;
+    if (spendish) {
+      const n = cache.paymentsInWindow(s.scope, days, now, CAP, cue.offset).length;
+      if (n === 0) return `${EDEN_NOTE}the window the request names holds no payment records in the user's sources.`;
+      const noun = n === 1 ? "payment record" : "payment records";
+      return `${EDEN_NOTE}the window the request names holds ${n >= CAP ? "at least " : ""}${n} ${noun} in the user's sources; the items below are a sample of them, not the count.`;
+    }
+    const n = cache.timed(s.scope, days, now, CAP, cue.offset).length;
+    // An empty window is the answer too (D2268): a schedule ask over a window holding nothing reads whatever
+    // lexical noise the seats filled with as the schedule it does not have — measured on the production shape,
+    // a December Friday standing empty answered with a school event mailed in October. The zero is the window's
+    // truth exactly as the count is, and the model that reads it says "nothing scheduled" instead of confabulating.
+    if (n === 0) {
+      if (/\bhow many\b/i.test(cue.raw) || scheduleAsk)
+        return `${EDEN_NOTE}the window the request names holds no events in the user's sources.`;
+      return undefined;
+    }
+    const noun = n === 1 ? "event" : "events";
+    return `${EDEN_NOTE}the window the request names holds ${n >= CAP ? "at least " : ""}${n} ${noun} in the user's sources; the items below are a sample of them, not the count.`;
   }
 
   protected answering(s: Session, cue: Cue): Parameters<typeof renderPacket>[1] {
