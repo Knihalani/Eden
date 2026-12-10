@@ -144,3 +144,36 @@ describe("enumeration digest (D2272): an ask for the list itself gets the window
     expect(answer.answer).toContain("- 2026-10-30 · Team standup");
   });
 });
+
+describe("windowless payment enumeration (D2273): an ever/total ask is measured across everything read", () => {
+  const OLD = payment("op1", "Your receipt from OpenRouter", "Receipt\nAmount: $21.10\nDate: September 3, 2026", Date.UTC(2026, 8, 3));
+  const NEW = payment("op2", "Your receipt from OpenRouter", "Receipt\nAmount: $25.32\nDate: October 29, 2026", Date.UTC(2026, 9, 29));
+  const OTHERV = payment("cf1", "Invoice from Cloudflare", "Invoice\nAmount: $4.84\nDate: October 30, 2026", Date.UTC(2026, 9, 30));
+
+  test("a total ask across everything counts the entity's payments windowless", async () => {
+    const p = setup([NOISE, OLD, NEW, OTHERV]);
+    const answer = await p.ask({ ...ref(), question: "how much did I pay OpenRouter in total across everything?" });
+    expect(answer.answer).toContain("2 payment records");
+    expect(answer.answer).toContain("$21.10");
+    expect(answer.answer).toContain("$25.32");
+    expect(answer.answer).not.toContain("3 payment records");
+  });
+
+  test("an entity with no payment records is answered honestly either way", async () => {
+    // The windowless zero rides the packet's lead, so it surfaces exactly when something else seats; when nothing
+    // seats at all the ask's own nothing-found short-circuit is the same honesty in other words.
+    const p = setup([NOISE, NEW]);
+    const answer = await p.ask({ ...ref(), question: "did I ever pay Anthropic anything?" });
+    const honest =
+      answer.answer.includes("no payment records naming Anthropic") ||
+      answer.answer.includes("Nothing in the connected sources");
+    expect(honest).toBe(true);
+    expect(answer.answer).not.toContain("$");
+  });
+
+  test("a how-many-times-ever ask enumerates windowless too", async () => {
+    const p = setup([NOISE, OLD, NEW]);
+    const answer = await p.ask({ ...ref(), question: "how many times have I ever paid OpenRouter?" });
+    expect(answer.answer).toContain("2 payment records");
+  });
+});

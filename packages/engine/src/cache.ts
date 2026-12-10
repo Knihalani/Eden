@@ -1963,6 +1963,32 @@ export class ItemCache {
    * ask that already searches them — and the shape test is one regex a field, so the scan is the cheap part of the
    * ask either way. An item with no \`updatedAt\` names no day and stays out, exactly as the undated read in \`timed\`.
    */
+  /**
+   * The windowless sibling of `paymentsInWindow` (D2273): an "ever/in total" payment ask has no window to
+   * measure — "how many times have I paid Cloudflare?" answered zero of the receipts standing in the cache
+   * because the windowed count never fired, and "everything across all of it" missed payments the seats did
+   * not hold. Same payment shape, every day, newest first.
+   */
+  paymentsAll(scope: Scope, now = Date.now(), limit = 400): CacheHit[] {
+    const u = this.peek(scope);
+    if (!u || limit <= 0) return [];
+    const out: CacheHit[] = [];
+    for (const e of u.items.values()) {
+      if (e.item.updatedAt === undefined || !this.alive(e, now)) continue;
+      const title = e.item.title ?? "";
+      if (
+        !/\b(receipt|invoice|invoices|payment|payments|charge|charged|order confirmation|billing|bill)\b/i.test(title)
+      )
+        continue;
+      const text = `${title} ${e.item.text ?? ""}`;
+      if (!/[£$€]\s?\d/.test(text)) continue;
+      out.push({ item: e.item, sketch: null, doc: e.doc, score: 0, coverage: 0, matched: 0, dayCls: 0 });
+    }
+    const kept = out.sort((a, b) => (b.item.updatedAt ?? 0) - (a.item.updatedAt ?? 0)).slice(0, limit);
+    for (const h of kept) h.sketch = sketched(u, u.byDoc[h.doc]!);
+    return kept;
+  }
+
   paymentsInWindow(scope: Scope, days: ReadonlySet<string>, now = Date.now(), limit = 30, offset?: number): CacheHit[] {
     const u = this.peek(scope);
     if (!u || days.size === 0 || limit <= 0) return [];

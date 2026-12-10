@@ -5867,7 +5867,39 @@ export abstract class PartnerVerdict extends PartnerCheck {
     const enumerationAsk = /\blist\b|\bitemize|\beverything\b|\ball\b|\bevery\b|\beach\b/i.test(cue.raw);
     if (!/\bhow many\b/i.test(cue.raw) && !scheduleAsk && !enumerationAsk) return undefined;
     const days = cue.time?.days;
-    if (!days || days.size === 0) return undefined;
+    if (!days || days.size === 0) {
+      // The windowless enumeration (D2273): "ever", "in total", "across everything" — the windowed measurement
+      // cannot fire, and lexical seats answered partial or empty for receipts standing in the cache. Measured in
+      // the chief-of-staff benchmark: "how much did I pay OpenRouter in total?" found two of three payments and
+      // "how many times have I paid Cloudflare?" found none of them.
+      const spendish0 =
+        /\b(spend|spends|spent|spending|pay|paid|payment|payments|cost|costs|invoice|invoices|receipt|receipts|charge|charged|bill|billed)\b/i.test(
+          cue.raw,
+        );
+      if (!spendish0) return undefined;
+      if (!/\bhow (?:many|much)\b|\blist\b|\bitemize|\beverything\b|\ball\b|\bevery\b|\beach\b|\btotal\b|\bever\b/i.test(cue.raw))
+        return undefined;
+      const entities = cleanEntities(cue.entities).filter((e) => !e.includes("@"));
+      if (entities.length === 0) return undefined;
+      const all = this.deps.cache.paymentsAll(s.scope, this.now(), 400);
+      if (all.length === 0) return undefined;
+      const matched = all.filter((h) => {
+        const hay = `${h.item.title ?? ""} ${h.item.text ?? ""}`.toLowerCase();
+        return entities.some((e) => {
+          const needle = e.toLowerCase().trim();
+          if (needle.length < 3) return false;
+          if (hay.includes(needle)) return true;
+          const words = needle.split(/\s+/).filter((w) => w.length > 2);
+          return words.length > 1 && words.every((w) => hay.includes(w));
+        });
+      });
+      if (matched.length === 0) {
+        return `${EDEN_NOTE}the user's sources hold no payment records naming ${entities[0]}; anything the items below suggest is not one.`;
+      }
+      const noun = matched.length === 1 ? "payment record" : "payment records";
+      const lead = `${EDEN_NOTE}the user's sources hold ${matched.length} ${noun} naming ${entities[0]} across everything read; the items below are a sample of them, not the count.`;
+      return this.enumerationDigest(cue, lead, matched, matched.length);
+    }
     const cache = this.deps.cache;
     const now = this.now();
     const CAP = 400;
