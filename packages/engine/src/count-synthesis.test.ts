@@ -100,3 +100,47 @@ describe("the zero signal (D2268): an empty window is the answer too", () => {
     expect(answer.answer).not.toContain("holds no events");
   });
 });
+
+describe("enumeration digest (D2272): an ask for the list itself gets the window's items as lines", () => {
+  const P1 = payment(
+    "p1",
+    "Your receipt from Modal Labs",
+    "Receipt\nAmount: $10.00\nDate: October 28, 2026",
+    Date.UTC(2026, 9, 28),
+  );
+  const P2 = payment(
+    "p2",
+    "Your receipt from OpenRouter",
+    "Receipt\nAmount: $25.32\nDate: October 29, 2026",
+    Date.UTC(2026, 9, 29),
+  );
+  const P3 = payment(
+    "p3",
+    "Invoice from Cloudflare",
+    "Invoice\nAmount: $4.84\nDate: October 30, 2026",
+    Date.UTC(2026, 9, 30),
+  );
+
+  test("an itemize ask's lead carries a digest line for every payment in the window", async () => {
+    const p = setup([NOISE, P1, P2, P3]);
+    const answer = await p.ask({ ...ref(), question: "everything I paid this week, itemized" });
+    expect(answer.answer).toContain("holds 3 payment records");
+    expect(answer.answer).toContain("Your receipt from Modal Labs");
+    expect(answer.answer).toContain("$25.32");
+    expect(answer.answer).toContain("$4.84");
+    expect(answer.answer).toMatch(/- 2026-10-2[89] · /);
+  });
+
+  test("a non-enumeration count ask carries no digest lines", async () => {
+    const p = setup([NOISE, P1, P2]);
+    const answer = await p.ask({ ...ref(), question: "how much did I spend this week?" });
+    expect(answer.answer).not.toContain("· $");
+  });
+
+  test("an event enumeration digests the window's events", async () => {
+    const p = setup([NOISE, WED, FRI]);
+    const answer = await p.ask({ ...ref(), question: "list all my meetings this week" });
+    expect(answer.answer).toContain("- 2026-10-28 · 1:1 with Dana Lee");
+    expect(answer.answer).toContain("- 2026-10-30 · Team standup");
+  });
+});
