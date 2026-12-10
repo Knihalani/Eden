@@ -871,3 +871,70 @@ describe("storeHeld: a deletion notified between the store's slices", () => {
     expect(sync.complete(scope, "mail")).toBe(true);
   });
 });
+
+describe("backfillTimeoutMs (D2271)", () => {
+  test("backfill reads carry the backfill deadline, not the serving one", async () => {
+    const clock = { t: T0 };
+    const now = () => clock.t;
+    const cache = new ItemCache();
+    const src = new ListSource("mail", mail(10));
+    const seen: number[] = [];
+    const fanout = {
+      list: async (source: Source, s: Scope, cursor: string | undefined, limit: number, options?: { timeoutMs?: number }) => {
+        if (options?.timeoutMs !== undefined) seen.push(options.timeoutMs);
+        return source.list!(s, cursor, limit, new AbortController().signal);
+      },
+    } as unknown as SourceFanout;
+    const sync = new SyncManager({ sources: async () => [src], fanout, cache, now }, {
+      maxItems: 100,
+      pageSize: 10,
+      callsPerMin: 1e6,
+      staleChance: 0.5,
+      maxStaleMs: 24 * HOUR,
+      activeMs: 24 * HOUR,
+      sweepMs: HOUR,
+      dropMs: 24 * HOUR,
+      catchupPages: 1,
+      maxUsersPerTenant: 10,
+      timeoutMs: 5_000,
+      backfillTimeoutMs: 180_000,
+    } satisfies SyncOptions);
+    sync.track(scope);
+    while (!sync.warm(scope)) await sync.tick();
+    // A rate-limit-shaped page cost (Gmail's paced hydration, D2271) is minutes, not the serving deadline's
+    // seconds: the read must carry the backfill deadline or the cursor never advances.
+    expect(seen.length).toBeGreaterThan(0);
+    expect(seen.every((t) => t === 180_000)).toBe(true);
+  });
+
+  test("without the option, backfill reads carry the serving deadline as before", async () => {
+    const clock = { t: T0 };
+    const now = () => clock.t;
+    const cache = new ItemCache();
+    const src = new ListSource("mail", mail(10));
+    const seen: number[] = [];
+    const fanout = {
+      list: async (source: Source, s: Scope, cursor: string | undefined, limit: number, options?: { timeoutMs?: number }) => {
+        if (options?.timeoutMs !== undefined) seen.push(options.timeoutMs);
+        return source.list!(s, cursor, limit, new AbortController().signal);
+      },
+    } as unknown as SourceFanout;
+    const sync = new SyncManager({ sources: async () => [src], fanout, cache, now }, {
+      maxItems: 100,
+      pageSize: 10,
+      callsPerMin: 1e6,
+      staleChance: 0.5,
+      maxStaleMs: 24 * HOUR,
+      activeMs: 24 * HOUR,
+      sweepMs: HOUR,
+      dropMs: 24 * HOUR,
+      catchupPages: 1,
+      maxUsersPerTenant: 10,
+      timeoutMs: 5_000,
+    } satisfies SyncOptions);
+    sync.track(scope);
+    while (!sync.warm(scope)) await sync.tick();
+    expect(seen.length).toBeGreaterThan(0);
+    expect(seen.every((t) => t === 5_000)).toBe(true);
+  });
+});

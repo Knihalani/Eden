@@ -104,6 +104,14 @@ export interface SyncOptions {
   /** A sync call's deadline (ms). */
   timeoutMs: number;
   /**
+   * A backfill page read's deadline (ms); defaults to `timeoutMs` where absent. A connector whose page cost is
+   * rate-limit-shaped rather than latency-shaped — Gmail's hundred-message page is minutes of quota-paced hydration,
+   * not seconds of waiting (D2271) — can never finish inside the serving deadline: every read died at five seconds,
+   * the cursor never advanced, and each retry re-billed the same units. The serving deadline's protection is the
+   * fan-out's concurrency guards, not the clock; the backfill clock only bounds a genuinely hung read.
+   */
+  backfillTimeoutMs?: number;
+  /**
    * A lookup's deadline (ms, `sourceTimeoutMs`): for this long after a lookup's on-demand poll of a source ran out of
    * time, `freshen` does not poll that source again (D140). A listing that just hung would most likely take the next
    * lookup's whole deadline too; the source is searched live instead. 0 or absent: every lookup polls.
@@ -1505,7 +1513,7 @@ export class SyncManager {
     await this.run(next, async () => {
       const readMark = this.marks;
       page = await this.list("backfill", source, u.scope, next.cursor, this.o.pageSize, {
-        timeoutMs: this.o.timeoutMs,
+        timeoutMs: this.o.backfillTimeoutMs ?? this.o.timeoutMs,
         reserve: SERVING_HEADROOM,
         tier: next.cursor === undefined ? FIRST_PAGE_TIER : DEEPER_TIER,
       });
