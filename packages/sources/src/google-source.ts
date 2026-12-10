@@ -106,6 +106,53 @@ async function googleGet(
 export const googleStatus = (e: unknown): number | undefined =>
   e instanceof Error ? (e as Error & { status?: number }).status : undefined;
 
+/**
+ * Gmail's quota is costed per call (a get is units, a page of a hundred is hundreds of units) against a per-minute
+ * user budget the sync's per-call pacing cannot see inside `list`. Measured on a fresh project: one page fits, a
+ * second inside the same minute does not — every retry then re-burns the same units and the backfill never advances.
+ * The bucket mirrors the budget: 4 units a second to a 240-unit ceiling, so the first page bursts the way Google
+ * allows and sustained reading settles at the minute rate instead of tripping the limiter and re-reading pages
+ * (D2271). It is module-shared because the budget is per project, not per source instance.
+ */
+class QuotaBucket {
+  private units = 240;
+  private at = Date.now();
+  private chain: Promise<void> = Promise.resolve();
+
+  private refill(): void {
+    const now = Date.now();
+    this.units = Math.min(240, this.units + ((now - this.at) / 1_000) * 4);
+    this.at = now;
+  }
+
+  /** Waits until `cost` units are in the bucket and takes them; waits serialize so parallel batches each pay. */
+  take(cost: number): Promise<void> {
+    this.chain = this.chain.then(
+      () =>
+        new Promise<void>((resolve) => {
+          const check = () => {
+            this.refill();
+            if (this.units >= cost) {
+              this.units -= cost;
+              resolve();
+            } else {
+              setTimeout(check, Math.max(100, ((cost - this.units) / 4) * 1_000));
+            }
+          };
+          check();
+        }),
+    );
+    return this.chain;
+  }
+
+  /** Google said quota anyway (the burst model is approximate): empty the bucket so the next reads wait longest. */
+  quota(): void {
+    this.units = 0;
+  }
+}
+
+const gmailQuota = new QuotaBucket();
+
 interface GmailMessage {
   id: string;
   internalDate?: string;
@@ -253,10 +300,25 @@ export class GmailSource extends GoogleApiSource implements Source {
 
   private async hydrate(ids: string[], signal: AbortSignal): Promise<ContextItem[]> {
     const out: ContextItem[] = [];
-    // Eight at a time: the sync's pages are 100ish ids and a serial hydrate would take seconds per page.
+    // Eight at a time, paced: the batch's units come out of a per-minute budget the caller cannot see (D2271). A
+    // batch that hits the quota waits the pacer's backoff out and tries again — the items already read stay read;
+    // only a batch that keeps failing after the retry takes the page down with it.
     for (let i = 0; i < ids.length; i += 8) {
-      const batch = await Promise.all(ids.slice(i, i + 8).map((id) => this.message(id, signal)));
-      for (const m of batch) if (m) out.push(gmailItem(m));
+      const slice = ids.slice(i, i + 8);
+      let batch: (GmailMessage | null)[] | null = null;
+      for (let attempt = 0; attempt < 3 && batch === null; attempt++) {
+        await gmailQuota.take(slice.length * 5);
+        try {
+          batch = await Promise.all(slice.map((id) => this.message(id, signal)));
+        } catch (e) {
+          if (googleStatus(e) === 403 && attempt < 2) {
+            gmailQuota.quota();
+            continue;
+          }
+          throw e;
+        }
+      }
+      for (const m of batch ?? []) if (m) out.push(gmailItem(m));
     }
     return out;
   }

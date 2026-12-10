@@ -73,6 +73,7 @@ Statuses are read from the text by heuristics, so read the row before relying on
 | D2268 | 2026-12-09 | Adopted: an empty window is the answer too, and the count rides the ask path exactly as the push's. | adopted |
 | D2269 | 2026-12-09 | Adopted: an inverse-availability ask enumerates the window exactly as a schedule ask does. | adopted |
 | D2270 | 2026-12-09 | Adopted: EDEN_DISABLE_THINKING binds the roles' local model exactly as it binds the agent's. | adopted |
+| D2271 | 2026-12-10 | Adopted: rate-limit-shaped page costs pace inside the source against a unit bucket, and backfill reads carry a backfill deadline, not the… | adopted |
 | D2227 | 2026-12-08 | Adopted: the entity discipline reads whether the reader will read, not whether it is wired. | adopted |
 | D2218 | 2026-12-08 | Adopted: a currency amount outranks a bare digit in compaction. | adopted |
 | D2219 | 2026-12-08 | Adopted: a windowed enumeration ask scores the window's own events at a floor above lexical noise (`timedSynthesis`). | adopted |

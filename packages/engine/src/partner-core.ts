@@ -317,6 +317,10 @@ export abstract class PartnerCore {
             catchupPages: c.syncCatchupPages,
             maxUsersPerTenant: c.syncMaxUsersPerTenant,
             timeoutMs: Math.max(c.sourceTimeoutMs, 5_000),
+            // A backfill page's cost can be rate-limit-shaped, not latency-shaped (D2271): Gmail hydrates a
+            // hundred-message page inside a per-minute unit budget, minutes of pacing no serving-shaped deadline
+            // could ever fit — the cursor never advanced and every retry re-billed the same units.
+            backfillTimeoutMs: Math.max(c.sourceTimeoutMs, 180_000),
             demandTimeoutMs: c.sourceTimeoutMs,
             push: c.syncPush,
             ingestTurns: c.syncIngestTurns,

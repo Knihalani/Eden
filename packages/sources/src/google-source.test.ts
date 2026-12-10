@@ -276,3 +276,29 @@ test("a windowed search shifts the day boundaries by the user's offset", async (
   expect(url).toContain("timeMin=2026-12-01T23:00:00.000Z");
   expect(url).toContain("timeMax=2026-12-02T23:00:00.000Z");
 });
+
+test("gmail: a quota-refused batch is retried and the page completes", async () => {
+  // D2271: the per-minute unit budget refuses bursts past it with a bare 403; the read must wait and retry,
+  // not take the page down — before the retry the first refusal ended the backfill at the first cursor.
+  let refusals = 0;
+  const calls: string[] = [];
+  const fetcher: GoogleFetch = async (url) => {
+    calls.push(url);
+    if (url.includes("messages/m1") && refusals === 0) {
+      refusals++;
+      return new Response(JSON.stringify({ error: { code: 403, message: "Quota exceeded" } }), { status: 403 });
+    }
+    if (url.includes("messages?maxResults"))
+      return new Response(JSON.stringify({ messages: [{ id: "m1" }, { id: "m2" }] }), { status: 200 });
+    if (url.includes("messages/m1"))
+      return new Response(JSON.stringify(message("m1", "Dinner Friday", "Italian at 8?")), { status: 200 });
+    if (url.includes("messages/m2"))
+      return new Response(JSON.stringify(message("m2", "Flight", "Your boarding pass")), { status: 200 });
+    return new Response("not found", { status: 404 });
+  };
+  const s = new GmailSource("gmail", "mail", { tokens: { accessToken: "tok" }, fetcher });
+  const page = await s.list(scope, undefined, 10, signal);
+  expect(refusals).toBe(1);
+  expect(page.items.length).toBe(2);
+  expect(page.items.map((i) => i.title)).toContain("Dinner Friday");
+});
