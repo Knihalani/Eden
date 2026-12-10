@@ -102,9 +102,24 @@ describe("the zero signal (D2268): an empty window is the answer too", () => {
 });
 
 describe("enumeration digest (D2272): an ask for the list itself gets the window's items as lines", () => {
-  const P1 = payment("p1", "Your receipt from Modal Labs", "Receipt\nAmount: $10.00\nDate: October 28, 2026", Date.UTC(2026, 9, 28));
-  const P2 = payment("p2", "Your receipt from OpenRouter", "Receipt\nAmount: $25.32\nDate: October 29, 2026", Date.UTC(2026, 9, 29));
-  const P3 = payment("p3", "Invoice from Cloudflare", "Invoice\nAmount: $4.84\nDate: October 30, 2026", Date.UTC(2026, 9, 30));
+  const P1 = payment(
+    "p1",
+    "Your receipt from Modal Labs",
+    "Receipt\nAmount: $10.00\nDate: October 28, 2026",
+    Date.UTC(2026, 9, 28),
+  );
+  const P2 = payment(
+    "p2",
+    "Your receipt from OpenRouter",
+    "Receipt\nAmount: $25.32\nDate: October 29, 2026",
+    Date.UTC(2026, 9, 29),
+  );
+  const P3 = payment(
+    "p3",
+    "Invoice from Cloudflare",
+    "Invoice\nAmount: $4.84\nDate: October 30, 2026",
+    Date.UTC(2026, 9, 30),
+  );
 
   test("an itemize ask's lead carries a digest line for every payment in the window", async () => {
     const p = setup([NOISE, P1, P2, P3]);

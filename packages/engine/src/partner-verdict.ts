@@ -5917,9 +5917,11 @@ export abstract class PartnerVerdict extends PartnerCheck {
     if (n <= 1) return lead;
     const LINES = 12;
     const offset = cue.offset ?? 0;
-    const lines = hits.slice(0, LINES).map((h) =>
-      this.digestLine(h.item.meta?.start, h.item.updatedAt ?? 0, h.item.title ?? "", h.item.text ?? "", offset),
-    );
+    const lines = hits
+      .slice(0, LINES)
+      .map((h) =>
+        this.digestLine(h.item.meta?.start, h.item.updatedAt ?? 0, h.item.title ?? "", h.item.text ?? "", offset),
+      );
     const more = n > LINES ? `\n- …and ${n - LINES} more in the window` : "";
     return `${lead}\n${lines.join("\n")}${more}`;
   }
