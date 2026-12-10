@@ -880,7 +880,13 @@ describe("backfillTimeoutMs (D2271)", () => {
     const src = new ListSource("mail", mail(10));
     const seen: number[] = [];
     const fanout = {
-      list: async (source: Source, s: Scope, cursor: string | undefined, limit: number, options?: { timeoutMs?: number }) => {
+      list: async (
+        source: Source,
+        s: Scope,
+        cursor: string | undefined,
+        limit: number,
+        options?: { timeoutMs?: number },
+      ) => {
         if (options?.timeoutMs !== undefined) seen.push(options.timeoutMs);
         return source.list!(s, cursor, limit, new AbortController().signal);
       },
@@ -914,7 +920,13 @@ describe("backfillTimeoutMs (D2271)", () => {
     const src = new ListSource("mail", mail(10));
     const seen: number[] = [];
     const fanout = {
-      list: async (source: Source, s: Scope, cursor: string | undefined, limit: number, options?: { timeoutMs?: number }) => {
+      list: async (
+        source: Source,
+        s: Scope,
+        cursor: string | undefined,
+        limit: number,
+        options?: { timeoutMs?: number },
+      ) => {
         if (options?.timeoutMs !== undefined) seen.push(options.timeoutMs);
         return source.list!(s, cursor, limit, new AbortController().signal);
       },
