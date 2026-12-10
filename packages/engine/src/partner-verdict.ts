@@ -5845,9 +5845,27 @@ export abstract class PartnerVerdict extends PartnerCheck {
     return dateWords(this.now() + this.deps.cache.offsetOf(scope) * 60_000);
   }
 
+  /**
+   * One line for an enumeration's digest (D2272): the day, the title, the amount where one reads off the text.
+   * The full items cannot fit the packet — a window's twenty receipts are twenty times the byte budget — but the
+   * enumeration's truth is the list itself, and a line an item fits where an item does not.
+   */
+  private digestLine(start: string | undefined, at: number, title: string, text: string, offset: number): string {
+    // The item's own day: an event's start, anything else's update — a file-imported event was written down long
+    // after the day it describes, and the digest's truth is the day the window matched it for.
+    const day = start ? dayOf(start, offset) : dayOf(new Date(at).toISOString(), offset);
+    const amount = /(?:^|\s)([$€£]\s?[\d,]+(?:\.\d{2})?)/.exec(`${title} ${text}`)?.[1];
+    const short = title.length > 72 ? `${title.slice(0, 69)}…` : title;
+    return `- ${day} · ${short}${amount ? ` · ${amount}` : ""}`;
+  }
+
   protected countNote(s: Session, cue: Cue): string | undefined {
     const scheduleAsk = /\b(meetings?|events?|calls?|appointments?|schedule|calendar)\b/i.test(cue.raw);
-    if (!/\bhow many\b/i.test(cue.raw) && !scheduleAsk) return undefined;
+    // An enumeration ask is the count's sibling (D2272): "everything I paid this week, itemized" wants the list
+    // itself, which the seats can no more carry than the count — measured in the chief-of-staff benchmark, the
+    // itemization invented what the byte budget could not seat.
+    const enumerationAsk = /\blist\b|\bitemize|\beverything\b|\ball\b|\bevery\b|\beach\b/i.test(cue.raw);
+    if (!/\bhow many\b/i.test(cue.raw) && !scheduleAsk && !enumerationAsk) return undefined;
     const days = cue.time?.days;
     if (!days || days.size === 0) return undefined;
     const cache = this.deps.cache;
@@ -5860,12 +5878,15 @@ export abstract class PartnerVerdict extends PartnerCheck {
     const eventish = /\b(meeting|meetings|event|events|call|calls|appointment|appointments)\b/i.test(cue.raw);
     if (!spendish && !eventish) return undefined;
     if (spendish) {
-      const n = cache.paymentsInWindow(s.scope, days, now, CAP, cue.offset).length;
+      const payments = cache.paymentsInWindow(s.scope, days, now, CAP, cue.offset);
+      const n = payments.length;
       if (n === 0) return `${EDEN_NOTE}the window the request names holds no payment records in the user's sources.`;
       const noun = n === 1 ? "payment record" : "payment records";
-      return `${EDEN_NOTE}the window the request names holds ${n >= CAP ? "at least " : ""}${n} ${noun} in the user's sources; the items below are a sample of them, not the count.`;
+      const lead = `${EDEN_NOTE}the window the request names holds ${n >= CAP ? "at least " : ""}${n} ${noun} in the user's sources; the items below are a sample of them, not the count.`;
+      return this.enumerationDigest(cue, lead, payments, n);
     }
-    const n = cache.timed(s.scope, days, now, CAP, cue.offset).length;
+    const timedItems = cache.timed(s.scope, days, now, CAP, cue.offset);
+    const n = timedItems.length;
     // An empty window is the answer too (D2268): a schedule ask over a window holding nothing reads whatever
     // lexical noise the seats filled with as the schedule it does not have — measured on the production shape,
     // a December Friday standing empty answered with a school event mailed in October. The zero is the window's
@@ -5876,7 +5897,31 @@ export abstract class PartnerVerdict extends PartnerCheck {
       return undefined;
     }
     const noun = n === 1 ? "event" : "events";
-    return `${EDEN_NOTE}the window the request names holds ${n >= CAP ? "at least " : ""}${n} ${noun} in the user's sources; the items below are a sample of them, not the count.`;
+    const lead = `${EDEN_NOTE}the window the request names holds ${n >= CAP ? "at least " : ""}${n} ${noun} in the user's sources; the items below are a sample of them, not the count.`;
+    return this.enumerationDigest(cue, lead, timedItems, n);
+  }
+
+  /**
+   * The enumeration's digest rides inside the lead (D2272): an ask that wants the list itself — itemize,
+   * everything, list them all — cannot be answered from a sample, and the full items do not fit the packet.
+   * Measured in the chief-of-staff benchmark: "everything I paid in November, itemized" seated one receipt of
+   * three and the itemization invented the rest. Twelve lines at most, then the count of what is not shown.
+   */
+  private enumerationDigest(
+    cue: Cue,
+    lead: string,
+    hits: { item: { updatedAt?: number; title?: string; text?: string; meta?: { start?: string } } }[],
+    n: number,
+  ): string {
+    if (!/\bhow many\b|\blist\b|\bitemize|\beverything\b|\ball\b|\bevery\b|\beach\b/i.test(cue.raw)) return lead;
+    if (n <= 1) return lead;
+    const LINES = 12;
+    const offset = cue.offset ?? 0;
+    const lines = hits.slice(0, LINES).map((h) =>
+      this.digestLine(h.item.meta?.start, h.item.updatedAt ?? 0, h.item.title ?? "", h.item.text ?? "", offset),
+    );
+    const more = n > LINES ? `\n- …and ${n - LINES} more in the window` : "";
+    return `${lead}\n${lines.join("\n")}${more}`;
   }
 
   protected answering(s: Session, cue: Cue): Parameters<typeof renderPacket>[1] {
