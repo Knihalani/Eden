@@ -5877,7 +5877,11 @@ export abstract class PartnerVerdict extends PartnerCheck {
           cue.raw,
         );
       if (!spendish0) return undefined;
-      if (!/\bhow (?:many|much)\b|\blist\b|\bitemize|\beverything\b|\ball\b|\bevery\b|\beach\b|\btotal\b|\bever\b/i.test(cue.raw))
+      if (
+        !/\bhow (?:many|much)\b|\blist\b|\bitemize|\beverything\b|\ball\b|\bevery\b|\beach\b|\btotal\b|\bever\b/i.test(
+          cue.raw,
+        )
+      )
         return undefined;
       const entities = cleanEntities(cue.entities).filter((e) => !e.includes("@"));
       if (entities.length === 0) return undefined;

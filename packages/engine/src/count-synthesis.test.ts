@@ -146,9 +146,24 @@ describe("enumeration digest (D2272): an ask for the list itself gets the window
 });
 
 describe("windowless payment enumeration (D2273): an ever/total ask is measured across everything read", () => {
-  const OLD = payment("op1", "Your receipt from OpenRouter", "Receipt\nAmount: $21.10\nDate: September 3, 2026", Date.UTC(2026, 8, 3));
-  const NEW = payment("op2", "Your receipt from OpenRouter", "Receipt\nAmount: $25.32\nDate: October 29, 2026", Date.UTC(2026, 9, 29));
-  const OTHERV = payment("cf1", "Invoice from Cloudflare", "Invoice\nAmount: $4.84\nDate: October 30, 2026", Date.UTC(2026, 9, 30));
+  const OLD = payment(
+    "op1",
+    "Your receipt from OpenRouter",
+    "Receipt\nAmount: $21.10\nDate: September 3, 2026",
+    Date.UTC(2026, 8, 3),
+  );
+  const NEW = payment(
+    "op2",
+    "Your receipt from OpenRouter",
+    "Receipt\nAmount: $25.32\nDate: October 29, 2026",
+    Date.UTC(2026, 9, 29),
+  );
+  const OTHERV = payment(
+    "cf1",
+    "Invoice from Cloudflare",
+    "Invoice\nAmount: $4.84\nDate: October 30, 2026",
+    Date.UTC(2026, 9, 30),
+  );
 
   test("a total ask across everything counts the entity's payments windowless", async () => {
     const p = setup([NOISE, OLD, NEW, OTHERV]);
