@@ -302,3 +302,16 @@ test("gmail: a quota-refused batch is retried and the page completes", async () 
   expect(page.items.length).toBe(2);
   expect(page.items.map((i) => i.title)).toContain("Dinner Friday");
 });
+
+test("gmail: list caps the page at fifty so a quota-paced page fits the backfill deadline", async () => {
+  // D2271's margin: a hundred-message page is ~125 s of pacing at 4 units a second — past the 180 s deadline
+  // once reads cost anything at all, and a timed-out page re-bills every unit. Fifty is ~60 s.
+  const { fetcher, calls } = fakeGoogle({
+    "messages?maxResults": { messages: [{ id: "m1" }] },
+    "messages/m1": message("m1", "Hi", "body"),
+  });
+  const s = new GmailSource("gmail", "mail", { tokens: { accessToken: "tok" }, fetcher });
+  await s.list(scope, undefined, 100, signal);
+  const list = calls.find((c) => c.includes("messages?maxResults"));
+  expect(list).toContain("maxResults=50");
+});

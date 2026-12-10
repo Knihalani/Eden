@@ -324,7 +324,11 @@ export class GmailSource extends GoogleApiSource implements Source {
   }
 
   async list(_scope: Scope, cursor: string | undefined, limit: number, signal: AbortSignal): Promise<ListPage> {
-    const params = new URLSearchParams({ maxResults: String(Math.min(limit, 100)) });
+    // Fifty a page, not the caller's hundred: the page's hydration is quota-paced at 4 units a second (D2271), so
+    // a hundred-message page is ~125 s of pacing against the backfill's 180 s deadline — pages timed out at the
+    // margin and the retry re-billed every unit already spent. Fifty is ~60 s, comfortably inside the deadline;
+    // the extra list call is 5 units against hundreds for the hydration.
+    const params = new URLSearchParams({ maxResults: String(Math.min(limit, 50)) });
     if (cursor) params.set("pageToken", cursor);
     const page = (await googleGet(
       this.provider,
