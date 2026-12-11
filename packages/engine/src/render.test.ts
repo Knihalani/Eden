@@ -366,6 +366,46 @@ describe("compactText", () => {
     expect(unrelatedOut).not.toContain("(713) 853-7554");
   });
 
+  test("contact channel asks keep one signature number for each named channel", () => {
+    const text = [
+      "Subject: Contact details",
+      "From: Alex Reed",
+      "",
+      "This looks fine.",
+      "",
+      "Alex.",
+      "",
+      "From: Morgan Lee",
+      "Sent: Tuesday, January 2, 2026 2:30 PM",
+      "Subject: Contact details",
+      "",
+      "The 2026 operations review remains on schedule, and the $200 variance is confirmed for the committee packet.",
+      "Please review the attachment before the 14:30 meeting and send any corrections by noon.",
+      "The regional team can answer operational questions after the review is complete.",
+      "",
+      "Best regards,",
+      "",
+      "Morgan",
+      "Morgan Lee",
+      "020 5555 0101 office",
+      "020 5555 0102 cell",
+      "020 5555 0103 fax",
+    ].join("\n");
+    const out = compactText(
+      text,
+      new Set(["office", "cell", "fax", "phone", "morgan"]),
+      160,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      true,
+    );
+    expect(out).toContain("020 5555 0101 office");
+    expect(out).toContain("020 5555 0102 cell");
+    expect(out).toContain("020 5555 0103 fax");
+  });
+
   test("parallel label focuses canonicalize the label expressions a request names", () => {
     expect(parallelLabelFocuses("What are Option-1 and option 2? Compare step 3 with Step-4.")).toEqual([
       "option-1",

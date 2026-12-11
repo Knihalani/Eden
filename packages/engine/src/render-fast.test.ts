@@ -152,6 +152,37 @@ describe("render's fast reading (D1881) against the reference", () => {
       );
   });
 
+  test("contact-channel coverage gives the reference's output", () => {
+    const text = [
+      "Subject: Contact details",
+      "From: Alex Reed",
+      "",
+      "This looks fine.",
+      "",
+      "Alex.",
+      "",
+      "From: Morgan Lee",
+      "Sent: Tuesday, January 2, 2026 2:30 PM",
+      "Subject: Contact details",
+      "",
+      "The 2026 operations review remains on schedule, and the $200 variance is confirmed for the committee packet.",
+      "Please review the attachment before the 14:30 meeting and send any corrections by noon.",
+      "The regional team can answer operational questions after the review is complete.",
+      "",
+      "Best regards,",
+      "",
+      "Morgan",
+      "Morgan Lee",
+      "020 5555 0101 office",
+      "020 5555 0102 cell",
+      "020 5555 0103 fax",
+    ].join("\n");
+    const focus = new Set(["office", "cell", "fax", "phone", "morgan"]);
+    expect(fast.compactText(text, focus, 160, undefined, undefined, undefined, undefined, true)).toBe(
+      ref.compactText(text, focus, 160, undefined, undefined, undefined, undefined, true),
+    );
+  });
+
   test("messageParts and compactText give the reference's output", () => {
     const r = rng(11);
     let compared = 0;

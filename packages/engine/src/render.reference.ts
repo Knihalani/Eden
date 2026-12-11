@@ -319,6 +319,15 @@ const contactNumberIn = (text: string): boolean => {
   return !!match && (match[0].match(/\d/g)?.length ?? 0) >= 9;
 };
 const CONTACT_FOCUS = /^(?:phone|phones|number|numbers|cell|mobile|fax|contact)$/i;
+const CONTACT_CHANNEL = /\b(office|work|cell|mobile|fax|home)\b/i;
+const contactChannel = (text: string): string | null => {
+  const match = CONTACT_CHANNEL.exec(text);
+  if (!match) return null;
+  const channel = match[1]!.toLowerCase();
+  if (channel === "work") return "office";
+  if (channel === "mobile") return "cell";
+  return channel;
+};
 // Recipient headers are noise until the request is itself about recipientship; then To/Cc/Bcc is the direct answer.
 // The singular roles stay out: "the recipient, Sam" usually introduces the person whose other fact is asked.
 // Bare "cc" stays out too: in source text it is as often a cost-centre code fragment as carbon-copy wording.
@@ -711,6 +720,28 @@ export function messageParts(
   return parts;
 }
 
+/** The best contact part for each channel the request names (office/work and cell/mobile are one channel each). */
+function contactChannelKeeps(
+  parts: readonly Part[],
+  focusWords: readonly string[],
+  ranked: readonly { k: number; s: number; bytes: number }[],
+): number[] {
+  if (!focusWords.some((word) => CONTACT_FOCUS.test(word))) return [];
+  const channels = new Set<string>();
+  focusWords.forEach((word) => {
+    const channel = contactChannel(word);
+    if (channel) channels.add(channel);
+  });
+  const keeps: number[] = [];
+  channels.forEach((channel) => {
+    const best = ranked
+      .filter((o) => o.s > 0 && contactNumberIn(parts[o.k]!.text) && contactChannel(parts[o.k]!.text) === channel)
+      .sort((a, b) => b.s - a.s)[0];
+    if (best) keeps.push(best.k);
+  });
+  return keeps;
+}
+
 /** The best-scoring part for each distinct parallel label value a plural or explicit request covers, breadth first. */
 function parallelLabelKeeps(
   parts: readonly Part[],
@@ -748,6 +779,19 @@ function parallelLabelKeeps(
     });
   });
   return keeps;
+}
+
+/** Structural breadth reservations for one compaction: parallel label values, then named contact channels. */
+function coverageKeeps(
+  parts: readonly Part[],
+  focusAll: readonly string[],
+  focusWords: readonly string[],
+  ranked: readonly { k: number; s: number; bytes: number }[],
+): number[] {
+  return [
+    ...parallelLabelKeeps(parts, focusAll, focusWords, ranked),
+    ...contactChannelKeeps(parts, focusWords, ranked),
+  ];
 }
 
 /** The parts that bear most on the request's words, at most `maxBytes`, in their own order, gaps marked "…". */
@@ -807,7 +851,7 @@ function pick(parts: Part[], focus: ReadonlySet<string>, maxBytes: number): stri
     keep.add(reserved.k);
     room -= reserved.bytes;
   }
-  for (const k of parallelLabelKeeps(parts, [...focus], [...focus], ranked)) {
+  for (const k of coverageKeeps(parts, [...focus], [...focus], ranked)) {
     const best = ranked[k]!;
     if (keep.has(k) || best.bytes > room) continue;
     keep.add(k);

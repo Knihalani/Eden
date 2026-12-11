@@ -87,6 +87,7 @@ Statuses are read from the text by heuristics, so read the row before relying on
 | D2282 | 2026-12-11 | Adopted: recipient headers are request-gated compaction evidence. | adopted |
 | D2283 | 2026-12-11 | Adopted: asked parallel labels reserve breadth before depth. | adopted |
 | D2284 | 2026-12-11 | Adopted: signature phone lines are request-gated compaction evidence. | adopted |
+| D2285 | 2026-12-11 | Adopted: named contact channels reserve breadth before depth. | adopted |
 | D2227 | 2026-12-08 | Adopted: the entity discipline reads whether the reader will read, not whether it is wired. | adopted |
 | D2218 | 2026-12-08 | Adopted: a currency amount outranks a bare digit in compaction. | adopted |
 | D2219 | 2026-12-08 | Adopted: a windowed enumeration ask scores the window's own events at a floor above lexical noise (`timedSynthesis`). | adopted |
