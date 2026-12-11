@@ -336,6 +336,8 @@ const contactChannel = (text: string): string | null => {
 // Bare "cc" stays out too: in source text it is as often a cost-centre code fragment as carbon-copy wording.
 const RECIPIENT_FOCUS = /^(?:recipients|invitees|copied|bcc)$/i;
 const RECIPIENT_HEADER = /^(?:to|cc|bcc):/i;
+// As the production scan: a chain's bare timestamp is noise unless the request reaches it.
+const DATE_LINE = /^(?:sent|date):\s/i;
 const PARALLEL_STEMS = ["option", "choice", "scenario", "step", "method"] as const;
 const PARALLEL_LABEL = /^(option|choice|scenario|step|method)\s*[- ]?(\d+)\b/i;
 // Reference copy of render.ts's MONEY (D2218): the parity tests pin the two implementations line for line.
@@ -519,6 +521,7 @@ export interface Part {
   header: boolean;
   /** Nine or more digits with at most four letters: dial-in noise unless the request makes it evidence. */
   numericOnly: boolean;
+  dateLine: boolean;
   /** A recipient header compaction used to drop: noise except when the request asks who received the message. */
   recipientHeader: boolean;
   /** A phone-shaped line after the sign-off: noise except when the request asks contact evidence. */
@@ -726,6 +729,7 @@ export function messageParts(
         quoted,
         header,
         numericOnly: (part.match(/\d/g)?.length ?? 0) >= 9 && (part.match(/[\p{L}]/gu)?.length ?? 0) <= 4,
+        dateLine: quoted && DATE_LINE.test(part),
         recipientHeader,
         signatureContact,
       });
@@ -924,7 +928,7 @@ function pick(parts: Part[], focus: ReadonlySet<string>, maxBytes: number): stri
   const constraint = parts.map((part) => CONSTRAINT_PART.test(part.text.toLowerCase()));
   const [countWord, contactNumber] = numberEvidenceOf(parts, asked.count, asked.contact);
   const [recipientEvidence, copiedEvidence] = recipientEvidenceOf(parts, asked.recipient, focus.has("copied"));
-  const numericNoise = parts.map((part, k) => part.numericOnly && !contactNumber[k]!);
+  const numericNoise = parts.map((part, k) => (part.numericOnly || part.dateLine) && !contactNumber[k]!);
   const evidenceBonus = parts.map(
     (part, k) =>
       (DIGIT.test(part.text) && !part.numericOnly ? 1 : 0) +

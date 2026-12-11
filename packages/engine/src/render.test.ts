@@ -327,10 +327,12 @@ describe("compactText", () => {
       true,
     );
     expect(recipientOut).toContain("To: Ana Shah; Daniel Brito; Priya Chen");
+    // Tight enough that the copied line must win its bytes over the longer recipient list: with the chain's
+    // timestamp no longer spending them (D2293), 120 bytes seats both.
     const copiedOut = compactText(
       text,
       new Set(["copied", "pricing"]),
-      120,
+      80,
       undefined,
       undefined,
       undefined,
@@ -521,6 +523,55 @@ describe("compactText", () => {
     expect(counted).toContain("additional month of prepayment invoicing");
     const uncounted = compactText(text, new Set(words), 260, undefined, undefined, undefined, undefined, true);
     expect(uncounted).not.toContain("additional month of prepayment invoicing");
+  });
+
+  test("a quoted chain's timestamp is noise unless the request reaches it (D2293)", () => {
+    const text = [
+      "Subject: Conference room charges",
+      "From: Casey Sender",
+      "",
+      "Are we getting a portion of the conference video?",
+      "",
+      "-----Original Message-----",
+      "From: Morgan Lee",
+      "Sent: Monday, 2 Nov 2026 10:00",
+      "To: Casey Sender",
+      "",
+      "The marketing conference room is not presently being charged to anyone.",
+    ].join("\n");
+    const compacted = compactText(
+      text,
+      new Set(["conference", "charged", "portion"]),
+      200,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      true,
+    );
+    expect(compacted).not.toContain("Sent: Monday");
+    expect(compacted).toContain("not presently being charged");
+    const temporal = compactText(
+      text,
+      new Set(["sent", "monday", "conference"]),
+      160,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      true,
+    );
+    expect(temporal).toContain("Sent: Monday");
+    // The item's own date is not the chain's: it stays.
+    const own = compactText(
+      "From: Robin Carter <r@x.example>\nDate: Sat, 24 Oct 2026 12:00\n\nMonday 2 Nov 2026 works.",
+      new Set(),
+      320,
+      () => false,
+      2026,
+      "Robin Carter",
+    );
+    expect(own).toContain("Date: Sat 24 Oct 12:00");
   });
 
   test("a focus word the frame repeats everywhere does not crowd out the rare answer (D2292)", () => {
