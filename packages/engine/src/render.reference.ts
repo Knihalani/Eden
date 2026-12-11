@@ -366,26 +366,34 @@ const TIME_OF_DAY_GREETING =
 const COURTESY =
   /^(sorry for (the|my) (slow|late|delayed) (reply|response)|quick one from me|thanks (again )?for (your time|getting back|the quick reply)|hope (you're|you are|all is) (well|keeping well))\b.{0,40}$/i;
 
-// A plaintext mail is hard-wrapped for display, not authored one sentence fragment a line: a long line that ends
-// before its sentence can continue on the next lowercase line. Join only that shape; digit-dense rows can instead be
-// table structure, so they join only a lowercase continuation whose indentation marks it as carried text, not a row.
+// A plaintext mail is hard-wrapped for display, not authored one sentence fragment a line: a long unclosed line
+// can continue on the next line. Lowercase is the conservative tell; a conjunction/preposition or dash is open syntax.
+// Digit-dense rows can instead be table structure, so they join only a lowercase continuation whose indentation
+// marks it as carried text, not a row.
 const WRAP_LIST = /^(?:[\d$€£#•*-]|[\w-]+\s*[=:])/;
 const WRAP_HEADER = /^(?:from|to|cc|bcc|sent|subject|date):/i;
 // Six digits in one fragment is date/table density, not ordinary prose wrapping.
 const WRAP_DIGIT_DENSE = 6;
+// These endings are syntactically open even when the carried text starts uppercase or numeric.
+const WRAP_OPEN_END = /\b(?:and|or|but|to|of|for|with|in|on|at|from|by|as|if|when|while|because|before|after)$/i;
 
 function rawQuote(line: string): string {
   return /^\s*(?:>\s?)+/.exec(line)?.[0] ?? "";
 }
 
+function sealedHardWrap(current: string, indented: boolean): boolean {
+  if (current.length < 40) return true;
+  if (WRAP_HEADER.test(current)) return true;
+  if ((current.match(/\d/g)?.length ?? 0) >= WRAP_DIGIT_DENSE && !indented) return true;
+  return /[.!?…:;]$/.test(current);
+}
+
 function hardWrapContinuation(current: string, following: string, indented: boolean): boolean {
-  if (current.length < 40) return false;
-  if (WRAP_HEADER.test(current)) return false;
-  if ((current.match(/\d/g)?.length ?? 0) >= WRAP_DIGIT_DENSE && !indented) return false;
-  if (/[.!?…:;]$/.test(current)) return false;
-  const continues = /^\p{Ll}/u.test(following) || /(?:—|–)$/.test(current);
-  if (!continues) return false;
-  return ![WRAP_LIST, WRAP_HEADER, THREAD_START, WROTE].some((pattern) => pattern.test(following));
+  if (sealedHardWrap(current, indented)) return false;
+  const open = WRAP_OPEN_END.test(current) || /(?:—|–|--)$/.test(current);
+  if (!open && !/^\p{Ll}/u.test(following)) return false;
+  if ([WRAP_HEADER, THREAD_START, WROTE].some((pattern) => pattern.test(following))) return false;
+  return (open && /^\d/.test(following)) || !WRAP_LIST.test(following);
 }
 
 function joinedWrap(line: string, next: string | undefined): string | null {
@@ -397,10 +405,11 @@ function joinedWrap(line: string, next: string | undefined): string | null {
   const current = line.slice(quote.length).trim();
   const following = afterQuote.trim();
   if (!hardWrapContinuation(current, following, indented)) return null;
-  return `${line.trimEnd()} ${following}`;
+  return `${line.trimEnd().replace(/--$/, "—")} ${following}`;
 }
 
-const WRAP_POSSIBLE = /\n[ \t]*(?:>[ \t]?)*\p{Ll}|[–—][ \t]*\n/u;
+const WRAP_POSSIBLE =
+  /\n[ \t]*(?:>[ \t]?)*\p{Ll}|[–—][ \t]*\n|--[ \t]*\n|\b(?:and|or|but|to|of|for|with|in|on|at|from|by|as|if|when|while|because|before|after)[ \t]*\n/u;
 
 function unwrapHardLines(text: string): string {
   if (!text.includes("\n") || text.includes("<br") || !WRAP_POSSIBLE.test(text)) return text;

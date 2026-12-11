@@ -123,6 +123,16 @@ describe("render's fast reading (D1881) against the reference", () => {
     }
   });
 
+  test("open hard-wrap continuations give the reference's output", () => {
+    const numeric = [
+      "Kim - we really need to get Lee Farrell locked down for either 11/3 or",
+      "11/17, so I can release Jane and Barry the other weekend.",
+    ].join("\n");
+    expect(fast.messageParts(numeric)).toEqual(ref.messageParts(numeric));
+    const dashed = ["Hattie came up here to play with her grandchildren --", "Christina and Reid."].join("\n");
+    expect(fast.messageParts(dashed)).toEqual(ref.messageParts(dashed));
+  });
+
   test("counted-list coverage gives the reference's output", () => {
     const text = [
       "Subject: Transportation variance",
