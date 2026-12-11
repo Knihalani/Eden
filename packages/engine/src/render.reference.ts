@@ -319,6 +319,9 @@ const contactNumberIn = (text: string): boolean => {
   return !!match && (match[0].match(/\d/g)?.length ?? 0) >= 9;
 };
 const CONTACT_FOCUS = /^(?:phone|phones|number|numbers|cell|mobile|fax|contact)$/i;
+const COUNT_ASK_FOCUS = "count-ask";
+const COUNT_WORD =
+  /\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)\b/i;
 const CONTACT_CHANNEL = /\b(office|work|cell|mobile|fax|home)\b/i;
 const contactChannel = (text: string): string | null => {
   const match = CONTACT_CHANNEL.exec(text);
@@ -796,24 +799,53 @@ function coverageKeeps(
   ];
 }
 
+/** Whether the request asks recipient, count and contact evidence. */
+function evidenceAsked(focus: ReadonlySet<string>): { recipient: boolean; count: boolean; contact: boolean } {
+  const count = [...focus].includes(COUNT_ASK_FOCUS);
+  return {
+    recipient: [...focus].some((word) => RECIPIENT_FOCUS.test(word)),
+    count,
+    contact: [...focus].some((word) => CONTACT_FOCUS.test(word) && (!count || !/^numbers?$/.test(word))),
+  };
+}
+
+/** Count number-word and contact phone-number evidence flags, aligned with `parts`. */
+function numberEvidenceOf(parts: readonly Part[], countAsked: boolean, contactAsked: boolean): [boolean[], boolean[]] {
+  return [
+    parts.map((part) => countAsked && COUNT_WORD.test(part.text)),
+    parts.map((part) => contactAsked && contactNumberIn(part.text)),
+  ];
+}
+
+/** Recipient and copied-header evidence flags, aligned with `parts`. */
+function recipientEvidenceOf(
+  parts: readonly Part[],
+  recipientAsked: boolean,
+  copiedAsked: boolean,
+): [boolean[] | null, boolean[] | null] {
+  return [
+    recipientAsked ? parts.map((part) => part.header && RECIPIENT_HEADER.test(part.text)) : null,
+    copiedAsked ? parts.map((part) => part.header && /^cc:/i.test(part.text)) : null,
+  ];
+}
+
 /** The parts that bear most on the request's words, at most `maxBytes`, in their own order, gaps marked "…". */
 function pick(parts: Part[], focus: ReadonlySet<string>, maxBytes: number): string {
-  const recipientAsked = [...focus].some((word) => RECIPIENT_FOCUS.test(word));
-  const contactAsked = [...focus].some((word) => CONTACT_FOCUS.test(word));
-  parts = parts.filter((part) => (recipientAsked || !part.recipientHeader) && (contactAsked || !part.signatureContact));
+  const asked = evidenceAsked(focus);
+  parts = parts.filter(
+    (part) => (asked.recipient || !part.recipientHeader) && (asked.contact || !part.signatureContact),
+  );
   const focusedCounts = parts.map(
     (part) => (part.text.toLowerCase().match(WORDS) ?? []).filter((w) => focus.has(w)).length,
   );
   const constraint = parts.map((part) => CONSTRAINT_PART.test(part.text.toLowerCase()));
-  const contactNumber = parts.map((part) => contactAsked && contactNumberIn(part.text));
-  const recipientEvidence = recipientAsked
-    ? parts.map((part) => part.header && RECIPIENT_HEADER.test(part.text))
-    : null;
-  const copiedEvidence = focus.has("copied") ? parts.map((part) => part.header && /^cc:/i.test(part.text)) : null;
+  const [countWord, contactNumber] = numberEvidenceOf(parts, asked.count, asked.contact);
+  const [recipientEvidence, copiedEvidence] = recipientEvidenceOf(parts, asked.recipient, focus.has("copied"));
   const numericNoise = parts.map((part, k) => part.numericOnly && !contactNumber[k]!);
   const evidenceBonus = parts.map(
     (part, k) =>
       (DIGIT.test(part.text) && !part.numericOnly ? 1 : 0) +
+      (countWord[k]! ? 1 : 0) +
       (contactNumber[k]! ? 1 : 0) +
       (recipientEvidence?.[k] === true ? 1 : 0) +
       (copiedEvidence?.[k] === true ? 1 : 0) +
@@ -846,7 +878,10 @@ function pick(parts: Part[], focus: ReadonlySet<string>, maxBytes: number): stri
   let room = maxBytes;
   const reservable = parts.map(
     (part, k) =>
-      (!part.quoted && constraint[k]! && focusedCounts[k]! > 0) || contactNumber[k]! || recipientEvidence?.[k] === true,
+      (!part.quoted && constraint[k]! && focusedCounts[k]! > 0) ||
+      countWord[k]! ||
+      contactNumber[k]! ||
+      recipientEvidence?.[k] === true,
   );
   const reserved = ranked.filter((o) => reservable[o.k]! && o.s > 0).sort((a, b) => b.s - a.s)[0];
   if (reserved && reserved.bytes <= room) {

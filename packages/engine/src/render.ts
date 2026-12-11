@@ -469,6 +469,10 @@ const contactNumberIn = (text: string): boolean => {
   return !!match && (match[0].match(/\d/g)?.length ?? 0) >= 9;
 };
 const CONTACT_FOCUS = /^(?:phone|phones|number|numbers|cell|mobile|fax|contact)$/i;
+const COUNT_ASK = /\b(?:how\s+many|number\s+of)\b/i;
+const COUNT_ASK_FOCUS = "count-ask";
+const COUNT_WORD =
+  /\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)\b/i;
 const CONTACT_CHANNEL = /\b(office|work|cell|mobile|fax|home)\b/i;
 const contactChannel = (text: string): string | null => {
   const match = CONTACT_CHANNEL.exec(text);
@@ -490,6 +494,11 @@ const PARALLEL_LABEL_FOCUS = /\b(option|choice|scenario|step|method)\s*[- ]?(\d+
 /** Canonical focus entries for parallel labels a request names (`Option-1` is `option-1`). */
 export function parallelLabelFocuses(text: string): string[] {
   return [...new Set([...text.toLowerCase().matchAll(PARALLEL_LABEL_FOCUS)].map((m) => `${m[1]}-${m[2]}`))];
+}
+
+/** Canonical focus entry for a request that explicitly asks a count (`how many`, `number of`). */
+export function countAskFocuses(text: string): string[] {
+  return COUNT_ASK.test(text) ? [COUNT_ASK_FOCUS] : [];
 }
 // A currency amount is the fact a payment question is for (D2218): at the candidates' byte budget a digit alone
 // earns a phone number, a tracking id and the amount the same score, and the amount is the piece the cut takes —
@@ -1139,6 +1148,31 @@ function withoutMarkedParts(
   return [filteredParts, filteredKeys];
 }
 
+/** Whether the request asks recipient, count and contact evidence. */
+function evidenceAsked(
+  focusAll: readonly string[],
+  focusWords: readonly string[],
+): {
+  recipient: boolean;
+  count: boolean;
+  contact: boolean;
+} {
+  const count = focusAll.includes(COUNT_ASK_FOCUS);
+  return {
+    recipient: focusWords.some((word) => RECIPIENT_FOCUS.test(word)),
+    count,
+    contact: focusWords.some((word) => CONTACT_FOCUS.test(word) && (!count || !/^numbers?$/.test(word))),
+  };
+}
+
+/** Count number-word and contact phone-number evidence flags, aligned with `parts`. */
+function numberEvidenceOf(parts: readonly Part[], countAsked: boolean, contactAsked: boolean): [boolean[], boolean[]] {
+  return [
+    parts.map((part) => countAsked && COUNT_WORD.test(part.text)),
+    parts.map((part) => contactAsked && contactNumberIn(part.text)),
+  ];
+}
+
 /** `parts` and `keys` with request-irrelevant marked noise gone, unchanged when the request asks for it. */
 function requestNoiseFiltered(
   parts: Part[],
@@ -1263,19 +1297,19 @@ function pick(
   focusAll: readonly string[] = [...focus],
   focusWords: readonly string[] = focusWordsOf(focusAll),
 ): string {
-  const recipientAsked = focusWords.some((word) => RECIPIENT_FOCUS.test(word));
-  const contactAsked = focusWords.some((word) => CONTACT_FOCUS.test(word));
-  [parts, keys] = requestNoiseFiltered(parts, keys, recipientAsked, contactAsked);
+  const asked = evidenceAsked(focusAll, focusWords);
+  [parts, keys] = requestNoiseFiltered(parts, keys, asked.recipient, asked.contact);
   const focusedCounts = parts.map((_, k) => focusCount(keys[k]!, focusWords, focusAll));
   const hardConstraint = keys.map((key) => CONSTRAINT_PART.test(key));
   const negativeConstraint = keys.map((key) => NEGATIVE_CONSTRAINT_PART.test(key));
   const constraint = keys.map((_, k) => hardConstraint[k]! || negativeConstraint[k]!);
-  const contactNumber = parts.map((part) => contactAsked && contactNumberIn(part.text));
-  const recipient = recipientEvidenceOf(parts, recipientAsked, focusWords.includes("copied"));
+  const [countWord, contactNumber] = numberEvidenceOf(parts, asked.count, asked.contact);
+  const recipient = recipientEvidenceOf(parts, asked.recipient, focusWords.includes("copied"));
   const numericNoise = parts.map((part, k) => part.numericOnly && !contactNumber[k]!);
   const evidenceBonus = parts.map(
     (part, k) =>
       (DIGIT.test(part.text) && !part.numericOnly ? 1 : 0) +
+      (countWord[k]! ? 1 : 0) +
       (contactNumber[k]! ? 1 : 0) +
       (recipient.recipient?.[k] === true ? 1 : 0) +
       (recipient.copied?.[k] === true ? 1 : 0) +
@@ -1317,6 +1351,7 @@ function pick(
   const reservable = parts.map(
     (part, k) =>
       (!part.quoted && constraint[k]! && focusedCounts[k]! > 0) ||
+      countWord[k]! ||
       contactNumber[k]! ||
       recipient.recipient?.[k] === true,
   );

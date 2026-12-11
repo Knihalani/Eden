@@ -59,6 +59,22 @@ describe("focusOf", () => {
     expect(focus.has("option-1")).toBe(true);
     expect(focus.has("option-2")).toBe(true);
   });
+
+  test("keeps a canonical count expression beside the request's words", () => {
+    const cue = {
+      text: "What is the number of wells involved?",
+      entities: [],
+      key: "k2",
+      id: "id2",
+      time: null,
+      at: 0,
+      raw: "",
+      offset: 0,
+    };
+    const focus = focusOf(cue);
+    expect(focus.has("number")).toBe(true);
+    expect(focus.has("count-ask")).toBe(true);
+  });
 });
 
 describe("observe", () => {
