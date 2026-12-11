@@ -725,6 +725,57 @@ export function messageParts(
   return parts;
 }
 
+const ENUMERATION_INTRO = /\b(?:following|as follows)\s*:\s*$/i;
+const ENUMERATION_COUNT = new Map([
+  ["two", 2],
+  ["three", 3],
+  ["four", 4],
+  ["five", 5],
+  ["six", 6],
+  ["seven", 7],
+  ["eight", 8],
+  ["nine", 9],
+  ["ten", 10],
+]);
+
+function enumerationCount(focusWords: readonly string[]): number {
+  for (const word of focusWords) {
+    const count = ENUMERATION_COUNT.get(word) ?? 0;
+    if (count > 0) return count;
+  }
+  return 0;
+}
+
+function enumerationRows(
+  parts: readonly Part[],
+  start: number,
+  count: number,
+  ranked: readonly { k: number; s: number; bytes: number }[],
+): number[] {
+  const keeps: number[] = [];
+  for (let j = start + 1; j < parts.length && keeps.length < count; j++) {
+    if (!WRAP_LIST.test(parts[j]!.text)) break;
+    if (ranked[j]!.s > 0) keeps.push(j);
+  }
+  return keeps;
+}
+
+/** Positive-scoring list rows after a "following:" introduction, up to the request's cardinal count. */
+function enumerationKeeps(
+  parts: readonly Part[],
+  focusWords: readonly string[],
+  ranked: readonly { k: number; s: number; bytes: number }[],
+): number[] {
+  const count = enumerationCount(focusWords);
+  if (count === 0) return [];
+  for (let k = 0; k < parts.length; k++) {
+    if (!ENUMERATION_INTRO.test(parts[k]!.text)) continue;
+    const rows = enumerationRows(parts, k, count, ranked);
+    if (rows.length > 0) return rows;
+  }
+  return [];
+}
+
 /** The best contact part for each channel the request names (office/work and cell/mobile are one channel each). */
 function contactChannelKeeps(
   parts: readonly Part[],
@@ -794,6 +845,7 @@ function coverageKeeps(
   ranked: readonly { k: number; s: number; bytes: number }[],
 ): number[] {
   return [
+    ...enumerationKeeps(parts, focusWords, ranked),
     ...parallelLabelKeeps(parts, focusAll, focusWords, ranked),
     ...contactChannelKeeps(parts, focusWords, ranked),
   ];
