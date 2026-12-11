@@ -159,6 +159,35 @@ describe("render's fast reading (D1881) against the reference", () => {
       );
   });
 
+  test("count-ask evidence gives the reference's output", () => {
+    const text = [
+      "Subject: FW: Tie in",
+      "From: Alex Reed",
+      "",
+      "Can you follow up with the marketing contact?",
+      "",
+      "Alex.",
+      "",
+      "From: Morgan Lee",
+      "Sent: Tuesday, January 2, 2026 2:30 PM",
+      "Subject: Tie in",
+      "",
+      "Volume = 200 mcfd",
+      "line = TG385",
+      "Three well at first",
+      "location = WCRR BLK 1 SEC 30",
+      "",
+      "Regards,",
+      "",
+      "Morgan Lee",
+      "020 5555 0104 office",
+    ].join("\n");
+    const focus = new Set(["number", "wells", "volume", "200", "mcfd", "line", "tg385", "count-ask"]);
+    expect(fast.compactText(text, focus, 180, undefined, undefined, undefined, undefined, true)).toBe(
+      ref.compactText(text, focus, 180, undefined, undefined, undefined, undefined, true),
+    );
+  });
+
   test("contact-channel coverage gives the reference's output", () => {
     const text = [
       "Subject: Contact details",

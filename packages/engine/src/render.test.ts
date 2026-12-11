@@ -7,6 +7,7 @@ import {
   CHECKED_WHY_LEAD,
   LOOKUP_LEAD,
   compactText,
+  countAskFocuses,
   messageParts,
   parallelLabelFocuses,
   PACKET_COVERS_LINE,
@@ -374,6 +375,47 @@ describe("compactText", () => {
       true,
     );
     expect(unrelatedOut).not.toContain("(713) 853-7554");
+  });
+
+  test("a count ask keeps a number-word answer instead of reading bare number as contact", () => {
+    const text = [
+      "Subject: FW: Tie in",
+      "From: Alex Reed",
+      "",
+      "Can you follow up with the marketing contact?",
+      "",
+      "Alex.",
+      "",
+      "From: Morgan Lee",
+      "Sent: Tuesday, January 2, 2026 2:30 PM",
+      "Subject: Tie in",
+      "",
+      "I contacted the representative for the locations and volumes.",
+      "Volume = 200 mcfd",
+      "line = TG385",
+      "Three well at first",
+      "location = WCRR BLK 1 SEC 30",
+      "",
+      "Regards,",
+      "",
+      "Morgan Lee",
+      "020 5555 0104 office",
+    ].join("\n");
+    const question = "What is the number of wells involved in the tie-in with a volume of 200 mcfd and line TG385?";
+    const words = ["number", "wells", "involved", "tie", "volume", "200", "mcfd", "line", "tg385"];
+    const countFocus = new Set([...words, ...countAskFocuses(question)]);
+    const countOut = compactText(text, countFocus, 180, undefined, undefined, undefined, undefined, true);
+    expect(countOut).toContain("Three well at first");
+    expect(countOut).not.toContain("020 5555 0104 office");
+    const contactFocus = new Set(words);
+    const contactOut = compactText(text, contactFocus, 180, undefined, undefined, undefined, undefined, true);
+    expect(contactOut).toContain("020 5555 0104 office");
+  });
+
+  test("count ask focuses canonicalize explicit count questions", () => {
+    expect(countAskFocuses("How many wells are involved?")).toEqual(["count-ask"]);
+    expect(countAskFocuses("What is the number of wells involved?")).toEqual(["count-ask"]);
+    expect(countAskFocuses("What is the phone number?")).toEqual([]);
   });
 
   test("contact channel asks keep one signature number for each named channel", () => {
