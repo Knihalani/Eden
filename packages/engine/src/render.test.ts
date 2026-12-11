@@ -208,6 +208,28 @@ describe("compactText", () => {
     );
   });
 
+  test("a section label joins the body it heads, and never the rule that follows a signature", () => {
+    const memo = [
+      "Subject: Upgrade information",
+      "",
+      "Please read the following for information regarding the upgrade.",
+      "",
+      "Business Query Users",
+      "Currently Business Query will have to be installed locally on each PC.",
+      "Someone will be contacting you to arrange the installation.",
+    ].join("\n");
+    const texts = messageParts(memo).map((part) => part.text);
+    expect(texts).toContain(
+      "Business Query Users Currently Business Query will have to be installed locally on each PC.",
+    );
+    // A title-case name after a sign-off is not a section: the line under it is a rule, not a body.
+    const signed = ["Thanks", "Kim Kouri", "=====================================", "The meeting is Tuesday."].join(
+      "\n",
+    );
+    const signedTexts = messageParts(signed).map((part) => part.text);
+    expect(signedTexts).not.toContain("Kim Kouri =====================================");
+  });
+
   test("an opening thank-you is a courtesy, not the sign-off: the body it introduces survives", () => {
     // Confirmation mail almost always opens "Thank you. We've received your…": sentence-splitting divorced the
     // courtesy from its sentence and the sign-off test ended the message there, so exactly the items that carry
