@@ -461,6 +461,14 @@ export function spacedOut(s: string): boolean {
 }
 const SPACING = /[\t\r\f\v]/;
 const DIGIT = /\d/;
+// Phone-shaped digits are evidence for a contact question, noise otherwise: the same dial-in line D2211 drops
+// from a meeting compaction is the office/cell/fax answer a contact ask exists for.
+const CONTACT_NUMBER = /\d[\d(). -]{7,}\d/;
+const contactNumberIn = (text: string): boolean => {
+  const match = CONTACT_NUMBER.exec(text);
+  return !!match && (match[0].match(/\d/g)?.length ?? 0) >= 9;
+};
+const CONTACT_FOCUS = /^(?:phone|phones|number|numbers|cell|mobile|fax|contact)$/i;
 // A currency amount is the fact a payment question is for (D2218): at the candidates' byte budget a digit alone
 // earns a phone number, a tracking id and the amount the same score, and the amount is the piece the cut takes —
 // measured on the real corpus, the order confirmation's "£17.58" died beside its surviving "Total" label while
@@ -586,6 +594,8 @@ export interface Part {
   text: string;
   quoted: boolean;
   header: boolean;
+  /** Nine or more digits with at most four letters: dial-in noise unless the request makes it evidence. */
+  numericOnly: boolean;
 }
 
 /**
@@ -1002,20 +1012,18 @@ function allParts(
         if (titleWords.length >= ECHO_RUN) part = withoutEcho(part, titleWords);
         if (COURTESY.test(part)) continue;
       }
-      if (
-        part.length < 3 ||
-        PLEASANTRY.test(part) ||
-        BOILERPLATE.test(part) ||
-        DIAL_IN.test(part) ||
-        ((part.match(/\d/g)?.length ?? 0) >= 9 && (part.match(/[\p{L}]/gu)?.length ?? 0) <= 4)
-      )
-        continue;
+      if (part.length < 3 || PLEASANTRY.test(part) || BOILERPLATE.test(part) || DIAL_IN.test(part)) continue;
       const key = part.toLowerCase();
       if (seen.has(key)) continue;
       seen.add(key);
       // The known test (`unknownParts`) drops a part the conversation has already said (every content word in it):
       // the agent has it. A sender stays: who said the rest is not in its words.
-      parts.push({ text: part, quoted, header });
+      parts.push({
+        text: part,
+        quoted,
+        header,
+        numericOnly: (part.match(/\d/g)?.length ?? 0) >= 9 && (part.match(/[\p{L}]/gu)?.length ?? 0) <= 4,
+      });
       keys.push(key);
     }
   }
@@ -1032,16 +1040,25 @@ function pick(
   focusWords: readonly string[] = focusWordsOf(focusAll),
 ): string {
   const focusedCounts = parts.map((_, k) => focusCount(keys[k]!, focusWords, focusAll));
+  const contactAsked = focusWords.some((word) => CONTACT_FOCUS.test(word));
   const hardConstraint = keys.map((key) => CONSTRAINT_PART.test(key));
   const negativeConstraint = keys.map((key) => NEGATIVE_CONSTRAINT_PART.test(key));
   const constraint = keys.map((_, k) => hardConstraint[k]! || negativeConstraint[k]!);
+  const contactNumber = parts.map((part) => contactAsked && contactNumberIn(part.text));
+  const numericNoise = parts.map((part, k) => part.numericOnly && !contactNumber[k]!);
+  const evidenceBonus = parts.map(
+    (part, k) =>
+      (DIGIT.test(part.text) && !part.numericOnly ? 1 : 0) +
+      (contactNumber[k]! ? 1 : 0) +
+      (MONEY.test(part.text) ? 1 : 0),
+  );
   const score = (part: Part, k: number) => {
     let n = k === 0 ? 0.5 : 0;
     // Its words in `focus`, read from its text in lower case (`readParts`' keys).
     const focused = focusedCounts[k]!;
+    if (numericNoise[k]! && focused === 0) return -1;
     n += focused;
-    n += DIGIT.test(part.text) ? 1 : 0;
-    n += MONEY.test(part.text) ? 1 : 0;
+    n += evidenceBonus[k]!;
     // A quote earns the bonus only when the request itself ties it here: a reaffirmed term can still outrank an
     // unrelated restriction, while an old prohibition with no bearing is not promoted into a current clearance.
     n += (!part.quoted || focused > 0) && hardConstraint[k]! ? 1.75 : 0;
@@ -1063,11 +1080,12 @@ function pick(
     }
     if (q.s > cap) q.s = cap;
   }
-  const whole = parts.filter((p, k) => !p.quoted || ranked[k]!.s > 0).map((p) => p.text);
+  const whole = parts.filter((p, k) => ranked[k]!.s > (p.quoted ? 0 : -1)).map((p) => p.text);
   // The joined text's bytes are its parts' and a space between each (no pair of surrogates forms across a space), so
   // the text is joined only when it is the answer or must be cut (D1933).
   let wholeBytes = whole.length > 0 ? whole.length - 1 : 0;
-  for (let k = 0; k < parts.length; k++) if (!parts[k]!.quoted || ranked[k]!.s > 0) wholeBytes += ranked[k]!.bytes - 3;
+  for (let k = 0; k < parts.length; k++)
+    if (ranked[k]!.s > (parts[k]!.quoted ? 0 : -1)) wholeBytes += ranked[k]!.bytes - 3;
   if (wholeBytes <= maxBytes) return whole.join(" ");
   const keep = new Set<number>();
   let room = maxBytes;
@@ -1075,9 +1093,10 @@ function pick(
   // considered ("one allotment plot is registered…" over "a second is rejected unless the first is surrendered").
   // Reserve the best unquoted constraint the request itself ties here; quoted restrictions still compete by score,
   // so a stale quoted prohibition cannot displace a current clearance.
-  const reserved = ranked
-    .filter((o) => !parts[o.k]!.quoted && constraint[o.k]! && focusedCounts[o.k]! > 0)
-    .sort((a, b) => b.s - a.s)[0];
+  const reservable = parts.map(
+    (part, k) => (!part.quoted && constraint[k]! && focusedCounts[k]! > 0) || contactNumber[k]!,
+  );
+  const reserved = ranked.filter((o) => reservable[o.k]! && o.s > 0).sort((a, b) => b.s - a.s)[0];
   if (reserved && reserved.bytes <= room) {
     keep.add(reserved.k);
     room -= reserved.bytes;
