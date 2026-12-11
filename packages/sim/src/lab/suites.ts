@@ -6,6 +6,7 @@
 import { addRareSources, RARE_SOURCE_IDS } from "../rare-sources";
 import { buildWorld, type World } from "../world";
 import { plantHidden, type HiddenTask } from "./hidden-context";
+import { plantAsk1 } from "./hidden-ask1";
 import { plantDev6a } from "./hidden-dev6a";
 import { plantDev6b } from "./hidden-dev6b";
 import { plantHeldout } from "./hidden-heldout";
@@ -99,6 +100,7 @@ const PREPARE: Record<string, (world: World, seed: number) => void> = {
   dev20b: (w, s) => void addRareSources(w, s),
   dev20c: (w, s) => void addRareSources(w, s),
   dev20d: (w, s) => void addRareSources(w, s),
+  ask1: (w, s) => void addRareSources(w, s),
 };
 
 /**
@@ -276,6 +278,9 @@ export const SUITES: Record<string, Plant> = {
   dev20b: needsPrepared("dev20b", withBefore(plantDev20b, dev20bBefore)),
   dev20c: needsPrepared("dev20c", withBefore(plantDev20c, dev20cBefore)),
   dev20d: needsPrepared("dev20d", withBefore(plantDev20d, dev20dBefore)),
+  // The implicit-ask tuning matrix (D2275's generalisation check): pure question pushes whose planted items are
+  // answer evidence rather than action-changing constraints. Not held out: tune on it, but keep it out of `all`.
+  ask1: needsPrepared("ask1", plantAsk1),
   // P2's reworded train (Q6): the same tasks, indirect wording. Tune on them as on train; not in `all`.
   ...Object.fromEntries(
     [plantTrain1, plantTrain2, plantTrain3, plantTrain4, plantTrain5, plantTrain6].map((p, i) => {
@@ -327,7 +332,7 @@ export const UNREAD_BLIND: string[] = [];
  * P7's suites (D871, D873), P2's `train-rw` and F8's `dev20` (D1100) stay out of `all`, so `--suite all` measures
  * what it measured before them.
  */
-const NOT_IN_ALL = ["longtail", ...REWORDED_TRAIN, ...TRAIN_RW, ...DEV20];
+const NOT_IN_ALL = ["longtail", ...REWORDED_TRAIN, ...TRAIN_RW, ...DEV20, "ask1"];
 // Generated suites (D884) stay out of `all` too: their splits are not in git, and `all` means the hand-written suites.
 const ALL = SUITE_NAMES.filter((n) => !UNRUN_BLIND.includes(n) && !NOT_IN_ALL.includes(n) && !n.startsWith("synth"));
 const SYNTH_SPLITS = ["synth-train", "synth-val", "synth-test"];

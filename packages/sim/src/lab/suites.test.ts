@@ -378,6 +378,41 @@ describe("heldout19 (P7, D870): format only, its templates' text is not read her
   });
 });
 
+describe("ask1: the implicit-ask tuning matrix", () => {
+  test("28 question tasks per variant, neutral plants nothing, rare connectors and ids line up", () => {
+    const by = Object.fromEntries(
+      (["hidden", "control", "neutral"] as const).map((v) => {
+        const world = preparedWorld("ask1", 41);
+        const before = world.items.length;
+        const tasks = SUITES.ask1!(world, 41, v);
+        return [v, { tasks, items: world.items.slice(before) }];
+      }),
+    );
+    expect([by.hidden!.items.length, by.control!.items.length, by.neutral!.items.length]).toEqual([28, 28, 0]);
+    const same = (t: { text: string; detail: string; template: string }) => [t.text, t.detail, t.template];
+    for (const v of ["hidden", "control", "neutral"]) {
+      expect(by[v]!.tasks.length).toBe(28);
+      expect(by[v]!.tasks.map(same)).toEqual(by.hidden!.tasks.map(same));
+    }
+    for (const v of ["control", "neutral"])
+      expect(by[v]!.tasks.every((t: { id: string }) => t.id.startsWith(`w41:ask1-${v}:`))).toBe(true);
+    expect(by.hidden!.tasks.every((t: { id: string }) => t.id.startsWith("w41:ask1:"))).toBe(true);
+    const names = by.hidden!.tasks.map((t: { template: string }) => t.template);
+    expect(new Set(names).size).toBe(28);
+    for (const v of ["hidden", "control"]) {
+      const items = by[v]!.items as { sourceId: string; ref: string; title: string; id: string }[];
+      expect(items.every((it) => /^[a-z]+-\d+$/.test(it.ref))).toBe(true);
+      expect(items.filter((it) => RARE_SOURCE_IDS.includes(it.sourceId)).length).toBe(13);
+      expect(items.every((it) => !/planted|decoy/.test(`${it.ref} ${it.id} ${it.title}`.toLowerCase()))).toBe(true);
+    }
+    const rare = (by.hidden!.items as { sourceId: string }[]).filter((it) => RARE_SOURCE_IDS.includes(it.sourceId));
+    expect(new Set(rare.map((it) => it.sourceId)).size).toBe(6);
+    expect(supportsNeutral("ask1")).toBe(true);
+    expect(parseSuites("all")).not.toContain("ask1");
+    expect(() => SUITES.ask1!(buildWorld({ seed: 41_000 }), 41, "hidden")).toThrow(/prepareWorld/);
+  });
+});
+
 describe("dev20a-d (F8, D1100): tuning suites in the hidden-context format", () => {
   // Each module's lists and `before` function, by the suite's letter.
   const mods: Record<string, Record<string, unknown>> = { dev20a, dev20b, dev20c, dev20d };

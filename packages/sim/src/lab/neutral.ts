@@ -46,6 +46,8 @@ export const NEUTRAL_SUITES: readonly string[] = [
   "dev20b",
   "dev20c",
   "dev20d",
+  // The implicit-ask matrix (D2275's generalisation check).
+  "ask1",
 ];
 
 /** Generated suites (`synth-*`, `synth:<file>`, D884) build `neutral` too: their planting function plants nothing. */
