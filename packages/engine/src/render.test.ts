@@ -193,6 +193,19 @@ describe("compactText", () => {
     );
     const uppercaseIndentedNumeric = indentedNumeric.replace("    january", "    January");
     expect(messageParts(uppercaseIndentedNumeric).map((part) => part.text)).toContain("January through may");
+
+    const openNumeric = [
+      "Kim - we really need to get Lee Farrell locked down for either 11/3 or",
+      "11/17, so I can release Jane and Barry the other weekend.",
+    ].join("\n");
+    expect(messageParts(openNumeric).map((part) => part.text)).toContain(
+      "Kim - we really need to get Lee Farrell locked down for either 11/3 or 11/17, so I can release Jane and Barry the other weekend.",
+    );
+
+    const dashed = ["Hattie came up here to play with her grandchildren --", "Christina and Reid."].join("\n");
+    expect(messageParts(dashed).map((part) => part.text)).toContain(
+      "Hattie came up here to play with her grandchildren — Christina and Reid.",
+    );
   });
 
   test("an opening thank-you is a courtesy, not the sign-off: the body it introduces survives", () => {
