@@ -313,6 +313,12 @@ const PLEASANTRY =
   /^(shout if|let me know (if|what)|hope (you|your|all)|see you (then|soon)|thanks|thank you|looking forward|following up on|happy to help|have a (great|good|nice)|speak soon|talk soon|any questions)\b.{0,50}$/i;
 const WORDS = /[\p{L}\p{N}]+/gu;
 const DIGIT = /\d/;
+const CONTACT_NUMBER = /\d[\d(). -]{7,}\d/;
+const contactNumberIn = (text: string): boolean => {
+  const match = CONTACT_NUMBER.exec(text);
+  return !!match && (match[0].match(/\d/g)?.length ?? 0) >= 9;
+};
+const CONTACT_FOCUS = /^(?:phone|phones|number|numbers|cell|mobile|fax|contact)$/i;
 // Reference copy of render.ts's MONEY (D2218): the parity tests pin the two implementations line for line.
 const MONEY = /[£$€]\s?\d(?:[.,]\d+)?|\b\d+(?:[.,]\d+)?\s?(?:usd|gbp|eur|cad|aud)\b/i;
 // Qualification and constraint words mark the part most likely to reverse what the positive answer around it
@@ -429,6 +435,8 @@ export interface Part {
   text: string;
   quoted: boolean;
   header: boolean;
+  /** Nine or more digits with at most four letters: dial-in noise unless the request makes it evidence. */
+  numericOnly: boolean;
 }
 
 /**
@@ -604,14 +612,7 @@ export function messageParts(
         if (titleWords.length >= ECHO_RUN) part = withoutEcho(part, titleWords);
         if (COURTESY.test(part)) continue;
       }
-      if (
-        part.length < 3 ||
-        PLEASANTRY.test(part) ||
-        BOILERPLATE.test(part) ||
-        DIAL_IN.test(part) ||
-        ((part.match(/\d/g)?.length ?? 0) >= 9 && (part.match(/[\p{L}]/gu)?.length ?? 0) <= 4)
-      )
-        continue;
+      if (part.length < 3 || PLEASANTRY.test(part) || BOILERPLATE.test(part) || DIAL_IN.test(part)) continue;
       const key = part.toLowerCase();
       if (seen.has(key)) continue;
       // Nothing the conversation has not already said (every content word in it): the agent has this part. A sender
@@ -623,7 +624,12 @@ export function messageParts(
       if (!/^from:/.test(key) && !words.some((w) => (w.length > 1 || !anyLong) && !isStopword(w) && !known(w)))
         continue;
       seen.add(key);
-      parts.push({ text: part, quoted, header });
+      parts.push({
+        text: part,
+        quoted,
+        header,
+        numericOnly: (part.match(/\d/g)?.length ?? 0) >= 9 && (part.match(/[\p{L}]/gu)?.length ?? 0) <= 4,
+      });
     }
   }
   return parts;
@@ -634,13 +640,22 @@ function pick(parts: Part[], focus: ReadonlySet<string>, maxBytes: number): stri
   const focusedCounts = parts.map(
     (part) => (part.text.toLowerCase().match(WORDS) ?? []).filter((w) => focus.has(w)).length,
   );
+  const contactAsked = [...focus].some((word) => CONTACT_FOCUS.test(word));
   const constraint = parts.map((part) => CONSTRAINT_PART.test(part.text.toLowerCase()));
+  const contactNumber = parts.map((part) => contactAsked && contactNumberIn(part.text));
+  const numericNoise = parts.map((part, k) => part.numericOnly && !contactNumber[k]!);
+  const evidenceBonus = parts.map(
+    (part, k) =>
+      (DIGIT.test(part.text) && !part.numericOnly ? 1 : 0) +
+      (contactNumber[k]! ? 1 : 0) +
+      (MONEY.test(part.text) ? 1 : 0),
+  );
   const score = (part: Part, k: number) => {
     let n = k === 0 ? 0.5 : 0;
     const focused = focusedCounts[k]!;
+    if (numericNoise[k]! && focused === 0) return -1;
     n += focused;
-    n += DIGIT.test(part.text) ? 1 : 0;
-    n += MONEY.test(part.text) ? 1 : 0;
+    n += evidenceBonus[k]!;
     n += (!part.quoted || focused > 0) && constraint[k]! ? 1.75 : 0;
     if (!part.quoted) return n - k * 0.001; // ties: the earlier part
     if (n >= 1) return n - 0.75;
@@ -656,13 +671,14 @@ function pick(parts: Part[], focus: ReadonlySet<string>, maxBytes: number): stri
     }
     if (q.s > cap) q.s = cap;
   }
-  const whole = parts.filter((p, k) => !p.quoted || ranked[k]!.s > 0).map((p) => p.text);
+  const whole = parts.filter((p, k) => ranked[k]!.s > (p.quoted ? 0 : -1)).map((p) => p.text);
   if (utf8Length(whole.join(" ")) <= maxBytes) return whole.join(" ");
   const keep = new Set<number>();
   let room = maxBytes;
-  const reserved = ranked
-    .filter((o) => !parts[o.k]!.quoted && constraint[o.k]! && focusedCounts[o.k]! > 0)
-    .sort((a, b) => b.s - a.s)[0];
+  const reservable = parts.map(
+    (part, k) => (!part.quoted && constraint[k]! && focusedCounts[k]! > 0) || contactNumber[k]!,
+  );
+  const reserved = ranked.filter((o) => reservable[o.k]! && o.s > 0).sort((a, b) => b.s - a.s)[0];
   if (reserved && reserved.bytes <= room) {
     keep.add(reserved.k);
     room -= reserved.bytes;

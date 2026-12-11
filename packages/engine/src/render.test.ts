@@ -83,6 +83,69 @@ describe("compactText", () => {
     expect(out).toContain("charged to NNG");
   });
 
+  test("phone-shaped lines are contact evidence when the request asks contact", () => {
+    // The same numbered footer lines that are noise in a meeting invite are the answer to "what are the office,
+    // cell and fax numbers?". Compaction cannot drop them as digit-only lines before the request's focus is read.
+    const forwarded = [
+      "Subject: FW: Pipeline KMI LOI",
+      "",
+      "FYI, Kim.",
+      "",
+      "-----Original Message-----",
+      "From: Lee, Morgan",
+      "Sent: Thursday, March 07, 2002 3:27 PM",
+      "To: Patel, Alex",
+      "Subject: Pipeline KMI LOI",
+      "",
+      "Morgan Lee",
+      "Example Pipeline Company",
+      "713-555-0196 office",
+      "713-555-0162 cell",
+      "713-555-0151 fax",
+      "morgan.lee@example.com",
+    ].join("\n");
+    const focus = new Set(["morgan", "lee", "office", "cell", "fax", "phone", "number"]);
+    const out = compactText(forwarded, focus, 320, undefined, undefined, undefined, undefined, true);
+    expect(out).toContain("713-555-0196 office");
+    expect(out).toContain("713-555-0162 cell");
+    expect(out).toContain("713-555-0151 fax");
+
+    const invitation = [
+      "Subject: You are Invited to an Open Season Reception for Desert Crossing",
+      "From: marketing@desert-crossing.com",
+      "",
+      "Open Season has officially started today for the new Desert Crossing Gas Storage and Transportation System.",
+      "You will be receiving an invitation to attend a Shippers Meeting for the new storage and pipeline facility.",
+      "Tuesday, January 15, 2002 in San Diego",
+      "Hyatt Regency Islandia",
+      "1441 Quivira Road",
+      "2-4 PM Reception",
+      "Wednesday, January 16, 2002 in Houston, Galleria",
+      "Hotel Derek",
+      "2525 West Loop South",
+      "2-4 PM Reception",
+      "Thursday, January 17, 2002 in Houston, Downtown",
+      "The Four Seasons Hotel",
+      "1300 Lamar Street",
+      "2-4 PM Reception",
+      "Please RSVP to Skipping Stone at 1-281-555-0166 or toll-free 1-877-555-0129.",
+      "The hotels have a limited number of rooms reserved at a discount.",
+      "We look forward to seeing you at the Desert Crossing Shippers Meeting next week!",
+    ].join("\n");
+    const rsvp = compactText(
+      invitation,
+      new Set(["phone", "numbers", "provided", "rsvping", "desert", "crossing", "shippers", "meeting"]),
+      320,
+      undefined,
+      undefined,
+      undefined,
+      { title: "You are Invited to an Open Season Reception for Desert Crossing" },
+      true,
+    );
+    expect(rsvp).toContain("1-281-555-0166");
+    expect(rsvp).toContain("1-877-555-0129");
+  });
+
   test("an opening thank-you is a courtesy, not the sign-off: the body it introduces survives", () => {
     // Confirmation mail almost always opens "Thank you. We've received your…": sentence-splitting divorced the
     // courtesy from its sentence and the sign-off test ended the message there, so exactly the items that carry
