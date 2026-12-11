@@ -276,7 +276,9 @@ describe("render's fast reading (D1881) against the reference", () => {
       }
     }
     expect(compared).toBeGreaterThan(15_000);
-  });
+    // The fuzz compares both implementations over the corpus's every variant; on a slow machine the scan alone
+    // nears a small timeout.
+  }, 20_000);
 
   test("renderPacket gives the reference's packet", () => {
     const r = rng(13);

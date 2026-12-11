@@ -523,6 +523,20 @@ describe("compactText", () => {
     expect(uncounted).not.toContain("additional month of prepayment invoicing");
   });
 
+  test("a focus word the frame repeats everywhere does not crowd out the rare answer (D2292)", () => {
+    const text = [
+      "Subject: Acme upgrade",
+      "",
+      "Acme upgrade notes for the Acme upgrade program.",
+      "Acme upgrade training for Acme upgrade pilot users.",
+      "Acme upgrade support for the Acme upgrade helpdesk.",
+      "Query console users: the query console installs locally on each workstation.",
+    ].join("\n");
+    const focus = new Set(["acme", "upgrade", "query", "console", "workstation"]);
+    const compacted = compactText(text, focus, 180, undefined, undefined, undefined, undefined, true);
+    expect(compacted).toContain("the query console installs locally on each workstation");
+  });
+
   test("parallel labels keep one part for each asked option before depth crowds one out", () => {
     const text = [
       "Subject: Migration plan",
