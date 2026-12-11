@@ -330,6 +330,42 @@ describe("compactText", () => {
     expect(unrelatedOut).not.toContain("Cc: Morgan Lee");
   });
 
+  test("a signature phone line is contact evidence only when contact is asked", () => {
+    const text = [
+      "Subject: Board meeting",
+      "From: Jennifer Jordan",
+      "",
+      "Please RSVP to Jennifer Jordan by returning an email or by phone.",
+      "",
+      "Thank you,",
+      "",
+      "Jennifer D. Jordan",
+      "(713) 853-7554",
+    ].join("\n");
+    const contactOut = compactText(
+      text,
+      new Set(["phone", "rsvp"]),
+      120,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      true,
+    );
+    expect(contactOut).toContain("(713) 853-7554");
+    const unrelatedOut = compactText(
+      text,
+      new Set(["meeting", "board"]),
+      320,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      true,
+    );
+    expect(unrelatedOut).not.toContain("(713) 853-7554");
+  });
+
   test("parallel label focuses canonicalize the label expressions a request names", () => {
     expect(parallelLabelFocuses("What are Option-1 and option 2? Compare step 3 with Step-4.")).toEqual([
       "option-1",

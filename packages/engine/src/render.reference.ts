@@ -498,6 +498,8 @@ export interface Part {
   numericOnly: boolean;
   /** A recipient header compaction used to drop: noise except when the request asks who received the message. */
   recipientHeader: boolean;
+  /** A phone-shaped line after the sign-off: noise except when the request asks contact evidence. */
+  signatureContact: boolean;
 }
 
 /**
@@ -531,6 +533,7 @@ export function messageParts(
   const seen = new Set<string>();
   const titleWords = dense ? (dense.title.toLowerCase().match(WORDS) ?? []).slice(0, TITLE_WORDS) : [];
   let own = true; // before the message's sign-off
+  let ownSigned = false; // after the message's own sign-off, rather than a thread marker
   let signed = false; // in a quoted message's signature: until the next quoted message starts
   let first = true; // the message's first sentence, past its headers
   let sentBySelf = false; // `split`: the message's own From is the user, so its To names who it went to
@@ -559,6 +562,7 @@ export function messageParts(
     if (split && !quoted && WROTE.test(line)) signed = false;
     if (THREAD_START.test(line)) {
       own = true;
+      ownSigned = false;
       signed = false;
       first = true;
       sentBySelf = false;
@@ -566,7 +570,9 @@ export function messageParts(
       continue;
     }
     const structured = /^(when|where|with):\s/i.test(line);
-    if (!quoted && !own && !structured) continue;
+    const signedAway = (quoted && signed) || (!quoted && ownSigned);
+    const signatureContact = signedAway && contactNumberIn(line);
+    if (!quoted && !own && !structured && !signatureContact) continue;
     if (quoted && (WROTE.test(line) || /^from:/i.test(line))) {
       signed = false;
       first = true;
@@ -574,7 +580,7 @@ export function messageParts(
     // `split`: the user's own sent message says who it went to only in its To (`Re: 2025/26 return` to Owen Price).
     const sentTo = split && sentBySelf && !quoted && /^to:/i.test(line);
     const recipientHeader = RECIPIENT_HEADER.test(line) && !sentTo;
-    if (!line || (quoted && signed) || REPLY_TO.test(line)) continue;
+    if (!line || (quoted && signed && !signatureContact) || REPLY_TO.test(line)) continue;
     if (WROTE.test(line)) {
       if (!quoted) own = false;
       first = true;
@@ -658,7 +664,10 @@ export function messageParts(
         chunks.slice(1).every(credOk);
       if ((SIGNOFF.test(part) || SIGNED.test(part)) && !first && (SIGNED.test(part) || !next || named)) {
         if (quoted) signed = true;
-        else own = false;
+        else {
+          own = false;
+          ownSigned = true;
+        }
         break;
       }
       if (GREETING.test(part)) continue;
@@ -695,6 +704,7 @@ export function messageParts(
         header,
         numericOnly: (part.match(/\d/g)?.length ?? 0) >= 9 && (part.match(/[\p{L}]/gu)?.length ?? 0) <= 4,
         recipientHeader,
+        signatureContact,
       });
     }
   }
@@ -743,11 +753,11 @@ function parallelLabelKeeps(
 /** The parts that bear most on the request's words, at most `maxBytes`, in their own order, gaps marked "…". */
 function pick(parts: Part[], focus: ReadonlySet<string>, maxBytes: number): string {
   const recipientAsked = [...focus].some((word) => RECIPIENT_FOCUS.test(word));
-  parts = parts.filter((part) => recipientAsked || !part.recipientHeader);
+  const contactAsked = [...focus].some((word) => CONTACT_FOCUS.test(word));
+  parts = parts.filter((part) => (recipientAsked || !part.recipientHeader) && (contactAsked || !part.signatureContact));
   const focusedCounts = parts.map(
     (part) => (part.text.toLowerCase().match(WORDS) ?? []).filter((w) => focus.has(w)).length,
   );
-  const contactAsked = [...focus].some((word) => CONTACT_FOCUS.test(word));
   const constraint = parts.map((part) => CONSTRAINT_PART.test(part.text.toLowerCase()));
   const contactNumber = parts.map((part) => contactAsked && contactNumberIn(part.text));
   const recipientEvidence = recipientAsked
