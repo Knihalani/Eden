@@ -487,6 +487,11 @@ const contactChannel = (text: string): string | null => {
 // Bare "cc" stays out too: in source text it is as often a cost-centre code fragment as carbon-copy wording.
 const RECIPIENT_FOCUS = /^(?:recipients|invitees|copied|bcc)$/i;
 const RECIPIENT_HEADER = /^(?:to|cc|bcc):/i;
+// A forwarded chain's sent/date line is a bare timestamp: metadata, never the answer's content. It seats only when
+// the request's own words reach it (a temporal ask names the day, the month or "sent" itself); otherwise it spends
+// the item budget that evidence competes for — measured on the probe corpus, chain timestamps consumed nearly a
+// quarter of compacted bytes.
+const DATE_LINE = /^(?:sent|date):\s/i;
 const PARALLEL_STEMS = ["option", "choice", "scenario", "step", "method"] as const;
 const PARALLEL_LABEL = /^(option|choice|scenario|step|method)\s*[- ]?(\d+)\b/i;
 const PARALLEL_LABEL_FOCUS = /\b(option|choice|scenario|step|method)\s*[- ]?(\d+)\b/gi;
@@ -690,6 +695,8 @@ export interface Part {
   header: boolean;
   /** Nine or more digits with at most four letters: dial-in noise unless the request makes it evidence. */
   numericOnly: boolean;
+  /** A quoted chain's sent/date line: a bare timestamp, noise unless the request reaches it (D2293). */
+  dateLine: boolean;
   /** A recipient header compaction used to drop: noise except when the request asks who received the message. */
   recipientHeader: boolean;
   /** A phone-shaped line after the sign-off: noise except when the request asks contact evidence. */
@@ -1132,6 +1139,7 @@ function allParts(
         quoted,
         header,
         numericOnly: (part.match(/\d/g)?.length ?? 0) >= 9 && (part.match(/[\p{L}]/gu)?.length ?? 0) <= 4,
+        dateLine: quoted && DATE_LINE.test(part),
         recipientHeader,
         signatureContact,
       });
@@ -1418,7 +1426,7 @@ function pick(
   const constraint = keys.map((_, k) => hardConstraint[k]! || negativeConstraint[k]!);
   const [countWord, contactNumber] = numberEvidenceOf(parts, asked.count, asked.contact);
   const recipient = recipientEvidenceOf(parts, asked.recipient, focusWords.includes("copied"));
-  const numericNoise = parts.map((part, k) => part.numericOnly && !contactNumber[k]!);
+  const numericNoise = parts.map((part, k) => (part.numericOnly || part.dateLine) && !contactNumber[k]!);
   const evidenceBonus = parts.map(
     (part, k) =>
       (DIGIT.test(part.text) && !part.numericOnly ? 1 : 0) +
