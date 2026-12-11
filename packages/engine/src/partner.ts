@@ -2128,8 +2128,11 @@ export function focusOf(cue: Cue): ReadonlySet<string> {
     const text = `${cue.text} ${cue.entities.join(" ")}`.toLowerCase();
     const words = text.match(/[\p{L}\p{N}]+/gu) ?? [];
     const labels = new Set(words.filter((w) => w.length > 1 && !isStopword(w)));
-    for (const label of parallelLabelFocuses(text)) labels.add(label);
-    for (const count of countAskFocuses(text)) labels.add(count);
+    // The natural-language shapes scan the request as written (D2290): `cue.text` is its content terms with
+    // the stopwords gone, so "number of" and "how many" never survive there contiguously.
+    const raw = (cue.raw || text).toLowerCase();
+    for (const label of parallelLabelFocuses(raw)) labels.add(label);
+    for (const count of countAskFocuses(raw)) labels.add(count);
     FOCI.set(cue, (focus = labels));
   }
   return focus;
