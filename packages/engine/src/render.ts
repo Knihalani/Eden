@@ -551,21 +551,33 @@ const WRAP_HEADER = /^(?:from|to|cc|bcc|sent|subject|date):/i;
 const WRAP_DIGIT_DENSE = 6;
 // These endings are syntactically open even when the carried text starts uppercase or numeric.
 const WRAP_OPEN_END = /\b(?:and|or|but|to|of|for|with|in|on|at|from|by|as|if|when|while|because|before|after)$/i;
+// A line of two to five title-case words and nothing else is a section label, not a sentence — plaintext memos head
+// their sections with one ("Business Query Users" over the paragraph it names). It is open syntax: the section body
+// continues it, and only a break or another header ends it.
+const WRAP_LABEL = /^\p{Lu}[\p{L}'-]*(?:\s+\p{Lu}[\p{L}'-]*){1,4}$/u;
 
 function rawQuote(line: string): string {
   return /^\s*(?:>\s?)+/.exec(line)?.[0] ?? "";
 }
 
 function sealedHardWrap(current: string, indented: boolean): boolean {
+  if (WRAP_LABEL.test(current)) return false;
   if (current.length < 40) return true;
   if (WRAP_HEADER.test(current)) return true;
   if ((current.match(/\d/g)?.length ?? 0) >= WRAP_DIGIT_DENSE && !indented) return true;
   return /[.!?…:;]$/.test(current);
 }
 
+/** A line's syntax is open when its ending carries the sentence forward, or when it is a section label (D2294). */
+function wrapOpenEnded(current: string): boolean {
+  return WRAP_OPEN_END.test(current) || WRAP_LABEL.test(current) || /(?:—|–|--)$/.test(current);
+}
+
 function hardWrapContinuation(current: string, following: string, indented: boolean): boolean {
   if (sealedHardWrap(current, indented)) return false;
-  const open = WRAP_OPEN_END.test(current) || /(?:—|–|--)$/.test(current);
+  // A label joins the section body it heads, never the separator junk or dotted rule that sometimes follows it.
+  if (WRAP_LABEL.test(current) && !/\p{L}/u.test(following)) return false;
+  const open = wrapOpenEnded(current);
   if (!open && !/^\p{Ll}/u.test(following)) return false;
   if ([WRAP_HEADER, THREAD_START, WROTE].some((pattern) => pattern.test(following))) return false;
   return (open && /^\d/.test(following)) || !WRAP_LIST.test(following);
@@ -584,7 +596,7 @@ function joinedWrap(line: string, next: string | undefined): string | null {
 }
 
 const WRAP_POSSIBLE =
-  /\n[ \t]*(?:>[ \t]?)*\p{Ll}|[–—][ \t]*\n|--[ \t]*\n|\b(?:and|or|but|to|of|for|with|in|on|at|from|by|as|if|when|while|because|before|after)[ \t]*\n/u;
+  /\n[ \t]*(?:>[ \t]?)*\p{Ll}|[–—][ \t]*\n|--[ \t]*\n|\b(?:and|or|but|to|of|for|with|in|on|at|from|by|as|if|when|while|because|before|after)[ \t]*\n|^[ \t]*(?:>[ \t]?)*\p{Lu}[\p{L}'-]*(?:[ \t]+\p{Lu}[\p{L}'-]*){1,4}[ \t]*\n/mu;
 
 function unwrapHardLines(text: string): string {
   if (!text.includes("\n") || text.includes("<br") || !WRAP_POSSIBLE.test(text)) return text;
