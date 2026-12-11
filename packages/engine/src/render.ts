@@ -396,6 +396,9 @@ export const oneLine = (s: string) => s.replace(/[\s\u0085]+/g, " ").trim();
 // the signature after them.
 const QUOTED = /^(\s*>)+\s?/;
 const WROTE = /^on .{6,160} wrote:$/i;
+// An Outlook/Apple-style forward starts a nested message even when the reply above it has signed off.
+const THREAD_START =
+  /^(?:\s*-{2,}\s*(?:original message|forwarded message|ursprüngliche nachricht|ursprungliche nachricht|message d['’]origine|message transféré|mensaje original|mensaje reenviado)[\s-]*|begin forwarded message:\s*|\s*-{2,}\s*forwarded by\b)/i;
 const RECIPIENTS = /^(to|cc|bcc|reply-to):/i;
 const GREETING =
   /^(hi|hello|hey|dear|morning|good (morning|afternoon|evening)|afternoon|evening)\b[^.!?,]{0,40}[,!-]?$|^[\p{Lu}][\p{L}'-]*,$/iu;
@@ -847,6 +850,7 @@ function allParts(
   let signed = false; // in a quoted message's signature: until the next quoted message starts
   let first = true; // the message's first sentence, past its headers
   let sentBySelf = false; // `split`: the message's own From is the user, so its To names who it went to
+  let forwarded = false; // below an Outlook/Apple forward mark: nested history without `>` quote marks
   // A connector's snippet is often one line: the thread's markers are put back on lines of their own first.
   // Whitespace is collapsed first, in linear passes: every pattern below then sees runs of one character at most (a
   // long run would make their leading `\s+` rescan it from every start, quadratic on hostile text).
@@ -867,11 +871,20 @@ function allParts(
   }
   const lines = flat.split("\n");
   for (const raw of lines) {
-    const quoted = QUOTED.test(raw);
-    let line = (quoted ? raw.replace(QUOTED, "") : raw).trim();
+    const marked = QUOTED.test(raw);
+    let line = (marked ? raw.replace(QUOTED, "") : raw).trim();
+    const quoted = marked || forwarded;
     // `split`: a nested quote's "On … wrote:" is put on a line of its own, unquoted, by the split above, so it is
     // where the next quoted message starts: the signature of the one before ends there too.
     if (split && !quoted && WROTE.test(line)) signed = false;
+    if (THREAD_START.test(line)) {
+      own = true;
+      signed = false;
+      first = true;
+      sentBySelf = false;
+      forwarded = true;
+      continue;
+    }
     // A connector's structured tail ("When: …", "Where: …", "With: …") is metadata appended after the body,
     // not thread content: an HTML invite whose body quotes a thread sets `own` false mid-item, and the invite's
     // own time was dropped with the thread in the measured corpus (D2211).
