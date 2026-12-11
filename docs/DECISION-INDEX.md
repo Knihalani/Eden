@@ -77,6 +77,7 @@ Statuses are read from the text by heuristics, so read the row before relying on
 | D2272 | 2026-12-10 | Adopted: an enumeration ask gets the window's items as digest lines inside the count's lead. | adopted |
 | D2273 | 2026-12-10 | Adopted: a windowless payment enumeration is measured across everything read, entity-matched. | adopted |
 | D2274 | 2026-12-11 | Adopted: a question-shaped push composes its open gate's candidates as an ask. | adopted |
+| D2275 | 2026-12-11 | Adopted: an opened question push is an implicit ask inside the candidates' opening gate. | adopted |
 | D2227 | 2026-12-08 | Adopted: the entity discipline reads whether the reader will read, not whether it is wired. | adopted |
 | D2218 | 2026-12-08 | Adopted: a currency amount outranks a bare digit in compaction. | adopted |
 | D2219 | 2026-12-08 | Adopted: a windowed enumeration ask scores the window's own events at a floor above lexical noise (`timedSynthesis`). | adopted |

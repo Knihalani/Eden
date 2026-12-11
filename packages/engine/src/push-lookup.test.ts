@@ -85,7 +85,9 @@ describe("pushLookup (D1252)", () => {
     const read = (called: boolean) =>
       (
         p as unknown as { candidatesOf: (...a: unknown[]) => { items: { item: ContextItem }[]; lookup?: string } }
-      ).candidatesOf(session, cue, gate, { yes: new Set<string>(), costUsd: 0, called, overBudget: false });
+      ).candidatesOf(session, cue, gate, {
+        check: { yes: new Set<string>(), costUsd: 0, called, overBudget: false },
+      });
     for (const called of [true, false]) {
       const got = read(called);
       expect(got.lookup).toBe("named");

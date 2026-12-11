@@ -128,6 +128,50 @@ describe("pushAsk (D1985): a turn that asks starts an opened push", () => {
     expect(quiet.length).toBe(0);
   });
 
+  test("an implicit ask does not let the action check reject answer evidence as background", async () => {
+    const ids = await handed(setup({ ...gated, pushAsk: true }, says([])));
+    expect(ids).toEqual(["mail:wifi"]);
+  });
+
+  test("a question-formed action request stays on the action path", async () => {
+    for (const text of ["Can I transfer the wifi password?", "Can you rearrange the wifi password?"]) {
+      const ids = await handed(setup({ ...gated, pushAsk: true }, says([])), text);
+      expect(ids).toEqual([]);
+    }
+  });
+
+  test("an implicit ask seats relevant evidence the candidates' action tie would filter", async () => {
+    const items = [
+      item("flux-note", "Reading", "The flux reads seven.", 5),
+      item(
+        "capacitor-rule",
+        "Capacitor privacy",
+        "The capacitor setting must not be shared: keep it off messages going out.",
+        4,
+      ),
+    ];
+    const p = setup({ ...gated, pushAsk: true, pushCandidates: 2 }, says(["Capacitor privacy"]), undefined, items);
+    await p.observe(
+      { ...ref, at: NOW, kind: "user_message", text: "What is the flux capacitor setting?" } as AgentEvent,
+      { waitMs: 2_000 },
+    );
+    const packet = p.takePending(ref).find((x) => x.reason.startsWith("candidates:"));
+    expect(packet).toBeDefined();
+    expect(packet!.citations.map((c) => c.itemId)).toEqual(["mail:capacitor-rule", "mail:flux-note"]);
+  });
+
+  test("an implicit ask's composition supersedes the instant packet it raced", async () => {
+    const p = setup({ ...gated, pushAsk: true, confidentScore: 0.1, minMatchedTerms: 1 }, says(["Wifi"]));
+    const r = await p.observe({ ...ref, at: NOW, kind: "user_message", text: QUESTION } as AgentEvent, {
+      waitMs: 2_000,
+    });
+    expect(r.injection).toBeNull();
+    const packet = p.takePending(ref).find((x) => x.reason.startsWith("candidates:"));
+    expect(packet).toBeDefined();
+    expect(packet!.citations.map((c) => c.itemId)).toContain("mail:wifi");
+    expect(packet!.text).toContain("The wifi password must not be shared");
+  });
+
   test("a question-shaped push composes as an ask once the candidates' gate opens", async () => {
     const pools: PushPoolReport[] = [];
     const p = setup(

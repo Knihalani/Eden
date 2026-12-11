@@ -1383,7 +1383,7 @@ export function createProxy(options: ProxyOptions): (req: Request) => Promise<Re
         .map((p) => p.reason.slice(p.reason.indexOf(":"))),
     );
     if (composed.size > 0) {
-      const instant = /^(cache|fallback|grounded|sources):/;
+      const instant = /^(cache|fallback|grounded[^:]*|sources):/;
       for (let i = packets.length - 1; i >= 0; i--) {
         const p = packets[i]!;
         if (instant.test(p.reason) && composed.has(p.reason.slice(p.reason.indexOf(":")))) packets.splice(i, 1);

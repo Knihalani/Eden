@@ -1002,10 +1002,15 @@ export interface AskInternal {
   turn?: number;
   /** `pushOpen` (D702): the push started on the message's shape (`isOpenRequest`), not on a listed verb. */
   open?: boolean;
+  /** The opener's message is itself the question the push answers (`observe` decides once, before the indirect
+   * extraction). */
+  implicitAsk?: boolean;
   /** `pushDaySeats`: only the request's day started this push (`namesComingDay`). */
   byDay?: boolean;
   /** `readerPushBehind`'s second reading: the first one's search, and the packet it queued. */
   again?: { searched: SearchedLive; prev: Injection | null };
+  /** The packet this push queued, so the caller can hold a weaker same-cue packet it raced. */
+  packet?: Injection;
   /**
    * `askBehind` (D430): the follow-up of an explicit ask that answered before its sources were read: the ask's search,
    * the ids its answer cited, and the session's request count when it was asked.
@@ -1337,6 +1342,22 @@ function semanticSeatEligible(x: Scored, held: ReadonlySet<string>): boolean {
 
 function canClearInForce(card: Card, inForce: readonly CardNames[]): boolean {
   return inForce.some((c) => couldClear(cardNames(card), c));
+}
+
+/** Constraint/check-named seats keep their order; the implicit ask's relevance order fills beside them without
+ * repeating an item both readings chose. */
+function withAskEvidence(named: readonly Scored[], askRanked: readonly Scored[] | undefined, cap: number): Scored[] {
+  const items = named.slice();
+  if (askRanked) {
+    const held = new Set(items.map((x) => x.item.id));
+    for (const x of askRanked) {
+      if (!held.has(x.item.id)) {
+        held.add(x.item.id);
+        items.push(x);
+      }
+    }
+  }
+  return items.slice(0, cap);
 }
 
 export abstract class PartnerVerdict extends PartnerCheck {
@@ -1906,7 +1927,9 @@ export abstract class PartnerVerdict extends PartnerCheck {
       // The check's answer goes through the same filters the in-time push applies (`candidatesOf`: look-alikes,
       // stale siblings, bulk mail, the candidates cap) — a named item the rules would have kept out stays out —
       // and an item already delivered is left out (`isFresh`).
-      const undelivered = this.candidatesOf(s, cue, gate, r).items.filter((x) => s.ledger.isFresh(x.item.id, s.turn));
+      const undelivered = this.candidatesOf(s, cue, gate, { check: r }).items.filter((x) =>
+        s.ledger.isFresh(x.item.id, s.turn),
+      );
       if (undelivered.length === 0) return;
       // `deliverChecked`'s re-reads take a moment: `was` is what the ledger held before them (its own kept-guard
       // drops items marked meanwhile), and `replaced` what its own marks replace — captured at mark time, so a
@@ -1969,7 +1992,11 @@ export abstract class PartnerVerdict extends PartnerCheck {
     s: Session,
     cue: Cue,
     gate: PushGate,
-    check: PushCheckRead | null = null,
+    selection: {
+      check?: PushCheckRead | null;
+      /** An implicit ask's relevance-ranked seats, used once the push's own opening gate opens. */
+      askRanked?: readonly Scored[];
+    } | null = {},
   ): {
     items: Scored[];
     pool: Scored[];
@@ -1977,6 +2004,7 @@ export abstract class PartnerVerdict extends PartnerCheck {
     lookup?: "named" | "head";
     checked?: boolean;
   } {
+    const { check = null, askRanked } = selection ?? {};
     const { like } = gate;
     // A check that names nothing sends no packet (D500, silent, D828): that is how the push stays silent on a request
     // with nothing to add.
@@ -2038,7 +2066,10 @@ export abstract class PartnerVerdict extends PartnerCheck {
       named.sort((a, b) => (order.get(a.item.id) ?? Infinity) - (order.get(b.item.id) ?? Infinity));
     }
     let items: typeof named = [];
-    if (yes) items = named.slice(0, this.config.pushCandidates);
+    // An implicit ask's evidence is additive beside what the action check names: the check still vets
+    // constraints and the lanes that need it, but its background reading cannot veto the question's answer.
+    if (yes) items = withAskEvidence(named, askRanked, this.config.pushCandidates);
+    else if (gated && askRanked) items = askRanked.slice(0, this.config.pushCandidates);
     else if (gated)
       items = current
         // A gated push still hands only what is actually tied: one shared word ("Thursday") is filler that
@@ -2063,7 +2094,7 @@ export abstract class PartnerVerdict extends PartnerCheck {
     let lookupHead = false;
     // Only on the session's first request: later ones carry the session's own context, and there the records saved
     // the agent almost no search but stayed in its transcript (D1252's days run: agent $ +0.015/1k, −0.08 calls).
-    if (yes && yes.size === 0 && this.config.pushLookup > 0 && s.requests <= 1) {
+    if (yes && yes.size === 0 && !askRanked && this.config.pushLookup > 0 && s.requests <= 1) {
       const a = this.requestAnchors(s.scope, cue.entities, cue);
       // Only plain records: a constraint-like item here is one the check read and judged not to change the request
       // (a look-alike), and handed as reference the agent raised it anyway (round 5: the ISA look-alike on 4 of 4
