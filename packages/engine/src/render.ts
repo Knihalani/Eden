@@ -1350,6 +1350,58 @@ function coverageKeeps(
 }
 
 /** The parts that bear most on the request's words, at most `maxBytes`, in their own order, gaps marked "…". */
+/**
+ * Each part's focus weight (D2292): a focus word the item's frame repeats everywhere — its subject matter in the
+ * title's echo, the greeting line, every section's preamble — carries no discriminating power within it, while one
+ * localized to a part or two is the evidence's signature. A word in at most two parts keeps full weight; beyond
+ * that the weight falls with the count of parts holding it, so a saturated frame word can crowd out neither the
+ * rare entity nor the section body it heads.
+ */
+/**
+ * Each focus word's occurrences in each part, in one scan per word as `focusCount` reads them — the weighting
+ * (D2292) and the count share the scans rather than reading the parts twice. The surrogate path counts per word
+ * (`focusCount` itself reads all focus words at once there, which a per-word presence test cannot reuse).
+ */
+function focusScan(keys: readonly string[], focusWords: readonly string[], focusAll: readonly string[]): number[][] {
+  return keys.map((key) => {
+    if (focusAll.length === 0) return focusWords.map(() => 0);
+    if (SURROGATE.test(key)) {
+      const words = wordsIn(key);
+      return focusWords.map((w) => words.filter((x) => x === w).length);
+    }
+    return focusWords.map((w) => focusCount(key, [w], focusAll));
+  });
+}
+
+/**
+ * Each part's focus count and focus weight (D2292): a focus word the item's frame repeats everywhere — its subject
+ * matter in the title's echo, the greeting line, every section's preamble — carries no discriminating power within
+ * it, while one localized to a part or two is the evidence's signature. A word in at most two parts keeps full
+ * weight; beyond that the weight falls with the count of parts holding it, so a saturated frame word can crowd out
+ * neither the rare entity nor the section body it heads.
+ */
+function focusScoring(
+  keys: readonly string[],
+  focusWords: readonly string[],
+  focusAll: readonly string[],
+): [number[], number[]] {
+  const perWord = focusScan(keys, focusWords, focusAll);
+  const df = focusWords.map((_, wi) => {
+    let n = 0;
+    for (const counts of perWord) if (counts[wi]! > 0) n++;
+    return n;
+  });
+  const counts0 = perWord.map((counts) => counts.reduce((a, b) => a + b, 0));
+  const weighted = perWord.map((counts) => {
+    let sum = 0;
+    for (let wi = 0; wi < focusWords.length; wi++) {
+      if (counts[wi]! > 0) sum += Math.min(1, 2 / df[wi]!);
+    }
+    return sum;
+  });
+  return [counts0, weighted];
+}
+
 function pick(
   parts: Part[],
   keys: readonly string[],
@@ -1360,7 +1412,7 @@ function pick(
 ): string {
   const asked = evidenceAsked(focusAll, focusWords);
   [parts, keys] = requestNoiseFiltered(parts, keys, asked.recipient, asked.contact);
-  const focusedCounts = parts.map((_, k) => focusCount(keys[k]!, focusWords, focusAll));
+  const [focusedCounts, focusedWeighted] = focusScoring(keys, focusWords, focusAll);
   const hardConstraint = keys.map((key) => CONSTRAINT_PART.test(key));
   const negativeConstraint = keys.map((key) => NEGATIVE_CONSTRAINT_PART.test(key));
   const constraint = keys.map((_, k) => hardConstraint[k]! || negativeConstraint[k]!);
@@ -1381,7 +1433,7 @@ function pick(
     // Its words in `focus`, read from its text in lower case (`readParts`' keys).
     const focused = focusedCounts[k]!;
     if (numericNoise[k]! && focused === 0) return -1;
-    n += focused;
+    n += focusedWeighted[k]!;
     n += evidenceBonus[k]!;
     // A quote earns the bonus only when the request itself ties it here: a reaffirmed term can still outrank an
     // unrelated restriction, while an old prohibition with no bearing is not promoted into a current clearance.

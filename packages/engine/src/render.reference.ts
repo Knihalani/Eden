@@ -891,14 +891,36 @@ function recipientEvidenceOf(
 }
 
 /** The parts that bear most on the request's words, at most `maxBytes`, in their own order, gaps marked "…". */
+/** The reference's read of the production `focusScoring` weight (D2292), over the words already scanned. */
+function focusWeighting(wordsOf: readonly (readonly string[])[], focus: ReadonlySet<string>): number[] {
+  const focusDf = new Map<string, number>();
+  for (const w of focus) {
+    if (!/^[\p{L}\p{N}]+$/u.test(w)) continue;
+    let df = 0;
+    for (const ws of wordsOf) if (ws.includes(w)) df++;
+    focusDf.set(w, df);
+  }
+  return wordsOf.map((ws) => {
+    let sum = 0;
+    for (const [w, df] of focusDf) {
+      if (df > 0 && ws.includes(w)) sum += Math.min(1, 2 / df);
+    }
+    return sum;
+  });
+}
+
 function pick(parts: Part[], focus: ReadonlySet<string>, maxBytes: number): string {
   const asked = evidenceAsked(focus);
   parts = parts.filter(
     (part) => (asked.recipient || !part.recipientHeader) && (asked.contact || !part.signatureContact),
   );
-  const focusedCounts = parts.map(
-    (part) => (part.text.toLowerCase().match(WORDS) ?? []).filter((w) => focus.has(w)).length,
-  );
+  // One scan per part feeds the count and the weighting both.
+  const wordLists: string[][] = parts.map((part) => part.text.toLowerCase().match(WORDS) ?? []);
+  const focusedCounts = wordLists.map((ws) => ws.filter((w) => focus.has(w)).length);
+  // D2292, as the production scan: a focus word localized to a part or two keeps full weight; one the frame
+  // repeats is discounted by the count of parts holding it.
+  const wordsOf = wordLists;
+  const focusedWeighted = focusWeighting(wordsOf, focus);
   const constraint = parts.map((part) => CONSTRAINT_PART.test(part.text.toLowerCase()));
   const [countWord, contactNumber] = numberEvidenceOf(parts, asked.count, asked.contact);
   const [recipientEvidence, copiedEvidence] = recipientEvidenceOf(parts, asked.recipient, focus.has("copied"));
@@ -916,7 +938,7 @@ function pick(parts: Part[], focus: ReadonlySet<string>, maxBytes: number): stri
     let n = k === 0 ? 0.5 : 0;
     const focused = focusedCounts[k]!;
     if (numericNoise[k]! && focused === 0) return -1;
-    n += focused;
+    n += focusedWeighted[k]!;
     n += evidenceBonus[k]!;
     n += (!part.quoted || focused > 0) && constraint[k]! ? 1.75 : 0;
     if (!part.quoted) return n - k * 0.001; // ties: the earlier part
