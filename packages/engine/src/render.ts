@@ -365,7 +365,7 @@ function shownExtract(text: string, split: boolean | undefined): string {
  * known), still say something: a part beyond the sender, which `messageParts` keeps whatever was shown.
  */
 function saysNew(parts: readonly Part[]): boolean {
-  return parts.some((p) => !/^from:/i.test(p.text));
+  return parts.some((p) => !/^from:/i.test(p.text) && !p.recipientHeader);
 }
 
 /** An ask answer composed by the model, in the same envelope: it is derived from source text, so it is data too. */
@@ -399,7 +399,7 @@ const WROTE = /^on .{6,160} wrote:$/i;
 // An Outlook/Apple-style forward starts a nested message even when the reply above it has signed off.
 const THREAD_START =
   /^(?:\s*-{2,}\s*(?:original message|forwarded message|ursprüngliche nachricht|ursprungliche nachricht|message d['’]origine|message transféré|mensaje original|mensaje reenviado)[\s-]*|begin forwarded message:\s*|\s*-{2,}\s*forwarded by\b)/i;
-const RECIPIENTS = /^(to|cc|bcc|reply-to):/i;
+const REPLY_TO = /^reply-to:/i;
 const GREETING =
   /^(hi|hello|hey|dear|morning|good (morning|afternoon|evening)|afternoon|evening)\b[^.!?,]{0,40}[,!-]?$|^[\p{Lu}][\p{L}'-]*,$/iu;
 const SIGNOFF =
@@ -469,6 +469,11 @@ const contactNumberIn = (text: string): boolean => {
   return !!match && (match[0].match(/\d/g)?.length ?? 0) >= 9;
 };
 const CONTACT_FOCUS = /^(?:phone|phones|number|numbers|cell|mobile|fax|contact)$/i;
+// Recipient headers are noise until the request is itself about recipientship; then To/Cc/Bcc is the direct answer.
+// The singular roles stay out: "the recipient, Sam" usually introduces the person whose other fact is asked.
+// Bare "cc" stays out too: in source text it is as often a cost-centre code fragment as carbon-copy wording.
+const RECIPIENT_FOCUS = /^(?:recipients|invitees|copied|bcc)$/i;
+const RECIPIENT_HEADER = /^(?:to|cc|bcc):/i;
 // A currency amount is the fact a payment question is for (D2218): at the candidates' byte budget a digit alone
 // earns a phone number, a tracking id and the amount the same score, and the amount is the piece the cut takes —
 // measured on the real corpus, the order confirmation's "£17.58" died beside its surviving "Total" label while
@@ -620,8 +625,9 @@ function withoutEcho(part: string, title: string[]): string {
 }
 
 /**
- * An item's text cut to the parts that bear on a request, at most `maxBytes`. Recipients, greetings, pleasantries and
- * signatures go; the message's own sentences and lines are ranked by the request's words they hold (a number, a time
+ * An item's text cut to the parts that bear on a request, at most `maxBytes`. Recipient headers go unless the request
+ * asks recipientship; greetings, pleasantries and signatures go; the message's own sentences and lines are ranked
+ * by the request's words they hold (a number, a time
  * or an amount counts as one: what usually decides an action), the best kept in their own order, gaps marked "…". A
  * quoted thread's lines are candidates only when they hold such words and the message does not repeat them, ranked
  * below its own (a reply often carries the constraint it answers only in the quote). No model.
@@ -647,11 +653,14 @@ export interface Part {
   header: boolean;
   /** Nine or more digits with at most four letters: dial-in noise unless the request makes it evidence. */
   numericOnly: boolean;
+  /** A recipient header compaction used to drop: noise except when the request asks who received the message. */
+  recipientHeader: boolean;
 }
 
 /**
- * A message's parts as compaction reads them: its own sentences and lines and its quoted thread's, with recipients,
- * greetings, pleasantries, signatures, boilerplate and repeats gone, and those whose every content word `known` has.
+ * A message's parts as compaction reads them: its own sentences and lines and its quoted thread's, with greetings,
+ * pleasantries, signatures, boilerplate and repeats gone, and those whose every content word `known` has. Recipient
+ * headers stay in the parts but compact away except for a recipient-shaped ask.
  * `dense` (`densePacket`) also drops what the item's own title already says (a notification repeating its subject:
  * "Invitation: Lunch with Nadia @ Wed 4 Nov 10:30" over "Lunch with Nadia Wed 4 Nov ⋅ 10:30 Padella"), a footer run
  * into a line ("… Padella, London Join with Google Meet: …"), and the user from an attendee list (their calendar is
@@ -959,7 +968,8 @@ function allParts(
     }
     // `split`: the user's own sent message says who it went to only in its To (`Re: 2025/26 return` to Owen Price).
     const sentTo = split && sentBySelf && !quoted && /^to:/i.test(line);
-    if (!line || (quoted && signed) || (RECIPIENTS.test(line) && !sentTo)) continue;
+    const recipientHeader = RECIPIENT_HEADER.test(line) && !sentTo;
+    if (!line || (quoted && signed) || REPLY_TO.test(line)) continue;
     if (WROTE.test(line)) {
       if (!quoted) own = false;
       first = true;
@@ -1051,7 +1061,7 @@ function allParts(
       }
       if (GREETING.test(part)) continue;
       // "Sam, Hope your week…": a greeting run into the message's first sentence ("Hi Sam, …" anywhere).
-      const header = /^(from|date|subject):/i.test(part) || (sentTo && /^to:/i.test(part));
+      const header = /^(from|date|subject):/i.test(part) || recipientHeader || (sentTo && /^to:/i.test(part));
       part = part.replace(first && !quoted && !header ? SALUTED : GREETED, "");
       if (!quoted && !header) first = false;
       if (part.includes("http")) part = part.replace(URL, "");
@@ -1076,11 +1086,54 @@ function allParts(
         quoted,
         header,
         numericOnly: (part.match(/\d/g)?.length ?? 0) >= 9 && (part.match(/[\p{L}]/gu)?.length ?? 0) <= 4,
+        recipientHeader,
       });
       keys.push(key);
     }
   }
   return { parts, keys };
+}
+
+/** `parts` without recipient headers, keeping the lowercase keys aligned (`pick` filters them for other asks). */
+function withoutRecipientHeaders(parts: readonly Part[], keys: readonly string[]): [Part[], string[]] {
+  const filteredParts: Part[] = [];
+  const filteredKeys: string[] = [];
+  for (let k = 0; k < parts.length; k++) {
+    if (parts[k]!.recipientHeader) continue;
+    filteredParts.push(parts[k]!);
+    filteredKeys.push(keys[k]!);
+  }
+  return [filteredParts, filteredKeys];
+}
+
+/** Recipient/copied evidence masks for `pick`, read only for a recipient-shaped ask or copied wording. */
+function recipientEvidenceOf(
+  parts: readonly Part[],
+  recipientAsked: boolean,
+  copiedAsked: boolean,
+): { recipient: boolean[] | null; copied: boolean[] | null } {
+  return {
+    recipient: recipientAsked ? parts.map((part) => part.header && RECIPIENT_HEADER.test(part.text)) : null,
+    copied: copiedAsked ? parts.map((part) => part.header && /^cc:/i.test(part.text)) : null,
+  };
+}
+
+/** Cap a quoted constraint below an unquoted non-constraint whose request-word match is at least as good. */
+function capQuotedConstraints(
+  parts: readonly Part[],
+  constraint: readonly boolean[],
+  focusedCounts: readonly number[],
+  ranked: { k: number; s: number; bytes: number }[],
+): void {
+  for (const q of ranked) {
+    if (!parts[q.k]!.quoted || !constraint[q.k]! || focusedCounts[q.k]! === 0) continue;
+    let cap = Number.POSITIVE_INFINITY;
+    for (const c of ranked) {
+      if (parts[c.k]!.quoted || constraint[c.k]! || focusedCounts[c.k]! < focusedCounts[q.k]!) continue;
+      cap = Math.min(cap, c.s - 0.001);
+    }
+    if (q.s > cap) q.s = cap;
+  }
 }
 
 /** The parts that bear most on the request's words, at most `maxBytes`, in their own order, gaps marked "…". */
@@ -1092,17 +1145,23 @@ function pick(
   focusAll: readonly string[] = [...focus],
   focusWords: readonly string[] = focusWordsOf(focusAll),
 ): string {
+  const recipientAsked = focusWords.some((word) => RECIPIENT_FOCUS.test(word));
+  if (!recipientAsked && parts.some((part) => part.recipientHeader))
+    [parts, keys] = withoutRecipientHeaders(parts, keys);
   const focusedCounts = parts.map((_, k) => focusCount(keys[k]!, focusWords, focusAll));
   const contactAsked = focusWords.some((word) => CONTACT_FOCUS.test(word));
   const hardConstraint = keys.map((key) => CONSTRAINT_PART.test(key));
   const negativeConstraint = keys.map((key) => NEGATIVE_CONSTRAINT_PART.test(key));
   const constraint = keys.map((_, k) => hardConstraint[k]! || negativeConstraint[k]!);
   const contactNumber = parts.map((part) => contactAsked && contactNumberIn(part.text));
+  const recipient = recipientEvidenceOf(parts, recipientAsked, focusWords.includes("copied"));
   const numericNoise = parts.map((part, k) => part.numericOnly && !contactNumber[k]!);
   const evidenceBonus = parts.map(
     (part, k) =>
       (DIGIT.test(part.text) && !part.numericOnly ? 1 : 0) +
       (contactNumber[k]! ? 1 : 0) +
+      (recipient.recipient?.[k] === true ? 1 : 0) +
+      (recipient.copied?.[k] === true ? 1 : 0) +
       (MONEY.test(part.text) ? 1 : 0),
   );
   const score = (part: Part, k: number) => {
@@ -1124,15 +1183,7 @@ function pick(
   // Quoted text is older than the reply around it. A quoted qualification can explain a current answer, but it must
   // not displace an unquoted clearance whose request words match at least as well; otherwise a short packet can show
   // only the superseded restriction, stripped of its quote marks.
-  for (const q of ranked) {
-    if (!parts[q.k]!.quoted || !constraint[q.k]! || focusedCounts[q.k]! === 0) continue;
-    let cap = Number.POSITIVE_INFINITY;
-    for (const c of ranked) {
-      if (parts[c.k]!.quoted || constraint[c.k]! || focusedCounts[c.k]! < focusedCounts[q.k]!) continue;
-      cap = Math.min(cap, c.s - 0.001);
-    }
-    if (q.s > cap) q.s = cap;
-  }
+  capQuotedConstraints(parts, constraint, focusedCounts, ranked);
   const whole = parts.filter((p, k) => ranked[k]!.s > (p.quoted ? 0 : -1)).map((p) => p.text);
   // The joined text's bytes are its parts' and a space between each (no pair of surrogates forms across a space), so
   // the text is joined only when it is the answer or must be cut (D1933).
@@ -1147,7 +1198,10 @@ function pick(
   // Reserve the best unquoted constraint the request itself ties here; quoted restrictions still compete by score,
   // so a stale quoted prohibition cannot displace a current clearance.
   const reservable = parts.map(
-    (part, k) => (!part.quoted && constraint[k]! && focusedCounts[k]! > 0) || contactNumber[k]!,
+    (part, k) =>
+      (!part.quoted && constraint[k]! && focusedCounts[k]! > 0) ||
+      contactNumber[k]! ||
+      recipient.recipient?.[k] === true,
   );
   const reserved = ranked.filter((o) => reservable[o.k]! && o.s > 0).sort((a, b) => b.s - a.s)[0];
   if (reserved && reserved.bytes <= room) {

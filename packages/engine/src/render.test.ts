@@ -275,6 +275,60 @@ describe("compactText", () => {
     expect(out).toContain("Let me take 15% to our finance team");
   });
 
+  test("recipient headers are noise except when recipients are asked for", () => {
+    const text = [
+      "Subject: Revised pricing note",
+      "From: Casey Sender",
+      "",
+      "Looks good. Casey.",
+      "",
+      "-----Original Message-----",
+      "From: Morgan Lee",
+      "Sent: Monday, 2 Nov 2026 10:00",
+      "To: Ana Shah; Daniel Brito; Priya Chen",
+      "Cc: Morgan Lee",
+      "Subject: Revised pricing note",
+      "",
+      "The draft pricing note is ready. It is long enough to crowd the packet with extra detail about pricing, drafting, review and distribution so the recipient lines must win their bytes explicitly.",
+    ].join("\n");
+    const recipientOut = compactText(
+      text,
+      new Set(["recipients", "original", "pricing"]),
+      120,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      true,
+    );
+    expect(recipientOut).toContain("To: Ana Shah; Daniel Brito; Priya Chen");
+    const copiedOut = compactText(
+      text,
+      new Set(["copied", "pricing"]),
+      120,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      true,
+    );
+    expect(copiedOut).toContain("Cc: Morgan Lee");
+    expect(copiedOut).not.toContain("To: Ana Shah");
+    const unrelatedOut = compactText(
+      text,
+      new Set(["pricing", "draft"]),
+      320,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      true,
+    );
+    expect(unrelatedOut).toContain("The draft pricing note is ready.");
+    expect(unrelatedOut).not.toContain("To: Ana Shah");
+    expect(unrelatedOut).not.toContain("Cc: Morgan Lee");
+  });
+
   test("keeps a quoted line that holds what the reply answers, below the reply's own", () => {
     const out = compactText(REPLY, new Set(["globex"]), 320);
     expect(out).toContain("sign by Sunday 22 Nov");

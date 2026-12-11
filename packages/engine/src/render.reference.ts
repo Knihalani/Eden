@@ -254,7 +254,7 @@ function shownExtract(text: string, split: boolean | undefined): string {
  * known), still say something: a part beyond the sender, which `messageParts` keeps whatever was shown.
  */
 function saysNew(parts: readonly Part[]): boolean {
-  return parts.some((p) => !/^from:/i.test(p.text));
+  return parts.some((p) => !/^from:/i.test(p.text) && !p.recipientHeader);
 }
 
 /** An ask answer composed by the model, in the same envelope: it is derived from source text, so it is data too. */
@@ -285,7 +285,7 @@ export const oneLine = (s: string) => s.replace(/[\s\u0085]+/g, " ").trim();
 // the signature after them.
 const QUOTED = /^(\s*>)+\s?/;
 const WROTE = /^on .{6,160} wrote:$/i;
-const RECIPIENTS = /^(to|cc|bcc|reply-to):/i;
+const REPLY_TO = /^reply-to:/i;
 const GREETING =
   /^(hi|hello|hey|dear|morning|good (morning|afternoon|evening)|afternoon|evening)\b[^.!?,]{0,40}[,!-]?$|^[\p{Lu}][\p{L}'-]*,$/iu;
 const THREAD_START =
@@ -319,6 +319,11 @@ const contactNumberIn = (text: string): boolean => {
   return !!match && (match[0].match(/\d/g)?.length ?? 0) >= 9;
 };
 const CONTACT_FOCUS = /^(?:phone|phones|number|numbers|cell|mobile|fax|contact)$/i;
+// Recipient headers are noise until the request is itself about recipientship; then To/Cc/Bcc is the direct answer.
+// The singular roles stay out: "the recipient, Sam" usually introduces the person whose other fact is asked.
+// Bare "cc" stays out too: in source text it is as often a cost-centre code fragment as carbon-copy wording.
+const RECIPIENT_FOCUS = /^(?:recipients|invitees|copied|bcc)$/i;
+const RECIPIENT_HEADER = /^(?:to|cc|bcc):/i;
 // Reference copy of render.ts's MONEY (D2218): the parity tests pin the two implementations line for line.
 const MONEY = /[£$€]\s?\d(?:[.,]\d+)?|\b\d+(?:[.,]\d+)?\s?(?:usd|gbp|eur|cad|aud)\b/i;
 // Qualification and constraint words mark the part most likely to reverse what the positive answer around it
@@ -462,8 +467,9 @@ function withoutEcho(part: string, title: string[]): string {
 }
 
 /**
- * An item's text cut to the parts that bear on a request, at most `maxBytes`. Recipients, greetings, pleasantries and
- * signatures go; the message's own sentences and lines are ranked by the request's words they hold (a number, a time
+ * An item's text cut to the parts that bear on a request, at most `maxBytes`. Recipient headers go unless the request
+ * asks recipientship; greetings, pleasantries and signatures go; the message's own sentences and lines are ranked
+ * by the request's words they hold (a number, a time
  * or an amount counts as one: what usually decides an action), the best kept in their own order, gaps marked "…". A
  * quoted thread's lines are candidates only when they hold such words and the message does not repeat them, ranked
  * below its own (a reply often carries the constraint it answers only in the quote). No model.
@@ -488,11 +494,14 @@ export interface Part {
   header: boolean;
   /** Nine or more digits with at most four letters: dial-in noise unless the request makes it evidence. */
   numericOnly: boolean;
+  /** A recipient header compaction used to drop: noise except when the request asks who received the message. */
+  recipientHeader: boolean;
 }
 
 /**
- * A message's parts as compaction reads them: its own sentences and lines and its quoted thread's, with recipients,
- * greetings, pleasantries, signatures, boilerplate and repeats gone, and those whose every content word `known` has.
+ * A message's parts as compaction reads them: its own sentences and lines and its quoted thread's, with greetings,
+ * pleasantries, signatures, boilerplate and repeats gone, and those whose every content word `known` has. Recipient
+ * headers stay in the parts but compact away except for a recipient-shaped ask.
  * `dense` (`densePacket`) also drops what the item's own title already says (a notification repeating its subject:
  * "Invitation: Lunch with Nadia @ Wed 4 Nov 10:30" over "Lunch with Nadia Wed 4 Nov ⋅ 10:30 Padella"), a footer run
  * into a line ("… Padella, London Join with Google Meet: …"), and the user from an attendee list (their calendar is
@@ -562,7 +571,8 @@ export function messageParts(
     }
     // `split`: the user's own sent message says who it went to only in its To (`Re: 2025/26 return` to Owen Price).
     const sentTo = split && sentBySelf && !quoted && /^to:/i.test(line);
-    if (!line || (quoted && signed) || (RECIPIENTS.test(line) && !sentTo)) continue;
+    const recipientHeader = RECIPIENT_HEADER.test(line) && !sentTo;
+    if (!line || (quoted && signed) || REPLY_TO.test(line)) continue;
     if (WROTE.test(line)) {
       if (!quoted) own = false;
       first = true;
@@ -651,7 +661,7 @@ export function messageParts(
       }
       if (GREETING.test(part)) continue;
       // "Sam, Hope your week…": a greeting run into the message's first sentence ("Hi Sam, …" anywhere).
-      const header = /^(from|date|subject):/i.test(part) || (sentTo && /^to:/i.test(part));
+      const header = /^(from|date|subject):/i.test(part) || recipientHeader || (sentTo && /^to:/i.test(part));
       part = part.replace(first && !quoted && !header ? SALUTED : GREETED, "");
       if (!quoted && !header) first = false;
       part = part
@@ -682,6 +692,7 @@ export function messageParts(
         quoted,
         header,
         numericOnly: (part.match(/\d/g)?.length ?? 0) >= 9 && (part.match(/[\p{L}]/gu)?.length ?? 0) <= 4,
+        recipientHeader,
       });
     }
   }
@@ -690,17 +701,25 @@ export function messageParts(
 
 /** The parts that bear most on the request's words, at most `maxBytes`, in their own order, gaps marked "…". */
 function pick(parts: Part[], focus: ReadonlySet<string>, maxBytes: number): string {
+  const recipientAsked = [...focus].some((word) => RECIPIENT_FOCUS.test(word));
+  parts = parts.filter((part) => recipientAsked || !part.recipientHeader);
   const focusedCounts = parts.map(
     (part) => (part.text.toLowerCase().match(WORDS) ?? []).filter((w) => focus.has(w)).length,
   );
   const contactAsked = [...focus].some((word) => CONTACT_FOCUS.test(word));
   const constraint = parts.map((part) => CONSTRAINT_PART.test(part.text.toLowerCase()));
   const contactNumber = parts.map((part) => contactAsked && contactNumberIn(part.text));
+  const recipientEvidence = recipientAsked
+    ? parts.map((part) => part.header && RECIPIENT_HEADER.test(part.text))
+    : null;
+  const copiedEvidence = focus.has("copied") ? parts.map((part) => part.header && /^cc:/i.test(part.text)) : null;
   const numericNoise = parts.map((part, k) => part.numericOnly && !contactNumber[k]!);
   const evidenceBonus = parts.map(
     (part, k) =>
       (DIGIT.test(part.text) && !part.numericOnly ? 1 : 0) +
       (contactNumber[k]! ? 1 : 0) +
+      (recipientEvidence?.[k] === true ? 1 : 0) +
+      (copiedEvidence?.[k] === true ? 1 : 0) +
       (MONEY.test(part.text) ? 1 : 0),
   );
   const score = (part: Part, k: number) => {
@@ -729,7 +748,8 @@ function pick(parts: Part[], focus: ReadonlySet<string>, maxBytes: number): stri
   const keep = new Set<number>();
   let room = maxBytes;
   const reservable = parts.map(
-    (part, k) => (!part.quoted && constraint[k]! && focusedCounts[k]! > 0) || contactNumber[k]!,
+    (part, k) =>
+      (!part.quoted && constraint[k]! && focusedCounts[k]! > 0) || contactNumber[k]! || recipientEvidence?.[k] === true,
   );
   const reserved = ranked.filter((o) => reservable[o.k]! && o.s > 0).sort((a, b) => b.s - a.s)[0];
   if (reserved && reserved.bytes <= room) {
