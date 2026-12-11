@@ -123,6 +123,24 @@ describe("render's fast reading (D1881) against the reference", () => {
     }
   });
 
+  test("counted-list coverage gives the reference's output", () => {
+    const text = [
+      "Subject: Transportation variance",
+      "From: Casey Sender",
+      "",
+      "The 2026 transportation invoiced total is $180.9m.",
+      "The amount of transportation revenues recorded in the general ledger is $165.9m.",
+      "This difference is mainly due to the following:",
+      "$10.0m - negotiated rates reserve for several customers - collected",
+      "$2.7m - regional rate issue - not collected",
+      "$1.8m - additional month of prepayment invoicing beginning in 2026 - collected",
+    ].join("\n");
+    const focus = new Set(["three", "reasons", "difference", "transportation", "invoiced", "revenues"]);
+    expect(fast.compactText(text, focus, 260, undefined, undefined, undefined, undefined, true)).toBe(
+      ref.compactText(text, focus, 260, undefined, undefined, undefined, undefined, true),
+    );
+  });
+
   test("parallel-label coverage gives the reference's output", () => {
     const text = [
       "Subject: Migration plan",

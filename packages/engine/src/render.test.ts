@@ -467,6 +467,49 @@ describe("compactText", () => {
     ]);
   });
 
+  test("a counted list keeps its rows before depth crowds one out", () => {
+    const text = [
+      "Subject: Transportation variance",
+      "From: Casey Sender",
+      "",
+      "The 2026 transportation invoiced total is $180.9m.",
+      "The amount of transportation revenues recorded in the general ledger is $165.9m.",
+      "This difference is mainly due to the following:",
+      "$10.0m - negotiated rates reserve for several customers - collected",
+      "$2.7m - regional rate issue - not collected",
+      "$1.8m - additional month of prepayment invoicing beginning in 2026 - collected",
+      "Revenues for these customers were adjusted accordingly.",
+    ].join("\n");
+    const words = [
+      "main",
+      "reasons",
+      "difference",
+      "total",
+      "transportation",
+      "invoiced",
+      "amount",
+      "revenues",
+      "recorded",
+      "general",
+      "ledger",
+    ];
+    const counted = compactText(
+      text,
+      new Set(["three", ...words]),
+      260,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      true,
+    );
+    expect(counted).toContain("negotiated rates reserve");
+    expect(counted).toContain("regional rate issue");
+    expect(counted).toContain("additional month of prepayment invoicing");
+    const uncounted = compactText(text, new Set(words), 260, undefined, undefined, undefined, undefined, true);
+    expect(uncounted).not.toContain("additional month of prepayment invoicing");
+  });
+
   test("parallel labels keep one part for each asked option before depth crowds one out", () => {
     const text = [
       "Subject: Migration plan",
