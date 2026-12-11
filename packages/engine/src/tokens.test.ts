@@ -49,13 +49,15 @@ describe("compactParts in messageParts", () => {
     expect(on.join(" ")).toContain("rental income summary");
   });
 
-  test("the user's own sent message keeps who it went to, without addresses; a received one does not", () => {
-    const on = messageParts(thread, undefined, 2026, "Robin Carter", undefined, true).map((p) => p.text);
-    expect(on).toContain("To: Owen Price");
-    expect(messageParts(thread, undefined, 2026, "Robin Carter").map((p) => p.text)).not.toContain("To: Owen Price");
+  test("the user's own sent message keeps who it went to, without addresses; other recipients are score-gated", () => {
+    const on = messageParts(thread, undefined, 2026, "Robin Carter", undefined, true);
+    const sentTo = on.find((p) => p.text === "To: Owen Price");
+    expect(sentTo?.recipientHeader).toBe(false);
+    const off = messageParts(thread, undefined, 2026, "Robin Carter");
+    expect(off.find((p) => p.text === "To: Owen Price")?.recipientHeader).toBe(true);
     const received = thread.replace("From: Robin Carter <robin@northwind.co>", "From: Owen Price <o@x.co>");
-    const parts = messageParts(received, undefined, 2026, "Robin Carter", undefined, true).map((p) => p.text);
-    expect(parts.some((p) => p.startsWith("To:"))).toBe(false);
+    const parts = messageParts(received, undefined, 2026, "Robin Carter", undefined, true);
+    expect(parts.find((p) => p.text === "To: Owen Price")?.recipientHeader).toBe(true);
   });
 
   test("a table flattened to one line is cut by its rows, so the row that bears on the request survives", () => {
