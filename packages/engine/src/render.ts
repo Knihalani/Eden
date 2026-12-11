@@ -663,6 +663,8 @@ export interface Part {
   numericOnly: boolean;
   /** A recipient header compaction used to drop: noise except when the request asks who received the message. */
   recipientHeader: boolean;
+  /** A phone-shaped line after the sign-off: noise except when the request asks contact evidence. */
+  signatureContact: boolean;
 }
 
 /**
@@ -925,6 +927,7 @@ function allParts(
   const seen = new Set<string>();
   const titleWords = dense ? wordsIn(dense.title.toLowerCase()).slice(0, TITLE_WORDS) : [];
   let own = true; // before the message's sign-off
+  let ownSigned = false; // after the message's own sign-off, rather than a thread marker
   let signed = false; // in a quoted message's signature: until the next quoted message starts
   let first = true; // the message's first sentence, past its headers
   let sentBySelf = false; // `split`: the message's own From is the user, so its To names who it went to
@@ -959,6 +962,7 @@ function allParts(
     if (split && !quoted && WROTE.test(line)) signed = false;
     if (THREAD_START.test(line)) {
       own = true;
+      ownSigned = false;
       signed = false;
       first = true;
       sentBySelf = false;
@@ -969,7 +973,9 @@ function allParts(
     // not thread content: an HTML invite whose body quotes a thread sets `own` false mid-item, and the invite's
     // own time was dropped with the thread in the measured corpus (D2211).
     const structured = /^(when|where|with):\s/i.test(line);
-    if (!quoted && !own && !structured) continue;
+    const signedAway = (quoted && signed) || (!quoted && ownSigned);
+    const signatureContact = signedAway && contactNumberIn(line);
+    if (!quoted && !own && !structured && !signatureContact) continue;
     if (quoted && (WROTE.test(line) || /^from:/i.test(line))) {
       signed = false;
       first = true;
@@ -977,7 +983,7 @@ function allParts(
     // `split`: the user's own sent message says who it went to only in its To (`Re: 2025/26 return` to Owen Price).
     const sentTo = split && sentBySelf && !quoted && /^to:/i.test(line);
     const recipientHeader = RECIPIENT_HEADER.test(line) && !sentTo;
-    if (!line || (quoted && signed) || REPLY_TO.test(line)) continue;
+    if (!line || (quoted && signed && !signatureContact) || REPLY_TO.test(line)) continue;
     if (WROTE.test(line)) {
       if (!quoted) own = false;
       first = true;
@@ -1064,7 +1070,10 @@ function allParts(
         chunks.slice(1).every(credOk);
       if ((SIGNOFF.test(part) || SIGNED.test(part)) && !first && (SIGNED.test(part) || !next || named)) {
         if (quoted) signed = true;
-        else own = false;
+        else {
+          own = false;
+          ownSigned = true;
+        }
         break;
       }
       if (GREETING.test(part)) continue;
@@ -1095,6 +1104,7 @@ function allParts(
         header,
         numericOnly: (part.match(/\d/g)?.length ?? 0) >= 9 && (part.match(/[\p{L}]/gu)?.length ?? 0) <= 4,
         recipientHeader,
+        signatureContact,
       });
       keys.push(key);
     }
@@ -1102,16 +1112,31 @@ function allParts(
   return { parts, keys };
 }
 
-/** `parts` without recipient headers, keeping the lowercase keys aligned (`pick` filters them for other asks). */
-function withoutRecipientHeaders(parts: readonly Part[], keys: readonly string[]): [Part[], string[]] {
+/** `parts` without those `drop` marks, keeping the lowercase keys aligned (`pick` filters noise for other asks). */
+function withoutMarkedParts(
+  parts: readonly Part[],
+  keys: readonly string[],
+  drop: (part: Part) => boolean,
+): [Part[], string[]] {
   const filteredParts: Part[] = [];
   const filteredKeys: string[] = [];
   for (let k = 0; k < parts.length; k++) {
-    if (parts[k]!.recipientHeader) continue;
+    if (drop(parts[k]!)) continue;
     filteredParts.push(parts[k]!);
     filteredKeys.push(keys[k]!);
   }
   return [filteredParts, filteredKeys];
+}
+
+/** `parts` and `keys` with request-irrelevant marked noise gone, unchanged when the request asks for it. */
+function requestNoiseFiltered(
+  parts: Part[],
+  keys: readonly string[],
+  recipientAsked: boolean,
+  contactAsked: boolean,
+): [Part[], readonly string[]] {
+  const noisy = (part: Part) => (!recipientAsked && part.recipientHeader) || (!contactAsked && part.signatureContact);
+  return parts.some(noisy) ? withoutMarkedParts(parts, keys, noisy) : [parts, keys];
 }
 
 /** Recipient/copied evidence masks for `pick`, read only for a recipient-shaped ask or copied wording. */
@@ -1193,10 +1218,9 @@ function pick(
   focusWords: readonly string[] = focusWordsOf(focusAll),
 ): string {
   const recipientAsked = focusWords.some((word) => RECIPIENT_FOCUS.test(word));
-  if (!recipientAsked && parts.some((part) => part.recipientHeader))
-    [parts, keys] = withoutRecipientHeaders(parts, keys);
-  const focusedCounts = parts.map((_, k) => focusCount(keys[k]!, focusWords, focusAll));
   const contactAsked = focusWords.some((word) => CONTACT_FOCUS.test(word));
+  [parts, keys] = requestNoiseFiltered(parts, keys, recipientAsked, contactAsked);
+  const focusedCounts = parts.map((_, k) => focusCount(keys[k]!, focusWords, focusAll));
   const hardConstraint = keys.map((key) => CONSTRAINT_PART.test(key));
   const negativeConstraint = keys.map((key) => NEGATIVE_CONSTRAINT_PART.test(key));
   const constraint = keys.map((_, k) => hardConstraint[k]! || negativeConstraint[k]!);

@@ -134,6 +134,24 @@ describe("render's fast reading (D1881) against the reference", () => {
     );
   });
 
+  test("signature contact evidence gives the reference's output", () => {
+    const text = [
+      "Subject: Board meeting",
+      "From: Jennifer Jordan",
+      "",
+      "Please RSVP to Jennifer Jordan by returning an email or by phone.",
+      "",
+      "Thank you,",
+      "",
+      "Jennifer D. Jordan",
+      "(713) 853-7554",
+    ].join("\n");
+    for (const focus of [new Set(["phone", "rsvp"]), new Set(["meeting", "board"])])
+      expect(fast.compactText(text, focus, 180, undefined, undefined, undefined, undefined, true)).toBe(
+        ref.compactText(text, focus, 180, undefined, undefined, undefined, undefined, true),
+      );
+  });
+
   test("messageParts and compactText give the reference's output", () => {
     const r = rng(11);
     let compared = 0;
