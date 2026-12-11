@@ -55,7 +55,8 @@ export class OracleCheckModel implements Model {
       return draw(key) < (relevant ? this.tp : this.fp);
     };
     const link = (id: string, text: string) => {
-      if (!input.checkedFacts) return { on: "oracle proxy", hits: "this request", act: true };
+      const ans = input.implicitAsk ? { ans: task.variant === "hidden" && id === task.planted } : {};
+      if (!input.checkedFacts) return { on: "oracle proxy", hits: "this request", act: true, ...ans };
       // Structured records put decisive lines after reference metadata without sentence punctuation; newline is a
       // sentence boundary too, or one long prefix can outscore the constraint by sheer volume.
       const sentences = text
@@ -148,6 +149,7 @@ export class OracleCheckModel implements Model {
         hits: "this request",
         ...(input.checkedFacts ? { says: fact() } : {}),
         act: true,
+        ...ans,
       };
     };
     const items = ids.flatMap((id, i) => (selected(id) ? [{ i: i + 1, ...link(id, input.items[i]!.text) }] : []));

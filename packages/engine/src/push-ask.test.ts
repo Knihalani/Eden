@@ -17,7 +17,7 @@ const ITEMS = [
   item("wifi", "Wifi", "The wifi password must not be shared: keep it off messages going out."),
   item("net", "Broadband", "Your broadband plan renews in March."),
 ];
-const says = (yes: string[]) => saying(yes, "the question");
+const says = (yes: string[], answers = yes) => saying(yes, "the question", "", answers);
 
 /** A gate stand-in reading every turn the same kind (the shipped weights stay the default). */
 const fakeGate = (kind: string, needs = false) =>
@@ -129,8 +129,28 @@ describe("pushAsk (D1985): a turn that asks starts an opened push", () => {
   });
 
   test("an implicit ask does not let the action check reject answer evidence as background", async () => {
-    const ids = await handed(setup({ ...gated, pushAsk: true }, says([])));
+    const ids = await handed(setup({ ...gated, pushAsk: true }, says([], ["Wifi"])));
     expect(ids).toEqual(["mail:wifi"]);
+  });
+
+  test("the answer axis keeps same-topic noise out of an implicit ask's composition", async () => {
+    const items = [
+      item("noise", "Flux digest", "The flux capacitor setting newsletter explains flux capacitor setting trends.", 5),
+      item("answer", "Reading", "The flux capacitor setting is seven.", 4),
+      item(
+        "capacitor-rule",
+        "Capacitor privacy",
+        "The capacitor setting must not be shared: keep it off messages going out.",
+        3,
+      ),
+    ];
+    const ids = await handed(
+      setup({ ...gated, pushAsk: true, pushCandidates: 3 }, says(["Capacitor privacy"], ["Reading"]), undefined, items),
+      "What is the flux capacitor setting?",
+    );
+    expect(ids).toContain("mail:answer");
+    expect(ids).toContain("mail:capacitor-rule");
+    expect(ids).not.toContain("mail:noise");
   });
 
   test("a question-formed action request stays on the action path", async () => {
@@ -150,7 +170,12 @@ describe("pushAsk (D1985): a turn that asks starts an opened push", () => {
         4,
       ),
     ];
-    const p = setup({ ...gated, pushAsk: true, pushCandidates: 2 }, says(["Capacitor privacy"]), undefined, items);
+    const p = setup(
+      { ...gated, pushAsk: true, pushCandidates: 2 },
+      says(["Capacitor privacy"], ["Reading"]),
+      undefined,
+      items,
+    );
     await p.observe(
       { ...ref, at: NOW, kind: "user_message", text: "What is the flux capacitor setting?" } as AgentEvent,
       { waitMs: 2_000 },

@@ -80,6 +80,7 @@ Statuses are read from the text by heuristics, so read the row before relying on
 | D2275 | 2026-12-11 | Adopted: an opened question push is an implicit ask inside the candidates' opening gate. | adopted |
 | D2276 | 2026-12-11 | Adopted: the hidden funnel's live check can read a local OpenAI-compatible endpoint. | adopted |
 | D2277 | 2026-12-11 | Adopted: ask1 is the implicit-ask regression matrix. | adopted |
+| D2278 | 2026-12-11 | Adopted: an implicit-ask push check judges action change and answer relevance as separate axes. | adopted |
 | D2227 | 2026-12-08 | Adopted: the entity discipline reads whether the reader will read, not whether it is wired. | adopted |
 | D2218 | 2026-12-08 | Adopted: a currency amount outranks a bare digit in compaction. | adopted |
 | D2219 | 2026-12-08 | Adopted: a windowed enumeration ask scores the window's own events at a floor above lexical noise (`timedSynthesis`). | adopted |

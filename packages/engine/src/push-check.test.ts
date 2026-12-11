@@ -555,6 +555,29 @@ describe("pushCheck (I3, D500): one model call picks the push's candidates", () 
     }
   });
 
+  test("an implicit ask reads answer relevance beside the action verdict", async () => {
+    const input = {
+      request: "What is the deposit amount?",
+      today: "2026-10-27",
+      implicitAsk: true,
+      items: [
+        { id: "answer", source: "mail", date: "", from: "", hash: "a", title: "Deposit", text: "The deposit is £400." },
+        { id: "hold", source: "mail", date: "", from: "", hash: "h", title: "Hold", text: "Stop payment." },
+      ],
+    };
+    const model = new FakeModel((request) => {
+      expect(request.maxTokens).toBe(540);
+      expect(request.messages[0]!.content).toContain('"ans"');
+      return '{"items":[{"i":1,"on":"deposit","hits":"amount","act":false,"ans":true},{"i":2,"on":"payment","hits":"deposit","act":true,"ans":false}]}';
+    });
+    const checker = new PushChecker({ model, budget: new Budget() });
+    const result = await checker.check(ref, "implicit", input, new AbortController().signal);
+    expect(result.yes).toEqual(new Set(["hold"]));
+    expect(result.answers).toEqual(new Set(["answer"]));
+    expect(checkKey(input)).not.toBe(checkKey({ ...input, implicitAsk: false }));
+    expect(checkMessages({ ...input, implicitAsk: false })[0]!.content).not.toContain('"ans"');
+  });
+
   test("sheet checks also disable reasoning without increasing their existing reply cap", async () => {
     const model = new FakeModel((request) => {
       expect(request.reasoning).toBe("off");
