@@ -393,6 +393,19 @@ export interface ProbeOpts {
 /** `intent`'s reciprocal-rank constant: rank 0 scores 1/k (the usual 60 flattens a five-item list to a tie). */
 export const ASK_FUSE_K = 2;
 
+/**
+ * The question shape D2248 reads: a leading wh- or yes/no word, or a closing question mark. The shape is the
+ * signal wherever a push reads as an implicit ask; statements and instructions stay on the push's own path.
+ */
+export function questionShaped(raw: string): boolean {
+  const said = raw.trim();
+  return (
+    /^(what|how|when|which|who|whom|whose|why|did|do|does|is|are|was|were|has|have|had|can|could|would|should)\b/i.test(
+      said,
+    ) || said.endsWith("?")
+  );
+}
+
 /** Each cue's frame (`conflict.ts`), read once and dropped with the cue. */
 export const FRAMES = new WeakMap<Cue, Frame>();
 
@@ -5321,12 +5334,7 @@ export abstract class PartnerVerdict extends PartnerCheck {
         // exact-word seats filled with the vendor's verification-code mail — and the lanes below can only seat
         // what the pool holds, so the observe-path injection read as noise beside the candidates packet's
         // correctly composed receipts. A statement or instruction stays on the exact-word path exactly as before.
-        expand:
-          this.config.askExpand &&
-          (/^(what|how|when|which|who|whom|whose|why|did|do|does|is|are|was|were|has|have|had|can|could|would|should)\b/i.test(
-            cue.raw.trim(),
-          ) ||
-            cue.raw.trim().endsWith("?")),
+        expand: this.config.askExpand && questionShaped(cue.raw),
         ...(semantic ? { semantic } : {}),
       });
       if (this.deps.reranker && semantic?.size) {

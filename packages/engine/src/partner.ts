@@ -1699,7 +1699,8 @@ export class ContextPartner extends PartnerAsk {
     cardNotes?: ReadonlyMap<string, string>,
   ): Injection {
     const spans = this.spans;
-    const dense = this.config.densePacket && this.config.compactInjection;
+    const askComposition = frame?.askComposition === true;
+    const dense = !askComposition && this.config.densePacket && this.config.compactInjection;
     const self = this.config.compactInjection ? this.deps.cache.selfOf(s.scope) : null;
     const folding = dense ? spans?.open("fold", parent) : undefined;
     const foldedEchoes = dense
@@ -1739,8 +1740,11 @@ export class ContextPartner extends PartnerAsk {
     // meetings in November?" seats what the byte budget holds of 39 events, and a model counting the seats answers
     // 3 or 5 with perfect confidence. The count is the window's own measurement, not an item — it rides the lead
     // as Eden's own framing, which the ledger and the dedupe never see, so nothing can suppress it as old news.
-    const countNote = this.countNote(s, cue);
+    // An ask-composed frame already carries that lead through `answering`: computing it again would say it twice.
+    const countNote = askComposition ? undefined : this.countNote(s, cue);
+    const { askComposition: _askComposition, ...askRender } = frame ?? {};
     const options: Parameters<typeof renderPacket>[1] = {
+      ...(askComposition ? askRender : {}),
       maxBytes: frame?.maxBytes ?? this.config.maxInjectionBytes,
       packetCoversLine: this.config.packetCoversLine,
       ...(frame || countNote
@@ -1757,7 +1761,7 @@ export class ContextPartner extends PartnerAsk {
       ...(changes ? { changes } : {}),
       ...(changeChars !== undefined ? { changeChars } : {}),
       ...(wholeCardNotes.size > 0 ? { wholeChanges: wholeCardNotes } : {}),
-      ...(this.config.compactInjection || frame
+      ...(!askComposition && (this.config.compactInjection || frame)
         ? {
             focus: focusOf(cue),
             itemBytes: frame?.itemBytes ?? this.config.compactItemBytes,
@@ -1891,16 +1895,14 @@ export const PLAN_SENT = 256;
 /** Characters of a deterministic card statement quoted as a delivered item's change note. */
 const CARD_NOTE_CHARS = 160;
 
-/** `pushCandidates` (D236): a candidates' packet's framing line and cut. */
-export interface PacketFrame {
-  lead: string;
-  unsureAskTopic?: string;
-  changes?: ReadonlyMap<string, string>;
-  changeChars?: number;
-  facts?: ReadonlyMap<string, string>;
-  itemBytes: number;
+/**
+ * `pushCandidates` (D236): a candidates' packet's framing line and cut. `askComposition` marks a frame already
+ * composed exactly as the ask composes its answer (`answering`): `build` must not overlay the push's compaction.
+ */
+export type PacketFrame = Omit<Parameters<typeof renderPacket>[1], "maxBytes"> & {
   maxBytes: number;
-}
+  askComposition?: boolean;
+};
 
 /** `revisionNotice`: an "updated:" packet's reason prefix, and what each of its items' titles starts with. */
 export const UPDATED = "updated:";

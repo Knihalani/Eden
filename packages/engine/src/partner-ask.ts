@@ -60,6 +60,7 @@ import {
   MIN_OWN_READ_MS,
   NO_READ,
   PartnerVerdict,
+  questionShaped,
   READER_POOL_CAP,
   sameEntry,
   SEARCHING,
@@ -369,22 +370,17 @@ export abstract class PartnerAsk extends PartnerVerdict {
     // benchmark: facts with older mtimes starved behind bulk noise for hours while answers read warm).
     const backfilling = this.sync?.backfillIncomplete(s.scope, searched.listable) ?? false;
     const ranking = spans?.open("rank", cue.span);
+    // `askExpand` (D2029): explicit asks, and the push whose message is itself a question — one asked in
+    // chat is an implicit ask, measured on the production shape (D2248): the exact-word path's twelve
+    // coverage seats filled with the vendor's verification-code mail and newsletters, the receipt the
+    // question named never a candidate at all, the packet handed to the agent noise end to end. The
+    // conservative reading is the design for a message that is not a question: a statement or instruction
+    // stays on the exact-word path exactly as before.
+    const askingShape = questionShaped(cue.raw);
     const scored = this.rank(s, cue, {
       ignoreLedger: true,
       probed: extra.length > 0 ? [...(probed ?? []), ...extra] : probed,
-      // `askExpand` (D2029): explicit asks, and the push whose message is itself a question — one asked in
-      // chat is an implicit ask, measured on the production shape (D2248): the exact-word path's twelve
-      // coverage seats filled with the vendor's verification-code mail and newsletters, the receipt the
-      // question named never a candidate at all, the packet handed to the agent noise end to end. The
-      // conservative reading is the design for a message that is not a question: a statement or instruction
-      // stays on the exact-word path exactly as before.
-      expand:
-        this.config.askExpand &&
-        (internal.push !== true ||
-          /^(what|how|when|which|who|whom|whose|why|did|do|does|is|are|was|were|has|have|had|can|could|would|should)\b/i.test(
-            cue.raw.trim(),
-          ) ||
-          cue.raw.trim().endsWith("?")),
+      expand: this.config.askExpand && (internal.push !== true || askingShape),
       ...(semantic ? { semantic } : {}),
     });
     if (ranking) spans!.close(ranking, { candidates: scored.length });
@@ -744,6 +740,7 @@ export abstract class PartnerAsk extends PartnerVerdict {
       let frame: PacketFrame | undefined;
       if (candidates) {
         if (candidates.lookup) frame = this.lookupFrame(candidates.lookup);
+        else if (askingShape) frame = { ...this.answering(s, cue), askComposition: true };
         else if (candidates.checked) frame = this.checkedFrame(candidates.unsettled !== undefined, check);
         else frame = this.candidateFrame(candidates.unsettled !== undefined, cue);
       }
