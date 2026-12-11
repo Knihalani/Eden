@@ -1851,7 +1851,11 @@ export class ContextPartner extends PartnerAsk {
       text,
       citations: this.cited(items),
       reason,
-      score: Math.max(...(deliveredScored.length > 0 ? deliveredScored : scored).map((x) => x.score)),
+      // A zero-citation measurement packet (D2291) carries no item scores at all.
+      score:
+        (deliveredScored.length > 0 ? deliveredScored : scored).length > 0
+          ? Math.max(...(deliveredScored.length > 0 ? deliveredScored : scored).map((x) => x.score))
+          : 0,
       createdAt: this.now(),
     };
     if (rendering) spans!.close(rendering);

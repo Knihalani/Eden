@@ -1,8 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import type { ContextItem } from "@eden/protocol";
+import type { AgentEvent, ContextItem } from "@eden/protocol";
 import type { Source } from "@eden/sources";
 import { corePartner } from "./core-partner.fixture";
+import type { ContextPartner } from "./partner";
 import { item, NOW } from "./mail-item.fixture";
+import { pushSetup, ref as pushRef } from "./push-check.fixture";
 
 // `countNote` (D2267, widened to the zero signal D2268): a windowed count or schedule ask is answered by the
 // window's own measurement in the packet's lead — the seats can never carry a count (the byte budget holds 1-3
@@ -190,5 +192,46 @@ describe("windowless payment enumeration (D2273): an ever/total ask is measured 
     const p = setup([NOISE, OLD, NEW]);
     const answer = await p.ask({ ...ref(), question: "how many times have I ever paid OpenRouter?" });
     expect(answer.answer).toContain("2 payment records");
+  });
+});
+
+describe("empty-window zero injection on the push path (D2291)", () => {
+  const zeroSetup = pushSetup([], { pushCheck: false });
+  const zeroConfig = { pushOpen: true, pushIndirect: true, pushGate: true, pushCandidates: 5, pushAsk: true };
+  const UNRELATED = item("unrel", "Lunch menu", "The canteen serves soup on alternating Tuesdays.");
+  const MEETING_WED: ContextItem = {
+    ...item("ev-wed-push", "1:1 with Dana Lee", "Event: 1:1 with Dana Lee\nWhen: 2026-10-28T14:00:00Z"),
+    meta: { start: "2026-10-28T14:00:00Z" },
+  };
+
+  const observed = async (p: ContextPartner, text: string) => {
+    await p.observe({ ...pushRef, at: NOW, kind: "user_message", text } as AgentEvent, { waitMs: 2_000 });
+    return p.takePending(pushRef).find((x) => x.reason.startsWith("candidates:"));
+  };
+
+  test("a count ask over an empty window injects the zero with no citations", async () => {
+    const p = zeroSetup(zeroConfig, null, undefined, [UNRELATED]);
+    const got = await observed(p, "how many meetings do I have this week?");
+    expect(got).toBeDefined();
+    expect(got!.citations).toEqual([]);
+    expect(got!.text).toContain("holds no events");
+  });
+
+  test("a window holding events injects no zero", async () => {
+    const p = zeroSetup(zeroConfig, null, undefined, [UNRELATED, MEETING_WED]);
+    const got = await observed(p, "how many meetings do I have this week?");
+    expect(got?.text ?? "").not.toContain("holds no events");
+  });
+
+  test("a non-measurement question over an empty window stays silent", async () => {
+    const p = zeroSetup(zeroConfig, null, undefined, [UNRELATED]);
+    const got = await observed(p, "what is the canteen's soup rotation?");
+    expect(got?.text ?? "").not.toContain("holds no events");
+  });
+
+  test("a windowless count ask injects no zero", async () => {
+    const p = zeroSetup(zeroConfig, null, undefined, [UNRELATED]);
+    const got = await observed(p, "how many meetings do I have?");
+    expect(got).toBeUndefined();
   });
 });

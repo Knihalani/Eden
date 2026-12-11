@@ -753,7 +753,18 @@ export abstract class PartnerAsk extends PartnerVerdict {
         else if (candidates.checked) frame = this.checkedFrame(candidates.unsettled !== undefined, check);
         else frame = this.candidateFrame(candidates.unsettled !== undefined, cue);
       }
-      const injection =
+      // An empty window's zero is the answer too (D2291): nothing seats for a window holding nothing, so the
+      // item gate can never carry it — the ask-composed frame's lead already bears the zero, and the packet rides
+      // no citations at all. Only the strict measurement shape reaches here, on the question the user asked.
+      const zeroMeasurement =
+        checked.length === 0 &&
+        candidates &&
+        askingShape &&
+        /\bhow many\b/i.test(cue.raw) &&
+        !(candidates.lookup === undefined && internal.open === true && this.config.pushOpenConstraint)
+          ? this.countMeasurement(s, cue)
+          : undefined;
+      let injection =
         delivering && checked.length > 0
           ? this.deliver(
               s,
@@ -767,6 +778,17 @@ export abstract class PartnerAsk extends PartnerVerdict {
               candidates ? this.currentCardNotes(s, checked, cue) : undefined,
             )
           : null;
+      if (!injection && zeroMeasurement?.zero === true && !s.closed && still) {
+        injection = this.deliver(
+          s,
+          [],
+          "proactive",
+          candidates ? `candidates:${cue.id}` : `reader:${cue.id}`,
+          cue,
+          undefined,
+          frame,
+        );
+      }
       if (injection && undo) this.keepUndo(s, injection, checked, undo);
       if (injection) {
         internal.packet = injection;
