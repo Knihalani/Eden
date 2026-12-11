@@ -116,6 +116,13 @@ describe("render's fast reading (D1881) against the reference", () => {
       expect(fast.wordsIn(it.text.toLowerCase())).toEqual(it.text.toLowerCase().match(WORDS) ?? []);
   });
 
+  test("indented numeric hard-wraps give the reference's output", () => {
+    for (const continuation of ["    january through may", "    January through may", "january through may"]) {
+      const text = ["Available capacity across the first five months: 12 21 7 -11 -11", continuation].join("\n");
+      expect(fast.messageParts(text)).toEqual(ref.messageParts(text));
+    }
+  });
+
   test("parallel-label coverage gives the reference's output", () => {
     const text = [
       "Subject: Migration plan",

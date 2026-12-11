@@ -182,6 +182,16 @@ describe("compactText", () => {
     expect(numericParts).not.toContain(
       "Available capacity across the first five months: 12 21 7 -11 -11 january through may",
     );
+
+    const indentedNumeric = [
+      "Available capacity across the first five months: 12 21 7 -11 -11",
+      "    january through may",
+    ].join("\n");
+    expect(messageParts(indentedNumeric).map((part) => part.text)).toContain(
+      "Available capacity across the first five months: 12 21 7 -11 -11 january through may",
+    );
+    const uppercaseIndentedNumeric = indentedNumeric.replace("    january", "    January");
+    expect(messageParts(uppercaseIndentedNumeric).map((part) => part.text)).toContain("January through may");
   });
 
   test("an opening thank-you is a courtesy, not the sign-off: the body it introduces survives", () => {
