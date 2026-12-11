@@ -117,7 +117,7 @@ const CARD_FORM_STATE = STATE_NS.CARD_FORM_STATE ?? 16;
 const CARD_STATES_ALL: readonly string[] = STATE_NS.CARD_STATES ?? ["in_force", "lifted", "met", "superseded"];
 const CLEARED_STATES: ReadonlySet<string> = STATE_NS.CLEARED_STATES ?? new Set(["lifted", "met", "superseded"]);
 import { SourceMap } from "@eden/graph";
-import { Budget, type Model } from "@eden/llm";
+import { Budget, LocalModel, type Model } from "@eden/llm";
 import type { AgentEvent, Injection } from "@eden/protocol";
 import { QueryPlanner } from "@eden/sources";
 import { sanitizeForStore } from "@eden/redact";
@@ -246,6 +246,7 @@ const cli = flags(
         "check-tp",
         "check-fp",
         "check-model",
+        "check-base-url",
         "check-cache",
         "check-log",
         "check-dump",
@@ -655,6 +656,12 @@ const oracleCheck = ORACLE_CHECK
     )
   : null;
 const CHECK_MODEL = opt("check-model", "claude-haiku-5-5");
+/**
+ * `--check-base-url URL` (lab only): the live check reads an OpenAI-compatible local endpoint (llama.cpp, Ollama,
+ * vLLM) instead of OpenRouter/Anthropic. `--check-model` then names the endpoint's model. Sim data only.
+ */
+const CHECK_BASE_URL = opt("check-base-url", "");
+if (CHECK_BASE_URL && CHECK !== "live") throw new Error("--check-base-url needs --check live");
 const CHECK_CACHE = opt("check-cache", "");
 if ((CHECK === "live" || CHECK === "replay") && !CHECK_CACHE) throw new Error("--check needs --check-cache FILE");
 if (CHECK !== "none" && !RUN.pushCheck)
@@ -666,16 +673,19 @@ const ACCESS = labAccess(args, [
   ...(CHECK === "live" ? [CHECK_MODEL] : []),
 ]);
 /** One replaying check model for every lane; each lane's `PushChecker` keeps its own stats. */
-const checkModel =
-  CHECK === "none" || ORACLE_CHECK
-    ? null
-    : new ReplayModel(
-        CHECK_CACHE,
-        CHECK === "live"
-          ? labModel(ACCESS, { apiKey: keyFor(CHECK_MODEL)!, model: CHECK_MODEL, timeoutMs: 60_000 }, "eden.check")
-          : null,
-        CHECK_MODEL,
-      );
+let liveCheckModel: Model | null = null;
+if (CHECK === "live") {
+  liveCheckModel = CHECK_BASE_URL
+    ? new LocalModel({
+        baseUrl: CHECK_BASE_URL,
+        model: CHECK_MODEL,
+        timeoutMs: 60_000,
+        freeCalls: true,
+        disableThinking: true,
+      })
+    : labModel(ACCESS, { apiKey: keyFor(CHECK_MODEL)!, model: CHECK_MODEL, timeoutMs: 60_000 }, "eden.check");
+}
+const checkModel = CHECK === "none" || ORACLE_CHECK ? null : new ReplayModel(CHECK_CACHE, liveCheckModel, CHECK_MODEL);
 /**
  * `--check-log FILE` (N5): each check call's prompt (the rule sheet, when there is one, then the request and items as
  * read) and reply, sim data only (`checkLogging`).
