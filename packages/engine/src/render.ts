@@ -474,6 +474,14 @@ const CONTACT_FOCUS = /^(?:phone|phones|number|numbers|cell|mobile|fax|contact)$
 // Bare "cc" stays out too: in source text it is as often a cost-centre code fragment as carbon-copy wording.
 const RECIPIENT_FOCUS = /^(?:recipients|invitees|copied|bcc)$/i;
 const RECIPIENT_HEADER = /^(?:to|cc|bcc):/i;
+const PARALLEL_STEMS = ["option", "choice", "scenario", "step", "method"] as const;
+const PARALLEL_LABEL = /^(option|choice|scenario|step|method)\s*[- ]?(\d+)\b/i;
+const PARALLEL_LABEL_FOCUS = /\b(option|choice|scenario|step|method)\s*[- ]?(\d+)\b/gi;
+
+/** Canonical focus entries for parallel labels a request names (`Option-1` is `option-1`). */
+export function parallelLabelFocuses(text: string): string[] {
+  return [...new Set([...text.toLowerCase().matchAll(PARALLEL_LABEL_FOCUS)].map((m) => `${m[1]}-${m[2]}`))];
+}
 // A currency amount is the fact a payment question is for (D2218): at the candidates' byte budget a digit alone
 // earns a phone number, a tracking id and the amount the same score, and the amount is the piece the cut takes —
 // measured on the real corpus, the order confirmation's "£17.58" died beside its surviving "Total" label while
@@ -1136,6 +1144,45 @@ function capQuotedConstraints(
   }
 }
 
+/** The best-scoring part for each distinct parallel label value a plural or explicit request covers, breadth first. */
+function parallelLabelKeeps(
+  parts: readonly Part[],
+  focusAll: readonly string[],
+  focusWords: readonly string[],
+  ranked: readonly { k: number; s: number; bytes: number }[],
+): number[] {
+  const asked = new Map<string, Set<string>>();
+  focusAll.forEach((focus) => {
+    const match = /^(option|choice|scenario|step|method)-(\d+)$/.exec(focus);
+    if (!match) return;
+    let values = asked.get(match[1]!);
+    if (!values) asked.set(match[1]!, (values = new Set()));
+    values.add(match[2]!);
+  });
+  const plural = new Set<string>(PARALLEL_STEMS.filter((stem) => focusWords.includes(`${stem}s`)));
+  if (plural.size === 0 && asked.size === 0) return [];
+  const stems = new Map<string, Map<string, { k: number; s: number }[]>>();
+  parts.forEach((part, k) => {
+    const match = PARALLEL_LABEL.exec(part.text);
+    if (!match) return;
+    const stem = match[1]!.toLowerCase();
+    if (!plural.has(stem) && !asked.get(stem)?.has(match[2]!)) return;
+    let values = stems.get(stem);
+    if (!values) stems.set(stem, (values = new Map()));
+    let candidates = values.get(match[2]!);
+    if (!candidates) values.set(match[2]!, (candidates = []));
+    candidates.push({ k, s: ranked[k]!.s });
+  });
+  const keeps: number[] = [];
+  stems.forEach((values) => {
+    [...values.values()].forEach((candidates) => {
+      const best = candidates.filter((o) => o.s > 0).sort((a, b) => b.s - a.s)[0];
+      if (best) keeps.push(best.k);
+    });
+  });
+  return keeps;
+}
+
 /** The parts that bear most on the request's words, at most `maxBytes`, in their own order, gaps marked "…". */
 function pick(
   parts: Part[],
@@ -1207,6 +1254,12 @@ function pick(
   if (reserved && reserved.bytes <= room) {
     keep.add(reserved.k);
     room -= reserved.bytes;
+  }
+  for (const k of parallelLabelKeeps(parts, focusAll, focusWords, ranked)) {
+    const best = ranked[k]!;
+    if (keep.has(k) || best.bytes > room) continue;
+    keep.add(k);
+    room -= best.bytes;
   }
   for (const o of ranked.filter((x) => x.s > -1).sort((a, b) => b.s - a.s)) {
     if (keep.has(o.k) || o.bytes > room) continue;
