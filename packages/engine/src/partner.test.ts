@@ -62,13 +62,14 @@ describe("focusOf", () => {
 
   test("keeps a canonical count expression beside the request's words", () => {
     const cue = {
-      text: "What is the number of wells involved?",
+      // `buildCue`'s shape: the content terms with the stopwords gone — the count shape only survives in `raw`.
+      text: "number wells involved",
       entities: [],
       key: "k2",
       id: "id2",
       time: null,
       at: 0,
-      raw: "",
+      raw: "What is the number of wells involved?",
       offset: 0,
     };
     const focus = focusOf(cue);
