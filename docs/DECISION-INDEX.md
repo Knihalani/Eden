@@ -91,6 +91,7 @@ Statuses are read from the text by heuristics, so read the row before relying on
 | D2286 | 2026-12-11 | Adopted: indentation lets a digit-dense hard-wrap continue. | adopted |
 | D2287 | 2026-12-11 | Adopted: explicit count asks read cardinal words as count evidence, not contact noise. | adopted |
 | D2288 | 2026-12-11 | Adopted: counted following-lists reserve breadth before depth. | adopted |
+| D2291 | 2026-12-11 | Adopted: an explicit count ask over an empty window injects the measurement's zero on the push path. | adopted |
 | D2290 | 2026-12-11 | Adopted: request-shape focus scans read the raw question, not its content terms. | adopted |
 | D2289 | 2026-12-11 | Adopted: syntactically open hard-wraps continue across case and digit boundaries. | adopted |
 | D2227 | 2026-12-08 | Adopted: the entity discipline reads whether the reader will read, not whether it is wired. | adopted |

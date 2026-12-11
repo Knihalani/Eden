@@ -5928,7 +5928,8 @@ export abstract class PartnerVerdict extends PartnerCheck {
     return `- ${day} · ${short}${amount ? ` · ${amount}` : ""}`;
   }
 
-  protected countNote(s: Session, cue: Cue): string | undefined {
+  /** The windowed/windowless measurement a count or enumeration ask is owed, and whether it measured zero. */
+  protected countMeasurement(s: Session, cue: Cue): { note: string; zero: boolean } | undefined {
     const scheduleAsk = /\b(meetings?|events?|calls?|appointments?|schedule|calendar)\b/i.test(cue.raw);
     // An enumeration ask is the count's sibling (D2272): "everything I paid this week, itemized" wants the list
     // itself, which the seats can no more carry than the count — measured in the chief-of-staff benchmark, the
@@ -5967,11 +5968,14 @@ export abstract class PartnerVerdict extends PartnerCheck {
         });
       });
       if (matched.length === 0) {
-        return `${EDEN_NOTE}the user's sources hold no payment records naming ${entities[0]}; anything the items below suggest is not one.`;
+        return {
+          note: `${EDEN_NOTE}the user's sources hold no payment records naming ${entities[0]}; anything the items below suggest is not one.`,
+          zero: true,
+        };
       }
       const noun = matched.length === 1 ? "payment record" : "payment records";
       const lead = `${EDEN_NOTE}the user's sources hold ${matched.length} ${noun} naming ${entities[0]} across everything read; the items below are a sample of them, not the count.`;
-      return this.enumerationDigest(cue, lead, matched, matched.length);
+      return { note: this.enumerationDigest(cue, lead, matched, matched.length), zero: false };
     }
     const cache = this.deps.cache;
     const now = this.now();
@@ -5985,10 +5989,14 @@ export abstract class PartnerVerdict extends PartnerCheck {
     if (spendish) {
       const payments = cache.paymentsInWindow(s.scope, days, now, CAP, cue.offset);
       const n = payments.length;
-      if (n === 0) return `${EDEN_NOTE}the window the request names holds no payment records in the user's sources.`;
+      if (n === 0)
+        return {
+          note: `${EDEN_NOTE}the window the request names holds no payment records in the user's sources.`,
+          zero: true,
+        };
       const noun = n === 1 ? "payment record" : "payment records";
       const lead = `${EDEN_NOTE}the window the request names holds ${n >= CAP ? "at least " : ""}${n} ${noun} in the user's sources; the items below are a sample of them, not the count.`;
-      return this.enumerationDigest(cue, lead, payments, n);
+      return { note: this.enumerationDigest(cue, lead, payments, n), zero: false };
     }
     const timedItems = cache.timed(s.scope, days, now, CAP, cue.offset);
     const n = timedItems.length;
@@ -5998,12 +6006,16 @@ export abstract class PartnerVerdict extends PartnerCheck {
     // truth exactly as the count is, and the model that reads it says "nothing scheduled" instead of confabulating.
     if (n === 0) {
       if (/\bhow many\b/i.test(cue.raw) || scheduleAsk)
-        return `${EDEN_NOTE}the window the request names holds no events in the user's sources.`;
+        return { note: `${EDEN_NOTE}the window the request names holds no events in the user's sources.`, zero: true };
       return undefined;
     }
     const noun = n === 1 ? "event" : "events";
     const lead = `${EDEN_NOTE}the window the request names holds ${n >= CAP ? "at least " : ""}${n} ${noun} in the user's sources; the items below are a sample of them, not the count.`;
-    return this.enumerationDigest(cue, lead, timedItems, n);
+    return { note: this.enumerationDigest(cue, lead, timedItems, n), zero: false };
+  }
+
+  protected countNote(s: Session, cue: Cue): string | undefined {
+    return this.countMeasurement(s, cue)?.note;
   }
 
   /**
