@@ -136,6 +136,7 @@ export abstract class PartnerAsk extends PartnerVerdict {
           // The first pass's `open` carries over: a refreshed push of an opened request is still an opened push
           // (pushOpenConstraint, D2011) — the poll finding new items must not hand what the first pass refused.
           open: internal.open,
+          ...(internal.implicitAsk !== undefined ? { implicitAsk: internal.implicitAsk } : {}),
           again: { searched: again, prev },
         });
       })
@@ -627,6 +628,9 @@ export abstract class PartnerAsk extends PartnerVerdict {
       if (this.config.planConflict && internal.again === undefined && !internal.open) this.noteActed(s, cue);
       // `readerPushKinds`: only the kinds pushed unasked (a "changes" bearing is the reader's least precise).
       const pushes = new Set<string>(this.config.readerPushKinds);
+      // A question the push opened itself is an implicit ask; a question-formed instruction ("Can you move…?")
+      // stays on the push's action path. `observe` decides once so an indirect extraction cannot split the reading.
+      const implicitAsk = internal.implicitAsk ?? (askingShape && internal.open === true);
       // `pushCandidates` (D236): the pool's top, for the agent to judge, in place of the reader's flags.
       const gate = candidating ? this.pushGate(s, cue, [...order, ...scored], internal.byDay === true) : null;
       // `pushCheck` (D500, D828): one budgeted call over the pool, only when the gate would hand candidates. With no
@@ -646,7 +650,9 @@ export abstract class PartnerAsk extends PartnerVerdict {
           latencyMs: Math.round(performance.now() - t0),
         };
       }
-      const candidates = gate ? this.candidatesOf(s, cue, gate, check) : null;
+      const candidates = gate
+        ? this.candidatesOf(s, cue, gate, { check, askRanked: implicitAsk ? chosen : undefined })
+        : null;
       let flagged: Scored[] = [];
       if (candidates) flagged = candidates.items;
       else if (reading)
@@ -670,6 +676,9 @@ export abstract class PartnerAsk extends PartnerVerdict {
         (x) =>
           withdrawn.has(x.item.id) ||
           s.ledger.isFresh(x.item.id, s.turn) ||
+          // The observe path's packet for this same turn is built before the push settles but held until it does:
+          // its ledger marks must not starve the implicit ask's own composition (the weaker packet is held below).
+          (implicitAsk && s.ledger.entry(x.item.id)?.turn === s.turn) ||
           (internal.again !== undefined &&
             s.ledger.revised(x.item.id, versionOf(x.item), s.turn, legacyVersionOf(x.item))),
       );
@@ -686,7 +695,7 @@ export abstract class PartnerAsk extends PartnerVerdict {
         // A `withdrawn` item is this reading's own replacement for the packet still queued — `build` marked it
         // delivered when the first pass queued it, and `withdraw` unmarks it in the same step below (D2089's same-turn
         // drop would otherwise strip it from its replacement before the undo runs).
-        return x.revised === true || withdrawn.has(x.item.id) || !this.deliveredThisTurn(s, x.item.id);
+        return x.revised === true || withdrawn.has(x.item.id) || implicitAsk || !this.deliveredThisTurn(s, x.item.id);
       });
       const still = internal.request === undefined || internal.request === s.requests;
       // `pushOpenConstraint` (Q4.2, opt-in; o3-push-open §5, screened and not built): on a request the push opened
@@ -759,7 +768,10 @@ export abstract class PartnerAsk extends PartnerVerdict {
             )
           : null;
       if (injection && undo) this.keepUndo(s, injection, checked, undo);
-      if (injection) this.queuePending(s, injection);
+      if (injection) {
+        internal.packet = injection;
+        this.queuePending(s, injection);
+      }
       // `askNudge` (D316, D317): the ask the nudge asks for, in this request, may look past what was handed. A settled
       // packet (a `readerPushBehind` second pass replacing a nudged one) ends that look: the agent was not nudged.
       if (injection && candidates && !candidates.unsettled) s.nudged = undefined;

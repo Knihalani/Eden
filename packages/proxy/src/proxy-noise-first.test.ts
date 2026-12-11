@@ -63,7 +63,7 @@ describe("D2258: the instant packet drops where the waited composition answered 
           { role: "user", content: "What time is lunch with Priya Raman?" },
         ],
       },
-      { "x-eden-user": "u-noise", "x-eden-session": "s-noise-1" },
+      { "x-eden-user-id": "u-noise", "x-eden-session": "s-noise-1" },
     );
     const got = seen.at(-1);
     const sys = (got?.messages ?? [])
@@ -73,5 +73,62 @@ describe("D2258: the instant packet drops where the waited composition answered 
     const blocks = sys.split('<context src="the user').length - 1;
     // Before the drop: two blocks — the instant lexical one (the newsletter noise ahead) then the candidates.
     expect(blocks).toBeLessThanOrEqual(1);
+  });
+
+  test("a grounded lane's packet drops as instant noise beside the same cue's composition", async () => {
+    const inj = (id: string, reason: string, text: string) => ({
+      id,
+      tenantId: "acme",
+      userId: "u-grounded-noise",
+      sessionId: "s-grounded-noise",
+      mode: "proactive",
+      text,
+      reason,
+      score: 1,
+      createdAt: Date.now(),
+      citations: [],
+    });
+    const fakeEden = Bun.serve({
+      port: 0,
+      async fetch(req) {
+        const path = new URL(req.url).pathname;
+        if (path === "/v1/events") {
+          return Response.json({
+            injection: inj("instant", "grounded-subject:cue:same", "instant noise"),
+            pending: true,
+          });
+        }
+        if (path === "/v1/pending") {
+          return Response.json({ injections: [inj("composed", "candidates:cue:same", "composed evidence")] });
+        }
+        return Response.json({});
+      },
+    });
+    try {
+      const proxy = proxyFor({
+        edenUrl: fakeEden.url.href,
+        waitMs: 10,
+        speculate: false,
+      });
+      await chat(
+        proxy,
+        {
+          model: "m",
+          messages: [
+            { role: "system", content: "You are helpful." },
+            { role: "user", content: "What is the plan?" },
+          ],
+        },
+        { "x-eden-user-id": "u-grounded-noise", "x-eden-session": "s-grounded-noise" },
+      );
+      const sys = (seen.at(-1)?.messages ?? [])
+        .filter((m: any) => m.role === "system")
+        .map((m: any) => String(m.content))
+        .join("\n");
+      expect(sys).toContain("composed evidence");
+      expect(sys).not.toContain("instant noise");
+    } finally {
+      fakeEden.stop(true);
+    }
   });
 });

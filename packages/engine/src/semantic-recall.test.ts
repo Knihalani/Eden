@@ -262,7 +262,7 @@ describe("semantic recall", () => {
 });
 
 describe("semantic push seats", () => {
-  test("a dense leader with no shared words reaches the push pool and the check can hand it", async () => {
+  test("a dense leader with no shared words stays check-admitted on an implicit ask", async () => {
     // The train1 mot slice measured live: the roadworthiness target led the dense ranking while the push pool
     // filled with lexical noise, because the pool's own order never reaches a no-shared-term item.
     const NOW = Date.parse("2026-10-27T09:00:00Z");

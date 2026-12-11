@@ -84,7 +84,7 @@ export type {
   ReaderSink,
   Undo,
 } from "./partner-verdict";
-import { MONTH } from "./partner-verdict";
+import { MONTH, questionShaped } from "./partner-verdict";
 import { isPacked } from "./packed-text";
 import { renderPacket, shownTextOfLines, wordsIn } from "./render";
 
@@ -318,6 +318,10 @@ function asksQuestion(said: string, verdict: { kind?: string } | null): boolean 
   return verdict?.kind === "ask" || verdict?.kind === "qact" || QUESTION.test(said);
 }
 
+/** A modal addressed to the agent ("Can you move…?", "Could you rearrange…?") is an action request however
+ * its verb is listed; the question mark is politeness, not an implicit ask. */
+const ASKS_AGENT = /^(?:can|could|would|will)\s+you\b/i;
+
 export interface Scored {
   item: ContextItem;
   score: number;
@@ -441,6 +445,8 @@ export class ContextPartner extends PartnerAsk {
       open?: boolean;
       byDay?: boolean;
       deadline?: number;
+      packet?: Injection;
+      implicitAsk?: boolean;
     } = { push: true };
     // `pushOpen` (O3, D702): the candidates' push also starts for a request whose verb is on no list; with
     // `pushCheck` its pool is checked as a listed request's (D823, D828).
@@ -499,6 +505,15 @@ export class ContextPartner extends PartnerAsk {
     // would be kept out of plan alerts (D2185 review).
     if (opened || start?.open === true || (start && event.kind === "user_message" && start.request !== said))
       internal.open = true;
+    // An indirect extraction ("Can I transfer…?" → "transfer…") is a question-formed action, not an implicit
+    // ask: its question mark belongs to the lead-in.
+    const implicitAsk =
+      start !== null &&
+      start.request === said &&
+      (opened || start.open === true) &&
+      questionShaped(said) &&
+      !ASKS_AGENT.test(said);
+    internal.implicitAsk = implicitAsk;
     const push =
       this.config.readerPush &&
       this.config.askReader &&
@@ -552,6 +567,20 @@ export class ContextPartner extends PartnerAsk {
     if (injection && live && !options.shadow) {
       if (settled && this.allCheckedOut(live, injection)) {
         this.traceHeld(live, injection);
+        injection = null;
+      } else if (implicitAsk && internal.packet) {
+        this.trace(live, {
+          sessionId: live.id,
+          turn: live.turn,
+          event: "user_message",
+          decision: "silent",
+          reason: "implicit ask composition held it",
+          latencyMs: 0,
+          sourceCalls: 0,
+          modelCalls: 0,
+          costUsd: 0,
+          itemIds: injection.citations.map((c) => c.itemId),
+        });
         injection = null;
       } else this.handOut(live, injection);
     }
