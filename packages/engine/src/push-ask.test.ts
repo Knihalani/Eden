@@ -6,6 +6,7 @@ import { CORE_CONFIG } from "./parts";
 import type { PushPoolReport } from "./partner";
 import type { TurnGate } from "./turn-gate";
 import { handedWith, item, NOW, pushSetup, ref, saying } from "./push-check.fixture";
+import { CANDIDATES_LEAD, CHECKED_LEAD } from "./render";
 
 // `pushAsk` (D1985): a turn that asks starts an opened push when nothing started one — the questions the turn
 // gate stays silent on, and the ones whose rule start it vetoed. The candidates' own gate decides whether
@@ -29,6 +30,27 @@ const gated = { pushOpen: true, pushIndirect: true, pushGate: true, pushCandidat
 const QUESTION = "What's the wifi password?";
 const STATEMENT = "The wifi password was changed last month.";
 const handed = handedWith(QUESTION);
+
+const DANA_TAIL = "The invoice copies arrived with the signed contract.";
+
+/** A long ordinary answer beside the constraint item whose wording opens the candidates' gate. */
+const longDanaItems = () => {
+  const filler = Array.from({ length: 45 }, (_, k) => `Restaurant detail ${k} keeps the plan ordinary.`).join(" ");
+  return [
+    item(
+      "dana-note",
+      "Dana note",
+      `Dana wrote about dinner. Her phone number is 020 7946 0018. ${filler} ${DANA_TAIL}`,
+      5,
+    ),
+    item(
+      "phone-rule",
+      "Phone privacy",
+      "Dana's phone number must not be shared: keep it out of messages going out.",
+      4,
+    ),
+  ];
+};
 
 describe("pushAsk (D1985): a turn that asks starts an opened push", () => {
   test("on in the default, out with the part `ask`", () => {
@@ -104,5 +126,44 @@ describe("pushAsk (D1985): a turn that asks starts an opened push", () => {
     const quiet: PushPoolReport[] = [];
     await handed(setup({ ...gated, pushAsk: true }, says(["Wifi"]), quiet, ITEMS, null), STATEMENT);
     expect(quiet.length).toBe(0);
+  });
+
+  test("a question-shaped push composes as an ask once the candidates' gate opens", async () => {
+    const pools: PushPoolReport[] = [];
+    const p = setup(
+      { ...gated, pushAsk: true, pushCandidates: 2 },
+      says(["Dana note", "Phone privacy"]),
+      pools,
+      longDanaItems(),
+    );
+    await p.observe({ ...ref, at: NOW, kind: "user_message", text: "What phone number did Dana send?" } as AgentEvent, {
+      waitMs: 2_000,
+    });
+    const packet = p.takePending(ref).find((x) => x.reason.startsWith("candidates:"));
+    expect(packet).toBeDefined();
+    expect(packet!.citations.map((c) => c.itemId).sort()).toEqual(["mail:dana-note", "mail:phone-rule"]);
+    // The gate's own account names the same items: opening and selection are unchanged; what changed is how
+    // the open gate's items are composed.
+    expect([...pools.at(-1)!.handed].sort()).toEqual(["mail:dana-note", "mail:phone-rule"]);
+    expect(packet!.text).not.toContain(CANDIDATES_LEAD);
+    expect(packet!.text).toContain("020 7946 0018");
+    expect(packet!.text).toContain(DANA_TAIL);
+    expect(Buffer.byteLength(packet!.text)).toBeGreaterThan(1_200);
+  });
+
+  test("a push whose message is not a question keeps the candidates' frame", async () => {
+    const p = setup(
+      { ...gated, pushAsk: true, pushCandidates: 2 },
+      says(["Dana note", "Phone privacy"]),
+      undefined,
+      longDanaItems(),
+    );
+    await p.observe({ ...ref, at: NOW, kind: "user_message", text: "Send Dana the phone detail." } as AgentEvent, {
+      waitMs: 2_000,
+    });
+    const packet = p.takePending(ref).find((x) => x.reason.startsWith("candidates:"));
+    expect(packet).toBeDefined();
+    expect(packet!.text).toContain(CHECKED_LEAD);
+    expect(packet!.text).not.toContain(DANA_TAIL);
   });
 });
