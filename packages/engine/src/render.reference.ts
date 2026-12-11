@@ -365,7 +365,7 @@ const COURTESY =
 
 // A plaintext mail is hard-wrapped for display, not authored one sentence fragment a line: a long line that ends
 // before its sentence can continue on the next lowercase line. Join only that shape; digit-dense rows can instead be
-// table structure, and list rows, headers, blank-line breaks and markup line breaks stay separate.
+// table structure, so they join only a lowercase continuation whose indentation marks it as carried text, not a row.
 const WRAP_LIST = /^(?:[\d$€£#•*-]|[\w-]+\s*[=:])/;
 const WRAP_HEADER = /^(?:from|to|cc|bcc|sent|subject|date):/i;
 // Six digits in one fragment is date/table density, not ordinary prose wrapping.
@@ -375,10 +375,10 @@ function rawQuote(line: string): string {
   return /^\s*(?:>\s?)+/.exec(line)?.[0] ?? "";
 }
 
-function hardWrapContinuation(current: string, following: string): boolean {
+function hardWrapContinuation(current: string, following: string, indented: boolean): boolean {
   if (current.length < 40) return false;
   if (WRAP_HEADER.test(current)) return false;
-  if ((current.match(/\d/g)?.length ?? 0) >= WRAP_DIGIT_DENSE) return false;
+  if ((current.match(/\d/g)?.length ?? 0) >= WRAP_DIGIT_DENSE && !indented) return false;
   if (/[.!?…:;]$/.test(current)) return false;
   const continues = /^\p{Ll}/u.test(following) || /(?:—|–)$/.test(current);
   if (!continues) return false;
@@ -389,9 +389,11 @@ function joinedWrap(line: string, next: string | undefined): string | null {
   if (next === undefined || next.trim() === "") return null;
   const quote = rawQuote(line);
   if (quote !== rawQuote(next)) return null;
+  const afterQuote = next.slice(quote.length);
+  const indented = /^[ \t]{4,}\p{Ll}/u.test(afterQuote);
   const current = line.slice(quote.length).trim();
-  const following = next.slice(quote.length).trim();
-  if (!hardWrapContinuation(current, following)) return null;
+  const following = afterQuote.trim();
+  if (!hardWrapContinuation(current, following, indented)) return null;
   return `${line.trimEnd()} ${following}`;
 }
 
