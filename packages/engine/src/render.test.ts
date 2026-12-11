@@ -7,6 +7,7 @@ import {
   CHECKED_WHY_LEAD,
   LOOKUP_LEAD,
   compactText,
+  messageParts,
   PACKET_COVERS_LINE,
   renderPacket,
   shownText,
@@ -144,6 +145,42 @@ describe("compactText", () => {
     );
     expect(rsvp).toContain("1-281-555-0166");
     expect(rsvp).toContain("1-877-555-0129");
+  });
+
+  test("a hard-wrapped plaintext sentence is one part, while a numeric row stays on its rows", () => {
+    const wrapped = [
+      "Subject: Mixer tomorrow",
+      "",
+      "Bring a new member with you (who pays their dues onsite) and you'll be",
+      "entered into a drawing for concert tickets!",
+    ].join("\n");
+    const parts = messageParts(wrapped);
+    expect(parts.map((part) => part.text)).toContain(
+      "Bring a new member with you (who pays their dues onsite) and you'll be entered into a drawing for concert tickets!",
+    );
+    expect(compactText(wrapped, new Set(["entered", "drawing", "concert", "tickets"]), 320)).toContain(
+      "you'll be entered into a drawing for concert tickets!",
+    );
+
+    const quoted = [
+      "> Bring a new member with you (who pays their dues onsite) and you'll be",
+      "> entered into a drawing for concert tickets!",
+    ].join("\n");
+    const quotedPart = messageParts(quoted).find((part) => part.text.includes("entered into"));
+    expect(quotedPart?.quoted).toBe(true);
+    expect(quotedPart?.text).toBe(
+      "Bring a new member with you (who pays their dues onsite) and you'll be entered into a drawing for concert tickets!",
+    );
+
+    const numeric = ["Available capacity across the first five months: 12 21 7 -11 -11", "january through may"].join(
+      "\n",
+    );
+    const numericParts = messageParts(numeric).map((part) => part.text);
+    expect(numericParts).toContain("Available capacity across the first five months: 12 21 7 -11 -11");
+    expect(numericParts).toContain("january through may");
+    expect(numericParts).not.toContain(
+      "Available capacity across the first five months: 12 21 7 -11 -11 january through may",
+    );
   });
 
   test("an opening thank-you is a courtesy, not the sign-off: the body it introduces survives", () => {

@@ -505,6 +505,57 @@ const TIME_OF_DAY_GREETING =
 const COURTESY =
   /^(sorry for (the|my) (slow|late|delayed) (reply|response)|quick one from me|thanks (again )?for (your time|getting back|the quick reply)|hope (you're|you are|all is) (well|keeping well))\b.{0,40}$/i;
 
+// A plaintext mail is hard-wrapped for display, not authored one sentence fragment a line: a long line that ends
+// before its sentence can continue on the next lowercase line. Join only that shape; digit-dense rows can instead be
+// table structure, and list rows, headers, blank-line breaks and markup line breaks stay separate.
+const WRAP_LIST = /^(?:[\d$€£#•*-]|[\w-]+\s*[=:])/;
+const WRAP_HEADER = /^(?:from|to|cc|bcc|sent|subject|date):/i;
+// Six digits in one fragment is date/table density, not ordinary prose wrapping.
+const WRAP_DIGIT_DENSE = 6;
+
+function rawQuote(line: string): string {
+  return /^\s*(?:>\s?)+/.exec(line)?.[0] ?? "";
+}
+
+function hardWrapContinuation(current: string, following: string): boolean {
+  if (current.length < 40) return false;
+  if (WRAP_HEADER.test(current)) return false;
+  if ((current.match(/\d/g)?.length ?? 0) >= WRAP_DIGIT_DENSE) return false;
+  if (/[.!?…:;]$/.test(current)) return false;
+  const continues = /^\p{Ll}/u.test(following) || /(?:—|–)$/.test(current);
+  if (!continues) return false;
+  return ![WRAP_LIST, WRAP_HEADER, THREAD_START, WROTE].some((pattern) => pattern.test(following));
+}
+
+function joinedWrap(line: string, next: string | undefined): string | null {
+  if (next === undefined || next.trim() === "") return null;
+  const quote = rawQuote(line);
+  if (quote !== rawQuote(next)) return null;
+  const current = line.slice(quote.length).trim();
+  const following = next.slice(quote.length).trim();
+  if (!hardWrapContinuation(current, following)) return null;
+  return `${line.trimEnd()} ${following}`;
+}
+
+const WRAP_POSSIBLE = /\n[ \t]*(?:>[ \t]?)*\p{Ll}|[–—][ \t]*\n/u;
+
+function unwrapHardLines(text: string): string {
+  if (!text.includes("\n") || text.includes("<br") || !WRAP_POSSIBLE.test(text)) return text;
+  const lines = text.split("\n");
+  const out: string[] = [];
+  for (let k = 0; k < lines.length; k++) {
+    let line = lines[k]!;
+    for (;;) {
+      const joined = joinedWrap(line, lines[k + 1]);
+      if (joined === null) break;
+      line = joined;
+      k++;
+    }
+    out.push(line);
+  }
+  return out.join("\n");
+}
+
 /**
  * An attendee line without the user (`self`, whole or first name: on their own calendar they attend) and without the
  * people the title names ("Lunch with Nadia Petrova"). Empty when no one else is listed.
@@ -862,11 +913,13 @@ function allParts(
   let sentBySelf = false; // `split`: the message's own From is the user, so its To names who it went to
   let forwarded = false; // below an Outlook/Apple forward mark: nested history without `>` quote marks
   // A connector's snippet is often one line: the thread's markers are put back on lines of their own first.
-  // Whitespace is collapsed first, in linear passes: every pattern below then sees runs of one character at most (a
-  // long run would make their leading `\s+` rescan it from every start, quadratic on hostile text).
+  // Display hard-wraps are joined, then whitespace is collapsed in linear passes: every pattern below sees runs of
+  // one character at most (a long run would make their leading `\s+` rescan it from every start, quadratic on
+  // hostile text).
   // Each pass runs only where the text holds what it must match (exact tests, D1881): on an item of plain prose every
   // one of them was a scan of the whole text for nothing.
-  let flat = spacedOut(text) ? text.replace(/[ \t\r\f\v]+/g, " ") : text;
+  const unwrapped = unwrapHardLines(text);
+  let flat = spacedOut(unwrapped) ? unwrapped.replace(/[ \t\r\f\v]+/g, " ") : unwrapped;
   // Connectors flatten HTML mail and invites with the tags still in (D2211): a `<br>` is the line break it
   // renders as — without this a whole Zoom dial-in block is one unsplittable part — and the remaining tags
   // are markup noise in every sentence.
