@@ -27,10 +27,13 @@ export const promptNumbers = (req: ChatRequest): Map<string, number> => {
   return out;
 };
 
-export const saying = (yes: string[], hits: string, extra = "") =>
+export const saying = (yes: string[], hits: string, extra = "", answers: string[] = []) =>
   new FakeModel((req) => {
     const n = promptNumbers(req);
-    const entries = yes.filter((t) => n.has(t)).map((t) => `{"i":${n.get(t)},"on":"${t}","hits":"${hits}","act":true}`);
+    const titles = [...new Set([...yes, ...answers])].filter((t) => n.has(t));
+    const entries = titles.map(
+      (t) => `{"i":${n.get(t)},"on":"${t}","hits":"${hits}","act":${yes.includes(t)},"ans":${answers.includes(t)}}`,
+    );
     return `{"items":[${entries.join(",")}${extra}]}`;
   });
 

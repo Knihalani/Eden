@@ -163,11 +163,30 @@ export const CHECK_FACTS_WHY_SYSTEM = whySystem(CHECK_FACTS_SYSTEM);
 const SHEET_WHY_HEAD = whySystem(SHEET_HEAD);
 const SHEET_FACTS_WHY_HEAD = whySystem(SHEET_FACTS_HEAD);
 
+/**
+ * An implicit ask's second axis. `act` stays the action question unchanged; `ans` asks whether the item itself
+ * states what the user's question asks for. The axes are independent: answer evidence is often only background for
+ * an action check, and a constraint can change an action without answering the question.
+ */
+const ANSWER_FORMAT =
+  ' When the request is itself a question, also write "ans" after "act" in each item entry: true only when the ' +
+  "item states information that directly answers the user's question; false for a near miss (another date, person, " +
+  "account, version or record), for general background that merely shares the topic, and for an item the user would " +
+  "still have to interpret or search. This is separate from act: an item can answer the question without changing " +
+  "the action, and an item can change the action without answering the question.";
+const answerSystem = (system: string) => system.replace(/"act":true/, '"act":true,"ans":true') + ANSWER_FORMAT;
+export const CHECK_ASK_SYSTEM = answerSystem(CHECK_SYSTEM);
+export const CHECK_FACTS_ASK_SYSTEM = answerSystem(CHECK_FACTS_SYSTEM);
+export const CHECK_WHY_ASK_SYSTEM = answerSystem(CHECK_WHY_SYSTEM);
+export const CHECK_FACTS_WHY_ASK_SYSTEM = answerSystem(CHECK_FACTS_WHY_SYSTEM);
+
 /** What one check is asked: the request's head, the pool's items as the reader renders them, and the user's day. */
 export interface PushCheckInput {
   checkedFacts?: boolean;
   /** `pushCheckedWhy`: ask yes entries for a bounded actionability explanation, not only the comparison link. */
   checkedWhy?: boolean;
+  /** The request is itself a question: judge answer relevance beside action change. */
+  implicitAsk?: boolean;
   /** Routing only: omitted uses the default; null preserves the model's routing, not part of the replay key. */
   providerSort?: EngineConfig["pushCheckProviderSort"];
   request: string;
@@ -192,6 +211,8 @@ export interface PushCheckRead {
   changes?: ReadonlyMap<string, string>;
   /** `pushCheckSheet` (F5): the items whose sheet cards the reply named (empty with no sheet; null with `yes`). */
   rules?: ReadonlySet<string>;
+  /** An implicit ask's answer-evidence ids (empty when the reply named none; absent unless requested). */
+  answers?: ReadonlySet<string>;
   /** `pushCheckSheet` (F5): the sheet's item ids as read, set by the partner for the lab's pool report. */
   sheet?: readonly string[];
   /** The pool items as this read saw them (`itemMark`), set by the partner: a `yes` stands for that copy, so a
@@ -209,7 +230,7 @@ export interface PushCheckRead {
 export function checkKey(input: PushCheckInput): string {
   // "c": the compare-first reply's key since D527, kept so the lab's recorded replies still replay.
   const form = "c";
-  const version = `${input.checkedFacts ? CHECK_FACTS_VERSION : CHECK_VERSION}${input.checkedWhy ? "w" : ""}`;
+  const version = `${input.checkedFacts ? CHECK_FACTS_VERSION : CHECK_VERSION}${input.checkedWhy ? "w" : ""}${input.implicitAsk ? "a" : ""}`;
   const h = createHash("sha256").update(
     `v${version}${form}\n${input.today}\n${requestHead(input.request).toLowerCase()}\n`,
   );
@@ -299,7 +320,10 @@ export function checkMessages(
   if (input.checkedWhy) sheetVariant = input.checkedFacts ? SHEET_FACTS_WHY_HEAD : SHEET_WHY_HEAD;
   else sheetVariant = input.checkedFacts ? SHEET_FACTS_HEAD : SHEET_HEAD;
   let systemVariant: string;
-  if (input.checkedWhy) systemVariant = input.checkedFacts ? CHECK_FACTS_WHY_SYSTEM : CHECK_WHY_SYSTEM;
+  if (input.implicitAsk) {
+    if (input.checkedWhy) systemVariant = input.checkedFacts ? CHECK_FACTS_WHY_ASK_SYSTEM : CHECK_WHY_ASK_SYSTEM;
+    else systemVariant = input.checkedFacts ? CHECK_FACTS_ASK_SYSTEM : CHECK_ASK_SYSTEM;
+  } else if (input.checkedWhy) systemVariant = input.checkedFacts ? CHECK_FACTS_WHY_SYSTEM : CHECK_WHY_SYSTEM;
   else systemVariant = input.checkedFacts ? CHECK_FACTS_SYSTEM : CHECK_SYSTEM;
   return [
     // `systemHour` (D1800): the instructions ask the hour on their own; a marked sheet carries them to it anyway.
@@ -362,7 +386,7 @@ export function parseCompareSheet(
   count: number,
   rules: number,
   onHit?: (kind: "item" | "rule", index: number, hits: string, says?: string, why?: string) => void,
-): { items: number[]; rules: number[] } | null {
+): { items: number[]; rules: number[]; answers?: number[] } | null {
   if (!OPENING.test(text)) return null;
   let entries: unknown;
   let listed: unknown;
@@ -389,6 +413,7 @@ export function parseCompareSheet(
   if (Array.isArray(listed)) for (const e of listed.slice(0, SHEET_MAX_NAMED * 2)) all.push({ e, rule: true });
   const out: number[] = [];
   const named: number[] = [];
+  const answers: number[] = [];
   for (const { e, rule } of all) {
     if (!e || typeof e !== "object") return null;
     const {
@@ -399,6 +424,7 @@ export function parseCompareSheet(
       act,
       says,
       why,
+      ans,
     } = e as {
       i?: unknown;
       n?: unknown;
@@ -407,7 +433,16 @@ export function parseCompareSheet(
       act?: unknown;
       says?: unknown;
       why?: unknown;
+      ans?: unknown;
     };
+    // The implicit-ask axis is independent of the action verdict and of the action comparison's `hits`: an answer
+    // can be pure background for the action check. Validate its item reference before the act-only skip below.
+    if ((ans === true || ans === "true") && !rule && !(i === undefined && r !== undefined)) {
+      const itemRef = i === undefined ? itemN : i;
+      const num = modelIndex(itemRef, count, 1);
+      if (num === undefined) return null;
+      if (!answers.includes(num - 1) && answers.length < 5) answers.push(num - 1);
+    }
     if (act !== true && act !== "true") continue;
     // A yes whose link is not text (an array, null, another format's entry) is a format error: fail open, never
     // closed (a yes read as nothing would silence the push). A missing link is the entry contradicting itself.
@@ -446,7 +481,7 @@ export function parseCompareSheet(
       );
     }
   }
-  return { items: out, rules: named };
+  return answers.length > 0 ? { items: out, rules: named, answers } : { items: out, rules: named };
 }
 
 export interface PushCheckLimits {
@@ -559,7 +594,8 @@ export class PushChecker {
         maxTokens:
           COMPARE_MAX_TOKENS +
           (sheet.length > 0 ? 40 * SHEET_MAX_NAMED : 0) +
-          (input.checkedFacts ? 30 * (COMPARE_MAX_ENTRIES + (sheet.length > 0 ? SHEET_MAX_NAMED : 0)) : 0),
+          (input.checkedFacts ? 30 * (COMPARE_MAX_ENTRIES + (sheet.length > 0 ? SHEET_MAX_NAMED : 0)) : 0) +
+          (input.implicitAsk ? 40 : 0),
         reasoning: "off",
         ...(providerSort ? { provider: { sort: providerSort } } : {}),
         json: true,
@@ -601,6 +637,7 @@ export class PushChecker {
       return {
         yes: new Set(at.items.map((i) => items[i]!.id)),
         changes,
+        ...(input.implicitAsk ? { answers: new Set((at.answers ?? []).map((i) => items[i]!.id)) } : {}),
         ...(input.checkedFacts ? { facts } : {}),
         ...(sheet.length > 0 ? { rules: new Set(at.rules.map((k) => sheet[k]!.id)) } : {}),
         costUsd: res.costUsd,

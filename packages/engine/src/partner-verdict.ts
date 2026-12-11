@@ -1748,6 +1748,7 @@ export abstract class PartnerVerdict extends PartnerCheck {
     gate: PushGate,
     forRequest?: number,
     deadline?: number,
+    readOpts: { implicitAsk?: boolean; askRanked?: readonly Scored[] } = {},
   ): Promise<PushCheckRead | null> {
     const checker = this.deps.checker;
     if (!this.config.pushCheck || !checker) return null;
@@ -1759,6 +1760,16 @@ export abstract class PartnerVerdict extends PartnerCheck {
     const sheet = this.sheetOf(s, cue, today);
     const focus = readerFocus(cue.raw);
     const read = gate.pool.slice(0, Math.min(this.config.pushCheckItems, CHECK_MAX_ITEMS));
+    if (readOpts.implicitAsk && readOpts.askRanked) {
+      const held = new Set(read.map((x) => x.item.id));
+      for (const x of readOpts.askRanked) {
+        if (read.length >= Math.min(this.config.pushCheckItems, CHECK_MAX_ITEMS)) break;
+        if (!held.has(x.item.id)) {
+          held.add(x.item.id);
+          read.push(x);
+        }
+      }
+    }
     const input = {
       request,
       items: read.map((x) => {
@@ -1772,6 +1783,7 @@ export abstract class PartnerVerdict extends PartnerCheck {
       today,
       ...(this.config.pushCheckedFacts ? { checkedFacts: true } : {}),
       ...(this.config.pushCheckedWhy ? { checkedWhy: true } : {}),
+      ...(readOpts.implicitAsk ? { implicitAsk: true } : {}),
       providerSort: this.config.pushCheckProviderSort,
       ...(sheet.length > 0 ? { sheet, ...(this.config.pushCheckSheetRefs ? { sheetRefs: true } : {}) } : {}),
       cacheKey: userCacheKey(s.scope),
@@ -1783,6 +1795,7 @@ export abstract class PartnerVerdict extends PartnerCheck {
     const affiliationKey = read.map((x) => gate.affiliations?.get(x.item.id) ?? "").join("");
     const context = affiliationKey ? `\n${createHash("sha256").update(affiliationKey).digest("hex")}` : "";
     const asked =
+      (readOpts.implicitAsk ? "ask\n" : "") +
       context +
       (sheet.length > 0
         ? `${input.today}\n${request}\n${createHash("sha256").update(sheetText(sheet)).digest("hex").slice(0, 16)}`
@@ -1801,6 +1814,7 @@ export abstract class PartnerVerdict extends PartnerCheck {
         ...(kept.settled?.changes ? { changes: kept.settled.changes } : {}),
         ...(kept.settled?.facts ? { facts: kept.settled.facts } : {}),
         ...(kept.settled?.rules ? { rules: kept.settled.rules } : {}),
+        ...(kept.settled?.answers !== undefined ? { answers: kept.settled.answers } : {}),
         marks: kept.marks,
         costUsd: 0,
         called: false,
@@ -2043,6 +2057,22 @@ export abstract class PartnerVerdict extends PartnerCheck {
     const staleOf = this.staleSibling(s, cue, cue.entities, open, (x) => x.entity === true && approved(x));
     const staleSibling = (x: Scored) => this.staleSelf(x.item, cue) || (x.entity === true && staleOf(x.item));
     const current = open.filter((x) => !staleSibling(x));
+    // The answer axis can approve evidence from either reading of the request: the ask's relevance order first,
+    // then push-pool items it missed. With no checker answer the evidence fails open to that order under the
+    // candidates' ordinary hygiene; with an answered implicit-ask check only its `ans` ids seat.
+    let askEvidence: Scored[] | undefined;
+    if (askRanked) {
+      const ordered: Scored[] = [];
+      const held = new Set<string>();
+      for (const x of [...askRanked, ...current]) {
+        if (!held.has(x.item.id)) {
+          held.add(x.item.id);
+          ordered.push(x);
+        }
+      }
+      const clean = ordered.filter((x) => !bulkMail(x.item) && !this.contradicts(x, cue) && !staleSibling(x));
+      askEvidence = check?.answers !== undefined ? clean.filter((x) => check.answers!.has(x.item.id)) : clean;
+    }
     // Relevance-triggered delivery (D2204): the constraint-like gate is the alert system's holdover — a push
     // exists to hand what changes the action, so non-constraint facts never deliver no matter their rank
     // (measured: pool-rank-1 hidden facts unhanded in every checker-less row without a pooled constraint).
@@ -2068,8 +2098,8 @@ export abstract class PartnerVerdict extends PartnerCheck {
     let items: typeof named = [];
     // An implicit ask's evidence is additive beside what the action check names: the check still vets
     // constraints and the lanes that need it, but its background reading cannot veto the question's answer.
-    if (yes) items = withAskEvidence(named, askRanked, this.config.pushCandidates);
-    else if (gated && askRanked) items = askRanked.slice(0, this.config.pushCandidates);
+    if (yes) items = withAskEvidence(named, askEvidence, this.config.pushCandidates);
+    else if (gated && askEvidence) items = askEvidence.slice(0, this.config.pushCandidates);
     else if (gated)
       items = current
         // A gated push still hands only what is actually tied: one shared word ("Thursday") is filler that
