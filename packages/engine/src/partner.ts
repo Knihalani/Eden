@@ -86,7 +86,7 @@ export type {
 } from "./partner-verdict";
 import { MONTH, questionShaped } from "./partner-verdict";
 import { isPacked } from "./packed-text";
-import { renderPacket, shownTextOfLines, wordsIn } from "./render";
+import { parallelLabelFocuses, renderPacket, shownTextOfLines, wordsIn } from "./render";
 
 import { type Anchors } from "./settle";
 import { classifySituation } from "./situation";
@@ -2125,8 +2125,11 @@ export function within<T>(p: Promise<T>, ms: number): Promise<T | null> {
 export function focusOf(cue: Cue): ReadonlySet<string> {
   let focus = FOCI.get(cue);
   if (!focus) {
-    const words = `${cue.text} ${cue.entities.join(" ")}`.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
-    FOCI.set(cue, (focus = new Set(words.filter((w) => w.length > 1 && !isStopword(w)))));
+    const text = `${cue.text} ${cue.entities.join(" ")}`.toLowerCase();
+    const words = text.match(/[\p{L}\p{N}]+/gu) ?? [];
+    const labels = new Set(words.filter((w) => w.length > 1 && !isStopword(w)));
+    for (const label of parallelLabelFocuses(text)) labels.add(label);
+    FOCI.set(cue, (focus = labels));
   }
   return focus;
 }

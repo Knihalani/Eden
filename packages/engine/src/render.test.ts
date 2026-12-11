@@ -8,6 +8,7 @@ import {
   LOOKUP_LEAD,
   compactText,
   messageParts,
+  parallelLabelFocuses,
   PACKET_COVERS_LINE,
   renderPacket,
   shownText,
@@ -327,6 +328,44 @@ describe("compactText", () => {
     expect(unrelatedOut).toContain("The draft pricing note is ready.");
     expect(unrelatedOut).not.toContain("To: Ana Shah");
     expect(unrelatedOut).not.toContain("Cc: Morgan Lee");
+  });
+
+  test("parallel label focuses canonicalize the label expressions a request names", () => {
+    expect(parallelLabelFocuses("What are Option-1 and option 2? Compare step 3 with Step-4.")).toEqual([
+      "option-1",
+      "option-2",
+      "step-3",
+      "step-4",
+    ]);
+  });
+
+  test("parallel labels keep one part for each asked option before depth crowds one out", () => {
+    const text = [
+      "Subject: Migration plan",
+      "From: Casey Sender",
+      "",
+      "The migration migration migration migration migration plan needs a careful cutover with validation, rollback notes, and enough surrounding detail that it competes strongly for the available bytes.",
+      "",
+      "Option-1: migration moves the archive first, then moves mailboxes in two validated waves.",
+      "Option-2: migration moves mailboxes first, then moves the archive after validation.",
+      "",
+      "More migration migration migration detail fills the message so the whole item is too large.",
+    ].join("\n");
+    for (const stem of ["option", "options"]) {
+      const out = compactText(
+        text,
+        new Set([stem, "migration"]),
+        180,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        true,
+      );
+      expect(out).toContain("Option-1: migration moves the archive first");
+      expect(out).toContain("Option-2: migration moves mailboxes first");
+      expect(out).not.toContain("More migration migration migration detail");
+    }
   });
 
   test("keeps a quoted line that holds what the reply answers, below the reply's own", () => {

@@ -116,6 +116,24 @@ describe("render's fast reading (D1881) against the reference", () => {
       expect(fast.wordsIn(it.text.toLowerCase())).toEqual(it.text.toLowerCase().match(WORDS) ?? []);
   });
 
+  test("parallel-label coverage gives the reference's output", () => {
+    const text = [
+      "Subject: Migration plan",
+      "From: Casey Sender",
+      "",
+      "The migration migration migration migration migration plan needs a careful cutover with validation, rollback notes, and enough surrounding detail that it competes strongly for the available bytes.",
+      "",
+      "Option-1: migration moves the archive first, then moves mailboxes in two validated waves.",
+      "Option-2: migration moves mailboxes first, then moves the archive after validation.",
+      "",
+      "More migration migration migration detail fills the message so the whole item is too large.",
+    ].join("\n");
+    const focus = new Set(["options", "migration"]);
+    expect(fast.compactText(text, focus, 180, undefined, undefined, undefined, undefined, true)).toBe(
+      ref.compactText(text, focus, 180, undefined, undefined, undefined, undefined, true),
+    );
+  });
+
   test("messageParts and compactText give the reference's output", () => {
     const r = rng(11);
     let compared = 0;

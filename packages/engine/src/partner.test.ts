@@ -5,7 +5,7 @@ import type { AgentEvent, ObserveResult } from "@eden/protocol";
 import { Vocab } from "@eden/primitives";
 import { QueryPlanner, StaticSource, type Source } from "@eden/sources";
 import { ItemCache } from "./cache";
-import { ContextPartner, type PartnerDeps } from "./partner";
+import { ContextPartner, focusOf, type PartnerDeps } from "./partner";
 import type { ShadowRecord } from "./trace";
 import { tracePartner } from "./trace-partner.fixture";
 
@@ -41,6 +41,25 @@ const calendar = new StaticSource("calendar", "The user's calendar", [
 function partner(extra: Partial<PartnerDeps> = {}, sources: Source[] = [crm, calendar]) {
   return tracePartner(sources, extra);
 }
+
+describe("focusOf", () => {
+  test("keeps canonical parallel-label expressions beside the request's words", () => {
+    const cue = {
+      text: "What are the actions in Option-1 and option 2?",
+      entities: [],
+      key: "k",
+      id: "id",
+      time: null,
+      at: 0,
+      raw: "",
+      offset: 0,
+    };
+    const focus = focusOf(cue);
+    expect(focus.has("option")).toBe(true);
+    expect(focus.has("option-1")).toBe(true);
+    expect(focus.has("option-2")).toBe(true);
+  });
+});
 
 describe("observe", () => {
   test("only the head of a large event is read (maxEventChars)", async () => {
