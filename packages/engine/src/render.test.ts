@@ -55,6 +55,34 @@ describe("compactText", () => {
     expect(out).not.toContain("zoomcrc");
   });
 
+  test("an Outlook-style forward reopens the message after the outer sign-off", () => {
+    // The measured compaction loss: a reply whose own body ends "Thanks, Kim." made the sign-off close the whole
+    // item, so every `-----Original Message-----` below it compacted away even when the forward carried the answer.
+    const forwarded = [
+      "Subject: FW: Video Conference Room",
+      "",
+      "Palu,",
+      "",
+      "Are we getting a portion of the 49C2 conference video?",
+      "",
+      "Thanks, Kim.",
+      "",
+      "-----Original Message-----",
+      "From: Cappiello, Deborah",
+      "Sent: Monday, August 13, 2001 4:18 PM",
+      "To: Robertson, Audrey",
+      "Subject: Video Conference Room",
+      "",
+      "Audrey, as far as I know, TW is not presently being charged for the Marketing Video Conference room. " +
+        "Dana could probably tell you more but we were under the impression that it was all being charged to NNG.",
+    ].join("\n");
+    const focus = new Set(["deborah", "cappiello", "charged", "marketing", "video", "conference", "room"]);
+    const out = compactText(forwarded, focus, 500);
+    expect(out).toContain("From: Cappiello, Deborah");
+    expect(out).toContain("Marketing Video Conference room");
+    expect(out).toContain("charged to NNG");
+  });
+
   test("an opening thank-you is a courtesy, not the sign-off: the body it introduces survives", () => {
     // Confirmation mail almost always opens "Thank you. We've received your…": sentence-splitting divorced the
     // courtesy from its sentence and the sign-off test ended the message there, so exactly the items that carry

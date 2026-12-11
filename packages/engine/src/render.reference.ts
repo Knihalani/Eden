@@ -288,6 +288,8 @@ const WROTE = /^on .{6,160} wrote:$/i;
 const RECIPIENTS = /^(to|cc|bcc|reply-to):/i;
 const GREETING =
   /^(hi|hello|hey|dear|morning|good (morning|afternoon|evening)|afternoon|evening)\b[^.!?,]{0,40}[,!-]?$|^[\p{Lu}][\p{L}'-]*,$/iu;
+const THREAD_START =
+  /^(?:\s*-{2,}\s*(?:original message|forwarded message|ursprüngliche nachricht|ursprungliche nachricht|message d['’]origine|message transféré|mensaje original|mensaje reenviado)[\s-]*|begin forwarded message:\s*|\s*-{2,}\s*forwarded by\b)/i;
 const SIGNOFF =
   /^(best|thanks|thank you|many thanks|cheers|regards|best regards|kind regards|warm regards|all the best|sent from my .{1,30}|—|--|-)[,!.]?$/i;
 // A sign-off with the name after it, on one line ("Best regards, Robin Carter", "— Dana").
@@ -462,6 +464,7 @@ export function messageParts(
   let signed = false; // in a quoted message's signature: until the next quoted message starts
   let first = true; // the message's first sentence, past its headers
   let sentBySelf = false; // `split`: the message's own From is the user, so its To names who it went to
+  let forwarded = false;
   // A connector's snippet is often one line: the thread's markers are put back on lines of their own first.
   // Whitespace is collapsed first, in linear passes: every pattern below then sees runs of one character at most (a
   // long run would make their leading `\s+` rescan it from every start, quadratic on hostile text).
@@ -476,11 +479,20 @@ export function messageParts(
     .replace(/\s+(--|Sent from my \S+)(\s|$)/g, "\n$1\n")
     .split("\n");
   for (const raw of lines) {
-    const quoted = QUOTED.test(raw);
-    let line = (quoted ? raw.replace(QUOTED, "") : raw).trim();
+    const marked = QUOTED.test(raw);
+    let line = (marked ? raw.replace(QUOTED, "") : raw).trim();
+    const quoted = marked || forwarded;
     // `split`: a nested quote's "On … wrote:" is put on a line of its own, unquoted, by the split above, so it is
     // where the next quoted message starts: the signature of the one before ends there too.
     if (split && !quoted && WROTE.test(line)) signed = false;
+    if (THREAD_START.test(line)) {
+      own = true;
+      signed = false;
+      first = true;
+      sentBySelf = false;
+      forwarded = true;
+      continue;
+    }
     const structured = /^(when|where|with):\s/i.test(line);
     if (!quoted && !own && !structured) continue;
     if (quoted && (WROTE.test(line) || /^from:/i.test(line))) {
