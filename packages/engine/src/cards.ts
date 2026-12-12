@@ -1098,6 +1098,13 @@ export interface CardLimits {
    */
   foregroundQuietMs?: number;
   /**
+   * How long (ms on the engine clock) foreground quiet may hold queued batches before extraction runs beside the
+   * foreground anyway (D2301): the window exists so background work never slows the agent's own generation, but a
+   * busy session never goes quiet — every observe renews it — and without a bound the user's cards simply never
+   * extract. Unset or Infinity: the quiet window holds as long as it renews (the pre-D2301 behavior).
+   */
+  foregroundStarveMs?: number;
+  /**
    * How long (ms, wall time) a drain with less than a batch queued waits for stores still waiting their turn
    * (`CardEnricher.gather`, D370); `GATHER_MS` when unset. A lab hook, never set by the partner: `Infinity` waits
    * until a batch is queued or nothing waits, so the batches follow the items and not the machine's load (the
@@ -1113,6 +1120,8 @@ export const LOCAL_CARD_FOREGROUND_QUIET_MS = 30_000;
 export const COMPACT_CARD_LIMITS: Partial<CardLimits> = {
   batch: 5,
   foregroundQuietMs: LOCAL_CARD_FOREGROUND_QUIET_MS,
+  // Ten quiet windows: a session busy beyond that still has its cards read, beside the foreground (D2301).
+  foregroundStarveMs: 10 * LOCAL_CARD_FOREGROUND_QUIET_MS,
   strict: true,
   sentenceReuse: true,
 };
@@ -1877,8 +1886,30 @@ export class CardEnricher {
     this.quietTimer.unref?.();
   }
 
+  /** When queued work first waited on the foreground quiet window without draining; 0: nothing starves. */
+  private starvedSince = 0;
+  private waitingWork(): boolean {
+    // Queued, whether or not a lane is already reading: counting the in-flight batch as "not waiting" reset the
+    // count the moment the escape engaged, and the gather's own pause read re-held the batch it had just freed.
+    for (const u of this.users.values()) if (u.queue.length > 0 && !u.abort.signal.aborted) return true;
+    return false;
+  }
   private paused(): boolean {
-    return this.deps.now() < this.quietUntil;
+    const now = this.deps.now();
+    if (now >= this.quietUntil) {
+      this.starvedSince = 0;
+      return false;
+    }
+    // Bounded deferral (D2301): the window renews with every foreground observe, so a busy session would hold
+    // queued batches forever; past `foregroundStarveMs` of continuous waiting the drain runs beside the
+    // foreground. The count starts when work first waits on the window, not when it queued: idle quiet is free.
+    if (!this.waitingWork()) {
+      this.starvedSince = 0;
+      return true;
+    }
+    if (this.starvedSince === 0) this.starvedSince = now;
+    const cap = this.limits.foregroundStarveMs ?? Infinity;
+    return now - this.starvedSince < cap;
   }
 
   private startQueued(): void {

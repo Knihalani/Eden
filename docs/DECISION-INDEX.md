@@ -91,6 +91,7 @@ Statuses are read from the text by heuristics, so read the row before relying on
 | D2286 | 2026-12-11 | Adopted: indentation lets a digit-dense hard-wrap continue. | adopted |
 | D2287 | 2026-12-11 | Adopted: explicit count asks read cardinal words as count evidence, not contact noise. | adopted |
 | D2288 | 2026-12-11 | Adopted: counted following-lists reserve breadth before depth. | adopted |
+| D2301 | 2026-12-12 | Adopted: foreground quiet never starves extraction. | adopted |
 | D2300 | 2026-12-12 | Adopted: the answer-axis check reads further into the item than the action window. | adopted |
 | D2299 | 2026-12-11 | Adopted: compaction's focus scan reads the words' stems. | adopted |
 | D2298 | 2026-12-11 | Adopted: a two-word entity matches its comma-reversed written form. | adopted |
