@@ -192,4 +192,40 @@ describe("LocalModel", () => {
     await model.chat(REQ);
     expect(calls[0]!.body.chat_template_kwargs).toBeUndefined();
   });
+
+  test("a reasoned reply adapts: the suppression is sent from the next call on (D2312)", async () => {
+    const reasoned = () => ({
+      json: {
+        model: "served/qwen",
+        choices: [{ message: { content: "hello", reasoning_content: "let me think" }, finish_reason: "stop" }],
+        usage: { prompt_tokens: 10, completion_tokens: 40 },
+      },
+    });
+    const { calls, fetch: f } = fakeFetch(() => reasoned());
+    const model = new LocalModel({ baseUrl: "http://127.0.0.1:8080/v1", model: "gemma", fetch: f });
+    await model.chat(REQ);
+    expect(calls[0]!.body.chat_template_kwargs).toBeUndefined();
+    await model.chat(REQ);
+    expect(calls[1]!.body.chat_template_kwargs).toEqual({ enable_thinking: false });
+  });
+
+  test("disableThinking false pins thinking on against the adaptation", async () => {
+    const reasoned = () => ({
+      json: {
+        model: "served/qwen",
+        choices: [{ message: { content: "hello", reasoning_content: "let me think" }, finish_reason: "stop" }],
+        usage: { prompt_tokens: 10, completion_tokens: 40 },
+      },
+    });
+    const { calls, fetch: f } = fakeFetch(() => reasoned());
+    const model = new LocalModel({
+      baseUrl: "http://127.0.0.1:8080/v1",
+      model: "gemma",
+      disableThinking: false,
+      fetch: f,
+    });
+    await model.chat(REQ);
+    await model.chat(REQ);
+    expect(calls[1]!.body.chat_template_kwargs).toBeUndefined();
+  });
 });
