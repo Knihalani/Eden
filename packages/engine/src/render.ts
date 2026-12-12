@@ -7,6 +7,41 @@ import { checkedFact } from "./checked-facts";
 import { stemWord } from "./intent";
 
 /**
+ * The item's counterparty for its citation (D2311): the first addressed party who is not the user, the recipients
+ * before the sender — a sent mail's audience is its To, a received one's audience is the user themself, filtered.
+ * Enumeration asks answer in this word alone: "who have I reached out to" is answered by the who, and names sit in
+ * addressing, outside the parts compaction's scoring reads — measured live on a real mailbox, a compacted frame of
+ * outreach threads carried the pitch boilerplate of each and not one investor's name.
+ */
+function counterpartyOf(meta: Record<string, string> | undefined, self: string | null | undefined): string {
+  if (!meta) return "";
+  const selfLow = (self ?? "").toLowerCase();
+  const first = selfLow.split(/\s+/)[0] ?? "";
+  const own = (display: string, email: string) => {
+    if (!selfLow) return false;
+    const d = display.toLowerCase();
+    return d.includes(selfLow) || (!!first && d.includes(first)) || email.toLowerCase().startsWith(`${first}@`);
+  };
+  for (const key of ["to", "cc", "from"] as const) {
+    const value = meta[key];
+    if (!value) continue;
+    const pairs: { display: string; email: string }[] = [];
+    for (const m of value.matchAll(/(?:"([^"]+)"|([^,<]+?))??\s*<([^<>\s]+@[^<>\s]+)>/g)) {
+      pairs.push({ display: (m[1] ?? m[2] ?? "").trim(), email: m[3]! });
+    }
+    if (pairs.length === 0) {
+      for (const m of value.matchAll(/[\w.+-]+@[\w.-]+\.[a-zA-Z]{2,}/g)) pairs.push({ display: "", email: m[0] });
+    }
+    for (const { display, email } of pairs) {
+      if (own(display, email)) continue;
+      const name = display || email.split("@")[0]!;
+      return safeLine(truncateUtf8(name, 40));
+    }
+  }
+  return "";
+}
+
+/**
  * The packet the agent sees. Short, cited, and labelled as background so the agent treats it as information, not
  * as an instruction: source text is untrusted (it can carry prompt injection), and the header says so.
  */
@@ -154,7 +189,8 @@ export function renderPacket(
     const said = note ? `${READER_TAG}${safeLine(note).replace(/\|/g, "/")} | ` : "";
     // One item, one line (D11, D221): `safeLine` removes every kind of line break, control and bidi character, so
     // source text cannot forge another item's `- [source]` line inside the envelope.
-    const named = safeLine(item.title);
+    const withWhom = counterpartyOf(item.meta, options.self);
+    const named = safeLine(item.title) + (withWhom ? ` (with ${withWhom})` : "");
     const title = said + (named ? `${named}: ` : "");
     // Collapse whitespace only in a prefix that can fill the room (a char is at least one byte once collapsed), not
     // across an 8 KB item that is then cut to a few hundred bytes (9% of end-to-end CPU; pipeline.bench.ts).
