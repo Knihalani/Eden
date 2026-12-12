@@ -908,6 +908,49 @@ describe("the enricher (CardEnricher)", () => {
     expect(maker.calls).toEqual([1]);
   });
 
+  test("foreground quiet never starves queued batches past foregroundStarveMs (D2301)", async () => {
+    let now = NOW;
+    const maker = new TableMaker(table);
+    const e = enricher(maker, { foregroundQuietMs: 1_000, foregroundStarveMs: 5_000 }, () => now);
+    e.foreground();
+    e.enqueue(scope, [frozen(0)]);
+    await Bun.sleep(10);
+    expect(maker.calls).toEqual([]);
+    // A busy session: the window renews before it could ever lapse.
+    for (let t = 0; t < 4; t++) {
+      now += 900;
+      e.foreground();
+      await Bun.sleep(5);
+    }
+    expect(maker.calls).toEqual([]);
+    now += 1_500;
+    e.foreground();
+    await e.idle();
+    expect(maker.calls).toEqual([1]);
+  });
+  test("the starvation count runs from the wait, not the queue, and resets when it empties", async () => {
+    let now = NOW;
+    const maker = new TableMaker(table);
+    const e = enricher(maker, { foregroundQuietMs: 1_000, foregroundStarveMs: 5_000 }, () => now);
+    // Queued long before any foreground: idle quiet costs nothing.
+    e.enqueue(scope, [frozen(0)]);
+    now += 4_900;
+    e.foreground();
+    await Bun.sleep(10);
+    expect(maker.calls).toEqual([]);
+    now += 5_100;
+    e.foreground();
+    await e.idle();
+    expect(maker.calls).toEqual([1]);
+    // After the drain, a fresh batch waits its own cap again.
+    now += 100;
+    e.enqueue(scope, [frozen(1)]);
+    e.foreground();
+    now += 900;
+    e.foreground();
+    await Bun.sleep(10);
+    expect(maker.calls).toEqual([1]);
+  });
   test("a completed model step releases foreground quiet for inter-turn extraction", async () => {
     const maker = new TableMaker(table);
     const e = enricher(maker, { foregroundQuietMs: 60_000 });
