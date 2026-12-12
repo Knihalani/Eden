@@ -83,26 +83,37 @@ const NOT_A_NAME = new Set([
  * One bare recipient only: a list mail's greeting names no one in particular. A display name already mined
  * always wins — the greeting is a fallback, never a correction.
  */
+/** The name the item's opening greeting carries, smalltalk openings ("hey there", "hi all") refused. */
+function greetingName(text: string): string | null {
+  const opening = text.slice(0, 300).match(GREETING_OPENS)?.[1];
+  return opening && !NOT_A_NAME.has(opening.toLowerCase()) ? opening : null;
+}
+
+/** The one recipient a greeting names: the item's only non-self party in to/cc, or none when the mail is a list's. */
+function soleRecipient(
+  item: { meta: Record<string, string> },
+  own: (display: string, email: string) => boolean,
+): string | null {
+  const recipients = addressPairs([item.meta.to ?? "", item.meta.cc ?? ""].filter(Boolean).join(", ")).filter(
+    ({ display, email }) => !own(display, email),
+  );
+  return recipients.length === 1 ? recipients[0]!.email.toLowerCase() : null;
+}
+
 function mineGreetings(
   book: Map<string, string>,
   item: { meta?: Record<string, string>; text?: string },
   own: (display: string, email: string) => boolean,
 ): void {
   if (!item.meta || !item.text) return;
-  const from = item.meta.from;
-  if (!from) return;
-  const sender = addressPairs(from)[0];
+  const sender = addressPairs(item.meta.from ?? "")[0];
   // Only the user's own writing: a sender's greeting names the recipient, and the user is the one sender
   // whose recipient is the counterparty — anyone else's greeting names the user.
   if (!sender || !own(sender.display, sender.email)) return;
-  const opening = item.text.slice(0, 300).match(GREETING_OPENS)?.[1];
-  if (!opening || NOT_A_NAME.has(opening.toLowerCase())) return;
-  const recipients = addressPairs([item.meta.to ?? "", item.meta.cc ?? ""].filter(Boolean).join(", ")).filter(
-    ({ display, email }) => !own(display, email),
-  );
-  if (recipients.length !== 1) return;
-  const low = recipients[0]!.email.toLowerCase();
-  if (!book.has(low)) book.set(low, opening);
+  const low = soleRecipient(item as { meta: Record<string, string> }, own);
+  if (low === null || book.has(low)) return;
+  const opening = greetingName(item.text);
+  if (opening) book.set(low, opening);
 }
 
 /**
