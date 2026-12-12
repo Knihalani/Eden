@@ -91,6 +91,7 @@ Statuses are read from the text by heuristics, so read the row before relying on
 | D2286 | 2026-12-11 | Adopted: indentation lets a digit-dense hard-wrap continue. | adopted |
 | D2287 | 2026-12-11 | Adopted: explicit count asks read cardinal words as count evidence, not contact noise. | adopted |
 | D2288 | 2026-12-11 | Adopted: counted following-lists reserve breadth before depth. | adopted |
+| D2310 | 2026-12-12 | Adopted: local mode compacts ask answers by default — the personal deployment is whose frame the budget binds. | adopted |
 | D2309 | 2026-12-12 | Adopted: one thread seats once — the collapse is by conversation, not content. | adopted |
 | D2308 | 2026-12-12 | Adopted: the gmail quota pacer reads the published per-user budget at the cost of the format it asks. | adopted |
 | D2307 | 2026-12-12 | Adopted: the google connectors mint their items' ids — the sync had never stored one. | adopted |
