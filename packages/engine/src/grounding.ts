@@ -740,3 +740,40 @@ export function titleNames(entities: string[], item: ContextItem): "whole" | "wo
   const set = new Set(title.filter((w) => w.length >= 3 && !COMMON_TITLE.has(w)));
   return entities.some((e) => words(e).some((w) => set.has(w))) ? "word" : null;
 }
+
+/**
+ * The conversation two items belong to is one thread when their subjects match past the reply/forward prefixes
+ * and one's participant set holds the other's (D2309): a cc joining mid-thread must not split it, and two
+ * conversations that merely share the user are different threads — the participant sets must nest, not overlap.
+ * Addresses ride in meta where a connector structures them (D2225); an item with none is no thread's member.
+ */
+const threadKeyOf = (item: {
+  title?: string;
+  meta?: Record<string, string>;
+}): { subject: string; parties: Set<string> } => {
+  const subject = (item.title ?? "")
+    .toLowerCase()
+    .replace(/^(?:re|fw|fwd|aw|wg)\s*:\s*/i, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  const parties = new Set<string>();
+  for (const key of ["to", "from", "cc"] as const) {
+    const value = item.meta?.[key] ?? "";
+    for (const m of value.toLowerCase().matchAll(/[\w.+-]{1,64}@[\w-]{1,63}(?:\.[\w-]{1,63}){1,4}/g)) parties.add(m[0]);
+  }
+  return { subject, parties };
+};
+
+/** Whether two items are messages of one conversation (`threadKeyOf`): equal subjects, nesting participant sets. */
+export const sameThread = (
+  a: { title?: string; meta?: Record<string, string> },
+  b: { title?: string; meta?: Record<string, string> },
+): boolean => {
+  const ka = threadKeyOf(a);
+  const kb = threadKeyOf(b);
+  if (ka.subject === "" || ka.subject !== kb.subject) return false;
+  if (ka.parties.size === 0 || kb.parties.size === 0) return false;
+  const [small, big] = ka.parties.size <= kb.parties.size ? [ka.parties, kb.parties] : [kb.parties, ka.parties];
+  for (const p of small) if (!big.has(p)) return false;
+  return true;
+};

@@ -12,7 +12,7 @@ import { nearDuplicate, type Sketch } from "./cache";
 import { ASK_FAMILY, stemWord } from "./intent";
 import { gateOf } from "./conflict";
 import { cardNames, CLEARED_STATES, couldClear, type CardNames, STANDING_KINDS, type Card } from "./cards";
-import { forwardDays, NEXT_EVENT, startDay } from "./grounding";
+import { forwardDays, NEXT_EVENT, sameThread, startDay } from "./grounding";
 
 /**
  * The sender-position tokens of a mail-shaped item (D2225): the display name's alphabetic words plus the domain's
@@ -1406,6 +1406,23 @@ export abstract class PartnerDelivery extends PartnerCore {
           if (earlier.length === 0) return true;
           const refs = idNumbers(`${x.item.title} ${x.item.text}`);
           return !earlier.some((y) => sameRef(refs, y.item));
+        })
+        // One thread seats once (D2309): the accretions of a conversation each match by the quoted history they
+        // share, so without a collapse an enumeration ask's frame fills with one chain's copies where the answer
+        // is the distinct conversations — measured on a real mailbox: the top 6 seats covered 3 threads. The
+        // best-scored (sorted first) keeps the seat; a later message of the thread survives only matching more
+        // of the question than any earlier one, so a multi-part answer spread across the chain keeps its parts.
+        .filter((x, i, all) => {
+          if (i === 0) return true;
+          let best = -1;
+          let threaded = false;
+          for (let j = 0; j < i; j++) {
+            const y = all[j]!;
+            if (!sameThread(x.item, y.item)) continue;
+            threaded = true;
+            if (y.matched > best) best = y.matched;
+          }
+          return !threaded || x.matched > best;
         })
     );
   }
