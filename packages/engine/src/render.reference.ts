@@ -8,6 +8,56 @@ import type { Citation, ContextItem } from "@eden/protocol";
 import { safeBlock, safeLine } from "./line";
 import { isStopword } from "./text";
 
+/** An address header's (display, email) pairs: angled first, bare addresses when no angle carries one. */
+function addressPairs(value: string): { display: string; email: string }[] {
+  const pairs: { display: string; email: string }[] = [];
+  for (const m of value.matchAll(/(?:"([^"]+)"|([^,<]+?))??\s*<([^<>\s]+@[^<>\s]+)>/g)) {
+    pairs.push({ display: (m[1] ?? m[2] ?? "").trim(), email: m[3]! });
+  }
+  if (pairs.length > 0) return pairs;
+  for (const m of value.matchAll(/[\w.+-]+@[\w.-]+\.[a-zA-Z]{2,}/g)) pairs.push({ display: "", email: m[0] });
+  return pairs;
+}
+
+/** Whether the party is the user themself: their name in the display, or their first name before the @. */
+function ownParty(display: string, email: string, selfLow: string, first: string): boolean {
+  if (!selfLow) return false;
+  const d = display.toLowerCase();
+  return d.includes(selfLow) || (!!first && d.includes(first)) || email.toLowerCase().startsWith(`${first}@`);
+}
+
+/**
+ * The party's name as the citation reads it. A display that is itself an address is no display
+ * ("hersh@nfdg.com <hersh@nfdg.com>"): the local part. Addressing writes some personal names comma-reversed
+ * ("Zaoui, Emmanuelle") — only the two-capitalized-words shape flips: "Company, Inc." is not a person backwards.
+ */
+function partyName(display: string, email: string): string {
+  const named = display.includes("@") ? "" : display;
+  const parts = named.split(", ");
+  const flipped =
+    parts.length === 2 &&
+    !/^(inc|llc|ltd|corp|co|gmbh|s\.?a\.?|plc)\.?$/i.test(parts[1]!) &&
+    parts.every((p) => /^[\p{Lu}][\p{L}'.-]*(?: [\p{Lu}][\p{L}'.-]*)?$/u.test(p))
+      ? parts.reverse().join(" ")
+      : named;
+  return flipped || email.split("@")[0]!;
+}
+
+function counterpartyOf(meta: Record<string, string> | undefined, self: string | null | undefined): string {
+  if (!meta) return "";
+  const selfLow = (self ?? "").toLowerCase();
+  const first = selfLow.split(/\s+/)[0] ?? "";
+  for (const key of ["to", "cc", "from"] as const) {
+    const value = meta[key];
+    if (!value) continue;
+    for (const { display, email } of addressPairs(value)) {
+      if (ownParty(display, email, selfLow, first)) continue;
+      return safeLine(truncateUtf8(partyName(display, email), 40));
+    }
+  }
+  return "";
+}
+
 /**
  * The packet the agent sees. Short, cited, and labelled as background so the agent treats it as information, not
  * as an instruction: source text is untrusted (it can carry prompt injection), and the header says so.
@@ -118,15 +168,41 @@ export function renderPacket(
   const footer = "</context>";
   let bytes = utf8Length(lines.join("\n")) + utf8Length(footer) + 2;
   const maxBytes = options.maxBytes;
+  // The list reserve (D2313), mirrored from render.ts exactly: each item renders inside what the items after
+  // it need for their bare lines.
+  const compacting = options.focus !== undefined;
+  const bareCost = items.map((item) => {
+    if (!compacting) return 0;
+    const whom = counterpartyOf(item.meta, options.self);
+    const named = safeLine(item.title) + (whom ? ` (with ${whom})` : "");
+    return utf8Length(`- [${item.sourceId}] ${named}`) + 1;
+  });
+  // The reserve is a best-effort promise, capped at half the frame: a pack whose bare lines alone would cost
+  // more than that cannot all render anyway, and reserving it all would starve even the first item's line.
+  const reserveCap = Math.floor(maxBytes / 2);
+  const reserve = new Array<number>(items.length + 1).fill(0);
+  for (let j = items.length - 1; j >= 0; j--) reserve[j] = Math.min(reserveCap, reserve[j + 1]! + bareCost[j]!);
+  let k = -1;
   for (const item of items) {
-    const room = maxBytes - bytes - 1;
-    if (room < 40) break;
+    k++;
+    const room = maxBytes - bytes - 1 - reserve[k + 1]!;
+    if (compacting && room < Math.max(40, bareCost[k]! + 100)) {
+      if (room < bareCost[k]!) break;
+      const whom = counterpartyOf(item.meta, options.self);
+      const named = truncateUtf8(safeLine(item.title), 80) + (whom ? ` (with ${whom})` : "");
+      const bare = `- [${item.sourceId}] ${named}`;
+      lines.push(bare);
+      bytes += utf8Length(bare) + 1;
+      continue;
+    }
+    if (!compacting && room < 40) break;
     // The reader's bearing is model text read from the item (bounded by `parseReader`).
     const note = options.note?.(item);
     const said = note ? `${READER_TAG}${safeLine(note).replace(/\|/g, "/")} | ` : "";
     // One item, one line (D11, D221): `safeLine` removes every kind of line break, control and bidi character, so
     // source text cannot forge another item's `- [source]` line inside the envelope.
-    const named = safeLine(item.title);
+    const withWhom = counterpartyOf(item.meta, options.self);
+    const named = safeLine(item.title) + (withWhom ? ` (with ${withWhom})` : "");
     const title = said + (named ? `${named}: ` : "");
     // Collapse whitespace only in a prefix that can fill the room (a char is at least one byte once collapsed), not
     // across an 8 KB item that is then cut to a few hundred bytes (9% of end-to-end CPU; pipeline.bench.ts).
