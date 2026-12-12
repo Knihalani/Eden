@@ -91,6 +91,7 @@ Statuses are read from the text by heuristics, so read the row before relying on
 | D2286 | 2026-12-11 | Adopted: indentation lets a digit-dense hard-wrap continue. | adopted |
 | D2287 | 2026-12-11 | Adopted: explicit count asks read cardinal words as count evidence, not contact noise. | adopted |
 | D2288 | 2026-12-11 | Adopted: counted following-lists reserve breadth before depth. | adopted |
+| D2295 | 2026-12-11 | Adopted: a phone line renders channel-first in compaction. | adopted |
 | D2294 | 2026-12-11 | Adopted: a section label joins the body it heads in plaintext reading. | adopted |
 | D2293 | 2026-12-11 | Adopted: a forwarded chain's timestamp is compaction noise unless the request reaches it. | adopted |
 | D2292 | 2026-12-11 | Adopted: compaction discounts a focus word the item's frame repeats everywhere. | adopted |
