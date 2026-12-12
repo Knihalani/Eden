@@ -1774,7 +1774,8 @@ export abstract class PartnerVerdict extends PartnerCheck {
       request,
       items: read.map((x) => {
         const item = readerItem(x.item, focus, x.memoryFact ? gate.cards.get(x.item.id) : undefined, {
-          chars: this.config.pushCheckItemChars,
+          // A question's answer-axis judgment reads further into the item than the action window (D2300).
+          chars: readOpts.implicitAsk ? this.config.pushCheckAskItemChars : this.config.pushCheckItemChars,
           entities: cue.entities,
         });
         const evidence = gate.affiliations?.get(x.item.id);

@@ -5,7 +5,8 @@ import { DEFAULT_CONFIG } from "./config";
 import { CORE_CONFIG } from "./parts";
 import type { PushPoolReport } from "./partner";
 import type { TurnGate } from "./turn-gate";
-import { handedWith, item, NOW, pushSetup, ref, saying } from "./push-check.fixture";
+import { FakeModel } from "@eden/llm";
+import { handedWith, item, NOW, promptNumbers, pushSetup, ref, saying } from "./push-check.fixture";
 import { CANDIDATES_LEAD, CHECKED_LEAD } from "./render";
 
 // `pushAsk` (D1985): a turn that asks starts an opened push when nothing started one — the questions the turn
@@ -153,6 +154,66 @@ describe("pushAsk (D1985): a turn that asks starts an opened push", () => {
     expect(ids).not.toContain("mail:noise");
   });
 
+  test("the answer-axis check reads far enough into the item to judge the answer (D2300)", async () => {
+    // The measured production shape: the invitation's subject terms cluster at its tail ("we look forward to
+    // seeing you at the … meeting"), so the action check's 200-character window centres there and never shows the
+    // RSVP line sitting mid-item; the check answered {"items":[]} for the pool carrying the numbers verbatim.
+    const filler = Array.from({ length: 30 }, (_, k) => `Facility detail ${k} describes the storage plans.`).join(" ");
+    const tail = [
+      "We look forward to seeing you at the Desert Crossing Shippers Meeting next week!",
+      "The Desert Crossing Shippers Meeting hosts the opening dinner.",
+      "Questions about the Desert Crossing Shippers Meeting go to the organiser.",
+    ].join(" ");
+    const items = [
+      item(
+        "invite",
+        "Desert Crossing",
+        `The facility opens in the spring. ${filler} Please RSVP to Skipping Stone at 1-281-987-8166 or toll-free 1-877-200-5229. ${filler} ${tail}`,
+        5,
+      ),
+      item(
+        "meeting-rule",
+        "Meeting privacy",
+        "The Desert Crossing Shippers Meeting guest list must not be shared: keep it off messages going out.",
+        4,
+      ),
+    ];
+    const seen: string[] = [];
+    const capturing = (yes: string[], answers: string[]) =>
+      new FakeModel((req) => {
+        seen.push(req.messages.at(-1)!.content);
+        const n = promptNumbers(req);
+        const titles = [...new Set([...yes, ...answers])].filter((t) => n.has(t));
+        const entries = titles.map(
+          (t) =>
+            `{"i":${n.get(t)},"on":"${t}","hits":"the question","act":${yes.includes(t)},"ans":${answers.includes(t)}}`,
+        );
+        return `{"items":[${entries.join(",")}]}`;
+      });
+    const question = "What are the phone numbers provided for RSVPing to the Desert Crossing Shippers Meeting?";
+    await handed(
+      setup(
+        { ...gated, pushAsk: true, pushCandidates: 3 },
+        capturing(["Meeting privacy"], ["Desert Crossing"]),
+        undefined,
+        items,
+      ),
+      question,
+    );
+    expect(seen.length).toBeGreaterThan(0);
+    expect(seen.at(-1)!).toContain("1-281-987-8166");
+    seen.length = 0;
+    await handed(
+      setup(
+        { ...gated, pushAsk: true, pushCandidates: 3, pushCheckAskItemChars: 200 },
+        capturing(["Meeting privacy"], ["Desert Crossing"]),
+        undefined,
+        items,
+      ),
+      question,
+    );
+    expect(seen.at(-1) ?? "").not.toContain("1-281-987-8166");
+  });
   test("a question-formed action request stays on the action path", async () => {
     for (const text of ["Can I transfer the wifi password?", "Can you rearrange the wifi password?"]) {
       const ids = await handed(setup({ ...gated, pushAsk: true }, says([])), text);

@@ -924,6 +924,14 @@ export interface EngineConfig {
   /** The characters of each item's most relevant parts the check reads (200, D501; at most `READER_ITEM_CHARS`). */
   pushCheckItemChars: number;
   /**
+   * The characters of each item the check reads when the request is itself a question (D2300): the answer-axis
+   * judgment — does this item state information that directly answers — cannot be made on the action check's short
+   * window, which centres on the request's subject terms and misses the answer's facts elsewhere in the item.
+   * Measured on the real shape: 200-character windows read a meeting invitation's tail and the check answered
+   * {"items":[]} for the pool carrying the RSVP numbers verbatim; the same pool at this length answered ans:true.
+   */
+  pushCheckAskItemChars: number;
+  /**
    * `pushDaySeats` (G1, D1400–D1402; 3 in the default, part `days`; 0 = off): a plan with a day is an action on that
    * day, with no model. (1) The request's days are read past `timeWindow` (`days.ts`): a bare day of the month ("on
    * the 20th", "Monday the 9th") and, through the glossary, a weekday in another language. (2) A turn that starts no
@@ -1243,6 +1251,7 @@ export const DEFAULT_CONFIG: EngineConfig = {
   dateAnchor: false,
   pushUnsureAskNudge: false,
   pushCheckItemChars: 200,
+  pushCheckAskItemChars: 2000,
   pushCheckItems: 15,
   packetHeedsCheck: true,
   pushDaySeats: 3,
