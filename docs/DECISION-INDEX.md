@@ -96,6 +96,7 @@ Statuses are read from the text by heuristics, so read the row before relying on
 | D2314 | 2026-12-12 | Adopted: the mailbox is its own address book — a bare recipient address resolves to the display name the counterparty's own mail carries. | adopted |
 | D2315 | 2026-12-12 | Adopted: the user's own greetings name the people who never wrote back. | adopted |
 | D2316 | 2026-12-12 | Adopted: the trim's boundary binds only while the copy is at the cap. | adopted |
+| D2317 | 2026-12-12 | Adopted: `EDEN_DISABLE_THINKING` joins the model environment a local Eden inherits. | adopted |
 | D2309 | 2026-12-12 | Adopted: one thread seats once — the collapse is by conversation, not content. | adopted |
 | D2308 | 2026-12-12 | Adopted: the gmail quota pacer reads the published per-user budget at the cost of the format it asks. | adopted |
 | D2307 | 2026-12-12 | Adopted: the google connectors mint their items' ids — the sync had never stored one. | adopted |

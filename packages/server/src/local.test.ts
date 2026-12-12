@@ -46,6 +46,12 @@ test("local mode keeps the wait window settings the spawned server inherits (D22
   expect(env.EDEN_MAX_WAIT_MS).toBe("40000");
 });
 
+test("local mode keeps the operator's thinking suppression for the roles' model (D2317)", () => {
+  const env = { EDEN_LOCAL: "1", EDEN_LOCAL_TOKEN: token, EDEN_DISABLE_THINKING: "1" };
+  expect(localConfig(env)).not.toBeNull();
+  expect(env.EDEN_DISABLE_THINKING).toBe("1");
+});
+
 test("EDEN_HOME is the local daemon's state dir too (a LocalEden's `home`)", () => {
   const dir = mkdtempSync(join(tmpdir(), "eden-home-state-"));
   const env = { EDEN_LOCAL: "1", EDEN_LOCAL_TOKEN: token, EDEN_HOME: dir };
