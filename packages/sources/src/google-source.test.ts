@@ -43,7 +43,7 @@ test("gmail: list hydrates messages newest-first, search passes a window, fetch 
   expect(page.items[0]!.title).toBe("Dinner Friday");
   expect(page.items[0]!.text).toContain("Italian place at 8");
   expect(page.items[0]!.text).toContain("priya@example.com");
-  expect(page.next).toBeNull();
+  expect(page.next).toBe("a:");
 
   const found = await s.search(
     { scope, text: "boarding pass", entities: [], limit: 3, window: { start: "2026-12-01", end: "2026-12-03" } },
@@ -53,6 +53,34 @@ test("gmail: list hydrates messages newest-first, search passes a window, fetch 
   const one = await s.fetch!("m1", scope, signal);
   expect(one!.title).toBe("Dinner Friday");
   expect(await s.fetch!("missing", scope, signal)).toBeNull();
+});
+
+test("gmail: the sync reads the sent folder first, then everything else once (D2302)", async () => {
+  const { fetcher, calls } = fakeGoogle({
+    "pageToken=sentmore": { messages: [{ id: "s2" }] },
+    "labelIds=SENT": { messages: [{ id: "s1" }], nextPageToken: "sentmore" },
+    "messages/m1": message("m1", "Inbox mail", "a newsletter"),
+    "messages/s1": message("s1", "Sent one", "reaching out to an investor"),
+    "messages/s2": message("s2", "Sent two", "following up"),
+    [encodeURIComponent("-in:sent")]: { messages: [{ id: "m1" }] },
+  });
+  const s = new GmailSource("gmail", "mail", { tokens: { accessToken: "tok" }, fetcher });
+  const first = await s.list(scope, undefined, 10, signal);
+  expect(first.items[0]!.title).toBe("Sent one");
+  expect(calls.some((c) => c.includes("labelIds=SENT"))).toBe(true);
+  expect(first.next).toBe("s:sentmore");
+  const second = await s.list(scope, first.next ?? undefined, 10, signal);
+  expect(second.items[0]!.title).toBe("Sent two");
+  expect(second.next).toBe("a:");
+  const third = await s.list(scope, second.next ?? undefined, 10, signal);
+  expect(third.items[0]!.title).toBe("Inbox mail");
+  expect(calls.some((c) => c.includes(encodeURIComponent("-in:sent")))).toBe(true);
+  expect(third.next).toBeNull();
+  // A pre-change cursor is a bare all-mail pageToken: an in-flight sync resumes where it was, never restarted.
+  calls.length = 0;
+  await s.list(scope, "legacytoken", 10, signal);
+  expect(calls[0]).toContain("pageToken=legacytoken");
+  expect(calls[0]).toContain(encodeURIComponent("-in:sent"));
 });
 
 test("gmail: addressing stays in meta, with every delivered-to hop", async () => {

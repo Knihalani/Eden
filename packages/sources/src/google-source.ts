@@ -281,6 +281,26 @@ abstract class GoogleApiSource {
 }
 
 /** Gmail read-only. `list` pages newest-first as the sync expects; `search` maps the cue to Gmail's own query. */
+function gmailListPage(cursor: string | undefined, limit: number): { params: URLSearchParams; phase: "sent" | "all" } {
+  const phased = cursor?.match(/^(s|a):(.*)$/s);
+  const phase = !cursor || phased?.[1] === "s" ? "sent" : "all";
+  const token = phased ? phased[2] || undefined : cursor;
+  // Fifty a page, not the caller's hundred: the page's hydration is quota-paced at 4 units a second (D2271), so
+  // a hundred-message page is ~125 s of pacing against the backfill's 180 s deadline — pages timed out at the
+  // margin and the retry re-billed every unit already spent. Fifty is ~60 s, comfortably inside the deadline;
+  // the extra list call is 5 units against hundreds for the hydration.
+  const params = new URLSearchParams({ maxResults: String(Math.min(limit, 50)) });
+  if (phase === "sent") params.set("labelIds", "SENT");
+  else params.set("q", "-in:sent");
+  if (token) params.set("pageToken", token);
+  return { params, phase };
+}
+
+function gmailListNext(phase: "sent" | "all", nextPageToken: string | undefined): string | null {
+  if (phase === "sent") return nextPageToken ? `s:${nextPageToken}` : "a:";
+  return nextPageToken ? `a:${nextPageToken}` : null;
+}
+
 export class GmailSource extends GoogleApiSource implements Source {
   readonly kind = "gmail";
 
@@ -324,12 +344,13 @@ export class GmailSource extends GoogleApiSource implements Source {
   }
 
   async list(_scope: Scope, cursor: string | undefined, limit: number, signal: AbortSignal): Promise<ListPage> {
-    // Fifty a page, not the caller's hundred: the page's hydration is quota-paced at 4 units a second (D2271), so
-    // a hundred-message page is ~125 s of pacing against the backfill's 180 s deadline — pages timed out at the
-    // margin and the retry re-billed every unit already spent. Fifty is ~60 s, comfortably inside the deadline;
-    // the extra list call is 5 units against hundreds for the hydration.
-    const params = new URLSearchParams({ maxResults: String(Math.min(limit, 50)) });
-    if (cursor) params.set("pageToken", cursor);
+    // Sent first, then the rest (D2302): who-I've-contacted questions dominate a fresh user's first run, and their
+    // answers sit in the sent folder — measured on a real 16k mailbox, the plain newest-first walk's first hundred
+    // items were only 40% sent, so the folder's coverage lagged the inbox's noise by half again. The cursor carries
+    // the phase: `s:` pages the sent label, `a:` everything else (`-in:sent`, so the second phase never re-bills
+    // hydration for what the first already read); a bare cursor is a pre-change pageToken and resumes the old
+    // all-mail walk, so an in-flight sync's state survives the upgrade.
+    const { params, phase } = gmailListPage(cursor, limit);
     const page = (await googleGet(
       this.provider,
       this.fetcher,
@@ -340,7 +361,7 @@ export class GmailSource extends GoogleApiSource implements Source {
       (page.messages ?? []).map((m) => m.id),
       signal,
     );
-    return { items, next: page.nextPageToken ?? null };
+    return { items, next: gmailListNext(phase, page.nextPageToken) };
   }
 
   async search(query: SearchQuery, signal: AbortSignal): Promise<ContextItem[]> {
