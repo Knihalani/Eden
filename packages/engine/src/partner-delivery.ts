@@ -50,11 +50,12 @@ const senderTokensOf = (item: { text?: string; meta?: Record<string, string> }):
 const entityWords = (e: string): string[] =>
   (e.toLowerCase().match(/[a-z][a-z'-]{1,30}/g) ?? []).map((w) => w.replace(/^['-]+|['-]+$/g, ""));
 
-/** Every word of the entity appears in the sender position — exact tokens, so "LinkedIn" never matches "link". */
-const senderHitOf = (item: { text?: string; meta?: Record<string, string> }, expanded: string[]): boolean => {
+/** Index of the first entity whose every word appears in the sender position — exact tokens, so "LinkedIn"
+ * never matches "link" — or -1 when none does. */
+const senderHitOf = (item: { text?: string; meta?: Record<string, string> }, expanded: string[]): number => {
   const tokens = senderTokensOf(item);
-  if (tokens.size === 0) return false;
-  return expanded.some((e) => {
+  if (tokens.size === 0) return -1;
+  return expanded.findIndex((e) => {
     const words = entityWords(e);
     return words.length > 0 && words.every((w) => tokens.has(w));
   });
@@ -1135,6 +1136,9 @@ export abstract class PartnerDelivery extends PartnerCore {
     // the unfiltered expansion's "cloud" fragment flagged every cloud vendor's own mail (Google Cloud, GCP, Cyso
     // Cloud) with the sender bonus built for the one vendor the request names, and the entity flag the discipline
     // partitions on meant nothing when noise wore it too.
+    // `entityEvidenceIdf` (D2296): the bonus an entity earns scales with how far bearing it distinguishes the
+    // item — the idf of its rarest term against the scale's full-evidence point. The mailbox owner's own name,
+    // borne by most of the corpus, is no evidence at all however often it matches; a rare vendor's is undimmed.
     const senderEntities = expanded.filter((_, i) => {
       const ids = entityIds[i]!;
       if (ids.length === 0) return true;
@@ -1144,6 +1148,25 @@ export abstract class PartnerDelivery extends PartnerCore {
         const wider = new Set(other);
         return ids.every((id) => wider.has(id));
       });
+    });
+    // `senderRarity` (D2296): the sender bonus scales with what the entity's evidence is worth beside the
+    // request's own — the idf of its rarest term against the best the query offers. The bonus is an order of
+    // magnitude over body evidence because a rare vendor's own mail is decisive (D2225), but the same flat
+    // weight hands the win to any sender however common the entity is: measured on a 675-mail corpus, the
+    // mailbox owner's own name — borne by 80% of items, idf 0.2 beside the question's rare 4.8 — rode it past
+    // the unique mail matching eight of the question's nine terms. The rarest term bounds the entity's own
+    // frequency from above, and where the terms never co-occur few items bear it anyway, so the bound errs
+    // toward evidence. Parallel to `entities` and `senderEntities` (the one filter keeps a single index
+    // space): a sender hit reads its entity's weight here. An entity whose terms intern nowhere keeps full
+    // weight — its sender hit is the only evidence there is, and it is rare by construction. The body-match
+    // bonus stays flat: a hit of it is uniform across the bearers either way.
+    let queryTop = 0;
+    for (let qi = 0; qi < query.length; qi++) queryTop = Math.max(queryTop, cache.idfOf(s.scope, query[qi]!));
+    const entityWeight = entities.map((ids) => {
+      if (ids.length === 0 || queryTop <= 0) return 1;
+      let top = 0;
+      for (const id of ids) top = Math.max(top, cache.idfOf(s.scope, id));
+      return Math.min(1, top / queryTop);
     });
     // `quietNameOnly`: the request's words that are not part of the name of someone it names nor only say when (its
     // topic: a company, a place or a project it names counts), each checked against the item's terms in the index, so
@@ -1263,11 +1286,12 @@ export abstract class PartnerDelivery extends PartnerCore {
         // A sender hit (D2225) is evidence the entity bonus cannot give: the common-word entity matches bodies
         // across the corpus, but only the vendor's own items are FROM it. The bonus leads them over noise whose
         // entity flag is the same common word worn in the body.
-        const senderHit = senderHitOf(h.item, senderEntities);
+        const senderHitIndex = senderHitOf(h.item, senderEntities);
+        const senderHit = senderHitIndex >= 0;
         const score =
           Math.max(coverage * noise, denseScored, timedFloor) +
           (entityHit ? this.config.entityBonus * noise : 0) +
-          (senderHit ? this.config.senderBonus * noise : 0);
+          (senderHit ? this.config.senderBonus * (entityWeight[senderHitIndex] ?? 1) * noise : 0);
         const scored: Scored = { item: h.item, matched, score, sketch: h.sketch, doc: h.doc };
         if (timedIds.has(h.item.id)) scored.timedSynthesis = true;
         if (spendIds.has(h.item.id)) scored.spendWindow = true;
@@ -1287,7 +1311,7 @@ export abstract class PartnerDelivery extends PartnerCore {
         scored.admit =
           Math.max(coverage * admitW, denseAdmit, timedFloor) +
           (entityHit ? this.config.entityBonus * admitW : 0) +
-          (senderHit ? this.config.senderBonus * admitW : 0);
+          (senderHit ? this.config.senderBonus * (entityWeight[senderHitIndex] ?? 1) * admitW : 0);
         if (cosine !== undefined) scored.semantic = cosine;
         if (people.length > 0) scored.beyond = beyondOf(h.doc);
         if (entityHit || senderHit) scored.entity = true;
