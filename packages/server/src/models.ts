@@ -180,8 +180,9 @@ export function modelRolesFromEnv(
       rateHold: new RateHold(),
       freeCalls: free,
       // The same affordance the proxy honors for the agent's own calls: a reasoning-by-default local model
-      // spends the roles' tight reply caps on hidden tokens and can leave content empty entirely.
-      ...(env.EDEN_DISABLE_THINKING && env.EDEN_DISABLE_THINKING !== "0" ? { disableThinking: true } : {}),
+      // spends the roles' tight reply caps on hidden tokens and can leave content empty entirely. Unset, the
+      // model adapts on the first reasoned reply (D2312); "0" pins thinking on against the adaptation.
+      ...(env.EDEN_DISABLE_THINKING !== undefined ? { disableThinking: env.EDEN_DISABLE_THINKING !== "0" } : {}),
     };
     const semantic = embedderFor(env.EDEN_MODEL_API_KEY);
     return allowRoles(

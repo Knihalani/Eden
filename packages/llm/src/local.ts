@@ -53,6 +53,9 @@ export interface LocalModelOptions {
    * blank, and every lane reading them degraded to noise. The proxy honors the same affordance for the
    * agent's own calls (EDEN_DISABLE_THINKING); the roles' calls need it exactly as much. Servers spelling
    * the control otherwise (Ollama's `think`) ignore the field.
+   * Unset, the model adapts (D2312): the first reply carrying `reasoning_content` proves the endpoint
+   * reasons by default, and the suppression is sent from then on — the roles' structured work reads short
+   * answers, where the burn is pure cost, and an operator who wants the thinking sets it false explicitly.
    */
   disableThinking?: boolean;
 }
@@ -66,7 +69,14 @@ export class LocalModel implements Model {
   private jsonRefused = false;
   /** JSON Schema is newer than plain JSON mode; a server that rejects it can still take plain JSON mode. */
   private jsonSchemaRefused = false;
+  /** Set when a reply carried reasoning the operator did not ask to keep (`disableThinking` unset, D2312). */
+  private reasoningSeen = false;
   private readonly url: string;
+
+  /** Whether to send the no-think kwargs: the operator's word, or the adaptation's once reasoning showed. */
+  private thinkingOff(): boolean {
+    return this.options.disableThinking ?? this.reasoningSeen;
+  }
 
   constructor(private readonly options: LocalModelOptions) {
     this.id = options.model;
@@ -134,7 +144,7 @@ export class LocalModel implements Model {
       ...(request.stop?.length ? { stop: request.stop } : {}),
       temperature: request.temperature ?? 0,
       ...(jsonMode !== "none" ? { response_format: format } : {}),
-      ...(this.options.disableThinking ? { chat_template_kwargs: { enable_thinking: false } } : {}),
+      ...(this.thinkingOff() ? { chat_template_kwargs: { enable_thinking: false } } : {}),
     };
     const headers: Record<string, string> = { "content-type": "application/json" };
     if (this.options.apiKey) headers.authorization = `Bearer ${this.options.apiKey}`;
@@ -149,9 +159,10 @@ export class LocalModel implements Model {
   private async read(res: Response, t0: number): Promise<ChatResponse> {
     const data = (await res.json()) as {
       model?: string;
-      choices?: { message?: { content?: string }; finish_reason?: string }[];
+      choices?: { message?: { content?: string; reasoning_content?: string }; finish_reason?: string }[];
       usage?: { prompt_tokens?: number; completion_tokens?: number; cost?: number };
     };
+    if ((data.choices?.[0]?.message?.reasoning_content?.length ?? 0) > 0) this.reasoningSeen = true;
     const usage: Usage = {
       inputTokens: data.usage?.prompt_tokens ?? 0,
       outputTokens: data.usage?.completion_tokens ?? 0,
