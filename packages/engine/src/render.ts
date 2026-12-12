@@ -199,11 +199,44 @@ export function renderPacket(
   const maxBytes = options.maxBytes;
   if (options.packetCoversLine && bytes > maxBytes) return "";
   if (unsure && bytes > maxBytes) return "";
+  // The list reserve (D2313): an enumeration answer is the list itself, and an item-shaped frame seats a
+  // fraction of it — measured live, 17 threads filled the 4 KB budget where the same threads as titled lines
+  // cost 1.2 KB. Compaction therefore renders each item inside what the items after it need for their bare
+  // lines: the best-ranked keep their excerpts, and the rest still render — title and counterparty — where
+  // before they dropped out of the frame entirely. A short answer is unchanged: the reserve is small, and
+  // the same excerpts fill the same room.
+  const compacting = options.focus !== undefined;
+  const bareCost = items.map((item) => {
+    if (!compacting) return 0;
+    const whom = counterpartyOf(item.meta, options.self);
+    const named = safeLine(item.title) + (whom ? ` (with ${whom})` : "");
+    return utf8Length(`- [${item.sourceId}] ${named}`) + 1;
+  });
+  // Suffix sums: reserve[k] is what items after k need for their bare lines.
+  // The reserve is a best-effort promise, capped at half the frame: a pack whose bare lines alone would cost
+  // more than that cannot all render anyway, and reserving it all would starve even the first item's line.
+  const reserveCap = Math.floor(maxBytes / 2);
+  const reserve = new Array<number>(items.length + 1).fill(0);
+  for (let j = items.length - 1; j >= 0; j--) reserve[j] = Math.min(reserveCap, reserve[j + 1]! + bareCost[j]!);
   let k = 0;
   for (; k < items.length; k++) {
-    const room = maxBytes - bytes - 1;
-    if (room < 40) break;
+    const room = maxBytes - bytes - 1 - reserve[k + 1]!;
     const item = items[k]!;
+    // The bare line: what the reserve saved the seat for. Past the room an excerpt answers nothing — the
+    // title and the counterparty are the item's evidence in the list.
+    if (compacting && room < Math.max(40, bareCost[k]! + 100)) {
+      if (room < bareCost[k]!) break;
+      // The lab's dump reads the item as compacted even here: the bare line is what the frame shows, and the
+      // dump's business is what compaction would have said (`onParts`, D1931).
+      if (options.onParts) sayOf?.(item);
+      const whom = counterpartyOf(item.meta, options.self);
+      const named = truncateUtf8(safeLine(item.title), 80) + (whom ? ` (with ${whom})` : "");
+      const bare = `- [${item.sourceId}] ${named}`;
+      lines.push(bare);
+      bytes += utf8Length(bare) + 1;
+      continue;
+    }
+    if (!compacting && room < 40) break;
     const say = sayOf ? sayOf(item) : null;
     const text = say ?? item.text;
     // The reader's bearing is model text read from the item (bounded by `parseReader`), given the item as said.

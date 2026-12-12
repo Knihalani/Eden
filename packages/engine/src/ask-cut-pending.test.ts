@@ -25,10 +25,11 @@ const HOLD = item(
 );
 // Many long items the ask's question matches better than HOLD, each in words of its own (compaction keeps them).
 const word = (i: number, k: number) => `w${(i * 7919 + k * 104729).toString(36)}`;
-const FILLER = Array.from({ length: 11 }, (_, i) =>
+const FILLER = Array.from({ length: 19 }, (_, i) =>
   item(
     `f${i}`,
-    `Catering menu notes ${i} for the summer party planning thread with the venue team`,
+    `Catering menu notes ${i} for the summer party planning thread with the venue team` +
+      ` and the extended catering arrangements`.repeat(4),
     `Catering menu notes for the venue, course ${i}: ` +
       Array.from({ length: 60 }, (_, k) => word(i, k)).join(" ") +
       ". Catering menu tasting notes.",
