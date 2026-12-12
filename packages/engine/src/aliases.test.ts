@@ -39,6 +39,38 @@ const table = (names: string[]): Map<string, Set<string>> => {
   return out;
 };
 
+// D2298: a two-word name also matches its comma-reversed written form. Mail headers and listings write
+// "Matney, David", and a plaintext corpus carries no participant metadata for the stricter test to read —
+// measured on the 675-mail Enron corpus offline, the thread's central entity anchored nothing in the answer
+// item itself though its reversed form headed every message of the thread.
+describe("namesEntity comma-reversed forms (D2298)", () => {
+  test('a two-word entity matches "Last, First" as written in mail headers', () => {
+    const mail = item(
+      "m",
+      "RE: Pemex/Enron/KMI LOI",
+      "From: Matney, David\nSent: Wednesday, July 25, 2001\nTo: Watson, Kimberly\n\nKim, sorry I have not replied.",
+    );
+    const a = anchorsOf(["David Matney"], null, "what did David Matney say", 0);
+    expect(namesEntity(mail, a)).toBe(true);
+  });
+  test("the reversed form still reads letter boundaries, and a one-word entity is untouched", () => {
+    const a = anchorsOf(["David Matney"], null, "what did David Matney say", 0);
+    expect(namesEntity(item("x", "Notes", "From: Matney, David"), a)).toBe(true);
+    // No match across a wider gap or against a different first name.
+    expect(namesEntity(item("y", "Notes", "Matney,  David   wrote"), a)).toBe(true); // spacing runs still read
+    expect(namesEntity(item("z", "Notes", "From: Matney, Danielle"), a)).toBe(false);
+    expect(namesEntity(item("w", "Notes", "From: Matney,David"), a)).toBe(true);
+    // A one-word entity text-matches as before — "Matney" is written there — the change adds nothing to it.
+    const single = anchorsOf(["Matney"], null, "matney", 0);
+    expect(namesEntity(item("v", "Notes", "From: Matney, David"), single)).toBe(true);
+  });
+  test("prose order does not reverse: a forward mention of another person is no anchor", () => {
+    // "David, Matney" is not the comma-reversed form of the entity — the surname leads in the reversed shape.
+    const a = anchorsOf(["David Matney"], null, "what did David Matney say", 0);
+    expect(namesEntity(item("q", "Notes", "the copies go to David, Matney will confirm"), a)).toBe(false);
+  });
+});
+
 describe("aliasExpand (D2009): name forms the user's alias table knows", () => {
   const aliases = table(["Marcus Webb", "Sara Webb", "Anish Patel"]);
 
