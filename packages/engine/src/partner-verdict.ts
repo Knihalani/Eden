@@ -2405,10 +2405,31 @@ export abstract class PartnerVerdict extends PartnerCheck {
     const { phrases, anchoredOf } = this.entityAnchorer(s, cue, entities);
     const yearless = cue.raw.match(YEARS) === null && !MONTH_NAME.test(cue.raw);
     const deliveredSpans = yearless ? this.deliveredEntitySpans(s, cue) : new Map<string, [number, number]>();
+    // `anchorRarity` (D2297): supersession reads only the entities whose evidence discriminates — the idf of
+    // the entity's rarest term against the best the query offers, exactly as the sender bonus reads it
+    // (D2296). A corpus-ubiquitous entity — the mailbox owner's own name, borne by 80% of a 675-mail corpus
+    // measured offline — anchors nearly every item, and some bearer is always newer, so every older item was
+    // its sibling: the unique mail matching eight of the question's nine terms staled out of the pool while
+    // noise a quarter its score stayed fresh. An entity worth less than a quarter of the request's best term
+    // forms no thread a newer record can supersede within; a query with no known terms keeps them all.
+    const vocab = this.deps.cache.peekVocab(s.scope);
+    let queryTop = 0;
+    const entityTop = entities.map((e) => {
+      if (!vocab) return 0;
+      const t = termIds(e, vocab, false);
+      let top = 0;
+      for (let i = 0; i < t.n; i++) top = Math.max(top, this.deps.cache.idfOf(s.scope, t.ids[i]!));
+      return top;
+    });
+    if (vocab) {
+      const tq = termIds(cue.text, vocab, false);
+      for (let i = 0; i < tq.n; i++) queryTop = Math.max(queryTop, this.deps.cache.idfOf(s.scope, tq.ids[i]!));
+    }
+    const anchored = entities.map((_, i) => queryTop <= 0 || entityTop[i]! >= queryTop / 4);
     // Per entity, the newest start among the pool's approved, anchored, not-self-stale records: a newer
     // record itself declared dead cannot make anything its sibling.
     const newestE = entities.map((e, i) => {
-      if (!yearless) return -Infinity;
+      if (!yearless || !anchored[i]) return -Infinity;
       let n = -Infinity;
       const d = cleanEntities([e])[0] !== undefined ? deliveredSpans.get(phrases[i]!.join(" ")) : undefined;
       if (d !== undefined) n = d[0];
