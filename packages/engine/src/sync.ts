@@ -1734,6 +1734,16 @@ export class SyncManager {
    * a quarter for reader-gate constraints; `engagedDeep` reserves at most half for used sources. Returns the oldest
    * item kept by recency: the backfill's cut. Pages are read whole, so the merge is exact only after this trim.
    */
+  /**
+   * Whether the trim's boundary binds what the sync keeps now (D2316): the cut is the cap's artifact — it records
+   * that depth past it was dropped for want of room — so it governs only while the copy is at the cap. Once the
+   * copy has room again — the cap raised, the source shrunk — the walk's depth is kept, not dropped, and both the
+   * lazy continuation and the store gate read the room, not the stale boundary.
+   */
+  private cutBinds(u: UserSync): boolean {
+    return this.total(u) >= this.o.maxItems;
+  }
+
   private trim(u: UserSync, now: number): number {
     const all: { id: string; at: number; s: SourceSync }[] = [];
     const at = this.deps.cache.updatedAtReader(u.scope, now);
@@ -1977,7 +1987,7 @@ export class SyncManager {
         now >= s.retryAt &&
         byId.has(s.id) &&
         // Depth the cap's trim would drop anyway is never walked: the continuation ends where the cut begins.
-        !(u.cutAt > -Infinity && s.frontier <= u.cutAt),
+        !(u.cutAt > -Infinity && s.frontier <= u.cutAt && this.cutBinds(u)),
     );
     for (const s of due) s.restAt = now;
     await Promise.all(due.map((s) => this.run(s, () => this.rest(u, s, byId.get(s.id)!))));
@@ -2240,7 +2250,7 @@ export class SyncManager {
     // source's copy is then not whole (D264). An item already held is stored as before (an update of what is kept).
     let kept = items;
     // A used source's items are kept before the cut's (`engagedDeep`): the cut is the other sources' only.
-    if (keepCut && u.cutAt > -Infinity && !(this.o.engagedDeep && s.engaged)) {
+    if (keepCut && u.cutAt > -Infinity && this.cutBinds(u) && !(this.o.engagedDeep && s.engaged)) {
       const cut = u.cutAt;
       kept = items.filter((it) => it.updatedAt === undefined || it.updatedAt >= cut || s.ids.has(it.id));
       if (kept.length < items.length) s.cut = true;
