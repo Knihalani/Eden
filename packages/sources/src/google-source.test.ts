@@ -40,6 +40,11 @@ test("gmail: list hydrates messages newest-first, search passes a window, fetch 
   const s = new GmailSource("gmail", "mail", { tokens: { accessToken: "tok" }, fetcher });
   const page = await s.list(scope, undefined, 10, signal);
   expect(page.items.length).toBe(2);
+  // The contract (`ContextItem`): the id is stable as `${sourceId}:${ref}` — the sync drops every item whose
+  // sourceId is not the source's own, so a connector that ships them empty never indexes at all (D2307).
+  expect(page.items[0]!.id).toBe("gmail:m1");
+  expect(page.items[0]!.sourceId).toBe("gmail");
+  expect(page.items[1]!.id).toBe("gmail:m2");
   expect(page.items[0]!.title).toBe("Dinner Friday");
   expect(page.items[0]!.text).toContain("Italian place at 8");
   expect(page.items[0]!.text).toContain("priya@example.com");
@@ -51,6 +56,7 @@ test("gmail: list hydrates messages newest-first, search passes a window, fetch 
   );
   expect(found.length).toBeGreaterThan(0);
   const one = await s.fetch!("m1", scope, signal);
+  expect(one!.id).toBe("gmail:m1");
   expect(one!.title).toBe("Dinner Friday");
   expect(await s.fetch!("missing", scope, signal)).toBeNull();
 });
@@ -221,6 +227,8 @@ test("calendar: lists windowed events, honours listsByTime, fetch reports cancel
   expect(s.callPriced).toBe(false);
   const page = await s.list(scope, undefined, 10, signal);
   expect(page.items.length).toBe(1);
+  expect(page.items[0]!.id).toBe("cal:e1");
+  expect(page.items[0]!.sourceId).toBe("cal");
   expect(page.items[0]!.title).toBe("Lunch with Priya");
   expect(page.items[0]!.text).toContain("The new place");
   expect(page.items[0]!.text).toContain("priya@example.com");

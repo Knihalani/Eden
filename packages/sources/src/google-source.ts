@@ -7,7 +7,7 @@
  * No client library: the servers ship without production npm dependencies (D1705), and the read surface here is
  * three endpoints. Quota is the platform's own, not a billed connector plan, so `callPriced` is false.
  */
-import type { ContextItem, Scope } from "@eden/protocol";
+import { type ContextItem, itemId, type Scope } from "@eden/protocol";
 import type { ListPage, SearchQuery, Source } from "./source";
 
 export interface GoogleTokens {
@@ -220,7 +220,7 @@ function gmailBody(part: GmailPart | undefined): string {
   return gmailPartText(part, false) || gmailPartText(part, true);
 }
 
-function gmailItem(m: GmailMessage): ContextItem {
+function gmailItem(m: GmailMessage, sourceId: string): ContextItem {
   const headers = m.payload?.headers ?? [];
   const header = (name: string) => headers.find((h) => h.name.toLowerCase() === name)?.value ?? "";
   const body = gmailBody(m.payload);
@@ -251,8 +251,8 @@ function gmailItem(m: GmailMessage): ContextItem {
     if (value) meta[key] = value.slice(0, 500);
   }
   return {
-    id: "",
-    sourceId: "",
+    id: itemId(sourceId, m.id),
+    sourceId,
     ref: m.id,
     title: header("subject") || "(no subject)",
     text,
@@ -338,7 +338,7 @@ export class GmailSource extends GoogleApiSource implements Source {
           throw e;
         }
       }
-      for (const m of batch ?? []) if (m) out.push(gmailItem(m));
+      for (const m of batch ?? []) if (m) out.push(gmailItem(m, this.id));
     }
     return out;
   }
@@ -415,7 +415,7 @@ export class GmailSource extends GoogleApiSource implements Source {
 
   async fetch(ref: string, _scope: Scope, signal: AbortSignal): Promise<ContextItem | null> {
     const m = await this.message(ref, signal);
-    return m ? gmailItem(m) : null;
+    return m ? gmailItem(m, this.id) : null;
   }
 }
 
@@ -432,7 +432,7 @@ interface CalendarEvent {
   htmlLink?: string;
 }
 
-function calendarItem(e: CalendarEvent, ref: string): ContextItem {
+function calendarItem(e: CalendarEvent, ref: string, sourceId: string): ContextItem {
   const when = e.start?.dateTime ?? e.start?.date ?? "";
   const text = [
     e.description ?? "",
@@ -445,8 +445,8 @@ function calendarItem(e: CalendarEvent, ref: string): ContextItem {
     .slice(0, 8000);
   const start = e.start?.dateTime ?? e.start?.date;
   return {
-    id: "",
-    sourceId: "",
+    id: itemId(sourceId, ref),
+    sourceId,
     ref,
     title: e.summary ?? "(no title)",
     text,
@@ -510,7 +510,7 @@ export class CalendarSource extends GoogleApiSource implements Source {
     );
     events.sort((a, b) => Date.parse(b.updated ?? "") - Date.parse(a.updated ?? ""));
     const from = cursor ? Number(cursor) : 0;
-    const items = events.slice(from, from + limit).map((e) => calendarItem(e, e.id));
+    const items = events.slice(from, from + limit).map((e) => calendarItem(e, e.id, this.id));
     return { items, next: from + limit < events.length ? String(from + limit) : null };
   }
 
@@ -523,7 +523,7 @@ export class CalendarSource extends GoogleApiSource implements Source {
         );
     if (query.text.trim()) params.set("q", query.text.trim().split(/\s+/).slice(0, 8).join(" "));
     const events = await this.events(params, signal);
-    return events.slice(0, query.limit * 2).map((e) => calendarItem(e, e.id));
+    return events.slice(0, query.limit * 2).map((e) => calendarItem(e, e.id, this.id));
   }
 
   async fetch(ref: string, _scope: Scope, signal: AbortSignal): Promise<ContextItem | null> {
@@ -534,7 +534,7 @@ export class CalendarSource extends GoogleApiSource implements Source {
         `https://www.googleapis.com/calendar/v3/calendars/primary/events/${encodeURIComponent(ref)}`,
         signal,
       )) as CalendarEvent;
-      return e.status === "cancelled" ? null : calendarItem(e, e.id);
+      return e.status === "cancelled" ? null : calendarItem(e, e.id, this.id);
     } catch (err) {
       // Google answers 410 Gone for an event deleted after the client first saw it; that is as much a deletion
       // as 404, and treating it as transient would keep the stale cached event deliverable.
