@@ -7,6 +7,63 @@ import { checkedFact } from "./checked-facts";
 import { stemWord } from "./intent";
 
 /**
+ * The item's counterparty for its citation (D2311): the first addressed party who is not the user, the recipients
+ * before the sender — a sent mail's audience is its To, a received one's audience is the user themself, filtered.
+ * Enumeration asks answer in this word alone: "who have I reached out to" is answered by the who, and names sit in
+ * addressing, outside the parts compaction's scoring reads — measured live on a real mailbox, a compacted frame of
+ * outreach threads carried the pitch boilerplate of each and not one investor's name.
+ */
+/** An address header's (display, email) pairs: angled first, bare addresses when no angle carries one. */
+function addressPairs(value: string): { display: string; email: string }[] {
+  const pairs: { display: string; email: string }[] = [];
+  for (const m of value.matchAll(/(?:"([^"]+)"|([^,<]+?))??\s*<([^<>\s]+@[^<>\s]+)>/g)) {
+    pairs.push({ display: (m[1] ?? m[2] ?? "").trim(), email: m[3]! });
+  }
+  if (pairs.length > 0) return pairs;
+  for (const m of value.matchAll(/[\w.+-]+@[\w.-]+\.[a-zA-Z]{2,}/g)) pairs.push({ display: "", email: m[0] });
+  return pairs;
+}
+
+/** Whether the party is the user themself: their name in the display, or their first name before the @. */
+function ownParty(display: string, email: string, selfLow: string, first: string): boolean {
+  if (!selfLow) return false;
+  const d = display.toLowerCase();
+  return d.includes(selfLow) || (!!first && d.includes(first)) || email.toLowerCase().startsWith(`${first}@`);
+}
+
+/**
+ * The party's name as the citation reads it. A display that is itself an address is no display
+ * ("hersh@nfdg.com <hersh@nfdg.com>"): the local part. Addressing writes some personal names comma-reversed
+ * ("Zaoui, Emmanuelle") — only the two-capitalized-words shape flips: "Company, Inc." is not a person backwards.
+ */
+function partyName(display: string, email: string): string {
+  const named = display.includes("@") ? "" : display;
+  const parts = named.split(", ");
+  const flipped =
+    parts.length === 2 &&
+    !/^(inc|llc|ltd|corp|co|gmbh|s\.?a\.?|plc)\.?$/i.test(parts[1]!) &&
+    parts.every((p) => /^[\p{Lu}][\p{L}'.-]*(?: [\p{Lu}][\p{L}'.-]*)?$/u.test(p))
+      ? parts.reverse().join(" ")
+      : named;
+  return flipped || email.split("@")[0]!;
+}
+
+function counterpartyOf(meta: Record<string, string> | undefined, self: string | null | undefined): string {
+  if (!meta) return "";
+  const selfLow = (self ?? "").toLowerCase();
+  const first = selfLow.split(/\s+/)[0] ?? "";
+  for (const key of ["to", "cc", "from"] as const) {
+    const value = meta[key];
+    if (!value) continue;
+    for (const { display, email } of addressPairs(value)) {
+      if (ownParty(display, email, selfLow, first)) continue;
+      return safeLine(truncateUtf8(partyName(display, email), 40));
+    }
+  }
+  return "";
+}
+
+/**
  * The packet the agent sees. Short, cited, and labelled as background so the agent treats it as information, not
  * as an instruction: source text is untrusted (it can carry prompt injection), and the header says so.
  */
@@ -154,7 +211,8 @@ export function renderPacket(
     const said = note ? `${READER_TAG}${safeLine(note).replace(/\|/g, "/")} | ` : "";
     // One item, one line (D11, D221): `safeLine` removes every kind of line break, control and bidi character, so
     // source text cannot forge another item's `- [source]` line inside the envelope.
-    const named = safeLine(item.title);
+    const withWhom = counterpartyOf(item.meta, options.self);
+    const named = safeLine(item.title) + (withWhom ? ` (with ${withWhom})` : "");
     const title = said + (named ? `${named}: ` : "");
     // Collapse whitespace only in a prefix that can fill the room (a char is at least one byte once collapsed), not
     // across an 8 KB item that is then cut to a few hundred bytes (9% of end-to-end CPU; pipeline.bench.ts).
