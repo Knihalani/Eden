@@ -169,6 +169,47 @@ describe("background sync (D57)", () => {
     expect(cache.isSynced(scope, itemId("mail", "m5"))).toBe(true);
   });
 
+  test("D2316: a trim's boundary stops the drip only while the copy is at the cap", async () => {
+    // Ten items a day apart, two a page, cap four: the horizon's cut warms the copy full, and a trim's boundary
+    // (the cut the cap's trim made) suppresses the lazy continuation — its depth would be dropped as it landed.
+    // Raising the cap (or the source shrinking) gives the copy room: the walk resumes, since what it reads is kept.
+    const day = 24 * HOUR;
+    const src = new ListSource(
+      "mail",
+      Array.from({ length: 10 }, (_, i) => ({
+        ref: `m${i}`,
+        title: `Note ${i}`,
+        text: `body ${i}`,
+        at: T0 - (i + 1) * day,
+      })),
+    );
+    const { partner, cache, advance } = setup([src], {
+      syncMaxItems: 4,
+      syncBackfillHorizonMs: 2.5 * day,
+      syncRestMs: 5 * 60_000,
+    });
+    partner.sync!.track(scope);
+    for (let i = 0; i < 12 && !partner.sync!.warm(scope); i++) await partner.sync!.tick();
+    expect(partner.sync!.warm(scope)).toBe(true);
+    expect(cache.syncedCount(scope)).toBe(4);
+    expect(cache.isSynced(scope, itemId("mail", "m4"))).toBe(false);
+    // The trim's boundary, as a copy that hit its cap carries it: depth at or past it is trimmed away, so the
+    // continuation is suppressed while the copy is full.
+    const u = (partner.sync as never as { users: Map<string, { cutAt: number }> }).users.get("t1/u1")!;
+    u.cutAt = T0 - 4 * day;
+    const atCap = src.lists;
+    advance(5 * 60_000 + 1);
+    await partner.sync!.tick();
+    expect(src.lists).toBe(atCap);
+    // The cap raised (an operator's change, a bigger machine): the room is real now, and the walk resumes into it.
+    (partner.sync as never as { o: { maxItems: number } }).o.maxItems = 40;
+    for (let i = 0; i < 12 && !cache.isSynced(scope, itemId("mail", "m9")); i++) {
+      advance(5 * 60_000 + 1);
+      await partner.sync!.tick();
+    }
+    expect(cache.isSynced(scope, itemId("mail", "m9"))).toBe(true);
+  });
+
   test("D2303: without the horizon the backfill walks the whole listing in one pass", async () => {
     const day = 24 * HOUR;
     const src = new ListSource(
