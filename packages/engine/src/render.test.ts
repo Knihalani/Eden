@@ -109,9 +109,9 @@ describe("compactText", () => {
     ].join("\n");
     const focus = new Set(["morgan", "lee", "office", "cell", "fax", "phone", "number"]);
     const out = compactText(forwarded, focus, 320, undefined, undefined, undefined, undefined, true);
-    expect(out).toContain("713-555-0196 office");
-    expect(out).toContain("713-555-0162 cell");
-    expect(out).toContain("713-555-0151 fax");
+    expect(out).toContain("office 713-555-0196");
+    expect(out).toContain("cell 713-555-0162");
+    expect(out).toContain("fax 713-555-0151");
 
     const invitation = [
       "Subject: You are Invited to an Open Season Reception for Desert Crossing",
@@ -446,7 +446,7 @@ describe("compactText", () => {
     expect(countOut).not.toContain("020 5555 0104 office");
     const contactFocus = new Set(words);
     const contactOut = compactText(text, contactFocus, 180, undefined, undefined, undefined, undefined, true);
-    expect(contactOut).toContain("020 5555 0104 office");
+    expect(contactOut).toContain("office 020 5555 0104");
   });
 
   test("count ask focuses canonicalize explicit count questions", () => {
@@ -490,9 +490,37 @@ describe("compactText", () => {
       undefined,
       true,
     );
-    expect(out).toContain("020 5555 0101 office");
-    expect(out).toContain("020 5555 0102 cell");
-    expect(out).toContain("020 5555 0103 fax");
+    expect(out).toContain("office 020 5555 0101");
+    expect(out).toContain("cell 020 5555 0102");
+    expect(out).toContain("fax 020 5555 0103");
+  });
+
+  test("a signature phone line renders channel-first for the reader (D2295)", () => {
+    const text = [
+      "Subject: LOC confirmation",
+      "From: Casey Sender",
+      "",
+      "Rob Cooper asked me to verify the remaining months of the reserve.",
+      "",
+      "Mark McConnell",
+      "Transwestern Pipeline Company",
+      "713-345-7896   office",
+      "713-822-4862   cell",
+      "713-646-2551   fax",
+    ].join("\n");
+    const out = compactText(
+      text,
+      new Set(["office", "cell", "fax", "phone", "mcconnell"]),
+      320,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      true,
+    );
+    expect(out).toContain("office 713-345-7896");
+    expect(out).toContain("cell 713-822-4862");
+    expect(out).toContain("fax 713-646-2551");
   });
 
   test("parallel label focuses canonicalize the label expressions a request names", () => {

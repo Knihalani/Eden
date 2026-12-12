@@ -492,6 +492,10 @@ const RECIPIENT_HEADER = /^(?:to|cc|bcc):/i;
 // the item budget that evidence competes for — measured on the probe corpus, chain timestamps consumed nearly a
 // quarter of compacted bytes.
 const DATE_LINE = /^(?:sent|date):\s/i;
+// A signature's phone line reads number-then-channel in the source ("713-345-7896   office"), and the small reader
+// rotates the associations: measured 3/3 wrong (each channel given the next number) where channel-first read 3/3
+// right. Compaction renders channel-first — same tokens, the order the reader parses them as.
+const CHANNEL_AFTER_NUMBER = /(\+?\d[\d().\s-]{6,}\d)\s+(office|cell|fax|mobile|work|home|direct|main)\b/gi;
 const PARALLEL_STEMS = ["option", "choice", "scenario", "step", "method"] as const;
 const PARALLEL_LABEL = /^(option|choice|scenario|step|method)\s*[- ]?(\d+)\b/i;
 const PARALLEL_LABEL_FOCUS = /\b(option|choice|scenario|step|method)\s*[- ]?(\d+)\b/gi;
@@ -1023,6 +1027,7 @@ function allParts(
     const structured = /^(when|where|with):\s/i.test(line);
     const signedAway = (quoted && signed) || (!quoted && ownSigned);
     const signatureContact = signedAway && contactNumberIn(line);
+    line = line.replace(CHANNEL_AFTER_NUMBER, "$2 $1");
     if (!quoted && !own && !structured && !signatureContact) continue;
     if (quoted && (WROTE.test(line) || /^from:/i.test(line))) {
       signed = false;
