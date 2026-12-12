@@ -55,6 +55,40 @@ test("gmail: list hydrates messages newest-first, search passes a window, fetch 
   expect(await s.fetch!("missing", scope, signal)).toBeNull();
 });
 
+test("gmail: the search fans out and merges — multi-word matches ahead of single, the exact AND ahead of all (D2305)", async () => {
+  const { fetcher } = fakeGoogle({
+    // The AND query answers the exact match only; each word query answers its own.
+    "q=sanjay+mehta+intro": { messages: [{ id: "exact" }] },
+    "q=sanjay": { messages: [{ id: "noise1" }, { id: "multi" }, { id: "exact" }] },
+    "q=mehta": { messages: [{ id: "multi" }, { id: "noise2" }] },
+    "q=intro": { messages: [{ id: "multi" }, { id: "noise3" }] },
+    "messages/exact": message("exact", "Intro reply", "the intro you asked about"),
+    "messages/multi": message("multi", "Sanjay Mehta thread", "sanjay mehta on the intro"),
+    "messages/noise1": message("noise1", "unrelated", "sanjay nowhere else"),
+    "messages/noise2": message("noise2", "other", "mehta only"),
+    "messages/noise3": message("noise3", "another", "intro only"),
+  });
+  const s = new GmailSource("gmail", "mail", { tokens: { accessToken: "tok" }, fetcher });
+  const items = await s.search({ text: "sanjay mehta intro", limit: 5 } as never, signal);
+  // The exact AND hit first; the message three word-queries answered before the single-word noise.
+  expect(items[0]!.title).toBe("Intro reply");
+  expect(items[1]!.title).toBe("Sanjay Mehta thread");
+  const noise = items.slice(2).map((it) => it.title);
+  expect(noise).not.toContain("Intro reply");
+  expect(items.length).toBeGreaterThan(2);
+});
+
+test("gmail: a one-word search is the single query it always was (no fan-out cost)", async () => {
+  const { fetcher, calls } = fakeGoogle({
+    "messages/m1": message("m1", "Poodle thread", "the model"),
+    "q=poodle": { messages: [{ id: "m1" }] },
+  });
+  const s = new GmailSource("gmail", "mail", { tokens: { accessToken: "tok" }, fetcher });
+  const items = await s.search({ text: "poodle", limit: 5 } as never, signal);
+  expect(items[0]!.title).toBe("Poodle thread");
+  expect(calls.filter((c) => c.includes("messages?")).length).toBe(1);
+});
+
 test("gmail: the sync reads the sent folder first, then everything else once (D2302)", async () => {
   const { fetcher, calls } = fakeGoogle({
     "pageToken=sentmore": { messages: [{ id: "s2" }] },

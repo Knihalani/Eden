@@ -365,24 +365,54 @@ export class GmailSource extends GoogleApiSource implements Source {
   }
 
   async search(query: SearchQuery, signal: AbortSignal): Promise<ContextItem[]> {
-    // Gmail's own query syntax: the cue's words as a broad match, the window as after:/before: when it names days.
-    const parts: string[] = [];
-    if (query.text.trim()) parts.push(query.text.trim().split(/\s+/).slice(0, 12).join(" "));
+    // Gmail's own query syntax, but never one AND of every word (D2305): measured on a real mailbox, the AND of a
+    // request's content words reaches nothing — question-frame words (`contacted`, `mentioning`) do not appear in
+    // mail literally, and a paraphrase is not the mail's wording, so one absent word zeroes the whole search — and
+    // the OR-group extreme floods the bounded window with recent noise, the old gold never hydrated. The recall is
+    // in the source: single words reach everything. So the search fans out — the AND query first (when it hits, the
+    // match is exact and ranks first), then the most distinctive words one query each, merging by how many queries
+    // a message answered. Longer words are the rarer ones, and four word-queries bound the fan-out's list calls.
+    const words = [...new Set(query.text.trim().split(/\s+/).filter(Boolean))].slice(0, 12);
+    const windowParts: string[] = [];
     if (query.window) {
-      parts.push(`after:${query.window.start.replaceAll("-", "/")}`);
-      parts.push(`before:${query.window.end.replaceAll("-", "/")}`);
+      windowParts.push(`after:${query.window.start.replaceAll("-", "/")}`);
+      windowParts.push(`before:${query.window.end.replaceAll("-", "/")}`);
     }
-    const params = new URLSearchParams({ maxResults: String(Math.min(query.limit * 4, 50)), q: parts.join(" ") });
-    const page = (await googleGet(
-      this.provider,
-      this.fetcher,
-      `https://gmail.googleapis.com/gmail/v1/users/me/messages?${params}`,
-      signal,
-    )) as { messages?: { id: string }[] };
-    const items = await this.hydrate(
-      (page.messages ?? []).slice(0, query.limit * 2).map((m) => m.id),
-      signal,
+    const windowSuffix = windowParts.length > 0 ? ` ${windowParts.join(" ")}` : "";
+    const queries: { q: string; weight: number }[] = [];
+    if (words.length > 0) queries.push({ q: words.join(" ") + windowSuffix, weight: words.length + 1 });
+    const distinctive =
+      words.length > 1
+        ? [...words].sort((a, b) => b.length - a.length).slice(0, 4)
+        : [];
+    for (const w of distinctive) queries.push({ q: `${w}${windowSuffix}`, weight: 1 });
+    if (queries.length === 0) queries.push({ q: windowParts.join(" "), weight: 1 });
+    // Every query lists at once: the calls are cheap beside the hydration, and the merge only needs their ids.
+    const listings = await Promise.all(
+      queries.map(async ({ q }) => {
+        const params = new URLSearchParams({ maxResults: String(Math.min(query.limit * 4, 50)), q });
+        const page = (await googleGet(
+          this.provider,
+          this.fetcher,
+          `https://gmail.googleapis.com/gmail/v1/users/me/messages?${params}`,
+          signal,
+        )) as { messages?: { id: string }[] };
+        return page.messages ?? [];
+      }),
     );
+    // Merge: a message scores the weights of every query it answered, ties broken by the earliest position it
+    // holds in any listing — the exact match ahead of the word matches, the multi-word ahead of the single.
+    const score = new Map<string, number>();
+    const firstAt = new Map<string, number>();
+    listings.forEach((messages, k) => {
+      messages.forEach((m, at) => {
+        score.set(m.id, (score.get(m.id) ?? 0) + queries[k]!.weight);
+        const pos = firstAt.get(m.id);
+        if (pos === undefined || at < pos) firstAt.set(m.id, at);
+      });
+    });
+    const merged = [...score.keys()].sort((a, b) => score.get(b)! - score.get(a)! || firstAt.get(a)! - firstAt.get(b)!);
+    const items = await this.hydrate(merged.slice(0, query.limit * 2), signal);
     return items.slice(0, query.limit * 2);
   }
 
