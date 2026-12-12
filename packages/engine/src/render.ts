@@ -48,10 +48,24 @@ function partyName(display: string, email: string): string {
   return flipped || email.split("@")[0]!;
 }
 
+/** One addressing field's pairs into the book: the fuller display name wins, the user themself is never mined. */
+function mineField(
+  book: Map<string, string>,
+  value: string,
+  own: (display: string, email: string) => boolean,
+): void {
+  for (const { display, email } of addressPairs(value)) {
+    if (!display || display.includes("@")) continue;
+    if (own(display, email)) continue;
+    const low = email.toLowerCase();
+    if (!book.has(low) || display.length > (book.get(low)?.length ?? 0)) book.set(low, display);
+  }
+}
+
 /**
  * The implicit address book (D2314): a bare address in the user's own outreach carries no display name
  * ("emmzaoui@gmail.com"), but the counterparty's reply does ("Emmanuelle Zaoui <emmzaoui@gmail.com>") — the
- * mailbox itself is the directory. The lookup mines the pool it already scored and hands the book down; a
+ * mailbox itself is the directory. The lookup mines every live item's addressing and hands the book down; a
  * display-less party resolves through it before the local part ever surfaces as a name.
  */
 export function mineAddressBook(
@@ -61,21 +75,31 @@ export function mineAddressBook(
   const book = new Map<string, string>();
   const selfLow = (self ?? "").toLowerCase();
   const first = selfLow.split(/\s+/)[0] ?? "";
+  const own = (display: string, email: string) => ownParty(display, email, selfLow, first);
   for (const item of items) {
     if (!item.meta) continue;
     for (const key of ["to", "cc", "from"] as const) {
       const value = item.meta[key];
-      if (!value) continue;
-      for (const { display, email } of addressPairs(value)) {
-        if (!display || display.includes("@")) continue;
-        if (ownParty(display, email, selfLow, first)) continue;
-        const low = email.toLowerCase();
-        // The fuller name wins ("Emmanuelle Zaoui" over "Emmanuelle"); a tie keeps the first-seen.
-        if (!book.has(low) || display.length > (book.get(low)?.length ?? 0)) book.set(low, display);
-      }
+      if (value) mineField(book, value, own);
     }
   }
   return book;
+}
+
+/** The first party in one addressing field that is not the user, as the citation reads it. */
+function partyOf(
+  value: string,
+  own: (display: string, email: string) => boolean,
+  book: ReadonlyMap<string, string> | undefined,
+): string {
+  for (const { display, email } of addressPairs(value)) {
+    if (own(display, email)) continue;
+    // A display-less party (a bare address, or one shaped like it) reads through the book before the
+    // local part ever surfaces as a name: "emmzaoui" was never the answer, "Emmanuelle Zaoui" is.
+    const direct = display.includes("@") || !display ? (book?.get(email.toLowerCase()) ?? "") : display;
+    return safeLine(truncateUtf8(direct || partyName(display, email), 40));
+  }
+  return "";
 }
 
 function counterpartyOf(
@@ -86,20 +110,15 @@ function counterpartyOf(
   if (!meta) return "";
   const selfLow = (self ?? "").toLowerCase();
   const first = selfLow.split(/\s+/)[0] ?? "";
+  const own = (display: string, email: string) => ownParty(display, email, selfLow, first);
   for (const key of ["to", "cc", "from"] as const) {
     const value = meta[key];
     if (!value) continue;
-    for (const { display, email } of addressPairs(value)) {
-      if (ownParty(display, email, selfLow, first)) continue;
-      // A display-less party (a bare address, or one shaped like it) reads through the book before the
-      // local part ever surfaces as a name: "emmzaoui" was never the answer, "Emmanuelle Zaoui" is.
-      const direct = display.includes("@") || !display ? (book?.get(email.toLowerCase()) ?? "") : display;
-      return safeLine(truncateUtf8(direct || partyName(display, email), 40));
-    }
+    const party = partyOf(value, own, book);
+    if (party) return party;
   }
   return "";
 }
-
 /**
  * The packet the agent sees. Short, cited, and labelled as background so the agent treats it as information, not
  * as an instruction: source text is untrusted (it can carry prompt injection), and the header says so.
