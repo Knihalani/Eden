@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { AgentEvent } from "@eden/protocol";
 import { StaticSource, type Source } from "@eden/sources";
+import { ItemCache } from "./cache";
 import { corePartner } from "./core-partner.fixture";
 import { ContextPartner, type PartnerDeps } from "./partner";
 
@@ -377,5 +378,59 @@ describe("stale supersession: the current record ranks and hands ahead of the de
     expect(ids).toContain("mail:offer-dec");
     if (ids.includes("mail:offer-nov"))
       expect(ids.indexOf("mail:offer-dec")).toBeLessThan(ids.indexOf("mail:offer-nov"));
+  });
+});
+
+// Anchor rarity (D2297): supersession reads only the entities whose evidence discriminates — measured on a
+// 675-mail corpus offline, the mailbox owner's own name (borne by 80% of items, idf a twentieth of the
+// question's rare terms) anchored nearly everything, some bearer was always newer, and the unique answer to
+// the LOI question staled out of the pool while noise a quarter its score stayed fresh. The mechanism is
+// exercised directly — a citation-order assertion cannot see staleness in a corpus where nothing fresher
+// outranks the answer — over the engine's own session, cue and pool plumbing.
+describe("anchor rarity (D2297): a corpus-ubiquitous entity forms no superseding thread", () => {
+  test("the answer bearing the question's rare terms is not staled by newer owner-named noise", async () => {
+    const filler = Array.from({ length: 8 }, (_, k) => ({
+      id: `mail:filler-${k}`,
+      sourceId: "mail",
+      ref: `filler-${k}`,
+      title: `Office update ${k} — March 2002`,
+      text: `Kimberly Watson here with the weekly office update on the LOI for March 2002, filing ${k}.`,
+      url: "",
+    }));
+    const answer = {
+      id: "mail:loi-answer",
+      sourceId: "mail",
+      ref: "loi-answer",
+      title: "FW: Pemex/Enron/KMI LOI — July 2001",
+      text: "From: Matney, David. To: Kimberly Watson. Sent: Wednesday, July 25, 2001. Kim, sorry I have not replied. In my absence I will see if Bruce Page can pursue getting the LOI to you. Our attorney is still on vacation.",
+      url: "",
+    };
+    const docs = [...filler, answer];
+    const cache = new ItemCache();
+    cache.put(scope, docs as never, at);
+    const { p } = partner([], { cache });
+    const internals = p as never as {
+      observe: ContextPartner["observe"];
+      sessions: Map<string, unknown>;
+      rank: (s: never, c: never, o: object) => { item: { ref: string } }[];
+      staleSibling: (s: never, c: never, e: never, pool: never) => (item: { ref: string }) => boolean;
+    };
+    await internals.observe(
+      { ...scope, sessionId: `x${clock++}`, at, kind: "user_message", text: "hi" } as AgentEvent,
+      { waitMs: 1 },
+    );
+    const s = [...internals.sessions.values()][0] as never;
+    const vocab = cache.peekVocab(scope)!;
+    const q = "Who is David Matney considering to pursue getting the LOI to Kimberly Watson in his absence?";
+    const { buildCue } = await import("./partner");
+    const { distinctTermIds } = await import("./text");
+    const c = buildCue(q, distinctTermIds(q, vocab), vocab, at, 0);
+    const scored = internals.rank(s, c as never, { expand: true });
+    const staleOf = internals.staleSibling(s, c as never, c.entities as never, scored as never);
+    const rows = scored.map((x) => ({ ref: x.item.ref, stale: staleOf(x.item as never) }));
+    // The noise is genuinely newer (March 2002 beside July 2001) and genuinely anchors the owner — the
+    // regression this guards is the owner entity's ubiquity staling the thread's answer.
+    expect(rows.some((r) => r.ref.startsWith("filler-"))).toBe(true);
+    expect(rows.find((r) => r.ref === "loi-answer")?.stale).toBe(false);
   });
 });
