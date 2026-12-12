@@ -58,6 +58,53 @@ function mineField(book: Map<string, string>, value: string, own: (display: stri
   }
 }
 
+/** A greeting's opening: "Hi Ellen,", "Hey Zeno" — the sender names who they write to (D2315). */
+const GREETING_OPENS = /^(?:\s|[>\r\n]){0,40}(?:hi|hey|dear)\s+([A-Z][a-z]{1,19})[\s,!.—–-]/i;
+/** Openings that are never a person's name. */
+const NOT_A_NAME = new Set([
+  "there",
+  "team",
+  "all",
+  "everyone",
+  "guys",
+  "folks",
+  "gang",
+  "yall",
+  "all,",
+  "both",
+  "list",
+  "group",
+]);
+
+/**
+ * The greeting half of the book (D2315): a first-touch the user wrote opens with the counterparty's name
+ * ("Hey Zeno") more often than not — measured 47 of 91 on the real mailbox — and for the people who never
+ * wrote back that greeting is the only name evidence anywhere: no reply means no display name to mine.
+ * One bare recipient only: a list mail's greeting names no one in particular. A display name already mined
+ * always wins — the greeting is a fallback, never a correction.
+ */
+function mineGreetings(
+  book: Map<string, string>,
+  item: { meta?: Record<string, string>; text?: string },
+  own: (display: string, email: string) => boolean,
+): void {
+  if (!item.meta || !item.text) return;
+  const from = item.meta.from;
+  if (!from) return;
+  const sender = addressPairs(from)[0];
+  // Only the user's own writing: a sender's greeting names the recipient, and the user is the one sender
+  // whose recipient is the counterparty — anyone else's greeting names the user.
+  if (!sender || !own(sender.display, sender.email)) return;
+  const opening = item.text.slice(0, 300).match(GREETING_OPENS)?.[1];
+  if (!opening || NOT_A_NAME.has(opening.toLowerCase())) return;
+  const recipients = addressPairs([item.meta.to ?? "", item.meta.cc ?? ""].filter(Boolean).join(", ")).filter(
+    ({ display, email }) => !own(display, email),
+  );
+  if (recipients.length !== 1) return;
+  const low = recipients[0]!.email.toLowerCase();
+  if (!book.has(low)) book.set(low, opening);
+}
+
 /**
  * The implicit address book (D2314): a bare address in the user's own outreach carries no display name
  * ("emmzaoui@gmail.com"), but the counterparty's reply does ("Emmanuelle Zaoui <emmzaoui@gmail.com>") — the
@@ -65,7 +112,7 @@ function mineField(book: Map<string, string>, value: string, own: (display: stri
  * display-less party resolves through it before the local part ever surfaces as a name.
  */
 export function mineAddressBook(
-  items: readonly { meta?: Record<string, string> }[],
+  items: readonly { meta?: Record<string, string>; text?: string }[],
   self: string | null | undefined,
 ): Map<string, string> {
   const book = new Map<string, string>();
@@ -78,6 +125,7 @@ export function mineAddressBook(
       const value = item.meta[key];
       if (value) mineField(book, value, own);
     }
+    mineGreetings(book, item, own);
   }
   return book;
 }

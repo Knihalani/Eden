@@ -1156,4 +1156,55 @@ describe("the implicit address book (D2314)", () => {
     const options = { maxBytes: 900, focus: new Set(["advice"]), names: book, self, dense: true };
     expect(renderPacket(items, options)).toBe(referenceRender(items, options));
   });
+  test("a never-replied recipient is named by the user's own greeting (D2315)", () => {
+    const firstTouch = {
+      id: "g1",
+      ref: "g1",
+      sourceId: "mail",
+      title: "16 year old reaching out",
+      text: "Hey Zeno, just bumping this in case it got buried, would still love your take on the round.",
+      meta: { to: "zeno@resend.com", from: "Kaiav Nihalani <kaiav.nihalani@gmail.com>" },
+    };
+    const book = mineAddressBook([firstTouch], "Kaiav Nihalani");
+    expect(book.get("zeno@resend.com")).toBe("Zeno");
+    const out = renderPacket([firstTouch], {
+      maxBytes: 2_000,
+      focus: new Set(["round"]),
+      names: book,
+      self: "Kaiav Nihalani",
+    });
+    expect(out).toContain("(with Zeno)");
+  });
+  test("a display name always wins over the greeting, and smalltalk openings are not names", () => {
+    const firstTouch = {
+      id: "g2",
+      ref: "g2",
+      sourceId: "mail",
+      title: "hello",
+      text: "Hi there, quick question about the round.",
+      meta: { to: "zeno@resend.com", from: "Kaiav Nihalani <kaiav.nihalani@gmail.com>" },
+    };
+    expect(mineAddressBook([firstTouch], "Kaiav Nihalani").has("zeno@resend.com")).toBe(false);
+    const greeted = { ...firstTouch, text: "Hi Zeno, quick question about the round." };
+    const replier = {
+      id: "g3",
+      ref: "g3",
+      sourceId: "mail",
+      title: "Re: hello",
+      text: "Thanks!",
+      meta: { from: "Zeno Rocha <zeno@resend.com>", to: "kaiav.nihalani@gmail.com" },
+    };
+    expect(mineAddressBook([greeted, replier], "Kaiav Nihalani").get("zeno@resend.com")).toBe("Zeno Rocha");
+  });
+  test("a multi-recipient greeting names no one", () => {
+    const group = {
+      id: "g4",
+      ref: "g4",
+      sourceId: "mail",
+      title: "hello",
+      text: "Hey Zeno, looping in Nina here.",
+      meta: { to: "zeno@resend.com, nina@example.com", from: "Kaiav Nihalani <kaiav.nihalani@gmail.com>" },
+    };
+    expect(mineAddressBook([group], "Kaiav Nihalani").has("zeno@resend.com")).toBe(false);
+  });
 });
