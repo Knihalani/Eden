@@ -107,21 +107,24 @@ export const googleStatus = (e: unknown): number | undefined =>
   e instanceof Error ? (e as Error & { status?: number }).status : undefined;
 
 /**
- * Gmail's quota is costed per call (a get is units, a page of a hundred is hundreds of units) against a per-minute
- * user budget the sync's per-call pacing cannot see inside `list`. Measured on a fresh project: one page fits, a
- * second inside the same minute does not — every retry then re-burns the same units and the backfill never advances.
- * The bucket mirrors the budget: 4 units a second to a 240-unit ceiling, so the first page bursts the way Google
- * allows and sustained reading settles at the minute rate instead of tripping the limiter and re-reading pages
- * (D2271). It is module-shared because the budget is per project, not per source instance.
+ * Gmail's quota is costed per call against the per-minute per-user budget the sync's per-call pacing cannot see
+ * inside `list` — 6,000 units a minute in the published table, where a `messages.get` at `format=full` (what the
+ * index reads) is 60 units, not the five the first costing assumed (D2308). At that cost the original 4-units-a-
+ * second bucket read four messages a minute while believing it read forty-eight, and every 403's retry re-burned
+ * the same units — the death spiral a fresh user's first sync measured as hours. The bucket now mirrors the real
+ * budget: 95 units a second (5,700 a minute, a small margin under the table's 6,000 for the project's other
+ * readers) to a 570-unit ceiling, so sustained reading settles at a hundred messages a minute — the thirty-day
+ * horizon of a real 16k mailbox in a quarter of an hour, not never. It is module-shared because the budget is per
+ * user, not per source instance.
  */
 class QuotaBucket {
-  private units = 240;
+  private units = 570;
   private at = Date.now();
   private chain: Promise<void> = Promise.resolve();
 
   private refill(): void {
     const now = Date.now();
-    this.units = Math.min(240, this.units + ((now - this.at) / 1_000) * 4);
+    this.units = Math.min(570, this.units + ((now - this.at) / 1_000) * 95);
     this.at = now;
   }
 
@@ -136,7 +139,7 @@ class QuotaBucket {
               this.units -= cost;
               resolve();
             } else {
-              setTimeout(check, Math.max(100, ((cost - this.units) / 4) * 1_000));
+              setTimeout(check, Math.max(100, ((cost - this.units) / 95) * 1_000));
             }
           };
           check();
@@ -285,10 +288,10 @@ function gmailListPage(cursor: string | undefined, limit: number): { params: URL
   const phased = cursor?.match(/^(s|a):(.*)$/s);
   const phase = !cursor || phased?.[1] === "s" ? "sent" : "all";
   const token = phased ? phased[2] || undefined : cursor;
-  // Fifty a page, not the caller's hundred: the page's hydration is quota-paced at 4 units a second (D2271), so
-  // a hundred-message page is ~125 s of pacing against the backfill's 180 s deadline — pages timed out at the
-  // margin and the retry re-billed every unit already spent. Fifty is ~60 s, comfortably inside the deadline;
-  // the extra list call is 5 units against hundreds for the hydration.
+  // Fifty a page, not the caller's hundred: the page's hydration is quota-paced (D2271, D2308), so a
+  // hundred-message page is minutes of pacing against the backfill's 180 s deadline — pages timed out at the
+  // margin and the retry re-billed every unit already spent. Fifty is ~30 s of budget, comfortably inside the
+  // deadline; the extra list call is 5 units against hundreds for the hydration.
   const params = new URLSearchParams({ maxResults: String(Math.min(limit, 50)) });
   if (phase === "sent") params.set("labelIds", "SENT");
   else params.set("q", "-in:sent");
@@ -327,7 +330,7 @@ export class GmailSource extends GoogleApiSource implements Source {
       const slice = ids.slice(i, i + 8);
       let batch: (GmailMessage | null)[] | null = null;
       for (let attempt = 0; attempt < 3 && batch === null; attempt++) {
-        await gmailQuota.take(slice.length * 5);
+        await gmailQuota.take(slice.length * 60);
         try {
           batch = await Promise.all(slice.map((id) => this.message(id, signal)));
         } catch (e) {
