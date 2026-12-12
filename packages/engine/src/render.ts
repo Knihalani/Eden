@@ -49,11 +49,7 @@ function partyName(display: string, email: string): string {
 }
 
 /** One addressing field's pairs into the book: the fuller display name wins, the user themself is never mined. */
-function mineField(
-  book: Map<string, string>,
-  value: string,
-  own: (display: string, email: string) => boolean,
-): void {
+function mineField(book: Map<string, string>, value: string, own: (display: string, email: string) => boolean): void {
   for (const { display, email } of addressPairs(value)) {
     if (!display || display.includes("@")) continue;
     if (own(display, email)) continue;
