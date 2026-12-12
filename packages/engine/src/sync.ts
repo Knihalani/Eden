@@ -48,6 +48,18 @@ export interface SyncOptions {
   /** `syncKickLanes` (D751, with `syncKick`): a kicked user's backfill reads this many at once (`backfillPool`). */
   kickLanes?: number;
   /**
+   * `syncBackfillHorizonMs` (D2303): the initial backfill of a source warms once its read reaches this far back,
+   * the copy cut, so a fresh user's first-run value lands in minutes instead of the deep walk's hours; depth then
+   * grows lazily (`rest`). 0 or absent: the backfill walks to the cap or the listing's end, as before.
+   */
+  backfillHorizonMs?: number;
+  /**
+   * `syncRestMs` (D2303, with `backfillHorizonMs`): the lazy depth continuation's pace — at most one page per
+   * source per interval, resuming where the backfill stopped, so the deepening drip never floods the source's quota
+   * or the extraction queue the way the initial full-rate walk did.
+   */
+  restMs?: number;
+  /**
    * With `syncKick` (D753): a backfill page that fails for the first time is tried again after this long (ms), not
    * after the 30 s every other failure starts at; a second failure in a row waits the 30 s, and it doubles from
    * there as before. 0 or absent: 30 s from the first.
@@ -360,6 +372,13 @@ interface SourceSync {
    * cursor with `deep` set: the first page.
    */
   deep: { cursor: string | undefined; lost: boolean } | null;
+  /** `backfillHorizonMs`: when the lazy depth continuation last read a page of this source (0: never). */
+  restAt: number;
+  /**
+   * `backfillHorizonMs`: whether a trim dropped any of this source's items since the horizon cut it — the copy is
+   * whole when the continuation reaches the listing's end only if nothing was meanwhile lost.
+   */
+  restLost: boolean;
   /** `routeSketch`: the terms of what the sync listed from the source (made at its first store). */
   sketch: TermSketch | null;
   /**
@@ -1409,6 +1428,7 @@ export class SyncManager {
         this.trim(u, this.deps.now());
       }
     }
+    if ((this.o.restMs ?? 0) > 0) await this.restStep(u, byId);
     // `keepCut`: polls and sweeps add the sources' new items; half the cap past it, the oldest go, back to the cap,
     // before the cache's own synced cap would evict by sync order instead. Not sooner: trimming the backfill's last
     // pages back to the cap took evidence routing reads (`routeLocalHits`) and lost 2 of 96 hidden facts at 1,000
@@ -1524,6 +1544,20 @@ export class SyncManager {
     return page;
   }
 
+  /**
+   * D2303: whether the backfill's read has passed the recency horizon — the initial walk warms there, a fresh
+   * user's copy of their recent mail whole in minutes and depth growing lazily behind (`rest`), instead of the deep
+   * walk's hours of quota flood holding first value back. The cursor stays where the walk stopped; the copy is
+   * honestly `cut` (warmUp).
+   */
+  private horizonCut(s: SourceSync): boolean {
+    return (
+      (this.o.backfillHorizonMs ?? 0) > 0 &&
+      Number.isFinite(s.frontier) &&
+      s.frontier < this.deps.now() - this.o.backfillHorizonMs!
+    );
+  }
+
   private recordBackfillPage(
     u: UserSync,
     next: SourceSync,
@@ -1543,6 +1577,11 @@ export class SyncManager {
     next.cursor = page.next ?? undefined;
     if (page.next === null || page.items.length === 0) {
       next.exhausted = true;
+      this.warmUp(u, next, this.deps.now());
+    } else if (this.horizonCut(next)) {
+      // The lazy pace counts from the cut, or the continuation's first page would read in the same step as the
+      // backfill's last — the flood the horizon exists to end, continued one tick later.
+      next.restAt = this.deps.now();
       this.warmUp(u, next, this.deps.now());
     }
     return "ok";
@@ -1925,6 +1964,61 @@ export class SyncManager {
    * the user's cut: the trim then keeps them first). The listing read to its end with every item held makes the copy
    * whole again (D264); one past half the user's `maxItems` stops, and the copy stays cut (searched live, as before).
    */
+  /** The continuation's tick: every resting source due under the drip's pace reads one page, lanes abreast. */
+  private async restStep(u: UserSync, byId: Map<string, Source>): Promise<void> {
+    const now = this.deps.now();
+    const due = [...u.sources.values()].filter(
+      (s) =>
+        s.phase === "warm" &&
+        !s.exhausted &&
+        !s.busy &&
+        s.cursor !== undefined &&
+        now - s.restAt >= this.o.restMs! &&
+        now >= s.retryAt &&
+        byId.has(s.id) &&
+        // Depth the cap's trim would drop anyway is never walked: the continuation ends where the cut begins.
+        !(u.cutAt > -Infinity && s.frontier <= u.cutAt),
+    );
+    for (const s of due) s.restAt = now;
+    await Promise.all(due.map((s) => this.run(s, () => this.rest(u, s, byId.get(s.id)!))));
+  }
+
+  /**
+   * The lazy depth continuation (D2303): one page of a warm source the horizon's backfill cut, resuming where the
+   * walk stopped — the drip that grows a fresh user's depth in idle time instead of the initial flood. The walk
+   * ends at the listing's end (the copy whole if no trim meanwhile lost any of it), or unstarted where the pages
+   * reach items the cap's trim would drop anyway.
+   */
+  private async rest(u: UserSync, s: SourceSync, source: Source): Promise<void> {
+    if (this.budget.take(budgetKey(u, s)) > 0) return;
+    const readMark = this.marks;
+    const page = await this.list("backfill", source, u.scope, s.cursor, this.o.pageSize, {
+      timeoutMs: this.o.backfillTimeoutMs ?? this.o.timeoutMs,
+      reserve: SERVING_HEADROOM,
+      tier: DEEPER_TIER,
+    });
+    if (u.gone) return;
+    if (typeof page === "string") {
+      this.restFailed(s, page);
+      return;
+    }
+    this.stats.backgroundCalls++;
+    this.stats.backgroundItems += page.items.length;
+    s.failures = 0;
+    await this.store(u, s, page.items, readMark, undefined, this.o.keepCut);
+    for (const it of page.items) if (it.updatedAt !== undefined) s.frontier = Math.min(s.frontier, it.updatedAt);
+    s.cursor = page.next ?? undefined;
+    if (page.next !== null && page.items.length > 0) return;
+    s.exhausted = true;
+    s.cut = s.restLost;
+  }
+
+  /** The continuation read's failure tail: the back-off every background read shares. */
+  private restFailed(s: SourceSync, page: string): void {
+    if (page !== "limited" && page !== "busy") this.stats.backgroundCalls++;
+    this.failed(s, page);
+  }
+
   private async deepen(u: UserSync, s: SourceSync, source: Source): Promise<void> {
     const deep = s.deep;
     if (!deep) return;
@@ -2207,6 +2301,7 @@ export class SyncManager {
     if (trimIds(s.ids, this.o.maxItems, (id) => s.held.delete(id))) {
       s.cut = true;
       if (s.deep) s.deep.lost = true;
+      s.restLost = true;
     }
     this.deps.onListed?.(
       u.scope,
@@ -2540,6 +2635,8 @@ function newSourceSync(id: string): SourceSync {
     pushSeq: 0,
     engaged: false,
     deep: null,
+    restAt: 0,
+    restLost: false,
     sketch: null,
     stamp: 0,
     stampSketch: 0,

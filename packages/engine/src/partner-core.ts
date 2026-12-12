@@ -294,6 +294,8 @@ export abstract class PartnerCore {
           },
           {
             maxItems: c.syncMaxItems,
+            backfillHorizonMs: c.syncBackfillHorizonMs,
+            restMs: c.syncRestMs,
             keepRules: c.syncKeepRules,
             pageSize: c.syncPageSize,
             backfillLanes: c.syncBackfillLanes,

@@ -312,6 +312,21 @@ export interface EngineConfig {
   sync: boolean;
   /** Items synced per user, the newest across their sources (the cache's `maxSyncedPerUser` should allow them). */
   syncMaxItems: number;
+  /**
+   * `syncBackfillHorizonMs` (D2303, 30 days in the default): the initial backfill of a source stops once its read
+   * reaches this far back, the copy warm and cut, so a fresh user's first-run value — recent mail indexed, card
+   * extraction drained, the demand path free of the backfill's quota flood — lands in minutes, not the hours a
+   * deep mailbox's walk to `syncMaxItems` costs (measured on a real 16k-message mailbox: ~2.5 h). Depth then grows
+   * lazily: the walk resumes from where it stopped, one page a source every `syncRestMs`, until the listing ends or
+   * the pages reach items the cap's trim would drop. 0 or absent: the backfill walks to the cap as before.
+   */
+  syncBackfillHorizonMs: number;
+  /**
+   * `syncRestMs` (D2303, five minutes in the default): the lazy depth continuation's pace — at most one page per
+   * source per interval, so the deepening drip never floods the source's quota or the extraction queue the way the
+   * initial backfill's full-rate walk did. With `syncBackfillHorizonMs` 0, unused.
+   */
+  syncRestMs: number;
   /** Reserve at most a quarter of the sync cap for reader-gate constraint wording. On by default. */
   syncKeepRules: boolean;
   /** Items asked per listing page. */
@@ -1143,6 +1158,8 @@ export const DEFAULT_CONFIG: EngineConfig = {
   spans: false,
   sync: true,
   syncMaxItems: 3_000,
+  syncBackfillHorizonMs: 30 * 24 * 3_600_000,
+  syncRestMs: 5 * 60_000,
   syncKeepRules: true,
   syncPageSize: 100,
   syncPollPageSize: 5,
