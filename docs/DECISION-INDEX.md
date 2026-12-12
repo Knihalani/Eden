@@ -91,6 +91,7 @@ Statuses are read from the text by heuristics, so read the row before relying on
 | D2286 | 2026-12-11 | Adopted: indentation lets a digit-dense hard-wrap continue. | adopted |
 | D2287 | 2026-12-11 | Adopted: explicit count asks read cardinal words as count evidence, not contact noise. | adopted |
 | D2288 | 2026-12-11 | Adopted: counted following-lists reserve breadth before depth. | adopted |
+| D2298 | 2026-12-11 | Adopted: a two-word entity matches its comma-reversed written form. | adopted |
 | D2297 | 2026-12-11 | Adopted: supersession anchors read only the entities whose evidence discriminates. | adopted |
 | D2296 | 2026-12-11 | Adopted: the sender bonus scales with the entity's rarity beside the request. | adopted |
 | D2295 | 2026-12-11 | Adopted: a phone line renders channel-first in compaction. | adopted |
