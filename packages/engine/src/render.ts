@@ -34,7 +34,18 @@ function counterpartyOf(meta: Record<string, string> | undefined, self: string |
     }
     for (const { display, email } of pairs) {
       if (own(display, email)) continue;
-      const name = display || email.split("@")[0]!;
+      // A display that is itself an address is no display ("hersh@nfdg.com <hersh@nfdg.com>"): the local part.
+      const named = display.includes("@") ? "" : display;
+      // Addressing writes some personal names comma-reversed ("Zaoui, Emmanuelle"); the citation reads them as
+      // written. Only the two-capitalized-words shape flips: "Company, Inc." is not a person backwards.
+      const parts = named.split(", ");
+      const flipped =
+        parts.length === 2 &&
+        !/^(inc|llc|ltd|corp|co|gmbh|s\.?a\.?|plc)\.?$/i.test(parts[1]!) &&
+        parts.every((p) => /^[\p{Lu}][\p{L}'.-]*(?: [\p{Lu}][\p{L}'.-]*)?$/u.test(p))
+          ? parts.reverse().join(" ")
+          : named;
+      const name = flipped || email.split("@")[0]!;
       return safeLine(truncateUtf8(name, 40));
     }
   }
