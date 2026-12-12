@@ -129,6 +129,64 @@ describe("background sync (D57)", () => {
     expect(cache.isSynced(scope, itemId("crm", "c1"))).toBe(false);
   });
 
+  test("D2303: the backfill warms at the recency horizon, and depth grows one lazy page at a time", async () => {
+    // Six items ten days apart, two a page: the second page's frontier passes the 30-day horizon, so the backfill
+    // warms there instead of walking the whole listing; the lazy continuation then reads one page a rest interval.
+    const day = 24 * HOUR;
+    const src = new ListSource(
+      "mail",
+      Array.from({ length: 6 }, (_, i) => ({
+        ref: `m${i}`,
+        title: `Note ${i}`,
+        text: `body ${i}`,
+        at: T0 - (i * 10 + 1) * day,
+      })),
+    );
+    const { partner, cache, advance } = setup([src], {
+      syncBackfillHorizonMs: 30 * day,
+      syncRestMs: 5 * 60_000,
+    });
+    partner.sync!.track(scope);
+    for (let i = 0; i < 10 && !partner.sync!.warm(scope); i++) await partner.sync!.tick();
+    expect(partner.sync!.warm(scope)).toBe(true);
+    // Warm after the first two pages (4 items), not the whole listing of three: the horizon cut the walk early.
+    expect(src.lists).toBe(2);
+    expect(cache.isSynced(scope, itemId("mail", "m3"))).toBe(true);
+    expect(cache.isSynced(scope, itemId("mail", "m4"))).toBe(false);
+    const phase = partner.sync!.backfillIncomplete(scope);
+    expect(phase).toBe(false);
+    // No continuation inside the rest interval.
+    await partner.sync!.tick();
+    expect(src.lists).toBe(2);
+    // Past it: one lazy page a tick, then stillness until the interval passes again.
+    advance(5 * 60_000 + 1);
+    await partner.sync!.tick();
+    expect(src.lists).toBe(3);
+    expect(cache.isSynced(scope, itemId("mail", "m4"))).toBe(true);
+    await partner.sync!.tick();
+    expect(src.lists).toBe(3);
+    // The continuation's page was the listing's last (m4, m5): the copy is whole, nothing trimmed.
+    expect(cache.isSynced(scope, itemId("mail", "m5"))).toBe(true);
+  });
+
+  test("D2303: without the horizon the backfill walks the whole listing in one pass", async () => {
+    const day = 24 * HOUR;
+    const src = new ListSource(
+      "mail",
+      Array.from({ length: 6 }, (_, i) => ({
+        ref: `m${i}`,
+        title: `Note ${i}`,
+        text: `body ${i}`,
+        at: T0 - (i * 10 + 1) * day,
+      })),
+    );
+    const { partner } = setup([src], { syncBackfillHorizonMs: 0 });
+    partner.sync!.track(scope);
+    for (let i = 0; i < 10 && !partner.sync!.warm(scope); i++) await partner.sync!.tick();
+    expect(src.lists).toBe(3);
+    expect(partner.sync!.warm(scope)).toBe(true);
+  });
+
   test("a warm, current source answers the lookup locally: no search call, and the fact is delivered", async () => {
     const src = new ListSource("mail", [
       { ref: "a", title: "Dana Lee: budget", text: "Dana Lee says the budget review moved to Friday", at: T0 - HOUR },
