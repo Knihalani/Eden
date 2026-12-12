@@ -381,10 +381,7 @@ export class GmailSource extends GoogleApiSource implements Source {
     const windowSuffix = windowParts.length > 0 ? ` ${windowParts.join(" ")}` : "";
     const queries: { q: string; weight: number }[] = [];
     if (words.length > 0) queries.push({ q: words.join(" ") + windowSuffix, weight: words.length + 1 });
-    const distinctive =
-      words.length > 1
-        ? [...words].sort((a, b) => b.length - a.length).slice(0, 4)
-        : [];
+    const distinctive = words.length > 1 ? [...words].sort((a, b) => b.length - a.length).slice(0, 4) : [];
     for (const w of distinctive) queries.push({ q: `${w}${windowSuffix}`, weight: 1 });
     if (queries.length === 0) queries.push({ q: windowParts.join(" "), weight: 1 });
     // Every query lists at once: the calls are cheap beside the hydration, and the merge only needs their ids.
