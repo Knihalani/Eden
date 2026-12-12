@@ -94,6 +94,7 @@ Statuses are read from the text by heuristics, so read the row before relying on
 | D2310 | 2026-12-12 | Adopted: local mode compacts ask answers by default — the personal deployment is whose frame the budget binds. | adopted |
 | D2313 | 2026-12-12 | Adopted: compaction renders inside a list reserve — every seated thread renders, the best with excerpts, the rest as titled lines. | adopted |
 | D2314 | 2026-12-12 | Adopted: the mailbox is its own address book — a bare recipient address resolves to the display name the counterparty's own mail carries. | adopted |
+| D2315 | 2026-12-12 | Adopted: the user's own greetings name the people who never wrote back. | adopted |
 | D2309 | 2026-12-12 | Adopted: one thread seats once — the collapse is by conversation, not content. | adopted |
 | D2308 | 2026-12-12 | Adopted: the gmail quota pacer reads the published per-user budget at the cost of the format it asks. | adopted |
 | D2307 | 2026-12-12 | Adopted: the google connectors mint their items' ids — the sync had never stored one. | adopted |
