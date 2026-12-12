@@ -1776,6 +1776,10 @@ export class ContextPartner extends PartnerAsk {
       ...(askComposition ? askRender : {}),
       maxBytes: frame?.maxBytes ?? this.config.maxInjectionBytes,
       packetCoversLine: this.config.packetCoversLine,
+      // The implicit address book (D2314) reads the whole scored pool, not just the items the frame keeps:
+      // the reply that carries the counterparty's display name collapses behind its thread's representative,
+      // and mining the kept items alone would never see it.
+      names: this.addressBookOf(s),
       ...(frame || countNote
         ? {
             lead: [countNote, frame?.lead].filter((x) => x !== undefined).join(" "),

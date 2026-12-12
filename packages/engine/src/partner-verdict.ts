@@ -142,7 +142,15 @@ import {
   type Scored,
   type Session,
 } from "./partner";
-import { EDEN_NOTE, ASK_NUDGE, CHECKED_LEAD, CHECKED_WHY_LEAD, CHECKED_FACTS_LEAD, renderPacket } from "./render";
+import {
+  EDEN_NOTE,
+  ASK_NUDGE,
+  CHECKED_LEAD,
+  CHECKED_WHY_LEAD,
+  CHECKED_FACTS_LEAD,
+  mineAddressBook,
+  renderPacket,
+} from "./render";
 import { datedText, dayKeys, MONTH_NAMES } from "./days";
 import { dayFactsClass, dayFactsOf } from "./day-facts";
 import {
@@ -6067,6 +6075,23 @@ export abstract class PartnerVerdict extends PartnerCheck {
       );
     const more = n > LINES ? `\n- …and ${n - LINES} more in the window` : "";
     return `${lead}\n${lines.join("\n")}${more}`;
+  }
+
+  /**
+   * The user's implicit address book (D2314), mined from every live item's addressing and cached by the cache's
+   * revision: the pool a question scores is a fraction of the mailbox, and the reply carrying a counterparty's
+   * display name rarely shares the question's words — measured live, mining the scored pool alone resolved
+   * nothing, where the whole-cache scan resolves the book the mailbox actually carries.
+   */
+  private readonly books = new Map<string, { revision: number; book: Map<string, string> }>();
+  protected addressBookOf(s: Session): Map<string, string> {
+    const key = `${s.scope.tenantId}/${s.scope.userId}`;
+    const revision = this.deps.cache.revision(s.scope);
+    const hit = this.books.get(key);
+    if (hit && hit.revision === revision) return hit.book;
+    const book = mineAddressBook(this.deps.cache.liveItems(s.scope, this.now()), this.deps.cache.selfOf(s.scope));
+    this.books.set(key, { revision, book });
+    return book;
   }
 
   protected answering(s: Session, cue: Cue): Parameters<typeof renderPacket>[1] {

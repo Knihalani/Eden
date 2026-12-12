@@ -43,7 +43,41 @@ function partyName(display: string, email: string): string {
   return flipped || email.split("@")[0]!;
 }
 
-function counterpartyOf(meta: Record<string, string> | undefined, self: string | null | undefined): string {
+/**
+ * The implicit address book (D2314): a bare address in the user's own outreach carries no display name
+ * ("emmzaoui@gmail.com"), but the counterparty's reply does ("Emmanuelle Zaoui <emmzaoui@gmail.com>") — the
+ * mailbox itself is the directory. The lookup mines the pool it already scored and hands the book down; a
+ * display-less party resolves through it before the local part ever surfaces as a name.
+ */
+export function mineAddressBook(
+  items: readonly { meta?: Record<string, string> }[],
+  self: string | null | undefined,
+): Map<string, string> {
+  const book = new Map<string, string>();
+  const selfLow = (self ?? "").toLowerCase();
+  const first = selfLow.split(/\s+/)[0] ?? "";
+  for (const item of items) {
+    if (!item.meta) continue;
+    for (const key of ["to", "cc", "from"] as const) {
+      const value = item.meta[key];
+      if (!value) continue;
+      for (const { display, email } of addressPairs(value)) {
+        if (!display || display.includes("@")) continue;
+        if (ownParty(display, email, selfLow, first)) continue;
+        const low = email.toLowerCase();
+        // The fuller name wins ("Emmanuelle Zaoui" over "Emmanuelle"); a tie keeps the first-seen.
+        if (!book.has(low) || display.length > (book.get(low)?.length ?? 0)) book.set(low, display);
+      }
+    }
+  }
+  return book;
+}
+
+function counterpartyOf(
+  meta: Record<string, string> | undefined,
+  self: string | null | undefined,
+  book?: ReadonlyMap<string, string>,
+): string {
   if (!meta) return "";
   const selfLow = (self ?? "").toLowerCase();
   const first = selfLow.split(/\s+/)[0] ?? "";
@@ -52,7 +86,10 @@ function counterpartyOf(meta: Record<string, string> | undefined, self: string |
     if (!value) continue;
     for (const { display, email } of addressPairs(value)) {
       if (ownParty(display, email, selfLow, first)) continue;
-      return safeLine(truncateUtf8(partyName(display, email), 40));
+      // A display-less party (a bare address, or one shaped like it) reads through the book before the
+      // local part ever surfaces as a name: "emmzaoui" was never the answer, "Emmanuelle Zaoui" is.
+      const direct = display.includes("@") || !display ? (book?.get(email.toLowerCase()) ?? "") : display;
+      return safeLine(truncateUtf8(direct || partyName(display, email), 40));
     }
   }
   return "";
@@ -78,6 +115,11 @@ export function renderPacket(
     year?: number;
     /** The user's own name (`ItemCache.selfOf`): their first name alone in compacted text ("From: Robin"). */
     self?: string | null;
+    /**
+     * The implicit address book (D2314): bare addresses resolve to the display names the mailbox itself carries,
+     * mined by the lookup from the pool it scored (`mineAddressBook`). Undefined: the local part surfaces, as before.
+     */
+    names?: ReadonlyMap<string, string>;
     /** `densePacket`: compaction drops the title's echo, run-in footers and known attendees (`messageParts`). */
     dense?: boolean;
     /**
@@ -173,7 +215,7 @@ export function renderPacket(
   const compacting = options.focus !== undefined;
   const bareCost = items.map((item) => {
     if (!compacting) return 0;
-    const whom = counterpartyOf(item.meta, options.self);
+    const whom = counterpartyOf(item.meta, options.self, options.names);
     const named = safeLine(item.title) + (whom ? ` (with ${whom})` : "");
     return utf8Length(`- [${item.sourceId}] ${named}`) + 1;
   });
@@ -188,7 +230,7 @@ export function renderPacket(
     const room = maxBytes - bytes - 1 - reserve[k + 1]!;
     if (compacting && room < Math.max(40, bareCost[k]! + 100)) {
       if (room < bareCost[k]!) break;
-      const whom = counterpartyOf(item.meta, options.self);
+      const whom = counterpartyOf(item.meta, options.self, options.names);
       const named = truncateUtf8(safeLine(item.title), 80) + (whom ? ` (with ${whom})` : "");
       const bare = `- [${item.sourceId}] ${named}`;
       lines.push(bare);
@@ -201,7 +243,7 @@ export function renderPacket(
     const said = note ? `${READER_TAG}${safeLine(note).replace(/\|/g, "/")} | ` : "";
     // One item, one line (D11, D221): `safeLine` removes every kind of line break, control and bidi character, so
     // source text cannot forge another item's `- [source]` line inside the envelope.
-    const withWhom = counterpartyOf(item.meta, options.self);
+    const withWhom = counterpartyOf(item.meta, options.self, options.names);
     const named = safeLine(item.title) + (withWhom ? ` (with ${withWhom})` : "");
     const title = said + (named ? `${named}: ` : "");
     // Collapse whitespace only in a prefix that can fill the room (a char is at least one byte once collapsed), not
