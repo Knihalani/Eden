@@ -749,7 +749,11 @@ export abstract class PartnerAsk extends PartnerVerdict {
       let frame: PacketFrame | undefined;
       if (candidates) {
         if (candidates.lookup) frame = this.lookupFrame(candidates.lookup);
-        else if (askingShape) frame = { ...this.answering(s, cue), askComposition: true };
+        else if (askingShape)
+          frame = {
+            ...this.answering(s, cue),
+            askComposition: true,
+          };
         else if (candidates.checked) frame = this.checkedFrame(candidates.unsettled !== undefined, check);
         else frame = this.candidateFrame(candidates.unsettled !== undefined, cue);
       }
@@ -841,6 +845,11 @@ export abstract class PartnerAsk extends PartnerVerdict {
     const items = checked.map((x) => x.item);
     const rendering = spans?.open("render", cue.span);
     const answering = this.answering(s, cue);
+    // The implicit address book (D2314) mines the whole scored pool, not just the items the answer keeps: the
+    // reply carrying the counterparty's display name collapses behind its thread's representative (D2309),
+    // and the kept items alone never see it. Without it a first-touch's bare recipient address surfaces its
+    // local part as a name — "emmzaoui" for the mail whose reply signed "Emmanuelle Zaoui".
+    answering.names = this.addressBookOf(s);
     if (reading?.notes.size) answering.note = (item) => reading.notes.get(item.id);
     const packet = items.length ? renderPacket(items, answering) : "";
     // D127: "nothing" is said only when the sources the ask chose answered; one that failed is named, in the text

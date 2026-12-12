@@ -11,10 +11,12 @@ import {
   messageParts,
   parallelLabelFocuses,
   PACKET_COVERS_LINE,
+  mineAddressBook,
   renderPacket,
   shownText,
   unsureAskNudge,
 } from "./render";
+import { renderPacket as referenceRender } from "./render.reference";
 import { safeLine } from "./line";
 import { cpuMs } from "./cpu.fixture";
 
@@ -1109,5 +1111,49 @@ describe("onParts (lab only, D921)", () => {
       expect(s.parts).toBeGreaterThan(0);
       expect(watched).toContain(s.kept.slice(0, 40));
     }
+  });
+});
+
+describe("the implicit address book (D2314)", () => {
+  const outreach = {
+    id: "m1",
+    ref: "m1",
+    sourceId: "mail",
+    title: "16 year old reaching out",
+    text: "Hi, I am building Rionium and would love your advice.",
+    meta: { to: "emmzaoui@gmail.com", from: "Kaiav Nihalani <kaiav.nihalani@gmail.com>" },
+  };
+  const reply = {
+    id: "m2",
+    ref: "m2",
+    sourceId: "mail",
+    title: "Re: 16 year old reaching out",
+    text: "Happy to help.",
+    meta: { from: "Emmanuelle Zaoui <emmzaoui@gmail.com>", to: "Kaiav Nihalani <kaiav.nihalani@gmail.com>" },
+  };
+  const self = "Kaiav Nihalani";
+  test("a bare recipient address resolves to the display name the reply carried", () => {
+    const book = mineAddressBook([outreach, reply], self);
+    expect(book.get("emmzaoui@gmail.com")).toBe("Emmanuelle Zaoui");
+    const out = renderPacket([outreach], { maxBytes: 2_000, focus: new Set(["advice"]), names: book, self });
+    expect(out).toContain("(with Emmanuelle Zaoui)");
+  });
+  test("the local part surfaces when the pool carries no display name", () => {
+    const book = mineAddressBook([outreach], self);
+    expect(book.size).toBe(0);
+    const out = renderPacket([outreach], { maxBytes: 2_000, focus: new Set(["advice"]), names: book, self });
+    expect(out).toContain("(with emmzaoui)");
+  });
+  test("the fuller name wins and the user themself is never mined", () => {
+    const short = { ...reply, meta: { from: "Emmanuelle <emmzaoui@gmail.com>" } };
+    const book = mineAddressBook([short, reply], self);
+    expect(book.get("emmzaoui@gmail.com")).toBe("Emmanuelle Zaoui");
+    expect(book.has("kaiav.nihalani@gmail.com")).toBe(false);
+  });
+  test("the fuzz oracle agrees on a packet rendered with a book", () => {
+    const items = [outreach, reply];
+    const book = mineAddressBook(items, self);
+    const options = { maxBytes: 900, focus: new Set(["advice"]), names: book, self, dense: true };
+    expect(renderPacket(items, options)).toBe(referenceRender(items, options));
   });
 });
