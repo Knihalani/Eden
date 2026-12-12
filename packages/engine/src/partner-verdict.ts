@@ -4153,9 +4153,13 @@ export abstract class PartnerVerdict extends PartnerCheck {
       const kind = evidence(x.id);
       const run = this.yields.run(s.scope, x.id, now);
       const limit = kind === 2 ? 0 : c.sourceYieldRun;
+      // The earn rule reads a copy's never-yielded state as unearned reads. A copy the cap or horizon cut can never
+      // yield while it is never searched, and its search is the only path to the tail the copy does not hold
+      // (D2306): the earn clause is for whole copies, whose index answers for them. Fruitless searches of a cut
+      // copy still spend it by the run.
+      const unearned = c.sourceYieldEarn && sv.complete(x.id) && kind < 2 && !this.yields.hasYielded(s.scope, x.id);
       // Half a read of slack: a run decays from the moment of its last read, so 4 reads read 3.999 a minute later.
-      const spent =
-        (limit > 0 && run > limit - 0.5) || (c.sourceYieldEarn && kind < 2 && !this.yields.hasYielded(s.scope, x.id));
+      const spent = (limit > 0 && run > limit - 0.5) || unearned;
       if (spent && sv.isWarm(x.id)) (out ??= new Set()).add(x.id);
     }
     return out;
