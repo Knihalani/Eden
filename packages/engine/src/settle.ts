@@ -163,6 +163,18 @@ function windowDays(a: Anchors): NamedDay[] {
   return out;
 }
 
+/** The entity's text pattern: its words in written order, spacing run for a space — and for a two-word name its
+ * comma-reversed written form too (D2298): mail headers and listings write "Matney, David", and a plaintext corpus
+ * carries no participant metadata for the stricter test to read — measured on the 675-mail Enron corpus offline,
+ * the thread's central entity anchored nothing in the answer item itself though its reversed form headed every
+ * message of the thread.
+ */
+const entityPattern = (words: string): RegExp => {
+  const forward = spaced(escapeRegExp(words));
+  const ws = words.split(" ");
+  const reversed = ws.length === 2 ? `|${escapeRegExp(ws[1]!)}\\s*,\\s*${escapeRegExp(ws[0]!)}` : "";
+  return new RegExp(`(?<![\\p{L}\\p{N}])(?:${forward}${reversed})(?![\\p{L}\\p{N}])`, "u");
+};
 /** Whether `item` names one of the request's entities: as a participant, or its words in the item's title or text. */
 export function namesEntity(item: ContextItem, a: Anchors): boolean {
   if (a.entities.length === 0) return false;
@@ -181,7 +193,7 @@ export function namesEntity(item: ContextItem, a: Anchors): boolean {
     text ??= `${item.title} ${item.text}`.toLowerCase();
     // On letter and number boundaries: "Harlow." and "Harlow-based" name Harlow, "Harlowe" does not. Built when first
     // needed, as before, so an entity a participant test always settles first is never compiled.
-    t.pattern ??= new RegExp(`(?<![\\p{L}\\p{N}])${spaced(escapeRegExp(t.words))}(?![\\p{L}\\p{N}])`, "u");
+    t.pattern ??= entityPattern(t.words);
     if (t.pattern.test(text)) return true;
   }
   return false;
