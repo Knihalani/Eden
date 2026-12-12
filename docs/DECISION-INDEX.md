@@ -91,6 +91,7 @@ Statuses are read from the text by heuristics, so read the row before relying on
 | D2286 | 2026-12-11 | Adopted: indentation lets a digit-dense hard-wrap continue. | adopted |
 | D2287 | 2026-12-11 | Adopted: explicit count asks read cardinal words as count evidence, not contact noise. | adopted |
 | D2288 | 2026-12-11 | Adopted: counted following-lists reserve breadth before depth. | adopted |
+| D2304 | 2026-12-12 | Adopted: demand-path coverage of unindexed mail is measured, and as shaped it does not cover. | adopted |
 | D2303 | 2026-12-12 | Adopted: the initial sync is recency-bounded, and depth grows lazily in idle time. | adopted |
 | D2302 | 2026-12-12 | Adopted: the gmail sync reads the sent folder first, then everything else once. | adopted |
 | D2301 | 2026-12-12 | Adopted: foreground quiet never starves extraction. | adopted |
