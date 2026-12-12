@@ -54,6 +54,44 @@ function setup(items: ContextItem[], config: Record<string, unknown> = {}) {
 
 const ref = () => ({ tenantId: "t", userId: "u1", sessionId: "s1" });
 
+describe("sender rarity (D2296): a corpus-common sender's bonus scales with what its evidence is worth", () => {
+  // Measured on a 675-mail corpus: the mailbox owner's own name, borne by 80% of items, rode the flat sender
+  // bonus past the unique mail matching eight of the question's nine terms — noise from the owner with three
+  // common words outranked the answer. Beside the question's rare terms the owner's evidence is worth nothing.
+  const owner = "Watson, Kimberly <kimberly.watson@example.com>";
+  const ownerMail = (id: string, text: string, ageH = 2): ContextItem =>
+    item(id, "A note from Kimberly", `Subject: A note from Kimberly\nFrom: ${owner}\n\n${text}`, ageH);
+  const filler = Array.from({ length: 8 }, (_, k) =>
+    ownerMail(
+      `f${k}`,
+      "Kimberly Watson here with the weekly office update on filings and scheduling for the team.",
+      3 + k,
+    ),
+  );
+  const NOISE_OWNED = ownerMail("owned", "I am beginning to pursue it, as we discussed — David will know more.", 2);
+  const ANSWER = item(
+    "answer",
+    "FW: Pemex/Enron/KMI LOI",
+    "Subject: FW: Pemex/Enron/KMI LOI\nFrom: Matney, David <david_matney@kindermorgan.example>\n\nKim, sorry I have not replied. In my absence I will see if Bruce Page can pursue getting the LOI to you. Our attorney is still on vacation.",
+    4,
+  );
+  test("the rare-term answer leads over owner-sent noise sharing the question's common words", async () => {
+    const p = setup([...filler, NOISE_OWNED, ANSWER]);
+    const answer = await p.ask({
+      ...ref(),
+      question: "Who is David Matney considering to pursue getting the LOI to Kimberly Watson in his absence?",
+    });
+    const cites = answer.citations.map((c) => c.itemId);
+    expect(cites[0]).toBe("mail:answer");
+  });
+  test("a rare sender's own mail keeps the full bonus beside a rare request", async () => {
+    // The vendor the bonus was built for (D2225): the entity is the rarest evidence the question has, and its
+    // own mail leads as before.
+    const p = setup([...filler, NOISE_OWNED, ANSWER, receipt("r1", "Sat, 31 Oct 2026")]);
+    const answer = await p.ask({ ...ref(), question: "What did I last pay Link?" });
+    expect(answer.citations.map((c) => c.itemId)[0]).toBe("mail:r1");
+  });
+});
 describe("sender affinity (D2225): an item from the asked entity leads", () => {
   test("the vendor's own receipt leads over threads merely holding the common word", async () => {
     const p = setup([NOISE, receipt("r1", "Sat, 31 Oct 2026")]);
