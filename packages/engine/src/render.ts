@@ -4,6 +4,7 @@ import { sanitizeForStore } from "@eden/redact";
 import { safeBlock, safeLine } from "./line";
 import { isStopword, readWordUnit, WORD_UNITS } from "./text";
 import { checkedFact } from "./checked-facts";
+import { stemWord } from "./intent";
 
 /**
  * The packet the agent sees. Short, cited, and labelled as background so the agent treats it as information, not
@@ -1387,14 +1388,30 @@ function coverageKeeps(
  * (D2292) and the count share the scans rather than reading the parts twice. The surrogate path counts per word
  * (`focusCount` itself reads all focus words at once there, which a per-word presence test cannot reuse).
  */
+/**
+ * `focusScan` reading the words' stems (D2299): the request writes "arranged" where the evidence writes "arrange",
+ * "upgraded" where it writes "upgrade", and an exact scan never marries them — measured on the offline probe
+ * corpus, the second half of a two-part answer starved at 320 bytes though its only mismatching term was the
+ * request's own word inflected. The stemmer is the intent index's (intent.ts): light suffixes only, no lexicon, so
+ * a word's stem is the same work its index already does. Exact equality is stem equality (one input, one stem), so
+ * the stem decides alone.
+ */
 function focusScan(keys: readonly string[], focusWords: readonly string[], focusAll: readonly string[]): number[][] {
+  if (focusAll.length === 0) return keys.map(() => focusWords.map(() => 0));
+  const byStem = new Map<string, number[]>();
+  for (let wi = 0; wi < focusWords.length; wi++) {
+    const st = stemWord(focusWords[wi]!);
+    let list = byStem.get(st);
+    if (!list) byStem.set(st, (list = []));
+    list.push(wi);
+  }
   return keys.map((key) => {
-    if (focusAll.length === 0) return focusWords.map(() => 0);
-    if (SURROGATE.test(key)) {
-      const words = wordsIn(key);
-      return focusWords.map((w) => words.filter((x) => x === w).length);
+    const counts = focusWords.map(() => 0);
+    for (const token of wordsIn(key)) {
+      const hit = byStem.get(stemWord(token));
+      if (hit) for (const wi of hit) counts[wi]!++;
     }
-    return focusWords.map((w) => focusCount(key, [w], focusAll));
+    return counts;
   });
 }
 

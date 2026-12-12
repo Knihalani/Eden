@@ -571,10 +571,56 @@ describe("compactText", () => {
     expect(counted).toContain("negotiated rates reserve");
     expect(counted).toContain("regional rate issue");
     expect(counted).toContain("additional month of prepayment invoicing");
-    const uncounted = compactText(text, new Set(words), 260, undefined, undefined, undefined, undefined, true);
+    // The breadth the count ask reserves shows where crowding binds: at 200 bytes the uncounted ask spends the
+    // budget before the third row, the counted one keeps it. (The row seats at 260 either way since D2299 — the
+    // stemmed scan reads "invoicing" as the "invoiced" the request names, correctly — so the crowding the control
+    // measures binds at the tighter budget.)
+    const tightCounted = compactText(
+      text,
+      new Set(["three", ...words]),
+      200,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      true,
+    );
+    expect(tightCounted).toContain("additional month of prepayment invoicing");
+    const uncounted = compactText(text, new Set(words), 200, undefined, undefined, undefined, undefined, true);
     expect(uncounted).not.toContain("additional month of prepayment invoicing");
   });
 
+  test("the focus scan reads a word's stem, so an inflected request term finds its evidence (D2299)", () => {
+    // The request writes "arranged" where the evidence writes "arrange": an exact scan never marries them, and
+    // measured on the offline probe corpus the second half of a two-part answer starved at 320 bytes though its
+    // only mismatching term was the request's own word inflected.
+    const text = [
+      "Subject: Business Objects Upgrade Information",
+      "Attention Business Objects Users:",
+      "Please read the following for information regarding the upgrade of Business Objects.",
+      "Summary",
+      "Business Objects software and hardware are currently in the process of being upgraded.",
+      "The upgrade is being rolled out December 13.",
+      "Please read below to see how each user will be effected by this upgrade.",
+      "InfoSource Users",
+      "There will be no changes for InfoSource users.",
+      "ZABO Users",
+      "Starting on December 14 all ZABO users will need to have the newest version installed.",
+      "There is an automated process to install the new version.",
+      "Clicking on the ZABO ETS icon will begin the install process.",
+      "Business Query Users",
+      "Currently Business Query will have to be installed locally on each PC.",
+      "Someone will be contacting you to arrange the installation.",
+    ].join("\n");
+    const focus = new Set(
+      "current installation requirement business query process arranged users email lori saffer objects upgrade".split(
+        " ",
+      ),
+    );
+    const out = compactText(text, focus, 320, undefined, undefined, undefined, undefined, true);
+    expect(out).toContain("installed locally on each PC");
+    expect(out).toContain("contacting you to arrange the installation");
+  });
   test("a quoted chain's timestamp is noise unless the request reaches it (D2293)", () => {
     const text = [
       "Subject: Conference room charges",
