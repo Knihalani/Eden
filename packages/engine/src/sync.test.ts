@@ -413,6 +413,54 @@ describe("background sync (D57)", () => {
     expect(cache.isSynced(scope, itemId("mail", "m9"))).toBe(true);
   });
 
+  test("D2338: progress reports the depth frontier, exhaustion and only a binding trim boundary", async () => {
+    const day = 24 * HOUR;
+    const src = new ListSource(
+      "mail",
+      Array.from({ length: 10 }, (_, i) => ({
+        ref: `m${i}`,
+        title: `Note ${i}`,
+        text: `body ${i}`,
+        at: T0 - (i + 1) * day,
+      })),
+    );
+    const { partner, cache, advance } = setup([src], {
+      syncMaxItems: 4,
+      syncBackfillHorizonMs: 2.5 * day,
+      syncRestMs: 5 * 60_000,
+    });
+    partner.sync!.track(scope);
+    for (let i = 0; i < 12 && !partner.sync!.warm(scope); i++) await partner.sync!.tick();
+    const frontier = T0 - 4 * day;
+    expect(partner.sync!.progress()).toEqual([
+      {
+        key: "t1/u1",
+        items: 4,
+        cap: 4,
+        sources: { mail: { items: 4, frontier } },
+      },
+    ]);
+
+    const internal = partner.sync as never as {
+      users: Map<string, { cutAt: number }>;
+      o: { maxItems: number };
+    };
+    internal.users.get("t1/u1")!.cutAt = frontier;
+    expect(partner.sync!.progress()[0]).toMatchObject({ cutAt: frontier });
+    internal.o.maxItems = 40;
+    expect(partner.sync!.progress()[0]).not.toHaveProperty("cutAt");
+
+    for (let i = 0; i < 12 && !cache.isSynced(scope, itemId("mail", "m9")); i++) {
+      advance(5 * 60_000 + 1);
+      await partner.sync!.tick();
+    }
+    expect(partner.sync!.progress()[0]).toMatchObject({
+      items: 10,
+      cap: 40,
+      sources: { mail: { items: 10, exhausted: true, frontier: T0 - 10 * day } },
+    });
+  });
+
   test("D2303: without the horizon the backfill walks the whole listing in one pass", async () => {
     const day = 24 * HOUR;
     const src = new ListSource(

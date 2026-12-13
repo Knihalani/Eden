@@ -514,6 +514,24 @@ function sourceDepth(src: SourceSync, cutAt: number): number | undefined {
   return Math.max(src.frontier, cutAt);
 }
 
+/** One source's depth frontier as the sync stats line reports it (D2338). */
+export interface SyncSourceProgress {
+  items: number;
+  exhausted?: boolean;
+  frontier?: number;
+}
+
+/** One user's copy depth as the sync stats line reports it (D2338). */
+export interface SyncProgress {
+  /** The in-memory scope key. The server pseudonymizes it before the line leaves the process. */
+  key: string;
+  items: number;
+  cap: number;
+  /** The trim boundary while it binds the copy; absent when room makes it stale (D2316). */
+  cutAt?: number;
+  sources: Record<string, SyncSourceProgress>;
+}
+
 export class SyncManager {
   private readonly users = new Map<string, UserSync>();
   private readonly budget: Gcra<string>;
@@ -747,10 +765,10 @@ export class SyncManager {
    * stalled, suppressed at the cap, or simply slow. The stats line carries it once a minute; a frozen frontier is
    * now a measurement, not a mystery.
    */
-  progress(): Record<string, unknown> {
-    const out: Record<string, unknown> = {};
+  progress(): SyncProgress[] {
+    const out: SyncProgress[] = [];
     for (const u of this.users.values()) {
-      const sources: Record<string, unknown> = {};
+      const sources: Record<string, SyncSourceProgress> = {};
       for (const s of u.sources.values()) {
         sources[s.id] = {
           items: s.ids.size,
@@ -758,12 +776,13 @@ export class SyncManager {
           ...(Number.isFinite(s.frontier) ? { frontier: s.frontier } : {}),
         };
       }
-      out[u.key] = {
+      out.push({
+        key: u.key,
         items: this.total(u),
         cap: this.o.maxItems,
-        ...(u.cutAt > -Infinity ? { cutAt: u.cutAt } : {}),
+        ...(u.cutAt > -Infinity && this.cutBinds(u) ? { cutAt: u.cutAt } : {}),
         sources,
-      };
+      });
     }
     return out;
   }
