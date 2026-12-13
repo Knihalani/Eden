@@ -398,11 +398,12 @@ export abstract class PartnerAsk extends PartnerVerdict {
     // the coverage competition crowds first-touch threads out of the frame though every one is an answer, and
     // the roster line carries the enumeration in a fraction of the bytes the bullets would. Score order — the
     // pool is not sorted here. Computed once for every path the pool feeds: the explicit answer, and the push's
-    // frames below (a composition the roster would otherwise never reach, the review finding).
-    const laneItems = scored
-      .filter((x) => x.contactLane)
-      .sort((a, b) => b.score - a.score)
-      .map((x) => x.item);
+    // frames below (a composition the roster would otherwise never reach, the review finding). The scan is wide,
+    // but not wider than the request: a contact contradicted by the year or party the request names is no answer.
+    const laneScan =
+      this.config.contactLane && contactAsk
+        ? scored.filter((x) => x.contactLane && !this.contradicts(x, cue)).sort((a, b) => b.score - a.score)
+        : [];
     // Only anchored intent hits are fused in (`anchoredIntents`); every hit still withholds the guard's line.
     const intents = this.anchoredIntents(s, cue, intentFound);
     // The candidates' facts (`decide.ts`), for the lab's dump.
@@ -774,7 +775,7 @@ export abstract class PartnerAsk extends PartnerVerdict {
           };
         else if (candidates.checked) frame = this.checkedFrame(candidates.unsettled !== undefined, check);
         else frame = this.candidateFrame(candidates.unsettled !== undefined, cue);
-        if (frame && laneItems.length > 0) frame.rosterItems = laneItems;
+        if (frame && laneScan.length > 0) frame.rosterItems = laneScan.map((x) => x.item);
       }
       // An empty window's zero is the answer too (D2291): nothing seats for a window holding nothing, so the
       // item gate can never carry it — the ask-composed frame's lead already bears the zero, and the packet rides
@@ -869,7 +870,7 @@ export abstract class PartnerAsk extends PartnerVerdict {
     // and the kept items alone never see it. Without it a first-touch's bare recipient address surfaces its
     // local part as a name — "emmzaoui" for the mail whose reply signed "Emmanuelle Zaoui".
     answering.names = this.addressBookOf(s);
-    if (laneItems.length > 0) answering.rosterItems = laneItems;
+    if (laneScan.length > 0) answering.rosterItems = laneScan.map((x) => x.item);
     if (reading?.notes.size) answering.note = (item) => reading.notes.get(item.id);
     const packet = items.length ? renderPacket(items, answering) : "";
     // D127: "nothing" is said only when the sources the ask chose answered; one that failed is named, in the text
