@@ -281,6 +281,7 @@ export abstract class PartnerCore {
             onListed: (scope, ids) => {
               if (this.config.cards) this.deps.cards?.touch(scope, ids);
             },
+            extractionBacklog: (scope) => (this.config.cards ? (deps.cards?.backlog(scope) ?? 0) : 0),
             onStored: (scope, items) => {
               deps.semantic?.prepare(scope, items);
               const mentions = mentionsOf(items);

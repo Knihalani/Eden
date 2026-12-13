@@ -3302,6 +3302,12 @@ export class CardEnricher {
     return u !== undefined && (u.queue.length > 0 || u.draining !== null || u.preparing.size > 0);
   }
 
+  /** The user's extraction backlog in items: the queue's depth, for the sync's rest pace to read (D2332). */
+  backlog(scope: Scope): number {
+    const u = this.users.get(scopeKey(scope));
+    return u === undefined ? 0 : u.queue.length;
+  }
+
   /**
    * Marks the items an answer just seated for priority verdicts. Verification is the scarcest
    * budget in the pipeline: thousands of items outrank one another by screen score, but the

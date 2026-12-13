@@ -6,6 +6,7 @@ import { StaticSource, type ListPage, type SearchQuery, type Source, type Source
 import { matchingItems } from "./matching-items.fixture";
 import { pageOf } from "./page.fixture";
 import { ItemCache } from "./cache";
+import { CardEnricher } from "./cards";
 import { ContextPartner } from "./partner";
 import { SyncManager, type SyncOptions } from "./sync";
 import type { Trace } from "./trace";
@@ -48,7 +49,7 @@ class ListSource implements Source {
   }
 }
 
-function setup(sources: Source[], config: Record<string, unknown> = {}, cache = new ItemCache()) {
+function setup(sources: Source[], config: Record<string, unknown> = {}, cache = new ItemCache(), cards?: CardEnricher) {
   let clock = T0;
   const traces: Trace[] = [];
   const partner = new ContextPartner({
@@ -57,6 +58,7 @@ function setup(sources: Source[], config: Record<string, unknown> = {}, cache = 
     cache,
     budget: new Budget(),
     model: null,
+    cards,
     now: () => clock,
     config: { sync: true, syncPageSize: 2, syncCallsPerMin: 600, ...config },
     onTrace: (t) => traces.push(t),
@@ -248,6 +250,51 @@ describe("background sync (D57)", () => {
     });
     expect(found.citations.map((c) => c.itemId)).toContain(itemId("mail", "m4"));
     expect(found.answer).not.toContain("reach back only");
+  });
+
+  test("D2332: the rest pace reads the extraction queue — clear is a tenth, backed-up is the whole interval", async () => {
+    const day = 24 * HOUR;
+    const src = new ListSource(
+      "mail",
+      Array.from({ length: 8 }, (_, i) => ({
+        ref: `m${i}`,
+        title: `Note ${i}`,
+        text: `body ${i}`,
+        at: T0 - (i * 10 + 1) * day,
+      })),
+    );
+    let backlog = 0;
+    const cards = new CardEnricher({
+      maker: { make: async (items) => ({ cards: items.map(() => null), costUsd: 0 }) },
+      budget: new Budget(),
+      now: () => T0,
+    });
+    cards.backlog = () => backlog;
+    const { partner, advance } = setup(
+      [src],
+      {
+        syncBackfillHorizonMs: 30 * day,
+        syncRestMs: 100 * 60_000,
+      },
+      new ItemCache(),
+      cards,
+    );
+    partner.sync!.track(scope);
+    for (let i = 0; i < 10 && !partner.sync!.warm(scope); i++) await partner.sync!.tick();
+    expect(partner.sync!.warm(scope)).toBe(true);
+    const readAtWarm = src.lists;
+    // A clear queue: a tenth of the interval passes and the next lazy page is read.
+    advance(10 * 60_000 + 1);
+    await partner.sync!.tick();
+    expect(src.lists).toBe(readAtWarm + 1);
+    // Two pages deep in the extraction queue: the whole interval governs again — nothing more at the tenth.
+    backlog = 4;
+    advance(10 * 60_000 + 1);
+    await partner.sync!.tick();
+    expect(src.lists).toBe(readAtWarm + 1);
+    advance(90 * 60_000);
+    await partner.sync!.tick();
+    expect(src.lists).toBe(readAtWarm + 2);
   });
 
   test("D2316: a trim's boundary stops the drip only while the copy is at the cap", async () => {
