@@ -192,6 +192,18 @@ async function serve(config: ServerConfig): Promise<void> {
     const run = crypto.randomUUID();
     setInterval(() => console.log(JSON.stringify({ sync: { run, pid: process.pid, ...sync.stats } })), 60_000).unref();
   }
+  // D2334: a single process that froze its users at the last shutdown thaws them again now, so the background
+  // sync resumes where it was instead of waiting for each user's next demand — a copy deepens while its user is
+  // away, which is most of the day. (A cluster's children share one directory and one list; thawing is the
+  // router's demand as before.) Fails open: a missing or unreadable list is no users, and a thaw is a read that
+  // simply finds nothing for a user whose blob never wrote.
+  if (!config.child && persist instanceof EncryptedFrozenDisk) {
+    const resume = persist.readScopes();
+    if (resume.length > 0) {
+      console.error(`eden: resuming ${resume.length} persisted users at startup (D2334)`);
+      for (const scope of resume) void partner.ready(scope)?.catch(() => {});
+    }
+  }
   // The turn gate fails open (D1014): unreadable weights leave the start rule alone. Said once, so a missing
   // `turn-gate.bin` in an image is seen (R1), not only measured.
   const gateNotice = turnGateNotice(partner.config.pushGate, turnGate());
@@ -258,6 +270,9 @@ async function serve(config: ServerConfig): Promise<void> {
       // Only when it wrote something: a router's failed start stops its children, whose lines would bury the cause.
       if (n > 0)
         console.error(`eden: persisted ${n} live users at shutdown in ${Math.round(performance.now() - t0)} ms`);
+      // D2334: the scopes on disk as one encrypted list, so the next single process knows whom to thaw — the blobs'
+      // keyed names reveal no id, and their ciphertexts open only for the scope they bind.
+      if (!config.child && persist instanceof EncryptedFrozenDisk) persist.writeScopes(partner.heldScopes());
       if (persist instanceof SharedFrozenDisk) {
         const left = await persist.settle(Math.max(250, grace * 0.3 - 250));
         if (left > 0) console.error(`eden: ${left} store writes unfinished at shutdown: those users re-sync`);

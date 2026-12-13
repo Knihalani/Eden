@@ -56,6 +56,8 @@ export const PERSIST_FORMAT = 7;
 /** Formats a file may have and still be read: 3's blobs are compact ones, which this build still reads (D862). */
 export const READABLE_FORMATS: ReadonlySet<number> = new Set([3, 4, 5, 6, PERSIST_FORMAT]);
 
+/** The scope list file beside the blobs (D2334): no blob name, so neither the open nor the sweep reads it. */
+const SCOPES_FILE = "resume.scopes";
 const MAGIC = Buffer.from("EDNF", "latin1");
 const HEADER = 44;
 const NONCE = 12;
@@ -175,6 +177,7 @@ export class EncryptedFrozenDisk implements FrozenDisk {
   private readonly enc: Buffer;
   private readonly names: Buffer;
   private readonly keyId: Buffer;
+  private readonly scopes: Buffer;
   /** Blobs on disk this store knows of: file name → bytes, time written and how long it lives (`lifetime`). */
   private readonly files = new Map<string, { bytes: number; at: number; life: number }>();
   private bytes = 0;
@@ -201,6 +204,7 @@ export class EncryptedFrozenDisk implements FrozenDisk {
     this.enc = derive("enc", 32);
     this.names = derive("name", 32);
     this.keyId = derive("key-id", 8);
+    this.scopes = derive("scopes", 32);
     mkdirSync(o.dir, { recursive: true, mode: 0o700 });
     this.open(Date.now());
   }
@@ -343,6 +347,56 @@ export class EncryptedFrozenDisk implements FrozenDisk {
       n++;
     }
     return n;
+  }
+
+  /**
+   * The scopes on disk as one encrypted list (D2334), for a restarted single process to thaw: the files' keyed
+   * names reveal no id and their ciphertexts open only for the scope they bind, so the users on disk cannot be
+   * enumerated without it. Written at a graceful shutdown beside the freeze it makes, read once at the start.
+   * Its name is no blob's, so the open and the sweep leave it alone; a list another key wrote reads as none.
+   */
+  writeScopes(scopes: Scope[]): boolean {
+    try {
+      const nonce = randomBytes(NONCE);
+      const c = createCipheriv("aes-256-gcm", this.scopes, nonce);
+      c.setAAD(Buffer.from("eden-persist-scopes", "utf8"));
+      const json = Buffer.from(JSON.stringify(scopes), "utf8");
+      const file = Buffer.concat([nonce, c.update(json), c.final(), c.getAuthTag()]);
+      const path = join(this.o.dir, SCOPES_FILE);
+      writeFileSync(`${path}${TMP}`, file, { mode: 0o600 });
+      renameSync(`${path}${TMP}`, path);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /** The shutdown's scope list (`writeScopes`), empty when absent, unreadable or another key's. */
+  readScopes(): Scope[] {
+    let file: Buffer;
+    try {
+      file = readFileSync(join(this.o.dir, SCOPES_FILE));
+    } catch {
+      return [];
+    }
+    try {
+      const nonce = file.subarray(0, NONCE);
+      const d = createDecipheriv("aes-256-gcm", this.scopes, nonce);
+      d.setAAD(Buffer.from("eden-persist-scopes", "utf8"));
+      d.setAuthTag(file.subarray(file.length - TAG));
+      const plain = Buffer.concat([d.update(file.subarray(NONCE, file.length - TAG)), d.final()]);
+      const parsed = JSON.parse(plain.toString("utf8")) as unknown;
+      if (!Array.isArray(parsed)) return [];
+      return parsed.filter(
+        (x): x is Scope =>
+          typeof x === "object" &&
+          x !== null &&
+          typeof (x as Scope).tenantId === "string" &&
+          typeof (x as Scope).userId === "string",
+      );
+    } catch {
+      return [];
+    }
   }
 
   /**

@@ -852,3 +852,28 @@ describe("a restart with persisted users (D425)", () => {
     clock += 1;
   });
 });
+
+describe("the scope list (D2334)", () => {
+  test("written scopes read back exactly, another key or a tampered list reads as none, no blob's sweep touches it", () => {
+    const dir = mkdtempSync(join(tmpdir(), "eden-persist-scopes-"));
+    dirs.push(dir);
+    const store = new EncryptedFrozenDisk({ dir, key: KEY, maxBytes: 1 << 20, maxAgeMs: 7 * 24 * HOUR });
+    expect(store.readScopes()).toEqual([]);
+    expect(store.writeScopes([alice, bob, carol])).toBe(true);
+    expect(store.readScopes()).toEqual([alice, bob, carol]);
+    // A user id is nowhere in the clear: the list is as sealed as the blobs it names.
+    const raw = readFileSync(join(dir, "resume.scopes"));
+    expect(raw.includes(Buffer.from("alice", "utf8"))).toBe(false);
+    // Not a blob's name: opening the directory (the sweep and the header scan) leaves it in place.
+    expect(readdirSync(dir)).toContain("resume.scopes");
+    const again = new EncryptedFrozenDisk({ dir, key: KEY, maxBytes: 1 << 20, maxAgeMs: 7 * 24 * HOUR });
+    expect(readdirSync(dir)).toContain("resume.scopes");
+    expect(again.readScopes()).toEqual([alice, bob, carol]);
+    // Another key's list, or a tampered one, is no users (the start proceeds as before the list existed).
+    const foreign = new EncryptedFrozenDisk({ dir, key: OTHER_KEY, maxBytes: 1 << 20, maxAgeMs: 7 * 24 * HOUR });
+    expect(foreign.readScopes()).toEqual([]);
+    raw[20] = raw[20]! ^ 1;
+    writeFileSync(join(dir, "resume.scopes"), raw);
+    expect(again.readScopes()).toEqual([]);
+  });
+});

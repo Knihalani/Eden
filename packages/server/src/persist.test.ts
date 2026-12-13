@@ -181,10 +181,10 @@ test("a server writes live users at SIGTERM, reads them back after a restart, an
   expect(blobs().length).toBe(1);
 
   const b = await start(env);
-  expect(b.out).toContain("(1 on disk");
   expect((await b.post("/v1/forget", { userId: "u1" })).status).toBe(200);
   expect(blobs()).toEqual([]);
-  await b.stop();
+  // D2334: the restart thawed the persisted user at once — the blob is a live user again, not a file on disk.
+  expect(await b.stop()).toContain("resuming 1 persisted users at startup");
 }, 30_000);
 
 /** A static sources file with one document, so a user who asks holds an item (an empty user is not written). */
