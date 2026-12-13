@@ -1776,9 +1776,10 @@ export class ContextPartner extends PartnerAsk {
       ...(askComposition ? askRender : {}),
       maxBytes: frame?.maxBytes ?? this.config.maxInjectionBytes,
       packetCoversLine: this.config.packetCoversLine,
-      // The user's own name whenever the copy knows it (D2321): the packet is their own sources, their name
-      // saturates it, and nothing ever said which name was theirs — independent of compaction, as the anchor is.
-      userIs: this.deps.cache.selfOf(s.scope),
+      // The user's own name when ownership evidence ties it to their address (D2321): the packet is their own
+      // sources, their name saturates it, and nothing ever said which name was theirs — independent of compaction.
+      userIs: this.deps.cache.userNameOf(s.scope),
+      userAddresses: this.deps.cache.userAddressesOf(s.scope),
       // A contact enumeration's answer is the counterparties themselves (D2322): they lead the packet.
       roster: this.config.contactLane && CONTACT_ASK.test(cue.raw),
       // The implicit address book (D2314) reads the whole scored pool, not just the items the frame keeps:

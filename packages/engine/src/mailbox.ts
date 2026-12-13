@@ -1,0 +1,192 @@
+/** Mailbox-ownership evidence: conservative because a wrong user is worse than no user at all. */
+import type { ContextItem } from "@eden/protocol";
+
+/** An address on a mail's To or Cc line (header block only; bounded). */
+export const MAIL_TO = /^(?:to|cc):[^\n]*$/gim;
+export const MAIL_ADDRESS = /[\w.+-]{1,64}@[\w-]{1,63}(?:\.[\w-]{1,63}){1,4}/g;
+
+/** A strict mailbox shape: what inference extracted already, revalidated before it reaches any prompt. */
+export const MAIL_ADDRESS_STRICT = /^[\w.+-]{1,64}@[\w-]{1,63}(?:\.[\w-]{1,63}){1,4}$/;
+
+/**
+ * RFC 2606 reserved documentation namespaces — example.com/net/org and the .example/.test/.invalid
+ * TLDs — are never a real mailbox, but real corpora carry them by the hundred in scrubbed exports and
+ * templated noise. Measured live: user@example.com outcounted the actual owner 32:21 in the validation
+ * corpus, the inference crowned it, and every fact addressed to the real owner verdicted noise — a
+ * wrong owner is measurably worse than none (the verdict treats unmarked addressing as foreign).
+ * They are evidence of nothing and count for nothing.
+ */
+export const PLACEHOLDER_MAILBOX = /@(example\.(com|org|net)|([^@]+\.)?(example|test|invalid))$/i;
+
+/** The lowercase addresses in one structured field. */
+function addressesIn(value: string | undefined): string[] {
+  if (!value) return [];
+  return (value.match(MAIL_ADDRESS) ?? []).map((a) => a.toLowerCase());
+}
+
+function realMailbox(address: string): boolean {
+  return MAIL_ADDRESS_STRICT.test(address) && !PLACEHOLDER_MAILBOX.test(address);
+}
+
+/** The header-block recipients of a source without structured addressing. */
+function textRecipients(text: string): string[] {
+  const head = text.slice(0, 600);
+  const blank = head.search(/\n[ \t]*\n/);
+  const block = blank >= 0 ? head.slice(0, blank) : head;
+  return (block.match(MAIL_TO) ?? []).flatMap((l) => l.match(MAIL_ADDRESS) ?? []).map((a) => a.toLowerCase());
+}
+
+interface ItemAddressing {
+  recipients: Set<string>;
+  delivered: string | undefined;
+}
+
+/** One item's ownership evidence: structured recipient/delivery fields, text recipients only when unstructured. */
+function itemAddressing(item: ContextItem, structuredOnly: boolean): ItemAddressing {
+  // Structured addressing first — gmail rides it in meta and the text can carry only From after a blank
+  // line, so header parsing alone misses every recipient. Text headers are the fallback for sources
+  // without meta.
+  const metaTo = ["to", "cc"].flatMap((k) => addressesIn(item.meta?.[k]));
+  const recipients = metaTo.length > 0 || structuredOnly ? metaTo : textRecipients(item.text);
+  // Delivered-To is the strongest owner evidence there is: it names the mailbox the mail was delivered
+  // to, where a To line can be a list the user merely receives through it. Receiving servers prepend
+  // each new delivery, so the FIRST hop in header order is the final destination; later entries are
+  // forwarders, and counting them ties the forwarder with the owner on every forwarded item.
+  const hops = addressesIn(item.meta?.["delivered-to"]);
+  const first = hops[0] ?? "";
+  return {
+    recipients: new Set(recipients.filter(realMailbox)),
+    delivered: first && realMailbox(first) ? first : undefined,
+  };
+}
+
+function increment(counts: Map<string, number>, key: string): void {
+  counts.set(key, (counts.get(key) ?? 0) + 1);
+}
+
+/**
+ * The mailbox owner, inferred recipients-only: the user is who their mail is TO. Counting senders would crown the
+ * noisiest newsletter in a thin queue — a sender is never the owner by evidence of sending. Confident or silent.
+ */
+export function inferMailboxOwners(
+  items: readonly ContextItem[],
+  evidence: { structuredOnly?: boolean } = {},
+): string[] {
+  const perItem = items.map((item) => itemAddressing(item, evidence.structuredOnly === true));
+  const evidenced = perItem.filter((s) => s.recipients.size > 0 || s.delivered !== undefined);
+  // Confident or silent: fewer than four evidenced items is a thin queue, and no inference is always
+  // safer than a wrong one — silence keeps the prompt byte-identical to its unassisted form.
+  if (evidenced.length < 4) return [];
+  // Delivery evidence outranks receipt evidence: a mailing list can tie the user's own address in To-line
+  // frequency, but it is never the mailbox the mail was delivered to. Where any hop metadata exists the
+  // owners are the confident destinations; the recipient fallback serves sources without it.
+  const hopItems = evidenced.filter((s) => s.delivered !== undefined);
+  if (hopItems.length >= 4) {
+    const hops = new Map<string, number>();
+    for (const s of hopItems) increment(hops, s.delivered!);
+    const owners = confident(hops, hopItems.length);
+    if (owners.length > 0) return owners;
+  }
+  const recItems = evidenced.filter((s) => s.recipients.size > 0);
+  if (recItems.length < 4) return [];
+  const counts = new Map<string, number>();
+  for (const s of recItems) for (const a of s.recipients) increment(counts, a);
+  return confident(counts, recItems.length);
+}
+
+/** Aliases are the user's several addresses, each heavily used: anything reaching two in five items is the user's. */
+function confident(counts: Map<string, number>, total: number): string[] {
+  return [...counts.entries()]
+    .filter(([, n]) => n * 5 >= total * 2)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 3)
+    .map(([a]) => a);
+}
+
+/** An address header's (display, email) pairs: angled first, bare addresses when no angle carries one. */
+export function addressPairs(value: string): { display: string; email: string }[] {
+  const pairs: { display: string; email: string }[] = [];
+  for (const m of value.matchAll(/(?:"([^"]+)"|([^,<]+?))??\s*<([^<>\s]+@[^<>\s]+)>/g)) {
+    pairs.push({ display: (m[1] ?? m[2] ?? "").trim(), email: m[3]! });
+  }
+  if (pairs.length > 0) return pairs;
+  for (const m of value.matchAll(/[\w.+-]+@[\w.-]+\.[a-zA-Z]{2,}/g)) pairs.push({ display: "", email: m[0] });
+  return pairs;
+}
+
+/** A display name shaped as a person's full name; anything else is silence, never a guess. */
+const PERSON_DISPLAY = /^\p{Lu}[\p{L}'-]*(?: \p{Lu}[\p{L}'-]*){1,3}$/u;
+
+const ADDRESSING_KEYS = ["from", "to", "cc", "delivered-to"] as const;
+type AddressingKey = (typeof ADDRESSING_KEYS)[number];
+
+function personDisplay(display: string): string {
+  const name = display.replace(/\s+/g, " ").trim();
+  return !name.includes("@") && PERSON_DISPLAY.test(name) ? name : "";
+}
+
+/** The one strictly most frequent name, or null on a tie: a guess is worse than no anchor. */
+function bestName(counts: ReadonlyMap<string, number>): string | null {
+  let best: string | null = null;
+  let most = 0;
+  let tied = false;
+  for (const [name, n] of counts) {
+    if (n > most) {
+      best = name;
+      most = n;
+      tied = false;
+    } else if (n === most) tied = true;
+  }
+  return best !== null && !tied ? best : null;
+}
+
+/** The user's evidenced mailbox identity: their addresses always, their name only when the evidence writes it. */
+export interface UserIdentity {
+  name: string | null;
+  addresses: string[];
+}
+
+/** Display-name counts beside the user's owned addresses, outgoing senders apart from recipient lines. */
+function ownedNameCounts(
+  items: readonly ContextItem[],
+  owners: ReadonlySet<string>,
+): {
+  fromNames: Map<string, number>;
+  recipientNames: Map<string, number>;
+} {
+  const fromNames = new Map<string, number>();
+  const recipientNames = new Map<string, number>();
+  const read = (value: string, key: AddressingKey) => {
+    for (const { display, email } of addressPairs(value)) {
+      if (!owners.has(email.toLowerCase())) continue;
+      const name = personDisplay(display);
+      if (!name) continue;
+      increment(key === "from" ? fromNames : recipientNames, name);
+    }
+  };
+  // Structured addressing only: a text line can be the sender's own body, never evidence the mailbox really
+  // addressed the user there. A source that cannot structure its addressing leaves the anchor silent.
+  for (const item of items) {
+    for (const key of ADDRESSING_KEYS) {
+      const structured = item.meta?.[key];
+      if (structured) read(structured, key);
+    }
+  }
+  return { fromNames, recipientNames };
+}
+
+/**
+ * The user's own identity only when ownership evidence ties it to their own address. `inferMailboxOwners` says
+ * which addresses are the user's; the name comes only from display names written beside those addresses in
+ * structured addressing. Outgoing `from` evidence outranks recipient evidence. No frequency-tally
+ * fallback: a dominant correspondent is common exactly where that fallback is wrong, and no anchor is correct there.
+ */
+export function inferUserIdentity(items: readonly ContextItem[], userId?: string): UserIdentity {
+  const owners = new Set(inferMailboxOwners(items, { structuredOnly: true }));
+  const id = userId?.toLowerCase() ?? "";
+  if (MAIL_ADDRESS_STRICT.test(id) && !PLACEHOLDER_MAILBOX.test(id)) owners.add(id);
+  const addresses = [...owners];
+  if (owners.size === 0) return { name: null, addresses };
+  const { fromNames, recipientNames } = ownedNameCounts(items, owners);
+  return { name: bestName(fromNames) ?? bestName(recipientNames), addresses };
+}

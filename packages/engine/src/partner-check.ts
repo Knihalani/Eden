@@ -88,7 +88,8 @@ export abstract class PartnerCheck extends PartnerDelivery {
     let text = renderPacket(tagged, {
       maxBytes: this.config.maxInjectionBytes,
       packetCoversLine: this.config.packetCoversLine,
-      userIs: this.deps.cache.selfOf(s.scope),
+      userIs: this.deps.cache.userNameOf(s.scope),
+      userAddresses: this.deps.cache.userAddressesOf(s.scope),
     });
     let n = renderedCount(items, text);
     if (n === 0) {
@@ -96,6 +97,8 @@ export abstract class PartnerCheck extends PartnerDelivery {
       text = renderPacket(tagged.slice(0, 1), {
         maxBytes: Math.max(this.config.maxInjectionBytes, 512),
         packetCoversLine: this.config.packetCoversLine,
+        userIs: this.deps.cache.userNameOf(s.scope),
+        userAddresses: this.deps.cache.userAddressesOf(s.scope),
       });
       n = 1;
     }

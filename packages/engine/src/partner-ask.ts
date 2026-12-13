@@ -254,6 +254,8 @@ export abstract class PartnerAsk extends PartnerVerdict {
         focus,
         itemBytes: ASK_ITEM_BYTES,
         self: this.deps.cache.selfOf(s.scope),
+        userIs: this.deps.cache.userNameOf(s.scope),
+        userAddresses: this.deps.cache.userAddressesOf(s.scope),
         ...(this.config.dateAnchor ? { today: this.dateAnchorWords(s.scope) } : {}),
         ...(this.config.compactParts ? { split: true } : {}),
       });

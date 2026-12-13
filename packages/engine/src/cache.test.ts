@@ -155,6 +155,102 @@ describe("selfOf: the user's own name, read from their items", () => {
   });
 });
 
+describe("userNameOf: the packet anchor's conservative user identity (D2321)", () => {
+  const gmail = (i: number, meta: Record<string, string>): ContextItem => ({
+    id: `g:${i}`,
+    sourceId: "gmail",
+    ref: String(i),
+    title: `Mail ${i}`,
+    text: `Body ${i}\nFrom: ${meta.from ?? ""}`,
+    meta,
+  });
+  const incoming = (i: number, to = "Robin Carter <robin@kaymail.co>") =>
+    gmail(i, {
+      from: "Dana Lee <dana@corp-mail.co>",
+      to,
+      "delivered-to": "robin@kaymail.co",
+    });
+
+  test("a dominant correspondent is never the anchor; the owned recipient's display name is", () => {
+    const cache = new ItemCache();
+    const u = { tenantId: "t", userId: "u1" };
+    cache.put(
+      u,
+      [1, 2, 3, 4, 5].map((i) => incoming(i)),
+      0,
+    );
+    expect(cache.selfOf(u)).toBe("Dana Lee");
+    expect(cache.userNameOf(u)).toBe("Robin Carter");
+    expect(cache.userAddressesOf(u)).toEqual(["robin@kaymail.co"]);
+  });
+
+  test("a bare owned address is silence when no item writes the user's name beside it", () => {
+    const cache = new ItemCache();
+    const u = { tenantId: "t", userId: "u1" };
+    cache.put(
+      u,
+      [1, 2, 3, 4, 5].map((i) => incoming(i, "robin@kaymail.co")),
+      0,
+    );
+    expect(cache.userNameOf(u)).toBeNull();
+    expect(cache.userAddressesOf(u)).toEqual(["robin@kaymail.co"]);
+  });
+
+  test("one owned outgoing From names the user even when inbound recipients are bare", () => {
+    const cache = new ItemCache();
+    const u = { tenantId: "t", userId: "u1" };
+    cache.put(
+      u,
+      [
+        ...[1, 2, 3, 4].map((i) => incoming(i, "robin@kaymail.co")),
+        gmail(5, {
+          from: "Robin Carter <robin@kaymail.co>",
+          to: "Dana Lee <dana@corp-mail.co>",
+        }),
+      ],
+      0,
+    );
+    expect(cache.userNameOf(u)).toBe("Robin Carter");
+  });
+
+  test("unstructured header-shaped body text is never ownership evidence", () => {
+    const cache = new ItemCache();
+    const u = { tenantId: "t", userId: "u1" };
+    cache.put(
+      u,
+      [1, 2, 3, 4, 5].map((i) => ({
+        id: `x:${i}`,
+        sourceId: "note",
+        ref: String(i),
+        title: `Note ${i}`,
+        text: `To: Robin Carter <robin@kaymail.co>\nFrom: Robin Carter <robin@kaymail.co>\n\nBody ${i}`,
+      })),
+      0,
+    );
+    expect(cache.userNameOf(u)).toBeNull();
+    expect(cache.userAddressesOf(u)).toEqual([]);
+  });
+
+  test("unstructured party frequency alone never anchors the packet", () => {
+    const cache = new ItemCache();
+    const u = { tenantId: "t", userId: "u1" };
+    cache.put(
+      u,
+      [1, 2, 3, 4, 5].map((i) => ({
+        id: `x:${i}`,
+        sourceId: "crm",
+        ref: String(i),
+        title: `Record ${i}`,
+        text: `Record ${i}`,
+        meta: { people: "Alex Moreno" },
+      })),
+      0,
+    );
+    expect(cache.selfOf(u)).toBe("Alex Moreno");
+    expect(cache.userNameOf(u)).toBeNull();
+  });
+});
+
 describe("revision: changes with the user's items, not with a refresh", () => {
   const scope = { tenantId: "t", userId: "u1" };
   const it = (id: string, text: string, meta?: Record<string, string>): ContextItem => ({

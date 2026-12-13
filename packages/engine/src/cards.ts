@@ -32,10 +32,13 @@ import type { Frame } from "./conflict";
 import { CLASSES, hasWord } from "./consequence";
 import { parseWhen } from "./grounding";
 import { cleanRequests, IntentIndex, MAX_REQUESTS, type IntentHit } from "./intent";
+import { inferMailboxOwners, MAIL_ADDRESS, MAIL_ADDRESS_STRICT, MAIL_TO, PLACEHOLDER_MAILBOX } from "./mailbox";
 import { CanonicalMemory, type MemoryFact, type MemoryFactInput } from "./memory";
 import { inert } from "./render";
 import { isStopword } from "./text";
 import type { Tracer } from "./spans";
+
+export { inferMailboxOwners } from "./mailbox";
 
 /**
  * The version of the enrichment prompt and card schema. A cache of cards made elsewhere (the lab's disk cache) is
@@ -970,13 +973,13 @@ ${text}
       content:
         (owners?.length
           ? owners
-              .filter((a) => ORDER_ADDRESS_STRICT.test(a))
+              .filter((a) => MAIL_ADDRESS_STRICT.test(a))
               .map((a) => `[the user's own address] ${inert(sanitizeForStore(a))}`)
               .join("\n") + "\n"
           : "") +
         (groups?.length
           ? groups
-              .filter((a) => ORDER_ADDRESS_STRICT.test(a))
+              .filter((a) => MAIL_ADDRESS_STRICT.test(a))
               .map((a) => `[the user receives mail at this group address] ${inert(sanitizeForStore(a))}`)
               .join("\n") + "\n"
           : "") +
@@ -1271,8 +1274,6 @@ interface Queued {
 
 /** An address on a mail's From line, and on its To and Cc lines (header block only; bounded). */
 const ORDER_FROM = /^from:[^\n]*?([\w.+-]{1,64}@[\w-]{1,63}(?:\.[\w-]{1,63}){1,4})/im;
-const ORDER_TO = /^(?:to|cc):[^\n]*$/gim;
-const ORDER_ADDRESS = /[\w.+-]{1,64}@[\w-]{1,63}(?:\.[\w-]{1,63}){1,4}/g;
 const ORDER_RECENT_MS = 3 * 86_400_000;
 /** Each waiting item's sender and addressees as `orderQueue` read them, held while the item object lives. */
 const ORDER_HEADS = new WeakMap<ContextItem, { from: string | undefined; to: string[] }>();
@@ -1289,12 +1290,6 @@ const ORDER_WORDED = 4;
  * days (an event ahead is dated by its start, so it counts for that too). More counts first, then the newer date,
  * then the order the items came in. No model; reads each item's first 600 characters once.
  */
-/** The mailbox owner, inferred the way the queue ordering reads them: the address most of the user's mail
- * is from or to. The verdict needs it to use addressing at all — "addressed to the user" means nothing
- * without knowing which address the user is. */
-/** A strict mailbox shape: what inference extracted already, revalidated before it reaches any prompt. */
-const ORDER_ADDRESS_STRICT = /^[\w.+-]{1,64}@[\w-]{1,63}(?:\.[\w-]{1,63}){1,4}$/;
-
 /**
  * Unions addressing evidence across copies of one content. Recipients are comma-separated lists already;
  * the union dedupes by recipient so a mass-mailed copy and a directly-addressed copy read as both facts,
@@ -1321,65 +1316,6 @@ export function unionAddressing(
   return out;
 }
 
-/** RFC 2606 reserved documentation namespaces — example.com/net/org and the .example/.test/.invalid
- * TLDs — are never a real mailbox, but real corpora carry them by the hundred in scrubbed exports and
- * templated noise. Measured live: user@example.com outcounted the actual owner 32:21 in the validation
- * corpus, the inference crowned it, and every fact addressed to the real owner verdicted noise — a
- * wrong owner is measurably worse than none (the verdict treats unmarked addressing as foreign).
- * They are evidence of nothing and count for nothing. */
-const PLACEHOLDER_MAILBOX = /@(example\.(com|org|net)|([^@]+\.)?(example|test|invalid))$/i;
-
-export function inferMailboxOwners(items: readonly ContextItem[]): string[] {
-  // Recipients only: the user is who their mail is TO. Counting senders would crown the noisiest
-  // newsletter in a thin queue — a sender is never the owner by evidence of sending.
-  const perItem = items.map((item) => {
-    const head = item.text.slice(0, 600);
-    const blank = head.search(/\n[ \t]*\n/);
-    const block = blank >= 0 ? head.slice(0, blank) : head;
-    // Structured addressing first — gmail rides it in meta and the text can carry only From after a blank
-    // line, so header parsing alone misses every recipient. Text headers are the fallback for sources
-    // without meta.
-    const metaTo = ["to", "cc"].flatMap((k) =>
-      (item.meta?.[k]?.match(ORDER_ADDRESS) ?? []).map((a) => a.toLowerCase()),
-    );
-    const textTo = (block.match(ORDER_TO) ?? [])
-      .flatMap((l) => l.match(ORDER_ADDRESS) ?? [])
-      .map((a) => a.toLowerCase());
-    const recipients = metaTo.length > 0 ? metaTo : textTo;
-    // Delivered-To is the strongest owner evidence there is: it names the mailbox the mail was delivered
-    // to, where a To line can be a list the user merely receives through it. Receiving servers prepend
-    // each new delivery, so the FIRST hop in header order is the final destination; later entries are
-    // forwarders, and counting them ties the forwarder with the owner on every forwarded item.
-    const hops = (item.meta?.["delivered-to"]?.match(ORDER_ADDRESS) ?? []).map((a) => a.toLowerCase());
-    return {
-      recipients: new Set(recipients.filter((a) => ORDER_ADDRESS_STRICT.test(a) && !PLACEHOLDER_MAILBOX.test(a))),
-      delivered:
-        hops.length > 0 && ORDER_ADDRESS_STRICT.test(hops[0]!) && !PLACEHOLDER_MAILBOX.test(hops[0]!)
-          ? hops[0]!
-          : undefined,
-    };
-  });
-  const evidenced = perItem.filter((s) => s.recipients.size > 0 || s.delivered !== undefined);
-  // Confident or silent: fewer than four evidenced items is a thin queue, and no inference is always
-  // safer than a wrong one — silence keeps the prompt byte-identical to its unassisted form.
-  if (evidenced.length < 4) return [];
-  // Delivery evidence outranks receipt evidence: a mailing list can tie the user's own address in To-line
-  // frequency, but it is never the mailbox the mail was delivered to. Where any hop metadata exists the
-  // owners are the confident destinations; the recipient fallback serves sources without it.
-  const hopItems = evidenced.filter((s) => s.delivered !== undefined);
-  if (hopItems.length >= 4) {
-    const hops = new Map<string, number>();
-    for (const s of hopItems) hops.set(s.delivered!, (hops.get(s.delivered!) ?? 0) + 1);
-    const owners = confident(hops, hopItems.length);
-    if (owners.length > 0) return owners;
-  }
-  const recItems = evidenced.filter((s) => s.recipients.size > 0);
-  if (recItems.length < 4) return [];
-  const counts = new Map<string, number>();
-  for (const s of recItems) for (const a of s.recipients) counts.set(a, (counts.get(a) ?? 0) + 1);
-  return confident(counts, recItems.length);
-}
-
 /** A distribution list's local part reads as a group, never a person: all-staff, everyone, team-,
  * announcements, dept-*. The shape test is load-bearing — without it a colleague the user is often
  * cc'd with would infer as a list, and mail addressed to them alone would read as user-addressed. */
@@ -1400,15 +1336,11 @@ export function inferGroupLists(items: readonly ContextItem[], owners: readonly 
     const head = item.text.slice(0, 600);
     const blank = head.search(/\n[ \t]*\n/);
     const block = blank >= 0 ? head.slice(0, blank) : head;
-    const metaTo = ["to", "cc"].flatMap((k) =>
-      (item.meta?.[k]?.match(ORDER_ADDRESS) ?? []).map((a) => a.toLowerCase()),
-    );
-    const textTo = (block.match(ORDER_TO) ?? [])
-      .flatMap((l) => l.match(ORDER_ADDRESS) ?? [])
-      .map((a) => a.toLowerCase());
+    const metaTo = ["to", "cc"].flatMap((k) => (item.meta?.[k]?.match(MAIL_ADDRESS) ?? []).map((a) => a.toLowerCase()));
+    const textTo = (block.match(MAIL_TO) ?? []).flatMap((l) => l.match(MAIL_ADDRESS) ?? []).map((a) => a.toLowerCase());
     const recipients = metaTo.length > 0 ? metaTo : textTo;
     for (const a of new Set(recipients)) {
-      if (!ORDER_ADDRESS_STRICT.test(a) || PLACEHOLDER_MAILBOX.test(a)) continue;
+      if (!MAIL_ADDRESS_STRICT.test(a) || PLACEHOLDER_MAILBOX.test(a)) continue;
       if (own.has(a)) continue;
       const local = a.split("@")[0]!;
       if (!GROUP_LOCALPART.test(local)) continue;
@@ -1419,16 +1351,6 @@ export function inferGroupLists(items: readonly ContextItem[], owners: readonly 
     .filter(([, n]) => n >= 2)
     .sort((a, b) => b[1] - a[1])
     .slice(0, 5)
-    .map(([a]) => a);
-}
-
-/** Aliases are the user's several addresses, each heavily used: anything reaching two in five items is
- * the user's own, capped at three, most-used first. Anything below is someone else's mail and silent. */
-function confident(counts: Map<string, number>, total: number): string[] {
-  return [...counts.entries()]
-    .filter(([, n]) => n * 5 >= total * 2)
-    .sort((a, b) => b[1] - a[1])
-    .slice(0, 3)
     .map(([a]) => a);
 }
 
@@ -1447,8 +1369,8 @@ export function orderQueue<Q extends { item: ContextItem; only?: true; hash?: st
     // A sender field that is not text (a caller's raw item) is read as none.
     const given = q.item.meta?.from ?? q.item.meta?.sender;
     const from = (typeof given === "string" ? given : ORDER_FROM.exec(block)?.[1])?.toLowerCase();
-    const to = (block.match(ORDER_TO) ?? []).flatMap((l) => l.match(ORDER_ADDRESS) ?? []).map((a) => a.toLowerCase());
-    const read = { from: from?.match(ORDER_ADDRESS)?.[0] ?? from, to };
+    const to = (block.match(MAIL_TO) ?? []).flatMap((l) => l.match(MAIL_ADDRESS) ?? []).map((a) => a.toLowerCase());
+    const read = { from: from?.match(MAIL_ADDRESS)?.[0] ?? from, to };
     ORDER_HEADS.set(q.item, read);
     return read;
   });
