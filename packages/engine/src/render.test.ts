@@ -1148,6 +1148,21 @@ describe("the user identity anchor (D2321)", () => {
     expect(out).toBe(referenceRender([incoming], options));
   });
 
+  test("a same-first-name contact is not the evidenced user", () => {
+    const incoming = {
+      id: "m1",
+      ref: "m1",
+      sourceId: "mail",
+      title: "Re: Angels",
+      text: "Happy to make the introduction.",
+      meta: { to: "robin@kaymail.co", from: "Robin Hale <robin.hale@corp-mail.co>" },
+    };
+    const options = { maxBytes: 1_200, userIs: "Robin Carter", userAddresses: ["robin@kaymail.co"] };
+    const out = renderPacket([incoming], options);
+    expect(out).toContain("(with Robin Hale)");
+    expect(out).toBe(referenceRender([incoming], options));
+  });
+
   test("owned addresses retire the frequency heuristic even when they carry no name", () => {
     const incoming = {
       id: "m1",

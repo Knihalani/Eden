@@ -45,7 +45,9 @@ function ownIdentity(self: string | null | undefined, userAddresses?: readonly s
  * before the @.
  */
 function ownParty(display: string, email: string, own: OwnIdentity): boolean {
-  if (own.addresses?.has(email.toLowerCase())) return true;
+  // Exact ownership evidence is the whole filter when it exists: the name heuristic would otherwise swallow
+  // a same-first-name contact at a different address.
+  if (own.addresses) return own.addresses.has(email.toLowerCase());
   if (!own.selfLow) return false;
   const d = display.toLowerCase();
   // The first name reads as a word, not a substring: "al" is inside "Sally", and Sally Chen is not Al Rivera.
