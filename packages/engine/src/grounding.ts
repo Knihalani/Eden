@@ -185,10 +185,10 @@ export function timeWindow(text: string, now: number, offsetMinutes = 0): TimeWi
       const seen = new Set<number>();
       for (const m of monthHits) {
         const target = MONTHS.indexOf(m[1]!.slice(0, 3));
-        if (target < 0 || seen.has(target)) continue;
         // A pinned month suppresses its own yearless reading only when the two are the same instance: "November
         // compared to November 2024" wants this year's November beside the pinned one, not the pin alone.
-        if (pinned.has(`${target}:${nearestYear(target, thisYear, thisMonth)}`)) continue;
+        if (target < 0 || seen.has(target) || pinned.has(`${target}:${nearestYear(target, thisYear, thisMonth)}`))
+          continue;
         seen.add(target);
         monthInstance(target);
       }
