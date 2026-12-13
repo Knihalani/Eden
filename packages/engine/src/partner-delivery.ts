@@ -1332,6 +1332,14 @@ export abstract class PartnerDelivery extends PartnerCore {
     // The contact verbs themselves are no topic: every held item of the lane matches them, so they cannot tell
     // the ask's topic from the rest of the sent folder — and a junk word's idf never reaches the bar either.
 
+    // `bulkScore` (D2344): bulk mail — the mailbox's own tab classification and the newsletter-shaped titles —
+    // demotes in the ordering, never bans: measured live on a complete mailbox, promotions noise seated ahead of
+    // the user's own threads for a person the question named (the phrasing family credits a marketing blast's
+    // "writing" as the question's "write"), and the byte budget filled with what the user never reads. The
+    // exception is the ask that seeks the bulk itself ("which newsletters am I subscribed to?"): there the
+    // classification is the answer, not the noise. The factor composes exactly as the noise judgment does —
+    // multiplication over the same terms, the structural window floors untouched.
+    const bulkSeeking = /\bnewsletters?\b|\bsubscri|\bpromotions?\b/i.test(cue.raw);
     // `syncPollBehind`: an item delivered from a copy since edited at its source is news again, though the ledger has
     // it and its old words are near the new (D40: what the agent was given must not stand once superseded).
     const revised = new Set(
@@ -1394,8 +1402,13 @@ export abstract class PartnerDelivery extends PartnerCore {
         // features, so they read the demotion too. Unembedded items read as weight 1, so lexical-only
         // corpora are untouched. Admission below never reads any of this — demote, never ban.
         const noise = this.deps.semantic?.noiseWeightOf(s.scope, h.item.id) ?? 1;
+        // The bulk factor composes over the ordering's terms exactly as the noise judgment does — but never the
+        // admission: demote, never ban. A bulk item genuinely the only match still enters, ranked below anything
+        // personal (D2344); admission's sub-0.25 path is the reader verdict's alone.
+        const bulkW = bulkSeeking || !bulkMail(h.item) ? 1 : this.config.bulkScore;
+        const weight = noise * bulkW;
         const denseScored =
-          cosine === undefined ? 0 : cosine * this.config.semanticScoreWeight + Math.min(coverage, 1) * 0.2 * noise;
+          cosine === undefined ? 0 : cosine * this.config.semanticScoreWeight + Math.min(coverage, 1) * 0.2 * weight;
         const timedFloor = timedIds.has(h.item.id) || spendIds.has(h.item.id) ? this.config.timedSynthesisScore : 0;
         // A sender hit (D2225) is evidence the entity bonus cannot give: the common-word entity matches bodies
         // across the corpus, but only the vendor's own items are FROM it. The bonus leads them over noise whose
@@ -1407,10 +1420,10 @@ export abstract class PartnerDelivery extends PartnerCore {
         // score and destroyed the ordering within the lane, which is exactly the discrimination the ask needs.
         const contactHit = outbound.has(h.item.id) && topicHit;
         const score =
-          Math.max(coverage * noise, denseScored, timedFloor) +
-          (entityHit ? this.config.entityBonus * noise : 0) +
-          (contactHit ? this.config.contactLaneScore * noise : 0) +
-          (senderHit ? this.config.senderBonus * (entityWeight[senderHitIndex] ?? 1) * noise : 0);
+          Math.max(coverage * weight, denseScored, timedFloor) +
+          (entityHit ? this.config.entityBonus * weight : 0) +
+          (contactHit ? this.config.contactLaneScore * weight : 0) +
+          (senderHit ? this.config.senderBonus * (entityWeight[senderHitIndex] ?? 1) * weight : 0);
         const scored: Scored = { item: h.item, matched, score, sketch: h.sketch, doc: h.doc };
         if (contactHit) scored.contactLane = true;
         if (timedIds.has(h.item.id)) scored.timedSynthesis = true;
