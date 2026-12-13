@@ -33,6 +33,7 @@ import { CLASSES, hasWord } from "./consequence";
 import { parseWhen } from "./grounding";
 import { cleanRequests, IntentIndex, MAX_REQUESTS, type IntentHit } from "./intent";
 import {
+  addressPairs,
   inferMailboxOwners,
   MAIL_ADDRESS,
   MAIL_ADDRESS_STRICT,
@@ -942,8 +943,14 @@ export const VERDICT_PARALLEL_PASSES = 2;
 /** Every occurrence of an owned mailbox in an addressing line, including consumer-Gmail variants, marked inline. */
 function markOwnerVariants(value: string, ownKeys: ReadonlySet<string>): string {
   if (ownKeys.size === 0) return value;
+  const present = new Set(
+    addressPairs(value)
+      .map(({ email }) => ownerAddressKey(email))
+      .filter((key) => ownKeys.has(key)),
+  );
+  if (present.size === 0) return value;
   return value.replace(MAIL_ADDRESS, (address) =>
-    ownKeys.has(ownerAddressKey(address)) ? `${address} [the user's own address]` : address,
+    present.has(ownerAddressKey(address)) ? `${address} [the user's own address]` : address,
   );
 }
 

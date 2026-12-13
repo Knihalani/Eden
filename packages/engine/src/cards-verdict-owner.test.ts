@@ -99,6 +99,15 @@ describe("inferMailboxOwners: confident, recipients-only, alias-aware", () => {
     expect(user).toContain("robin.carter+list@gmail.com [the user's own address]");
   });
 
+  test("a display name mentioning the user's Gmail alias is not marked as the mailbox", () => {
+    const msgs = verdictMessages(
+      [item("g1", "Mail", "Body", { to: '"robincarter@gmail.com" <dana@corp-mail.co>' })],
+      ["robincarter@gmail.com"],
+    );
+    const user = msgs.find((m) => m.role === "user")!.content;
+    expect(user).not.toContain("robincarter@gmail.com [the user's own address]");
+  });
+
   test("a canonical owner's Gmail variant is never inferred as a group list", () => {
     const queue = [1, 2].map((i) => item(`g${i}`, "Mail", "Body", { to: "team+list@gmail.com" }));
     expect(inferGroupLists(queue, ["team@gmail.com"])).toEqual([]);
