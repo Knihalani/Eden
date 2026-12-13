@@ -3,7 +3,7 @@
  * part's words read once for both the known test and `pick`), unchanged: the oracle `render-fast.test.ts` compares
  * the packet, `compactText` and `messageParts` with, output for output. Tests only; not exported.
  */
-import { truncateUtf8, utf8Length } from "@eden/primitives";
+import { escapeRegExp, truncateUtf8, utf8Length } from "@eden/primitives";
 import type { Citation, ContextItem } from "@eden/protocol";
 import { safeBlock, safeLine } from "./line";
 import { isStopword } from "./text";
@@ -23,7 +23,18 @@ function addressPairs(value: string): { display: string; email: string }[] {
 function ownParty(display: string, email: string, selfLow: string, first: string): boolean {
   if (!selfLow) return false;
   const d = display.toLowerCase();
-  return d.includes(selfLow) || (!!first && d.includes(first)) || email.toLowerCase().startsWith(`${first}@`);
+  // The first name reads as a word, not a substring: "al" is inside "Sally", and Sally Chen is not Al Rivera.
+  const firstWord = !!first && new RegExp(`(?:^|[^\\p{L}])${escapeRegExp(first)}(?=[^\\p{L}]|$)`, "u").test(d);
+  // Bare-address forms of the user's own mail: the local part flattened reads the full name
+  // ("alrivera", "kaiav.nihalani"), which a first-name prefix never matches.
+  const flatSelf = selfLow.replace(/[^a-z0-9]/g, "");
+  const flatLocal = (email.toLowerCase().split("@")[0] ?? "").replace(/[^a-z0-9]/g, "");
+  return (
+    d.includes(selfLow) ||
+    firstWord ||
+    email.toLowerCase().startsWith(`${first}@`) ||
+    (flatSelf.length > 2 && flatLocal === flatSelf)
+  );
 }
 
 /**
@@ -191,6 +202,8 @@ export function renderPacket(
     self?: string | null;
     /** The user's own name when the copy knows it (D2321, mirrored from render.ts): the anchor after the header. */
     userIs?: string | null;
+    /** `roster` (D2322, mirrored from render.ts): the distinct counterparties lead as Eden's own line. */
+    roster?: boolean;
     /**
      * The implicit address book (D2314): bare addresses resolve to the display names the mailbox itself carries,
      * mined by the lookup from the pool it scored (`mineAddressBook`). Undefined: the local part surfaces, as before.
@@ -282,9 +295,28 @@ export function renderPacket(
       return { ...item, text };
     });
   }
+  const rosterNames: string[] = [];
+  if (options.roster) {
+    const self = options.self ?? options.userIs;
+    const seen = new Set<string>();
+    for (const item of items) {
+      const whom = counterpartyOf(item.meta, self, options.names);
+      if (!whom || seen.has(whom)) continue;
+      seen.add(whom);
+      rosterNames.push(whom);
+      if (rosterNames.length >= 24) break;
+    }
+    let line = `Eden: Threads with: ${rosterNames.join(", ")}.`;
+    while (rosterNames.length > 3 && utf8Length(line) > options.maxBytes / 4) {
+      rosterNames.pop();
+      line = `Eden: Threads with: ${rosterNames.join(", ")}.`;
+    }
+    if (utf8Length(line) > options.maxBytes / 4) rosterNames.length = 0;
+  }
   const lines = [
     HEADER,
     ...(options.userIs ? [`Eden: The user is ${options.userIs} themself, never a contact.`] : []),
+    ...(rosterNames.length >= 3 ? [`Eden: Threads with: ${rosterNames.join(", ")}.`] : []),
     ...(options.lead ? [options.lead] : []),
   ];
   const footer = "</context>";

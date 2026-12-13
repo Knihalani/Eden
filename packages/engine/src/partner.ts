@@ -38,7 +38,7 @@ import { tupleFingerprint52 } from "./fingerprint";
 import { cardNames, CLEARED_STATES, type CardNames, type CardStats } from "./cards";
 import { type ReaderVerdict } from "./reader";
 import { type PushCheckRead } from "./push-check";
-import { timeWindow, type TimeWindow } from "./grounding";
+import { CONTACT_ASK, timeWindow, type TimeWindow } from "./grounding";
 import {
   stripFormInstructions,
   ASKS_WHO,
@@ -1779,6 +1779,8 @@ export class ContextPartner extends PartnerAsk {
       // The user's own name whenever the copy knows it (D2321): the packet is their own sources, their name
       // saturates it, and nothing ever said which name was theirs — independent of compaction, as the anchor is.
       userIs: this.deps.cache.selfOf(s.scope),
+      // A contact enumeration's answer is the counterparties themselves (D2322): they lead the packet.
+      roster: this.config.contactLane && CONTACT_ASK.test(cue.raw),
       // The implicit address book (D2314) reads the whole scored pool, not just the items the frame keeps:
       // the reply that carries the counterparty's display name collapses behind its thread's representative,
       // and mining the kept items alone would never see it.

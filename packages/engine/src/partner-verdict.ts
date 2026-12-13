@@ -89,6 +89,7 @@ import type { Evidence } from "./source-yield";
 import { type ProbeKind } from "./economy";
 import { judgeMessages, parseJudge } from "./judge";
 import {
+  CONTACT_ASK,
   dayOf,
   namesParticipant,
   participantWords,
@@ -6105,6 +6106,10 @@ export abstract class PartnerVerdict extends PartnerCheck {
       // The user's own name, whenever the copy knows it (D2321): the packet is built of their own sources and their
       // name saturates it, and nothing ever said which name was theirs — independent of compaction, as the anchor is.
       userIs: this.deps.cache.selfOf(s.scope),
+      // A contact enumeration's answer is the counterparties themselves (D2322): they lead the packet as Eden's
+      // own line — measured live, a small model handed the item-shaped frame never assembled the list spread
+      // across its bullets and answered "need to check" instead.
+      roster: this.config.contactLane && CONTACT_ASK.test(cue.raw),
       // The ask renders its own packet beside `build`'s (D2267): the window's count is its truth in either, and
       // the seats can no more carry it here than there — measured on the ask path, "how many meetings this week?"
       // answered from the noise the seats held while the count computed away in the delivery path alone.

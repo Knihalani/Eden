@@ -28,7 +28,18 @@ function addressPairs(value: string): { display: string; email: string }[] {
 function ownParty(display: string, email: string, selfLow: string, first: string): boolean {
   if (!selfLow) return false;
   const d = display.toLowerCase();
-  return d.includes(selfLow) || (!!first && d.includes(first)) || email.toLowerCase().startsWith(`${first}@`);
+  // The first name reads as a word, not a substring: "al" is inside "Sally", and Sally Chen is not Al Rivera.
+  const firstWord = !!first && new RegExp(`(?:^|[^\\p{L}])${escapeRegExp(first)}(?=[^\\p{L}]|$)`, "u").test(d);
+  // Bare-address forms of the user's own mail: the local part flattened reads the full name
+  // ("alrivera", "kaiav.nihalani"), which a first-name prefix never matches.
+  const flatSelf = selfLow.replace(/[^a-z0-9]/g, "");
+  const flatLocal = (email.toLowerCase().split("@")[0] ?? "").replace(/[^a-z0-9]/g, "");
+  return (
+    d.includes(selfLow) ||
+    firstWord ||
+    email.toLowerCase().startsWith(`${first}@`) ||
+    (flatSelf.length > 2 && flatLocal === flatSelf)
+  );
 }
 
 /**
@@ -235,6 +246,13 @@ export function renderPacket(
      * the user themself as a contacted party. The line is the anchor: said once, as Eden's own, after the header.
      */
     userIs?: string | null;
+    /**
+     * `roster` (D2322): when the answer is the counterparties themselves — a contact enumeration's threads —
+     * the distinct ones lead the packet as Eden's own line, in the items' own order. Measured live, a small
+     * model handed the item-shaped frame never assembled the list spread across sixteen bullets and answered
+     * "need to check" instead: the enumeration answer is the list, so the list is said. At most 24 names.
+     */
+    roster?: boolean;
     /** Check-authored request links, rendered as quoted data on the item's line. */
     changes?: ReadonlyMap<string, string>;
     changeChars?: number;
@@ -310,10 +328,35 @@ export function renderPacket(
     (options.lead === CANDIDATES_LEAD || options.lead?.startsWith(`${CANDIDATES_LEAD} `))
       ? unsureAskNudge(options.unsureAskTopic)
       : "";
+  const rosterNames: string[] = [];
+  if (options.roster) {
+    // The user's own name anchors the filter even when compaction did not need it (D2322): `self` is only
+    // computed for compaction, so a noncompact packet would otherwise list the user as a contact on the line
+    // after the one that says they are not one.
+    const self = options.self ?? options.userIs;
+    const seen = new Set<string>();
+    for (const item of items) {
+      const whom = counterpartyOf(item.meta, self, options.names);
+      if (!whom || seen.has(whom)) continue;
+      seen.add(whom);
+      rosterNames.push(whom);
+      if (rosterNames.length >= 24) break;
+    }
+    // The line leads the packet, so its bytes come out of the same budget the items render into: a roster that
+    // eats a small packet lists contacts without the threads they name. It keeps a quarter of the frame at
+    // most, dropping the tail's names first — the bullets below still carry their own attribution.
+    let line = `Eden: Threads with: ${rosterNames.join(", ")}.`;
+    while (rosterNames.length > 3 && utf8Length(line) > options.maxBytes / 4) {
+      rosterNames.pop();
+      line = `Eden: Threads with: ${rosterNames.join(", ")}.`;
+    }
+    if (utf8Length(line) > options.maxBytes / 4) rosterNames.length = 0;
+  }
   const lines = [
     HEADER,
     ...(options.today ? [`Eden: Today is ${options.today}.`] : []),
     ...(options.userIs ? [`Eden: The user is ${options.userIs} themself, never a contact.`] : []),
+    ...(rosterNames.length >= 3 ? [`Eden: Threads with: ${rosterNames.join(", ")}.`] : []),
     ...(options.packetCoversLine ? [PACKET_COVERS_LINE] : []),
     ...(options.lead ? [options.lead] : []),
     ...(unsure ? [unsure] : []),
