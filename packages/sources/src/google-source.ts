@@ -245,10 +245,10 @@ function gmailItem(m: GmailMessage, sourceId: string): ContextItem {
   // The header block's bytes are reserved before the body's: a long body must not truncate the tail away —
   // the sender, the recipients and the date are the text's whole indexing of who and when (review of D2343).
   const tail = [
-    `\nFrom: ${header("from")}`,
+    `\nFrom: ${header("from").slice(0, 200)}`,
     toLine ? `To: ${toLine}` : "",
     ccLine ? `Cc: ${ccLine}` : "",
-    header("date") ? `Date: ${header("date")}` : "",
+    header("date") ? `Date: ${header("date").slice(0, 60)}` : "",
   ]
     .filter(Boolean)
     .join("\n");
