@@ -48,7 +48,7 @@ import { clearParts } from "./render";
 import type { FrozenDisk } from "./persist";
 import { head, termIds } from "./text";
 import { stemWord } from "./intent";
-import { inferUserIdentity, type UserIdentity } from "./mailbox";
+import { addressPairs, inferUserIdentity, type UserIdentity } from "./mailbox";
 import { orgLabel } from "./parties";
 
 const NO_TERMS = new Uint32Array(0);
@@ -766,14 +766,76 @@ function factDays(f: DayFacts): number[] {
 // indexed. The connector's text carries the lines for the items it hydrates now (D2343), but a copy frozen
 // before then keeps its text as it was — while the addressing rode meta all along. Indexing it here means a
 // restart's rebuild — the drain blob's form — indexes every recipient the copy ever knew, no rehydration of
-// sixteen thousand items. What the text already carries is not counted twice.
+// sixteen thousand items. A recipient whose address the text already carries is not counted twice; the cap
+// keeps a mass recipient list from swamping the body and ends at a whole recipient, never a fragment.
+const RECIPIENT_INDEX_CHARS = 500;
+const ADDRESSING_WORD_CHAR = /[\p{L}\p{N}]/u;
+
+/** `haystack.includes(needle)` at a token edge: "sam" inside "samsung" is not the recipient already carried. */
+function includesAddressing(haystack: string, needle: string): boolean {
+  let at = 0;
+  while ((at = haystack.indexOf(needle, at)) >= 0) {
+    const before = at === 0 ? "" : haystack[at - 1]!;
+    const after = haystack[at + needle.length] ?? "";
+    if (!ADDRESSING_WORD_CHAR.test(before) && !ADDRESSING_WORD_CHAR.test(after)) return true;
+    at++;
+  }
+  return false;
+}
+
 function indexedText(item: ContextItem): string {
   const meta = item.meta;
   if (!meta) return item.text;
+  let textLow: string | undefined;
+  const carried = (needle: string): boolean => {
+    if (!needle) return false;
+    if (includesAddressing(item.text, needle)) return true;
+    textLow ??= item.text.toLowerCase();
+    return includesAddressing(textLow, needle.toLowerCase());
+  };
+  const seen = new Set<string>();
   let extra = "";
   for (const k of ["to", "cc"]) {
     const v = meta[k];
-    if (typeof v === "string" && v.length > 0 && !item.text.includes(v)) extra += `\n${v.slice(0, 500)}`;
+    if (typeof v !== "string" || v.length === 0) continue;
+    let room = RECIPIENT_INDEX_CHARS;
+    // Recipients join with commas in a raw mail header and with semicolons in the MCP contract; a comma inside
+    // quotes is the display name's own ("Lee, Dana"), never a delimiter. Entries without an address still count:
+    // a connector can know a recipient only by display name.
+    const parts = v
+      .split(/[;,](?=(?:[^"]*"[^"]*")*[^"]*$)/)
+      .map((part) => part.trim())
+      .filter(Boolean);
+    for (const [index, part] of parts.entries()) {
+      // A header clipped inside an angle address is no recipient at all; a display-only tail at the connector's
+      // own 500-character cap may be the clipped half of one, so it is left out rather than indexed as a name.
+      if ((part.match(/</g)?.length ?? 0) > (part.match(/>/g)?.length ?? 0)) continue;
+      const pairs = addressPairs(part);
+      const fallback = part.replace(/"/g, "").replace(/\s+/g, " ").trim();
+      const clippedTail = v.length === RECIPIENT_INDEX_CHARS && index === parts.length - 1;
+      const recipients = pairs.length > 0 ? pairs : fallback && !clippedTail ? [{ display: fallback, email: "" }] : [];
+      for (const { display, email } of recipients) {
+        const name = display.replace(/\s+/g, " ").trim();
+        const key = email ? `@${email.toLowerCase()}` : name.toLowerCase();
+        if (!key || seen.has(key)) continue;
+        seen.add(key);
+        const nameCarried = carried(name);
+        const emailCarried = carried(email);
+        let line = "";
+        if (email && name) {
+          if (!nameCarried && !emailCarried) line = `${name} <${email}>`;
+          else if (!nameCarried) line = name;
+          else if (!emailCarried) line = email;
+        } else if (email) {
+          if (!emailCarried) line = email;
+        } else if (!nameCarried) line = name;
+        // A recipient too long for the room left yields only its whole address, never a partial display name.
+        if (line.length > room && email && !emailCarried && email.length <= room) line = email;
+        if (!line || line.length > room) continue;
+        extra += `\n${line}`;
+        room -= line.length + 1;
+      }
+    }
   }
   return extra.length === 0 ? item.text : `${item.text}${extra}`;
 }
@@ -1574,7 +1636,12 @@ export class ItemCache {
         continue;
       }
       const from = madeFrom.get(item);
-      if (old && indexedText(old.item) === indexedText(item) && old.item.title === item.title) {
+      if (
+        old &&
+        old.item.title === item.title &&
+        ((old.item.text === item.text && old.item.meta?.to === item.meta?.to && old.item.meta?.cc === item.meta?.cc) ||
+          indexedText(old.item) === indexedText(item))
+      ) {
         // Same words, so the index and sketch stand; the rest (url, meta, updatedAt) is taken from the new copy. Its
         // people are counted again: its meta may name others.
         const metaSame = sameMeta(old.item, item);

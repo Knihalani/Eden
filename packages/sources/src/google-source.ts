@@ -285,7 +285,8 @@ function gmailItem(m: GmailMessage, sourceId: string): ContextItem {
     // All of them, not the first: a forwarded item carries one Delivered-To per hop, and the delivery
     // that reached the user can sit in any of them.
     const value = headerAll(name);
-    if (value) meta[key] = value.slice(0, 500);
+    // Recipient lists cap at their boundary exactly as the text's do: a fragment in meta is not a recipient.
+    if (value) meta[key] = key === "to" || key === "cc" ? capList(value, 500) : value.slice(0, 500);
   }
   // The mailbox's own tab classification (D2342): Gmail labels every message CATEGORY_PROMOTIONS, _SOCIAL,
   // _UPDATES or _FORUMS — the bulk verdict its classifier already computed, free inside the full fetch. The
