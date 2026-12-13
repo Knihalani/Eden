@@ -502,7 +502,11 @@ export class SourceFanout {
     s.breaker.success(epoch);
     try {
       if (options.turn) await options.turn(); // Only when asked: an await here moves the funnel's card batching.
-      return { items: await this.redactListed(page.items, signal, options.reuse), next: page.next };
+      return {
+        items: await this.redactListed(page.items, signal, options.reuse),
+        next: page.next,
+        ...(page.coveredTo !== undefined ? { coveredTo: page.coveredTo } : {}),
+      };
     } catch {
       // Our gate failed, not the source: no page, and nothing unredacted held.
       return "error";

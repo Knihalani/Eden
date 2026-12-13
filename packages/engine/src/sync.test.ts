@@ -461,6 +461,40 @@ describe("background sync (D57)", () => {
     });
   });
 
+  test("D2339: a phased walk's coverage report, not its deepest stray item, sets the depth frontier", async () => {
+    // The page's items reach forty days back but its coverage honestly reaches only two (a phased walk filling
+    // one sparse slice of the calendar first): everything the frontier feeds — the depth line, the horizon, the
+    // stats — reads the source's number, and a page without one derives the depth from its items as before.
+    const day = 24 * HOUR;
+    const docs = Array.from({ length: 4 }, (_, i) => ({
+      ref: `m${i}`,
+      title: `Note ${i}`,
+      text: `body ${i}`,
+      at: T0 - (i === 0 ? 1 : 39 + i) * day,
+    }));
+    const horizon = { syncBackfillHorizonMs: 1.5 * day };
+    const covered = T0 - 2 * day;
+    const src = new ListSource("mail", docs);
+    const listing = src.list.bind(src);
+    src.list = async (sc, cursor, limit) => ({ ...(await listing(sc, cursor, limit)), coveredTo: covered });
+    const { partner } = setup([src], horizon);
+    partner.sync!.track(scope);
+    for (let i = 0; i < 10 && !partner.sync!.warm(scope); i++) await partner.sync!.tick();
+    expect(partner.sync!.warm(scope)).toBe(true);
+    // The first page's items reach forty days back; the horizon cut on the coverage report (two days), and the
+    // depth answers two days — not the forty a stray deep item would have claimed.
+    expect(partner.sync!.depthOf(scope, ["mail"])).toBe(covered);
+
+    const plain = new ListSource(
+      "crm",
+      docs.map((d) => ({ ...d, ref: `c${d.ref.slice(1)}` })),
+    );
+    const control = setup([plain], horizon);
+    control.partner.sync!.track(scope);
+    for (let i = 0; i < 10 && !control.partner.sync!.warm(scope); i++) await control.partner.sync!.tick();
+    expect(control.partner.sync!.depthOf(scope, ["crm"])).toBe(T0 - 40 * day);
+  });
+
   test("D2303: without the horizon the backfill walks the whole listing in one pass", async () => {
     const day = 24 * HOUR;
     const src = new ListSource(
