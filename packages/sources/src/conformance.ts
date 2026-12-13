@@ -69,35 +69,41 @@ function capabilities(item: ContextItem): {
   };
 }
 
-/** The capabilities one page of a source's items supports, as fractions of the page. An empty page measures nothing. */
-export function measureConformance(items: ContextItem[]): Conformance {
+function identifierCounts(items: ContextItem[]): { ids: Map<string, number>; refs: Map<string, number> } {
   const ids = new Map<string, number>();
   const refs = new Map<string, number>();
   for (const item of items) {
     if (item.id) ids.set(item.id, (ids.get(item.id) ?? 0) + 1);
     if (item.ref) refs.set(item.ref, (refs.get(item.ref) ?? 0) + 1);
   }
+  return { ids, refs };
+}
+
+function addCapabilities(item: ContextItem, tally: Omit<Conformance, "count" | "identified">): void {
+  const caps = capabilities(item);
+  if (caps.timed) tally.timed += 1;
+  if (caps.authored) tally.authored += 1;
+  if (caps.addressed) tally.addressed += 1;
+  if (caps.threadable) tally.threadable += 1;
+}
+
+/** The capabilities one page of a source's items supports, as fractions of the page. An empty page measures nothing. */
+export function measureConformance(items: ContextItem[]): Conformance {
+  const { ids, refs } = identifierCounts(items);
   let identified = 0;
-  let timed = 0;
-  let authored = 0;
-  let addressed = 0;
-  let threadable = 0;
+  const tally = { timed: 0, authored: 0, addressed: 0, threadable: 0 };
   for (const item of items) {
     if (ids.get(item.id) === 1 && refs.get(item.ref) === 1) identified += 1;
-    const caps = capabilities(item);
-    if (caps.timed) timed += 1;
-    if (caps.authored) authored += 1;
-    if (caps.addressed) addressed += 1;
-    if (caps.threadable) threadable += 1;
+    addCapabilities(item, tally);
   }
   const n = Math.max(1, items.length);
   return {
     count: items.length,
     identified: identified / n,
-    timed: timed / n,
-    authored: authored / n,
-    addressed: addressed / n,
-    threadable: threadable / n,
+    timed: tally.timed / n,
+    authored: tally.authored / n,
+    addressed: tally.addressed / n,
+    threadable: tally.threadable / n,
   };
 }
 
