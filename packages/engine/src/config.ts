@@ -345,9 +345,9 @@ export interface EngineConfig {
   syncBackfillHorizonMs: number;
   /**
    * `syncRestMs` (D2303, five minutes in the default): the lazy depth continuation's slowest pace — one page per
-   * source per interval while extraction is backed up, a tenth of it while the queue is clear (D2332) — so the
-   * deepening drip never floods the source's quota or the extraction queue the way the initial backfill's full-rate
-   * walk did. With `syncBackfillHorizonMs` 0, unused.
+   * source per interval while extraction is backed up or cannot hold the page, a tenth of it while the queue is
+   * clear with the page's room (D2332, D2333) — so the deepening drip never floods the source's quota or the extraction
+   * queue the way the initial backfill's full-rate walk did. With `syncBackfillHorizonMs` 0, unused.
    */
   syncRestMs: number;
   /** Reserve at most a quarter of the sync cap for reader-gate constraint wording. On by default. */

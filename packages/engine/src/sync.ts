@@ -55,9 +55,9 @@ export interface SyncOptions {
   backfillHorizonMs?: number;
   /**
    * `syncRestMs` (D2303, with `backfillHorizonMs`): the lazy depth continuation's slowest pace — one page per
-   * source per interval while extraction is backed up, a tenth of it while the queue is clear (D2332) — resuming
-   * where the backfill stopped, so the deepening drip never floods the source's quota or the extraction queue the
-   * way the initial full-rate walk did.
+   * source per interval while extraction is backed up or cannot hold the page, a tenth of it while the queue is
+   * clear with the page's room (D2332, D2333) — resuming where the backfill stopped, so the deepening drip never floods
+   * the source's quota or the extraction queue the way the initial full-rate walk did.
    */
   restMs?: number;
   /**
@@ -196,6 +196,8 @@ export interface SyncDeps {
   onListed?: (scope: Scope, ids: string[]) => void;
   /** The user's extraction backlog in items, when cards run: the rest pace reads it (D2332). */
   extractionBacklog?: (scope: Scope) => number;
+  /** Room in the user's extraction queue before its bound, when cards run: the rest pace reads it (D2333). */
+  extractionRoom?: (scope: Scope) => number;
   /** Span tracing (`spans.ts`): each listing call is a `sync.list` span naming its phase; absent or null when off. */
   tracer?: Tracer | null;
   /**
@@ -2007,17 +2009,21 @@ export class SyncManager {
    * whole again (D264); one past half the user's `maxItems` stops, and the copy stays cut (searched live, as before).
    */
   /**
-   * The source's rest interval (D2332): the extraction queue's depth is the pace's governor — the connector already
-   * paces its own quota inside the page, so a clear pipeline takes the next page after a tenth of the interval,
-   * and only a backed-up queue (two pages deep or more) waits the whole of it. Measured on the real box: the fixed
-   * five-minute ceiling read six items a minute where the source's own pacing sustained ninety-five, depth growth
-   * of days for no protecting reason; the extraction flood the interval exists to prevent is the queue's length,
-   * not the page's rate.
+   * The source's rest interval (D2332, room in D2333): the extraction queue's depth and room are the pace's
+   * governor — the connector already paces its own quota inside the page, so a clear pipeline with room for the page
+   * takes it after a tenth of the interval, and only a backed-up queue (two pages deep or more) or one the page
+   * would overflow waits the whole of it. Measured on the real box: the fixed five-minute ceiling read six items a
+   * minute where the source's own pacing sustained ninety-five, depth growth of days for no protecting reason; the
+   * extraction flood the interval exists to prevent is the queue's length and bound, not the page's rate.
    */
   private restIntervalMs(u: UserSync): number {
     const backlog = this.deps.extractionBacklog?.(u.scope) ?? 0;
+    // A page read faster than the queue can hold it drops the items' extractions, and a later listing never
+    // requeues an unchanged item. With no extraction wired there is nothing to protect, so room is the page's.
+    const room = this.deps.extractionRoom?.(u.scope) ?? this.o.pageSize;
     const full = this.o.restMs!;
-    return backlog >= this.o.pageSize * 2 ? full : Math.max(1, Math.floor(full / 10));
+    const fast = backlog < this.o.pageSize * 2 && room >= this.o.pageSize;
+    return fast ? Math.max(1, Math.floor(full / 10)) : full;
   }
 
   /** The continuation's tick: every resting source due under the drip's pace reads one page, lanes abreast. */

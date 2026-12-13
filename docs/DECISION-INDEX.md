@@ -112,6 +112,7 @@ Statuses are read from the text by heuristics, so read the row before relying on
 | D2330 | 2026-12-13 | Adopted: the depth line qualifies only the bounded sources and keys absence on the answer's emptiness, amending D2328. | adopted |
 | D2331 | 2026-12-13 | Adopted: the month pin reads the year however it is written beside the month, amending D2329. | adopted |
 | D2332 | 2026-12-13 | Adopted: the deepening drip's pace reads the extraction queue's depth. | adopted |
+| D2333 | 2026-12-13 | Adopted: the deepening drip's fast pace requires extraction queue room, amending D2332. | adopted |
 | D2309 | 2026-12-12 | Adopted: one thread seats once — the collapse is by conversation, not content. | adopted |
 | D2308 | 2026-12-12 | Adopted: the gmail quota pacer reads the published per-user budget at the cost of the format it asks. | adopted |
 | D2307 | 2026-12-12 | Adopted: the google connectors mint their items' ids — the sync had never stored one. | adopted |
