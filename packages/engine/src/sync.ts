@@ -740,6 +740,34 @@ export class SyncManager {
     return shallowest;
   }
 
+  /**
+   * The copy's depth as it stands, per user and source (D2338): how many items each source holds, where its walk's
+   * frontier sits, whether it is read whole, and the cap's trim boundary once it binds. Depth was invisible before —
+   * the drip read pages for days while the frontier never moved, and no counter could say whether the walk was
+   * stalled, suppressed at the cap, or simply slow. The stats line carries it once a minute; a frozen frontier is
+   * now a measurement, not a mystery.
+   */
+  progress(): Record<string, unknown> {
+    const out: Record<string, unknown> = {};
+    for (const u of this.users.values()) {
+      const sources: Record<string, unknown> = {};
+      for (const s of u.sources.values()) {
+        sources[s.id] = {
+          items: s.ids.size,
+          ...(s.exhausted ? { exhausted: true } : {}),
+          ...(Number.isFinite(s.frontier) ? { frontier: s.frontier } : {}),
+        };
+      }
+      out[u.key] = {
+        items: this.total(u),
+        cap: this.o.maxItems,
+        ...(u.cutAt > -Infinity ? { cutAt: u.cutAt } : {}),
+        sources,
+      };
+    }
+    return out;
+  }
+
   /** Whether any of the user's sources is still in its first pass: the copy of their world is incomplete. */
   backfillIncomplete(scope: Scope, listableIds?: readonly string[]): boolean {
     const u = this.users.get(scopeKey(scope));
