@@ -117,6 +117,22 @@ function inferDeliveredOwners(items: readonly ContextItem[]): string[] {
   return confident(hops, hopItems.length);
 }
 
+/**
+ * The mailbox key ownership evidence means. Gmail's own consumer mailboxes ignore dots in the local part and
+ * discard every plus tag, so `robin.carter+list@gmail.com` is the same evidenced mailbox as
+ * `robincarter@gmail.com`; other providers can treat both as distinct, so only the consumer Gmail domains fold.
+ */
+export function ownerAddressKey(address: string): string {
+  const lower = address.toLowerCase();
+  const at = lower.lastIndexOf("@");
+  if (at < 0) return lower;
+  const local = lower.slice(0, at);
+  const domain = lower.slice(at + 1);
+  if (domain !== "gmail.com" && domain !== "googlemail.com") return lower;
+  const untagged = local.split("+", 1)[0]!;
+  return `${untagged.replaceAll(".", "")}@gmail.com`;
+}
+
 /** An address header's (display, email) pairs: angled first, bare addresses when no angle carries one. */
 export function addressPairs(value: string): { display: string; email: string }[] {
   const pairs: { display: string; email: string }[] = [];

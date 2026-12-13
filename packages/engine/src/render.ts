@@ -4,7 +4,7 @@ import { sanitizeForStore } from "@eden/redact";
 import { safeBlock, safeLine } from "./line";
 import { isStopword, readWordUnit, WORD_UNITS } from "./text";
 import { checkedFact } from "./checked-facts";
-import { addressPairs } from "./mailbox";
+import { addressPairs, ownerAddressKey } from "./mailbox";
 import { stemWord } from "./intent";
 
 /**
@@ -31,7 +31,7 @@ function ownIdentity(self: string | null | undefined, userAddresses?: readonly s
     first,
     firstWord: first ? new RegExp(`(?:^|[^\\p{L}])${escapeRegExp(first)}(?=[^\\p{L}]|$)`, "u") : undefined,
     flatSelf: selfLow.replace(/[^a-z0-9]/g, ""),
-    addresses: userAddresses?.length ? new Set(userAddresses.map((a) => a.toLowerCase())) : undefined,
+    addresses: userAddresses?.length ? new Set(userAddresses.map(ownerAddressKey)) : undefined,
   };
 }
 
@@ -42,7 +42,7 @@ function ownIdentity(self: string | null | undefined, userAddresses?: readonly s
 function ownParty(display: string, email: string, own: OwnIdentity): boolean {
   // Exact ownership evidence is the whole filter when it exists: the name heuristic would otherwise swallow
   // a same-first-name contact at a different address.
-  if (own.addresses) return own.addresses.has(email.toLowerCase());
+  if (own.addresses) return own.addresses.has(ownerAddressKey(email));
   if (!own.selfLow) return false;
   const d = display.toLowerCase();
   // The first name reads as a word, not a substring: "al" is inside "Sally", and Sally Chen is not Al Rivera.

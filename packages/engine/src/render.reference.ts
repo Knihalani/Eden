@@ -19,6 +19,18 @@ function addressPairs(value: string): { display: string; email: string }[] {
   return pairs;
 }
 
+/** Gmail consumer-mailbox ownership key, mirrored from mailbox.ts: dots and plus tags are the same mailbox. */
+function ownerAddressKey(address: string): string {
+  const lower = address.toLowerCase();
+  const at = lower.lastIndexOf("@");
+  if (at < 0) return lower;
+  const local = lower.slice(0, at);
+  const domain = lower.slice(at + 1);
+  if (domain !== "gmail.com" && domain !== "googlemail.com") return lower;
+  const untagged = local.split("+", 1)[0]!;
+  return `${untagged.replaceAll(".", "")}@gmail.com`;
+}
+
 /** Who the user is evidenced to be, normalized once for a scan: exact owned addresses, then the name heuristic. */
 interface OwnIdentity {
   selfLow: string;
@@ -36,7 +48,7 @@ function ownIdentity(self: string | null | undefined, userAddresses?: readonly s
     first,
     firstWord: first ? new RegExp(`(?:^|[^\\p{L}])${escapeRegExp(first)}(?=[^\\p{L}]|$)`, "u") : undefined,
     flatSelf: selfLow.replace(/[^a-z0-9]/g, ""),
-    addresses: userAddresses?.length ? new Set(userAddresses.map((a) => a.toLowerCase())) : undefined,
+    addresses: userAddresses?.length ? new Set(userAddresses.map(ownerAddressKey)) : undefined,
   };
 }
 
@@ -47,7 +59,7 @@ function ownIdentity(self: string | null | undefined, userAddresses?: readonly s
 function ownParty(display: string, email: string, own: OwnIdentity): boolean {
   // Exact ownership evidence is the whole filter when it exists: the name heuristic would otherwise swallow
   // a same-first-name contact at a different address.
-  if (own.addresses) return own.addresses.has(email.toLowerCase());
+  if (own.addresses) return own.addresses.has(ownerAddressKey(email));
   if (!own.selfLow) return false;
   const d = display.toLowerCase();
   // The first name reads as a word, not a substring: "al" is inside "Sally", and Sally Chen is not Al Rivera.

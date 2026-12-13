@@ -1163,6 +1163,24 @@ describe("the user identity anchor (D2321)", () => {
     expect(out).toBe(referenceRender([incoming], options));
   });
 
+  test("Gmail dots and plus tags are the evidenced user's same mailbox", () => {
+    for (const recipient of ["robin.carter@gmail.com", "robincarter+angel@gmail.com"]) {
+      const incoming = {
+        id: "m1",
+        ref: "m1",
+        sourceId: "mail",
+        title: "Re: Angels",
+        text: "Happy to make the introduction.",
+        meta: { to: recipient, from: "Dana Lee <dana@corp-mail.co>" },
+      };
+      const options = { maxBytes: 1_200, userIs: "Robin Carter", userAddresses: ["robincarter@gmail.com"] };
+      const out = renderPacket([incoming], options);
+      expect(out).toContain("(with Dana Lee)");
+      expect(out).not.toContain("(with robin");
+      expect(out).toBe(referenceRender([incoming], options));
+    }
+  });
+
   test("owned addresses retire the frequency heuristic even when they carry no name", () => {
     const incoming = {
       id: "m1",
