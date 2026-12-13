@@ -657,12 +657,16 @@ const ROLE_KEYS: Record<string, string[]> = {
   cc: ["cc", "ccRecipients"],
 };
 
-/** People entries of a value, appended: strings as given, objects as "Display Name <email>" (the user's own out). */
-function collectPerson(v: unknown, into: string[]): void {
+/**
+ * People entries of a value, appended: strings as given, objects as "Display Name <email>". The user's own entry
+ * (`self: true`) is left out of a counterparty list but kept in a role: attribution and the outbound lane read
+ * who wrote the thing, and a sent mail's writer is the user (D2336).
+ */
+function collectPerson(v: unknown, into: string[], keepSelf = false): void {
   if (into.length >= 30) return;
   if (typeof v === "string" && v.trim()) into.push(v.trim().slice(0, 200));
-  else if (Array.isArray(v)) v.forEach((x) => collectPerson(x, into));
-  else if (v && typeof v === "object" && !(v as Row).self) {
+  else if (Array.isArray(v)) v.forEach((x) => collectPerson(x, into, keepSelf));
+  else if (v && typeof v === "object" && (keepSelf || !(v as Row).self)) {
     const p = v as Row;
     const name = str(p.displayName) ?? str(p.name) ?? "";
     const email = str(p.email) ?? str(p.address) ?? "";
@@ -678,7 +682,7 @@ function rolesOf(row: Row): Record<string, string> {
   const roles: Record<string, string> = {};
   for (const [role, keys] of Object.entries(ROLE_KEYS)) {
     const entries: string[] = [];
-    for (const k of keys) collectPerson(row[k], entries);
+    for (const k of keys) collectPerson(row[k], entries, true);
     if (entries.length > 0) roles[role] = entries.join("; ");
   }
   return roles;
@@ -703,7 +707,7 @@ export function structureOf(row: Row): Record<string, string> | undefined {
       break;
     }
   }
-  if (people.length === 0 && !start) return undefined;
+  if (people.length === 0 && !start && Object.keys(roles).length === 0) return undefined;
   return { ...(people.length ? { people: people.join("; ") } : {}), ...(start ? { start } : {}), ...roles };
 }
 
