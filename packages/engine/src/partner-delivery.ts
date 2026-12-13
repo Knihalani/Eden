@@ -1405,7 +1405,20 @@ export abstract class PartnerDelivery extends PartnerCore {
         // The bulk factor composes over the ordering's terms exactly as the noise judgment does — but never the
         // admission: demote, never ban. A bulk item genuinely the only match still enters, ranked below anything
         // personal (D2344); admission's sub-0.25 path is the reader verdict's alone.
-        const bulkW = bulkSeeking || !bulkMail(h.item) ? 1 : this.config.bulkScore;
+        // The engagement prong (D2346): a sender the copy never once shows among the user's recipients, writing
+        // again and again, is bulk whatever the source — gmail's classification only ever rode gmail's items,
+        // and copies written before it did carry none. One factor whichever prong detects it: the two are the
+        // same evidence read two ways, not independent confirmations, so a doubly-marked item demotes once.
+        const senderBulk = (() => {
+          if (bulkSeeking) return false;
+          const from = h.item.meta?.from;
+          if (typeof from !== "string") return false;
+          const address = from.match(/[\w.+-]+@[\w.-]+\.[a-z]{2,}/i)?.[0];
+          if (address === undefined) return false;
+          const eng = cache.engagementOf(s.scope, address);
+          return eng.in >= 3 && eng.out === 0;
+        })();
+        const bulkW = bulkSeeking || (!bulkMail(h.item) && !senderBulk) ? 1 : this.config.bulkScore;
         const weight = noise * bulkW;
         const denseScored =
           cosine === undefined

@@ -965,6 +965,64 @@ describe("no-model fallback limits (D36)", () => {
     expect(ids).toEqual(["notes:br"]);
   });
 
+  test("a repeat sender the user never writes to demotes as bulk whatever the source (D2346)", async () => {
+    // No tab classification rides these (a non-gmail source, a copy written before it did): three bulletins from
+    // one sender, never once among the user's recipients, against the same personal note as the tabbed case.
+    const bulk = (i: number) => ({
+      ref: `nl${i}`,
+      title: `Budget review outcome bulletin ${i}`,
+      text: "Budget review outcome news",
+      meta: { from: "Bulletin Desk <desk@bulletins.example>" },
+    });
+    const docs = [
+      bulk(1),
+      bulk(2),
+      bulk(3),
+      { ref: "br", title: "Notes", text: "The budget review outcome was approved", meta: { from: "dana@example.com" } },
+    ];
+    const { ids } = await run(docs, "what was the budget review outcome");
+    expect(ids[0]).toBe("notes:br");
+  });
+
+  test("a list that writes To: itself does not escape the demotion (review of D2346)", async () => {
+    // The worst offenders' exact shape: every issue is From the list, To the list. Counted naively as a
+    // recipient, the list would read as someone the user writes to — the self-recipient is no evidence.
+    const bulk = (i: number) => ({
+      ref: `nl${i}`,
+      title: `Budget review outcome bulletin ${i}`,
+      text: "Budget review outcome news",
+      meta: { from: "desk@bulletins.example", to: "desk@bulletins.example" },
+    });
+    const docs = [
+      bulk(1),
+      bulk(2),
+      bulk(3),
+      { ref: "br", title: "Notes", text: "The budget review outcome was approved", meta: { from: "dana@example.com" } },
+    ];
+    const { ids } = await run(docs, "what was the budget review outcome");
+    expect(ids[0]).toBe("notes:br");
+  });
+
+  test("a sender the user writes to never reads as bulk, however often they write (D2346)", async () => {
+    const wrote = (i: number) => ({
+      ref: `d${i}`,
+      title: `Budget review outcome thread ${i}`,
+      text: "Budget review outcome news",
+      meta: { from: "dana@example.com", to: "kaiav@example.com" },
+    });
+    const sent = {
+      ref: "out",
+      title: "Re: budget",
+      text: "Thanks Dana",
+      meta: { from: "kaiav@example.com", to: "dana@example.com" },
+    };
+    // Dana writes often and is written to: full weight. Without the exemption her threads would sink as bulk.
+    const docs = [wrote(1), wrote(2), wrote(3), sent];
+    const { ids } = await run(docs, "what was the budget review outcome");
+    expect(ids.length).toBeGreaterThan(0);
+    expect(ids[0]).toMatch(/^notes:d/);
+  });
+
   test("a bulk-seeking ask reads no demotion: the newsletter is the answer, not the noise (D2344)", async () => {
     // Both items hold the question's words; at one seat only the top scores. The demotion would hand the seat to
     // the personal note — the exception keeps the newsletter first, the classification being the answer here.
