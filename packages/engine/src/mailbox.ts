@@ -3,10 +3,10 @@ import type { ContextItem } from "@eden/protocol";
 
 /** An address on a mail's To or Cc line (header block only; bounded). */
 export const MAIL_TO = /^(?:to|cc):[^\n]*$/gim;
-export const MAIL_ADDRESS = /[\w.+-]{1,64}@[\w-]{1,63}(?:\.[\w-]{1,63}){1,4}/g;
+export const MAIL_ADDRESS = /[\w.+-]{1,64}@[\w-]{1,63}(?:\.[\w-]{1,63}){1,126}/g;
 
 /** A strict mailbox shape: what inference extracted already, revalidated before it reaches any prompt. */
-export const MAIL_ADDRESS_STRICT = /^[\w.+-]{1,64}@[\w-]{1,63}(?:\.[\w-]{1,63}){1,4}$/;
+export const MAIL_ADDRESS_STRICT = /^[\w.+-]{1,64}@[\w-]{1,63}(?:\.[\w-]{1,63}){1,126}$/;
 
 /**
  * RFC 2606 reserved documentation namespaces — example.com/net/org and the .example/.test/.invalid
@@ -133,17 +133,37 @@ export function ownerAddressKey(address: string): string {
   return `${untagged.replaceAll(".", "")}@gmail.com`;
 }
 
-const ANGLED_ADDRESS = /(?:"([^"]+)"|([^,<]+?))??\s*<([^<>\s]+@[^<>\s]+)>/g;
-const BARE_ADDRESS = /[\w.+-]{1,64}@[\w-]{1,63}(?:\.[\w-]{1,63}){1,4}/g;
+const ANGLED_ADDRESS = /\s*(?:"([^"]+)"|([^,<]+?))??\s*<([^<>\s]+@[^<>\s]+)>/g;
+const BARE_ADDRESS = /[\w.+-]{1,64}@[\w-]{1,63}(?:\.[\w-]{1,63}){1,126}/g;
+
+type CommentMaskState = { chars: string[]; quoted: boolean; escaped: boolean; depth: number };
+
+function blankCommentChar(state: CommentMaskState, char: string, index: number): void {
+  state.chars[index] = " ";
+  if (state.escaped) state.escaped = false;
+  else if (char === "\\") state.escaped = true;
+  else if (char === "(") state.depth += 1;
+  else if (char === ")") state.depth -= 1;
+}
+
+function readUnmaskedChar(state: CommentMaskState, char: string, index: number): void {
+  if (state.escaped) state.escaped = false;
+  else if (state.quoted && char === "\\") state.escaped = true;
+  else if (char === '"') state.quoted = !state.quoted;
+  else if (!state.quoted && char === "(") {
+    state.depth = 1;
+    state.chars[index] = " ";
+  }
+}
 
 /** Header comments blanked to same-length spaces: positions survive, but an address inside one is never a mailbox. */
 function maskComments(value: string): string {
-  let out = value;
-  for (;;) {
-    const next = out.replace(/\([^()]*\)/g, (comment) => " ".repeat(comment.length));
-    if (next === out) return out;
-    out = next;
+  const state: CommentMaskState = { chars: [...value], quoted: false, escaped: false, depth: 0 };
+  for (const [index, char] of state.chars.entries()) {
+    if (state.depth > 0) blankCommentChar(state, char, index);
+    else readUnmaskedChar(state, char, index);
   }
+  return state.chars.join("");
 }
 
 /** An address header's (display, email) pairs: angles carry their display; bare addresses outside them count too. */

@@ -124,6 +124,13 @@ describe("inferMailboxOwners: confident, recipients-only, alias-aware", () => {
     ]);
   });
 
+  test("literal parentheses survive inside quoted display names", () => {
+    expect(addressPairs('"Acme (UK)" <acme@corp-mail.co>, "Acme (US)" <acme-us@corp-mail.co>')).toEqual([
+      { display: "Acme (UK)", email: "acme@corp-mail.co" },
+      { display: "Acme (US)", email: "acme-us@corp-mail.co" },
+    ]);
+  });
+
   test("a canonical owner's Gmail variant is never inferred as a group list", () => {
     const queue = [1, 2].map((i) => item(`g${i}`, "Mail", "Body", { to: "team+list@gmail.com" }));
     expect(inferGroupLists(queue, ["team@gmail.com"])).toEqual([]);

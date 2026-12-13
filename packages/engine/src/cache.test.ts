@@ -315,6 +315,24 @@ describe("userNameOf: the packet anchor's conservative user identity (D2321)", (
     expect(cache.userAddressesOf(u)).toEqual(["robin@example.xn--p1ai"]);
   });
 
+  test("a deep delivery domain is the evidenced mailbox, never a truncated one", () => {
+    const cache = new ItemCache();
+    const u = { tenantId: "t", userId: "u1" };
+    cache.put(
+      u,
+      [1, 2, 3, 4, 5].map((i) =>
+        gmail(i, {
+          from: "Dana Lee <dana@corp-mail.co>",
+          to: "Robin Carter <robin@a.b.c.d.e.mail-example.co>",
+          "delivered-to": "robin@a.b.c.d.e.mail-example.co",
+        }),
+      ),
+      0,
+    );
+    expect(cache.userNameOf(u)).toBe("Robin Carter");
+    expect(cache.userAddressesOf(u)).toEqual(["robin@a.b.c.d.e.mail-example.co"]);
+  });
+
   test("duplicated recipient evidence in one item does not outvote a conflicting name", () => {
     const cache = new ItemCache();
     const u = { tenantId: "t", userId: "robin@kaymail.co" };
