@@ -100,6 +100,7 @@ Statuses are read from the text by heuristics, so read the row before relying on
 | D2318 | 2026-12-12 | Adopted: the first-person contact enumeration reads the user's own outbound mail as structural evidence. | adopted |
 | D2319 | 2026-12-12 | Adopted: a contact enumeration seats `contactEnumItems` choices when the caller passes no `maxItems`. | adopted |
 | D2320 | 2026-12-13 | Adopted: the thread collapse reads subject buckets with per-item keys computed once, never the pairwise rescan. | adopted |
+| D2321 | 2026-12-13 | Adopted: the packet names the user. | adopted |
 | D2309 | 2026-12-12 | Adopted: one thread seats once — the collapse is by conversation, not content. | adopted |
 | D2308 | 2026-12-12 | Adopted: the gmail quota pacer reads the published per-user budget at the cost of the format it asks. | adopted |
 | D2307 | 2026-12-12 | Adopted: the google connectors mint their items' ids — the sync had never stored one. | adopted |

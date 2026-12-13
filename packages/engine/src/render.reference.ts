@@ -189,6 +189,8 @@ export function renderPacket(
     year?: number;
     /** The user's own name (`ItemCache.selfOf`): their first name alone in compacted text ("From: Robin"). */
     self?: string | null;
+    /** The user's own name when the copy knows it (D2321, mirrored from render.ts): the anchor after the header. */
+    userIs?: string | null;
     /**
      * The implicit address book (D2314): bare addresses resolve to the display names the mailbox itself carries,
      * mined by the lookup from the pool it scored (`mineAddressBook`). Undefined: the local part surfaces, as before.
@@ -280,7 +282,11 @@ export function renderPacket(
       return { ...item, text };
     });
   }
-  const lines = [HEADER, ...(options.lead ? [options.lead] : [])];
+  const lines = [
+    HEADER,
+    ...(options.userIs ? [`Eden: The user is ${options.userIs} themself, never a contact.`] : []),
+    ...(options.lead ? [options.lead] : []),
+  ];
   const footer = "</context>";
   let bytes = utf8Length(lines.join("\n")) + utf8Length(footer) + 2;
   const maxBytes = options.maxBytes;

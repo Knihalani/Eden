@@ -228,6 +228,13 @@ export function renderPacket(
     unsureAskTopic?: string;
     /** `dateAnchor`: today's date in the user's words, said as Eden's own line right after the header. */
     today?: string;
+    /**
+     * The user's own name when the copy knows it (D2321): the packet is built of their own sources, so their
+     * name saturates it — every sent mail is by them, every thread title pairs them with the counterparty —
+     * and nothing ever said which name was theirs. Measured live, a small model reading such a packet cast
+     * the user themself as a contacted party. The line is the anchor: said once, as Eden's own, after the header.
+     */
+    userIs?: string | null;
     /** Check-authored request links, rendered as quoted data on the item's line. */
     changes?: ReadonlyMap<string, string>;
     changeChars?: number;
@@ -306,6 +313,7 @@ export function renderPacket(
   const lines = [
     HEADER,
     ...(options.today ? [`Eden: Today is ${options.today}.`] : []),
+    ...(options.userIs ? [`Eden: The user is ${options.userIs} themself, never a contact.`] : []),
     ...(options.packetCoversLine ? [PACKET_COVERS_LINE] : []),
     ...(options.lead ? [options.lead] : []),
     ...(unsure ? [unsure] : []),
