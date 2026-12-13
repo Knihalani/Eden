@@ -108,6 +108,7 @@ Statuses are read from the text by heuristics, so read the row before relying on
 | D2326 | 2026-12-13 | Adopted: D2323's contact-topic scan reads the instruction's machinery apart from its topic. | adopted |
 | D2327 | 2026-12-13 | Adopted: the scan-wide contact roster answers under the request's contradiction gate and the verification gate, amending D2324. | adopted |
 | D2328 | 2026-12-13 | Adopted: an answer says how far back the copy reaches when the ask needs more than that. | adopted |
+| D2330 | 2026-12-13 | Adopted: the depth line qualifies only the bounded sources and keys absence on the answer's emptiness, amending D2328. | adopted |
 | D2309 | 2026-12-12 | Adopted: one thread seats once — the collapse is by conversation, not content. | adopted |
 | D2308 | 2026-12-12 | Adopted: the gmail quota pacer reads the published per-user budget at the cost of the format it asks. | adopted |
 | D2307 | 2026-12-12 | Adopted: the google connectors mint their items' ids — the sync had never stored one. | adopted |

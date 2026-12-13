@@ -392,9 +392,6 @@ export abstract class PartnerAsk extends PartnerVerdict {
     // so a corpus still in its first pass reads falsely complete without this (measured on the real
     // benchmark: facts with older mtimes starved behind bulk noise for hours while answers read warm).
     const backfilling = this.sync?.backfillIncomplete(s.scope, searched.listable) ?? false;
-    // The copy's honest depth (D2328): a horizon-cut copy reaches only so far back, and an answer needing more
-    // than that reads as the whole truth without one line saying how far it can see.
-    const copyDepth = this.sync?.depthOf(s.scope, searched.listable);
     const ranking = spans?.open("rank", cue.span);
     // `askExpand` (D2029): explicit asks, and the push whose message is itself a question — one asked in
     // chat is an implicit ask, measured on the production shape (D2248): the exact-word path's twelve
@@ -975,26 +972,26 @@ ${told}`
         ? `Eden: still indexing the connected sources — this answer may be missing items not yet read.
 `
         : "";
-      // Depth is not invisible either: the copy warms to a recency horizon and deepens lazily, so an ask reaching
-      // before the frontier — by the time it names, or by coming back empty — is missing what was never read.
+      // Depth is not invisible either (D2328): the copy warms to a recency horizon and deepens lazily, so an ask
+      // reaching before the frontier — by the time it names, or by coming back empty — is missing what was never read.
       // The line ages away on its own as the copy completes. An absence answer earns it always: "nothing" is only
       // true of what the copy holds.
       const depthNote = (() => {
+        // Read only where the line can be emitted: the push path returns before answer rendering (D2330).
+        const copyDepth = this.sync?.depthOf(s.scope, searched.listable);
         if (copyDepth === undefined) return "";
         // The day is the user's own day (their zone's midnight), not UTC's — the comparison is wrong by
         // hours otherwise, warning about a covered day or hiding a missing one (review).
         const dayStart = (d: string) => new Date(`${d}T00:00:00Z`).getTime() - cue.offset * 60_000;
         const askedBefore =
           cue.time !== undefined && cue.time !== null && [...cue.time.days].some((d) => dayStart(d) < copyDepth);
-        // A nothing-found answer earns it whatever the ask named: "nothing" is only true of what the copy holds.
-        const absent = dated.includes("Nothing");
-        if (!askedBefore && !absent) return "";
-        // Evidence already older than the frontier contradicts the line flatly: a demand search or a deep item
-        // the walk never reached is in the answer, and "nothing older is here" reads as nonsense beside it.
+        // Evidence already older than the frontier contradicts a depth line flatly: a demand search or a deep item
+        // the walk never reached is in the answer. An empty answer earns the line whatever the ask named; a found
+        // one does not, even when its packet's own text happens to say "nothing" (D2330).
         const covered = items.some((i) => i.updatedAt !== undefined && i.updatedAt < copyDepth);
-        if (covered && !absent) return "";
+        if (covered || (!askedBefore && items.length > 0)) return "";
         const when = new Date(copyDepth).toISOString().slice(0, 10);
-        return `Eden: this copy reaches back to ${when} — nothing older is here yet.
+        return `Eden: some connected sources reach back only to ${when} — anything older may be missing.
 `;
       })();
       return `${ingesting}${depthNote}${dated}`;
