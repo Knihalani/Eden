@@ -133,14 +133,25 @@ export function timeWindow(text: string, now: number, offsetMinutes = 0): TimeWi
   // A year written beside the month pins it (D2329): "in January 2024" is that January, not the nearest one —
   // measured on the real box, the yearless read resolved a two-year-old question to next month and the copy was
   // searched in the future. The bare-month nearest-instance reading only applies when no year is written.
-  const pinned = new Set<number>();
-  // A month with its day before it ("12 November 2025") is that one date's path, not the month's window.
-  for (const m of t.matchAll(new RegExp(String.raw`(?<!\d\s)\b(${MONTH})\s+(\d{4})\b`, "g"))) {
+  const pinned = new Set<string>();
+  // A month with its day before it ("12 November 2025", "the 12th of November 2025") is that one date's path,
+  // not the month's window — the lookbehind reads the digit or ordinal suffix with or without the "of" (review:
+  // the ordinal shape flooded the window with the whole month beside the date it named).
+  for (const m of t.matchAll(new RegExp(String.raw`\b(${MONTH})\s+(\d{4})\b`, "g"))) {
+    if (
+      /\d\s*$/.test(
+        t
+          .slice(0, m.index)
+          .replace(/(?:of|the)\s*$/i, "")
+          .replace(/(?:st|nd|rd|th)\s*$/i, ""),
+      )
+    )
+      continue;
     // `MONTH` carries a capture group of its own: the year is the third group, not the second.
     const target = MONTHS.indexOf(m[1]!.slice(0, 3));
     const year = Number(m[3]);
     if (target >= 0 && year >= 1970 && year <= 2100) {
-      pinned.add(target);
+      pinned.add(`${target}:${year}`);
       monthDays(year, target);
     }
   }
@@ -159,10 +170,18 @@ export function timeWindow(text: string, now: number, offsetMinutes = 0): TimeWi
       const seen = new Set<number>();
       for (const m of monthHits) {
         const target = MONTHS.indexOf(m[1]!.slice(0, 3));
-        if (target >= 0 && !seen.has(target) && !pinned.has(target)) {
-          seen.add(target);
-          monthInstance(target);
-        }
+        if (target < 0 || seen.has(target)) continue;
+        // A pinned month suppresses its own yearless reading only when the two are the same instance: "November
+        // compared to November 2024" wants this year's November beside the pinned one, not the pin alone.
+        const fwd = (target - thisMonth + 12) % 12;
+        const back = (thisMonth - target + 12) % 12;
+        const nearYear =
+          fwd <= back
+            ? thisYear + (target <= thisMonth && fwd > 0 ? 1 : 0)
+            : thisYear - (target >= thisMonth && back > 0 ? 1 : 0);
+        if (pinned.has(`${target}:${nearYear}`)) continue;
+        seen.add(target);
+        monthInstance(target);
       }
     }
   }
