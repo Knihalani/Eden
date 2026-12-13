@@ -6,6 +6,7 @@ import { StaticSource, type ListPage, type SearchQuery, type Source, type Source
 import { matchingItems } from "./matching-items.fixture";
 import { pageOf } from "./page.fixture";
 import { ItemCache } from "./cache";
+import { CardEnricher } from "./cards";
 import { ContextPartner } from "./partner";
 import { SyncManager, type SyncOptions } from "./sync";
 import type { Trace } from "./trace";
@@ -48,7 +49,7 @@ class ListSource implements Source {
   }
 }
 
-function setup(sources: Source[], config: Record<string, unknown> = {}, cache = new ItemCache()) {
+function setup(sources: Source[], config: Record<string, unknown> = {}, cache = new ItemCache(), cards?: CardEnricher) {
   let clock = T0;
   const traces: Trace[] = [];
   const partner = new ContextPartner({
@@ -57,6 +58,7 @@ function setup(sources: Source[], config: Record<string, unknown> = {}, cache = 
     cache,
     budget: new Budget(),
     model: null,
+    cards,
     now: () => clock,
     config: { sync: true, syncPageSize: 2, syncCallsPerMin: 600, ...config },
     onTrace: (t) => traces.push(t),
@@ -248,6 +250,68 @@ describe("background sync (D57)", () => {
     });
     expect(found.citations.map((c) => c.itemId)).toContain(itemId("mail", "m4"));
     expect(found.answer).not.toContain("reach back only");
+  });
+
+  test("D2332: the rest pace reads the extraction queue — clear is a tenth, backed-up is the whole interval", async () => {
+    const day = 24 * HOUR;
+    const src = new ListSource(
+      "mail",
+      Array.from({ length: 8 }, (_, i) => ({
+        ref: `m${i}`,
+        title: `Note ${i}`,
+        text: `deadline body ${i}`,
+        at: T0 - (i * 10 + 1) * day,
+      })),
+    );
+    let releaseExtraction!: () => void;
+    const extractionGate = new Promise<void>((resolve) => (releaseExtraction = resolve));
+    let markExtractionStarted!: () => void;
+    const extractionStarted = new Promise<void>((resolve) => (markExtractionStarted = resolve));
+    const cards = new CardEnricher(
+      {
+        maker: {
+          make: async (items) => {
+            markExtractionStarted();
+            await extractionGate;
+            return { cards: items.map(() => null), costUsd: 0 };
+          },
+        },
+        budget: new Budget(),
+        now: () => T0,
+      },
+      { batch: 2 },
+    );
+    const { partner, advance } = setup(
+      [src],
+      {
+        syncBackfillHorizonMs: 30 * day,
+        syncRestMs: 100 * 60_000,
+        cardHydrateItems: 0,
+        cardsLanes: 1,
+      },
+      new ItemCache(),
+      cards,
+    );
+    partner.sync!.track(scope);
+    for (let i = 0; i < 10 && !partner.sync!.warm(scope); i++) await partner.sync!.tick();
+    expect(partner.sync!.warm(scope)).toBe(true);
+    await extractionStarted;
+    // Four items warmed; two are in the blocked extraction batch, so two wait — under the two-page bound of four.
+    expect(cards.backlog(scope)).toBe(2);
+    const readAtWarm = src.lists;
+    // A clear queue: a tenth of the interval passes and the next lazy page is read.
+    advance(10 * 60_000 + 1);
+    await partner.sync!.tick();
+    expect(src.lists).toBe(readAtWarm + 1);
+    // The page's two items join the two already waiting: exactly two pages deep, the whole interval governs again.
+    expect(cards.backlog(scope)).toBe(4);
+    advance(10 * 60_000 + 1);
+    await partner.sync!.tick();
+    expect(src.lists).toBe(readAtWarm + 1);
+    advance(90 * 60_000);
+    await partner.sync!.tick();
+    expect(src.lists).toBe(readAtWarm + 2);
+    releaseExtraction();
   });
 
   test("D2316: a trim's boundary stops the drip only while the copy is at the cap", async () => {

@@ -338,14 +338,16 @@ export interface EngineConfig {
    * reaches this far back, the copy warm and cut, so a fresh user's first-run value — recent mail indexed, card
    * extraction drained, the demand path free of the backfill's quota flood — lands in minutes, not the hours a
    * deep mailbox's walk to `syncMaxItems` costs (measured on a real 16k-message mailbox: ~2.5 h). Depth then grows
-   * lazily: the walk resumes from where it stopped, one page a source every `syncRestMs`, until the listing ends or
-   * the pages reach items the cap's trim would drop. 0 or absent: the backfill walks to the cap as before.
+   * lazily: the walk resumes from where it stopped at the extraction-aware `syncRestMs` pace (D2332), until the
+   * listing ends or the pages reach items the cap's trim would drop. 0 or absent: the backfill walks to the cap as
+   * before.
    */
   syncBackfillHorizonMs: number;
   /**
-   * `syncRestMs` (D2303, five minutes in the default): the lazy depth continuation's pace — at most one page per
-   * source per interval, so the deepening drip never floods the source's quota or the extraction queue the way the
-   * initial backfill's full-rate walk did. With `syncBackfillHorizonMs` 0, unused.
+   * `syncRestMs` (D2303, five minutes in the default): the lazy depth continuation's slowest pace — one page per
+   * source per interval while extraction is backed up, a tenth of it while the queue is clear (D2332) — so the
+   * deepening drip never floods the source's quota or the extraction queue the way the initial backfill's full-rate
+   * walk did. With `syncBackfillHorizonMs` 0, unused.
    */
   syncRestMs: number;
   /** Reserve at most a quarter of the sync cap for reader-gate constraint wording. On by default. */
