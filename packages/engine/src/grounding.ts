@@ -35,6 +35,15 @@ const VERB_MONTHS = new Set(["may", "mar", "march"]);
 export const NEXT_EVENT =
   /\b(next|upcoming|soonest)\s+(?:[\w'’-]+\s+){0,3}?(meetings?|calls?|lunch(es)?|dinners?|breakfasts?|coffees?|drinks|1:1s?|one-on-ones?|appointments?|catch-?ups?|syncs?|standups?|sessions?|talks?|events?|visits?|flights?|trips?|interviews?|classes|class|demos?|workshops?|webinars?|games?|matches|match|concerts?|shows?|part(y|ies)|on (my |the )?(calendar|schedule|agenda|diary))(?=\W|$)/;
 /**
+ * The first-person contact enumeration (D2318): "which investors have I reached out to?", "who have I
+ * contacted?", "who did I email?" — the ask enumerates the user's own outbound contact, so the answer set is
+ * structural (their sent mail) rather than vocabulary. The first-person shape is the guard: "who reached out
+ * to me?" is the inbound mirror, answered by ordinary retrieval.
+ */
+export const CONTACT_ASK =
+  /\b(?:have\s+i\b|i'?ve\b|did\s+i\b|i\s+have\b)[^.?\n]{0,40}?\b(?:reach(?:ed|es|ing)?(?:\s+out)?|contact(?:ed|ing)?|email(?:ed|ing)?|spoke|spoken|talk(?:ed|ing)?\s+to|messag(?:ed|ing)|wrote|written|ping(?:ed)?|in\s+touch)\b|\bwho\b[^.?\n]{0,30}?\b(?:have\s+i\b|i'?ve\b|did\s+i\b)[^.?\n]{0,30}?\b(?:reach|contact|email|spoke|talk|messag|wrote|ping|touch)\b/i;
+
+/**
  * "Coming up" reads the same as "upcoming" when an event word carries it ("what meetings are coming up?", "anything
  * coming up on my calendar") or the ask is the bare agenda shape ("what's coming up?"). A payment or deadline
  * "coming up" names no event and stays out (D2223).
