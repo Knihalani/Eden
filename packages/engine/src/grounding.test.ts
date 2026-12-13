@@ -294,6 +294,8 @@ describe("review negatives (D44)", () => {
     expect(days("the 12th of november 2025")).toEqual(["2025-11-12"]);
     // A yearless month beside its pinned instance still windows its own nearest reading (review).
     expect(days("spending in november compared to november 2024").length).toBe(60);
+    // A count is not a day: the ranked enumeration reads the whole month, not the tenth of it (review).
+    expect(days("list my payments, top 10 of november 2025").length).toBe(30);
   });
 
   test("days are the user's days: a UTC-7 evening is still that day, not tomorrow", () => {
