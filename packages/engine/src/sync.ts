@@ -706,6 +706,25 @@ export class SyncManager {
     return this.users.get(scopeKey(scope))?.kicked ?? null;
   }
 
+  /**
+   * How far back the user's copy honestly reaches (D2327): the shallowest depth frontier across their sources —
+   * the most recent timestamp before which a source's read has not yet walked. Undefined when nothing bounds the
+   * copy (every source exhausted or still in its first pass, which `backfillIncomplete` already says). An answer
+   * reaching before this is missing what the copy never read, and saying nothing reads as the whole truth.
+   */
+  depthOf(scope: Scope, listableIds?: readonly string[]): number | undefined {
+    const u = this.users.get(scopeKey(scope));
+    if (!u) return undefined;
+    let shallowest: number | undefined;
+    for (const src of u.sources.values()) {
+      if (listableIds && !listableIds.includes(src.id)) continue;
+      if (src.phase !== "warm" || src.exhausted) continue;
+      if (!Number.isFinite(src.frontier) || src.frontier < 0) continue;
+      if (shallowest === undefined || src.frontier > shallowest) shallowest = src.frontier;
+    }
+    return shallowest;
+  }
+
   /** Whether any of the user's sources is still in its first pass: the copy of their world is incomplete. */
   backfillIncomplete(scope: Scope, listableIds?: readonly string[]): boolean {
     const u = this.users.get(scopeKey(scope));
