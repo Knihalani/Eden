@@ -201,8 +201,9 @@ class UserCache {
     readonly scope: Scope,
     releaseTerms: boolean,
     affiliations = false,
-    /** A fast thaw's saved vocabulary and index (D860), else a new, empty pair. */
-    saved?: { vocab: Omit<VocabSnapshot, "h1" | "h2" | "lens">; index: IndexSnapshot },
+    /** A fast thaw's saved vocabulary and index (D860), else new, empty ones. A stale-indexed blob (INDEX_VERSION)
+     * restores the vocabulary — interning is indexing-independent — and rebuilds the index from the items. */
+    saved?: { vocab: Omit<VocabSnapshot, "h1" | "h2" | "lens">; index?: IndexSnapshot },
   ) {
     this.vocab = saved ? Vocab.restore(saved.vocab) : new Vocab(256); // Grows by doubling: most users hold few terms.
     this.sketcher = new TextSketcher(this.vocab, 8_192, 3);
@@ -212,7 +213,7 @@ class UserCache {
       weights: [2, 1],
       onTermFreed: releaseTerms ? (t: number) => this.vocab.release(t) : undefined,
     };
-    this.index = saved ? SparseIndex.restore(saved.index, options) : new SparseIndex(options);
+    this.index = saved?.index ? SparseIndex.restore(saved.index, options) : new SparseIndex(options);
     this.affiliations = affiliations ? new AffiliationIndex() : undefined;
   }
   affiliations: AffiliationIndex | undefined;
@@ -416,8 +417,15 @@ function thawedDates(t: unknown): DayFacts | undefined {
   return Uint16Array.from(t as number[]);
 }
 
+/** The indexing semantics version a blob's saved postings were built under (`INDEX_VERSION`): a thaw reading a
+ * head stamped otherwise — or never, the form before the stamp — rebuilds the index from the items rather than
+ * trusting postings an older binary's indexing wrote. */
+const INDEX_VERSION = 1;
+
 /** The JSON head of a fast-thaw blob's zstd section; `arrays` gives each array's kind and length, in order. */
 interface FastHead {
+  /** The indexing version the saved postings were built under; absent in blobs written before the stamp. */
+  iv?: number;
   entries: FastEntry[];
   parties: [string, number][];
   partied: number;
@@ -504,6 +512,29 @@ function align8(n: number): number {
  * texts; any other blob is the zstd JSON of `FrozenBody` (zstd's own magic is 28 B5 2F FD).
  */
 const FAST_MAGIC = new Uint8Array([0x45, 0x44, 0x46, 0x32]); // "EDF2"
+/** The fast blob's array section decoded: each array copied out aligned, the three gapped ones ungapped (D860). */
+function fastArraysOf(
+  head: FastHead,
+  body: Uint8Array,
+  jsonLen: number,
+): [FastArray[], Uint16Array | Uint32Array, Uint16Array | Uint32Array, Uint16Array | Uint32Array] {
+  const arrays: FastArray[] = [];
+  let at = 8 + jsonLen;
+  for (const [kind, length] of head.arrays) {
+    at = align8(at);
+    const bytes = length * ARRAY_KINDS[kind]!.BYTES_PER_ELEMENT;
+    // A copy: its own buffer, aligned, and nothing else of the blob kept alive by it.
+    const copy = (body.buffer as ArrayBuffer).slice(body.byteOffset + at, body.byteOffset + at + bytes);
+    arrays.push(new ARRAY_KINDS[kind]!(copy));
+    at += bytes;
+  }
+  const ungap = (g: FastArray, i: number) => {
+    const [length, wide] = head.wide[i]!;
+    return ungaps(g as Uint8Array, wide === 1 ? new Uint32Array(length) : new Uint16Array(length));
+  };
+  return [arrays, ungap(arrays[7]!, 0), ungap(arrays[8]!, 1), ungap(arrays[10]!, 2)];
+}
+
 function isFast(blob: Uint8Array): boolean {
   return blob.byteLength >= 8 && blob[0] === 0x45 && blob[1] === 0x44 && blob[2] === 0x46 && blob[3] === 0x32;
 }
@@ -686,6 +717,24 @@ function factDays(f: DayFacts): number[] {
   const wn = hasWn ? f[f.length - 1]! : 0;
   if (closed !== 0 || open !== 0 || mask !== 0 || wd !== 0 || wn !== 0) for (let k = 0; k < 12 * 32; k++) out.push(k);
   return out;
+}
+
+// `recipientIndex` (D2345): an item's recipients index exactly as its sender does — from the structured
+// addressing, not only the text. Measured live on a complete mailbox: a question naming the person the user
+// writes TO seated newsletter noise while the thread itself matched nothing, because only senders were ever
+// indexed. The connector's text carries the lines for the items it hydrates now (D2343), but a copy frozen
+// before then keeps its text as it was — while the addressing rode meta all along. Indexing it here means a
+// restart's rebuild — the drain blob's form — indexes every recipient the copy ever knew, no rehydration of
+// sixteen thousand items. What the text already carries is not counted twice.
+function indexedText(item: ContextItem): string {
+  const meta = item.meta;
+  if (!meta) return item.text;
+  let extra = "";
+  for (const k of ["to", "cc"]) {
+    const v = meta[k];
+    if (typeof v === "string" && v.length > 0 && !item.text.includes(v)) extra += `\n${v.slice(0, 500)}`;
+  }
+  return extra.length === 0 ? item.text : `${item.text}${extra}`;
 }
 
 function indexEntry(u: UserCache, e: Entry, by: 1 | -1, affiliations = true): void {
@@ -1467,7 +1516,7 @@ export class ItemCache {
         continue;
       }
       const from = madeFrom.get(item);
-      if (old && old.item.text === item.text && old.item.title === item.title) {
+      if (old && indexedText(old.item) === indexedText(item) && old.item.title === item.title) {
         // Same words, so the index and sketch stand; the rest (url, meta, updatedAt) is taken from the new copy. Its
         // people are counted again: its meta may name others.
         const metaSame = sameMeta(old.item, item);
@@ -1479,7 +1528,11 @@ export class ItemCache {
         // test's `analyse`, `ownText`, the card order's heads) still answers: a lookup re-stores every item it finds.
         let fresh: typeof item;
         if (same && sameFields(old.item, item)) fresh = old.item;
-        else if (this.limits.packText) fresh = repackLike(item, old.item);
+        // The held bytes are reused only when they ARE the new copy's: indexedText can equate different raw texts
+        // (a recipient line moved into or out of the body rides metadata either way), and reusing the pack then
+        // would keep the old body forever. The comparison hits the decode the indexedText check just made.
+        else if (this.limits.packText)
+          fresh = old.item.text === item.text ? repackLike(item, old.item) : packItem(item);
         else fresh = item;
         // The people and the offset counted out for the old copy and in for the new (the tallies are apart: neither
         // reads the other's state). The same object held is read once for both (`retally`, D1951).
@@ -1743,7 +1796,7 @@ export class ItemCache {
     const t = termIds(item.title, u.vocab, true);
     titleIds.set(t.ids.subarray(0, t.n));
     const nt = t.n;
-    const b = termIds(item.text, u.vocab, true);
+    const b = termIds(indexedText(item), u.vocab, true);
     return u.index.addFields([titleIds, b.ids], [nt, b.n]);
   }
 
@@ -2755,6 +2808,7 @@ export class ItemCache {
       ];
       const wide = [index.keyStart, index.fDocs, index.fFwd].map((a) => [a.length, a instanceof Uint32Array ? 1 : 0]);
       head = {
+        iv: INDEX_VERSION,
         entries: recs,
         parties: [...u.parties],
         partied: u.partied,
@@ -2865,48 +2919,43 @@ export class ItemCache {
     const body = Bun.zstdDecompressSync(blob.subarray(8, 8 + bodyLen));
     const jsonLen = new DataView(body.buffer, body.byteOffset, body.byteLength).getUint32(0, true);
     const head = JSON.parse(fromUtf8.decode(body.subarray(8, 8 + jsonLen))) as FastHead;
-    const arrays: FastArray[] = [];
-    let at = 8 + jsonLen;
-    for (const [kind, length] of head.arrays) {
-      at = align8(at);
-      const bytes = length * ARRAY_KINDS[kind]!.BYTES_PER_ELEMENT;
-      // A copy: its own buffer, aligned, and nothing else of the blob kept alive by it.
-      const copy = (body.buffer as ArrayBuffer).slice(body.byteOffset + at, body.byteOffset + at + bytes);
-      arrays.push(new ARRAY_KINDS[kind]!(copy));
-      at += bytes;
-    }
-    const [totalLens, df, lens, where, fwdStart, fwdLen, nPost, keyGaps, docGaps, fTfs, fwdGaps, bigTf, freeDocs] =
-      arrays;
-    const [keyStart, fDocs, fFwd] = [keyGaps, docGaps, fwdGaps].map((g, i) => {
-      const [length, wide] = head.wide[i]!;
-      return ungaps(g as Uint8Array, wide === 1 ? new Uint32Array(length) : new Uint16Array(length));
-    });
+    const [arrays, keyStart, fDocs, fFwd] = fastArraysOf(head, body, jsonLen);
+    const [totalLens, df, lens, where, fwdStart, fwdLen, nPost, , , fTfs, , bigTf, freeDocs] = arrays;
     const ix = head.index;
+    // A blob written before the indexing semantics last changed carries postings built the old way: restoring them
+    // would keep the old indexing forever — measured as the upgrade that never reaches the copies it was meant for.
+    // The entries are all here, so the thaw rebuilds exactly as a lean one does; the vocabulary still restores,
+    // interning being independent of what is indexed (INDEX_VERSION).
+    const stale = head.iv !== INDEX_VERSION;
     const u = new UserCache(f.scope, this.limits.releaseTerms, this.affiliationsEnabled, {
       vocab: { terms: head.terms, free: head.free },
-      index: {
-        fields: 2,
-        ...ix,
-        totalLens: totalLens as Float64Array,
-        df: df as Uint32Array,
-        lens: lens as Float32Array,
-        where: where as Uint8Array,
-        fwdStart: fwdStart as Uint32Array,
-        fwdLen: fwdLen as Uint32Array,
-        nPost: nPost as Uint32Array,
-        keyStart: keyStart as Uint32Array,
-        fDocs: fDocs as Uint16Array | Uint32Array,
-        fTfs: fTfs as Uint8Array,
-        fFwd: fFwd as Uint16Array | Uint32Array,
-        bigTf: bigTf as Float64Array,
-        freeDocs: freeDocs as Int32Array,
-      },
+      index: stale
+        ? undefined
+        : {
+            fields: 2,
+            ...ix,
+            totalLens: totalLens as Float64Array,
+            df: df as Uint32Array,
+            lens: lens as Float32Array,
+            where: where as Uint8Array,
+            fwdStart: fwdStart as Uint32Array,
+            fwdLen: fwdLen as Uint32Array,
+            nPost: nPost as Uint32Array,
+            keyStart: keyStart as Uint32Array,
+            fDocs: fDocs as Uint16Array | Uint32Array,
+            fTfs: fTfs as Uint8Array,
+            fFwd: fFwd as Uint16Array | Uint32Array,
+            bigTf: bigTf as Float64Array,
+            freeDocs: freeDocs as Int32Array,
+          },
     });
     yield;
     restoreFrozenMeta(u, f, head);
     u.baseline = head.baseline;
     let t = 8 + bodyLen;
     const entries = head.entries;
+    const thawed: Entry[] = [];
+    const texts: ContextItem[] = [];
     for (let j = 0; j < entries.length; j++) {
       const r = entries[j]!;
       let item: ContextItem;
@@ -2915,18 +2964,28 @@ export class ItemCache {
         item = packedFrom(r.i, blob.subarray(t, t + r.p[0]), r.p[1]);
         t += r.p[0];
       } else item = r.i as ContextItem;
-      const entry = this.thawedEntry(u, f, r, item, r.d, j);
-      u.byDoc[r.d] = entry;
+      const entry = this.thawedEntry(u, f, r, item, stale ? -1 : r.d, j);
+      if (stale) {
+        thawed.push(entry);
+        texts.push(item);
+      } else u.byDoc[r.d] = entry;
       if (j % STEP_ITEMS === STEP_ITEMS - 1) yield;
     }
-    if (u.affiliations) {
-      const ordered = [...u.items.values()].sort((a, b) => a.seq - b.seq);
-      for (let j = 0; j < ordered.length; j++) {
-        u.affiliations.put(ordered[j]!.item);
-        if (j % STEP_ITEMS === STEP_ITEMS - 1) yield;
-      }
+    if (stale) {
+      yield* this.indexThawedEntries(u, thawed, texts);
+    } else if (u.affiliations) {
+      yield* this.affiliateThawed(u);
     }
     return u;
+  }
+
+  /** A fast thaw's affiliations re-counted in insertion order, when the user counts them at all. */
+  private *affiliateThawed(u: UserCache): Generator<undefined, void> {
+    const ordered = [...u.items.values()].sort((a, b) => a.seq - b.seq);
+    for (let j = 0; j < ordered.length; j++) {
+      u.affiliations!.put(ordered[j]!.item);
+      if (j % STEP_ITEMS === STEP_ITEMS - 1) yield;
+    }
   }
 
   /**
