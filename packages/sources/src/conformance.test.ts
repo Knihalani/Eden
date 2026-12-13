@@ -74,7 +74,7 @@ test("conformance: the historical gmail gap — items minted without addressing 
   expect(c.threadable).toBe(0);
 });
 
-test("conformance: a calendar page is timed but its attendees are not yet structural", async () => {
+test("conformance: a calendar page is timed and addressed through its own shape (start, people)", async () => {
   const { fetcher } = fakeGoogle({
     events: {
       items: [
