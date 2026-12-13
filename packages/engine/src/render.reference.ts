@@ -25,7 +25,16 @@ function ownParty(display: string, email: string, selfLow: string, first: string
   const d = display.toLowerCase();
   // The first name reads as a word, not a substring: "al" is inside "Sally", and Sally Chen is not Al Rivera.
   const firstWord = !!first && new RegExp(`(?:^|[^\\p{L}])${escapeRegExp(first)}(?=[^\\p{L}]|$)`, "u").test(d);
-  return d.includes(selfLow) || firstWord || email.toLowerCase().startsWith(`${first}@`);
+  // Bare-address forms of the user's own mail: the local part flattened reads the full name
+  // ("alrivera", "kaiav.nihalani"), which a first-name prefix never matches.
+  const flatSelf = selfLow.replace(/[^a-z0-9]/g, "");
+  const flatLocal = (email.toLowerCase().split("@")[0] ?? "").replace(/[^a-z0-9]/g, "");
+  return (
+    d.includes(selfLow) ||
+    firstWord ||
+    email.toLowerCase().startsWith(`${first}@`) ||
+    (flatSelf.length > 2 && flatLocal === flatSelf)
+  );
 }
 
 /**
