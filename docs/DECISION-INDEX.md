@@ -124,6 +124,7 @@ Statuses are read from the text by heuristics, so read the row before relying on
 | D2344 | 2026-12-13 | Adopted: bulk mail demotes in the retrieval ordering, never bans. | adopted |
 | D2345 | 2026-12-13 | Adopted: the index reads a mail's recipients from its structured addressing, not only its text. | adopted |
 | D2346 | 2026-12-13 | Adopted: a repeat sender the user never writes to demotes as bulk, whatever the source. | adopted |
+| D2347 | 2026-12-13 | Adopted: the ask tool's description tells the agent to phrase every question self-contained. | adopted |
 | D2337 | 2026-12-13 | Adopted: a calendar event's attendees ride in the item's structure, not its text alone. | adopted |
 | D2336 | 2026-12-13 | Adopted: a row's writer and recipients keep their roles in the item's structure, beside the people union. | adopted |
 | D2309 | 2026-12-12 | Adopted: one thread seats once — the collapse is by conversation, not content. | adopted |
