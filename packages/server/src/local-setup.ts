@@ -102,7 +102,15 @@ export function isLoopbackHost(hostname: string): boolean {
 }
 
 /** Well-known local model endpoints, probed in order. Exported for the shape contract's tests. */
-export const UPSTREAM_CANDIDATES: { url: string; probe: string; name: string; shape: (body: unknown) => boolean }[] = [
+export const UPSTREAM_CANDIDATES: {
+  url: string;
+  probe: string;
+  name: string;
+  shape: (body: unknown) => boolean;
+  /** Whether an authentication challenge is a maybe — the endpoint with auth on. False where the port is too
+      commonly something else entirely: a gated anything answering every path 401 is not evidence of a model. */
+  maybeOk?: boolean;
+}[] = [
   {
     url: "http://localhost:11434/v1",
     probe: "http://localhost:11434/api/tags",
@@ -127,6 +135,11 @@ export const UPSTREAM_CANDIDATES: { url: string; probe: string; name: string; sh
     url: "http://localhost:8080/v1",
     probe: "http://localhost:8080/v1/models",
     name: "llama.cpp",
+    // No maybe: 8080 is the commonest dev port there is, and an unrelated gated service answers its every path
+    // 401 — taking that as a model endpoint wires each chat to the wrong service after every restart, where a
+    // miss only costs the user the remote-endpoint prompt they can answer by hand. llama.cpp with an API key
+    // is the rare case, and it is exactly the case that can say so.
+    maybeOk: false,
     shape: (body) => {
       const list = (body as { data?: unknown; models?: unknown })?.data ?? (body as { models?: unknown })?.models;
       return Array.isArray(list) && list.length > 0;
@@ -264,7 +277,7 @@ export async function runLocalSetup(args: string[], env = process.env, io: Setup
         upstreamNote = `detected ${candidate.name}`;
         break;
       }
-      if (answer === "maybe" && !maybe) maybe = candidate;
+      if (answer === "maybe" && candidate.maybeOk !== false && !maybe) maybe = candidate;
     }
     if (!upstream && maybe) {
       upstream = maybe.url;

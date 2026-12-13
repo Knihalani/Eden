@@ -381,4 +381,7 @@ test("eden-local setup detects llama.cpp by its model-list shape, either key, ne
   expect(llamacpp.shape({ models: [] })).toBe(false);
   expect(llamacpp.shape({ data: [] })).toBe(false);
   expect(llamacpp.shape({ error: "nope" })).toBe(false);
+  // No maybe on the commonest dev port: a gated anything answering every path 401 is not evidence of a model.
+  expect(llamacpp.maybeOk).toBe(false);
+  expect(UPSTREAM_CANDIDATES.find((c) => c.name === "Ollama")!.maybeOk).not.toBe(false);
 });
