@@ -491,6 +491,18 @@ function changeChance(s: SourceSync, now: number): number {
   return 1 - Math.exp((-rate * Math.max(0, now - s.polledAt)) / HOUR);
 }
 
+/**
+ * The depth one page establishes (D2339): the source's own coverage report where it carries one — a phased walk's
+ * honest number, since its deepest item is a stray — and the page's deepest timestamp where it does not, right
+ * for any walk contiguous in time. Undefined where the page establishes nothing: empty, or nothing in it dated.
+ */
+function pageDepth(page: { items: ContextItem[]; coveredTo?: number }): number | undefined {
+  if (page.coveredTo !== undefined) return page.coveredTo;
+  let depth = Infinity;
+  for (const it of page.items) if (it.updatedAt !== undefined) depth = Math.min(depth, it.updatedAt);
+  return Number.isFinite(depth) ? depth : undefined;
+}
+
 /** Removes the sync states no listed source still names, oldest input order kept; the removed states are returned. */
 function dropUnlisted(u: UserSync, listed: ReadonlySet<string>): SourceSync[] {
   const out: SourceSync[] = [];
@@ -1653,8 +1665,11 @@ export class SyncManager {
     this.stats.backgroundCalls++;
     this.stats.backgroundItems += page.items.length;
     next.failures = 0;
-    for (const it of page.items) if (it.updatedAt !== undefined) next.frontier = Math.min(next.frontier, it.updatedAt);
-    if (page.items.length > 0 && page.items.every((it) => it.updatedAt === undefined)) next.frontier = -Infinity;
+    const depth = pageDepth(page);
+    if (depth !== undefined) next.frontier = Math.min(next.frontier, depth);
+    if (page.coveredTo === undefined && page.items.length > 0 && page.items.every((it) => it.updatedAt === undefined)) {
+      next.frontier = -Infinity;
+    }
     next.cursor = page.next ?? undefined;
     if (page.next === null || page.items.length === 0) {
       next.exhausted = true;
@@ -2116,7 +2131,8 @@ export class SyncManager {
     this.stats.backgroundItems += page.items.length;
     s.failures = 0;
     await this.store(u, s, page.items, readMark, undefined, this.o.keepCut);
-    for (const it of page.items) if (it.updatedAt !== undefined) s.frontier = Math.min(s.frontier, it.updatedAt);
+    const restDepth = pageDepth(page);
+    if (restDepth !== undefined) s.frontier = Math.min(s.frontier, restDepth);
     s.cursor = page.next ?? undefined;
     if (page.next !== null && page.items.length > 0) return;
     s.exhausted = true;

@@ -26,6 +26,15 @@ export interface SearchQuery {
 export interface ListPage {
   items: ContextItem[];
   next: string | null;
+  /**
+   * How far back the source's coverage is honestly complete after this page, epoch ms (D2339), when the walk is
+   * not itself a newest-first read of the whole listing. A phased walk (Gmail's sent-then-the-rest) fills the
+   * same calendar range twice, and the page's deepest item overstates what a question may rely on: the copy
+   * holds a sparse few of that range's items, not the range. The source knows which pass a page belongs to; the
+   * reader cannot. Absent: the reader derives depth from the items' own timestamps, right for any walk that is
+   * contiguous in time.
+   */
+  coveredTo?: number;
 }
 
 export interface Source {

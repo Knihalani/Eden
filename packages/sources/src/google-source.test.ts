@@ -413,3 +413,21 @@ test("gmail: list caps the page at fifty so a quota-paced page fits the backfill
   const list = calls.find((c) => c.includes("messages?maxResults"));
   expect(list).toContain("maxResults=50");
 });
+
+test("gmail: the sent phase reports the walk's honest coverage; the everything-else pages derive it from their items (D2339)", async () => {
+  // The composite walk fills the sent slice of the calendar first, so a sent page's deepest item is no depth a
+  // question may rely on — the coverage report says the walk has covered nothing completely yet (down to now).
+  // Once the walk turns to everything else, the page IS the contiguous listing and no override is needed.
+  const { fetcher } = fakeGoogle({
+    "messages?maxResults": { messages: [{ id: "m1" }], nextPageToken: "tok2" },
+    "messages/m1": message("m1", "Hi", "body"),
+  });
+  const s = new GmailSource("gmail", "mail", { tokens: { accessToken: "tok" }, fetcher });
+  const before = Date.now();
+  const sent = await s.list(scope, undefined, 10, signal);
+  expect(sent.coveredTo).toBeGreaterThanOrEqual(before);
+  expect(sent.next).toBe("s:tok2");
+
+  const rest = await s.list(scope, "a:tok9", 10, signal);
+  expect(rest.coveredTo).toBeUndefined();
+});

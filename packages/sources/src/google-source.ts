@@ -364,7 +364,14 @@ export class GmailSource extends GoogleApiSource implements Source {
       (page.messages ?? []).map((m) => m.id),
       signal,
     );
-    return { items, next: gmailListNext(phase, page.nextPageToken) };
+    // The coverage the page honestly establishes (D2339): the sent phase fills one sparse slice of the calendar,
+    // so its deepest item is no depth at all for a question about the mail generally — the inbox's half of every
+    // one of those days is still unread. Complete coverage begins only where the everything-else phase has
+    // passed, so a sent page covers down to now (nothing yet) and a non-sent page derives from its items. The
+    // depth line and the horizon both read the honest number: the backfill reads the sent folder whole before the
+    // horizon can cut on a stray deep one, which is the sent-first design's cost honestly paid.
+    const coveredTo = phase === "sent" ? Date.now() : undefined;
+    return { items, next: gmailListNext(phase, page.nextPageToken), ...(coveredTo !== undefined ? { coveredTo } : {}) };
   }
 
   async search(query: SearchQuery, signal: AbortSignal): Promise<ContextItem[]> {
