@@ -242,6 +242,9 @@ export function renderPacket(
     userAddresses?: readonly string[];
     /** `roster` (D2322, mirrored from render.ts): the distinct counterparties lead as Eden's own line. */
     roster?: boolean;
+    /** The contact lane's scanned items, score-ordered (D2324): the roster reads them before the packet's own
+     *  items, so a contact enumeration's completeness survives the byte budget that caps the seating. */
+    rosterItems?: ContextItem[];
     /**
      * The implicit address book (D2314): bare addresses resolve to the display names the mailbox itself carries,
      * mined by the lookup from the pool it scored (`mineAddressBook`). Undefined: the local part surfaces, as before.
@@ -341,7 +344,10 @@ export function renderPacket(
   const rosterNames: string[] = [];
   if (options.roster) {
     const seen = new Set<string>();
-    for (const item of items) {
+    // The lane's scan leads when it answered (D2324): completeness lives there. The seated items follow so a
+    // thread the frame carries is never unnamed in it.
+    const pool = options.rosterItems !== undefined ? [...options.rosterItems, ...items] : items;
+    for (const item of pool) {
       const whom = counterpartyOf(item.meta, partyIdentity, options.names);
       if (!whom || seen.has(whom)) continue;
       seen.add(whom);

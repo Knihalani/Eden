@@ -854,6 +854,15 @@ export abstract class PartnerAsk extends PartnerVerdict {
     // and the kept items alone never see it. Without it a first-touch's bare recipient address surfaces its
     // local part as a name — "emmzaoui" for the mail whose reply signed "Emmanuelle Zaoui".
     answering.names = this.addressBookOf(s);
+    // The roster reads the lane's whole scan, not the byte-capped seating (D2324): in a composite instruction
+    // the coverage competition crowds first-touch threads out of the frame though every one is an answer, and
+    // the roster line carries the enumeration in a fraction of the bytes the bullets would. Score order — the
+    // pool is not sorted here.
+    const laneItems = scored
+      .filter((x) => x.contactLane)
+      .sort((a, b) => b.score - a.score)
+      .map((x) => x.item);
+    if (laneItems.length > 0) answering.rosterItems = laneItems;
     if (reading?.notes.size) answering.note = (item) => reading.notes.get(item.id);
     const packet = items.length ? renderPacket(items, answering) : "";
     // D127: "nothing" is said only when the sources the ask chose answered; one that failed is named, in the text
