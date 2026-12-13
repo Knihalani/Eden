@@ -187,6 +187,77 @@ test("a server writes live users at SIGTERM, reads them back after a restart, an
   expect(await b.stop()).toContain("resuming 1 persisted users at startup");
 }, 30_000);
 
+test("a busy port leaves the persisted users on disk for the next start (D2334)", async () => {
+  const home = join(root, "home-busy");
+  const dir = join(root, "frozen-busy");
+  mkdirSync(home, { recursive: true });
+  const env = {
+    EDEN_HOME: home,
+    EDEN_SOURCES_FILE: oneDoc("busy-sources"),
+    EDEN_PERSIST_FROZEN_DIR: dir,
+    EDEN_PERSIST_KEY: HEX,
+  };
+  const blobs = () => readdirSync(dir).filter((f) => f.endsWith(".blob"));
+  const a = await start(env);
+  await a.post("/v1/ask", { userId: "u1", sessionId: "s1", question: "What does Dana Lee want?" });
+  await a.stop();
+  expect(blobs().length).toBe(1);
+
+  const occupied = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response("x") });
+  try {
+    const refused = Bun.spawn(["bun", join(import.meta.dir, "main.ts")], {
+      env: { ...process.env, ...env, PORT: String(occupied.port), EDEN_PROCESSES: "1", EDEN_DEV: "1" },
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    expect(await refused.exited).toBe(2);
+    expect(await new Response(refused.stderr).text()).toContain("in use");
+    expect(blobs().length).toBe(1);
+  } finally {
+    occupied.stop(true);
+  }
+}, 30_000);
+
+test("a standalone shared store resumes its list, and a cluster machine writes none (D2334)", async () => {
+  const store = {
+    EDEN_PERSIST_STORE: "s3://eden-frozen/frozen/",
+    EDEN_S3_ENDPOINT: "http://127.0.0.1:9",
+    EDEN_S3_ACCESS_KEY_ID: "a",
+    EDEN_S3_SECRET_ACCESS_KEY: "secret-0123456789",
+    EDEN_SHUTDOWN_GRACE_MS: "2000",
+  };
+  const home = join(root, "home-shared");
+  const dir = join(root, "frozen-shared");
+  mkdirSync(home, { recursive: true });
+  const env = {
+    EDEN_HOME: home,
+    EDEN_SOURCES_FILE: oneDoc("shared-sources"),
+    EDEN_PERSIST_FROZEN_DIR: dir,
+    EDEN_PERSIST_KEY: HEX,
+    ...store,
+  };
+  const a = await start(env);
+  await a.post("/v1/ask", { userId: "u1", sessionId: "s1", question: "What does Dana Lee want?" });
+  await a.stop();
+  expect(readdirSync(dir)).toContain("resume.scopes");
+  const b = await start(env);
+  expect(await b.stop()).toContain("resuming 1 persisted users at startup");
+
+  const clusterHome = join(root, "home-cluster");
+  const clusterDir = join(root, "frozen-cluster");
+  mkdirSync(clusterHome, { recursive: true });
+  const node = await start({
+    ...env,
+    EDEN_HOME: clusterHome,
+    EDEN_SOURCES_FILE: oneDoc("cluster-sources"),
+    EDEN_PERSIST_FROZEN_DIR: clusterDir,
+    EDEN_CLUSTER_KEY: "cluster-key-0123456789abcdef",
+  });
+  await node.post("/v1/ask", { userId: "u1", sessionId: "s1", question: "What does Dana Lee want?" });
+  await node.stop();
+  expect(readdirSync(clusterDir)).not.toContain("resume.scopes");
+}, 30_000);
+
 /** A static sources file with one document, so a user who asks holds an item (an empty user is not written). */
 function oneDoc(name: string): string {
   const path = join(root, `${name}.json`);

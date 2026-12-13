@@ -193,6 +193,9 @@ async function serve(config: ServerConfig): Promise<void> {
     const run = crypto.randomUUID();
     setInterval(() => console.log(JSON.stringify({ sync: { run, pid: process.pid, ...sync.stats } })), 60_000).unref();
   }
+  // One machine outside a cluster resumes its own list. A cluster machine's users may have moved while it was
+  // down: their thaw is the router's demand, and its shutdown writes no list other nodes would race to consume.
+  const standalone = !config.child && config.cluster?.key == null;
   // The turn gate fails open (D1014): unreadable weights leave the start rule alone. Said once, so a missing
   // `turn-gate.bin` in an image is seen (R1), not only measured.
   const gateNotice = turnGateNotice(partner.config.pushGate, turnGate());
@@ -266,7 +269,7 @@ async function serve(config: ServerConfig): Promise<void> {
       // keyed names reveal no id, and their ciphertexts open only for the scope they bind. Users still queued for
       // the startup's resume join the held ones: their thaw never began, so the memory does not hold them. (One who
       // demanded in meanwhile is listed twice; a second thaw of a live user is a no-op.)
-      if (!config.child && (persist instanceof EncryptedFrozenDisk || persist instanceof SharedFrozenDisk))
+      if (standalone && (persist instanceof EncryptedFrozenDisk || persist instanceof SharedFrozenDisk))
         persist.writeScopes([...partner.heldScopes(), ...resuming]);
       if (persist instanceof SharedFrozenDisk) {
         const left = await persist.settle(Math.max(250, grace * 0.3 - 250));
@@ -308,10 +311,10 @@ async function serve(config: ServerConfig): Promise<void> {
   // sync resumes where it was instead of waiting for each user's next demand — a copy deepens while its user is
   // away, which is most of the day. After the port is bound: a start that never serves keeps every blob, so the
   // next start can still thaw them. One user a breath apart, so a returning user's own thaw queues behind at
-  // most one restore, not the whole list. (A cluster's children share one directory and one list; thawing is
+  // most one restore, not the whole list. (A cluster machine's users may have moved while it was down; thawing is
   // the router's demand as before.) Fails open: a missing or unreadable list is no users, and a thaw is a read
   // that simply finds nothing for a user whose blob never wrote.
-  if (!config.child && (persist instanceof EncryptedFrozenDisk || persist instanceof SharedFrozenDisk)) {
+  if (standalone && (persist instanceof EncryptedFrozenDisk || persist instanceof SharedFrozenDisk)) {
     const resume = persist.readScopes();
     if (resume.length > 0) {
       console.error(`eden: resuming ${resume.length} persisted users at startup (D2334)`);
