@@ -160,6 +160,7 @@ interface GmailMessage {
   id: string;
   internalDate?: string;
   snippet?: string;
+  labelIds?: string[];
   payload?: {
     headers?: { name: string; value: string }[];
     body?: { data?: string };
@@ -253,6 +254,11 @@ function gmailItem(m: GmailMessage, sourceId: string): ContextItem {
       .join(", ");
     if (value) meta[key] = value.slice(0, 500);
   }
+  // The mailbox's own tab classification (D2342): Gmail labels every message CATEGORY_PROMOTIONS, _SOCIAL,
+  // _UPDATES or _FORUMS — the bulk verdict its classifier already computed, free inside the full fetch. The
+  // engine's bulk hygiene (D34) reads exactly this key, and unlabelled connectors never populate it.
+  const category = (m.labelIds ?? []).find((l) => l.startsWith("CATEGORY_"));
+  if (category) meta.category = category.slice("CATEGORY_".length).toLowerCase();
   return {
     id: itemId(sourceId, m.id),
     sourceId,
