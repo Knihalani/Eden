@@ -1408,7 +1408,9 @@ export abstract class PartnerDelivery extends PartnerCore {
         const bulkW = bulkSeeking || !bulkMail(h.item) ? 1 : this.config.bulkScore;
         const weight = noise * bulkW;
         const denseScored =
-          cosine === undefined ? 0 : cosine * this.config.semanticScoreWeight + Math.min(coverage, 1) * 0.2 * weight;
+          cosine === undefined
+            ? 0
+            : cosine * this.config.semanticScoreWeight * bulkW + Math.min(coverage, 1) * 0.2 * weight;
         const timedFloor = timedIds.has(h.item.id) || spendIds.has(h.item.id) ? this.config.timedSynthesisScore : 0;
         // A sender hit (D2225) is evidence the entity bonus cannot give: the common-word entity matches bodies
         // across the corpus, but only the vendor's own items are FROM it. The bonus leads them over noise whose
