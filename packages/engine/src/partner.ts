@@ -345,6 +345,10 @@ export interface Scored {
   /** The entity matched the item's sender position (`rank`'s sender bonus, D2225): the vendor's own mail, not a
    *  body that merely shares the word — the distinction the entity discipline's ordering reads within the class. */
   sender?: true;
+  /** The contact lane's structural evidence (D2324): the user's own outbound mail holding the contact topic.
+   *  The enumeration's completeness lives here, not in the byte-capped seating — a composite instruction's
+   *  coverage competition crowds the first-touch threads out of the frame though every one is an answer. */
+  contactLane?: true;
   /** Seated by the window itself in a timed synthesis (`timedSynthesis`, D2219): the item shares no words with
    *  the request by construction — it is one of the window's events the enumeration asks FOR — so the tie
    *  filters that read `matched` would always drop it, and the window is the tie. */

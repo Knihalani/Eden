@@ -1455,6 +1455,7 @@ export abstract class PartnerDelivery extends PartnerCore {
           (contactHit ? this.config.contactLaneScore * noise : 0) +
           (senderHit ? this.config.senderBonus * (entityWeight[senderHitIndex] ?? 1) * noise : 0);
         const scored: Scored = { item: h.item, matched, score, sketch: h.sketch, doc: h.doc };
+        if (contactHit) scored.contactLane = true;
         if (timedIds.has(h.item.id)) scored.timedSynthesis = true;
         if (spendIds.has(h.item.id)) scored.spendWindow = true;
         // The cutoff is admission, and suspicion never touches it: a screen-demoted item that is genuinely

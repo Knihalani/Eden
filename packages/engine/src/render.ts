@@ -253,6 +253,9 @@ export function renderPacket(
      * "need to check" instead: the enumeration answer is the list, so the list is said. At most 24 names.
      */
     roster?: boolean;
+    /** The contact lane's scanned items, score-ordered (D2324): the roster reads them before the packet's own
+     *  items, so a contact enumeration's completeness survives the byte budget that caps the seating. */
+    rosterItems?: ContextItem[];
     /** Check-authored request links, rendered as quoted data on the item's line. */
     changes?: ReadonlyMap<string, string>;
     changeChars?: number;
@@ -335,7 +338,10 @@ export function renderPacket(
     // after the one that says they are not one.
     const self = options.self ?? options.userIs;
     const seen = new Set<string>();
-    for (const item of items) {
+    // The lane's scan leads when it answered (D2324): completeness lives there. The seated items follow so a
+    // thread the frame carries is never unnamed in it.
+    const pool = options.rosterItems !== undefined ? [...options.rosterItems, ...items] : items;
+    for (const item of pool) {
       const whom = counterpartyOf(item.meta, self, options.names);
       if (!whom || seen.has(whom)) continue;
       seen.add(whom);
