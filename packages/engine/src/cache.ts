@@ -528,11 +528,11 @@ function fastArraysOf(
     arrays.push(new ARRAY_KINDS[kind]!(copy));
     at += bytes;
   }
-  const [keyStart, fDocs, fFwd] = [arrays[7], arrays[8], arrays[10]].map((g, i) => {
+  const ungap = (g: FastArray, i: number) => {
     const [length, wide] = head.wide[i]!;
     return ungaps(g as Uint8Array, wide === 1 ? new Uint32Array(length) : new Uint16Array(length));
-  });
-  return [arrays, keyStart, fDocs, fFwd];
+  };
+  return [arrays, ungap(arrays[7]!, 0), ungap(arrays[8]!, 1), ungap(arrays[10]!, 2)];
 }
 
 function isFast(blob: Uint8Array): boolean {
