@@ -190,6 +190,20 @@ test("gmail: recipients ride the item text so the index can find them (D2343)", 
   expect(mass[0]!.text.length).toBeLessThan(8000);
 });
 
+test("gmail: a body filling the text limit never truncates the header block away (review of D2343)", async () => {
+  const long = message("m1", "Long read", "lorem ipsum dolor sit amet ".repeat(400));
+  long.payload.headers.push({ name: "To", value: "Adam Rothenberg <adam@example.com>" });
+  const { fetcher } = fakeGoogle({
+    "q=long": { messages: [{ id: "m1" }] },
+    "messages/m1": long,
+  });
+  const s = new GmailSource("gmail", "mail", { tokens: { accessToken: "tok" }, fetcher });
+  const items = await s.search({ text: "long", limit: 5 } as never, signal);
+  expect(items[0]!.text.length).toBeLessThanOrEqual(8000);
+  expect(items[0]!.text).toContain("To: Adam Rothenberg <adam@example.com>");
+  expect(items[0]!.text).toContain("From: priya@example.com");
+});
+
 test("gmail: addressing stays in meta, with every delivered-to hop", async () => {
   const addressed = {
     id: "addressed",

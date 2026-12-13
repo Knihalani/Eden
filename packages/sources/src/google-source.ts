@@ -242,16 +242,17 @@ function gmailItem(m: GmailMessage, sourceId: string): ContextItem {
   // the body.
   const toLine = headerAll("to").slice(0, 200);
   const ccLine = headerAll("cc").slice(0, 200);
-  const text = [
-    body || m.snippet || "",
+  // The header block's bytes are reserved before the body's: a long body must not truncate the tail away —
+  // the sender, the recipients and the date are the text's whole indexing of who and when (review of D2343).
+  const tail = [
     `\nFrom: ${header("from")}`,
     toLine ? `To: ${toLine}` : "",
     ccLine ? `Cc: ${ccLine}` : "",
     header("date") ? `Date: ${header("date")}` : "",
   ]
     .filter(Boolean)
-    .join("\n")
-    .slice(0, 8000);
+    .join("\n");
+  const text = `${(body || m.snippet || "").slice(0, Math.max(0, 8000 - tail.length))}${tail}`;
   // Addressing is the one signal that separates a broadcast the user's life is governed by (their own
   // travel policy, sent to them) from same-genre noise (another team's, a forwarded look-alike): content
   // cannot tell them apart, but who the item was addressed to can. It rides in meta as well as text so
