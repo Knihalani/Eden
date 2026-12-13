@@ -123,6 +123,23 @@ test("gmail: the sync reads the sent folder first, then everything else once (D2
   expect(calls[0]).toContain(encodeURIComponent("-in:sent"));
 });
 
+test("gmail: an empty sent folder falls through to everything else in the same page (D2339)", async () => {
+  // The sync reads an empty page as the listing's end, even one carrying the synthetic `a:` cursor, so the phase
+  // change cannot ride an empty sent page: a user with no sent mail would never have their inbox read at all.
+  const { fetcher, calls } = fakeGoogle({
+    "labelIds=SENT": {},
+    [encodeURIComponent("-in:sent")]: { messages: [{ id: "m1" }] },
+    "messages/m1": message("m1", "Inbox mail", "a newsletter"),
+  });
+  const s = new GmailSource("gmail", "mail", { tokens: { accessToken: "tok" }, fetcher });
+  const page = await s.list(scope, undefined, 10, signal);
+  expect(page.items[0]!.title).toBe("Inbox mail");
+  expect(page.next).toBeNull();
+  expect(page.coveredTo).toBeUndefined();
+  expect(calls[0]).toContain("labelIds=SENT");
+  expect(calls.some((c) => c.includes(encodeURIComponent("-in:sent")))).toBe(true);
+});
+
 test("gmail: addressing stays in meta, with every delivered-to hop", async () => {
   const addressed = {
     id: "addressed",
