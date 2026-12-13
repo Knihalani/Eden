@@ -1208,3 +1208,95 @@ describe("the implicit address book (D2314)", () => {
     expect(mineAddressBook([group], "Kaiav Nihalani").has("zeno@resend.com")).toBe(false);
   });
 });
+
+describe("the counterparty roster (D2322)", () => {
+  const outreachTo = (id: string, name: string, email: string) => ({
+    id,
+    ref: id,
+    sourceId: "mail",
+    title: `reaching out to ${name}`,
+    text: `Hi ${name.split(" ")[0]}, would love your advice on the round.`,
+    meta: { to: `${name} <${email}>`, from: "Kaiav Nihalani <kaiav.nihalani@gmail.com>" },
+  });
+  const self = "Kaiav Nihalani";
+  const items = [
+    outreachTo("r1", "Emmanuelle Zaoui", "emmzaoui@gmail.com"),
+    outreachTo("r2", "Zeno Rocha", "zeno@resend.com"),
+    outreachTo("r3", "Nina Patel", "nina@example.com"),
+  ];
+  test("three or more distinct counterparties lead the packet as Eden's own line, in the items' order", () => {
+    const out = renderPacket(items, { maxBytes: 4_000, self, roster: true });
+    expect(out).toContain("Eden: Threads with: Emmanuelle Zaoui, Zeno Rocha, Nina Patel.");
+    expect(out.indexOf("Threads with:")).toBeLessThan(out.indexOf("- [mail]"));
+  });
+  test("below three the bullets carry what a list would say", () => {
+    const out = renderPacket(items.slice(0, 2), { maxBytes: 4_000, self, roster: true });
+    expect(out).not.toContain("Threads with:");
+  });
+  test("no roster without the flag, and repeats seat once", () => {
+    expect(renderPacket(items, { maxBytes: 4_000, self })).not.toContain("Threads with:");
+    const doubled = [...items, outreachTo("r4", "Emmanuelle Zaoui", "emmzaoui@gmail.com")];
+    const out = renderPacket(doubled, { maxBytes: 4_000, self, roster: true });
+    expect(out.match(/Emmanuelle Zaoui/g)?.length).toBeGreaterThan(0);
+    expect(out).toContain("Eden: Threads with: Emmanuelle Zaoui, Zeno Rocha, Nina Patel.");
+  });
+  test("the roster caps at 24 names", () => {
+    const many = Array.from({ length: 30 }, (_, i) => outreachTo(`c${i}`, `Person${i} Name${i}`, `p${i}@example.com`));
+    const out = renderPacket(many, { maxBytes: 40_000, self, roster: true });
+    const rosterLine = out.match(/Eden: Threads with: ([^\n]+)\./);
+    expect(rosterLine?.[1]).toContain("Person23 Name23");
+    expect(rosterLine?.[1]).not.toContain("Person24 Name24");
+  });
+  test("the fuzz oracle agrees on a packet rendered with a roster", () => {
+    const options = { maxBytes: 2_000, focus: new Set(["round"]), self, roster: true, dense: true };
+    expect(renderPacket(items, options)).toBe(referenceRender(items, options));
+  });
+});
+
+describe("the roster's bounds (D2322's review)", () => {
+  const outreachTo = (id: string, name: string, email: string) => ({
+    id,
+    ref: id,
+    sourceId: "mail",
+    title: `reaching out to ${name}`,
+    text: `Hi ${name.split(" ")[0]}, would love your advice on the round.`,
+    meta: { to: `${name} <${email}>`, from: "Kaiav Nihalani <kaiav.nihalani@gmail.com>" },
+  });
+  const self = "Kaiav Nihalani";
+  const items = [
+    outreachTo("r1", "Emmanuelle Zaoui", "emmzaoui@gmail.com"),
+    outreachTo("r2", "Zeno Rocha", "zeno@resend.com"),
+    outreachTo("r3", "Nina Patel", "nina@example.com"),
+  ];
+  test("the user themself is filtered out of a noncompact roster through the anchor name", () => {
+    const own = {
+      id: "r9",
+      ref: "r9",
+      sourceId: "mail",
+      title: "note to self",
+      text: "remember the round.",
+      meta: { to: "Kaiav Nihalani <kaiav.nihalani@gmail.com>", from: "kaiav.nihalani@gmail.com" },
+    };
+    const out = renderPacket([own, ...items], { maxBytes: 4_000, userIs: "Kaiav Nihalani", roster: true });
+    expect(out).toContain("Eden: Threads with: Emmanuelle Zaoui, Zeno Rocha, Nina Patel.");
+  });
+  test("the roster line keeps a quarter of the frame at most, dropping the tail's names first", () => {
+    const many = Array.from({ length: 12 }, (_, i) =>
+      outreachTo(`q${i}`, `Personwithalongname${i} Surname${i}`, `q${i}@example.com`),
+    );
+    const out = renderPacket(many, { maxBytes: 900, self, roster: true });
+    const rosterLine = out.match(/Eden: Threads with: [^\n]+\./);
+    expect(rosterLine).not.toBeNull();
+    expect(rosterLine![0].length).toBeLessThanOrEqual(900 / 4 + 2);
+    expect(rosterLine![0]).toContain("Personwithalongname0");
+  });
+  test("a frame too small for even three names carries no roster line", () => {
+    const few = [
+      outreachTo("q0", "Personwithalongname0 Surname0", "q0@example.com"),
+      outreachTo("q1", "Personwithalongname1 Surname1", "q1@example.com"),
+      outreachTo("q2", "Personwithalongname2 Surname2", "q2@example.com"),
+    ];
+    const wide = renderPacket(few, { maxBytes: 200, self, roster: true });
+    expect(wide).not.toContain("Threads with:");
+  });
+});
