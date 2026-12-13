@@ -437,7 +437,11 @@ describe("the long-reply path stays linear", () => {
       "}",
       "console.log(JSON.stringify([Math.min(...a), Math.min(...b)]));",
     ].join("\n");
-    const proc = Bun.spawnSync([process.execPath, "-e", script], { cwd: import.meta.dir, stdout: "pipe", stderr: "pipe" });
+    const proc = Bun.spawnSync([process.execPath, "-e", script], {
+      cwd: import.meta.dir,
+      stdout: "pipe",
+      stderr: "pipe",
+    });
     if (proc.exitCode !== 0) throw new Error(proc.stderr.toString());
     const [long, short] = JSON.parse(proc.stdout.toString()) as [number, number];
     // About 1.0 here; 4-6x at this size when every level counted to the innermost `]`.
