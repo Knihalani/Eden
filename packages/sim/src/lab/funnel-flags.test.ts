@@ -447,6 +447,8 @@ describe("funnel.ts flags", () => {
   test("--neutral under --jobs: the merged neutral block equals one process's (F8, D1100's misread)", async () => {
     // Each process prints its own NEUTRAL lines for its shards; only the `merged NEUTRAL` lines and the JSON's
     // `neutral` block cover the run. Timing (any `…Ms` key, `ms`, `beforeModel`) is left out of the comparison.
+    // So is `use.cards.calls`: how the extraction drain batches the same items is process scheduling even with the
+    // gather cut lifted, and `--jobs` changes that scheduling. The items sent and carded stay in the comparison.
     const untimed = (v: unknown): unknown => {
       if (Array.isArray(v)) return v.map(untimed);
       if (v && typeof v === "object")
@@ -457,11 +459,19 @@ describe("funnel.ts flags", () => {
         );
       return v;
     };
+    const unbatched = (v: unknown): unknown => {
+      const n = untimed(v) as { use?: Record<string, unknown> };
+      const cards = n.use?.cards;
+      if (!cards || typeof cards !== "object" || Array.isArray(cards)) return n;
+      const withoutCalls = { ...(cards as Record<string, unknown>) };
+      delete withoutCalls.calls;
+      return { ...n, use: { ...n.use!, cards: withoutCalls } };
+    };
     const neutralOf = async (run: Promise<Run>) => {
       const r = await run;
       expect(r.status).toBe(0);
       const n = (JSON.parse(readFileSync(r.out, "utf8")) as { neutral: { total: { n: number } } }).neutral;
-      return { stdout: r.stdout, total: n.total.n, n: untimed(n) };
+      return { stdout: r.stdout, total: n.total.n, n: unbatched(n) };
     };
     const [solo, sharded] = await Promise.all([neutralOf(runs.neutralSolo), neutralOf(runs.neutralSharded)]);
     expect(solo.total).toBe(4);
