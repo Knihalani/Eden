@@ -1,6 +1,11 @@
 import { describe, expect, test } from "bun:test";
+import { StaticSource } from "@eden/sources";
 import { contactTopicWords, scanContactTopic } from "./contact-topic";
 import { CONTACT_ASK } from "./grounding";
+import { corePartner } from "./core-partner.fixture";
+import { MailSource } from "./mail-source.fixture";
+import { HOUR, T0, verifySetup } from "./verify-setup.fixture";
+import { itemId, type ContextItem } from "@eden/protocol";
 
 // `contactLane` (D2318): the first-person contact enumeration ("which investors have I reached out to?") is
 // answered by the user's own outbound mail — the contact event is structural, not vocabulary. Validated live
@@ -95,5 +100,173 @@ describe("contactTopicWords (D2323/D2326): the contact clause's own window", () 
     expect(titled.topic.has("dr")).toBe(true);
     expect(titled.topic.has("lee")).toBe(true);
     expect(scanContactTopic("Who have I emailed about J. Smith?").topic.has("smith")).toBe(true);
+  });
+});
+
+class ContactMail extends MailSource {
+  readonly hiddenRefs = new Set<string>();
+  readonly failingRefs = new Set<string>();
+  readonly fetchedRefs: string[] = [];
+  override hidden(ref: string): boolean {
+    return this.hiddenRefs.has(ref);
+  }
+  addContact(ref: string, name: string, email: string, at: number): void {
+    const item: ContextItem = {
+      id: itemId(this.id, ref),
+      sourceId: this.id,
+      ref,
+      title: `angel note to ${name}`,
+      text: `Hi ${name.split(" ")[0]}, about the angel investor round.`,
+      updatedAt: at,
+      meta: {
+        people: `Robin Hale; ${name}`,
+        from: "Robin Hale <robin@example.com>",
+        to: `${name} <${email}>`,
+      },
+    };
+    this.items.set(ref, item);
+  }
+  addInbound(ref: string, at: number): void {
+    const item: ContextItem = {
+      id: itemId(this.id, ref),
+      sourceId: this.id,
+      ref,
+      title: `ordinary investor note ${ref}`,
+      text: "Angel investor noise that is inbound, not contact.",
+      updatedAt: at,
+      meta: {
+        people: "Robin Hale; Casey Ray",
+        from: "Casey Ray <casey@example.com>",
+        to: "Robin Hale <robin@example.com>",
+      },
+    };
+    this.items.set(ref, item);
+  }
+  override async fetch(ref: string): Promise<ContextItem | null> {
+    this.fetches++;
+    this.fetchedRefs.push(ref);
+    if (this.failingRefs.has(ref)) throw new Error("upstream 503");
+    return this.items.get(ref) ?? null;
+  }
+}
+
+describe("the enumeration roster's scan (D2324)", () => {
+  test("the answer names lane contacts past the seating", async () => {
+    const outreach = (ref: string, name: string, email: string, year = 2025) => ({
+      ref,
+      title: `angel note to ${name}`,
+      text: `Hi ${name.split(" ")[0]}, about the angel investor round in ${year}.`,
+      meta: {
+        people: `Robin Hale; ${name}`,
+        from: "Robin Hale <robin@example.com>",
+        to: `${name} <${email}>`,
+      },
+    });
+    const filler = (ref: string) => ({
+      ref,
+      title: `ordinary investor note ${ref}`,
+      text: "Angel investor noise that is inbound, not contact.",
+      meta: {
+        people: "Robin Hale; Casey Ray",
+        from: "Casey Ray <casey@example.com>",
+        to: "Robin Hale <robin@example.com>",
+      },
+    });
+    const source = new StaticSource("mail", "Mail", [
+      outreach("mara", "Mara Voss", "mara@example.com"),
+      outreach("theo", "Theo Aldan", "theo@example.com"),
+      outreach("iris", "Iris Halden", "iris@example.com"),
+      filler("one"),
+      filler("two"),
+    ]);
+    const p = corePartner({ sources: async () => [source], config: {} });
+    const r = await p.ask({
+      tenantId: "acme-assistant",
+      userId: "u1",
+      sessionId: "contact-roster",
+      question: "which angel investors have I already reached out to?",
+      maxItems: 1,
+    });
+    expect(r.citations.length).toBe(1);
+    expect(r.answer.match(/^- \[mail\]/gm)?.length).toBe(1);
+    const roster = r.answer.match(/^Eden: Threads with: (.+)\.$/m)?.[1] ?? "";
+    for (const name of ["Mara Voss", "Theo Aldan", "Iris Halden"]) expect(roster).toContain(name);
+  });
+
+  test("a year the request names bounds the scan's roster", async () => {
+    const outreach = (ref: string, name: string, email: string, year: number) => ({
+      ref,
+      title: `angel note to ${name}`,
+      text: `Hi ${name.split(" ")[0]}, about the angel investor round in ${year}.`,
+      meta: {
+        people: `Robin Hale; ${name}`,
+        from: "Robin Hale <robin@example.com>",
+        to: `${name} <${email}>`,
+      },
+    });
+    const filler = (ref: string) => ({
+      ref,
+      title: `ordinary investor note ${ref}`,
+      text: "Angel investor noise that is inbound, not contact.",
+      meta: {
+        people: "Robin Hale; Casey Ray",
+        from: "Casey Ray <casey@example.com>",
+        to: "Robin Hale <robin@example.com>",
+      },
+    });
+    const source = new StaticSource("mail", "Mail", [
+      outreach("mara", "Mara Voss", "mara@example.com", 2024),
+      outreach("theo", "Theo Aldan", "theo@example.com", 2025),
+      outreach("iris", "Iris Halden", "iris@example.com", 2025),
+      outreach("june", "June Park", "june@example.com", 2025),
+      filler("one"),
+      filler("two"),
+    ]);
+    const p = corePartner({ sources: async () => [source], config: {} });
+    const r = await p.ask({
+      tenantId: "acme-assistant",
+      userId: "u1",
+      sessionId: "contact-roster-year",
+      question: "which angel investors have I already reached out to in 2025?",
+      maxItems: 1,
+    });
+    const roster = r.answer.match(/^Eden: Threads with: (.+)\.$/m)?.[1] ?? "";
+    expect(roster).toContain("Theo Aldan");
+    expect(roster).toContain("Iris Halden");
+    expect(roster).toContain("June Park");
+    expect(roster).not.toContain("Mara Voss");
+  });
+
+  test("an unconfirmed scan-only contact stays out of the roster", async () => {
+    const src = new ContactMail();
+    src.addContact("mara", "Mara Voss", "mara@example.com", T0 - 4 * HOUR);
+    src.addContact("theo", "Theo Aldan", "theo@example.com", T0 - 3 * HOUR);
+    src.addContact("iris", "Iris Halden", "iris@example.com", T0 - 2 * HOUR);
+    src.addContact("june", "June Park", "june@example.com", T0 - 1.5 * HOUR);
+    src.addInbound("one", T0 - HOUR);
+    src.addInbound("two", T0);
+    const { p, user, advance } = await verifySetup(src);
+    const ask = () =>
+      p.ask({
+        ...user,
+        sessionId: "contact-roster-verify",
+        question: "which angel investors have I already reached out to?",
+        maxItems: 1,
+      });
+    const before = await ask();
+    const beforeRoster = before.answer.match(/^Eden: Threads with: (.+)\.$/m)?.[1] ?? "";
+    expect(beforeRoster).toContain("Mara Voss");
+    expect(before.citations.map((c) => c.itemId)).not.toContain("mail:mara");
+    src.hiddenRefs.add("mara");
+    src.failingRefs.add("mara");
+    expect(p.sourceChanged(user, "mail")).toBe(true);
+    advance(60_000);
+    const after = await ask();
+    const roster = after.answer.match(/^Eden: Threads with: (.+)\.$/m)?.[1] ?? "";
+    expect(roster).not.toContain("Mara Voss");
+    expect(roster).toContain("Theo Aldan");
+    expect(roster).toContain("Iris Halden");
+    expect(roster).toContain("June Park");
+    expect(src.fetchedRefs).toContain("mara");
   });
 });

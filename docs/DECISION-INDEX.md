@@ -106,6 +106,7 @@ Statuses are read from the text by heuristics, so read the row before relying on
 | D2324 | 2026-12-13 | Adopted: the contact enumeration's roster reads the lane's whole scan, not the byte-capped seating. | adopted |
 | D2325 | 2026-12-13 | Adopted: the contact enumeration's instruction shape is ask-shaped for expansion however it is phrased. | adopted |
 | D2326 | 2026-12-13 | Adopted: D2323's contact-topic scan reads the instruction's machinery apart from its topic. | adopted |
+| D2327 | 2026-12-13 | Adopted: the scan-wide contact roster answers under the request's contradiction gate and the verification gate, amending D2324. | adopted |
 | D2309 | 2026-12-12 | Adopted: one thread seats once — the collapse is by conversation, not content. | adopted |
 | D2308 | 2026-12-12 | Adopted: the gmail quota pacer reads the published per-user budget at the cost of the format it asks. | adopted |
 | D2307 | 2026-12-12 | Adopted: the google connectors mint their items' ids — the sync had never stored one. | adopted |
