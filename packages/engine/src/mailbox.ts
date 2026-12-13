@@ -133,12 +133,20 @@ export function ownerAddressKey(address: string): string {
   return `${untagged.replaceAll(".", "")}@gmail.com`;
 }
 
-const ANGLED_ADDRESS = /\s*(?:"([^"]+)"|([^,<]+?))??\s*<([^<>\s]+@[^<>\s]+)>/g;
+const ANGLE_EMAIL = /<([^<>\s]+@[^<>\s]+)>/g;
 const BARE_ADDRESS = /[\w.+-]{1,64}@[\w-]{1,63}(?:\.[\w-]{1,63}){1,126}/g;
 
-type CommentMaskState = { chars: string[]; quoted: boolean; escaped: boolean; depth: number };
+type Span = { from: number; to: number };
+type HeaderScanState = {
+  chars: string[];
+  quoted: boolean;
+  escaped: boolean;
+  depth: number;
+  quoteStart?: number;
+  quotes: Span[];
+};
 
-function blankCommentChar(state: CommentMaskState, char: string, index: number): void {
+function blankCommentChar(state: HeaderScanState, char: string, index: number): void {
   state.chars[index] = " ";
   if (state.escaped) state.escaped = false;
   else if (char === "\\") state.escaped = true;
@@ -146,42 +154,91 @@ function blankCommentChar(state: CommentMaskState, char: string, index: number):
   else if (char === ")") state.depth -= 1;
 }
 
-function readUnmaskedChar(state: CommentMaskState, char: string, index: number): void {
+function toggleQuote(state: HeaderScanState, index: number): void {
+  state.quoted = !state.quoted;
+  if (state.quoted) state.quoteStart = index;
+  else if (state.quoteStart !== undefined) {
+    state.quotes.push({ from: state.quoteStart, to: index + 1 });
+    state.quoteStart = undefined;
+  }
+}
+
+function readUnmaskedChar(state: HeaderScanState, char: string, index: number): void {
   if (state.escaped) state.escaped = false;
   else if (state.quoted && char === "\\") state.escaped = true;
-  else if (char === '"') state.quoted = !state.quoted;
+  else if (char === '"') toggleQuote(state, index);
   else if (!state.quoted && char === "(") {
     state.depth = 1;
     state.chars[index] = " ";
   }
 }
 
-/** Header comments blanked to same-length spaces: positions survive, but an address inside one is never a mailbox. */
-function maskComments(value: string): string {
-  const state: CommentMaskState = { chars: [...value], quoted: false, escaped: false, depth: 0 };
+/** A header scanned once: comments blanked in place, and every quoted string's span recorded for the bare scan. */
+function scanAddressHeader(value: string): { visible: string; quotes: Span[] } {
+  const state: HeaderScanState = { chars: [...value], quoted: false, escaped: false, depth: 0, quotes: [] };
   for (const [index, char] of state.chars.entries()) {
     if (state.depth > 0) blankCommentChar(state, char, index);
     else readUnmaskedChar(state, char, index);
   }
-  return state.chars.join("");
+  if (state.quoteStart !== undefined) state.quotes.push({ from: state.quoteStart, to: state.chars.length });
+  return { visible: state.chars.join(""), quotes: state.quotes };
+}
+
+function whitespaceBefore(value: string, index: number): number {
+  let end = index;
+  while (end > 0 && /\s/.test(value[end - 1]!)) end--;
+  return end;
+}
+
+function openingQuoteBefore(value: string, end: number): number {
+  for (let i = end - 1; i >= 0; i--) {
+    if (value[i] !== '"') continue;
+    let slashes = 0;
+    for (let j = i - 1; j >= 0 && value[j] === "\\"; j--) slashes++;
+    if (slashes % 2 === 0) return i;
+  }
+  return -1;
+}
+
+function separatorBefore(value: string, end: number): number {
+  for (let i = end - 1; i >= 0; i--) {
+    if (value[i] === "," || value[i] === ";" || value[i] === ":") return i;
+  }
+  return -1;
+}
+
+/** The display immediately before an angle address, and where the whole address's match begins. */
+function displayBefore(value: string, angleAt: number): { display: string; from: number } {
+  const end = whitespaceBefore(value, angleAt);
+  if (end > 0 && value[end - 1] === '"') {
+    const open = openingQuoteBefore(value, end - 1);
+    if (open >= 0) return { display: value.slice(open + 1, end - 1), from: open };
+  }
+  let from = separatorBefore(value, end) + 1;
+  while (from < end && /\s/.test(value[from]!)) from++;
+  return { display: value.slice(from, end), from };
+}
+
+function inSpans(spans: readonly Span[], index: number): boolean {
+  return spans.some((span) => span.from <= index && index < span.to);
 }
 
 /** An address header's (display, email) pairs: angles carry their display; bare addresses outside them count too. */
 export function addressPairs(value: string): { display: string; email: string }[] {
-  const visible = maskComments(value);
-  const angled = [...visible.matchAll(ANGLED_ADDRESS)].map((m) => ({
-    display: (m[1] ?? m[2] ?? "").trim(),
-    email: m[3]!,
-    from: m.index,
-    to: m.index + m[0].length,
-  }));
+  const { visible, quotes } = scanAddressHeader(value);
+  const angled: { display: string; email: string; from: number; to: number }[] = [];
+  for (const m of visible.matchAll(ANGLE_EMAIL)) {
+    if (inSpans(quotes, m.index)) continue;
+    const before = displayBefore(visible, m.index);
+    angled.push({ display: before.display, email: m[1]!, from: before.from, to: m.index + m[0].length });
+  }
   const pairs: { display: string; email: string; at: number }[] = angled.map(({ display, email, from }) => ({
     display,
     email,
     at: from,
   }));
   for (const m of visible.matchAll(BARE_ADDRESS)) {
-    if (angled.some((a) => a.from <= m.index && m.index < a.to)) continue;
+    if (inSpans(angled, m.index) || inSpans(quotes, m.index)) continue;
     pairs.push({ display: "", email: m[0], at: m.index });
   }
   return pairs.sort((a, b) => a.at - b.at).map(({ display, email }) => ({ display, email }));

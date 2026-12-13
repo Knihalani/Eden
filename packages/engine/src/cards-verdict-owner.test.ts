@@ -131,6 +131,13 @@ describe("inferMailboxOwners: confident, recipients-only, alias-aware", () => {
     ]);
   });
 
+  test("a quoted group name is never a recipient", () => {
+    expect(addressPairs('"Investors (dana@corp-mail.co)": rob@kaymail.co, elena@kaymail.co')).toEqual([
+      { display: "", email: "rob@kaymail.co" },
+      { display: "", email: "elena@kaymail.co" },
+    ]);
+  });
+
   test("a canonical owner's Gmail variant is never inferred as a group list", () => {
     const queue = [1, 2].map((i) => item(`g${i}`, "Mail", "Body", { to: "team+list@gmail.com" }));
     expect(inferGroupLists(queue, ["team@gmail.com"])).toEqual([]);
