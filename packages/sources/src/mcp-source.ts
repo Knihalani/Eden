@@ -664,8 +664,17 @@ const ROLE_KEYS: Record<string, string[]> = {
  */
 function collectPerson(v: unknown, into: string[], keepSelf = false): void {
   if (into.length >= 30) return;
-  if (typeof v === "string" && v.trim()) into.push(v.trim().slice(0, 200));
-  else if (Array.isArray(v)) v.forEach((x) => collectPerson(x, into, keepSelf));
+  if (typeof v === "string" && v.trim()) {
+    // A many-in-one string ("a@x, b@x") is entries, not one entry: capped whole it would drop every recipient
+    // past 200 characters, and the thread key reads them all. A delimiter inside quotes is the name's own
+    // ("Lee, Dana" <d@x> splits at nothing), and the quotes are syntax, not the name — stripped here so a full
+    // name matches downstream.
+    for (const part of v.split(/[;,](?=(?:[^"]*"[^"]*")*[^"]*$)/)) {
+      if (into.length >= 30) return;
+      const entry = part.trim().replace(/"/g, "");
+      if (entry) into.push(entry.slice(0, 200));
+    }
+  } else if (Array.isArray(v)) v.forEach((x) => collectPerson(x, into, keepSelf));
   else if (v && typeof v === "object" && (keepSelf || !(v as Row).self)) {
     const p = v as Row;
     const name = str(p.displayName) ?? str(p.name) ?? "";
