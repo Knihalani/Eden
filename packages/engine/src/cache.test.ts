@@ -184,6 +184,23 @@ describe("userNameOf: the packet anchor's conservative user identity (D2321)", (
     expect(cache.userAddressesOf(u)).toEqual(["robin@kaymail.co"]);
   });
 
+  test("sent-mail recipients are never ownership evidence", () => {
+    const cache = new ItemCache();
+    const u = { tenantId: "t", userId: "u1" };
+    cache.put(
+      u,
+      [1, 2, 3, 4, 5].map((i) =>
+        gmail(i, {
+          from: "Robin Carter <robin@kaymail.co>",
+          to: "Dana Lee <dana@corp-mail.co>",
+        }),
+      ),
+      0,
+    );
+    expect(cache.userNameOf(u)).toBeNull();
+    expect(cache.userAddressesOf(u)).toEqual([]);
+  });
+
   test("a bare owned address is silence when no item writes the user's name beside it", () => {
     const cache = new ItemCache();
     const u = { tenantId: "t", userId: "u1" };

@@ -103,6 +103,20 @@ function confident(counts: Map<string, number>, total: number): string[] {
     .map(([a]) => a);
 }
 
+/**
+ * The mailbox's confident delivery destinations. Recipient lines are never ownership evidence by themselves:
+ * a sent item's recipient is the counterparty, and the owner inference cannot tell that item from inbound mail
+ * without delivery metadata. Silence is correct there.
+ */
+function inferDeliveredOwners(items: readonly ContextItem[]): string[] {
+  const perItem = items.map((item) => itemAddressing(item, true));
+  const hopItems = perItem.filter((s) => s.delivered !== undefined);
+  if (hopItems.length < 4) return [];
+  const hops = new Map<string, number>();
+  for (const s of hopItems) increment(hops, s.delivered!);
+  return confident(hops, hopItems.length);
+}
+
 /** An address header's (display, email) pairs: angled first, bare addresses when no angle carries one. */
 export function addressPairs(value: string): { display: string; email: string }[] {
   const pairs: { display: string; email: string }[] = [];
@@ -176,13 +190,14 @@ function ownedNameCounts(
 }
 
 /**
- * The user's own identity only when ownership evidence ties it to their own address. `inferMailboxOwners` says
- * which addresses are the user's; the name comes only from display names written beside those addresses in
- * structured addressing. Outgoing `from` evidence outranks recipient evidence. No frequency-tally
+ * The user's own identity only when ownership evidence ties it to their own address. Delivery metadata and the
+ * authenticated user id say which addresses are the user's; a bare recipient line never does, because that line
+ * names the counterparty on the user's own sent mail. The name comes only from display names written beside those
+ * addresses in structured addressing. Outgoing `from` evidence outranks recipient evidence. No frequency-tally
  * fallback: a dominant correspondent is common exactly where that fallback is wrong, and no anchor is correct there.
  */
 export function inferUserIdentity(items: readonly ContextItem[], userId?: string): UserIdentity {
-  const owners = new Set(inferMailboxOwners(items, { structuredOnly: true }));
+  const owners = new Set(inferDeliveredOwners(items));
   const id = userId?.toLowerCase() ?? "";
   if (MAIL_ADDRESS_STRICT.test(id) && !PLACEHOLDER_MAILBOX.test(id)) owners.add(id);
   const addresses = [...owners];
