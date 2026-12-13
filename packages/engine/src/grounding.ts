@@ -81,6 +81,35 @@ const dayKey = (ms: number) => new Date(ms).toISOString().slice(0, 10);
  * The days a request names, relative to `now` (ms) at the user's UTC offset (`offsetMinutes`); null when it names no
  * time. Spans of at most 14 days.
  */
+/** The bare month's nearest instance in time, resolved to its year: ahead the coming one, behind the one just past. */
+function nearestYear(target: number, thisYear: number, thisMonth: number): number {
+  const fwd = (target - thisMonth + 12) % 12;
+  const back = (thisMonth - target + 12) % 12;
+  return fwd <= back
+    ? thisYear + (target <= thisMonth && fwd > 0 ? 1 : 0)
+    : thisYear - (target >= thisMonth && back > 0 ? 1 : 0);
+}
+
+/**
+ * The month-year pairs the text pins (D2329): "January 2024" is that January, not the nearest one. A month
+ * carrying its own day first ("12 November 2025", "the 12th of November 2025") is that one date's path and
+ * pins nothing. `MONTH` carries a capture group of its own: the year is the third group, not the second.
+ */
+function pinnedMonths(t: string): { month: number; year: number }[] {
+  const out: { month: number; year: number }[] = [];
+  for (const m of t.matchAll(new RegExp(String.raw`\b(${MONTH})\s+(\d{4})\b`, "g"))) {
+    const before = t
+      .slice(0, m.index)
+      .replace(/(?:of|the)\s*$/i, "")
+      .replace(/(?:st|nd|rd|th)\s*$/i, "");
+    if (/\d\s*$/.test(before)) continue;
+    const month = MONTHS.indexOf(m[1]!.slice(0, 3));
+    const year = Number(m[3]);
+    if (month >= 0 && year >= 1970 && year <= 2100) out.push({ month, year });
+  }
+  return out;
+}
+
 export function timeWindow(text: string, now: number, offsetMinutes = 0): TimeWindow | null {
   const t = text.toLowerCase();
   const local = now + offsetMinutes * 60_000;
@@ -137,23 +166,9 @@ export function timeWindow(text: string, now: number, offsetMinutes = 0): TimeWi
   // A month with its day before it ("12 November 2025", "the 12th of November 2025") is that one date's path,
   // not the month's window — the lookbehind reads the digit or ordinal suffix with or without the "of" (review:
   // the ordinal shape flooded the window with the whole month beside the date it named).
-  for (const m of t.matchAll(new RegExp(String.raw`\b(${MONTH})\s+(\d{4})\b`, "g"))) {
-    if (
-      /\d\s*$/.test(
-        t
-          .slice(0, m.index)
-          .replace(/(?:of|the)\s*$/i, "")
-          .replace(/(?:st|nd|rd|th)\s*$/i, ""),
-      )
-    )
-      continue;
-    // `MONTH` carries a capture group of its own: the year is the third group, not the second.
-    const target = MONTHS.indexOf(m[1]!.slice(0, 3));
-    const year = Number(m[3]);
-    if (target >= 0 && year >= 1970 && year <= 2100) {
-      pinned.add(`${target}:${year}`);
-      monthDays(year, target);
-    }
+  for (const hit of pinnedMonths(t)) {
+    pinned.add(`${hit.month}:${hit.year}`);
+    monthDays(hit.year, hit.month);
   }
   const monthHits = [
     ...t.matchAll(new RegExp(String.raw`\bin\s+(${MONTH})\b(?!\s+\d{4})`, "g")),
@@ -173,13 +188,7 @@ export function timeWindow(text: string, now: number, offsetMinutes = 0): TimeWi
         if (target < 0 || seen.has(target)) continue;
         // A pinned month suppresses its own yearless reading only when the two are the same instance: "November
         // compared to November 2024" wants this year's November beside the pinned one, not the pin alone.
-        const fwd = (target - thisMonth + 12) % 12;
-        const back = (thisMonth - target + 12) % 12;
-        const nearYear =
-          fwd <= back
-            ? thisYear + (target <= thisMonth && fwd > 0 ? 1 : 0)
-            : thisYear - (target >= thisMonth && back > 0 ? 1 : 0);
-        if (pinned.has(`${target}:${nearYear}`)) continue;
+        if (pinned.has(`${target}:${nearestYear(target, thisYear, thisMonth)}`)) continue;
         seen.add(target);
         monthInstance(target);
       }
