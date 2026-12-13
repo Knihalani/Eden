@@ -240,8 +240,16 @@ function gmailItem(m: GmailMessage, sourceId: string): ContextItem {
   // thread sat in the copy, while first-name noise seated instead. A term saturating every mail (the user's
   // own address on inbound) is idf noise by construction; the cap keeps a mass recipient list from crowding
   // the body.
-  const toLine = headerAll("to").slice(0, 200);
-  const ccLine = headerAll("cc").slice(0, 200);
+  // The cap ends at a recipient boundary: a partial last entry indexes a fragment of a name or address —
+  // matching the wrong recipient and missing the actual one — for no recipient gained.
+  const capList = (v: string, max: number) => {
+    if (v.length <= max) return v;
+    const cut = v.slice(0, max);
+    const last = cut.lastIndexOf(",");
+    return last > 0 ? cut.slice(0, last) : cut;
+  };
+  const toLine = capList(headerAll("to"), 200);
+  const ccLine = capList(headerAll("cc"), 200);
   // A cap must not cut the address away: the domain is the header's most searched-for term (review of D2343),
   // so an over-long value keeps its angle address and yields the bytes to it.
   const capAddressed = (v: string, max: number) => {

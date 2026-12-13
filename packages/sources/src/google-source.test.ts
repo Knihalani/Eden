@@ -188,6 +188,9 @@ test("gmail: recipients ride the item text so the index can find them (D2343)", 
   const copies = mass[0]!.text.split("x@example.com").length - 1;
   expect(copies).toBeLessThan(20);
   expect(mass[0]!.text.length).toBeLessThan(8000);
+  // The cap ends at a recipient boundary: no partial last address is indexed.
+  const toLine = mass[0]!.text.split("\n").find((l) => l.startsWith("To: "))!;
+  expect(toLine).toMatch(/x@example\.com$/);
 });
 
 test("gmail: a body filling the text limit never truncates the header block away (review of D2343)", async () => {
