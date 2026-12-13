@@ -101,8 +101,8 @@ export function isLoopbackHost(hostname: string): boolean {
   return host === "localhost" || host === "::1" || host.startsWith("127.");
 }
 
-/** Well-known local model endpoints, probed in order. */
-const UPSTREAM_CANDIDATES: { url: string; probe: string; name: string; shape: (body: unknown) => boolean }[] = [
+/** Well-known local model endpoints, probed in order. Exported for the shape contract's tests. */
+export const UPSTREAM_CANDIDATES: { url: string; probe: string; name: string; shape: (body: unknown) => boolean }[] = [
   {
     url: "http://localhost:11434/v1",
     probe: "http://localhost:11434/api/tags",
@@ -117,6 +117,20 @@ const UPSTREAM_CANDIDATES: { url: string; probe: string; name: string; shape: (b
     probe: "http://localhost:1234/v1/models",
     name: "LM Studio",
     shape: (body) => Array.isArray((body as { data?: unknown })?.data) && (body as { data: unknown[] }).data.length > 0,
+  },
+  {
+    // llama.cpp's `llama-server` (D2341): the README names it a supported endpoint, but nothing probed its
+    // port, so the machine running one read as "no model endpoint" and the proxy could not start. 8080 is a
+    // common port — the shape is the whole yes: any service answering /v1/models with a non-empty model list
+    // IS an OpenAI-compatible chat endpoint, whatever the binary is called. llama.cpp's native answer keys the
+    // list `models` where OpenAI keys it `data`; both are accepted, and an empty list stays a no.
+    url: "http://localhost:8080/v1",
+    probe: "http://localhost:8080/v1/models",
+    name: "llama.cpp",
+    shape: (body) => {
+      const list = (body as { data?: unknown; models?: unknown })?.data ?? (body as { models?: unknown })?.models;
+      return Array.isArray(list) && list.length > 0;
+    },
   },
 ];
 

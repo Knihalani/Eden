@@ -369,3 +369,16 @@ test("setup refuses an invalid exported upstream rather than masking it with con
   const env = { EDEN_PROXY_UPSTREAM: "not a url" } as typeof process.env;
   expect(await runLocalSetup(["--home", home], env, { ask: async () => "" })).toBe(2);
 });
+
+test("eden-local setup detects llama.cpp by its model-list shape, either key, never an empty one (D2341)", async () => {
+  const { UPSTREAM_CANDIDATES } = await import("./local-setup");
+  const llamacpp = UPSTREAM_CANDIDATES.find((c) => c.name === "llama.cpp")!;
+  expect(llamacpp).toBeDefined();
+  // The native answer keys the list `models`; an OpenAI-shaped server keys it `data`. Both are a yes.
+  expect(llamacpp.shape({ models: [{ name: "gemma", model: "gemma" }] })).toBe(true);
+  expect(llamacpp.shape({ data: [{ id: "gemma" }] })).toBe(true);
+  // An empty list is a server without a model: a no, the same as every other candidate.
+  expect(llamacpp.shape({ models: [] })).toBe(false);
+  expect(llamacpp.shape({ data: [] })).toBe(false);
+  expect(llamacpp.shape({ error: "nope" })).toBe(false);
+});
