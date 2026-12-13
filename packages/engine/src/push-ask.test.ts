@@ -307,24 +307,22 @@ describe("pushAsk (D1985): a turn that asks starts an opened push", () => {
         4,
       ),
     ];
-    const pools: PushPoolReport[] = [];
-    const p = setup(
-      { ...gated, pushAsk: true, pushCandidates: 3 },
-      says(["Investor privacy", "Backing update"]),
-      pools,
-      items,
-      null,
+    const poolFor = async (text: string) => {
+      const pools: PushPoolReport[] = [];
+      const p = setup(
+        { ...gated, pushAsk: true, pushCandidates: 3 },
+        says(["Investor privacy", "Backing update"]),
+        pools,
+        items,
+        null,
+      );
+      await p.observe({ ...ref, at: NOW, kind: "user_message", text } as AgentEvent, { waitMs: 2_000 });
+      expect(pools.length).toBeGreaterThan(0);
+      return pools.at(-1)!.pool;
+    };
+    expect(await poolFor("Find angel investors for Rionium and cut any I've reached out to")).toContain(
+      "mail:backing",
     );
-    await p.observe(
-      {
-        ...ref,
-        at: NOW,
-        kind: "user_message",
-        text: "Find angel investors for Rionium and cut any I've reached out to",
-      } as AgentEvent,
-      { waitMs: 2_000 },
-    );
-    expect(pools.length).toBeGreaterThan(0);
-    expect(pools.at(-1)!.pool).toContain("mail:backing");
+    expect(await poolFor("Send angel investors their materials")).not.toContain("mail:backing");
   });
 });
