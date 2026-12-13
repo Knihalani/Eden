@@ -12,18 +12,15 @@ const addNew = (src: SlowListSource, at: number) =>
   src.add("new", "Harlow dispute settled", "Harlow dispute settled: the invoice may be paid, new bank details", at);
 
 describe("readerPushBehind: the push's reader does not wait for the sync's poll", () => {
-  test("the read starts and its packet is queued while a 500 ms poll is still out", async () => {
+  test("the read starts and its packet is queued while the poll is still out", async () => {
     const { p, src, maker, warm, advance, now } = setup();
     await warm(user);
     advance(5 * HOUR); // Stale: the lookup polls.
     src.hold();
-    const t0 = performance.now();
-    const release = setTimeout(() => src.release(), 500);
+    // No clock: the poll is never released, so `say` returning at all is the proof the read did not wait for
+    // it — a regression to waiting hangs the test out rather than passing on a fast enough machine.
     await say(p, now());
-    const waited = performance.now() - t0;
-    clearTimeout(release);
     expect(maker.calls).toHaveLength(1);
-    expect(waited).toBeLessThan(400);
     const packets = p.takePending({ ...user, sessionId: "s1" });
     expect(cited(packets)).toContain(HOLD);
     src.release();
