@@ -169,6 +169,87 @@ describe("background sync (D57)", () => {
     expect(cache.isSynced(scope, itemId("mail", "m5"))).toBe(true);
   });
 
+  test("D2330: an ask needing more than the copy's depth hears how far back it reaches", async () => {
+    // The same horizon-cut shape as D2303: four items held, the oldest 31 days back, two still unread.
+    const day = 24 * HOUR;
+    const src = new ListSource(
+      "mail",
+      Array.from({ length: 6 }, (_, i) => ({
+        ref: `m${i}`,
+        title: i === 0 ? "Nothing settled on zorblex" : `Note ${i}`,
+        text: i === 0 ? "The zorblex decision is recorded here" : `body ${i}`,
+        at: T0 - (i * 10 + 1) * day,
+      })),
+    );
+    const { partner, advance } = setup([src], {
+      syncBackfillHorizonMs: 30 * day,
+      syncRestMs: 5 * 60_000,
+    });
+    partner.sync!.track(scope);
+    for (let i = 0; i < 10 && !partner.sync!.warm(scope); i++) await partner.sync!.tick();
+    const frontier = T0 - 31 * day;
+    expect(partner.sync!.depthOf(scope, ["mail"])).toBe(frontier);
+    const depthLine = `Eden: some connected sources reach back only to ${new Date(frontier).toISOString().slice(0, 10)} — anything older may be missing.`;
+
+    const before = await partner.ask({
+      ...scope,
+      sessionId: "depth-before",
+      question: "What happened on 15 January 2020?",
+    });
+    expect(before.answer).toContain(depthLine);
+
+    // The packet's own text can say "Nothing"; a found answer does not earn the depth line unless its window does.
+    const found = await partner.ask({
+      ...scope,
+      sessionId: "depth-found",
+      question: "What is the zorblex decision?",
+    });
+    expect(found.citations.map((c) => c.itemId)).toContain(itemId("mail", "m0"));
+    expect(found.answer).not.toContain("reach back only");
+
+    // Once the lazy continuation has read the listing out, nothing bounds the copy and the line ages away.
+    advance(5 * 60_000 + 1);
+    await partner.sync!.tick();
+    expect(partner.sync!.depthOf(scope, ["mail"])).toBeUndefined();
+    const whole = await partner.ask({
+      ...scope,
+      sessionId: "depth-whole",
+      question: "What happened on 15 January 2020?",
+    });
+    expect(whole.answer).not.toContain("reach back only");
+  });
+
+  test("D2330: evidence older than the copy's depth silences the line", async () => {
+    // The horizon cut leaves m4 unread, but the ask's direct source search can still find it there. An answer
+    // already carrying evidence older than the frontier must not say nothing older is here.
+    const day = 24 * HOUR;
+    const src = new ListSource(
+      "mail",
+      Array.from({ length: 6 }, (_, i) => ({
+        ref: `m${i}`,
+        title: `Note ${i}`,
+        text: i === 4 ? "The oldfact is recorded here" : `body ${i}`,
+        at: T0 - (i * 10 + 1) * day,
+      })),
+    );
+    const { partner } = setup([src], {
+      syncBackfillHorizonMs: 30 * day,
+      askBehind: false,
+    });
+    partner.sync!.track(scope);
+    for (let i = 0; i < 10 && !partner.sync!.warm(scope); i++) await partner.sync!.tick();
+    const frontier = T0 - 31 * day;
+    expect(partner.sync!.depthOf(scope, ["mail"])).toBe(frontier);
+
+    const found = await partner.ask({
+      ...scope,
+      sessionId: "depth-covered",
+      question: "What oldfact happened on 19 September 2026?",
+    });
+    expect(found.citations.map((c) => c.itemId)).toContain(itemId("mail", "m4"));
+    expect(found.answer).not.toContain("reach back only");
+  });
+
   test("D2316: a trim's boundary stops the drip only while the copy is at the cap", async () => {
     // Ten items a day apart, two a page, cap four: the horizon's cut warms the copy full, and a trim's boundary
     // (the cut the cap's trim made) suppresses the lazy continuation — its depth would be dropped as it landed.
