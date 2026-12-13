@@ -64,7 +64,9 @@ MAX_PUSHED_ITEMS = 100
 ASK_CONTEXT_DESCRIPTION = (
     "Ask the user's context partner a question. It searches the user's connected sources (mail, calendar, "
     "documents, CRM and more) and answers with citations. Use it when you need a fact about the user, their "
-    "people, projects or history that is not in the conversation."
+    "people, projects or history that is not in the conversation. Phrase the question self-contained — every ask "
+    "stands alone, so write who and what it is about ('when is my next meeting with Dana?', never 'when is the "
+    "next one?'). Pass `item` with an item id from an earlier answer's Sources list to read that item's parts in full."
 )
 
 _ID = re.compile(r"^[A-Za-z0-9._:@-]{1,128}$")
