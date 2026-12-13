@@ -215,6 +215,15 @@ export class SharedFrozenDisk implements FrozenDisk {
     return this.local.sweep(now);
   }
 
+  // D2334: the scope list is a local file beside the blobs in either layout; the mirror passes it through.
+  writeScopes(scopes: Scope[]): boolean {
+    return this.local.writeScopes(scopes);
+  }
+
+  readScopes(): Scope[] {
+    return this.local.readScopes();
+  }
+
   fetch(scope: Scope): Promise<void> | null {
     if (this.local.has(scope)) return null;
     const name = this.local.nameOf(scope);
