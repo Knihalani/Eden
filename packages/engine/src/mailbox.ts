@@ -198,21 +198,24 @@ function ownedNameCounts(
 } {
   const fromNames = new Map<string, number>();
   const recipientNames = new Map<string, number>();
-  const read = (value: string, key: AddressingKey) => {
+  const read = (value: string, key: AddressingKey, itemNames: { from: Set<string>; recipient: Set<string> }) => {
     for (const { display, email } of addressPairs(value)) {
       if (!owners.has(ownerAddressKey(email))) continue;
       const name = personDisplay(display);
-      if (!name) continue;
-      increment(key === "from" ? fromNames : recipientNames, name);
+      if (name) (key === "from" ? itemNames.from : itemNames.recipient).add(name);
     }
   };
   // Structured addressing only: a text line can be the sender's own body, never evidence the mailbox really
-  // addressed the user there. A source that cannot structure its addressing leaves the anchor silent.
+  // addressed the user there. A source that cannot structure its addressing leaves the anchor silent. One item
+  // saying the same name in To and Cc is one piece of evidence, not two.
   for (const item of items) {
+    const itemNames = { from: new Set<string>(), recipient: new Set<string>() };
     for (const key of ADDRESSING_KEYS) {
       const structured = item.meta?.[key];
-      if (structured) read(structured, key);
+      if (structured) read(structured, key, itemNames);
     }
+    for (const name of itemNames.from) increment(fromNames, name);
+    for (const name of itemNames.recipient) increment(recipientNames, name);
   }
   return { fromNames, recipientNames };
 }

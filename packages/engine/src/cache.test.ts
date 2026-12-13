@@ -297,6 +297,27 @@ describe("userNameOf: the packet anchor's conservative user identity (D2321)", (
     expect(cache.userAddressesOf(u)).toEqual(["robin@kaymail.co"]);
   });
 
+  test("duplicated recipient evidence in one item does not outvote a conflicting name", () => {
+    const cache = new ItemCache();
+    const u = { tenantId: "t", userId: "robin@kaymail.co" };
+    cache.put(
+      u,
+      [
+        gmail(1, {
+          from: "Dana Lee <dana@corp-mail.co>",
+          to: "Robin Carter <robin@kaymail.co>",
+          cc: "Robin Carter <robin@kaymail.co>",
+        }),
+        gmail(2, {
+          from: "Dana Lee <dana@corp-mail.co>",
+          to: "Rob Carter <robin@kaymail.co>",
+        }),
+      ],
+      0,
+    );
+    expect(cache.userNameOf(u)).toBeNull();
+  });
+
   test("unstructured header-shaped body text is never ownership evidence", () => {
     const cache = new ItemCache();
     const u = { tenantId: "t", userId: "u1" };
