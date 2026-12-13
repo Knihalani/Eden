@@ -230,6 +230,27 @@ describe("userNameOf: the packet anchor's conservative user identity (D2321)", (
     expect(cache.userNameOf(u)).toBe("Robin Carter");
   });
 
+  test("conflicting owned sender names are silence, never recipient-name override", () => {
+    const cache = new ItemCache();
+    const u = { tenantId: "t", userId: "u1" };
+    const inbound = [1, 2, 3, 4].map((i) =>
+      gmail(i, {
+        from: "Dana Lee <dana@corp-mail.co>",
+        to: "Robin Carter <robin@kaymail.co>",
+        "delivered-to": "robin@kaymail.co",
+      }),
+    );
+    const outbound = [5, 6, 7, 8].map((i) =>
+      gmail(i, {
+        from: `${i % 2 === 0 ? "Rob Carter" : "Robert Carter"} <robin@kaymail.co>`,
+        to: "Dana Lee <dana@corp-mail.co>",
+      }),
+    );
+    cache.put(u, [...inbound, ...outbound], 0);
+    expect(cache.userNameOf(u)).toBeNull();
+    expect(cache.userAddressesOf(u)).toEqual(["robin@kaymail.co"]);
+  });
+
   test("unstructured header-shaped body text is never ownership evidence", () => {
     const cache = new ItemCache();
     const u = { tenantId: "t", userId: "u1" };

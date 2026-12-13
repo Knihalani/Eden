@@ -203,5 +203,6 @@ export function inferUserIdentity(items: readonly ContextItem[], userId?: string
   const addresses = [...owners];
   if (owners.size === 0) return { name: null, addresses };
   const { fromNames, recipientNames } = ownedNameCounts(items, owners);
-  return { name: bestName(fromNames) ?? bestName(recipientNames), addresses };
+  const name = fromNames.size > 0 ? bestName(fromNames) : bestName(recipientNames);
+  return { name, addresses };
 }
