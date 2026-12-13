@@ -246,8 +246,8 @@ function gmailItem(m: GmailMessage, sourceId: string): ContextItem {
   // so an over-long value keeps its angle address and yields the bytes to it.
   const capAddressed = (v: string, max: number) => {
     if (v.length <= max) return v;
-    const angle = v.match(/<([^<>\s]+)>\s*$/);
-    if (angle && angle[1].length + 3 < max) return `${v.slice(0, max - angle[1].length - 3)} <${angle[1]}>`;
+    const addr = v.match(/<([^<>\s]+)>\s*$/)?.[1];
+    if (addr !== undefined && addr.length + 3 < max) return `${v.slice(0, max - addr.length - 3)} <${addr}>`;
     return v.slice(0, max);
   };
   // The header block's bytes are reserved before the body's: a long body must not truncate the tail away —
