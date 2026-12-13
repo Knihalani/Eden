@@ -281,6 +281,23 @@ describe("review negatives (D44)", () => {
     expect(days("next weekend")).toEqual(["2026-11-07", "2026-11-08"]);
   });
 
+  test("a year written beside the month pins its window (D2329)", () => {
+    // The nearest-instance reading applies only when no year is written.
+    expect(days("spending in january")).toContain("2027-01-01");
+    const jan24 = days("what did I send in january 2024?");
+    expect(jan24.length).toBe(31);
+    expect(jan24[0]).toBe("2024-01-01");
+    expect(jan24.at(-1)).toBe("2024-01-31");
+    // Every pinned month windows, and a month carrying its own day is that one date, not the window.
+    expect(days("march 2025 compared to april 2025").length).toBe(61);
+    expect(days("our call on 12 november 2025")).toEqual(["2025-11-12"]);
+    expect(days("the 12th of november 2025")).toEqual(["2025-11-12"]);
+    // A yearless month beside its pinned instance still windows its own nearest reading (review).
+    expect(days("spending in november compared to november 2024").length).toBe(60);
+    // A count is not a day: the ranked enumeration reads the whole month, not the tenth of it (review).
+    expect(days("list my payments, top 10 of november 2025").length).toBe(30);
+  });
+
   test("days are the user's days: a UTC-7 evening is still that day, not tomorrow", () => {
     const evening = Date.parse("2026-10-30T03:00:00Z"); // Thursday 20:00 at UTC-7
     expect([...timeWindow("what's on tonight?", evening, -420)!.days]).toEqual(["2026-10-29"]);
