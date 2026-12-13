@@ -242,10 +242,18 @@ function gmailItem(m: GmailMessage, sourceId: string): ContextItem {
   // the body.
   const toLine = headerAll("to").slice(0, 200);
   const ccLine = headerAll("cc").slice(0, 200);
+  // A cap must not cut the address away: the domain is the header's most searched-for term (review of D2343),
+  // so an over-long value keeps its angle address and yields the bytes to it.
+  const capAddressed = (v: string, max: number) => {
+    if (v.length <= max) return v;
+    const angle = v.match(/<([^<>\s]+)>\s*$/);
+    if (angle && angle[1].length + 3 < max) return `${v.slice(0, max - angle[1].length - 3)} <${angle[1]}>`;
+    return v.slice(0, max);
+  };
   // The header block's bytes are reserved before the body's: a long body must not truncate the tail away —
   // the sender, the recipients and the date are the text's whole indexing of who and when (review of D2343).
   const tail = [
-    `\nFrom: ${header("from").slice(0, 200)}`,
+    `\nFrom: ${capAddressed(header("from"), 200)}`,
     toLine ? `To: ${toLine}` : "",
     ccLine ? `Cc: ${ccLine}` : "",
     header("date") ? `Date: ${header("date").slice(0, 60)}` : "",
