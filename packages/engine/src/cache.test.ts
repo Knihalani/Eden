@@ -46,6 +46,24 @@ describe("recipient indexing (D2345)", () => {
   });
 });
 
+test("a refresh that changes only the recipients reindexes: the same-words shortcut compares them (D2345)", () => {
+  const cache = new ItemCache();
+  const mail = (to: string): ContextItem => ({
+    id: "mail:1",
+    sourceId: "mail",
+    ref: "1",
+    title: "Re: the seed round",
+    text: "Thanks for the intro",
+    meta: { to },
+  });
+  cache.put(alice, [mail("Adam Rothenberg <adam@example.com>")]);
+  cache.put(alice, [mail("Dana Whitfield <dana@example.com>")]); // same words, new recipient
+  const gone = termIds("rothenberg", cache.peekVocab(alice)!, false);
+  expect(cache.search(alice, gone.ids, gone.n, 5)).toHaveLength(0);
+  const q = termIds("whitfield", cache.peekVocab(alice)!, false);
+  expect(cache.search(alice, q.ids, q.n, 5).map((h) => h.item.id)).toEqual(["mail:1"]);
+});
+
 describe("ItemCache bounds (branch review)", () => {
   test("negative eviction caps normalize to zero instead of hanging eviction", () => {
     const cache = new ItemCache({ maxItemsPerUser: -1, expireEveryMs: 0 });

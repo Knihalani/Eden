@@ -394,6 +394,69 @@ describe("frozen users on disk (D425)", () => {
     expect(files(dir)).toEqual([]);
   });
 
+  test("a warm blob stamped before the indexing version rebuilds its index at the thaw (INDEX_VERSION, D2345)", () => {
+    const dir = tempDir();
+    // A passthrough store: the blobs as written, so the test can strip the stamp as a pre-stamp binary's blob lacks it.
+    const saved = new Map<string, { user: Parameters<FrozenDisk["write"]>[1]; blob: Uint8Array }>();
+    const mem: FrozenDisk = {
+      has: (s) => saved.has(`${s.tenantId}/${s.userId}`),
+      read: (s) => {
+        const r = saved.get(`${s.tenantId}/${s.userId}`);
+        return r ? ({ ...r.user, blob: r.blob } as never) : null;
+      },
+      write: (s, user) => {
+        saved.set(`${s.tenantId}/${s.userId}`, { user, blob: user.blob.slice() });
+        return true;
+      },
+      delete: (s) => void saved.delete(`${s.tenantId}/${s.userId}`),
+      sweep: () => 0,
+    };
+    const a = new ItemCache({ warmIdleMs: 1, freezeIdleMs: 1000, expireEveryMs: 1 });
+    a.close();
+    a.persist(mem);
+    const mail: ContextItem = {
+      id: "mail:1",
+      sourceId: "mail",
+      ref: "1",
+      title: "Re: the seed round",
+      text: "Thanks for the intro",
+      meta: { to: "Adam Rothenberg <adam@example.com>" },
+    };
+    a.put(alice, [mail], T0);
+    for (let i = 0; i < 3; i++) a.expireIdle(T0);
+    expect(a.warmCount).toBe(1);
+    expect(a.flush()).toBe(1);
+    const blob = saved.get("t/alice")!.blob;
+    expect([...blob.slice(0, 4)]).toEqual([0x45, 0x44, 0x46, 0x32]); // EDF2, the warm form
+    // Strip the stamp: what a binary before the versioning wrote.
+    const dv = new DataView(blob.buffer, blob.byteOffset, blob.byteLength);
+    const bodyLen = dv.getUint32(4, true);
+    const body = Bun.zstdDecompressSync(blob.subarray(8, 8 + bodyLen));
+    const jsonLen = new DataView(body.buffer, body.byteOffset, body.byteLength).getUint32(0, true);
+    const head = JSON.parse(new TextDecoder().decode(body.subarray(8, 8 + jsonLen))) as Record<string, unknown>;
+    delete head.iv;
+    const json = new TextEncoder().encode(JSON.stringify(head));
+    const rest = body.subarray(8 + jsonLen);
+    const rebuilt = new Uint8Array(8 + json.byteLength + rest.byteLength);
+    new DataView(rebuilt.buffer).setUint32(0, json.byteLength, true);
+    new DataView(rebuilt.buffer).setUint32(4, json.byteLength, true);
+    rebuilt.set(json, 8);
+    rebuilt.set(rest, 8 + json.byteLength);
+    const packed = Bun.zstdCompressSync(rebuilt, { level: 3 });
+    const out = new Uint8Array(8 + packed.byteLength + (blob.byteLength - 8 - bodyLen));
+    out.set(blob.subarray(0, 4), 0);
+    new DataView(out.buffer).setUint32(4, packed.byteLength, true);
+    out.set(packed, 8);
+    out.set(blob.subarray(8 + bodyLen), 8 + packed.byteLength);
+    saved.get("t/alice")!.blob = out;
+    // The thaw trusts nothing of the old postings: the recipient indexes exactly as a lean rebuild would index it.
+    const b = freezing();
+    b.persist(mem);
+    const u = b.peekVocab(alice);
+    const q = termIds("rothenberg", u!, false);
+    expect(b.search(alice, q.ids, q.n, 5).map((h) => h.item.id)).toEqual(["mail:1"]);
+  });
+
   test("a shutdown writes live users in the drain form (S1-P3): no index or vocabulary snapshot, rebuilt at the thaw", () => {
     const dir = tempDir();
     const a = freezing();

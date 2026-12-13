@@ -201,8 +201,9 @@ class UserCache {
     readonly scope: Scope,
     releaseTerms: boolean,
     affiliations = false,
-    /** A fast thaw's saved vocabulary and index (D860), else a new, empty pair. */
-    saved?: { vocab: Omit<VocabSnapshot, "h1" | "h2" | "lens">; index: IndexSnapshot },
+    /** A fast thaw's saved vocabulary and index (D860), else new, empty ones. A stale-indexed blob (INDEX_VERSION)
+     * restores the vocabulary — interning is indexing-independent — and rebuilds the index from the items. */
+    saved?: { vocab: Omit<VocabSnapshot, "h1" | "h2" | "lens">; index?: IndexSnapshot },
   ) {
     this.vocab = saved ? Vocab.restore(saved.vocab) : new Vocab(256); // Grows by doubling: most users hold few terms.
     this.sketcher = new TextSketcher(this.vocab, 8_192, 3);
@@ -212,7 +213,7 @@ class UserCache {
       weights: [2, 1],
       onTermFreed: releaseTerms ? (t: number) => this.vocab.release(t) : undefined,
     };
-    this.index = saved ? SparseIndex.restore(saved.index, options) : new SparseIndex(options);
+    this.index = saved?.index ? SparseIndex.restore(saved.index, options) : new SparseIndex(options);
     this.affiliations = affiliations ? new AffiliationIndex() : undefined;
   }
   affiliations: AffiliationIndex | undefined;
@@ -416,8 +417,15 @@ function thawedDates(t: unknown): DayFacts | undefined {
   return Uint16Array.from(t as number[]);
 }
 
+/** The indexing semantics version a blob's saved postings were built under (`INDEX_VERSION`): a thaw reading a
+ * head stamped otherwise — or never, the form before the stamp — rebuilds the index from the items rather than
+ * trusting postings an older binary's indexing wrote. */
+const INDEX_VERSION = 1;
+
 /** The JSON head of a fast-thaw blob's zstd section; `arrays` gives each array's kind and length, in order. */
 interface FastHead {
+  /** The indexing version the saved postings were built under; absent in blobs written before the stamp. */
+  iv?: number;
   entries: FastEntry[];
   parties: [string, number][];
   partied: number;
@@ -701,7 +709,7 @@ function indexedText(item: ContextItem): string {
   let extra = "";
   for (const k of ["to", "cc"]) {
     const v = meta[k];
-    if (typeof v === "string" && v.length > 0 && !item.text.includes(v)) extra += `\n${v.slice(0, 300)}`;
+    if (typeof v === "string" && v.length > 0 && !item.text.includes(v)) extra += `\n${v.slice(0, 500)}`;
   }
   return extra.length === 0 ? item.text : `${item.text}${extra}`;
 }
@@ -1485,7 +1493,7 @@ export class ItemCache {
         continue;
       }
       const from = madeFrom.get(item);
-      if (old && old.item.text === item.text && old.item.title === item.title) {
+      if (old && indexedText(old.item) === indexedText(item) && old.item.title === item.title) {
         // Same words, so the index and sketch stand; the rest (url, meta, updatedAt) is taken from the new copy. Its
         // people are counted again: its meta may name others.
         const metaSame = sameMeta(old.item, item);
@@ -2773,6 +2781,7 @@ export class ItemCache {
       ];
       const wide = [index.keyStart, index.fDocs, index.fFwd].map((a) => [a.length, a instanceof Uint32Array ? 1 : 0]);
       head = {
+        iv: INDEX_VERSION,
         entries: recs,
         parties: [...u.parties],
         partied: u.partied,
@@ -2900,31 +2909,40 @@ export class ItemCache {
       return ungaps(g as Uint8Array, wide === 1 ? new Uint32Array(length) : new Uint16Array(length));
     });
     const ix = head.index;
+    // A blob written before the indexing semantics last changed carries postings built the old way: restoring them
+    // would keep the old indexing forever — measured as the upgrade that never reaches the copies it was meant for.
+    // The entries are all here, so the thaw rebuilds exactly as a lean one does; the vocabulary still restores,
+    // interning being independent of what is indexed (INDEX_VERSION).
+    const stale = head.iv !== INDEX_VERSION;
     const u = new UserCache(f.scope, this.limits.releaseTerms, this.affiliationsEnabled, {
       vocab: { terms: head.terms, free: head.free },
-      index: {
-        fields: 2,
-        ...ix,
-        totalLens: totalLens as Float64Array,
-        df: df as Uint32Array,
-        lens: lens as Float32Array,
-        where: where as Uint8Array,
-        fwdStart: fwdStart as Uint32Array,
-        fwdLen: fwdLen as Uint32Array,
-        nPost: nPost as Uint32Array,
-        keyStart: keyStart as Uint32Array,
-        fDocs: fDocs as Uint16Array | Uint32Array,
-        fTfs: fTfs as Uint8Array,
-        fFwd: fFwd as Uint16Array | Uint32Array,
-        bigTf: bigTf as Float64Array,
-        freeDocs: freeDocs as Int32Array,
-      },
+      index: stale
+        ? undefined
+        : {
+            fields: 2,
+            ...ix,
+            totalLens: totalLens as Float64Array,
+            df: df as Uint32Array,
+            lens: lens as Float32Array,
+            where: where as Uint8Array,
+            fwdStart: fwdStart as Uint32Array,
+            fwdLen: fwdLen as Uint32Array,
+            nPost: nPost as Uint32Array,
+            keyStart: keyStart as Uint32Array,
+            fDocs: fDocs as Uint16Array | Uint32Array,
+            fTfs: fTfs as Uint8Array,
+            fFwd: fFwd as Uint16Array | Uint32Array,
+            bigTf: bigTf as Float64Array,
+            freeDocs: freeDocs as Int32Array,
+          },
     });
     yield;
     restoreFrozenMeta(u, f, head);
     u.baseline = head.baseline;
     let t = 8 + bodyLen;
     const entries = head.entries;
+    const thawed: Entry[] = [];
+    const texts: ContextItem[] = [];
     for (let j = 0; j < entries.length; j++) {
       const r = entries[j]!;
       let item: ContextItem;
@@ -2933,11 +2951,16 @@ export class ItemCache {
         item = packedFrom(r.i, blob.subarray(t, t + r.p[0]), r.p[1]);
         t += r.p[0];
       } else item = r.i as ContextItem;
-      const entry = this.thawedEntry(u, f, r, item, r.d, j);
-      u.byDoc[r.d] = entry;
+      const entry = this.thawedEntry(u, f, r, item, stale ? -1 : r.d, j);
+      if (stale) {
+        thawed.push(entry);
+        texts.push(item);
+      } else u.byDoc[r.d] = entry;
       if (j % STEP_ITEMS === STEP_ITEMS - 1) yield;
     }
-    if (u.affiliations) {
+    if (stale) {
+      yield* this.indexThawedEntries(u, thawed, texts);
+    } else if (u.affiliations) {
       const ordered = [...u.items.values()].sort((a, b) => a.seq - b.seq);
       for (let j = 0; j < ordered.length; j++) {
         u.affiliations.put(ordered[j]!.item);
