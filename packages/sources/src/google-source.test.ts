@@ -123,7 +123,7 @@ test("gmail: the sync reads the sent folder first, then everything else once (D2
   expect(calls[0]).toContain(encodeURIComponent("-in:sent"));
 });
 
-test("gmail: an empty sent folder falls through to everything else in the same page (D2339)", async () => {
+test("gmail: an empty sent folder falls through to everything else in the same page (D2340)", async () => {
   // The sync reads an empty page as the listing's end, even one carrying the synthetic `a:` cursor, so the phase
   // change cannot ride an empty sent page: a user with no sent mail would never have their inbox read at all.
   const { fetcher, calls } = fakeGoogle({
