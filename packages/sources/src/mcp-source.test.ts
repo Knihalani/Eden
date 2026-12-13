@@ -322,6 +322,22 @@ describe("people and start times kept as structure (D44)", () => {
       structureOf({ subject: "Re: plans", sender: "sam@globex.example", toRecipients: ["robin@example.com"] }),
     ).toEqual({
       people: "sam@globex.example; robin@example.com",
+      // The roles kept beside the union (D2336): who wrote it, whom it reaches.
+      from: "sam@globex.example",
+      to: "robin@example.com",
+    });
+    // The user's own mail: the writer stays out of the counterparty union but keeps the `from` role,
+    // or attribution and the outbound lane could never read a sent row.
+    expect(
+      structureOf({
+        subject: "Re: plans",
+        sender: { email: "robin@example.com", self: true },
+        toRecipients: ["sam@globex.example"],
+      }),
+    ).toEqual({
+      people: "sam@globex.example",
+      from: "robin@example.com",
+      to: "sam@globex.example",
     });
     expect(structureOf({ title: "Notes", text: "no people, no time" })).toBeUndefined();
     expect(structureOf({ title: "x", start: "not a date" })).toBeUndefined();

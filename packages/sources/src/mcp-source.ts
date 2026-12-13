@@ -646,27 +646,58 @@ const PEOPLE_KEYS = [
 const START_KEYS = ["start", "startTime", "start_time", "startDate", "dtstart", "begin"];
 
 /**
+ * Row keys by the addressing role they name (D2336): who wrote it, whom it reaches, whom it copies. The
+ * undifferentiated `people` list can name a row's counterparties but never its writer — attribution, the
+ * outbound lane and the thread key all read the role, so a mail-shaped row keeps it structured. Only the
+ * positions that write or receive a message: an assignee or owner is a participant, not an addressing.
+ */
+const ROLE_KEYS: Record<string, string[]> = {
+  from: ["from", "sender", "author"],
+  to: ["to", "toRecipients"],
+  cc: ["cc", "ccRecipients"],
+};
+
+/**
+ * People entries of a value, appended: strings as given, objects as "Display Name <email>". The user's own entry
+ * (`self: true`) is left out of a counterparty list but kept in a role: attribution and the outbound lane read
+ * who wrote the thing, and a sent mail's writer is the user (D2336).
+ */
+function collectPerson(v: unknown, into: string[], keepSelf = false): void {
+  if (into.length >= 30) return;
+  if (typeof v === "string" && v.trim()) into.push(v.trim().slice(0, 200));
+  else if (Array.isArray(v)) v.forEach((x) => collectPerson(x, into, keepSelf));
+  else if (v && typeof v === "object" && (keepSelf || !(v as Row).self)) {
+    const p = v as Row;
+    const name = str(p.displayName) ?? str(p.name) ?? "";
+    const email = str(p.email) ?? str(p.address) ?? "";
+    let entry: string;
+    if (email) entry = name ? `${name} <${email}>` : email;
+    else entry = name;
+    if (entry) into.push(entry.slice(0, 200));
+  }
+}
+
+/** The row's writer and recipients by role, in the same entry form as `people` — only the keys it carries. */
+function rolesOf(row: Row): Record<string, string> {
+  const roles: Record<string, string> = {};
+  for (const [role, keys] of Object.entries(ROLE_KEYS)) {
+    const entries: string[] = [];
+    for (const k of keys) collectPerson(row[k], entries, true);
+    if (entries.length > 0) roles[role] = entries.join("; ");
+  }
+  return roles;
+}
+
+/**
  * Who takes part in a row and when it starts, kept as structure (D44): `meta.people` as "Display Name <email>"
  * entries joined by "; " (the user's own entry, `self: true`, left out), `meta.start` as the server's own timestamp,
- * offset kept. Undefined when the row has neither.
+ * offset kept. A row whose keys name the writer or the recipients keeps those roles too, in the same entry form
+ * (D2336). Undefined when the row has none of them.
  */
 export function structureOf(row: Row): Record<string, string> | undefined {
   const people: string[] = [];
-  const person = (v: unknown): void => {
-    if (people.length >= 30) return;
-    if (typeof v === "string" && v.trim()) people.push(v.trim().slice(0, 200));
-    else if (Array.isArray(v)) v.forEach(person);
-    else if (v && typeof v === "object" && !(v as Row).self) {
-      const p = v as Row;
-      const name = str(p.displayName) ?? str(p.name) ?? "";
-      const email = str(p.email) ?? str(p.address) ?? "";
-      let entry: string;
-      if (email) entry = name ? `${name} <${email}>` : email;
-      else entry = name;
-      if (entry) people.push(entry.slice(0, 200));
-    }
-  };
-  for (const k of PEOPLE_KEYS) person(row[k]);
+  for (const k of PEOPLE_KEYS) collectPerson(row[k], people);
+  const roles = rolesOf(row);
   let start: string | undefined;
   for (const k of START_KEYS) {
     const v = row[k];
@@ -676,8 +707,8 @@ export function structureOf(row: Row): Record<string, string> | undefined {
       break;
     }
   }
-  if (people.length === 0 && !start) return undefined;
-  return { ...(people.length ? { people: people.join("; ") } : {}), ...(start ? { start } : {}) };
+  if (people.length === 0 && !start && Object.keys(roles).length === 0) return undefined;
+  return { ...(people.length ? { people: people.join("; ") } : {}), ...(start ? { start } : {}), ...roles };
 }
 
 /** The first key of `keys` whose value is a non-empty string or number (or a list of strings, joined by lines). */
