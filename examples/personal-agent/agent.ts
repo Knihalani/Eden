@@ -22,10 +22,12 @@
 import {
   ASK_CONTEXT_DESCRIPTION,
   EdenClient,
+  askContextSchema,
   guardTools,
   probeLocalModel,
   startLocalEden,
   withContext,
+  withSources,
 } from "@eden/client";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
@@ -106,7 +108,7 @@ const tools = [
       name: "ask_context",
       // The description the server's MCP `ask_context` gives (without `askGuard`), so this agent is told the same.
       description: ASK_CONTEXT_DESCRIPTION,
-      parameters: { type: "object", properties: { question: { type: "string" } }, required: ["question"] },
+      parameters: askContextSchema(),
     },
   },
   {
@@ -198,7 +200,10 @@ for (let step = 0; step < 5; step++) {
     await eden.observe({ kind: "tool_call", tool: call.function.name, input });
     let content: string;
     if (call.function.name === "move_event") content = await actions.move_event(input as { event: string; to: string });
-    else content = (await eden.ask(String(input.question ?? "")))?.answer ?? "No context available.";
+    else {
+      const item = typeof input.item === "string" ? input.item : undefined;
+      content = withSources(await eden.ask(String(input.question ?? ""), { itemId: item })) ?? "No context available.";
+    }
     messages.push({ role: "tool", tool_call_id: call.id, content });
     await eden.observe({ kind: "tool_result", tool: call.function.name, output: content });
   }

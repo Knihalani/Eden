@@ -67,9 +67,13 @@ test("the agent offers ask_context with the description the server's MCP tool gi
   const { ASK_CONTEXT_DESCRIPTION } = await import("@eden/client");
   const source = await Bun.file(join(import.meta.dir, "agent.ts")).text();
   expect(source).toContain("description: ASK_CONTEXT_DESCRIPTION");
+  expect(source).toContain("parameters: askContextSchema()");
+  expect(source).toContain("withSources(await eden.ask");
   expect(ASK_CONTEXT_DESCRIPTION).toContain("connected sources");
 
   const python = await Bun.file(join(import.meta.dir, "agent.py")).text();
+  expect(python).toContain('"item": {');
+  expect(python).toContain("with_sources(answer)");
   expect(python).toContain("MODEL_OPENER.open");
   expect(python).toContain('.rstrip("/")');
   expect(python).toContain("Invalid move_event arguments");
