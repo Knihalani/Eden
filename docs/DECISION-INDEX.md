@@ -98,6 +98,7 @@ Statuses are read from the text by heuristics, so read the row before relying on
 | D2316 | 2026-12-12 | Adopted: the trim's boundary binds only while the copy is at the cap. | adopted |
 | D2317 | 2026-12-12 | Adopted: `EDEN_DISABLE_THINKING` joins the model environment a local Eden inherits. | adopted |
 | D2318 | 2026-12-12 | Adopted: the first-person contact enumeration reads the user's own outbound mail as structural evidence. | adopted |
+| D2319 | 2026-12-12 | Adopted: a contact enumeration seats `contactEnumItems` choices when the caller passes no `maxItems`. | adopted |
 | D2309 | 2026-12-12 | Adopted: one thread seats once — the collapse is by conversation, not content. | adopted |
 | D2308 | 2026-12-12 | Adopted: the gmail quota pacer reads the published per-user budget at the cost of the format it asks. | adopted |
 | D2307 | 2026-12-12 | Adopted: the google connectors mint their items' ids — the sync had never stored one. | adopted |

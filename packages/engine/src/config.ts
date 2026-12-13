@@ -77,6 +77,14 @@ export interface EngineConfig {
   contactLane: boolean;
   /** The outbound item's bonus under `contactLane`: enough to lead noise that shares the question's words. */
   contactLaneScore: number;
+  /**
+   * `contactEnumItems` (D2319): the choice count a contact enumeration seats when the caller passes no
+   * `maxItems`. The ask path's default of five answers "the few best"; an enumeration asks for the roster —
+   * measured live, the correct answer sat at position 14 of 20 and the caller-facing plugin never overrides
+   * the default, so the enumeration's own answer never reached the frame. The byte budget caps the render
+   * either way; the count only decides how much of the roster the reserve lines carry.
+   */
+  contactEnumItems: number;
   /** Distinct query terms an item must hold to be delivered without the model. One shared word is not evidence. */
   minMatchedTerms: number;
   /**
@@ -1109,6 +1117,7 @@ export const DEFAULT_CONFIG: EngineConfig = {
   timedSynthesisScore: 1.1,
   contactLane: true,
   contactLaneScore: 2,
+  contactEnumItems: 20,
   minMatchedTerms: 2,
   fallbackMatchedTerms: 3,
   fallbackScore: 0.8,
