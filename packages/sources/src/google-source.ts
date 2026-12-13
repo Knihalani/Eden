@@ -353,13 +353,24 @@ export class GmailSource extends GoogleApiSource implements Source {
     // the phase: `s:` pages the sent label, `a:` everything else (`-in:sent`, so the second phase never re-bills
     // hydration for what the first already read); a bare cursor is a pre-change pageToken and resumes the old
     // all-mail walk, so an in-flight sync's state survives the upgrade.
-    const { params, phase } = gmailListPage(cursor, limit);
-    const page = (await googleGet(
+    let { params, phase } = gmailListPage(cursor, limit);
+    let page = (await googleGet(
       this.provider,
       this.fetcher,
       `https://gmail.googleapis.com/gmail/v1/users/me/messages?${params}`,
       signal,
     )) as { messages?: { id: string }[]; nextPageToken?: string };
+    if (phase === "sent" && (page.messages ?? []).length === 0 && !page.nextPageToken) {
+      // An empty sent folder cannot be returned as its own page: the sync reads an empty page as the listing's
+      // end, synthetic `a:` cursor or not, and the mailbox's everything-else phase would never begin.
+      ({ params, phase } = gmailListPage("a:", limit));
+      page = (await googleGet(
+        this.provider,
+        this.fetcher,
+        `https://gmail.googleapis.com/gmail/v1/users/me/messages?${params}`,
+        signal,
+      )) as { messages?: { id: string }[]; nextPageToken?: string };
+    }
     const items = await this.hydrate(
       (page.messages ?? []).map((m) => m.id),
       signal,

@@ -117,6 +117,7 @@ Statuses are read from the text by heuristics, so read the row before relying on
 | D2335 | 2026-12-13 | Adopted: a connector's items are measured against the metadata contract the structural features read, so a gap is visible in one run… | adopted |
 | D2338 | 2026-12-13 | Adopted: the copy's depth is a measurement the process reports, not a state inferred from answers. | adopted |
 | D2339 | 2026-12-13 | Adopted: a walk that is not contiguous in time reports its coverage; the depth is not derived from its items. | adopted |
+| D2340 | 2026-12-13 | Adopted: an empty phased first walk falls through to the next phase inside the same list call. | adopted |
 | D2337 | 2026-12-13 | Adopted: a calendar event's attendees ride in the item's structure, not its text alone. | adopted |
 | D2336 | 2026-12-13 | Adopted: a row's writer and recipients keep their roles in the item's structure, beside the people union. | adopted |
 | D2309 | 2026-12-12 | Adopted: one thread seats once — the collapse is by conversation, not content. | adopted |
