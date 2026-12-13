@@ -259,22 +259,35 @@ describe("background sync (D57)", () => {
       Array.from({ length: 8 }, (_, i) => ({
         ref: `m${i}`,
         title: `Note ${i}`,
-        text: `body ${i}`,
+        text: `deadline body ${i}`,
         at: T0 - (i * 10 + 1) * day,
       })),
     );
-    let backlog = 0;
-    const cards = new CardEnricher({
-      maker: { make: async (items) => ({ cards: items.map(() => null), costUsd: 0 }) },
-      budget: new Budget(),
-      now: () => T0,
-    });
-    cards.backlog = () => backlog;
+    let releaseExtraction!: () => void;
+    const extractionGate = new Promise<void>((resolve) => (releaseExtraction = resolve));
+    let markExtractionStarted!: () => void;
+    const extractionStarted = new Promise<void>((resolve) => (markExtractionStarted = resolve));
+    const cards = new CardEnricher(
+      {
+        maker: {
+          make: async (items) => {
+            markExtractionStarted();
+            await extractionGate;
+            return { cards: items.map(() => null), costUsd: 0 };
+          },
+        },
+        budget: new Budget(),
+        now: () => T0,
+      },
+      { batch: 2 },
+    );
     const { partner, advance } = setup(
       [src],
       {
         syncBackfillHorizonMs: 30 * day,
         syncRestMs: 100 * 60_000,
+        cardHydrateItems: 0,
+        cardsLanes: 1,
       },
       new ItemCache(),
       cards,
@@ -282,19 +295,23 @@ describe("background sync (D57)", () => {
     partner.sync!.track(scope);
     for (let i = 0; i < 10 && !partner.sync!.warm(scope); i++) await partner.sync!.tick();
     expect(partner.sync!.warm(scope)).toBe(true);
+    await extractionStarted;
+    // Four items warmed; two are in the blocked extraction batch, so two wait — under the two-page bound of four.
+    expect(cards.backlog(scope)).toBe(2);
     const readAtWarm = src.lists;
     // A clear queue: a tenth of the interval passes and the next lazy page is read.
     advance(10 * 60_000 + 1);
     await partner.sync!.tick();
     expect(src.lists).toBe(readAtWarm + 1);
-    // Two pages deep in the extraction queue: the whole interval governs again — nothing more at the tenth.
-    backlog = 4;
+    // The page's two items join the two already waiting: exactly two pages deep, the whole interval governs again.
+    expect(cards.backlog(scope)).toBe(4);
     advance(10 * 60_000 + 1);
     await partner.sync!.tick();
     expect(src.lists).toBe(readAtWarm + 1);
     advance(90 * 60_000);
     await partner.sync!.tick();
     expect(src.lists).toBe(readAtWarm + 2);
+    releaseExtraction();
   });
 
   test("D2316: a trim's boundary stops the drip only while the copy is at the cap", async () => {
