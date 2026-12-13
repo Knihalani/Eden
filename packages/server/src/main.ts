@@ -27,7 +27,7 @@ import { localBoundary, localConfig, redirectLocalConsole, stdinIsLifetimePipe, 
 import { Ops, serveError } from "./ops";
 import { childOwns, prunePersistDirs } from "./persist";
 import { keyOf } from "./auth";
-import { syncProgressForLog, syncUserPseudonyms } from "./sync-stats";
+import { syncLogPseudonyms, syncProgressForLog } from "./sync-stats";
 
 /** Logs the persistence problems counted since the last line; shutdown calls it, so the last minute's show (R1). */
 let flushPersistReport: () => void = () => {};
@@ -38,9 +38,9 @@ let flushPersistReport: () => void = () => {};
  */
 function watchSyncStats(sync: SyncManager, operatorKey?: Uint8Array): void {
   const run = crypto.randomUUID();
-  const pseudonym = syncUserPseudonyms(operatorKey);
+  const pseudonyms = syncLogPseudonyms(operatorKey);
   setInterval(() => {
-    const progress = syncProgressForLog(sync.progress(), pseudonym);
+    const progress = syncProgressForLog(sync.progress(), pseudonyms);
     console.log(JSON.stringify({ sync: { run, pid: process.pid, ...sync.stats, progress } }));
   }, 60_000).unref();
 }
