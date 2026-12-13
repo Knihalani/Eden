@@ -1216,17 +1216,17 @@ describe("the counterparty roster (D2322)", () => {
     sourceId: "mail",
     title: `reaching out to ${name}`,
     text: `Hi ${name.split(" ")[0]}, would love your advice on the round.`,
-    meta: { to: `${name} <${email}>`, from: "Kaiav Nihalani <kaiav.nihalani@gmail.com>" },
+    meta: { to: `${name} <${email}>`, from: "Robin Hale <robin@example.com>" },
   });
-  const self = "Kaiav Nihalani";
+  const self = "Robin Hale";
   const items = [
-    outreachTo("r1", "Emmanuelle Zaoui", "emmzaoui@gmail.com"),
-    outreachTo("r2", "Zeno Rocha", "zeno@resend.com"),
-    outreachTo("r3", "Nina Patel", "nina@example.com"),
+    outreachTo("r1", "Mara Voss", "mara@example.com"),
+    outreachTo("r2", "Theo Aldan", "theo@example.com"),
+    outreachTo("r3", "Iris Halden", "iris@example.com"),
   ];
   test("three or more distinct counterparties lead the packet as Eden's own line, in the items' order", () => {
     const out = renderPacket(items, { maxBytes: 4_000, self, roster: true });
-    expect(out).toContain("Eden: Threads with: Emmanuelle Zaoui, Zeno Rocha, Nina Patel.");
+    expect(out).toContain("Eden: Threads with: Mara Voss, Theo Aldan, Iris Halden.");
     expect(out.indexOf("Threads with:")).toBeLessThan(out.indexOf("- [mail]"));
   });
   test("below three the bullets carry what a list would say", () => {
@@ -1235,10 +1235,10 @@ describe("the counterparty roster (D2322)", () => {
   });
   test("no roster without the flag, and repeats seat once", () => {
     expect(renderPacket(items, { maxBytes: 4_000, self })).not.toContain("Threads with:");
-    const doubled = [...items, outreachTo("r4", "Emmanuelle Zaoui", "emmzaoui@gmail.com")];
+    const doubled = [...items, outreachTo("r4", "Mara Voss", "mara@example.com")];
     const out = renderPacket(doubled, { maxBytes: 4_000, self, roster: true });
-    expect(out.match(/Emmanuelle Zaoui/g)?.length).toBeGreaterThan(0);
-    expect(out).toContain("Eden: Threads with: Emmanuelle Zaoui, Zeno Rocha, Nina Patel.");
+    expect(out.match(/Mara Voss/g)?.length).toBeGreaterThan(0);
+    expect(out).toContain("Eden: Threads with: Mara Voss, Theo Aldan, Iris Halden.");
   });
   test("the roster caps at 24 names", () => {
     const many = Array.from({ length: 30 }, (_, i) => outreachTo(`c${i}`, `Person${i} Name${i}`, `p${i}@example.com`));
@@ -1260,13 +1260,13 @@ describe("the roster's bounds (D2322's review)", () => {
     sourceId: "mail",
     title: `reaching out to ${name}`,
     text: `Hi ${name.split(" ")[0]}, would love your advice on the round.`,
-    meta: { to: `${name} <${email}>`, from: "Kaiav Nihalani <kaiav.nihalani@gmail.com>" },
+    meta: { to: `${name} <${email}>`, from: "Robin Hale <robin@example.com>" },
   });
-  const self = "Kaiav Nihalani";
+  const self = "Robin Hale";
   const items = [
-    outreachTo("r1", "Emmanuelle Zaoui", "emmzaoui@gmail.com"),
-    outreachTo("r2", "Zeno Rocha", "zeno@resend.com"),
-    outreachTo("r3", "Nina Patel", "nina@example.com"),
+    outreachTo("r1", "Mara Voss", "mara@example.com"),
+    outreachTo("r2", "Theo Aldan", "theo@example.com"),
+    outreachTo("r3", "Iris Halden", "iris@example.com"),
   ];
   test("the user themself is filtered out of a noncompact roster through the anchor name", () => {
     const own = {
@@ -1275,10 +1275,10 @@ describe("the roster's bounds (D2322's review)", () => {
       sourceId: "mail",
       title: "note to self",
       text: "remember the round.",
-      meta: { to: "Kaiav Nihalani <kaiav.nihalani@gmail.com>", from: "kaiav.nihalani@gmail.com" },
+      meta: { to: "Robin Hale <robin@example.com>", from: "robin@example.com" },
     };
-    const out = renderPacket([own, ...items], { maxBytes: 4_000, userIs: "Kaiav Nihalani", roster: true });
-    expect(out).toContain("Eden: Threads with: Emmanuelle Zaoui, Zeno Rocha, Nina Patel.");
+    const out = renderPacket([own, ...items], { maxBytes: 4_000, userIs: "Robin Hale", roster: true });
+    expect(out).toContain("Eden: Threads with: Mara Voss, Theo Aldan, Iris Halden.");
   });
   test("the roster line keeps a quarter of the frame at most, dropping the tail's names first", () => {
     const many = Array.from({ length: 12 }, (_, i) =>
