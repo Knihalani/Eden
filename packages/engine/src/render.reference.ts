@@ -251,7 +251,9 @@ const ROLE_MAILBOX = new Set([
 ]);
 
 function roleMailbox(whom: string): boolean {
-  return !/\s/.test(whom) && ROLE_MAILBOX.has(whom.toLowerCase());
+  // Verbatim-lowercase only: a bare local part is lowercase by nature, so the filter never touches a display
+  // name a human wrote — a person whose name reads "Jobs" is a contact; "jobs@" naming no one is not.
+  return !/\s/.test(whom) && whom === whom.toLowerCase() && ROLE_MAILBOX.has(whom);
 }
 
 /**
