@@ -1405,12 +1405,24 @@ export abstract class PartnerDelivery extends PartnerCore {
         // The bulk factor composes over the ordering's terms exactly as the noise judgment does — but never the
         // admission: demote, never ban. A bulk item genuinely the only match still enters, ranked below anything
         // personal (D2344); admission's sub-0.25 path is the reader verdict's alone.
+        // The engagement prong (D2346): a sender the copy never once shows among the user's recipients, writing
+        // again and again, is bulk whatever the source — gmail's classification only ever rode gmail's items,
+        // and copies written before it did carry none. The same factor, the same never-ban: a sole match enters.
         const bulkW = bulkSeeking || !bulkMail(h.item) ? 1 : this.config.bulkScore;
-        const weight = noise * bulkW;
+        const engW = (() => {
+          if (bulkSeeking) return 1;
+          const from = h.item.meta?.from;
+          if (typeof from !== "string") return 1;
+          const address = from.match(/[\w.+-]+@[\w.-]+\.[a-z]{2,}/i)?.[0];
+          if (address === undefined) return 1;
+          const eng = cache.engagementOf(s.scope, address);
+          return eng.in >= 3 && eng.out === 0 ? this.config.bulkScore : 1;
+        })();
+        const weight = noise * bulkW * engW;
         const denseScored =
           cosine === undefined
             ? 0
-            : cosine * this.config.semanticScoreWeight * bulkW + Math.min(coverage, 1) * 0.2 * weight;
+            : cosine * this.config.semanticScoreWeight * bulkW * engW + Math.min(coverage, 1) * 0.2 * weight;
         const timedFloor = timedIds.has(h.item.id) || spendIds.has(h.item.id) ? this.config.timedSynthesisScore : 0;
         // A sender hit (D2225) is evidence the entity bonus cannot give: the common-word entity matches bodies
         // across the corpus, but only the vendor's own items are FROM it. The bonus leads them over noise whose
