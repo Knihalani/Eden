@@ -324,7 +324,8 @@ export abstract class PartnerAsk extends PartnerVerdict {
     if (root) cue.span = root.id;
     // A contact enumeration asks for the roster, not the few best (D2319): seat `contactEnumItems` of them unless
     // the caller passed its own count — the plugin path never does, and the byte budget caps the render either way.
-    const limit = request.maxItems ?? (CONTACT_ASK.test(cue.raw) ? this.config.contactEnumItems : 5);
+    const contactAsk = CONTACT_ASK.test(cue.raw);
+    const limit = request.maxItems ?? (contactAsk ? this.config.contactEnumItems : 5);
     // `readerPushBehind`: the push reads the index as it stands while the sync's poll runs behind (the agent's asks
     // wait for it only with `askBehind` off, D430). Its second reading, once the poll has stored something, reuses the
     // first one's search.
@@ -385,7 +386,7 @@ export abstract class PartnerAsk extends PartnerVerdict {
     // built, and the lane the instruction exists for never fires — measured live end-to-end, the composite push's
     // roster carried four names where the ask path's carried twenty-four. The conservative reading (D2248) is
     // untouched for every other instruction: this shape is the enumeration itself, never a stray contact word.
-    const contactShaped = this.config.contactLane && CONTACT_ASK.test(cue.raw);
+    const contactShaped = internal.push === true && this.config.contactLane && contactAsk;
     const scored = this.rank(s, cue, {
       ignoreLedger: true,
       probed: extra.length > 0 ? [...(probed ?? []), ...extra] : probed,
