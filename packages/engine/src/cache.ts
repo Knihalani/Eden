@@ -268,6 +268,14 @@ class UserCache {
   /** The sender-domain org labels frequency has vouched for (`orgWords`), computed on demand; reset as items change. */
   orgs: Set<string> | undefined;
   /**
+   * Directional engagement per address (D2346): `out` counts items whose structured recipients name the address,
+   * `in` those whose structured sender is it — the bulk-sender evidence of a mailbox any source shapes, where
+   * gmail's own tab classification cannot reach (every non-gmail source, and copies written before the
+   * classification rode the items). undefined until first read: the maps are a pure function of the items held,
+   * built lazily from them and then kept exactly as they come and go, so no freeze form carries them.
+   */
+  engagement: { out: Map<string, number>; in: Map<string, number> } | undefined;
+  /**
    * `partyCheck` (D375): the addresses in the items' party header lines (`PARTY_LINES`), lowercased, and their
    * domains ("@globex.com"), with how many items carry each (`isCorrespondent`). Built on first use (about 26 ms at
    * 1,500 items), then kept as items come and go (`tally`); a freeze does not carry it: a thawed user rebuilds it.
@@ -615,7 +623,40 @@ function partiesOf(item: ContextItem): string[] {
 }
 
 /** Counts an item's people in or out of the user's tally (`selfOf`). */
+/** The addresses a structured addressing value names, angle or bare, lowercased. */
+function metaAddresses(v: string | undefined): string[] {
+  if (!v) return [];
+  const out: string[] = [];
+  for (const m of v.matchAll(/[\w.+-]+@[\w.-]+\.[a-z]{2,}/gi)) out.push(m[0].toLowerCase());
+  return out;
+}
+
+/** The engagement tally of one item, in or out exactly as the items come and go (D2346). */
+function tallyEngagement(u: UserCache, item: ContextItem, by: 1 | -1): void {
+  const eng = u.engagement;
+  if (eng === undefined) return; // Unbuilt: the lazy build reads every held item, these included.
+  const meta = item.meta;
+  if (!meta) return;
+  const count = (map: Map<string, number>, a: string) => {
+    const n = (map.get(a) ?? 0) + by;
+    if (n > 0) map.set(a, n);
+    else map.delete(a);
+  };
+  const senders = metaAddresses(typeof meta.from === "string" ? meta.from : undefined);
+  for (const a of senders) count(eng.in, a);
+  // A recipient equal to the item's own sender is no outbound evidence: a list that writes To: itself would
+  // otherwise count as someone the user writes to and escape the demotion forever — the worst offenders' exact
+  // shape. Residual inbound contamination (a sender cc'd on another's thread) stays, soft under never-ban.
+  for (const k of ["to", "cc"]) {
+    const v = meta[k];
+    for (const a of metaAddresses(typeof v === "string" ? v : undefined)) {
+      if (!senders.includes(a)) count(eng.out, a);
+    }
+  }
+}
+
 function tally(u: UserCache, item: ContextItem, by: 1 | -1): void {
+  tallyEngagement(u, item, by);
   tallyRead(u, u.addresses !== undefined ? addressesOf(item.text) : undefined, partiesOf(item), by);
 }
 
@@ -1413,6 +1454,23 @@ export class ItemCache {
   /** The user's vocabulary, or undefined when the user has no cache: reads never allocate one. */
   peekVocab(scope: Scope): Vocab | undefined {
     return this.peek(scope)?.vocab;
+  }
+
+  /**
+   * The engagement tallies of one address (D2346): how many held items it sends (`in`) against how many name it
+   * in their structured recipients (`out`). The first read builds the maps from the items held; both stay exact
+   * after. Zero and zero when the user or the address is unknown.
+   */
+  engagementOf(scope: Scope, address: string): { out: number; in: number } {
+    const u = this.peek(scope);
+    if (u === undefined) return { out: 0, in: 0 };
+    if (u.engagement === undefined) {
+      const eng = { out: new Map<string, number>(), in: new Map<string, number>() };
+      u.engagement = eng;
+      for (const entry of u.items.values()) tallyEngagement(u, entry.item, 1);
+    }
+    const a = address.toLowerCase();
+    return { out: u.engagement.out.get(a) ?? 0, in: u.engagement.in.get(a) ?? 0 };
   }
 
   /**
