@@ -346,6 +346,11 @@ describe("people and start times kept as structure (D44)", () => {
     const many = Array.from({ length: 12 }, (_, i) => `person${i}@example.com`).join(", ");
     const got = structureOf({ subject: "x", to: many });
     for (let i = 0; i < 12; i++) expect(got?.to).toContain(`person${i}@example.com`);
+    // A quoted comma is the name's own, not a delimiter — and the quotes are syntax, stripped (review of D2336).
+    const quoted = structureOf({ subject: "x", to: '"Lee, Dana" <dana@x.example>, sam@y.example' });
+    expect(quoted?.to).toContain("Lee, Dana <dana@x.example>");
+    expect(quoted?.to).toContain("sam@y.example");
+    expect(quoted?.to).not.toContain('"');
   });
 
   test("a time listing (no words, a window) returns what starts in it; windows are cached apart", async () => {

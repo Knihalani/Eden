@@ -666,11 +666,12 @@ function collectPerson(v: unknown, into: string[], keepSelf = false): void {
   if (into.length >= 30) return;
   if (typeof v === "string" && v.trim()) {
     // A many-in-one string ("a@x, b@x") is entries, not one entry: capped whole it would drop every recipient
-    // past 200 characters, and the thread key reads them all. A comma-inverted name breaks at its comma — the
-    // address survives in its own fragment, which is what the structure is read for.
-    for (const part of v.split(/[;,]/)) {
+    // past 200 characters, and the thread key reads them all. A delimiter inside quotes is the name's own
+    // ("Lee, Dana" <d@x> splits at nothing), and the quotes are syntax, not the name — stripped here so a full
+    // name matches downstream.
+    for (const part of v.split(/[;,](?=(?:[^"]*"[^"]*")*[^"]*$)/)) {
       if (into.length >= 30) return;
-      const entry = part.trim();
+      const entry = part.trim().replace(/"/g, "");
       if (entry) into.push(entry.slice(0, 200));
     }
   } else if (Array.isArray(v)) v.forEach((x) => collectPerson(x, into, keepSelf));
