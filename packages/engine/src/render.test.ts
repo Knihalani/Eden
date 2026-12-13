@@ -1390,6 +1390,28 @@ describe("the roster's bounds (D2322's review)", () => {
     const out = renderPacket([own, ...items], { maxBytes: 4_000, userIs: "Robin Hale", roster: true });
     expect(out).toContain("Eden: Threads with: Mara Voss, Theo Aldan, Iris Halden.");
   });
+  test("the lane scan leads the roster while exact ownership evidence filters the user", () => {
+    const own = {
+      id: "r9",
+      ref: "r9",
+      sourceId: "mail",
+      title: "note to self",
+      text: "remember the round.",
+      meta: { to: "Robin Hale <robin@example.com>", from: "robin@example.com" },
+    };
+    const options = {
+      maxBytes: 4_000,
+      roster: true,
+      rosterItems: [own, ...items],
+      userIs: "Robin Hale",
+      userAddresses: ["robin@example.com"],
+    };
+    const out = renderPacket([items[0]!], options);
+    expect(out).toContain("Eden: Threads with: Mara Voss, Theo Aldan, Iris Halden.");
+    expect(out).not.toContain("Threads with: Robin Hale");
+    expect(out).toBe(referenceRender([items[0]!], options));
+  });
+
   test("the roster line keeps a quarter of the frame at most, dropping the tail's names first", () => {
     const many = Array.from({ length: 12 }, (_, i) =>
       outreachTo(`q${i}`, `Personwithalongname${i} Surname${i}`, `q${i}@example.com`),
