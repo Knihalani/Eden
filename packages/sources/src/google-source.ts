@@ -431,7 +431,7 @@ interface CalendarEvent {
   end?: { dateTime?: string; date?: string };
   updated?: string;
   status?: string;
-  attendees?: { email: string }[];
+  attendees?: { email: string; displayName?: string; self?: boolean }[];
   htmlLink?: string;
 }
 
@@ -447,6 +447,19 @@ function calendarItem(e: CalendarEvent, ref: string, sourceId: string): ContextI
     .join("\n")
     .slice(0, 8000);
   const start = e.start?.dateTime ?? e.start?.date;
+  // Who the event gathers, as structure (D2337): the same "Display Name <email>" entries the MCP layer writes,
+  // the user's own chair left out — in text alone the contact enumeration reads only capitalised names, and a
+  // bare-address attendee list is no names at all.
+  const people = (e.attendees ?? [])
+    .filter((a) => !a.self && a.email)
+    .map((a) => (a.displayName ? `${a.displayName} <${a.email}>` : a.email!))
+    .slice(0, 30)
+    .join("; ");
+  const meta: Record<string, string> = {
+    ...(start ? { start } : {}),
+    ...(e.end?.dateTime || e.end?.date ? { end: (e.end?.dateTime ?? e.end?.date)! } : {}),
+    ...(people ? { people } : {}),
+  };
   return {
     id: itemId(sourceId, ref),
     sourceId,
@@ -457,9 +470,7 @@ function calendarItem(e: CalendarEvent, ref: string, sourceId: string): ContextI
     updatedAt: e.updated ? Date.parse(e.updated) : undefined,
     // The cache's day index seats events by meta.start; without it a synced calendar answers no agenda lookup.
     // meta.end keeps clash probes off the text scan, which misreads an ISO end's seconds as a clock time.
-    meta: start
-      ? { start, ...(e.end?.dateTime || e.end?.date ? { end: (e.end?.dateTime ?? e.end?.date)! } : {}) }
-      : undefined,
+    meta: Object.keys(meta).length > 0 ? meta : undefined,
   };
 }
 
