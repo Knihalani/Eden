@@ -322,6 +322,9 @@ describe("people and start times kept as structure (D44)", () => {
       structureOf({ subject: "Re: plans", sender: "sam@globex.example", toRecipients: ["robin@example.com"] }),
     ).toEqual({
       people: "sam@globex.example; robin@example.com",
+      // The roles kept beside the union (D2336): who wrote it, whom it reaches.
+      from: "sam@globex.example",
+      to: "robin@example.com",
     });
     expect(structureOf({ title: "Notes", text: "no people, no time" })).toBeUndefined();
     expect(structureOf({ title: "x", start: "not a date" })).toBeUndefined();

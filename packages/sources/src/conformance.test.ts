@@ -99,9 +99,9 @@ test("conformance: a calendar page is timed and addressed through its own shape 
   expect(c.addressed).toBe(1);
 });
 
-test("conformance: an mcp mail-shaped row measures the undifferentiated-people gap honestly", () => {
-  // What a generic MCP mail connector's row becomes: the people are there, but sender and recipients are
-  // one undifferentiated `meta.people` — nothing can thread it or tell who wrote it (D2335's first catch).
+test("conformance: an mcp mail-shaped row keeps its writer and recipients as structured roles (D2336)", () => {
+  // A generic MCP mail connector's row: sender and recipients keep their roles, so the row threads,
+  // attributes, and reads outbound like a first-party connector's.
   const items = toItems(
     "mcpmail",
     [
@@ -124,9 +124,9 @@ test("conformance: an mcp mail-shaped row measures the undifferentiated-people g
   expect(items.length).toBe(1);
   const c = measureConformance(items);
   expect(c.identified).toBe(1);
-  expect(c.addressed).toBe(1); // The addresses ride in `people`…
-  expect(c.authored).toBe(0); // …but who WROTE it is not told apart…
-  expect(c.threadable).toBe(0); // …and a thread key cannot cluster it.
+  expect(c.addressed).toBe(1);
+  expect(c.authored).toBe(1);
+  expect(c.threadable).toBe(1);
 });
 
 test("conformance: an mcp participant's display name counts as addressed structure", () => {
