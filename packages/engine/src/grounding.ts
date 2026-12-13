@@ -130,10 +130,27 @@ export function timeWindow(text: string, now: number, offsetMinutes = 0): TimeWi
         : thisYear - (target >= thisMonth && back > 0 ? 1 : 0);
     monthDays(year, target);
   };
+  // A year written beside the month pins it (D2329): "in January 2024" is that January, not the nearest one —
+  // measured on the real box, the yearless read resolved a two-year-old question to next month and the copy was
+  // searched in the future. The bare-month nearest-instance reading only applies when no year is written.
+  const pinned = new Set<number>();
+  // A month with its day before it ("12 November 2025") is that one date's path, not the month's window.
+  for (const m of t.matchAll(new RegExp(String.raw`(?<!\d\s)\b(${MONTH})\s+(\d{4})\b`, "g"))) {
+    // `MONTH` carries a capture group of its own: the year is the third group, not the second.
+    const target = MONTHS.indexOf(m[1]!.slice(0, 3));
+    const year = Number(m[3]);
+    if (target >= 0 && year >= 1970 && year <= 2100) {
+      pinned.add(target);
+      monthDays(year, target);
+    }
+  }
   const monthHits = [
-    ...t.matchAll(new RegExp(String.raw`\bin\s+(${MONTH})\b`, "g")),
+    ...t.matchAll(new RegExp(String.raw`\bin\s+(${MONTH})\b(?!\s+\d{4})`, "g")),
     ...t.matchAll(
-      new RegExp(String.raw`\b(?:compared\s+(?:to|with)|versus|vs\.?|than|and|or)\s+(?:in\s+)?(${MONTH})\b`, "g"),
+      new RegExp(
+        String.raw`\b(?:compared\s+(?:to|with)|versus|vs\.?|than|and|or)\s+(?:in\s+)?(${MONTH})\b(?!\s+\d{4})`,
+        "g",
+      ),
     ),
   ];
   if (monthHits.length > 0) {
@@ -142,7 +159,7 @@ export function timeWindow(text: string, now: number, offsetMinutes = 0): TimeWi
       const seen = new Set<number>();
       for (const m of monthHits) {
         const target = MONTHS.indexOf(m[1]!.slice(0, 3));
-        if (target >= 0 && !seen.has(target)) {
+        if (target >= 0 && !seen.has(target) && !pinned.has(target)) {
           seen.add(target);
           monthInstance(target);
         }
