@@ -494,15 +494,13 @@ function changeChance(s: SourceSync, now: number): number {
 /**
  * The depth one page establishes (D2339): the source's own coverage report where it carries one — a phased walk's
  * honest number, since its deepest item is a stray — and the page's deepest timestamp where it does not, right
- * for any walk contiguous in time. -Infinity for a page of items without timestamps (depth is meaningless);
- * undefined for an empty page, which establishes nothing.
+ * for any walk contiguous in time. Undefined where the page establishes nothing: empty, or nothing in it dated.
  */
 function pageDepth(page: { items: ContextItem[]; coveredTo?: number }): number | undefined {
   if (page.coveredTo !== undefined) return page.coveredTo;
   let depth = Infinity;
   for (const it of page.items) if (it.updatedAt !== undefined) depth = Math.min(depth, it.updatedAt);
-  if (Number.isFinite(depth)) return depth;
-  return page.items.length > 0 ? -Infinity : undefined;
+  return Number.isFinite(depth) ? depth : undefined;
 }
 
 /** Removes the sync states no listed source still names, oldest input order kept; the removed states are returned. */
@@ -1669,6 +1667,9 @@ export class SyncManager {
     next.failures = 0;
     const depth = pageDepth(page);
     if (depth !== undefined) next.frontier = Math.min(next.frontier, depth);
+    if (page.coveredTo === undefined && page.items.length > 0 && page.items.every((it) => it.updatedAt === undefined)) {
+      next.frontier = -Infinity;
+    }
     next.cursor = page.next ?? undefined;
     if (page.next === null || page.items.length === 0) {
       next.exhausted = true;

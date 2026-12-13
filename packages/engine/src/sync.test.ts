@@ -495,6 +495,30 @@ describe("background sync (D57)", () => {
     expect(control.partner.sync!.depthOf(scope, ["crm"])).toBe(T0 - 40 * day);
   });
 
+  test("D2339: an undated continuation page does not clobber the depth the walk reached", async () => {
+    // The continuation reads on past the horizon-cut page; its items carrying no timestamps establish nothing,
+    // and the frontier keeps the depth the dated pages reached (a timeless page is not proof of shallowness —
+    // at a binding cap the clobbered frontier would suppress every later page the trim would not even drop).
+    const day = 24 * HOUR;
+    const src = new ListSource("mail", [
+      { ref: "m0", title: "Note 0", text: "body 0", at: T0 - day },
+      { ref: "m1", title: "Note 1", text: "body 1", at: T0 - 2 * day },
+      { ref: "m2", title: "Note 2", text: "body 2", at: undefined as never as number },
+      { ref: "m3", title: "Note 3", text: "body 3", at: undefined as never as number },
+      { ref: "m4", title: "Note 4", text: "body 4", at: undefined as never as number },
+      { ref: "m5", title: "Note 5", text: "body 5", at: undefined as never as number },
+    ]);
+    const { partner, advance } = setup([src], {
+      syncBackfillHorizonMs: 1.5 * day,
+      syncRestMs: 5 * 60_000,
+    });
+    partner.sync!.track(scope);
+    for (let i = 0; i < 10 && !partner.sync!.warm(scope); i++) await partner.sync!.tick();
+    advance(5 * 60_000 + 1);
+    await partner.sync!.tick();
+    expect(partner.sync!.depthOf(scope, ["mail"])).toBe(T0 - 2 * day);
+  });
+
   test("D2303: without the horizon the backfill walks the whole listing in one pass", async () => {
     const day = 24 * HOUR;
     const src = new ListSource(
