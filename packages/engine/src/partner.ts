@@ -1796,6 +1796,7 @@ export class ContextPartner extends PartnerAsk {
               ? {
                   facts: frame.facts,
                   unsureAskTopic: frame.unsureAskTopic,
+                  ...(frame.rosterItems !== undefined ? { rosterItems: frame.rosterItems } : {}),
                 }
               : {}),
           }
