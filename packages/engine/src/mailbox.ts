@@ -18,10 +18,10 @@ export const MAIL_ADDRESS_STRICT = /^[\w.+-]{1,64}@[\w-]{1,63}(?:\.[\w-]{1,63}){
  */
 export const PLACEHOLDER_MAILBOX = /@(example\.(com|org|net)|([^@]+\.)?(example|test|invalid))$/i;
 
-/** The lowercase addresses in one structured field. */
+/** The lowercase mailbox addresses in one structured field; display-name text is never a mailbox. */
 function addressesIn(value: string | undefined): string[] {
   if (!value) return [];
-  return (value.match(MAIL_ADDRESS) ?? []).map((a) => a.toLowerCase());
+  return addressPairs(value).map(({ email }) => email.toLowerCase());
 }
 
 function realMailbox(address: string): boolean {
@@ -33,7 +33,7 @@ function textRecipients(text: string): string[] {
   const head = text.slice(0, 600);
   const blank = head.search(/\n[ \t]*\n/);
   const block = blank >= 0 ? head.slice(0, blank) : head;
-  return (block.match(MAIL_TO) ?? []).flatMap((l) => l.match(MAIL_ADDRESS) ?? []).map((a) => a.toLowerCase());
+  return (block.match(MAIL_TO) ?? []).flatMap((l) => addressPairs(l).map(({ email }) => email.toLowerCase()));
 }
 
 interface ItemAddressing {
@@ -133,15 +133,27 @@ export function ownerAddressKey(address: string): string {
   return `${untagged.replaceAll(".", "")}@gmail.com`;
 }
 
-/** An address header's (display, email) pairs: angled first, bare addresses when no angle carries one. */
+const ANGLED_ADDRESS = /(?:"([^"]+)"|([^,<]+?))??\s*<([^<>\s]+@[^<>\s]+)>/g;
+const BARE_ADDRESS = /[\w.+-]+@[\w.-]+\.[a-zA-Z]{2,}/g;
+
+/** An address header's (display, email) pairs: angles carry their display; bare addresses outside them count too. */
 export function addressPairs(value: string): { display: string; email: string }[] {
-  const pairs: { display: string; email: string }[] = [];
-  for (const m of value.matchAll(/(?:"([^"]+)"|([^,<]+?))??\s*<([^<>\s]+@[^<>\s]+)>/g)) {
-    pairs.push({ display: (m[1] ?? m[2] ?? "").trim(), email: m[3]! });
+  const angled = [...value.matchAll(ANGLED_ADDRESS)].map((m) => ({
+    display: (m[1] ?? m[2] ?? "").trim(),
+    email: m[3]!,
+    from: m.index,
+    to: m.index + m[0].length,
+  }));
+  const pairs: { display: string; email: string; at: number }[] = angled.map(({ display, email, from }) => ({
+    display,
+    email,
+    at: from,
+  }));
+  for (const m of value.matchAll(BARE_ADDRESS)) {
+    if (angled.some((a) => a.from <= m.index && m.index < a.to)) continue;
+    pairs.push({ display: "", email: m[0], at: m.index });
   }
-  if (pairs.length > 0) return pairs;
-  for (const m of value.matchAll(/[\w.+-]+@[\w.-]+\.[a-zA-Z]{2,}/g)) pairs.push({ display: "", email: m[0] });
-  return pairs;
+  return pairs.sort((a, b) => a.at - b.at).map(({ display, email }) => ({ display, email }));
 }
 
 /** A display name shaped as a person's full name; anything else is silence, never a guess. */

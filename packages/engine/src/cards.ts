@@ -1359,8 +1359,10 @@ export function inferGroupLists(items: readonly ContextItem[], owners: readonly 
     const head = item.text.slice(0, 600);
     const blank = head.search(/\n[ \t]*\n/);
     const block = blank >= 0 ? head.slice(0, blank) : head;
-    const metaTo = ["to", "cc"].flatMap((k) => (item.meta?.[k]?.match(MAIL_ADDRESS) ?? []).map((a) => a.toLowerCase()));
-    const textTo = (block.match(MAIL_TO) ?? []).flatMap((l) => l.match(MAIL_ADDRESS) ?? []).map((a) => a.toLowerCase());
+    const metaTo = ["to", "cc"].flatMap((k) =>
+      addressPairs(item.meta?.[k] ?? "").map(({ email }) => email.toLowerCase()),
+    );
+    const textTo = (block.match(MAIL_TO) ?? []).flatMap((l) => addressPairs(l).map(({ email }) => email.toLowerCase()));
     const recipients = metaTo.length > 0 ? metaTo : textTo;
     for (const a of new Set(recipients)) {
       if (!MAIL_ADDRESS_STRICT.test(a) || PLACEHOLDER_MAILBOX.test(a)) continue;

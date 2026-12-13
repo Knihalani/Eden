@@ -99,6 +99,15 @@ describe("inferMailboxOwners: confident, recipients-only, alias-aware", () => {
     expect(user).toContain("robin.carter+list@gmail.com [the user's own address]");
   });
 
+  test("verdict input marks a bare owned Gmail variant beside an angled recipient", () => {
+    const msgs = verdictMessages(
+      [item("g1", "Mail", "Body", { to: "Dana Lee <dana@corp-mail.co>, robin.carter+list@gmail.com" })],
+      ["robincarter@gmail.com"],
+    );
+    const user = msgs.find((m) => m.role === "user")!.content;
+    expect(user).toContain("robin.carter+list@gmail.com [the user's own address]");
+  });
+
   test("a display name mentioning the user's Gmail alias is not marked as the mailbox", () => {
     const msgs = verdictMessages(
       [item("g1", "Mail", "Body", { to: '"robincarter@gmail.com" <dana@corp-mail.co>' })],
@@ -111,6 +120,13 @@ describe("inferMailboxOwners: confident, recipients-only, alias-aware", () => {
   test("a canonical owner's Gmail variant is never inferred as a group list", () => {
     const queue = [1, 2].map((i) => item(`g${i}`, "Mail", "Body", { to: "team+list@gmail.com" }));
     expect(inferGroupLists(queue, ["team@gmail.com"])).toEqual([]);
+  });
+
+  test("a display name mentioning an address is never recipient ownership evidence", () => {
+    const queue = [1, 2, 3, 4].map((i) =>
+      item(`d${i}`, "Mail", `from: sender@corp-mail.co\nto: "user@kaymail.co" <other@kaymail.co>\n\nBody ${i}`),
+    );
+    expect(inferMailboxOwners(queue)).not.toContain("user@kaymail.co");
   });
 
   test("an injection-shaped recipient can never reach the output", () => {
