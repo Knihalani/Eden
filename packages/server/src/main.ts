@@ -3,7 +3,6 @@
  * Starts the partner's HTTP API. `bun run dev` from the repo root. With EDEN_PROCESSES above 1 this process is the
  * router (router.ts, D163) and each of its children runs this file again as one server process (EDEN_ROUTER_CHILD).
  */
-import { createHash } from "node:crypto";
 import { dirname } from "node:path";
 import {
   DEFAULT_CACHE_LIMITS,
@@ -28,6 +27,7 @@ import { localBoundary, localConfig, redirectLocalConsole, stdinIsLifetimePipe, 
 import { Ops, serveError } from "./ops";
 import { childOwns, prunePersistDirs } from "./persist";
 import { keyOf } from "./auth";
+import { syncLogPseudonyms, syncProgressForLog } from "./sync-stats";
 
 /** Logs the persistence problems counted since the last line; shutdown calls it, so the last minute's show (R1). */
 let flushPersistReport: () => void = () => {};
@@ -36,19 +36,11 @@ let flushPersistReport: () => void = () => {};
  * The sync counters once a minute, with each user's depth frontier beside them (D2338): a walk that stops moving
  * is visible in the minute it stops, not discovered days later through an answer's shallowness.
  */
-function watchSyncStats(sync: SyncManager): void {
+function watchSyncStats(sync: SyncManager, operatorKey?: Uint8Array): void {
   const run = crypto.randomUUID();
-  // The user key is pseudonymous in the line: the deployment's log collector ships these records off-box, and a
-  // stable hash correlates a user's minutes without carrying their tenant and name along.
-  const hash = (key: string) => createHash("sha256").update(key).digest("hex").slice(0, 12);
+  const pseudonyms = syncLogPseudonyms(operatorKey);
   setInterval(() => {
-    const progress: Record<string, unknown> = {};
-    for (const [key, value] of Object.entries(sync.progress())) {
-      const row = value as { sources?: Record<string, unknown> };
-      const sources: Record<string, unknown> = {};
-      for (const [id, src] of Object.entries(row.sources ?? {})) sources[hash(id)] = src;
-      progress[hash(key)] = { ...row, sources };
-    }
+    const progress = syncProgressForLog(sync.progress(), pseudonyms);
     console.log(JSON.stringify({ sync: { run, pid: process.pid, ...sync.stats, progress } }));
   }, 60_000).unref();
 }
@@ -212,7 +204,7 @@ async function serve(config: ServerConfig): Promise<void> {
   // with EDEN_TRACE=1 its cumulative counters are logged once a minute, per process, for `bun run digest` (D293).
   // `run` tells processes apart where a pid cannot: a container restart is pid 1 again, and replicas share it.
   const sync = partner.sync;
-  if (process.env.EDEN_TRACE === "1" && sync) watchSyncStats(sync);
+  if (process.env.EDEN_TRACE === "1" && sync) watchSyncStats(sync, config.persist?.key.bytes());
   // One machine outside a cluster resumes its own list. A cluster machine's users may have moved while it was
   // down: their thaw is the router's demand, and its shutdown writes no list other nodes would race to consume.
   const standalone = !config.child && config.cluster?.key == null;
