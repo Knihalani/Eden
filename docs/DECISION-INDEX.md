@@ -101,6 +101,7 @@ Statuses are read from the text by heuristics, so read the row before relying on
 | D2319 | 2026-12-12 | Adopted: a contact enumeration seats `contactEnumItems` choices when the caller passes no `maxItems`. | adopted |
 | D2320 | 2026-12-13 | Adopted: the thread collapse reads subject buckets with per-item keys computed once, never the pairwise rescan. | adopted |
 | D2321 | 2026-12-13 | Adopted: the packet names the user. | adopted |
+| D2322 | A contact enumeration's distinct counterparties lead the packet as Eden's own line: the answer to "which X have I reached out to" is the list itself, and a small model handed the item-shaped frame never assembled it — measured live, it answered "need to check if any others in your email" while the roster sat in sixteen bullets it could not aggregate. Eden already computes every counterparty for attribution; stating them in the items' own order is structurally the same move as the count note. Three or more distinct names trigger it, capped at 24, exact-form deduped; below three the bullets already carry what a list would say. |  | adopted |
 | D2309 | 2026-12-12 | Adopted: one thread seats once — the collapse is by conversation, not content. | adopted |
 | D2308 | 2026-12-12 | Adopted: the gmail quota pacer reads the published per-user budget at the cost of the format it asks. | adopted |
 | D2307 | 2026-12-12 | Adopted: the google connectors mint their items' ids — the sync had never stored one. | adopted |

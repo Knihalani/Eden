@@ -235,6 +235,13 @@ export function renderPacket(
      * the user themself as a contacted party. The line is the anchor: said once, as Eden's own, after the header.
      */
     userIs?: string | null;
+    /**
+     * `roster` (D2322): when the answer is the counterparties themselves — a contact enumeration's threads —
+     * the distinct ones lead the packet as Eden's own line, in the items' own order. Measured live, a small
+     * model handed the item-shaped frame never assembled the list spread across sixteen bullets and answered
+     * "need to check" instead: the enumeration answer is the list, so the list is said. At most 24 names.
+     */
+    roster?: boolean;
     /** Check-authored request links, rendered as quoted data on the item's line. */
     changes?: ReadonlyMap<string, string>;
     changeChars?: number;
@@ -310,10 +317,22 @@ export function renderPacket(
     (options.lead === CANDIDATES_LEAD || options.lead?.startsWith(`${CANDIDATES_LEAD} `))
       ? unsureAskNudge(options.unsureAskTopic)
       : "";
+  const rosterNames: string[] = [];
+  if (options.roster) {
+    const seen = new Set<string>();
+    for (const item of items) {
+      const whom = counterpartyOf(item.meta, options.self, options.names);
+      if (!whom || seen.has(whom)) continue;
+      seen.add(whom);
+      rosterNames.push(whom);
+      if (rosterNames.length >= 24) break;
+    }
+  }
   const lines = [
     HEADER,
     ...(options.today ? [`Eden: Today is ${options.today}.`] : []),
     ...(options.userIs ? [`Eden: The user is ${options.userIs} themself, never a contact.`] : []),
+    ...(rosterNames.length >= 3 ? [`Eden: Threads with: ${rosterNames.join(", ")}.`] : []),
     ...(options.packetCoversLine ? [PACKET_COVERS_LINE] : []),
     ...(options.lead ? [options.lead] : []),
     ...(unsure ? [unsure] : []),

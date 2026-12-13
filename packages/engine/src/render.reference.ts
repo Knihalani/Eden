@@ -191,6 +191,8 @@ export function renderPacket(
     self?: string | null;
     /** The user's own name when the copy knows it (D2321, mirrored from render.ts): the anchor after the header. */
     userIs?: string | null;
+    /** `roster` (D2322, mirrored from render.ts): the distinct counterparties lead as Eden's own line. */
+    roster?: boolean;
     /**
      * The implicit address book (D2314): bare addresses resolve to the display names the mailbox itself carries,
      * mined by the lookup from the pool it scored (`mineAddressBook`). Undefined: the local part surfaces, as before.
@@ -282,9 +284,21 @@ export function renderPacket(
       return { ...item, text };
     });
   }
+  const rosterNames: string[] = [];
+  if (options.roster) {
+    const seen = new Set<string>();
+    for (const item of items) {
+      const whom = counterpartyOf(item.meta, options.self, options.names);
+      if (!whom || seen.has(whom)) continue;
+      seen.add(whom);
+      rosterNames.push(whom);
+      if (rosterNames.length >= 24) break;
+    }
+  }
   const lines = [
     HEADER,
     ...(options.userIs ? [`Eden: The user is ${options.userIs} themself, never a contact.`] : []),
+    ...(rosterNames.length >= 3 ? [`Eden: Threads with: ${rosterNames.join(", ")}.`] : []),
     ...(options.lead ? [options.lead] : []),
   ];
   const footer = "</context>";
