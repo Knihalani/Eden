@@ -320,9 +320,7 @@ describe("pushAsk (D1985): a turn that asks starts an opened push", () => {
       expect(pools.length).toBeGreaterThan(0);
       return pools.at(-1)!.pool;
     };
-    expect(await poolFor("Find angel investors for Rionium and cut any I've reached out to")).toContain(
-      "mail:backing",
-    );
+    expect(await poolFor("Find angel investors for Rionium and cut any I've reached out to")).toContain("mail:backing");
     expect(await poolFor("Send angel investors their materials")).not.toContain("mail:backing");
   });
 });
