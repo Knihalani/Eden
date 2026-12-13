@@ -129,6 +129,41 @@ test("conformance: an mcp mail-shaped row measures the undifferentiated-people g
   expect(c.threadable).toBe(0); // …and a thread key cannot cluster it.
 });
 
+test("conformance: an mcp participant's display name counts as addressed structure", () => {
+  const items = toItems(
+    "mcpevents",
+    [
+      {
+        type: "text",
+        text: JSON.stringify([
+          {
+            summary: "Dana Lee intro",
+            attendees: [{ displayName: "Dana Lee" }],
+            start: "2026-12-01T10:00:00Z",
+          },
+        ]),
+      },
+    ],
+    10,
+  );
+  expect(items.length).toBe(1);
+  const c = measureConformance(items);
+  expect(c.addressed).toBe(1);
+  expect(c.authored).toBe(0);
+  expect(c.threadable).toBe(0);
+});
+
+test("conformance: a content-hash ref is identity for dedup, with no fetch-readiness claim", () => {
+  const items = toItems(
+    "mcpnotes",
+    [{ type: "text", text: JSON.stringify([{ title: "note without a server id", body: "the note" }]) }],
+    10,
+  );
+  expect(items.length).toBe(1);
+  expect(items[0]!.ref).toStartWith("eden-h-");
+  expect(measureConformance(items).identified).toBe(1);
+});
+
 test("conformance: document-shaped items score exactly the metadata they carry", () => {
   const c = measureConformance([
     {

@@ -27,7 +27,7 @@ function threadKey(item: ContextItem): { subject: string; parties: number } {
 export interface Conformance {
   /** Items measured. */
   count: number;
-  /** Fraction whose nonempty id and ref are each unique on the page: indexing, dedup, fetch-by-ref (D2307). */
+  /** Fraction whose nonempty id and ref are each unique on the page: indexing and dedup (D2307). */
   identified: number;
   /** Fraction carrying a valid change time (`updatedAt`, or `meta.start` for event-shaped): recency, windows, depth. */
   timed: number;
@@ -42,6 +42,17 @@ export interface Conformance {
 /** Whether a meta value carries at least one address. */
 const hasAddress = (value: string | undefined): boolean => ADDRESS.test(value ?? "");
 
+/**
+ * Whether a `meta.people` value names a participant the engine can match: an address, or a display name of at least
+ * two words (`namesParticipant` refuses one name as too common). Addresses are stripped before the words are read.
+ */
+const hasParticipant = (value: string | undefined): boolean =>
+  (value ?? "").split(/[;\n]/).some((entry) => {
+    if (ADDRESS.test(entry)) return true;
+    const display = entry.replace(ADDRESS, "");
+    return (display.toLowerCase().match(/\p{L}+/gu) ?? []).length >= 2;
+  });
+
 /** The capabilities one item carries, as the booleans a page tally reads. */
 function capabilities(item: ContextItem): {
   timed: boolean;
@@ -53,7 +64,7 @@ function capabilities(item: ContextItem): {
   return {
     timed: Number.isFinite(item.updatedAt) || !Number.isNaN(Date.parse(item.meta?.start ?? "")),
     authored: hasAddress(item.meta?.from),
-    addressed: ["to", "cc", "people"].some((k) => hasAddress(item.meta?.[k])),
+    addressed: ["to", "cc"].some((k) => hasAddress(item.meta?.[k])) || hasParticipant(item.meta?.people),
     threadable: key.subject !== "" && key.parties > 0,
   };
 }
