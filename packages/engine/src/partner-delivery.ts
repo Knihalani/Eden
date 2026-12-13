@@ -1339,9 +1339,7 @@ export abstract class PartnerDelivery extends PartnerCore {
     // exception is the ask that seeks the bulk itself ("which newsletters am I subscribed to?"): there the
     // classification is the answer, not the noise. The factor composes exactly as the noise judgment does —
     // multiplication over the same terms, the structural window floors untouched.
-    // "Subscribed to" is the seeking shape, never the account one: "when does my subscription renew?" wants the
-    // renewal record, where "which mailing lists am I subscribed to?" enumerates the bulk itself.
-    const bulkSeeking = /\bnewsletters?\b|\bpromotions?\b|\bsubscribed?\s+to\b|\bmailing\s+lists?\b/i.test(cue.raw);
+    const bulkSeeking = /\bnewsletters?\b|\bpromotions?\b/i.test(cue.raw);
     // `syncPollBehind`: an item delivered from a copy since edited at its source is news again, though the ledger has
     // it and its old words are near the new (D40: what the agent was given must not stand once superseded).
     const revised = new Set(
