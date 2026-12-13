@@ -48,7 +48,7 @@ import { clearParts } from "./render";
 import type { FrozenDisk } from "./persist";
 import { head, termIds } from "./text";
 import { stemWord } from "./intent";
-import { inferUserIdentity, type UserIdentity } from "./mailbox";
+import { addressPairs, inferUserIdentity, type UserIdentity } from "./mailbox";
 import { orgLabel } from "./parties";
 
 const NO_TERMS = new Uint32Array(0);
@@ -428,7 +428,7 @@ function thawedDates(t: unknown): DayFacts | undefined {
 /** The indexing semantics version a blob's saved postings were built under (`INDEX_VERSION`): a thaw reading a
  * head stamped otherwise — or never, the form before the stamp — rebuilds the index from the items rather than
  * trusting postings an older binary's indexing wrote. */
-const INDEX_VERSION = 1;
+const INDEX_VERSION = 2;
 
 /** The JSON head of a fast-thaw blob's zstd section; `arrays` gives each array's kind and length, in order. */
 interface FastHead {
@@ -766,16 +766,122 @@ function factDays(f: DayFacts): number[] {
 // indexed. The connector's text carries the lines for the items it hydrates now (D2343), but a copy frozen
 // before then keeps its text as it was — while the addressing rode meta all along. Indexing it here means a
 // restart's rebuild — the drain blob's form — indexes every recipient the copy ever knew, no rehydration of
-// sixteen thousand items. What the text already carries is not counted twice.
+// sixteen thousand items. A recipient whose address the text already carries is not counted twice; the cap
+// keeps a mass recipient list from swamping the body and ends at a whole recipient, never a fragment.
+const RECIPIENT_INDEX_CHARS = 500;
+const ADDRESSING_WORD_CHAR = /[\p{L}\p{N}]/u;
+
+/** `haystack.includes(needle)` at a token edge: "sam" inside "samsung" is not the recipient already carried. */
+function includesAddressing(haystack: string, needle: string): boolean {
+  let at = 0;
+  while ((at = haystack.indexOf(needle, at)) >= 0) {
+    const before = at === 0 ? "" : haystack[at - 1]!;
+    const after = haystack[at + needle.length] ?? "";
+    if (!ADDRESSING_WORD_CHAR.test(before) && !ADDRESSING_WORD_CHAR.test(after)) return true;
+    at++;
+  }
+  return false;
+}
+
+interface AddressingRecipient {
+  display: string;
+  email: string;
+}
+
+/** The recipient entries of one structured field, delimiters inside quotes left within the display name. */
+function recipientParts(value: string): string[] {
+  return value
+    .split(/[;,](?=(?:[^"]*"[^"]*")*[^"]*$)/)
+    .map((part) => part.trim())
+    .filter(Boolean);
+}
+
+/** The recipients of one entry; a clipped or empty entry is none. */
+function recipientsOfPart(part: string, clippedTail: boolean): AddressingRecipient[] {
+  // A header clipped inside an angle address is no recipient at all.
+  if ((part.match(/</g)?.length ?? 0) > (part.match(/>/g)?.length ?? 0)) return [];
+  const pairs = addressPairs(part);
+  if (pairs.length > 0) return pairs;
+  if (clippedTail) return [];
+  const display = part.replace(/"/g, "").replace(/\s+/g, " ").trim();
+  return display ? [{ display, email: "" }] : [];
+}
+
+/** The recipient's missing pieces as one line, and whether its address is among them. */
+function missingRecipientLine(
+  display: string,
+  email: string,
+  carried: (needle: string) => boolean,
+): { line: string; emailMissing: boolean } {
+  const nameMissing = display.length > 0 && !carried(display);
+  const emailMissing = email.length > 0 && !carried(email);
+  if (nameMissing && emailMissing) return { line: `${display} <${email}>`, emailMissing: true };
+  if (nameMissing) return { line: display, emailMissing: false };
+  if (emailMissing) return { line: email, emailMissing: true };
+  return { line: "", emailMissing: false };
+}
+
+/** `line` within the room left, or the recipient's whole address when the full line does not fit. */
+function cappedRecipientLine(line: string, email: string, emailMissing: boolean, room: number): string {
+  if (line.length <= room) return line;
+  return emailMissing && email.length <= room ? email : "";
+}
+
+interface RecipientLinesState {
+  seen: Set<string>;
+  room: number;
+  lines: string[];
+}
+
+function indexRecipientPart(
+  part: string,
+  clippedTail: boolean,
+  state: RecipientLinesState,
+  carried: (needle: string) => boolean,
+): void {
+  for (const { display, email } of recipientsOfPart(part, clippedTail)) {
+    const name = display.replace(/\s+/g, " ").trim();
+    const key = email ? `@${email.toLowerCase()}` : name.toLowerCase();
+    if (!key || state.seen.has(key)) continue;
+    state.seen.add(key);
+    const missing = missingRecipientLine(name, email, carried);
+    const line = cappedRecipientLine(missing.line, email, missing.emailMissing, state.room);
+    if (!line) continue;
+    state.lines.push(line);
+    state.room -= line.length + 1;
+  }
+}
+
+/** The recipient lines a structured field adds, capped whole and deduplicated across its entries. */
+function recipientLines(value: string, carried: (needle: string) => boolean, seen: Set<string>): string[] {
+  const state: RecipientLinesState = { seen, room: RECIPIENT_INDEX_CHARS, lines: [] };
+  const parts = recipientParts(value);
+  for (const [index, part] of parts.entries()) {
+    // A display-only tail at the connector's own 500-character cap may be the clipped half of one (a blob or
+    // copy written before the connector capped at entry boundaries); it is left out rather than indexed as a name.
+    indexRecipientPart(part, value.length === RECIPIENT_INDEX_CHARS && index === parts.length - 1, state, carried);
+  }
+  return state.lines;
+}
+
 function indexedText(item: ContextItem): string {
   const meta = item.meta;
   if (!meta) return item.text;
-  let extra = "";
+  let textLow: string | undefined;
+  const carried = (needle: string): boolean => {
+    if (!needle) return false;
+    if (includesAddressing(item.text, needle)) return true;
+    textLow ??= item.text.toLowerCase();
+    return includesAddressing(textLow, needle.toLowerCase());
+  };
+  const extra: string[] = [];
+  const seen = new Set<string>();
   for (const k of ["to", "cc"]) {
     const v = meta[k];
-    if (typeof v === "string" && v.length > 0 && !item.text.includes(v)) extra += `\n${v.slice(0, 500)}`;
+    if (typeof v !== "string" || v.length === 0) continue;
+    extra.push(...recipientLines(v, carried, seen));
   }
-  return extra.length === 0 ? item.text : `${item.text}${extra}`;
+  return extra.length === 0 ? item.text : `${item.text}\n${extra.join("\n")}`;
 }
 
 function indexEntry(u: UserCache, e: Entry, by: 1 | -1, affiliations = true): void {
@@ -1574,7 +1680,12 @@ export class ItemCache {
         continue;
       }
       const from = madeFrom.get(item);
-      if (old && indexedText(old.item) === indexedText(item) && old.item.title === item.title) {
+      if (
+        old &&
+        old.item.title === item.title &&
+        ((old.item.text === item.text && old.item.meta?.to === item.meta?.to && old.item.meta?.cc === item.meta?.cc) ||
+          indexedText(old.item) === indexedText(item))
+      ) {
         // Same words, so the index and sketch stand; the rest (url, meta, updatedAt) is taken from the new copy. Its
         // people are counted again: its meta may name others.
         const metaSame = sameMeta(old.item, item);
@@ -1585,7 +1696,7 @@ export class ItemCache {
         // copy equal in every field keeps the object held (D1722), so what is memoised per item object (the conflict
         // test's `analyse`, `ownText`, the card order's heads) still answers: a lookup re-stores every item it finds.
         let fresh: typeof item;
-        if (same && sameFields(old.item, item)) fresh = old.item;
+        if (same && old.item.text === item.text && sameFields(old.item, item)) fresh = old.item;
         // The held bytes are reused only when they ARE the new copy's: indexedText can equate different raw texts
         // (a recipient line moved into or out of the body rides metadata either way), and reusing the pack then
         // would keep the old body forever. The comparison hits the decode the indexedText check just made.

@@ -44,6 +44,116 @@ describe("recipient indexing (D2345)", () => {
     const q = termIds("dana", cache.peekVocab(alice)!, false);
     expect(cache.search(alice, q.ids, q.n, 5)).toHaveLength(0);
   });
+
+  test("a recipient known only by display name indexes too", () => {
+    const cache = new ItemCache();
+    cache.put(alice, [
+      {
+        id: "mail:1",
+        sourceId: "mail",
+        ref: "1",
+        title: "Re: the seed round",
+        text: "Thanks for the intro",
+        meta: { to: "Dana Lee" },
+      },
+    ]);
+    const q = termIds("dana", cache.peekVocab(alice)!, false);
+    expect(cache.search(alice, q.ids, q.n, 5).map((h) => h.item.id)).toEqual(["mail:1"]);
+  });
+
+  test("addressing hydration after the first copy re-indexes the item", () => {
+    const cache = new ItemCache();
+    const mail: ContextItem = {
+      id: "mail:1",
+      sourceId: "mail",
+      ref: "1",
+      title: "Re: the seed round",
+      text: "Thanks for the intro, forwarding the deck",
+    };
+    cache.put(alice, [mail]);
+    const before = termIds("rothenberg", cache.peekVocab(alice)!, false);
+    expect(cache.search(alice, before.ids, before.n, 5)).toHaveLength(0);
+
+    const changed = cache.put(alice, [{ ...mail, meta: { to: "Adam Rothenberg <adam@example.com>" } }]);
+    expect(changed.map((i) => i.id)).toEqual(["mail:1"]);
+    const after = termIds("rothenberg", cache.peekVocab(alice)!, false);
+    expect(cache.search(alice, after.ids, after.n, 5).map((h) => h.item.id)).toEqual(["mail:1"]);
+  });
+
+  test("a recipient the text already carries is not counted twice", () => {
+    const text = "Thanks for the intro\nFrom: Dana Lee <dana@example.com>\nTo: Adam Rothenberg <adam@example.com>";
+    const score = (withMeta: boolean) => {
+      const cache = new ItemCache();
+      cache.put(alice, [
+        {
+          id: "mail:1",
+          sourceId: "mail",
+          ref: "1",
+          title: "Re: the seed round",
+          text,
+          ...(withMeta ? { meta: { to: "Adam Rothenberg <adam@example.com>" } } : {}),
+        },
+      ]);
+      const q = termIds("rothenberg", cache.peekVocab(alice)!, false);
+      return cache.search(alice, q.ids, q.n, 5)[0]?.score;
+    };
+    expect(score(true)).toBe(score(false));
+  });
+
+  test("a bare address in the text does not hide the recipient's display name", () => {
+    const cache = new ItemCache();
+    cache.put(alice, [
+      {
+        id: "mail:1",
+        sourceId: "mail",
+        ref: "1",
+        title: "Re: the seed round",
+        text: "Forwarded to adam@example.com for a look",
+        meta: { to: "Adam Rothenberg <adam@example.com>" },
+      },
+    ]);
+    const q = termIds("rothenberg", cache.peekVocab(alice)!, false);
+    expect(cache.search(alice, q.ids, q.n, 5).map((h) => h.item.id)).toEqual(["mail:1"]);
+  });
+
+  test("a recipient field clipped at the connector cap does not index its fragment as a name", () => {
+    const cache = new ItemCache();
+    const prefix = "first@example.com, ";
+    const fill = 500 - prefix.length - "Clipped ".length - " zzfrag".length;
+    const clipped = `${prefix}Clipped ${"x".repeat(fill)} zzfrag`;
+    expect(clipped).toHaveLength(500);
+    cache.put(alice, [
+      {
+        id: "mail:1",
+        sourceId: "mail",
+        ref: "1",
+        title: "Re: the seed round",
+        text: "Thanks for the intro",
+        meta: { to: clipped },
+      },
+    ]);
+    const q = termIds("zzfrag", cache.peekVocab(alice)!, false);
+    expect(cache.search(alice, q.ids, q.n, 5)).toHaveLength(0);
+  });
+
+  test("the recipient cap never indexes a partial display name", () => {
+    const cache = new ItemCache();
+    cache.put(alice, [
+      {
+        id: "mail:1",
+        sourceId: "mail",
+        ref: "1",
+        title: "Re: the seed round",
+        text: "Thanks for the intro",
+        meta: { to: `${"x".repeat(493)} zzfragmented Verylongname <zzfragmented@example.com>` },
+      },
+    ]);
+    // A raw 500-character slice would end exactly after "zzfrag": six letters of a name no recipient has.
+    const q = termIds("zzfrag", cache.peekVocab(alice)!, false);
+    expect(cache.search(alice, q.ids, q.n, 5)).toHaveLength(0);
+    const address = termIds("zzfragmented@example.com", cache.peekVocab(alice)!, false);
+    expect(cache.search(alice, address.ids, address.n, 5).map((h) => h.item.id)).toEqual(["mail:1"]);
+  });
 });
 
 test("a refresh that changes only the recipients reindexes: the same-words shortcut compares them (D2345)", () => {
@@ -75,9 +185,10 @@ test("indexedText-equal copies with different bodies keep the new body (review o
     meta: { to: "Adam Rothenberg <adam@example.com>" },
   });
   cache.put(alice, [mail("Thanks for the intro")]);
-  // The refresh rides the recipient in the body: indexedText equates the copies, but the body must still update.
-  cache.put(alice, [mail("Thanks for the intro\nTo: Adam Rothenberg <adam@example.com>")]);
-  expect(cache.get(alice, "mail:1", 1)!.text).toContain("To: Adam Rothenberg");
+  // Hydration supplies in the body the recipient line meta already indexed: indexedText equates the copies,
+  // but the body must still update rather than keeping the snippet.
+  cache.put(alice, [mail("Thanks for the intro\nAdam Rothenberg <adam@example.com>")]);
+  expect(cache.get(alice, "mail:1", 1)!.text).toBe("Thanks for the intro\nAdam Rothenberg <adam@example.com>");
 });
 
 describe("ItemCache bounds (branch review)", () => {
