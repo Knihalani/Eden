@@ -341,6 +341,11 @@ describe("people and start times kept as structure (D44)", () => {
     });
     expect(structureOf({ title: "Notes", text: "no people, no time" })).toBeUndefined();
     expect(structureOf({ title: "x", start: "not a date" })).toBeUndefined();
+    // A many-in-one recipient string keeps every address: capped whole at 200 characters the thread key
+    // would read only the first few (review of D2336).
+    const many = Array.from({ length: 12 }, (_, i) => `person${i}@example.com`).join(", ");
+    const got = structureOf({ subject: "x", to: many });
+    for (let i = 0; i < 12; i++) expect(got?.to).toContain(`person${i}@example.com`);
   });
 
   test("a time listing (no words, a window) returns what starts in it; windows are cached apart", async () => {
