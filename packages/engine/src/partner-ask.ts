@@ -973,9 +973,7 @@ ${told}`
         // hours otherwise, warning about a covered day or hiding a missing one (review).
         const dayStart = (d: string) => new Date(`${d}T00:00:00Z`).getTime() - cue.offset * 60_000;
         const askedBefore =
-          cue.time !== undefined &&
-          cue.time !== null &&
-          [...cue.time.days].some((d) => dayStart(d) < copyDepth);
+          cue.time !== undefined && cue.time !== null && [...cue.time.days].some((d) => dayStart(d) < copyDepth);
         // A nothing-found answer earns it whatever the ask named: "nothing" is only true of what the copy holds.
         const absent = dated.includes("Nothing");
         if (!askedBefore && !absent) return "";
