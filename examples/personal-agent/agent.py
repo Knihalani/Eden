@@ -25,6 +25,7 @@ try:
         probe_local_model,
         start_local_eden,
         with_context,
+        with_sources,
     )
 except ImportError:  # running from a source checkout without pip-installing the SDK
     sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "packages" / "client-python"))
@@ -35,6 +36,7 @@ except ImportError:  # running from a source checkout without pip-installing the
         probe_local_model,
         start_local_eden,
         with_context,
+        with_sources,
     )
 
 HERE = Path(__file__).resolve().parent
@@ -106,7 +108,18 @@ TOOLS = [
         "function": {
             "name": "ask_context",
             "description": ASK_CONTEXT_DESCRIPTION,
-            "parameters": {"type": "object", "properties": {"question": {"type": "string"}}, "required": ["question"]},
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "question": {"type": "string"},
+                    "item": {
+                        "type": "string",
+                        "description": "An item id from an earlier answer's Sources list ([item: ...]): "
+                        "return that item's parts in full.",
+                    },
+                },
+                "required": ["question"],
+            },
         },
     },
     {
@@ -228,8 +241,9 @@ def main():
                 else:
                     content = str(actions["move_event"](event=event, to=to, notify=notify))
             else:
-                answer = eden.ask(str(arguments.get("question", "")))
-                content = (answer or {}).get("answer") or "No context available."
+                item = arguments.get("item")
+                answer = eden.ask(str(arguments.get("question", "")), item=item if isinstance(item, str) else None)
+                content = with_sources(answer) or "No context available."
             messages.append({"role": "tool", "tool_call_id": call.get("id", ""), "content": content})
             eden.observe({"kind": "tool_result", "tool": name, "output": content})
     eden.observe({"kind": "session_end"})
