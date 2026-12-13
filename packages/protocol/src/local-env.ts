@@ -15,4 +15,7 @@ export const LOCAL_MODEL_ENV = [
   "EDEN_MODEL_ROLES",
   "EDEN_ENGINE_CONFIG",
   "EDEN_SCREEN",
+  // The operator's answer to a reasoning-by-default endpoint (D2270): the roles' tight reply caps burn on
+  // reasoning exactly as the agent's own calls do, and the scrubbed copy never carried the word (D2317).
+  "EDEN_DISABLE_THINKING",
 ] as const;
