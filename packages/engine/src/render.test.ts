@@ -1222,6 +1222,31 @@ describe("the user identity anchor (D2321)", () => {
     expect(out).not.toContain("Threads with: Robin Carter");
     expect(out).toBe(referenceRender(items, options));
   });
+
+  test("a role mailbox never reads as a counterparty in the roster (D2348)", () => {
+    const mail = (id: string, from: string) => ({
+      id,
+      ref: id,
+      sourceId: "mail",
+      title: `Re: ${id}`,
+      text: "Happy to make the introduction.",
+      meta: { to: "kcarter@kaymail.co", from },
+    });
+    const items = [
+      mail("m1", "info@program-application.co"),
+      mail("m2", "Dana Lee <dana@corp-mail.co>"),
+      mail("m3", "support@ticketdesk.co"),
+      mail("m4", "Elena Ruiz <elena@corp-mail.co>"),
+      mail("m5", "Felix Grant <felix@corp-mail.co>"),
+    ];
+    const options = { maxBytes: 2_000, roster: true, userIs: "Robin Carter", userAddresses: ["kcarter@kaymail.co"] };
+    const out = renderPacket(items, options);
+    expect(out).toContain("Eden: Threads with: Dana Lee, Elena Ruiz, Felix Grant.");
+    const roster = out.split("\n").find((l) => l.startsWith("Eden: Threads with:")) ?? "";
+    expect(roster).not.toContain("info");
+    expect(roster).not.toContain("support");
+    expect(out).toBe(referenceRender(items, options));
+  });
 });
 
 describe("the implicit address book (D2314)", () => {

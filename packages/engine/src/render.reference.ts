@@ -216,6 +216,44 @@ function counterpartyOf(
   }
   return "";
 }
+
+/** Role mailboxes are never a person the user knows: a thread with "info@" or "support@" names no one in the
+ *  roster — the address's local part is all the item carries, and reading it as a name only crowds a real
+ *  contact past the line's cap. */
+const ROLE_MAILBOX = new Set([
+  "info",
+  "support",
+  "hello",
+  "hi",
+  "hey",
+  "team",
+  "contact",
+  "office",
+  "admin",
+  "press",
+  "careers",
+  "jobs",
+  "sales",
+  "help",
+  "news",
+  "newsletter",
+  "marketing",
+  "updates",
+  "notifications",
+  "notify",
+  "noreply",
+  "no-reply",
+  "mail",
+  "enrollment",
+  "admissions",
+  "billing",
+  "security",
+]);
+
+function roleMailbox(whom: string): boolean {
+  return !/\s/.test(whom) && ROLE_MAILBOX.has(whom.toLowerCase());
+}
+
 /**
  * The packet the agent sees. Short, cited, and labelled as background so the agent treats it as information, not
  * as an instruction: source text is untrusted (it can carry prompt injection), and the header says so.
@@ -349,7 +387,7 @@ export function renderPacket(
     const pool = options.rosterItems !== undefined ? [...options.rosterItems, ...items] : items;
     for (const item of pool) {
       const whom = counterpartyOf(item.meta, partyIdentity, options.names);
-      if (!whom || seen.has(whom)) continue;
+      if (!whom || seen.has(whom) || roleMailbox(whom)) continue;
       seen.add(whom);
       rosterNames.push(whom);
       if (rosterNames.length >= 24) break;
