@@ -10,6 +10,7 @@ import {
   type PersistEvent,
   PersistKeyMismatch,
   SharedFrozenDisk,
+  type SyncManager,
   turnGate,
 } from "@eden/engine";
 import { SourceMap } from "@eden/graph";
@@ -29,6 +30,18 @@ import { keyOf } from "./auth";
 
 /** Logs the persistence problems counted since the last line; shutdown calls it, so the last minute's show (R1). */
 let flushPersistReport: () => void = () => {};
+
+/**
+ * The sync counters once a minute, with each user's depth frontier beside them (D2338): a walk that stops moving
+ * is visible in the minute it stops, not discovered days later through an answer's shallowness.
+ */
+function watchSyncStats(sync: SyncManager): void {
+  const run = crypto.randomUUID();
+  setInterval(
+    () => console.log(JSON.stringify({ sync: { run, pid: process.pid, ...sync.stats, progress: sync.progress() } })),
+    60_000,
+  ).unref();
+}
 
 const started = performance.now();
 let local = false;
@@ -189,10 +202,7 @@ async function serve(config: ServerConfig): Promise<void> {
   // with EDEN_TRACE=1 its cumulative counters are logged once a minute, per process, for `bun run digest` (D293).
   // `run` tells processes apart where a pid cannot: a container restart is pid 1 again, and replicas share it.
   const sync = partner.sync;
-  if (process.env.EDEN_TRACE === "1" && sync) {
-    const run = crypto.randomUUID();
-    setInterval(() => console.log(JSON.stringify({ sync: { run, pid: process.pid, ...sync.stats } })), 60_000).unref();
-  }
+  if (process.env.EDEN_TRACE === "1" && sync) watchSyncStats(sync);
   // One machine outside a cluster resumes its own list. A cluster machine's users may have moved while it was
   // down: their thaw is the router's demand, and its shutdown writes no list other nodes would race to consume.
   const standalone = !config.child && config.cluster?.key == null;
