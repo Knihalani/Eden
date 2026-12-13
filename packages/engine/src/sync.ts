@@ -498,6 +498,17 @@ function dropUnlisted(u: UserSync, listed: ReadonlySet<string>): SourceSync[] {
   return out;
 }
 
+/**
+ * A source's honest coverage start: the later of how far its read has walked and how far retention has kept.
+ * Undefined when nothing bounds it — an exhausted source in an untrimmed copy reaches the source's own start.
+ */
+function sourceDepth(src: SourceSync, cutAt: number): number | undefined {
+  if (src.phase !== "warm") return undefined;
+  if (src.exhausted) return cutAt > -Infinity ? cutAt : undefined;
+  if (!Number.isFinite(src.frontier) || src.frontier < 0) return cutAt > -Infinity ? cutAt : undefined;
+  return Math.max(src.frontier, cutAt);
+}
+
 export class SyncManager {
   private readonly users = new Map<string, UserSync>();
   private readonly budget: Gcra<string>;
@@ -704,6 +715,24 @@ export class SyncManager {
   /** The user's kicked step while one runs (a caller that must wait for it; the lab and the tests), else null. */
   kicked(scope: Scope): Promise<void> | null {
     return this.users.get(scopeKey(scope))?.kicked ?? null;
+  }
+
+  /**
+   * How far back the user's copy honestly reaches (D2328): the shallowest depth frontier across their sources —
+   * the most recent timestamp before which a source's read has not yet walked. Undefined when nothing bounds the
+   * copy (every source exhausted or still in its first pass, which `backfillIncomplete` already says). An answer
+   * reaching before this is missing what the copy never read, and saying nothing reads as the whole truth.
+   */
+  depthOf(scope: Scope, listableIds?: readonly string[]): number | undefined {
+    const u = this.users.get(scopeKey(scope));
+    if (!u) return undefined;
+    let shallowest: number | undefined;
+    for (const src of u.sources.values()) {
+      if (listableIds && !listableIds.includes(src.id)) continue;
+      const depth = sourceDepth(src, u.cutAt);
+      if (depth !== undefined && (shallowest === undefined || depth > shallowest)) shallowest = depth;
+    }
+    return shallowest;
   }
 
   /** Whether any of the user's sources is still in its first pass: the copy of their world is incomplete. */
