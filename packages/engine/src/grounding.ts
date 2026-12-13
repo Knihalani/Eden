@@ -756,7 +756,7 @@ export function titleNames(entities: string[], item: ContextItem): "whole" | "wo
  * conversations that merely share the user are different threads — the participant sets must nest, not overlap.
  * Addresses ride in meta where a connector structures them (D2225); an item with none is no thread's member.
  */
-const threadKeyOf = (item: {
+export const threadKeyOf = (item: {
   title?: string;
   meta?: Record<string, string>;
 }): { subject: string; parties: Set<string> } => {

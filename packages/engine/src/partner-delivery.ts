@@ -12,7 +12,7 @@ import { nearDuplicate, type ItemCache, type Sketch } from "./cache";
 import { ASK_FAMILY, stemWord } from "./intent";
 import { gateOf } from "./conflict";
 import { cardNames, CLEARED_STATES, couldClear, type CardNames, STANDING_KINDS, type Card } from "./cards";
-import { CONTACT_ASK, forwardDays, NEXT_EVENT, sameThread, startDay } from "./grounding";
+import { CONTACT_ASK, forwardDays, NEXT_EVENT, startDay, threadKeyOf } from "./grounding";
 
 /**
  * The sender-position tokens of a mail-shaped item (D2225): the display name's alphabetic words plus the domain's
@@ -177,6 +177,56 @@ export const UNVERIFIABLE_HOLD_MS = 10 * 60_000;
 
 /** Concurrent stream subscribers per session: enough for app processes, bounded against a forgotten-loop client. */
 export const MAX_PENDING_WATCHERS = 16;
+
+/** Whether two party sets nest as a thread's participants do (`sameThread`): the smaller inside the larger. */
+function partiesNest(a: Set<string>, b: Set<string>): boolean {
+  const [small, big] = a.size <= b.size ? [a, b] : [b, a];
+  for (const party of small) if (!big.has(party)) return false;
+  return true;
+}
+
+/** The best earlier match of the item's own thread in its subject bucket, or -1 when nothing there threads it. */
+function threadBest(
+  bucket: { k: ReturnType<typeof threadKeyOf>; matched: number }[],
+  kx: ReturnType<typeof threadKeyOf>,
+): number {
+  let best = -1;
+  for (const y of bucket) {
+    if (partiesNest(kx.parties, y.k.parties) && y.matched > best) best = y.matched;
+  }
+  return best;
+}
+
+/**
+ * One thread seats once (D2309), exactly as the pairwise scan read it (D2320): threading needs equal subjects, so
+ * each item's scan reads only its own subject bucket, and every item's key is computed once — measured on a real
+ * mailbox, the pairwise rescan over the contact lane's widened candidacy (thousands where dozens sat before) cost
+ * 5.4s of a 5.7s enumeration ask. An empty subject or party set never threads, exactly as `sameThread` never did.
+ */
+function collapseThreads(deduped: Scored[]): Scored[] {
+  type ThreadKey = ReturnType<typeof threadKeyOf>;
+  const keyOf = new Map<unknown, ThreadKey>();
+  const keyOfItem = (item: Scored["item"]): ThreadKey => {
+    let k = keyOf.get(item);
+    if (k === undefined) keyOf.set(item, (k = threadKeyOf(item)));
+    return k;
+  };
+  const bySubject = new Map<string, { k: ThreadKey; matched: number }[]>();
+  const kept: Scored[] = [];
+  for (const x of deduped) {
+    const kx = keyOfItem(x.item);
+    if (kx.subject === "" || kx.parties.size === 0) {
+      kept.push(x);
+      continue;
+    }
+    const bucket = bySubject.get(kx.subject) ?? [];
+    const best = threadBest(bucket, kx);
+    bucket.push({ k: kx, matched: x.matched });
+    bySubject.set(kx.subject, bucket);
+    if (best < 0 || x.matched > best) kept.push(x);
+  }
+  return kept;
+}
 
 /**
  * Whether the party string reads as the user themself (D2318): their whole name, or their first name anywhere in
@@ -1439,70 +1489,52 @@ export abstract class PartnerDelivery extends PartnerCore {
         g.forEach((m, rank) => entityRank.set(m.item.id, rank));
       }
     }
-    return (
-      mapped
-        .sort((a, b) => {
-          if (timedIds.size > 0 && timedIds.has(a.item.id) && timedIds.has(b.item.id)) {
-            // The window's events read as the schedule they are (D2219): earliest first among themselves;
-            // a genuine lexical hit still scores above the floor and leads them all.
-            const at = a.item.meta?.start ?? "";
-            const bt = b.item.meta?.start ?? "";
-            if (at !== bt) return at < bt ? -1 : 1;
+    const deduped = mapped
+      .sort((a, b) => {
+        if (timedIds.size > 0 && timedIds.has(a.item.id) && timedIds.has(b.item.id)) {
+          // The window's events read as the schedule they are (D2219): earliest first among themselves;
+          // a genuine lexical hit still scores above the floor and leads them all.
+          const at = a.item.meta?.start ?? "";
+          const bt = b.item.meta?.start ?? "";
+          if (at !== bt) return at < bt ? -1 : 1;
+        }
+        if (spendIds.size > 0) {
+          const aspend = spendIds.has(a.item.id);
+          const bspend = spendIds.has(b.item.id);
+          if (aspend && !bspend) return -1;
+          if (!aspend && bspend) return 1;
+          if (aspend && bspend) {
+            // The window's payments read as the spending they are (D2239): newest first among themselves,
+            // the order "how much did I spend" answers in — across the months a multi-month window names,
+            // round-robin first (D2260): each month's own newest ahead of any month's second-newest.
+            const ar = spendMonthRank.get(a.item.id);
+            const br = spendMonthRank.get(b.item.id);
+            if (ar !== undefined && br !== undefined && ar !== br) return ar - br;
+            const at = a.item.updatedAt ?? 0;
+            const bt = b.item.updatedAt ?? 0;
+            if (at !== bt) return bt - at;
           }
-          if (spendIds.size > 0) {
-            const aspend = spendIds.has(a.item.id);
-            const bspend = spendIds.has(b.item.id);
-            if (aspend && !bspend) return -1;
-            if (!aspend && bspend) return 1;
-            if (aspend && bspend) {
-              // The window's payments read as the spending they are (D2239): newest first among themselves,
-              // the order "how much did I spend" answers in — across the months a multi-month window names,
-              // round-robin first (D2260): each month's own newest ahead of any month's second-newest.
-              const ar = spendMonthRank.get(a.item.id);
-              const br = spendMonthRank.get(b.item.id);
-              if (ar !== undefined && br !== undefined && ar !== br) return ar - br;
-              const at = a.item.updatedAt ?? 0;
-              const bt = b.item.updatedAt ?? 0;
-              if (at !== bt) return bt - at;
-            }
-          }
-          const aer = entityRank.get(a.item.id);
-          const ber = entityRank.get(b.item.id);
-          if (aer !== undefined && ber !== undefined && aer !== ber) return aer - ber;
-          return b.score - a.score;
-        })
-        // Of near-duplicates among the candidates, keep the best scored: one packet never says the same thing twice.
-        // Occurrences of a recurring event read alike but are not the same thing: another day is another item.
-        .filter((x, i, all) => {
-          const earlier = all
-            .slice(0, i)
-            .filter(
-              (y) => nearDuplicate(x.sketch, y.sketch) && startDay(x.item, cue.offset) === startDay(y.item, cue.offset),
-            );
-          // A candidate with no same-day near-duplicate ahead of it never reads its refs at all; with some,
-          // its refs are scanned once, not once a duplicate.
-          if (earlier.length === 0) return true;
-          const refs = idNumbers(`${x.item.title} ${x.item.text}`);
-          return !earlier.some((y) => sameRef(refs, y.item));
-        })
-        // One thread seats once (D2309): the accretions of a conversation each match by the quoted history they
-        // share, so without a collapse an enumeration ask's frame fills with one chain's copies where the answer
-        // is the distinct conversations — measured on a real mailbox: the top 6 seats covered 3 threads. The
-        // best-scored (sorted first) keeps the seat; a later message of the thread survives only matching more
-        // of the question than any earlier one, so a multi-part answer spread across the chain keeps its parts.
-        .filter((x, i, all) => {
-          if (i === 0) return true;
-          let best = -1;
-          let threaded = false;
-          for (let j = 0; j < i; j++) {
-            const y = all[j]!;
-            if (!sameThread(x.item, y.item)) continue;
-            threaded = true;
-            if (y.matched > best) best = y.matched;
-          }
-          return !threaded || x.matched > best;
-        })
-    );
+        }
+        const aer = entityRank.get(a.item.id);
+        const ber = entityRank.get(b.item.id);
+        if (aer !== undefined && ber !== undefined && aer !== ber) return aer - ber;
+        return b.score - a.score;
+      })
+      // Of near-duplicates among the candidates, keep the best scored: one packet never says the same thing twice.
+      // Occurrences of a recurring event read alike but are not the same thing: another day is another item.
+      .filter((x, i, all) => {
+        const earlier = all
+          .slice(0, i)
+          .filter(
+            (y) => nearDuplicate(x.sketch, y.sketch) && startDay(x.item, cue.offset) === startDay(y.item, cue.offset),
+          );
+        // A candidate with no same-day near-duplicate ahead of it never reads its refs at all; with some,
+        // its refs are scanned once, not once a duplicate.
+        if (earlier.length === 0) return true;
+        const refs = idNumbers(`${x.item.title} ${x.item.text}`);
+        return !earlier.some((y) => sameRef(refs, y.item));
+      });
+    return collapseThreads(deduped);
   }
 
   /**
