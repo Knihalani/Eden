@@ -2,21 +2,21 @@
 
 ## Commands
 
-| Command | What it runs | When |
-|---|---|---|
-| `bun run test` | Every `*.test.ts` under packages/, examples/, scripts/, in parallel, slowest first, then the real-time tail (`scripts/test.sh`, D811) | Before a merge (part of `check`) |
-| `bun run test:changed` | Packages touched since the merge base with origin/main, plus their dependents, minus six end-to-end files of packages that are only dependents (D161, below) | The inner loop |
-| `bun run test:pkg engine sim` | Named packages | Working inside one package |
-| `bun run check:fast` | format:check + typecheck:fast (tsgo) + test:changed | Before pushing a work-in-progress commit |
-| `bun run typecheck:fast` | The typecheck on tsgo, TypeScript 7's native preview (the gate's checker since D816) | The inner loop |
-| `bun run typecheck:parity` | tsc and tsgo one after the other; fails when their errors differ | After bumping either checker |
-| `bun run check` | format:check + typecheck + the tests whose inputs changed (D650) | While developing |
-| `CHECK_COLD=1 bun run check` | The same with every test and no Prettier, tsc or test-result cache | Before every merge and in every review (D657) |
-| `TEST_CACHE=0 bun run test` | Every test file, whatever passed before | When a skipped test is in doubt |
-| `bun scripts/test-cache-audit.ts --write` | Each test file under strace: what it reads against what its key covers; rewrites `scripts/test-cache-verified.txt` | After changing `scripts/test-cache.ts`; when a test reads files in a new way |
-| `bun test ./packages/x/src/y.test.ts` | One file | Debugging; **from the repo root only** |
-| `bun run verify:local` | The compiled native `eden-local` starts, enforces auth and exits cleanly | After changing local mode or the binary build |
-| `bun run verify:release` | Extracts the native release archive, installs its packed SDK into a clean app and runs the embedded example | After `release:local`; required for release/packaging changes |
+| Command                                   | What it runs                                                                                                                                                 | When                                                                         |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------- |
+| `bun run test`                            | Every `*.test.ts` under packages/, examples/, scripts/, in parallel, slowest first, then the real-time tail (`scripts/test.sh`, D811)                        | Before a merge (part of `check`)                                             |
+| `bun run test:changed`                    | Packages touched since the merge base with origin/main, plus their dependents, minus six end-to-end files of packages that are only dependents (D161, below) | The inner loop                                                               |
+| `bun run test:pkg engine sim`             | Named packages                                                                                                                                               | Working inside one package                                                   |
+| `bun run check:fast`                      | format:check + typecheck:fast (tsgo) + test:changed                                                                                                          | Before pushing a work-in-progress commit                                     |
+| `bun run typecheck:fast`                  | The typecheck on tsgo, TypeScript 7's native preview (the gate's checker since D816)                                                                         | The inner loop                                                               |
+| `bun run typecheck:parity`                | tsc and tsgo one after the other; fails when their errors differ                                                                                             | After bumping either checker                                                 |
+| `bun run check`                           | format:check + typecheck + the tests whose inputs changed (D650)                                                                                             | While developing                                                             |
+| `CHECK_COLD=1 bun run check`              | The same with every test and no Prettier, tsc or test-result cache                                                                                           | Before every merge and in every review (D657)                                |
+| `TEST_CACHE=0 bun run test`               | Every test file, whatever passed before                                                                                                                      | When a skipped test is in doubt                                              |
+| `bun scripts/test-cache-audit.ts --write` | Each test file under strace: what it reads against what its key covers; rewrites `scripts/test-cache-verified.txt`                                           | After changing `scripts/test-cache.ts`; when a test reads files in a new way |
+| `bun test ./packages/x/src/y.test.ts`     | One file                                                                                                                                                     | Debugging; **from the repo root only**                                       |
+| `bun run verify:local`                    | The compiled native `eden-local` starts, enforces auth and exits cleanly                                                                                     | After changing local mode or the binary build                                |
+| `bun run verify:release`                  | Extracts the native release archive, installs its packed SDK into a clean app and runs the embedded example                                                  | After `release:local`; required for release/packaging changes                |
 
 **Screens, not tests: the retrieval screen (audit 2026-11-06 F25, docs/LAB.md recipe 1d).** Before the $0 funnel on all
 of train, a change to retrieval, ranking, intent, probes or sync can be screened on half of it: `bun
@@ -49,11 +49,11 @@ anyway).
 A one-line comment appended to `packages/engine/src/text.ts`, `bun run test:changed` (selects engine, server, sim and
 eval), wall time of the whole command:
 
-| | Wall | Tests | Files |
-|---|---|---|---|
-| Before (integration tip 46285584e) | 18.50 s, 18.24 s | 1,062 pass, 0 fail | 93 |
-| After (`--base HEAD` over the committed change, so the selection is the same) | 9.26 s, 9.48 s | 991 pass, 0 fail | 87 |
-| The printed command for the six, serial | 15.00 s | 71 pass, 0 fail | 6 |
+|                                                                               | Wall             | Tests              | Files |
+| ----------------------------------------------------------------------------- | ---------------- | ------------------ | ----- |
+| Before (integration tip 46285584e)                                            | 18.50 s, 18.24 s | 1,062 pass, 0 fail | 93    |
+| After (`--base HEAD` over the committed change, so the selection is the same) | 9.26 s, 9.48 s   | 991 pass, 0 fail   | 87    |
+| The printed command for the six, serial                                       | 15.00 s          | 71 pass, 0 fail    | 6     |
 
 About 1.9-2.0x on the engine inner loop; 991 + 71 = 1,062, so nothing is lost, only moved to `check`.
 
@@ -70,10 +70,10 @@ docs/research/fix-w2a-parts.md), and `scripts/test-select.ts`'s `FAST_ENV` (`KG_
 The variable has no `EDEN_` prefix because `scripts/test-preload.ts` clears those. The same edit to `text.ts` as
 above, committed, `bun scripts/test-select.ts changed --base HEAD`, three alternating pairs (load average 2.4-4.2):
 
-| | Bun's [s] | Wall | Tests | expect() calls |
-|---|---|---|---|---|
-| 200 seeds (`KG_DIFF_SEEDS=200` set by the caller) | 12.04, 13.01, 12.35 s | 12.15, 13.13, 12.49 s | 1,034 in 89 files | 212,066 |
-| 25 seeds (what `test:changed` sets) | 10.19, 10.52, 10.27 s | 10.31, 10.64, 10.39 s | 1,034 in 89 files | 112,032 |
+|                                                   | Bun's [s]             | Wall                  | Tests             | expect() calls |
+| ------------------------------------------------- | --------------------- | --------------------- | ----------------- | -------------- |
+| 200 seeds (`KG_DIFF_SEEDS=200` set by the caller) | 12.04, 13.01, 12.35 s | 12.15, 13.13, 12.49 s | 1,034 in 89 files | 212,066        |
+| 25 seeds (what `test:changed` sets)               | 10.19, 10.52, 10.27 s | 10.31, 10.64, 10.39 s | 1,034 in 89 files | 112,032        |
 
 About 2 s (1.2x) per engine edit. The run stays above D161's 9.26-9.48 s; where the rest went was not measured. A one-line
 change in `packages/sim/src/world.ts` defers nothing: `test:changed` ran 229 tests in 34 files, the same as
@@ -147,10 +147,10 @@ ref'd would spin the same way; not checked.
 
 `bun test packages/engine/src/ask-deadline.test.ts` (`time`, 4-core shared box):
 
-| | real | user |
-|---|---|---|
-| Before: `TIMEOUT` 1,500 ms, no keep-alive | 7.77 s | 7.65 s |
-| Keep-alive only (two runs) | 7.74, 7.73 s | 0.27, 0.28 s |
+|                                            | real         | user         |
+| ------------------------------------------ | ------------ | ------------ |
+| Before: `TIMEOUT` 1,500 ms, no keep-alive  | 7.77 s       | 7.65 s       |
+| Keep-alive only (two runs)                 | 7.74, 7.73 s | 0.27, 0.28 s |
 | Keep-alive and `TIMEOUT` 500 ms (two runs) | 2.71, 2.75 s | 0.27, 0.31 s |
 
 The test's bound is now `TIMEOUT * 1.5` (750 ms) instead of `TIMEOUT + 250`: one deadline must land under it and a
@@ -193,10 +193,10 @@ default was written for a four-core container; on a two-core container it oversu
 on the tail's heaviest files there, `reader.test.ts`'s bounded-prompt test and `source-map-migrate.test.ts`'s migration
 matrix each pass in about 0.8 s at two workers, while at eight they take 8.0 s and 6.1 s and miss the tail's 5 s limit.
 
-| `CHECK_COLD=1 bun run check` | Quiet | Four busy loops beside it |
-|---|---|---|
+| `CHECK_COLD=1 bun run check`                    | Quiet          | Four busy loops beside it            |
+| ----------------------------------------------- | -------------- | ------------------------------------ |
 | Before (the base tree, steps one after another) | 83.1 s, 85.3 s | 142.0 s, 1 fail (rare-terms timeout) |
-| After | 64.2 s, 62.9 s | 92.4 s, 0 fail |
+| After                                           | 64.2 s, 62.9 s | 92.4 s, 0 fail                       |
 
 1.33x, not the 3x aimed at. The rest is CPU: about 242 s of it (tests 195-208 s, Prettier about 29 s, tsc about
 15 s) on four cores. Further gains need one of these, each an owner's call: tsgo as the gate's checker (about 5x faster
@@ -233,14 +233,14 @@ Part 1 of D819 is the Prettier set the cold gate now trusts (`scripts/format.sh`
 Each file alone, base version then new version, back to back (`TIMEFORMAT='%R %U %S'; time bun test ./file`; CPU =
 user + sys, children included; load is the 1-minute average at the start of each run; the machine was shared):
 
-| File | Base CPU (s) | New CPU (s) | Base wall (s) | New wall (s) | Load base / new |
-|---|---|---|---|---|---|
-| `funnel-flags.test.ts` | 20.70, 22.80 | 15.03, 15.47 | 15.7, 19.7 | 13.5, 13.6 | 16.8-26.0 / 36.4-41.4 |
-| `cards-disk.test.ts` | 8.60, 9.22 | 5.03, 5.54 | 12.1, 11.2 | 7.5, 6.5 | 38.4-41.8 / 36.2-36.8 |
-| `injection-suite.test.ts` | 8.90, 8.62 | 7.23, 6.83 | 10.8, 10.7 | 9.4, 6.9 | 34.6-35.6 / 31.4-33.5 |
-| `days-calls.test.ts` | 7.78, 8.00 | 7.36, 6.83 | 7.9, 5.9 | 5.3, 4.8 | 23.0-25.7 / 19.7-21.3 |
-| `neutral.test.ts` | 5.86, 5.63 | 4.47, 4.63 | 4.0, 4.0 | 3.8, 3.9 | 17.2-18.3 / 16.5-17.2 |
-| Sum of the means | 53.1 | 39.2 | | | |
+| File                      | Base CPU (s) | New CPU (s)  | Base wall (s) | New wall (s) | Load base / new       |
+| ------------------------- | ------------ | ------------ | ------------- | ------------ | --------------------- |
+| `funnel-flags.test.ts`    | 20.70, 22.80 | 15.03, 15.47 | 15.7, 19.7    | 13.5, 13.6   | 16.8-26.0 / 36.4-41.4 |
+| `cards-disk.test.ts`      | 8.60, 9.22   | 5.03, 5.54   | 12.1, 11.2    | 7.5, 6.5     | 38.4-41.8 / 36.2-36.8 |
+| `injection-suite.test.ts` | 8.90, 8.62   | 7.23, 6.83   | 10.8, 10.7    | 9.4, 6.9     | 34.6-35.6 / 31.4-33.5 |
+| `days-calls.test.ts`      | 7.78, 8.00   | 7.36, 6.83   | 7.9, 5.9      | 5.3, 4.8     | 23.0-25.7 / 19.7-21.3 |
+| `neutral.test.ts`         | 5.86, 5.63   | 4.47, 4.63   | 4.0, 4.0      | 3.8, 3.9     | 17.2-18.3 / 16.5-17.2 |
+| Sum of the means          | 53.1         | 39.2         |               |              |                       |
 
 About 13.9 s of CPU less, about 7% of the 208 s the tests take. At lower load earlier in the session: funnel-flags
 23.08 and 22.50 s (load 6.8-7.9) against 15.34 and 14.42 (1.5-4.0); cards-disk 9.19 and 9.39 (8.8-9.6) against
@@ -248,14 +248,14 @@ About 13.9 s of CPU less, about 7% of the 208 s the tests take. At lower load ea
 
 `CHECK_COLD=1 bun run check`, total CPU of the command and wall (load: 1, 5, 15-minute averages before and after):
 
-| | CPU (s) | Wall (s) | Load before → after | Result |
-|---|---|---|---|---|
-| Before 1 | 222.7 | 64.7 | 2.8, 6.1, 7.0 → 7.4, 7.0, 7.2 | 1 fail (`pilot-review.test.ts`, below) |
-| Before 2 | 230.0 | 149.4 | 3.8, 6.1, 6.9 → 30.3, 15.4, 10.2 | 2 fail (a WorkerPool and a D100 test, under load) |
-| Before 3 | 240.0 | 137.9 | 30.3, 15.4, 10.2 → 19.7, 18.9, 12.4 | 2 fail (sim.test, linear: 20 s timeouts under load) |
-| After 1 | 230.4 | 100.6 | 14.5, 18.3, 13.6 → 17.2, 17.7, 13.9 | green |
-| After 2 | 233.6 | 97.6 | 17.2, 17.7, 13.9 → 15.8, 17.6, 14.3 | green |
-| After 3 (the committed tree) | 219.0 | 85.0 | 7.7, 14.3, 13.4 → 12.3, 14.7, 13.7 | green |
+|                              | CPU (s) | Wall (s) | Load before → after                 | Result                                              |
+| ---------------------------- | ------- | -------- | ----------------------------------- | --------------------------------------------------- |
+| Before 1                     | 222.7   | 64.7     | 2.8, 6.1, 7.0 → 7.4, 7.0, 7.2       | 1 fail (`pilot-review.test.ts`, below)              |
+| Before 2                     | 230.0   | 149.4    | 3.8, 6.1, 6.9 → 30.3, 15.4, 10.2    | 2 fail (a WorkerPool and a D100 test, under load)   |
+| Before 3                     | 240.0   | 137.9    | 30.3, 15.4, 10.2 → 19.7, 18.9, 12.4 | 2 fail (sim.test, linear: 20 s timeouts under load) |
+| After 1                      | 230.4   | 100.6    | 14.5, 18.3, 13.6 → 17.2, 17.7, 13.9 | green                                               |
+| After 2                      | 233.6   | 97.6     | 17.2, 17.7, 13.9 → 15.8, 17.6, 14.3 | green                                               |
+| After 3 (the committed tree) | 219.0   | 85.0     | 7.7, 14.3, 13.4 → 12.3, 14.7, 13.7  | green                                               |
 
 The gate's figures do not resolve a 14 s change: other agents kept the load between 3 and 41, and CPU time itself
 grows under that contention (the same file's CPU varies by 10-20% between loads). The per-file pairs above are the
@@ -266,20 +266,20 @@ test now sets `EDEN_ALLOW_OPENROUTER=1` for that child, whose key is a placehold
 
 Mutation spot-check: each edit made to the source under test, the file's tests run, the edit reverted.
 
-| # | Source edit | Test file | Result |
-|---|---|---|---|
-| M1 | funnel.ts merges only the first process's part | funnel-flags | fails: output files shard |
-| M2 | funnel-merge.ts `mergeLines` keeps arrival order | funnel-flags | fails: output files shard |
-| M3 | funnel.ts at `--time` > 0: one process a suite, not a shard | funnel-flags | fails: output files shard |
-| M4 | funnel.ts does not delete parts after the merge | funnel-flags | passes: equivalent, the exit handler deletes them |
-| M4b | M4 and no deletion at exit either | funnel-flags | fails: output files shard; SIGTERM leaves no part |
-| M5 | cards-disk.ts `intentCoverage` counts 50 items too many | cards-disk | fails: coverage claim; `--intent none` header |
-| M6 | cards-disk.ts `loadRequests` drops one key in sixteen | cards-disk | fails: coverage claim |
-| M7 | hidden-context.ts `clearSlot` edits a base item | cards-disk | fails: coverage claim (the shared-world check) |
-| M8 | shield.ts `quarantine` removes nothing | injection-suite | fails: guardLine and quarantineInstructions |
-| M9 | shield.ts `quarantineItem` always copies | injection-suite | fails: quarantine leaves planted facts alone |
-| M10 | days-calls.ts `onPlanted` skips each kind's first request | days-calls | fails: onPlanted rows |
-| M11 | hidden-funnel.ts keeps one neutral row | neutral | fails: `--neutral` block |
+| #   | Source edit                                                 | Test file       | Result                                            |
+| --- | ----------------------------------------------------------- | --------------- | ------------------------------------------------- |
+| M1  | funnel.ts merges only the first process's part              | funnel-flags    | fails: output files shard                         |
+| M2  | funnel-merge.ts `mergeLines` keeps arrival order            | funnel-flags    | fails: output files shard                         |
+| M3  | funnel.ts at `--time` > 0: one process a suite, not a shard | funnel-flags    | fails: output files shard                         |
+| M4  | funnel.ts does not delete parts after the merge             | funnel-flags    | passes: equivalent, the exit handler deletes them |
+| M4b | M4 and no deletion at exit either                           | funnel-flags    | fails: output files shard; SIGTERM leaves no part |
+| M5  | cards-disk.ts `intentCoverage` counts 50 items too many     | cards-disk      | fails: coverage claim; `--intent none` header     |
+| M6  | cards-disk.ts `loadRequests` drops one key in sixteen       | cards-disk      | fails: coverage claim                             |
+| M7  | hidden-context.ts `clearSlot` edits a base item             | cards-disk      | fails: coverage claim (the shared-world check)    |
+| M8  | shield.ts `quarantine` removes nothing                      | injection-suite | fails: guardLine and quarantineInstructions       |
+| M9  | shield.ts `quarantineItem` always copies                    | injection-suite | fails: quarantine leaves planted facts alone      |
+| M10 | days-calls.ts `onPlanted` skips each kind's first request   | days-calls      | fails: onPlanted rows                             |
+| M11 | hidden-funnel.ts keeps one neutral row                      | neutral         | fails: `--neutral` block                          |
 
 M7 passes on the base test (it built every world afresh); the check that catches it is new. A first M6, `dress` doing
 nothing, passed on both the base and the new test: the coverage claim does not see undressed planted items.
@@ -350,10 +350,10 @@ Measured 2026-11-05 (4-core container shared with other agents, Bun 1.4.4), in a
 `node_modules/.cache` removed before each run, and sibling worktrees on several other branches present. The newest
 build info was a sibling at another commit; the closest, which was chosen, differed only in these shell scripts.
 
-| Step | First run in the worktree (3 runs) | `CHECK_COLD=1` |
-|---|---|---|
-| `bun run format:check` | 1.8 s, 1.4 s, 1.4 s | 13.5 s |
-| `bun run typecheck` (seeded from a sibling 0 TS/JSON files apart) | 4.0 s, 3.6 s, 3.8 s | 11.1 s |
+| Step                                                              | First run in the worktree (3 runs) | `CHECK_COLD=1` |
+| ----------------------------------------------------------------- | ---------------------------------- | -------------- |
+| `bun run format:check`                                            | 1.8 s, 1.4 s, 1.4 s                | 13.5 s         |
+| `bun run typecheck` (seeded from a sibling 0 TS/JSON files apart) | 4.0 s, 3.6 s, 3.8 s                | 11.1 s         |
 
 Seeding by closeness, not recency: in the same session tsc seeded from a sibling 2 files apart (`conflict.ts` and its
 test) took 8.7 s, from a same-commit sibling 3.1 s, and cold 9.6 to 9.9 s. Each of these still failed the check with
@@ -366,7 +366,6 @@ Earlier, with Prettier's own cache (2026-11-03): format:check 11.8 s and 10.7 s 
 9.8 s and 8.6 s with no cache, 3.0 to 3.8 s warm; `bun run check` 39.8 s cold, 21.1 s warm, of which tests were
 15.7 s. A warm typecheck after an edit to a widely imported file costs close to a cold one (about 8 s in the audit
 that proposed the caches; not re-measured).
-
 
 ## tsgo, the gate's checker (D816; measured 2026-11-03b, 4-core container shared with other agents, Bun 1.4.4)
 
@@ -381,12 +380,12 @@ wording may differ between versions) or one passes where the other fails.
 Two rounds of `scripts/typecheck.sh` (wall, user CPU; the edit appends an exported const to
 `packages/protocol/src/index.ts`, which most of the repo imports):
 
-| Run | tsc | tsgo | Ratio (wall) |
-|---|---|---|---|
-| Cold (`CHECK_COLD=1`) | 13.3 s / 17.1 s; 9.1 s / 17.2 s | 1.57 s / 4.2 s; 1.61 s / 4.3 s | 5.7-8.5x |
-| First incremental run (builds the cache) | 14.0 s; 9.5 s | 2.04 s; 1.72 s | 5.5-6.9x |
-| Warm, no edit | 5.3 s; 4.5 s | 2.18 s; 1.72 s | 2.4-2.6x |
-| After the edit | 10.6 s / 16.5 s; 13.0 s / 17.0 s | 1.89 s / 4.3 s; 3.22 s / 3.9 s | 4.0-5.6x |
+| Run                                      | tsc                              | tsgo                           | Ratio (wall) |
+| ---------------------------------------- | -------------------------------- | ------------------------------ | ------------ |
+| Cold (`CHECK_COLD=1`)                    | 13.3 s / 17.1 s; 9.1 s / 17.2 s  | 1.57 s / 4.2 s; 1.61 s / 4.3 s | 5.7-8.5x     |
+| First incremental run (builds the cache) | 14.0 s; 9.5 s                    | 2.04 s; 1.72 s                 | 5.5-6.9x     |
+| Warm, no edit                            | 5.3 s; 4.5 s                     | 2.18 s; 1.72 s                 | 2.4-2.6x     |
+| After the edit                           | 10.6 s / 16.5 s; 13.0 s / 17.0 s | 1.89 s / 4.3 s; 3.22 s / 3.9 s | 4.0-5.6x     |
 
 Parity (`bun run typecheck:parity`): the clean tree gave 0 errors from both; six planted errors in
 `packages/protocol/src/index.ts` each gave the same single error from both checkers: TS2322 (string to number),
@@ -400,12 +399,12 @@ either checker. On that branch, cold, on a box at load average 19-36: tsc 42.4 s
 `scripts/test.sh` passes `--parallel` to `bun test` when the installed Bun has it: one worker per core, each file in
 a fresh global (`--isolate`), each worker with its own preload and temp HOME.
 
-| Run | Wall | Result |
-|---|---|---|
-| Serial, before (main) | 32.3 s | 1,308 pass, 99 files |
-| Parallel, `linear.test.ts` unchanged | 21.6 s | 1 fail: the RE2 equivalence test timed out at Bun's 5 s default under contention |
-| Parallel, after (3 runs) | 12.5 s, 13.4 s, 13.5 s | 1,308 pass, 100 files |
-| Serial, after (`TEST_SERIAL=1`) | 32.2 s | 1,308 pass |
+| Run                                  | Wall                   | Result                                                                           |
+| ------------------------------------ | ---------------------- | -------------------------------------------------------------------------------- |
+| Serial, before (main)                | 32.3 s                 | 1,308 pass, 99 files                                                             |
+| Parallel, `linear.test.ts` unchanged | 21.6 s                 | 1 fail: the RE2 equivalence test timed out at Bun's 5 s default under contention |
+| Parallel, after (3 runs)             | 12.5 s, 13.4 s, 13.5 s | 1,308 pass, 100 files                                                            |
+| Serial, after (`TEST_SERIAL=1`)      | 32.2 s                 | 1,308 pass                                                                       |
 
 The fix that made parallel pass and balance: the redact timing tests moved from `linear.test.ts` to `redos.test.ts`
 (so two workers share the 10 s that file took alone), and the RE2 equivalence test got an explicit 30 s timeout like
@@ -433,14 +432,14 @@ in `warm.test.ts`, which also failed once in 5 on the old files). A test checks 
 
 Each file alone (`bun test ./file`; CPU is user time):
 
-| File | Before | After |
-|---|---|---|
-| packages/engine/src/slow-path-queue.test.ts (deleted by D228) | 5,468 ms (CPU 0.35 s) | 214–286 ms (CPU 0.25–0.28 s) |
-| packages/engine/src/source-calls.test.ts | 1,782 ms (CPU 0.33 s) | 379–460 ms (CPU 0.27–0.33 s) |
-| packages/engine/src/reader.test.ts | 3,198 ms | 2,187–2,286 ms (the rest are wait-bound tests, real delays by design) |
-| packages/sim/src/lab/reader-stub.test.ts | 6,117 ms (CPU 8.6 s) | 2,896–5,280 ms (CPU 8.2–8.6 s) |
-| packages/redact/src/redos.test.ts | 5,966 ms | four files, 1,526–1,930 ms each |
-| packages/sources/src/planner.test.ts | 602 ms | 72–138 ms |
+| File                                                          | Before                | After                                                                 |
+| ------------------------------------------------------------- | --------------------- | --------------------------------------------------------------------- |
+| packages/engine/src/slow-path-queue.test.ts (deleted by D228) | 5,468 ms (CPU 0.35 s) | 214–286 ms (CPU 0.25–0.28 s)                                          |
+| packages/engine/src/source-calls.test.ts                      | 1,782 ms (CPU 0.33 s) | 379–460 ms (CPU 0.27–0.33 s)                                          |
+| packages/engine/src/reader.test.ts                            | 3,198 ms              | 2,187–2,286 ms (the rest are wait-bound tests, real delays by design) |
+| packages/sim/src/lab/reader-stub.test.ts                      | 6,117 ms (CPU 8.6 s)  | 2,896–5,280 ms (CPU 8.2–8.6 s)                                        |
+| packages/redact/src/redos.test.ts                             | 5,966 ms              | four files, 1,526–1,930 ms each                                       |
+| packages/sources/src/planner.test.ts                          | 602 ms                | 72–138 ms                                                             |
 
 `bun run test:pkg`, base and new files alternated three times on the same machine (load average 3.4–4.6 from
 other work): engine 6.6, 7.5, 7.3 s → 6.5, 5.7, 6.1 s; sim 7.9, 8.4, 9.6 s → 6.9, 6.1, 6.5 s; redact 7.8, 7.1,
@@ -504,19 +503,19 @@ what each proves kept:
 
 Each file alone (`bun test ./<file>`, wall from `date`, two alternating rounds at load average 2.7-3.9):
 
-| File | Before (audit/2026-11-05-integration) | After |
-|---|---|---|
-| packages/engine/src/review-regressions.test.ts (33 tests) | 3,999 ms, 4,028 ms | 1,078 ms, 1,015 ms |
-| packages/sim/src/sim.test.ts (15 tests) | 9,351 ms, 8,289 ms | 7,246 ms, 6,625 ms |
-| packages/sources/src/regressions.test.ts (18 tests) | 2,681 ms, 2,354 ms | 828 ms, 753 ms |
+| File                                                      | Before (audit/2026-11-05-integration) | After              |
+| --------------------------------------------------------- | ------------------------------------- | ------------------ |
+| packages/engine/src/review-regressions.test.ts (33 tests) | 3,999 ms, 4,028 ms                    | 1,078 ms, 1,015 ms |
+| packages/sim/src/sim.test.ts (15 tests)                   | 9,351 ms, 8,289 ms                    | 7,246 ms, 6,625 ms |
+| packages/sources/src/regressions.test.ts (18 tests)       | 2,681 ms, 2,354 ms                    | 828 ms, 753 ms     |
 
 Full suite, `./scripts/test.sh --reporter=junit`, per-file `time` summed (132 files, 1,588 tests), alternating
 before and after on the same machine while other agents ran (load average 1.0-9.0):
 
-| Run | Before | After |
-|---|---|---|
-| Quietest pair (load 1.0-3.0) | 95.4 s (wall 25.2 s) | 93.1 s (wall 24.1 s) |
-| Other pairs | 97.9, 103.9, 126.0, 101.1, 99.9, 141.0 s | 95.3, 96.4, 96.3, 90.2, 93.8, 110.1, 132.6 s |
+| Run                          | Before                                   | After                                        |
+| ---------------------------- | ---------------------------------------- | -------------------------------------------- |
+| Quietest pair (load 1.0-3.0) | 95.4 s (wall 25.2 s)                     | 93.1 s (wall 24.1 s)                         |
+| Other pairs                  | 97.9, 103.9, 126.0, 101.1, 99.9, 141.0 s | 95.3, 96.4, 96.3, 90.2, 93.8, 110.1, 132.6 s |
 
 Junit per test (a before run at load 2.7, an after run at 4.2): the two queued-packet tests 1.51 s each → 0.015 s;
 the heap test 3.25 s → 1.23 s; the user-range test 7.29 s → 5.21 s under the parallel run (3.09 s alone). The
@@ -540,13 +539,13 @@ about 62 s of CPU-bound wall, and the tail (8 at a time) follows.
 
 **The levers, each measured:**
 
-| Lever | Measured | What it could save of the gate |
-|---|---|---|
-| Fuzz counts behind `TEST_DEEP=1` (gloss 10,000 → 3,000, day-facts 40,000 → 10,000, conflict-memo 60,000/3,000/3,000 → 15,000/1,000/1,000, linear 400 → 150 texts) | those tests 3.18 → 1.02 s, 2.08 → 0.48, 2.32 → 0.74, 3.53 → 2.56 (linear's time is mostly building both rule sets) | about 6.3 s of CPU, under 2 s of wall (2%) |
-| `proxy-speculate.test.ts`: its ten independent turns at once, each counting its own user's upstream calls (kept) | the file 13.0 s → 7.0-7.1 s alone (3 runs each) | none: the tail is bound by its throughput at 8 jobs, not by one file (tail alone, interleaved: 14.4, 14.5, 13.2 s before; 13.7, 14.3, 13.9 after, load 17-19) |
-| `card-queue.test.ts` to the tail (kept: 8.7 s of wall, 1.5 of CPU, D811's rule) | frees about 7 s of a main-run worker | under 2 s of wall |
-| `cluster.test.ts` to the tail (8.4 s of wall, 0.55 of CPU) | its three machines' start-up in the tail; a router-processes deadline test failed beside it at load 30 | reverted |
-| The tail at 16 or 32 jobs | 11.3-11.8 s and 10.8-13.1 s against 13.6-14.3 s at 8 (load 17-26, 3 rounds each), with 1 and 2-4 deadline tests failing a run at 16 and 32, and 0-1 at 8 | not taken: D811 made the tail for exactly these flakes |
+| Lever                                                                                                                                                             | Measured                                                                                                                                                 | What it could save of the gate                                                                                                                                |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Fuzz counts behind `TEST_DEEP=1` (gloss 10,000 → 3,000, day-facts 40,000 → 10,000, conflict-memo 60,000/3,000/3,000 → 15,000/1,000/1,000, linear 400 → 150 texts) | those tests 3.18 → 1.02 s, 2.08 → 0.48, 2.32 → 0.74, 3.53 → 2.56 (linear's time is mostly building both rule sets)                                       | about 6.3 s of CPU, under 2 s of wall (2%)                                                                                                                    |
+| `proxy-speculate.test.ts`: its ten independent turns at once, each counting its own user's upstream calls (kept)                                                  | the file 13.0 s → 7.0-7.1 s alone (3 runs each)                                                                                                          | none: the tail is bound by its throughput at 8 jobs, not by one file (tail alone, interleaved: 14.4, 14.5, 13.2 s before; 13.7, 14.3, 13.9 after, load 17-19) |
+| `card-queue.test.ts` to the tail (kept: 8.7 s of wall, 1.5 of CPU, D811's rule)                                                                                   | frees about 7 s of a main-run worker                                                                                                                     | under 2 s of wall                                                                                                                                             |
+| `cluster.test.ts` to the tail (8.4 s of wall, 0.55 of CPU)                                                                                                        | its three machines' start-up in the tail; a router-processes deadline test failed beside it at load 30                                                   | reverted                                                                                                                                                      |
+| The tail at 16 or 32 jobs                                                                                                                                         | 11.3-11.8 s and 10.8-13.1 s against 13.6-14.3 s at 8 (load 17-26, 3 rounds each), with 1 and 2-4 deadline tests failing a run at 16 and 32, and 0-1 at 8 | not taken: D811 made the tail for exactly these flakes                                                                                                        |
 
 Together the zero-coverage levers save about 2 s of a 65-100 s gate, and the fuzz cuts about 2 s more at a quarter of
 the inputs: far from 20%, so the fuzz counts are left as they were. Interleaved cold gates (base, then the first
@@ -605,14 +604,14 @@ needs the gate's own contention).
 **Cold gates**, `env -u OPENROUTER_API_KEY CHECK_COLD=1 FORMAT_COLD=1 bun run check`, interleaved (base 7bca42093,
 then the branch at 8ba6fe6c0, three times; load is the 1, 5, 15-minute average before → after):
 
-| Run | Wall (s) | CPU (s) | Load | Tests (pass / skip / fail) |
-|---|---|---|---|---|
-| Base 1 | 435.0 | 438.8 | 11.2, 19.1, 15.5 → 36.0, 31.9, 22.8 | 3,494 / 2 / 5 |
-| Branch 1 | 330.3 | 393.3 | 36.0, 31.9, 22.8 → 18.2, 26.4, 23.4 | 3,496 / 2 / 4 |
-| Base 2 | 229.3 | 410.9 | 18.2, 26.4, 23.4 → 16.9, 21.8, 22.2 | 3,498 / 2 / 1 |
-| Branch 2 | 309.5 | 381.0 | 16.9, 21.8, 22.2 → 23.6, 24.3, 23.3 | 3,498 / 2 / 2 |
-| Base 3 | 233.6 | 390.8 | 23.6, 24.3, 23.3 → 12.6, 19.4, 21.7 | 3,498 / 2 / 1 |
-| Branch 3 | 318.4 | 377.0 | 12.6, 19.4, 21.7 → 28.4, 25.7, 23.9 | 3,496 / 2 / 4 |
+| Run      | Wall (s) | CPU (s) | Load                                | Tests (pass / skip / fail) |
+| -------- | -------- | ------- | ----------------------------------- | -------------------------- |
+| Base 1   | 435.0    | 438.8   | 11.2, 19.1, 15.5 → 36.0, 31.9, 22.8 | 3,494 / 2 / 5              |
+| Branch 1 | 330.3    | 393.3   | 36.0, 31.9, 22.8 → 18.2, 26.4, 23.4 | 3,496 / 2 / 4              |
+| Base 2   | 229.3    | 410.9   | 18.2, 26.4, 23.4 → 16.9, 21.8, 22.2 | 3,498 / 2 / 1              |
+| Branch 2 | 309.5    | 381.0   | 16.9, 21.8, 22.2 → 23.6, 24.3, 23.3 | 3,498 / 2 / 2              |
+| Base 3   | 233.6    | 390.8   | 23.6, 24.3, 23.3 → 12.6, 19.4, 21.7 | 3,498 / 2 / 1              |
+| Branch 3 | 318.4    | 377.0   | 12.6, 19.4, 21.7 → 28.4, 25.7, 23.9 | 3,496 / 2 / 4              |
 
 Every file and test ran in every run: 3,501 tests in 330 files on the base, 3,502 on the branch (the new
 `format-key.test.ts` case). CPU fell from 413.5 s to 383.8 s on the means (7%). The wall times moved with the other
@@ -639,16 +638,16 @@ harsher harness: six copies of it at once beside eight busy loops (`while :; do 
 eight files at once on a machine other agents load (on the base, `router-processes` ran one copy beside twelve
 loops). Base runs as counted in the table (load 11-31); after, 18 runs of each on the branch (load 10-48):
 
-| File | Base fails | After | What it guards, and what it reads now |
-|---|---|---|---|
-| `ask-deadline.test.ts` | 6 of 18 (777-921 ms against 750) | 0 of 18 | D140, one deadline for the poll and the search: `TIMEOUT` 1,500 ms, not 500, keeping the bound at 1.5x and the regression at 2x (gap 750 ms, not 250). Up to 442 ms landed past the deadline under load, most of it after it |
-| `ask-behind.test.ts` | 1 of 18 (192 ms against 150) | 0 of 18 | D430, the ask does not wait for its cut copies' searches: they wait on a promise the test releases after the ask returns, and the ask must return with them still running (neither answered nor aborted by a deadline) |
-| `push-cut-behind.test.ts` | 1 of 18 (197 ms against 150) | 0 of 18 | D405, the same for the push: no search answered and some still running at the reply; its limit 30 s (3.7 s seen under load against the tail's 5) |
-| `http.test.ts` D100 | 12 of 12 (13-19 s against the tail's 5 s) | 0 of 18 | Timed against an in-process `JSON.parse` (D1945), both sides now in this thread's CPU: in this branch's loaded gate the fastest of three sends read 33.5 ms of wall against a bound of 30; the limit is 30 s |
-| `stdio.test.ts` drip | 2 of 12 (the tail's 5 s) | 0 of 18 | D1860, arrays held per dripped line: counted already; the test's own wait is bounded at 20 s, its limit 30 s |
-| `server-messages.test.ts` ping flood | 1 of 12 (the error not seen in 100 x 5 ms) | 0 of 18 | D1873's budget: polled up to 10 s for the failure, limit 30 s; its CPU bound stays |
-| `deadlines.test.ts` | 1 of 12 ("added" not fired in 40 ms) | 0 of 18 | Adds and cancels during a fire, and the 1 ms clamp: polled until the entries fire (2 s bound) |
-| `router-processes.test.ts` D172 | 1 of 5 ("child 0 did not start in 500 ms") | 0 of 18 | A hanging restart is killed: the first start gets 4,000 ms (the restart hangs however long it is given) |
+| File                                 | Base fails                                 | After   | What it guards, and what it reads now                                                                                                                                                                                        |
+| ------------------------------------ | ------------------------------------------ | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ask-deadline.test.ts`               | 6 of 18 (777-921 ms against 750)           | 0 of 18 | D140, one deadline for the poll and the search: `TIMEOUT` 1,500 ms, not 500, keeping the bound at 1.5x and the regression at 2x (gap 750 ms, not 250). Up to 442 ms landed past the deadline under load, most of it after it |
+| `ask-behind.test.ts`                 | 1 of 18 (192 ms against 150)               | 0 of 18 | D430, the ask does not wait for its cut copies' searches: they wait on a promise the test releases after the ask returns, and the ask must return with them still running (neither answered nor aborted by a deadline)       |
+| `push-cut-behind.test.ts`            | 1 of 18 (197 ms against 150)               | 0 of 18 | D405, the same for the push: no search answered and some still running at the reply; its limit 30 s (3.7 s seen under load against the tail's 5)                                                                             |
+| `http.test.ts` D100                  | 12 of 12 (13-19 s against the tail's 5 s)  | 0 of 18 | Timed against an in-process `JSON.parse` (D1945), both sides now in this thread's CPU: in this branch's loaded gate the fastest of three sends read 33.5 ms of wall against a bound of 30; the limit is 30 s                 |
+| `stdio.test.ts` drip                 | 2 of 12 (the tail's 5 s)                   | 0 of 18 | D1860, arrays held per dripped line: counted already; the test's own wait is bounded at 20 s, its limit 30 s                                                                                                                 |
+| `server-messages.test.ts` ping flood | 1 of 12 (the error not seen in 100 x 5 ms) | 0 of 18 | D1873's budget: polled up to 10 s for the failure, limit 30 s; its CPU bound stays                                                                                                                                           |
+| `deadlines.test.ts`                  | 1 of 12 ("added" not fired in 40 ms)       | 0 of 18 | Adds and cancels during a fire, and the 1 ms clamp: polled until the entries fire (2 s bound)                                                                                                                                |
+| `router-processes.test.ts` D172      | 1 of 5 ("child 0 did not start in 500 ms") | 0 of 18 | A hanging restart is killed: the first start gets 4,000 ms (the restart hangs however long it is given)                                                                                                                      |
 
 The rest of the brief's list, one at a time beside six busy loops: `client.test.ts`'s "plus the wait" read 242 ms
 against `< 190` in a gate; which timeout a call got is now read from its error ("no answer within 200 ms" and "50 ms",
@@ -669,22 +668,22 @@ the test releases it, and the search and `fetchChecked` must return with the cal
 
 **Planted regressions** (each restored after; every one fails its test):
 
-| Regression | Test | Fails with |
-|---|---|---|
-| The ask waits for its work behind (`within(cue.polled, 60_000)`) | ask-behind "short wait" | 0 searches still running at the answer |
-| Cut copies searched in the push's path (`pushCutBehind`'s branch off) | push-cut-behind | 0 still running at the reply |
-| A fresh deadline after the poll (pre-D140) | ask-deadline | 3,003-3,017 ms against 2,250 (two of three tests) |
-| No start deadline on a restart | router-processes D172 | 2 spawns, not 3 |
-| An external event gets the wait too / no event does | client "plus the wait" | `["200","200"]`; 51 ms against >= 190 |
-| No speculative call | proxy-speculate | five tests, "sent during the wait" false among them |
-| A timeout leaves the worker running | hermes-worker | `alive` true after 5 s |
-| An aborted queued task keeps its place (the original bug) | regressions WorkerPool | `queued` 2, not 0 |
-| A cancel during a fire ignored; a 2^40 ms delay kept | deadlines | entries missing; 3 of 4 fired |
-| No server-request budget | server-messages ping flood | no failure in 10 s |
-| One array a dripped read (D1860) | stdio drip | 29,728 arrays held against 9 |
-| The body parsed before the shape scan | http D100 | 51.8-55.8 ms of CPU against 21.3-25.0, 3 of 3 |
-| The number reader gives up at a `null` (D1919) | long-reply gap | 23.8-36.0 against 19.0-23.8, 3 of 3 |
-| `fetchChecked` not raced against its deadline; a search's flight not raced | deadline-unwatched | the source no longer holds the call (0, not 1), each |
+| Regression                                                                 | Test                       | Fails with                                           |
+| -------------------------------------------------------------------------- | -------------------------- | ---------------------------------------------------- |
+| The ask waits for its work behind (`within(cue.polled, 60_000)`)           | ask-behind "short wait"    | 0 searches still running at the answer               |
+| Cut copies searched in the push's path (`pushCutBehind`'s branch off)      | push-cut-behind            | 0 still running at the reply                         |
+| A fresh deadline after the poll (pre-D140)                                 | ask-deadline               | 3,003-3,017 ms against 2,250 (two of three tests)    |
+| No start deadline on a restart                                             | router-processes D172      | 2 spawns, not 3                                      |
+| An external event gets the wait too / no event does                        | client "plus the wait"     | `["200","200"]`; 51 ms against >= 190                |
+| No speculative call                                                        | proxy-speculate            | five tests, "sent during the wait" false among them  |
+| A timeout leaves the worker running                                        | hermes-worker              | `alive` true after 5 s                               |
+| An aborted queued task keeps its place (the original bug)                  | regressions WorkerPool     | `queued` 2, not 0                                    |
+| A cancel during a fire ignored; a 2^40 ms delay kept                       | deadlines                  | entries missing; 3 of 4 fired                        |
+| No server-request budget                                                   | server-messages ping flood | no failure in 10 s                                   |
+| One array a dripped read (D1860)                                           | stdio drip                 | 29,728 arrays held against 9                         |
+| The body parsed before the shape scan                                      | http D100                  | 51.8-55.8 ms of CPU against 21.3-25.0, 3 of 3        |
+| The number reader gives up at a `null` (D1919)                             | long-reply gap             | 23.8-36.0 against 19.0-23.8, 3 of 3                  |
+| `fetchChecked` not raced against its deadline; a search's flight not raced | deadline-unwatched         | the source no longer holds the call (0, not 1), each |
 
 **Limits.** The main run's per-test limit is 120 s (`TEST_TIMEOUT_MS`, was 60): the brief reports render-fast,
 opt-round3 and test-cache failing on timeouts in this session's gates at load 10-35 (not reproduced here: 8 of 8
@@ -698,42 +697,42 @@ class (the ReDoS and linear tests) were left alone.
 **Cold gates** (`env -u OPENROUTER_API_KEY CHECK_COLD=1 FORMAT_COLD=1 bun run check`; load is the 1, 5, 15-minute
 average before → after; every run 3,536 passed and 2 skipped of 3,538 in 333 files, as on the base):
 
-| Run | Tree | Wall (s) | Load | Failures |
-|---|---|---|---|---|
-| Quiet | base 2deecc12d | 131 | 2.9 → 8.6 | 0 |
-| Four busy loops | base 2deecc12d | 224 (tests) | 8.6 → 13.6 (read mid-run) | 1: `pi-ab-resume`, refused its resume because this branch's files changed under it mid-run (its key holds the code), not load |
-| Four busy loops, x3 | the branch before `deadline-unwatched` and the D100 thread clock | 314, 193, 437 | 16.5 → 24.5 | gate 2: `partner.test.ts`'s planner timeout (left, above); gate 3: `deadline-unwatched` (fixed) |
-| Four busy loops, x3 | the branch before the D100 thread clock | 248, 165, 151 | 6.9 → 12.9 | gate 1: the D100 400, 33.5 ms of wall against 30 (fixed) |
-| Quiet | final | 96 | 8.2 → 7.2 | 0 |
-| Four busy loops, x3 | final | 147, 152, 144 | 7.2 → 11.2 | 0, 0, 0 |
+| Run                 | Tree                                                             | Wall (s)      | Load                      | Failures                                                                                                                      |
+| ------------------- | ---------------------------------------------------------------- | ------------- | ------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| Quiet               | base 2deecc12d                                                   | 131           | 2.9 → 8.6                 | 0                                                                                                                             |
+| Four busy loops     | base 2deecc12d                                                   | 224 (tests)   | 8.6 → 13.6 (read mid-run) | 1: `pi-ab-resume`, refused its resume because this branch's files changed under it mid-run (its key holds the code), not load |
+| Four busy loops, x3 | the branch before `deadline-unwatched` and the D100 thread clock | 314, 193, 437 | 16.5 → 24.5               | gate 2: `partner.test.ts`'s planner timeout (left, above); gate 3: `deadline-unwatched` (fixed)                               |
+| Four busy loops, x3 | the branch before the D100 thread clock                          | 248, 165, 151 | 6.9 → 12.9                | gate 1: the D100 400, 33.5 ms of wall against 30 (fixed)                                                                      |
+| Quiet               | final                                                            | 96            | 8.2 → 7.2                 | 0                                                                                                                             |
+| Four busy loops, x3 | final                                                            | 147, 152, 144 | 7.2 → 11.2                | 0, 0, 0                                                                                                                       |
 
 `bun run eval` on the final tree: precision 0.84, recall 0.62, falseFireRate 0; acting packets on 8 of 28 neutral
 requests (0.43 items each), facts handed 10 of 11, a look-alike on 3 of 10, as on main.
 
-**Found after the brief:** `partner.test.ts`'s "serving and shadow lookups start no call their source timeout would
-cut off" (a 60 ms source timeout around a 40 ms search, then 20 x 10 ms for the shadow record; 2 of 12 failed in the
-harsh harness and 1 of this branch's loaded gates) now polls for the record up to 5 s (10 of 10 beside six busy
-loops; commit e5ce94ed6). Left: `rare-terms.test.ts`'s full-table
+**Found after the brief:** `partner.test.ts`'s planner wiring could still sample no call at all when lookup setup
+consumed the real 60 ms budget before the first connector call under parallel cold-check load. The cutoff arithmetic is
+covered on the planner's fake clock in `planner.test.ts`; the wiring test now records the deadline handed into serving
+and shadow lookups rather than depending on wall-clock sleep timing. Left: `rare-terms.test.ts`'s full-table
 tests (5.4-6.5 s against 30 s beside four loops). `proxy-a11`'s hang-up choreography and `python.test.ts` passed 12 of
 12 in the harsh harness.
 
 ## The slowest files (each alone, `bun test <file>`, wall incl. ~70 ms start-up)
 
-| File | ms | Where the time goes | Proposal |
-|---|---|---|---|
-| packages/redact/src/linear.test.ts (before the split) | 9,541 | "every gitleaks rule outside RE2_RULES" 6.5 s; RE2 vs JS equivalence 3.7 s | Done: split into `linear.test.ts` + `redos.test.ts` |
-| packages/engine/src/kg.test.ts (deleted by D225) | 6,100 (200 seeds); 1,950 (`KG_DIFF_SEEDS=25`) (bun's [s], 2026-11-06) | "the same walks" against `PreviousGraph` (115,853 expects at 200 seeds, 15,819 at 25) | Done: 25 seeds in `test:changed`, 200 in `check` and `test:pkg` (D176, above) |
-| packages/sim/src/sim.test.ts | 3,542 (6,625-7,246 on 2026-11-05, above) | "a run without updates scores exactly as before" 2.1 s (two `runQuality` runs) | Share one `runQuality` result between the tests that read it, or 3 sessions instead of 6 (it has a 20 s timeout now) |
-| packages/server/src/http.test.ts | 2,671 | the 60,000-deep body test 2.5 s | See validate below |
-| packages/protocol/src/validate.test.ts | 2,305 | 60,000-deep array: `JSON.stringify` throwing RangeError costs 2.3 s in JSC (20,000 deep: 2 ms, no throw) | Find the smallest depth that still overflows on Linux and macOS and use it; keep one deep case |
-| packages/primitives/src/sparse-index.test.ts | 1,349 | randomized index checks | Fewer iterations behind a constant, full count in a bench |
-| packages/primitives/src/bandit.test.ts | 1,268 | statistical convergence runs | as above |
-| packages/sim/src/lab/suites.test.ts | 1,213 | builds worlds for every suite | Done: one base world per seed shared by the whole file (D1945) |
-| packages/engine/src/partner.test.ts | 1,143 | 74 tests | (protected while the engine is being edited) |
-| packages/engine/src/reader.test.ts | 2,187 | wait-bound tests with real delays (300–400 ms readings) | Sleep-free where the test is not of a wait bound (2026-11-03b) |
-| packages/sim/src/lab/reader-stub.test.ts | 3,340 | three `hidden-funnel.ts` processes (5.5 s CPU), run at once; also holds the NEWL flag checks | Done: sync capped at 100 items (was 8.4 s CPU); next, build the simulated sources once per seed |
-| packages/redact/src/redos*.test.ts | 1,526–1,930 each | the crafted-input sweep, split over four files | Done (2026-11-03b) |
-| packages/sim/src/lab/hermes-host.test.ts | 1,117 | starts servers and stub workers | (protected) |
+| File                                                  | ms                                                                    | Where the time goes                                                                                      | Proposal                                                                                                             |
+| ----------------------------------------------------- | --------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| packages/redact/src/linear.test.ts (before the split) | 9,541                                                                 | "every gitleaks rule outside RE2_RULES" 6.5 s; RE2 vs JS equivalence 3.7 s                               | Done: split into `linear.test.ts` + `redos.test.ts`                                                                  |
+| packages/engine/src/kg.test.ts (deleted by D225)      | 6,100 (200 seeds); 1,950 (`KG_DIFF_SEEDS=25`) (bun's [s], 2026-11-06) | "the same walks" against `PreviousGraph` (115,853 expects at 200 seeds, 15,819 at 25)                    | Done: 25 seeds in `test:changed`, 200 in `check` and `test:pkg` (D176, above)                                        |
+| packages/sim/src/sim.test.ts                          | 3,542 (6,625-7,246 on 2026-11-05, above)                              | "a run without updates scores exactly as before" 2.1 s (two `runQuality` runs)                           | Share one `runQuality` result between the tests that read it, or 3 sessions instead of 6 (it has a 20 s timeout now) |
+| packages/server/src/http.test.ts                      | 2,671                                                                 | the 60,000-deep body test 2.5 s                                                                          | See validate below                                                                                                   |
+| packages/protocol/src/validate.test.ts                | 2,305                                                                 | 60,000-deep array: `JSON.stringify` throwing RangeError costs 2.3 s in JSC (20,000 deep: 2 ms, no throw) | Find the smallest depth that still overflows on Linux and macOS and use it; keep one deep case                       |
+| packages/primitives/src/sparse-index.test.ts          | 1,349                                                                 | randomized index checks                                                                                  | Fewer iterations behind a constant, full count in a bench                                                            |
+| packages/primitives/src/bandit.test.ts                | 1,268                                                                 | statistical convergence runs                                                                             | as above                                                                                                             |
+| packages/sim/src/lab/suites.test.ts                   | 1,213                                                                 | builds worlds for every suite                                                                            | Done: one base world per seed shared by the whole file (D1945)                                                       |
+| packages/engine/src/partner.test.ts                   | 1,143                                                                 | 74 tests                                                                                                 | (protected while the engine is being edited)                                                                         |
+| packages/engine/src/reader.test.ts                    | 2,187                                                                 | wait-bound tests with real delays (300–400 ms readings)                                                  | Sleep-free where the test is not of a wait bound (2026-11-03b)                                                       |
+| packages/sim/src/lab/reader-stub.test.ts              | 3,340                                                                 | three `hidden-funnel.ts` processes (5.5 s CPU), run at once; also holds the NEWL flag checks             | Done: sync capped at 100 items (was 8.4 s CPU); next, build the simulated sources once per seed                      |
+| packages/redact/src/redos*.test.ts                    | 1,526–1,930 each                                                      | the crafted-input sweep, split over four files                                                           | Done (2026-11-03b)                                                                                                   |
+| packages/sim/src/lab/hermes-host.test.ts              | 1,117                                                                 | starts servers and stub workers                                                                          | (protected)                                                                                                          |
 
 Per package, summing each file alone: engine 14.6 s, redact 10.1 s, sim 9.2 s, primitives 5.0 s, server 2.9 s,
 sources 2.8 s, protocol 2.3 s, eval 0.6 s, graph 0.3 s, client 0.1 s, llm 0.1 s (47.8 s in all, start-ups included).
@@ -778,10 +777,10 @@ item unchanged). A change to the cache, the index, redaction or the sync reports
 the cache holds item text deflated; `--plain` runs the old layout (plain strings) for a before figure, and `--world`
 uses the sim world's text, whose typographic characters make plain strings two bytes a character.
 
-| 100 users × 500 items | memory per user | backfill µs/item | unchanged sweep µs/item |
-|---|---|---|---|
-| Before skipping unchanged items (main at 926b094), 5 runs | 1,812 KB (3,711 B/item) | 111.2-117.3 | 41.3-44.4 |
-| Unchanged items reuse their redacted copy, 5 runs | 1,833 KB (3,754-3,755 B/item) | 110.4-118.4 | 3.6-4.8 |
+| 100 users × 500 items                                     | memory per user               | backfill µs/item | unchanged sweep µs/item |
+| --------------------------------------------------------- | ----------------------------- | ---------------- | ----------------------- |
+| Before skipping unchanged items (main at 926b094), 5 runs | 1,812 KB (3,711 B/item)       | 111.2-117.3      | 41.3-44.4               |
+| Unchanged items reuse their redacted copy, 5 runs         | 1,833 KB (3,754-3,755 B/item) | 110.4-118.4      | 3.6-4.8                 |
 
 The default size (200 × 500) took 20 s wall and gave 1,794 KB per user, 153 µs/item backfill and 45 µs/item sweep
 before the change (a busier machine at the time). The reuse adds 43-44 B/item (measured); what makes it up (the
