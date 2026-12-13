@@ -9,6 +9,7 @@ import {
   verdictMessages,
   type CardScreenDeps,
 } from "./cards";
+import { addressPairs } from "./mailbox";
 
 const NOW = Date.parse("2026-10-27T09:00:00Z");
 const scope: Scope = { tenantId: "t1", userId: "u1" };
@@ -115,6 +116,12 @@ describe("inferMailboxOwners: confident, recipients-only, alias-aware", () => {
     );
     const user = msgs.find((m) => m.role === "user")!.content;
     expect(user).not.toContain("robincarter@gmail.com [the user's own address]");
+  });
+
+  test("an address inside a header comment is not a recipient", () => {
+    expect(addressPairs("robin@kaymail.co (copied as dana@corp-mail.co)")).toEqual([
+      { display: "", email: "robin@kaymail.co" },
+    ]);
   });
 
   test("a canonical owner's Gmail variant is never inferred as a group list", () => {

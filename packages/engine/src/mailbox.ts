@@ -134,11 +134,22 @@ export function ownerAddressKey(address: string): string {
 }
 
 const ANGLED_ADDRESS = /(?:"([^"]+)"|([^,<]+?))??\s*<([^<>\s]+@[^<>\s]+)>/g;
-const BARE_ADDRESS = /[\w.+-]+@[\w.-]+\.[a-zA-Z]{2,}/g;
+const BARE_ADDRESS = /[\w.+-]{1,64}@[\w-]{1,63}(?:\.[\w-]{1,63}){1,4}/g;
+
+/** Header comments blanked to same-length spaces: positions survive, but an address inside one is never a mailbox. */
+function maskComments(value: string): string {
+  let out = value;
+  for (;;) {
+    const next = out.replace(/\([^()]*\)/g, (comment) => " ".repeat(comment.length));
+    if (next === out) return out;
+    out = next;
+  }
+}
 
 /** An address header's (display, email) pairs: angles carry their display; bare addresses outside them count too. */
 export function addressPairs(value: string): { display: string; email: string }[] {
-  const angled = [...value.matchAll(ANGLED_ADDRESS)].map((m) => ({
+  const visible = maskComments(value);
+  const angled = [...visible.matchAll(ANGLED_ADDRESS)].map((m) => ({
     display: (m[1] ?? m[2] ?? "").trim(),
     email: m[3]!,
     from: m.index,
@@ -149,7 +160,7 @@ export function addressPairs(value: string): { display: string; email: string }[
     email,
     at: from,
   }));
-  for (const m of value.matchAll(BARE_ADDRESS)) {
+  for (const m of visible.matchAll(BARE_ADDRESS)) {
     if (angled.some((a) => a.from <= m.index && m.index < a.to)) continue;
     pairs.push({ display: "", email: m[0], at: m.index });
   }
