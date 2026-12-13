@@ -861,6 +861,14 @@ describe("the scope list (D2334)", () => {
     expect(store.readScopes()).toEqual([]);
     expect(store.writeScopes([alice, bob, carol])).toBe(true);
     expect(store.readScopes()).toEqual([alice, bob, carol]);
+    // A whole-user forget drops the id from the list as well as the blob; the last one drops the list itself.
+    store.delete(alice);
+    expect(store.readScopes()).toEqual([bob, carol]);
+    store.delete(bob);
+    store.delete(carol);
+    expect(readdirSync(dir)).not.toContain("resume.scopes");
+    expect(store.writeScopes([alice, bob, carol])).toBe(true);
+    expect(store.readScopes()).toEqual([alice, bob, carol]);
     // A user id is nowhere in the clear: the list is as sealed as the blobs it names.
     const raw = readFileSync(join(dir, "resume.scopes"));
     expect(raw.includes(Buffer.from("alice", "utf8"))).toBe(false);

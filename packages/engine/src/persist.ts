@@ -330,6 +330,32 @@ export class EncryptedFrozenDisk implements FrozenDisk {
   }
 
   delete(scope: Scope): void {
+    this.deleteBlob(scope);
+    // A whole-user forget reaches the scope list too: the ciphertext is operator-readable state of the user, not a
+    // tombstone that may linger until the next graceful shutdown (D2334). A thaw is not a forget (`thawed`).
+    const listed = this.readScopes();
+    const left = listed.filter((x) => x.tenantId !== scope.tenantId || x.userId !== scope.userId);
+    if (left.length === listed.length) return;
+    if (left.length > 0) {
+      this.writeScopes(left);
+      return;
+    }
+    try {
+      unlinkSync(join(this.o.dir, SCOPES_FILE));
+    } catch {
+      // Already gone: the user's ids are not there either way.
+    }
+  }
+
+  /**
+   * A thawed user's blob goes; the scope list is not rewritten for every thaw. A forget is `delete`, and a shutdown
+   * writes the list again.
+   */
+  thawed(scope: Scope): void {
+    this.deleteBlob(scope);
+  }
+
+  private deleteBlob(scope: Scope): void {
     if (this.files.size === 0) return;
     const name = this.nameOf(scope);
     if (!this.files.has(name)) return;
