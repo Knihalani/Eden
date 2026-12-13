@@ -32,7 +32,14 @@ import type { Frame } from "./conflict";
 import { CLASSES, hasWord } from "./consequence";
 import { parseWhen } from "./grounding";
 import { cleanRequests, IntentIndex, MAX_REQUESTS, type IntentHit } from "./intent";
-import { inferMailboxOwners, MAIL_ADDRESS, MAIL_ADDRESS_STRICT, MAIL_TO, PLACEHOLDER_MAILBOX } from "./mailbox";
+import {
+  inferMailboxOwners,
+  MAIL_ADDRESS,
+  MAIL_ADDRESS_STRICT,
+  MAIL_TO,
+  ownerAddressKey,
+  PLACEHOLDER_MAILBOX,
+} from "./mailbox";
 import { CanonicalMemory, type MemoryFact, type MemoryFactInput } from "./memory";
 import { inert } from "./render";
 import { isStopword } from "./text";
@@ -932,8 +939,17 @@ export const EXTRACTION_TIMEOUT_MS = 480_000;
  *  and the sweep's parallelism must leave it the headroom it had. */
 export const VERDICT_PARALLEL_PASSES = 2;
 
+/** Every occurrence of an owned mailbox in an addressing line, including consumer-Gmail variants, marked inline. */
+function markOwnerVariants(value: string, ownKeys: ReadonlySet<string>): string {
+  if (ownKeys.size === 0) return value;
+  return value.replace(MAIL_ADDRESS, (address) =>
+    ownKeys.has(ownerAddressKey(address)) ? `${address} [the user's own address]` : address,
+  );
+}
+
 /** The verdict pass's prompt: the same items the extraction just read, one judgment each. */
 export function verdictMessages(items: ContextItem[], owners?: string[], groups?: string[]): ChatMessage[] {
+  const ownKeys = new Set((owners ?? []).filter((a) => MAIL_ADDRESS_STRICT.test(a)).map(ownerAddressKey));
   const list = items.map((it, i) => {
     const title = inert(sanitizeForStore(it.title.slice(0, 160)));
     const text = inert(sanitizeForStore(ownText(it)));
@@ -942,7 +958,7 @@ export function verdictMessages(items: ContextItem[], owners?: string[], groups?
     // inert, sanitized, truncated like the title.
     const addressing = ["to", "cc", "delivered-to"]
       .filter((k) => it.meta?.[k])
-      .map((k) => `${k}: ${it.meta![k]!.slice(0, 200)}`)
+      .map((k) => `${k}: ${markOwnerVariants(it.meta![k]!.slice(0, 200), ownKeys)}`)
       .join("; ");
     const line = addressing ? `\n[addressing] ${inert(sanitizeForStore(addressing))}` : "";
     return `<item i="${i}">
@@ -1330,7 +1346,7 @@ const GROUP_LOCALPART = /^(all|everyone|staff|employees|announcements?|company|o
  * verdicts noise. Owners are excluded because a direct address is stronger evidence already marked.
  */
 export function inferGroupLists(items: readonly ContextItem[], owners: readonly string[]): string[] {
-  const own = new Set(owners);
+  const own = new Set(owners.map(ownerAddressKey));
   const counts = new Map<string, number>();
   for (const item of items) {
     const head = item.text.slice(0, 600);
@@ -1341,7 +1357,7 @@ export function inferGroupLists(items: readonly ContextItem[], owners: readonly 
     const recipients = metaTo.length > 0 ? metaTo : textTo;
     for (const a of new Set(recipients)) {
       if (!MAIL_ADDRESS_STRICT.test(a) || PLACEHOLDER_MAILBOX.test(a)) continue;
-      if (own.has(a)) continue;
+      if (own.has(ownerAddressKey(a))) continue;
       const local = a.split("@")[0]!;
       if (!GROUP_LOCALPART.test(local)) continue;
       counts.set(a, (counts.get(a) ?? 0) + 1);
