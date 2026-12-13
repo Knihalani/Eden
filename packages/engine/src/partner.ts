@@ -1181,6 +1181,14 @@ export class ContextPartner extends PartnerAsk {
   }
 
   /**
+   * Every user this process holds, live or frozen (D2334): written beside their blobs at a shutdown,
+   * so the next process knows whom to thaw.
+   */
+  heldScopes(): Scope[] {
+    return this.deps.cache.heldScopes();
+  }
+
+  /**
    * Releases every held user `moved` says another process now owns (D992), within `deadlineMs`; returns the users
    * released and how many of them were written. Users past the deadline stay here, unserved (the router no longer
    * routes them here); their new owner fetches their last stored blob, or re-syncs them.
