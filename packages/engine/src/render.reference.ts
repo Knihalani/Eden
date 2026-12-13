@@ -286,14 +286,21 @@ export function renderPacket(
   }
   const rosterNames: string[] = [];
   if (options.roster) {
+    const self = options.self ?? options.userIs;
     const seen = new Set<string>();
     for (const item of items) {
-      const whom = counterpartyOf(item.meta, options.self, options.names);
+      const whom = counterpartyOf(item.meta, self, options.names);
       if (!whom || seen.has(whom)) continue;
       seen.add(whom);
       rosterNames.push(whom);
       if (rosterNames.length >= 24) break;
     }
+    let line = `Eden: Threads with: ${rosterNames.join(", ")}.`;
+    while (rosterNames.length > 3 && utf8Length(line) > options.maxBytes / 4) {
+      rosterNames.pop();
+      line = `Eden: Threads with: ${rosterNames.join(", ")}.`;
+    }
+    if (utf8Length(line) > options.maxBytes / 4) rosterNames.length = 0;
   }
   const lines = [
     HEADER,

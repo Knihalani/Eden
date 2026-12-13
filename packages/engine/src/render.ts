@@ -319,14 +319,27 @@ export function renderPacket(
       : "";
   const rosterNames: string[] = [];
   if (options.roster) {
+    // The user's own name anchors the filter even when compaction did not need it (D2322): `self` is only
+    // computed for compaction, so a noncompact packet would otherwise list the user as a contact on the line
+    // after the one that says they are not one.
+    const self = options.self ?? options.userIs;
     const seen = new Set<string>();
     for (const item of items) {
-      const whom = counterpartyOf(item.meta, options.self, options.names);
+      const whom = counterpartyOf(item.meta, self, options.names);
       if (!whom || seen.has(whom)) continue;
       seen.add(whom);
       rosterNames.push(whom);
       if (rosterNames.length >= 24) break;
     }
+    // The line leads the packet, so its bytes come out of the same budget the items render into: a roster that
+    // eats a small packet lists contacts without the threads they name. It keeps a quarter of the frame at
+    // most, dropping the tail's names first — the bullets below still carry their own attribution.
+    let line = `Eden: Threads with: ${rosterNames.join(", ")}.`;
+    while (rosterNames.length > 3 && utf8Length(line) > options.maxBytes / 4) {
+      rosterNames.pop();
+      line = `Eden: Threads with: ${rosterNames.join(", ")}.`;
+    }
+    if (utf8Length(line) > options.maxBytes / 4) rosterNames.length = 0;
   }
   const lines = [
     HEADER,
