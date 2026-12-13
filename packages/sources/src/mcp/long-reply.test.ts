@@ -408,14 +408,38 @@ describe("the long-reply path stays linear", () => {
     // that `]` at every level read the rest of the reply once a level, as many levels as the step budget reached.
     const level = `[${"1234567890123,".repeat(80)}`;
     const text = `${level.repeat(160)}[${"1234567890123,".repeat(280_000)}1${"]".repeat(161)}`;
-    const plain = () => {
-      LONG_REPLY.body = Infinity;
-      parseJsonText(text);
-      LONG_REPLY.body = DEFAULTS.body;
-    };
     expect(same(parseJsonText(text), plainText(text, 1_008, 1_010_000))).toBe(true);
-    for (let k = 0; k < 2; k++) [parseJsonText(text), plain()];
-    const [long, short] = settledMinimums(() => parseJsonText(text), plain, 7);
+    // Time in a child: the test runner's other files share this process, and their CPU counts in `process.cpuUsage()`
+    // even though neither side of the ratio does that work. In a child of its own the ratio is about 1.0.
+    const script = [
+      'import { parseJsonText } from "./json";',
+      'import { LONG_REPLY } from "./shape";',
+      "const DEFAULTS = { ...LONG_REPLY };",
+      'const level = `[${"1234567890123,".repeat(80)}`;',
+      'const text = `${level.repeat(160)}[${"1234567890123,".repeat(280_000)}1${"]".repeat(161)}`;',
+      "const plain = () => {",
+      "  LONG_REPLY.body = Infinity;",
+      "  try { parseJsonText(text); } finally { LONG_REPLY.body = DEFAULTS.body; }",
+      "};",
+      "for (let k = 0; k < 2; k++) [parseJsonText(text), plain()];",
+      "const cpuMs = () => { const u = process.cpuUsage(); return (u.user + u.system) / 1_000; };",
+      "const a: number[] = [];",
+      "const b: number[] = [];",
+      "for (let k = 0; k < 9; k++) {",
+      "  Bun.gc(true);",
+      "  let t = cpuMs();",
+      "  parseJsonText(text);",
+      "  a.push(cpuMs() - t);",
+      "  Bun.gc(true);",
+      "  t = cpuMs();",
+      "  plain();",
+      "  b.push(cpuMs() - t);",
+      "}",
+      "console.log(JSON.stringify([Math.min(...a), Math.min(...b)]));",
+    ].join("\n");
+    const proc = Bun.spawnSync([process.execPath, "-e", script], { cwd: import.meta.dir, stdout: "pipe", stderr: "pipe" });
+    if (proc.exitCode !== 0) throw new Error(proc.stderr.toString());
+    const [long, short] = JSON.parse(proc.stdout.toString()) as [number, number];
     // About 1.0 here; 4-6x at this size when every level counted to the innermost `]`.
     expect(long).toBeLessThan(short * 1.5 + 2);
   });
