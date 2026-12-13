@@ -13,6 +13,7 @@ import {
   turnGate,
 } from "@eden/engine";
 import { SourceMap } from "@eden/graph";
+import type { Scope } from "@eden/protocol";
 import { warmGate } from "@eden/redact";
 import { loadConfig, observeIdleTimeoutSeconds, type ServerConfig } from "./config";
 import { buildBlobStore } from "./blob-store";
@@ -242,6 +243,9 @@ async function serve(config: ServerConfig): Promise<void> {
   // D992: a drain, in the grace's budget (`EDEN_SHUTDOWN_GRACE_MS`, the router kills a child past it): /readyz turns
   // 503, in-flight requests finish (40%), live users are written (30%), store writes settle (the rest).
   let stopping = false;
+  // D2334: users of the startup's resume list whose thaw has not yet begun — a shutdown mid-resume writes them
+  // back into the list, or the next start would skip them though their snapshots are still on disk.
+  let resuming: Scope[] = [];
   const shutdown = async () => {
     if (stopping) return;
     stopping = true;
@@ -259,9 +263,11 @@ async function serve(config: ServerConfig): Promise<void> {
       if (n > 0)
         console.error(`eden: persisted ${n} live users at shutdown in ${Math.round(performance.now() - t0)} ms`);
       // D2334: the scopes on disk as one encrypted list, so the next single process knows whom to thaw — the blobs'
-      // keyed names reveal no id, and their ciphertexts open only for the scope they bind.
+      // keyed names reveal no id, and their ciphertexts open only for the scope they bind. Users still queued for
+      // the startup's resume join the held ones: their thaw never began, so the memory does not hold them. (One who
+      // demanded in meanwhile is listed twice; a second thaw of a live user is a no-op.)
       if (!config.child && (persist instanceof EncryptedFrozenDisk || persist instanceof SharedFrozenDisk))
-        persist.writeScopes(partner.heldScopes());
+        persist.writeScopes([...partner.heldScopes(), ...resuming]);
       if (persist instanceof SharedFrozenDisk) {
         const left = await persist.settle(Math.max(250, grace * 0.3 - 250));
         if (left > 0) console.error(`eden: ${left} store writes unfinished at shutdown: those users re-sync`);
@@ -309,9 +315,11 @@ async function serve(config: ServerConfig): Promise<void> {
     const resume = persist.readScopes();
     if (resume.length > 0) {
       console.error(`eden: resuming ${resume.length} persisted users at startup (D2334)`);
+      resuming = [...resume];
       void (async () => {
-        for (const scope of resume) {
-          void partner.ready(scope)?.catch(() => {});
+        while (resuming.length > 0) {
+          void partner.ready(resuming[0]!)?.catch(() => {});
+          resuming.shift();
           await Bun.sleep(200);
         }
       })();
