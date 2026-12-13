@@ -3,6 +3,7 @@
  * Starts the partner's HTTP API. `bun run dev` from the repo root. With EDEN_PROCESSES above 1 this process is the
  * router (router.ts, D163) and each of its children runs this file again as one server process (EDEN_ROUTER_CHILD).
  */
+import { createHash } from "node:crypto";
 import { dirname } from "node:path";
 import {
   DEFAULT_CACHE_LIMITS,
@@ -37,10 +38,19 @@ let flushPersistReport: () => void = () => {};
  */
 function watchSyncStats(sync: SyncManager): void {
   const run = crypto.randomUUID();
-  setInterval(
-    () => console.log(JSON.stringify({ sync: { run, pid: process.pid, ...sync.stats, progress: sync.progress() } })),
-    60_000,
-  ).unref();
+  // The user key is pseudonymous in the line: the deployment's log collector ships these records off-box, and a
+  // stable hash correlates a user's minutes without carrying their tenant and name along.
+  const hash = (key: string) => createHash("sha256").update(key).digest("hex").slice(0, 12);
+  setInterval(() => {
+    const progress: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(sync.progress())) {
+      const row = value as { sources?: Record<string, unknown> };
+      const sources: Record<string, unknown> = {};
+      for (const [id, src] of Object.entries(row.sources ?? {})) sources[hash(id)] = src;
+      progress[hash(key)] = { ...row, sources };
+    }
+    console.log(JSON.stringify({ sync: { run, pid: process.pid, ...sync.stats, progress } }));
+  }, 60_000).unref();
 }
 
 const started = performance.now();
