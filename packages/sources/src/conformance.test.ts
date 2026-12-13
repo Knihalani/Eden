@@ -90,9 +90,8 @@ test("conformance: a calendar page is timed and addressed through its own shape 
   const c = measureConformance(page.items);
   expect(c.identified).toBe(1);
   expect(c.timed).toBe(1);
-  // The measured gap: attendees ride in the item's text ("With: …") but never in meta.people, so the contact
-  // enumeration cannot read an event's counterparties structurally. Asserted as-is so the fix's PR flips it.
-  expect(c.addressed).toBe(0);
+  // The attendees ride in meta.people (D2337): an event's counterparties are structured, not text-only.
+  expect(c.addressed).toBe(1);
 });
 
 test("conformance: an mcp mail-shaped row measures the undifferentiated-people gap honestly", () => {

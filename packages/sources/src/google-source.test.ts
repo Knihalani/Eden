@@ -330,6 +330,34 @@ test("calendar items carry meta.start so the day index seats them", async () => 
   expect(page.items[0]!.meta?.start).toBe("2026-12-02T09:00:00Z");
 });
 
+test("calendar attendees ride meta.people: the user's own chair kept, a decline left out (D2337)", async () => {
+  const { fetcher } = fakeGoogle({
+    events: {
+      items: [
+        {
+          id: "ev2",
+          summary: "Investor catchup",
+          start: { dateTime: "2026-12-02T09:00:00Z" },
+          updated: "2026-11-30T00:00:00Z",
+          attendees: [
+            { email: "kaiav@example.com", displayName: "Kaiav Nihalani", self: true },
+            { email: "ellen@example.com", displayName: "Ellen Chisa" },
+            { email: "noah@example.com", responseStatus: "declined" },
+          ],
+        },
+      ],
+    },
+  });
+  const s = new CalendarSource("cal", "calendar", { tokens: { accessToken: "tok" }, fetcher });
+  const page = await s.list(scope, undefined, 5, signal);
+  const people = page.items[0]!.meta?.people ?? "";
+  // The user stays in: the evidenced identity is read off this list, and events naming only guests would
+  // teach a recurring guest as the owner. A decline is no participant.
+  expect(people).toContain("Kaiav Nihalani <kaiav@example.com>");
+  expect(people).toContain("Ellen Chisa <ellen@example.com>");
+  expect(people).not.toContain("noah@example.com");
+});
+
 test("a windowed search shifts the day boundaries by the user's offset", async () => {
   const calls: string[] = [];
   const fetcher: GoogleFetch = async (url) => {
