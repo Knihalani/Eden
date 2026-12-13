@@ -46,6 +46,7 @@ import {
   LOOKUP_QUIET,
   LOOKUP_USE,
   renderPacket,
+  rosterCounterparties,
 } from "./render";
 import { datedText } from "./days";
 import { anchored } from "./settle";
@@ -67,6 +68,22 @@ import {
   userCacheKey,
 } from "./partner-verdict";
 import type { AskInternal, ReaderReport, ReadOpts, SearchedLive, SourceStatus } from "./partner-verdict";
+
+/** The scan items whose counterparties can actually reach the 24-name roster: each name's first occurrence. */
+function rosterContributors(
+  scan: readonly Scored[],
+  self: string | null | undefined,
+  names: ReadonlyMap<string, string>,
+): Scored[] {
+  const byId = new Map(scan.map((x) => [x.item.id, x] as const));
+  return rosterCounterparties(
+    scan.map((x) => x.item),
+    { self, names },
+  ).flatMap(({ item }) => {
+    const x = byId.get(item.id);
+    return x ? [x] : [];
+  });
+}
 
 function readingOutcome(got: ReaderRead | "late"): "late" | "budget" | "none" {
   if (got === "late") return "late";
@@ -404,6 +421,11 @@ export abstract class PartnerAsk extends PartnerVerdict {
       this.config.contactLane && contactAsk
         ? scored.filter((x) => x.contactLane && !this.contradicts(x, cue)).sort((a, b) => b.score - a.score)
         : [];
+    // Verification reads only what the roster can say: the first copy of each distinct counterparty, capped with
+    // the line at 24. A scan of thousands costs no re-reads when nothing doubts it, and never widens a change
+    // signal's re-read fan-out beyond the names the packet could carry.
+    const laneRoster =
+      laneScan.length > 0 ? rosterContributors(laneScan, this.deps.cache.selfOf(s.scope), this.addressBookOf(s)) : [];
     // Only anchored intent hits are fused in (`anchoredIntents`); every hit still withholds the guard's line.
     const intents = this.anchoredIntents(s, cue, intentFound);
     // The candidates' facts (`decide.ts`), for the lab's dump.
@@ -711,7 +733,7 @@ export abstract class PartnerAsk extends PartnerVerdict {
       // same verification gate as the items handed beside them; the union is re-read once, then split back out.
       const verifyPool = [...fresh];
       const inVerifyPool = new Set(fresh.map((x) => x.item.id));
-      for (const x of laneScan) {
+      for (const x of laneRoster) {
         if (!inVerifyPool.has(x.item.id)) {
           inVerifyPool.add(x.item.id);
           verifyPool.push(x);
@@ -723,7 +745,7 @@ export abstract class PartnerAsk extends PartnerVerdict {
         const copy = verifiedById.get(x.item.id);
         return copy ? [copy] : [];
       });
-      const laneVerified = laneScan.flatMap((x) => {
+      const laneVerified = laneRoster.flatMap((x) => {
         const copy = verifiedById.get(x.item.id);
         return copy ? [copy] : [];
       });
@@ -885,7 +907,7 @@ export abstract class PartnerAsk extends PartnerVerdict {
     const verifyPool = [...chosen];
     const inVerifyPool = new Set(chosen.map((x) => x.item.id));
     if (chosen.length > 0)
-      for (const x of laneScan) {
+      for (const x of laneRoster) {
         if (!inVerifyPool.has(x.item.id)) {
           inVerifyPool.add(x.item.id);
           verifyPool.push(x);
@@ -897,7 +919,7 @@ export abstract class PartnerAsk extends PartnerVerdict {
       const copy = verifiedById.get(x.item.id);
       return copy ? [copy] : [];
     });
-    const laneVerified = laneScan.flatMap((x) => {
+    const laneVerified = laneRoster.flatMap((x) => {
       const copy = verifiedById.get(x.item.id);
       return copy ? [copy] : [];
     });

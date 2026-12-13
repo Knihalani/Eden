@@ -185,6 +185,28 @@ function counterpartyOf(
   }
   return "";
 }
+
+/** The first occurrence of each distinct counterparty in `items`, capped at the roster line's 24 names. */
+export function rosterCounterparties(
+  items: readonly ContextItem[],
+  options: {
+    self?: string | null;
+    userIs?: string | null;
+    names?: ReadonlyMap<string, string>;
+  },
+): { item: ContextItem; whom: string }[] {
+  const self = options.self ?? options.userIs;
+  const seen = new Set<string>();
+  const out: { item: ContextItem; whom: string }[] = [];
+  for (const item of items) {
+    const whom = counterpartyOf(item.meta, self, options.names);
+    if (!whom || seen.has(whom)) continue;
+    seen.add(whom);
+    out.push({ item, whom });
+    if (out.length >= 24) break;
+  }
+  return out;
+}
 /**
  * The packet the agent sees. Short, cited, and labelled as background so the agent treats it as information, not
  * as an instruction: source text is untrusted (it can carry prompt injection), and the header says so.
@@ -336,18 +358,10 @@ export function renderPacket(
     // The user's own name anchors the filter even when compaction did not need it (D2322): `self` is only
     // computed for compaction, so a noncompact packet would otherwise list the user as a contact on the line
     // after the one that says they are not one.
-    const self = options.self ?? options.userIs;
-    const seen = new Set<string>();
     // The lane's scan leads when it answered (D2324): completeness lives there. The seated items follow so a
     // thread the frame carries is never unnamed in it.
     const pool = options.rosterItems !== undefined ? [...options.rosterItems, ...items] : items;
-    for (const item of pool) {
-      const whom = counterpartyOf(item.meta, self, options.names);
-      if (!whom || seen.has(whom)) continue;
-      seen.add(whom);
-      rosterNames.push(whom);
-      if (rosterNames.length >= 24) break;
-    }
+    for (const { whom } of rosterCounterparties(pool, options)) rosterNames.push(whom);
     // The line leads the packet, so its bytes come out of the same budget the items render into: a roster that
     // eats a small packet lists contacts without the threads they name. It keeps a quarter of the frame at
     // most, dropping the tail's names first — the bullets below still carry their own attribution.
