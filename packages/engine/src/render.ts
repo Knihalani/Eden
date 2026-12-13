@@ -28,7 +28,9 @@ function addressPairs(value: string): { display: string; email: string }[] {
 function ownParty(display: string, email: string, selfLow: string, first: string): boolean {
   if (!selfLow) return false;
   const d = display.toLowerCase();
-  return d.includes(selfLow) || (!!first && d.includes(first)) || email.toLowerCase().startsWith(`${first}@`);
+  // The first name reads as a word, not a substring: "al" is inside "Sally", and Sally Chen is not Al Rivera.
+  const firstWord = !!first && new RegExp(`(?:^|[^\\p{L}])${escapeRegExp(first)}(?=[^\\p{L}]|$)`, "u").test(d);
+  return d.includes(selfLow) || firstWord || email.toLowerCase().startsWith(`${first}@`);
 }
 
 /**
