@@ -642,10 +642,16 @@ function tallyEngagement(u: UserCache, item: ContextItem, by: 1 | -1): void {
     if (n > 0) map.set(a, n);
     else map.delete(a);
   };
-  for (const a of metaAddresses(typeof meta.from === "string" ? meta.from : undefined)) count(eng.in, a);
+  const senders = metaAddresses(typeof meta.from === "string" ? meta.from : undefined);
+  for (const a of senders) count(eng.in, a);
+  // A recipient equal to the item's own sender is no outbound evidence: a list that writes To: itself would
+  // otherwise count as someone the user writes to and escape the demotion forever — the worst offenders' exact
+  // shape. Residual inbound contamination (a sender cc'd on another's thread) stays, soft under never-ban.
   for (const k of ["to", "cc"]) {
     const v = meta[k];
-    for (const a of metaAddresses(typeof v === "string" ? v : undefined)) count(eng.out, a);
+    for (const a of metaAddresses(typeof v === "string" ? v : undefined)) {
+      if (!senders.includes(a)) count(eng.out, a);
+    }
   }
 }
 

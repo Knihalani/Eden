@@ -984,6 +984,25 @@ describe("no-model fallback limits (D36)", () => {
     expect(ids[0]).toBe("notes:br");
   });
 
+  test("a list that writes To: itself does not escape the demotion (review of D2346)", async () => {
+    // The worst offenders' exact shape: every issue is From the list, To the list. Counted naively as a
+    // recipient, the list would read as someone the user writes to — the self-recipient is no evidence.
+    const bulk = (i: number) => ({
+      ref: `nl${i}`,
+      title: `Budget review outcome bulletin ${i}`,
+      text: "Budget review outcome news",
+      meta: { from: "desk@bulletins.example", to: "desk@bulletins.example" },
+    });
+    const docs = [
+      bulk(1),
+      bulk(2),
+      bulk(3),
+      { ref: "br", title: "Notes", text: "The budget review outcome was approved", meta: { from: "dana@example.com" } },
+    ];
+    const { ids } = await run(docs, "what was the budget review outcome");
+    expect(ids[0]).toBe("notes:br");
+  });
+
   test("a sender the user writes to never reads as bulk, however often they write (D2346)", async () => {
     const wrote = (i: number) => ({
       ref: `d${i}`,
