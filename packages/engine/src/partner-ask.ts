@@ -707,7 +707,26 @@ export abstract class PartnerAsk extends PartnerVerdict {
       // meanwhile (this event's slow path, a fast path), and `deliver` marks without testing again; it is left out. An
       // entry gone meanwhile was swept, not handed out: kept.
       const was = new Map(fresh.map((x) => [x.item.id, s.ledger.entry(x.item.id)] as const));
-      let checked = fresh.length > 0 && !s.closed && latest ? await this.verifyItems(s, fresh, cue) : [];
+      // The roster names contacts the scan found even when their items do not seat, so those copies stand in the
+      // same verification gate as the items handed beside them; the union is re-read once, then split back out.
+      const verifyPool = [...fresh];
+      const inVerifyPool = new Set(fresh.map((x) => x.item.id));
+      for (const x of laneScan) {
+        if (!inVerifyPool.has(x.item.id)) {
+          inVerifyPool.add(x.item.id);
+          verifyPool.push(x);
+        }
+      }
+      const verified = fresh.length > 0 && !s.closed && latest ? await this.verifyItems(s, verifyPool, cue) : [];
+      const verifiedById = new Map(verified.map((x) => [x.item.id, x] as const));
+      let checked = fresh.flatMap((x) => {
+        const copy = verifiedById.get(x.item.id);
+        return copy ? [copy] : [];
+      });
+      const laneVerified = laneScan.flatMap((x) => {
+        const copy = verifiedById.get(x.item.id);
+        return copy ? [copy] : [];
+      });
       checked = checked.filter((x) => {
         const now = s.ledger.entry(x.item.id);
         if (!(now === undefined || sameEntry(was.get(x.item.id), now))) return false;
@@ -775,7 +794,7 @@ export abstract class PartnerAsk extends PartnerVerdict {
           };
         else if (candidates.checked) frame = this.checkedFrame(candidates.unsettled !== undefined, check);
         else frame = this.candidateFrame(candidates.unsettled !== undefined, cue);
-        if (frame && laneScan.length > 0) frame.rosterItems = laneScan.map((x) => x.item);
+        if (frame && laneVerified.length > 0) frame.rosterItems = laneVerified.map((x) => x.item);
       }
       // An empty window's zero is the answer too (D2291): nothing seats for a window holding nothing, so the
       // item gate can never carry it — the ask-composed frame's lead already bears the zero, and the packet rides
@@ -861,7 +880,27 @@ export abstract class PartnerAsk extends PartnerVerdict {
     // and so are doubted ones no re-read confirmed (D211), named in the answer.
     const unconfirmed = new Map<string, number>();
     const unswept = new Map<string, number>();
-    const checked = await this.verifyItems(s, chosen, cue, { unconfirmed, unswept });
+    // The explicit answer applies the same verification gate to the scan-wide roster as to the cited items,
+    // re-reading the union once so overlap is neither fetched nor counted twice.
+    const verifyPool = [...chosen];
+    const inVerifyPool = new Set(chosen.map((x) => x.item.id));
+    if (chosen.length > 0)
+      for (const x of laneScan) {
+        if (!inVerifyPool.has(x.item.id)) {
+          inVerifyPool.add(x.item.id);
+          verifyPool.push(x);
+        }
+      }
+    const verified = await this.verifyItems(s, verifyPool, cue, { unconfirmed, unswept });
+    const verifiedById = new Map(verified.map((x) => [x.item.id, x] as const));
+    const checked = chosen.flatMap((x) => {
+      const copy = verifiedById.get(x.item.id);
+      return copy ? [copy] : [];
+    });
+    const laneVerified = laneScan.flatMap((x) => {
+      const copy = verifiedById.get(x.item.id);
+      return copy ? [copy] : [];
+    });
     const items = checked.map((x) => x.item);
     const rendering = spans?.open("render", cue.span);
     const answering = this.answering(s, cue);
@@ -870,7 +909,7 @@ export abstract class PartnerAsk extends PartnerVerdict {
     // and the kept items alone never see it. Without it a first-touch's bare recipient address surfaces its
     // local part as a name — "emmzaoui" for the mail whose reply signed "Emmanuelle Zaoui".
     answering.names = this.addressBookOf(s);
-    if (laneScan.length > 0) answering.rosterItems = laneScan.map((x) => x.item);
+    if (laneVerified.length > 0) answering.rosterItems = laneVerified.map((x) => x.item);
     if (reading?.notes.size) answering.note = (item) => reading.notes.get(item.id);
     const packet = items.length ? renderPacket(items, answering) : "";
     // D127: "nothing" is said only when the sources the ask chose answered; one that failed is named, in the text
