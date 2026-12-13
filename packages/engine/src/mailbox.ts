@@ -55,8 +55,8 @@ function itemAddressing(item: ContextItem, structuredOnly: boolean): ItemAddress
   const hops = addressesIn(item.meta?.["delivered-to"]);
   const first = hops[0] ?? "";
   return {
-    recipients: new Set(recipients.filter(realMailbox)),
-    delivered: first && realMailbox(first) ? first : undefined,
+    recipients: new Set(recipients.filter(realMailbox).map(ownerAddressKey)),
+    delivered: first && realMailbox(first) ? ownerAddressKey(first) : undefined,
   };
 }
 
@@ -113,7 +113,7 @@ function inferDeliveredOwners(items: readonly ContextItem[]): string[] {
   const hopItems = perItem.filter((s) => s.delivered !== undefined);
   if (hopItems.length < 4) return [];
   const hops = new Map<string, number>();
-  for (const s of hopItems) increment(hops, s.delivered!);
+  for (const s of hopItems) increment(hops, ownerAddressKey(s.delivered!));
   return confident(hops, hopItems.length);
 }
 
@@ -188,7 +188,7 @@ function ownedNameCounts(
   const recipientNames = new Map<string, number>();
   const read = (value: string, key: AddressingKey) => {
     for (const { display, email } of addressPairs(value)) {
-      if (!owners.has(email.toLowerCase())) continue;
+      if (!owners.has(ownerAddressKey(email))) continue;
       const name = personDisplay(display);
       if (!name) continue;
       increment(key === "from" ? fromNames : recipientNames, name);
@@ -213,9 +213,9 @@ function ownedNameCounts(
  * fallback: a dominant correspondent is common exactly where that fallback is wrong, and no anchor is correct there.
  */
 export function inferUserIdentity(items: readonly ContextItem[], userId?: string): UserIdentity {
-  const owners = new Set(inferDeliveredOwners(items));
+  const owners = new Set(inferDeliveredOwners(items).map(ownerAddressKey));
   const id = userId?.toLowerCase() ?? "";
-  if (MAIL_ADDRESS_STRICT.test(id) && !PLACEHOLDER_MAILBOX.test(id)) owners.add(id);
+  if (MAIL_ADDRESS_STRICT.test(id) && !PLACEHOLDER_MAILBOX.test(id)) owners.add(ownerAddressKey(id));
   const addresses = [...owners];
   if (owners.size === 0) return { name: null, addresses };
   const { fromNames, recipientNames } = ownedNameCounts(items, owners);

@@ -230,6 +230,41 @@ describe("userNameOf: the packet anchor's conservative user identity (D2321)", (
     expect(cache.userNameOf(u)).toBe("Robin Carter");
   });
 
+  test("consumer Gmail variants are one evidenced mailbox for names and addresses", () => {
+    const cache = new ItemCache();
+    const u = { tenantId: "t", userId: "robin.carter@gmail.com" };
+    cache.put(
+      u,
+      [
+        gmail(1, {
+          from: "Robin Carter <robincarter+list@gmail.com>",
+          to: "Dana Lee <dana@corp-mail.co>",
+        }),
+      ],
+      0,
+    );
+    expect(cache.userNameOf(u)).toBe("Robin Carter");
+    expect(cache.userAddressesOf(u)).toEqual(["robincarter@gmail.com"]);
+  });
+
+  test("consumer Gmail delivery variants count toward one ownership mailbox", () => {
+    const cache = new ItemCache();
+    const u = { tenantId: "t", userId: "u1" };
+    cache.put(
+      u,
+      [1, 2, 3, 4, 5].map((i) =>
+        gmail(i, {
+          from: "Dana Lee <dana@corp-mail.co>",
+          to: `Robin Carter <robincarter+list${i}@gmail.com>`,
+          "delivered-to": `robin.carter+hub${i}@gmail.com`,
+        }),
+      ),
+      0,
+    );
+    expect(cache.userNameOf(u)).toBe("Robin Carter");
+    expect(cache.userAddressesOf(u)).toEqual(["robincarter@gmail.com"]);
+  });
+
   test("a middle initial does not silence the evidenced name", () => {
     const cache = new ItemCache();
     const u = { tenantId: "t", userId: "u1" };
