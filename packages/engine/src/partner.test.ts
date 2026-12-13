@@ -953,15 +953,28 @@ describe("no-model fallback limits (D36)", () => {
     expect((await run(two, ask, { config: { companions: false } })).ids).toHaveLength(1);
   });
 
-  test("only the top candidate: when it fails the gate, a weaker one is not delivered instead", async () => {
-    // Both hold all three query terms; the newsletter ranks first (its title holds them too) and is bulk mail.
+  test("bulk mail demoted below the personal note no longer blocks it (D2344)", async () => {
+    // Both hold all three query terms; before the demotion the newsletter ranked first (its title holds them
+    // too), failed the fallback's bulk gate, and the personal note was never delivered instead. Now the note
+    // outranks it and is delivered on its own strength.
     const docs = [
       { ref: "nl", title: "Budget review outcome newsletter", text: "Budget review outcome news" },
       { ref: "br", title: "Notes", text: "The budget review outcome was approved" },
     ];
-    const { ids, traces } = await run(docs, "what was the budget review outcome");
-    expect(ids).toEqual([]);
-    expect(traces.some((t) => t.reason === "no model")).toBe(true);
+    const { ids } = await run(docs, "what was the budget review outcome");
+    expect(ids).toEqual(["notes:br"]);
+  });
+
+  test("a bulk-seeking ask reads no demotion: the newsletter is the answer, not the noise (D2344)", async () => {
+    // Both items hold the question's words; at one seat only the top scores. The demotion would hand the seat to
+    // the personal note — the exception keeps the newsletter first, the classification being the answer here.
+    const docs = [
+      { ref: "nl", title: "The weekly review newsletter", text: "You are subscribed to this newsletter: budget news" },
+      { ref: "br", title: "Subscription notes", text: "A newsletter I am subscribed to wrote about the budget" },
+    ];
+    const { p } = partner({}, [new StaticSource("notes", "notes", docs)]);
+    const answer = await p.ask({ ...scope, question: "which newsletters am I subscribed to?", maxItems: 1 });
+    expect(answer.citations.map((c) => c.itemId)).toEqual(["notes:nl"]);
   });
 
   test("over budget with nothing strong enough: silent, traced as no model budget", async () => {

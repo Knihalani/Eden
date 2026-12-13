@@ -85,6 +85,16 @@ export interface EngineConfig {
    * either way; the count only decides how much of the roster the reserve lines carry.
    */
   contactEnumItems: number;
+  /**
+   * `bulkScore` (D2344): the ordering weight of bulk mail — the mailbox's own tab classification or a
+   * newsletter-shaped title — beside anything personal. Measured live on a complete mailbox, promotions noise
+   * seated ahead of the user's own threads for the person a question named, the phrasing family crediting a
+   * marketing blast's "writing" as the question's "write", and the byte budget filled with what the user never
+   * reads. A multiplier, never a ban: a bulk item genuinely the only match still enters below anything cleaner,
+   * and an ask seeking the bulk itself ("which newsletters am I subscribed to?") reads no demotion — the
+   * classification is the answer there, not the noise.
+   */
+  bulkScore: number;
   /** Distinct query terms an item must hold to be delivered without the model. One shared word is not evidence. */
   minMatchedTerms: number;
   /**
@@ -1120,6 +1130,7 @@ export const DEFAULT_CONFIG: EngineConfig = {
   contactLane: true,
   contactLaneScore: 2,
   contactEnumItems: 20,
+  bulkScore: 0.2,
   minMatchedTerms: 2,
   fallbackMatchedTerms: 3,
   fallbackScore: 0.8,
