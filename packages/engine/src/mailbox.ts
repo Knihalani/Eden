@@ -129,7 +129,7 @@ export function addressPairs(value: string): { display: string; email: string }[
 }
 
 /** A display name shaped as a person's full name; anything else is silence, never a guess. */
-const PERSON_DISPLAY = /^\p{Lu}[\p{L}'-]*(?: \p{Lu}[\p{L}'-]*){1,3}$/u;
+const PERSON_DISPLAY = /^(?:\p{Lu}[\p{L}'-]*|\p{Lu}\.)(?: (?:\p{Lu}[\p{L}'-]*|\p{Lu}\.)){1,3}$/u;
 
 const ADDRESSING_KEYS = ["from", "to", "cc", "delivered-to"] as const;
 type AddressingKey = (typeof ADDRESSING_KEYS)[number];

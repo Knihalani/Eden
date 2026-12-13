@@ -230,6 +230,17 @@ describe("userNameOf: the packet anchor's conservative user identity (D2321)", (
     expect(cache.userNameOf(u)).toBe("Robin Carter");
   });
 
+  test("a middle initial does not silence the evidenced name", () => {
+    const cache = new ItemCache();
+    const u = { tenantId: "t", userId: "u1" };
+    cache.put(
+      u,
+      [1, 2, 3, 4, 5].map((i) => incoming(i, "Robin A. Carter <robin@kaymail.co>")),
+      0,
+    );
+    expect(cache.userNameOf(u)).toBe("Robin A. Carter");
+  });
+
   test("conflicting owned sender names are silence, never recipient-name override", () => {
     const cache = new ItemCache();
     const u = { tenantId: "t", userId: "u1" };
