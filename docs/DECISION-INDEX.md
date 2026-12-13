@@ -114,6 +114,7 @@ Statuses are read from the text by heuristics, so read the row before relying on
 | D2332 | 2026-12-13 | Adopted: the deepening drip's pace reads the extraction queue's depth. | adopted |
 | D2333 | 2026-12-13 | Adopted: the deepening drip's fast pace requires extraction queue room, amending D2332. | adopted |
 | D2334 | 2026-12-13 | Adopted: a restarted single process thaws the users the last one froze, so the copy deepens while its user is away. | adopted |
+| D2335 | 2026-12-13 | Adopted: a connector's items are measured against the metadata contract the structural features read, so a gap is visible in one run… | adopted |
 | D2309 | 2026-12-12 | Adopted: one thread seats once — the collapse is by conversation, not content. | adopted |
 | D2308 | 2026-12-12 | Adopted: the gmail quota pacer reads the published per-user budget at the cost of the format it asks. | adopted |
 | D2307 | 2026-12-12 | Adopted: the google connectors mint their items' ids — the sync had never stored one. | adopted |

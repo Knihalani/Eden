@@ -1,3 +1,4 @@
+export { type Conformance, formatConformance, measureConformance } from "./conformance";
 export { FetchErrorResult, type ListPage, type SearchQuery, type Source, type SourceResolver } from "./source";
 export { StaticSource, type StaticDoc } from "./static-source";
 export { FileSource, resolveFileSourcePath, type FileSourceSpec } from "./file-source";
