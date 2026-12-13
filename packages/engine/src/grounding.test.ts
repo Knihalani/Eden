@@ -292,6 +292,14 @@ describe("review negatives (D44)", () => {
     expect(days("march 2025 compared to april 2025").length).toBe(61);
     expect(days("our call on 12 november 2025")).toEqual(["2025-11-12"]);
     expect(days("the 12th of november 2025")).toEqual(["2025-11-12"]);
+    // A comma or "of" does not move the year away from the month (D2331).
+    expect(days("invoices for november, 2025").length).toBe(30);
+    expect(days("invoices for november of 2025").length).toBe(30);
+    const join = days("november 2024 versus november of 2025");
+    expect(join).toContain("2025-11-15");
+    expect(join).toContain("2024-11-15");
+    // A digit run's tail is no day: the order number does not disarm the pin.
+    expect(days("list invoices for order #1234 november 2025").length).toBe(30);
     // A yearless month beside its pinned instance still windows its own nearest reading (review).
     expect(days("spending in november compared to november 2024").length).toBe(60);
     // A count is not a day: the ranked enumeration reads the whole month, not the tenth of it (review).

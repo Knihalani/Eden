@@ -97,13 +97,13 @@ function nearestYear(target: number, thisYear: number, thisMonth: number): numbe
  */
 function pinnedMonths(t: string): { month: number; year: number }[] {
   const out: { month: number; year: number }[] = [];
-  for (const m of t.matchAll(new RegExp(String.raw`\b(${MONTH})\s+(\d{4})\b`, "g"))) {
+  for (const m of t.matchAll(new RegExp(String.raw`\b(${MONTH}),?\s+(?:of\s+)?(\d{4})\b`, "g"))) {
     // A count is not a day (review): "top 10 of November 2025" ranks the month's payments, so only the
     // ordinal shape ("the 12th of November") or the bare adjoined digit ("12 November") reads as a date.
     const raw = t.slice(0, m.index);
     if (/(?:of|the)\s*$/i.test(raw)) {
       if (/\d(?:st|nd|rd|th)\s*$/i.test(raw.replace(/(?:of|the)\s*$/i, ""))) continue;
-    } else if (/\d\s*$/.test(raw.replace(/(?:st|nd|rd|th)\s*$/i, ""))) continue;
+    } else if (/(?<!\d)\d{1,2}\s*$/.test(raw.replace(/(?:st|nd|rd|th)\s*$/i, ""))) continue;
     const month = MONTHS.indexOf(m[1]!.slice(0, 3));
     const year = Number(m[3]);
     if (month >= 0 && year >= 1970 && year <= 2100) out.push({ month, year });
@@ -172,10 +172,10 @@ export function timeWindow(text: string, now: number, offsetMinutes = 0): TimeWi
     monthDays(hit.year, hit.month);
   }
   const monthHits = [
-    ...t.matchAll(new RegExp(String.raw`\bin\s+(${MONTH})\b(?!\s+\d{4})`, "g")),
+    ...t.matchAll(new RegExp(String.raw`\bin\s+(${MONTH})\b(?!,?\s+(?:of\s+)?\d{4})`, "g")),
     ...t.matchAll(
       new RegExp(
-        String.raw`\b(?:compared\s+(?:to|with)|versus|vs\.?|than|and|or)\s+(?:in\s+)?(${MONTH})\b(?!\s+\d{4})`,
+        String.raw`\b(?:compared\s+(?:to|with)|versus|vs\.?|than|and|or)\s+(?:in\s+)?(${MONTH})\b(?!,?\s+(?:of\s+)?\d{4})`,
         "g",
       ),
     ),
