@@ -1776,6 +1776,9 @@ export class ContextPartner extends PartnerAsk {
       ...(askComposition ? askRender : {}),
       maxBytes: frame?.maxBytes ?? this.config.maxInjectionBytes,
       packetCoversLine: this.config.packetCoversLine,
+      // The user's own name whenever the copy knows it (D2321): the packet is their own sources, their name
+      // saturates it, and nothing ever said which name was theirs — independent of compaction, as the anchor is.
+      userIs: this.deps.cache.selfOf(s.scope),
       // The implicit address book (D2314) reads the whole scored pool, not just the items the frame keeps:
       // the reply that carries the counterparty's display name collapses behind its thread's representative,
       // and mining the kept items alone would never see it.

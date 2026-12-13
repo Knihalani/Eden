@@ -88,6 +88,7 @@ export abstract class PartnerCheck extends PartnerDelivery {
     let text = renderPacket(tagged, {
       maxBytes: this.config.maxInjectionBytes,
       packetCoversLine: this.config.packetCoversLine,
+      userIs: this.deps.cache.selfOf(s.scope),
     });
     let n = renderedCount(items, text);
     if (n === 0) {

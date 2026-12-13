@@ -6102,6 +6102,9 @@ export abstract class PartnerVerdict extends PartnerCheck {
     return {
       maxBytes: 4_000,
       packetCoversLine: this.config.packetCoversLine,
+      // The user's own name, whenever the copy knows it (D2321): the packet is built of their own sources and their
+      // name saturates it, and nothing ever said which name was theirs — independent of compaction, as the anchor is.
+      userIs: this.deps.cache.selfOf(s.scope),
       // The ask renders its own packet beside `build`'s (D2267): the window's count is its truth in either, and
       // the seats can no more carry it here than there — measured on the ask path, "how many meetings this week?"
       // answered from the noise the seats held while the count computed away in the delivery path alone.
