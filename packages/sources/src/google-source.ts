@@ -226,16 +226,45 @@ function gmailBody(part: GmailPart | undefined): string {
 
 function gmailItem(m: GmailMessage, sourceId: string): ContextItem {
   const headers = m.payload?.headers ?? [];
+  const headerAll = (name: string) =>
+    headers
+      .filter((h) => h.name.toLowerCase() === name)
+      .map((h) => h.value ?? "")
+      .filter(Boolean)
+      .join(", ");
   const header = (name: string) => headers.find((h) => h.name.toLowerCase() === name)?.value ?? "";
   const body = gmailBody(m.payload);
-  const text = [body || m.snippet || "", `\nFrom: ${header("from")}`, header("date") ? `Date: ${header("date")}` : ""]
+  // The recipients ride the text exactly as the sender does (D2343): the index reads only title and text, so
+  // the one-sided header made the answer to "what do I know about X" unfindable in every thread the user
+  // started — measured live on a real mailbox, the recipient's exact surname returned nothing though the
+  // thread sat in the copy, while first-name noise seated instead. A term saturating every mail (the user's
+  // own address on inbound) is idf noise by construction; the cap keeps a mass recipient list from crowding
+  // the body.
+  const toLine = headerAll("to").slice(0, 200);
+  const ccLine = headerAll("cc").slice(0, 200);
+  // A cap must not cut the address away: the domain is the header's most searched-for term (review of D2343),
+  // so an over-long value keeps its angle address and yields the bytes to it.
+  const capAddressed = (v: string, max: number) => {
+    if (v.length <= max) return v;
+    const addr = v.match(/<([^<>\s]+)>\s*$/)?.[1];
+    if (addr !== undefined && addr.length + 3 < max) return `${v.slice(0, max - addr.length - 3)} <${addr}>`;
+    return v.slice(0, max);
+  };
+  // The header block's bytes are reserved before the body's: a long body must not truncate the tail away —
+  // the sender, the recipients and the date are the text's whole indexing of who and when (review of D2343).
+  const tail = [
+    `\nFrom: ${capAddressed(header("from"), 200)}`,
+    toLine ? `To: ${toLine}` : "",
+    ccLine ? `Cc: ${ccLine}` : "",
+    header("date") ? `Date: ${header("date").slice(0, 60)}` : "",
+  ]
     .filter(Boolean)
-    .join("\n")
-    .slice(0, 8000);
+    .join("\n");
+  const text = `${(body || m.snippet || "").slice(0, Math.max(0, 8000 - tail.length))}${tail}`;
   // Addressing is the one signal that separates a broadcast the user's life is governed by (their own
   // travel policy, sent to them) from same-genre noise (another team's, a forwarded look-alike): content
-  // cannot tell them apart, but who the item was addressed to can. It rides in meta rather than text so
-  // retrieval wording stays clean and the discrimination layers can read it structurally.
+  // cannot tell them apart, but who the item was addressed to can. It rides in meta as well as text so
+  // retrieval wording reaches it and the discrimination layers can read it structurally.
   const meta: Record<string, string> = {};
   for (const [key, name] of [
     ["to", "to"],
@@ -247,11 +276,7 @@ function gmailItem(m: GmailMessage, sourceId: string): ContextItem {
   ] as const) {
     // All of them, not the first: a forwarded item carries one Delivered-To per hop, and the delivery
     // that reached the user can sit in any of them.
-    const value = headers
-      .filter((h) => h.name.toLowerCase() === name)
-      .map((h) => h.value ?? "")
-      .filter(Boolean)
-      .join(", ");
+    const value = headerAll(name);
     if (value) meta[key] = value.slice(0, 500);
   }
   // The mailbox's own tab classification (D2342): Gmail labels every message CATEGORY_PROMOTIONS, _SOCIAL,

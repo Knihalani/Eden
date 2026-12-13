@@ -161,6 +161,49 @@ test("gmail: the mailbox's tab classification reaches meta.category (D2342)", as
   expect(plain[0]!.meta?.category).toBeUndefined();
 });
 
+test("gmail: recipients ride the item text so the index can find them (D2343)", async () => {
+  const outbound = {
+    ...message("m1", "reaching out", "hi, a fellow founder here"),
+    labelIds: ["SENT"],
+  };
+  outbound.payload.headers.push({ name: "To", value: "Adam Rothenberg <adam@example.com>" });
+  const massed = {
+    ...message("m2", "broadcast", "hello all"),
+    labelIds: ["INBOX"],
+  };
+  massed.payload.headers.push({ name: "To", value: "x@example.com, ".repeat(40) });
+  const { fetcher } = fakeGoogle({
+    "q=reaching": { messages: [{ id: "m1" }] },
+    "q=broadcast": { messages: [{ id: "m2" }] },
+    "messages/m1": outbound,
+    "messages/m2": massed,
+  });
+  const s = new GmailSource("gmail", "mail", { tokens: { accessToken: "tok" }, fetcher });
+  const items = await s.search({ text: "reaching", limit: 5 } as never, signal);
+  expect(items[0]!.text).toContain("To: Adam Rothenberg <adam@example.com>");
+  const mass = await s.search({ text: "broadcast", limit: 5 } as never, signal);
+  expect(mass[0]!.text).toContain("To: ");
+  // The cap keeps a mass recipient list from crowding the body out of the text: 40 addresses in the
+  // header, a bounded few in the text.
+  const copies = mass[0]!.text.split("x@example.com").length - 1;
+  expect(copies).toBeLessThan(20);
+  expect(mass[0]!.text.length).toBeLessThan(8000);
+});
+
+test("gmail: a body filling the text limit never truncates the header block away (review of D2343)", async () => {
+  const long = message("m1", "Long read", "lorem ipsum dolor sit amet ".repeat(400));
+  long.payload.headers.push({ name: "To", value: "Adam Rothenberg <adam@example.com>" });
+  const { fetcher } = fakeGoogle({
+    "q=long": { messages: [{ id: "m1" }] },
+    "messages/m1": long,
+  });
+  const s = new GmailSource("gmail", "mail", { tokens: { accessToken: "tok" }, fetcher });
+  const items = await s.search({ text: "long", limit: 5 } as never, signal);
+  expect(items[0]!.text.length).toBeLessThanOrEqual(8000);
+  expect(items[0]!.text).toContain("To: Adam Rothenberg <adam@example.com>");
+  expect(items[0]!.text).toContain("From: priya@example.com");
+});
+
 test("gmail: addressing stays in meta, with every delivered-to hop", async () => {
   const addressed = {
     id: "addressed",
@@ -188,7 +231,10 @@ test("gmail: addressing stays in meta, with every delivered-to hop", async () =>
     from: "ops@example.com",
   });
   expect(item!.meta!.deliveredTo).toBeUndefined();
-  expect(item!.text).not.toContain("all@example.com");
+  // The recipients ride the text for the index (D2343); the delivery hops — the user's own address noise —
+  // stay out of it.
+  expect(item!.text).toContain("all@example.com");
+  expect(item!.text).toContain("priya@example.com");
   expect(item!.text).not.toContain("kaiav@example.com");
 });
 
