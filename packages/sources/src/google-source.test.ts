@@ -140,6 +140,27 @@ test("gmail: an empty sent folder falls through to everything else in the same p
   expect(calls.some((c) => c.includes(encodeURIComponent("-in:sent")))).toBe(true);
 });
 
+test("gmail: the mailbox's tab classification reaches meta.category (D2342)", async () => {
+  const promo = { ...message("m1", "Big sale", "deals inside"), labelIds: ["INBOX", "CATEGORY_PROMOTIONS"] };
+  const personal = { ...message("m2", "Lunch?", "see you at one"), labelIds: ["INBOX", "CATEGORY_PERSONAL"] };
+  const unlabelled = message("m3", "Plain", "no labels at all");
+  const { fetcher } = fakeGoogle({
+    "q=sale": { messages: [{ id: "m1" }] },
+    "q=lunch": { messages: [{ id: "m2" }] },
+    "q=plain": { messages: [{ id: "m3" }] },
+    "messages/m1": promo,
+    "messages/m2": personal,
+    "messages/m3": unlabelled,
+  });
+  const s = new GmailSource("gmail", "mail", { tokens: { accessToken: "tok" }, fetcher });
+  const sale = await s.search({ text: "sale", limit: 5 } as never, signal);
+  expect(sale[0]!.meta?.category).toBe("promotions");
+  const lunch = await s.search({ text: "lunch", limit: 5 } as never, signal);
+  expect(lunch[0]!.meta?.category).toBe("personal");
+  const plain = await s.search({ text: "plain", limit: 5 } as never, signal);
+  expect(plain[0]!.meta?.category).toBeUndefined();
+});
+
 test("gmail: addressing stays in meta, with every delivered-to hop", async () => {
   const addressed = {
     id: "addressed",
