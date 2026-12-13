@@ -1,8 +1,13 @@
 import { expect, test } from "bun:test";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { Scope } from "@eden/protocol";
 import { measureConformance, formatConformance } from "./conformance";
+import { FileSource } from "./file-source";
 import { CalendarSource, GmailSource, type GoogleFetch } from "./google-source";
 import { toItems } from "./mcp-source";
+import { StaticSource } from "./static-source";
 
 const scope: Scope = { tenantId: "t", userId: "u" };
 const signal = AbortSignal.timeout(5000);
@@ -69,7 +74,7 @@ test("conformance: the historical gmail gap — items minted without addressing 
   expect(c.threadable).toBe(0);
 });
 
-test("conformance: a calendar page is timed and addressed through its own shape (start, people)", async () => {
+test("conformance: a calendar page is timed but its attendees are not yet structural", async () => {
   const { fetcher } = fakeGoogle({
     events: {
       items: [
@@ -148,10 +153,48 @@ test("conformance: document-shaped items score exactly the metadata they carry",
   expect(c.threadable).toBe(0);
 });
 
-test("conformance: duplicated ids count once — the dedup-breaking case is measured", () => {
+test("conformance: duplicated ids or refs fail both copies — the dedup-breaking case is measured", () => {
   const c = measureConformance([
     { id: "s:x", sourceId: "s", ref: "x", title: "one", text: "a" },
     { id: "s:x", sourceId: "s", ref: "x", title: "one again", text: "b" },
+    { id: "s:y", sourceId: "s", ref: "x", title: "same ref", text: "c" },
   ]);
-  expect(c.identified).toBe(0.5);
+  expect(c.identified).toBe(0);
+});
+
+test("conformance: a file connector's mail-shaped item carries the mail contract", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "eden-conformance-"));
+  try {
+    writeFileSync(
+      join(dir, "policy.eml"),
+      "Subject: Updated travel policy\nFrom: Priya Raman <priya@company.example>\nTo: all-staff@company.example\n\nForwarding the policy.",
+    );
+    const s = new FileSource("files", "local files", { paths: [dir] });
+    const page = await s.list(scope, undefined, 10, signal);
+    expect(page.items.length).toBe(1);
+    const c = measureConformance(page.items);
+    expect(formatConformance(c)).toBe("identified 1/1, timed 1/1, authored 1/1, addressed 1/1, threadable 1/1");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("conformance: a static source's document baseline is measured through the connector itself", async () => {
+  const s = new StaticSource("docs", "reference docs", [
+    { ref: "a", title: "plain note", text: "no metadata at all" },
+    { ref: "b", title: "timed note", text: "with a date", updatedAt: 1733000000000 },
+  ]);
+  const items = await s.search({ scope, text: "note", entities: [], limit: 10 });
+  expect(items.length).toBe(2);
+  const c = measureConformance(items);
+  expect(c.identified).toBe(1);
+  expect(c.timed).toBe(0.5);
+});
+
+test("conformance: malformed timing metadata does not count as timed", () => {
+  const c = measureConformance([
+    { id: "s:a", sourceId: "s", ref: "a", title: "bad start", text: "x", meta: { start: "not a date" } },
+    { id: "s:b", sourceId: "s", ref: "b", title: "nan", text: "x", updatedAt: Number.NaN },
+  ]);
+  expect(c.timed).toBe(0);
 });

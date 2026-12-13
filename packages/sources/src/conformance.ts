@@ -27,9 +27,9 @@ function threadKey(item: ContextItem): { subject: string; parties: number } {
 export interface Conformance {
   /** Items measured. */
   count: number;
-  /** Fraction with a nonempty, distinct id and ref: indexing, dedup, fetch-by-ref (D2307). */
+  /** Fraction whose nonempty id and ref are each unique on the page: indexing, dedup, fetch-by-ref (D2307). */
   identified: number;
-  /** Fraction carrying when they changed (`updatedAt`, or `meta.start` for event-shaped): recency, windows, depth. */
+  /** Fraction carrying a valid change time (`updatedAt`, or `meta.start` for event-shaped): recency, windows, depth. */
   timed: number;
   /** Fraction naming who wrote them in `meta.from` (an address): attribution, self-exclusion, outbound lanes. */
   authored: number;
@@ -51,7 +51,7 @@ function capabilities(item: ContextItem): {
 } {
   const key = threadKey(item);
   return {
-    timed: item.updatedAt !== undefined || (item.meta?.start ?? "") !== "",
+    timed: Number.isFinite(item.updatedAt) || !Number.isNaN(Date.parse(item.meta?.start ?? "")),
     authored: hasAddress(item.meta?.from),
     addressed: ["to", "cc", "people"].some((k) => hasAddress(item.meta?.[k])),
     threadable: key.subject !== "" && key.parties > 0,
@@ -60,16 +60,19 @@ function capabilities(item: ContextItem): {
 
 /** The capabilities one page of a source's items supports, as fractions of the page. An empty page measures nothing. */
 export function measureConformance(items: ContextItem[]): Conformance {
-  const ids = new Set<string>();
+  const ids = new Map<string, number>();
+  const refs = new Map<string, number>();
+  for (const item of items) {
+    if (item.id) ids.set(item.id, (ids.get(item.id) ?? 0) + 1);
+    if (item.ref) refs.set(item.ref, (refs.get(item.ref) ?? 0) + 1);
+  }
   let identified = 0;
   let timed = 0;
   let authored = 0;
   let addressed = 0;
   let threadable = 0;
   for (const item of items) {
-    const hasId = item.id.length > 0 && item.ref.length > 0 && !ids.has(item.id);
-    ids.add(item.id);
-    if (hasId) identified += 1;
+    if (ids.get(item.id) === 1 && refs.get(item.ref) === 1) identified += 1;
     const caps = capabilities(item);
     if (caps.timed) timed += 1;
     if (caps.authored) authored += 1;
