@@ -175,7 +175,7 @@ function readUnmaskedChar(state: HeaderScanState, char: string, index: number): 
 
 /** A header scanned once: comments blanked in place, and every quoted string's span recorded for the bare scan. */
 function scanAddressHeader(value: string): { visible: string; quotes: Span[] } {
-  const state: HeaderScanState = { chars: [...value], quoted: false, escaped: false, depth: 0, quotes: [] };
+  const state: HeaderScanState = { chars: value.split(""), quoted: false, escaped: false, depth: 0, quotes: [] };
   for (const [index, char] of state.chars.entries()) {
     if (state.depth > 0) blankCommentChar(state, char, index);
     else readUnmaskedChar(state, char, index);
@@ -190,33 +190,27 @@ function whitespaceBefore(value: string, index: number): number {
   return end;
 }
 
-function openingQuoteBefore(value: string, end: number): number {
+function separatorBefore(value: string, end: number, quotes: readonly Span[]): number {
   for (let i = end - 1; i >= 0; i--) {
-    if (value[i] !== '"') continue;
-    let slashes = 0;
-    for (let j = i - 1; j >= 0 && value[j] === "\\"; j--) slashes++;
-    if (slashes % 2 === 0) return i;
+    if ((value[i] === "," || value[i] === ";" || value[i] === ":") && !inSpans(quotes, i)) return i;
   }
   return -1;
 }
 
-function separatorBefore(value: string, end: number): number {
-  for (let i = end - 1; i >= 0; i--) {
-    if (value[i] === "," || value[i] === ";" || value[i] === ":") return i;
-  }
-  return -1;
+function quoteDelimiterAt(quotes: readonly Span[], index: number): boolean {
+  return quotes.some((span) => span.from === index || span.to === index + 1);
 }
 
 /** The display immediately before an angle address, and where the whole address's match begins. */
-function displayBefore(value: string, angleAt: number): { display: string; from: number } {
+function displayBefore(value: string, angleAt: number, quotes: readonly Span[]): { display: string; from: number } {
   const end = whitespaceBefore(value, angleAt);
-  if (end > 0 && value[end - 1] === '"') {
-    const open = openingQuoteBefore(value, end - 1);
-    if (open >= 0) return { display: value.slice(open + 1, end - 1), from: open };
-  }
-  let from = separatorBefore(value, end) + 1;
+  let from = separatorBefore(value, end, quotes) + 1;
   while (from < end && /\s/.test(value[from]!)) from++;
-  return { display: value.slice(from, end), from };
+  let display = "";
+  for (let i = from; i < end; i++) {
+    if (!quoteDelimiterAt(quotes, i)) display += value[i];
+  }
+  return { display, from };
 }
 
 function inSpans(spans: readonly Span[], index: number): boolean {
@@ -229,7 +223,7 @@ export function addressPairs(value: string): { display: string; email: string }[
   const angled: { display: string; email: string; from: number; to: number }[] = [];
   for (const m of visible.matchAll(ANGLE_EMAIL)) {
     if (inSpans(quotes, m.index)) continue;
-    const before = displayBefore(visible, m.index);
+    const before = displayBefore(visible, m.index, quotes);
     angled.push({ display: before.display, email: m[1]!, from: before.from, to: m.index + m[0].length });
   }
   const pairs: { display: string; email: string; at: number }[] = angled.map(({ display, email, from }) => ({

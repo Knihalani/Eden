@@ -138,6 +138,23 @@ describe("inferMailboxOwners: confident, recipients-only, alias-aware", () => {
     ]);
   });
 
+  test("supplementary Unicode before an angle does not shift later address spans", () => {
+    const display = `Dana ${"🙂".repeat(20)}`;
+    expect(addressPairs(`"${display}" <dana@kaymail.co>, "Rob Carter" <rob@kaymail.co>`)).toEqual([
+      { display, email: "dana@kaymail.co" },
+      { display: "Rob Carter", email: "rob@kaymail.co" },
+    ]);
+  });
+
+  test("mixed quoted and unquoted display words keep the whole display", () => {
+    expect(addressPairs('Dana "A. Lee" <dana@kaymail.co>')).toEqual([
+      { display: "Dana A. Lee", email: "dana@kaymail.co" },
+    ]);
+    expect(addressPairs('"Dana, A." Lee <dana@kaymail.co>')).toEqual([
+      { display: "Dana, A. Lee", email: "dana@kaymail.co" },
+    ]);
+  });
+
   test("a canonical owner's Gmail variant is never inferred as a group list", () => {
     const queue = [1, 2].map((i) => item(`g${i}`, "Mail", "Body", { to: "team+list@gmail.com" }));
     expect(inferGroupLists(queue, ["team@gmail.com"])).toEqual([]);
