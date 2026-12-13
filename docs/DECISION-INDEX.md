@@ -120,6 +120,7 @@ Statuses are read from the text by heuristics, so read the row before relying on
 | D2340 | 2026-12-13 | Adopted: an empty phased first walk falls through to the next phase inside the same list call. | adopted |
 | D2341 | 2026-12-13 | Adopted: setup probes llama.cpp's port with the model-list shape as the whole test. | adopted |
 | D2342 | 2026-12-13 | Adopted: gmail's own tab classification rides in the item's meta. | adopted |
+| D2343 | 2026-12-13 | Adopted: a mail's recipients ride its text exactly as its sender does, so the index can find them. | adopted |
 | D2337 | 2026-12-13 | Adopted: a calendar event's attendees ride in the item's structure, not its text alone. | adopted |
 | D2336 | 2026-12-13 | Adopted: a row's writer and recipients keep their roles in the item's structure, beside the people union. | adopted |
 | D2309 | 2026-12-12 | Adopted: one thread seats once — the collapse is by conversation, not content. | adopted |
