@@ -208,7 +208,7 @@ export class SharedFrozenDisk implements FrozenDisk {
 
   /** Thawed: the local file goes (D425); the store keeps the failover copy (D992). */
   thawed(scope: Scope): void {
-    this.local.delete(scope);
+    this.local.thawed(scope);
   }
 
   sweep(now: number): number {
