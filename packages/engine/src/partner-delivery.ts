@@ -75,53 +75,7 @@ import type { Trace, UsageRecord } from "./trace";
 import { distinctiveTokens, type Outstanding } from "./usage";
 import { PartnerCore } from "./partner-core";
 import type { Copy, Cue, ItemLines, PacketFrame, Recorded, Scored, Session, Undo } from "./partner";
-
-/** The contact verbs' stem shapes, as the lane's topic test reads them (`CONTACT_WORDS` less "out": a bare
- * "out" marks no contact — "out of office" is no verb). */
-const CONTACT_VERB_STEMS = new Set([
-  "reach",
-  "contact",
-  "email",
-  "speak",
-  "spoke",
-  "spoken",
-  "talk",
-  "messag",
-  "write",
-  "wrote",
-  "written",
-  "sent",
-  "send",
-  "ping",
-  "touch",
-]);
-
-/** The contact verbs plus their particles: never a topic, whichever side of the verb they fall on. */
-const CONTACT_WORDS = new Set([...CONTACT_VERB_STEMS, "out"]);
-
-/**
- * The contact enumeration's own topic (D2323): the content words within a few words of the cue's contact
- * verbs. A composite instruction ("find X … cut any I've reached out to") reads as one cue, and the main
- * intent's procedural vocabulary — the search, the web, the startup — is no part of the contact topic:
- * measured live, the composite seated org threads matching its noise where the plain ask seated every
- * outreach thread. The topic attaches to the contact verb wherever the verb appears — "angel investors I
- * should reach out to" carries it as much as the cross-off clause — so the window needs no anaphora
- * resolution. Empty, the lane reads the cue as before: an anaphoric bare clause has no worse answer.
- */
-export function contactTopicWords(raw: string): Set<string> {
-  const words = [...tokenize(raw, new Vocab())];
-  const stems = words.map((w) => stemWord(w));
-  const out = new Set<string>();
-  for (let i = 0; i < words.length; i++) {
-    if (!CONTACT_VERB_STEMS.has(stems[i]!)) continue;
-    for (let j = Math.max(0, i - 6); j <= Math.min(words.length - 1, i + 6); j++) {
-      if (j === i) continue;
-      if (isStopword(words[j]!) || CONTACT_WORDS.has(stems[j]!)) continue;
-      out.add(stems[j]!);
-    }
-  }
-  return out;
-}
+import { scanContactTopic } from "./contact-topic";
 import {
   EXPLAIN_TRACES,
   HELD_CHARS,
@@ -1367,8 +1321,9 @@ export abstract class PartnerDelivery extends PartnerCore {
     const contactAsk =
       this.config.contactLane && groups !== undefined && groups.length > 0 && CONTACT_ASK.test(cue.raw);
     // The lane's topic is the contact clause's own (D2323): in a composite instruction the rest of the cue is
-    // another intent's noise. Null when the window finds nothing — the lane then reads the cue as before.
-    const contactTopic = contactAsk ? contactTopicWords(cue.raw) : null;
+    // another intent's noise. When the window finds nothing, the lane falls back to the cue's remaining content
+    // words, with the instruction's own machinery still excluded.
+    const contactScan = contactAsk ? scanContactTopic(cue.raw) : null;
     const outbound = contactAsk ? this.outboundOf(s, cache) : new Set<string>();
     if (outbound.size > 0) {
       const missing = [...outbound].filter((id) => !found.some((f) => f.item.id === id));
@@ -1422,10 +1377,12 @@ export abstract class PartnerDelivery extends PartnerCore {
               covered += g.idf;
               matched++;
               // The groups are content words by construction (the junk is stopwords, never grouped), so any
-              // non-contact match is the ask's topic — no idf bar: in a mailbox saturated with the topic its
-              // own word's idf sinks below any fixed bar though it still discriminates (D2318).
+              // match outside the contact verbs and the composite instruction's operational words is the ask's
+              // topic — no idf bar: in a mailbox saturated with the topic its own word's idf sinks below any
+              // fixed bar though it still discriminates (D2318).
               topicHit ||=
-                contactTopic !== null && contactTopic.size > 0 ? contactTopic.has(g.stem) : !CONTACT_WORDS.has(g.stem);
+                contactScan !== null &&
+                (contactScan.topic.size > 0 ? contactScan.topic.has(g.stem) : !contactScan.noise.has(g.stem));
             }
           }
           coverage = total > 0 ? covered / total : 0;
