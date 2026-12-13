@@ -19,7 +19,7 @@ import {
   type ReaderKind,
 } from "./reader";
 import { itemMark } from "./push-check";
-import { dayOf, startDay, timeWindow } from "./grounding";
+import { CONTACT_ASK, dayOf, startDay, timeWindow } from "./grounding";
 import { stripFormInstructions, isImperative, MORE_VERBS } from "./probes";
 import {
   ASK_BEHIND,
@@ -322,7 +322,9 @@ export abstract class PartnerAsk extends PartnerVerdict {
     }
     if (gloss) cue.gloss = gloss;
     if (root) cue.span = root.id;
-    const limit = request.maxItems ?? 5;
+    // A contact enumeration asks for the roster, not the few best (D2319): seat `contactEnumItems` of them unless
+    // the caller passed its own count — the plugin path never does, and the byte budget caps the render either way.
+    const limit = request.maxItems ?? (CONTACT_ASK.test(cue.raw) ? this.config.contactEnumItems : 5);
     // `readerPushBehind`: the push reads the index as it stands while the sync's poll runs behind (the agent's asks
     // wait for it only with `askBehind` off, D430). Its second reading, once the poll has stored something, reuses the
     // first one's search.
