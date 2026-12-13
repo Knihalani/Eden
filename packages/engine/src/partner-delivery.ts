@@ -8,11 +8,11 @@ import {
   type Scope,
 } from "@eden/protocol";
 import { capOldest, decrementCount, reinsert, tokenize, Vocab } from "@eden/primitives";
-import { nearDuplicate, type Sketch } from "./cache";
+import { nearDuplicate, type ItemCache, type Sketch } from "./cache";
 import { ASK_FAMILY, stemWord } from "./intent";
 import { gateOf } from "./conflict";
 import { cardNames, CLEARED_STATES, couldClear, type CardNames, STANDING_KINDS, type Card } from "./cards";
-import { forwardDays, NEXT_EVENT, sameThread, startDay } from "./grounding";
+import { CONTACT_ASK, forwardDays, NEXT_EVENT, sameThread, startDay } from "./grounding";
 
 /**
  * The sender-position tokens of a mail-shaped item (D2225): the display name's alphabetic words plus the domain's
@@ -177,6 +177,15 @@ export const UNVERIFIABLE_HOLD_MS = 10 * 60_000;
 
 /** Concurrent stream subscribers per session: enough for app processes, bounded against a forgotten-loop client. */
 export const MAX_PENDING_WATCHERS = 16;
+
+/**
+ * Whether the party string reads as the user themself (D2318): their whole name, or their first name anywhere in
+ * it at three letters or more — the address's own local part ("kaiav.nihalani@") never spells the bare first
+ * name before its @, so the test reads the party whole rather than a `<first@` shape.
+ */
+function ownPartyOf(party: string, selfLow: string, first: string): boolean {
+  return party.includes(selfLow) || (first.length >= 3 && party.includes(first));
+}
 
 export abstract class PartnerDelivery extends PartnerCore {
   private pendingWatchers = new Map<string, Set<(pending: number) => void>>();
@@ -970,6 +979,32 @@ export abstract class PartnerDelivery extends PartnerCore {
   // ── retrieval ──
 
   /**
+   * The user's own outbound items' ids (`contactLane`, D2318): sent mail with someone else in the recipients —
+   * self-addressed mail (a note to oneself, an agent's own report) is no contact, and the address's own local
+   * part ("kaiav.nihalani@") never spells the bare first name before its @, so the party test reads the whole
+   * string. Empty when no own name stands out: there is no lane without it.
+   */
+  private outboundOf(s: Session, cache: ItemCache): Set<string> {
+    const out = new Set<string>();
+    const self = cache.selfOf(s.scope);
+    if (!self) return out;
+    const selfLow = self.toLowerCase();
+    const first = selfLow.split(" ")[0]!;
+    for (const item of cache.liveItems(s.scope, this.now())) {
+      const from = item.meta?.from ?? "";
+      if (!from || !item.meta?.to) continue;
+      if (!ownPartyOf(from.toLowerCase(), selfLow, first)) continue;
+      const other = item.meta.to
+        .toLowerCase()
+        .split(/[,;]/)
+        .some((party: string) => party.trim() !== "" && !ownPartyOf(party, selfLow, first));
+      if (!other) continue;
+      out.add(item.id);
+    }
+    return out;
+  }
+
+  /**
    * Scores cached items for a cue: idf-weighted query coverage, plus a bonus when the item names a cue entity as
    * whole terms ("Al" never matches "also"). Both come from the cache's index: the item's text is never rescanned.
    */
@@ -998,7 +1033,7 @@ export abstract class PartnerDelivery extends PartnerCore {
     // variants once — at the group's rarest variant's idf — so "emergency" meets "emergencies" and "who manages"
     // meets "landlord agent" without a common synonym outscoring the topic. Terms no live item holds are left out:
     // a freed word's idf still weighs positive and would punish the survivors.
-    let groups: { ids: number[]; idf: number }[] | undefined;
+    let groups: { ids: number[]; idf: number; stem: string }[] | undefined;
     if (options.expand || options.stemOnly) {
       groups = [];
       const seen = new Set<string>();
@@ -1019,7 +1054,7 @@ export abstract class PartnerDelivery extends PartnerCore {
         if (ids.size === 0) continue;
         let idf = 0;
         for (const other of ids) idf = Math.max(idf, cache.idfOf(s.scope, other));
-        groups.push({ ids: [...ids], idf });
+        groups.push({ ids: [...ids], idf, stem });
       }
       if (groups.length > 0) {
         query.length = 0;
@@ -1226,6 +1261,38 @@ export abstract class PartnerDelivery extends PartnerCore {
       const missing = [...semantic.keys()].filter((id) => !found.some((f) => f.item.id === id));
       for (const h of cache.hits(s.scope, missing, this.now())) found.push(h);
     }
+    // `contactLane` (D2318): the first-person contact enumeration ("which investors have I reached out to?")
+    // is answered by the user's own outbound mail — the contact event is structural, never vocabulary: measured
+    // on a real mailbox, template outreach threads matched the question's own words while an engaged thread
+    // whose first touch was casual said none of them and never entered the pool, though it is exactly an
+    // answer. The lane reads the user's own sent items as candidates; the topic test and the floor below are
+    // what seat them, so candidacy here can be wide. No own name stands out, there is no lane.
+    const contactAsk =
+      this.config.contactLane && groups !== undefined && groups.length > 0 && CONTACT_ASK.test(cue.raw);
+    const outbound = contactAsk ? this.outboundOf(s, cache) : new Set<string>();
+    if (outbound.size > 0) {
+      const missing = [...outbound].filter((id) => !found.some((f) => f.item.id === id));
+      for (const h of cache.hits(s.scope, missing, this.now())) found.push(h);
+    }
+    // The contact verbs themselves are no topic: every held item of the lane matches them, so they cannot tell
+    // the ask's topic from the rest of the sent folder — and a junk word's idf never reaches the bar either.
+    const CONTACT_WORDS = new Set([
+      "reach",
+      "contact",
+      "email",
+      "speak",
+      "spoke",
+      "talk",
+      "messag",
+      "write",
+      "wrote",
+      "sent",
+      "send",
+      "ping",
+      "touch",
+      "out",
+    ]);
+
     // `syncPollBehind`: an item delivered from a copy since edited at its source is news again, though the ledger has
     // it and its old words are near the new (D40: what the agent was given must not stand once superseded).
     const revised = new Set(
@@ -1260,6 +1327,7 @@ export abstract class PartnerDelivery extends PartnerCore {
         // of one word is credited that word once, not once per variant.
         let coverage = h.coverage;
         let matched = h.matched;
+        let topicHit = false;
         if (groups !== undefined && groups.length > 0) {
           let total = 0;
           let covered = 0;
@@ -1269,6 +1337,10 @@ export abstract class PartnerDelivery extends PartnerCore {
             if (cache.holdsAny(s.scope, h.doc, g.ids)) {
               covered += g.idf;
               matched++;
+              // The groups are content words by construction (the junk is stopwords, never grouped), so any
+              // non-contact match is the ask's topic — no idf bar: in a mailbox saturated with the topic its
+              // own word's idf sinks below any fixed bar though it still discriminates (D2318).
+              topicHit ||= !CONTACT_WORDS.has(g.stem);
             }
           }
           coverage = total > 0 ? covered / total : 0;
@@ -1288,9 +1360,14 @@ export abstract class PartnerDelivery extends PartnerCore {
         // entity flag is the same common word worn in the body.
         const senderHitIndex = senderHitOf(h.item, senderEntities);
         const senderHit = senderHitIndex >= 0;
+        // The lane's bonus lifts the user's own outbound mail that holds the ask's topic: structural evidence
+        // of contact, added as the entity bonus is — a floor measured live flattened every lane item to one
+        // score and destroyed the ordering within the lane, which is exactly the discrimination the ask needs.
+        const contactHit = outbound.has(h.item.id) && topicHit;
         const score =
           Math.max(coverage * noise, denseScored, timedFloor) +
           (entityHit ? this.config.entityBonus * noise : 0) +
+          (contactHit ? this.config.contactLaneScore * noise : 0) +
           (senderHit ? this.config.senderBonus * (entityWeight[senderHitIndex] ?? 1) * noise : 0);
         const scored: Scored = { item: h.item, matched, score, sketch: h.sketch, doc: h.doc };
         if (timedIds.has(h.item.id)) scored.timedSynthesis = true;
@@ -1311,6 +1388,7 @@ export abstract class PartnerDelivery extends PartnerCore {
         scored.admit =
           Math.max(coverage * admitW, denseAdmit, timedFloor) +
           (entityHit ? this.config.entityBonus * admitW : 0) +
+          (contactHit ? this.config.contactLaneScore * admitW : 0) +
           (senderHit ? this.config.senderBonus * (entityWeight[senderHitIndex] ?? 1) * admitW : 0);
         if (cosine !== undefined) scored.semantic = cosine;
         if (people.length > 0) scored.beyond = beyondOf(h.doc);

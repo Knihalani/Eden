@@ -64,6 +64,19 @@ export interface EngineConfig {
   timedSynthesis: boolean;
   /** The windowed item's floor under `timedSynthesis`: above zero-coverage noise, below a real lexical hit. */
   timedSynthesisScore: number;
+  /**
+   * `contactLane` (D2318): an enumeration of who the user has been in contact with ("which investors have I
+   * reached out to?") is answered by the user's own outbound mail — the contact event is structural, not
+   * vocabulary: measured on a real mailbox, the template outreach threads matched the question's exact words
+   * while a genuinely engaged thread whose first touch was casual never said them and sank below the pool cut,
+   * though it is exactly an answer. The lane scans the user's own sent items into candidacy and adds
+   * `contactLaneScore` to those holding a topic word of the question — additive, as the entity bonus is: a
+   * floor measured live flattened every lane item to one score and destroyed the ordering within the lane,
+   * which is exactly the discrimination the ask needs. Self-addressed mail is no contact and stays out.
+   */
+  contactLane: boolean;
+  /** The outbound item's bonus under `contactLane`: enough to lead noise that shares the question's words. */
+  contactLaneScore: number;
   /** Distinct query terms an item must hold to be delivered without the model. One shared word is not evidence. */
   minMatchedTerms: number;
   /**
@@ -1094,6 +1107,8 @@ export const DEFAULT_CONFIG: EngineConfig = {
   senderBonus: 1.2,
   timedSynthesis: true,
   timedSynthesisScore: 1.1,
+  contactLane: true,
+  contactLaneScore: 2,
   minMatchedTerms: 2,
   fallbackMatchedTerms: 3,
   fallbackScore: 0.8,
