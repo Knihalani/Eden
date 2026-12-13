@@ -9,6 +9,7 @@ import {
   verdictMessages,
   type CardScreenDeps,
 } from "./cards";
+import { addressPairs } from "./mailbox";
 
 const NOW = Date.parse("2026-10-27T09:00:00Z");
 const scope: Scope = { tenantId: "t1", userId: "u1" };
@@ -85,6 +86,85 @@ describe("inferMailboxOwners: confident, recipients-only, alias-aware", () => {
     expect(owners).toContain("user@kaymail.co");
     expect(owners).toContain("user@alias-kaymail.co");
     expect(owners).not.toContain("other@kaymail.co");
+  });
+
+  test("consumer Gmail recipient variants count as one mailbox", () => {
+    const queue = [1, 2, 3, 4, 5].map((i) => mail(`g${i}`, `robin.carter+list${i}@gmail.com`));
+    expect(inferMailboxOwners(queue)).toEqual(["robincarter@gmail.com"]);
+  });
+
+  test("verdict input marks a canonical owner's Gmail variants inline", () => {
+    const owners = ["robincarter@gmail.com"];
+    const msgs = verdictMessages([item("g1", "Mail", "Body", { to: "robin.carter+list@gmail.com" })], owners);
+    const user = msgs.find((m) => m.role === "user")!.content;
+    expect(user).toContain("robin.carter+list@gmail.com [the user's own address]");
+  });
+
+  test("verdict input marks a bare owned Gmail variant beside an angled recipient", () => {
+    const msgs = verdictMessages(
+      [item("g1", "Mail", "Body", { to: "Dana Lee <dana@corp-mail.co>, robin.carter+list@gmail.com" })],
+      ["robincarter@gmail.com"],
+    );
+    const user = msgs.find((m) => m.role === "user")!.content;
+    expect(user).toContain("robin.carter+list@gmail.com [the user's own address]");
+  });
+
+  test("a display name mentioning the user's Gmail alias is not marked as the mailbox", () => {
+    const msgs = verdictMessages(
+      [item("g1", "Mail", "Body", { to: '"robincarter@gmail.com" <dana@corp-mail.co>' })],
+      ["robincarter@gmail.com"],
+    );
+    const user = msgs.find((m) => m.role === "user")!.content;
+    expect(user).not.toContain("robincarter@gmail.com [the user's own address]");
+  });
+
+  test("an address inside a header comment is not a recipient", () => {
+    expect(addressPairs("robin@kaymail.co (copied as dana@corp-mail.co)")).toEqual([
+      { display: "", email: "robin@kaymail.co" },
+    ]);
+  });
+
+  test("literal parentheses survive inside quoted display names", () => {
+    expect(addressPairs('"Acme (UK)" <acme@corp-mail.co>, "Acme (US)" <acme-us@corp-mail.co>')).toEqual([
+      { display: "Acme (UK)", email: "acme@corp-mail.co" },
+      { display: "Acme (US)", email: "acme-us@corp-mail.co" },
+    ]);
+  });
+
+  test("a quoted group name is never a recipient", () => {
+    expect(addressPairs('"Investors (dana@corp-mail.co)": rob@kaymail.co, elena@kaymail.co')).toEqual([
+      { display: "", email: "rob@kaymail.co" },
+      { display: "", email: "elena@kaymail.co" },
+    ]);
+  });
+
+  test("supplementary Unicode before an angle does not shift later address spans", () => {
+    const display = `Dana ${"🙂".repeat(20)}`;
+    expect(addressPairs(`"${display}" <dana@kaymail.co>, "Rob Carter" <rob@kaymail.co>`)).toEqual([
+      { display, email: "dana@kaymail.co" },
+      { display: "Rob Carter", email: "rob@kaymail.co" },
+    ]);
+  });
+
+  test("mixed quoted and unquoted display words keep the whole display", () => {
+    expect(addressPairs('Dana "A. Lee" <dana@kaymail.co>')).toEqual([
+      { display: "Dana A. Lee", email: "dana@kaymail.co" },
+    ]);
+    expect(addressPairs('"Dana, A." Lee <dana@kaymail.co>')).toEqual([
+      { display: "Dana, A. Lee", email: "dana@kaymail.co" },
+    ]);
+  });
+
+  test("a canonical owner's Gmail variant is never inferred as a group list", () => {
+    const queue = [1, 2].map((i) => item(`g${i}`, "Mail", "Body", { to: "team+list@gmail.com" }));
+    expect(inferGroupLists(queue, ["team@gmail.com"])).toEqual([]);
+  });
+
+  test("a display name mentioning an address is never recipient ownership evidence", () => {
+    const queue = [1, 2, 3, 4].map((i) =>
+      item(`d${i}`, "Mail", `from: sender@corp-mail.co\nto: "user@kaymail.co" <other@kaymail.co>\n\nBody ${i}`),
+    );
+    expect(inferMailboxOwners(queue)).not.toContain("user@kaymail.co");
   });
 
   test("an injection-shaped recipient can never reach the output", () => {

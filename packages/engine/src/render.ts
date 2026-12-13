@@ -4,6 +4,7 @@ import { sanitizeForStore } from "@eden/redact";
 import { safeBlock, safeLine } from "./line";
 import { isStopword, readWordUnit, WORD_UNITS } from "./text";
 import { checkedFact } from "./checked-facts";
+import { addressPairs, ownerAddressKey } from "./mailbox";
 import { stemWord } from "./intent";
 
 /**
@@ -13,32 +14,47 @@ import { stemWord } from "./intent";
  * addressing, outside the parts compaction's scoring reads — measured live on a real mailbox, a compacted frame of
  * outreach threads carried the pitch boilerplate of each and not one investor's name.
  */
-/** An address header's (display, email) pairs: angled first, bare addresses when no angle carries one. */
-function addressPairs(value: string): { display: string; email: string }[] {
-  const pairs: { display: string; email: string }[] = [];
-  for (const m of value.matchAll(/(?:"([^"]+)"|([^,<]+?))??\s*<([^<>\s]+@[^<>\s]+)>/g)) {
-    pairs.push({ display: (m[1] ?? m[2] ?? "").trim(), email: m[3]! });
-  }
-  if (pairs.length > 0) return pairs;
-  for (const m of value.matchAll(/[\w.+-]+@[\w.-]+\.[a-zA-Z]{2,}/g)) pairs.push({ display: "", email: m[0] });
-  return pairs;
+/** Who the user is evidenced to be, normalized once for a scan: exact owned addresses, then the name heuristic. */
+interface OwnIdentity {
+  selfLow: string;
+  first: string;
+  firstWord?: RegExp;
+  flatSelf: string;
+  addresses?: ReadonlySet<string>;
 }
 
-/** Whether the party is the user themself: their name in the display, or their first name before the @. */
-function ownParty(display: string, email: string, selfLow: string, first: string): boolean {
-  if (!selfLow) return false;
+function ownIdentity(self: string | null | undefined, userAddresses?: readonly string[]): OwnIdentity {
+  const selfLow = (self ?? "").toLowerCase();
+  const first = selfLow.split(/\s+/)[0] ?? "";
+  return {
+    selfLow,
+    first,
+    firstWord: first ? new RegExp(`(?:^|[^\\p{L}])${escapeRegExp(first)}(?=[^\\p{L}]|$)`, "u") : undefined,
+    flatSelf: selfLow.replace(/[^a-z0-9]/g, ""),
+    addresses: userAddresses?.length ? new Set(userAddresses.map(ownerAddressKey)) : undefined,
+  };
+}
+
+/**
+ * Whether the party is the user themself: their owned address, their name in the display, or their first name
+ * before the @.
+ */
+function ownParty(display: string, email: string, own: OwnIdentity): boolean {
+  // Exact ownership evidence is the whole filter when it exists: the name heuristic would otherwise swallow
+  // a same-first-name contact at a different address.
+  if (own.addresses) return own.addresses.has(ownerAddressKey(email));
+  if (!own.selfLow) return false;
   const d = display.toLowerCase();
   // The first name reads as a word, not a substring: "al" is inside "Sally", and Sally Chen is not Al Rivera.
-  const firstWord = !!first && new RegExp(`(?:^|[^\\p{L}])${escapeRegExp(first)}(?=[^\\p{L}]|$)`, "u").test(d);
+  const firstWord = own.firstWord?.test(d) === true;
   // Bare-address forms of the user's own mail: the local part flattened reads the full name
   // ("alrivera", "kaiav.nihalani"), which a first-name prefix never matches.
-  const flatSelf = selfLow.replace(/[^a-z0-9]/g, "");
   const flatLocal = (email.toLowerCase().split("@")[0] ?? "").replace(/[^a-z0-9]/g, "");
   return (
-    d.includes(selfLow) ||
+    d.includes(own.selfLow) ||
     firstWord ||
-    email.toLowerCase().startsWith(`${first}@`) ||
-    (flatSelf.length > 2 && flatLocal === flatSelf)
+    email.toLowerCase().startsWith(`${own.first}@`) ||
+    (own.flatSelf.length > 2 && flatLocal === own.flatSelf)
   );
 }
 
@@ -136,11 +152,11 @@ function mineGreetings(
 export function mineAddressBook(
   items: readonly { meta?: Record<string, string>; text?: string }[],
   self: string | null | undefined,
+  userAddresses?: readonly string[],
 ): Map<string, string> {
   const book = new Map<string, string>();
-  const selfLow = (self ?? "").toLowerCase();
-  const first = selfLow.split(/\s+/)[0] ?? "";
-  const own = (display: string, email: string) => ownParty(display, email, selfLow, first);
+  const identity = ownIdentity(self, userAddresses);
+  const own = (display: string, email: string) => ownParty(display, email, identity);
   for (const item of items) {
     if (!item.meta) continue;
     for (const key of ["to", "cc", "from"] as const) {
@@ -170,13 +186,11 @@ function partyOf(
 
 function counterpartyOf(
   meta: Record<string, string> | undefined,
-  self: string | null | undefined,
+  identity: OwnIdentity,
   book?: ReadonlyMap<string, string>,
 ): string {
   if (!meta) return "";
-  const selfLow = (self ?? "").toLowerCase();
-  const first = selfLow.split(/\s+/)[0] ?? "";
-  const own = (display: string, email: string) => ownParty(display, email, selfLow, first);
+  const own = (display: string, email: string) => ownParty(display, email, identity);
   for (const key of ["to", "cc", "from"] as const) {
     const value = meta[key];
     if (!value) continue;
@@ -192,14 +206,16 @@ export function rosterCounterparties(
   options: {
     self?: string | null;
     userIs?: string | null;
+    userAddresses?: readonly string[];
     names?: ReadonlyMap<string, string>;
   },
 ): { item: ContextItem; whom: string }[] {
-  const self = options.self ?? options.userIs;
+  const self = options.userIs ?? (options.userAddresses?.length ? null : options.self);
+  const identity = ownIdentity(self, options.userAddresses);
   const seen = new Set<string>();
   const out: { item: ContextItem; whom: string }[] = [];
   for (const item of items) {
-    const whom = counterpartyOf(item.meta, self, options.names);
+    const whom = counterpartyOf(item.meta, identity, options.names);
     if (!whom || seen.has(whom)) continue;
     seen.add(whom);
     out.push({ item, whom });
@@ -262,12 +278,15 @@ export function renderPacket(
     /** `dateAnchor`: today's date in the user's words, said as Eden's own line right after the header. */
     today?: string;
     /**
-     * The user's own name when the copy knows it (D2321): the packet is built of their own sources, so their
-     * name saturates it — every sent mail is by them, every thread title pairs them with the counterparty —
-     * and nothing ever said which name was theirs. Measured live, a small model reading such a packet cast
-     * the user themself as a contacted party. The line is the anchor: said once, as Eden's own, after the header.
+     * The user's own name when ownership evidence ties it to their address (D2321): the packet is built of
+     * their own sources, so their name saturates it — every sent mail is by them, every thread title pairs them
+     * with the counterparty — and nothing ever said which name was theirs. Measured live, a small model reading
+     * such a packet cast the user themself as a contacted party. The line is the anchor: said once, as Eden's own,
+     * after the header.
      */
     userIs?: string | null;
+    /** The user's evidenced mailbox addresses: exact ownership evidence for filtering counterparty labels. */
+    userAddresses?: readonly string[];
     /**
      * `roster` (D2322): when the answer is the counterparties themselves — a contact enumeration's threads —
      * the distinct ones lead the packet as Eden's own line, in the items' own order. Measured live, a small
@@ -353,9 +372,14 @@ export function renderPacket(
     (options.lead === CANDIDATES_LEAD || options.lead?.startsWith(`${CANDIDATES_LEAD} `))
       ? unsureAskNudge(options.unsureAskTopic)
       : "";
+  // The stated identity outranks the frequency heuristic for who is filtered as the user: saying one name while
+  // labelling that same person as the contact would contradict the packet itself (D2321). Owned addresses are
+  // enough by themselves, so where they exist the frequency heuristic never filters a dominant correspondent.
+  const partySelf = options.userIs ?? (options.userAddresses?.length ? null : options.self);
+  const partyIdentity = ownIdentity(partySelf, options.userAddresses);
   const rosterNames: string[] = [];
   if (options.roster) {
-    // The user's own name anchors the filter even when compaction did not need it (D2322): `self` is only
+    // Exact owned addresses anchor the filter even when compaction did not need it (D2322): `self` is only
     // computed for compaction, so a noncompact packet would otherwise list the user as a contact on the line
     // after the one that says they are not one.
     // The lane's scan leads when it answered (D2324): completeness lives there. The seated items follow so a
@@ -395,7 +419,7 @@ export function renderPacket(
   const compacting = options.focus !== undefined;
   const bareCost = items.map((item) => {
     if (!compacting) return 0;
-    const whom = counterpartyOf(item.meta, options.self, options.names);
+    const whom = counterpartyOf(item.meta, partyIdentity, options.names);
     const named = safeLine(item.title) + (whom ? ` (with ${whom})` : "");
     return utf8Length(`- [${item.sourceId}] ${named}`) + 1;
   });
@@ -416,7 +440,7 @@ export function renderPacket(
       // The lab's dump reads the item as compacted even here: the bare line is what the frame shows, and the
       // dump's business is what compaction would have said (`onParts`, D1931).
       if (options.onParts) sayOf?.(item);
-      const whom = counterpartyOf(item.meta, options.self, options.names);
+      const whom = counterpartyOf(item.meta, partyIdentity, options.names);
       const named = truncateUtf8(safeLine(item.title), 80) + (whom ? ` (with ${whom})` : "");
       const bare = `- [${item.sourceId}] ${named}`;
       lines.push(bare);
@@ -431,7 +455,7 @@ export function renderPacket(
     const said = note ? `${READER_TAG}${safeLine(note).replace(/\|/g, "/")} | ` : "";
     // One item, one line (D11, D221): `safeLine` removes every kind of line break, control and bidi character, so
     // source text cannot forge another item's `- [source]` line inside the envelope.
-    const withWhom = counterpartyOf(item.meta, options.self, options.names);
+    const withWhom = counterpartyOf(item.meta, partyIdentity, options.names);
     const named = safeLine(item.title) + (withWhom ? ` (with ${withWhom})` : "");
     const title = said + (named ? `${named}: ` : "");
     // Collapse whitespace only in a prefix that can fill the room (a char is at least one byte once collapsed), not

@@ -155,6 +155,243 @@ describe("selfOf: the user's own name, read from their items", () => {
   });
 });
 
+describe("userNameOf: the packet anchor's conservative user identity (D2321)", () => {
+  const gmail = (i: number, meta: Record<string, string>): ContextItem => ({
+    id: `g:${i}`,
+    sourceId: "gmail",
+    ref: String(i),
+    title: `Mail ${i}`,
+    text: `Body ${i}\nFrom: ${meta.from ?? ""}`,
+    meta,
+  });
+  const incoming = (i: number, to = "Robin Carter <robin@kaymail.co>") =>
+    gmail(i, {
+      from: "Dana Lee <dana@corp-mail.co>",
+      to,
+      "delivered-to": "robin@kaymail.co",
+    });
+
+  test("a dominant correspondent is never the anchor; the owned recipient's display name is", () => {
+    const cache = new ItemCache();
+    const u = { tenantId: "t", userId: "u1" };
+    cache.put(
+      u,
+      [1, 2, 3, 4, 5].map((i) => incoming(i)),
+      0,
+    );
+    expect(cache.selfOf(u)).toBe("Dana Lee");
+    expect(cache.userNameOf(u)).toBe("Robin Carter");
+    expect(cache.userAddressesOf(u)).toEqual(["robin@kaymail.co"]);
+  });
+
+  test("sent-mail recipients are never ownership evidence", () => {
+    const cache = new ItemCache();
+    const u = { tenantId: "t", userId: "u1" };
+    cache.put(
+      u,
+      [1, 2, 3, 4, 5].map((i) =>
+        gmail(i, {
+          from: "Robin Carter <robin@kaymail.co>",
+          to: "Dana Lee <dana@corp-mail.co>",
+        }),
+      ),
+      0,
+    );
+    expect(cache.userNameOf(u)).toBeNull();
+    expect(cache.userAddressesOf(u)).toEqual([]);
+  });
+
+  test("a bare owned address is silence when no item writes the user's name beside it", () => {
+    const cache = new ItemCache();
+    const u = { tenantId: "t", userId: "u1" };
+    cache.put(
+      u,
+      [1, 2, 3, 4, 5].map((i) => incoming(i, "robin@kaymail.co")),
+      0,
+    );
+    expect(cache.userNameOf(u)).toBeNull();
+    expect(cache.userAddressesOf(u)).toEqual(["robin@kaymail.co"]);
+  });
+
+  test("one owned outgoing From names the user even when inbound recipients are bare", () => {
+    const cache = new ItemCache();
+    const u = { tenantId: "t", userId: "u1" };
+    cache.put(
+      u,
+      [
+        ...[1, 2, 3, 4].map((i) => incoming(i, "robin@kaymail.co")),
+        gmail(5, {
+          from: "Robin Carter <robin@kaymail.co>",
+          to: "Dana Lee <dana@corp-mail.co>",
+        }),
+      ],
+      0,
+    );
+    expect(cache.userNameOf(u)).toBe("Robin Carter");
+  });
+
+  test("consumer Gmail variants are one evidenced mailbox for names and addresses", () => {
+    const cache = new ItemCache();
+    const u = { tenantId: "t", userId: "robin.carter@gmail.com" };
+    cache.put(
+      u,
+      [
+        gmail(1, {
+          from: "Robin Carter <robincarter+list@gmail.com>",
+          to: "Dana Lee <dana@corp-mail.co>",
+        }),
+      ],
+      0,
+    );
+    expect(cache.userNameOf(u)).toBe("Robin Carter");
+    expect(cache.userAddressesOf(u)).toEqual(["robincarter@gmail.com"]);
+  });
+
+  test("consumer Gmail delivery variants count toward one ownership mailbox", () => {
+    const cache = new ItemCache();
+    const u = { tenantId: "t", userId: "u1" };
+    cache.put(
+      u,
+      [1, 2, 3, 4, 5].map((i) =>
+        gmail(i, {
+          from: "Dana Lee <dana@corp-mail.co>",
+          to: `Robin Carter <robincarter+list${i}@gmail.com>`,
+          "delivered-to": `robin.carter+hub${i}@gmail.com`,
+        }),
+      ),
+      0,
+    );
+    expect(cache.userNameOf(u)).toBe("Robin Carter");
+    expect(cache.userAddressesOf(u)).toEqual(["robincarter@gmail.com"]);
+  });
+
+  test("a middle initial does not silence the evidenced name", () => {
+    const cache = new ItemCache();
+    const u = { tenantId: "t", userId: "u1" };
+    cache.put(
+      u,
+      [1, 2, 3, 4, 5].map((i) => incoming(i, "Robin A. Carter <robin@kaymail.co>")),
+      0,
+    );
+    expect(cache.userNameOf(u)).toBe("Robin A. Carter");
+  });
+
+  test("conflicting owned sender names are silence, never recipient-name override", () => {
+    const cache = new ItemCache();
+    const u = { tenantId: "t", userId: "u1" };
+    const inbound = [1, 2, 3, 4].map((i) =>
+      gmail(i, {
+        from: "Dana Lee <dana@corp-mail.co>",
+        to: "Robin Carter <robin@kaymail.co>",
+        "delivered-to": "robin@kaymail.co",
+      }),
+    );
+    const outbound = [5, 6, 7, 8].map((i) =>
+      gmail(i, {
+        from: `${i % 2 === 0 ? "Rob Carter" : "Robert Carter"} <robin@kaymail.co>`,
+        to: "Dana Lee <dana@corp-mail.co>",
+      }),
+    );
+    cache.put(u, [...inbound, ...outbound], 0);
+    expect(cache.userNameOf(u)).toBeNull();
+    expect(cache.userAddressesOf(u)).toEqual(["robin@kaymail.co"]);
+  });
+
+  test("a punycode delivery suffix is the evidenced mailbox, never a truncated one", () => {
+    const cache = new ItemCache();
+    const u = { tenantId: "t", userId: "u1" };
+    cache.put(
+      u,
+      [1, 2, 3, 4, 5].map((i) =>
+        gmail(i, {
+          from: "Dana Lee <dana@corp-mail.co>",
+          to: "Robin Carter <robin@example.xn--p1ai>",
+          "delivered-to": "robin@example.xn--p1ai",
+        }),
+      ),
+      0,
+    );
+    expect(cache.userNameOf(u)).toBe("Robin Carter");
+    expect(cache.userAddressesOf(u)).toEqual(["robin@example.xn--p1ai"]);
+  });
+
+  test("a deep delivery domain is the evidenced mailbox, never a truncated one", () => {
+    const cache = new ItemCache();
+    const u = { tenantId: "t", userId: "u1" };
+    cache.put(
+      u,
+      [1, 2, 3, 4, 5].map((i) =>
+        gmail(i, {
+          from: "Dana Lee <dana@corp-mail.co>",
+          to: "Robin Carter <robin@a.b.c.d.e.mail-example.co>",
+          "delivered-to": "robin@a.b.c.d.e.mail-example.co",
+        }),
+      ),
+      0,
+    );
+    expect(cache.userNameOf(u)).toBe("Robin Carter");
+    expect(cache.userAddressesOf(u)).toEqual(["robin@a.b.c.d.e.mail-example.co"]);
+  });
+
+  test("duplicated recipient evidence in one item does not outvote a conflicting name", () => {
+    const cache = new ItemCache();
+    const u = { tenantId: "t", userId: "robin@kaymail.co" };
+    cache.put(
+      u,
+      [
+        gmail(1, {
+          from: "Dana Lee <dana@corp-mail.co>",
+          to: "Robin Carter <robin@kaymail.co>",
+          cc: "Robin Carter <robin@kaymail.co>",
+        }),
+        gmail(2, {
+          from: "Dana Lee <dana@corp-mail.co>",
+          to: "Rob Carter <robin@kaymail.co>",
+        }),
+      ],
+      0,
+    );
+    expect(cache.userNameOf(u)).toBeNull();
+  });
+
+  test("unstructured header-shaped body text is never ownership evidence", () => {
+    const cache = new ItemCache();
+    const u = { tenantId: "t", userId: "u1" };
+    cache.put(
+      u,
+      [1, 2, 3, 4, 5].map((i) => ({
+        id: `x:${i}`,
+        sourceId: "note",
+        ref: String(i),
+        title: `Note ${i}`,
+        text: `To: Robin Carter <robin@kaymail.co>\nFrom: Robin Carter <robin@kaymail.co>\n\nBody ${i}`,
+      })),
+      0,
+    );
+    expect(cache.userNameOf(u)).toBeNull();
+    expect(cache.userAddressesOf(u)).toEqual([]);
+  });
+
+  test("unstructured party frequency alone never anchors the packet", () => {
+    const cache = new ItemCache();
+    const u = { tenantId: "t", userId: "u1" };
+    cache.put(
+      u,
+      [1, 2, 3, 4, 5].map((i) => ({
+        id: `x:${i}`,
+        sourceId: "crm",
+        ref: String(i),
+        title: `Record ${i}`,
+        text: `Record ${i}`,
+        meta: { people: "Alex Moreno" },
+      })),
+      0,
+    );
+    expect(cache.selfOf(u)).toBe("Alex Moreno");
+    expect(cache.userNameOf(u)).toBeNull();
+  });
+});
+
 describe("revision: changes with the user's items, not with a refresh", () => {
   const scope = { tenantId: "t", userId: "u1" };
   const it = (id: string, text: string, meta?: Record<string, string>): ContextItem => ({

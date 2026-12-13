@@ -48,6 +48,7 @@ import { clearParts } from "./render";
 import type { FrozenDisk } from "./persist";
 import { head, termIds } from "./text";
 import { stemWord } from "./intent";
+import { inferUserIdentity, type UserIdentity } from "./mailbox";
 import { orgLabel } from "./parties";
 
 const NO_TERMS = new Uint32Array(0);
@@ -248,6 +249,9 @@ class UserCache {
   probes = new Map<string, { ids: string[]; at: number }>();
   /** The user's own name as their items list it (`selfOf`), computed on demand; null when none stands out. */
   self: string | null | undefined;
+  /** The conservative evidenced user identity and the revision it was read at; never frozen, recomputed on thaw. */
+  userIdentity: UserIdentity | undefined;
+  userIdentityRevision = -1;
   /** How many cached items name each person (`partiesOf`), and how many name anyone: kept as items come and go. */
   parties = new Map<string, number>();
   partied = 0;
@@ -2166,6 +2170,33 @@ export class ItemCache {
       u.self = best && most >= 5 && most * 3 >= u.partied ? best : null;
     }
     return u.self;
+  }
+
+  /** The evidenced identity, cached by revision; never frozen, so a thawed user recomputes it. */
+  private userIdentityOf(scope: Scope): UserIdentity | null {
+    const u = this.peek(scope);
+    if (!u) return null;
+    if (u.userIdentityRevision !== u.revision) {
+      const items: ContextItem[] = [];
+      for (const e of u.items.values()) items.push(e.item);
+      u.userIdentity = inferUserIdentity(items, u.scope.userId);
+      u.userIdentityRevision = u.revision;
+    }
+    return u.userIdentity ?? null;
+  }
+
+  /**
+   * The user's own name only when mailbox ownership evidence ties it to their own address: the anchor a packet may
+   * state as fact. Unlike `selfOf`'s frequency heuristic there is no dominant-correspondent fallback — no name is
+   * correct there.
+   */
+  userNameOf(scope: Scope): string | null {
+    return this.userIdentityOf(scope)?.name ?? null;
+  }
+
+  /** The mailbox addresses ownership evidence says are the user's; empty when the evidence is thin or absent. */
+  userAddressesOf(scope: Scope): readonly string[] {
+    return this.userIdentityOf(scope)?.addresses ?? [];
   }
 
   /**

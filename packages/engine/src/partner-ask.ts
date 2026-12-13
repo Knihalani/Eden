@@ -72,13 +72,13 @@ import type { AskInternal, ReaderReport, ReadOpts, SearchedLive, SourceStatus } 
 /** The scan items whose counterparties can actually reach the 24-name roster: each name's first occurrence. */
 function rosterContributors(
   scan: readonly Scored[],
-  self: string | null | undefined,
+  identity: { self?: string | null; userIs?: string | null; userAddresses?: readonly string[] },
   names: ReadonlyMap<string, string>,
 ): Scored[] {
   const byId = new Map(scan.map((x) => [x.item.id, x] as const));
   return rosterCounterparties(
     scan.map((x) => x.item),
-    { self, names },
+    { ...identity, names },
   ).flatMap(({ item }) => {
     const x = byId.get(item.id);
     return x ? [x] : [];
@@ -271,6 +271,8 @@ export abstract class PartnerAsk extends PartnerVerdict {
         focus,
         itemBytes: ASK_ITEM_BYTES,
         self: this.deps.cache.selfOf(s.scope),
+        userIs: this.deps.cache.userNameOf(s.scope),
+        userAddresses: this.deps.cache.userAddressesOf(s.scope),
         ...(this.config.dateAnchor ? { today: this.dateAnchorWords(s.scope) } : {}),
         ...(this.config.compactParts ? { split: true } : {}),
       });
@@ -428,7 +430,17 @@ export abstract class PartnerAsk extends PartnerVerdict {
     // the line at 24. A scan of thousands costs no re-reads when nothing doubts it, and never widens a change
     // signal's re-read fan-out beyond the names the packet could carry.
     const laneRoster =
-      laneScan.length > 0 ? rosterContributors(laneScan, this.deps.cache.selfOf(s.scope), this.addressBookOf(s)) : [];
+      laneScan.length > 0
+        ? rosterContributors(
+            laneScan,
+            {
+              self: this.deps.cache.selfOf(s.scope),
+              userIs: this.deps.cache.userNameOf(s.scope),
+              userAddresses: this.deps.cache.userAddressesOf(s.scope),
+            },
+            this.addressBookOf(s),
+          )
+        : [];
     // Only anchored intent hits are fused in (`anchoredIntents`); every hit still withholds the guard's line.
     const intents = this.anchoredIntents(s, cue, intentFound);
     // The candidates' facts (`decide.ts`), for the lab's dump.

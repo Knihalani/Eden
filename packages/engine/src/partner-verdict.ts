@@ -6090,7 +6090,9 @@ export abstract class PartnerVerdict extends PartnerCheck {
     const revision = this.deps.cache.revision(s.scope);
     const hit = this.books.get(key);
     if (hit && hit.revision === revision) return hit.book;
-    const book = mineAddressBook(this.deps.cache.liveItems(s.scope, this.now()), this.deps.cache.selfOf(s.scope));
+    const addresses = this.deps.cache.userAddressesOf(s.scope);
+    const self = this.deps.cache.userNameOf(s.scope) ?? (addresses.length > 0 ? null : this.deps.cache.selfOf(s.scope));
+    const book = mineAddressBook(this.deps.cache.liveItems(s.scope, this.now()), self, addresses);
     this.books.set(key, { revision, book });
     return book;
   }
@@ -6103,9 +6105,11 @@ export abstract class PartnerVerdict extends PartnerCheck {
     return {
       maxBytes: 4_000,
       packetCoversLine: this.config.packetCoversLine,
-      // The user's own name, whenever the copy knows it (D2321): the packet is built of their own sources and their
-      // name saturates it, and nothing ever said which name was theirs — independent of compaction, as the anchor is.
-      userIs: this.deps.cache.selfOf(s.scope),
+      // The user's own name when ownership evidence ties it to their address (D2321): the packet is built of their
+      // own sources and their name saturates it, and nothing ever said which name was theirs — independent
+      // of compaction.
+      userIs: this.deps.cache.userNameOf(s.scope),
+      userAddresses: this.deps.cache.userAddressesOf(s.scope),
       // A contact enumeration's answer is the counterparties themselves (D2322): they lead the packet as Eden's
       // own line — measured live, a small model handed the item-shaped frame never assembled the list spread
       // across its bullets and answered "need to check" instead.

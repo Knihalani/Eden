@@ -331,18 +331,19 @@ describe("background sync (D57)", () => {
       expect(got.some((id) => id.startsWith("mail:new"))).toBe(true);
     });
 
-    test("thirty changed items: two calls (5, then 95), and the lookup holds all thirty before it answers", async () => {
+    test("thirty changed items: two calls (5, then 95), and the drained poll holds all thirty", async () => {
       const { src, partner, cache, now } = await stale({ syncPollPageSize: 5 });
       added(src, 30, now());
       const before = src.limits.length;
       await say(partner, "Did Zed Quinn sign the contract renewal?", scope, "s1", now());
+      // The lookup may answer while the poll it started is still landing. One loop turn lets any continuation start,
+      // then drain the reads and stores themselves; a wall-clock allowance is scheduler load, not evidence.
+      await new Promise((resolve) => setImmediate(resolve));
+      for (let p = partner.sync!.pending(); p; p = partner.sync!.pending()) await p;
       // The second page tops the first up to one full page: the same 100 items one full page lists, in two calls.
       expect(src.limits.slice(before)).toEqual([5, 95]);
       // The source holds 70 items (40 + 30): the 5 and the other 65.
       expect(partner.sync!.stats.demandItems).toBe(70);
-      // The store's slices yield between them (STORE_SLICE_MS): the lookup's answer may land while the poll's last
-      // slice is still being stored. Drain the reads and stores themselves; a wall-clock allowance is scheduler load.
-      for (let p = partner.sync!.pending(); p; p = partner.sync!.pending()) await p;
       for (let i = 0; i < 30; i++) expect(cache.isSynced(scope, itemId("mail", `new${i}`))).toBe(true);
       expect(partner.sync!.current(scope, "mail")).toBe(true);
     });

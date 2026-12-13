@@ -6,6 +6,7 @@ import { Vocab } from "@eden/primitives";
 import { QueryPlanner, StaticSource, type Source } from "@eden/sources";
 import { ItemCache } from "./cache";
 import { ContextPartner, focusOf, type PartnerDeps } from "./partner";
+import { cpuMs } from "./cpu.fixture";
 import type { ShadowRecord } from "./trace";
 import { tracePartner } from "./trace-partner.fixture";
 
@@ -81,21 +82,24 @@ describe("focusOf", () => {
 describe("observe", () => {
   test("only the head of a large event is read (maxEventChars)", async () => {
     const filler = "lorem ipsum dolor ".repeat(55_000); // ~1 MB, the protocol's limit
-    const { p } = partner({ config: { maxEventChars: 32_000 } });
+    // A few thousand chars are enough for the cue; the measured contract is cap-or-megabyte, not the default's
+    // exact size. The smaller capped read keeps the CPU bound far below the whole-megabyte reading it guards.
+    const { p } = partner({ config: { maxEventChars: 4_000 } });
     const late = await p.observe(ev({ kind: "user_message", text: `${filler} Dana Lee and the Globex renewal?` }), {
       waitMs: 1_000,
     });
     expect(late.injection).toBeNull(); // The cue sits past the cap: never read.
-    // The best of three sessions: one wall-clock sample failed under a loaded parallel run with nothing wrong, and a
+    // Process CPU, never wall clock: a loaded parallel run can starve one sample without the code doing more work.
+    // The best of three sessions keeps concurrent work in the shared test process from failing a correct run, and a
     // reading of the whole megabyte is slower on every try, so the minimum still catches it.
     const took: number[] = [];
     for (const sessionId of ["s9", "s10", "s11"]) {
-      const t0 = performance.now();
+      const t0 = cpuMs();
       const early = await p.observe(
         ev({ kind: "user_message", sessionId, text: `Dana Lee and the Globex renewal? ${filler}` }),
         { waitMs: 1_000 },
       );
-      took.push(performance.now() - t0);
+      took.push(cpuMs() - t0);
       expect(early.injection?.citations.map((c) => c.itemId)).toContain("crm:deal-9");
     }
     expect(Math.min(...took)).toBeLessThan(250);

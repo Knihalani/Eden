@@ -1114,6 +1114,116 @@ describe("onParts (lab only, D921)", () => {
   });
 });
 
+describe("the user identity anchor (D2321)", () => {
+  test("the stated user is never also labelled the counterparty, with no compaction self supplied", () => {
+    const incoming = {
+      id: "m1",
+      ref: "m1",
+      sourceId: "mail",
+      title: "Re: angel introductions",
+      text: "Happy to make the introduction.",
+      meta: { to: "Robin Carter <robin@kaymail.co>", from: "Dana Lee <dana@corp-mail.co>" },
+    };
+    const options = { maxBytes: 1_200, userIs: "Robin Carter" };
+    const out = renderPacket([incoming], options);
+    expect(out).toContain("Eden: The user is Robin Carter themself, never a contact.");
+    expect(out).toContain("(with Dana Lee)");
+    expect(out).not.toContain("(with Robin Carter)");
+    expect(out).toBe(referenceRender([incoming], options));
+  });
+
+  test("an evidenced owned address is never labelled the counterparty when its local part is not the name", () => {
+    const incoming = {
+      id: "m1",
+      ref: "m1",
+      sourceId: "mail",
+      title: "Re: angel introductions",
+      text: "Happy to make the introduction.",
+      meta: { to: "kcarter@kaymail.co", from: "Dana Lee <dana@corp-mail.co>" },
+    };
+    const options = { maxBytes: 1_200, userIs: "Robin Carter", userAddresses: ["kcarter@kaymail.co"] };
+    const out = renderPacket([incoming], options);
+    expect(out).toContain("(with Dana Lee)");
+    expect(out).not.toContain("(with kcarter)");
+    expect(out).toBe(referenceRender([incoming], options));
+  });
+
+  test("a same-first-name contact is not the evidenced user", () => {
+    const incoming = {
+      id: "m1",
+      ref: "m1",
+      sourceId: "mail",
+      title: "Re: Angels",
+      text: "Happy to make the introduction.",
+      meta: { to: "robin@kaymail.co", from: "Robin Hale <robin.hale@corp-mail.co>" },
+    };
+    const options = { maxBytes: 1_200, userIs: "Robin Carter", userAddresses: ["robin@kaymail.co"] };
+    const out = renderPacket([incoming], options);
+    expect(out).toContain("(with Robin Hale)");
+    expect(out).toBe(referenceRender([incoming], options));
+  });
+
+  test("Gmail dots and plus tags are the evidenced user's same mailbox", () => {
+    for (const recipient of ["robin.carter@gmail.com", "robincarter+angel@gmail.com"]) {
+      const incoming = {
+        id: "m1",
+        ref: "m1",
+        sourceId: "mail",
+        title: "Re: Angels",
+        text: "Happy to make the introduction.",
+        meta: { to: recipient, from: "Dana Lee <dana@corp-mail.co>" },
+      };
+      const options = { maxBytes: 1_200, userIs: "Robin Carter", userAddresses: ["robincarter@gmail.com"] };
+      const out = renderPacket([incoming], options);
+      expect(out).toContain("(with Dana Lee)");
+      expect(out).not.toContain("(with robin");
+      expect(out).toBe(referenceRender([incoming], options));
+    }
+  });
+
+  test("owned addresses retire the frequency heuristic even when they carry no name", () => {
+    const incoming = {
+      id: "m1",
+      ref: "m1",
+      sourceId: "mail",
+      title: "Re: Angels",
+      text: "Happy to make the introduction.",
+      meta: { to: "kcarter@kaymail.co", from: "Dana Lee <dana@corp-mail.co>" },
+    };
+    const options = {
+      maxBytes: 1_200,
+      self: "Dana Lee",
+      userIs: null,
+      userAddresses: ["kcarter@kaymail.co"],
+    };
+    const out = renderPacket([incoming], options);
+    expect(out).toContain("(with Dana Lee)");
+    expect(out).toBe(referenceRender([incoming], options));
+  });
+
+  test("a contact roster reads the evidenced user as no contact", () => {
+    const mail = (id: string, from: string) => ({
+      id,
+      ref: id,
+      sourceId: "mail",
+      title: `Re: ${id}`,
+      text: "Happy to make the introduction.",
+      meta: { to: "kcarter@kaymail.co", from },
+    });
+    const items = [
+      mail("m1", "Dana Lee <dana@corp-mail.co>"),
+      mail("m2", "Elena Ruiz <elena@corp-mail.co>"),
+      mail("m3", "Felix Grant <felix@corp-mail.co>"),
+    ];
+    const options = { maxBytes: 2_000, roster: true, userIs: "Robin Carter", userAddresses: ["kcarter@kaymail.co"] };
+    const out = renderPacket(items, options);
+    expect(out).toContain("Eden: Threads with: Dana Lee, Elena Ruiz, Felix Grant.");
+    expect(out).not.toContain("Threads with: kcarter");
+    expect(out).not.toContain("Threads with: Robin Carter");
+    expect(out).toBe(referenceRender(items, options));
+  });
+});
+
 describe("the implicit address book (D2314)", () => {
   const outreach = {
     id: "m1",
@@ -1297,6 +1407,28 @@ describe("the roster's bounds (D2322's review)", () => {
     const out = renderPacket([own, ...items], { maxBytes: 4_000, userIs: "Robin Hale", roster: true });
     expect(out).toContain("Eden: Threads with: Mara Voss, Theo Aldan, Iris Halden.");
   });
+  test("the lane scan leads the roster while exact ownership evidence filters the user", () => {
+    const own = {
+      id: "r9",
+      ref: "r9",
+      sourceId: "mail",
+      title: "note to self",
+      text: "remember the round.",
+      meta: { to: "Robin Hale <robin@example.com>", from: "robin@example.com" },
+    };
+    const options = {
+      maxBytes: 4_000,
+      roster: true,
+      rosterItems: [own, ...items],
+      userIs: "Robin Hale",
+      userAddresses: ["robin@example.com"],
+    };
+    const out = renderPacket([items[0]!], options);
+    expect(out).toContain("Eden: Threads with: Mara Voss, Theo Aldan, Iris Halden.");
+    expect(out).not.toContain("Threads with: Robin Hale");
+    expect(out).toBe(referenceRender([items[0]!], options));
+  });
+
   test("the roster line keeps a quarter of the frame at most, dropping the tail's names first", () => {
     const many = Array.from({ length: 12 }, (_, i) =>
       outreachTo(`q${i}`, `Personwithalongname${i} Surname${i}`, `q${i}@example.com`),
