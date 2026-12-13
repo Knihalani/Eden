@@ -1,0 +1,100 @@
+/**
+ * The connector conformance contract (D2335): every structural feature reads item metadata, and a connector
+ * whose items lack it degrades those features silently — the gmail item-id gap went unseen for months because
+ * nothing measured it. `measureConformance` scores a page of one source's items against the capabilities the
+ * engine's layers read, so a connector's gaps are visible in one run instead of through missing features.
+ */
+import type { ContextItem } from "@eden/protocol";
+
+const ADDRESS = /[\w.+-]{1,64}@[\w-]{1,63}(?:\.[\w-]{1,63}){1,4}/;
+
+// The engine's `threadKeyOf` (grounding.ts) mirrored in miniature — the engine depends on this package, so the
+// import cannot run the other way: a subject past its reply prefixes, and the addresses its meta carries.
+function threadKey(item: ContextItem): { subject: string; parties: number } {
+  const subject = (item.title ?? "")
+    .toLowerCase()
+    .replace(/^(?:re|fw|fwd|aw|wg)\s*:\s*/i, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  const parties = new Set<string>();
+  for (const key of ["to", "from", "cc"] as const) {
+    for (const m of (item.meta?.[key] ?? "").toLowerCase().matchAll(/[\w.+-]{1,64}@[\w-]{1,63}(?:\.[\w-]{1,63}){1,4}/g))
+      parties.add(m[0]);
+  }
+  return { subject, parties: parties.size };
+}
+
+export interface Conformance {
+  /** Items measured. */
+  count: number;
+  /** Fraction with a nonempty, distinct id and ref: indexing, dedup, fetch-by-ref (D2307). */
+  identified: number;
+  /** Fraction carrying when they changed (`updatedAt`, or `meta.start` for event-shaped): recency, windows, depth. */
+  timed: number;
+  /** Fraction naming who wrote them in `meta.from` (an address): attribution, self-exclusion, outbound lanes. */
+  authored: number;
+  /** Fraction naming whom they reach in `meta.to`/`meta.cc`/`meta.people`: counterparty naming, thread parties. */
+  addressed: number;
+  /** Fraction a thread key can cluster (subject plus at least one party, `threadKeyOf`): collapse and lanes. */
+  threadable: number;
+}
+
+/** Whether a meta value carries at least one address. */
+const hasAddress = (value: string | undefined): boolean => ADDRESS.test(value ?? "");
+
+/** The capabilities one item carries, as the booleans a page tally reads. */
+function capabilities(item: ContextItem): {
+  timed: boolean;
+  authored: boolean;
+  addressed: boolean;
+  threadable: boolean;
+} {
+  const key = threadKey(item);
+  return {
+    timed: item.updatedAt !== undefined || (item.meta?.start ?? "") !== "",
+    authored: hasAddress(item.meta?.from),
+    addressed: ["to", "cc", "people"].some((k) => hasAddress(item.meta?.[k])),
+    threadable: key.subject !== "" && key.parties > 0,
+  };
+}
+
+/** The capabilities one page of a source's items supports, as fractions of the page. An empty page measures nothing. */
+export function measureConformance(items: ContextItem[]): Conformance {
+  const ids = new Set<string>();
+  let identified = 0;
+  let timed = 0;
+  let authored = 0;
+  let addressed = 0;
+  let threadable = 0;
+  for (const item of items) {
+    const hasId = item.id.length > 0 && item.ref.length > 0 && !ids.has(item.id);
+    ids.add(item.id);
+    if (hasId) identified += 1;
+    const caps = capabilities(item);
+    if (caps.timed) timed += 1;
+    if (caps.authored) authored += 1;
+    if (caps.addressed) addressed += 1;
+    if (caps.threadable) threadable += 1;
+  }
+  const n = Math.max(1, items.length);
+  return {
+    count: items.length,
+    identified: identified / n,
+    timed: timed / n,
+    authored: authored / n,
+    addressed: addressed / n,
+    threadable: threadable / n,
+  };
+}
+
+/** The one-line score, for a test's failure message or a diagnostic: `identified 10/10, timed 10/10, …`. */
+export function formatConformance(c: Conformance): string {
+  const part = (label: string, fraction: number) => `${label} ${Math.round(fraction * c.count)}/${c.count}`;
+  return [
+    part("identified", c.identified),
+    part("timed", c.timed),
+    part("authored", c.authored),
+    part("addressed", c.addressed),
+    part("threadable", c.threadable),
+  ].join(", ");
+}
