@@ -314,6 +314,64 @@ describe("background sync (D57)", () => {
     releaseExtraction();
   });
 
+  test("D2333: a shallow extraction queue without room for the page waits the whole interval", async () => {
+    const day = 24 * HOUR;
+    const src = new ListSource(
+      "mail",
+      Array.from({ length: 8 }, (_, i) => ({
+        ref: `m${i}`,
+        title: `Note ${i}`,
+        text: `deadline body ${i}`,
+        at: T0 - (i * 10 + 1) * day,
+      })),
+    );
+    let releaseExtraction!: () => void;
+    const extractionGate = new Promise<void>((resolve) => (releaseExtraction = resolve));
+    let markExtractionStarted!: () => void;
+    const extractionStarted = new Promise<void>((resolve) => (markExtractionStarted = resolve));
+    const cards = new CardEnricher(
+      {
+        maker: {
+          make: async (items) => {
+            markExtractionStarted();
+            await extractionGate;
+            return { cards: items.map(() => null), costUsd: 0 };
+          },
+        },
+        budget: new Budget(),
+        now: () => T0,
+      },
+      { batch: 2, maxQueue: 3 },
+    );
+    const { partner, advance } = setup(
+      [src],
+      {
+        syncBackfillHorizonMs: 30 * day,
+        syncRestMs: 100 * 60_000,
+        cardHydrateItems: 0,
+        cardsLanes: 1,
+      },
+      new ItemCache(),
+      cards,
+    );
+    partner.sync!.track(scope);
+    for (let i = 0; i < 10 && !partner.sync!.warm(scope); i++) await partner.sync!.tick();
+    expect(partner.sync!.warm(scope)).toBe(true);
+    await extractionStarted;
+    // Four items warmed; two are in the blocked extraction batch, so two of the queue's three slots are taken.
+    expect(cards.backlog(scope)).toBe(2);
+    expect(cards.room(scope)).toBe(1);
+    const readAtWarm = src.lists;
+    // One slot is room for only half the two-item page: shallow or not, reading it fast would drop an extraction.
+    advance(10 * 60_000 + 1);
+    await partner.sync!.tick();
+    expect(src.lists).toBe(readAtWarm);
+    advance(90 * 60_000);
+    await partner.sync!.tick();
+    expect(src.lists).toBe(readAtWarm + 1);
+    releaseExtraction();
+  });
+
   test("D2316: a trim's boundary stops the drip only while the copy is at the cap", async () => {
     // Ten items a day apart, two a page, cap four: the horizon's cut warms the copy full, and a trim's boundary
     // (the cut the cap's trim made) suppresses the lazy continuation — its depth would be dropped as it landed.

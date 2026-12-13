@@ -281,10 +281,13 @@ export abstract class PartnerCore {
             onListed: (scope, ids) => {
               if (this.config.cards) this.deps.cards?.touch(scope, ids);
             },
-            extractionBacklog: (scope) => {
-              if (!this.config.cards) return 0;
-              return deps.cards?.backlog(scope) ?? 0;
-            },
+            // No cards, no extraction to protect: the deps stay unset and the pace's fallback governs.
+            ...(this.config.cards && deps.cards
+              ? {
+                  extractionBacklog: (scope: Scope) => deps.cards!.backlog(scope),
+                  extractionRoom: (scope: Scope) => deps.cards!.room(scope),
+                }
+              : {}),
             onStored: (scope, items) => {
               deps.semantic?.prepare(scope, items);
               const mentions = mentionsOf(items);
