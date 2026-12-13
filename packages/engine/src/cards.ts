@@ -3309,6 +3309,15 @@ export class CardEnricher {
   }
 
   /**
+   * Room in the user's extraction queue before its bound (D2332): over it the oldest pending extraction
+   * is dropped, never requeued.
+   */
+  room(scope: Scope): number {
+    const u = this.users.get(scopeKey(scope));
+    return this.limits.maxQueue - (u === undefined ? 0 : u.queue.length);
+  }
+
+  /**
    * Marks the items an answer just seated for priority verdicts. Verification is the scarcest
    * budget in the pipeline: thousands of items outrank one another by screen score, but the
    * handful the user is looking at are where noise does its damage — a seating item jumps the

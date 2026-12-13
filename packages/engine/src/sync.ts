@@ -196,6 +196,7 @@ export interface SyncDeps {
   onListed?: (scope: Scope, ids: string[]) => void;
   /** The user's extraction backlog in items, when cards run: the rest pace reads it (D2332). */
   extractionBacklog?: (scope: Scope) => number;
+  extractionRoom?: (scope: Scope) => number;
   /** Span tracing (`spans.ts`): each listing call is a `sync.list` span naming its phase; absent or null when off. */
   tracer?: Tracer | null;
   /**
@@ -2016,8 +2017,13 @@ export class SyncManager {
    */
   private restIntervalMs(u: UserSync): number {
     const backlog = this.deps.extractionBacklog?.(u.scope) ?? 0;
+    // The queue's bound is the hard wall the depth check alone misses (the review of D2332): a page read faster
+    // than the queue can hold it drops the items' extractions at the bound, and a later listing never requeues
+    // an unchanged item.
+    const room = this.deps.extractionRoom?.(u.scope) ?? this.o.pageSize;
     const full = this.o.restMs!;
-    return backlog >= this.o.pageSize * 2 ? full : Math.max(1, Math.floor(full / 10));
+    const fast = backlog < this.o.pageSize * 2 && room >= this.o.pageSize;
+    return fast ? Math.max(1, Math.floor(full / 10)) : full;
   }
 
   /** The continuation's tick: every resting source due under the drip's pace reads one page, lanes abreast. */

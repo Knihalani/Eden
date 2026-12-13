@@ -314,6 +314,49 @@ describe("background sync (D57)", () => {
     releaseExtraction();
   });
 
+  test("D2332: a queue too shallow to slow the drip but too full to hold the page waits the whole interval", async () => {
+    // The bound is the wall the depth check alone misses: a shallow queue with no room for the page would drop
+    // the page's extractions over the bound, never requeued — so room beside depth governs the pace.
+    const day = 24 * HOUR;
+    const src = new ListSource(
+      "mail",
+      Array.from({ length: 12 }, (_, i) => ({
+        ref: `m${i}`,
+        title: `Note ${i}`,
+        text: `body ${i}`,
+        at: T0 - (i * 10 + 1) * day,
+      })),
+    );
+    const backlog = 0;
+    let room = Number.MAX_SAFE_INTEGER;
+    const { partner, advance } = setup([src], {
+      syncBackfillHorizonMs: 30 * day,
+      syncRestMs: 100 * 60_000,
+    });
+    const deps = (
+      partner.sync as unknown as { deps: { extractionBacklog?: () => number; extractionRoom?: () => number } }
+    ).deps;
+    deps.extractionBacklog = () => backlog;
+    deps.extractionRoom = () => room;
+    partner.sync!.track(scope);
+    for (let i = 0; i < 10 && !partner.sync!.warm(scope); i++) await partner.sync!.tick();
+    expect(partner.sync!.warm(scope)).toBe(true);
+    const readAtWarm = src.lists;
+    // Clear and roomy: a tenth of the interval passes and the next lazy page is read.
+    advance(10 * 60_000 + 1);
+    await partner.sync!.tick();
+    expect(src.lists).toBe(readAtWarm + 1);
+    // Shallow but full: nothing at the tenth — the page would not fit the queue.
+    room = 0;
+    advance(10 * 60_000 + 1);
+    await partner.sync!.tick();
+    expect(src.lists).toBe(readAtWarm + 1);
+    // The whole interval passes, or room returns: the walk resumes either way.
+    advance(90 * 60_000);
+    await partner.sync!.tick();
+    expect(src.lists).toBe(readAtWarm + 2);
+  });
+
   test("D2316: a trim's boundary stops the drip only while the copy is at the cap", async () => {
     // Ten items a day apart, two a page, cap four: the horizon's cut warms the copy full, and a trim's boundary
     // (the cut the cap's trim made) suppresses the lazy continuation — its depth would be dropped as it landed.

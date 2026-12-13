@@ -285,6 +285,11 @@ export abstract class PartnerCore {
               if (!this.config.cards) return 0;
               return deps.cards?.backlog(scope) ?? 0;
             },
+            // No cards, no extraction to flood: room is unbounded, and the pace reads the depth alone.
+            extractionRoom: (scope) => {
+              if (!this.config.cards) return Number.MAX_SAFE_INTEGER;
+              return deps.cards?.room(scope) ?? Number.MAX_SAFE_INTEGER;
+            },
             onStored: (scope, items) => {
               deps.semantic?.prepare(scope, items);
               const mentions = mentionsOf(items);
