@@ -688,6 +688,24 @@ function factDays(f: DayFacts): number[] {
   return out;
 }
 
+// `recipientIndex` (D2345): an item's recipients index exactly as its sender does — from the structured
+// addressing, not only the text. Measured live on a complete mailbox: a question naming the person the user
+// writes TO seated newsletter noise while the thread itself matched nothing, because only senders were ever
+// indexed. The connector's text carries the lines for the items it hydrates now (D2343), but a copy frozen
+// before then keeps its text as it was — while the addressing rode meta all along. Indexing it here means a
+// restart's rebuild — the drain blob's form — indexes every recipient the copy ever knew, no rehydration of
+// sixteen thousand items. What the text already carries is not counted twice.
+function indexedText(item: ContextItem): string {
+  const meta = item.meta;
+  if (!meta) return item.text;
+  let extra = "";
+  for (const k of ["to", "cc"]) {
+    const v = meta[k];
+    if (typeof v === "string" && v.length > 0 && !item.text.includes(v)) extra += `\n${v.slice(0, 300)}`;
+  }
+  return extra.length === 0 ? item.text : `${item.text}${extra}`;
+}
+
 function indexEntry(u: UserCache, e: Entry, by: 1 | -1, affiliations = true): void {
   if (affiliations) {
     if (by === 1) u.affiliations?.put(e.item);
@@ -1743,7 +1761,7 @@ export class ItemCache {
     const t = termIds(item.title, u.vocab, true);
     titleIds.set(t.ids.subarray(0, t.n));
     const nt = t.n;
-    const b = termIds(item.text, u.vocab, true);
+    const b = termIds(indexedText(item), u.vocab, true);
     return u.index.addFields([titleIds, b.ids], [nt, b.n]);
   }
 

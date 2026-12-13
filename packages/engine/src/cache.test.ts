@@ -14,6 +14,38 @@ const item = (sourceId: string, ref: string, text: string): ContextItem => ({
   text,
 });
 
+describe("recipient indexing (D2345)", () => {
+  test("an item's recipients index from its structured addressing, exactly as its sender does", () => {
+    const cache = new ItemCache();
+    const mail: ContextItem = {
+      id: "mail:1",
+      sourceId: "mail",
+      ref: "1",
+      title: "Re: the seed round",
+      text: "Thanks for the intro, forwarding the deck",
+      meta: { to: "Adam Rothenberg <adam@example.com>" },
+    };
+    cache.put(alice, [mail]);
+    const q = termIds("rothenberg", cache.peekVocab(alice)!, false);
+    expect(cache.search(alice, q.ids, q.n, 5).map((h) => h.item.id)).toEqual(["mail:1"]);
+  });
+
+  test("calendar-shaped people strings stay out: mass-attendee noise does not index (D2345)", () => {
+    const cache = new ItemCache();
+    const event: ContextItem = {
+      id: "cal:1",
+      sourceId: "cal",
+      ref: "1",
+      title: "Team standup",
+      text: "Weekly sync",
+      meta: { people: "dana@example.com, sam@example.com" },
+    };
+    cache.put(alice, [event]);
+    const q = termIds("dana", cache.peekVocab(alice)!, false);
+    expect(cache.search(alice, q.ids, q.n, 5)).toHaveLength(0);
+  });
+});
+
 describe("ItemCache bounds (branch review)", () => {
   test("negative eviction caps normalize to zero instead of hanging eviction", () => {
     const cache = new ItemCache({ maxItemsPerUser: -1, expireEveryMs: 0 });
