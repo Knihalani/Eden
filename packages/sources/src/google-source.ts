@@ -431,7 +431,7 @@ interface CalendarEvent {
   end?: { dateTime?: string; date?: string };
   updated?: string;
   status?: string;
-  attendees?: { email: string; displayName?: string; self?: boolean }[];
+  attendees?: { email: string; displayName?: string; self?: boolean; responseStatus?: string }[];
   htmlLink?: string;
 }
 
@@ -447,11 +447,12 @@ function calendarItem(e: CalendarEvent, ref: string, sourceId: string): ContextI
     .join("\n")
     .slice(0, 8000);
   const start = e.start?.dateTime ?? e.start?.date;
-  // Who the event gathers, as structure (D2337): the same "Display Name <email>" entries the MCP layer writes,
-  // the user's own chair left out — in text alone the contact enumeration reads only capitalised names, and a
-  // bare-address attendee list is no names at all.
+  // Who the event gathers, as structure (D2337): the same "Display Name <email>" entries the MCP layer writes —
+  // in text alone the contact enumeration reads only capitalised names, and a bare-address attendee list is no
+  // names at all. The user's own chair stays in: the evidenced identity is read off this list, and a copy whose
+  // events name only guests would learn a recurring guest as the owner. A decline is no participant.
   const people = (e.attendees ?? [])
-    .filter((a) => !a.self && a.email)
+    .filter((a) => a.email && a.responseStatus !== "declined")
     .map((a) => (a.displayName ? `${a.displayName} <${a.email}>` : a.email!))
     .slice(0, 30)
     .join("; ");
