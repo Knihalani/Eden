@@ -512,6 +512,29 @@ function align8(n: number): number {
  * texts; any other blob is the zstd JSON of `FrozenBody` (zstd's own magic is 28 B5 2F FD).
  */
 const FAST_MAGIC = new Uint8Array([0x45, 0x44, 0x46, 0x32]); // "EDF2"
+/** The fast blob's array section decoded: each array copied out aligned, the three gapped ones ungapped (D860). */
+function fastArraysOf(
+  head: FastHead,
+  body: Uint8Array,
+  jsonLen: number,
+): [FastArray[], Uint16Array | Uint32Array, Uint16Array | Uint32Array, Uint16Array | Uint32Array] {
+  const arrays: FastArray[] = [];
+  let at = 8 + jsonLen;
+  for (const [kind, length] of head.arrays) {
+    at = align8(at);
+    const bytes = length * ARRAY_KINDS[kind]!.BYTES_PER_ELEMENT;
+    // A copy: its own buffer, aligned, and nothing else of the blob kept alive by it.
+    const copy = (body.buffer as ArrayBuffer).slice(body.byteOffset + at, body.byteOffset + at + bytes);
+    arrays.push(new ARRAY_KINDS[kind]!(copy));
+    at += bytes;
+  }
+  const [keyStart, fDocs, fFwd] = [arrays[7], arrays[8], arrays[10]].map((g, i) => {
+    const [length, wide] = head.wide[i]!;
+    return ungaps(g as Uint8Array, wide === 1 ? new Uint32Array(length) : new Uint16Array(length));
+  });
+  return [arrays, keyStart, fDocs, fFwd];
+}
+
 function isFast(blob: Uint8Array): boolean {
   return blob.byteLength >= 8 && blob[0] === 0x45 && blob[1] === 0x44 && blob[2] === 0x46 && blob[3] === 0x32;
 }
@@ -1505,7 +1528,11 @@ export class ItemCache {
         // test's `analyse`, `ownText`, the card order's heads) still answers: a lookup re-stores every item it finds.
         let fresh: typeof item;
         if (same && sameFields(old.item, item)) fresh = old.item;
-        else if (this.limits.packText) fresh = repackLike(item, old.item);
+        // The held bytes are reused only when they ARE the new copy's: indexedText can equate different raw texts
+        // (a recipient line moved into or out of the body rides metadata either way), and reusing the pack then
+        // would keep the old body forever. The comparison hits the decode the indexedText check just made.
+        else if (this.limits.packText)
+          fresh = old.item.text === item.text ? repackLike(item, old.item) : packItem(item);
         else fresh = item;
         // The people and the offset counted out for the old copy and in for the new (the tallies are apart: neither
         // reads the other's state). The same object held is read once for both (`retally`, D1951).
@@ -2892,22 +2919,8 @@ export class ItemCache {
     const body = Bun.zstdDecompressSync(blob.subarray(8, 8 + bodyLen));
     const jsonLen = new DataView(body.buffer, body.byteOffset, body.byteLength).getUint32(0, true);
     const head = JSON.parse(fromUtf8.decode(body.subarray(8, 8 + jsonLen))) as FastHead;
-    const arrays: FastArray[] = [];
-    let at = 8 + jsonLen;
-    for (const [kind, length] of head.arrays) {
-      at = align8(at);
-      const bytes = length * ARRAY_KINDS[kind]!.BYTES_PER_ELEMENT;
-      // A copy: its own buffer, aligned, and nothing else of the blob kept alive by it.
-      const copy = (body.buffer as ArrayBuffer).slice(body.byteOffset + at, body.byteOffset + at + bytes);
-      arrays.push(new ARRAY_KINDS[kind]!(copy));
-      at += bytes;
-    }
-    const [totalLens, df, lens, where, fwdStart, fwdLen, nPost, keyGaps, docGaps, fTfs, fwdGaps, bigTf, freeDocs] =
-      arrays;
-    const [keyStart, fDocs, fFwd] = [keyGaps, docGaps, fwdGaps].map((g, i) => {
-      const [length, wide] = head.wide[i]!;
-      return ungaps(g as Uint8Array, wide === 1 ? new Uint32Array(length) : new Uint16Array(length));
-    });
+    const [arrays, keyStart, fDocs, fFwd] = fastArraysOf(head, body, jsonLen);
+    const [totalLens, df, lens, where, fwdStart, fwdLen, nPost, , , fTfs, , bigTf, freeDocs] = arrays;
     const ix = head.index;
     // A blob written before the indexing semantics last changed carries postings built the old way: restoring them
     // would keep the old indexing forever — measured as the upgrade that never reaches the copies it was meant for.
@@ -2961,13 +2974,18 @@ export class ItemCache {
     if (stale) {
       yield* this.indexThawedEntries(u, thawed, texts);
     } else if (u.affiliations) {
-      const ordered = [...u.items.values()].sort((a, b) => a.seq - b.seq);
-      for (let j = 0; j < ordered.length; j++) {
-        u.affiliations.put(ordered[j]!.item);
-        if (j % STEP_ITEMS === STEP_ITEMS - 1) yield;
-      }
+      yield* this.affiliateThawed(u);
     }
     return u;
+  }
+
+  /** A fast thaw's affiliations re-counted in insertion order, when the user counts them at all. */
+  private *affiliateThawed(u: UserCache): Generator<undefined, void> {
+    const ordered = [...u.items.values()].sort((a, b) => a.seq - b.seq);
+    for (let j = 0; j < ordered.length; j++) {
+      u.affiliations!.put(ordered[j]!.item);
+      if (j % STEP_ITEMS === STEP_ITEMS - 1) yield;
+    }
   }
 
   /**

@@ -64,6 +64,22 @@ test("a refresh that changes only the recipients reindexes: the same-words short
   expect(cache.search(alice, q.ids, q.n, 5).map((h) => h.item.id)).toEqual(["mail:1"]);
 });
 
+test("indexedText-equal copies with different bodies keep the new body (review of D2345)", () => {
+  const cache = new ItemCache();
+  const mail = (text: string): ContextItem => ({
+    id: "mail:1",
+    sourceId: "mail",
+    ref: "1",
+    title: "Re: the seed round",
+    text,
+    meta: { to: "Adam Rothenberg <adam@example.com>" },
+  });
+  cache.put(alice, [mail("Thanks for the intro")]);
+  // The refresh rides the recipient in the body: indexedText equates the copies, but the body must still update.
+  cache.put(alice, [mail("Thanks for the intro\nTo: Adam Rothenberg <adam@example.com>")]);
+  expect(cache.get(alice, "mail:1", 1)!.text).toContain("To: Adam Rothenberg");
+});
+
 describe("ItemCache bounds (branch review)", () => {
   test("negative eviction caps normalize to zero instead of hanging eviction", () => {
     const cache = new ItemCache({ maxItemsPerUser: -1, expireEveryMs: 0 });
