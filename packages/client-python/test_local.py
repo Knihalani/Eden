@@ -396,8 +396,10 @@ class LocalTests(unittest.TestCase):
         helper = subprocess.Popen([sys.executable, "-c", script])
         child_pid = None
         try:
-            self.assertTrue(wait_for(lambda: (self.root / "starts").exists()))
-            child_pid = int((self.root / "starts").read_text().splitlines()[0])
+            starts = lambda: ((self.root / "starts").read_text().splitlines()
+                              if (self.root / "starts").exists() else [])
+            self.assertTrue(wait_for(starts))
+            child_pid = int(starts()[0])
             helper.kill()
             helper.wait(timeout=2)
             self.assertFalse(share.exists())
