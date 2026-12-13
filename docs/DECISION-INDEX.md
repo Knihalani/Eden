@@ -104,6 +104,7 @@ Statuses are read from the text by heuristics, so read the row before relying on
 | D2322 | 2026-12-13 | Adopted: a contact enumeration's distinct counterparties lead the packet as Eden's own line. | adopted |
 | D2323 | 2026-12-13 | Adopted: the contact lane's topic test reads the content words within six positions of the cue's contact verbs, not every non-contact word… | adopted |
 | D2324 | 2026-12-13 | Adopted: the contact enumeration's roster reads the lane's whole scan, not the byte-capped seating. | adopted |
+| D2325 | 2026-12-13 | Adopted: the contact enumeration's instruction shape is ask-shaped for expansion however it is phrased. | adopted |
 | D2309 | 2026-12-12 | Adopted: one thread seats once — the collapse is by conversation, not content. | adopted |
 | D2308 | 2026-12-12 | Adopted: the gmail quota pacer reads the published per-user budget at the cost of the format it asks. | adopted |
 | D2307 | 2026-12-12 | Adopted: the google connectors mint their items' ids — the sync had never stored one. | adopted |

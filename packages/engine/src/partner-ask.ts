@@ -380,10 +380,16 @@ export abstract class PartnerAsk extends PartnerVerdict {
     // conservative reading is the design for a message that is not a question: a statement or instruction
     // stays on the exact-word path exactly as before.
     const askingShape = questionShaped(cue.raw);
+    // The contact enumeration's instruction shape is ask-shaped however it is phrased (D2325): "find X … cut any
+    // I've reached out to" is an imperative, so the push path's question test never expands it, no groups are
+    // built, and the lane the instruction exists for never fires — measured live end-to-end, the composite push's
+    // roster carried four names where the ask path's carried twenty-four. The conservative reading (D2248) is
+    // untouched for every other instruction: this shape is the enumeration itself, never a stray contact word.
+    const contactShaped = this.config.contactLane && CONTACT_ASK.test(cue.raw);
     const scored = this.rank(s, cue, {
       ignoreLedger: true,
       probed: extra.length > 0 ? [...(probed ?? []), ...extra] : probed,
-      expand: this.config.askExpand && (internal.push !== true || askingShape),
+      expand: this.config.askExpand && (internal.push !== true || askingShape || contactShaped),
       ...(semantic ? { semantic } : {}),
     });
     if (ranking) spans!.close(ranking, { candidates: scored.length });
