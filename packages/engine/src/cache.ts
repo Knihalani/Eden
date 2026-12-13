@@ -428,7 +428,7 @@ function thawedDates(t: unknown): DayFacts | undefined {
 /** The indexing semantics version a blob's saved postings were built under (`INDEX_VERSION`): a thaw reading a
  * head stamped otherwise — or never, the form before the stamp — rebuilds the index from the items rather than
  * trusting postings an older binary's indexing wrote. */
-const INDEX_VERSION = 1;
+const INDEX_VERSION = 2;
 
 /** The JSON head of a fast-thaw blob's zstd section; `arrays` gives each array's kind and length, in order. */
 interface FastHead {
@@ -783,6 +783,87 @@ function includesAddressing(haystack: string, needle: string): boolean {
   return false;
 }
 
+interface AddressingRecipient {
+  display: string;
+  email: string;
+}
+
+/** The recipient entries of one structured field, delimiters inside quotes left within the display name. */
+function recipientParts(value: string): string[] {
+  return value
+    .split(/[;,](?=(?:[^"]*"[^"]*")*[^"]*$)/)
+    .map((part) => part.trim())
+    .filter(Boolean);
+}
+
+/** The recipients of one entry; a clipped or empty entry is none. */
+function recipientsOfPart(part: string, clippedTail: boolean): AddressingRecipient[] {
+  // A header clipped inside an angle address is no recipient at all.
+  if ((part.match(/</g)?.length ?? 0) > (part.match(/>/g)?.length ?? 0)) return [];
+  const pairs = addressPairs(part);
+  if (pairs.length > 0) return pairs;
+  if (clippedTail) return [];
+  const display = part.replace(/"/g, "").replace(/\s+/g, " ").trim();
+  return display ? [{ display, email: "" }] : [];
+}
+
+/** The recipient's missing pieces as one line, and whether its address is among them. */
+function missingRecipientLine(
+  display: string,
+  email: string,
+  carried: (needle: string) => boolean,
+): { line: string; emailMissing: boolean } {
+  const nameMissing = display.length > 0 && !carried(display);
+  const emailMissing = email.length > 0 && !carried(email);
+  if (nameMissing && emailMissing) return { line: `${display} <${email}>`, emailMissing: true };
+  if (nameMissing) return { line: display, emailMissing: false };
+  if (emailMissing) return { line: email, emailMissing: true };
+  return { line: "", emailMissing: false };
+}
+
+/** `line` within the room left, or the recipient's whole address when the full line does not fit. */
+function cappedRecipientLine(line: string, email: string, emailMissing: boolean, room: number): string {
+  if (line.length <= room) return line;
+  return emailMissing && email.length <= room ? email : "";
+}
+
+interface RecipientLinesState {
+  seen: Set<string>;
+  room: number;
+  lines: string[];
+}
+
+function indexRecipientPart(
+  part: string,
+  clippedTail: boolean,
+  state: RecipientLinesState,
+  carried: (needle: string) => boolean,
+): void {
+  for (const { display, email } of recipientsOfPart(part, clippedTail)) {
+    const name = display.replace(/\s+/g, " ").trim();
+    const key = email ? `@${email.toLowerCase()}` : name.toLowerCase();
+    if (!key || state.seen.has(key)) continue;
+    state.seen.add(key);
+    const missing = missingRecipientLine(name, email, carried);
+    const line = cappedRecipientLine(missing.line, email, missing.emailMissing, state.room);
+    if (!line) continue;
+    state.lines.push(line);
+    state.room -= line.length + 1;
+  }
+}
+
+/** The recipient lines a structured field adds, capped whole and deduplicated across its entries. */
+function recipientLines(value: string, carried: (needle: string) => boolean, seen: Set<string>): string[] {
+  const state: RecipientLinesState = { seen, room: RECIPIENT_INDEX_CHARS, lines: [] };
+  const parts = recipientParts(value);
+  for (const [index, part] of parts.entries()) {
+    // A display-only tail at the connector's own 500-character cap may be the clipped half of one (a blob or
+    // copy written before the connector capped at entry boundaries); it is left out rather than indexed as a name.
+    indexRecipientPart(part, value.length === RECIPIENT_INDEX_CHARS && index === parts.length - 1, state, carried);
+  }
+  return state.lines;
+}
+
 function indexedText(item: ContextItem): string {
   const meta = item.meta;
   if (!meta) return item.text;
@@ -793,51 +874,14 @@ function indexedText(item: ContextItem): string {
     textLow ??= item.text.toLowerCase();
     return includesAddressing(textLow, needle.toLowerCase());
   };
+  const extra: string[] = [];
   const seen = new Set<string>();
-  let extra = "";
   for (const k of ["to", "cc"]) {
     const v = meta[k];
     if (typeof v !== "string" || v.length === 0) continue;
-    let room = RECIPIENT_INDEX_CHARS;
-    // Recipients join with commas in a raw mail header and with semicolons in the MCP contract; a comma inside
-    // quotes is the display name's own ("Lee, Dana"), never a delimiter. Entries without an address still count:
-    // a connector can know a recipient only by display name.
-    const parts = v
-      .split(/[;,](?=(?:[^"]*"[^"]*")*[^"]*$)/)
-      .map((part) => part.trim())
-      .filter(Boolean);
-    for (const [index, part] of parts.entries()) {
-      // A header clipped inside an angle address is no recipient at all; a display-only tail at the connector's
-      // own 500-character cap may be the clipped half of one, so it is left out rather than indexed as a name.
-      if ((part.match(/</g)?.length ?? 0) > (part.match(/>/g)?.length ?? 0)) continue;
-      const pairs = addressPairs(part);
-      const fallback = part.replace(/"/g, "").replace(/\s+/g, " ").trim();
-      const clippedTail = v.length === RECIPIENT_INDEX_CHARS && index === parts.length - 1;
-      const recipients = pairs.length > 0 ? pairs : fallback && !clippedTail ? [{ display: fallback, email: "" }] : [];
-      for (const { display, email } of recipients) {
-        const name = display.replace(/\s+/g, " ").trim();
-        const key = email ? `@${email.toLowerCase()}` : name.toLowerCase();
-        if (!key || seen.has(key)) continue;
-        seen.add(key);
-        const nameCarried = carried(name);
-        const emailCarried = carried(email);
-        let line = "";
-        if (email && name) {
-          if (!nameCarried && !emailCarried) line = `${name} <${email}>`;
-          else if (!nameCarried) line = name;
-          else if (!emailCarried) line = email;
-        } else if (email) {
-          if (!emailCarried) line = email;
-        } else if (!nameCarried) line = name;
-        // A recipient too long for the room left yields only its whole address, never a partial display name.
-        if (line.length > room && email && !emailCarried && email.length <= room) line = email;
-        if (!line || line.length > room) continue;
-        extra += `\n${line}`;
-        room -= line.length + 1;
-      }
-    }
+    extra.push(...recipientLines(v, carried, seen));
   }
-  return extra.length === 0 ? item.text : `${item.text}${extra}`;
+  return extra.length === 0 ? item.text : `${item.text}\n${extra.join("\n")}`;
 }
 
 function indexEntry(u: UserCache, e: Entry, by: 1 | -1, affiliations = true): void {
@@ -1652,7 +1696,7 @@ export class ItemCache {
         // copy equal in every field keeps the object held (D1722), so what is memoised per item object (the conflict
         // test's `analyse`, `ownText`, the card order's heads) still answers: a lookup re-stores every item it finds.
         let fresh: typeof item;
-        if (same && sameFields(old.item, item)) fresh = old.item;
+        if (same && old.item.text === item.text && sameFields(old.item, item)) fresh = old.item;
         // The held bytes are reused only when they ARE the new copy's: indexedText can equate different raw texts
         // (a recipient line moved into or out of the body rides metadata either way), and reusing the pack then
         // would keep the old body forever. The comparison hits the decode the indexedText check just made.

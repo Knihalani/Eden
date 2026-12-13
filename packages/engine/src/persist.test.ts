@@ -428,13 +428,13 @@ describe("frozen users on disk (D425)", () => {
     expect(a.flush()).toBe(1);
     const blob = saved.get("t/alice")!.blob;
     expect([...blob.slice(0, 4)]).toEqual([0x45, 0x44, 0x46, 0x32]); // EDF2, the warm form
-    // Strip the stamp: what a binary before the versioning wrote.
+    // Stamp it as the previous indexing version: what a binary before this indexing change wrote.
     const dv = new DataView(blob.buffer, blob.byteOffset, blob.byteLength);
     const bodyLen = dv.getUint32(4, true);
     const body = Bun.zstdDecompressSync(blob.subarray(8, 8 + bodyLen));
     const jsonLen = new DataView(body.buffer, body.byteOffset, body.byteLength).getUint32(0, true);
     const head = JSON.parse(new TextDecoder().decode(body.subarray(8, 8 + jsonLen))) as Record<string, unknown>;
-    delete head.iv;
+    head.iv = 1;
     const json = new TextEncoder().encode(JSON.stringify(head));
     const rest = body.subarray(8 + jsonLen);
     const rebuilt = new Uint8Array(8 + json.byteLength + rest.byteLength);
