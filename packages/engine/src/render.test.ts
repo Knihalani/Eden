@@ -1357,8 +1357,25 @@ describe("the counterparty roster (D2322)", () => {
     expect(rosterLine?.[1]).toContain("Person23 Name23");
     expect(rosterLine?.[1]).not.toContain("Person24 Name24");
   });
+  test("the lane scan leads the roster and the seated items follow (D2324)", () => {
+    const lane = [items[2]!, items[0]!];
+    const out = renderPacket([items[1]!], { maxBytes: 4_000, self, roster: true, rosterItems: lane });
+    expect(out).toContain("Eden: Threads with: Iris Halden, Mara Voss, Theo Aldan.");
+  });
+  test("a seated thread the scan already holds names once", () => {
+    const lane = [items[0]!, items[1]!];
+    const out = renderPacket([items[0]!, items[2]!], { maxBytes: 4_000, self, roster: true, rosterItems: lane });
+    expect(out).toContain("Eden: Threads with: Mara Voss, Theo Aldan, Iris Halden.");
+  });
   test("the fuzz oracle agrees on a packet rendered with a roster", () => {
-    const options = { maxBytes: 2_000, focus: new Set(["round"]), self, roster: true, dense: true };
+    const options = {
+      maxBytes: 2_000,
+      focus: new Set(["round"]),
+      self,
+      roster: true,
+      rosterItems: [...items].reverse(),
+      dense: true,
+    };
     expect(renderPacket(items, options)).toBe(referenceRender(items, options));
   });
 });

@@ -46,6 +46,7 @@ import {
   LOOKUP_QUIET,
   LOOKUP_USE,
   renderPacket,
+  rosterCounterparties,
 } from "./render";
 import { datedText } from "./days";
 import { anchored } from "./settle";
@@ -67,6 +68,22 @@ import {
   userCacheKey,
 } from "./partner-verdict";
 import type { AskInternal, ReaderReport, ReadOpts, SearchedLive, SourceStatus } from "./partner-verdict";
+
+/** The scan items whose counterparties can actually reach the 24-name roster: each name's first occurrence. */
+function rosterContributors(
+  scan: readonly Scored[],
+  identity: { self?: string | null; userIs?: string | null; userAddresses?: readonly string[] },
+  names: ReadonlyMap<string, string>,
+): Scored[] {
+  const byId = new Map(scan.map((x) => [x.item.id, x] as const));
+  return rosterCounterparties(
+    scan.map((x) => x.item),
+    { ...identity, names },
+  ).flatMap(({ item }) => {
+    const x = byId.get(item.id);
+    return x ? [x] : [];
+  });
+}
 
 function readingOutcome(got: ReaderRead | "late"): "late" | "budget" | "none" {
   if (got === "late") return "late";
@@ -326,7 +343,8 @@ export abstract class PartnerAsk extends PartnerVerdict {
     if (root) cue.span = root.id;
     // A contact enumeration asks for the roster, not the few best (D2319): seat `contactEnumItems` of them unless
     // the caller passed its own count — the plugin path never does, and the byte budget caps the render either way.
-    const limit = request.maxItems ?? (CONTACT_ASK.test(cue.raw) ? this.config.contactEnumItems : 5);
+    const contactAsk = CONTACT_ASK.test(cue.raw);
+    const limit = request.maxItems ?? (contactAsk ? this.config.contactEnumItems : 5);
     // `readerPushBehind`: the push reads the index as it stands while the sync's poll runs behind (the agent's asks
     // wait for it only with `askBehind` off, D430). Its second reading, once the poll has stored something, reuses the
     // first one's search.
@@ -382,13 +400,44 @@ export abstract class PartnerAsk extends PartnerVerdict {
     // conservative reading is the design for a message that is not a question: a statement or instruction
     // stays on the exact-word path exactly as before.
     const askingShape = questionShaped(cue.raw);
+    // The contact enumeration's instruction shape is ask-shaped however it is phrased (D2325): "find X … cut any
+    // I've reached out to" is an imperative, so the push path's question test never expands it, no groups are
+    // built, and the lane the instruction exists for never fires — measured live end-to-end, the composite push's
+    // roster carried four names where the ask path's carried twenty-four. The conservative reading (D2248) is
+    // untouched for every other instruction: this shape is the enumeration itself, never a stray contact word.
+    const contactShaped = internal.push === true && this.config.contactLane && contactAsk;
     const scored = this.rank(s, cue, {
       ignoreLedger: true,
       probed: extra.length > 0 ? [...(probed ?? []), ...extra] : probed,
-      expand: this.config.askExpand && (internal.push !== true || askingShape),
+      expand: this.config.askExpand && (internal.push !== true || askingShape || contactShaped),
       ...(semantic ? { semantic } : {}),
     });
     if (ranking) spans!.close(ranking, { candidates: scored.length });
+    // The roster reads the lane's whole scan, not the byte-capped seating (D2324): in a composite instruction
+    // the coverage competition crowds first-touch threads out of the frame though every one is an answer, and
+    // the roster line carries the enumeration in a fraction of the bytes the bullets would. Score order — the
+    // pool is not sorted here. Computed once for every path the pool feeds: the explicit answer, and the push's
+    // frames below (a composition the roster would otherwise never reach, the review finding). The scan is wide,
+    // but not wider than the request: a contact contradicted by the year or party the request names is no answer.
+    const laneScan =
+      this.config.contactLane && contactAsk
+        ? scored.filter((x) => x.contactLane && !this.contradicts(x, cue)).sort((a, b) => b.score - a.score)
+        : [];
+    // Verification reads only what the roster can say: the first copy of each distinct counterparty, capped with
+    // the line at 24. A scan of thousands costs no re-reads when nothing doubts it, and never widens a change
+    // signal's re-read fan-out beyond the names the packet could carry.
+    const laneRoster =
+      laneScan.length > 0
+        ? rosterContributors(
+            laneScan,
+            {
+              self: this.deps.cache.selfOf(s.scope),
+              userIs: this.deps.cache.userNameOf(s.scope),
+              userAddresses: this.deps.cache.userAddressesOf(s.scope),
+            },
+            this.addressBookOf(s),
+          )
+        : [];
     // Only anchored intent hits are fused in (`anchoredIntents`); every hit still withholds the guard's line.
     const intents = this.anchoredIntents(s, cue, intentFound);
     // The candidates' facts (`decide.ts`), for the lab's dump.
@@ -692,7 +741,26 @@ export abstract class PartnerAsk extends PartnerVerdict {
       // meanwhile (this event's slow path, a fast path), and `deliver` marks without testing again; it is left out. An
       // entry gone meanwhile was swept, not handed out: kept.
       const was = new Map(fresh.map((x) => [x.item.id, s.ledger.entry(x.item.id)] as const));
-      let checked = fresh.length > 0 && !s.closed && latest ? await this.verifyItems(s, fresh, cue) : [];
+      // The roster names contacts the scan found even when their items do not seat, so those copies stand in the
+      // same verification gate as the items handed beside them; the union is re-read once, then split back out.
+      const verifyPool = [...fresh];
+      const inVerifyPool = new Set(fresh.map((x) => x.item.id));
+      for (const x of laneRoster) {
+        if (!inVerifyPool.has(x.item.id)) {
+          inVerifyPool.add(x.item.id);
+          verifyPool.push(x);
+        }
+      }
+      const verified = fresh.length > 0 && !s.closed && latest ? await this.verifyItems(s, verifyPool, cue) : [];
+      const verifiedById = new Map(verified.map((x) => [x.item.id, x] as const));
+      let checked = fresh.flatMap((x) => {
+        const copy = verifiedById.get(x.item.id);
+        return copy ? [copy] : [];
+      });
+      const laneVerified = laneRoster.flatMap((x) => {
+        const copy = verifiedById.get(x.item.id);
+        return copy ? [copy] : [];
+      });
       checked = checked.filter((x) => {
         const now = s.ledger.entry(x.item.id);
         if (!(now === undefined || sameEntry(was.get(x.item.id), now))) return false;
@@ -760,6 +828,7 @@ export abstract class PartnerAsk extends PartnerVerdict {
           };
         else if (candidates.checked) frame = this.checkedFrame(candidates.unsettled !== undefined, check);
         else frame = this.candidateFrame(candidates.unsettled !== undefined, cue);
+        if (frame && laneVerified.length > 0) frame.rosterItems = laneVerified.map((x) => x.item);
       }
       // An empty window's zero is the answer too (D2291): nothing seats for a window holding nothing, so the
       // item gate can never carry it — the ask-composed frame's lead already bears the zero, and the packet rides
@@ -845,7 +914,27 @@ export abstract class PartnerAsk extends PartnerVerdict {
     // and so are doubted ones no re-read confirmed (D211), named in the answer.
     const unconfirmed = new Map<string, number>();
     const unswept = new Map<string, number>();
-    const checked = await this.verifyItems(s, chosen, cue, { unconfirmed, unswept });
+    // The explicit answer applies the same verification gate to the scan-wide roster as to the cited items,
+    // re-reading the union once so overlap is neither fetched nor counted twice.
+    const verifyPool = [...chosen];
+    const inVerifyPool = new Set(chosen.map((x) => x.item.id));
+    if (chosen.length > 0)
+      for (const x of laneRoster) {
+        if (!inVerifyPool.has(x.item.id)) {
+          inVerifyPool.add(x.item.id);
+          verifyPool.push(x);
+        }
+      }
+    const verified = await this.verifyItems(s, verifyPool, cue, { unconfirmed, unswept });
+    const verifiedById = new Map(verified.map((x) => [x.item.id, x] as const));
+    const checked = chosen.flatMap((x) => {
+      const copy = verifiedById.get(x.item.id);
+      return copy ? [copy] : [];
+    });
+    const laneVerified = laneRoster.flatMap((x) => {
+      const copy = verifiedById.get(x.item.id);
+      return copy ? [copy] : [];
+    });
     const items = checked.map((x) => x.item);
     const rendering = spans?.open("render", cue.span);
     const answering = this.answering(s, cue);
@@ -854,15 +943,7 @@ export abstract class PartnerAsk extends PartnerVerdict {
     // and the kept items alone never see it. Without it a first-touch's bare recipient address surfaces its
     // local part as a name — "emmzaoui" for the mail whose reply signed "Emmanuelle Zaoui".
     answering.names = this.addressBookOf(s);
-    // The roster reads the lane's whole scan, not the byte-capped seating (D2324): in a composite instruction
-    // the coverage competition crowds first-touch threads out of the frame though every one is an answer, and
-    // the roster line carries the enumeration in a fraction of the bytes the bullets would. Score order — the
-    // pool is not sorted here.
-    const laneItems = scored
-      .filter((x) => x.contactLane)
-      .sort((a, b) => b.score - a.score)
-      .map((x) => x.item);
-    if (laneItems.length > 0) answering.rosterItems = laneItems;
+    if (laneVerified.length > 0) answering.rosterItems = laneVerified.map((x) => x.item);
     if (reading?.notes.size) answering.note = (item) => reading.notes.get(item.id);
     const packet = items.length ? renderPacket(items, answering) : "";
     // D127: "nothing" is said only when the sources the ask chose answered; one that failed is named, in the text

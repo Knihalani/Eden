@@ -443,32 +443,47 @@ describe("query planner wiring", () => {
       { waitMs: 1_000 },
     );
 
-  test("serving and shadow lookups start no call their source timeout would cut off", async () => {
-    // A slow substring connector: the cue's terms find nothing, so the planner would cascade, but after one 40 ms
-    // call only 20 ms of the 60 ms timeout are left: the second call would be cut off, so it is never sent.
-    // Calls are counted when they start: one the timeout cuts off never gets to answer.
-    const slow = () => {
+  test("serving and shadow lookups hand the planner the lookup's deadline", async () => {
+    // The cutoff arithmetic itself is deterministic in planner.test.ts; this wiring assertion must not sample the
+    // machine's clock. A 60 ms timeout around real sleeps measured no call at all under parallel cold-check load
+    // when lookup setup legitimately consumed the budget before the first call, so this planner records the deadline
+    // it is handed and answers with one connector call. Serving must pass a deadline into the planned lookup, and
+    // shadowing must pass one into its separate lookup beside serving.
+    class DeadlinePlanner extends QueryPlanner {
+      readonly deadlines: (number | undefined)[] = [];
+      override async search(...args: Parameters<QueryPlanner["search"]>) {
+        const [source, query, signal, _permit, _via, deadlineAt] = args;
+        this.deadlines.push(deadlineAt);
+        const items = await source.search(query, signal);
+        return { items, shapes: [], calls: 1, reward: 0, found: items.length };
+      }
+    }
+    const counting = () => {
       const { source } = substringCrm();
       const sent: string[] = [];
       const search = source.search.bind(source);
-      source.search = async (q, signal) => (sent.push(q.text), await Bun.sleep(40), search(q, signal));
+      source.search = async (q, signal) => (sent.push(q.text), search(q, signal));
       return { source, sent };
     };
     const config = { sourceTimeoutMs: 60 };
-    const served = slow();
-    const planner = new QueryPlanner({ seed: 1, epsilon: 0, cascadeMin: 0 });
+    const served = counting();
+    const planner = new DeadlinePlanner({ seed: 1, epsilon: 0, cascadeMin: 0 });
     const { p } = partner({ planner, config }, [served.source]);
     await ask(p);
     expect(served.sent).toHaveLength(1);
-    const shadowed = slow();
+    expect(planner.deadlines).toHaveLength(1);
+    expect(typeof planner.deadlines[0]).toBe("number");
+    const shadowed = counting();
     const records: ShadowRecord[] = [];
-    const shadow = new QueryPlanner({ seed: 1, epsilon: 0, cascadeMin: 0, mode: "shadow" });
+    const shadow = new DeadlinePlanner({ seed: 1, epsilon: 0, cascadeMin: 0, mode: "shadow" });
     const { p: q } = partner({ planner: shadow, config, onShadow: (r) => records.push(r) }, [shadowed.source]);
     await ask(q);
     // The shadow record lands after the ask returns: polled under a hang-only bound (200 ms failed under load).
     for (let i = 0; i < 500 && records.length === 0; i++) await Bun.sleep(10);
     expect(records.map((r) => r.calls)).toEqual([1]);
-    // Served once without a planner, shadowed once: two calls, no third.
+    expect(shadow.deadlines).toHaveLength(1);
+    expect(typeof shadow.deadlines[0]).toBe("number");
+    // Served once without a planner, shadowed once: two calls.
     expect(shadowed.sent).toHaveLength(2);
   });
 
