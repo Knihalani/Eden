@@ -850,6 +850,23 @@ describe("no-model fallback (D36)", () => {
     expect(await delivered(partner({ config: { fallbackMatchedTerms: 0 } }, [notes]).p, ask)).toEqual([]);
   });
 
+  test("an imperative's bare participant name is not enough for the ask fallback (D2349)", async () => {
+    const cache = new ItemCache();
+    cache.put({ tenantId: scope.tenantId, userId: scope.userId }, [
+      {
+        id: "calendar:meet",
+        sourceId: "calendar",
+        ref: "meet",
+        title: "Team standup",
+        text: "Weekly sync",
+        meta: { people: "Dana Lee <dana@example.com>" },
+      },
+    ]);
+    const empty = new StaticSource("calendar", "calendar", []);
+    const { p } = partner({ cache, config: { fallbackAsks: true } }, [empty]);
+    expect(await delivered(p, "write to Dana Lee")).toEqual([]);
+  });
+
   test("with a model, the model decides; over budget, the fallback applies", async () => {
     const model = new FakeModel(() => '{"pick": []}');
     expect(await delivered(partner({ model }, [notes]).p, ask)).toEqual([]);

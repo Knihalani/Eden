@@ -2568,7 +2568,7 @@ export abstract class PartnerVerdict extends PartnerCheck {
       // someone needs what the act is about or the event it means — with participants indexed as widely as
       // senders (D2349) every thread of theirs matches their name in full, and confidence is the claim that
       // this item is the answer, which no name alone can make. A passing mention still reads loose (D44).
-      if (x.beyond === 0 && this.imperative(cue)) continue;
+      if (!this.bearsOnAct(x, cue)) continue;
       sure.push(x);
     }
     return sure;
@@ -3534,6 +3534,11 @@ export abstract class PartnerVerdict extends PartnerCheck {
     return namesRef(this.frame(cue), x.item);
   }
 
+  /** Whether an imperative's candidate holds evidence beyond the bare participant name (`beyondName` exempts the act). */
+  private bearsOnAct(x: Scored, cue: Cue): boolean {
+    return x.beyond !== 0 || !this.imperative(cue);
+  }
+
   /** Whether a request is in the imperative; with `conflictVocab`, by its wider verbs too (`MORE_VERBS`). */
   private imperative(cue: Cue): boolean {
     return isImperative(cue.raw, this.config.conflictVocab ? MORE_VERBS : undefined);
@@ -3657,7 +3662,8 @@ export abstract class PartnerVerdict extends PartnerCheck {
             !this.staleSelf(x.item, cue!) &&
             !this.awayElsewhere(x.item, cue!) &&
             !this.cleared(x, cue!) &&
-            this.beyondName(x, cue!),
+            this.beyondName(x, cue!) &&
+            this.bearsOnAct(x, cue!),
         )
         .slice(0, Math.min(this.config.maxItemsPerInjection, this.config.confidentItems));
       // "Who is he?" asks for the person, not the threads about them: where a hit is the record of the named one —
@@ -3674,7 +3680,7 @@ export abstract class PartnerVerdict extends PartnerCheck {
       top.score >= c.fallbackScore &&
       !(cue && this.contradicts(top, cue)) &&
       !(cue && this.staleSelf(top.item, cue));
-    return strong && (!cue || this.beyondName(top, cue)) ? [top] : [];
+    return strong && (!cue || (this.beyondName(top, cue) && this.bearsOnAct(top, cue))) ? [top] : [];
   }
 
   /**
