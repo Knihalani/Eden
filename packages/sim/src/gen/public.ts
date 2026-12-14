@@ -118,8 +118,13 @@ export function githubIssuesCorpus(file: string, repo: string, max = 4000): Corp
   const sourceId = "github";
   const built: Built = { items: [], authors: new Map() };
   const lines = readFileSync(file, "utf8").split("\n").filter(Boolean);
-  for (const line of lines.slice(0, max)) {
+  const seen = new Set<number>();
+  for (const line of lines) {
+    if (seen.size >= max) break;
     const r = JSON.parse(line) as Record<string, any>;
+    // The dataset repeats some issues (116 distinct in its first 200 lines): one row an issue, as the API returns.
+    if (seen.has(r.id)) continue;
+    seen.add(r.id);
     const login: string = r.user?.login ?? "";
     if (login) built.authors.set(login, (built.authors.get(login) ?? 0) + 1);
     // The dataset holds epoch milliseconds; GitHub's API returns ISO strings, so the row carries those.
