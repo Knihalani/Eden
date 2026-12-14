@@ -123,6 +123,8 @@ export interface EngineConfig {
    * word the user's own senders vouch for, a person the corpus names) is an entity as its capitalised spelling
    * would be, and a rare word one edit off a vouched org word is that org's typo, corrected. Off, neither applies:
    * entities are what the capitalised-run extraction reads. The generalisation plan's lane ablation (D2350).
+   * Off in the default since D2357: on blind questions about ten held-out mailboxes it read common words that
+   * head many parties' names ("enron") as people and cost cited mail answers (locked test +3.5 points off).
    */
   entityTypos: boolean;
   /**
@@ -1206,7 +1208,7 @@ export const DEFAULT_CONFIG: EngineConfig = {
   spendWindow: true,
   windowCount: true,
   entityRoundRobin: true,
-  entityTypos: true,
+  entityTypos: false,
   frameCarry: true,
   enumerationUncut: true,
   timedFirst: true,

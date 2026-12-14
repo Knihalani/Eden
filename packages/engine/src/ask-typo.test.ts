@@ -36,7 +36,8 @@ const partner = (items: { ref: string; title: string; text: string }[], config: 
     sources: async () => [new StaticSource("mail", "mail", items)],
     cache,
     now: () => NOW,
-    config,
+    // The lane under test, off in the default since D2357.
+    config: { entityTypos: true, ...config },
   });
 };
 
