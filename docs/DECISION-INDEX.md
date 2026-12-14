@@ -140,6 +140,7 @@ Statuses are read from the text by heuristics, so read the row before relying on
 | D2360 | 2026-12-14 | Adopted: four ranking defaults that blind questions found wrong, and a name check that read a hyphen as a different person. | adopted |
 | D2361 | 2026-12-14 | Adopted: an ask no longer demotes older mail about an entity as superseded, and what the request grounds competes on its score. | adopted |
 | D2362 | 2026-12-14 | Adopted: a question word the user's copy never holds reads as the copy's most common word one edit from it, beside itself (`askSpell`). | adopted |
+| D2363 | 2026-12-14 | Finding: the benchmark's `list` questions measure the writer's sample, not the engine; and pseudo-relevance feedback does not bridge… | finding |
 | D2337 | 2026-12-13 | Adopted: a calendar event's attendees ride in the item's structure, not its text alone. | adopted |
 | D2336 | 2026-12-13 | Adopted: a row's writer and recipients keep their roles in the item's structure, beside the people union. | adopted |
 | D2309 | 2026-12-12 | Adopted: one thread seats once — the collapse is by conversation, not content. | adopted |
