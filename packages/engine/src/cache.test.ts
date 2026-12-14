@@ -30,7 +30,7 @@ describe("recipient indexing (D2345)", () => {
     expect(cache.search(alice, q.ids, q.n, 5).map((h) => h.item.id)).toEqual(["mail:1"]);
   });
 
-  test("calendar-shaped people strings stay out: mass-attendee noise does not index (D2345)", () => {
+  test("a small gathering's participants index exactly as a mail's recipients (D2349)", () => {
     const cache = new ItemCache();
     const event: ContextItem = {
       id: "cal:1",
@@ -38,7 +38,32 @@ describe("recipient indexing (D2345)", () => {
       ref: "1",
       title: "Team standup",
       text: "Weekly sync",
-      meta: { people: "dana@example.com, sam@example.com" },
+      meta: { people: "Dana Lee <dana@example.com>, sam@example.com" },
+    };
+    cache.put(alice, [event]);
+    // "lee" rides only the display name: the bare address alone would index nothing of it.
+    const q = termIds("lee", cache.peekVocab(alice)!, false);
+    expect(cache.search(alice, q.ids, q.n, 5).map((h) => h.item.id)).toEqual(["cal:1"]);
+  });
+
+  test("mass-attendee noise does not index: a crowd is an audience, not addressing (D2345, D2349)", () => {
+    const cache = new ItemCache();
+    const crowd = [
+      "dana@example.com",
+      "sam@example.com",
+      "max@example.com",
+      "jo@example.com",
+      "rob@example.com",
+      "kim@example.com",
+      "ash@example.com",
+    ].join(", ");
+    const event: ContextItem = {
+      id: "cal:1",
+      sourceId: "cal",
+      ref: "1",
+      title: "All-hands",
+      text: "Company-wide",
+      meta: { people: crowd },
     };
     cache.put(alice, [event]);
     const q = termIds("dana", cache.peekVocab(alice)!, false);

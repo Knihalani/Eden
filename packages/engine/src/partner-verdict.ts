@@ -2564,6 +2564,11 @@ export abstract class PartnerVerdict extends PartnerCheck {
       if (this.staleSelf(x.item, cue) || staleOf(x.item)) continue;
       // Nor, with `quietNameOnly`, one only a name ties to the request.
       if (!this.beyondName(x, cue)) continue;
+      // Nor, however the flag reads, one a bare name alone ties when the request acts: an imperative about
+      // someone needs what the act is about or the event it means — with participants indexed as widely as
+      // senders (D2349) every thread of theirs matches their name in full, and confidence is the claim that
+      // this item is the answer, which no name alone can make. A passing mention still reads loose (D44).
+      if (x.beyond === 0 && this.imperative(cue)) continue;
       sure.push(x);
     }
     return sure;

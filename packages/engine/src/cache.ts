@@ -428,7 +428,7 @@ function thawedDates(t: unknown): DayFacts | undefined {
 /** The indexing semantics version a blob's saved postings were built under (`INDEX_VERSION`): a thaw reading a
  * head stamped otherwise — or never, the form before the stamp — rebuilds the index from the items rather than
  * trusting postings an older binary's indexing wrote. */
-const INDEX_VERSION = 2;
+const INDEX_VERSION = 3;
 
 /** The JSON head of a fast-thaw blob's zstd section; `arrays` gives each array's kind and length, in order. */
 interface FastHead {
@@ -864,6 +864,11 @@ function recipientLines(value: string, carried: (needle: string) => boolean, see
   return state.lines;
 }
 
+/** A participant list this small is a meeting — intentional addressing exactly as a mail's recipients are.
+ * Past it the list is an audience: twenty attendees match any common first name by chance, the inversion of
+ * the signal the lines exist to carry (the measured calendar noise, D2345). */
+const PEOPLE_INDEX_MAX = 6;
+
 function indexedText(item: ContextItem): string {
   const meta = item.meta;
   if (!meta) return item.text;
@@ -876,9 +881,10 @@ function indexedText(item: ContextItem): string {
   };
   const extra: string[] = [];
   const seen = new Set<string>();
-  for (const k of ["to", "cc"]) {
+  for (const k of ["to", "cc", "people"]) {
     const v = meta[k];
     if (typeof v !== "string" || v.length === 0) continue;
+    if (k === "people" && recipientParts(v).length > PEOPLE_INDEX_MAX) continue;
     extra.push(...recipientLines(v, carried, seen));
   }
   return extra.length === 0 ? item.text : `${item.text}\n${extra.join("\n")}`;
