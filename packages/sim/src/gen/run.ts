@@ -6,6 +6,7 @@
  *   --serve default|mcp      default: shipped connectors for mail, an unfamiliar MCP server for every other kind;
  *                            mcp: every source, mail included, through an unfamiliar MCP server
  *   --fresh                  stop the sync at the first warm copy instead of a settled one
+ *   --search-only            no Eden: each source's own search, top five items whole (the reference arm)
  *   --config JSON            engine config overrides (an ablation: '{"contactLane":false}')
  *   --out NAME               writes EDEN_GEN_DIR/runs/NAME.json (default: the split and serve)
  *
@@ -15,7 +16,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { corpusFile, genDir, readCorpus, type Corpus } from "./corpus";
-import { openHarness, type Serve } from "./harness";
+import { openHarness, TermIndex, type Serve } from "./harness";
 import { meanCi, Resolver, scoreAnswer, WORDINGS, type QuestionSet, type Scored, type Wording } from "./score";
 import { SPLITS } from "./splits";
 
@@ -43,10 +44,11 @@ export async function runCorpus(
   corpus: Corpus,
   set: QuestionSet,
   split: string,
-  options: { serve: "default" | "mcp"; fresh: boolean; config?: Record<string, unknown> },
+  options: { serve: "default" | "mcp"; fresh: boolean; config?: Record<string, unknown>; searchOnly?: boolean },
 ): Promise<{ rows: Row[]; copy: Record<string, number> }> {
   const serveOf = (kind: string): Serve =>
     options.serve === "mcp" ? "mcp" : kind === "mail" || kind === "calendar" ? "first-party" : "mcp";
+  if (options.searchOnly) return searchOnly(corpus, set, split);
   const harness = await openHarness(corpus, {
     serve: (s) => serveOf(s.kind),
     fresh: options.fresh,
@@ -78,6 +80,49 @@ export async function runCorpus(
     await harness.close();
   }
   return { rows, copy: harness.copy };
+}
+
+/**
+ * The no-Eden reference: the wording sent to each source's own search, its top five items handed over whole — what an
+ * agent with only a search tool would read. Same scorer; the "answer" is the five items' text.
+ */
+function searchOnly(corpus: Corpus, set: QuestionSet, split: string): { rows: Row[]; copy: Record<string, number> } {
+  const resolver = new Resolver(corpus);
+  const sources = corpus.sources.map((s) => ({
+    s,
+    index: new TermIndex(s.items.map((i) => ({ title: i.title, text: i.text, time: i.updatedAt ?? 0 }))),
+  }));
+  const rows: Row[] = [];
+  for (const q of set.questions) {
+    for (const wording of WORDINGS) {
+      const t0 = performance.now();
+      const items = sources.flatMap(({ s, index }) => index.search(q.wordings[wording], [], 5).map((i) => s.items[i]!));
+      const res = {
+        answer: items.map((i) => `${i.title}\n${i.text}`).join("\n\n"),
+        citations: items.map((i) => ({
+          itemId: i.id,
+          sourceId: i.sourceId,
+          title: i.title,
+          ...(i.url ? { url: i.url } : {}),
+        })),
+        usedModel: false,
+        costUsd: 0,
+        latencyMs: 0,
+      };
+      rows.push({
+        split,
+        corpus: corpus.id,
+        sourceKind: corpus.sources.map((s) => s.kind).join("+"),
+        serve: "first-party",
+        question: q.id,
+        kind: q.kind,
+        wording,
+        ...scoreAnswer(q, res, resolver),
+        ms: Math.round(performance.now() - t0),
+      });
+    }
+  }
+  return { rows, copy: {} };
 }
 
 const pct = (x: number) => (Number.isNaN(x) ? "  –  " : `${(100 * x).toFixed(1)}`.padStart(5));
@@ -149,6 +194,7 @@ if (import.meta.main) {
       split: { type: "string", default: "dev" },
       serve: { type: "string", default: "default" },
       fresh: { type: "boolean", default: false },
+      "search-only": { type: "boolean", default: false },
       config: { type: "string" },
       out: { type: "string" },
     },
@@ -166,6 +212,7 @@ if (import.meta.main) {
       const set = JSON.parse(readFileSync(questionsFile(id), "utf8")) as QuestionSet;
       const t0 = performance.now();
       const got = await runCorpus(readCorpus(id), set, split.name, {
+        searchOnly: values["search-only"]!,
         serve,
         fresh: values.fresh!,
         ...(config ? { config } : {}),

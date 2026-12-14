@@ -1,0 +1,97 @@
+# Generalisation 1: the baseline across people, sources, wordings and question kinds
+
+Status: 2026-12-14, finding (D2351). The first run of the generalisation benchmark ([plans/generalisation.md](../plans/generalisation.md),
+D2350) on main at `64e8e0b`, model-free. Every number here can be rerun with the commands at the end.
+
+## What was measured
+
+- **Corpora.** 14 people's sources from public data: 10 Enron mailboxes (in the gmail connector's exact item shape,
+  served as the shipped first-party connector), 3 Stack Exchange forums and the huggingface/datasets issue tracker (both
+  served as an MCP server Eden has never seen, through `McpSource` in discovery mode, rows in the platform's own API
+  shape). 1,015–6,000 items each.
+- **Splits, fixed before any question was written** (`packages/sim/src/gen/splits.ts`). Dev: 4 mailboxes and one forum,
+  questions of kinds lookup, who and when. Locked test: 6 other mailboxes, 2 other forums and the issue tracker (a
+  source kind held out whole), plus the `list` kind held out whole.
+- **Questions.** 280, written by agents that saw only [bench/gen/WRITER.md](../../bench/gen/WRITER.md) and a seeded
+  40-item sample of one corpus, never the engine; every gold item and verbatim evidence span validated against the full
+  corpus; frozen with hashes in `bench/gen/questions/MANIFEST.json`. Each question in four wordings: a natural
+  question, an imperative, a terse lowercase line with a typo, and an indirect one that describes the user's situation
+  without the item's distinctive words.
+- **Engine.** As `eden-local` runs it: the shipped default with local mode's `compactAsk`, the background sync run to a
+  settled copy (3,000-item cap), no model. 1,120 asks, p50 14 ms.
+- **Scores**, per question and wording. `cited`: a gold item (or a copy holding its evidence) is among the answer's
+  citations. `shown`: the evidence itself is in the answer text the agent reads. `worst`: the question counts only if
+  all four wordings do. Intervals are 95% bootstraps over questions; arm differences are paired by question.
+- **References.** `search-only`: no Eden, the wording sent to the source's own search and its top five items handed
+  over whole (byte-unbounded, so its `shown` is an upper bound Eden's budgeted packet cannot match). `mcp-all`: the same
+  mailboxes served through an unfamiliar MCP mail server instead of the first-party connector.
+
+The test split's aggregate numbers were read once for this baseline; no test item's failure was read. It is not spent.
+
+## Results
+
+|                                                             | cited                     | worst wording | shown |
+| ----------------------------------------------------------- | ------------------------- | ------------- | ----- |
+| dev (100 questions)                                         | 55.0 [48.8, 61.0]         | 17.0          | 35.0  |
+| test (180 questions)                                        | 49.6 [44.4, 54.7]         | 17.2          | 34.0  |
+| test mail, first-party (120)                                | 55.2                      | 22.1          | 42.5  |
+| test forum, MCP (40)                                        | 30.1                      | 7.5           | 13.8  |
+| test issues, MCP (20)                                       | 55.0                      | 7.5           | 23.1  |
+| test `list` kind (45)                                       | 21.7                      | 4.4           | 10.8  |
+| wording: question / imperative / terse / indirect (all 280) | 62.6 / 55.4 / 58.5 / 29.6 |               |       |
+
+The dev − test gap on the shared kinds is −3.9 points: nothing has been tuned on dev yet, so this is the reference
+every later change is held to.
+
+### Against the source's own search (paired, points, `search-only` − Eden)
+
+|             | cited               | worst wording       | shown                |
+| ----------- | ------------------- | ------------------- | -------------------- |
+| test mail   | −11.6 [−17.1, −5.8] | −14.6 [−22.2, −7.2] | +0.5                 |
+| test forum  | −0.1                | −7.5                | +16.3 [+6.3, +26.0]  |
+| test issues | −0.6                | +7.5                | +31.3 [+10.0, +50.0] |
+| dev, all    | +0.3                | −10.0 [−18.0, −2.0] | +20.0 [+13.0, +27.3] |
+
+Eden finds the right mail more often than the mail search alone does, and holds up better across wordings. On the
+forum and the issue tracker it adds nothing measurable over their own search.
+
+### Ablations of the recent special cases (paired, points, arm − baseline, cited)
+
+| switched off                          | dev                            | test              |
+| ------------------------------------- | ------------------------------ | ----------------- |
+| `timedSynthesis` (D2219)              | 0.0                            | 0.0               |
+| `contactLane` (D2318)                 | 0.0                            | 0.0               |
+| `senderBonus` 0 (D2225)               | −0.3                           | −0.0              |
+| `bulkScore` 1 (D2344)                 | +2.3 [−0.5, +5.0]              | −0.3              |
+| `compactAsk` (D2310)                  | 0.0 (shown +3.3)               | 0.0 (shown +2.1)  |
+| mail through an unfamiliar MCP server | +2.5 (worst +7.0 [0.0, +14.0]) | +0.6 (worst +2.9) |
+
+The payment ordering, spend enumeration, month-and-year windows, typo correction and role-mailbox rules have no switch
+and could not be ablated; giving them one is the first step of phase 2.
+
+## What this says
+
+1. **The narrow lanes are inert.** Not one of 280 blind questions in four wordings reaches the timed-synthesis or
+   contact lane: they fire only on the phrasings they were built from. They neither help nor hurt here.
+2. **Wording is the largest gap.** The indirect wording, the way a person describes a need rather than an item, is
+   found 29.6% of the time against 62.6% for the plain question; only 17% of questions survive all four wordings.
+3. **Found is not shown.** About a third of the items Eden finds reach the agent without the sentence that answers the
+   question (cited 49.6, shown 34.0 on test): the excerpting and compaction keep the wrong part.
+4. **Unfamiliar sources lose their structure.** Through `McpSource`, no item of any kind carries a time (it reads no
+   `created_at`, `creation_date`, `date` or `updated_at`), and forum and issue items carry no author (it reads no
+   `user.login` or `owner.display_name`): `measureConformance` scores timed 0, authored 0, addressed 0 for both, on 200
+   items each. The same mailboxes served that way lose nothing measurable, so today's structural reading adds nothing
+   measurable on these kinds of questions either.
+5. **Lists are weakest** (21.7% on the held-out kind).
+
+## Reproduce
+
+```bash
+# once: download the public datasets into $EDEN_GEN_RAW (see packages/sim/src/gen/build.ts), then
+EDEN_GEN_RAW=… bun run gen:build
+bun run gen:bench --split all --out baseline-all
+bun run gen:bench --split all --search-only --out search-all
+bun run gen:bench --split all --serve mcp --out mcp-all
+bun run gen:bench --split all --config '{"contactLane":false}' --out minus-contactLane   # and the other arms
+bun packages/sim/src/gen/compare.ts baseline-all search-all mcp-all minus-contactLane
+```
